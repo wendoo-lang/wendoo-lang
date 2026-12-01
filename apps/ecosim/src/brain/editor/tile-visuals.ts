@@ -33,6 +33,7 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkOperatorTileId(CoreOpId.Subtract), { iconUrl: `${ICON_BASE}/minus.svg` }],
   [mkOperatorTileId(CoreOpId.Multiply), { iconUrl: `${ICON_BASE}/multiply.svg` }],
   [mkOperatorTileId(CoreOpId.Divide), { iconUrl: `${ICON_BASE}/divide.svg` }],
+  [mkOperatorTileId(CoreOpId.Modulo), { iconUrl: `${ICON_BASE}/modulo.svg` }],
   [mkOperatorTileId(CoreOpId.Negate), { iconUrl: `${ICON_BASE}/negative.svg` }],
   [mkOperatorTileId(CoreOpId.EqualTo), { iconUrl: `${ICON_BASE}/equals.svg` }],
   [mkOperatorTileId(CoreOpId.NotEqualTo), { iconUrl: `${ICON_BASE}/not_equal.svg` }],

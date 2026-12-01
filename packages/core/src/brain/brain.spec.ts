@@ -20,7 +20,14 @@ import {
   List,
   type ReadonlyList,
 } from "@wendoo/core";
-import { Brain, type BrainServices, CoreCapabilityBits, mkVariableTileId, TilePlacement } from "@wendoo/core/brain";
+import {
+  Brain,
+  type BrainServices,
+  CoreCapabilityBits,
+  mkOperatorTileId,
+  mkVariableTileId,
+  TilePlacement,
+} from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { compileBrain } from "@wendoo/core/brain/compiler";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -41,6 +48,7 @@ import {
   BYTECODE_VERSION,
   bag,
   CoreFuncId,
+  CoreOpId,
   CoreParameterId,
   CoreTypeIds,
   clearCallSiteState,
@@ -210,6 +218,38 @@ describe("Brain behavioral -- math expressions", () => {
     const brain = runBrain(brainDef);
 
     assert.equal(extractNumberValue(brain.getVariable(v.varName)), 5);
+  });
+
+  test("the catalog registers a modulo operator tile placeable on either side", () => {
+    const tile = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Modulo));
+    assert.ok(tile instanceof BrainTileOperatorDef, "modulo is registered as an operator tile");
+    assert.equal(tile.op.id, CoreOpId.Modulo);
+    assert.equal(tile.placement, TilePlacement.EitherSide);
+  });
+
+  test("modulo binds tighter than addition: x = 2 + 7 mod 3", () => {
+    const opMod = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Modulo))!;
+    const v = mkVar("mod-prec");
+    const brainDef = buildBrain([], [v, opAssign, mkLiteral(2), opAdd, mkLiteral(7), opMod, mkLiteral(3)]);
+    const brain = runBrain(brainDef);
+
+    assert.equal(extractNumberValue(brain.getVariable(v.varName)), 3);
+  });
+
+  test("modulo shares multiplication's precedence, grouping left: 7 mod 3 * 2 and 2 * 5 mod 3", () => {
+    const opMod = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Modulo))!;
+
+    const modFirst = mkVar("mod-first");
+    const modFirstBrain = runBrain(
+      buildBrain([], [modFirst, opAssign, mkLiteral(7), opMod, mkLiteral(3), opMul, mkLiteral(2)])
+    );
+    assert.equal(extractNumberValue(modFirstBrain.getVariable(modFirst.varName)), 2);
+
+    const mulFirst = mkVar("mul-first");
+    const mulFirstBrain = runBrain(
+      buildBrain([], [mulFirst, opAssign, mkLiteral(2), opMul, mkLiteral(5), opMod, mkLiteral(3)])
+    );
+    assert.equal(extractNumberValue(mulFirstBrain.getVariable(mulFirst.varName)), 1);
   });
 
   test("negation: x = -7", () => {

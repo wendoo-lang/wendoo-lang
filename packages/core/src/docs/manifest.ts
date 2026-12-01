@@ -49,6 +49,12 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     contentKey: "op-divide",
   },
   {
+    tileId: "tile.op->mod",
+    tags: ["math", "arithmetic", "operators"],
+    category: "Operators",
+    contentKey: "op-modulo",
+  },
+  {
     tileId: "tile.op->neg",
     tags: ["math", "arithmetic", "operators"],
     category: "Operators",

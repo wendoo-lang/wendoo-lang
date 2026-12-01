@@ -269,6 +269,20 @@
       "schedule": [16, 16]
     },
     {
+      "id": "modulo-operator",
+      "source": "packages/conformance/src/cases/modulo-operator.spec.ts",
+      "summary": "One rule per sign and fraction case of the core number modulo operator, emitting each truncated remainder (negative zero included), and a modulo by zero that evaluates nil and so gates its emit off.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "host-sync-action-call",
+        "number-precision-profile",
+        "operator-arithmetic-number",
+        "rule-when-empty"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
       "id": "nil-equality-lattice",
       "source": "packages/conformance/src/cases/nil-equality-lattice.spec.ts",
       "summary": "Every core equality overload with a nil operand: nil against nil, and against a number, a boolean, and a string in both operand orders.",

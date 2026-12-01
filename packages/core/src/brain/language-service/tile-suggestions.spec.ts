@@ -4089,6 +4089,10 @@ describe("Right-spine operator rebinding", () => {
       resultContains(result, mkOperatorTileId(CoreOpId.Divide)),
       "divide should be suggested (rebinds with Number right operand)"
     );
+    assert.ok(
+      resultContains(result, mkOperatorTileId(CoreOpId.Modulo)),
+      "modulo should be suggested (rebinds with Number right operand)"
+    );
   });
 
   test("Test 89b: parseTilesForSuggestions [numVar] [>] [numVar] -> numeric operators available", () => {

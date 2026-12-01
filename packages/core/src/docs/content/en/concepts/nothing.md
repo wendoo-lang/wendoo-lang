@@ -10,7 +10,7 @@ them like any other. Nothing is no value at all.
 ## Where Nothing Comes From
 
 - **Dividing by zero.** `tile:tile.op->div` gives nothing when the number on its right
-  is `0`.
+  is `0`, and so does `tile:tile.op->mod`.
 - **Math with nothing in it.** Adding, subtracting, multiplying or dividing with nothing
   gives nothing, and so does joining a text to nothing.
 - **A variable that has not been given anything yet**, when its data type has no empty

@@ -61,6 +61,10 @@ export function registerCoreOperatorTileDefs(services: BrainServices) {
     placement: TilePlacement.EitherSide,
     metadata: { label: "divided by" },
   });
+  registerCoreOperatorTileDef(CoreOpId.Modulo, {
+    placement: TilePlacement.EitherSide,
+    metadata: { label: "modulo" },
+  });
   registerCoreOperatorTileDef(CoreOpId.Negate, {
     placement: TilePlacement.EitherSide,
     metadata: { label: "negative" },

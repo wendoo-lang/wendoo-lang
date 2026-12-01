@@ -885,7 +885,7 @@ describe("tile sentence words", () => {
 
   test("core registers a word for every operator, paren, and literal factory", () => {
     const { operators, parens, factories } = coreVocabularyTiles();
-    assert.equal(operators.length, 15);
+    assert.equal(operators.length, 16);
     assert.equal(parens.length, 2);
     assert.equal(factories.length, 2);
     const unauthored = [...operators, ...parens, ...factories]
