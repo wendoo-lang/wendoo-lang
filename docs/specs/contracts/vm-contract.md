@@ -1550,6 +1550,48 @@ low-order result bits are therefore not yet part of the cross-VM
 parity surface; result rounding, basic arithmetic, `sqrt`, and the
 invalid-operand conventions are.
 
+### Signed zero
+
+Zero is signed at both precisions. The arithmetic operators
+(`+ - * / %` and negation) give a zero result its IEEE-754 sign:
+`-6 % 3`, `-(0)`, `0 * -5`, `0 / -5`, `-0 + -0`, and `-0 - 0` are
+negative zero, and a negative result that underflows rounds to
+negative zero (at f32, `-1e-30 * 1e-30`). The bitwise and shift
+operators produce an i32 result, which has no negative zero, so their
+zero result is positive zero even from a negative-zero operand.
+
+The two zeros compare equal: `==`, `<=`, and `>=` are `true` and `!=`,
+`<`, and `>` are `false` between them. A negative-zero divisor is a
+zero divisor, so `div` / `mod` by either zero produce `nil`. Both
+zeros are falsy, and both convert to the text `0`.
+
+Negative zero is observable wherever a value leaves the brain: in the
+arguments it hands to host calls, and so in an observable trace
+(`observable-trace.md`), where negative zero renders as a bit pattern
+with the sign bit set. The sign of zero is part of the cross-VM parity
+surface: a conforming VM produces negative zero wherever the reference
+does.
+
+### Declared deviations
+
+Conformance is byte-exact: a conforming VM's trace of a corpus program
+matches the committed golden byte for byte. A platform that genuinely
+cannot represent a value this contract requires -- for example, a
+number representation with no negative zero -- declares that
+representational limitation in its device profile. Its conformance
+runner then applies the limitation's documented, minimal transform when
+comparing against the goldens -- for negative zero, canonicalizing each
+negative-zero `number` token to positive zero -- and reports every
+application.
+
+- No implementation applies a transform it has not declared. An
+  implementation with no declared limitation compares byte-exact, and a
+  platform that can represent a value but computes it differently has a
+  defect, not a deviation.
+- A declared deviation never changes the corpus or its goldens. They
+  are authored against this contract, and no case is weakened to
+  accommodate a platform's limitation.
+
 ---
 
 ## Fiber scheduling

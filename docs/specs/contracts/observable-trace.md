@@ -30,7 +30,11 @@ This is not the bytecode contract: it does not change `vm-contract.md`.
   and results -- render as the IEEE-754 bit pattern of the value at the trace's
   profile precision: 8 zero-padded lowercase hex digits of the f32 bits on an
   f32 profile, 16 digits of the f64 bits on an f64 profile. Numbers never render
-  as decimal.
+  as decimal. The bit pattern carries the sign bit, so the sign of zero is
+  visible: negative zero renders `80000000` at f32 and `8000000000000000` at
+  f64. A platform that declares it cannot represent negative zero compares
+  against these tokens only as "Declared deviations" in `vm-contract.md`
+  allows.
 - Strings render as a double-quoted UTF-8 byte sequence: bytes `0x20..0x7e` are
   literal except `"` (renders `\"`) and `\` (renders `\\`); every other byte
   renders as `\xNN` with two lowercase hex digits.
