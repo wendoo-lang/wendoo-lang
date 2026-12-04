@@ -32,24 +32,33 @@ and it never fails silently.
   situation, never the resolver's internal state. "Unknown type" is only
   correct when the type is genuinely unknown.
 
-### Stated Exception: Nothing Is Not `undefined`
+### Stated Exception: `undefined` Propagates
 
-Nothing, the nil value, is not JavaScript's `undefined`. A value can be nothing
-at run time behind a static type that says it is present, such as a read of an
-action argument whose slot was left empty. Where nothing comes from, operators
-on present operands included, and what an operator or an implicit conversion
-makes of a value that is nothing are defined by `docs/specs/absent-values.md`
-and `docs/specs/user-code-conversions.md`. Where that differs from TypeScript
--- `5 / 0` is nothing where TypeScript gives `Infinity`, arithmetic on nothing
-yields nothing where TypeScript yields not-a-number, and a template literal
-with a part that is nothing is nothing where TypeScript's text contains
-`undefined` -- the difference is a stated departure, not a silent failure.
+In a TypeScript-authored action `undefined` is nothing, the nil value, and so
+is `null`. It is written, typed, and tested as TypeScript's `undefined` is.
+What differs is what computing with it gives: it propagates, as `?.`
+propagates it through a property read. Where nothing comes from, and what an
+operator, an implicit conversion, or a built-in makes of it, are defined by
+`docs/specs/absent-values.md`, `docs/specs/user-code-conversions.md`, and
+`docs/specs/user-code-builtins.md`. Among the differences from TypeScript:
+
+- Arithmetic gives nothing where TypeScript gives not-a-number or, dividing
+  by zero, an infinity: `5 / 0` is nothing, and so is arithmetic on an
+  operand that is nothing. A value can therefore be nothing at run time
+  behind a static type that says it is present.
+- Text built from a part that is nothing is nothing, where TypeScript's text
+  contains `undefined` or `null`.
+- A built-in that computes with a value that is nothing gives nothing, where
+  TypeScript throws or coerces the value; a predicate such as `Boolean(x)`
+  answers.
+
+Each is a stated departure, not a silent failure.
 
 The exception is narrow: it covers only what those specs define about nothing,
-and it licenses no other departure. Where nothing arises or meets an operator
-or a conversion, a result that matches neither TypeScript nor those specs is a
-defect under the contract above. Each departure must be pinned by a test and
-named in the docs for TypeScript authors.
+and it licenses no other departure. Where nothing arises or meets an operator,
+a conversion, or a built-in, a result that matches neither TypeScript nor those
+specs is a defect under the contract above. Each departure must be pinned by a
+test and named in the docs for TypeScript authors.
 
 ## Pin or Block
 

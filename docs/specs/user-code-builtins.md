@@ -79,8 +79,9 @@ spec's own.
 
 ## Receivers and arguments that are nothing
 
-Nothing is not `undefined` (`docs/specs/absent-values.md`); these rules replace what
-TypeScript does with `undefined`, and each one that differs from TypeScript is a stated
+In a TypeScript-authored action `undefined` and `null` denote nothing
+(`docs/specs/absent-values.md`); these rules say what a built-in makes of a receiver or
+an argument that is nothing, and each one that differs from TypeScript is a stated
 departure.
 
 - **Receiver.** A member call or property read whose receiver is nothing does not run
