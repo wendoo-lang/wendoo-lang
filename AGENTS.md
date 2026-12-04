@@ -46,6 +46,14 @@ the system in speculative machinery, and minimizing at every turn
 erases architectural structure. The ledger and the slice plan are
 the arbiter between them.
 
+When the two conflict and the plan is silent, simplicity and
+completeness win over minimalism. A feature that is being built
+lands complete: every behavior its spec states, on every surface
+the spec names. A later slice in the plan, an end user, and an
+author on the platform (of a tile, a pack, or an action) each count
+as the real customer, whether or not anything in the repository
+exercises the feature yet.
+
 ### Minimalism (No Over-Build)
 
 Build the minimum that satisfies the slice's acceptance criteria;
@@ -76,6 +84,12 @@ layer already provides.
   consoles, docs affordances) have customers without tests --
   count them; and a test is only an oracle while it is faithful --
   a green suite over an unfaithful model licenses nothing.
+- Minimalism prunes machinery, never behavior. Omitting part of a
+  specified feature, rejecting input the feature should accept, or
+  leaving a case unsupported "until someone needs it" is not
+  minimalism; it is a decision, and the decision is the user's.
+  Blocking a case precisely is an interim only when it is tracked
+  with a named slot for its completion.
 - Banned by default, WHERE THE QUALIFYING PREMISE HOLDS -- check
   the premise before applying the ban, and check when it expires:
   redundant integrity duplicating an existing guarantee;
