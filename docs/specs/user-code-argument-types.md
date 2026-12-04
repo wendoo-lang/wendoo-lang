@@ -86,10 +86,18 @@ id), as a sensor whose output type does not resolve is rejected with
 
 ## Negation
 
-`!x` on a value whose type is a boolean, a number, or a string, whether or not the type
-admits `undefined`, compiles and has TypeScript's truthiness: it is `true` when the value
-is nothing, and otherwise what `!` gives for the present value. `!args.flag` and
-`!args.fast` compile, and so does `!n` with `n: number`.
+`!x` compiles on a value of every type, whether or not the type admits `undefined`, and
+has TypeScript's truthiness: it is `true` when the value is nothing, and otherwise what
+`!` gives for the present value. `!args.flag` and `!args.fast` compile, and so does `!n`
+with `n: number`.
+
+For a value whose type is a list, a map, a buffer, a struct or class instance, or a
+function, `!x` is `true` exactly when `x` is nothing, by the nothing test of
+`docs/specs/absent-values.md`, and `false` otherwise, as TypeScript gives for an object.
+It is a test for nothing, not the VM contract's truthiness: an empty list, an empty map,
+and an empty buffer are present values, and `!xs` is `false` for them, as in TypeScript.
+For an enum, `!e` is `true` when `e` is nothing and otherwise what `!` gives for the
+member's value, as in TypeScript: a member whose value is `0` or `""` gives `true`.
 
 | `x` | `!x` |
 | --- | --- |
@@ -97,12 +105,18 @@ is nothing, and otherwise what `!` gives for the present value. `!args.flag` and
 | `false`; `true` | `true`; `false` |
 | `0`; not-a-number; any other number | `true`; `true`; `false` |
 | `""`; any other string | `true`; `false` |
+| a present list, map, buffer, struct or class instance, or function, an empty one included | `false` |
+| an enum member whose value is `0` or `""`; any other member | `true`; `false` |
 
-The compiler lowers every such `!x` to one test of the value's truthiness as the VM
-contract defines it, so no host function is called with a value that is nothing.
-Truthiness is the VM contract's, and it counts not-a-number as falsy, as
+For a boolean, a number, or a string, the compiler lowers `!x` to one test of the value's
+truthiness as the VM contract defines it, so no host function is called with a value
+that is nothing. That truthiness counts not-a-number as falsy, as
 `docs/specs/absent-values.md` says, so `!x` is `true` for a not-a-number `x`, as in
-TypeScript.
+TypeScript. For a list, a map, a buffer, a struct or class instance, or a function, the
+compiler lowers `!x` to the nothing test. For an enum, it lowers `!e` to the nothing test
+followed, for a present member, by the truthiness of the member's value, which the
+enum's core conversion to its value gives; the enum's static type says whether that
+value is a number or a string.
 
 ## A hand-written annotation
 
@@ -142,7 +156,12 @@ declarations alone.
   diagnostic. They pin each row of the negation table for a boolean, a number, and a
   string, each both plain and possibly undefined, `!args.flag`, `!args.fast`, and `!n`
   with `n: number` among them, `!x` reading `true` for a not-a-number `x` arriving
-  through an argument, and `!!x` reading the truthiness of `x`.
+  through an argument, and `!!x` reading the truthiness of `x`. They pin each row for a
+  list, a map, a buffer, a struct, a class instance, and a function, each both plain and
+  possibly undefined, with `!x` reading `false` for an empty list, an empty map, and an
+  empty buffer and `true` for a struct whose type's existence hook reports it gone; and
+  for a number-valued and a string-valued enum, each both plain and possibly undefined,
+  with `!e` reading `true` for a member whose value is `0` or `""`.
 - **Name agreement.** One test declares an argument list holding every slot kind and pins
   that the derived type's property names are the compiler's slot names, in slot order.
 - **User docs.** The docs for TypeScript authors state that `args` is typed from the
@@ -160,8 +179,11 @@ argument builders, `repeated` among them taking a parameter or a bare value,
 `SensorConfig`, `ActuatorConfig`, `Sensor`, and `Actuator` -- and in the generated
 declaration files, regenerated with `npm run generate:ambient`; in the descriptor check
 for two slots with one property name and for a parameter whose type name the type map
-does not know; and in the user-code compiler's lowering of `!` on a boolean, number, or
-string, plain or possibly undefined. The `Shaper({...})` surface, deferred in
-`docs/specs/shapers.md`, declares `onSignal` under the same rule when it is built, and
-the annotation tests run for it then. The falsiness of not-a-number is VM behavior,
-specified and carried out under `docs/specs/absent-values.md`.
+does not know; and in the user-code compiler's lowering of `!` on a value of every type,
+plain or possibly undefined: a truthiness test for a boolean, number, or string, the
+nothing test for a list, map, buffer, struct or class instance, or function, and the
+nothing test then the member value's truthiness for an enum. The `Shaper({...})`
+surface, deferred in `docs/specs/shapers.md`, declares `onSignal` under the same rule
+when it is built, and the annotation tests run for it then. The falsiness of
+not-a-number is VM behavior, specified and carried out under
+`docs/specs/absent-values.md`.
