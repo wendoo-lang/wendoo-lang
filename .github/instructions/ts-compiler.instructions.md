@@ -32,6 +32,25 @@ and it never fails silently.
   situation, never the resolver's internal state. "Unknown type" is only
   correct when the type is genuinely unknown.
 
+### Stated Exception: Nothing Is Not `undefined`
+
+Nothing, the nil value, is not JavaScript's `undefined`. A value can be nothing
+at run time behind a static type that says it is present, such as a read of an
+action argument whose slot was left empty. Where nothing comes from, operators
+on present operands included, and what an operator or an implicit conversion
+makes of a value that is nothing are defined by `docs/specs/absent-values.md`
+and `docs/specs/user-code-conversions.md`. Where that differs from TypeScript
+-- `5 / 0` is nothing where TypeScript gives `Infinity`, arithmetic on nothing
+yields nothing where TypeScript yields not-a-number, and a template literal
+with a part that is nothing is nothing where TypeScript's text contains
+`undefined` -- the difference is a stated departure, not a silent failure.
+
+The exception is narrow: it covers only what those specs define about nothing,
+and it licenses no other departure. Where nothing arises or meets an operator
+or a conversion, a result that matches neither TypeScript nor those specs is a
+defect under the contract above. Each departure must be pinned by a test and
+named in the docs for TypeScript authors.
+
 ## Pin or Block
 
 Accidental success is a defect, not a feature. Any construct the compiler

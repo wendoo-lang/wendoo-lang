@@ -1,10 +1,10 @@
 ---
 title: shapers (signal and value shapers)
-status: Draft
+status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-08-13
-updated: 2026-12-01
+updated: 2026-12-03
 ---
 
 # Spec: shapers (signal and value shapers)
@@ -40,7 +40,7 @@ WHEN gesture tilt-left toggle             // each tilt-left toggles a held on/of
 WHEN logo pressed latch                   // a press goes true and the latch holds it
 WHEN gesture shake once                   // fire once per shake (a single-tick pulse)
 WHEN see carnivore invert                 // fires while NOT seeing a carnivore
-WHEN distance smoothed over 500ms < 20    // the comparison reads the smoothed value
+WHEN distance smoothed 500ms < 20         // the comparison reads the smoothed value
 WHEN distance < 20 sustained 1s           // the whole condition, held for a second
 DO set-brightness light-level mapped from 0 to 255 as 0 to 9   // an actuator argument, remapped
 ```
@@ -60,15 +60,28 @@ Category properties:
   operator is legal wherever its synchronous counterpart is.
 - **Binding.** A value-producing shaper binds postfix to the immediately preceding
   operand, tighter than any binary operator -- the same maximum-precedence postfix
-  binding accessors use. A bit-producing shaper binds to the complete WHEN expression.
+  binding accessors use, except after an argument value (see the next bullet). A
+  bit-producing shaper binds to the complete WHEN expression.
   Both of these are legal, and they parse differently:
-  `WHEN distance smoothed over 500ms < 20` applies `smoothed` to `distance` and compares
+  `WHEN distance smoothed 500ms < 20` applies `smoothed` to `distance` and compares
   the smoothed value; `WHEN distance < 20 sustained 1s` applies `sustained` to the whole
   comparison. The trailing chain is bit-only: once a bit-producing shaper appears,
   every following tile of the side must be a bit-producing shaper (or its arguments).
   One consequence is intentional: a bit-producing shaper cannot apply to one operand of
   a boolean expression (`sustained` on the left conjunct alone is not expressible); the
   composition path for per-conjunct shaping is a child rule.
+- **Binding after an argument value.** An argument value of a sensor or shaper call is
+  an arithmetic expression, and a shaper tile ends it (see Arguments). A value-producing
+  shaper that follows an argument value therefore closes that call, as a comparison
+  does, and binds to the call's result, never to the value or to an operand inside it;
+  an arithmetic operator after the value extends the value instead. Here a shaper
+  differs from an accessor, which binds to the last operand of the value. Therefore
+  `distance smoothed 1s changed by 5` applies `changed` to the smoothed distance,
+  not to `1s`. An actuator's argument values are ordinary expressions, in which a
+  shaper binds to the operand it follows:
+  `DO set-brightness light-level smoothed 2s` smooths `light-level`, the actuator's
+  anonymous argument, and the same holds for a parameter's value. An argument value is
+  shaped through a variable set in an earlier rule, or with parentheses.
 - **Transforms, does not originate.** A shaper operates on the signal or value it is
   given; with no preceding signal or operand it is invalid (it cannot be the sole WHEN
   element). This includes a child rule whose WHEN holds only a shaper: the empty-WHEN
@@ -77,11 +90,11 @@ Category properties:
   invalid. Tiles that produce a signal from nothing are signal sources -- sensors, not
   shapers (see Relationship to signal sources).
 - **Unary on its signal** (one signal or value in, one out) - and a shaper **may also
-  take its own arguments** (modifiers + parameters), distinct from the signal (see
-  Arguments).
+  take its own arguments** (modifiers, parameters, bare values), distinct from the
+  signal (see Arguments).
 - **Chainable (pipeline).** Bit-producing shapers compose left-to-right as the trailing
   chain; order is significant and there is no chain-length cap. Value-producing shapers
-  chain by postfix stacking (`distance smoothed over 1s changed by 5`), each consuming
+  chain by postfix stacking (`distance smoothed 1s changed by 5`), each consuming
   the previous output, type-checked pairwise. Each chain position is its own call site:
   two `toggle` shapers in one chain hold two independent bits, and two `count` call
   sites count independently.
@@ -198,23 +211,27 @@ their selection rule are untouched.
 Because the convention is bytecode-capable by construction, user-defined shapers are a
 future registration surface over the same convention (deferred; see Deferred).
 
-## Arguments (modifiers + parameters)
+## Arguments
 
-A shaper **takes arguments just like a sensor does**, declared with the same core
-call-spec grammar (`bag`/`choice`/`optional`/`mod`/`param`, slot-indexed via
-`mkCallDef`). A shaper legal in expression positions - every value-producing shaper -
-declares modifiers and parameters only, as `docs/specs/inline-action-arguments.md`
-requires of any call embedded in an expression, and its arguments parse by that spec's
-inline-call rules: tight parameter values, innermost-first binding, parentheses for a
-computed value. A trailing bit-producing shaper follows the expression rather than
-sitting inside it, so it may also take a bare value, as the timing shapers take their
-duration and `nth` its count. An optional parameter declares in its call spec what an
-empty slot means: either the `default` the shaper acts on, or that the value is
-`derived` as the shaper runs. Nothing substitutes a value into the call: an omitted slot
-reaches the body as nil, renders as `nil` in the observable trace, and is left out of
-the rehearsal summary's dispatch entry. A shaper's full runtime inputs are: the upstream
-signal or value, its own slot-indexed arg buffer, its per-call-site state, and `ctx`.
-Built-ins may take no arguments (`invert`, `count`) or some; the mechanism supports them
+A shaper **takes arguments just like a sensor does**, declared with the core call-spec
+grammar in full (`bag`/`choice`/`optional`/`mod`/`param`, bare values included,
+slot-indexed via `mkCallDef`). A value-producing shaper's arguments parse by the
+inline-call rules of `docs/specs/inline-action-arguments.md`: arithmetic argument values
+(a shaper after one applies to the call's result; see What a shaper is), innermost-first
+binding, parentheses to close a call. Among the built-ins, the timing shapers, `nth`,
+`smoothed`, and `ramp` take a bare value, and `mapped`, `threshold`, and `changed` take
+keyword parameters, each a parameter word followed by its value. A bare value is an
+arithmetic expression by the same rule; on a trailing bit-producing shaper it ends at
+the next shaper or the end of the side. Directly after a value-producing shaper whose
+optional bare value is not placed - `smoothed` or `ramp` with no duration - an infix
+operator takes the shaper's result, and an operand or a prefix operator starts the
+bare value. An optional parameter declares in its call spec what an empty slot means:
+either the `default` the shaper acts on, or that the value is `derived` as the shaper
+runs. Nothing substitutes a value into the call: an omitted slot reaches the body as
+nil, renders as `nil` in the observable trace, and is left out of the rehearsal
+summary's dispatch entry. A shaper's full runtime inputs are: the upstream signal or
+value, its own slot-indexed arg buffer, its per-call-site state, and `ctx`. Built-ins
+may take no arguments (`invert`, `count`) or some; the mechanism supports them
 uniformly.
 
 ## Built-in shapers
@@ -331,17 +348,17 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   WHEN distance mapped to 50 > 0.5 DO walk                   // 0 to 50 onto 0-1: walks past 25
   WHEN distance mapped to 50 from 10 > 0.5 DO walk           // 10 to 50 onto 0-1: walks past 30
   ```
-- **`smoothed [over <duration>]`** - exponential smoothing over elapsed think time with
+- **`smoothed [<duration>]`** - exponential smoothing over elapsed think time with
   time constant `<duration>`: each sample moves the output toward the input by the share
   of the time constant the elapsed time represents, so a step input settles over a few
   durations and a long gap between samples lands the output near the input rather than
   replaying the gap. The first sample after a reset starts the output exactly at its
-  input. `over` is in seconds, so a number with no unit is seconds, and defaults to
-  500 ms. Per-call-site state (the smoothed value and the last sample time).
+  input. The duration is in seconds, so a number with no unit is seconds, and defaults
+  to 500 ms. Per-call-site state (the smoothed value and the last sample time).
   ```
-  WHEN distance smoothed over 500ms < 20 DO walk   // a brief noisy dip barely moves the value
-  DO set-brightness light-level smoothed over 2s   // brightness eases toward the light level
-  WHEN distance smoothed < 20 DO walk              // the same as the first, over 500 ms
+  WHEN distance smoothed 500ms < 20 DO walk   // a brief noisy dip barely moves the value
+  DO set-brightness light-level smoothed 2s   // brightness eases toward the light level
+  WHEN distance smoothed < 20 DO walk         // the same as the first, over 500 ms
   ```
 - **`changed`** - produces Boolean: true on a sample whose input differs from the
   previous sample's input, false otherwise, including the first sample after a reset.
@@ -376,17 +393,17 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
 
 **Bit to value** - read the upstream bit, produce a number; the output is never absent:
 
-- **`ramp [over <duration>]`** - 0 while the input is false; from a rising sample, the
+- **`ramp [<duration>]`** - 0 while the input is false; from a rising sample, the
   fraction of `<duration>` elapsed since it, clamped to 1: a 0-to-1 climb over wall time,
   computed from the think time, that reads 1 once the time since the rising sample is at
   or past the duration. An input true on the first sample after a reset starts the
-  climb at that sample. `over` is in seconds, so a number with no unit is seconds, and
-  defaults to 1 second. Per-call-site state (the rising timestamp).
+  climb at that sample. The duration is in seconds, so a number with no unit is
+  seconds, and defaults to 1 second. Per-call-site state (the rising timestamp).
   ```
-  WHEN logo pressed ramp over 2s > 0.5 DO glow   // glows once held past 1s, until release
+  WHEN logo pressed ramp 2s > 0.5 DO glow   // glows once held past 1s, until release
   // climbs from 0 to 9 over two seconds of holding the logo; 0 on release
-  DO set-brightness logo pressed ramp over 2s mapped from 0 to 1 as 0 to 9
-  WHEN logo pressed ramp > 0.5 DO glow           // glows once held past half a second
+  DO set-brightness logo pressed ramp 2s mapped from 0 to 1 as 0 to 9
+  WHEN logo pressed ramp > 0.5 DO glow      // glows once held past half a second
   ```
 - **`count`** - the number of rising edges sampled since the last reset, starting at 0.
   The previous level is false after a reset, so an input already true on the first
@@ -423,7 +440,7 @@ The set is kept small by composition; these idioms are part of the design, not a
   edges are all `toggle` reads. `latch` directly after `once` is plain `latch` for every
   input: the first true sample `latch` would hold on is either the first sample after a
   reset or follows a false sample, and `once` fires on both.
-- **De-noised change**: `smoothed over <duration> changed by <amount>` reports
+- **De-noised change**: `smoothed <duration> changed by <amount>` reports
   meaningful movement in a noisy reading: `smoothed` tames jitter and the deadband turns
   drift into one firing per `<amount>` of accumulated change. Over a continuous signal,
   `changed by` is the form to reach for - bare `changed` compares exactly and a
@@ -482,7 +499,7 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
 
 **Value chains.**
 
-- `WHEN distance smoothed over 500ms < 20 sustained 1s` fires once the smoothed distance
+- `WHEN distance smoothed 500ms < 20 sustained 1s` fires once the smoothed distance
   has stayed under 20 for a second: `smoothed` rides out noise in the reading,
   `sustained` rides out a brief dip of the smoothed value.
 - `WHEN distance changed by 10 linger 2s` acts from each 10 of movement until two
@@ -490,7 +507,17 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
 - `WHEN light-level >= 60` flickers on and off while a noisy reading hovers near 60;
   `WHEN light-level threshold above 60 below 40` goes true at 60 and holds until the
   reading falls to 40, so hovering does not flicker it.
-- `DO set-brightness logo pressed ramp over 2s mapped from 0 to 1 as 0 to 9` in a rule
+- `WHEN distance mapped to light-level smoothed 1s > 0.5` smooths the mapped
+  distance, not `light-level`: both readings type-check, and a shaper after a parameter
+  value applies to the call's result (see What a shaper is). By the same rule, in
+  `WHEN distance threshold above light-level smoothed 1s` the `smoothed` applies to
+  `threshold`'s Boolean output and is rejected as a type mismatch; it does not smooth
+  `light-level`.
+- `DO set-brightness logo pressed ramp 2s * 9` climbs from 0 to 1 over 18 seconds:
+  `* 9` extends the bare duration, so it lengthens the duration and does not scale the
+  ramp. Scaling is written with the other operand first,
+  `DO set-brightness 9 * logo pressed ramp 2s`, or with `mapped`.
+- `DO set-brightness logo pressed ramp 2s mapped from 0 to 1 as 0 to 9` in a rule
   with no WHEN climbs each time the logo is held. Under `WHEN see food` the same
   argument samples only on the thinks food is in view (see Evaluation cadence): a
   release and re-press made while no food is in view never reach `ramp`, so the climb
@@ -606,12 +633,9 @@ position in that rule:
 
 ## Enforcement
 
-The category rules are compile-time and registration-time validations, and the picker
-agrees with the compiler:
+The category rules are compile-time validations, and the picker agrees with the
+compiler:
 
-- **Registration rejects anonymous leaves on value-producing shapers**: a value-producing
-  shaper whose call spec contains an anonymous argument leaf is a registration error with
-  a precise message.
 - The compiler rejects, with error-severity diagnostics: a bit-producing shaper anywhere
   but the trailing WHEN chain (the DO side, mid-expression, and the no-preceding-signal
   cases - the sole-WHEN-element and empty-WHEN-child cases); a value-producing shaper
@@ -619,9 +643,9 @@ agrees with the compiler:
   operand type does not match its declared input type, on either side; a
   required-WHEN-result consumer whose result availability the shaper removes (`invert`).
 - The picker offers a shaper tile only where the compiler accepts it - a bit-producing
-  shaper after a complete WHEN signal, a value-producing shaper postfix of an operand of
-  its input type - and the suggestion-compiler consistency oracle covers the category in
-  both directions on both sides.
+  shaper after a complete WHEN signal, a value-producing shaper where the operand it
+  binds to (see What a shaper is) is of its input type - and the suggestion-compiler
+  consistency oracle covers the category in both directions on both sides.
 - **Degraded documents:** degradation is fail-safe for this category only. A rule
   containing an unresolvable (missing-placeholder) or unparseable shaper tile anywhere
   in the rule - WHEN side or DO side - is rejected with an error-severity diagnostic --
@@ -648,16 +672,15 @@ wordings. Wording quality beyond those forms is not a goal of this spec.
   candidate chip shows. Its sentence word is its `language.form`, authored separately
   and defaulting to the label, as for any tile. A form may contain spaces ("just once"
   is one segment) but a shaper never owns two segments. Parameter tiles follow the
-  same split: the label is the parameter's name (`over`, `by`, `above`, `below`,
-  `from`, `to`, `as`), and a form is authored only where the sentence word differs.
+  same split: the label is the parameter's name (`by`, `above`, `below`, `from`, `to`,
+  `as`), and a form is authored only where the sentence word differs.
 - A shaper's arguments are their own tiles and their own words, following the shaper's
-  word in tile order. A trailing bit-producing shaper's bare value - a duration, or
-  `nth`'s count - therefore follows its form directly: the form **ends where the value
-  begins**, and the value literal is the next word ("held for" + "1s" reads "held for
-  1s"). A value-producing shaper's form is its own word, and each parameter is a
+  word in tile order. On any shaper, a bare value - a duration, or `nth`'s count -
+  therefore follows its form directly: the form **ends where the value begins**, and
+  the value literal is the next word ("held for" + "1s" reads "held for 1s";
+  "smoothed over" + "500ms" reads "smoothed over 500ms"). A keyword parameter is a
   parameter word followed by its value, each its own tile and its own word, as sensors'
-  parameters are ("smoothed" + "over" + "500ms"; "mapped" + "from" + "0" + "to" + "255"
-  + "as" + "0" + "to" + "9").
+  parameters are ("mapped" + "from" + "0" + "to" + "255" + "as" + "0" + "to" + "9").
   Wordings that would place an argument inside a form are not expressible and are not
   used.
 - Word order always equals tile order within the side; the caret and change-highlight
@@ -708,10 +731,10 @@ wordings. Wording quality beyond those forms is not a goal of this spec.
   | `linger` | "kept for" (+ duration word) |
   | `cooldown` | "at most every" (+ duration word) |
   | `mapped` | "mapped" (+ "to" and any of "from", "as", "to" given, each + its value word) |
-  | `smoothed` | "smoothed" (+ parameter word "over" + duration word) |
+  | `smoothed` | "smoothed over" (+ duration word) |
   | `changed` | "changed" (+ optional "by" and amount words) |
   | `threshold` | "rising" (+ optional "above" + bound word, optional "until below" + bound word) |
-  | `ramp` | "ramping" (+ parameter word "over" + duration word) |
+  | `ramp` | "ramping over" (+ duration word) |
   | `count` | "counted" |
 
   `threshold`'s `below` parameter is the one parameter whose sentence form differs from
@@ -719,11 +742,12 @@ wordings. Wording quality beyond those forms is not a goal of this spec.
   in its entry reads "When light-level rising above 60 until below 40, glow."
 
 - Forms carry no leading articles.
-- A bit-producing shaper whose optional bare value is left out reads with its bare
-  completion (`language.bare`, e.g. "held for a moment", or "every other time" for
-  `nth`), the same mechanism argument-taking sensors use; the rule is complete, not
-  unfinished. A value-producing shaper's omitted optional parameter contributes no word
-  ("When distance smoothed is less than 20, walk."). A required parameter not yet placed
+- A shaper whose optional bare value is left out reads with its bare completion
+  (`language.bare`, e.g. "held for a moment", "every other time" for `nth`, "smoothed"
+  for `smoothed`, "ramping" for `ramp`), the same mechanism argument-taking sensors
+  use; the rule is complete, not unfinished: "When distance smoothed is less than 20,
+  walk." A value-producing shaper's omitted optional keyword parameter contributes no
+  word ("When light-level rising, glow."). A required parameter not yet placed
   (`mapped`'s input `to`) leaves the rule incomplete, and the shaper reads with its bare
   completion until it is placed.
 
@@ -731,8 +755,9 @@ wordings. Wording quality beyond those forms is not a goal of this spec.
 
 - The candidate strip is oracle-driven, so shapers are offered exactly where the
   compiler accepts them: a bit-producing shaper after a complete signal on the WHEN
-  side, and a value-producing shaper postfix of any complete operand of its input type,
-  on either side -- at append, insert, and replace positions, including mid-chain.
+  side, and a value-producing shaper wherever the operand it binds to is complete and of
+  its input type, on either side -- at append, insert, and replace positions, including
+  mid-chain.
   Shapers group under their own "Shapers" heading, ordered after Sensors.
 - A shaper is typed by its name: the composer matches typed text against the label its
   chip shows, as for every tile, never against the form. It commits like any word
@@ -787,9 +812,10 @@ diagnostics**, never from per-shaper prose maintained by hand on the service sid
   not a degradation.
 - **Grammar reaches the assistant from registration.** The position rules the compiler
   enforces -- the read and produce domains, the input and output types, postfix or
-  trailing placement, chainable with significant order, own modifiers and parameters,
-  with each parameter's declared `default` or `derived`, `unit`, and `range` -- travel to
-  the assistant through the same registration data that drives the picker.
+  trailing placement, chainable with significant order, own modifiers, parameters, and
+  bare values, with each parameter's declared `default` or `derived`, `unit`, and
+  `range` -- travel to the assistant through the same registration data that drives
+  the picker.
   What the picker knows, the served catalog states; no shaper ships whose placement
   rules exist only as compiler behavior the assistant must discover by refusal.
 - **Validation parity extends to the assistant's tools.** Enforcement's "the picker
@@ -863,7 +889,7 @@ Core language, target-agnostic, and a shared-surface feature for **both product 
 editor tile category + the built-in intrinsics on each platform's runtime. Independent of
 the device-surface work; sensors ship with their natural signal and shapers layer on.
 Inline action arguments (`docs/specs/inline-action-arguments.md`) is a prerequisite:
-value shapers' modifiers and parameters parse by that grammar, so it lands first.
+value shapers' arguments parse by that grammar, so it lands first.
 
 State size on the micro:bit runtime: every core shaper holds at most a scalar or two per
 call site (`smoothed` a value and a timestamp, `count` a number and a level, `nth` a
@@ -898,7 +924,7 @@ export default Shaper({
   icon: "wave-square",
   docs: "Passes the signal only after it has held steady for the window.",
   args: [param("window", { type: NumberType })],
-  onSignal(ctx: Context, signal: boolean, args: { window?: number }): boolean {
+  onSignal(ctx: Context, signal: boolean, args): boolean {
     if (signal !== lastSignal) {
       lastSignal = signal;
       changedAt = ctx.time;
@@ -953,8 +979,10 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
   upstream *value*: WHEN-result pass-through is runtime machinery (see The WHEN result
   of a shaped rule), so a shaper body cannot violate the result-delivery rules. A
   value-reading body is never invoked on an absent input (see Absent values), so its
-  value parameter is never nil. A value-reading or value-producing shaper declares its
-  `args` with `param` and `mod` only, never as anonymous arguments (see Arguments).
+  value parameter is never nil. `args` is typed from the shaper's declared arguments, as
+  `docs/specs/user-code-argument-types.md` says: every slot is possibly undefined, so the
+  author writes no annotation and supplies a default with `??`, as `args.window ?? 0`
+  does.
 - **Synchronous or asynchronous.** A shaper is asynchronous exactly when `onSignal` is
   declared `async` -- the declaration `async onExecute` makes for a sensor or actuator;
   no other config member declares it. A synchronous `onSignal` returns its output
