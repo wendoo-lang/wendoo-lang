@@ -48,7 +48,7 @@ class ExprMapperVisitor implements ExprVisitor<void> {
   }
   visitParameter(expr: ParameterExpr): void {
     this.nodes.set(expr.nodeId, expr);
-    acceptExprVisitor(expr.value, this);
+    if (expr.value !== undefined) acceptExprVisitor(expr.value, this);
   }
   visitModifier(expr: ModifierExpr): void {
     this.nodes.set(expr.nodeId, expr);

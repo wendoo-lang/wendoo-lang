@@ -319,7 +319,7 @@ test("Test 8: Complete actuator (all slots filled) -> nothing", () => {
     for (let i = 0; i < callDef.argSlots.size(); i++) {
       const slot = callDef.argSlots.get(i);
       if (!isDeclaredArgSlot(slot)) continue;
-      const fakeSlot: SlotExpr = { slotId: slot.slotId, expr: { nodeId: 100 + i, kind: "empty" } };
+      const fakeSlot: SlotExpr = { slotId: slot.slotId, expr: { nodeId: 100 + i, kind: "empty" }, at: 0 };
       if (slot.argSpec.anonymous) {
         filledAnons.push(fakeSlot);
       } else {
@@ -361,7 +361,7 @@ test("Test 9: Actuator with parameter needing value (errorExpr) -> value tiles",
       value: { nodeId: 11, kind: "errorExpr", message: "Expected expression" },
       span: { from: 0, to: 0 },
     };
-    const paramSlot: SlotExpr = { slotId: 999, expr: paramExpr };
+    const paramSlot: SlotExpr = { slotId: 999, expr: paramExpr, at: 0 };
 
     const expr: ActuatorExpr = {
       nodeId: 0,
@@ -430,10 +430,7 @@ test("Test 10: Integration -- parse [actuator, priority] -> suggest value tiles"
     const paramSlotExpr = expr.parameters.get(0).expr;
     assert.equal(paramSlotExpr.kind, "parameter", "Parameter slot should contain a ParameterExpr");
     if (paramSlotExpr.kind === "parameter") {
-      assert.ok(
-        paramSlotExpr.value.kind === "errorExpr" || paramSlotExpr.value.kind === "empty",
-        "Parameter value should be errorExpr or empty"
-      );
+      assert.equal(paramSlotExpr.value, undefined, "A parameter word with no value after it is lone");
     }
 
     const ctx: InsertionContext = { ruleSide: RuleSide.Do, expr };
@@ -644,7 +641,7 @@ describe("Replace operand/operator in binary expression", () => {
       value: valueLit,
       span: { from: 1, to: 3 },
     };
-    const paramSlot: SlotExpr = { slotId: 0, expr: paramExpr };
+    const paramSlot: SlotExpr = { slotId: 0, expr: paramExpr, at: 1 };
     const actuatorExpr: ActuatorExpr = {
       nodeId: 1,
       kind: "actuator",
@@ -682,7 +679,7 @@ describe("Replace operand/operator in binary expression", () => {
         value: { nodeId: 3, kind: "empty" },
         span: { from: 1, to: 2 },
       };
-      const paramSlot: SlotExpr = { slotId: 0, expr: paramExpr };
+      const paramSlot: SlotExpr = { slotId: 0, expr: paramExpr, at: 1 };
       const actuatorExpr: ActuatorExpr = {
         nodeId: 1,
         kind: "actuator",
@@ -718,7 +715,7 @@ describe("Replace operand/operator in binary expression", () => {
         value: { nodeId: 3, kind: "errorExpr", message: "Expected expression" },
         span: { from: 1, to: 2 },
       };
-      const paramSlot: SlotExpr = { slotId: 0, expr: paramExpr };
+      const paramSlot: SlotExpr = { slotId: 0, expr: paramExpr, at: 1 };
       const actuatorExpr: ActuatorExpr = {
         nodeId: 1,
         kind: "actuator",
@@ -912,7 +909,7 @@ describe("Parameter value expression chains", () => {
       const paramExpr = expr.parameters.get(0).expr;
       assert.equal(paramExpr.kind, "parameter");
       if (paramExpr.kind === "parameter") {
-        assert.equal(paramExpr.value.kind, "unaryOp");
+        assert.equal(paramExpr.value?.kind, "unaryOp");
       }
 
       const ctx: InsertionContext = { ruleSide: RuleSide.Do, expr };
@@ -974,6 +971,7 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
     for (const m of mods) {
       modSlots.push({
         slotId: m.slotId,
+        at: 0,
         expr: { nodeId: 100 + m.slotId, kind: "modifier", tileDef: m.tileDef, span: { from: 0, to: 0 } },
       });
     }
@@ -981,6 +979,7 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
     for (const p of params) {
       paramSlots.push({
         slotId: p.slotId,
+        at: 0,
         expr: {
           nodeId: 200 + p.slotId,
           kind: "parameter",
@@ -1077,10 +1076,12 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
     const modSlots = List.empty<SlotExpr>();
     modSlots.push({
       slotId: slotFast,
+      at: 0,
       expr: { nodeId: 101, kind: "modifier", tileDef: modFastDef, span: { from: 0, to: 1 } },
     });
     modSlots.push({
       slotId: slotFast,
+      at: 1,
       expr: { nodeId: 102, kind: "modifier", tileDef: modFastDef, span: { from: 1, to: 2 } },
     });
 
@@ -1185,6 +1186,7 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
       const anonSlots = List.empty<SlotExpr>();
       anonSlots.push({
         slotId: anonSlotId,
+        at: 0,
         expr: { nodeId: 50, kind: "literal", tileDef: litDef, span: { from: 0, to: 1 } },
       });
 
@@ -1216,11 +1218,13 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
       const anonSlots = List.empty<SlotExpr>();
       anonSlots.push({
         slotId: anonSlotId,
+        at: 0,
         expr: { nodeId: 50, kind: "literal", tileDef: litDef, span: { from: 0, to: 1 } },
       });
       const modSlots = List.empty<SlotExpr>();
       modSlots.push({
         slotId: modXSlotId,
+        at: 1,
         expr: { nodeId: 60, kind: "modifier", tileDef: modXDef, span: { from: 1, to: 2 } },
       });
 
@@ -1272,6 +1276,7 @@ describe("Non-inline sensor operator suggestions", () => {
     const modSlots = List.empty<SlotExpr>();
     modSlots.push({
       slotId: modPSlotId,
+      at: 0,
       expr: { nodeId: 70, kind: "modifier", tileDef: modPDef, span: { from: 0, to: 1 } },
     });
 
@@ -1355,18 +1360,22 @@ describe("Non-inline sensor operator suggestions", () => {
     const mods = List.empty<SlotExpr>();
     mods.push({
       slotId: modRSlotId,
+      at: 1,
       expr: { nodeId: 80, kind: "modifier", tileDef: modRDef, span: { from: 1, to: 2 } },
     });
     mods.push({
       slotId: modNrSlotId,
+      at: 2,
       expr: { nodeId: 81, kind: "modifier", tileDef: modNrDef, span: { from: 2, to: 3 } },
     });
     mods.push({
       slotId: modNrSlotId,
+      at: 3,
       expr: { nodeId: 82, kind: "modifier", tileDef: modNrDef, span: { from: 3, to: 4 } },
     });
     mods.push({
       slotId: modNrSlotId,
+      at: 4,
       expr: { nodeId: 83, kind: "modifier", tileDef: modNrDef, span: { from: 4, to: 5 } },
     });
 
@@ -3788,10 +3797,12 @@ describe("Replace repeated modifier and anonymous slot value", () => {
     const modSlots74 = List.empty<SlotExpr>();
     modSlots74.push({
       slotId: slotFast,
+      at: 1,
       expr: { nodeId: 101, kind: "modifier", tileDef: modFastDef, span: { from: 1, to: 2 } },
     });
     modSlots74.push({
       slotId: slotFast,
+      at: 2,
       expr: { nodeId: 102, kind: "modifier", tileDef: modFastDef, span: { from: 2, to: 3 } },
     });
     const expr74: ActuatorExpr = {
@@ -3847,6 +3858,7 @@ describe("Replace repeated modifier and anonymous slot value", () => {
     const anonSlots75 = List.empty<SlotExpr>();
     anonSlots75.push({
       slotId: anonSlotId,
+      at: 1,
       expr: { nodeId: 50, kind: "literal", tileDef: litDef, span: { from: 1, to: 2 } },
     });
 
@@ -3900,6 +3912,7 @@ describe("Replace repeated modifier and anonymous slot value", () => {
     const anonSlots = List.empty<SlotExpr>();
     anonSlots.push({
       slotId: anonNumberSlot.slotId,
+      at: 1,
       expr: {
         nodeId: 50,
         kind: "literal",
@@ -4023,6 +4036,7 @@ describe("See-like sensor optional+choice+repeated modifiers", () => {
     const mods = List.empty<SlotExpr>();
     mods.push({
       slotId: carnSlotId,
+      at: 1,
       expr: { nodeId: 10, kind: "modifier", tileDef: modCarnDef, span: { from: 1, to: 2 } },
     });
 

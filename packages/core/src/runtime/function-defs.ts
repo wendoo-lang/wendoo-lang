@@ -257,7 +257,8 @@ export interface BrainActionDeclaredArgSlot {
 
 /**
  * The presence slot of a parameter that declares `optionalValue`, paired with
- * that parameter's value slot. No tile fills it.
+ * that parameter's value slot. No tile fills it: it holds `true` when the
+ * parameter's word is placed, with or without a value, and nil when it is not.
  */
 export interface BrainActionPresenceArgSlot {
   readonly kind: "presence";
@@ -362,14 +363,26 @@ export function getSlotId(callDef: BrainActionCallDef, tileIdOrSpec: string | Br
  * `optionalValue` and so has no presence slot.
  */
 export function getPresenceSlotId(callDef: BrainActionCallDef, tileIdOrSpec: string | BrainActionCallArgSpec): number {
-  const valueSlotId = getSlotId(callDef, tileIdOrSpec);
-  const idx = callDef.argSlots.findIndex((s) => !isDeclaredArgSlot(s) && s.presenceOf === valueSlotId);
-  if (idx === -1) {
+  const idx = findPresenceSlotId(callDef.argSlots, getSlotId(callDef, tileIdOrSpec));
+  if (idx === undefined) {
     throw new Error(
       `No presence slot found for tileId: ${argTileId(tileIdOrSpec)}; its parameter does not declare optionalValue`
     );
   }
   return idx;
+}
+
+/**
+ * Looks up the slotId of the presence slot in `argSlots` paired with the value
+ * slot `valueSlotId`. Undefined when that slot's parameter does not declare
+ * `optionalValue` and so has no presence slot.
+ */
+export function findPresenceSlotId(
+  argSlots: ReadonlyList<BrainActionArgSlot>,
+  valueSlotId: number
+): number | undefined {
+  const idx = argSlots.findIndex((s) => !isDeclaredArgSlot(s) && s.presenceOf === valueSlotId);
+  return idx === -1 ? undefined : idx;
 }
 
 /** The tileId a slot lookup's `tileIdOrSpec` names. */

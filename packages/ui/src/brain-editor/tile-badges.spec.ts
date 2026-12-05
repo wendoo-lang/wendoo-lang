@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { List } from "@wendoo/core";
 import type { IBrainActionTileDef, IBrainTileDef, ParseDiag, ParseResult } from "@wendoo/core/brain";
-import { ParseDiagCode } from "@wendoo/core/brain/compiler";
+import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { ParseDiagCode, parseBrainTiles } from "@wendoo/core/brain/compiler";
 import { BrainTileActuatorDef, BrainTileParameterDef } from "@wendoo/core/brain/tiles";
-import { bag, CoreTypeIds, mkCallDef } from "@wendoo/core/runtime";
-import { applyBrokenTileBadges, BROKEN_TILE_BADGE_MESSAGE, computeTriggerBadge, type TileBadge } from "./tile-badges";
+import { bag, CoreTypeIds, mkCallDef, optional, param } from "@wendoo/core/runtime";
+import {
+  applyBrokenTileBadges,
+  BROKEN_TILE_BADGE_MESSAGE,
+  buildNodeMap,
+  computeTileBadges,
+  computeTriggerBadge,
+  type TileBadge,
+} from "./tile-badges";
 
 /** An action (actuator) tile keyed by `id`; carries an `action` descriptor. */
 function actionTile(id: string): BrainTileActuatorDef {
@@ -109,5 +117,58 @@ describe("computeTriggerBadge", () => {
 
     assert.ok(badge);
     assert.equal(badge.type, "error");
+  });
+});
+
+describe("a lone parameter word", () => {
+  const services = __test__createBrainServices();
+  const speed = new BrainTileParameterDef("badges-lone.speed", CoreTypeIds.Number);
+  const amount = new BrainTileParameterDef("badges-lone.amount", CoreTypeIds.Number);
+  const callDef = mkCallDef(
+    bag(optional(param("badges-lone.speed", { optionalValue: true })), optional(param("badges-lone.amount")))
+  );
+  const actuator = new BrainTileActuatorDef("badges-lone.act", {
+    key: "badges-lone.act",
+    kind: "actuator",
+    callDef,
+    isAsync: false,
+  });
+
+  /** The parse result of the side `tiles`, the node map built from it, and the badges computed from both. */
+  function badgesOf(tiles: IBrainTileDef[]) {
+    const parseResult = parseBrainTiles(List.from(tiles), services.app.localizer);
+    const nodeMap = buildNodeMap(parseResult);
+    return { parseResult, nodeMap, badges: computeTileBadges(parseResult, [], nodeMap) };
+  }
+
+  /** The expression of the first parameter entry the side's first call holds. */
+  function wordNode(parseResult: ParseResult) {
+    const call = parseResult.exprs.get(0);
+    if (call.kind !== "actuator") assert.fail(`expected an actuator call, got ${call.kind}`);
+    return call.parameters.get(0).expr;
+  }
+
+  test("the node map holds the word's parameter node", () => {
+    const { parseResult, nodeMap } = badgesOf([actuator, speed]);
+    const node = wordNode(parseResult);
+    assert.equal(nodeMap.get(node.nodeId), node);
+  });
+
+  test("a word whose parameter declares optionalValue carries no badge", () => {
+    const { badges } = badgesOf([actuator, speed]);
+    assert.equal(badges.size, 0);
+  });
+
+  test("a word whose parameter requires a value carries a warning badge, on the word alone", () => {
+    const { badges } = badgesOf([actuator, amount]);
+    assert.deepEqual([...badges.keys()], [1]);
+    assert.equal(badges.get(1)?.type, "warning");
+  });
+
+  test("a lone word in an expression stranded after the side's first marks its call's tiles as errors", () => {
+    const { badges } = badgesOf([actuator, actuator, speed]);
+    assert.deepEqual([...badges.keys()].sort(), [1, 2]);
+    assert.equal(badges.get(1)?.type, "error");
+    assert.equal(badges.get(2)?.type, "error");
   });
 });

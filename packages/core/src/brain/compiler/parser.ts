@@ -466,7 +466,8 @@ class BrainParser {
   /**
    * Try to parse a spec with backtracking support.
    * If parsing succeeds, commits the results to the provided lists.
-   * If parsing fails, restores the parser position.
+   * If parsing fails, restores the parser position and drops the diagnostics
+   * the attempt reported.
    *
    * Backtracking is needed for choice specs where we need to try alternatives.
    * Example: choice([modifier: "quickly", parameter: "speed"]) requires trying
@@ -490,6 +491,7 @@ class BrainParser {
     outerCtx?: ActionCallContext
   ): boolean {
     const savePos = this.i;
+    const saveDiagCount = this.diags.size();
     const tempCtx: ActionCallContext = {
       anons: List.empty<SlotExpr>(),
       parameters: List.empty<SlotExpr>(),
@@ -510,26 +512,32 @@ class BrainParser {
         return true;
       } else {
         // Spec matched but didn't consume tokens (e.g., optional that didn't match)
-        // Restore position and return false for bag matching purposes
-        this.i = savePos;
+        // Roll back and return false for bag matching purposes.
+        this.rollback(savePos, saveDiagCount);
         return false;
       }
     }
 
-    // Failed - restore position
-    this.i = savePos;
+    this.rollback(savePos, saveDiagCount);
     return false;
   }
 
+  /** Restore the parser position to `pos` and drop every diagnostic after the first `diagCount`. */
+  private rollback(pos: number, diagCount: number): void {
+    this.i = pos;
+    while (this.diags.size() > diagCount) {
+      this.diags.pop();
+    }
+  }
+
   /**
-   * Parse a single argument (modifier or parameter).
-   *
-   * Handles three cases:
-   * 1. Anonymous expression (spec.anonymous === true) - any value expression
-   * 2. Specific modifier tile - exact tileId match required, no value
-   * 3. Specific parameter tile - exact tileId match required, followed by value expression
-   *
-   * Returns false if the argument doesn't match, allowing optional/choice specs to handle it.
+   * Parse a single argument: an anonymous expression (spec.anonymous), a
+   * modifier tile (exact tileId match, no value), or a parameter tile (exact
+   * tileId match). A parameter's value is the expression after it when the next
+   * tile begins an operand; otherwise the word is lone, with no value and the next
+   * tile unconsumed, and reports `ExpectedExpressionInSubExpr` at the word unless
+   * its parameter declares `optionalValue`. Every recorded argument carries `at`,
+   * the index of its first tile. Returns false if the argument does not match.
    */
   private parseArgSpec(spec: BrainActionCallSpec & { type: "arg" }, opts: ParseOpts, ctx: ActionCallContext): boolean {
     const nextTok = this.peek();
@@ -547,6 +555,7 @@ class BrainParser {
         // Not an expression, this arg is not matched
         return spec.required === false;
       }
+      const anonPos = this.i;
       const anonExpr = this.parseExpression({
         stop: (tok) => this.isPrimaryStart(tok) || opts.stop(tok),
         minOperatorPrecedence: 0,
@@ -556,7 +565,7 @@ class BrainParser {
         return false;
       }
       const slotId = ctx.argSpecToSlotId.get(spec)!;
-      ctx.anons.push({ slotId, expr: anonExpr });
+      ctx.anons.push({ slotId, expr: anonExpr, at: anonPos });
       return true;
     }
 
@@ -569,6 +578,7 @@ class BrainParser {
         const slotId = ctx.argSpecToSlotId.get(spec)!;
         ctx.modifiers.push({
           slotId,
+          at: modPos,
           expr: {
             nodeId: this.nextNodeId(),
             kind: "modifier",
@@ -583,19 +593,30 @@ class BrainParser {
       if (paramTok.tileId === spec.tileId) {
         const paramPos = this.i;
         this.consume();
-        const paramExpr = this.parseExpression({
-          stop: (tok) => this.isPrimaryStart(tok) || opts.stop(tok),
-          minOperatorPrecedence: 0,
-          primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
-        });
+        const value = beginsOperand(this.peek())
+          ? this.parseExpression({
+              stop: (tok) => this.isPrimaryStart(tok) || opts.stop(tok),
+              minOperatorPrecedence: 0,
+              primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
+            })
+          : undefined;
+        if (value === undefined && spec.optionalValue !== true) {
+          this.diags.push({
+            code: ParseDiagCode.ExpectedExpressionInSubExpr,
+            message: `Expected a value after the parameter`,
+            span: { from: paramPos, to: this.i },
+            params: { tileId: paramTok.tileId },
+          });
+        }
         const slotId = ctx.argSpecToSlotId.get(spec)!;
         ctx.parameters.push({
           slotId,
+          at: paramPos,
           expr: {
             nodeId: this.nextNodeId(),
             kind: "parameter",
             tileDef: paramTok,
-            value: paramExpr,
+            value,
             span: { from: paramPos, to: this.i },
           },
         });
@@ -1228,6 +1249,31 @@ class BrainParser {
 
 //--------------------------------------------------
 // Helpers
+
+/**
+ * Whether `tok` begins an operand: a literal (nil, boolean and enum literals
+ * included), a page tile, a variable, an output, an inline sensor, an opening
+ * parenthesis, or a prefix operator. False for every other tile, and for
+ * `undefined`, the end of the side.
+ */
+function beginsOperand(tok: IBrainTileDef | undefined): boolean {
+  if (tok === undefined) return false;
+  switch (tok.kind) {
+    case "literal":
+    case "page":
+    case "variable":
+    case "output":
+      return true;
+    case "sensor":
+      return isInlineTileDef(tok);
+    case "controlFlow":
+      return (tok as BrainTileControlFlowDef).cfId === CoreControlFlowId.OpenParen;
+    case "operator":
+      return (tok as BrainTileOperatorDef).op.parse.fixity === "prefix";
+    default:
+      return false;
+  }
+}
 
 /**
  * Checks whether a call spec node contains a `repeat` spec anywhere in its tree.

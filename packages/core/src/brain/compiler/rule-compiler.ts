@@ -21,12 +21,13 @@ import {
   CoreFuncId,
   CoreOpId,
   CoreTypeIds,
+  findPresenceSlotId,
   isBytecodeConversion,
   isDeclaredArgSlot,
   NativeType,
   NO_VARIABLE_INIT,
 } from "../../runtime";
-import { NIL_VALUE, type Value } from "../../runtime/value";
+import { NIL_VALUE, TRUE_VALUE, type Value } from "../../runtime/value";
 import type { IBrainTileDef, ITileCatalog } from "../interfaces";
 import { RuleSide } from "../interfaces";
 import type { IBytecodeEmitter } from "../interfaces/emitter";
@@ -776,10 +777,14 @@ export class ExprCompiler implements ExprVisitor<void> {
   // Parameters
   // ==========================================
 
+  /**
+   * Lowers a parameter's value onto the stack. A lone word has no value and
+   * emits nothing.
+   *
+   * Stack effect: `[] -> [value]`, or `[] -> []` for a lone word.
+   */
   visitParameter(expr: ParameterExpr): void {
-    // Parameters wrap a value expression
-    // The value should be emitted to the stack
-    acceptExprVisitor(expr.value, this);
+    if (expr.value !== undefined) acceptExprVisitor(expr.value, this);
   }
 
   // ==========================================
@@ -1048,7 +1053,10 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Emit action arguments as a fixed-width positional arg buffer.
+   * Emit action arguments as a fixed-width positional arg buffer. A parameter
+   * with a value fills its value slot with it, and a lone word leaves that slot
+   * nil; either sets the parameter's presence slot, when it has one, to `true`.
+   * Every slot nothing fills holds nil.
    *
    * Stack effect: [] -> [slot0, slot1, ..., slotN]
    */
@@ -1069,11 +1077,24 @@ export class ExprCompiler implements ExprVisitor<void> {
       this.emitter.stackSetRel(argc - 1 - slotId);
     };
 
-    // Emit anonymous arguments, each gating the call, then named parameters.
-    // Both accept repeated slots, whose same-slot values are gathered into one
-    // `List<T>`.
+    // Emit anonymous arguments, each gating the call, then the named
+    // parameters that have a value. Both accept repeated slots, whose
+    // same-slot values are gathered into one `List<T>`.
     this.emitSlotExprs(anons, argSlots, emitSlotEntry, gate);
-    this.emitSlotExprs(parameters, argSlots, emitSlotEntry, undefined);
+    this.emitSlotExprs(
+      parameters.filter((entry) => entry.expr.kind !== "parameter" || entry.expr.value !== undefined),
+      argSlots,
+      emitSlotEntry,
+      undefined
+    );
+    for (let i = 0; i < parameters.size(); i++) {
+      const presenceSlotId = findPresenceSlotId(argSlots, parameters.get(i).slotId);
+      if (presenceSlotId !== undefined) {
+        emitSlotEntry(presenceSlotId, () => {
+          this.pushValueConstant(TRUE_VALUE);
+        });
+      }
+    }
 
     // Emit modifiers -- count occurrences per slotId so repeated modifiers
     // produce a numeric count value instead of a boolean flag.

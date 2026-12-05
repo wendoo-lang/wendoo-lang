@@ -60,7 +60,7 @@ class ExpectedTypeVisitor implements ExprVisitor<void> {
   visitParameter(expr: ParameterExpr): void {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);
     typeInfo.expected = expr.tileDef.dataType;
-    acceptExprVisitor(expr.value, this);
+    if (expr.value !== undefined) acceptExprVisitor(expr.value, this);
   }
   visitModifier(expr: ModifierExpr): void {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);

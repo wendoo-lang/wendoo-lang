@@ -63,9 +63,11 @@ export class ExprPrinter implements ExprVisitor<string> {
     return `${this.getIndent()}Assignment (${expr.span.from}-${expr.span.to}) #${expr.nodeId}\n${targetStr}\n${valueStr}`;
   }
 
+  /** Prints the parameter's word, and its value on the following lines; a lone word prints the word alone. */
   visitParameter(expr: ParameterExpr): string {
-    const valueStr = acceptExprVisitor(expr.value, this.child());
-    return `${this.getIndent()}Parameter[${expr.tileDef.parameterId}] (${expr.span.from}-${expr.span.to}) #${expr.nodeId}\n${valueStr}`;
+    const word = `${this.getIndent()}Parameter[${expr.tileDef.parameterId}] (${expr.span.from}-${expr.span.to}) #${expr.nodeId}`;
+    if (expr.value === undefined) return word;
+    return `${word}\n${acceptExprVisitor(expr.value, this.child())}`;
   }
 
   visitModifier(expr: ModifierExpr): string {

@@ -130,9 +130,12 @@ export function buildNodeMap(parseResult: ParseResult): Map<number, Expr> {
  * always error-recovery artifacts.
  *
  * Warning badges: tiles in the main (first, non-error) expression that belong
- * to incomplete sub-expressions -- a parameter tile with no value supplied, the
- * operator tile in a binary op with no RHS, a prefix operator with no operand,
- * or an assignment with no value.
+ * to incomplete sub-expressions -- a parameter tile whose value the parser
+ * could not read, the operator tile in a binary op with no RHS, a prefix
+ * operator with no operand, or an assignment with no value -- and, for each
+ * parse diagnostic, one tile of its span: the first tile no diagnostic of an
+ * equal or narrower span has badged, or the tile before an empty span, such as
+ * a lone parameter word whose parameter requires a value.
  */
 export function computeTileBadges(
   parseResult: ParseResult,
@@ -272,7 +275,7 @@ class MarkAllVisitor implements ExprVisitor<void> {
   }
   visitParameter(expr: ParameterExpr): void {
     this.markAndRecurse(expr);
-    acceptExprVisitor(expr.value, this);
+    if (expr.value !== undefined) acceptExprVisitor(expr.value, this);
   }
   visitModifier(expr: ModifierExpr): void {
     this.markAndRecurse(expr);
@@ -347,7 +350,12 @@ class WarningCollector implements ExprVisitor<void> {
     }
   }
 
+  /**
+   * A value the parser could not read badges the word as a missing value; a
+   * lone word, which has no value, adds no badge.
+   */
   visitParameter(expr: ParameterExpr): void {
+    if (expr.value === undefined) return;
     if (expr.value.kind === "errorExpr") {
       if (expr.span) {
         setBadge(this.badges, expr.span.from, "warning", "Missing value");
@@ -421,7 +429,7 @@ class NodeMapCollector implements ExprVisitor<void> {
   }
   visitParameter(expr: ParameterExpr): void {
     this.add(expr);
-    acceptExprVisitor(expr.value, this);
+    if (expr.value !== undefined) acceptExprVisitor(expr.value, this);
   }
   visitModifier(expr: ModifierExpr): void {
     this.add(expr);

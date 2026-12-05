@@ -258,27 +258,6 @@ function assertRecovered(outcome: RunOutcome): void {
 }
 
 describe("a dropped expression leaves a program the VM runs", () => {
-  test("a value-less named parameter drops only its value and keeps the call", () => {
-    const fixture = createFixture();
-    const { environment, brainDef, rule } = newBrain(fixture);
-
-    __test__appendTile(rule.do(), fixture.steerTile);
-    __test__appendTile(rule.do(), fixture.fastTile);
-    __test__appendTile(rule.do(), fixture.amountTile);
-
-    const outcome = buildAndRun(environment, brainDef);
-
-    assertRecovered(outcome);
-    const dropped = droppedDiags(outcome);
-    assert.equal(dropped.length, 1, "the parameter's missing value is reported once");
-    assert.equal(dropped[0]!.params?.side, RuleSide.Do);
-
-    assert.ok(fixture.steerCalls.length > 0, "the call the drop happened inside still dispatched");
-    const tags = fixture.steerCalls[0]!;
-    assert.notEqual(tags[fixture.fastSlotId], NativeType.Nil, "the supplied modifier slot still arrives");
-    assert.equal(tags[fixture.amountSlotId], NativeType.Nil, "the dropped value leaves its slot unsupplied");
-  });
-
   test("a dropped DO side leaves the sibling rule running", () => {
     const fixture = createFixture();
     const { environment, brainDef, page, rule } = newBrain(fixture);
@@ -420,6 +399,30 @@ function assertReportedAt(outcome: RunOutcome, code: DiagCode, rulePath: string)
 }
 
 describe("a recovered parse shape reaches the build result under its own code", () => {
+  test("a value-less named parameter is a lone word: its missing value is reported, nothing drops, and the call runs", () => {
+    const fixture = createFixture();
+    const { environment, brainDef, rule } = newBrain(fixture);
+
+    __test__appendTile(rule.do(), fixture.steerTile);
+    __test__appendTile(rule.do(), fixture.fastTile);
+    __test__appendTile(rule.do(), fixture.amountTile);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertReportedAt(outcome, ParseDiagCode.ExpectedExpressionInSubExpr, "0/0");
+    assert.equal(
+      diagsWithCode(outcome, ParseDiagCode.ExpectedExpressionInSubExpr).length,
+      1,
+      "the parameter's missing value is reported once"
+    );
+    assert.deepEqual(droppedDiags(outcome), [], "a lone word drops no expression");
+
+    assert.ok(fixture.steerCalls.length > 0, "the call holding the lone word dispatched");
+    const tags = fixture.steerCalls[0]!;
+    assert.notEqual(tags[fixture.fastSlotId], NativeType.Nil, "the supplied modifier slot still arrives");
+    assert.equal(tags[fixture.amountSlotId], NativeType.Nil, "the lone word leaves its value slot unsupplied");
+  });
+
   test("a sub-expression with no operand names the parse code, not only the drop", () => {
     const fixture = createFixture();
     const { environment, brainDef, page, rule } = newBrain(fixture);

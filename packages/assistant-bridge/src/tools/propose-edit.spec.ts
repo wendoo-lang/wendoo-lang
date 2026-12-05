@@ -213,6 +213,23 @@ describe("a refused proposal reports where the failure is", () => {
     });
   });
 
+  test("names the rule and the parameter tile a word with no value after it stands at", () => {
+    const ws = createAuthoringWorkspace(createTargetAdapter(), "fake brain");
+
+    const result = proposeEdit(ws, {
+      op: "placeTiles",
+      ruleId: firstRuleId(ws),
+      side: "do",
+      tileIds: [tiles.actuator, tiles.parameter],
+    });
+
+    assert.deepEqual(result, {
+      ok: false,
+      code: ParseDiagCode.ExpectedExpressionInSubExpr,
+      params: { tileId: tiles.parameter, ruleId: firstRuleId(ws) },
+    });
+  });
+
   test("names the rule when the failure is a type the slot does not take", () => {
     const ws = createAuthoringWorkspace(createTargetAdapter(), "fake brain");
 

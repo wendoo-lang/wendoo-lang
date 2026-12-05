@@ -80,6 +80,8 @@ export type ParenGrouped = {
 export type SlotExpr = {
   slotId: number;
   expr: Expr;
+  /** Index, in the rule side's tiles, of the tile the argument starts at. */
+  at: number;
 };
 
 /** AST node for a binary operator expression (e.g. `a + b`). */
@@ -128,12 +130,16 @@ export type AssignmentExpr = {
   value: Expr;
   span: Span;
 } & ParenGrouped;
-/** AST node for a named parameter passed to a sensor/actuator. */
+/**
+ * AST node for a named parameter passed to a sensor/actuator: its word and the
+ * value after it. `value` is absent when the word is lone (no value follows
+ * it), and `span` then covers the word alone.
+ */
 export type ParameterExpr = {
   nodeId: number;
   kind: "parameter";
   tileDef: BrainTileParameterDef;
-  value: Expr;
+  value?: Expr;
   span: Span;
 } & ParenGrouped;
 /** AST node for a modifier (flag/option) tile. */

@@ -73,6 +73,8 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     context: string,
     slotType: "anonymous" | "parameter"
   ): void {
+    // A lone parameter word has no value to validate.
+    if (slotEntry.expr.kind === "parameter" && slotEntry.expr.value === undefined) return;
     const typeInfo = this.env.get(slotEntry.expr.nodeId);
     if (!typeInfo) return;
 
@@ -408,8 +410,10 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     targetTypeInfo.inferred = storedType;
   }
 
+  /** Infers a parameter's type as its value's; a lone word, with no value, keeps the unknown type. */
   visitParameter(expr: ParameterExpr): void {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);
+    if (expr.value === undefined) return;
     acceptExprVisitor(expr.value, this);
     const valueTypeInfo = this.env.get(expr.value.nodeId);
     if (valueTypeInfo) {

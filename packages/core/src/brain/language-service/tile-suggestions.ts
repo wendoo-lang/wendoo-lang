@@ -678,11 +678,13 @@ function collectAvailableArgSlots(
 }
 
 /**
- * Whether a parameter's value expression indicates no value has been provided.
- * The parser produces `ErrorExpr` when no value tile follows a parameter tile,
- * and `EmptyExpr` is used in synthetic / test contexts.
+ * Whether a parameter's value indicates no value has been provided: absent for
+ * a lone word, `ErrorExpr` for a value the parser could not read, `EmptyExpr`
+ * in synthetic / test contexts, or an operator or assignment expression whose
+ * last operand or value is missing.
  */
-function isParameterValueMissing(value: Expr): boolean {
+function isParameterValueMissing(value: Expr | undefined): boolean {
+  if (value === undefined) return true;
   switch (value.kind) {
     case "empty":
     case "errorExpr":
@@ -746,7 +748,7 @@ function holdsUnclosedParenGroup(expr: Expr): boolean {
     case "assignment":
       return holdsUnclosedParenGroup(expr.target) || holdsUnclosedParenGroup(expr.value);
     case "parameter":
-      return holdsUnclosedParenGroup(expr.value);
+      return expr.value !== undefined && holdsUnclosedParenGroup(expr.value);
     case "fieldAccess":
       return holdsUnclosedParenGroup(expr.object);
     case "errorExpr":
@@ -827,7 +829,7 @@ function hasStructValuePendingAccessor(
     if (actionExpr.parameters.get(i).slotId === excludeSlotId) continue;
     const slotExpr = actionExpr.parameters.get(i).expr;
     if (slotExpr.kind !== "parameter") continue;
-    if (!isCompleteValueExpr(slotExpr.value)) continue;
+    if (slotExpr.value === undefined || !isCompleteValueExpr(slotExpr.value)) continue;
 
     const outputType = getExprOutputType(slotExpr.value);
     if (outputType === undefined || outputType === slotExpr.tileDef.dataType) continue;
@@ -1174,7 +1176,7 @@ function trailingValueExpr(actionExpr: ActuatorExpr | SensorExpr): Expr | undefi
 
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
     const slotExpr = actionExpr.parameters.get(i).expr;
-    if (slotExpr.kind === "parameter" && isCompleteValueExpr(slotExpr.value)) {
+    if (slotExpr.kind === "parameter" && slotExpr.value !== undefined && isCompleteValueExpr(slotExpr.value)) {
       const valueExpr = slotExpr.value;
       if (valueExpr.span.to > trailingEnd) {
         trailing = valueExpr;
@@ -1211,7 +1213,12 @@ function slotValueEndingAt(actionExpr: ActuatorExpr | SensorExpr, tileIndex: num
   }
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
     const slotExpr = actionExpr.parameters.get(i).expr;
-    if (slotExpr.kind === "parameter" && isCompleteValueExpr(slotExpr.value) && slotExpr.value.span.to === tileIndex) {
+    if (
+      slotExpr.kind === "parameter" &&
+      slotExpr.value !== undefined &&
+      isCompleteValueExpr(slotExpr.value) &&
+      slotExpr.value.span.to === tileIndex
+    ) {
       return slotExpr.value;
     }
   }
@@ -1574,7 +1581,7 @@ function findReplacementRole(
     }
 
     case "parameter": {
-      if (exprContainsTileIndex(expr.value, tileIndex)) {
+      if (expr.value !== undefined && exprContainsTileIndex(expr.value, tileIndex)) {
         return findReplacementRole(
           expr.value,
           tileIndex,

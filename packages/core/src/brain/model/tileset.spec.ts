@@ -2,17 +2,34 @@
  * The document-catalog invariant a tile set enforces: a tile whose persistence
  * runs through the owning brain's catalog may only be placed once that catalog
  * holds it. Deserialization materializes tiles below the guard and is
- * unaffected.
+ * unaffected. Also the debug trace a tile set logs of its parsed expression
+ * when it typechecks.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
+import { LogLevel, logger } from "@wendoo/core";
 import { type BrainServices, type IBrainTileDef, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef, type BrainJson, UnregisteredTileErrorCode } from "@wendoo/core/brain/model";
-import { BrainTileLiteralDef, BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
-import { CoreOpId, CoreTypeIds } from "@wendoo/core/runtime";
+import {
+  BrainTileActuatorDef,
+  BrainTileLiteralDef,
+  BrainTileOperatorDef,
+  BrainTileParameterDef,
+  BrainTileVariableDef,
+} from "@wendoo/core/brain/tiles";
+import {
+  bag,
+  CoreOpId,
+  CoreTypeIds,
+  mkActionDescriptor,
+  mkCallDef,
+  optional,
+  param,
+  VOID_VALUE,
+} from "@wendoo/core/runtime";
 
 let services: BrainServices;
 
@@ -170,5 +187,47 @@ describe("deserialization materializes tiles below the guard", () => {
     assert.equal(tiles.length, 1);
     assert.equal(tiles[0].kind, "missing");
     assert.equal(tiles[0].persist, true);
+  });
+});
+
+describe("the debug trace a tile set logs when it typechecks", () => {
+  test("prints a lone parameter word as the word alone", () => {
+    const word = new BrainTileParameterDef("trace-lone.speed", CoreTypeIds.Number);
+    const fnEntry = services.runtime.functions.register(
+      4060,
+      "trace-lone.act",
+      false,
+      { exec: () => VOID_VALUE },
+      mkCallDef(bag(optional(param("trace-lone.speed", { optionalValue: true }))))
+    );
+    const actuator = new BrainTileActuatorDef("trace-lone.act", mkActionDescriptor("actuator", fnEntry));
+    services.edit.tiles.registerTileDef(word);
+    services.edit.tiles.registerTileDef(actuator);
+    const brainDef = BrainDef.emptyBrainDef(services, "debug trace");
+    const doSide = brainDef.pages().get(0).children().get(0).do();
+
+    const traces: string[] = [];
+    const savedLevel = logger.level;
+    const savedDebug = logger.debug;
+    logger.level = LogLevel.DEBUG;
+    logger.debug = (message: string) => {
+      traces.push(message);
+    };
+    try {
+      doSide.appendTile(actuator);
+      doSide.appendTile(word);
+      brainDef.typecheck();
+    } finally {
+      logger.level = savedLevel;
+      logger.debug = savedDebug;
+    }
+
+    const trace = traces.findLast((message) => message.startsWith("DO: "));
+    assert.ok(trace, "the DO side logs its parsed expression");
+    const lines = trace.split("\n");
+    assert.ok(
+      lines[lines.length - 1]!.includes(word.parameterId),
+      "the word is the trace's last line: no value under it"
+    );
   });
 });

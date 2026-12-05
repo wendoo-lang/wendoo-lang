@@ -16,16 +16,24 @@ import {
   TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { SensorExpr, SlotExpr } from "@wendoo/core/brain/compiler";
-import { parseBrainTiles, parseRule, TypeDiagCode, whenResultConsumerEligible } from "@wendoo/core/brain/compiler";
+import type { ActuatorExpr, Expr, ParseResult, SensorExpr, SlotExpr } from "@wendoo/core/brain/compiler";
+import {
+  ParseDiagCode,
+  parseBrainTiles,
+  parseRule,
+  TypeDiagCode,
+  whenResultConsumerEligible,
+} from "@wendoo/core/brain/compiler";
 import {
   BrainTileAccessorDef,
   BrainTileActuatorDef,
   BrainTileControlFlowDef,
   BrainTileLiteralDef,
+  BrainTileMissingDef,
   BrainTileModifierDef,
   BrainTileOperatorDef,
   BrainTileOutputDef,
+  BrainTilePageDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
   BrainTileVariableDef,
@@ -36,6 +44,7 @@ import {
   CoreParameterId,
   CoreTypeIds,
   choice,
+  conditional,
   mkActionDescriptor,
   mkCallDef,
   mkModifierTileId,
@@ -46,6 +55,7 @@ import {
   optional,
   param,
   repeated,
+  seq,
   VOID_VALUE,
 } from "@wendoo/core/runtime";
 
@@ -1688,6 +1698,538 @@ describe("A parameter declaring optionalValue", () => {
       modifiers: [3],
       parseDiags: [],
       typeDiags: [],
+    });
+  });
+});
+
+// ---- A lone parameter word ----
+
+describe("A lone parameter word", () => {
+  const kSpeedId = "lone.speed";
+  const kAmountId = "lone.amount";
+  const kRangeId = "lone.range";
+  const kFastId = "lone.fast";
+  const kTurboId = "lone.turbo";
+  /** `speed` declares `optionalValue`. */
+  let paramSpeed: BrainTileParameterDef;
+  /** `amount` does not declare `optionalValue`. */
+  let paramAmount: BrainTileParameterDef;
+  let paramRange: BrainTileParameterDef;
+  let modFast: BrainTileModifierDef;
+  let modTurbo: BrainTileModifierDef;
+  /** Actuator taking `speed`, `amount`, `range`, and `fast`. */
+  let actuator: BrainTileActuatorDef;
+  /** Actuator taking no arguments. */
+  let bareActuator: BrainTileActuatorDef;
+  /** Non-inline sensor with a struct result, taking the same arguments as `actuator`. */
+  let sensor: BrainTileSensorDef;
+  let accessorF: BrainTileAccessorDef;
+  let opNegate: BrainTileOperatorDef;
+
+  /** Registers a host action named `name` under `fnId` with `callSpec`. */
+  function register(fnId: number, name: string, callSpec: BrainActionCallSpec) {
+    return services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(callSpec));
+  }
+
+  function parse(tiles: IBrainTileDef[]) {
+    return parseBrainTiles(List.from(tiles), services.app.localizer);
+  }
+
+  /** The action call `expr` is; fails the test for any other node. */
+  function asCall(expr: Expr): ActuatorExpr | SensorExpr {
+    if (expr.kind !== "actuator" && expr.kind !== "sensor") assert.fail(`expected an action call, got ${expr.kind}`);
+    return expr;
+  }
+
+  /** Asserts `entry` is a lone word of `word` at tile index `at`: a parameter node with no value, spanning the word. */
+  function assertLone(entry: SlotExpr, word: BrainTileParameterDef, at: number): void {
+    assert.equal(entry.at, at);
+    const node = entry.expr;
+    if (node.kind !== "parameter") assert.fail(`expected a parameter node, got ${node.kind}`);
+    assert.equal(node.tileDef, word);
+    assert.equal(node.value, undefined, "a lone word has no value");
+    assert.deepEqual(node.span, { from: at, to: at + 1 });
+  }
+
+  before(() => {
+    paramSpeed = new BrainTileParameterDef(kSpeedId, CoreTypeIds.Number);
+    paramAmount = new BrainTileParameterDef(kAmountId, CoreTypeIds.Number);
+    paramRange = new BrainTileParameterDef(kRangeId, CoreTypeIds.Number);
+    modFast = new BrainTileModifierDef(kFastId);
+    modTurbo = new BrainTileModifierDef(kTurboId);
+    for (const tile of [paramSpeed, paramAmount, paramRange, modFast, modTurbo]) {
+      services.edit.tiles.registerTileDef(tile);
+    }
+    const callSpec = bag(
+      optional(param(kSpeedId, { optionalValue: true })),
+      optional(param(kAmountId)),
+      optional(param(kRangeId)),
+      optional(mod(kFastId))
+    );
+    actuator = new BrainTileActuatorDef(
+      "lone.act",
+      mkActionDescriptor("actuator", register(4050, "lone.act", callSpec))
+    );
+    bareActuator = new BrainTileActuatorDef(
+      "lone.bare",
+      mkActionDescriptor("actuator", register(4051, "lone.bare", bag()))
+    );
+    const structTypeId = services.runtime.types.addStructType("LoneWordReading", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "f", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    accessorF = new BrainTileAccessorDef(structTypeId, "f", CoreTypeIds.Number);
+    sensor = new BrainTileSensorDef(
+      "lone.sense",
+      mkActionDescriptor("sensor", register(4052, "lone.sense", callSpec), structTypeId)
+    );
+    opNegate = new BrainTileOperatorDef("neg", {}, services);
+  });
+
+  /**
+   * One kind of tile that does not begin an operand, placed after a word. `tiles`
+   * builds the side around the word, `wordAt` is the word's tile index, `codes`
+   * names the diagnostic codes the side reports besides the word's own, and
+   * `then` asserts what became of the tile after the word.
+   */
+  interface LoneCase {
+    name: string;
+    tiles: (word: BrainTileParameterDef) => IBrainTileDef[];
+    wordAt: number;
+    codes: () => number[];
+    then: (result: ParseResult) => void;
+  }
+
+  const loneCases: LoneCase[] = [
+    {
+      name: "a modifier, which the call claims",
+      tiles: (word) => [actuator, word, modFast],
+      wordAt: 1,
+      codes: () => [],
+      then: (result) => {
+        const call = asCall(result.exprs.get(0));
+        assert.equal(call.modifiers.size(), 1);
+        assert.equal(call.modifiers.get(0).at, 2);
+      },
+    },
+    {
+      name: "another parameter word, which the call claims with its own value",
+      tiles: (word) => [actuator, word, paramRange, literal5],
+      wordAt: 1,
+      codes: () => [],
+      then: (result) => {
+        const call = asCall(result.exprs.get(0));
+        assert.equal(call.parameters.size(), 2);
+        const range = call.parameters.get(1);
+        assert.equal(range.at, 2);
+        assert.equal(range.expr.kind === "parameter" ? range.expr.value?.kind : undefined, "literal");
+      },
+    },
+    {
+      name: "an actuator tile, which starts a call of its own after the side's expression",
+      tiles: (word) => [actuator, word, bareActuator],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        const stranded = result.exprs.get(1);
+        assert.equal(stranded.kind === "errorExpr" ? stranded.expr?.kind : undefined, "actuator");
+      },
+    },
+    {
+      name: "a statement-level sensor tile, which starts a call of its own after the side's expression",
+      tiles: (word) => [actuator, word, sensor],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        const stranded = result.exprs.get(1);
+        assert.equal(stranded.kind === "errorExpr" ? stranded.expr?.kind : undefined, "sensor");
+      },
+    },
+    {
+      name: "an infix operator, stranded after the side's expression as at any non-inline call",
+      tiles: (word) => [sensor, word, opAdd],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedOperatorInExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        assert.equal(result.exprs.get(1).kind, "errorExpr");
+      },
+    },
+    {
+      name: "an accessor, stranded after the side's expression as at any non-inline call",
+      tiles: (word) => [sensor, word, accessorF],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        assert.equal(result.exprs.get(1).kind, "errorExpr");
+      },
+    },
+    {
+      name: "a closing parenthesis, which closes the group holding the call",
+      tiles: (word) => [openParen, sensor, word, closeParen],
+      wordAt: 2,
+      codes: () => [],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 1);
+        assert.equal(result.exprs.get(0).parenGroup, "closed");
+      },
+    },
+    {
+      name: "an assignment operator, stranded after the side's expression",
+      tiles: (word) => [actuator, word, opAssign],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedOperatorInExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        assert.equal(result.exprs.get(1).kind, "errorExpr");
+      },
+    },
+    {
+      name: "a group control-flow tile, stranded after the side's expression",
+      tiles: (word) => [actuator, word, new BrainTileControlFlowDef(CoreControlFlowId.Group)],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedControlFlowInExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        assert.equal(result.exprs.get(1).kind, "errorExpr");
+      },
+    },
+    {
+      name: "an await control-flow tile, stranded after the side's expression",
+      tiles: (word) => [actuator, word, new BrainTileControlFlowDef(CoreControlFlowId.Await)],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedControlFlowInExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        assert.equal(result.exprs.get(1).kind, "errorExpr");
+      },
+    },
+    {
+      name: "a missing tile, stranded after the side's expression",
+      tiles: (word) => [actuator, word, new BrainTileMissingDef("tile.page->lone-gone", "page", "gone")],
+      wordAt: 1,
+      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 2);
+        assert.equal(result.exprs.get(1).kind, "errorExpr");
+      },
+    },
+    {
+      name: "the end of the side",
+      tiles: (word) => [actuator, word],
+      wordAt: 1,
+      codes: () => [],
+      then: (result) => {
+        assert.equal(result.exprs.size(), 1);
+      },
+    },
+  ];
+
+  for (const tc of loneCases) {
+    test(`before ${tc.name}: a word declaring optionalValue is lone and reports nothing`, () => {
+      const result = parse(tc.tiles(paramSpeed));
+      const call = asCall(result.exprs.get(0));
+      assertLone(call.parameters.get(0), paramSpeed, tc.wordAt);
+      assert.deepEqual(
+        result.diags.toArray().map((diag) => diag.code),
+        tc.codes()
+      );
+      tc.then(result);
+    });
+
+    test(`before ${tc.name}: a word not declaring optionalValue is lone and reports its missing value once, at the word`, () => {
+      const result = parse(tc.tiles(paramAmount));
+      const call = asCall(result.exprs.get(0));
+      assertLone(call.parameters.get(0), paramAmount, tc.wordAt);
+      assert.deepEqual(
+        result.diags.toArray().map((diag) => diag.code),
+        [ParseDiagCode.ExpectedExpressionInSubExpr, ...tc.codes()]
+      );
+      assert.deepEqual(result.diags.get(0).span, { from: tc.wordAt, to: tc.wordAt + 1 });
+      assert.deepEqual(result.diags.get(0).params, { tileId: paramAmount.tileId }, "the diagnostic names the word");
+      tc.then(result);
+    });
+  }
+
+  test("type checking maps a lone word, expects its parameter's type, and has no value to validate", () => {
+    for (const word of [paramSpeed, paramAmount]) {
+      const result = parseRule(
+        List.empty<IBrainTileDef>(),
+        List.from<IBrainTileDef>([actuator, word, modFast]),
+        List.from([services.edit.tiles]),
+        services.shared.conversions,
+        services.runtime.types,
+        services.app.localizer
+      );
+      const node = asCall(result.doParseResult.exprs.get(0)).parameters.get(0).expr;
+      assert.equal(result.parseResult.nodes.get(node.nodeId), node, "the node map holds the lone word");
+      const typeInfo = result.typeInfo.typeEnv.get(node.nodeId);
+      assert.equal(typeInfo?.expected, CoreTypeIds.Number, "the lone word expects its parameter's type");
+      assert.equal(typeInfo?.conversion, undefined);
+      assert.deepEqual(result.typeInfo.diags.toArray(), [], "a lone word reports no type diagnostic");
+    }
+  });
+
+  test("a word takes as its value each kind of tile that begins an operand", () => {
+    const modeTypeId = services.runtime.types.addEnumType("LoneWordMode", {
+      atomId: mkTestAtomId(),
+      symbols: List.from([{ key: "idle", label: "idle", value: "idle" }]),
+      defaultKey: "idle",
+    });
+    const inlineSensor = new BrainTileSensorDef(
+      "lone.inline",
+      mkActionDescriptor("sensor", register(4053, "lone.inline", bag()), CoreTypeIds.Number),
+      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+    );
+    const operands: { name: string; tiles: IBrainTileDef[]; kind: Expr["kind"] }[] = [
+      { name: "number literal", tiles: [literal5], kind: "literal" },
+      {
+        name: "nil literal",
+        tiles: [new BrainTileLiteralDef(CoreTypeIds.Nil, undefined, {}, services)],
+        kind: "literal",
+      },
+      {
+        name: "boolean literal",
+        tiles: [new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, services)],
+        kind: "literal",
+      },
+      {
+        name: "enum literal",
+        tiles: [new BrainTileLiteralDef(modeTypeId, "idle", { valueLabel: "idle" }, services)],
+        kind: "literal",
+      },
+      { name: "page tile", tiles: [new BrainTilePageDef("lone-page")], kind: "literal" },
+      {
+        name: "variable",
+        tiles: [new BrainTileVariableDef(mkVariableTileId("lone-var"), "lone_var", CoreTypeIds.Number, "lone-var")],
+        kind: "variable",
+      },
+      { name: "output", tiles: [new BrainTileOutputDef(CoreTypeIds.Number, "lone-out")], kind: "output" },
+      { name: "inline sensor", tiles: [inlineSensor], kind: "sensor" },
+      { name: "opening parenthesis", tiles: [openParen, literal5, closeParen], kind: "literal" },
+      { name: "prefix operator", tiles: [opNegate, literal5], kind: "unaryOp" },
+    ];
+    for (const operand of operands) {
+      const result = parse([actuator, paramAmount, ...operand.tiles]);
+      assert.deepEqual(result.diags.toArray(), [], operand.name);
+      const entry = asCall(result.exprs.get(0)).parameters.get(0);
+      assert.equal(entry.at, 1, operand.name);
+      const node = entry.expr;
+      if (node.kind !== "parameter") assert.fail(`expected a parameter node, got ${node.kind}`);
+      assert.equal(node.value?.kind, operand.kind, operand.name);
+      assert.deepEqual(node.span, { from: 1, to: 2 + operand.tiles.length }, operand.name);
+    }
+  });
+
+  test("every argument records the tile index it starts at", () => {
+    const callSpec = bag(
+      optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+      optional(param(kSpeedId, { optionalValue: true })),
+      optional(param(kRangeId)),
+      optional(mod(kFastId))
+    );
+    const mixed = new BrainTileActuatorDef(
+      "lone.mixed",
+      mkActionDescriptor("actuator", register(4054, "lone.mixed", callSpec))
+    );
+    const result = parse([mixed, literal5, paramSpeed, modFast, paramRange, literal2, opAdd, literal3]);
+    assert.deepEqual(result.diags.toArray(), []);
+    const call = asCall(result.exprs.get(0));
+    const starts = (slots: ReadonlyList<SlotExpr>) => slots.toArray().map((slot) => slot.at);
+    assert.deepEqual(starts(call.anons), [1]);
+    assert.deepEqual(starts(call.parameters), [2, 4]);
+    assert.deepEqual(starts(call.modifiers), [3]);
+    assertLone(call.parameters.get(0), paramSpeed, 2);
+  });
+
+  test("a bare value whose first tile is not its first operand records the index of its first tile", () => {
+    const callSpec = bag(optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })));
+    const bareOnly = new BrainTileActuatorDef(
+      "lone.bare-at",
+      mkActionDescriptor("actuator", register(4058, "lone.bare-at", callSpec))
+    );
+    const grouped = asCall(parse([bareOnly, openParen, literal5, closeParen]).exprs.get(0)).anons.get(0);
+    assert.equal(grouped.at, 1, "a parenthesized bare value starts at its opening parenthesis");
+    assert.notEqual(grouped.expr.kind === "literal" ? grouped.expr.span.from : undefined, 1);
+    const negated = asCall(parse([bareOnly, opNegate, literal5]).exprs.get(0)).anons.get(0);
+    assert.equal(negated.at, 1, "a bare value under a prefix operator starts at the operator");
+  });
+
+  test("an operator after a sensor's lone word takes the call's result", () => {
+    const opGreater = new BrainTileOperatorDef("gt", {}, services);
+    const opNot = new BrainTileOperatorDef("not", {}, services);
+    for (const word of [paramSpeed, paramAmount]) {
+      const expectedCodes = word === paramAmount ? [ParseDiagCode.ExpectedExpressionInSubExpr] : [];
+
+      // [not] [sensor] [word] [>] [5]: > takes `not` of the call; the word is lone.
+      const negated = parse([opNot, sensor, word, opGreater, literal5]);
+      assert.deepEqual(
+        negated.diags.toArray().map((diag) => diag.code),
+        expectedCodes
+      );
+      const comparison = negated.exprs.get(0);
+      if (comparison.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${comparison.kind}`);
+      assert.equal(comparison.operator, opGreater);
+      if (comparison.left.kind !== "unaryOp") assert.fail(`expected a unary operation, got ${comparison.left.kind}`);
+      assertLone(asCall(comparison.left.operand).parameters.get(0), word, 2);
+
+      // [5] [>] [sensor] [word] [*] [2]: * takes the call itself; the word is lone.
+      const scaled = parse([literal5, opGreater, sensor, word, opMultiply, literal2]);
+      assert.deepEqual(
+        scaled.diags.toArray().map((diag) => diag.code),
+        expectedCodes
+      );
+      const outer = scaled.exprs.get(0);
+      if (outer.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${outer.kind}`);
+      const product = outer.right;
+      if (product.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${product.kind}`);
+      assert.equal(product.operator, opMultiply);
+      assertLone(asCall(product.left).parameters.get(0), word, 3);
+    }
+  });
+
+  /**
+   * The behavior while a bare value may start at a tile that does not begin an
+   * operand: after a lone word, an unfilled anonymous leaf of the same call takes
+   * the next tile as the start of its bare value.
+   */
+  describe("while a bare value may start at a tile that does not begin an operand", () => {
+    let anonActuator: BrainTileActuatorDef;
+
+    before(() => {
+      const callSpec = bag(
+        optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+        optional(param(kSpeedId, { optionalValue: true })),
+        optional(param(kAmountId))
+      );
+      anonActuator = new BrainTileActuatorDef(
+        "lone.anon",
+        mkActionDescriptor("actuator", register(4059, "lone.anon", callSpec))
+      );
+    });
+
+    /** A next tile after the lone word, the bare value the leaf makes of it, and the codes besides the word's own. */
+    const nextTiles: { name: string; tile: () => IBrainTileDef; kind: Expr["kind"]; codes: () => number[] }[] = [
+      {
+        name: "a statement-level sensor tile, which becomes the bare value",
+        tile: () => sensor,
+        kind: "sensor",
+        codes: () => [],
+      },
+      {
+        name: "an actuator tile, consumed into an error expression",
+        tile: () => bareActuator,
+        kind: "errorExpr",
+        codes: () => [ParseDiagCode.UnexpectedTokenKindInExpression],
+      },
+      {
+        name: "an infix operator, consumed into an error expression",
+        tile: () => opAdd,
+        kind: "errorExpr",
+        codes: () => [ParseDiagCode.UnexpectedOperatorInExpression],
+      },
+      {
+        name: "a closing parenthesis, consumed into an error expression",
+        tile: () => closeParen,
+        kind: "errorExpr",
+        codes: () => [ParseDiagCode.UnexpectedControlFlowInExpression],
+      },
+    ];
+
+    for (const next of nextTiles) {
+      for (const optionalValue of [true, false]) {
+        test(`before ${next.name}, for a word ${optionalValue ? "declaring" : "not declaring"} optionalValue`, () => {
+          const word = optionalValue ? paramSpeed : paramAmount;
+          const result = parse([anonActuator, word, next.tile()]);
+          assert.equal(result.exprs.size(), 1, "the call holds every tile");
+          const call = asCall(result.exprs.get(0));
+          assertLone(call.parameters.get(0), word, 1);
+          assert.equal(call.anons.size(), 1);
+          assert.equal(call.anons.get(0).at, 2);
+          assert.equal(call.anons.get(0).expr.kind, next.kind);
+          assert.deepEqual(
+            result.diags.toArray().map((diag) => diag.code),
+            [...(optionalValue ? [] : [ParseDiagCode.ExpectedExpressionInSubExpr]), ...next.codes()]
+          );
+        });
+      }
+    }
+  });
+
+  describe("under a conditional", () => {
+    let conditionalActuator: BrainTileActuatorDef;
+
+    before(() => {
+      const callSpec = bag(
+        optional(param(kSpeedId, { optionalValue: true, name: "speed" })),
+        optional(param(kAmountId, { name: "amount" })),
+        conditional("speed", optional(mod(kTurboId))),
+        conditional("amount", optional(mod(kFastId)))
+      );
+      conditionalActuator = new BrainTileActuatorDef(
+        "lone.cond",
+        mkActionDescriptor("actuator", register(4055, "lone.cond", callSpec))
+      );
+    });
+
+    test("a lone word declaring optionalValue matches its parameter for a conditional naming it", () => {
+      const result = parse([conditionalActuator, paramSpeed, modTurbo]);
+      assert.deepEqual(result.diags.toArray(), []);
+      const call = asCall(result.exprs.get(0));
+      assertLone(call.parameters.get(0), paramSpeed, 1);
+      assert.equal(call.modifiers.size(), 1, "the conditional's modifier is claimed");
+    });
+
+    test("a lone word not declaring optionalValue matches its parameter for a conditional naming it", () => {
+      const result = parse([conditionalActuator, paramAmount, modFast]);
+      assert.deepEqual(
+        result.diags.toArray().map((diag) => diag.code),
+        [ParseDiagCode.ExpectedExpressionInSubExpr]
+      );
+      const call = asCall(result.exprs.get(0));
+      assertLone(call.parameters.get(0), paramAmount, 1);
+      assert.equal(call.modifiers.size(), 1, "the conditional's modifier is claimed");
+    });
+
+    test("without the word the conditional's modifier is not claimed", () => {
+      const result = parse([conditionalActuator, modTurbo]);
+      assert.equal(asCall(result.exprs.get(0)).modifiers.size(), 0);
+      assert.ok(result.diags.size() > 0);
+    });
+  });
+
+  describe("after a backtracked attempt", () => {
+    test("an option abandoned after its lone word reports the word's missing value only from the option that matched", () => {
+      const callSpec = bag(choice(seq(param(kAmountId), mod(kFastId)), seq(param(kAmountId), mod(kTurboId))));
+      const choiceActuator = new BrainTileActuatorDef(
+        "lone.choice",
+        mkActionDescriptor("actuator", register(4056, "lone.choice", callSpec))
+      );
+      const result = parse([choiceActuator, paramAmount, modTurbo]);
+      assert.deepEqual(
+        result.diags.toArray().map((diag) => diag.code),
+        [ParseDiagCode.ExpectedExpressionInSubExpr]
+      );
+      const call = asCall(result.exprs.get(0));
+      assertLone(call.parameters.get(0), paramAmount, 1);
+      assert.equal(call.modifiers.size(), 1);
+    });
+
+    test("an abandoned attempt that matched nothing leaves none of its own diagnostics behind", () => {
+      const callSpec = bag(optional(seq(param(kAmountId), mod(kFastId))));
+      const seqActuator = new BrainTileActuatorDef(
+        "lone.seq",
+        mkActionDescriptor("actuator", register(4057, "lone.seq", callSpec))
+      );
+      const result = parse([seqActuator, paramAmount]);
+      assert.equal(asCall(result.exprs.get(0)).parameters.size(), 0, "the abandoned word is not the call's");
+      assert.deepEqual(
+        result.diags.toArray().map((diag) => diag.code),
+        [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression]
+      );
     });
   });
 });
