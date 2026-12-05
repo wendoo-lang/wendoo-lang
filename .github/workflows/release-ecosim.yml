@@ -42,7 +42,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
 
       # Installs every package ecosim reaches, and ecosim itself, from the
       # versions their lockfiles record. A lockfile that no longer matches its

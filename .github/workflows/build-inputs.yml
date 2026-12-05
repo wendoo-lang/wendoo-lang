@@ -30,7 +30,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
 
       # Regenerates each app's dependency input globs from the package graph and
       # compares, leaving the working tree as it found it.
