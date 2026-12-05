@@ -55,10 +55,13 @@ import {
 import {
   availableTriggerModes,
   availableWhenResultType,
+  buildInsertionContext,
+  collectRuleHierarchyCapabilities,
+  collectRuleHierarchyOutputKeys,
   countUnclosedParens,
+  getRuleWhenResultType,
   getTileOutputType,
   type InsertionContext,
-  parseTilesForSuggestions,
   suggestTiles,
 } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -74,7 +77,9 @@ import {
   BrainTileVariableDef,
 } from "@wendoo/core/brain/tiles";
 import {
+  type BrainActionCallSpec,
   bag,
+  CoreHostActions,
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
@@ -83,6 +88,7 @@ import {
   isDeclaredArgSlot,
   mkActionDescriptor,
   mkCallDef,
+  mkSensorTileId,
   mod,
   NIL_VALUE,
   optional,
@@ -168,6 +174,12 @@ const probeTiles = {} as {
   scanSensor: BrainTileSensorDef;
   /** DO-side actuator taking an optional bare Number and optional `pace`, `reach`, and `soft`. */
   towActuator: BrainTileActuatorDef;
+  /** Non-inline WHEN-side sensor with a Number result, taking optional `pace`, `reach`, and `soft`. */
+  pingSensor: BrainTileSensorDef;
+  /** Number parameter the `haul` actuator requires. */
+  loadParam: BrainTileParameterDef;
+  /** DO-side actuator taking an optional bare Number and requiring `load`. */
+  haulActuator: BrainTileActuatorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -429,6 +441,35 @@ function registerProbeTiles(): void {
     metadata: { label: "tow" },
   });
 
+  // A statement-level sensor with a Number result taking the lone-word
+  // arguments, and an actuator with an optional bare value slot and a required
+  // named parameter.
+  const pingFn = fns.register(4116, "probe-ping", false, { exec: () => NIL_VALUE }, mkCallDef(bag(...loneWordArgs())));
+  probeTiles.pingSensor = new BrainTileSensorDef(
+    "probe-ping",
+    mkActionDescriptor("sensor", pingFn, CoreTypeIds.Number),
+    {
+      metadata: { label: "ping" },
+    }
+  );
+
+  probeTiles.loadParam = new BrainTileParameterDef("probe.load", CoreTypeIds.Number, { metadata: { label: "load" } });
+  const haulFn = fns.register(
+    4117,
+    "probe-haul",
+    false,
+    { exec: () => VOID_VALUE },
+    mkCallDef(
+      bag(
+        optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+        param("probe.load", { required: true })
+      )
+    )
+  );
+  probeTiles.haulActuator = new BrainTileActuatorDef("probe-haul", mkActionDescriptor("actuator", haulFn), {
+    metadata: { label: "haul" },
+  });
+
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
   // host binding, so its action resolves and links through the real pipeline.
@@ -569,7 +610,6 @@ function corpus(): CorpusEntry[] {
         return brain;
       },
     },
-    sideEntry("no-output-provider", RuleSide.When, [t.seesSensor], [t.beepActuator]),
     {
       name: "capability-provider-child",
       build: () => {
@@ -725,6 +765,76 @@ function corpus(): CorpusEntry[] {
         return brain;
       },
     },
+    {
+      // A parenthesis pair the side balances, around a call's bare value.
+      name: "balanced-paren-bare-value",
+      build: () => {
+        const { brain, rule } = newBrain("balanced-paren-bare-value");
+        const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+        const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+        fill(rule, [], [t.driveActuator, open, t.numLit, close]);
+        return brain;
+      },
+    },
+    {
+      // A parenthesis pair the side balances, around the whole WHEN condition.
+      name: "balanced-paren-condition",
+      build: () => {
+        const { brain, rule } = newBrain("balanced-paren-condition");
+        const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+        const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+        fill(rule, [open, t.boolLit, close], [t.beepActuator]);
+        return brain;
+      },
+    },
+    {
+      // A call without a `seq` in its spec, holding a bare value no argument
+      // word may follow yet: an unclosed group, a dangling operator, and a
+      // struct awaiting its accessor.
+      name: "bare-slot-unclosed-paren",
+      build: () => {
+        const { brain, rule } = newBrain("bare-slot-unclosed-paren");
+        const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+        fill(rule, [], [t.towActuator, open, t.numLit]);
+        return brain;
+      },
+    },
+    {
+      name: "bare-slot-dangling-operator",
+      build: () => {
+        const { brain, rule } = newBrain("bare-slot-dangling-operator");
+        const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+        fill(rule, [], [t.towActuator, t.numLit, add]);
+        return brain;
+      },
+    },
+    sideEntry("bare-slot-struct-pending-accessor", RuleSide.Do, [t.towActuator, t.vecVar]),
+    // A call missing its required named parameter, which a completion supplies
+    // at the end of the side as the parameter word and its value.
+    sideEntry("required-parameter-open", RuleSide.Do, [t.haulActuator]),
+    // An unfinished WHEN side with a Number result, read by WHEN-result
+    // consumers inserted on the DO side.
+    sideEntry("when-result-unfinished-when", RuleSide.When, [t.pingSensor, t.reachParam], [t.beepActuator]),
+    {
+      // A call holding an argument, standing as the operand of a prefix operator.
+      name: "call-under-prefix-operator",
+      build: () => {
+        const { brain, rule } = newBrain("call-under-prefix-operator");
+        const not = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!;
+        fill(rule, [not, t.seesSensor, t.seesMod], [t.beepActuator]);
+        return brain;
+      },
+    },
+    {
+      // A call holding an argument, standing as the right operand of an infix operator.
+      name: "call-under-infix-operator",
+      build: () => {
+        const { brain, rule } = newBrain("call-under-infix-operator");
+        const and = services.edit.tiles.get(mkOperatorTileId(CoreOpId.And))!;
+        fill(rule, [t.boolLit, and, t.seesSensor, t.seesMod], [t.beepActuator]);
+        return brain;
+      },
+    },
   ];
   return entries.concat(loneWordCorpus());
 }
@@ -764,8 +874,10 @@ function loneWordCorpus(): CorpusEntry[] {
     add(`bare-slot-${flavor}-before-parameter`, RuleSide.Do, [t.towActuator, word, other, t.numLit]);
     add(`bare-value-${flavor}-before-modifier`, RuleSide.Do, [t.towActuator, t.numLit, word, t.softMod]);
   }
-  // A bare value before a word declaring optionalValue that ends the side.
+  // A bare value before a word that ends the side: one declaring
+  // optionalValue, and one that still needs its value there.
   add("bare-value-optional-value-end", RuleSide.Do, [t.towActuator, t.numLit, t.paceParam]);
+  add("bare-value-required-value-end", RuleSide.Do, [t.towActuator, t.numLit, t.reachParam]);
   return entries;
 }
 
@@ -820,61 +932,34 @@ function enumeratePositions(entry: CorpusEntry): Position[] {
   return positions;
 }
 
+/**
+ * The position `slot` names in the first rule of `entry`'s first page, such as
+ * `do/append` or `when/replace@1`. Fails the test when the rule has no such
+ * position.
+ */
+function positionAt(entry: CorpusEntry, slot: string): Position {
+  const key = `${entry.name}/0-0/${slot}`;
+  const pos = enumeratePositions(entry).find((p) => p.key === key);
+  assert.ok(pos !== undefined, `${entry.name} has the position ${slot}`);
+  return pos;
+}
+
 // ---- InsertionContext derivation ----
 
 /**
- * Capabilities and output identities available at a position: the OR of
- * `capabilities()` and union of `providedOutputs()` over every tile in the
- * enclosing rule hierarchy that precedes the insertion point (ancestor rules'
- * WHEN and DO sides, the current rule's WHEN side when inserting on DO, and
- * the tiles before the insertion index on the edited side).
+ * The picker's context for the position, built as the editor builds it: by
+ * `buildInsertionContext` over the side's tiles, with the capabilities and
+ * output keys of the whole rule hierarchy.
  */
-function deriveGates(pos: Position): { caps: BitSet; outputKeys: UniqueSet<string> } {
-  const caps = new BitSet();
-  const outputKeys = new UniqueSet<string>();
-  const absorb = (tiles: ReadonlyList<IBrainTileDef>, limit?: number) => {
-    const n = limit === undefined ? tiles.size() : limit;
-    for (let i = 0; i < n; i++) {
-      const tile = tiles.get(i);
-      const tileCaps = tile.capabilities();
-      if (!tileCaps.isEmpty()) {
-        const msb = tileCaps.msb();
-        for (let b = 0; b <= msb; b++) {
-          if (tileCaps.get(b) === 1) caps.set(b);
-        }
-      }
-      const provided = tile.providedOutputs();
-      for (let k = 0; k < provided.size(); k++) {
-        outputKeys.add(provided.get(k));
-      }
-    }
-  };
-  let ancestor = pos.rule.ancestor();
-  while (ancestor) {
-    absorb(ancestor.when().tiles());
-    absorb(ancestor.do().tiles());
-    ancestor = ancestor.ancestor();
-  }
-  if (pos.side === RuleSide.Do) {
-    absorb(pos.rule.when().tiles());
-  }
-  const ownTiles = pos.rule.side(pos.side).tiles();
-  absorb(ownTiles, pos.replaceIndex ?? ownTiles.size());
-  return { caps, outputKeys };
-}
-
 function deriveContext(pos: Position): InsertionContext {
-  const tiles = pos.rule.side(pos.side).tiles();
-  const { caps, outputKeys } = deriveGates(pos);
-  return {
-    ruleSide: pos.side,
+  return buildInsertionContext({
+    side: pos.side,
     ruleDef: pos.rule,
-    expr: parseTilesForSuggestions(tiles),
     replaceTileIndex: pos.replaceIndex,
-    availableCapabilities: caps,
-    availableOutputKeys: outputKeys,
-    unclosedParenDepth: countUnclosedParens(tiles, pos.replaceIndex),
-  };
+    availableCapabilities: collectRuleHierarchyCapabilities(pos.rule),
+    availableOutputKeys: collectRuleHierarchyOutputKeys(pos.rule),
+    existingTiles: pos.rule.side(pos.side).tiles(),
+  });
 }
 
 // ---- Compiler oracle ----
@@ -967,27 +1052,52 @@ function bitSetKey(bits: BitSet): string {
 }
 
 /**
+ * What the rest of the rule hierarchy supplies to one judged side of a rule:
+ * the provided output keys, capability bits, and available WHEN-result type
+ * the output-provider, capability-requirement, and WHEN-result checks read.
+ */
+interface SideScope {
+  providedKeys: UniqueSet<string>;
+  hierarchyCaps: BitSet;
+  whenResult: TypeId | undefined;
+  /** Memo-key text identifying the three values. */
+  key: string;
+}
+
+/** The scope of `side` of `rule`, read from the rule tree as it stands. */
+function sideScope(rule: IBrainRuleDef, side: RuleSide): SideScope {
+  const providedKeys = hierarchyProvidedKeysFor(rule, side);
+  const hierarchyCaps = hierarchyCapabilitiesFor(rule, side);
+  const whenResult = whenResultAvailableFor(rule, side);
+  const key = `${providedKeys.toArray().sort().join(",")}|${bitSetKey(hierarchyCaps)}|wr:${whenResult ?? ""}`;
+  return { providedKeys, hierarchyCaps, whenResult, key };
+}
+
+const positionScopes = new WeakMap<Position, SideScope>();
+
+/** The scope of the position's side, read on first use from the corpus brain as built. */
+function positionScope(pos: Position): SideScope {
+  let scope = positionScopes.get(pos);
+  if (scope === undefined) {
+    scope = sideScope(pos.rule, pos.side);
+    positionScopes.set(pos, scope);
+  }
+  return scope;
+}
+
+/**
  * Parse + type-check verdict for one side's tile list, judged in isolation
- * (the other side does not constrain what the inserted tile may be) with the
- * hierarchy's provided output keys, capability bits, and available WHEN-result
- * type supplied for the output-provider, capability-requirement, and
- * WHEN-result checks.
+ * (the other side does not constrain what the inserted tile may be) under the
+ * scope the rest of the hierarchy supplies.
  * "complete" means no diagnostics beyond informational conversions;
  * "incomplete" means only unfinished-expression diagnostics were produced
  * (type diagnostics are ignored: the unfinished tail cannot type-check, so
  * acceptance is decided by the completion search instead);
  * "invalid" means a structural or type error was reported.
  */
-function sideVerdict(
-  tiles: ReadonlyList<IBrainTileDef>,
-  side: RuleSide,
-  providedKeys: UniqueSet<string>,
-  hierarchyCaps: BitSet,
-  whenResult: TypeId | undefined
-): SideVerdict {
-  const key = `${side}|${providedKeys.toArray().sort().join(",")}|${bitSetKey(hierarchyCaps)}|wr:${
-    whenResult ?? ""
-  }|${tileListKey(tiles)}`;
+function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: SideScope): SideVerdict {
+  const { providedKeys, hierarchyCaps, whenResult } = scope;
+  const key = `${side}|${scope.key}|${tileListKey(tiles)}`;
   const memoized = verdictMemo.get(key);
   if (memoized !== undefined) return memoized;
 
@@ -1093,13 +1203,29 @@ function forEachRuleSide(brain: BrainDef, visit: (rule: IBrainRuleDef, side: Rul
 }
 
 /**
+ * A complete WHEN side whose WHEN result has type `resultType`: one value tile
+ * of the completion kit, judged complete as the WHEN side of `rule`.
+ */
+function standInWhenSide(rule: IBrainRuleDef, resultType: TypeId): List<IBrainTileDef> {
+  for (const tile of completionKit()) {
+    if (tile.kind === "accessor" || getTileOutputType(tile) !== resultType) continue;
+    const standIn = List.from([tile]);
+    if (sideVerdict(standIn, RuleSide.When, sideScope(rule, RuleSide.When)).verdict === "complete") return standIn;
+  }
+  return assert.fail(`no completion-kit value of type ${resultType} makes a complete WHEN side`);
+}
+
+/**
  * Full compile + link + treeshake acceptance for the position's brain with
  * the mutated side applied, catching codegen- and link-level rejections.
  * Every other rule side that does not parse complete -- captured mid-edit, or
- * with its output provider removed by the probe -- is temporarily cleared: its
- * diagnostic belongs to that side, not to the inserted tile, so it must not
- * veto the probe. Clearing repeats until stable, since a cleared side also
- * stops providing output keys.
+ * with its output provider removed by the probe -- is temporarily replaced:
+ * its diagnostic belongs to that side, not to the inserted tile, so it must
+ * not veto the probe. A WHEN side producing a WHEN result is replaced by a
+ * complete side producing the same WHEN-result type (see `standInWhenSide`);
+ * the stand-in provides none of the replaced side's output keys or
+ * capabilities. Any other side is cleared. Replacing repeats until stable,
+ * since a replaced side also stops providing output keys.
  */
 function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): boolean {
   const key = `${pos.ruleKey}|${sideName(pos.side)}|${tileListKey(mutated)}`;
@@ -1110,7 +1236,7 @@ function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): b
   const original = copyTiles(tileSet.tiles());
   setSideTiles(tileSet, mutated);
 
-  const clearedSides: Array<{ set: IBrainTileSet; original: List<IBrainTileDef> }> = [];
+  const replacedSides: Array<{ set: IBrainTileSet; original: List<IBrainTileDef> }> = [];
   let changed = true;
   while (changed) {
     changed = false;
@@ -1118,16 +1244,13 @@ function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): b
       if (rule === pos.rule && side === pos.side) return;
       const set = rule.side(side);
       if (set.tiles().size() === 0) return;
-      const verdict = sideVerdict(
-        set.tiles(),
-        side,
-        hierarchyProvidedKeysFor(rule, side),
-        hierarchyCapabilitiesFor(rule, side),
-        whenResultAvailableFor(rule, side)
-      ).verdict;
-      if (verdict !== "complete") {
-        clearedSides.push({ set, original: copyTiles(set.tiles()) });
-        setSideTiles(set, List.empty<IBrainTileDef>());
+      if (sideVerdict(set.tiles(), side, sideScope(rule, side)).verdict !== "complete") {
+        replacedSides.push({ set, original: copyTiles(set.tiles()) });
+        const whenResult =
+          side === RuleSide.When
+            ? getRuleWhenResultType(rule, services.edit.operatorOverloads, services.shared.conversions)
+            : undefined;
+        setSideTiles(set, whenResult === undefined ? List.empty<IBrainTileDef>() : standInWhenSide(rule, whenResult));
         changed = true;
       }
     });
@@ -1154,7 +1277,7 @@ function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): b
   }
 
   setSideTiles(tileSet, original);
-  for (const cleared of clearedSides) setSideTiles(cleared.set, cleared.original);
+  for (let i = replacedSides.length - 1; i >= 0; i--) setSideTiles(replacedSides[i].set, replacedSides[i].original);
 
   pipelineMemo.set(key, accepted);
   return accepted;
@@ -1188,109 +1311,170 @@ interface Acceptance {
   conversionFree: boolean;
 }
 
+/** What `listAccepted` finds for one side tile list. */
+interface ListJudgement {
+  /** True when the list, or the list with its unclosed parens drained, is accepted. */
+  ok: boolean;
+  /** True when the accepted parse carried no conversion diagnostic. */
+  conversionFree: boolean;
+  /** True when the list as it stands parses with unfinished-expression diagnostics only. */
+  unfinished: boolean;
+}
+
 /**
  * Whether the side tile list, possibly after draining any unclosed parens
  * with close-paren tiles, parses complete; the pipeline then confirms it.
+ * Also reports whether the list as it stands parses unfinished.
  */
-function listAccepted(pos: Position, list: List<IBrainTileDef>): { ok: boolean; conversionFree: boolean } {
-  const providedKeys = hierarchyProvidedKeysFor(pos.rule, pos.side);
-  const hierarchyCaps = hierarchyCapabilitiesFor(pos.rule, pos.side);
-  const whenResult = whenResultAvailableFor(pos.rule, pos.side);
-  let v = sideVerdict(list, pos.side, providedKeys, hierarchyCaps, whenResult);
-  if (v.verdict === "incomplete") {
+function listAccepted(pos: Position, list: List<IBrainTileDef>): ListJudgement {
+  const scope = positionScope(pos);
+  let v = sideVerdict(list, pos.side, scope);
+  const unfinished = v.verdict === "incomplete";
+  if (unfinished) {
     const depth = countUnclosedParens(list);
     if (depth > 0) {
       const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
       const drained = copyTiles(list);
       for (let i = 0; i < depth; i++) drained.push(closeParen);
-      v = sideVerdict(drained, pos.side, providedKeys, hierarchyCaps, whenResult);
+      v = sideVerdict(drained, pos.side, scope);
       if (v.verdict === "complete" && pipelineAccepts(pos, drained)) {
-        return { ok: true, conversionFree: v.conversionFree };
+        return { ok: true, conversionFree: v.conversionFree, unfinished };
       }
-      return { ok: false, conversionFree: false };
+      return { ok: false, conversionFree: false, unfinished };
     }
   }
   if (v.verdict === "complete" && pipelineAccepts(pos, list)) {
-    return { ok: true, conversionFree: v.conversionFree };
+    return { ok: true, conversionFree: v.conversionFree, unfinished };
   }
-  return { ok: false, conversionFree: false };
+  return { ok: false, conversionFree: false, unfinished };
 }
 
 /**
- * Compiler-side acceptance of the mutated side list, with completion tiles
- * tried at the given insertion points (depth up to 2 per point):
- * - "complete": the list is accepted as-is;
- * - "incomplete": the insertion is a step -- some completion is accepted;
- * - "rejected": no parse of the insertion is accepted.
+ * The named parameter and modifier tiles declared by the action calls standing
+ * in `tiles`, each once.
  */
-function listAcceptance(pos: Position, mutated: List<IBrainTileDef>, insertPoints: number[]): Acceptance {
-  const providedKeys = hierarchyProvidedKeysFor(pos.rule, pos.side);
-  const hierarchyCaps = hierarchyCapabilitiesFor(pos.rule, pos.side);
-  const whenResult = whenResultAvailableFor(pos.rule, pos.side);
-  const direct = sideVerdict(mutated, pos.side, providedKeys, hierarchyCaps, whenResult);
+function argumentWordsOf(tiles: ReadonlyList<IBrainTileDef>): IBrainTileDef[] {
+  const words = new Map<string, IBrainTileDef>();
+  for (let i = 0; i < tiles.size(); i++) {
+    const tile = tiles.get(i);
+    if (!isActionTileDef(tile)) continue;
+    const argSlots = tile.action.callDef.argSlots;
+    for (let s = 0; s < argSlots.size(); s++) {
+      const slot = argSlots.get(s);
+      if (!isDeclaredArgSlot(slot) || slot.argSpec.anonymous) continue;
+      words.set(slot.argSpec.tileId, services.edit.tiles.get(slot.argSpec.tileId)!);
+    }
+  }
+  return [...words.values()];
+}
+
+/** Running result of a completion search. */
+interface CompletionSearch {
+  /** True when some witness was accepted. */
+  accepted: boolean;
+  /** True when some accepted witness carried no conversion diagnostic. */
+  conversionFree: boolean;
+}
+
+/**
+ * Calls `visit` on `list` with one tile of `kit` placed at index `at`, and
+ * with a second kit tile behind the first where `visit` reports the list with
+ * the first as unfinished. `at` of undefined places the tiles at the end of
+ * the list. Only a kit tile `completionStepAllowed` lets follow the tile
+ * before it is placed. Stops once `search` holds an accepted conversion-free
+ * witness. `list` is restored before returning.
+ */
+function withCompletions(
+  list: List<IBrainTileDef>,
+  at: number | undefined,
+  kit: readonly IBrainTileDef[],
+  search: CompletionSearch,
+  visit: (list: List<IBrainTileDef>) => boolean
+): void {
+  const index = at ?? list.size();
+  const preceding = index > 0 ? list.get(index - 1) : undefined;
+  for (const first of kit) {
+    if (search.accepted && search.conversionFree) return;
+    if (!completionStepAllowed(preceding, first)) continue;
+    list.insert(index, first);
+    if (visit(list)) {
+      for (const second of kit) {
+        if (search.accepted && search.conversionFree) break;
+        if (!completionStepAllowed(first, second)) continue;
+        list.insert(index + 1, second);
+        visit(list);
+        list.remove(index + 1);
+      }
+    }
+    list.remove(index);
+  }
+}
+
+/**
+ * Compiler-side acceptance of the side tile list `mutated`:
+ * - "complete": the list is accepted as-is;
+ * - "incomplete": the list is a step -- some completion of it is accepted;
+ * - "rejected": no completion tried is accepted.
+ *
+ * A completion places up to two completion-kit tiles at index `afterAt` and,
+ * in the same witness, up to two tiles at the end of the side, drawn from the
+ * kit and from the argument words of the calls on the side. A second tile at
+ * either point, and any end tile behind tiles placed at `afterAt`, is tried
+ * only where the list so far parses as unfinished.
+ */
+function listAcceptance(pos: Position, mutated: List<IBrainTileDef>, afterAt: number): Acceptance {
+  const direct = sideVerdict(mutated, pos.side, positionScope(pos));
   if (direct.verdict === "complete") {
     return pipelineAccepts(pos, mutated)
       ? { status: "complete", conversionFree: direct.conversionFree }
       : { status: "rejected", conversionFree: false };
   }
-  const directDrained = listAccepted(pos, mutated);
-  let accepted = directDrained.ok;
-  let conversionFree = directDrained.conversionFree;
 
-  const kit = completionKit();
-  for (const insertAt of insertPoints) {
-    if (accepted && conversionFree) break;
-    const precedingTile = insertAt > 0 ? mutated.get(insertAt - 1) : undefined;
-    for (const first of kit) {
-      if (!completionStepAllowed(precedingTile, first)) continue;
-      mutated.insert(insertAt, first);
-      const r1 = listAccepted(pos, mutated);
-      if (r1.ok) {
-        accepted = true;
-        conversionFree = conversionFree || r1.conversionFree;
-      } else if (sideVerdict(mutated, pos.side, providedKeys, hierarchyCaps, whenResult).verdict === "incomplete") {
-        for (const second of kit) {
-          if (!completionStepAllowed(first, second)) continue;
-          mutated.insert(insertAt + 1, second);
-          const r2 = listAccepted(pos, mutated);
-          if (r2.ok) {
-            accepted = true;
-            conversionFree = conversionFree || r2.conversionFree;
-          }
-          mutated.remove(insertAt + 1);
-          if (accepted && conversionFree) break;
-        }
-      }
-      mutated.remove(insertAt);
-      if (accepted && conversionFree) break;
+  const search: CompletionSearch = { accepted: false, conversionFree: false };
+  const judge = (list: List<IBrainTileDef>): boolean => {
+    const judgement = listAccepted(pos, list);
+    if (judgement.ok) {
+      search.accepted = true;
+      search.conversionFree = search.conversionFree || judgement.conversionFree;
     }
-  }
-  return accepted ? { status: "incomplete", conversionFree } : { status: "rejected", conversionFree: false };
+    return judgement.unfinished;
+  };
+  const afterKit = completionKit();
+  const endKit = afterKit.concat(argumentWordsOf(mutated));
+
+  judge(mutated);
+  withCompletions(mutated, undefined, endKit, search, judge);
+  withCompletions(mutated, afterAt, afterKit, search, (list) => {
+    const unfinished = judge(list);
+    if (unfinished) withCompletions(list, undefined, endKit, search, judge);
+    return unfinished;
+  });
+  return search.accepted
+    ? { status: "incomplete", conversionFree: search.conversionFree }
+    : { status: "rejected", conversionFree: false };
 }
 
 /**
- * Compiler-side acceptance of inserting `tile` at the position. Completions
- * are tried both directly after the inserted tile (a prefix operator or a
+ * Compiler-side acceptance of inserting `tile` at the position, with
+ * completions tried directly after the inserted tile (a prefix operator or a
  * struct value needs its continuation there) and at the end of the side (an
- * open group or trailing operator is finished there).
+ * open group, a trailing operator, or a call missing a required argument is
+ * finished there).
  *
  * An inserted open paren gets a second witness with its group seeded closed
- * (`( 7 )`): the group alone consumes the two-tile completion depth, so a
- * position whose remaining slots need further tiles would otherwise be
- * judged rejected.
+ * (`( 7 )`): the group alone consumes the two tiles tried after the insertion.
  */
 function insertionAcceptance(pos: Position, tile: IBrainTileDef): Acceptance {
   const mutated = mutatedSide(pos, tile);
   const afterTile = (pos.replaceIndex ?? mutated.size() - 1) + 1;
-  const points = afterTile === mutated.size() ? [afterTile] : [afterTile, mutated.size()];
-  const direct = listAcceptance(pos, mutated, points);
+  const direct = listAcceptance(pos, mutated, afterTile);
   if (direct.status !== "rejected") return direct;
   if (tile.tileId === mkControlFlowTileId(CoreControlFlowId.OpenParen)) {
     const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
     const seeded = mutatedSide(pos, tile);
     seeded.insert(afterTile, probeTiles.numLit);
     seeded.insert(afterTile + 1, closeParen);
-    return listAcceptance(pos, seeded, [seeded.size()]);
+    return listAcceptance(pos, seeded, afterTile + 2);
   }
   return direct;
 }
@@ -1317,13 +1501,11 @@ function nilLiteralNeverOffered(tile: IBrainTileDef): boolean {
   return tile.kind === "literal" && (tile as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
 }
 
-/** The parsed root expression of the position's unmutated side. */
-function sideRootExpr(pos: Position): Expr | undefined {
-  const tiles = pos.rule.side(pos.side).tiles();
-  if (tiles.size() === 0) return undefined;
+/** Every expression the parser builds for `tiles` standing alone on `side`, nested expressions included. */
+function parsedExprs(side: RuleSide, tiles: ReadonlyList<IBrainTileDef>): ReadonlyList<Expr> {
   const empty = List.empty<IBrainTileDef>();
   const result =
-    pos.side === RuleSide.When
+    side === RuleSide.When
       ? parseRule(
           tiles,
           empty,
@@ -1340,16 +1522,24 @@ function sideRootExpr(pos: Position): Expr | undefined {
           services.runtime.types,
           services.app.localizer
         );
-  const exprs = pos.side === RuleSide.When ? result.whenParseResult.exprs : result.doParseResult.exprs;
-  return exprs.size() > 0 ? exprs.get(0) : undefined;
+  return result.parseResult.nodes.values();
 }
 
-/** Replacing a root action tile treats the position as an expression start by design; the stale call args left behind re-parse as recovery for the user to fix. */
-function isRootActionHeadReplacement(pos: Position): boolean {
+/**
+ * Replacing the head tile of an action call that holds arguments treats the
+ * position as an expression start by design; the stale call args left behind
+ * re-parse as recovery for the user to fix. The call may stand anywhere in the
+ * side's expression: at its root, under an operator, or in an argument.
+ */
+function isCallHeadReplacement(pos: Position): boolean {
   if (pos.replaceIndex === undefined) return false;
-  const root = sideRootExpr(pos);
-  if (root === undefined || (root.kind !== "actuator" && root.kind !== "sensor")) return false;
-  return pos.replaceIndex === root.span.from;
+  const exprs = parsedExprs(pos.side, pos.rule.side(pos.side).tiles());
+  for (let i = 0; i < exprs.size(); i++) {
+    const expr = exprs.get(i);
+    if (expr.kind !== "actuator" && expr.kind !== "sensor") continue;
+    if (expr.span.from === pos.replaceIndex && expr.span.to > expr.span.from + 1) return true;
+  }
+  return false;
 }
 
 /** Replacing a paren rewrites expression structure; the suffix re-parses as recovery by design (the picker's transparent-token fallthrough). */
@@ -1384,7 +1574,7 @@ function prefixAcceptance(pos: Position, tile: IBrainTileDef): Acceptance {
   const end = pos.replaceIndex ?? tiles.size();
   for (let i = 0; i < end; i++) truncated.push(tiles.get(i));
   truncated.push(tile);
-  return listAcceptance(pos, truncated, [truncated.size()]);
+  return listAcceptance(pos, truncated, truncated.size());
 }
 
 /** Actuators are excluded from value positions by design (they return Void); an actuator replacement accepted only by re-parsing the suffix into its call args is not an under-offer. */
@@ -1392,17 +1582,87 @@ function actuatorRescuedByReparse(tile: IBrainTileDef, pos: Position, acceptance
   return tile.kind === "actuator" && pos.replaceIndex !== undefined && acceptance.status === "incomplete";
 }
 
-/** Named call-spec arg tiles are all offered regardless of seq order (documented picker leniency); the parser enforces sequence order. */
-function namedArgOfEnclosingCall(tile: IBrainTileDef, pos: Position): boolean {
+/**
+ * Whether `spec` holds the argument whose tile id is `tileId` under a `seq`.
+ * `underSeq` is true when `spec` itself stands under a `seq` of an enclosing
+ * spec, and false for a call's top spec.
+ */
+function specPlacesUnderSeq(spec: BrainActionCallSpec, tileId: string, underSeq: boolean): boolean {
+  switch (spec.type) {
+    case "arg":
+      return underSeq && spec.tileId === tileId;
+    case "seq":
+      return spec.items.some((item) => specPlacesUnderSeq(item, tileId, true));
+    case "bag":
+      return spec.items.some((item) => specPlacesUnderSeq(item, tileId, underSeq));
+    case "choice":
+      return spec.options.some((option) => specPlacesUnderSeq(option, tileId, underSeq));
+    case "optional":
+    case "repeat":
+      return specPlacesUnderSeq(spec.item, tileId, underSeq);
+    case "conditional":
+      return (
+        specPlacesUnderSeq(spec.then, tileId, underSeq) ||
+        (spec.else !== undefined && specPlacesUnderSeq(spec.else, tileId, underSeq))
+      );
+  }
+}
+
+/** Whether a call in the parse of `tiles` on `side` records a bare argument whose first tile stands at `index`. */
+function bareArgumentStartsAt(side: RuleSide, tiles: ReadonlyList<IBrainTileDef>, index: number): boolean {
+  const exprs = parsedExprs(side, tiles);
+  for (let i = 0; i < exprs.size(); i++) {
+    const expr = exprs.get(i);
+    if (expr.kind !== "actuator" && expr.kind !== "sensor") continue;
+    for (let a = 0; a < expr.anons.size(); a++) {
+      if (expr.anons.get(a).at === index) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Named call-spec arg tiles under a `seq` are all offered whatever the
+ * sequence's order (documented picker leniency); the parser enforces the
+ * order. True when a call on the position's side places the named arg `tile`
+ * under a `seq` and the compiler accepts the insertion once a bare argument
+ * stands before the tile: one completion-kit tile placed directly before it
+ * that the parser reads as a new bare argument, or the bare argument that
+ * starts directly behind the tile, with the tile moved to a later index.
+ *
+ * The rule covers order between a bare argument and a named word only. It
+ * does not cover order between two named words of a sequence, or a word
+ * offered on a side whose named words already stand out of order; such an
+ * offer is reported.
+ */
+function offeredOutOfSequenceOrder(tile: IBrainTileDef, pos: Position): boolean {
   if (tile.kind !== "modifier" && tile.kind !== "parameter") return false;
-  const root = sideRootExpr(pos);
-  if (root === undefined || (root.kind !== "actuator" && root.kind !== "sensor")) return false;
-  const argSlots = root.tileDef.action.callDef.argSlots;
-  for (let i = 0; i < argSlots.size(); i++) {
-    const slot = argSlots.get(i);
-    if (!isDeclaredArgSlot(slot)) continue;
-    const argTileId = slot.argSpec.tileId;
-    if (tile.tileId.endsWith(argTileId) || argTileId === tile.tileId) return true;
+  const sideTiles = pos.rule.side(pos.side).tiles();
+  let underSeq = false;
+  for (let i = 0; i < sideTiles.size(); i++) {
+    const sideTile = sideTiles.get(i);
+    if (isActionTileDef(sideTile) && specPlacesUnderSeq(sideTile.action.callDef.callSpec, tile.tileId, false)) {
+      underSeq = true;
+    }
+  }
+  if (!underSeq) return false;
+
+  const mutated = mutatedSide(pos, tile);
+  const at = pos.replaceIndex ?? mutated.size() - 1;
+  const preceding = at > 0 ? mutated.get(at - 1) : undefined;
+  for (const earlier of completionKit()) {
+    if (!completionStepAllowed(preceding, earlier)) continue;
+    const led = copyTiles(mutated);
+    led.insert(at, earlier);
+    if (!bareArgumentStartsAt(pos.side, led, at)) continue;
+    if (listAcceptance(pos, led, at + 2).status !== "rejected") return true;
+  }
+  for (let to = at + 1; to < mutated.size(); to++) {
+    const moved = copyTiles(mutated);
+    moved.remove(at);
+    moved.insert(to, tile);
+    if (!bareArgumentStartsAt(pos.side, moved, at)) continue;
+    if (listAcceptance(pos, moved, to + 1).status !== "rejected") return true;
   }
   return false;
 }
@@ -1535,14 +1795,14 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
         }
         continue;
       }
-      if (namedArgOfEnclosingCall(tile, pos)) continue;
-      if (isAccessorBaseReplacement(pos) && isValueStartTile(tile)) continue;
-      if (insertionAcceptance(pos, tile).status === "rejected") {
-        if (isRootActionHeadReplacement(pos) || isParenReplacement(pos)) {
-          if (prefixAcceptance(pos, tile).status !== "rejected") continue;
-        }
-        report(tile, "over-offer", "offered tile is rejected by the compiler when inserted");
-      }
+      if (insertionAcceptance(pos, tile).status !== "rejected") continue;
+      if (offeredOutOfSequenceOrder(tile, pos)) continue;
+      const suffixReparses =
+        isCallHeadReplacement(pos) ||
+        isParenReplacement(pos) ||
+        (isAccessorBaseReplacement(pos) && isValueStartTile(tile));
+      if (suffixReparses && prefixAcceptance(pos, tile).status !== "rejected") continue;
+      report(tile, "over-offer", "offered tile is rejected by the compiler when inserted");
     } else {
       if (hiddenFiltered(tile)) continue;
       if (factoryInstantiatesOnInsert(tile)) continue;
@@ -1584,7 +1844,141 @@ interface AllowlistGroup {
  * lists (the audit prints the replacement entry), and on a class listed by
  * more than one entry.
  */
-const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [];
+const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
+  {
+    why: "A modifier is offered in place of a parameter word whose value stays behind it; the parser has no slot for that value.",
+    entries: [
+      // do: [drive] [7] [power] [7], replace index 2
+      //   offered tile is rejected by the compiler when inserted
+      ["action-named-param/0-0/do/replace@2|over-offer|modifier", ["fast"]],
+      // do: [glide] [pace] [7], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["lone-word-actuator-optional-value-with-value/0-0/do/replace@1|over-offer|modifier", ["soft"]],
+      // when: [scan] [pace] [7], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["lone-word-sensor-optional-value-with-value/0-0/when/replace@1|over-offer|modifier", ["soft"]],
+      // do: [glide] [reach] [7], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["lone-word-actuator-required-value-with-value/0-0/do/replace@1|over-offer|modifier", ["soft"]],
+      // when: [scan] [reach] [7], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["lone-word-sensor-required-value-with-value/0-0/when/replace@1|over-offer|modifier", ["soft"]],
+    ],
+  },
+  {
+    why: "A parameter or modifier is offered in place of the value inside a parenthesis group, balanced or unclosed; the parser takes no argument word inside parentheses.",
+    entries: [
+      // do: [drive] [(] [7] [)], replace index 2
+      //   offered tile is rejected by the compiler when inserted
+      ["balanced-paren-bare-value/0-0/do/replace@2|over-offer|parameter", ["power"]],
+      // do: [drive] [(] [7] [)], replace index 2
+      //   offered tile is rejected by the compiler when inserted
+      ["balanced-paren-bare-value/0-0/do/replace@2|over-offer|modifier", ["fast"]],
+      // do: [tow] [(] [7], replace index 2
+      //   offered tile is rejected by the compiler when inserted
+      ["bare-slot-unclosed-paren/0-0/do/replace@2|over-offer|parameter", ["pace", "reach"]],
+      // do: [tow] [(] [7], replace index 2
+      //   offered tile is rejected by the compiler when inserted
+      ["bare-slot-unclosed-paren/0-0/do/replace@2|over-offer|modifier", ["soft"]],
+    ],
+  },
+  {
+    why: "A statement-level sensor with a bare value slot is offered at the head of a side whose later sensor call holds a modifier; in any completion that call stands inside the offered sensor's bare value, where the parser gives a statement-level sensor no modifier, and the modifier falls to the offered sensor, which does not declare it.",
+    entries: [
+      // when: [NOT] [sees] [near], replace index 0
+      //   offered tile is rejected by the compiler when inserted
+      ["call-under-prefix-operator/0-0/when/replace@0|over-offer|sensor", ["timer"]],
+      // when: [true] [AND] [sees] [near], replace index 0
+      //   offered tile is rejected by the compiler when inserted
+      ["call-under-infix-operator/0-0/when/replace@0|over-offer|sensor", ["timer"]],
+    ],
+  },
+  {
+    why: "In place of the last argument of a sensor standing as an operand, no infix operator is offered; the parser lets an operator follow the sensor there.",
+    entries: [
+      // when: [NOT] [sees] [near], replace index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["call-under-prefix-operator/0-0/when/replace@2|under-offer|operator", ["AND", "OR", "equal to", "not equal to"]],
+      // when: [true] [AND] [sees] [near], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["call-under-infix-operator/0-0/when/replace@3|under-offer|operator", ["AND", "OR", "equal to", "not equal to"]],
+    ],
+  },
+  {
+    why: "In place of a dangling infix operator behind a call's bare value, or of the operand before it, no argument word is offered; the parser accepts one in place of the operator, and in place of the operand once a new operand follows the word.",
+    entries: [
+      // do: [tow] [7] [plus], replace index 1
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["bare-slot-dangling-operator/0-0/do/replace@1|under-offer|parameter", ["pace", "reach"]],
+      // do: [tow] [7] [plus], replace index 1
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["bare-slot-dangling-operator/0-0/do/replace@1|under-offer|modifier", ["soft"]],
+      // do: [tow] [7] [plus], replace index 2
+      //   compiler accepts insertion (complete) but tile is not offered: [pace]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [reach]
+      ["bare-slot-dangling-operator/0-0/do/replace@2|under-offer|parameter", ["pace", "reach"]],
+      // do: [tow] [7] [plus], replace index 2
+      //   compiler accepts insertion (complete) but tile is not offered
+      ["bare-slot-dangling-operator/0-0/do/replace@2|under-offer|modifier", ["soft"]],
+    ],
+  },
+  {
+    why: "The assignment operator is offered behind a struct variable standing as a call's Number bare value; the compiler rejects the assignment whatever value follows.",
+    entries: [
+      // do: [tow] [probe.vecVar], append
+      //   offered tile is rejected by the compiler when inserted
+      ["bare-slot-struct-pending-accessor/0-0/do/append|over-offer|operator", ["gets"]],
+    ],
+  },
+  {
+    why: "In place of the base of a field access, the nil literal and a struct variable no accessor reads are offered; the compiler rejects each, with or without the accessor behind it.",
+    entries: [
+      // do: [drive] [probe.vecVar] [x], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["field-access-chain/0-0/do/replace@1|over-offer|literal", ["nil"]],
+      // do: [drive] [probe.vecVar] [x], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["field-access-chain/0-0/do/replace@1|over-offer|variable", ["probe.opaqueVar"]],
+      // do: [steer] [vec reading] [x], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["two-anon-first-accessor/0-0/do/replace@1|over-offer|literal", ["nil"]],
+      // do: [steer] [vec reading] [x], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["two-anon-first-accessor/0-0/do/replace@1|over-offer|variable", ["probe.opaqueVar"]],
+    ],
+  },
+  {
+    why: "A tile that needs a provider in the rule hierarchy is offered in place of its only provider: the tile being replaced still counts as providing, and the compiler rejects the side once it is gone.",
+    entries: [
+      // when: [beacon], replace index 0
+      //   offered tile is rejected by the compiler when inserted
+      ["output-provider-child/0-0/when/replace@0|over-offer|output", ["signal"]],
+      // when: [beacon], replace index 0
+      //   offered tile is rejected by the compiler when inserted
+      ["output-provider-child/0-0/when/replace@0|over-offer|literal", ["gated 42"]],
+      // when: [beacon], replace index 0
+      //   offered tile is rejected by the compiler when inserted
+      ["capability-provider-child/0-0/when/replace@0|over-offer|output", ["signal"]],
+      // when: [beacon], replace index 0
+      //   offered tile is rejected by the compiler when inserted
+      ["capability-provider-child/0-0/when/replace@0|over-offer|literal", ["gated 42"]],
+    ],
+  },
+  {
+    why: "In place of a closing parenthesis the side balances, only that parenthesis is offered; the parser also accepts an infix operator there.",
+    entries: [
+      // do: [drive] [(] [7] [)], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "balanced-paren-bare-value/0-0/do/replace@3|under-offer|operator",
+        ["plus", "minus", "multiplied by", "divided by", "modulo"],
+      ],
+      // when: [(] [true] [)], replace index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["balanced-paren-condition/0-0/when/replace@2|under-offer|operator", ["AND", "OR", "equal to", "not equal to"]],
+    ],
+  },
+];
 
 /** The reproducing findings of one class. */
 interface FindingClass {
@@ -1727,6 +2121,12 @@ describe("suggestion-compiler consistency", () => {
     const discrepancies: Discrepancy[] = [];
     let positionCount = 0;
     const entries = corpus();
+    const names = entries.map((entry) => entry.name);
+    const repeated = names.filter((name, index) => names.indexOf(name) !== index);
+    assert.ok(
+      repeated.length === 0,
+      `corpus entries sharing a name, which the verdict memos key on: ${repeated.join(", ")}`
+    );
     for (const entry of entries) {
       for (const pos of enumeratePositions(entry)) {
         positionCount++;
@@ -1812,6 +2212,223 @@ describe("suggestion-compiler consistency", () => {
           where: describeSlot(pos),
         },
       ]
+    );
+  });
+
+  test("the picker's context carries the balanced parenthesis at the position and the whole hierarchy's gates", () => {
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+    const balanced = sideEntry("context-balanced", RuleSide.Do, [t.driveActuator, open, t.numLit, close]);
+    assert.equal(deriveContext(positionAt(balanced, "do/replace@1")).matchedParen, open);
+    assert.equal(deriveContext(positionAt(balanced, "do/replace@3")).matchedParen, close);
+    assert.equal(deriveContext(positionAt(balanced, "do/replace@2")).matchedParen, undefined);
+    assert.equal(deriveContext(positionAt(balanced, "do/append")).matchedParen, undefined);
+
+    const unclosed = sideEntry("context-unclosed", RuleSide.Do, [t.driveActuator, open, t.numLit]);
+    assert.equal(deriveContext(positionAt(unclosed, "do/replace@1")).matchedParen, undefined);
+
+    const provider = positionAt(sideEntry("context-provider", RuleSide.When, [t.beaconSensor]), "when/replace@0");
+    const ctx = deriveContext(provider);
+    assert.deepEqual(ctx.availableOutputKeys?.toArray(), collectRuleHierarchyOutputKeys(provider.rule).toArray());
+    assert.ok(
+      ctx.availableOutputKeys?.has(t.beaconOutput.outputKey),
+      "the provider being replaced counts among the hierarchy's output providers"
+    );
+    assert.ok(
+      ctx.availableCapabilities?.get(PROBE_CAPABILITY_BIT) === 1,
+      "the provider being replaced counts among the hierarchy's capability providers"
+    );
+  });
+
+  test("an offered argument word is excused only where it parses once a bare argument stands before it", () => {
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    const negate = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Negate))!;
+
+    const beforeFirstItem = positionAt(sideEntry("order-open", RuleSide.Do, [t.driveActuator]), "do/append");
+    assert.ok(
+      offeredOutOfSequenceOrder(t.driveMod, beforeFirstItem),
+      "a modifier placed before the sequence's first item parses once that item stands before it"
+    );
+    const beforeValue = positionAt(
+      sideEntry("order-before-value", RuleSide.Do, [t.driveActuator, open, t.numLit, add, t.numLit]),
+      "do/replace@1"
+    );
+    assert.ok(
+      offeredOutOfSequenceOrder(t.driveMod, beforeValue),
+      "a modifier placed before the first item's value parses once moved behind that value"
+    );
+
+    const notExcused: [reason: string, name: string, tiles: IBrainTileDef[], slot: string][] = [
+      [
+        "a value is left behind it",
+        "order-stale-value",
+        [t.driveActuator, t.numLit, t.drivePower, t.numLit],
+        "do/replace@2",
+      ],
+      ["a group stands unclosed before it", "order-unclosed-group", [t.driveActuator, open, t.numLit], "do/append"],
+      [
+        "a parameter before it lacks its value",
+        "order-lone-word",
+        [t.driveActuator, t.numLit, t.drivePower],
+        "do/append",
+      ],
+      [
+        "an operator before it lacks its operand",
+        "order-dangling-operator",
+        [t.driveActuator, t.numLit, add],
+        "do/append",
+      ],
+      ["a struct before it lacks its accessor", "order-pending-accessor", [t.driveActuator, t.vecVar], "do/append"],
+      [
+        "it stands between a parameter and that parameter's value",
+        "order-inside-parameter-value",
+        [t.driveActuator, t.numLit, t.drivePower, negate, t.numLit],
+        "do/replace@3",
+      ],
+    ];
+    for (const [reason, name, tiles, slot] of notExcused) {
+      const pos = positionAt(sideEntry(name, RuleSide.Do, tiles), slot);
+      assert.equal(
+        insertionAcceptance(pos, t.driveMod).status,
+        "rejected",
+        `the modifier does not parse where ${reason}`
+      );
+      assert.ok(
+        !offeredOutOfSequenceOrder(t.driveMod, pos),
+        `a modifier in sequence order, rejected because ${reason}, is not excused`
+      );
+    }
+
+    const noSequence = positionAt(
+      sideEntry("order-no-sequence", RuleSide.Do, [t.glideActuator, t.paceParam, t.numLit]),
+      "do/replace@1"
+    );
+    assert.ok(
+      !offeredOutOfSequenceOrder(t.softMod, noSequence),
+      "a modifier of a call whose spec holds no sequence is not excused"
+    );
+    assert.ok(
+      !offeredOutOfSequenceOrder(t.softMod, beforeFirstItem),
+      "a modifier the sequence does not hold is not excused"
+    );
+  });
+
+  test("an offered argument word the compiler rejects is reported unless sequence order excuses it", () => {
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const overOffered = (pos: Position, offered: IBrainTileDef[]) => {
+      const findings: Discrepancy[] = [];
+      auditPosition(pos, findings, new UniqueSet<string>(offered.map((tile) => tile.tileId)));
+      return findings.filter((finding) => finding.direction === "over-offer").map((finding) => finding.tileName);
+    };
+
+    const noSequence = positionAt(
+      sideEntry("word-no-sequence", RuleSide.Do, [t.towActuator, open, t.numLit]),
+      "do/append"
+    );
+    assert.deepEqual(
+      overOffered(noSequence, [t.paceParam, t.softMod]),
+      [tileName(t.paceParam), tileName(t.softMod)],
+      "words the call declares, offered behind an unclosed group, are reported"
+    );
+
+    const outOfOrder = positionAt(sideEntry("word-out-of-order", RuleSide.Do, [t.driveActuator]), "do/append");
+    assert.deepEqual(
+      overOffered(outOfOrder, [t.driveMod, t.softMod]),
+      [tileName(t.softMod)],
+      "the sequence's own word is excused before the first item; a word the call does not declare is reported"
+    );
+  });
+
+  test("a completion places tiles after the insertion and at the end of the side in one witness", () => {
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const not = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!;
+
+    const beforeLoneWord = positionAt(
+      sideEntry("completion-lone-word", RuleSide.Do, [t.towActuator, t.numLit, t.reachParam]),
+      "do/replace@1"
+    );
+    for (const tile of [open, not, t.vecVar]) {
+      assert.equal(
+        insertionAcceptance(beforeLoneWord, tile).status,
+        "incomplete",
+        `[${tileName(tile)}] is finished by its own continuation and by the value of the word ending the side`
+      );
+    }
+
+    const missingRequired = positionAt(sideEntry("completion-required", RuleSide.Do, [t.haulActuator]), "do/append");
+    for (const tile of [t.numLit, open, t.vecVar]) {
+      assert.equal(
+        insertionAcceptance(missingRequired, tile).status,
+        "incomplete",
+        `[${tileName(tile)}] is finished by the call's required parameter word and its value`
+      );
+    }
+    assert.equal(insertionAcceptance(missingRequired, t.softMod).status, "rejected");
+  });
+
+  test("a DO-side insertion is judged under the WHEN result of an unfinished WHEN side", () => {
+    const t = probeTiles;
+    const pos = positionAt(
+      sideEntry("when-result-probe", RuleSide.When, [t.pingSensor, t.reachParam], [t.beepActuator]),
+      "do/replace@0"
+    );
+    assert.equal(insertionAcceptance(pos, t.replyActuator).status, "complete");
+    assert.equal(insertionAcceptance(pos, t.echoSensor).status, "complete");
+    assert.equal(insertionAcceptance(pos, t.vecReplyActuator).status, "rejected");
+  });
+
+  test("the head of a call holding arguments is recognized anywhere in the side's expression", () => {
+    const t = probeTiles;
+    const not = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!;
+    const and = services.edit.tiles.get(mkOperatorTileId(CoreOpId.And))!;
+
+    const underPrefix = sideEntry("head-under-prefix", RuleSide.When, [not, t.seesSensor, t.seesMod]);
+    assert.ok(isCallHeadReplacement(positionAt(underPrefix, "when/replace@1")), "the operand call's head");
+    assert.ok(!isCallHeadReplacement(positionAt(underPrefix, "when/replace@0")), "the prefix operator");
+    assert.ok(!isCallHeadReplacement(positionAt(underPrefix, "when/replace@2")), "the call's argument");
+    assert.ok(!isCallHeadReplacement(positionAt(underPrefix, "when/append")), "the append position");
+
+    const underInfix = sideEntry("head-under-infix", RuleSide.When, [t.boolLit, and, t.seesSensor, t.seesMod]);
+    assert.ok(isCallHeadReplacement(positionAt(underInfix, "when/replace@2")), "the right operand call's head");
+
+    const atRoot = sideEntry("head-at-root", RuleSide.Do, [t.driveActuator, t.numLit]);
+    assert.ok(isCallHeadReplacement(positionAt(atRoot, "do/replace@0")), "the root call's head");
+
+    const timer = services.edit.tiles.get(mkSensorTileId(CoreHostActions.Timeout.key))!;
+    const inArgument = sideEntry("head-in-argument", RuleSide.When, [timer, timer, t.numLit]);
+    assert.ok(isCallHeadReplacement(positionAt(inArgument, "when/replace@1")), "the head of a call in an argument");
+    assert.ok(
+      !isCallHeadReplacement(positionAt(inArgument, "when/replace@2")),
+      "the argument of a call in an argument"
+    );
+
+    const withoutArguments = sideEntry("head-without-arguments", RuleSide.When, [not, t.seesSensor]);
+    assert.ok(
+      !isCallHeadReplacement(positionAt(withoutArguments, "when/replace@1")),
+      "a call holding no argument leaves no stale argument behind"
+    );
+  });
+
+  test("a value offered at the base of a field access is judged on the prefix through it", () => {
+    const t = probeTiles;
+    const pos = positionAt(
+      sideEntry("accessor-base", RuleSide.Do, [t.driveActuator, t.vecVar, t.accX]),
+      "do/replace@1"
+    );
+    assert.equal(insertionAcceptance(pos, t.rawVar).status, "rejected");
+    assert.equal(insertionAcceptance(pos, t.opaqueVar).status, "rejected");
+
+    const findings: Discrepancy[] = [];
+    auditPosition(pos, findings, new UniqueSet<string>([t.rawVar.tileId, t.opaqueVar.tileId]));
+    assert.deepEqual(
+      findings.filter((finding) => finding.direction === "over-offer").map((finding) => finding.tileName),
+      [tileName(t.opaqueVar)],
+      "the struct its own accessor completes is excused; the struct no accessor reads is reported"
     );
   });
 
