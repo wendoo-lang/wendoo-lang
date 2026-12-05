@@ -2,7 +2,7 @@ import type { BrainServices } from "../brain/services";
 import { Dict } from "../platform/dict";
 import { Error } from "../platform/error";
 import { List, type ReadonlyList } from "../platform/list";
-import { INFINITY } from "../platform/math";
+import { INFINITY, MathOps } from "../platform/math";
 import { StringUtils as SU } from "../platform/string";
 import { TypeUtils } from "../platform/types";
 import { UniqueSet } from "../platform/uniqueset";
@@ -319,7 +319,8 @@ export function registerCoreConversions(services: BrainServices) {
       },
     },
   });
-  // Number -> Boolean conversion
+  // Number -> Boolean conversion: the number's truthiness, false for zero of
+  // either sign and for not-a-number
   conversionRegistry.register({
     id: CoreFuncId.ConvNumberToBoolean,
     fromType: CoreTypeIds.Number,
@@ -330,7 +331,7 @@ export function registerCoreConversions(services: BrainServices) {
         const numVal = args.get(0) as NumberValue;
         return {
           t: NativeType.Boolean,
-          v: numVal.v !== 0,
+          v: numVal.v !== 0 && !MathOps.isNaN(numVal.v),
         };
       },
     },
@@ -351,7 +352,7 @@ export function registerCoreConversions(services: BrainServices) {
       },
     },
   });
-  // String -> Boolean conversion
+  // String -> Boolean conversion: the string's truthiness, false for the empty string only
   conversionRegistry.register({
     id: CoreFuncId.ConvStringToBoolean,
     fromType: CoreTypeIds.String,
@@ -362,7 +363,7 @@ export function registerCoreConversions(services: BrainServices) {
         const strVal = args.get(0) as StringValue;
         return {
           t: NativeType.Boolean,
-          v: SU.length(SU.trim(strVal.v)) > 0,
+          v: SU.length(strVal.v) > 0,
         };
       },
     },

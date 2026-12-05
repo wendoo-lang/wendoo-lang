@@ -221,9 +221,10 @@ function deepCopyValue(v: Value, types: ITypeRegistry, ctx: ExecutionContext, vi
 
 /**
  * Truthiness of a value, as every conditional branch and truthiness-gated WHEN tests it.
- * Unknown, void, nil, `false`, zero, the empty string, empty collections and buffers, and
- * error values are falsy. A struct is truthy unless its type registers an `exists` hook and
- * the hook reports the value's host object gone; the hook is called on every test.
+ * Unknown, void, nil, `false`, zero of either sign, not-a-number, the empty string, empty
+ * collections and buffers, and error values are falsy. A struct is truthy unless its type
+ * registers an `exists` hook and the hook reports the value's host object gone; the hook is
+ * called on every test.
  */
 function isTruthy(v: Value, types: ITypeRegistry, ctx: ExecutionContext): boolean {
   switch (v.t) {
@@ -234,7 +235,7 @@ function isTruthy(v: Value, types: ITypeRegistry, ctx: ExecutionContext): boolea
     case NativeType.Boolean:
       return v.v;
     case NativeType.Number:
-      return v.v !== 0;
+      return v.v !== 0 && !MathOps.isNaN(v.v);
     case NativeType.String:
       return SU.length(v.v) > 0;
     case NativeType.Enum:

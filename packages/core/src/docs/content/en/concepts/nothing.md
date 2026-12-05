@@ -16,6 +16,8 @@ them like any other. Nothing is no value at all.
 - **A variable that has not been given anything yet**, when its data type has no empty
   value to start at. A number, true/false or text variable always starts at its empty
   value instead; `concept:variables` has the details.
+- **A variable given nothing.** It holds nothing from then on, until it is given a value.
+  It does not go back to its empty value.
 - **Reading a part of nothing.** Some values have parts you can read. A part of nothing
   is nothing.
 
@@ -24,7 +26,8 @@ them like any other. Nothing is no value at all.
 Reading a part of nothing gives nothing, and writing to a part of nothing changes
 nothing. Neither one stops the brain: the rule carries on, holding nothing.
 
-A WHEN side that comes out as nothing does not fire.
+A WHEN side that comes out as nothing does not fire. `tile:tile.op->and` and
+`tile:tile.op->or` treat nothing the way they treat `false`.
 
 ## Nothing in a Tile's Slot
 
@@ -117,8 +120,10 @@ given `0` runs, with `0`. Only nothing stops it.
 
 ## Checking for Nothing
 
-Comparing nothing with a number or a text comes out false, whichever comparison you
-use -- `tile:tile.op->ne` included. To ask whether a number, a true/false value or a
+Comparing nothing with a number, a true/false value or a text comes out false, whichever
+comparison you use -- `tile:tile.op->ne` included, and even when both sides are nothing.
+`tile:tile.op->not` gives true for nothing: when `ready` is nothing, not `ready` is true,
+while `ready` equal to `false` is false. To ask whether a number, a true/false value or a
 text is nothing, compare it with nil:
 
 ```brain

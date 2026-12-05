@@ -644,12 +644,13 @@ re-inits it.
 address. `JMP` always sets `pc = pc + rel`. `JMP_IF_FALSE` pops the
 top of stack and jumps when the value is falsy (otherwise advances
 to `pc + 1`); `JMP_IF_TRUE` is the symmetric truthy branch.
-Truthiness follows the value-model rule defined in
-[Value model](#value-model): unknown, void, nil, `false`, numeric `0`,
-the empty string, empty lists, empty maps, and error values are falsy.
-Enums, structs, function values, handle values, nonzero numbers,
-non-empty strings, and non-empty collections are truthy, except a
-struct whose type's existence hook reports it gone, which is falsy.
+Truthiness is the same rule wherever it is tested: unknown,
+void, nil, `false`, numeric `0` of either sign, not-a-number, the
+empty string, empty lists, empty maps, empty buffers, and error values
+are falsy. Enums, structs, function values, handle values, numbers
+that are neither zero nor not-a-number, non-empty strings, non-empty
+collections, and non-empty buffers are truthy, except a struct whose
+type's existence hook reports it gone, which is falsy.
 
 **Existence hook.** A native-backed struct type may declare one
 optional existence hook (`StructTypeDef.exists`): a read-only
@@ -665,6 +666,13 @@ consulted by truthiness alone, which is what `JMP_IF_FALSE`,
 gates, equality, deep copy, field access, and the arguments handed to
 host calls are unaffected, and the value keeps holding its host
 object.
+
+**Conversions to boolean.** Each core conversion to boolean has the
+truthiness of its operand. Number to boolean (`ConvNumberToBoolean`)
+is `false` for `0` of either sign and for not-a-number, and `true` for
+every other number. String to boolean (`ConvStringToBoolean`) is
+`false` for the empty string and `true` for every other string, a
+string of only whitespace included.
 
 ### Function calls
 
@@ -881,15 +889,15 @@ record write are side effects only; the stack effect is unchanged.
 captures `__whenResult` identically to `WHEN_END` (every rule captures,
 before the gate), with the same operand and stack effect. It differs only
 in the gate condition: the DO block runs when the WHEN result is *present*
-(any non-nil value, including a falsy `0`, `""`, `false`, or empty
-collection), and is skipped by `endRel` only when the result is nil
+(any non-nil value, including a falsy `0`, not-a-number, `""`, `false`,
+or empty collection), and is skipped by `endRel` only when the result is nil
 (absent). Both gate modes are static, compile-time properties of the rule:
 the compiler emits `WHEN_END_PRESENT` only when a rule's WHEN root
 expression is exactly a sensor whose tile declares the `PresenceGated`
 capability, and `WHEN_END` for every other rule. A presence-gated sensor
 used inside an expression (e.g. `(sensor) > 100`) is not the bare root, so
 that rule emits `WHEN_END` and gates on truthiness of the expression
-result. `isTruthy` is unchanged.
+result.
 
 `WHEN_END_CHAIN` and `WHEN_END_PRESENT_CHAIN` are the chain-gate
 variants, emitted in place of their base gates for a rule whose
@@ -1549,6 +1557,40 @@ double-precision math and rounds numeric results to f32. Their
 low-order result bits are therefore not yet part of the cross-VM
 parity surface; result rounding, basic arithmetic, `sqrt`, and the
 invalid-operand conventions are.
+
+### Invalid operands
+
+Each operator use resolves to one overload at compile time, by the
+static types of its operands; at run time an operand of any static
+type may be nil, not-a-number, or a value of another kind. The core
+operator host functions take every such operand without faulting, and
+at both precisions:
+
+- **Arithmetic** (`+ - * / % **`, negation, and the bitwise and shift
+  operators on numbers) given an operand that is nil, not-a-number, or
+  not a number is `nil`, as is a result that is not-a-number. `div` and
+  `mod` by a zero of either sign are `nil`.
+- **A number comparison** (`< <= > >= == !=`) given such an operand is
+  `false`, `!=` included.
+- **String `+`** given an operand that is nil or not a string is `nil`,
+  and string `==` and `!=` given such an operand are `false`.
+- **The comparisons with nil** test presence: `==` between a number,
+  boolean, or string and nil, in either operand order, is `true`
+  exactly when that operand is nil, and `!=` exactly when it is not.
+  `nil == nil` is `true`, `nil != nil` is `false`, and `not nil` is
+  `true`.
+- **An enum comparison** given an operand that is not an enum value of
+  the same type is `false`.
+- **Boolean `not`** given an operand that is nil or not a boolean
+  (void, unknown, an error value, or a value of any other kind) is
+  `true`, and **boolean `==` and `!=`** given such an operand, one or
+  both, are `false`, `!=` included.
+
+`and` and `or` are compiler lowering over the stack and control-flow
+opcodes and never call a host function: each evaluates to the operand
+that decides it under the truthiness rule (see
+[Control flow](#control-flow)). No compiled rule calls the host
+functions core registers for boolean `and` and `or`.
 
 ### Signed zero
 

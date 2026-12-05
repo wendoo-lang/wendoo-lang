@@ -27,6 +27,7 @@ import {
   NIL_VALUE,
   type NumberValue,
   type StringValue,
+  TRUE_VALUE,
   type Value,
 } from "./value";
 import { HostAsyncFn, type HostFn } from "./vm-types";
@@ -321,13 +322,10 @@ export class OperatorOverloads implements IOperatorOverloads {
   }
 }
 
-// Operand validation helpers ensure that math operators reject nil and NaN
-// operands. The compiler resolves overloads by static type, but at runtime an
-// operand may turn out to be nil (e.g. an unassigned variable) or NaN (e.g. a
-// poisoned earlier computation). We return NIL_VALUE for arithmetic and
-// FALSE_VALUE for comparisons so a faulty subexpression makes the surrounding
-// rule evaluate false rather than faulting the VM or producing NaN-poisoned
-// downstream values.
+// Operand validation helpers. At run time an operand may be nil, NaN, or of a
+// kind other than its overload's static type. On such an operand, arithmetic
+// and string concatenation return NIL_VALUE, comparisons return FALSE_VALUE,
+// and boolean negation returns TRUE_VALUE.
 
 /** Coerce `v` to a finite number, or undefined if `v` is not a non-NaN {@link NumberValue}. */
 export function asValidNumber(v: Value | undefined): number | undefined {
@@ -343,6 +341,14 @@ export function asValidNumber(v: Value | undefined): number | undefined {
 /** Coerce `v` to a string, or undefined if `v` is not a {@link StringValue}. */
 export function asValidString(v: Value | undefined): string | undefined {
   if (v === undefined || v.t !== NativeType.String) {
+    return undefined;
+  }
+  return v.v;
+}
+
+/** Coerce `v` to a boolean, or undefined if `v` is not a {@link BooleanValue}. */
+function asValidBoolean(v: Value | undefined): boolean | undefined {
+  if (v === undefined || v.t !== NativeType.Boolean) {
     return undefined;
   }
   return v.v;
@@ -399,6 +405,25 @@ export function safeStrConcat(args: ReadonlyList<Value>): Value {
 export function safeStrCompare(args: ReadonlyList<Value>, cmp: (a: string, b: string) => boolean): Value {
   const a = asValidString(args.get(0));
   const b = asValidString(args.get(1));
+  if (a === undefined || b === undefined) {
+    return FALSE_VALUE;
+  }
+  return mkBooleanValue(cmp(a, b));
+}
+
+/** Negate slot 0 of `args` as a boolean. Returns true on a bad operand. */
+function safeBoolNegate(args: ReadonlyList<Value>): Value {
+  const a = asValidBoolean(args.get(0));
+  if (a === undefined) {
+    return TRUE_VALUE;
+  }
+  return mkBooleanValue(!a);
+}
+
+/** Apply a boolean comparison to slots 0 and 1 of `args`. Returns false on bad operands. */
+function safeBoolCompare(args: ReadonlyList<Value>, cmp: (a: boolean, b: boolean) => boolean): Value {
+  const a = asValidBoolean(args.get(0));
+  const b = asValidBoolean(args.get(1));
   if (a === undefined || b === undefined) {
     return FALSE_VALUE;
   }
@@ -487,12 +512,7 @@ export function registerCoreOperators(services: BrainServices) {
     CoreTypeIds.Boolean,
     CoreTypeIds.Boolean,
     CoreFuncId.OpNotBoolean,
-    {
-      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const a = args.get(0) as BooleanValue;
-        return mkBooleanValue(!a.v);
-      },
-    },
+    { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => safeBoolNegate(args) },
     false
   );
 
@@ -538,8 +558,8 @@ export function registerCoreOperators(services: BrainServices) {
     {
       exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) =>
         safeNumBinary(args, (a, b) => {
-          // Division by zero yields NIL_VALUE rather than faulting; safeNumBinary
-          // catches both 0/0 (NaN result) and finite/0 (Infinity result is rejected by NaN check on subsequent ops).
+          // A zero divisor of either sign returns NaN, which safeNumBinary
+          // turns into NIL_VALUE.
           if (b === 0) {
             return 0 / 0;
           }
@@ -661,13 +681,7 @@ export function registerCoreOperators(services: BrainServices) {
     CoreTypeIds.Boolean,
     CoreTypeIds.Boolean,
     CoreFuncId.OpEqualToBoolean,
-    {
-      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const a = args.get(0) as BooleanValue;
-        const b = args.get(1) as BooleanValue;
-        return mkBooleanValue(a.v === b.v);
-      },
-    },
+    { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => safeBoolCompare(args, (a, b) => a === b) },
     false
   );
   operatorOverloads.binary(
@@ -676,13 +690,7 @@ export function registerCoreOperators(services: BrainServices) {
     CoreTypeIds.Boolean,
     CoreTypeIds.Boolean,
     CoreFuncId.OpNotEqualToBoolean,
-    {
-      exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => {
-        const a = args.get(0) as BooleanValue;
-        const b = args.get(1) as BooleanValue;
-        return mkBooleanValue(a.v !== b.v);
-      },
-    },
+    { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => safeBoolCompare(args, (a, b) => a !== b) },
     false
   );
   operatorOverloads.binary(

@@ -4,6 +4,74 @@
   "profileId": 1000,
   "cases": [
     {
+      "id": "absent-and-not-a-number-truthiness",
+      "source": "packages/conformance/src/cases/absent-and-not-a-number-truthiness.spec.ts",
+      "summary": "Nothing and not-a-number read as falsy by `and`, `or`, and the WHEN gate, each operator evaluating to the operand that decided it, and a variable assigned nothing holding nothing on later thinks.",
+      "behaviors": [
+        "host-sync-action-call",
+        "host-sync-sensor-result",
+        "operator-equality-nil",
+        "operator-logical-short-circuit",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "struct-field-nil-read",
+        "truthiness-not-a-number",
+        "variable-assigned-nothing"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
+      "id": "absent-bitwise-and-power-operators",
+      "source": "packages/conformance/src/cases/absent-bitwise-and-power-operators.spec.ts",
+      "summary": "The power, bitwise, and shift operators, which have no tile in the tile language, given an operand that is nothing at run time, on either side: each evaluates nil.",
+      "behaviors": [
+        "host-sync-action-call",
+        "operator-absent-operand",
+        "operator-arithmetic-number",
+        "operator-equality-nil",
+        "rule-when-gate-truthy",
+        "struct-field-nil-read"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
+      "id": "absent-number-operators",
+      "source": "packages/conformance/src/cases/absent-number-operators.spec.ts",
+      "summary": "The number arithmetic and comparison operators the tile language has tiles for, given an operand that is nothing at run time, on either side, and given a not-a-number operand: arithmetic evaluates nil, as does an arithmetic result that is not-a-number, and every comparison evaluates false.",
+      "behaviors": [
+        "host-sync-action-call",
+        "operator-absent-operand",
+        "operator-arithmetic-number",
+        "operator-comparison-number",
+        "operator-equality-nil",
+        "rule-when-empty",
+        "rule-when-gate-truthy",
+        "struct-field-nil-read"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
+      "id": "absent-string-and-boolean-operators",
+      "source": "packages/conformance/src/cases/absent-string-and-boolean-operators.spec.ts",
+      "summary": "String concatenation and comparison, and boolean negation and comparison, given variables holding nothing: concatenation evaluates nil, every comparison evaluates false with one operand or both nothing, and negation evaluates true.",
+      "behaviors": [
+        "host-sync-action-call",
+        "operator-absent-operand",
+        "operator-boolean-logic",
+        "operator-equality-nil",
+        "operator-string-compare",
+        "rule-when-empty",
+        "rule-when-gate-truthy",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
       "id": "action-callsite-state",
       "source": "packages/conformance/src/cases/action-callsite-state.spec.ts",
       "summary": "Three call sites of one host sensor counting independently across thinks, each returned to its starting count by its page's activation hook.",
@@ -248,8 +316,14 @@
     {
       "id": "implicit-conversions",
       "source": "packages/conformance/src/cases/implicit-conversions.spec.ts",
-      "summary": "Every core conversion host function fired implicitly: mismatched values in typed argument slots, in a binary operator's operand, and at a variable assignment target.",
-      "behaviors": ["host-sync-action-call", "implicit-conversion", "rule-when-empty", "variable-slot-storage"],
+      "summary": "Every core conversion host function fired implicitly: mismatched values in typed argument slots, in a binary operator's operand, and at a variable assignment target, the conversions to boolean giving their operand's truthiness.",
+      "behaviors": [
+        "conversion-boolean-truthiness",
+        "host-sync-action-call",
+        "implicit-conversion",
+        "rule-when-empty",
+        "variable-slot-storage"
+      ],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16]
     },

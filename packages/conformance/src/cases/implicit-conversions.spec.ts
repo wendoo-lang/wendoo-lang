@@ -1,5 +1,5 @@
 /**
- * Corpus case `implicit-conversions`. Eleven rules with empty WHEN sections,
+ * Corpus case `implicit-conversions`. Thirteen rules with empty WHEN sections,
  * each firing every think, pulling every core conversion host function through
  * a compiler-inserted `HOST_CALL`:
  *
@@ -10,8 +10,12 @@
  * - `DO [emit flag 5]` and `DO [emit flag 0]` -- numbers into the Boolean
  *   slot, one truthy and one falsy: `ConvNumberToBoolean`
  * - `DO [emit flag "x"]` and `DO [emit flag " "]` -- strings into the Boolean
- *   slot: `ConvStringToBoolean`, whose whitespace-only operand trims to empty
- *   and converts false
+ *   slot: `ConvStringToBoolean`, which converts every string but the empty
+ *   one true, a string of only whitespace included
+ * - `DO [emit flag [not a number]]` -- a present not-a-number into the
+ *   Boolean slot, which converts false as `0` does
+ * - `DO [emit flag ""]` -- the empty string into the Boolean slot, which
+ *   converts false
  * - `DO [emit text "a" + 7]` -- the operand route: the number operand converts
  *   so the string overload of `+` applies, emitting `"a7"`
  * - `DO [count = "7"]` then `DO [emit count]` -- the assignment route: the
@@ -47,7 +51,7 @@ const EMIT_VALUES = [5, 1, 7] as const;
 const TEXT_TOKENS = ['string "7"', 'string "false"', 'string "a7"'] as const;
 
 /** The rendered bool token of each emit-flag rule, in rule order, post-conversion. */
-const FLAG_TOKENS = ["bool 1", "bool 0", "bool 1", "bool 0"] as const;
+const FLAG_TOKENS = ["bool 1", "bool 0", "bool 1", "bool 1", "bool 0", "bool 0"] as const;
 
 function build(environment: WendooEnvironment): IBrainDef {
   const tiles = conformanceTiles(environment);
@@ -78,6 +82,12 @@ function build(environment: WendooEnvironment): IBrainDef {
   const whitespaceString = page.appendNewRule()!;
   appendDo(whitespaceString, tiles.emitFlag, text(" "));
 
+  const notANumber = page.appendNewRule()!;
+  appendDo(notANumber, tiles.emitFlag, tiles.notANumber);
+
+  const emptyString = page.appendNewRule()!;
+  appendDo(emptyString, tiles.emitFlag, text(""));
+
   const operandRoute = page.appendNewRule()!;
   appendDo(operandRoute, tiles.emitText, text("a"), operatorTile(environment, CoreOpId.Add), literal(7));
 
@@ -107,6 +117,7 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)} `;
   const emitTextEvent = `action ${ConformanceHostActions.EmitText.actionId.toString(16)} `;
   const emitFlagEvent = `action ${ConformanceHostActions.EmitFlag.actionId.toString(16)} `;
+  const notANumberEvent = `action ${ConformanceHostActions.NotANumber.actionId.toString(16)} `;
   for (const variant of minted.variants) {
     assert.equal(traceLines(variant.trace, "tick ").length, minted.entry.schedule.length);
     assert.equal(traceLines(variant.trace, "fault ").length, 0);
@@ -130,6 +141,15 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     for (const [index, line] of flagLines.entries()) {
       const token = FLAG_TOKENS[index % FLAG_TOKENS.length];
       assert.ok(line.endsWith(`args 1 ${token} result ${token}`), `unexpected emit-flag line: ${line}`);
+    }
+
+    const notANumberLines = traceLines(variant.trace, notANumberEvent);
+    assert.equal(notANumberLines.length, minted.entry.schedule.length);
+    for (const line of notANumberLines) {
+      assert.ok(
+        line.endsWith(`result ${numberToken(Number.NaN, variant.precision)}`),
+        `unexpected not-a-number line: ${line}`
+      );
     }
   }
 });

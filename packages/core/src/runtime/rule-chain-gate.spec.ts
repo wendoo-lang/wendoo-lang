@@ -298,6 +298,16 @@ describe("chain gate -- gate condition and capture", () => {
     }
   });
 
+  test("a not-a-number WHEN value fires the presence chain gate and skips the truthiness one", () => {
+    const notANumber = mkNumberValue(Number.NaN);
+    const truthiness = runGate(Op.WHEN_END_CHAIN, notANumber, RuleFiringState.DID_NOT_FIRE);
+    assert.deepEqual(truthiness.path, FALSE_VALUE);
+    assert.equal(truthiness.record, RuleFiringState.DID_NOT_FIRE);
+    const presence = runGate(Op.WHEN_END_PRESENT_CHAIN, notANumber, RuleFiringState.DID_NOT_FIRE);
+    assert.deepEqual(presence.path, TRUE_VALUE);
+    assert.equal(presence.record, RuleFiringState.DID_FIRE);
+  });
+
   test("both chain gates capture the WHEN result they were handed", () => {
     const value = mkNumberValue(42);
     assert.deepEqual(runGate(Op.WHEN_END_CHAIN, value, RuleFiringState.DID_NOT_FIRE).captured, value);

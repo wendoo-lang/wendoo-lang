@@ -562,6 +562,79 @@ describe("VM -- control flow", () => {
       assert.equal((result.result as { v: number }).v, 1);
     }
   });
+
+  /** Runs `code` over `constants` to completion and returns the value it returned. */
+  function runToResult(code: Instr[], constants: Value[]): Value | undefined {
+    const vm = new VM(mkProgram([mkFunc(code)], constants), toVmServices(services));
+    const fiber = vm.spawnFiber(1, 0, List.empty(), mkCtx());
+    fiber.instrBudget = 100;
+    const result = vm.runFiber(fiber, mkSchedulerCallbacks());
+    assert.equal(result.status, VmStatus.DONE);
+    return result.status === VmStatus.DONE ? result.result : undefined;
+  }
+
+  test("JMP_IF_FALSE jumps on not-a-number", () => {
+    const result = runToResult(
+      [
+        { op: Op.PUSH_CONST_VAL, a: 0 }, // 0: push not-a-number
+        { op: Op.JMP_IF_FALSE, a: 3 }, // 1: if falsy, JMP -> 4
+        { op: Op.PUSH_CONST_VAL, a: 1 }, // 2: push 999
+        { op: Op.RET }, // 3: return 999
+        { op: Op.PUSH_CONST_VAL, a: 2 }, // 4: push 1 (taken branch)
+        { op: Op.RET }, // 5: return 1
+      ],
+      [mkNumberValue(Number.NaN), mkNumberValue(999), mkNumberValue(1)]
+    );
+    assert.deepEqual(result, mkNumberValue(1));
+  });
+
+  test("JMP_IF_TRUE does not jump on not-a-number", () => {
+    const result = runToResult(
+      [
+        { op: Op.PUSH_CONST_VAL, a: 0 }, // 0: push not-a-number
+        { op: Op.JMP_IF_TRUE, a: 3 }, // 1: if truthy, JMP -> 4
+        { op: Op.PUSH_CONST_VAL, a: 1 }, // 2: push 1 (fall-through)
+        { op: Op.RET }, // 3: return 1
+        { op: Op.PUSH_CONST_VAL, a: 2 }, // 4: push 999
+        { op: Op.RET }, // 5: return 999
+      ],
+      [mkNumberValue(Number.NaN), mkNumberValue(1), mkNumberValue(999)]
+    );
+    assert.deepEqual(result, mkNumberValue(1));
+  });
+
+  test("`and` lowered over a not-a-number left operand yields the left operand", () => {
+    // DUP / JMP_IF_FALSE / POP / right: the shape the brain compiler lowers `and` to.
+    const result = runToResult(
+      [
+        { op: Op.PUSH_CONST_VAL, a: 0 }, // 0: push left (not-a-number)
+        { op: Op.DUP }, // 1
+        { op: Op.JMP_IF_FALSE, a: 3 }, // 2: left falsy -> 5, keeping its copy
+        { op: Op.POP }, // 3
+        { op: Op.PUSH_CONST_VAL, a: 1 }, // 4: push right
+        { op: Op.RET }, // 5
+      ],
+      [mkNumberValue(Number.NaN), TRUE_VALUE]
+    );
+    assert.equal(result?.t, NativeType.Number);
+    assert.ok(Number.isNaN((result as NumberValue).v), "the result is the not-a-number left operand");
+  });
+
+  test("`or` lowered over a not-a-number left operand yields the right operand", () => {
+    // DUP / JMP_IF_TRUE / POP / right: the shape the brain compiler lowers `or` to.
+    const result = runToResult(
+      [
+        { op: Op.PUSH_CONST_VAL, a: 0 }, // 0: push left (not-a-number)
+        { op: Op.DUP }, // 1
+        { op: Op.JMP_IF_TRUE, a: 3 }, // 2: left truthy -> 5, keeping its copy
+        { op: Op.POP }, // 3
+        { op: Op.PUSH_CONST_VAL, a: 1 }, // 4: push right
+        { op: Op.RET }, // 5
+      ],
+      [mkNumberValue(Number.NaN), mkNumberValue(7)]
+    );
+    assert.deepEqual(result, mkNumberValue(7));
+  });
 });
 
 // ---- Function calls ----
@@ -2487,6 +2560,42 @@ describe("VM -- WHEN/DO boundaries", () => {
     if (result.status === VmStatus.DONE) {
       assert.equal((result.result as { v: number }).v, 42);
     }
+  });
+
+  /**
+   * Runs a WHEN section whose value is not-a-number, closed by `gate`, and
+   * returns what the rule returned: 42 when the gate fired, nil when it skipped.
+   */
+  function runNotANumberWhen(gate: Op): Value | undefined {
+    const prog = mkProgram(
+      [
+        mkFunc([
+          { op: Op.WHEN_START }, // 0
+          { op: Op.PUSH_CONST_VAL, a: 0 }, // 1: push not-a-number
+          { op: gate, a: 4 }, // 2: on a skip, JMP to pc 2+4 = 6
+          { op: Op.DO_START }, // 3
+          { op: Op.PUSH_CONST_VAL, a: 1 }, // 4: push 42
+          { op: Op.RET }, // 5: return 42
+          { op: Op.PUSH_CONST_VAL, a: 2 }, // 6: push nil (end label)
+          { op: Op.RET }, // 7
+        ]),
+      ],
+      [mkNumberValue(Number.NaN), mkNumberValue(42), NIL_VALUE]
+    );
+    const vm = new VM(prog, toVmServices(services));
+    const fiber = vm.spawnFiber(1, 0, List.empty(), mkCtx());
+    fiber.instrBudget = 100;
+    const result = vm.runFiber(fiber, mkSchedulerCallbacks());
+    assert.equal(result.status, VmStatus.DONE);
+    return result.status === VmStatus.DONE ? result.result : undefined;
+  }
+
+  test("WHEN_END skips DO when the WHEN value is not-a-number", () => {
+    assert.equal(runNotANumberWhen(Op.WHEN_END)?.t, NativeType.Nil);
+  });
+
+  test("WHEN_END_PRESENT continues to DO when the WHEN value is not-a-number", () => {
+    assert.deepEqual(runNotANumberWhen(Op.WHEN_END_PRESENT), mkNumberValue(42));
   });
 });
 

@@ -54,6 +54,10 @@
       "description": "Freshly spawned child rules drain depth-first within the spawning think, one subtree finishing before the next begins."
     },
     {
+      "id": "conversion-boolean-truthiness",
+      "description": "A core conversion to boolean gives its operand's truthiness: a number converts false exactly when it is zero or not-a-number, and a string exactly when it is empty, a string of only whitespace converting true."
+    },
+    {
       "id": "enum-constant-push",
       "description": "PUSH_CONST_VAL pushes an enum constant decoded from its (type index, symbol ordinal) pair against the program type table."
     },
@@ -148,6 +152,10 @@
     {
       "id": "number-precision-profile",
       "description": "Brain-observable numbers compute and render at the profile's precision, f32 or f64."
+    },
+    {
+      "id": "operator-absent-operand",
+      "description": "An operator host call given an operand that is nothing at run time, rather than the nil literal, applies its class's rule: number arithmetic, negation, and bitwise operators and string concatenation evaluate nil; number and string comparisons, `!=` included, evaluate false; boolean negation evaluates true; and boolean `==` and `!=` evaluate false, whether one operand or both is nothing."
     },
     {
       "id": "operator-arithmetic-number",
@@ -358,8 +366,16 @@
       "description": "The timeout sensor re-arms its timer and reads false when its call site was not read on the think before -- its page was entered again, or its rule did not run -- so a timer runs its full delay from each fresh start."
     },
     {
+      "id": "truthiness-not-a-number",
+      "description": "Not-a-number is falsy at every truthiness test: a WHEN section evaluating not-a-number does not fire under the truthiness gate, `and` with a not-a-number left operand evaluates to that operand, and `or` evaluates to its right operand."
+    },
+    {
       "id": "try-catch-handler",
       "description": "TRY installs a handler that catches a throw raised beneath it and resumes execution at the handler."
+    },
+    {
+      "id": "variable-assigned-nothing",
+      "description": "A variable assigned a value that is nothing holds nothing on later thinks, read as nil; it does not return to its type's starting value."
     },
     {
       "id": "variable-slot-storage",
