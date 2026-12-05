@@ -479,6 +479,38 @@
       "schedule": [16, 16, 16]
     },
     {
+      "id": "placed-any-falsy-values-pass",
+      "source": "packages/conformance/src/cases/placed-any-falsy-values-pass.spec.ts",
+      "summary": "Actuator calls whose placed values have static type Any and evaluate to 0, not-a-number, false, and the empty string, each dispatching with its value: TYPE_CHECK tells a present falsy value from nothing.",
+      "behaviors": [
+        "action-placed-falsy-type-check",
+        "action-placed-nil-gate",
+        "host-sync-action-call",
+        "host-sync-sensor-result",
+        "list-value-render",
+        "repeated-arg-list-gather",
+        "rule-when-empty"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
+      "id": "placed-empty-list-passes",
+      "source": "packages/conformance/src/cases/placed-empty-list-passes.spec.ts",
+      "summary": "An actuator call whose placed value is an empty list, dispatching with it: TYPE_CHECK tells a present empty list from nothing.",
+      "behaviors": [
+        "action-placed-falsy-type-check",
+        "action-placed-nil-gate",
+        "host-sync-action-call",
+        "host-sync-sensor-result",
+        "list-value-render",
+        "repeated-arg-list-gather",
+        "rule-when-empty"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
       "id": "placed-falsy-values-pass",
       "source": "packages/conformance/src/cases/placed-falsy-values-pass.spec.ts",
       "summary": "Actuator calls whose placed anonymous values evaluate to 0, false, the empty string, and not-a-number, each dispatching with its value: a present falsy value gates nothing.",

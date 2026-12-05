@@ -28,8 +28,10 @@ import {
   mkCallDef,
   mkClosedStructValue,
   mkClosedStructValueByName,
+  mkListValue,
   mkNativeStructValue,
   mkNumberValue,
+  mkStringValue,
   mkTypeId,
   NativeType,
   NIL_VALUE,
@@ -52,6 +54,7 @@ import {
   ErrorCode,
   FALSE_VALUE,
   mkBooleanValue,
+  mkConstructedTypeName,
   safeNumBinary,
   TARGET_TYPE_ATOM_BASE,
 } from "@wendoo/core/runtime";
@@ -127,6 +130,9 @@ const MODE_TYPE_NAME = "Mode";
 
 /** TypeId of the conformance `Mode` enum type. */
 export const CONFORMANCE_MODE_TYPE_ID = mkTypeId(NativeType.Enum, MODE_TYPE_NAME);
+
+/** TypeId of the list-of-numbers type `empty list` is declared to read, instantiated from core's `List` constructor. */
+const NUMBER_LIST_TYPE_ID = mkTypeId(NativeType.List, mkConstructedTypeName("List", List.from([CoreTypeIds.Number])));
 
 /**
  * Symbol keys of the `Mode` enum, in ordinal order. Enum constants serialize
@@ -344,6 +350,11 @@ export const ConformanceActionKeys = {
   NotANumber: "sensor.conformance.not-a-number",
   PointOutputs: "sensor.conformance.point-outputs",
   Marker: "sensor.conformance.marker",
+  AnyZero: "sensor.conformance.any-zero",
+  AnyNotANumber: "sensor.conformance.any-not-a-number",
+  AnyFalse: "sensor.conformance.any-false",
+  AnyEmptyText: "sensor.conformance.any-empty-text",
+  EmptyList: "sensor.conformance.empty-list",
 } as const;
 
 /**
@@ -432,6 +443,31 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 18,
     fnId: TARGET_FUNC_ID_BASE + 21,
   },
+  AnyZero: {
+    key: ConformanceActionKeys.AnyZero,
+    actionId: TARGET_ACTION_ID_BASE + 19,
+    fnId: TARGET_FUNC_ID_BASE + 22,
+  },
+  AnyNotANumber: {
+    key: ConformanceActionKeys.AnyNotANumber,
+    actionId: TARGET_ACTION_ID_BASE + 20,
+    fnId: TARGET_FUNC_ID_BASE + 23,
+  },
+  AnyFalse: {
+    key: ConformanceActionKeys.AnyFalse,
+    actionId: TARGET_ACTION_ID_BASE + 21,
+    fnId: TARGET_FUNC_ID_BASE + 24,
+  },
+  AnyEmptyText: {
+    key: ConformanceActionKeys.AnyEmptyText,
+    actionId: TARGET_ACTION_ID_BASE + 22,
+    fnId: TARGET_FUNC_ID_BASE + 25,
+  },
+  EmptyList: {
+    key: ConformanceActionKeys.EmptyList,
+    actionId: TARGET_ACTION_ID_BASE + 23,
+    fnId: TARGET_FUNC_ID_BASE + 26,
+  },
 } as const;
 
 /**
@@ -484,6 +520,11 @@ const destroyAnchorCallDef = mkCallDef(bag());
 const notANumberCallDef = mkCallDef(bag());
 const pointOutputsCallDef = mkCallDef(bag());
 const markerCallDef = mkCallDef(bag());
+const anyZeroCallDef = mkCallDef(bag());
+const anyNotANumberCallDef = mkCallDef(bag());
+const anyFalseCallDef = mkCallDef(bag());
+const anyEmptyTextCallDef = mkCallDef(bag());
+const emptyListCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -978,6 +1019,22 @@ function execNotANumber(): Value {
   return mkNumberValue(Number.NaN);
 }
 
+function execAnyZero(): Value {
+  return mkNumberValue(0);
+}
+
+function execAnyFalse(): Value {
+  return FALSE_VALUE;
+}
+
+function execAnyEmptyText(): Value {
+  return mkStringValue("");
+}
+
+function execEmptyList(): Value {
+  return mkListValue(NUMBER_LIST_TYPE_ID, List.empty<Value>());
+}
+
 function execPointOutputs(ctx: ExecutionContext): Value {
   const { open, sealed } = CONFORMANCE_POINT_OUTPUTS_READING;
   setSensorOutput(ctx, CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open, mkPointValue(ctx, open.x, open.y));
@@ -1239,6 +1296,66 @@ const markerSensor = {
   metadata: { label: "marker" },
 } satisfies CreateHostSensorOptions;
 
+const anyZeroSensor = {
+  key: ConformanceHostActions.AnyZero.key,
+  actionId: ConformanceHostActions.AnyZero.actionId,
+  fnId: ConformanceHostActions.AnyZero.fnId,
+  callDef: anyZeroCallDef,
+  fn: { exec: execAnyZero },
+  isAsync: false,
+  outputType: CoreTypeIds.Any,
+  inline: true,
+  metadata: { label: "any zero" },
+} satisfies CreateHostSensorOptions;
+
+const anyNotANumberSensor = {
+  key: ConformanceHostActions.AnyNotANumber.key,
+  actionId: ConformanceHostActions.AnyNotANumber.actionId,
+  fnId: ConformanceHostActions.AnyNotANumber.fnId,
+  callDef: anyNotANumberCallDef,
+  fn: { exec: execNotANumber },
+  isAsync: false,
+  outputType: CoreTypeIds.Any,
+  inline: true,
+  metadata: { label: "any not a number" },
+} satisfies CreateHostSensorOptions;
+
+const anyFalseSensor = {
+  key: ConformanceHostActions.AnyFalse.key,
+  actionId: ConformanceHostActions.AnyFalse.actionId,
+  fnId: ConformanceHostActions.AnyFalse.fnId,
+  callDef: anyFalseCallDef,
+  fn: { exec: execAnyFalse },
+  isAsync: false,
+  outputType: CoreTypeIds.Any,
+  inline: true,
+  metadata: { label: "any false" },
+} satisfies CreateHostSensorOptions;
+
+const anyEmptyTextSensor = {
+  key: ConformanceHostActions.AnyEmptyText.key,
+  actionId: ConformanceHostActions.AnyEmptyText.actionId,
+  fnId: ConformanceHostActions.AnyEmptyText.fnId,
+  callDef: anyEmptyTextCallDef,
+  fn: { exec: execAnyEmptyText },
+  isAsync: false,
+  outputType: CoreTypeIds.Any,
+  inline: true,
+  metadata: { label: "any empty text" },
+} satisfies CreateHostSensorOptions;
+
+const emptyListSensor = {
+  key: ConformanceHostActions.EmptyList.key,
+  actionId: ConformanceHostActions.EmptyList.actionId,
+  fnId: ConformanceHostActions.EmptyList.fnId,
+  callDef: emptyListCallDef,
+  fn: { exec: execEmptyList },
+  isAsync: false,
+  outputType: NUMBER_LIST_TYPE_ID,
+  inline: true,
+  metadata: { label: "empty list" },
+} satisfies CreateHostSensorOptions;
+
 const emitAllActuator = {
   key: ConformanceHostActions.EmitAll.key,
   actionId: ConformanceHostActions.EmitAll.actionId,
@@ -1341,6 +1458,11 @@ const emitAllActuator = {
  *   `Marker` value is falsy. Its field getter reads `x` off the object whether
  *   or not it was destroyed, so a nil read of a `Marker` field can only come
  *   from the hook.
+ * - `any zero()`, `any not a number()`, `any false()`, and `any empty text()`
+ *   -- synchronous inline sensors declared to read `Any`, returning the
+ *   number `0`, the number not-a-number, `false`, and the empty string.
+ * - `empty list()` -- synchronous inline sensor declared to read a list of
+ *   numbers, returning an empty list.
  * - `seek` -- literal tile carrying the `Mode` enum constant `seek`. `Mode`
  *   is the profile's program-local enum type (symbols `idle`, `seek`, `flee`,
  *   each valued by its own key), registered under the dynamic owner so its
@@ -1562,6 +1684,12 @@ export function conformanceModule(): WendooModule {
         api.registerTile(outputTile);
       }
       api.registerHostSensor(createHostSensor(markerSensor));
+      api.registerHostSensor(createHostSensor(anyZeroSensor));
+      api.registerHostSensor(createHostSensor(anyNotANumberSensor));
+      api.registerHostSensor(createHostSensor(anyFalseSensor));
+      api.registerHostSensor(createHostSensor(anyEmptyTextSensor));
+      api.brainServices.runtime.types.instantiate("List", List.from([CoreTypeIds.Number]));
+      api.registerHostSensor(createHostSensor(emptyListSensor));
       api.registerOperator({
         spec: {
           id: ConformanceOperators.DeferAdd.opId,

@@ -957,7 +957,29 @@ and the [Action call state model](#action-call-state-model).
 | `INSTANCE_OF` | 151     | `t` (`a`)   | `[value] -> [bool]` | `ScriptError` if `t` is out of range in the program type table. |
 
 `TYPE_CHECK` compares the popped value's tag (`Value.t`) to the
-operand and pushes the boolean result.
+operand and pushes the boolean result. Each operand value names one
+native type by its `NativeType` number, and the numbers are part of
+the bytecode contract:
+
+| Operand | Native type |
+| ------- | ----------- |
+| 0       | void        |
+| 1       | nil         |
+| 2       | boolean     |
+| 3       | number      |
+| 4       | string      |
+| 5       | enum        |
+| 6       | list        |
+| 7       | map         |
+| 8       | struct      |
+| 9       | any         |
+| 10      | union       |
+| 11      | function    |
+| 12      | buffer      |
+
+`any` and `union` are static types that no value carries, so operands
+9 and 10 match no value. An unknown value, an error value, and a
+handle value match no operand.
 
 `INSTANCE_OF` reads the target type from program type-table entry
 `t` (see [Program type table](#program-type-table)) and pushes

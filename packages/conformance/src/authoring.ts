@@ -78,6 +78,16 @@ export interface ConformanceTiles {
   readonly notANumber: IBrainTileDef;
   /** Inline synchronous sensor tile of `marker()`, returning a `Marker` native struct value over the world's anchor. */
   readonly marker: IBrainTileDef;
+  /** Inline synchronous sensor tile of `any zero()`, declared to read `Any`, returning the number `0`. */
+  readonly anyZero: IBrainTileDef;
+  /** Inline synchronous sensor tile of `any not a number()`, declared to read `Any`, returning not-a-number. */
+  readonly anyNotANumber: IBrainTileDef;
+  /** Inline synchronous sensor tile of `any false()`, declared to read `Any`, returning `false`. */
+  readonly anyFalse: IBrainTileDef;
+  /** Inline synchronous sensor tile of `any empty text()`, declared to read `Any`, returning the empty string. */
+  readonly anyEmptyText: IBrainTileDef;
+  /** Inline synchronous sensor tile of `empty list()`, declared to read a list of numbers, returning an empty list. */
+  readonly emptyList: IBrainTileDef;
   /** WHEN-side sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
   readonly pointOutputs: IBrainTileDef;
   /** Output tile reading the `open` `Point` output of `point outputs`, a value a field write may go through. */
@@ -171,6 +181,11 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     deferTarget: requireTile(environment, mkSensorTileId(ConformanceHostActions.DeferTarget.key)),
     notANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.NotANumber.key)),
     marker: requireTile(environment, mkSensorTileId(ConformanceHostActions.Marker.key)),
+    anyZero: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyZero.key)),
+    anyNotANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyNotANumber.key)),
+    anyFalse: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyFalse.key)),
+    anyEmptyText: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyEmptyText.key)),
+    emptyList: requireTile(environment, mkSensorTileId(ConformanceHostActions.EmptyList.key)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),
     pointOpen: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open)),
     pointSealed: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Sealed)),

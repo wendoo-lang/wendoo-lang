@@ -1,9 +1,12 @@
 /**
  * A value placed in an action's anonymous slot gates the call: when the value
- * evaluates to nothing (nil, void, or unknown), the action is not dispatched
- * -- an actuator does not run, and a sensor reads nil, so its rule does not
- * fire. A slot the author left empty gates nothing: it arrives as nil and the
- * action takes its own fallback. These tests run compiled brains on the VM.
+ * is nothing, the action is not dispatched -- an actuator does not run, and a
+ * sensor reads nil, so its rule does not fire. A value whose static type is
+ * number, boolean, or string is nothing exactly when nil; a value of any other
+ * static type is nothing when nil, void, unknown, an error value, or a struct
+ * its type's existence hook reports gone. A slot the author left empty gates
+ * nothing: it arrives as nil and the action takes its own fallback. These
+ * tests run compiled brains on the VM.
  */
 
 import assert from "node:assert/strict";
@@ -28,32 +31,77 @@ import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/ti
 import {
   type AsyncHandle,
   bag,
+  CoreFuncId,
   CoreHostActions,
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
+  ErrorCode,
   type ErrorValue,
+  FALSE_VALUE,
   type HandleId,
+  mkBufferValueFromHex,
   mkCallDef,
   mkClosedStructValue,
+  mkConstructedTypeName,
+  mkListValue,
+  mkNativeStructValue,
+  mkNullableTypeName,
   mkNumberValue,
   mkSensorTileId,
+  mkStringValue,
   mkTypeId,
+  mkUnionTypeName,
   NativeType,
   NIL_VALUE,
+  Op,
   param,
   repeated,
+  type StructValue,
   TARGET_ACTION_ID_BASE,
   TARGET_FUNC_ID_BASE,
   TRUE_VALUE,
   type TypeId,
+  UNKNOWN_VALUE,
   type Value,
+  ValueDict,
   VOID_VALUE,
 } from "@wendoo/core/runtime";
 
 const kPosTypeId = mkTypeId(NativeType.Struct, "PlacedNilPos");
 const kAnonPosParamId = "anon.PlacedNilPos";
 const kPosX = 0;
+const kMarkerTypeId = mkTypeId(NativeType.Struct, "PlacedNilMarker");
+const kUnionMemberTypeIds = [CoreTypeIds.Boolean, CoreTypeIds.Number, CoreTypeIds.String, kMarkerTypeId].sort();
+const kUnionTypeName = mkUnionTypeName(List.from(kUnionMemberTypeIds));
+const kUnionTypeId = mkTypeId(NativeType.Union, kUnionTypeName);
+const kNullableUnionTypeId = mkTypeId(NativeType.Union, mkNullableTypeName(kUnionTypeName));
+const kNumberListTypeName = mkConstructedTypeName("List", List.from([CoreTypeIds.Number]));
+const kNumberListTypeId = mkTypeId(NativeType.List, kNumberListTypeName);
+const kNullableNumberListTypeId = mkTypeId(NativeType.List, mkNullableTypeName(kNumberListTypeName));
+const kNumberMapTypeId = mkTypeId(
+  NativeType.Map,
+  mkConstructedTypeName("Map", List.from([CoreTypeIds.String, CoreTypeIds.Number]))
+);
+
+/** Static type of each {@link HeldKind}; `union` is boolean, number, string, or `PlacedNilMarker`. */
+const kHeldTypeIds = {
+  any: CoreTypeIds.Any,
+  union: kUnionTypeId,
+  nullableUnion: kNullableUnionTypeId,
+  list: kNumberListTypeId,
+  nullableList: kNullableNumberListTypeId,
+  map: kNumberMapTypeId,
+  buffer: CoreTypeIds.Buffer,
+} satisfies Readonly<Record<string, TypeId>>;
+
+/** Static-type kind of the value a fixture's `held` sensor reads and its `take` and `takeAll` actuators receive. */
+type HeldKind = keyof typeof kHeldTypeIds;
+
+/** Native handle of a `PlacedNilMarker` value; its type's existence hook reports the value gone unless `present`. */
+interface MarkerHandle {
+  readonly present: boolean;
+}
 
 /** Every value one dispatch of a recording action received, in slot order. */
 type Received = readonly Value[];
@@ -93,6 +141,14 @@ interface Fixture {
   readonly notANumber: IBrainTileDef;
   /** Inline sensor reading 5, counting its dispatches. */
   readonly five: IBrainTileDef;
+  /** Per held kind: an actuator taking one anonymous value of the kind's static type. */
+  readonly take: Readonly<Record<HeldKind, IBrainTileDef>>;
+  /** Per held kind: an actuator gathering any number of anonymous values of the kind's static type into one list. */
+  readonly takeAll: Readonly<Record<HeldKind, IBrainTileDef>>;
+  /** Per held kind: an inline sensor declared to read the kind's static type, reading the value last passed to `hold`. */
+  readonly held: Readonly<Record<HeldKind, IBrainTileDef>>;
+  /** Sets the value every `held` sensor reads; nil until called. */
+  hold(value: Value): void;
   /** Received values of every dispatch, keyed by the dispatched action's key, in dispatch order. */
   received(key: string): Received[];
   /** Number of `five` dispatches. */
@@ -111,6 +167,16 @@ const Keys = {
   probe: "placednil.probe",
   scan: "placednil.scan",
 } as const;
+
+/** Key of the fixture's actuator taking one anonymous value of `kind`'s static type. */
+function takeKey(kind: HeldKind): string {
+  return `placednil.take-${kind}`;
+}
+
+/** Key of the fixture's actuator gathering anonymous values of `kind`'s static type. */
+function takeAllKey(kind: HeldKind): string {
+  return `placednil.take-all-${kind}`;
+}
 
 /** A host module carrying the `Pos` struct type and the actions these tests place into rules. */
 function createFixture(): Fixture {
@@ -208,6 +274,18 @@ function createFixture(): Fixture {
     fiveCalls++;
     return mkNumberValue(5);
   });
+  let heldValue: Value = NIL_VALUE;
+  const heldKinds = Object.keys(kHeldTypeIds) as HeldKind[];
+  const heldParamId = (kind: HeldKind) => `anon.PlacedNil.${kind}`;
+  const take = {} as Record<HeldKind, ReturnType<typeof recorder>>;
+  const takeAll = {} as Record<HeldKind, ReturnType<typeof recorder>>;
+  const held = {} as Record<HeldKind, ReturnType<typeof reader>>;
+  for (const kind of heldKinds) {
+    const anonHeld = param(heldParamId(kind), { name: "value", anonymous: true });
+    take[kind] = recorder(takeKey(kind), mkCallDef(bag(anonHeld)));
+    takeAll[kind] = recorder(takeAllKey(kind), mkCallDef(bag(repeated(anonHeld, { min: 0 }))));
+    held[kind] = reader(`placednil.held-${kind}`, kHeldTypeIds[kind], () => heldValue);
+  }
 
   const module: WendooModule = {
     id: "placed-nil-gate-spec-host",
@@ -223,16 +301,46 @@ function createFixture(): Fixture {
         ]),
         accessors: true,
       });
-      api.registerParameters([{ id: kAnonPosParamId, dataType: kPosTypeId, hidden: true }]);
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kMarkerTypeId,
+        name: "PlacedNilMarker",
+        atomId: 1025,
+        fields: List.empty(),
+        exists: (value: StructValue) => (value.native as MarkerHandle).present,
+      });
+      api.defineType({
+        coreType: NativeType.Union,
+        typeId: kUnionTypeId,
+        name: "PlacedNilUnion",
+        memberTypeIds: List.from(kUnionMemberTypeIds),
+      });
+      const types = api.brainServices.runtime.types;
+      types.addNullableType(kUnionTypeId);
+      types.instantiate("List", List.from([CoreTypeIds.Number]));
+      types.addNullableType(kNumberListTypeId);
+      types.instantiate("Map", List.from([CoreTypeIds.String, CoreTypeIds.Number]));
+      api.registerParameters([
+        { id: kAnonPosParamId, dataType: kPosTypeId, hidden: true },
+        ...heldKinds.map((kind) => ({ id: heldParamId(kind), dataType: kHeldTypeIds[kind], hidden: true })),
+      ]);
       for (const actuator of [record, flag, text, mark, pair, gather, defer]) {
         api.registerHostActuator(actuator);
       }
       for (const sensor of [probe, scan, pos, voidPos, noFlag, noText, notANumber, five]) {
         api.registerHostSensor(sensor);
       }
+      for (const kind of heldKinds) {
+        api.registerHostActuator(take[kind]);
+        api.registerHostActuator(takeAll[kind]);
+        api.registerHostSensor(held[kind]);
+      }
       api.registerTile(runs);
     },
   };
+
+  const tilesOf = <T extends { tile: IBrainTileDef }>(defs: Record<HeldKind, T>) =>
+    Object.fromEntries(heldKinds.map((kind) => [kind, defs[kind].tile])) as Record<HeldKind, IBrainTileDef>;
 
   return {
     module,
@@ -252,6 +360,12 @@ function createFixture(): Fixture {
     noText: noText.tile,
     notANumber: notANumber.tile,
     five: five.tile,
+    take: tilesOf(take),
+    takeAll: tilesOf(takeAll),
+    held: tilesOf(held),
+    hold: (value) => {
+      heldValue = value;
+    },
     received: (key) => received.get(key) ?? [],
     fiveCalls: () => fiveCalls,
   };
@@ -682,5 +796,269 @@ describe("a gated asynchronous call allocates no handle", () => {
     assert.equal(fixture.received(Keys.defer).length, 2, "only the two thinks after the assignment dispatched");
     assert.equal(gated.handles.length, 2);
     assert.equal(gated.handles[0], ungated.handles[0], "no gated think allocated a handle");
+  });
+});
+
+/** Places `fixture`'s held sensor of `kind` once in its single-slot actuator and once in its repeated-slot actuator. */
+function placeHeld(authoring: Authoring, kind: HeldKind): void {
+  const { page, rule, fixture } = authoring;
+  append(rule.do(), fixture.take[kind], fixture.held[kind]);
+  append(page.appendNewRule()!.do(), fixture.takeAll[kind], fixture.held[kind]);
+}
+
+/** Asserts `fixture`'s two actuators of `kind` each ran once, receiving `value`, the repeated one as its list's only element. */
+function assertTookHeld(fixture: Fixture, kind: HeldKind, value: Value): void {
+  assert.deepEqual(fixture.received(takeKey(kind)), [[value]], `the single slot of ${kind} took the value`);
+  const gathered = fixture.received(takeAllKey(kind));
+  assert.equal(gathered.length, 1, `the repeated slot of ${kind} ran once`);
+  const list = gathered[0][0];
+  assert.ok(list.t === NativeType.List, "the repeated slot arrives as a list");
+  assert.deepEqual(list.v.toArray(), [value], `the repeated slot of ${kind} took the value`);
+}
+
+describe("a present falsy value of a static type other than number, boolean, and string does not gate", () => {
+  test("an empty list, an empty map, and an empty buffer each run their actuator, in a single slot and a repeated slot", () => {
+    const empties: [HeldKind, Value][] = [
+      ["list", mkListValue(kNumberListTypeId, List.empty<Value>())],
+      ["map", { t: NativeType.Map, typeId: kNumberMapTypeId, v: new ValueDict() }],
+      ["buffer", mkBufferValueFromHex("")],
+    ];
+    for (const [kind, empty] of empties) {
+      const authoring = newBrain();
+      authoring.fixture.hold(empty);
+      placeHeld(authoring, kind);
+
+      const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+
+      assertRanClean(outcome);
+      assertTookHeld(authoring.fixture, kind, empty);
+    }
+  });
+
+  test("0, not-a-number, false, and the empty string held in an Any-typed and a union-typed value each pass", () => {
+    const falsy: Value[] = [mkNumberValue(0), mkNumberValue(Number.NaN), FALSE_VALUE, mkStringValue("")];
+    for (const kind of ["any", "union"] as const) {
+      for (const value of falsy) {
+        const authoring = newBrain();
+        authoring.fixture.hold(value);
+        placeHeld(authoring, kind);
+
+        const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+
+        assertRanClean(outcome);
+        assertTookHeld(authoring.fixture, kind, value);
+      }
+    }
+  });
+});
+
+describe("a value of a nullable static type other than number, boolean, and string", () => {
+  test("a nullable union and a nullable list each pass a present falsy value and gate on nil", () => {
+    const falsy: [HeldKind, Value][] = [
+      ["nullableUnion", mkNumberValue(0)],
+      ["nullableList", mkListValue(kNumberListTypeId, List.empty<Value>())],
+    ];
+    for (const [kind, value] of falsy) {
+      const present = newBrain();
+      present.fixture.hold(value);
+      placeHeld(present, kind);
+      const absent = newBrain();
+      placeHeld(absent, kind);
+
+      const presentOutcome = buildAndRun(present.environment, present.brainDef);
+      const absentOutcome = buildAndRun(absent.environment, absent.brainDef);
+
+      assertRanClean(presentOutcome);
+      assertRanClean(absentOutcome);
+      assertTookHeld(present.fixture, kind, value);
+      assert.deepEqual(absent.fixture.received(takeKey(kind)), [], `${kind} single slot gated on nil`);
+      assert.deepEqual(absent.fixture.received(takeAllKey(kind)), [], `${kind} repeated slot gated on nil`);
+    }
+  });
+});
+
+describe("a value of a static type other than number, boolean, and string that is nothing gates the call", () => {
+  test("nil, void, unknown, and an error value held in an Any-typed and a union-typed value each gate both slots", () => {
+    const error: Value = { t: "err", e: { code: ErrorCode.HostError, message: "placed error" } };
+    for (const kind of ["any", "union"] as const) {
+      for (const nothing of [NIL_VALUE, VOID_VALUE, UNKNOWN_VALUE, error]) {
+        const authoring = newBrain();
+        authoring.fixture.hold(nothing);
+        placeHeld(authoring, kind);
+
+        const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+
+        assertRanClean(outcome);
+        assert.deepEqual(authoring.fixture.received(takeKey(kind)), [], `${kind} single slot gated on ${nothing.t}`);
+        assert.deepEqual(
+          authoring.fixture.received(takeAllKey(kind)),
+          [],
+          `${kind} repeated slot gated on ${nothing.t}`
+        );
+      }
+    }
+  });
+
+  test("a struct its existence hook reports gone, held in a union-typed value, gates both slots; a present one passes", () => {
+    const gone = newBrain();
+    gone.fixture.hold(mkNativeStructValue(kMarkerTypeId, { present: false } satisfies MarkerHandle));
+    placeHeld(gone, "union");
+    const present = newBrain();
+    const marker = mkNativeStructValue(kMarkerTypeId, { present: true } satisfies MarkerHandle);
+    present.fixture.hold(marker);
+    placeHeld(present, "union");
+
+    const goneOutcome = buildAndRun(gone.environment, gone.brainDef);
+    const presentOutcome = buildAndRun(present.environment, present.brainDef);
+
+    assertRanClean(goneOutcome);
+    assertRanClean(presentOutcome);
+    assert.deepEqual(gone.fixture.received(takeKey("union")), []);
+    assert.deepEqual(gone.fixture.received(takeAllKey("union")), []);
+    assertTookHeld(present.fixture, "union", marker);
+  });
+});
+
+describe("the emitted nothing test depends on the placed value's static type", () => {
+  /** The `[op, a, b]` triple of each instruction in a run of instructions. */
+  type Shape = [number, number | undefined, number | undefined][];
+
+  /** The shape of the first rule's DO section, from `DO_START` through `DO_END`. */
+  function doSectionShape(authoring: Authoring): Shape {
+    const build = authoring.environment.linkBrain(authoring.brainDef);
+    assert.ok(build.program, "the brain must link");
+    const instrs = build.program.program.functions.get(0)!.code.toArray();
+    const start = instrs.findIndex((ins) => ins.op === Op.DO_START);
+    const end = instrs.findIndex((ins) => ins.op === Op.DO_END);
+    return instrs.slice(start, end + 1).map((ins) => [ins.op, ins.a, ins.b]);
+  }
+
+  /**
+   * The DO-section shape of `[actuator] [sensor]`, for a one-slot actuator and
+   * an inline sensor: the sensor's call, `nothingTest`, the actuator's
+   * dispatch, and the gate tail. Constant and action ids are read off `shape`.
+   */
+  function expectedShape(shape: Shape, nothingTest: Shape): Shape {
+    const nil = shape[1][1];
+    return [
+      [Op.DO_START, undefined, undefined],
+      [Op.PUSH_CONST_VAL, nil, undefined],
+      [Op.HOST_ACTION_CALL, shape[2][1], 0],
+      ...nothingTest,
+      [Op.STACK_SET_REL, 0, undefined],
+      [Op.HOST_ACTION_CALL, shape[4 + nothingTest.length][1], 1],
+      [Op.JMP, 4, undefined],
+      [Op.POP, undefined, undefined],
+      [Op.POP, undefined, undefined],
+      [Op.PUSH_CONST_VAL, nil, undefined],
+      [Op.DO_END, undefined, undefined],
+    ];
+  }
+
+  test("a number is tested with its `!= nil` operator", () => {
+    const authoring = newBrain();
+    append(authoring.rule.do(), authoring.fixture.record, authoring.fixture.five);
+
+    const shape = doSectionShape(authoring);
+
+    assert.deepEqual(
+      shape,
+      expectedShape(shape, [
+        [Op.DUP, undefined, undefined],
+        [Op.PUSH_CONST_VAL, shape[1][1], undefined],
+        [Op.HOST_CALL, CoreFuncId.OpNotEqualToNumberNil, 2],
+        [Op.JMP_IF_FALSE, 4, undefined],
+      ])
+    );
+  });
+
+  test("a struct is tested by truthiness alone", () => {
+    const authoring = newBrain();
+    append(authoring.rule.do(), authoring.fixture.mark, authoring.fixture.pos);
+
+    const shape = doSectionShape(authoring);
+
+    assert.deepEqual(
+      shape,
+      expectedShape(shape, [
+        [Op.DUP, undefined, undefined],
+        [Op.JMP_IF_FALSE, 4, undefined],
+      ])
+    );
+  });
+
+  test("a list passes when truthy or a list", () => {
+    const authoring = newBrain();
+    append(authoring.rule.do(), authoring.fixture.take.list, authoring.fixture.held.list);
+
+    const shape = doSectionShape(authoring);
+
+    assert.deepEqual(
+      shape,
+      expectedShape(shape, [
+        [Op.DUP, undefined, undefined],
+        [Op.JMP_IF_TRUE, 4, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.List, undefined],
+        [Op.JMP_IF_FALSE, 4, undefined],
+      ])
+    );
+  });
+
+  test("a union passes when truthy or one of its members' boolean, number, and string types", () => {
+    const authoring = newBrain();
+    append(authoring.rule.do(), authoring.fixture.take.union, authoring.fixture.held.union);
+
+    const shape = doSectionShape(authoring);
+
+    assert.deepEqual(
+      shape,
+      expectedShape(shape, [
+        [Op.DUP, undefined, undefined],
+        [Op.JMP_IF_TRUE, 10, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.Boolean, undefined],
+        [Op.JMP_IF_TRUE, 7, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.Number, undefined],
+        [Op.JMP_IF_TRUE, 4, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.String, undefined],
+        [Op.JMP_IF_FALSE, 4, undefined],
+      ])
+    );
+  });
+
+  test("an Any-typed value passes when truthy or a boolean, number, string, list, map, or buffer", () => {
+    const authoring = newBrain();
+    append(authoring.rule.do(), authoring.fixture.take.any, authoring.fixture.held.any);
+
+    const shape = doSectionShape(authoring);
+
+    assert.deepEqual(
+      shape,
+      expectedShape(shape, [
+        [Op.DUP, undefined, undefined],
+        [Op.JMP_IF_TRUE, 19, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.Boolean, undefined],
+        [Op.JMP_IF_TRUE, 16, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.Number, undefined],
+        [Op.JMP_IF_TRUE, 13, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.String, undefined],
+        [Op.JMP_IF_TRUE, 10, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.List, undefined],
+        [Op.JMP_IF_TRUE, 7, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.Map, undefined],
+        [Op.JMP_IF_TRUE, 4, undefined],
+        [Op.DUP, undefined, undefined],
+        [Op.TYPE_CHECK, NativeType.Buffer, undefined],
+        [Op.JMP_IF_FALSE, 4, undefined],
+      ])
+    );
   });
 });

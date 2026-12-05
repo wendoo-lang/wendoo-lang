@@ -1,5 +1,6 @@
 import type { List } from "../../platform/list";
 import type { Instr } from "../../runtime/bytecode";
+import type { NativeType } from "../../runtime/type-defs";
 
 /**
  * Interface for bytecode emitter that generates VM instructions.
@@ -406,6 +407,16 @@ export interface IBytecodeEmitter {
    * @param slotIdx System store slot (program-local until linked)
    */
   storeSystemVar(slotIdx: number): void;
+
+  // ==========================================
+  // Type introspection
+  // ==========================================
+
+  /**
+   * Pop a value and push whether its native type tag is `nativeType`.
+   * @param nativeType The {@link NativeType} to compare the value's tag against
+   */
+  typeCheck(nativeType: NativeType): void;
 
   // ==========================================
   // Finalization

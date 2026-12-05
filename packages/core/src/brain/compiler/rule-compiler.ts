@@ -13,6 +13,7 @@ import type {
   ITypeRegistry,
   NullableTypeDef,
   TypeId,
+  UnionTypeDef,
 } from "../../runtime";
 import {
   type BrainActionArgSlot,
@@ -110,6 +111,20 @@ interface CompilationContext {
   /** Diagnostics collected during compilation */
   diags: List<CompilationDiag>;
 }
+
+/**
+ * The native types whose falsy values are present values, in the order the
+ * nothing test checks them: `false`, `0` and not-a-number, the empty string,
+ * and an empty list, map, or buffer.
+ */
+const kPresentFalsyTypes = List.from([
+  NativeType.Boolean,
+  NativeType.Number,
+  NativeType.String,
+  NativeType.List,
+  NativeType.Map,
+  NativeType.Buffer,
+]);
 
 /**
  * The labels one action call's gated arguments jump to when a value placed in
@@ -735,10 +750,10 @@ export class ExprCompiler implements ExprVisitor<void> {
   /**
    * Lowers an action call: its positional arg buffer, then its dispatch. Each
    * anonymous argument placed as an expression other than a literal gates the
-   * call: when it evaluates to nothing (nil, void, or unknown), no later
-   * argument evaluates, the action is not dispatched, and NIL stands as the
-   * call's result. A literal, the nil literal included, and an argument slot
-   * the author left empty gate nothing; an empty slot arrives as NIL.
+   * call: when {@link emitNothingTest} finds it nothing, no later argument
+   * evaluates, the action is not dispatched, and NIL stands as the call's
+   * result. A literal, the nil literal included, and an argument slot the
+   * author left empty gate nothing; an empty slot arrives as NIL.
    *
    * Stack effect: `[] -> [result]`.
    */
@@ -755,36 +770,102 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Emits the code after `value`, just evaluated onto the stack, that jumps to
-   * `gate`'s tail with `value` still on the stack when it evaluated to
-   * nothing, and falls through with it otherwise. A value whose static type is
-   * number, boolean, or string is tested with that type's own `!= nil`
-   * operator, so `0`, `false`, and the empty string pass; any other value
-   * passes when it is truthy, as every enum and function value is, and every
-   * struct whose type's existence hook does not report it gone.
+   * The label of `gate` an argument jumps to when it evaluated to nothing,
+   * minted on first use.
+   *
+   * @param gate - The call's gate labels.
+   * @param element - Whether the argument is an element of a repeated slot, with its list below it.
+   */
+  private nothingGateLabel(gate: NothingGate, element: boolean): number {
+    if (element) {
+      gate.elementLabel = gate.elementLabel ?? this.emitter.label();
+      return gate.elementLabel;
+    }
+    gate.argLabel = gate.argLabel ?? this.emitter.label();
+    return gate.argLabel;
+  }
+
+  /**
+   * Emits the nothing test of `value`, just evaluated onto the stack: jumps to
+   * `nothingLabel`, the value still on the stack, when it is nothing, and
+   * falls through with it otherwise. A value of static type number, boolean,
+   * or string is nothing exactly when nil, tested with its type's `!= nil`
+   * operator. A value of any other static type is nothing when it is falsy
+   * and `TYPE_CHECK` finds it none of the boolean, number, string, list, map,
+   * and buffer types its static type admits; for a type admitting none of
+   * them, or no known type, truthiness alone decides.
    *
    * Stack effect: `[value] -> [value]`.
-   *
-   * @param value - The argument expression whose value is on top of the stack.
-   * @param gate - The call's gate labels; the one this test jumps to is minted on first use.
-   * @param element - Whether `value` is an element of a repeated slot, with its list below it.
    */
-  private emitNothingTest(value: Expr, gate: NothingGate, element: boolean): void {
-    let gateLabel: number;
-    if (element) {
-      gateLabel = gate.elementLabel ?? this.emitter.label();
-      gate.elementLabel = gateLabel;
-    } else {
-      gateLabel = gate.argLabel ?? this.emitter.label();
-      gate.argLabel = gateLabel;
-    }
+  private emitNothingTest(value: Expr, nothingLabel: number): void {
     this.emitter.dup();
     const notNilFnId = this.notNilFnId(value.nodeId);
     if (notNilFnId !== undefined) {
       this.pushNil();
       this.emitter.hostCall(notNilFnId, 2, this.nextCallSiteId());
+      this.emitter.jmpIfFalse(nothingLabel);
+      return;
     }
-    this.emitter.jmpIfFalse(gateLabel);
+    const falsyTypes = this.presentFalsyTypes(this.context.typeEnv.get(value.nodeId)?.inferred);
+    if (falsyTypes.size() === 0) {
+      this.emitter.jmpIfFalse(nothingLabel);
+      return;
+    }
+    const passLabel = this.emitter.label();
+    this.emitter.jmpIfTrue(passLabel);
+    const last = falsyTypes.size() - 1;
+    for (let i = 0; i <= last; i++) {
+      this.emitter.dup();
+      this.emitter.typeCheck(falsyTypes.get(i));
+      if (i < last) {
+        this.emitter.jmpIfTrue(passLabel);
+      } else {
+        this.emitter.jmpIfFalse(nothingLabel);
+      }
+    }
+    this.emitter.mark(passLabel);
+  }
+
+  /**
+   * The native types among boolean, number, string, list, map, and buffer, in
+   * that order, that a value of static type `typeId` may hold: every one for
+   * `Any`, those of its members for a union, and the type's own native type
+   * otherwise. A nullable type holds those of its base. Empty for an absent or
+   * unregistered type.
+   */
+  private presentFalsyTypes(typeId: TypeId | undefined): List<NativeType> {
+    const admitted = List.empty<NativeType>();
+    for (let i = 0; i < kPresentFalsyTypes.size(); i++) {
+      const nativeType = kPresentFalsyTypes.get(i);
+      if (this.admitsNativeType(typeId, nativeType)) {
+        admitted.push(nativeType);
+      }
+    }
+    return admitted;
+  }
+
+  /** Whether a value of static type `typeId` may be a value of native type `nativeType`. */
+  private admitsNativeType(typeId: TypeId | undefined, nativeType: NativeType): boolean {
+    let def = typeId === undefined ? undefined : this.context.typeRegistry.get(typeId);
+    if (def?.nullable) {
+      def = this.context.typeRegistry.get((def as NullableTypeDef).baseTypeId);
+    }
+    if (def === undefined) {
+      return false;
+    }
+    if (def.coreType === NativeType.Any) {
+      return true;
+    }
+    if (def.coreType === NativeType.Union) {
+      const members = (def as UnionTypeDef).memberTypeIds;
+      for (let i = 0; i < members.size(); i++) {
+        if (this.admitsNativeType(members.get(i), nativeType)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    return def.coreType === nativeType;
   }
 
   /**
@@ -989,7 +1070,7 @@ export class ExprCompiler implements ExprVisitor<void> {
             }
             acceptExprVisitor(entry.expr, this);
             if (gate !== undefined && entry.expr.kind !== "literal") {
-              this.emitNothingTest(entry.expr, gate, true);
+              this.emitNothingTest(entry.expr, this.nothingGateLabel(gate, true));
             }
             this.emitConversionIfNeeded(entry.expr.nodeId);
             this.emitter.listPush();
@@ -999,7 +1080,7 @@ export class ExprCompiler implements ExprVisitor<void> {
         emitSlotEntry(slot.slotId, () => {
           acceptExprVisitor(slot.expr, this);
           if (gate !== undefined && slot.expr.kind !== "literal") {
-            this.emitNothingTest(slot.expr, gate, false);
+            this.emitNothingTest(slot.expr, this.nothingGateLabel(gate, false));
           }
           // The conversion is stored on the entry's node (the ParameterExpr for
           // a named parameter, the value node for an anonymous arg) -- the same

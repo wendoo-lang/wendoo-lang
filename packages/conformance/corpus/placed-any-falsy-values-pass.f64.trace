@@ -1,0 +1,21 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 413 site 0 args 0 result number 0000000000000000
+action 40e site 1 args 1 list 1 number 0000000000000000 result void
+action 414 site 2 args 0 result number 7ff8000000000000
+action 40e site 3 args 1 list 1 number 7ff8000000000000 result void
+action 415 site 4 args 0 result bool 0
+action 40e site 5 args 1 list 1 bool 0 result void
+action 416 site 6 args 0 result string ""
+action 40e site 7 args 1 list 1 string "" result void
+tick 2 time 4040000000000000 dt 4030000000000000
+action 413 site 0 args 0 result number 0000000000000000
+action 40e site 1 args 1 list 1 number 0000000000000000 result void
+action 414 site 2 args 0 result number 7ff8000000000000
+action 40e site 3 args 1 list 1 number 7ff8000000000000 result void
+action 415 site 4 args 0 result bool 0
+action 40e site 5 args 1 list 1 bool 0 result void
+action 416 site 6 args 0 result string ""
+action 40e site 7 args 1 list 1 string "" result void

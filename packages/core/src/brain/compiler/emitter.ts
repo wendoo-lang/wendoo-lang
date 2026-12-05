@@ -3,6 +3,7 @@ import { Error } from "../../platform/error";
 import { List } from "../../platform/list";
 import type { Instr } from "../../runtime/bytecode";
 import { instrOperandMismatch, Op } from "../../runtime/bytecode";
+import type { NativeType } from "../../runtime/type-defs";
 import type { IBytecodeEmitter } from "../interfaces/emitter";
 
 /**
@@ -493,7 +494,7 @@ export class BytecodeEmitter implements IBytecodeEmitter {
   // Type introspection
   // ==========================================
 
-  typeCheck(nativeType: number): void {
+  typeCheck(nativeType: NativeType): void {
     this.emit({ op: Op.TYPE_CHECK, a: nativeType });
   }
 
