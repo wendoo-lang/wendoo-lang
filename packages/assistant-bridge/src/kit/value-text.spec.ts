@@ -22,10 +22,19 @@ import {
 } from "@wendoo/core/app";
 import type { BrainServices, ITileCatalog } from "@wendoo/core/brain";
 import { BrainDef } from "@wendoo/core/brain/model";
-import { mkBufferValueFromHex, TARGET_TYPE_ATOM_BASE } from "@wendoo/core/runtime";
+import {
+  bag,
+  CoreParameterId,
+  mkBufferValueFromHex,
+  mkCallDef,
+  mod,
+  NIL_VALUE,
+  param,
+  TARGET_TYPE_ATOM_BASE,
+} from "@wendoo/core/runtime";
 import { createRehearsalEnvironment, createSeededRng } from "./environment.js";
 import type { NumberText } from "./value-text.js";
-import { createValueLabeler, renderValue } from "./value-text.js";
+import { createValueLabeler, renderArgs, renderValue } from "./value-text.js";
 
 /** Longest rendering the trace summary allows one value. */
 const maxLength = 48;
@@ -195,5 +204,34 @@ describe("rendering a value the document's own catalog bakes", () => {
     });
 
     assert.equal(text, "high");
+  });
+});
+
+describe("the arguments of a call whose parameter declares optionalValue", () => {
+  /** The call definition of an action taking a bare number, `speed` (declaring `optionalValue` when asked), and `fast`. */
+  function callDefOf(optionalValue: true | undefined) {
+    return mkCallDef(
+      bag(
+        param(CoreParameterId.AnonymousNumber, { anonymous: true }),
+        param("ov-render.speed", { optionalValue }),
+        mod("ov-render.fast")
+      )
+    );
+  }
+
+  test("render exactly as the same call's arguments without it", () => {
+    const nameOf = (tileId: string) => tileId;
+    const declared = [mkNumberValue(3), mkNumberValue(5), mkNumberValue(1)];
+    const plain = renderArgs(callDefOf(undefined).argSlots, List.from(declared), nameOf, numberText, () => undefined);
+    const optionalValue = renderArgs(
+      callDefOf(true).argSlots,
+      List.from([...declared, NIL_VALUE]),
+      nameOf,
+      numberText,
+      () => undefined
+    );
+
+    assert.deepEqual(optionalValue, plain);
+    assert.equal(plain.length, 3);
   });
 });

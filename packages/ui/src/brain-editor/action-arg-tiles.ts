@@ -1,6 +1,7 @@
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { isActionTileDef, mkVariableFactoryTileId } from "@wendoo/core/brain";
 import type { BrainTileParameterDef } from "@wendoo/core/brain/tiles";
+import { isDeclaredArgSlot } from "@wendoo/core/runtime";
 
 /** A documented parameter or modifier tile placed by an action's call spec. */
 export interface ActionArgTileEntry {
@@ -62,6 +63,9 @@ export function getActionArgEntries(
   const entries: ActionArgEntry[] = [];
   for (let i = 0; i < argSlots.size(); i++) {
     const slot = argSlots.get(i);
+    if (!isDeclaredArgSlot(slot)) {
+      continue;
+    }
     const argTileDef = getTileDef(slot.argSpec.tileId);
     if (!argTileDef || argTileDef.deprecated) {
       continue;

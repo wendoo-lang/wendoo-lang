@@ -17,6 +17,7 @@ import {
   CoreOpId,
   type IConversionRegistry,
   type ITypeRegistry,
+  isDeclaredArgSlot,
   MAX_COERCION_PATH_LENGTH,
   type TypeId,
 } from "../../runtime";
@@ -341,7 +342,7 @@ class BrainParser {
     const argSpecToSlotId = new Dict<BrainActionCallArgSpec, number>();
     for (let i = 0; i < actionCall.action.callDef.argSlots.size(); i++) {
       const slot = actionCall.action.callDef.argSlots.get(i);
-      argSpecToSlotId.set(slot.argSpec, slot.slotId);
+      if (isDeclaredArgSlot(slot)) argSpecToSlotId.set(slot.argSpec, slot.slotId);
     }
 
     // Create context for parsing action call arguments

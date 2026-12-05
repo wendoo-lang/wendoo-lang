@@ -2,10 +2,12 @@ import type { Localizer } from "../../localization/localizer";
 import { List, type ReadonlyList } from "../../platform/list";
 import {
   type BrainActionArgSlot,
+  type BrainActionDeclaredArgSlot,
   CoreTypeIds,
   CoreTypeNames,
   type IConversionRegistry,
   type ITypeRegistry,
+  isDeclaredArgSlot,
   MAX_COERCION_PATH_LENGTH,
   NativeType,
   type StructTypeDef,
@@ -75,6 +77,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     if (!typeInfo) return;
 
     const slotDef = argSlots.get(slotEntry.slotId);
+    if (!isDeclaredArgSlot(slotDef)) return;
     const tileId = slotDef.argSpec.tileId;
     const tileDef = this.findTileDefById(tileId);
 
@@ -107,9 +110,9 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     // value with that conversion, otherwise the fill is a type mismatch.
     if (slotDef.choiceGroup !== undefined && slotDef.argSpec.anonymous) {
       // The group's anonymous options, in declaration order, with their types.
-      const options: { slot: BrainActionArgSlot; dataType: TypeId }[] = [];
+      const options: { slot: BrainActionDeclaredArgSlot; dataType: TypeId }[] = [];
       argSlots.forEach((s) => {
-        if (s.choiceGroup !== slotDef.choiceGroup || !s.argSpec.anonymous) return;
+        if (!isDeclaredArgSlot(s) || s.choiceGroup !== slotDef.choiceGroup || !s.argSpec.anonymous) return;
         const td = this.findTileDefById(s.argSpec.tileId);
         if (td && td.kind === "parameter") {
           options.push({ slot: s, dataType: (td as BrainTileParameterDef).dataType });
@@ -148,7 +151,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       // No option matches exactly or via conversion.
       const expectedTypes: string[] = [];
       argSlots.forEach((s) => {
-        if (s.choiceGroup !== slotDef.choiceGroup) return;
+        if (!isDeclaredArgSlot(s) || s.choiceGroup !== slotDef.choiceGroup) return;
         const td = this.findTileDefById(s.argSpec.tileId);
         if (td && td.kind === "parameter") {
           expectedTypes.push((td as BrainTileParameterDef).dataType);

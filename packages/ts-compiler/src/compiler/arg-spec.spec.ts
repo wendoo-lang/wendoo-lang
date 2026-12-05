@@ -29,6 +29,7 @@ import {
 } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
+import { declaredArgSlot } from "../testsupport/declared-arg-slot.js";
 import { buildCallDef } from "./call-def-builder.js";
 import { compileUserTile } from "./compile.js";
 import { DescriptorDiagCode } from "./diag-codes.js";
@@ -774,7 +775,7 @@ describe("buildCallDef grammar shapes", () => {
     assert.equal(bag.items[0].type, "arg");
     assert.equal(bag.items[0].tileId, `tile.modifier->${TEST_PROJECT_NAMESPACE}:user.walk.fast`);
     assert.equal(callDef.argSlots.size(), 1);
-    assert.equal(callDef.argSlots.get(0)!.argSpec.tileId, `tile.modifier->${TEST_PROJECT_NAMESPACE}:user.walk.fast`);
+    assert.equal(declaredArgSlot(callDef, 0).argSpec.tileId, `tile.modifier->${TEST_PROJECT_NAMESPACE}:user.walk.fast`);
   });
 
   test("param lowers to parameter tile id", () => {
@@ -784,15 +785,18 @@ describe("buildCallDef grammar shapes", () => {
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.items[0].type, "arg");
     assert.equal(bag.items[0].tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.chase.speed`);
-    assert.equal(callDef.argSlots.get(0)!.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.chase.speed`);
+    assert.equal(
+      declaredArgSlot(callDef, 0).argSpec.tileId,
+      `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.chase.speed`
+    );
   });
 
   test("anonymous param uses anon tile id", () => {
     const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "chase", [
       { kind: "param", name: "target", type: "number", anonymous: true },
     ]);
-    assert.equal(callDef.argSlots.get(0)!.argSpec.tileId, "tile.parameter->anon.number");
-    assert.equal(callDef.argSlots.get(0)!.argSpec.anonymous, true);
+    assert.equal(declaredArgSlot(callDef, 0).argSpec.tileId, "tile.parameter->anon.number");
+    assert.equal(declaredArgSlot(callDef, 0).argSpec.anonymous, true);
   });
 
   test("choice lowers to choice spec with options", () => {
@@ -818,8 +822,8 @@ describe("buildCallDef grammar shapes", () => {
     assert.equal(opt1.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.move.right`);
 
     assert.equal(callDef.argSlots.size(), 2);
-    const group0 = callDef.argSlots.get(0)!.choiceGroup;
-    const group1 = callDef.argSlots.get(1)!.choiceGroup;
+    const group0 = declaredArgSlot(callDef, 0).choiceGroup;
+    const group1 = declaredArgSlot(callDef, 1).choiceGroup;
     assert.ok(group0 !== undefined, "choice items should have a choiceGroup");
     assert.equal(group0, group1);
   });
@@ -856,7 +860,7 @@ describe("buildCallDef grammar shapes", () => {
 
     assert.equal(callDef.argSlots.size(), 1);
     assert.equal(
-      callDef.argSlots.get(0)!.argSpec.tileId,
+      declaredArgSlot(callDef, 0).argSpec.tileId,
       `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.fly.altitude`
     );
   });
@@ -912,7 +916,10 @@ describe("buildCallDef grammar shapes", () => {
     );
 
     assert.equal(callDef.argSlots.size(), 1);
-    assert.equal(callDef.argSlots.get(0)!.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.react.speed`);
+    assert.equal(
+      declaredArgSlot(callDef, 0).argSpec.tileId,
+      `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.react.speed`
+    );
   });
 
   test("conditional with else lowers both branches", () => {
@@ -989,8 +996,8 @@ describe("buildCallDef grammar shapes", () => {
     assert.equal(choiceSpec.options.length, 2);
 
     assert.equal(callDef.argSlots.size(), 2);
-    const cg0 = callDef.argSlots.get(0)!.choiceGroup;
-    const cg1 = callDef.argSlots.get(1)!.choiceGroup;
+    const cg0 = declaredArgSlot(callDef, 0).choiceGroup;
+    const cg1 = declaredArgSlot(callDef, 1).choiceGroup;
     assert.ok(cg0 !== undefined);
     assert.equal(cg0, cg1);
   });
@@ -1023,12 +1030,12 @@ describe("buildCallDef grammar shapes", () => {
     assert.equal(opt1.anonymous, true);
 
     assert.equal(callDef.argSlots.size(), 2);
-    assert.equal(callDef.argSlots.get(0)!.slotId, 0);
-    assert.equal(callDef.argSlots.get(0)!.argSpec.tileId, "tile.parameter->anon.Vector2");
-    assert.equal(callDef.argSlots.get(1)!.slotId, 1);
-    assert.equal(callDef.argSlots.get(1)!.argSpec.tileId, "tile.parameter->anon.ActorRef");
-    const cg0 = callDef.argSlots.get(0)!.choiceGroup;
-    const cg1 = callDef.argSlots.get(1)!.choiceGroup;
+    assert.equal(declaredArgSlot(callDef, 0).slotId, 0);
+    assert.equal(declaredArgSlot(callDef, 0).argSpec.tileId, "tile.parameter->anon.Vector2");
+    assert.equal(declaredArgSlot(callDef, 1).slotId, 1);
+    assert.equal(declaredArgSlot(callDef, 1).argSpec.tileId, "tile.parameter->anon.ActorRef");
+    const cg0 = declaredArgSlot(callDef, 0).choiceGroup;
+    const cg1 = declaredArgSlot(callDef, 1).choiceGroup;
     assert.ok(cg0 !== undefined, "anonymous choice items should have choiceGroup");
     assert.equal(cg0, cg1);
   });
@@ -1115,34 +1122,34 @@ describe("buildCallDef grammar shapes", () => {
 
     assert.equal(callDef.argSlots.size(), 9);
 
-    const slot0 = callDef.argSlots.get(0)!;
+    const slot0 = declaredArgSlot(callDef, 0);
     assert.equal(slot0.argSpec.tileId, `tile.modifier->${TEST_PROJECT_NAMESPACE}:user.mega.sprint`);
     assert.equal(slot0.choiceGroup, undefined);
 
-    const slot1 = callDef.argSlots.get(1)!;
+    const slot1 = declaredArgSlot(callDef, 1);
     assert.equal(slot1.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.target`);
     assert.equal(slot1.choiceGroup, undefined);
 
-    const slot2 = callDef.argSlots.get(2)!;
+    const slot2 = declaredArgSlot(callDef, 2);
     assert.equal(slot2.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.aggressive`);
     assert.ok(slot2.choiceGroup !== undefined);
-    const slot3 = callDef.argSlots.get(3)!;
+    const slot3 = declaredArgSlot(callDef, 3);
     assert.equal(slot3.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.cautious`);
     assert.equal(slot2.choiceGroup, slot3.choiceGroup);
 
-    const slot4 = callDef.argSlots.get(4)!;
+    const slot4 = declaredArgSlot(callDef, 4);
     assert.equal(slot4.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.duration`);
 
-    const slot5 = callDef.argSlots.get(5)!;
+    const slot5 = declaredArgSlot(callDef, 5);
     assert.equal(slot5.argSpec.tileId, `tile.modifier->${TEST_PROJECT_NAMESPACE}:user.mega.checkpoint`);
 
-    const slot6 = callDef.argSlots.get(6)!;
+    const slot6 = declaredArgSlot(callDef, 6);
     assert.equal(slot6.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.rage`);
 
-    const slot7 = callDef.argSlots.get(7)!;
+    const slot7 = declaredArgSlot(callDef, 7);
     assert.equal(slot7.argSpec.tileId, `tile.modifier->${TEST_PROJECT_NAMESPACE}:user.mega.begin`);
 
-    const slot8 = callDef.argSlots.get(8)!;
+    const slot8 = declaredArgSlot(callDef, 8);
     assert.equal(slot8.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.intensity`);
   });
 });

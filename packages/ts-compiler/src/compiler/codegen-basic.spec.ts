@@ -34,6 +34,7 @@ import {
 } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
+import { declaredArgSlot } from "../testsupport/declared-arg-slot.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { buildCallDef } from "./call-def-builder.js";
 import { compileUserTile } from "./compile.js";
@@ -410,7 +411,7 @@ describe("buildCallDef", () => {
     ]);
     assert.equal(callDef.callSpec.type, "bag");
     assert.equal(callDef.argSlots.size(), 1);
-    const slot = callDef.argSlots.get(0)!;
+    const slot = declaredArgSlot(callDef, 0);
     assert.equal(slot.slotId, 0);
     assert.equal(slot.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.my-sensor.range`);
   });
@@ -421,7 +422,7 @@ describe("buildCallDef", () => {
     ]);
     assert.equal(callDef.callSpec.type, "bag");
     assert.equal(callDef.argSlots.size(), 1);
-    const slot = callDef.argSlots.get(0)!;
+    const slot = declaredArgSlot(callDef, 0);
     assert.equal(slot.slotId, 0);
     assert.equal(slot.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.my-sensor.range`);
   });
@@ -431,7 +432,7 @@ describe("buildCallDef", () => {
       { kind: "param", name: "target", type: "ActorRef", anonymous: true },
     ]);
     assert.equal(callDef.argSlots.size(), 1);
-    const slot = callDef.argSlots.get(0)!;
+    const slot = declaredArgSlot(callDef, 0);
     assert.equal(slot.argSpec.tileId, "tile.parameter->anon.ActorRef");
     assert.equal(slot.argSpec.anonymous, true);
   });
@@ -443,12 +444,12 @@ describe("buildCallDef", () => {
     ]);
     assert.equal(callDef.argSlots.size(), 2);
 
-    const slot0 = callDef.argSlots.get(0)!;
+    const slot0 = declaredArgSlot(callDef, 0);
     assert.equal(slot0.slotId, 0);
     assert.equal(slot0.argSpec.tileId, "tile.parameter->anon.ActorRef");
     assert.equal(slot0.argSpec.anonymous, true);
 
-    const slot1 = callDef.argSlots.get(1)!;
+    const slot1 = declaredArgSlot(callDef, 1);
     assert.equal(slot1.slotId, 1);
     assert.equal(slot1.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.chase.speed`);
   });

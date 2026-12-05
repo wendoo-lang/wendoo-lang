@@ -2153,3 +2153,48 @@ describe("page paragraph locale parameterization", () => {
     assert.ok(text.includes("speed"), text);
   });
 });
+
+describe("a parameter declaring optionalValue", () => {
+  /** A sensor and an actuator whose optional `amount` parameter declares `optionalValue` when asked. */
+  function makeActions(optionalValue: true | undefined) {
+    const amountId = "ov-sentence-amount";
+    const callSpec = bag(optional(param(amountId, { optionalValue })));
+    return {
+      sensor: new BrainTileSensorDef(
+        "ov-sentence-see",
+        mkActionDescriptor("sensor", registerFn("ov-sentence-see", callSpec), CoreTypeIds.Boolean),
+        { metadata: { label: "see" } }
+      ),
+      actuator: new BrainTileActuatorDef(
+        "ov-sentence-walk",
+        mkActionDescriptor("actuator", registerFn("ov-sentence-walk", callSpec)),
+        { metadata: { label: "walk" } }
+      ),
+      amount: new BrainTileParameterDef(amountId, CoreTypeIds.Number, { metadata: { label: "amount" } }),
+    };
+  }
+
+  /**
+   * One rule per shape the actions take: a lone sensor, both actions with the
+   * parameter and its value, and a lone actuator.
+   */
+  function rulesOf(actions: ReturnType<typeof makeActions>): IBrainRuleDef[] {
+    return [
+      makeRule([actions.sensor], []),
+      makeRule(
+        [actions.sensor, actions.amount, makeLiteral(CoreTypeIds.Number, 3)],
+        [actions.actuator, actions.amount, makeLiteral(CoreTypeIds.Number, 2)]
+      ),
+      makeRule([], [actions.actuator]),
+    ];
+  }
+
+  test("projects a rule exactly as the same rule without it", () => {
+    const plainRules = rulesOf(makeActions(undefined));
+    const optionalValueRules = rulesOf(makeActions(true));
+
+    for (let i = 0; i < plainRules.length; i++) {
+      assert.deepEqual(project(optionalValueRules[i]), project(plainRules[i]));
+    }
+  });
+});

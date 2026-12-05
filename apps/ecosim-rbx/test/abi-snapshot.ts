@@ -97,12 +97,21 @@ interface ArgSpecLike {
   anonymous?: boolean;
 }
 
-interface ArgSlotLike {
+interface DeclaredArgSlotLike {
+  kind: "declared";
   slotId: number;
   argSpec: ArgSpecLike;
   choiceGroup?: number;
   repeated?: boolean;
 }
+
+interface PresenceArgSlotLike {
+  kind: "presence";
+  slotId: number;
+  presenceOf: number;
+}
+
+type ArgSlotLike = DeclaredArgSlotLike | PresenceArgSlotLike;
 
 interface ActionDescriptorLike {
   key: string;
@@ -171,7 +180,7 @@ function listOf<T>(list: ListLike | undefined): T[] {
 function normalizeChoiceGroups(slots: readonly ArgSlotLike[]): (number | null)[] {
   const seen = new Map<number, number>();
   return slots.map((slot) => {
-    if (slot.choiceGroup === undefined) return null;
+    if (slot.kind === "presence" || slot.choiceGroup === undefined) return null;
     let normalized = seen.get(slot.choiceGroup);
     if (normalized === undefined) {
       normalized = seen.size;
@@ -286,15 +295,20 @@ export function snapshotAction(env: WendooEnvironment, key: string): JsonValue {
     fnId: fnEntry?.id ?? null,
     fnIsAsync: fnEntry?.isAsync ?? null,
     callSpec: plainify(descriptor.callDef.callSpec),
-    argSlots: slots.map((slot, index) => ({
-      slotId: slot.slotId,
-      tileId: slot.argSpec.tileId,
-      name: slot.argSpec.name ?? null,
-      required: slot.argSpec.required === true,
-      anonymous: slot.argSpec.anonymous === true,
-      repeated: slot.repeated === true,
-      choiceGroup: choiceGroups[index],
-    })),
+    argSlots: slots.map(
+      (slot, index): JsonValue =>
+        slot.kind === "presence"
+          ? { slotId: slot.slotId, presenceOf: slot.presenceOf }
+          : {
+              slotId: slot.slotId,
+              tileId: slot.argSpec.tileId,
+              name: slot.argSpec.name ?? null,
+              required: slot.argSpec.required === true,
+              anonymous: slot.argSpec.anonymous === true,
+              repeated: slot.repeated === true,
+              choiceGroup: choiceGroups[index],
+            }
+    ),
   };
 }
 

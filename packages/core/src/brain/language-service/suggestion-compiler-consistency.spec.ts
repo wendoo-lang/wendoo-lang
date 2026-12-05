@@ -76,6 +76,7 @@ import {
   CoreTypeIds,
   choice,
   type IConversionRegistry,
+  isDeclaredArgSlot,
   mkActionDescriptor,
   mkCallDef,
   mod,
@@ -1409,7 +1410,9 @@ function namedArgOfEnclosingCall(tile: IBrainTileDef, pos: Position): boolean {
   if (root === undefined || (root.kind !== "actuator" && root.kind !== "sensor")) return false;
   const argSlots = root.tileDef.action.callDef.argSlots;
   for (let i = 0; i < argSlots.size(); i++) {
-    const argTileId = argSlots.get(i).argSpec.tileId;
+    const slot = argSlots.get(i);
+    if (!isDeclaredArgSlot(slot)) continue;
+    const argTileId = slot.argSpec.tileId;
     if (tile.tileId.endsWith(argTileId) || argTileId === tile.tileId) return true;
   }
   return false;

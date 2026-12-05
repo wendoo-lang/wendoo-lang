@@ -11,6 +11,7 @@ import {
 } from "@wendoo/assistant-bridge";
 import { mkModifierTileId } from "@wendoo/core/brain";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
+import { isDeclaredArgSlot } from "@wendoo/core/runtime";
 import { TileIds } from "@/brain/tileids";
 import { createTargetAdapter } from "@/rehearsal/adapter";
 import { sourceRehearsalContent } from "@/rehearsal/source-content";
@@ -59,7 +60,9 @@ function countDispatches(run: SimulationRun, action: string): number {
 function declaredRateRange(): { low: number; high: number } {
   const slots = shootAction.callDef.argSlots;
   for (let i = 0; i < slots.size(); i++) {
-    const range = slots.get(i).argSpec.range;
+    const slot = slots.get(i);
+    if (!isDeclaredArgSlot(slot)) continue;
+    const range = slot.argSpec.range;
     if (range?.min !== undefined && range.max !== undefined) return { low: range.min, high: range.max };
   }
   assert.fail("shoot declares a range on its rate slot");

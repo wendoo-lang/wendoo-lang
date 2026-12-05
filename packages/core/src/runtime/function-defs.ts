@@ -2,6 +2,7 @@ import { Error } from "../platform/error";
 import { List, type ReadonlyList } from "../platform/list";
 import { TypeUtils } from "../platform/types";
 import type { StableIdOwner } from "./abi-ids";
+import { parseTileId } from "./tile-ids";
 import type { TypeId } from "./type-defs";
 import { isNumberValue, type Value } from "./value";
 import type { HostAsyncFn, HostFn, HostSyncFn } from "./vm-types";
@@ -78,6 +79,13 @@ export interface BrainActionCallArgSpec {
    */
   readonly derived?: true;
   /**
+   * Declared when the parameter's word may stand without a value after it,
+   * so the call definition gives the parameter a presence slot paired with
+   * its value slot. Never declared on an anonymous slot, on a modifier, or on a
+   * parameter inside a `repeat`.
+   */
+  readonly optionalValue?: true;
+  /**
    * Bounds the implementation holds the slot's value to; declared on numeric
    * slots only. Absent when the implementation accepts any value.
    */
@@ -92,19 +100,35 @@ export interface BrainActionCallArgSpec {
 /**
  * Check one argument declaration and throw when it contradicts itself: a slot
  * declaring both `default` and `derived`, a slot declaring either beside
- * `required`, a `range` carrying no bound or a `min` above its `max`, or a
- * `range` on a slot whose `default` is not a number.
+ * `required`, `optionalValue` on an anonymous slot, on a modifier, or on a slot
+ * inside a `repeat` (as `repeated` marks it), a `range` carrying no bound or a
+ * `min` above its `max`, or a `range` on a slot whose `default` is not a number.
  *
  * The non-numeric check applies only to a slot declaring a `default`; a `range`
  * on a slot without one passes.
  */
-function validateArgSpec(argSpec: BrainActionCallArgSpec): void {
+function validateArgSpec(argSpec: BrainActionCallArgSpec, repeated: true | undefined): void {
   const where = argSpec.name ?? argSpec.tileId;
   if (argSpec.default !== undefined && argSpec.derived !== undefined) {
     throw new Error(`Arg ${where} declares both a default and derived; an empty slot means one or the other`);
   }
   if (argSpec.required === true && (argSpec.default !== undefined || argSpec.derived !== undefined)) {
     throw new Error(`Arg ${where} is required and declares what an empty slot means; a required slot is never empty`);
+  }
+  if (argSpec.optionalValue === true) {
+    if (argSpec.anonymous === true) {
+      throw new Error(
+        `Arg ${argSpec.tileId} declares optionalValue on an anonymous slot; an anonymous slot has no word`
+      );
+    }
+    if (parseTileId(argSpec.tileId)?.area === "modifier") {
+      throw new Error(`Arg ${argSpec.tileId} declares optionalValue on a modifier; a modifier has no value`);
+    }
+    if (repeated === true) {
+      throw new Error(
+        `Arg ${argSpec.tileId} declares optionalValue inside a repeat; a repeated parameter gathers its values into one list`
+      );
+    }
   }
   const range = argSpec.range;
   if (range === undefined) return;
@@ -217,8 +241,9 @@ export interface BrainActionCallConditionalSpec {
   readonly else?: BrainActionCallSpec;
 }
 
-/** A flattened (slot-indexed) view of an arg in a {@link BrainActionCallDef}. */
-export interface BrainActionArgSlot {
+/** A flattened (slot-indexed) view of an arg in a {@link BrainActionCallDef}: the slot its tile fills. */
+export interface BrainActionDeclaredArgSlot {
+  readonly kind: "declared";
   readonly slotId: number;
   readonly argSpec: BrainActionCallArgSpec;
   readonly choiceGroup?: number;
@@ -228,6 +253,29 @@ export interface BrainActionArgSlot {
    * `List<T>`; a repeated modifier slot instead counts its occurrences.
    */
   readonly repeated?: boolean;
+}
+
+/**
+ * The presence slot of a parameter that declares `optionalValue`, paired with
+ * that parameter's value slot. No tile fills it.
+ */
+export interface BrainActionPresenceArgSlot {
+  readonly kind: "presence";
+  readonly slotId: number;
+  /** `slotId` of the parameter's value slot. */
+  readonly presenceOf: number;
+}
+
+/**
+ * One slot of a {@link BrainActionCallDef}'s positional argument buffer. The
+ * declared slots come first, in call-spec order; the presence slots follow, in
+ * the order of their parameters' value slots.
+ */
+export type BrainActionArgSlot = BrainActionDeclaredArgSlot | BrainActionPresenceArgSlot;
+
+/** Whether `slot` is a declared slot, filled by a tile of the call; false for a presence slot. */
+export function isDeclaredArgSlot(slot: BrainActionArgSlot): slot is BrainActionDeclaredArgSlot {
+  return slot.kind === "declared";
 }
 
 /** Compiled call definition: the original {@link BrainActionCallSpec} tree plus its flattened arg slots. */
@@ -292,28 +340,61 @@ export function mkCallDef(callSpec: BrainActionCallSpec): BrainActionCallDef {
 }
 
 /**
- * Looks up the slotId for a given tileId in a callDef's argSlots.
+ * Looks up the slotId of the declared slot for a given tileId in a callDef's
+ * argSlots; a presence slot never matches.
  * Accepts either a raw tileId string or a BrainActionCallArgSpec (extracts `.tileId`).
  * Throws if the tileId is not found, catching misconfigured call specs early.
  */
 export function getSlotId(callDef: BrainActionCallDef, tileIdOrSpec: string | BrainActionCallArgSpec): number {
-  const tileId = TypeUtils.isString(tileIdOrSpec) ? tileIdOrSpec : tileIdOrSpec.tileId;
-  const idx = callDef.argSlots.findIndex((s) => s.argSpec.tileId === tileId);
+  const tileId = argTileId(tileIdOrSpec);
+  const idx = callDef.argSlots.findIndex((s) => isDeclaredArgSlot(s) && s.argSpec.tileId === tileId);
   if (idx === -1) {
     throw new Error(`No arg slot found for tileId: ${tileId}`);
   }
   return idx;
 }
 
+/**
+ * Looks up the slotId of the presence slot paired with the first declared slot
+ * whose tile is the given tileId.
+ * Accepts either a raw tileId string or a BrainActionCallArgSpec (extracts `.tileId`).
+ * Throws if the tileId is not found, or if its parameter does not declare
+ * `optionalValue` and so has no presence slot.
+ */
+export function getPresenceSlotId(callDef: BrainActionCallDef, tileIdOrSpec: string | BrainActionCallArgSpec): number {
+  const valueSlotId = getSlotId(callDef, tileIdOrSpec);
+  const idx = callDef.argSlots.findIndex((s) => !isDeclaredArgSlot(s) && s.presenceOf === valueSlotId);
+  if (idx === -1) {
+    throw new Error(
+      `No presence slot found for tileId: ${argTileId(tileIdOrSpec)}; its parameter does not declare optionalValue`
+    );
+  }
+  return idx;
+}
+
+/** The tileId a slot lookup's `tileIdOrSpec` names. */
+function argTileId(tileIdOrSpec: string | BrainActionCallArgSpec): string {
+  return TypeUtils.isString(tileIdOrSpec) ? tileIdOrSpec : tileIdOrSpec.tileId;
+}
+
 let nextChoiceGroupId = 0;
 
 /**
- * Flatten a {@link BrainActionCallSpec} into ordered, slot-indexed args. Throws
- * when an argument declaration in the tree contradicts itself.
+ * Flatten a {@link BrainActionCallSpec} into ordered, slot-indexed args: a
+ * declared slot per arg spec, in call-spec order, then a presence slot per
+ * parameter declaring `optionalValue`, in the order of their value slots.
+ * Throws when an argument declaration in the tree contradicts itself.
  */
 export function callSpecToArgSlots(callSpec: BrainActionCallSpec): ReadonlyList<BrainActionArgSlot> {
   const argList = List.empty<BrainActionArgSlot>();
   callSpecToArgSlotsImpl(callSpec, argList, undefined, undefined);
+  const declaredCount = argList.size();
+  for (let i = 0; i < declaredCount; i++) {
+    const slot = argList.get(i);
+    if (isDeclaredArgSlot(slot) && slot.argSpec.optionalValue === true) {
+      argList.push({ kind: "presence", slotId: argList.size(), presenceOf: slot.slotId });
+    }
+  }
   return argList.asReadonly();
 }
 
@@ -325,8 +406,9 @@ function callSpecToArgSlotsImpl(
 ) {
   switch (callSpec.type) {
     case "arg":
-      validateArgSpec(callSpec);
+      validateArgSpec(callSpec, repeated);
       argList.push({
+        kind: "declared",
         slotId: argList.size(),
         argSpec: callSpec,
         choiceGroup,

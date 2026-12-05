@@ -35,6 +35,7 @@ import {
   BrainTileAccessorDef,
   BrainTileActuatorDef,
   BrainTileLiteralDef,
+  BrainTileModifierDef,
   BrainTileOperatorDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
@@ -67,9 +68,11 @@ import {
   mkNumberValue,
   mkSensorTileId,
   mkStringValue,
+  mod,
   NativeType,
   NIL_VALUE,
   Op,
+  optional,
   param,
   setCallSiteState,
   setRuleVariable,
@@ -3039,5 +3042,74 @@ describe("Action arguments placed as expressions emit a gate on nothing", () => 
       [Op.HOST_ACTION_CALL, 5901, 2],
       [Op.DO_END, undefined, undefined],
     ]);
+  });
+});
+
+describe("Brain behavioral -- a parameter declaring optionalValue", () => {
+  const kSpeedId = "ov-emit.speed";
+  const kDelayId = "ov-emit.delay";
+  const kFastId = "ov-emit.fast";
+  let paramSpeed: BrainTileParameterDef;
+  let paramDelay: BrainTileParameterDef;
+  let modFast: BrainTileModifierDef;
+
+  before(() => {
+    paramSpeed = new BrainTileParameterDef(kSpeedId, CoreTypeIds.Number);
+    paramDelay = new BrainTileParameterDef(kDelayId, CoreTypeIds.Number);
+    modFast = new BrainTileModifierDef(kFastId);
+    services.edit.tiles.registerTileDef(paramSpeed);
+    services.edit.tiles.registerTileDef(paramDelay);
+    services.edit.tiles.registerTileDef(modFast);
+  });
+
+  /**
+   * Registers an actuator taking a bare number, `speed`, `fast`, and an optional
+   * `delay` (`speed` and `delay` declaring `optionalValue` when asked), runs a
+   * brain whose DO side is the actuator followed by `argTiles`, and returns the
+   * argument buffer the actuator received.
+   */
+  function runActuator(fnId: number, actionId: number, optionalValue: true | undefined, argTiles: unknown[]): Value[] {
+    const name = `ov-emit.actuator.${fnId}`;
+    const callDef = mkCallDef(
+      bag(
+        param(CoreParameterId.AnonymousNumber, { anonymous: true }),
+        param(kSpeedId, { optionalValue }),
+        mod(kFastId),
+        optional(param(kDelayId, { optionalValue }))
+      )
+    );
+    const fnEntry = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, callDef);
+    const action = mkActionDescriptor("actuator", fnEntry);
+    const received: Value[] = [];
+    services.runtime.actions.register({
+      binding: "host",
+      id: actionId,
+      descriptor: action,
+      execSync: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => {
+        for (let i = 0; i < args.size(); i++) received.push(args.get(i));
+        return VOID_VALUE;
+      },
+    });
+    runBrain(buildBrain([], [new BrainTileActuatorDef(name, action), ...argTiles]));
+    return received;
+  }
+
+  test("an actuator receives the declared arguments the same actuator without it receives, in a wider buffer", () => {
+    const argTiles = [paramSpeed, mkLiteral(5), modFast, mkLiteral(3), paramDelay, mkLiteral(2)];
+    const plain = runActuator(4120, 3120, undefined, argTiles);
+    const optionalValue = runActuator(4121, 3121, true, argTiles);
+
+    assert.deepEqual(plain, [mkNumberValue(3), mkNumberValue(5), mkNumberValue(1), mkNumberValue(2)]);
+    assert.equal(optionalValue.length, plain.length + 2);
+    assert.deepEqual(optionalValue.slice(0, plain.length), plain);
+  });
+
+  test("an actuator left without its optional parameter receives the same declared arguments as without it", () => {
+    const argTiles = [mkLiteral(3), paramSpeed, mkLiteral(5)];
+    const plain = runActuator(4122, 3122, undefined, argTiles);
+    const optionalValue = runActuator(4123, 3123, true, argTiles);
+
+    assert.deepEqual(plain, [mkNumberValue(3), mkNumberValue(5), NIL_VALUE, NIL_VALUE]);
+    assert.deepEqual(optionalValue.slice(0, plain.length), plain);
   });
 });

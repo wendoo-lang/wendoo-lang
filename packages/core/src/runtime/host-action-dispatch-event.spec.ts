@@ -18,6 +18,7 @@ import {
   type HostActionBinding,
   type HostActionDispatchEvent,
   type Instr,
+  isDeclaredArgSlot,
   mkCallDef,
   mkNumberValue,
   NIL_VALUE,
@@ -159,7 +160,7 @@ function capture(payload: HostActionDispatchEvent): Captured {
     args.push(payload.args.get(i));
   }
   payload.descriptor.callDef.argSlots.forEach((slot) => {
-    argTileIds.push(slot.argSpec.tileId);
+    if (isDeclaredArgSlot(slot)) argTileIds.push(slot.argSpec.tileId);
   });
   return {
     actionKey: payload.descriptor.key,

@@ -19,6 +19,7 @@ import {
   mkAccessorTileId,
   mkControlFlowTileId,
   mkOperatorTileId,
+  mkVariableTileId,
   RuleSide,
   RuleTriggerMode,
   type SlotExpr,
@@ -72,6 +73,7 @@ import {
   choice,
   conditional,
   type IConversionRegistry,
+  isDeclaredArgSlot,
   mkActionDescriptor,
   mkActuatorTileId,
   mkCallDef,
@@ -316,6 +318,7 @@ test("Test 8: Complete actuator (all slots filled) -> nothing", () => {
     const filledMods = List.empty<SlotExpr>();
     for (let i = 0; i < callDef.argSlots.size(); i++) {
       const slot = callDef.argSlots.get(i);
+      if (!isDeclaredArgSlot(slot)) continue;
       const fakeSlot: SlotExpr = { slotId: slot.slotId, expr: { nodeId: 100 + i, kind: "empty" } };
       if (slot.argSpec.anonymous) {
         filledAnons.push(fakeSlot);
@@ -957,7 +960,8 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
 
   function getSlotIdForTile(tileId: string): number {
     for (let i = 0; i < richCallDef.argSlots.size(); i++) {
-      if (richCallDef.argSlots.get(i).argSpec.tileId === tileId) return richCallDef.argSlots.get(i).slotId;
+      const slot = richCallDef.argSlots.get(i);
+      if (isDeclaredArgSlot(slot) && slot.argSpec.tileId === tileId) return slot.slotId;
     }
     return -1;
   }
@@ -1203,7 +1207,7 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
       const anonSlotId = condCallDef.argSlots.get(0).slotId;
       const modXSlotId = condCallDef.argSlots
         .toArray()
-        .find((s) => s.argSpec.tileId === mkModifierTileId("test.modX"))!.slotId;
+        .find((s) => isDeclaredArgSlot(s) && s.argSpec.tileId === mkModifierTileId("test.modX"))!.slotId;
       const litDef = services.edit.tiles
         .getAll()
         .toArray()
@@ -1264,7 +1268,7 @@ describe("Non-inline sensor operator suggestions", () => {
 
     const modPSlotId = sensorCallDef.argSlots
       .toArray()
-      .find((s) => s.argSpec.tileId === mkModifierTileId("test.modP"))!.slotId;
+      .find((s) => isDeclaredArgSlot(s) && s.argSpec.tileId === mkModifierTileId("test.modP"))!.slotId;
     const modSlots = List.empty<SlotExpr>();
     modSlots.push({
       slotId: modPSlotId,
@@ -1343,10 +1347,10 @@ describe("Non-inline sensor operator suggestions", () => {
 
     const modRSlotId = senseCallDef.argSlots
       .toArray()
-      .find((s) => s.argSpec.tileId === mkModifierTileId("test.modR"))!.slotId;
+      .find((s) => isDeclaredArgSlot(s) && s.argSpec.tileId === mkModifierTileId("test.modR"))!.slotId;
     const modNrSlotId = senseCallDef.argSlots
       .toArray()
-      .find((s) => s.argSpec.tileId === mkModifierTileId("test.modNr"))!.slotId;
+      .find((s) => isDeclaredArgSlot(s) && s.argSpec.tileId === mkModifierTileId("test.modNr"))!.slotId;
 
     const mods = List.empty<SlotExpr>();
     mods.push({
@@ -3775,7 +3779,9 @@ describe("Replace repeated modifier and anonymous slot value", () => {
     modSlowDef = services.edit.tiles.get(mkModifierTileId("test.slow")) as BrainTileModifierDef;
     richActuatorDef = services.edit.tiles.get(mkActuatorTileId("test-rich")) as BrainTileActuatorDef;
     richCallDef = richActuatorDef.action.callDef;
-    slotFast = richCallDef.argSlots.toArray().find((s) => s.argSpec.tileId === mkModifierTileId("test.fast"))!.slotId;
+    slotFast = richCallDef.argSlots
+      .toArray()
+      .find((s) => isDeclaredArgSlot(s) && s.argSpec.tileId === mkModifierTileId("test.fast"))!.slotId;
   });
 
   test("Test 74: Replace repeated modifier preserves choice exclusion", () => {
@@ -3886,7 +3892,7 @@ describe("Replace repeated modifier and anonymous slot value", () => {
     // Find the AnonNumber slot (first choice option) -- this is what the parser
     // would greedily assign a page tile to.
     const callDef = switchPageTile.action.callDef;
-    const anonNumberSlot = callDef.argSlots.toArray().find((s) => s.argSpec.anonymous);
+    const anonNumberSlot = callDef.argSlots.toArray().find((s) => isDeclaredArgSlot(s) && s.argSpec.anonymous);
     assert.ok(anonNumberSlot, "switch-page should have an anonymous slot");
 
     // Build the AST: [switch page] [My Page]
@@ -4012,7 +4018,7 @@ describe("See-like sensor optional+choice+repeated modifiers", () => {
 
     const carnSlotId = seeDef.action.callDef.argSlots
       .toArray()
-      .find((s) => s.argSpec.tileId === mkModifierTileId("test.carn77"))!.slotId;
+      .find((s) => isDeclaredArgSlot(s) && s.argSpec.tileId === mkModifierTileId("test.carn77"))!.slotId;
 
     const mods = List.empty<SlotExpr>();
     mods.push({
@@ -5362,5 +5368,152 @@ describe("a struct value is offered into a field-typed slot only when an accesso
 
   test("a struct an accessor tile reads the slot's type from is offered", () => {
     assert.ok(slotOffering().includes(readVarDef.tileId));
+  });
+});
+
+// ---- A parameter declaring optionalValue ----
+
+describe("A parameter declaring optionalValue", () => {
+  /**
+   * One isolated world's services and named tiles; its actions' `speed` and
+   * `near` parameters declare `optionalValue` or not.
+   */
+  interface OptionalValueWorld {
+    readonly services: BrainServices;
+    readonly tiles: Readonly<
+      Record<"actuator" | "sensor" | "speed" | "fast" | "five" | "one" | "hi" | "pos" | "add" | "negate", IBrainTileDef>
+    >;
+  }
+
+  /**
+   * Builds an isolated world holding a non-inline Number sensor and an actuator,
+   * each taking a number or string bare value, `speed` (declaring
+   * `optionalValue` when asked), `fast`, and an optional choice of `near` and
+   * `far` (`near` declaring `optionalValue` when asked), plus a variable of a
+   * struct type no anonymous slot accepts.
+   */
+  function mkWorld(optionalValue: true | undefined): OptionalValueWorld {
+    const world = __test__createBrainServices();
+    const speed = new BrainTileParameterDef("ov-pick.speed", CoreTypeIds.Number);
+    const near = new BrainTileParameterDef("ov-pick.near", CoreTypeIds.Number);
+    const far = new BrainTileParameterDef("ov-pick.far", CoreTypeIds.Number);
+    const fast = new BrainTileModifierDef("ov-pick.fast");
+    for (const tile of [speed, near, far, fast]) world.edit.tiles.registerTileDef(tile);
+    const callDef = () =>
+      mkCallDef(
+        bag(
+          choice(
+            param(CoreParameterId.AnonymousNumber, { anonymous: true }),
+            param(CoreParameterId.AnonymousString, { anonymous: true })
+          ),
+          param("ov-pick.speed", { optionalValue }),
+          mod("ov-pick.fast"),
+          optional(choice(param("ov-pick.near", { optionalValue }), param("ov-pick.far")))
+        )
+      );
+    const sensorFn = world.runtime.functions.register(
+      4700,
+      "ov-pick-sensor",
+      false,
+      { exec: () => NIL_VALUE },
+      callDef()
+    );
+    const sensor = new BrainTileSensorDef("ov-pick-sensor", mkActionDescriptor("sensor", sensorFn, CoreTypeIds.Number));
+    const actuatorFn = world.runtime.functions.register(
+      4701,
+      "ov-pick-actuator",
+      false,
+      { exec: () => VOID_VALUE },
+      callDef()
+    );
+    const actuator = new BrainTileActuatorDef("ov-pick-actuator", mkActionDescriptor("actuator", actuatorFn));
+    world.edit.tiles.registerTileDef(sensor);
+    world.edit.tiles.registerTileDef(actuator);
+    const posType = world.runtime.types.addStructType("OvPickPos", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    return {
+      services: world,
+      tiles: {
+        actuator,
+        sensor,
+        speed,
+        fast,
+        five: new BrainTileLiteralDef(CoreTypeIds.Number, 5, {}, world),
+        one: new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, world),
+        hi: new BrainTileLiteralDef(CoreTypeIds.String, "hi", {}, world),
+        pos: new BrainTileVariableDef(mkVariableTileId("ov-pick-pos"), "pos", posType, "ov-pick-pos"),
+        add: world.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!,
+        negate: world.edit.tiles.get(mkOperatorTileId(CoreOpId.Negate))!,
+      },
+    };
+  }
+
+  type TileName = keyof OptionalValueWorld["tiles"];
+
+  /**
+   * Every tile `world` offers on `side` after `names`, or in place of the tile
+   * at `replaceTileIndex`, with its compatibility and cost.
+   */
+  function offering(world: OptionalValueWorld, side: RuleSide, names: TileName[], replaceTileIndex?: number) {
+    const existingTiles = List.from(names.map((name) => world.tiles[name]));
+    const context = buildInsertionContext({ side, existingTiles, replaceTileIndex });
+    const result = suggestTiles(context, List.from<ITileCatalog>([world.services.edit.tiles]), world.services);
+    const entryOf = (s: { tileDef: IBrainTileDef; compatibility: TileCompatibility; conversionCost: number }) =>
+      `${s.tileDef.tileId}:${s.compatibility}:${s.conversionCost}`;
+    return {
+      exact: result.exact.toArray().map(entryOf),
+      withConversion: result.withConversion.toArray().map(entryOf),
+    };
+  }
+
+  let plain: OptionalValueWorld;
+  let withOptionalValue: OptionalValueWorld;
+
+  before(() => {
+    plain = mkWorld(undefined);
+    withOptionalValue = mkWorld(true);
+  });
+
+  test("offers exactly what the same actions without it offer", () => {
+    const appends: [RuleSide, TileName[]][] = [
+      [RuleSide.Do, ["actuator"]],
+      [RuleSide.Do, ["actuator", "speed"]],
+      [RuleSide.Do, ["actuator", "speed", "five"]],
+      [RuleSide.Do, ["actuator", "five", "add"]],
+      [RuleSide.Do, ["actuator", "hi", "fast"]],
+      [RuleSide.When, ["sensor"]],
+      [RuleSide.When, ["sensor", "speed", "five"]],
+      [RuleSide.When, ["sensor", "five", "add"]],
+      [RuleSide.When, ["five"]],
+    ];
+    for (const [side, names] of appends) {
+      assert.deepEqual(offering(withOptionalValue, side, names), offering(plain, side, names), names.join(" "));
+    }
+    const replacements: [RuleSide, TileName[], number][] = [
+      [RuleSide.Do, ["actuator", "speed", "five", "fast"], 3],
+      [RuleSide.Do, ["actuator", "speed", "five", "fast"], 2],
+      [RuleSide.Do, ["actuator", "five", "speed", "one"], 1],
+      [RuleSide.When, ["five", "add", "one"], 0],
+      [RuleSide.When, ["negate", "pos"], 0],
+    ];
+    for (const [side, names, index] of replacements) {
+      assert.deepEqual(
+        offering(withOptionalValue, side, names, index),
+        offering(plain, side, names, index),
+        `${names.join(" ")} replacing ${index}`
+      );
+    }
+  });
+
+  test("offers the call's arguments and value-hosting sensor in the world without it", () => {
+    const afterActuator = offering(plain, RuleSide.Do, ["actuator"]).exact;
+    assert.ok(afterActuator.some((entry) => entry.startsWith(`${plain.tiles.speed.tileId}:`)));
+    assert.ok(afterActuator.some((entry) => entry.startsWith(`${plain.tiles.fast.tileId}:`)));
+    const atHead = offering(plain, RuleSide.When, ["five", "add", "one"], 0);
+    assert.ok(
+      [...atHead.exact, ...atHead.withConversion].some((entry) => entry.startsWith(`${plain.tiles.sensor.tileId}:`))
+    );
   });
 });

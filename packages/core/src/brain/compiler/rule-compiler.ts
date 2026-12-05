@@ -17,10 +17,12 @@ import type {
 } from "../../runtime";
 import {
   type BrainActionArgSlot,
+  type BrainActionDeclaredArgSlot,
   CoreFuncId,
   CoreOpId,
   CoreTypeIds,
   isBytecodeConversion,
+  isDeclaredArgSlot,
   NativeType,
   NO_VARIABLE_INIT,
 } from "../../runtime";
@@ -1117,7 +1119,7 @@ export class ExprCompiler implements ExprVisitor<void> {
     for (let i = 0; i < slotExprs.size(); i++) {
       const slot = slotExprs.get(i);
       const argSlot = argSlots.at(slot.slotId);
-      if (argSlot?.repeated) {
+      if (argSlot !== undefined && isDeclaredArgSlot(argSlot) && argSlot.repeated) {
         if (gathered.get(slot.slotId)) {
           continue;
         }
@@ -1158,7 +1160,7 @@ export class ExprCompiler implements ExprVisitor<void> {
    * when the tile cannot be resolved it falls back to the first gathered
    * entry's inferred type, then to `Any`.
    */
-  private repeatedSlotListTypeIdx(argSlot: BrainActionArgSlot, slotExprs: ReadonlyList<SlotExpr>): number {
+  private repeatedSlotListTypeIdx(argSlot: BrainActionDeclaredArgSlot, slotExprs: ReadonlyList<SlotExpr>): number {
     let elementTypeId: TypeId | undefined = this.resolveParameterDataType(argSlot.argSpec.tileId);
     if (elementTypeId === undefined) {
       for (let i = 0; i < slotExprs.size(); i++) {

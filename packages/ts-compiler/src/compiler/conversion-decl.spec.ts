@@ -54,6 +54,7 @@ import ts from "typescript";
 import { registerUserTile } from "../runtime/registration-bridge.js";
 import { buildUserTileMetadata } from "../runtime/user-tile-metadata.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
+import { declaredArgSlot } from "../testsupport/declared-arg-slot.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { extractDescriptor } from "./descriptor.js";
 import { CompileDiagCode, DescriptorDiagCode, LoweringDiagCode } from "./diag-codes.js";
@@ -297,8 +298,8 @@ describe("Conversion declarations: compilation and registration", () => {
 
     // The single anonymous slot keys off the canonical source-type name.
     assert.equal(program.callDef.argSlots.size(), 1);
-    assert.equal(program.callDef.argSlots.get(0)!.argSpec.tileId, mkParameterTileId("anon.number"));
-    assert.equal(program.callDef.argSlots.get(0)!.argSpec.anonymous, true);
+    assert.equal(declaredArgSlot(program.callDef, 0).argSpec.tileId, mkParameterTileId("anon.number"));
+    assert.equal(declaredArgSlot(program.callDef, 0).argSpec.anonymous, true);
 
     // The entry function is the convert body: one positional param, no injected context.
     const entryFn = program.functions.get(program.entryFuncId)!;
@@ -322,7 +323,7 @@ describe("Conversion declarations: compilation and registration", () => {
     assert.deepEqual(strProgram.conversion, refProgram.conversion);
     assert.deepEqual(strProgram.args, refProgram.args);
     assert.deepEqual(strProgram.callDef, refProgram.callDef);
-    assert.equal(strProgram.callDef.argSlots.get(0)!.argSpec.tileId, mkParameterTileId("anon.number"));
+    assert.equal(declaredArgSlot(strProgram.callDef, 0).argSpec.tileId, mkParameterTileId("anon.number"));
 
     // The compiled artifact tables match: same entry, bytecode, constants, and types.
     assert.equal(strProgram.entryFuncId, refProgram.entryFuncId);

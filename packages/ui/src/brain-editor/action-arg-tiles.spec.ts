@@ -171,6 +171,25 @@ describe("getActionArgEntries", () => {
     assert.deepEqual(getActionArgEntries(new BrainTileModifierDef("spec.mod"), catalogOf([], [])), []);
     assert.deepEqual(getActionArgEntries(undefined, catalogOf([], [])), []);
   });
+
+  test("a parameter declaring optionalValue yields the entries the same parameter without it yields", () => {
+    const callSpecOf = (optionalValue: true | undefined) =>
+      bag(
+        param("speed", { optionalValue }),
+        optional(mod("fast")),
+        optional(choice(param("near", { optionalValue }), param("far")))
+      );
+    const getTileDef = catalogOf(["speed", "near", "far"], ["fast"]);
+    const plain = getActionArgEntries(actuator(callSpecOf(undefined)), getTileDef);
+
+    assert.deepEqual(getActionArgEntries(actuator(callSpecOf(true)), getTileDef), plain);
+    assert.deepEqual(plain.map(keyOf), [
+      `tile:${param("speed").tileId}`,
+      `tile:${mod("fast").tileId}`,
+      `tile:${param("near").tileId}`,
+      `tile:${param("far").tileId}`,
+    ]);
+  });
 });
 
 describe("resolveTypeDisplayName", () => {

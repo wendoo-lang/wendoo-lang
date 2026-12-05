@@ -5,11 +5,13 @@ import {
   type BrainActionArgSlot,
   type BrainActionCallArgSpec,
   type BrainActionCallSpec,
+  type BrainActionDeclaredArgSlot,
   CoreOpId,
   CoreTypeIds,
   type IConversionRegistry,
   type IOperatorOverloads,
   type ITypeRegistry,
+  isDeclaredArgSlot,
   MAX_COERCION_PATH_LENGTH,
   NativeType,
   type StructTypeDef,
@@ -435,17 +437,18 @@ function countSlotFills(slotId: number, filledSlotIds: ReadonlyList<number>): nu
 }
 
 /**
- * Finds the BrainActionArgSlot for an arg node of the call spec tree. Slots
- * are matched by spec-node identity: several arg nodes in one call spec may
- * reference the same arg tile (e.g. two anonymous Number params), and each
+ * Finds the BrainActionDeclaredArgSlot for an arg node of the call spec tree.
+ * Slots are matched by spec-node identity: several arg nodes in one call spec
+ * may reference the same arg tile (e.g. two anonymous Number params), and each
  * has its own slot.
  */
 function findArgSlotBySpec(
   spec: BrainActionCallArgSpec,
   argSlots: ReadonlyList<BrainActionArgSlot>
-): BrainActionArgSlot | undefined {
+): BrainActionDeclaredArgSlot | undefined {
   for (let i = 0; i < argSlots.size(); i++) {
-    if (argSlots.get(i).argSpec === spec) return argSlots.get(i);
+    const slot = argSlots.get(i);
+    if (isDeclaredArgSlot(slot) && slot.argSpec === spec) return slot;
   }
   return undefined;
 }
@@ -596,7 +599,7 @@ function collectAvailableArgSlots(
   spec: BrainActionCallSpec,
   argSlots: ReadonlyList<BrainActionArgSlot>,
   filledSlotIds: ReadonlyList<number>,
-  available: List<BrainActionArgSlot>,
+  available: List<BrainActionDeclaredArgSlot>,
   repeatMax: number | undefined,
   rootSpec: BrainActionCallSpec
 ): void {
@@ -787,7 +790,7 @@ function hasUnclosedParenGroupInArgs(actionExpr: ActuatorExpr | SensorExpr, excl
  */
 function actionCallTakesArgs(actionExpr: ActuatorExpr | SensorExpr, unclosedParenDepth: number | undefined): boolean {
   const callDef = actionExpr.tileDef.action.callDef;
-  const availableArgSlots = List.empty<BrainActionArgSlot>();
+  const availableArgSlots = List.empty<BrainActionDeclaredArgSlot>();
   collectAvailableArgSlots(
     callDef.callSpec,
     callDef.argSlots,
@@ -849,8 +852,9 @@ function hasStructValuePendingAccessor(
     // Find the expected type for this slot
     const slotId = actionExpr.anons.get(i).slotId;
     for (let j = 0; j < callDef.argSlots.size(); j++) {
-      if (callDef.argSlots.get(j).slotId === slotId) {
-        const argTileDef = findTileInCatalogs(callDef.argSlots.get(j).argSpec.tileId, catalogs);
+      const slotDef = callDef.argSlots.get(j);
+      if (isDeclaredArgSlot(slotDef) && slotDef.slotId === slotId) {
+        const argTileDef = findTileInCatalogs(slotDef.argSpec.tileId, catalogs);
         if (argTileDef && argTileDef.kind === "parameter") {
           const expectedType = (argTileDef as BrainTileParameterDef).dataType;
           if (outputType !== expectedType) return true;
@@ -882,7 +886,7 @@ function collectActionCallExpectedTypes(
 ): List<TypeId> {
   const callDef = actionExpr.tileDef.action.callDef;
   const filledSlotIds = collectFilledSlotIds(actionExpr);
-  const availableSlots = List.empty<BrainActionArgSlot>();
+  const availableSlots = List.empty<BrainActionDeclaredArgSlot>();
   collectAvailableArgSlots(callDef.callSpec, callDef.argSlots, filledSlotIds, availableSlots, 1, callDef.callSpec);
 
   const expectedTypes = List.empty<TypeId>();
@@ -915,8 +919,8 @@ function collectActionCallExpectedTypes(
     // compiler settles a choice fill against the whole option set).
     const slotAcceptedTypes = List.empty<TypeId>();
     for (let j = 0; j < callDef.argSlots.size(); j++) {
-      if (callDef.argSlots.get(j).slotId === slotId) {
-        const slotDef = callDef.argSlots.get(j);
+      const slotDef = callDef.argSlots.get(j);
+      if (isDeclaredArgSlot(slotDef) && slotDef.slotId === slotId) {
         const argTileDef = findTileInCatalogs(slotDef.argSpec.tileId, catalogs);
         if (argTileDef && argTileDef.kind === "parameter") {
           slotAcceptedTypes.push((argTileDef as BrainTileParameterDef).dataType);
@@ -924,6 +928,7 @@ function collectActionCallExpectedTypes(
         if (slotDef.choiceGroup !== undefined) {
           for (let k = 0; k < callDef.argSlots.size(); k++) {
             const sibling = callDef.argSlots.get(k);
+            if (!isDeclaredArgSlot(sibling)) continue;
             if (sibling.choiceGroup !== slotDef.choiceGroup || sibling.slotId === slotId) continue;
             if (!sibling.argSpec.anonymous) continue;
             const siblingTileDef = findTileInCatalogs(sibling.argSpec.tileId, catalogs);
@@ -2747,7 +2752,7 @@ function sensorAnonymousSlotAccepts(
   const argSlots = sensorDef.action.callDef.argSlots;
   for (let i = 0; i < argSlots.size(); i++) {
     const slot = argSlots.get(i);
-    if (!slot.argSpec.anonymous) continue;
+    if (!isDeclaredArgSlot(slot) || !slot.argSpec.anonymous) continue;
     const argTileDef = findTileInCatalogs(slot.argSpec.tileId, catalogs);
     if (!argTileDef || argTileDef.kind !== "parameter") continue;
     const slotType = (argTileDef as BrainTileParameterDef).dataType;
@@ -3063,7 +3068,7 @@ function suggestActionCallTiles(
   const filledSlotIds = collectFilledSlotIds(actionExpr, excludeSlotId);
 
   // Walk the call spec tree to find available arg slots
-  const availableSlots = List.empty<BrainActionArgSlot>();
+  const availableSlots = List.empty<BrainActionDeclaredArgSlot>();
   collectAvailableArgSlots(callDef.callSpec, callDef.argSlots, filledSlotIds, availableSlots, 1, callDef.callSpec);
 
   // Check whether a value is pending (parameter needing a value or incomplete anon).
@@ -3145,8 +3150,9 @@ function suggestActionCallTiles(
       if (!usedOperandType) {
         const slotId = actionExpr.anons.get(i).slotId;
         for (let j = 0; j < callDef.argSlots.size(); j++) {
-          if (callDef.argSlots.get(j).slotId === slotId) {
-            const argTileDef = findTileInCatalogs(callDef.argSlots.get(j).argSpec.tileId, catalogs);
+          const slotDef = callDef.argSlots.get(j);
+          if (isDeclaredArgSlot(slotDef) && slotDef.slotId === slotId) {
+            const argTileDef = findTileInCatalogs(slotDef.argSpec.tileId, catalogs);
             if (argTileDef && argTileDef.kind === "parameter") {
               valueExpectedTypes.push((argTileDef as BrainTileParameterDef).dataType);
             }

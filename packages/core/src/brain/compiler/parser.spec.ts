@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
-import { List } from "@wendoo/core";
+import { List, type ReadonlyList } from "@wendoo/core";
 import {
   type BrainServices,
   CoreControlFlowId,
@@ -16,7 +16,7 @@ import {
   TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { SensorExpr } from "@wendoo/core/brain/compiler";
+import type { SensorExpr, SlotExpr } from "@wendoo/core/brain/compiler";
 import { parseBrainTiles, parseRule, TypeDiagCode, whenResultConsumerEligible } from "@wendoo/core/brain/compiler";
 import {
   BrainTileAccessorDef,
@@ -33,6 +33,7 @@ import {
 import {
   type BrainActionCallSpec,
   bag,
+  CoreParameterId,
   CoreTypeIds,
   choice,
   mkActionDescriptor,
@@ -1608,5 +1609,85 @@ describe("WHEN-result consumer eligibility", () => {
     );
 
     assert.ok(!whenResultConsumerEligible(stringConsumer, CoreTypeIds.Buffer, isolated.shared.conversions));
+  });
+});
+
+// ---- A parameter declaring optionalValue ----
+
+describe("A parameter declaring optionalValue", () => {
+  const kSpeedId = "ov-parse.speed";
+  const kFastId = "ov-parse.fast";
+  let plainActuator: BrainTileActuatorDef;
+  let optionalValueActuator: BrainTileActuatorDef;
+  let paramSpeed: BrainTileParameterDef;
+  let modFast: BrainTileModifierDef;
+  let literalHi: BrainTileLiteralDef;
+
+  /** Registers an actuator taking a number or string bare value, `speed` (declaring `optionalValue` when asked), and `fast`. */
+  function registerActuator(fnId: number, optionalValue: true | undefined): BrainTileActuatorDef {
+    const name = `ov-parse.actuator.${fnId}`;
+    const callDef = mkCallDef(
+      bag(
+        choice(
+          param(CoreParameterId.AnonymousNumber, { anonymous: true }),
+          param(CoreParameterId.AnonymousString, { anonymous: true })
+        ),
+        param(kSpeedId, { optionalValue }),
+        mod(kFastId)
+      )
+    );
+    const fnEntry = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, callDef);
+    return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", fnEntry));
+  }
+
+  /** The slot ids the parsed call fills, its parse diagnostic codes, and its type diagnostic codes. */
+  function parseCall(actuator: BrainTileActuatorDef, args: IBrainTileDef[]) {
+    const result = parseRule(
+      List.empty<IBrainTileDef>(),
+      List.from<IBrainTileDef>([actuator, ...args]),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const expr = result.doParseResult.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator call, got ${expr.kind}`);
+    const slotIds = (slots: ReadonlyList<SlotExpr>) => slots.toArray().map((slot) => slot.slotId);
+    return {
+      anons: slotIds(expr.anons),
+      parameters: slotIds(expr.parameters),
+      modifiers: slotIds(expr.modifiers),
+      parseDiags: result.parseResult.diags.toArray().map((diag) => diag.code),
+      typeDiags: result.typeInfo.diags.toArray().map((diag) => diag.code),
+    };
+  }
+
+  before(() => {
+    paramSpeed = new BrainTileParameterDef(kSpeedId, CoreTypeIds.Number);
+    modFast = new BrainTileModifierDef(kFastId);
+    services.edit.tiles.registerTileDef(paramSpeed);
+    services.edit.tiles.registerTileDef(modFast);
+    literalHi = new BrainTileLiteralDef(CoreTypeIds.String, "hi", {}, services);
+    plainActuator = registerActuator(4040, undefined);
+    optionalValueActuator = registerActuator(4041, true);
+  });
+
+  test("parses and type-checks a call exactly as the same call without it", () => {
+    const placements: IBrainTileDef[][] = [
+      [paramSpeed, literal5, modFast, literalHi],
+      [literal5, modFast, paramSpeed, literal3],
+      [literalHi, paramSpeed, literal2, opAdd, literal3],
+      [modFast],
+    ];
+    for (const args of placements) {
+      assert.deepEqual(parseCall(optionalValueActuator, args), parseCall(plainActuator, args));
+    }
+    assert.deepEqual(parseCall(plainActuator, [paramSpeed, literal5, modFast, literalHi]), {
+      anons: [1],
+      parameters: [2],
+      modifiers: [3],
+      parseDiags: [],
+      typeDiags: [],
+    });
   });
 });

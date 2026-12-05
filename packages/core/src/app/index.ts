@@ -119,7 +119,7 @@ export { createEntropySeededRng, Rng } from "../runtime/rng";
 
 export { APP_CAPABILITY_BIT_OFFSET, CoreCapabilityBits, TilePlacement } from "../brain/interfaces";
 export type { StructFieldGetterFn, StructTypeDef } from "../runtime";
-export { getSlotId } from "../runtime";
+export { getPresenceSlotId, getSlotId } from "../runtime";
 export { formatF32 } from "../runtime/binary32-format";
 export type { ExecutionContext } from "../runtime/context";
 export {

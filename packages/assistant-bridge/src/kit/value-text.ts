@@ -4,7 +4,7 @@ import type { ITileCatalog } from "@wendoo/core/brain";
 import { tileSentenceWord } from "@wendoo/core/brain/language-service";
 import type { Localizer } from "@wendoo/core/localization";
 import type { BrainActionArgSlot } from "@wendoo/core/runtime";
-import { bufferToHex } from "@wendoo/core/runtime";
+import { bufferToHex, isDeclaredArgSlot } from "@wendoo/core/runtime";
 
 /** Longest rendering a single value produces before it is cut. */
 const maxLength = 48;
@@ -214,10 +214,10 @@ function isUnfilled(value: Value): boolean {
 }
 
 /**
- * Render the filled argument slots of one call, in slot order. A named slot
- * renders as `name=value` under the name its tile reads by; an anonymous slot,
- * which the author fills with a bare value and no name tile, renders as the
- * value alone.
+ * Render the filled declared argument slots of one call, in slot order; a
+ * presence slot renders nothing. A named slot renders as `name=value` under
+ * the name its tile reads by; an anonymous slot, which the author fills with a
+ * bare value and no name tile, renders as the value alone.
  *
  * @param slots - The call grammar's flattened argument slots.
  * @param args - Positional argument values, indexed by slot id.
@@ -234,9 +234,11 @@ export function renderArgs(
 ): string[] {
   const rendered: string[] = [];
   for (let i = 0; i < slots.size(); i++) {
+    const slot = slots.get(i);
+    if (!isDeclaredArgSlot(slot)) continue;
     const value = args.at(i);
     if (value === undefined || isUnfilled(value)) continue;
-    const argSpec = slots.get(i).argSpec;
+    const argSpec = slot.argSpec;
     const text = renderValue(value, numberText, labelOf);
     rendered.push(argSpec.anonymous ? text : `${nameOf(argSpec.tileId)}=${text}`);
   }
