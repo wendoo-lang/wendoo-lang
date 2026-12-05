@@ -19,6 +19,7 @@ export { BytecodeEmitter } from "./emitter";
 export { runBrainLinkPipeline } from "./link-brain";
 export { linkBrainProgram } from "./linker";
 export {
+  beginsOperand,
   collectProvidedCapabilities,
   collectProvidedOutputKeys,
   parseBrainTiles,

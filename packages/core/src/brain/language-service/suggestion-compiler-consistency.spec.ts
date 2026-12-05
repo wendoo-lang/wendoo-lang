@@ -150,6 +150,20 @@ const probeTiles = {} as {
   sendActuator: BrainTileActuatorDef;
   /** DO-side actuator with two anonymous Number slots sharing the anon Number arg tile. */
   steerActuator: BrainTileActuatorDef;
+  /** Number parameter; every probe call taking it declares `optionalValue` on it. */
+  paceParam: BrainTileParameterDef;
+  /** Number parameter; no probe call taking it declares `optionalValue` on it. */
+  reachParam: BrainTileParameterDef;
+  softMod: BrainTileModifierDef;
+  /** DO-side actuator taking optional `pace`, `reach`, and `soft`. */
+  glideActuator: BrainTileActuatorDef;
+  /**
+   * Non-inline WHEN-side sensor taking optional `pace`, `reach`, and `soft`.
+   * Its struct result converts to no type a WHEN-result consumer probe takes.
+   */
+  scanSensor: BrainTileSensorDef;
+  /** DO-side actuator taking an optional bare Number and optional `pace`, `reach`, and `soft`. */
+  towActuator: BrainTileActuatorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -373,6 +387,44 @@ function registerProbeTiles(): void {
     metadata: { label: "steer" },
   });
 
+  // The lone-word probes: a parameter declaring optionalValue, one not
+  // declaring it, and a modifier, on an actuator and a statement-level sensor
+  // without a bare value slot and on an actuator with one.
+  probeTiles.paceParam = new BrainTileParameterDef("probe.pace", CoreTypeIds.Number, { metadata: { label: "pace" } });
+  probeTiles.reachParam = new BrainTileParameterDef("probe.reach", CoreTypeIds.Number, {
+    metadata: { label: "reach" },
+  });
+  probeTiles.softMod = new BrainTileModifierDef("probe.soft", { metadata: { label: "soft" } });
+  const loneWordArgs = () => [
+    optional(param("probe.pace", { optionalValue: true })),
+    optional(param("probe.reach")),
+    optional(mod("probe.soft")),
+  ];
+  const glideFn = fns.register(
+    4113,
+    "probe-glide",
+    false,
+    { exec: () => VOID_VALUE },
+    mkCallDef(bag(...loneWordArgs()))
+  );
+  probeTiles.glideActuator = new BrainTileActuatorDef("probe-glide", mkActionDescriptor("actuator", glideFn), {
+    metadata: { label: "glide" },
+  });
+  const scanFn = fns.register(4114, "probe-scan", false, { exec: () => NIL_VALUE }, mkCallDef(bag(...loneWordArgs())));
+  probeTiles.scanSensor = new BrainTileSensorDef("probe-scan", mkActionDescriptor("sensor", scanFn, rawTypeId), {
+    metadata: { label: "scan" },
+  });
+  const towFn = fns.register(
+    4115,
+    "probe-tow",
+    false,
+    { exec: () => VOID_VALUE },
+    mkCallDef(bag(optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })), ...loneWordArgs()))
+  );
+  probeTiles.towActuator = new BrainTileActuatorDef("probe-tow", mkActionDescriptor("actuator", towFn), {
+    metadata: { label: "tow" },
+  });
+
   tiles.registerTileDef(speedParam);
   for (const def of Object.values(probeTiles)) {
     tiles.registerTileDef(def);
@@ -392,6 +444,9 @@ function registerProbeTiles(): void {
     probeTiles.sigSensor,
     probeTiles.sendActuator,
     probeTiles.steerActuator,
+    probeTiles.glideActuator,
+    probeTiles.scanSensor,
+    probeTiles.towActuator,
   ];
   let nextActionId = TARGET_ACTION_ID_BASE + 900;
   for (const tile of actionTiles) {
@@ -777,6 +832,54 @@ function corpus(): CorpusEntry[] {
       },
     },
   ];
+  return entries.concat(loneWordCorpus());
+}
+
+/**
+ * Corpus brains holding a lone parameter word: a word declaring
+ * `optionalValue` and one not declaring it, each on an actuator and on a
+ * statement-level sensor, at the end of the side and before an argument word.
+ * Beside them stand a word with a value, for the position that replaces the
+ * value, and the same words on an actuator with a bare value slot.
+ */
+function loneWordCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const entries: CorpusEntry[] = [];
+  const add = (name: string, side: RuleSide, tiles: IBrainTileDef[]) => {
+    entries.push({
+      name: `lone-word-${name}`,
+      build: () => {
+        const { brain, rule } = newBrain(`lone-word-${name}`);
+        if (side === RuleSide.When) fill(rule, tiles, [t.beepActuator]);
+        else fill(rule, [], tiles);
+        return brain;
+      },
+    });
+  };
+  const flavors: { flavor: string; word: BrainTileParameterDef; other: BrainTileParameterDef }[] = [
+    { flavor: "optional-value", word: t.paceParam, other: t.reachParam },
+    { flavor: "required-value", word: t.reachParam, other: t.paceParam },
+  ];
+  const calls: { kind: string; side: RuleSide; call: IBrainTileDef }[] = [
+    { kind: "actuator", side: RuleSide.Do, call: t.glideActuator },
+    { kind: "sensor", side: RuleSide.When, call: t.scanSensor },
+  ];
+  for (const { flavor, word, other } of flavors) {
+    for (const { kind, side, call } of calls) {
+      add(`${kind}-${flavor}-end`, side, [call, word]);
+      add(`${kind}-${flavor}-before-modifier`, side, [call, word, t.softMod]);
+      add(`${kind}-${flavor}-before-parameter`, side, [call, word, other, t.numLit]);
+      add(`${kind}-${flavor}-before-lone-parameter`, side, [call, word, other]);
+      add(`${kind}-${flavor}-with-value`, side, [call, word, t.numLit]);
+      add(`${kind}-${flavor}-with-value-before-modifier`, side, [call, word, t.numLit, t.softMod]);
+    }
+    add(`bare-slot-${flavor}-end`, RuleSide.Do, [t.towActuator, word]);
+    add(`bare-slot-${flavor}-before-modifier`, RuleSide.Do, [t.towActuator, word, t.softMod]);
+    add(`bare-slot-${flavor}-before-parameter`, RuleSide.Do, [t.towActuator, word, other, t.numLit]);
+    add(`bare-value-${flavor}-before-modifier`, RuleSide.Do, [t.towActuator, t.numLit, word, t.softMod]);
+  }
+  // A bare value before a word declaring optionalValue that ends the side.
+  add("bare-value-optional-value-end", RuleSide.Do, [t.towActuator, t.numLit, t.paceParam]);
   return entries;
 }
 
@@ -1560,6 +1663,7 @@ describe("suggestion-compiler consistency", () => {
     // the audit pass vacuously.
     assert.ok(entries.length >= 15, `corpus shrank to ${entries.length} brains`);
     assert.ok(positionCount >= 80, `position enumeration shrank to ${positionCount}`);
+    assert.ok(loneWordCorpus().length >= 30, "the lone parameter word corpus shrank");
     assert.ok(services.edit.tiles.getAll().size() >= 40, "tile catalog shrank");
 
     const found = new Map<string, Discrepancy>();

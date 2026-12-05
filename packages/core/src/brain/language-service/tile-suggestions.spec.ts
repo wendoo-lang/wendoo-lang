@@ -37,6 +37,7 @@ import type {
   UnaryOpExpr,
   VariableExpr,
 } from "@wendoo/core/brain/compiler";
+import { beginsOperand } from "@wendoo/core/brain/compiler";
 import {
   availableTriggerModes,
   buildInsertionContext,
@@ -5490,10 +5491,9 @@ describe("A parameter declaring optionalValue", () => {
     withOptionalValue = mkWorld(true);
   });
 
-  test("offers exactly what the same actions without it offer", () => {
+  test("offers exactly what the same actions without it offer at a position not directly after its word", () => {
     const appends: [RuleSide, TileName[]][] = [
       [RuleSide.Do, ["actuator"]],
-      [RuleSide.Do, ["actuator", "speed"]],
       [RuleSide.Do, ["actuator", "speed", "five"]],
       [RuleSide.Do, ["actuator", "five", "add"]],
       [RuleSide.Do, ["actuator", "hi", "fast"]],
@@ -5507,7 +5507,6 @@ describe("A parameter declaring optionalValue", () => {
     }
     const replacements: [RuleSide, TileName[], number][] = [
       [RuleSide.Do, ["actuator", "speed", "five", "fast"], 3],
-      [RuleSide.Do, ["actuator", "speed", "five", "fast"], 2],
       [RuleSide.Do, ["actuator", "five", "speed", "one"], 1],
       [RuleSide.When, ["five", "add", "one"], 0],
       [RuleSide.When, ["negate", "pos"], 0],
@@ -5528,6 +5527,539 @@ describe("A parameter declaring optionalValue", () => {
     const atHead = offering(plain, RuleSide.When, ["five", "add", "one"], 0);
     assert.ok(
       [...atHead.exact, ...atHead.withConversion].some((entry) => entry.startsWith(`${plain.tiles.sensor.tileId}:`))
+    );
+  });
+});
+
+// ---- A lone parameter word ----
+
+describe("A lone parameter word", () => {
+  let world: BrainServices;
+  /** Number parameter; every call below taking it declares `optionalValue` on it. */
+  let pace: BrainTileParameterDef;
+  /** Number parameter; no call below declares `optionalValue` on it. */
+  let reach: BrainTileParameterDef;
+  let soft: BrainTileModifierDef;
+  let hard: BrainTileModifierDef;
+  let seven: BrainTileLiteralDef;
+  let str: BrainTileLiteralDef;
+  let yes: BrainTileLiteralDef;
+  /** Struct with a Number field `n`, read by `fieldN`. */
+  let vecVar: BrainTileVariableDef;
+  let fieldN: BrainTileAccessorDef;
+  /** Actuator taking `pace`, `reach`, and `soft`. */
+  let glide: BrainTileActuatorDef;
+  /** Actuator taking a bare Number and `glide`'s arguments. */
+  let tow: BrainTileActuatorDef;
+  /** Actuator taking a bare String and `glide`'s arguments. */
+  let note: BrainTileActuatorDef;
+  /** Actuator taking a bare value of `vecVar`'s struct type and `glide`'s arguments. */
+  let crate: BrainTileActuatorDef;
+  /** Statement-level sensors taking `glide`'s arguments, with a Boolean, a Number, and a struct result. */
+  let scanB: BrainTileSensorDef;
+  let scanN: BrainTileSensorDef;
+  let scanV: BrainTileSensorDef;
+  let not: IBrainTileDef;
+  let and: IBrainTileDef;
+  let add: IBrainTileDef;
+  let assign: IBrainTileDef;
+  let negate: IBrainTileDef;
+  let openParen: IBrainTileDef;
+  let closeParen: IBrainTileDef;
+
+  /** An actuator and a statement-level sensor taking the same arguments, each with the side it stands on. */
+  let calls: { name: string; side: RuleSide; call: IBrainTileDef }[];
+
+  let nextFnId = 4710;
+
+  /** Registers a host function named `name` with `callSpec`. */
+  function registerFn(name: string, callSpec: Parameters<typeof mkCallDef>[0]) {
+    return world.runtime.functions.register(nextFnId++, name, false, { exec: () => NIL_VALUE }, mkCallDef(callSpec));
+  }
+
+  /** An actuator named `name` taking `callSpec`. */
+  function mkActuator(name: string, callSpec: Parameters<typeof mkCallDef>[0]): BrainTileActuatorDef {
+    return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", registerFn(name, callSpec)));
+  }
+
+  /** A statement-level sensor named `name` taking `callSpec`, with a result of `outputType`. */
+  function mkSensor(name: string, callSpec: Parameters<typeof mkCallDef>[0], outputType: string): BrainTileSensorDef {
+    return new BrainTileSensorDef(name, mkActionDescriptor("sensor", registerFn(name, callSpec), outputType));
+  }
+
+  /** `glide`'s arguments: `pace` declaring `optionalValue`, `reach`, and `soft`, each optional. */
+  function glideArgs() {
+    return [
+      optional(param("lone-pick.pace", { optionalValue: true })),
+      optional(param("lone-pick.reach")),
+      optional(mod("lone-pick.soft")),
+    ];
+  }
+
+  before(() => {
+    world = __test__createBrainServices();
+    pace = new BrainTileParameterDef("lone-pick.pace", CoreTypeIds.Number);
+    reach = new BrainTileParameterDef("lone-pick.reach", CoreTypeIds.Number);
+    soft = new BrainTileModifierDef("lone-pick.soft");
+    hard = new BrainTileModifierDef("lone-pick.hard");
+    seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    str = new BrainTileLiteralDef(CoreTypeIds.String, "str", {}, world);
+    yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    const vecType = world.runtime.types.addStructType("LonePickVec", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "n", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    vecVar = new BrainTileVariableDef(mkVariableTileId("lone-pick-vec"), "vec", vecType, "lone-pick-vec");
+    fieldN = new BrainTileAccessorDef(vecType, "n", CoreTypeIds.Number);
+    const vecSlot = new BrainTileParameterDef("lone-pick.vec-slot", vecType, { hidden: true });
+    for (const tile of [pace, reach, soft, hard, seven, str, fieldN, vecSlot]) world.edit.tiles.registerTileDef(tile);
+    glide = mkActuator("lone-pick-glide", bag(...glideArgs()));
+    tow = mkActuator(
+      "lone-pick-tow",
+      bag(optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })), ...glideArgs())
+    );
+    note = mkActuator(
+      "lone-pick-note",
+      bag(optional(param(CoreParameterId.AnonymousString, { anonymous: true })), ...glideArgs())
+    );
+    crate = mkActuator(
+      "lone-pick-crate",
+      bag(optional(param("lone-pick.vec-slot", { anonymous: true })), ...glideArgs())
+    );
+    scanB = mkSensor("lone-pick-scan-b", bag(...glideArgs()), CoreTypeIds.Boolean);
+    scanN = mkSensor("lone-pick-scan-n", bag(...glideArgs()), CoreTypeIds.Number);
+    scanV = mkSensor("lone-pick-scan-v", bag(...glideArgs()), vecType);
+    for (const tile of [glide, tow, note, crate, scanB, scanN, scanV]) world.edit.tiles.registerTileDef(tile);
+    not = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!;
+    and = world.edit.tiles.get(mkOperatorTileId(CoreOpId.And))!;
+    add = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    assign = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!;
+    negate = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Negate))!;
+    openParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    closeParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+    calls = [
+      { name: "an actuator", side: RuleSide.Do, call: glide },
+      { name: "a statement-level sensor", side: RuleSide.When, call: scanB },
+    ];
+  });
+
+  /** What is offered on `side` after `tiles`, or in place of the tile at `replaceTileIndex`. */
+  function suggestions(side: RuleSide, tiles: IBrainTileDef[], replaceTileIndex?: number): TileSuggestionResult {
+    const context = buildInsertionContext({ side, existingTiles: List.from(tiles), replaceTileIndex });
+    return suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+  }
+
+  /** Every tile offered on `side` after `tiles`, or in place of the tile at `replaceTileIndex`. */
+  function offered(side: RuleSide, tiles: IBrainTileDef[], replaceTileIndex?: number): IBrainTileDef[] {
+    const result = suggestions(side, tiles, replaceTileIndex);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
+  }
+
+  /** Whether `tile` begins an operand, or is a factory tile, which places a literal or a variable. */
+  function startsValue(tile: IBrainTileDef): boolean {
+    return beginsOperand(tile) || tile.kind === "factory";
+  }
+
+  /** The tile ids of `tiles`, in order. */
+  function ids(tiles: IBrainTileDef[]): string[] {
+    return tiles.map((tile) => tile.tileId);
+  }
+
+  /** The tile ids of the argument words among `tiles`, in order. */
+  function argWordIds(tiles: IBrainTileDef[]): string[] {
+    return ids(tiles.filter((tile) => tile.kind === "parameter" || tile.kind === "modifier"));
+  }
+
+  /** The tile ids of the infix operators among `tiles`, in order. */
+  function infixIds(tiles: IBrainTileDef[]): string[] {
+    return ids(tiles.filter((tile) => tile.kind === "operator" && !beginsOperand(tile)));
+  }
+
+  test("directly after a word declaring optionalValue, a value for it and the call's other arguments are offered", () => {
+    for (const { name, side, call } of calls) {
+      for (const [where, tiles] of [
+        ["appended", offered(side, [call, pace])],
+        ["in place of the argument word after it", offered(side, [call, pace, soft], 2)],
+        ["in place of its one-tile value", offered(side, [call, pace, seven], 2)],
+      ] as const) {
+        assert.ok(tiles.includes(seven), `${name}, ${where}: a value of the word's type`);
+        assert.ok(tiles.includes(negate) && tiles.includes(openParen), `${name}, ${where}: the other value starts`);
+        assert.deepEqual(argWordIds(tiles), ids([reach, soft]), `${name}, ${where}: the call's other arguments`);
+      }
+    }
+  });
+
+  test("directly after a word not declaring optionalValue, only a value for it is offered", () => {
+    for (const { name, side, call } of calls) {
+      for (const [where, tiles] of [
+        ["appended", offered(side, [call, reach])],
+        ["in place of the argument word after it", offered(side, [call, reach, soft], 2)],
+        ["in place of its one-tile value", offered(side, [call, reach, seven], 2)],
+      ] as const) {
+        assert.ok(tiles.includes(seven), `${name}, ${where}: a value of the word's type`);
+        assert.deepEqual(argWordIds(tiles), [], `${name}, ${where}: no argument word`);
+        assert.ok(tiles.every(startsValue), `${name}, ${where}: nothing but value starts`);
+      }
+    }
+  });
+
+  test("every value tile offered directly after a word begins an operand or is a factory tile", () => {
+    for (const { name, side, call } of calls) {
+      for (const word of [pace, reach]) {
+        const values = offered(side, [call, word]).filter((tile) => argWordIds([tile]).length === 0);
+        assert.ok(values.length > 0, name);
+        assert.deepEqual(ids(values.filter((tile) => !startsValue(tile))), [], name);
+      }
+    }
+  });
+
+  test("a word declaring optionalValue takes a value after every slot of its call is filled", () => {
+    const tiles = offered(RuleSide.Do, [glide, reach, seven, soft, pace]);
+    assert.ok(tiles.includes(seven), "a value of the word's type");
+    assert.deepEqual(argWordIds(tiles), [], "no argument is left to place");
+  });
+
+  test("in place of a valued word after a lone word, the placed tile takes that value unless a bare slot does", () => {
+    for (const { name, side, call } of calls) {
+      assert.deepEqual(
+        ids(offered(side, [call, pace, reach, seven], 2)).sort(),
+        ids([reach, negate, openParen]).sort(),
+        `${name}, after a word declaring optionalValue: a parameter word, a prefix operator, an open paren`
+      );
+      assert.deepEqual(
+        ids(offered(side, [call, reach, pace, seven], 2)).sort(),
+        ids([negate, openParen]).sort(),
+        `${name}, after a word not declaring it: a prefix operator, an open paren`
+      );
+    }
+
+    const hostedAfterRequired = suggestions(RuleSide.Do, [tow, reach, pace, seven], 2);
+    assert.ok(
+      hostedAfterRequired.exact.toArray().some((s) => s.tileDef === seven),
+      "a bare Number slot takes the 7"
+    );
+    const stringHosted = suggestions(RuleSide.Do, [note, reach, pace, str], 2);
+    assert.ok(
+      stringHosted.exact.toArray().some((s) => s.tileDef === seven),
+      "a bare String slot takes the string"
+    );
+    assert.ok(
+      stringHosted.withConversion.toArray().some((s) => s.tileDef === str),
+      "the word's type classifies"
+    );
+    const hostedAfterOptional = offered(RuleSide.Do, [tow, pace, reach, seven], 2);
+    assert.ok(hostedAfterOptional.includes(seven), "after a word declaring optionalValue, a value");
+    assert.deepEqual(argWordIds(hostedAfterOptional), ids([reach, soft]), "and every other argument word");
+
+    assert.deepEqual(
+      ids(offered(RuleSide.Do, [crate, reach, pace, seven], 2)).sort(),
+      ids([negate, openParen]).sort(),
+      "a bare slot of a type the displaced value does not fit takes nothing"
+    );
+  });
+
+  test("a lone word declaring optionalValue earlier in the call is a complete argument", () => {
+    for (const { name, side, call } of calls) {
+      assert.deepEqual(ids(offered(side, [call, pace, soft])), ids([reach]), `${name}: at the end of the side`);
+      const laterValue = offered(side, [call, pace, soft, reach, seven], 4);
+      assert.ok(laterValue.includes(seven), `${name}: in place of a later word's value`);
+      assert.deepEqual(argWordIds(laterValue), [], `${name}: in place of a later word's value`);
+      assert.deepEqual(
+        ids(offered(side, [call, pace, soft], 1)),
+        ids([pace, reach]),
+        `${name}: in place of the word itself`
+      );
+    }
+  });
+
+  test("a lone word not declaring optionalValue that no value can reach leaves nothing to offer", () => {
+    for (const { name, side, call } of calls) {
+      assert.deepEqual(ids(offered(side, [call, reach, soft])), [], `${name}: at the end of the side`);
+      assert.deepEqual(
+        ids(offered(side, [call, reach, soft, pace, seven], 4)),
+        [],
+        `${name}: in place of a later value`
+      );
+      assert.deepEqual(
+        ids(offered(side, [call, reach, soft, pace, seven], 3)),
+        [],
+        `${name}: in place of a later word`
+      );
+    }
+  });
+
+  test("a word no value can reach in a call that is not the side's root leaves nothing to offer", () => {
+    const boolVar = new BrainTileVariableDef(mkVariableTileId("lone-pick-flag"), "flag", CoreTypeIds.Boolean, "flag");
+    const sides: [string, RuleSide, (word: IBrainTileDef) => IBrainTileDef[]][] = [
+      ["under a prefix operator", RuleSide.When, (word) => [not, scanB, word, soft]],
+      ["as a right operand", RuleSide.When, (word) => [yes, and, scanB, word, soft]],
+      ["as a left operand", RuleSide.When, (word) => [openParen, scanB, word, soft, closeParen, and, yes]],
+      ["as an assigned value", RuleSide.Do, (word) => [boolVar, assign, scanB, word, soft]],
+      ["as an accessed object", RuleSide.When, (word) => [seven, add, scanV, word, soft, fieldN]],
+    ];
+    for (const [name, side, tiles] of sides) {
+      assert.deepEqual(ids(offered(side, tiles(reach))), [], `${name}: a word not declaring optionalValue`);
+      assert.ok(offered(side, tiles(pace)).length > 0, `${name}: a word declaring optionalValue`);
+    }
+  });
+
+  test("a lone word not declaring optionalValue is repaired in its own place or while it ends the side", () => {
+    for (const { name, side, call } of calls) {
+      assert.deepEqual(
+        ids(offered(side, [call, reach, soft], 1)),
+        ids([pace, reach]),
+        `${name}: in place of the word itself`
+      );
+      assert.deepEqual(
+        ids(offered(side, [call, soft, reach], 1)),
+        ids([pace, soft]),
+        `${name}: in place of an earlier argument while the word ends the side`
+      );
+    }
+  });
+
+  test("in place of an operator directly after an operand sensor's lone word, the word takes its value", () => {
+    const trailingAfterRequired = offered(RuleSide.When, [not, scanB, reach, and], 3);
+    assert.ok(trailingAfterRequired.includes(seven), "a trailing operator after a word not declaring optionalValue");
+    assert.ok(trailingAfterRequired.every(startsValue), "nothing but value starts");
+
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [seven, add, scanN, reach, add, seven], 4)).sort(),
+      ids([negate, openParen]).sort(),
+      "the operator's right operand stands after the placed tile"
+    );
+
+    const trailingAfterOptional = offered(RuleSide.When, [not, scanB, pace, and], 3);
+    assert.ok(trailingAfterOptional.includes(seven), "a trailing operator after a word declaring optionalValue");
+    assert.deepEqual(argWordIds(trailingAfterOptional), ids([reach, soft]), "the call's other arguments");
+    assert.deepEqual(
+      infixIds(trailingAfterOptional),
+      infixIds(offered(RuleSide.When, [not, scanB, and], 2)),
+      "the operators offered in place of the same operator with no word before it"
+    );
+
+    const beforeOperand = offered(RuleSide.When, [not, scanB, pace, and, yes], 3);
+    assert.deepEqual(argWordIds(beforeOperand), ids([reach]), "a parameter word takes the right operand");
+    assert.ok(!beforeOperand.includes(seven), "a value would leave the right operand behind");
+    assert.ok(beforeOperand.includes(negate) && beforeOperand.includes(and), "a prefix operator and the operators");
+  });
+
+  test("in place of an accessor directly after a sensor's lone word, the word takes its value", () => {
+    const afterRequired = offered(RuleSide.When, [openParen, scanV, reach, fieldN], 3);
+    assert.ok(afterRequired.includes(seven), "a word not declaring optionalValue takes a value");
+    assert.ok(afterRequired.every(startsValue), "and nothing else");
+
+    const afterOptional = offered(RuleSide.When, [openParen, scanV, pace, fieldN], 3);
+    assert.ok(afterOptional.includes(seven), "a word declaring optionalValue takes a value");
+    assert.deepEqual(argWordIds(afterOptional), ids([reach, soft]), "the call's other arguments");
+    assert.ok(afterOptional.includes(fieldN), "and the accessors of the call's result");
+
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [seven, add, scanV, reach, fieldN], 4)),
+      [],
+      "where an operator takes the field, no value fits a word not declaring optionalValue"
+    );
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [seven, add, scanV, pace, fieldN], 4)),
+      ids([fieldN]),
+      "and only an accessor fits after a word declaring it"
+    );
+  });
+
+  test("the word's type alone classifies the value tiles directly after it", () => {
+    for (const word of [pace, reach]) {
+      const exact = suggestions(RuleSide.Do, [note, word]).exact.toArray();
+      assert.ok(
+        exact.some((s) => s.tileDef === seven),
+        "a value of the word's type fits exactly"
+      );
+      assert.ok(!exact.some((s) => s.tileDef === str), "a value of the bare slot's type does not");
+    }
+    assert.ok(
+      offered(RuleSide.Do, [note]).includes(str),
+      "with no word before the position the bare slot takes its value"
+    );
+
+    const besideUnfinished = suggestions(RuleSide.Do, [note, reach, seven, str, add], 2);
+    assert.ok(
+      besideUnfinished.exact.toArray().some((s) => s.tileDef === seven),
+      "beside an unfinished bare value"
+    );
+    assert.ok(
+      besideUnfinished.withConversion.toArray().some((s) => s.tileDef === str),
+      "the unfinished bare value's type does not classify"
+    );
+  });
+
+  test("the value a placed tile replaces does not hold back the call's argument words", () => {
+    assert.deepEqual(
+      argWordIds(offered(RuleSide.Do, [glide, pace, vecVar], 2)),
+      ids([reach, soft]),
+      "a struct value standing as the word's one-tile value"
+    );
+    assert.deepEqual(
+      argWordIds(offered(RuleSide.Do, [glide, pace, negate], 2)),
+      ids([reach, soft]),
+      "an unfinished one-tile value"
+    );
+    assert.deepEqual(
+      argWordIds(offered(RuleSide.Do, [glide, pace, reach, seven, add], 2)),
+      ids([reach]),
+      "the unfinished value of the replaced word after a lone word"
+    );
+  });
+
+  test("no operator extends a bare value that a lone word follows", () => {
+    for (const word of [pace, reach]) {
+      assert.deepEqual(infixIds(offered(RuleSide.Do, [note, str, word])), [], "no infix operator");
+    }
+    assert.ok(
+      infixIds(offered(RuleSide.Do, [note, str])).length > 0,
+      "with no word after it the bare value takes an infix operator"
+    );
+  });
+
+  test("after an operand sensor's lone word, operators take the call's result when the word declares optionalValue", () => {
+    for (const [name, head] of [
+      ["under a prefix operator", [not]],
+      ["as a right operand", [yes, and]],
+    ] as const) {
+      const afterOptional = offered(RuleSide.When, [...head, scanB, pace]);
+      assert.deepEqual(
+        infixIds(afterOptional),
+        infixIds(offered(RuleSide.When, [...head, scanB])),
+        `${name}: the operators offered after the same sensor with no argument`
+      );
+      assert.ok(infixIds(afterOptional).length > 0, `${name}: some operator`);
+      assert.ok(afterOptional.includes(seven), `${name}: a value for the word`);
+      assert.deepEqual(argWordIds(afterOptional), ids([reach, soft]), `${name}: the call's other arguments`);
+
+      const afterRequired = offered(RuleSide.When, [...head, scanB, reach]);
+      assert.ok(afterRequired.includes(seven), `${name}: a value for the word`);
+      assert.ok(afterRequired.every(startsValue), `${name}: nothing but value starts`);
+    }
+    assert.ok(
+      offered(RuleSide.When, [seven, add, scanV, pace]).includes(fieldN),
+      "an accessor reads the result of a struct sensor"
+    );
+    assert.ok(
+      !offered(RuleSide.When, [seven, add, scanV, reach]).includes(fieldN),
+      "not while the word still needs its value"
+    );
+  });
+
+  test("in an open group, a sensor's lone word declaring optionalValue is followed by everything the group takes", () => {
+    const afterBoolean = offered(RuleSide.When, [openParen, scanB, pace]);
+    assert.ok(afterBoolean.includes(closeParen), "the close paren");
+    assert.deepEqual(
+      infixIds(afterBoolean),
+      infixIds(offered(RuleSide.When, [openParen, yes])),
+      "the operators a Boolean value takes"
+    );
+    assert.ok(afterBoolean.includes(seven), "a value for the word");
+    assert.deepEqual(argWordIds(afterBoolean), ids([reach, soft]), "the call's other arguments");
+
+    const afterNumber = offered(RuleSide.When, [openParen, scanN, reach, seven, pace]);
+    assert.deepEqual(
+      infixIds(afterNumber),
+      infixIds(offered(RuleSide.When, [openParen, seven])),
+      "the operators a Number value takes"
+    );
+    assert.ok(afterNumber.includes(closeParen) && afterNumber.includes(soft), "the close paren and the last argument");
+
+    assert.ok(offered(RuleSide.When, [openParen, scanV, pace]).includes(fieldN), "an accessor of a struct result");
+
+    const afterRequired = offered(RuleSide.When, [openParen, scanB, reach]);
+    assert.ok(afterRequired.includes(seven), "a word not declaring optionalValue takes a value");
+    assert.ok(afterRequired.every(startsValue), "and nothing else");
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [openParen, scanB, reach, closeParen])),
+      [],
+      "after the group closes no value can reach the word"
+    );
+  });
+
+  test("a lone word declaring optionalValue places a required parameter", () => {
+    const callSpec = () =>
+      bag(param("lone-pick.pace", { optionalValue: true, required: true }), optional(mod("lone-pick.soft")));
+    const haul = mkSensor("lone-pick-haul", callSpec(), CoreTypeIds.Boolean);
+    assert.ok(!offered(RuleSide.When, [openParen, haul]).includes(closeParen), "the group stays open without the word");
+    assert.deepEqual(argWordIds(offered(RuleSide.When, [openParen, haul])), ids([pace, soft]));
+    const afterWord = offered(RuleSide.When, [openParen, haul, pace]);
+    assert.ok(afterWord.includes(closeParen), "the lone word completes the call");
+    assert.ok(afterWord.includes(seven), "and still takes a value");
+    assert.deepEqual(argWordIds(afterWord), ids([soft]));
+  });
+
+  test("a lone word under a choice selects its option", () => {
+    const pick = mkActuator(
+      "lone-pick-pick",
+      bag(
+        optional(choice(param("lone-pick.pace", { optionalValue: true }), param("lone-pick.reach"))),
+        optional(mod("lone-pick.soft"))
+      )
+    );
+    assert.deepEqual(argWordIds(offered(RuleSide.Do, [pick])), ids([pace, reach, soft]));
+    const afterWord = offered(RuleSide.Do, [pick, pace]);
+    assert.ok(afterWord.includes(seven), "a value for the word");
+    assert.deepEqual(argWordIds(afterWord), ids([soft]), "the other option is closed");
+    assert.deepEqual(ids(offered(RuleSide.Do, [pick, pace, soft])), [], "nothing is left to place");
+  });
+
+  test("a lone word matches its parameter for a conditional naming it", () => {
+    const cond = mkActuator(
+      "lone-pick-cond",
+      bag(
+        optional(param("lone-pick.pace", { optionalValue: true, name: "pace" })),
+        conditional("pace", optional(mod("lone-pick.hard")))
+      )
+    );
+    assert.deepEqual(argWordIds(offered(RuleSide.Do, [cond])), ids([pace]));
+    assert.deepEqual(argWordIds(offered(RuleSide.Do, [cond, pace])), ids([hard]));
+  });
+
+  test("a lone word of a repeated parameter awaits its value like any other", () => {
+    const echo = mkActuator("lone-pick-echo", bag(repeated(param("lone-pick.reach"), { max: 3 })));
+    const afterWord = offered(RuleSide.Do, [echo, reach]);
+    assert.ok(afterWord.includes(seven) && afterWord.every(startsValue), "only a value directly after the word");
+    assert.deepEqual(ids(offered(RuleSide.Do, [echo, reach, reach])), [], "an earlier lone occurrence strands");
+    const inPlaceOfSecond = offered(RuleSide.Do, [echo, reach, reach], 2);
+    assert.ok(
+      inPlaceOfSecond.includes(seven) && inPlaceOfSecond.every(startsValue),
+      "only a value in place of the occurrence after it"
+    );
+    assert.deepEqual(argWordIds(offered(RuleSide.Do, [echo, reach, seven])), ids([reach]), "a valued occurrence");
+  });
+
+  test("a lone word earlier in the call does not widen the accessors offered after a later value", () => {
+    const innerType = world.runtime.types.addStructType("LonePickInner", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "n", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const outerType = world.runtime.types.addStructType("LonePickOuter", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "inner", typeId: innerType, fieldIndex: 0 }]),
+    });
+    const innerAccessor = new BrainTileAccessorDef(outerType, "inner", innerType);
+    const frame = new BrainTileParameterDef("lone-pick.frame", innerType);
+    for (const tile of [innerAccessor, frame]) world.edit.tiles.registerTileDef(tile);
+    const frameActuator = mkActuator(
+      "lone-pick-frame",
+      bag(
+        optional(param(CoreParameterId.AnonymousString, { anonymous: true })),
+        optional(param("lone-pick.frame", { optionalValue: true })),
+        optional(mod("lone-pick.soft"))
+      )
+    );
+    const outerVar = new BrainTileVariableDef(
+      mkVariableTileId("lone-pick-outer"),
+      "outer",
+      outerType,
+      "lone-pick-outer"
+    );
+    assert.ok(
+      !offered(RuleSide.Do, [frameActuator, frame, soft, outerVar]).includes(innerAccessor),
+      "the bare string slot takes no value of the lone word's type"
     );
   });
 });

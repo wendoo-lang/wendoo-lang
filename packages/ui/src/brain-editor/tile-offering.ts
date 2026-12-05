@@ -22,10 +22,11 @@ export interface AppendedTileInputs {
  * given side, whether it fits directly or through a conversion.
  *
  * Asks over the side's full tile list and the expression it last parsed to.
- * False means the oracle offered nothing: either the grammar allows nothing
- * further, or `catalogs` holds nothing to offer. A side that does not parse is
- * not a false: the oracle answers an unparsed side with the tiles that can open
- * an expression.
+ * False means the oracle offered nothing: the grammar allows nothing further,
+ * the side holds a parameter word that needs a value no appended tile can give
+ * it, or `catalogs` holds nothing to offer. A side that does not parse is not
+ * a false: the oracle answers an unparsed side with the tiles that can open an
+ * expression.
  */
 export function sideOffersAppendedTile(inputs: AppendedTileInputs): boolean {
   const { ruleDef, side, catalogs, services, availableCapabilities, availableOutputKeys } = inputs;

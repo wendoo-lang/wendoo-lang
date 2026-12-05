@@ -8,6 +8,7 @@ import {
   type BrainActionDeclaredArgSlot,
   CoreOpId,
   CoreTypeIds,
+  findPresenceSlotId,
   type IConversionRegistry,
   type IOperatorOverloads,
   type ITypeRegistry,
@@ -20,12 +21,13 @@ import {
 import { BitSet, type ReadonlyBitSet } from "../../util/bitset";
 import { isLValue, isLValueTile } from "../compiler/lvalue";
 import {
+  beginsOperand,
   collectProvidedCapabilities,
   collectProvidedOutputKeys,
   parseBrainTiles,
   whenResultConsumerEligible,
 } from "../compiler/parser";
-import type { ActuatorExpr, Expr, SensorExpr, SlotExpr, Span } from "../compiler/types";
+import type { ActuatorExpr, Expr, ParameterExpr, SensorExpr, SlotExpr, Span } from "../compiler/types";
 import {
   CoreControlFlowId,
   type IBrainRuleDef,
@@ -678,40 +680,129 @@ function collectAvailableArgSlots(
 }
 
 /**
- * Whether a parameter's value indicates no value has been provided: absent for
- * a lone word, `ErrorExpr` for a value the parser could not read, `EmptyExpr`
- * in synthetic / test contexts, or an operator or assignment expression whose
- * last operand or value is missing.
+ * Whether a placed parameter value is unfinished: `ErrorExpr` for a value the
+ * parser could not read, `EmptyExpr` in synthetic / test contexts, or an
+ * operator or assignment expression whose last operand or value is missing.
  */
-function isParameterValueMissing(value: Expr | undefined): boolean {
-  if (value === undefined) return true;
+function isUnfinishedValue(value: Expr): boolean {
   switch (value.kind) {
     case "empty":
     case "errorExpr":
       return true;
     case "binaryOp":
-      return isParameterValueMissing(value.right);
+      return isUnfinishedValue(value.right);
     case "unaryOp":
-      return isParameterValueMissing(value.operand);
+      return isUnfinishedValue(value.operand);
     case "assignment":
-      return isParameterValueMissing(value.value);
+      return isUnfinishedValue(value.value);
     default:
       return false;
   }
 }
 
+/** Whether `expr` is a parameter whose placed value is unfinished (see `isUnfinishedValue`). */
+function hasUnfinishedValue(expr: Expr): expr is ParameterExpr {
+  return expr.kind === "parameter" && expr.value !== undefined && isUnfinishedValue(expr.value);
+}
+
+/** Whether `expr` is a lone parameter word: a parameter node with no value. */
+function isLoneWord(expr: Expr): expr is ParameterExpr {
+  return expr.kind === "parameter" && expr.value === undefined;
+}
+
+/** Whether the parameter filling slot `slotId` of `actionExpr`'s call declares `optionalValue`. */
+function declaresOptionalValue(actionExpr: ActuatorExpr | SensorExpr, slotId: number): boolean {
+  return findPresenceSlotId(actionExpr.tileDef.action.callDef.argSlots, slotId) !== undefined;
+}
+
 /**
- * Checks whether any filled parameter slot in the action expr has a
- * missing value (the parameter tile was placed but no value tile follows it).
- * Optionally excludes a single slot ID (used for replacement scenarios).
+ * The value of the parameter word of `actionExpr` standing at `tileIndex`.
+ * Undefined when no parameter word stands there, or the word is lone.
  */
-function hasParametersNeedingValues(actionExpr: ActuatorExpr | SensorExpr, excludeSlotId?: number): boolean {
+function valueOfWordAt(actionExpr: ActuatorExpr | SensorExpr, tileIndex: number): Expr | undefined {
+  for (let i = 0; i < actionExpr.parameters.size(); i++) {
+    const slot = actionExpr.parameters.get(i);
+    if (slot.at === tileIndex && slot.expr.kind === "parameter") return slot.expr.value;
+  }
+  return undefined;
+}
+
+/** A filled parameter slot of an action call, with its parameter node. */
+type ParameterSlotExpr = SlotExpr & { expr: ParameterExpr };
+
+/**
+ * The parameter of `actionExpr` whose word takes a tile placed at `tileIndex`
+ * as the start of its value: the word stands directly before that index and
+ * either is lone or has a value of the one tile standing there. Undefined when
+ * no word takes the tile.
+ */
+function wordAwaitingValueAt(actionExpr: ActuatorExpr | SensorExpr, tileIndex: number): ParameterSlotExpr | undefined {
+  for (let i = 0; i < actionExpr.parameters.size(); i++) {
+    const slot = actionExpr.parameters.get(i);
+    const word = slot.expr;
+    if (word.kind !== "parameter" || slot.at + 1 !== tileIndex) continue;
+    return word.value === undefined || word.span.to === tileIndex + 1 ? { ...slot, expr: word } : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a parameter of `actionExpr` must get a value before the call takes
+ * any other tile: `awaitedWord`, the word awaiting its value at the position
+ * (see `wordAwaitingValueAt`), does not declare `optionalValue`, or a placed
+ * value is unfinished. `excludeSlotId` names a slot whose placed value is
+ * ignored (used for replacement scenarios).
+ */
+function hasParametersNeedingValues(
+  actionExpr: ActuatorExpr | SensorExpr,
+  awaitedWord: ParameterSlotExpr | undefined,
+  excludeSlotId?: number
+): boolean {
+  if (awaitedWord !== undefined && !declaresOptionalValue(actionExpr, awaitedWord.slotId)) return true;
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
     if (actionExpr.parameters.get(i).slotId === excludeSlotId) continue;
-    const slotExpr = actionExpr.parameters.get(i).expr;
-    if (slotExpr.kind === "parameter" && isParameterValueMissing(slotExpr.value)) return true;
+    if (hasUnfinishedValue(actionExpr.parameters.get(i).expr)) return true;
   }
   return false;
+}
+
+/**
+ * Whether `expr`, or a call standing as an operand, an assignment value or an
+ * accessed object inside it, holds a lone word no value can reach once a tile
+ * is placed: a lone word of a parameter that does not declare `optionalValue`,
+ * which is not the side's last tile and which the placed tile neither replaces
+ * nor directly follows.
+ *
+ * @param sideEnd Index after the side's last tile; undefined when a tile
+ *   outside `expr` ends the side.
+ * @param replacedIndex Index of the tile the placed tile replaces; undefined
+ *   when the tile is appended.
+ */
+function holdsStrandedLoneWord(expr: Expr, sideEnd: number | undefined, replacedIndex: number | undefined): boolean {
+  switch (expr.kind) {
+    case "binaryOp":
+      return (
+        holdsStrandedLoneWord(expr.left, sideEnd, replacedIndex) ||
+        holdsStrandedLoneWord(expr.right, sideEnd, replacedIndex)
+      );
+    case "unaryOp":
+      return holdsStrandedLoneWord(expr.operand, sideEnd, replacedIndex);
+    case "assignment":
+      return holdsStrandedLoneWord(expr.value, sideEnd, replacedIndex);
+    case "fieldAccess":
+      return holdsStrandedLoneWord(expr.object, sideEnd, replacedIndex);
+    case "sensor":
+    case "actuator":
+      for (let i = 0; i < expr.parameters.size(); i++) {
+        const slot = expr.parameters.get(i);
+        const word = slot.expr;
+        if (!isLoneWord(word) || declaresOptionalValue(expr, slot.slotId)) continue;
+        if (word.span.to !== sideEnd && word.span.to !== replacedIndex && slot.at !== replacedIndex) return true;
+      }
+      return false;
+    default:
+      return false;
+  }
 }
 
 /**
@@ -784,13 +875,19 @@ function hasUnclosedParenGroupInArgs(actionExpr: ActuatorExpr | SensorExpr, excl
 }
 
 /**
- * Whether `actionExpr`'s call still takes argument tiles: an argument slot is
- * available, a placed parameter or anonymous value is unfinished, or one of its
- * arguments holds a parenthesized group that is still open.
+ * Whether `actionExpr`'s call takes an argument tile at the position: an
+ * argument slot is available, a parameter word awaits its value there, a
+ * placed parameter or anonymous value is unfinished, or one of its arguments
+ * holds a parenthesized group that is still open.
  *
+ * @param awaitedWord The word awaiting its value at the position (see `wordAwaitingValueAt`).
  * @param unclosedParenDepth Unmatched open parens preceding the insertion point.
  */
-function actionCallTakesArgs(actionExpr: ActuatorExpr | SensorExpr, unclosedParenDepth: number | undefined): boolean {
+function actionCallTakesArgs(
+  actionExpr: ActuatorExpr | SensorExpr,
+  awaitedWord: ParameterSlotExpr | undefined,
+  unclosedParenDepth: number | undefined
+): boolean {
   const callDef = actionExpr.tileDef.action.callDef;
   const availableArgSlots = List.empty<BrainActionDeclaredArgSlot>();
   collectAvailableArgSlots(
@@ -803,7 +900,8 @@ function actionCallTakesArgs(actionExpr: ActuatorExpr | SensorExpr, unclosedPare
   );
   return (
     availableArgSlots.size() > 0 ||
-    hasParametersNeedingValues(actionExpr) ||
+    awaitedWord !== undefined ||
+    hasParametersNeedingValues(actionExpr, awaitedWord) ||
     hasIncompleteAnonValues(actionExpr) ||
     ((unclosedParenDepth ?? 0) > 0 && hasUnclosedParenGroupInArgs(actionExpr))
   );
@@ -873,7 +971,7 @@ function hasStructValuePendingAccessor(
  * Collects the set of value types that an action call currently expects.
  * This includes types from:
  * 1. Available (unfilled) anonymous slots
- * 2. Filled parameter slots whose value is still missing
+ * 2. Filled parameter slots whose placed value is unfinished
  * 3. Filled anonymous slots with incomplete values
  * 4. Filled anonymous slots where value is a struct that doesn't match the
  *    expected type (struct-pending-accessor -- user needs to drill down)
@@ -903,10 +1001,10 @@ function collectActionCallExpectedTypes(
     }
   }
 
-  // Filled parameters with missing values
+  // Filled parameters with unfinished values
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
     const slotExpr = actionExpr.parameters.get(i).expr;
-    if (slotExpr.kind === "parameter" && isParameterValueMissing(slotExpr.value)) {
+    if (hasUnfinishedValue(slotExpr)) {
       expectedTypes.push(slotExpr.tileDef.dataType);
     }
   }
@@ -1152,15 +1250,10 @@ function trailingPrimaryAcceptedTypes(
 }
 
 /**
- * Returns the trailing (rightmost by span) value expression inside an
- * actuator or sensor, if one exists. This checks:
- * 1. Anonymous slots -- if the last anon slot has a complete value
- * 2. Parameter slots -- if the last parameter has a complete value expression
- *
- * The "last" is determined by the highest span.to across all children,
- * since tiles appear in flat order. If a modifier appears after the
- * trailing value (higher span), the value is not truly trailing and
- * undefined is returned -- infix operators should not follow modifiers.
+ * The value an infix operator appended after `actionExpr` would extend: the
+ * complete anonymous or parameter value with the highest `span.to`. Undefined
+ * when no complete value exists or a modifier or lone parameter word stands
+ * after it.
  */
 function trailingValueExpr(actionExpr: ActuatorExpr | SensorExpr): Expr | undefined {
   let trailing: Expr | undefined;
@@ -1187,12 +1280,16 @@ function trailingValueExpr(actionExpr: ActuatorExpr | SensorExpr): Expr | undefi
 
   if (trailing === undefined) return undefined;
 
-  // Check if any modifier appears after the trailing value expression.
-  // If so, the value is not the actual last child -- a modifier is -- and
-  // infix operators should not be offered after a modifier.
+  // A modifier or lone word after the value ends the call's trailing value.
   for (let i = 0; i < actionExpr.modifiers.size(); i++) {
     const modExpr = actionExpr.modifiers.get(i).expr;
     if (modExpr.kind === "modifier" && modExpr.span.to > trailingEnd) {
+      return undefined;
+    }
+  }
+  for (let i = 0; i < actionExpr.parameters.size(); i++) {
+    const wordExpr = actionExpr.parameters.get(i).expr;
+    if (isLoneWord(wordExpr) && wordExpr.span.to > trailingEnd) {
       return undefined;
     }
   }
@@ -1393,8 +1490,12 @@ type ReplacementRole =
   | { kind: "prefixOperator"; operandExpr?: Expr }
   /** Parameter, modifier, or anonymous slot tile inside an action call. */
   | { kind: "actionCallArg"; actionExpr: ActuatorExpr | SensorExpr; excludeSlotId?: number }
-  /** Accessor tile position in a field access expression. */
-  | { kind: "accessorPosition"; structTypeId: TypeId };
+  /**
+   * Accessor tile position in a field access expression. `objectExpr` is the
+   * value the accessor reads; `standsAlone` is true when the field access is
+   * the root of the side's expression tree.
+   */
+  | { kind: "accessorPosition"; structTypeId: TypeId; objectExpr: Expr; standsAlone: boolean };
 
 /**
  * Builds the operand constraint for one side of an operator from its
@@ -1577,11 +1678,21 @@ function findReplacementRole(
         );
       }
       // The accessor tile itself -- suggest other accessors for the same struct
-      return { kind: "accessorPosition", structTypeId: expr.accessor.structTypeId };
+      return {
+        kind: "accessorPosition",
+        structTypeId: expr.accessor.structTypeId,
+        objectExpr: expr.object,
+        standsAlone: parentRole.kind === "expressionPosition",
+      };
     }
 
     case "parameter": {
       if (expr.value !== undefined && exprContainsTileIndex(expr.value, tileIndex)) {
+        // A value of the one replaced tile leaves its word directly before the
+        // position: the word's call decides what stands there.
+        if (expr.span.to === expr.span.from + 2 && parentRole.kind === "actionCallArg") {
+          return { kind: "actionCallArg", actionExpr: parentRole.actionExpr };
+        }
         return findReplacementRole(
           expr.value,
           tileIndex,
@@ -1886,6 +1997,7 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  *   (the parser cannot continue it with an operator or accessor at the top level)
  * - **Value expr** (literal, variable, binaryOp, unaryOp, assignment) -- infix operators
  * - **Error expr** -- all tiles (recovery)
+ * - **Any expr holding a lone word no value can reach** (see `holdsStrandedLoneWord`) -- nothing
  *
  * **Deferred for future work:**
  * - InsideLoop placement flag checking
@@ -1928,6 +2040,16 @@ export function suggestTiles(
         conversionCost: 0,
       });
     }
+    return result;
+  }
+
+  // A lone word no value can reach leaves its call incomplete whatever tile is
+  // placed, so nothing is offered.
+  if (
+    expr.kind !== "empty" &&
+    expr.kind !== "errorExpr" &&
+    holdsStrandedLoneWord(expr, expr.parenGroup === "closed" ? undefined : expr.span.to, context.replaceTileIndex)
+  ) {
     return result;
   }
 
@@ -1976,7 +2098,8 @@ export function suggestTiles(
       }
       const callDef = expr.tileDef.action.callDef;
       const filledSlotIds = collectFilledSlotIds(expr);
-      const needsSlots = actionCallTakesArgs(expr, context.unclosedParenDepth);
+      const awaitedWord = wordAwaitingValueAt(expr, expr.span.to);
+      const needsSlots = actionCallTakesArgs(expr, awaitedWord, context.unclosedParenDepth);
 
       if (needsSlots) {
         // Slots or parameter values still missing -- suggest call spec tiles
@@ -2031,11 +2154,18 @@ export function suggestTiles(
         );
       } else if (
         expr.parenGroup === "unclosed" &&
-        !hasParametersNeedingValues(expr) &&
+        !hasParametersNeedingValues(expr, awaitedWord) &&
         !hasIncompleteAnonValues(expr) &&
         !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filledSlotIds, callDef.callSpec)
       ) {
         suggestCloseParenIfNeeded(context, catalogs, result);
+        // Directly after a lone word, an operator or accessor takes the result
+        // of the sensor the group holds.
+        if (expr.kind === "sensor" && awaitedWord !== undefined) {
+          const resultType = getExprOutputType(expr);
+          suggestInfixOperators(context, catalogs, conversions, result, resultType, operatorOverloads, expr);
+          suggestAccessorTiles(context, catalogs, types, conversions, result, resultType);
+        }
       }
       break;
     }
@@ -2048,7 +2178,8 @@ export function suggestTiles(
         const innerExpr = expr.operand as SensorExpr | ActuatorExpr;
         const callDef = innerExpr.tileDef.action.callDef;
         const filledSlotIds = collectFilledSlotIds(innerExpr);
-        const needsSlots = actionCallTakesArgs(innerExpr, context.unclosedParenDepth);
+        const awaitedWord = wordAwaitingValueAt(innerExpr, expr.span.to);
+        const needsSlots = actionCallTakesArgs(innerExpr, awaitedWord, context.unclosedParenDepth);
 
         if (needsSlots) {
           suggestActionCallTiles(
@@ -2079,7 +2210,7 @@ export function suggestTiles(
         // when it is non-inline.
         const operandComplete =
           innerExpr.kind === "sensor" &&
-          !hasParametersNeedingValues(innerExpr) &&
+          !hasParametersNeedingValues(innerExpr, awaitedWord) &&
           !hasIncompleteAnonValues(innerExpr) &&
           !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filledSlotIds, callDef.callSpec);
         if (trailingValueExpr(innerExpr) !== undefined || operandComplete) {
@@ -2139,7 +2270,12 @@ export function suggestTiles(
         // A sensor standing as an operand keeps its own argument list open:
         // the parser reads the tiles that follow it as further arguments of
         // that call, so its remaining call spec tiles belong here too.
-        if (trailingExpr.kind === "sensor" && actionCallTakesArgs(trailingExpr, context.unclosedParenDepth)) {
+        const awaitedWord =
+          trailingExpr.kind === "sensor" ? wordAwaitingValueAt(trailingExpr, expr.span.to) : undefined;
+        if (
+          trailingExpr.kind === "sensor" &&
+          actionCallTakesArgs(trailingExpr, awaitedWord, context.unclosedParenDepth)
+        ) {
           suggestActionCallTiles(
             trailingExpr,
             expr.span.to,
@@ -2157,18 +2293,22 @@ export function suggestTiles(
             context.unclosedParenDepth
           );
         }
-        const leftType = operatorOverloads ? getExprOutputType(expr, operatorOverloads, conversions) : undefined;
-        suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, expr);
-        suggestCloseParenIfNeeded(context, catalogs, result);
-        suggestAccessorTiles(
-          context,
-          catalogs,
-          types,
-          conversions,
-          result,
-          getExprOutputType(trailingExpr, operatorOverloads, conversions) ?? getExprOutputType(trailingExpr),
-          trailingPrimaryAcceptedTypes(expr, operatorOverloads, conversions)
-        );
+        // While a parameter of that call still needs its value, nothing takes
+        // the call's result.
+        if (trailingExpr.kind !== "sensor" || !hasParametersNeedingValues(trailingExpr, awaitedWord)) {
+          const leftType = operatorOverloads ? getExprOutputType(expr, operatorOverloads, conversions) : undefined;
+          suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, expr);
+          suggestCloseParenIfNeeded(context, catalogs, result);
+          suggestAccessorTiles(
+            context,
+            catalogs,
+            types,
+            conversions,
+            result,
+            getExprOutputType(trailingExpr, operatorOverloads, conversions) ?? getExprOutputType(trailingExpr),
+            trailingPrimaryAcceptedTypes(expr, operatorOverloads, conversions)
+          );
+        }
       } else {
         const expectedType = incompleteExprExpectedType(expr, operatorOverloads, conversions);
         const ctx: InsertionContext = expectedType ? { ...context, expectedType } : context;
@@ -2746,17 +2886,17 @@ function suggestAssignmentTargetTiles(
 // ---- Value-Absorbing Sensors ----
 
 /**
- * True when the sensor's call spec has an anonymous slot whose parameter
- * type accepts one of `valueTypes`, exactly or via conversion.
+ * True when `argSlots` hold an anonymous slot whose parameter type takes one
+ * of `valueTypes`: the same type, a type that converts to it, a struct an
+ * accessor tile in `catalogs` reads a field reaching it from, or an unknown
+ * type.
  */
-function sensorAnonymousSlotAccepts(
-  sensorDef: BrainTileSensorDef,
+function anonymousSlotAccepts(
+  argSlots: ReadonlyList<BrainActionArgSlot>,
   valueTypes: ReadonlyList<TypeId>,
   catalogs: ReadonlyList<ITileCatalog>,
-  conversions: IConversionRegistry,
-  types: ITypeRegistry
+  conversions: IConversionRegistry
 ): boolean {
-  const argSlots = sensorDef.action.callDef.argSlots;
   for (let i = 0; i < argSlots.size(); i++) {
     const slot = argSlots.get(i);
     if (!isDeclaredArgSlot(slot) || !slot.argSpec.anonymous) continue;
@@ -2812,9 +2952,8 @@ function suggestValueAbsorbingSensors(
 
       if (seen.has(tileDef.tileId)) continue;
 
-      if (!sensorAnonymousSlotAccepts(tileDef as BrainTileSensorDef, absorbedTypes, catalogs, conversions, types)) {
-        continue;
-      }
+      const argSlots = (tileDef as BrainTileSensorDef).action.callDef.argSlots;
+      if (!anonymousSlotAccepts(argSlots, absorbedTypes, catalogs, conversions)) continue;
 
       seen.add(tileDef.tileId);
       result.exact.push({
@@ -2944,6 +3083,24 @@ function suggestForReplacementRole(
     }
 
     case "infixOperator": {
+      const rightAbsent =
+        role.rightExpr === undefined || role.rightExpr.kind === "empty" || role.rightExpr.kind === "errorExpr";
+      if (
+        suggestForWordBeforeReplacedTile(
+          role.leftExpr,
+          rightAbsent ? undefined : role.rightExpr,
+          true,
+          context,
+          catalogs,
+          conversions,
+          types,
+          operatorOverloads,
+          availableWhenResult,
+          result
+        )
+      ) {
+        break;
+      }
       const leftType =
         role.leftExpr && operatorOverloads
           ? getExprOutputType(role.leftExpr, operatorOverloads, conversions)
@@ -2952,8 +3109,6 @@ function suggestForReplacementRole(
       // A close paren can only stand at an operator replacement when the
       // operator has no parsed right operand: an operand left behind after
       // the paren cannot re-parse.
-      const rightAbsent =
-        role.rightExpr === undefined || role.rightExpr.kind === "empty" || role.rightExpr.kind === "errorExpr";
       if (rightAbsent) {
         suggestCloseParenIfNeeded(context, catalogs, result);
       }
@@ -3031,9 +3186,76 @@ function suggestForReplacementRole(
     }
 
     case "accessorPosition":
+      if (
+        suggestForWordBeforeReplacedTile(
+          role.objectExpr,
+          undefined,
+          role.standsAlone,
+          context,
+          catalogs,
+          conversions,
+          types,
+          operatorOverloads,
+          availableWhenResult,
+          result
+        )
+      ) {
+        break;
+      }
       suggestAccessorTiles(context, catalogs, types, conversions, result, role.structTypeId);
       break;
   }
+}
+
+/**
+ * Suggests what a lone parameter word takes at a replaced tile that directly
+ * follows it, when the word's call is the last operand of `operand`.
+ * - `callResultFits` false: nothing.
+ * - No `displacedValue`, or one an available anonymous slot of the call
+ *   accepts: value tiles fitting the word's type, prefix operators yielding
+ *   it and the open paren, plus the call's argument words when the word
+ *   declares `optionalValue`.
+ * - A `displacedValue` no such slot accepts: the same without the value tiles
+ *   and the modifiers.
+ * Returns true when such a word stands there and does not declare
+ * `optionalValue`, false otherwise.
+ */
+function suggestForWordBeforeReplacedTile(
+  operand: Expr | undefined,
+  displacedValue: Expr | undefined,
+  callResultFits: boolean,
+  context: InsertionContext,
+  catalogs: ReadonlyList<ITileCatalog>,
+  conversions: IConversionRegistry,
+  types: ITypeRegistry,
+  operatorOverloads: IOperatorOverloads,
+  availableWhenResult: TypeId | undefined,
+  result: TileSuggestionResult
+): boolean {
+  const call = operand !== undefined ? trailingPrimaryExpr(operand) : undefined;
+  if (call === undefined || call.kind !== "sensor" || context.replaceTileIndex === undefined) return false;
+  const awaitedWord = wordAwaitingValueAt(call, context.replaceTileIndex);
+  if (awaitedWord === undefined) return false;
+  if (callResultFits) {
+    suggestActionCallTiles(
+      call,
+      context.replaceTileIndex,
+      context.ruleSide,
+      catalogs,
+      conversions,
+      types,
+      operatorOverloads,
+      availableWhenResult,
+      hasPrecedingSiblingRule(context.ruleDef),
+      result,
+      undefined,
+      context.availableCapabilities,
+      context.availableOutputKeys,
+      context.unclosedParenDepth,
+      displacedValue
+    );
+  }
+  return !declaresOptionalValue(call, awaitedWord.slotId);
 }
 
 // ---- Action Call Position ----
@@ -3050,7 +3272,12 @@ function suggestForReplacementRole(
  * append index, or the replaced tile's index). When a complete slot value
  * ends exactly there, prefix operators are not offered: the parser binds an
  * operator token at that position to the preceding value expression, so a
- * prefix operator cannot start the next slot's value.
+ * prefix operator cannot start the next slot's value. When a parameter word
+ * awaits its value there (see `wordAwaitingValueAt`), the value tiles are
+ * those fitting the word's type and no other slot's, and the call's argument
+ * words are offered beside them only when the word declares `optionalValue`.
+ * `displacedValue` is the expression a replaced tile outside the call leaves
+ * standing after the position.
  *
  * `hasPrecedingSibling` states whether the edited rule has a rule above it at
  * its own nesting level; when false, tiles that read that rule are not offered.
@@ -3069,7 +3296,8 @@ function suggestActionCallTiles(
   excludeSlotId?: number,
   availableCapabilities?: ReadonlyBitSet,
   availableOutputKeys?: UniqueSet<string>,
-  unclosedParenDepth?: number
+  unclosedParenDepth?: number,
+  displacedValue?: Expr
 ): void {
   const callDef = actionExpr.tileDef.action.callDef;
   const filledSlotIds = collectFilledSlotIds(actionExpr, excludeSlotId);
@@ -3077,6 +3305,27 @@ function suggestActionCallTiles(
   // Walk the call spec tree to find available arg slots
   const availableSlots = List.empty<BrainActionDeclaredArgSlot>();
   collectAvailableArgSlots(callDef.callSpec, callDef.argSlots, filledSlotIds, availableSlots, 1, callDef.callSpec);
+
+  // The parameter word whose value a tile placed here starts, and the slot
+  // whose placed value the pending checks ignore: `excludeSlotId` when given,
+  // otherwise the awaited word's slot, lone or not; undefined with neither.
+  const awaitedWord = wordAwaitingValueAt(actionExpr, insertionTileIndex);
+  const replacedValueSlotId = excludeSlotId ?? awaitedWord?.slotId;
+
+  // The value left standing after a tile placed directly after the awaited
+  // word: that of the parameter word the tile replaces, or `displacedValue`.
+  // Unless an available anonymous slot takes it, the placed tile must: only a
+  // prefix operator, an open paren or a parameter word fits.
+  const followingValue =
+    awaitedWord !== undefined ? (displacedValue ?? valueOfWordAt(actionExpr, insertionTileIndex)) : undefined;
+  const followingValueNeedsTaker =
+    followingValue !== undefined &&
+    !anonymousSlotAccepts(
+      availableSlots,
+      List.from([getExprOutputType(followingValue, operatorOverloads, conversions) ?? CoreTypeIds.Unknown]),
+      catalogs,
+      conversions
+    );
 
   // Check whether a value is pending (parameter needing a value or incomplete anon).
   // When a value is pending, only value expressions should be suggested -- named
@@ -3086,10 +3335,10 @@ function suggestActionCallTiles(
   // named tiles -- that grouped sub-expression must be closed before further
   // call spec args.
   const valuePending =
-    ((unclosedParenDepth ?? 0) > 0 && hasUnclosedParenGroupInArgs(actionExpr, excludeSlotId)) ||
-    hasParametersNeedingValues(actionExpr, excludeSlotId) ||
-    hasIncompleteAnonValues(actionExpr, excludeSlotId) ||
-    hasStructValuePendingAccessor(actionExpr, catalogs, types, excludeSlotId);
+    ((unclosedParenDepth ?? 0) > 0 && hasUnclosedParenGroupInArgs(actionExpr, replacedValueSlotId)) ||
+    hasParametersNeedingValues(actionExpr, awaitedWord, replacedValueSlotId) ||
+    hasIncompleteAnonValues(actionExpr, replacedValueSlotId) ||
+    hasStructValuePendingAccessor(actionExpr, catalogs, types, replacedValueSlotId);
 
   // Collect expected types from available anonymous slots and suggest named tiles
   const valueExpectedTypes = List.empty<TypeId>();
@@ -3106,7 +3355,7 @@ function suggestActionCallTiles(
       if (argTileDef.kind === "parameter") {
         valueExpectedTypes.push((argTileDef as BrainTileParameterDef).dataType);
       }
-    } else if (!valuePending) {
+    } else if (!valuePending && !(followingValueNeedsTaker && argTileDef.kind === "modifier")) {
       // Named parameter or modifier tile: suggest it directly, but only when
       // no parameter/anonymous value is pending completion.
       // Named call-spec tiles are never output tiles, so no output-identity gate applies.
@@ -3119,11 +3368,11 @@ function suggestActionCallTiles(
     }
   }
 
-  // Also collect expected types from filled parameters whose value is still missing
+  // Also collect expected types from filled parameters whose placed value is unfinished
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
-    if (actionExpr.parameters.get(i).slotId === excludeSlotId) continue;
+    if (actionExpr.parameters.get(i).slotId === replacedValueSlotId) continue;
     const slotExpr = actionExpr.parameters.get(i).expr;
-    if (slotExpr.kind === "parameter" && isParameterValueMissing(slotExpr.value)) {
+    if (hasUnfinishedValue(slotExpr)) {
       valueExpectedTypes.push(slotExpr.tileDef.dataType);
     }
   }
@@ -3170,20 +3419,29 @@ function suggestActionCallTiles(
     }
   }
 
-  // Suggest expression tiles matching the expected types
+  // Directly after a parameter word an operand is that word's value, so the
+  // word's type replaces every type collected above.
+  if (awaitedWord !== undefined) {
+    valueExpectedTypes.clear();
+    valueExpectedTypes.push(awaitedWord.expr.tileDef.dataType);
+  }
+
+  // Suggest expression tiles matching the expected types.
   if (valueExpectedTypes.size() > 0) {
-    suggestExpressionsForAnonymousSlots(
-      valueExpectedTypes,
-      ruleSide,
-      catalogs,
-      conversions,
-      types,
-      availableWhenResult,
-      hasPrecedingSibling,
-      result,
-      availableCapabilities,
-      availableOutputKeys
-    );
+    if (!followingValueNeedsTaker) {
+      suggestExpressionsForAnonymousSlots(
+        valueExpectedTypes,
+        ruleSide,
+        catalogs,
+        conversions,
+        types,
+        availableWhenResult,
+        hasPrecedingSibling,
+        result,
+        availableCapabilities,
+        availableOutputKeys
+      );
+    }
     // Prefix operators can start value sub-expressions (e.g., [negative] [1]),
     // but not directly after a complete slot value: the parser reads the
     // operator as a continuation of that value.
@@ -3235,10 +3493,10 @@ function suggestExpressionsForAnonymousSlots(
       // Only value-producing expression tiles
       if (!isValueProducingTile(tileDef)) continue;
 
-      // Skip non-inline sensors unless explicitly allowed -- action call
-      // anonymous slots offer only inline sensors, while operator operand
-      // positions also accept non-inline sensors.
-      if (tileDef.kind === "sensor" && !allowNonInlineSensors && !isInlineTileDef(tileDef)) continue;
+      // An argument value starts at a tile that begins an operand, or at a
+      // factory tile, which places one. Operator operand positions also accept
+      // non-inline sensors.
+      if (!allowNonInlineSensors && tileDef.kind !== "factory" && !beginsOperand(tileDef)) continue;
 
       // Check placement
       if (!isPlacementValid(tileDef, ruleSide)) continue;

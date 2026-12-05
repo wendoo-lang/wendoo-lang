@@ -1168,16 +1168,6 @@ class BrainParser {
   }
 
   /**
-   * Check if a token can start a "primary" expression (parameter, modifier, or action call).
-   *
-   * This is used with primaryAdjacencyTerminates to prevent ambiguous parsing.
-   * Example: "move forward" should parse as action_call("move") + expression("forward"),
-   * not as action_call("move", anon=variable("forward")).
-   *
-   * When parsing anonymous arguments for an action, we stop if we see another primary,
-   * assuming it's the start of the next statement.
-   */
-  /**
    * Check if an anonymous expression's type is compatible with the expected
    * anonymous param type. Used inside choice specs to discriminate between
    * anonymous options of different types.
@@ -1211,6 +1201,16 @@ class BrainParser {
     return expectedName === actualName;
   }
 
+  /**
+   * Check if a token can start a "primary" expression (parameter, modifier, or action call).
+   *
+   * This is used with primaryAdjacencyTerminates to prevent ambiguous parsing.
+   * Example: "move forward" should parse as action_call("move") + expression("forward"),
+   * not as action_call("move", anon=variable("forward")).
+   *
+   * When parsing anonymous arguments for an action, we stop if we see another primary,
+   * assuming it's the start of the next statement.
+   */
   private isPrimaryStart(tok: IBrainTileDef | undefined): boolean {
     if (!tok) {
       return false;
@@ -1249,31 +1249,6 @@ class BrainParser {
 
 //--------------------------------------------------
 // Helpers
-
-/**
- * Whether `tok` begins an operand: a literal (nil, boolean and enum literals
- * included), a page tile, a variable, an output, an inline sensor, an opening
- * parenthesis, or a prefix operator. False for every other tile, and for
- * `undefined`, the end of the side.
- */
-function beginsOperand(tok: IBrainTileDef | undefined): boolean {
-  if (tok === undefined) return false;
-  switch (tok.kind) {
-    case "literal":
-    case "page":
-    case "variable":
-    case "output":
-      return true;
-    case "sensor":
-      return isInlineTileDef(tok);
-    case "controlFlow":
-      return (tok as BrainTileControlFlowDef).cfId === CoreControlFlowId.OpenParen;
-    case "operator":
-      return (tok as BrainTileOperatorDef).op.parse.fixity === "prefix";
-    default:
-      return false;
-  }
-}
 
 /**
  * Checks whether a call spec node contains a `repeat` spec anywhere in its tree.
@@ -1331,6 +1306,31 @@ export function parseBrainTiles(
 ): ParseResult {
   const parser = new BrainParser(src, localizer, to, from, startNodeId);
   return parser.parse();
+}
+
+/**
+ * Whether `tok` begins an operand: a literal (nil, boolean and enum literals
+ * included), a page tile, a variable, an output, an inline sensor, an opening
+ * parenthesis, or a prefix operator. False for every other tile, and for
+ * `undefined`, the end of the side.
+ */
+export function beginsOperand(tok: IBrainTileDef | undefined): boolean {
+  if (tok === undefined) return false;
+  switch (tok.kind) {
+    case "literal":
+    case "page":
+    case "variable":
+    case "output":
+      return true;
+    case "sensor":
+      return isInlineTileDef(tok);
+    case "controlFlow":
+      return (tok as BrainTileControlFlowDef).cfId === CoreControlFlowId.OpenParen;
+    case "operator":
+      return (tok as BrainTileOperatorDef).op.parse.fixity === "prefix";
+    default:
+      return false;
+  }
 }
 
 /**
