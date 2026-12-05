@@ -16,9 +16,11 @@
  *
  * Legitimate asymmetries between the two sides are encoded as the named
  * normalization rules below, each with a one-line justification. Anything not
- * covered by a rule is a discrepancy: it must appear in the shrink-only
- * KNOWN_DISCREPANCIES allowlist or the audit fails. An allowlisted entry that
- * stops reproducing also fails, so a fix must remove its entry.
+ * covered by a rule is a discrepancy: its class (position, direction, tile
+ * kind) must appear in the shrink-only KNOWN_DISCREPANCIES allowlist, with the
+ * tiles it reproduces for, or the audit fails. An allowlisted class that stops
+ * reproducing, or reproduces for other tiles than listed, also fails, so a fix
+ * must update its entry.
  */
 
 import assert from "node:assert/strict";
@@ -26,11 +28,13 @@ import { before, describe, test } from "node:test";
 import { List, type ReadonlyList, UniqueSet } from "@wendoo/core";
 import {
   type BrainServices,
+  type BrainTileKind,
   CoreControlFlowId,
   type IBrainRuleDef,
   type IBrainTileDef,
   type IBrainTileSet,
   type ITileCatalog,
+  isActionTileDef,
   mkControlFlowTileId,
   mkOperatorTileId,
   RuleSide,
@@ -426,37 +430,33 @@ function registerProbeTiles(): void {
   });
 
   tiles.registerTileDef(speedParam);
+  // Every probe tile joins the catalog; one carrying an action also gets a
+  // host binding, so its action resolves and links through the real pipeline.
+  let nextActionId = TARGET_ACTION_ID_BASE + 900;
   for (const def of Object.values(probeTiles)) {
     tiles.registerTileDef(def);
+    if (isActionTileDef(def)) {
+      services.runtime.actions.register({
+        binding: "host",
+        id: nextActionId++,
+        descriptor: def.action,
+        execSync: () => NIL_VALUE,
+      });
+    }
   }
+}
 
-  // Host bindings so probe actions resolve and link through the real pipeline.
-  const actionTiles = [
-    probeTiles.vecSensor,
-    probeTiles.numSensor,
-    probeTiles.seesSensor,
-    probeTiles.beaconSensor,
-    probeTiles.replyActuator,
-    probeTiles.vecReplyActuator,
-    probeTiles.echoSensor,
-    probeTiles.driveActuator,
-    probeTiles.beepActuator,
-    probeTiles.sigSensor,
-    probeTiles.sendActuator,
-    probeTiles.steerActuator,
-    probeTiles.glideActuator,
-    probeTiles.scanSensor,
-    probeTiles.towActuator,
-  ];
-  let nextActionId = TARGET_ACTION_ID_BASE + 900;
-  for (const tile of actionTiles) {
-    services.runtime.actions.register({
-      binding: "host",
-      id: nextActionId++,
-      descriptor: tile.action,
-      execSync: () => NIL_VALUE,
-    });
+/** Ids of the catalog's action tiles whose action has no binding in the runtime's action registry. */
+function unboundActionTileIds(): string[] {
+  const unbound: string[] = [];
+  const all = services.edit.tiles.getAll();
+  for (let i = 0; i < all.size(); i++) {
+    const tile = all.get(i);
+    if (isActionTileDef(tile) && services.runtime.actions.resolveAction(tile.action) === undefined) {
+      unbound.push(tile.tileId);
+    }
   }
+  return unbound;
 }
 
 // ---- Corpus ----
@@ -486,6 +486,19 @@ function appendRootRule(brain: BrainDef): IBrainRuleDef {
   return brain.pages().get(0).appendNewRule()!;
 }
 
+/** A corpus brain of one root rule: `tiles` on `side` and `otherSide` on the opposite side. */
+function sideEntry(name: string, side: RuleSide, tiles: IBrainTileDef[], otherSide: IBrainTileDef[] = []): CorpusEntry {
+  return {
+    name,
+    build: () => {
+      const { brain, rule } = newBrain(name);
+      if (side === RuleSide.When) fill(rule, tiles, otherSide);
+      else fill(rule, otherSide, tiles);
+      return brain;
+    },
+  };
+}
+
 function corpus(): CorpusEntry[] {
   const t = probeTiles;
   const entries: CorpusEntry[] = [
@@ -493,22 +506,8 @@ function corpus(): CorpusEntry[] {
       name: "empty-rule",
       build: () => newBrain("empty-rule").brain,
     },
-    {
-      name: "bare-do-literal",
-      build: () => {
-        const { brain, rule } = newBrain("bare-do-literal");
-        fill(rule, [], [t.numLit]);
-        return brain;
-      },
-    },
-    {
-      name: "when-bool-sensor",
-      build: () => {
-        const { brain, rule } = newBrain("when-bool-sensor");
-        fill(rule, [t.seesSensor], [t.beepActuator]);
-        return brain;
-      },
-    },
+    sideEntry("bare-do-literal", RuleSide.Do, [t.numLit]),
+    sideEntry("when-bool-sensor", RuleSide.When, [t.seesSensor], [t.beepActuator]),
     {
       name: "assignment-num",
       build: () => {
@@ -545,46 +544,11 @@ function corpus(): CorpusEntry[] {
         return brain;
       },
     },
-    {
-      name: "action-anon-slot",
-      build: () => {
-        const { brain, rule } = newBrain("action-anon-slot");
-        fill(rule, [], [t.driveActuator, t.numLit]);
-        return brain;
-      },
-    },
-    {
-      name: "action-named-param",
-      build: () => {
-        const { brain, rule } = newBrain("action-named-param");
-        fill(rule, [], [t.driveActuator, t.numLit, t.drivePower, t.numLit]);
-        return brain;
-      },
-    },
-    {
-      name: "action-slot-open",
-      build: () => {
-        const { brain, rule } = newBrain("action-slot-open");
-        fill(rule, [], [t.driveActuator]);
-        return brain;
-      },
-    },
-    {
-      name: "field-access-chain",
-      build: () => {
-        const { brain, rule } = newBrain("field-access-chain");
-        fill(rule, [], [t.driveActuator, t.vecVar, t.accX]);
-        return brain;
-      },
-    },
-    {
-      name: "inline-struct-sensor",
-      build: () => {
-        const { brain, rule } = newBrain("inline-struct-sensor");
-        fill(rule, [t.vecSensor], [t.beepActuator]);
-        return brain;
-      },
-    },
+    sideEntry("action-anon-slot", RuleSide.Do, [t.driveActuator, t.numLit]),
+    sideEntry("action-named-param", RuleSide.Do, [t.driveActuator, t.numLit, t.drivePower, t.numLit]),
+    sideEntry("action-slot-open", RuleSide.Do, [t.driveActuator]),
+    sideEntry("field-access-chain", RuleSide.Do, [t.driveActuator, t.vecVar, t.accX]),
+    sideEntry("inline-struct-sensor", RuleSide.When, [t.vecSensor], [t.beepActuator]),
     {
       name: "unclosed-paren",
       build: () => {
@@ -605,14 +569,7 @@ function corpus(): CorpusEntry[] {
         return brain;
       },
     },
-    {
-      name: "no-output-provider",
-      build: () => {
-        const { brain, rule } = newBrain("no-output-provider");
-        fill(rule, [t.seesSensor], [t.beepActuator]);
-        return brain;
-      },
-    },
+    sideEntry("no-output-provider", RuleSide.When, [t.seesSensor], [t.beepActuator]),
     {
       name: "capability-provider-child",
       build: () => {
@@ -623,14 +580,7 @@ function corpus(): CorpusEntry[] {
         return brain;
       },
     },
-    {
-      name: "when-result-number",
-      build: () => {
-        const { brain, rule } = newBrain("when-result-number");
-        fill(rule, [t.numSensor], [t.replyActuator]);
-        return brain;
-      },
-    },
+    sideEntry("when-result-number", RuleSide.When, [t.numSensor], [t.replyActuator]),
     {
       name: "when-result-child",
       build: () => {
@@ -673,79 +623,23 @@ function corpus(): CorpusEntry[] {
         return brain;
       },
     },
-    {
-      name: "raw-struct-var-do",
-      build: () => {
-        const { brain, rule } = newBrain("raw-struct-var-do");
-        fill(rule, [], [t.rawVar]);
-        return brain;
-      },
-    },
-    {
-      name: "choice-slot-open",
-      build: () => {
-        const { brain, rule } = newBrain("choice-slot-open");
-        fill(rule, [], [t.sendActuator]);
-        return brain;
-      },
-    },
-    {
-      // A struct value in the choice slot, taken by the Buffer option through
-      // the registered conversion.
-      name: "choice-slot-convertible",
-      build: () => {
-        const { brain, rule } = newBrain("choice-slot-convertible");
-        fill(rule, [], [t.sendActuator, t.sigVar]);
-        return brain;
-      },
-    },
-    {
-      // The same convertible struct produced by an inline sensor.
-      name: "choice-slot-convertible-sensor",
-      build: () => {
-        const { brain, rule } = newBrain("choice-slot-convertible-sensor");
-        fill(rule, [], [t.sendActuator, t.sigSensor]);
-        return brain;
-      },
-    },
-    {
-      // An exact option match in the choice slot.
-      name: "choice-slot-exact",
-      build: () => {
-        const { brain, rule } = newBrain("choice-slot-exact");
-        fill(rule, [], [t.sendActuator, t.strLit]);
-        return brain;
-      },
-    },
-    {
-      // Two anonymous Number slots with a literal in the first: the second
-      // slot's value tiles and the infix continuation are both legal.
-      name: "two-anon-first-literal",
-      build: () => {
-        const { brain, rule } = newBrain("two-anon-first-literal");
-        fill(rule, [], [t.steerActuator, t.numLit]);
-        return brain;
-      },
-    },
-    {
-      // The first anonymous slot holds an accessor-refined inline-sensor
-      // value ([vec reading][x] -> Number).
-      name: "two-anon-first-accessor",
-      build: () => {
-        const { brain, rule } = newBrain("two-anon-first-accessor");
-        fill(rule, [], [t.steerActuator, t.vecSensor, t.accX]);
-        return brain;
-      },
-    },
-    {
-      // Both anonymous slots filled: only the infix continuation remains.
-      name: "two-anon-complete",
-      build: () => {
-        const { brain, rule } = newBrain("two-anon-complete");
-        fill(rule, [], [t.steerActuator, t.numLit, t.numLit]);
-        return brain;
-      },
-    },
+    sideEntry("raw-struct-var-do", RuleSide.Do, [t.rawVar]),
+    sideEntry("choice-slot-open", RuleSide.Do, [t.sendActuator]),
+    // A struct value in the choice slot, taken by the Buffer option through
+    // the registered conversion.
+    sideEntry("choice-slot-convertible", RuleSide.Do, [t.sendActuator, t.sigVar]),
+    // The same convertible struct produced by an inline sensor.
+    sideEntry("choice-slot-convertible-sensor", RuleSide.Do, [t.sendActuator, t.sigSensor]),
+    // An exact option match in the choice slot.
+    sideEntry("choice-slot-exact", RuleSide.Do, [t.sendActuator, t.strLit]),
+    // Two anonymous Number slots with a literal in the first: the second
+    // slot's value tiles and the infix continuation are both legal.
+    sideEntry("two-anon-first-literal", RuleSide.Do, [t.steerActuator, t.numLit]),
+    // The first anonymous slot holds an accessor-refined inline-sensor
+    // value ([vec reading][x] -> Number).
+    sideEntry("two-anon-first-accessor", RuleSide.Do, [t.steerActuator, t.vecSensor, t.accX]),
+    // Both anonymous slots filled: only the infix continuation remains.
+    sideEntry("two-anon-complete", RuleSide.Do, [t.steerActuator, t.numLit, t.numLit]),
     {
       // Two root rules: the second has a rule above it, so a tile requiring a
       // preceding sibling is valid on its WHEN side and invalid on the first
@@ -846,15 +740,7 @@ function loneWordCorpus(): CorpusEntry[] {
   const t = probeTiles;
   const entries: CorpusEntry[] = [];
   const add = (name: string, side: RuleSide, tiles: IBrainTileDef[]) => {
-    entries.push({
-      name: `lone-word-${name}`,
-      build: () => {
-        const { brain, rule } = newBrain(`lone-word-${name}`);
-        if (side === RuleSide.When) fill(rule, tiles, [t.beepActuator]);
-        else fill(rule, [], tiles);
-        return brain;
-      },
-    });
+    entries.push(sideEntry(`lone-word-${name}`, side, tiles, side === RuleSide.When ? [t.beepActuator] : []));
   };
   const flavors: { flavor: string; word: BrainTileParameterDef; other: BrainTileParameterDef }[] = [
     { flavor: "optional-value", word: t.paceParam, other: t.reachParam },
@@ -1542,10 +1428,57 @@ function accessorInsertionAccepted(tile: IBrainTileDef, pos: Position): boolean 
 // ---- Discrepancy collection ----
 
 interface Discrepancy {
+  /** Position key: corpus entry, rule path, side, and `append` or `replace@<index>`. */
   position: string;
-  tileId: string;
   direction: "under-offer" | "over-offer";
+  /** Kind of the offered or missing tile. */
+  tileKind: BrainTileKind;
+  /** Short readable name of the offered or missing tile. */
+  tileName: string;
+  /** The audited side's tiles and slot in readable form. */
+  where: string;
   detail: string;
+}
+
+/**
+ * Short readable name of a tile, for allowlist entries and the failure
+ * report: its label, or its id from after the last `->`.
+ */
+function tileName(tile: IBrainTileDef): string {
+  const idSegments = tile.tileId.split("->");
+  return tile.metadata?.label ?? idSegments[idSegments.length - 1];
+}
+
+/**
+ * Short names shared by two or more of `tiles` of one kind, each as
+ * `kind "name": tile ids`. Such a name does not identify a tile within a class.
+ */
+function ambiguousTileNames(tiles: ReadonlyList<IBrainTileDef>): string[] {
+  const idsByName = new Map<string, string[]>();
+  for (let i = 0; i < tiles.size(); i++) {
+    const tile = tiles.get(i);
+    const name = `${tile.kind} ${JSON.stringify(tileName(tile))}`;
+    const ids = idsByName.get(name) ?? [];
+    ids.push(tile.tileId);
+    idsByName.set(name, ids);
+  }
+  const ambiguous: string[] = [];
+  for (const [name, ids] of idsByName) {
+    if (ids.length > 1) ambiguous.push(`${name}: ${ids.join(", ")}`);
+  }
+  return ambiguous;
+}
+
+/**
+ * The position in readable form: the side's name, its tiles by short name
+ * (`(empty)` for a side with no tiles), then `append` or the replaced index.
+ */
+function describeSlot(pos: Position): string {
+  const tiles = pos.rule.side(pos.side).tiles();
+  let names = "";
+  for (let i = 0; i < tiles.size(); i++) names += ` [${tileName(tiles.get(i))}]`;
+  const slot = pos.replaceIndex === undefined ? "append" : `replace index ${pos.replaceIndex}`;
+  return `${sideName(pos.side)}:${names === "" ? " (empty)" : names}, ${slot}`;
 }
 
 function offeredTileIds(ctx: InsertionContext): UniqueSet<string> {
@@ -1556,9 +1489,15 @@ function offeredTileIds(ctx: InsertionContext): UniqueSet<string> {
   return offered;
 }
 
-function auditPosition(pos: Position, discrepancies: Discrepancy[]): void {
+/**
+ * Audits every catalog tile at the position and appends a finding for each
+ * disagreement between the offer set and compiler acceptance that no
+ * normalization rule covers. An error-recovery position yields no finding.
+ * The offer set is the picker's unless `offeredOverride` supplies one.
+ */
+function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverride?: UniqueSet<string>): void {
   const ctx = deriveContext(pos);
-  const offered = offeredTileIds(ctx);
+  const offered = offeredOverride ?? offeredTileIds(ctx);
   const allTiles = services.edit.tiles.getAll();
 
   // Error-recovery positions offer everything by contract; the compiler
@@ -1567,8 +1506,15 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[]): void {
   const expr = ctx.expr;
   if (expr !== undefined && expr.kind === "errorExpr") return;
 
-  const report = (tileId: string, direction: "under-offer" | "over-offer", detail: string) => {
-    discrepancies.push({ position: pos.key, tileId, direction, detail });
+  const report = (tile: IBrainTileDef, direction: "under-offer" | "over-offer", detail: string) => {
+    discrepancies.push({
+      position: pos.key,
+      direction,
+      tileKind: tile.kind,
+      tileName: tileName(tile),
+      where: describeSlot(pos),
+      detail,
+    });
   };
 
   for (let ti = 0; ti < allTiles.size(); ti++) {
@@ -1579,13 +1525,13 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[]): void {
       // Gate self-consistency: an offered tile must satisfy the picker's own
       // gate contract regardless of compiler acceptance.
       if (hiddenFiltered(tile)) {
-        report(tile.tileId, "over-offer", "hidden or deprecated tile offered");
+        report(tile, "over-offer", "hidden or deprecated tile offered");
         continue;
       }
       if (factoryInstantiatesOnInsert(tile)) continue;
       if (tile.kind === "accessor") {
         if (!accessorInsertionAccepted(tile, pos)) {
-          report(tile.tileId, "over-offer", "offered accessor is rejected by the compiler when inserted");
+          report(tile, "over-offer", "offered accessor is rejected by the compiler when inserted");
         }
         continue;
       }
@@ -1595,7 +1541,7 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[]): void {
         if (isRootActionHeadReplacement(pos) || isParenReplacement(pos)) {
           if (prefixAcceptance(pos, tile).status !== "rejected") continue;
         }
-        report(tile.tileId, "over-offer", "offered tile is rejected by the compiler when inserted");
+        report(tile, "over-offer", "offered tile is rejected by the compiler when inserted");
       }
     } else {
       if (hiddenFiltered(tile)) continue;
@@ -1603,7 +1549,7 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[]): void {
       if (nilLiteralNeverOffered(tile)) continue;
       if (tile.kind === "accessor") {
         if (accessorInsertionAccepted(tile, pos)) {
-          report(tile.tileId, "under-offer", "compiler accepts the accessor insertion but it is not offered");
+          report(tile, "under-offer", "compiler accepts the accessor insertion but it is not offered");
         }
         continue;
       }
@@ -1611,7 +1557,7 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[]): void {
       if (acceptance.status === "rejected") continue;
       if (operatorNeedsConversion(tile, acceptance)) continue;
       if (actuatorRescuedByReparse(tile, pos, acceptance)) continue;
-      report(tile.tileId, "under-offer", `compiler accepts insertion (${acceptance.status}) but tile is not offered`);
+      report(tile, "under-offer", `compiler accepts insertion (${acceptance.status}) but tile is not offered`);
     }
   }
 }
@@ -1619,25 +1565,142 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[]): void {
 // ---- Allowlist ----
 
 /**
- * Known discrepancies, shrink-only. Every entry is a live finding grouped
- * under a one-line classification: the audit fails both on an unlisted
- * discrepancy and on a listed one that no longer reproduces (fixes must
- * delete their entries). Entry format: "position|tileId|direction".
+ * One allowlisted class of findings: the tiles of one kind that reproduce at
+ * one position in one direction. `classKey` is "position|direction|tileKind";
+ * `tiles` holds the short name of each reproducing tile, in any order.
  */
-interface FindingClass {
+type AllowlistEntry = readonly [classKey: string, tiles: readonly string[]];
+
+interface AllowlistGroup {
   /** One-line classification of the finding group. */
   why: string;
-  entries: readonly string[];
+  entries: readonly AllowlistEntry[];
 }
 
-const KNOWN_DISCREPANCIES: readonly FindingClass[] = [];
+/**
+ * Known discrepancies, shrink-only. The audit fails on a finding whose class
+ * no entry lists, on an entry whose class no longer reproduces (a fix deletes
+ * the entry), on an entry whose class reproduces for other tiles than it
+ * lists (the audit prints the replacement entry), and on a class listed by
+ * more than one entry.
+ */
+const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [];
 
-function allowedEntryKeys(): Map<string, string> {
-  const keys = new Map<string, string>();
-  for (const cls of KNOWN_DISCREPANCIES) {
-    for (const entry of cls.entries) keys.set(entry, cls.why);
+/** The reproducing findings of one class. */
+interface FindingClass {
+  /** "position|direction|tileKind". */
+  key: string;
+  findings: Discrepancy[];
+}
+
+interface AllowlistComparison {
+  /** Reproducing classes no entry lists. */
+  unlisted: FindingClass[];
+  /**
+   * Listed classes reproducing for other tiles than their entry lists: `left`
+   * names the listed tiles that do not reproduce, `joined` the reproducing
+   * tiles the entry does not list.
+   */
+  changed: { cls: FindingClass; left: string[]; joined: string[] }[];
+  /** Listed class keys with no reproducing finding. */
+  stale: string[];
+  /** Class keys listed by more than one entry. */
+  duplicated: string[];
+}
+
+/** Groups the findings into classes and compares the classes with the entries of `known`. */
+function compareWithAllowlist(findings: readonly Discrepancy[], known: readonly AllowlistGroup[]): AllowlistComparison {
+  const classes = new Map<string, FindingClass>();
+  for (const finding of findings) {
+    const key = `${finding.position}|${finding.direction}|${finding.tileKind}`;
+    let cls = classes.get(key);
+    if (cls === undefined) {
+      cls = { key, findings: [] };
+      classes.set(key, cls);
+    }
+    cls.findings.push(finding);
   }
-  return keys;
+
+  const comparison: AllowlistComparison = { unlisted: [], changed: [], stale: [], duplicated: [] };
+  const listed = new Map<string, readonly string[]>();
+  for (const group of known) {
+    for (const [key, tiles] of group.entries) {
+      if (listed.has(key)) comparison.duplicated.push(key);
+      listed.set(key, tiles);
+    }
+  }
+  for (const cls of classes.values()) {
+    const tiles = listed.get(cls.key);
+    if (tiles === undefined) {
+      comparison.unlisted.push(cls);
+      continue;
+    }
+    const reproducing = cls.findings.map((finding) => finding.tileName);
+    const left = tiles.filter((name) => !reproducing.includes(name));
+    const joined = reproducing.filter((name) => !tiles.includes(name));
+    if (left.length > 0 || joined.length > 0) comparison.changed.push({ cls, left, joined });
+  }
+  for (const key of listed.keys()) {
+    if (!classes.has(key)) comparison.stale.push(key);
+  }
+  return comparison;
+}
+
+/**
+ * One class as text that pastes into an allowlist group's `entries`: comment
+ * lines naming the side, the slot, and each finding detail, then the entry
+ * line listing every tile of the class. A class with several details names
+ * the tiles under each.
+ */
+function renderClass(cls: FindingClass): string {
+  const namesByDetail = new Map<string, string[]>();
+  for (const finding of cls.findings) {
+    const names = namesByDetail.get(finding.detail) ?? [];
+    names.push(`[${finding.tileName}]`);
+    namesByDetail.set(finding.detail, names);
+  }
+  const lines = [`// ${cls.findings[0].where}`];
+  for (const [detail, names] of namesByDetail) {
+    lines.push(namesByDetail.size > 1 ? `//   ${detail}: ${names.join(" ")}` : `//   ${detail}`);
+  }
+  const tiles = cls.findings.map((finding) => JSON.stringify(finding.tileName));
+  lines.push(`[${JSON.stringify(cls.key)}, [${tiles.join(", ")}]],`);
+  return lines.join("\n");
+}
+
+/** The audit's failure text for a comparison, or undefined when the allowlist matches the findings. */
+function renderAllowlistFailure(comparison: AllowlistComparison): string | undefined {
+  const sections: string[] = [];
+  if (comparison.unlisted.length > 0) {
+    let findingCount = 0;
+    for (const cls of comparison.unlisted) findingCount += cls.findings.length;
+    sections.push(
+      `Unlisted picker/compiler discrepancies (findings: ${findingCount}, classes: ${comparison.unlisted.length}), ` +
+        `each class printed as its KNOWN_DISCREPANCIES entry:\n${comparison.unlisted.map(renderClass).join("\n")}`
+    );
+  }
+  if (comparison.changed.length > 0) {
+    const bracketed = (names: string[]) => names.map((name) => `[${name}]`).join(" ");
+    const classes = comparison.changed.map(({ cls, left, joined }) => {
+      const lines: string[] = [];
+      if (left.length > 0) lines.push(`// listed, no longer reproducing: ${bracketed(left)}`);
+      if (joined.length > 0) lines.push(`// reproducing, not listed: ${bracketed(joined)}`);
+      lines.push(renderClass(cls));
+      return lines.join("\n");
+    });
+    sections.push(
+      "Allowlisted classes reproduce for other tiles than listed. A tile no longer reproducing was fixed or left " +
+        "the catalog; a tile not listed joined the catalog or is a regression. Each class is printed as its " +
+        `replacement entry:\n${classes.join("\n")}`
+    );
+  }
+  if (comparison.stale.length > 0) {
+    sections.push(`Allowlisted classes no longer reproduce (remove their entries):\n${comparison.stale.join("\n")}`);
+  }
+  if (comparison.duplicated.length > 0) {
+    sections.push(`Classes listed by more than one entry (keep one):\n${comparison.duplicated.join("\n")}`);
+  }
+  return sections.length > 0 ? sections.join("\n\n") : undefined;
 }
 
 // ---- The audit ----
@@ -1649,6 +1712,18 @@ describe("suggestion-compiler consistency", () => {
   });
 
   test("picker offer set agrees with compiler acceptance across the corpus", () => {
+    const unbound = unboundActionTileIds();
+    assert.ok(
+      unbound.length === 0,
+      `action tiles with no runtime binding, so every side holding one fails to link: ${unbound.join(", ")}`
+    );
+
+    const ambiguous = ambiguousTileNames(services.edit.tiles.getAll());
+    assert.ok(
+      ambiguous.length === 0,
+      `tiles of one kind sharing a short name, which an allowlist entry cannot tell apart: ${ambiguous.join("; ")}`
+    );
+
     const discrepancies: Discrepancy[] = [];
     let positionCount = 0;
     const entries = corpus();
@@ -1666,26 +1741,77 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(loneWordCorpus().length >= 30, "the lone parameter word corpus shrank");
     assert.ok(services.edit.tiles.getAll().size() >= 40, "tile catalog shrank");
 
-    const found = new Map<string, Discrepancy>();
-    for (const d of discrepancies) {
-      found.set(`${d.position}|${d.tileId}|${d.direction}`, d);
-    }
+    const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
+    if (failure !== undefined) assert.fail(failure);
+  });
 
-    const allowed = allowedEntryKeys();
-    const unexpected: string[] = [];
-    for (const [key, d] of found) {
-      if (!allowed.has(key)) unexpected.push(`"${key}",  // ${d.detail}`);
-    }
-    const stale: string[] = [];
-    for (const key of allowed.keys()) {
-      if (!found.has(key)) stale.push(key);
-    }
+  test("a tile is named by its label, or by the last segment of its id", () => {
+    const t = probeTiles;
+    assert.equal(tileName(t.driveActuator), "drive");
+    assert.equal(tileName(t.numLit), "7");
+    assert.equal(tileName(t.numVar), "probe.numVar");
+  });
 
-    assert.deepEqual(unexpected, [], `Unlisted picker/compiler discrepancies found:\n${unexpected.join("\n")}`);
+  test("two tiles of one kind sharing a short name are reported with their ids", () => {
+    const t = probeTiles;
+    const textSeven = new BrainTileLiteralDef(CoreTypeIds.String, "7", {}, services);
+    assert.deepEqual(ambiguousTileNames(List.from<IBrainTileDef>([t.numLit, t.strLit, t.numVar])), []);
+    assert.deepEqual(ambiguousTileNames(List.from<IBrainTileDef>([t.numLit, t.strLit, textSeven])), [
+      `literal "7": ${t.numLit.tileId}, ${textSeven.tileId}`,
+    ]);
+  });
+
+  test("a position is described by its side's tiles and its slot", () => {
+    const t = probeTiles;
+    const positions = enumeratePositions(sideEntry("described", RuleSide.Do, [t.driveActuator, t.numLit]));
+    const described = new Map(positions.map((pos) => [pos.key, describeSlot(pos)]));
+    const side = `[${tileName(t.driveActuator)}] [${tileName(t.numLit)}]`;
+    assert.equal(described.get("described/0-0/do/append"), `do: ${side}, append`);
+    assert.equal(described.get("described/0-0/do/replace@1"), `do: ${side}, replace index 1`);
+    assert.equal(described.get("described/0-0/when/append"), "when: (empty), append");
+  });
+
+  test("a tile missing from or added to the offer set is reported with its class, side, and name", () => {
+    const t = probeTiles;
+    const positions = enumeratePositions(sideEntry("seeded", RuleSide.Do, [t.driveActuator]));
+    const pos = positions.find((p) => p.key === "seeded/0-0/do/append");
+    assert.ok(pos !== undefined, "the seeded side has an append position on DO");
+
+    const agreed: Discrepancy[] = [];
+    auditPosition(pos, agreed);
+    assert.deepEqual(agreed, [], "the picker's own offer set agrees with the compiler at the seeded position");
+
+    const offered = offeredTileIds(deriveContext(pos));
+    assert.ok(offered.delete(t.numLit.tileId), "the picker offers the Number literal in the open Number slot");
+    assert.ok(!offered.has(t.softMod.tileId), "the picker does not offer a modifier the call does not declare");
+    offered.add(t.softMod.tileId);
+
+    const findings: Discrepancy[] = [];
+    auditPosition(pos, findings, offered);
     assert.deepEqual(
-      stale,
-      [],
-      `Allowlisted discrepancies no longer reproduce (remove their entries):\n${stale.join("\n")}`
+      findings.map(({ position, direction, tileKind, tileName, where }) => ({
+        position,
+        direction,
+        tileKind,
+        tileName,
+        where,
+      })),
+      [
+        {
+          position: pos.key,
+          direction: "under-offer",
+          tileKind: "literal",
+          tileName: tileName(t.numLit),
+          where: describeSlot(pos),
+        },
+        {
+          position: pos.key,
+          direction: "over-offer",
+          tileKind: "modifier",
+          tileName: tileName(t.softMod),
+          where: describeSlot(pos),
+        },
+      ]
     );
   });
 
@@ -1710,6 +1836,159 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(ruleCount >= 20, `rule enumeration shrank to ${ruleCount}`);
     assert.ok(firstAtLevelCount > 0, "the corpus must hold rules that are first at their level");
     assert.ok(laterAtLevelCount > 0, "the corpus must hold rules with a preceding sibling");
+  });
+});
+
+describe("allowlist comparison", () => {
+  const finding = (
+    position: string,
+    direction: Discrepancy["direction"],
+    tileKind: BrainTileKind,
+    tileName: string
+  ): Discrepancy => ({ position, direction, tileKind, tileName, where: `side of ${position}`, detail: "synthetic" });
+  const listing = (...entries: AllowlistEntry[]): AllowlistGroup[] => [{ why: "synthetic", entries }];
+  const literalsAtP = [
+    finding("p/append", "over-offer", "literal", "one"),
+    finding("p/append", "over-offer", "literal", "two"),
+    finding("p/append", "over-offer", "literal", "three"),
+  ];
+  const literalClass = "p/append|over-offer|literal";
+  const clean: AllowlistComparison = { unlisted: [], changed: [], stale: [], duplicated: [] };
+
+  test("a finding whose class no entry lists is reported", () => {
+    const comparison = compareWithAllowlist(literalsAtP, []);
+    assert.deepEqual(
+      comparison.unlisted.map((cls) => [cls.key, cls.findings]),
+      [[literalClass, literalsAtP]]
+    );
+    assert.notEqual(renderAllowlistFailure(comparison), undefined);
+  });
+
+  test("a listed class covers the tiles it lists, in any order", () => {
+    const comparison = compareWithAllowlist(literalsAtP, listing([literalClass, ["three", "one", "two"]]));
+    assert.deepEqual(comparison, clean);
+    assert.equal(renderAllowlistFailure(comparison), undefined);
+  });
+
+  test("a listed class covers no other direction, kind, or position", () => {
+    const others = [
+      finding("p/append", "under-offer", "literal", "one"),
+      finding("p/append", "over-offer", "variable", "one"),
+      finding("q/append", "over-offer", "literal", "one"),
+    ];
+    const comparison = compareWithAllowlist(
+      [...literalsAtP, ...others],
+      listing([literalClass, ["one", "two", "three"]])
+    );
+    assert.deepEqual(
+      comparison.unlisted.map((cls) => cls.key),
+      ["p/append|under-offer|literal", "p/append|over-offer|variable", "q/append|over-offer|literal"]
+    );
+    assert.deepEqual(comparison.stale, []);
+    assert.deepEqual(comparison.changed, []);
+  });
+
+  test("a listed class with no reproducing finding is stale", () => {
+    const comparison = compareWithAllowlist(
+      [finding("p/append", "under-offer", "literal", "one")],
+      listing([literalClass, ["one", "two", "three"]], ["p/append|under-offer|literal", ["one"]])
+    );
+    assert.deepEqual(comparison, { ...clean, stale: [literalClass] });
+    assert.notEqual(renderAllowlistFailure(comparison), undefined);
+  });
+
+  test("a listed tile that no longer reproduces is reported as having left its class", () => {
+    const remaining = literalsAtP.slice(0, 2);
+    const comparison = compareWithAllowlist(remaining, listing([literalClass, ["one", "two", "three"]]));
+    assert.deepEqual(comparison, {
+      ...clean,
+      changed: [{ cls: { key: literalClass, findings: remaining }, left: ["three"], joined: [] }],
+    });
+    assert.notEqual(renderAllowlistFailure(comparison), undefined);
+  });
+
+  test("a reproducing tile its class does not list is reported as having joined it", () => {
+    const comparison = compareWithAllowlist(literalsAtP, listing([literalClass, ["one", "two"]]));
+    assert.deepEqual(comparison, {
+      ...clean,
+      changed: [{ cls: { key: literalClass, findings: literalsAtP }, left: [], joined: ["three"] }],
+    });
+    assert.notEqual(renderAllowlistFailure(comparison), undefined);
+  });
+
+  test("a class reproducing for as many tiles as listed, one of them different, is reported", () => {
+    const comparison = compareWithAllowlist(literalsAtP, listing([literalClass, ["one", "two", "four"]]));
+    assert.deepEqual(comparison, {
+      ...clean,
+      changed: [{ cls: { key: literalClass, findings: literalsAtP }, left: ["four"], joined: ["three"] }],
+    });
+    assert.notEqual(renderAllowlistFailure(comparison), undefined);
+  });
+
+  test("a class listed by two entries is reported", () => {
+    const known: AllowlistGroup[] = [
+      { why: "first", entries: [[literalClass, ["one", "two", "three"]]] },
+      { why: "second", entries: [[literalClass, ["one", "two", "three"]]] },
+    ];
+    const comparison = compareWithAllowlist(literalsAtP, known);
+    assert.deepEqual(comparison, { ...clean, duplicated: [literalClass] });
+    assert.notEqual(renderAllowlistFailure(comparison), undefined);
+  });
+
+  test("the text printed for unlisted and changed classes pastes into the allowlist and names each side and tile", () => {
+    const findings = [...literalsAtP, finding("q/replace@1", "under-offer", "sensor", "four")];
+    const failure = renderAllowlistFailure(
+      compareWithAllowlist(findings, listing([literalClass, ["one", "two", "gone"]]))
+    );
+    assert.ok(failure !== undefined, "an unlisted class and a changed class fail the audit");
+
+    for (const { where, tileName } of findings) {
+      assert.ok(failure.includes(`// ${where}`), `the text names the side of ${tileName}`);
+    }
+    const commentLines = failure.split("\n").filter((line) => line.startsWith("//"));
+    assert.ok(
+      commentLines.some((line) => line.includes("[gone]") && !line.includes("[three]")),
+      "one comment line names the tile that left the class"
+    );
+    assert.ok(
+      commentLines.some((line) => line.includes("[three]") && !line.includes("[gone]")),
+      "another comment line names the tile that joined the class"
+    );
+
+    // Under the unlisted and changed headings every line is a comment or an
+    // entry, so a section body pastes into an `entries` array as it stands.
+    const printed: AllowlistEntry[] = [];
+    for (const section of failure.split("\n\n")) {
+      for (const line of section.split("\n").slice(1)) {
+        if (line.startsWith("//")) continue;
+        assert.ok(line.startsWith("[") && line.endsWith("],"), `"${line}" is an entry line`);
+        printed.push(JSON.parse(line.slice(0, -1)));
+      }
+    }
+    assert.deepEqual(printed, [
+      ["q/replace@1|under-offer|sensor", ["four"]],
+      [literalClass, ["one", "two", "three"]],
+    ]);
+    assert.equal(renderAllowlistFailure(compareWithAllowlist(findings, listing(...printed))), undefined);
+  });
+
+  test("a class with several finding details names the tiles under each detail", () => {
+    const mixed = [
+      { ...literalsAtP[0], detail: "first detail" },
+      { ...literalsAtP[1], detail: "second detail" },
+      { ...literalsAtP[2], detail: "second detail" },
+    ];
+    const failure = renderAllowlistFailure(compareWithAllowlist(mixed, []));
+    assert.ok(failure !== undefined, "an unlisted class fails the audit");
+    const lines = failure.split("\n");
+    assert.ok(
+      lines.some((line) => line.startsWith("//") && line.includes("first detail") && line.endsWith("[one]")),
+      "the first detail's line names its one tile"
+    );
+    assert.ok(
+      lines.some((line) => line.startsWith("//") && line.includes("second detail") && line.endsWith("[two] [three]")),
+      "the second detail's line names its two tiles"
+    );
   });
 });
 
