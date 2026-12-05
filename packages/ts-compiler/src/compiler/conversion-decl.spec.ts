@@ -28,13 +28,26 @@ import {
   type TileSuggestionResult,
 } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
-import { BrainTileLiteralDef, BrainTileOperatorDef, BrainTileVariableDef, TileCatalog } from "@wendoo/core/brain/tiles";
 import {
+  BrainTileAccessorDef,
+  BrainTileLiteralDef,
+  BrainTileOperatorDef,
+  BrainTileVariableDef,
+  TileCatalog,
+} from "@wendoo/core/brain/tiles";
+import {
+  CoreOpId,
   CoreTypeIds,
   extractNumberValue,
   type IBrain,
   isBytecodeConversion,
+  mkBufferValueFromHex,
+  mkClosedStructValue,
+  mkNumberValue,
   mkParameterTileId,
+  mkTypeId,
+  NativeType,
+  NIL_VALUE,
   type Value,
 } from "@wendoo/core/runtime";
 import ts from "typescript";
@@ -74,6 +87,22 @@ export default Conversion({
   cost: 2,
   convert(value: number): Buffer {
     return Buffer.from([7, value, value + 1]);
+  },
+});
+`;
+
+const BUF_TO_NUM_ID = "convbufnum000001";
+
+/** Declaration of a buffer -> number conversion: the buffer's length plus 100. */
+const BUFFER_LENGTH_CONVERSION_SOURCE = `import { BufferType, Conversion, NumberType } from "wendoo";
+
+export default Conversion({
+  id: ${JSON.stringify(BUF_TO_NUM_ID)},
+  from: BufferType,
+  to: NumberType,
+  cost: 2,
+  convert(value: Buffer): number {
+    return value.length() + 100;
   },
 });
 `;
@@ -465,6 +494,97 @@ export default Conversion({
     const keys = linkedActionKeys(brain);
     assert.ok(!keys.includes(conversion.key), "the conversion artifact is absent from this brain's program");
     assert.ok(keys.includes(seven.key), "the sensor artifact is linked");
+  });
+});
+
+describe("Conversion declarations: a value that is nothing is not converted", () => {
+  /**
+   * Runs one think of `DO [sum = packet + 1]`, `DO [size = packet]`, and
+   * `DO [box.size = packet]`, the Buffer variable `packet` holding the given
+   * value, or nothing when it is undefined, so the buffer -> number conversion
+   * converts an operator operand, a variable's value, and a field's value.
+   * `box` is a struct variable whose starting `size` is 0. Returns how many
+   * times the conversion was dispatched and what `sum`, `size`, and
+   * `box.size` hold.
+   */
+  function runPacketRules(packet: Value | undefined): {
+    dispatches: number;
+    sum?: Value;
+    size?: Value;
+    boxSize?: Value;
+  } {
+    const environment = createWendooEnvironment({ modules: [coreModule()] });
+    const services = environment.brainServices;
+    const [conversion] = compileAndRegister(services, { "conv.ts": BUFFER_LENGTH_CONVERSION_SOURCE }, ["conv.ts"]);
+    const boxTypeId = mkTypeId(NativeType.Struct, "ConvPacketBox");
+    services.runtime.types.addStructType("ConvPacketBox", {
+      atomId: 1024,
+      fields: List.from([{ name: "size", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+      zero: mkClosedStructValue(boxTypeId, List.from<Value>([mkNumberValue(0)])),
+    });
+    const boxVar = new BrainTileVariableDef(mkVariableTileId("conv-box"), "box", boxTypeId, "conv-box");
+    const boxSize = new BrainTileAccessorDef(boxTypeId, "size", CoreTypeIds.Number, { metadata: { label: "size" } });
+    const packetVar = new BrainTileVariableDef(
+      mkVariableTileId("conv-packet"),
+      "packet",
+      CoreTypeIds.Buffer,
+      "conv-packet"
+    );
+    const assign = () => new BrainTileOperatorDef(CoreOpId.Assign, {}, services);
+    const add = new BrainTileOperatorDef(CoreOpId.Add, {}, services);
+    const { brainDef, page, rule } = newBrain(services);
+    const sizeRule = page.appendNewRule();
+    const boxRule = page.appendNewRule();
+    for (const tile of [mkVar(services, "sum"), assign(), packetVar, add, mkNumberLiteral(services, 1)]) {
+      __test__appendTile(rule.do(), tile as never);
+    }
+    for (const tile of [mkVar(services, "size"), assign(), packetVar]) {
+      __test__appendTile(sizeRule.do(), tile as never);
+    }
+    for (const tile of [boxVar, boxSize, assign(), packetVar]) {
+      __test__appendTile(boxRule.do(), tile as never);
+    }
+
+    let dispatches = 0;
+    const brain = environment.createBrain(brainDef, {
+      vmEvents: {
+        onHostActionDispatch: ({ descriptor }) => {
+          if (descriptor.key === conversion.key) dispatches++;
+        },
+      },
+    });
+    brain.startup();
+    if (packet !== undefined) {
+      brain.setVariable("packet", packet);
+    }
+    brain.think(16);
+    const box = brain.getVariable("box");
+    assert.ok(box?.t === NativeType.Struct && box.v !== undefined, "box holds a plain struct");
+    return {
+      dispatches,
+      sum: brain.getVariable("sum"),
+      size: brain.getVariable("size"),
+      boxSize: box.v.get(0),
+    };
+  }
+
+  test("a buffer that is nothing is not dispatched, as an operand, a variable's value, or a field's value, and nothing stands", () => {
+    assert.deepEqual(runPacketRules(undefined), { dispatches: 0, sum: NIL_VALUE, size: NIL_VALUE, boxSize: NIL_VALUE });
+  });
+
+  test("a present buffer is dispatched once at each site, an empty one included", () => {
+    assert.deepEqual(runPacketRules(mkBufferValueFromHex("")), {
+      dispatches: 3,
+      sum: mkNumberValue(101),
+      size: mkNumberValue(100),
+      boxSize: mkNumberValue(100),
+    });
+    assert.deepEqual(runPacketRules(mkBufferValueFromHex("010203")), {
+      dispatches: 3,
+      sum: mkNumberValue(104),
+      size: mkNumberValue(103),
+      boxSize: mkNumberValue(103),
+    });
   });
 });
 

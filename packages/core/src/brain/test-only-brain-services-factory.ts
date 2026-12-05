@@ -1,3 +1,5 @@
+import type { ReadonlyList } from "../platform/list";
+import { type Instr, Op } from "../runtime/bytecode";
 import type { ProfileNumerics } from "../runtime/profile-numerics";
 import type { IRngServices } from "../runtime/services";
 import { installCoreBrainComponents } from ".";
@@ -33,4 +35,27 @@ export function __test__appendTile(tileSet: IBrainTileSet, tileDef: IBrainTileDe
     tileSet.rule()?.page()?.brain()?.catalog().registerTileDef(tileDef);
   }
   tileSet.appendTile(tileDef);
+}
+
+/**
+ * TEST-ONLY. The `[op, a, b]` triple of each instruction of `code` from its
+ * first `DO_START` through the `DO_END` after it: the shape of a rule
+ * function's DO section, without call-site ids. Empty when `code` holds no
+ * `DO_START`.
+ */
+export function __test__doSectionShape(code: ReadonlyList<Instr>): [number, number | undefined, number | undefined][] {
+  const shape: [number, number | undefined, number | undefined][] = [];
+  let inSection = false;
+  for (let i = 0; i < code.size(); i++) {
+    const ins = code.get(i);
+    inSection = inSection || ins.op === Op.DO_START;
+    if (!inSection) {
+      continue;
+    }
+    shape.push([ins.op, ins.a, ins.b]);
+    if (ins.op === Op.DO_END) {
+      break;
+    }
+  }
+  return shape;
 }

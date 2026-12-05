@@ -23,7 +23,7 @@
     },
     {
       "id": "action-placed-nil-gate",
-      "description": "A value placed in an action's anonymous slot that evaluates to nothing -- nil, void, unknown, or a struct its type's existence hook reports gone -- gates the call: no later argument evaluates, the action is not dispatched (an asynchronous one takes no handle), and the call reads nil, so a WHEN it is read in does not fire. 0, false, the empty string, and not-a-number are values and dispatch; an empty slot and a literal gate nothing."
+      "description": "A value placed in an action's anonymous slot that evaluates to nothing -- nil, void, unknown, or a struct its type's existence hook reports gone -- gates the call: no later argument evaluates, the action is not dispatched (an asynchronous one takes no handle), and the call reads nil, so a WHEN it is read in does not fire. 0, false, the empty string, and not-a-number are values and dispatch; an empty slot, the nil literal, and a literal of a non-nullable number, boolean, string, or enum type gate nothing."
     },
     {
       "id": "async-handle-cancel",
@@ -140,6 +140,10 @@
     {
       "id": "implicit-conversion",
       "description": "An implicit conversion fires at an assignment target, a struct field target, or a typed argument slot."
+    },
+    {
+      "id": "implicit-conversion-absent-value",
+      "description": "An implicit conversion of an operator operand or of a value assigned to a variable that is nothing at run time is not called: nil stands in its place, so the operator sees an operand that is nothing and the variable holds nothing."
     },
     {
       "id": "list-operations",

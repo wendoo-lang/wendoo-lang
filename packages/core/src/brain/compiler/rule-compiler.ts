@@ -222,12 +222,71 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.pushNil();
     this.pushNil();
     acceptExprVisitor(expr.left, this);
-    this.emitConversionIfNeeded(expr.left.nodeId);
+    this.emitGuardedConversion(expr.left);
     this.emitter.stackSetRel(1);
     acceptExprVisitor(expr.right, this);
-    this.emitConversionIfNeeded(expr.right.nodeId);
+    this.emitGuardedConversion(expr.right);
     this.emitter.stackSetRel(0);
     this.emitBinaryOp(typeInfo);
+  }
+
+  /**
+   * Emits the conversion inference annotated on `value`, just evaluated onto
+   * the stack, behind {@link emitNothingTest}: a value that is nothing skips
+   * the conversion and NIL replaces it. A fixed literal (see
+   * {@link fixedLiteralType}) other than nil converts untested; the nil
+   * literal converts nothing and stands as NIL. Emits nothing when `value`
+   * carries no conversion.
+   *
+   * Stack effect: `[value] -> [converted value or NIL]`.
+   */
+  private emitGuardedConversion(value: Expr): void {
+    if (this.context.typeEnv.get(value.nodeId)?.conversion === undefined) {
+      return;
+    }
+    const literalType = this.fixedLiteralType(value);
+    if (literalType !== undefined) {
+      if (literalType !== NativeType.Nil) {
+        this.emitConversionIfNeeded(value.nodeId);
+      }
+      return;
+    }
+    const nothingLabel = this.emitter.label();
+    const endLabel = this.emitter.label();
+    this.emitNothingTest(value, nothingLabel);
+    this.emitConversionIfNeeded(value.nodeId);
+    this.emitter.jmp(endLabel);
+    this.emitter.mark(nothingLabel);
+    this.emitter.pop();
+    this.pushNil();
+    this.emitter.mark(endLabel);
+  }
+
+  /**
+   * The native type of `value`'s value type when `value` is a fixed literal:
+   * the nil literal, or a literal tile of a non-nullable number, boolean,
+   * string, or enum type. Undefined for every other expression, a literal tile
+   * of any other type included.
+   */
+  private fixedLiteralType(value: Expr): NativeType | undefined {
+    if (value.kind !== "literal") {
+      return undefined;
+    }
+    const def = this.context.typeRegistry.get(value.tileDef.valueType);
+    if (def === undefined || def.nullable) {
+      return undefined;
+    }
+    const coreType = def.coreType;
+    switch (coreType) {
+      case NativeType.Nil:
+      case NativeType.Number:
+      case NativeType.Boolean:
+      case NativeType.String:
+      case NativeType.Enum:
+        return coreType;
+      default:
+        return undefined;
+    }
   }
 
   /**
@@ -347,7 +406,7 @@ export class ExprCompiler implements ExprVisitor<void> {
     // filler, lower the operand, STACK_SET_REL 0 to overwrite the filler.
     this.pushNil();
     acceptExprVisitor(expr.operand, this);
-    this.emitConversionIfNeeded(expr.operand.nodeId);
+    this.emitGuardedConversion(expr.operand);
     this.emitter.stackSetRel(0);
     this.emitUnaryOp(typeInfo);
   }
@@ -581,7 +640,7 @@ export class ExprCompiler implements ExprVisitor<void> {
         acceptExprVisitor(expr.target.object, this);
         this.pushStringConstant(expr.target.accessor.fieldName);
         acceptExprVisitor(expr.value, this);
-        this.emitConversionIfNeeded(expr.value.nodeId);
+        this.emitGuardedConversion(expr.value);
         this.emitter.setField();
       }
     } else {
@@ -599,7 +658,7 @@ export class ExprCompiler implements ExprVisitor<void> {
       // Emit value expression (pushes result onto stack), converting it into
       // the variable's type if inference annotated a conversion
       acceptExprVisitor(expr.value, this);
-      this.emitConversionIfNeeded(expr.value.nodeId);
+      this.emitGuardedConversion(expr.value);
 
       // Duplicate the value so assignment returns it
       this.emitter.dup();
@@ -626,10 +685,10 @@ export class ExprCompiler implements ExprVisitor<void> {
    *    hook reports it gone) reads no further link: NIL stands for every
    *    intermediate still unread.
    * 2. Store: the value evaluates unconditionally and converts into the
-   *    field's type if inference annotated a conversion. When the last
-   *    intermediate -- the terminal object -- is truthy, every intermediate
-   *    is, and the value is deep-copied (preserving the brain's struct
-   *    value-semantics) and stored into it by numeric id.
+   *    field's type by {@link emitGuardedConversion} if inference annotated a
+   *    conversion. When the last intermediate -- the terminal object -- is
+   *    truthy, every intermediate is, and the value is deep-copied (preserving
+   *    the brain's struct value-semantics) and stored into it by numeric id.
    * 3. Write-back: each intermediate is stored back into the field of its
    *    parent it was read from, innermost first, by `STRUCT_SET_FIELD` with no
    *    copy. Every write-back runs whatever its link is: a routed link's field
@@ -693,7 +752,7 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.emitter.dup();
     this.emitter.dup();
     acceptExprVisitor(value, this);
-    this.emitConversionIfNeeded(value.nodeId);
+    this.emitGuardedConversion(value);
     // [..., object, object, object, value] -> [..., object, value, object]
     this.emitter.stackSetRel(1);
     this.emitter.jmpIfFalse(skipLabel);
@@ -749,11 +808,12 @@ export class ExprCompiler implements ExprVisitor<void> {
 
   /**
    * Lowers an action call: its positional arg buffer, then its dispatch. Each
-   * anonymous argument placed as an expression other than a literal gates the
-   * call: when {@link emitNothingTest} finds it nothing, no later argument
-   * evaluates, the action is not dispatched, and NIL stands as the call's
-   * result. A literal, the nil literal included, and an argument slot the
-   * author left empty gate nothing; an empty slot arrives as NIL.
+   * anonymous argument placed as an expression other than a fixed literal (see
+   * {@link fixedLiteralType}) gates the call: when {@link emitNothingTest}
+   * finds it nothing, no later argument evaluates, the action is not
+   * dispatched, and NIL stands as the call's result. A fixed literal, the nil
+   * literal included, and an argument slot the author left empty gate nothing;
+   * an empty slot arrives as NIL.
    *
    * Stack effect: `[] -> [result]`.
    */
@@ -1043,8 +1103,9 @@ export class ExprCompiler implements ExprVisitor<void> {
    * single value.
    *
    * When `gate` is given, every value placed as an expression other than a
-   * literal -- each element of a repeated slot included -- is tested before
-   * its conversion, jumping to the gate's tail when it evaluated to nothing.
+   * fixed literal (see {@link fixedLiteralType}) -- each element of a
+   * repeated slot included -- is tested before its conversion, jumping to the
+   * gate's tail when it evaluated to nothing.
    */
   private emitSlotExprs(
     slotExprs: ReadonlyList<SlotExpr>,
@@ -1069,7 +1130,7 @@ export class ExprCompiler implements ExprVisitor<void> {
               continue;
             }
             acceptExprVisitor(entry.expr, this);
-            if (gate !== undefined && entry.expr.kind !== "literal") {
+            if (gate !== undefined && this.fixedLiteralType(entry.expr) === undefined) {
               this.emitNothingTest(entry.expr, this.nothingGateLabel(gate, true));
             }
             this.emitConversionIfNeeded(entry.expr.nodeId);
@@ -1079,7 +1140,7 @@ export class ExprCompiler implements ExprVisitor<void> {
       } else {
         emitSlotEntry(slot.slotId, () => {
           acceptExprVisitor(slot.expr, this);
-          if (gate !== undefined && slot.expr.kind !== "literal") {
+          if (gate !== undefined && this.fixedLiteralType(slot.expr) === undefined) {
             this.emitNothingTest(slot.expr, this.nothingGateLabel(gate, false));
           }
           // The conversion is stored on the entry's node (the ParameterExpr for

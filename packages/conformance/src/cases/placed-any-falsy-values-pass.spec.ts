@@ -26,6 +26,7 @@ import {
   assertCaseIsStable,
   assertCompiledOps,
   compiledInstructions,
+  EXCLUDED_OPS,
   eventKinds,
   mintCase,
   numberToken,
@@ -35,42 +36,6 @@ import {
 import { ConformanceHostActions } from "../profile";
 
 const CASE_ID = "placed-any-falsy-values-pass";
-
-/** Opcodes the program must not carry, so a VM that implements `TYPE_CHECK` and none of these replays it. */
-const EXCLUDED_OPS = new Set<number>([
-  Op.SWAP,
-  Op.LOAD_SYSTEM_VAR,
-  Op.STORE_SYSTEM_VAR,
-  Op.CALL,
-  Op.ACTION_CALL,
-  Op.ACTION_CALL_ASYNC,
-  Op.LIST_GET,
-  Op.LIST_SET,
-  Op.LIST_LEN,
-  Op.LIST_POP,
-  Op.LIST_SHIFT,
-  Op.LIST_REMOVE,
-  Op.LIST_INSERT,
-  Op.LIST_SWAP,
-  Op.MAP_NEW,
-  Op.MAP_SET,
-  Op.MAP_GET,
-  Op.MAP_HAS,
-  Op.MAP_DELETE,
-  Op.STRUCT_NEW,
-  Op.STRUCT_COPY_EXCEPT,
-  Op.GET_FIELD,
-  Op.SET_FIELD,
-  Op.LOAD_LOCAL,
-  Op.STORE_LOCAL,
-  Op.LOAD_CALLSITE_VAR,
-  Op.STORE_CALLSITE_VAR,
-  Op.INSTANCE_OF,
-  Op.CALL_INDIRECT,
-  Op.CALL_INDIRECT_ARGS,
-  Op.MAKE_CLOSURE,
-  Op.LOAD_CAPTURE,
-]);
 
 function build(environment: WendooEnvironment): IBrainDef {
   const tiles = conformanceTiles(environment);

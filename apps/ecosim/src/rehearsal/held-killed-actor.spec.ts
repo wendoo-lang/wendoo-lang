@@ -3,8 +3,8 @@
  * killed. The engine's kill destroys the rehearsal's sprite stand-in the way
  * Phaser destroys a Matter sprite, so the rehearsal sees death as the browser
  * does, and the creature holding the killed actor acts on nothing: its reads
- * are nil, its conversions fall back, its eat fails, its WHEN gate stays shut,
- * and nothing faults or logs an error.
+ * are nil, its conversions are not called and leave nothing, its eat fails,
+ * its WHEN gate stays shut, and nothing faults or logs an error.
  */
 
 import assert from "node:assert/strict";
@@ -115,8 +115,10 @@ interface HeldRun {
   readonly out: Value | undefined;
   /** The value `id` holds after the observed think. */
   readonly id: Value | undefined;
-  /** The (x, y) fields of the value `pos` holds after the observed think. */
-  readonly pos: readonly [Value | undefined, Value | undefined];
+  /** The value `pos` holds after the observed think. */
+  readonly pos: Value | undefined;
+  /** The (x, y) fields of the value `pos` holds after the observed think; both undefined when it holds no struct. */
+  readonly posFields: readonly [Value | undefined, Value | undefined];
   /** What each `eat` call the observed think dispatched returned. */
   readonly eats: readonly (Value | undefined)[];
   /** Whether the WHEN gate fired, for each time the observed think reached it. */
@@ -173,7 +175,8 @@ async function rehearseHolding(kill: boolean): Promise<HeldRun> {
       targetPresent,
       out: holder.brain.getVariable("out"),
       id: holder.brain.getVariable("id"),
-      pos: pos
+      pos,
+      posFields: pos
         ? [getClosedStructFieldByName(vector2, pos, "x"), getClosedStructFieldByName(vector2, pos, "y")]
         : [undefined, undefined],
       eats,
@@ -220,12 +223,12 @@ describe("a rehearsal of a creature holding a killed actor", () => {
     assert.throws(() => target.sprite.x, TypeError, "a transform read on the destroyed sprite throws");
   });
 
-  test("the holder reads nil, converts to the fallbacks, skips its eat, gates its rule shut, and logs no error", async () => {
+  test("the holder reads nil, skips its conversions, skips its eat, gates its rule shut, and logs no error", async () => {
     const run = await rehearseHolding(true);
 
     assert.equal(run.out?.t, NativeType.Nil, "the accessor chain reads nil");
-    assert.deepEqual(run.id, mkNumberValue(0), "the number conversion falls back to 0");
-    assert.deepEqual(run.pos, [mkNumberValue(0), mkNumberValue(0)], "the Vector2 conversion falls back to the origin");
+    assert.deepEqual(run.id, NIL_VALUE, "the number conversion is not called and nothing stands");
+    assert.deepEqual(run.pos, NIL_VALUE, "the Vector2 conversion is not called and nothing stands");
     assert.deepEqual(run.eats, [], "the placed actor gate skips the eat call");
     assert.deepEqual(run.gates, [false], "the WHEN gate stays shut");
     assert.equal(run.errorsLogged, 0, "nothing faulted or logged an error");
@@ -252,7 +255,7 @@ describe("a rehearsal of a creature holding a killed actor", () => {
     assert.equal(run.out?.t, NativeType.Number, "the accessor chain reads the target's x");
     assert.deepEqual(run.id, mkNumberValue(run.target.actorId), "the number conversion is the target's id");
     assert.deepEqual(
-      run.pos.map((field) => field?.t),
+      run.posFields.map((field) => field?.t),
       [NativeType.Number, NativeType.Number],
       "the Vector2 conversion is the target's position"
     );

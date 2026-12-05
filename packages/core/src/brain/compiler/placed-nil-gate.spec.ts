@@ -1,12 +1,13 @@
 /**
  * A value placed in an action's anonymous slot gates the call: when the value
- * is nothing, the action is not dispatched -- an actuator does not run, and a
- * sensor reads nil, so its rule does not fire. A value whose static type is
- * number, boolean, or string is nothing exactly when nil; a value of any other
- * static type is nothing when nil, void, unknown, an error value, or a struct
- * its type's existence hook reports gone. A slot the author left empty gates
- * nothing: it arrives as nil and the action takes its own fallback. These
- * tests run compiled brains on the VM.
+ * is nothing, the action is not dispatched, so an actuator does not run and a
+ * sensor reads nil. A number, boolean, or string value is nothing exactly when
+ * nil; a value of any other static type is nothing when nil, void, unknown, an
+ * error value, or a struct its type's existence hook reports gone. A literal of
+ * non-nullable number, boolean, string, or enum type and the nil literal are
+ * never tested; a literal of any other type, a nullable number included, is
+ * tested as any other value is. An empty slot gates nothing: it arrives as nil
+ * and the action takes its own fallback. These tests run brains on the VM.
  */
 
 import assert from "node:assert/strict";
@@ -24,7 +25,7 @@ import {
 import { buildDescriptorOutputTiles, setSensorOutput } from "@wendoo/core/app";
 import type { IBrainDef, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreControlFlowId, mkAccessorTileId, mkControlFlowTileId, mkOperatorTileId } from "@wendoo/core/brain";
-import { __test__appendTile } from "@wendoo/core/brain/__test__";
+import { __test__appendTile, __test__doSectionShape } from "@wendoo/core/brain/__test__";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
@@ -83,6 +84,9 @@ const kNumberMapTypeId = mkTypeId(
   NativeType.Map,
   mkConstructedTypeName("Map", List.from([CoreTypeIds.String, CoreTypeIds.Number]))
 );
+const kBeaconTypeId = mkTypeId(NativeType.Struct, "PlacedNilBeacon");
+const kShadeTypeId = mkTypeId(NativeType.Enum, "PlacedNilShade");
+const kShadeDim = "dim";
 
 /** Static type of each {@link HeldKind}; `union` is boolean, number, string, or `PlacedNilMarker`. */
 const kHeldTypeIds = {
@@ -93,6 +97,8 @@ const kHeldTypeIds = {
   nullableList: kNullableNumberListTypeId,
   map: kNumberMapTypeId,
   buffer: CoreTypeIds.Buffer,
+  beacon: kBeaconTypeId,
+  shade: kShadeTypeId,
 } satisfies Readonly<Record<string, TypeId>>;
 
 /** Static-type kind of the value a fixture's `held` sensor reads and its `take` and `takeAll` actuators receive. */
@@ -102,6 +108,13 @@ type HeldKind = keyof typeof kHeldTypeIds;
 interface MarkerHandle {
   readonly present: boolean;
 }
+
+/**
+ * Native handle of a `PlacedNilBeacon` value: reports, each time it is
+ * called, whether the beacon is lit. The type's existence hook calls it and
+ * reports the value gone while the beacon is unlit.
+ */
+type BeaconResolver = () => boolean;
 
 /** Every value one dispatch of a recording action received, in slot order. */
 type Received = readonly Value[];
@@ -147,8 +160,14 @@ interface Fixture {
   readonly takeAll: Readonly<Record<HeldKind, IBrainTileDef>>;
   /** Per held kind: an inline sensor declared to read the kind's static type, reading the value last passed to `hold`. */
   readonly held: Readonly<Record<HeldKind, IBrainTileDef>>;
+  /** Literal tile of `PlacedNilBeacon` whose value's {@link BeaconResolver} reads the beacon `light` sets. */
+  readonly beacon: BrainTileLiteralDef;
+  /** Literal tile of the `PlacedNilShade` symbol `dim`. */
+  readonly dim: IBrainTileDef;
   /** Sets the value every `held` sensor reads; nil until called. */
   hold(value: Value): void;
+  /** Sets whether the beacon `beacon` resolves is lit; unlit until called. */
+  light(lit: boolean): void;
   /** Received values of every dispatch, keyed by the dispatched action's key, in dispatch order. */
   received(key: string): Received[];
   /** Number of `five` dispatches. */
@@ -178,7 +197,14 @@ function takeAllKey(kind: HeldKind): string {
   return `placednil.take-all-${kind}`;
 }
 
-/** A host module carrying the `Pos` struct type and the actions these tests place into rules. */
+/**
+ * A host module carrying the `PlacedNilPos`, `PlacedNilMarker`, and
+ * `PlacedNilBeacon` struct types, the `PlacedNilUnion` union type and its
+ * nullable type, the `PlacedNilShade` enum type, the `List<Number>`,
+ * nullable `List<Number>`, and `Map<String, Number>` types, literal tiles of
+ * `PlacedNilBeacon` and `PlacedNilShade`, the parameters, actions, and output
+ * tile these tests place into rules.
+ */
 function createFixture(): Fixture {
   const received = new Map<string, Received[]>();
   let fiveCalls = 0;
@@ -275,6 +301,9 @@ function createFixture(): Fixture {
     return mkNumberValue(5);
   });
   let heldValue: Value = NIL_VALUE;
+  let lit = false;
+  let beacon: BrainTileLiteralDef | undefined;
+  let dim: IBrainTileDef | undefined;
   const heldKinds = Object.keys(kHeldTypeIds) as HeldKind[];
   const heldParamId = (kind: HeldKind) => `anon.PlacedNil.${kind}`;
   const take = {} as Record<HeldKind, ReturnType<typeof recorder>>;
@@ -309,6 +338,37 @@ function createFixture(): Fixture {
         fields: List.empty(),
         exists: (value: StructValue) => (value.native as MarkerHandle).present,
       });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kBeaconTypeId,
+        name: "PlacedNilBeacon",
+        atomId: 1026,
+        fields: List.empty(),
+        exists: (value: StructValue) => (value.native as BeaconResolver)(),
+      });
+      api.defineType({
+        coreType: NativeType.Enum,
+        typeId: kShadeTypeId,
+        name: "PlacedNilShade",
+        atomId: 1027,
+        symbols: List.from(["bright", kShadeDim].map((key) => ({ key, label: key, value: key }))),
+        defaultKey: "bright",
+      });
+      const resolveBeacon: BeaconResolver = () => lit;
+      beacon = new BrainTileLiteralDef(
+        kBeaconTypeId,
+        mkNativeStructValue(kBeaconTypeId, resolveBeacon),
+        { valueLabel: "beacon", persist: false },
+        api.brainServices
+      );
+      dim = new BrainTileLiteralDef(
+        kShadeTypeId,
+        { t: NativeType.Enum, typeId: kShadeTypeId, v: kShadeDim } as Value,
+        { valueLabel: kShadeDim, persist: false },
+        api.brainServices
+      );
+      api.registerTile(beacon);
+      api.registerTile(dim);
       api.defineType({
         coreType: NativeType.Union,
         typeId: kUnionTypeId,
@@ -363,8 +423,19 @@ function createFixture(): Fixture {
     take: tilesOf(take),
     takeAll: tilesOf(takeAll),
     held: tilesOf(held),
+    get beacon(): BrainTileLiteralDef {
+      assert.ok(beacon, "the fixture module is installed");
+      return beacon;
+    },
+    get dim(): IBrainTileDef {
+      assert.ok(dim, "the fixture module is installed");
+      return dim;
+    },
     hold: (value) => {
       heldValue = value;
+    },
+    light: (value) => {
+      lit = value;
     },
     received: (key) => received.get(key) ?? [],
     fiveCalls: () => fiveCalls,
@@ -919,18 +990,57 @@ describe("a value of a static type other than number, boolean, and string that i
   });
 });
 
+describe("a host's literal tile of a struct type is tested as any other placed value", () => {
+  /** Places `fixture`'s beacon literal once in its single-slot actuator and once in its repeated-slot actuator. */
+  function placeBeacon(authoring: Authoring): void {
+    const { page, rule, fixture } = authoring;
+    append(rule.do(), fixture.take.beacon, fixture.beacon);
+    append(page.appendNewRule()!.do(), fixture.takeAll.beacon, fixture.beacon);
+  }
+
+  test("a literal its type's existence hook reports gone gates both slots; the same literal holding a present value passes", () => {
+    const gone = newBrain();
+    placeBeacon(gone);
+    const present = newBrain();
+    present.fixture.light(true);
+    placeBeacon(present);
+
+    const goneOutcome = buildAndRun(gone.environment, gone.brainDef);
+    const presentOutcome = buildAndRun(present.environment, present.brainDef);
+
+    assertRanClean(goneOutcome);
+    assertRanClean(presentOutcome);
+    assert.deepEqual(gone.fixture.received(takeKey("beacon")), []);
+    assert.deepEqual(gone.fixture.received(takeAllKey("beacon")), []);
+    assertTookHeld(present.fixture, "beacon", present.fixture.beacon.value as Value);
+  });
+});
+
+describe("a literal tile of a nullable number type is tested as any other placed value", () => {
+  test("holding nil, it gates its actuator off; holding a number, the actuator runs with it", () => {
+    const run = (value: number | undefined) => {
+      const authoring = newBrain();
+      const nullableNumber = authoring.environment.brainServices.runtime.types.addNullableType(CoreTypeIds.Number);
+      append(authoring.rule.do(), authoring.fixture.record, literal(authoring, nullableNumber, value));
+      const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+      assertRanClean(outcome);
+      return authoring.fixture.received(Keys.record);
+    };
+
+    assert.deepEqual(run(undefined), []);
+    assert.deepEqual(run(5), [[mkNumberValue(5)]]);
+  });
+});
+
 describe("the emitted nothing test depends on the placed value's static type", () => {
   /** The `[op, a, b]` triple of each instruction in a run of instructions. */
-  type Shape = [number, number | undefined, number | undefined][];
+  type Shape = ReturnType<typeof __test__doSectionShape>;
 
-  /** The shape of the first rule's DO section, from `DO_START` through `DO_END`. */
+  /** The shape of the first rule's DO section. */
   function doSectionShape(authoring: Authoring): Shape {
     const build = authoring.environment.linkBrain(authoring.brainDef);
     assert.ok(build.program, "the brain must link");
-    const instrs = build.program.program.functions.get(0)!.code.toArray();
-    const start = instrs.findIndex((ins) => ins.op === Op.DO_START);
-    const end = instrs.findIndex((ins) => ins.op === Op.DO_END);
-    return instrs.slice(start, end + 1).map((ins) => [ins.op, ins.a, ins.b]);
+    return __test__doSectionShape(build.program.program.functions.get(0)!.code);
   }
 
   /**
@@ -954,6 +1064,76 @@ describe("the emitted nothing test depends on the placed value's static type", (
       [Op.DO_END, undefined, undefined],
     ];
   }
+
+  test("a number, boolean, string, enum, and nil literal are placed with no test", () => {
+    /** A literal's name, its single-slot actuator and its tile in an authoring, and its push opcode. */
+    type LiteralCase = [string, (authoring: Authoring) => [IBrainTileDef, IBrainTileDef], Op];
+    const cases: LiteralCase[] = [
+      [
+        "number",
+        (authoring) => [authoring.fixture.record, literal(authoring, CoreTypeIds.Number, 5)],
+        Op.PUSH_CONST_NUM,
+      ],
+      [
+        "boolean",
+        (authoring) => [authoring.fixture.flag, literal(authoring, CoreTypeIds.Boolean, false)],
+        Op.PUSH_CONST_VAL,
+      ],
+      [
+        "string",
+        (authoring) => [authoring.fixture.text, literal(authoring, CoreTypeIds.String, "")],
+        Op.PUSH_CONST_STR,
+      ],
+      ["enum", (authoring) => [authoring.fixture.take.shade, authoring.fixture.dim], Op.PUSH_CONST_VAL],
+      [
+        "nil",
+        (authoring) => [authoring.fixture.mark, literal(authoring, CoreTypeIds.Nil, undefined)],
+        Op.PUSH_CONST_VAL,
+      ],
+    ];
+    for (const [name, place, pushOp] of cases) {
+      const authoring = newBrain();
+      append(authoring.rule.do(), ...place(authoring));
+
+      const shape = doSectionShape(authoring);
+
+      assert.deepEqual(
+        shape,
+        [
+          [Op.DO_START, undefined, undefined],
+          [Op.PUSH_CONST_VAL, shape[1][1], undefined],
+          [pushOp, shape[2][1], undefined],
+          [Op.STACK_SET_REL, 0, undefined],
+          [Op.HOST_ACTION_CALL, shape[4][1], 1],
+          [Op.DO_END, undefined, undefined],
+        ],
+        `for the ${name} literal`
+      );
+    }
+  });
+
+  test("a host's literal tile of a struct type is tested by truthiness alone", () => {
+    const authoring = newBrain();
+    append(authoring.rule.do(), authoring.fixture.take.beacon, authoring.fixture.beacon);
+
+    const shape = doSectionShape(authoring);
+
+    const nil = shape[1][1];
+    assert.deepEqual(shape, [
+      [Op.DO_START, undefined, undefined],
+      [Op.PUSH_CONST_VAL, nil, undefined],
+      [Op.PUSH_CONST_VAL, shape[2][1], undefined],
+      [Op.DUP, undefined, undefined],
+      [Op.JMP_IF_FALSE, 4, undefined],
+      [Op.STACK_SET_REL, 0, undefined],
+      [Op.HOST_ACTION_CALL, shape[6][1], 1],
+      [Op.JMP, 4, undefined],
+      [Op.POP, undefined, undefined],
+      [Op.POP, undefined, undefined],
+      [Op.PUSH_CONST_VAL, nil, undefined],
+      [Op.DO_END, undefined, undefined],
+    ]);
+  });
 
   test("a number is tested with its `!= nil` operator", () => {
     const authoring = newBrain();

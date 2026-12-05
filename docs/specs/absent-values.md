@@ -30,8 +30,14 @@ Where this spec says an operand "is nothing", it means the operand evaluated to 
 
 A compiler tests a value for nothing in two places: a placed argument value, where
 nothing suppresses the call (see Suppression), and a value about to be implicitly
-converted, where nothing skips the conversion (see Operators). The test depends on the
-value's static type and applies to the value before any conversion:
+converted, where nothing skips the conversion (see Operators). A literal is exempt from
+both. In this spec a **literal** is the nil literal or a literal tile of a non-nullable
+number, boolean, string, or enum type, whose value is fixed when the rule is written. A
+tile a host registers as a literal of any other type -- a host's literal tile of a
+struct type, for one -- carries a value the host may resolve when the rule runs, and is
+a value like any other: it is tested when placed, and guarded when converted as an
+operator operand or an assigned value. The test depends on the value's static type and
+applies to the value before any conversion:
 
 - A value whose static type is number, boolean, or string is nothing exactly when it is
   nil. `0`, `false`, the empty string, and not-a-number pass.
@@ -263,26 +269,36 @@ included. This spec adds nothing to either gate beyond the truthiness of not-a-n
   the nothing test before its conversion. A skipped conversion compiled from a convert
   function is not dispatched, so an observable trace records no line for it; a host
   conversion records no line whether it is called or skipped.
-- **Compiler tests** run compiled brains and pin, for bare and parameter values each:
-  a value that is nothing suppresses an actuator and a sensor; `0`, `false`, the empty
+- **Compiler tests** run compiled brains and pin, for bare and parameter values each: a
+  value that is nothing suppresses an actuator and a sensor; `0`, `false`, the empty
   string, and not-a-number pass; an empty list, an empty map, and an empty buffer pass,
   and so do a `0`, a not-a-number, a `false`, and an empty string held in a value whose
-  static type is `Any` or a union; a literal, the nil literal included, is not tested;
-  an empty slot arrives as nothing and the action applies its default; one nothing
-  value of a repeated slot suppresses; no value after the first nothing evaluates,
-  across the bare and parameter values; values evaluate in placement order, pinned with
-  a parameter value placed before a bare value and with a bare value placed before a
-  parameter value, each with an observable later value left unevaluated when the first is
-  nothing; a suppressed asynchronous call allocates no handle and does not park its
-  rule; a suppressed sensor writes none of its outputs; a struct value whose existence
-  hook reports it gone suppresses; a dropped bare value suppresses. They pin that a
-  lone parameter word dispatches the action, an actuator and a sensor each, with the
-  word's slot arriving as nothing. They pin the conversion guard: a core host
-  conversion and a conversion compiled from a convert function, each converting an
-  operator operand and an assigned value, are not called when the value is nothing, and
-  nothing stands as the result; each is called on a present value, a falsy one
-  included; a converted argument value is tested once, before its conversion; and
-  `"score " + $s` with `$s` nothing is nothing.
+  static type is `Any` or a union; a literal of each kind -- number, boolean, string,
+  enum, and nil -- is not tested; an empty slot arrives as nothing and the action
+  applies its default; one nothing value of a repeated slot suppresses; no value after
+  the first nothing evaluates, across the bare and parameter values; values evaluate in
+  placement order, pinned with a parameter value placed before a bare value and with a
+  bare value placed before a parameter value, each with an observable later value left
+  unevaluated when the first is nothing; a suppressed asynchronous call allocates no
+  handle and does not park its rule; a suppressed sensor writes none of its outputs; a
+  struct value whose existence hook reports it gone suppresses; a host's literal tile of
+  a struct type whose existence hook reports its value gone is tested and suppresses, in
+  a single slot and as an element of a repeated slot, and the same tile holding a
+  present value passes; a literal tile of a nullable number type holding nil suppresses,
+  and one holding a number passes; a dropped bare value suppresses. They pin that a lone
+  parameter word dispatches the action, an actuator and a sensor each, with the word's
+  slot arriving as nothing. They pin the conversion guard: a core host conversion and a
+  conversion compiled from a convert function, each converting an operator operand and
+  an assigned value, are not called when the value is nothing, and nothing stands as the
+  result; each is called on a present value, a falsy one included; a host's literal tile
+  of a struct type whose existence hook reports its value gone is not converted as an
+  operator operand, as a value assigned to a variable, or as a value assigned to a
+  field, and nothing stands at each, while the same tile holding a present value
+  converts at each; a literal tile of a nullable number type holding nil is not
+  converted at any of the three, and one holding a number converts at each; a number, a
+  boolean, a string, and an enum literal convert untested, and no conversion is emitted
+  for the nil literal; a converted argument value is tested once, before its conversion;
+  and `"score " + $s` with `$s` nothing is nothing.
 - **Operator tests** pin every rule under Operators for an operand that evaluates to
   nothing at run time, not only for the nil literal, and pin boolean `not`, `==`, and
   `!=` on an operand that is neither a boolean nor nothing.
@@ -346,19 +362,21 @@ is emitted before every implicit conversion of an operator operand or an assigne
 that is not a literal. The reference compiler emits a call's argument values in
 placement order; this is compiler emission over the argument grammar
 `docs/specs/inline-action-arguments.md` defines, not a grammar rule. With them go the
-compiler and operator tests above, the user docs, and the conformance cases above,
-whose programs and traces are minted with the reference compiler. While the brain
-compiler tests a number, boolean, or string value by the means the corpus programs
-record, no existing corpus program changes: every parameter value the corpus places is
-a literal, every call that places both kinds places its bare value first, every bare
-value it tests is of a number, boolean, string, or struct type, every value it
-converts is a literal, and no corpus program holds a compiled action. A program in
-which a call places a parameter value before a bare value compiles to a different
-instruction order, and to different call-site ids when both values take one. A nothing
-test that makes a host call takes a call-site id, and one that makes none takes none;
-where the test takes one, a program placing a value behind a parameter word, or
-converting a value that is not a literal, compiles to different call-site ids for
-every later call.
+compiler and operator tests above, the user docs, and the conformance cases above, whose
+programs and traces are minted with the reference compiler. While the brain compiler
+tests a number, boolean, or string value by the means the corpus programs record, an
+existing corpus program changes only where it places a host's literal tile of a struct
+type as a bare value: every parameter value the corpus places is a literal, every call
+that places both kinds places its bare value first, every bare value it tests is of a
+number, boolean, string, or struct type, every value it converts is a literal, and no
+corpus program holds a compiled action. A program placing such a literal tile compiles
+with the nothing test after it, a test by truthiness alone that takes no call-site id. A
+program in which a call places a parameter value before a bare value compiles to a
+different instruction order, and to different call-site ids when both values take one. A
+nothing test that makes a host call takes a call-site id, and one that makes none takes
+none; where the test takes one, a program placing a value behind a parameter word, or
+converting a value that is not a literal, compiles to different call-site ids for every
+later call.
 
 The argument rule and the conversion rule ask nothing of a VM beyond what the VM
 contract requires of every VM: the tests, the suppression, and the skip are ordinary
@@ -388,10 +406,11 @@ When this spec is implemented, `docs/specs/contracts/vm-contract.md` gains:
 - **The nothing test and the conversion guard as obligations on the compilers**, under
   Action calls beside the statement that there is no per-call presence map: the brain
   compiler evaluates a call's argument values in placement order, applies the nothing
-  test to every placed value that is not a literal, and suppresses the call when one
-  is nothing, and a lone parameter word places no value; and no compiler that emits an
-  implicit conversion calls it with nil, so a conversion of nil is nil because the call
-  is skipped, an obligation on every such compiler and on no conversion. A VM sees
+  test to every placed value that is not a literal (the nil literal, or a literal of
+  number, boolean, string, or enum type), and suppresses the call when one is nothing,
+  and a lone parameter word places no value; and no compiler that emits an implicit
+  conversion calls it with nil, so a conversion of nil is nil because the call is
+  skipped, an obligation on every such compiler and on no conversion. A VM sees
   ordinary bytecode and owes the test and the guard nothing beyond the opcodes and host
   functions the contract requires of it. Beside `TYPE_CHECK`, the contract gains the
   native-type number each operand value names, which the nothing test relies on, and

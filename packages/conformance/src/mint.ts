@@ -9,6 +9,7 @@ import {
   linkedBrainProgramFromJson,
   linkedBrainProgramToBytes,
   linkedBrainProgramToJson,
+  Op,
 } from "@wendoo/core/runtime";
 import { type CorpusCaseEntry, manifestEntry, programBinPath, programJsonPath, tracePath } from "./corpus";
 import { createConformanceEnvironment } from "./environment";
@@ -25,6 +26,45 @@ import { ObservableTraceWriter, observableTraceVmEvents } from "./trace";
  * `1` to rewrite every committed artifact from a fresh build.
  */
 export const REGENERATE_GOLDENS_ENV = "WENDOO_REGENERATE_GOLDENS";
+
+/**
+ * Opcodes the corpus VM with the smallest opcode set does not implement. A
+ * case whose program carries none of them replays on every corpus VM.
+ */
+export const EXCLUDED_OPS: ReadonlySet<number> = new Set<number>([
+  Op.SWAP,
+  Op.LOAD_SYSTEM_VAR,
+  Op.STORE_SYSTEM_VAR,
+  Op.CALL,
+  Op.ACTION_CALL,
+  Op.ACTION_CALL_ASYNC,
+  Op.LIST_GET,
+  Op.LIST_SET,
+  Op.LIST_LEN,
+  Op.LIST_POP,
+  Op.LIST_SHIFT,
+  Op.LIST_REMOVE,
+  Op.LIST_INSERT,
+  Op.LIST_SWAP,
+  Op.MAP_NEW,
+  Op.MAP_SET,
+  Op.MAP_GET,
+  Op.MAP_HAS,
+  Op.MAP_DELETE,
+  Op.STRUCT_NEW,
+  Op.STRUCT_COPY_EXCEPT,
+  Op.GET_FIELD,
+  Op.SET_FIELD,
+  Op.LOAD_LOCAL,
+  Op.STORE_LOCAL,
+  Op.LOAD_CALLSITE_VAR,
+  Op.STORE_CALLSITE_VAR,
+  Op.INSTANCE_OF,
+  Op.CALL_INDIRECT,
+  Op.CALL_INDIRECT_ARGS,
+  Op.MAKE_CLOSURE,
+  Op.LOAD_CAPTURE,
+]);
 
 /** Paths written since the process started, oldest first. */
 const writtenPaths: string[] = [];

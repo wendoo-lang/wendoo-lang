@@ -328,6 +328,21 @@
       "schedule": [16, 16]
     },
     {
+      "id": "implicit-conversions-absent-operand",
+      "source": "packages/conformance/src/cases/implicit-conversions-absent-operand.spec.ts",
+      "summary": "Each core implicit conversion of an operator operand and of a value assigned to a variable, applied to a variable holding nothing: the conversion is not called and nil stands in its place, so `not` evaluates true, `+` evaluates nil, and each assigned variable holds nil.",
+      "behaviors": [
+        "host-sync-action-call",
+        "implicit-conversion-absent-value",
+        "operator-absent-operand",
+        "operator-equality-nil",
+        "rule-when-empty",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
       "id": "list-argument-gather",
       "source": "packages/conformance/src/cases/list-argument-gather.spec.ts",
       "summary": "Three values of three kinds gathered from one repeated value slot into a single list and passed whole into the dispatch, landing the list token in the trace's argument position.",

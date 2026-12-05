@@ -1,18 +1,21 @@
 /**
  * A held `ActorRef` whose actor the engine has killed reads as nothing. The
  * type resolves a dying actor to no actor, so its existence hook reports the
- * value gone, its field getter answers absent, its field setter rejects, and
- * its conversions produce their no-actor fallbacks -- none of them reaching
- * the killed actor's destroyed sprite. These tests run compiled brains on the
- * VM in an environment carrying the ecosim module, with the held value written
- * straight into the brain's variable, and call the type's hooks directly.
+ * value gone, its field getter answers absent, and its field setter rejects --
+ * none of them reaching the killed actor's destroyed sprite -- and a variable
+ * assigned it through a conversion holds nothing, the conversion not called.
+ * The `it` tile with no live target reads as nothing too: an action placing it
+ * is not dispatched, and a variable assigned it holds nothing. These tests run
+ * compiled brains on the VM in an environment carrying the ecosim module,
+ * either with a held value written straight into the brain's variable or with
+ * a target placed in sight, and call the type's hooks directly.
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { coreModule, createWendooEnvironment } from "@wendoo/core";
 import type { IBrainTileDef } from "@wendoo/core/brain";
-import { mkAccessorTileId, mkOperatorTileId } from "@wendoo/core/brain";
+import { mkAccessorTileId, mkLiteralTileId, mkOperatorTileId } from "@wendoo/core/brain";
 import { __test__appendTile } from "@wendoo/core/brain/__test__";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
@@ -23,12 +26,16 @@ import {
   type ErrorValue,
   type ExecutionContext,
   getClosedStructFieldByName,
+  mkActuatorTileId,
   mkNumberValue,
+  mkSensorTileId,
   NativeType,
+  NIL_VALUE,
   type StructTypeDef,
   type StructValue,
   type Value,
 } from "@wendoo/core/runtime";
+import { EcosimHostActions } from "./abi-ids";
 import type { Actor } from "./actor";
 import { createEcosimModule } from "./index";
 import { EcosimTypeIds, mkActorRefDirect } from "./type-system";
@@ -65,8 +72,10 @@ interface HeldThink {
   readonly out: Value | undefined;
   /** The value `id` holds after the think. */
   readonly id: Value | undefined;
-  /** The (x, y) fields of the value `pos` holds after the think. */
-  readonly pos: readonly [Value | undefined, Value | undefined];
+  /** The value `pos` holds after the think. */
+  readonly pos: Value | undefined;
+  /** The (x, y) fields of the value `pos` holds after the think; both undefined when it holds no struct. */
+  readonly posFields: readonly [Value | undefined, Value | undefined];
 }
 
 /** Builds a brain making each read in `reads`, writes an `ActorRef` to `actor` into `held`, and runs one think. */
@@ -124,7 +133,8 @@ function thinkHolding(actor: Actor, reads: readonly HeldRead[]): HeldThink {
     faults,
     out: brain.getVariable("out"),
     id: brain.getVariable("id"),
-    pos: pos
+    pos,
+    posFields: pos
       ? [getClosedStructFieldByName(vector2, pos, "x"), getClosedStructFieldByName(vector2, pos, "y")]
       : [undefined, undefined],
   };
@@ -178,12 +188,12 @@ describe("a held ActorRef whose actor was killed reads as nothing", () => {
     assert.equal(read.out?.t, NativeType.Nil);
   });
 
-  test("its conversions produce the no-actor fallbacks: number 0 and the origin", () => {
+  test("its conversions are not called: a number and a Vector2 variable assigned it hold nothing", () => {
     const read = thinkHolding(killedActor(), ["id", "pos"]);
 
     assert.deepEqual(read.faults, []);
-    assert.deepEqual(read.id, mkNumberValue(0));
-    assert.deepEqual(read.pos, [mkNumberValue(0), mkNumberValue(0)]);
+    assert.deepEqual(read.id, NIL_VALUE);
+    assert.deepEqual(read.pos, NIL_VALUE);
   });
 
   test("the same reads through a live actor see its fields", () => {
@@ -192,6 +202,112 @@ describe("a held ActorRef whose actor was killed reads as nothing", () => {
     assert.deepEqual(read.faults, []);
     assert.deepEqual(read.out, mkNumberValue(12));
     assert.deepEqual(read.id, mkNumberValue(3));
-    assert.deepEqual(read.pos, [mkNumberValue(12), mkNumberValue(34)]);
+    assert.deepEqual(read.posFields, [mkNumberValue(12), mkNumberValue(34)]);
+  });
+});
+
+/** Key of an `ActorRef` literal tile the ecosim module registers: `it`, the rule's target, or `me`, the thinking actor. */
+type ActorLiteral = "it" | "me";
+
+/** What one think of a brain placing and converting an `ActorRef` literal observed. */
+interface LiteralThink {
+  /** Every fault the VM raised. */
+  readonly faults: ErrorValue[];
+  /** Number of `eat` dispatches. */
+  readonly eats: number;
+  /** The value `id` holds after the think. */
+  readonly id: Value | undefined;
+}
+
+/**
+ * The WHEN side every rule of a {@link thinkPlacing} brain runs behind: none;
+ * `see`, with the live actor {@link liveActor} makes in sight; or `not see`,
+ * with nothing in sight.
+ */
+type Sighting = "none" | "seen" | "unseen";
+
+/** The id of the actor {@link thinkPlacing} runs its brain as. */
+const kSelfId = 1;
+
+/** Runs one think of a brain whose two rules are `DO [eat <literal>]` and `DO [id = <literal>]`, each behind `sighting`. */
+function thinkPlacing(literal: ActorLiteral, sighting: Sighting): LiteralThink {
+  const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
+  const tiles = environment.brainServices.edit.tiles;
+  const brainDef = BrainDef.emptyBrainDef(environment.brainServices, "Actor Literal Brain");
+  const page = brainDef.pages().get(0) as BrainPageDef;
+  const id = new BrainTileVariableDef("variable:existspec.id", "id", CoreTypeIds.Number, "existspec.id");
+  brainDef.catalog().registerTileDef(id);
+  const actor = tiles.get(mkLiteralTileId(EcosimTypeIds.ActorRef, literal))!;
+  const see = tiles.get(mkSensorTileId(EcosimHostActions.See.key))!;
+  const whenTiles = { none: [], seen: [see], unseen: [tiles.get(mkOperatorTileId(CoreOpId.Not))!, see] }[sighting];
+  const rules = [
+    [tiles.get(mkActuatorTileId(EcosimHostActions.Eat.key))!, actor],
+    [id, tiles.get(mkOperatorTileId(CoreOpId.Assign))!, actor],
+  ];
+  rules.forEach((doTiles, index) => {
+    const rule = (index === 0 ? page.children().get(0) : page.appendNewRule()) as BrainRuleDef;
+    for (const tile of whenTiles) {
+      __test__appendTile(rule.when(), tile);
+    }
+    for (const tile of doTiles) {
+      __test__appendTile(rule.do(), tile);
+    }
+  });
+  const errors = environment
+    .linkBrain(brainDef)
+    .diagnostics.toArray()
+    .filter((d) => d.severity === "error")
+    .map((d) => d.code);
+  assert.deepEqual(errors, [], "the brain must build");
+
+  const target = liveActor();
+  const self = {
+    actorId: kSelfId,
+    isDying: false,
+    engine: { getActorById: (actorId: number) => (actorId === target.actorId ? target : undefined) },
+    sightQueue: sighting === "seen" ? [{ actor: target, distanceSq: 100 }] : [],
+    debugTargetPositions: new Map(),
+  } as unknown as Actor;
+  const faults: ErrorValue[] = [];
+  const brain = environment.createBrain(brainDef, {
+    context: self,
+    vmEvents: {
+      onFiberFault: ({ err }) => {
+        faults.push(err);
+      },
+    },
+  });
+  let eats = 0;
+  brain.events().on("host_action_returned", ({ actionId }) => {
+    if (actionId === EcosimHostActions.Eat.actionId) eats++;
+  });
+  brain.startup();
+  brain.think(16);
+  return { faults, eats, id: brain.getVariable("id") };
+}
+
+describe("the it tile reads as nothing with no live target, and the it and me tiles dispatch when their actor lives", () => {
+  test("behind `not see` with nothing in sight, an action placing it is not dispatched, and a number variable assigned it holds nothing", () => {
+    const run = thinkPlacing("it", "unseen");
+
+    assert.deepEqual(run.faults, []);
+    assert.equal(run.eats, 0);
+    assert.deepEqual(run.id, NIL_VALUE);
+  });
+
+  test("with a live target sensed, an action placing it is dispatched and a number variable assigned it holds the target's id", () => {
+    const run = thinkPlacing("it", "seen");
+
+    assert.deepEqual(run.faults, []);
+    assert.equal(run.eats, 1);
+    assert.deepEqual(run.id, mkNumberValue(liveActor().actorId));
+  });
+
+  test("an action placing me is dispatched, and a number variable assigned me holds the thinking actor's id", () => {
+    const run = thinkPlacing("me", "none");
+
+    assert.deepEqual(run.faults, []);
+    assert.equal(run.eats, 1);
+    assert.deepEqual(run.id, mkNumberValue(kSelfId));
   });
 });
