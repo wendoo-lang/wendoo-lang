@@ -1,13 +1,16 @@
 /**
- * A value placed in an action's anonymous slot gates the call: when the value
- * is nothing, the action is not dispatched, so an actuator does not run and a
- * sensor reads nil. A number, boolean, or string value is nothing exactly when
- * nil; a value of any other static type is nothing when nil, void, unknown, an
- * error value, or a struct its type's existence hook reports gone. A literal of
- * non-nullable number, boolean, string, or enum type and the nil literal are
- * never tested; a literal of any other type, a nullable number included, is
- * tested as any other value is. An empty slot gates nothing: it arrives as nil
- * and the action takes its own fallback. These tests run brains on the VM.
+ * A value placed in an action's anonymous slot or behind one of its parameter
+ * words gates the call: when the value is nothing, the action is not
+ * dispatched, so an actuator does not run and a sensor reads nil. A number,
+ * boolean, or string value is nothing exactly when nil; a value of any other
+ * static type is nothing when nil, void, unknown, an error value, or a struct
+ * its type's existence hook reports gone. A literal of non-nullable number,
+ * boolean, string, or enum type and the nil literal are never tested; a literal
+ * of any other type, a nullable number included, is tested as any other value
+ * is. An empty slot gates nothing: it arrives as nil and the action takes its
+ * own fallback. Each test registered with `testEachPlacement` runs twice: once
+ * with each value bare and once with each value behind a parameter word. These
+ * tests run brains on the VM.
  */
 
 import assert from "node:assert/strict";
@@ -26,9 +29,10 @@ import { buildDescriptorOutputTiles, setSensorOutput } from "@wendoo/core/app";
 import type { IBrainDef, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreControlFlowId, mkAccessorTileId, mkControlFlowTileId, mkOperatorTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__doSectionShape } from "@wendoo/core/brain/__test__";
+import { CompilationDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
-import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import { BrainTileLiteralDef, BrainTileParameterDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import {
   type AsyncHandle,
   bag,
@@ -41,6 +45,7 @@ import {
   type ErrorValue,
   FALSE_VALUE,
   type HandleId,
+  isListValue,
   mkBufferValueFromHex,
   mkCallDef,
   mkClosedStructValue,
@@ -87,6 +92,8 @@ const kNumberMapTypeId = mkTypeId(
 const kBeaconTypeId = mkTypeId(NativeType.Struct, "PlacedNilBeacon");
 const kShadeTypeId = mkTypeId(NativeType.Enum, "PlacedNilShade");
 const kShadeDim = "dim";
+/** The string the counting conversion from `PlacedNilPos` converts every value to. */
+const kPosText = "pos";
 
 /** Static type of each {@link HeldKind}; `union` is boolean, number, string, or `PlacedNilMarker`. */
 const kHeldTypeIds = {
@@ -119,6 +126,13 @@ type BeaconResolver = () => boolean;
 /** Every value one dispatch of a recording action received, in slot order. */
 type Received = readonly Value[];
 
+/** The parameter-word form of one of the fixture's actions: it takes each of the action's values behind a word. */
+interface WordForm {
+  readonly tile: IBrainTileDef;
+  /** The word of each value, in slot order; every value of a repeated slot takes the slot's one word. */
+  readonly words: readonly IBrainTileDef[];
+}
+
 /** Tiles and observations the fixture module contributes to a test environment. */
 interface Fixture {
   readonly module: WendooModule;
@@ -134,6 +148,8 @@ interface Fixture {
   readonly pair: IBrainTileDef;
   /** Actuator gathering any number of anonymous numbers into one list. */
   readonly gather: IBrainTileDef;
+  /** Actuator gathering any number of anonymous strings into one list. */
+  readonly textAll: IBrainTileDef;
   /** Asynchronous actuator taking one anonymous number; settles its handle at once. */
   readonly defer: IBrainTileDef;
   /** Sensor taking one anonymous `Pos`, reading true. */
@@ -164,14 +180,25 @@ interface Fixture {
   readonly beacon: BrainTileLiteralDef;
   /** Literal tile of the `PlacedNilShade` symbol `dim`. */
   readonly dim: IBrainTileDef;
+  /**
+   * The parameter-word form of each action that takes a value, keyed by the
+   * action's tile. A form has the action's slot layout, each slot filled by a
+   * word, and records its dispatches under the action's key.
+   */
+  readonly wordForms: ReadonlyMap<IBrainTileDef, WordForm>;
   /** Sets the value every `held` sensor reads; nil until called. */
   hold(value: Value): void;
   /** Sets whether the beacon `beacon` resolves is lit; unlit until called. */
   light(lit: boolean): void;
-  /** Received values of every dispatch, keyed by the dispatched action's key, in dispatch order. */
+  /**
+   * Received values of every dispatch, keyed by the dispatched action's key or,
+   * for a parameter-word form, its action's key, in dispatch order.
+   */
   received(key: string): Received[];
   /** Number of `five` dispatches. */
   fiveCalls(): number;
+  /** Number of calls of the counting conversion from `PlacedNilPos` to string, which converts every value to {@link kPosText}. */
+  posTextCalls(): number;
 }
 
 /** Keys of the fixture's recording actions. */
@@ -182,6 +209,7 @@ const Keys = {
   mark: "placednil.mark",
   pair: "placednil.pair",
   gather: "placednil.gather",
+  textAll: "placednil.text-all",
   defer: "placednil.defer",
   probe: "placednil.probe",
   scan: "placednil.scan",
@@ -208,6 +236,7 @@ function takeAllKey(kind: HeldKind): string {
 function createFixture(): Fixture {
   const received = new Map<string, Received[]>();
   let fiveCalls = 0;
+  let posTextCalls = 0;
   let scanRuns = 0;
   let nextId = 0;
 
@@ -222,20 +251,70 @@ function createFixture(): Fixture {
   };
   const anonNumber = param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true });
   const anonPos = param(kAnonPosParamId, { name: "pos", anonymous: true });
-  const recorder = (key: string, callDef: ReturnType<typeof mkCallDef>) =>
+  const word = (name: string, dataType: TypeId) => new BrainTileParameterDef(`placednil-${name}`, dataType);
+  const numberWord = word("number", CoreTypeIds.Number);
+  const booleanWord = word("boolean", CoreTypeIds.Boolean);
+  const stringWord = word("string", CoreTypeIds.String);
+  const posWord = word("pos", kPosTypeId);
+  const named = (tile: BrainTileParameterDef) => param(tile.parameterId);
+  /** Key of the parameter-word form of the action with `key`. */
+  const wordFormKey = (key: string) => `${key}.word-form`;
+  const recorder = (key: string, callDef: ReturnType<typeof mkCallDef>, receiveAs = key) =>
     createHostActuator({
       key,
       ...ids(),
       callDef,
       fn: {
         exec: (_ctx, args: ReadonlyList<Value>): Value => {
-          receive(key, args);
+          receive(receiveAs, args);
           return VOID_VALUE;
         },
       },
     });
   const reader = (key: string, outputType: TypeId, read: () => Value) =>
     createHostSensor({ key, ...ids(), callDef: mkCallDef(bag()), outputType, inline: true, fn: { exec: read } });
+  const deferrer = (key: string, callDef: ReturnType<typeof mkCallDef>) =>
+    createHostActuator({
+      key,
+      ...ids(),
+      callDef,
+      isAsync: true,
+      fn: {
+        exec: (_ctx, args: ReadonlyList<Value>, handle: AsyncHandle): void => {
+          receive(Keys.defer, args);
+          handle.resolve(VOID_VALUE);
+        },
+      },
+    });
+  const prober = (key: string, callDef: ReturnType<typeof mkCallDef>) =>
+    createHostSensor({
+      key,
+      ...ids(),
+      callDef,
+      outputType: CoreTypeIds.Boolean,
+      fn: {
+        exec: (_ctx, args: ReadonlyList<Value>): Value => {
+          receive(Keys.probe, args);
+          return TRUE_VALUE;
+        },
+      },
+    });
+  const scanner = (key: string, callDef: ReturnType<typeof mkCallDef>) =>
+    createHostSensor({
+      key,
+      ...ids(),
+      callDef,
+      outputType: CoreTypeIds.Boolean,
+      outputs: [{ name: "runs", type: CoreTypeIds.Number }],
+      fn: {
+        exec: (ctx, args: ReadonlyList<Value>): Value => {
+          receive(Keys.scan, args);
+          scanRuns++;
+          setSensorOutput(ctx, CoreTypeIds.Number, "runs", mkNumberValue(scanRuns));
+          return TRUE_VALUE;
+        },
+      },
+    });
 
   const record = recorder(Keys.record, mkCallDef(bag(anonNumber)));
   const flag = recorder(
@@ -249,46 +328,35 @@ function createFixture(): Fixture {
   const mark = recorder(Keys.mark, mkCallDef(bag(anonPos)));
   const pair = recorder(Keys.pair, mkCallDef(bag(anonPos, anonNumber)));
   const gather = recorder(Keys.gather, mkCallDef(bag(repeated(anonNumber, { min: 0 }))));
-  const defer = createHostActuator({
-    key: Keys.defer,
-    ...ids(),
-    callDef: mkCallDef(bag(anonNumber)),
-    isAsync: true,
-    fn: {
-      exec: (_ctx, args: ReadonlyList<Value>, handle: AsyncHandle): void => {
-        receive(Keys.defer, args);
-        handle.resolve(VOID_VALUE);
-      },
-    },
-  });
-  const probe = createHostSensor({
-    key: Keys.probe,
-    ...ids(),
-    callDef: mkCallDef(bag(anonPos)),
-    outputType: CoreTypeIds.Boolean,
-    fn: {
-      exec: (_ctx, args: ReadonlyList<Value>): Value => {
-        receive(Keys.probe, args);
-        return TRUE_VALUE;
-      },
-    },
-  });
-  const scan = createHostSensor({
-    key: Keys.scan,
-    ...ids(),
-    callDef: mkCallDef(bag(anonNumber)),
-    outputType: CoreTypeIds.Boolean,
-    outputs: [{ name: "runs", type: CoreTypeIds.Number }],
-    fn: {
-      exec: (ctx, args: ReadonlyList<Value>): Value => {
-        receive(Keys.scan, args);
-        scanRuns++;
-        setSensorOutput(ctx, CoreTypeIds.Number, "runs", mkNumberValue(scanRuns));
-        return TRUE_VALUE;
-      },
-    },
-  });
+  const defer = deferrer(Keys.defer, mkCallDef(bag(anonNumber)));
+  const probe = prober(Keys.probe, mkCallDef(bag(anonPos)));
+  const scan = scanner(Keys.scan, mkCallDef(bag(anonNumber)));
   const [runs] = buildDescriptorOutputTiles(scan.descriptor.outputs!);
+
+  const recordForm = recorder(wordFormKey(Keys.record), mkCallDef(bag(named(numberWord))), Keys.record);
+  const flagForm = recorder(wordFormKey(Keys.flag), mkCallDef(bag(named(booleanWord))), Keys.flag);
+  const textForm = recorder(wordFormKey(Keys.text), mkCallDef(bag(named(stringWord))), Keys.text);
+  const markForm = recorder(wordFormKey(Keys.mark), mkCallDef(bag(named(posWord))), Keys.mark);
+  const pairForm = recorder(wordFormKey(Keys.pair), mkCallDef(bag(named(posWord), named(numberWord))), Keys.pair);
+  const gatherForm = recorder(
+    wordFormKey(Keys.gather),
+    mkCallDef(bag(repeated(named(numberWord), { min: 0 }))),
+    Keys.gather
+  );
+  const deferForm = deferrer(wordFormKey(Keys.defer), mkCallDef(bag(named(numberWord))));
+  const probeForm = prober(wordFormKey(Keys.probe), mkCallDef(bag(named(posWord))));
+  const scanForm = scanner(wordFormKey(Keys.scan), mkCallDef(bag(named(numberWord))));
+  const wordForms = new Map<IBrainTileDef, WordForm>([
+    [record.tile, { tile: recordForm.tile, words: [numberWord] }],
+    [flag.tile, { tile: flagForm.tile, words: [booleanWord] }],
+    [text.tile, { tile: textForm.tile, words: [stringWord] }],
+    [mark.tile, { tile: markForm.tile, words: [posWord] }],
+    [pair.tile, { tile: pairForm.tile, words: [posWord, numberWord] }],
+    [gather.tile, { tile: gatherForm.tile, words: [numberWord] }],
+    [defer.tile, { tile: deferForm.tile, words: [numberWord] }],
+    [probe.tile, { tile: probeForm.tile, words: [posWord] }],
+    [scan.tile, { tile: scanForm.tile, words: [numberWord] }],
+  ]);
   const pos = reader("placednil.pos", kPosTypeId, () =>
     mkClosedStructValue(kPosTypeId, List.from<Value>([mkNumberValue(3), mkNumberValue(4)]))
   );
@@ -309,12 +377,36 @@ function createFixture(): Fixture {
   const take = {} as Record<HeldKind, ReturnType<typeof recorder>>;
   const takeAll = {} as Record<HeldKind, ReturnType<typeof recorder>>;
   const held = {} as Record<HeldKind, ReturnType<typeof reader>>;
+  const heldWords: BrainTileParameterDef[] = [];
+  const heldForms: ReturnType<typeof recorder>[] = [];
   for (const kind of heldKinds) {
     const anonHeld = param(heldParamId(kind), { name: "value", anonymous: true });
     take[kind] = recorder(takeKey(kind), mkCallDef(bag(anonHeld)));
     takeAll[kind] = recorder(takeAllKey(kind), mkCallDef(bag(repeated(anonHeld, { min: 0 }))));
     held[kind] = reader(`placednil.held-${kind}`, kHeldTypeIds[kind], () => heldValue);
+    const heldWord = word(`held-${kind}`, kHeldTypeIds[kind]);
+    const takeForm = recorder(wordFormKey(takeKey(kind)), mkCallDef(bag(named(heldWord))), takeKey(kind));
+    const takeAllForm = recorder(
+      wordFormKey(takeAllKey(kind)),
+      mkCallDef(bag(repeated(named(heldWord), { min: 0 }))),
+      takeAllKey(kind)
+    );
+    heldWords.push(heldWord);
+    heldForms.push(takeForm, takeAllForm);
+    wordForms.set(take[kind].tile, { tile: takeForm.tile, words: [heldWord] });
+    wordForms.set(takeAll[kind].tile, { tile: takeAllForm.tile, words: [heldWord] });
   }
+  const textAll = recorder(
+    Keys.textAll,
+    mkCallDef(bag(repeated(param(CoreParameterId.AnonymousString, { name: "value", anonymous: true }), { min: 0 })))
+  );
+  const textAllForm = recorder(
+    wordFormKey(Keys.textAll),
+    mkCallDef(bag(repeated(named(stringWord), { min: 0 }))),
+    Keys.textAll
+  );
+  wordForms.set(textAll.tile, { tile: textAllForm.tile, words: [stringWord] });
+  const posTextFnId = ids().fnId;
 
   const module: WendooModule = {
     id: "placed-nil-gate-spec-host",
@@ -384,10 +476,25 @@ function createFixture(): Fixture {
         { id: kAnonPosParamId, dataType: kPosTypeId, hidden: true },
         ...heldKinds.map((kind) => ({ id: heldParamId(kind), dataType: kHeldTypeIds[kind], hidden: true })),
       ]);
+      for (const tile of [numberWord, booleanWord, stringWord, posWord, ...heldWords]) {
+        api.registerTile(tile);
+      }
       for (const actuator of [record, flag, text, mark, pair, gather, defer]) {
         api.registerHostActuator(actuator);
       }
-      for (const sensor of [probe, scan, pos, voidPos, noFlag, noText, notANumber, five]) {
+      for (const actuator of [
+        recordForm,
+        flagForm,
+        textForm,
+        markForm,
+        pairForm,
+        gatherForm,
+        deferForm,
+        ...heldForms,
+      ]) {
+        api.registerHostActuator(actuator);
+      }
+      for (const sensor of [probe, scan, pos, voidPos, noFlag, noText, notANumber, five, probeForm, scanForm]) {
         api.registerHostSensor(sensor);
       }
       for (const kind of heldKinds) {
@@ -396,6 +503,20 @@ function createFixture(): Fixture {
         api.registerHostSensor(held[kind]);
       }
       api.registerTile(runs);
+      api.registerHostActuator(textAll);
+      api.registerHostActuator(textAllForm);
+      api.registerConversion({
+        id: posTextFnId,
+        fromType: kPosTypeId,
+        toType: CoreTypeIds.String,
+        cost: 1,
+        fn: {
+          exec: (): Value => {
+            posTextCalls++;
+            return mkStringValue(kPosText);
+          },
+        },
+      });
     },
   };
 
@@ -410,6 +531,7 @@ function createFixture(): Fixture {
     mark: mark.tile,
     pair: pair.tile,
     gather: gather.tile,
+    textAll: textAll.tile,
     defer: defer.tile,
     probe: probe.tile,
     scan: scan.tile,
@@ -437,9 +559,24 @@ function createFixture(): Fixture {
     light: (value) => {
       lit = value;
     },
+    wordForms,
     received: (key) => received.get(key) ?? [],
     fiveCalls: () => fiveCalls,
+    posTextCalls: () => posTextCalls,
   };
+}
+
+/** Where a test places each value it passes to a fixture action: in the action's anonymous slot, or behind a parameter word. */
+type Placement = "bare" | "word";
+
+/**
+ * Registers the test `title` twice: as given, running `body` with bare values,
+ * and with ", each value behind a parameter word" appended, running `body` with
+ * each value behind its word.
+ */
+function testEachPlacement(title: string, body: (placement: Placement) => void): void {
+  test(title, () => body("bare"));
+  test(`${title}, each value behind a parameter word`, () => body("word"));
 }
 
 /** What a test authors against: the environment, an empty single-rule brain, and the fixture's tiles. */
@@ -455,15 +592,31 @@ interface Authoring {
   readonly or: IBrainTileDef;
   readonly open: IBrainTileDef;
   readonly close: IBrainTileDef;
+  /**
+   * The tiles of a call of the fixture action `action` passing `values`, each
+   * one tile or the run of tiles it is made of, placed as the brain's
+   * placement says: bare, in `action`'s slots, or each behind its word, in
+   * `action`'s parameter-word form.
+   */
+  call(action: IBrainTileDef, ...values: (IBrainTileDef | IBrainTileDef[])[]): IBrainTileDef[];
 }
 
-/** An environment carrying a fresh fixture, and an empty single-rule brain in it. */
-function newBrain(): Authoring {
+/** An environment carrying a fresh fixture, and an empty single-rule brain in it whose calls place their values per `placement`. */
+function newBrain(placement: Placement = "bare"): Authoring {
   const fixture = createFixture();
   const environment = createWendooEnvironment({ modules: [coreModule(), fixture.module] });
   const tiles = environment.brainServices.edit.tiles;
   const brainDef = BrainDef.emptyBrainDef(environment.brainServices, "Placed Nil Brain");
   const page = brainDef.pages().get(0) as BrainPageDef;
+  const call = (action: IBrainTileDef, ...values: (IBrainTileDef | IBrainTileDef[])[]): IBrainTileDef[] => {
+    const runs = values.map((value) => (Array.isArray(value) ? value : [value]));
+    if (placement === "bare") {
+      return [action, ...runs.flat()];
+    }
+    const form = fixture.wordForms.get(action);
+    assert.ok(form, "the action has a parameter-word form");
+    return [form.tile, ...runs.flatMap((run, i) => [form.words[Math.min(i, form.words.length - 1)], ...run])];
+  };
   return {
     environment,
     brainDef,
@@ -475,6 +628,7 @@ function newBrain(): Authoring {
     or: tiles.get(mkOperatorTileId(CoreOpId.Or))!,
     open: tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!,
     close: tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!,
+    call,
   };
 }
 
@@ -503,6 +657,8 @@ function append(side: ReturnType<BrainRuleDef["do"]>, ...tiles: IBrainTileDef[])
 interface RunOutcome {
   /** Error-severity build diagnostic codes. */
   readonly errors: number[];
+  /** Warning-severity build diagnostic codes. */
+  readonly warnings: number[];
   /** Every fault the VM raised while the brain ran. */
   readonly faults: ErrorValue[];
   /** Firing outcomes of the rules that reached their WHEN gate, per think, keyed by rule function id. */
@@ -537,11 +693,19 @@ function buildAndRun(environment: WendooEnvironment, def: IBrainDef, thinks = 1)
     gates.push(new Map());
     brain.think(16 * (i + 1));
   }
-  const errors = build.diagnostics
-    .toArray()
-    .filter((d) => d.severity === "error")
-    .map((d) => d.code);
-  return { errors, faults, gates, handles, variable: (name) => brain.getVariable(name) };
+  const codes = (severity: string) =>
+    build.diagnostics
+      .toArray()
+      .filter((d) => d.severity === severity)
+      .map((d) => d.code);
+  return {
+    errors: codes("error"),
+    warnings: codes("warning"),
+    faults,
+    gates,
+    handles,
+    variable: (name) => brain.getVariable(name),
+  };
 }
 
 /** Asserts `outcome` built cleanly and ran without a VM fault. */
@@ -559,12 +723,12 @@ function tags(dispatches: Received[]): Value["t"][][] {
   return dispatches.map((args) => args.map((v) => v.t));
 }
 
-describe("an actuator whose placed anonymous value evaluates to nothing does not run", () => {
-  test("a never-assigned struct variable gates the actuator off", () => {
-    const { environment, brainDef, rule, fixture } = newBrain();
+describe("an actuator whose placed value evaluates to nothing does not run", () => {
+  testEachPlacement("a never-assigned struct variable gates the actuator off", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
     const target = variable(brainDef, "target", kPosTypeId);
 
-    append(rule.do(), fixture.mark, target);
+    append(rule.do(), ...call(fixture.mark, target));
 
     const outcome = buildAndRun(environment, brainDef, 2);
 
@@ -572,13 +736,13 @@ describe("an actuator whose placed anonymous value evaluates to nothing does not
     assert.deepEqual(fixture.received(Keys.mark), []);
   });
 
-  test("the same variable, assigned, runs the actuator with its value", () => {
-    const { environment, brainDef, rule, fixture, assign } = newBrain();
+  testEachPlacement("the same variable, assigned, runs the actuator with its value", (placement) => {
+    const { environment, brainDef, rule, fixture, assign, call } = newBrain(placement);
     const target = variable(brainDef, "target", kPosTypeId);
 
     append(rule.do(), target, assign, fixture.pos);
     const child = rule.appendNewRule()!;
-    append(child.do(), fixture.mark, target);
+    append(child.do(), ...call(fixture.mark, target));
 
     const outcome = buildAndRun(environment, brainDef, 2);
 
@@ -586,11 +750,11 @@ describe("an actuator whose placed anonymous value evaluates to nothing does not
     assert.deepEqual(tags(fixture.received(Keys.mark)), [[NativeType.Struct], [NativeType.Struct]]);
   });
 
-  test("a number read through a nil accessor chain gates the actuator off", () => {
-    const { environment, brainDef, rule, fixture, posX } = newBrain();
+  testEachPlacement("a number read through a nil accessor chain gates the actuator off", (placement) => {
+    const { environment, brainDef, rule, fixture, posX, call } = newBrain(placement);
     const target = variable(brainDef, "target", kPosTypeId);
 
-    append(rule.do(), fixture.record, target, posX);
+    append(rule.do(), ...call(fixture.record, [target, posX]));
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -598,12 +762,12 @@ describe("an actuator whose placed anonymous value evaluates to nothing does not
     assert.deepEqual(fixture.received(Keys.record), []);
   });
 
-  test("a void struct, a nil boolean, and a nil string each gate their actuator off", () => {
-    const { environment, brainDef, page, rule, fixture } = newBrain();
+  testEachPlacement("a void struct, a nil boolean, and a nil string each gate their actuator off", (placement) => {
+    const { environment, brainDef, page, rule, fixture, call } = newBrain(placement);
 
-    append(rule.do(), fixture.mark, fixture.voidPos);
-    append(page.appendNewRule()!.do(), fixture.flag, fixture.noFlag);
-    append(page.appendNewRule()!.do(), fixture.text, fixture.noText);
+    append(rule.do(), ...call(fixture.mark, fixture.voidPos));
+    append(page.appendNewRule()!.do(), ...call(fixture.flag, fixture.noFlag));
+    append(page.appendNewRule()!.do(), ...call(fixture.text, fixture.noText));
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -612,14 +776,29 @@ describe("an actuator whose placed anonymous value evaluates to nothing does not
     assert.deepEqual(fixture.received(Keys.flag), []);
     assert.deepEqual(fixture.received(Keys.text), []);
   });
+
+  testEachPlacement("a value the build drops gates the actuator off", (placement) => {
+    const { environment, brainDef, rule, fixture, open, close, call } = newBrain(placement);
+
+    append(rule.do(), ...call(fixture.record, [open, close]));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.ok(
+      outcome.warnings.includes(CompilationDiagCode.UncompilableExpressionDropped),
+      "the empty group is reported as a drop"
+    );
+    assert.deepEqual(fixture.received(Keys.record), []);
+  });
 });
 
-describe("one placed anonymous value evaluating to nothing gates the whole call", () => {
-  test("a nil first argument gates the call and no later argument evaluates", () => {
-    const { environment, brainDef, rule, fixture } = newBrain();
+describe("one placed value evaluating to nothing gates the whole call", () => {
+  testEachPlacement("a nil first argument gates the call and no later argument evaluates", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
     const target = variable(brainDef, "target", kPosTypeId);
 
-    append(rule.do(), fixture.pair, target, fixture.five);
+    append(rule.do(), ...call(fixture.pair, target, fixture.five));
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -628,11 +807,11 @@ describe("one placed anonymous value evaluating to nothing gates the whole call"
     assert.equal(fixture.fiveCalls(), 0, "the argument after the nil one never evaluated");
   });
 
-  test("a nil second argument gates the call after the first evaluated", () => {
-    const { environment, brainDef, rule, fixture, posX } = newBrain();
+  testEachPlacement("a nil second argument gates the call after the first evaluated", (placement) => {
+    const { environment, brainDef, rule, fixture, posX, call } = newBrain(placement);
     const target = variable(brainDef, "target", kPosTypeId);
 
-    append(rule.do(), fixture.pair, fixture.pos, target, posX);
+    append(rule.do(), ...call(fixture.pair, fixture.pos, [target, posX]));
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -640,10 +819,10 @@ describe("one placed anonymous value evaluating to nothing gates the whole call"
     assert.deepEqual(fixture.received(Keys.pair), []);
   });
 
-  test("every argument present runs the call once with both values", () => {
-    const { environment, brainDef, rule, fixture } = newBrain();
+  testEachPlacement("every argument present runs the call once with both values", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
 
-    append(rule.do(), fixture.pair, fixture.pos, fixture.five);
+    append(rule.do(), ...call(fixture.pair, fixture.pos, fixture.five));
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -651,13 +830,16 @@ describe("one placed anonymous value evaluating to nothing gates the whole call"
     assert.deepEqual(tags(fixture.received(Keys.pair)), [[NativeType.Struct, NativeType.Number]]);
   });
 
-  test("one nil element of a repeated slot gates the call", () => {
-    const authoring = newBrain();
-    const { environment, brainDef, page, rule, fixture, posX } = authoring;
+  testEachPlacement("one nil element of a repeated slot gates the call", (placement) => {
+    const authoring = newBrain(placement);
+    const { environment, brainDef, page, rule, fixture, posX, call } = authoring;
     const target = variable(brainDef, "target", kPosTypeId);
 
-    append(rule.do(), fixture.gather, fixture.five, target, posX, literal(authoring, CoreTypeIds.Number, 2));
-    append(page.appendNewRule()!.do(), fixture.gather, fixture.five, literal(authoring, CoreTypeIds.Number, 2));
+    append(rule.do(), ...call(fixture.gather, fixture.five, [target, posX], literal(authoring, CoreTypeIds.Number, 2)));
+    append(
+      page.appendNewRule()!.do(),
+      ...call(fixture.gather, fixture.five, literal(authoring, CoreTypeIds.Number, 2))
+    );
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -666,15 +848,73 @@ describe("one placed anonymous value evaluating to nothing gates the whole call"
     assert.equal(gathered.length, 1, "only the call with every element present ran");
     assert.equal(gathered[0][0].t, NativeType.List);
   });
+
+  testEachPlacement(
+    "one element of a repeated string slot that is nothing gates the call after the struct elements before it converted",
+    (placement) => {
+      const { environment, brainDef, rule, fixture, call } = newBrain(placement);
+
+      append(rule.do(), ...call(fixture.textAll, fixture.pos, fixture.pos, fixture.voidPos, fixture.pos));
+
+      const outcome = buildAndRun(environment, brainDef);
+
+      assertRanClean(outcome);
+      assert.equal(fixture.posTextCalls(), 2, "the two elements before the void one converted");
+      assert.deepEqual(fixture.received(Keys.textAll), []);
+    }
+  );
+
+  testEachPlacement("every struct element of a repeated string slot present arrives converted", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
+
+    append(rule.do(), ...call(fixture.textAll, fixture.pos, fixture.pos, fixture.pos));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.equal(fixture.posTextCalls(), 3);
+    const dispatches = fixture.received(Keys.textAll);
+    assert.equal(dispatches.length, 1, "the call ran once");
+    const list = dispatches[0][0];
+    assert.ok(isListValue(list), "the repeated slot holds a list");
+    const converted = mkStringValue(kPosText);
+    assert.deepEqual(list.v.toArray(), [converted, converted, converted]);
+  });
 });
 
-describe("a sensor whose placed anonymous value evaluates to nothing reads nil", () => {
-  test("a nil filter gates the sensor off and its rule does not fire, without a fault", () => {
-    const authoring = newBrain();
-    const { environment, brainDef, rule, fixture } = authoring;
+describe("a struct value converted into a slot of another type is tested by truthiness before its conversion", () => {
+  testEachPlacement("present, it converts once and the call dispatches with the converted value", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
+
+    append(rule.do(), ...call(fixture.text, fixture.pos));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.equal(fixture.posTextCalls(), 1);
+    assert.deepEqual(fixture.received(Keys.text), [[mkStringValue(kPosText)]]);
+  });
+
+  testEachPlacement("nothing, it does not convert and the call is not dispatched", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
+
+    append(rule.do(), ...call(fixture.text, fixture.voidPos));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.equal(fixture.posTextCalls(), 0);
+    assert.deepEqual(fixture.received(Keys.text), []);
+  });
+});
+
+describe("a sensor whose placed value evaluates to nothing reads nil", () => {
+  testEachPlacement("a nil filter gates the sensor off and its rule does not fire, without a fault", (placement) => {
+    const authoring = newBrain(placement);
+    const { environment, brainDef, rule, fixture, call } = authoring;
     const target = variable(brainDef, "target", kPosTypeId);
 
-    append(rule.when(), fixture.probe, target);
+    append(rule.when(), ...call(fixture.probe, target));
     append(rule.do(), fixture.record, literal(authoring, CoreTypeIds.Number, 1));
 
     const outcome = buildAndRun(environment, brainDef, 2);
@@ -688,14 +928,14 @@ describe("a sensor whose placed anonymous value evaluates to nothing reads nil",
     assert.deepEqual(fixture.received(Keys.record), [], "the rule never fired");
   });
 
-  test("an assigned filter runs the sensor and its rule fires", () => {
-    const authoring = newBrain();
-    const { environment, brainDef, rule, fixture, assign } = authoring;
+  testEachPlacement("an assigned filter runs the sensor and its rule fires", (placement) => {
+    const authoring = newBrain(placement);
+    const { environment, brainDef, rule, fixture, assign, call } = authoring;
     const target = variable(brainDef, "target", kPosTypeId);
 
     append(rule.do(), target, assign, fixture.pos);
     const child = rule.appendNewRule()!;
-    append(child.when(), fixture.probe, target);
+    append(child.when(), ...call(fixture.probe, target));
     append(child.do(), fixture.record, literal(authoring, CoreTypeIds.Number, 1));
 
     const outcome = buildAndRun(environment, brainDef);
@@ -705,29 +945,32 @@ describe("a sensor whose placed anonymous value evaluates to nothing reads nil",
     assert.equal(fixture.received(Keys.record).length, 1);
   });
 
-  test("a gated sensor writes none of its outputs: they hold the value its last run wrote, or nil before any run", () => {
-    const { environment, brainDef, page, rule, fixture, assign, or, open, close, posX } = newBrain();
-    const count = variable(brainDef, "count", CoreTypeIds.Number);
-    const target = variable(brainDef, "target", kPosTypeId);
-    const seen = variable(brainDef, "seen", CoreTypeIds.Number);
-    const never = variable(brainDef, "never", CoreTypeIds.Number);
+  testEachPlacement(
+    "a gated sensor writes none of its outputs: they hold the value its last run wrote, or nil before any run",
+    (placement) => {
+      const { environment, brainDef, page, rule, fixture, assign, or, open, close, posX, call } = newBrain(placement);
+      const count = variable(brainDef, "count", CoreTypeIds.Number);
+      const target = variable(brainDef, "target", kPosTypeId);
+      const seen = variable(brainDef, "seen", CoreTypeIds.Number);
+      const never = variable(brainDef, "never", CoreTypeIds.Number);
 
-    // Think 1 scans with count 0 and writes runs = 1; the second rule then sets count to nil.
-    append(rule.when(), open, fixture.scan, count, close, or, fixture.five);
-    append(rule.do(), seen, assign, fixture.runs);
-    append(page.appendNewRule()!.do(), count, assign, target, posX);
-    // A scan that is gated on every think, read in its own rule.
-    const unrun = page.appendNewRule()!;
-    append(unrun.when(), open, fixture.scan, target, posX, close, or, fixture.five);
-    append(unrun.do(), never, assign, fixture.runs);
+      // Think 1 scans with count 0 and writes runs = 1; the second rule then sets count to nil.
+      append(rule.when(), open, ...call(fixture.scan, count), close, or, fixture.five);
+      append(rule.do(), seen, assign, fixture.runs);
+      append(page.appendNewRule()!.do(), count, assign, target, posX);
+      // A scan that is gated on every think, read in its own rule.
+      const unrun = page.appendNewRule()!;
+      append(unrun.when(), open, ...call(fixture.scan, [target, posX]), close, or, fixture.five);
+      append(unrun.do(), never, assign, fixture.runs);
 
-    const outcome = buildAndRun(environment, brainDef, 3);
+      const outcome = buildAndRun(environment, brainDef, 3);
 
-    assertRanClean(outcome);
-    assert.deepEqual(tags(fixture.received(Keys.scan)), [[NativeType.Number]], "only think 1's scan ran");
-    assert.deepEqual(outcome.variable("seen"), mkNumberValue(1), "think 3 still reads think 1's output");
-    assert.equal(outcome.variable("never")?.t, NativeType.Nil, "an output never written reads nil");
-  });
+      assertRanClean(outcome);
+      assert.deepEqual(tags(fixture.received(Keys.scan)), [[NativeType.Number]], "only think 1's scan ran");
+      assert.deepEqual(outcome.variable("seen"), mkNumberValue(1), "think 3 still reads think 1's output");
+      assert.equal(outcome.variable("never")?.t, NativeType.Nil, "an output never written reads nil");
+    }
+  );
 });
 
 describe("the core timer's delay slot", () => {
@@ -766,16 +1009,16 @@ describe("the core timer's delay slot", () => {
 });
 
 describe("a present falsy value is a value and does not gate", () => {
-  test("0, false, the empty string, and not-a-number each run their actuator", () => {
-    const { environment, brainDef, page, rule, fixture } = newBrain();
+  testEachPlacement("0, false, the empty string, and not-a-number each run their actuator", (placement) => {
+    const { environment, brainDef, page, rule, fixture, call } = newBrain(placement);
     const zero = variable(brainDef, "zero", CoreTypeIds.Number);
     const off = variable(brainDef, "off", CoreTypeIds.Boolean);
     const empty = variable(brainDef, "empty", CoreTypeIds.String);
 
-    append(rule.do(), fixture.record, zero);
-    append(page.appendNewRule()!.do(), fixture.flag, off);
-    append(page.appendNewRule()!.do(), fixture.text, empty);
-    append(page.appendNewRule()!.do(), fixture.record, fixture.notANumber);
+    append(rule.do(), ...call(fixture.record, zero));
+    append(page.appendNewRule()!.do(), ...call(fixture.flag, off));
+    append(page.appendNewRule()!.do(), ...call(fixture.text, empty));
+    append(page.appendNewRule()!.do(), ...call(fixture.record, fixture.notANumber));
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -791,7 +1034,7 @@ describe("a present falsy value is a value and does not gate", () => {
   });
 });
 
-describe("an empty anonymous slot gates nothing", () => {
+describe("an empty slot gates nothing", () => {
   test("a bare actuator runs, its empty slot arriving as nil", () => {
     const { environment, brainDef, rule, fixture } = newBrain();
 
@@ -803,17 +1046,20 @@ describe("an empty anonymous slot gates nothing", () => {
     assert.deepEqual(tags(fixture.received(Keys.mark)), [[NativeType.Nil]]);
   });
 
-  test("a placed literal is never tested: the nil literal arrives as nil, as an empty slot does", () => {
-    const authoring = newBrain();
-    const { environment, brainDef, rule, fixture } = authoring;
+  testEachPlacement(
+    "a placed literal is never tested: the nil literal arrives as nil, as an empty slot does",
+    (placement) => {
+      const authoring = newBrain(placement);
+      const { environment, brainDef, rule, fixture, call } = authoring;
 
-    append(rule.do(), fixture.mark, literal(authoring, CoreTypeIds.Nil, undefined));
+      append(rule.do(), ...call(fixture.mark, literal(authoring, CoreTypeIds.Nil, undefined)));
 
-    const outcome = buildAndRun(environment, brainDef);
+      const outcome = buildAndRun(environment, brainDef);
 
-    assertRanClean(outcome);
-    assert.deepEqual(tags(fixture.received(Keys.mark)), [[NativeType.Nil]]);
-  });
+      assertRanClean(outcome);
+      assert.deepEqual(tags(fixture.received(Keys.mark)), [[NativeType.Nil]]);
+    }
+  );
 
   test("a bare sensor runs and its rule fires", () => {
     const authoring = newBrain();
@@ -831,50 +1077,53 @@ describe("an empty anonymous slot gates nothing", () => {
 });
 
 describe("a gated asynchronous call allocates no handle", () => {
-  test("gated thinks dispatch nothing, and the first present call takes the handle an ungated run takes first", () => {
-    const authoring = newBrain();
-    const { environment, brainDef, page, rule, fixture, assign, posX } = authoring;
-    const tiles = environment.brainServices.edit.tiles;
-    const target = variable(brainDef, "target", kPosTypeId);
-    const tick = variable(brainDef, "tick", CoreTypeIds.Number);
+  testEachPlacement(
+    "gated thinks dispatch nothing, and the first present call takes the handle an ungated run takes first",
+    (placement) => {
+      const authoring = newBrain(placement);
+      const { environment, brainDef, page, rule, fixture, assign, posX, call } = authoring;
+      const tiles = environment.brainServices.edit.tiles;
+      const target = variable(brainDef, "target", kPosTypeId);
+      const tick = variable(brainDef, "tick", CoreTypeIds.Number);
 
-    // Thinks 1..6 defer a nil number: the counter assigns the target on think 6, after the defer.
-    append(rule.do(), fixture.defer, target, posX);
-    append(
-      page.appendNewRule()!.do(),
-      tick,
-      assign,
-      tick,
-      tiles.get(mkOperatorTileId(CoreOpId.Add))!,
-      literal(authoring, CoreTypeIds.Number, 1)
-    );
-    const arm = page.appendNewRule()!;
-    append(
-      arm.when(),
-      tick,
-      tiles.get(mkOperatorTileId(CoreOpId.GreaterThanOrEqualTo))!,
-      literal(authoring, CoreTypeIds.Number, 6)
-    );
-    append(arm.do(), target, assign, fixture.pos);
-    const gated = buildAndRun(environment, brainDef, 8);
+      // Thinks 1..6 defer a nil number: the counter assigns the target on think 6, after the defer.
+      append(rule.do(), ...call(fixture.defer, [target, posX]));
+      append(
+        page.appendNewRule()!.do(),
+        tick,
+        assign,
+        tick,
+        tiles.get(mkOperatorTileId(CoreOpId.Add))!,
+        literal(authoring, CoreTypeIds.Number, 1)
+      );
+      const arm = page.appendNewRule()!;
+      append(
+        arm.when(),
+        tick,
+        tiles.get(mkOperatorTileId(CoreOpId.GreaterThanOrEqualTo))!,
+        literal(authoring, CoreTypeIds.Number, 6)
+      );
+      append(arm.do(), target, assign, fixture.pos);
+      const gated = buildAndRun(environment, brainDef, 8);
 
-    const control = newBrain();
-    append(control.rule.do(), control.fixture.defer, control.fixture.five);
-    const ungated = buildAndRun(control.environment, control.brainDef, 1);
+      const control = newBrain(placement);
+      append(control.rule.do(), ...control.call(control.fixture.defer, control.fixture.five));
+      const ungated = buildAndRun(control.environment, control.brainDef, 1);
 
-    assertRanClean(gated);
-    assertRanClean(ungated);
-    assert.equal(fixture.received(Keys.defer).length, 2, "only the two thinks after the assignment dispatched");
-    assert.equal(gated.handles.length, 2);
-    assert.equal(gated.handles[0], ungated.handles[0], "no gated think allocated a handle");
-  });
+      assertRanClean(gated);
+      assertRanClean(ungated);
+      assert.equal(fixture.received(Keys.defer).length, 2, "only the two thinks after the assignment dispatched");
+      assert.equal(gated.handles.length, 2);
+      assert.equal(gated.handles[0], ungated.handles[0], "no gated think allocated a handle");
+    }
+  );
 });
 
 /** Places `fixture`'s held sensor of `kind` once in its single-slot actuator and once in its repeated-slot actuator. */
 function placeHeld(authoring: Authoring, kind: HeldKind): void {
-  const { page, rule, fixture } = authoring;
-  append(rule.do(), fixture.take[kind], fixture.held[kind]);
-  append(page.appendNewRule()!.do(), fixture.takeAll[kind], fixture.held[kind]);
+  const { page, rule, fixture, call } = authoring;
+  append(rule.do(), ...call(fixture.take[kind], fixture.held[kind]));
+  append(page.appendNewRule()!.do(), ...call(fixture.takeAll[kind], fixture.held[kind]));
 }
 
 /** Asserts `fixture`'s two actuators of `kind` each ran once, receiving `value`, the repeated one as its list's only element. */
@@ -888,148 +1137,172 @@ function assertTookHeld(fixture: Fixture, kind: HeldKind, value: Value): void {
 }
 
 describe("a present falsy value of a static type other than number, boolean, and string does not gate", () => {
-  test("an empty list, an empty map, and an empty buffer each run their actuator, in a single slot and a repeated slot", () => {
-    const empties: [HeldKind, Value][] = [
-      ["list", mkListValue(kNumberListTypeId, List.empty<Value>())],
-      ["map", { t: NativeType.Map, typeId: kNumberMapTypeId, v: new ValueDict() }],
-      ["buffer", mkBufferValueFromHex("")],
-    ];
-    for (const [kind, empty] of empties) {
-      const authoring = newBrain();
-      authoring.fixture.hold(empty);
-      placeHeld(authoring, kind);
-
-      const outcome = buildAndRun(authoring.environment, authoring.brainDef);
-
-      assertRanClean(outcome);
-      assertTookHeld(authoring.fixture, kind, empty);
-    }
-  });
-
-  test("0, not-a-number, false, and the empty string held in an Any-typed and a union-typed value each pass", () => {
-    const falsy: Value[] = [mkNumberValue(0), mkNumberValue(Number.NaN), FALSE_VALUE, mkStringValue("")];
-    for (const kind of ["any", "union"] as const) {
-      for (const value of falsy) {
-        const authoring = newBrain();
-        authoring.fixture.hold(value);
+  testEachPlacement(
+    "an empty list, an empty map, and an empty buffer each run their actuator, in a single slot and a repeated slot",
+    (placement) => {
+      const empties: [HeldKind, Value][] = [
+        ["list", mkListValue(kNumberListTypeId, List.empty<Value>())],
+        ["map", { t: NativeType.Map, typeId: kNumberMapTypeId, v: new ValueDict() }],
+        ["buffer", mkBufferValueFromHex("")],
+      ];
+      for (const [kind, empty] of empties) {
+        const authoring = newBrain(placement);
+        authoring.fixture.hold(empty);
         placeHeld(authoring, kind);
 
         const outcome = buildAndRun(authoring.environment, authoring.brainDef);
 
         assertRanClean(outcome);
-        assertTookHeld(authoring.fixture, kind, value);
+        assertTookHeld(authoring.fixture, kind, empty);
       }
     }
-  });
+  );
+
+  testEachPlacement(
+    "0, not-a-number, false, and the empty string held in an Any-typed and a union-typed value each pass",
+    (placement) => {
+      const falsy: Value[] = [mkNumberValue(0), mkNumberValue(Number.NaN), FALSE_VALUE, mkStringValue("")];
+      for (const kind of ["any", "union"] as const) {
+        for (const value of falsy) {
+          const authoring = newBrain(placement);
+          authoring.fixture.hold(value);
+          placeHeld(authoring, kind);
+
+          const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+
+          assertRanClean(outcome);
+          assertTookHeld(authoring.fixture, kind, value);
+        }
+      }
+    }
+  );
 });
 
 describe("a value of a nullable static type other than number, boolean, and string", () => {
-  test("a nullable union and a nullable list each pass a present falsy value and gate on nil", () => {
-    const falsy: [HeldKind, Value][] = [
-      ["nullableUnion", mkNumberValue(0)],
-      ["nullableList", mkListValue(kNumberListTypeId, List.empty<Value>())],
-    ];
-    for (const [kind, value] of falsy) {
-      const present = newBrain();
-      present.fixture.hold(value);
-      placeHeld(present, kind);
-      const absent = newBrain();
-      placeHeld(absent, kind);
+  testEachPlacement(
+    "a nullable union and a nullable list each pass a present falsy value and gate on nil",
+    (placement) => {
+      const falsy: [HeldKind, Value][] = [
+        ["nullableUnion", mkNumberValue(0)],
+        ["nullableList", mkListValue(kNumberListTypeId, List.empty<Value>())],
+      ];
+      for (const [kind, value] of falsy) {
+        const present = newBrain(placement);
+        present.fixture.hold(value);
+        placeHeld(present, kind);
+        const absent = newBrain(placement);
+        placeHeld(absent, kind);
 
-      const presentOutcome = buildAndRun(present.environment, present.brainDef);
-      const absentOutcome = buildAndRun(absent.environment, absent.brainDef);
+        const presentOutcome = buildAndRun(present.environment, present.brainDef);
+        const absentOutcome = buildAndRun(absent.environment, absent.brainDef);
 
-      assertRanClean(presentOutcome);
-      assertRanClean(absentOutcome);
-      assertTookHeld(present.fixture, kind, value);
-      assert.deepEqual(absent.fixture.received(takeKey(kind)), [], `${kind} single slot gated on nil`);
-      assert.deepEqual(absent.fixture.received(takeAllKey(kind)), [], `${kind} repeated slot gated on nil`);
+        assertRanClean(presentOutcome);
+        assertRanClean(absentOutcome);
+        assertTookHeld(present.fixture, kind, value);
+        assert.deepEqual(absent.fixture.received(takeKey(kind)), [], `${kind} single slot gated on nil`);
+        assert.deepEqual(absent.fixture.received(takeAllKey(kind)), [], `${kind} repeated slot gated on nil`);
+      }
     }
-  });
+  );
 });
 
 describe("a value of a static type other than number, boolean, and string that is nothing gates the call", () => {
-  test("nil, void, unknown, and an error value held in an Any-typed and a union-typed value each gate both slots", () => {
-    const error: Value = { t: "err", e: { code: ErrorCode.HostError, message: "placed error" } };
-    for (const kind of ["any", "union"] as const) {
-      for (const nothing of [NIL_VALUE, VOID_VALUE, UNKNOWN_VALUE, error]) {
-        const authoring = newBrain();
-        authoring.fixture.hold(nothing);
-        placeHeld(authoring, kind);
+  testEachPlacement(
+    "nil, void, unknown, and an error value held in an Any-typed and a union-typed value each gate both slots",
+    (placement) => {
+      const error: Value = { t: "err", e: { code: ErrorCode.HostError, message: "placed error" } };
+      for (const kind of ["any", "union"] as const) {
+        for (const nothing of [NIL_VALUE, VOID_VALUE, UNKNOWN_VALUE, error]) {
+          const authoring = newBrain(placement);
+          authoring.fixture.hold(nothing);
+          placeHeld(authoring, kind);
 
-        const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+          const outcome = buildAndRun(authoring.environment, authoring.brainDef);
 
-        assertRanClean(outcome);
-        assert.deepEqual(authoring.fixture.received(takeKey(kind)), [], `${kind} single slot gated on ${nothing.t}`);
-        assert.deepEqual(
-          authoring.fixture.received(takeAllKey(kind)),
-          [],
-          `${kind} repeated slot gated on ${nothing.t}`
-        );
+          assertRanClean(outcome);
+          assert.deepEqual(authoring.fixture.received(takeKey(kind)), [], `${kind} single slot gated on ${nothing.t}`);
+          assert.deepEqual(
+            authoring.fixture.received(takeAllKey(kind)),
+            [],
+            `${kind} repeated slot gated on ${nothing.t}`
+          );
+        }
       }
     }
-  });
+  );
 
-  test("a struct its existence hook reports gone, held in a union-typed value, gates both slots; a present one passes", () => {
-    const gone = newBrain();
-    gone.fixture.hold(mkNativeStructValue(kMarkerTypeId, { present: false } satisfies MarkerHandle));
-    placeHeld(gone, "union");
-    const present = newBrain();
-    const marker = mkNativeStructValue(kMarkerTypeId, { present: true } satisfies MarkerHandle);
-    present.fixture.hold(marker);
-    placeHeld(present, "union");
+  testEachPlacement(
+    "a struct its existence hook reports gone, held in a union-typed value, gates both slots; a present one passes",
+    (placement) => {
+      const gone = newBrain(placement);
+      gone.fixture.hold(mkNativeStructValue(kMarkerTypeId, { present: false } satisfies MarkerHandle));
+      placeHeld(gone, "union");
+      const present = newBrain(placement);
+      const marker = mkNativeStructValue(kMarkerTypeId, { present: true } satisfies MarkerHandle);
+      present.fixture.hold(marker);
+      placeHeld(present, "union");
 
-    const goneOutcome = buildAndRun(gone.environment, gone.brainDef);
-    const presentOutcome = buildAndRun(present.environment, present.brainDef);
+      const goneOutcome = buildAndRun(gone.environment, gone.brainDef);
+      const presentOutcome = buildAndRun(present.environment, present.brainDef);
 
-    assertRanClean(goneOutcome);
-    assertRanClean(presentOutcome);
-    assert.deepEqual(gone.fixture.received(takeKey("union")), []);
-    assert.deepEqual(gone.fixture.received(takeAllKey("union")), []);
-    assertTookHeld(present.fixture, "union", marker);
-  });
+      assertRanClean(goneOutcome);
+      assertRanClean(presentOutcome);
+      assert.deepEqual(gone.fixture.received(takeKey("union")), []);
+      assert.deepEqual(gone.fixture.received(takeAllKey("union")), []);
+      assertTookHeld(present.fixture, "union", marker);
+    }
+  );
 });
 
 describe("a host's literal tile of a struct type is tested as any other placed value", () => {
   /** Places `fixture`'s beacon literal once in its single-slot actuator and once in its repeated-slot actuator. */
   function placeBeacon(authoring: Authoring): void {
-    const { page, rule, fixture } = authoring;
-    append(rule.do(), fixture.take.beacon, fixture.beacon);
-    append(page.appendNewRule()!.do(), fixture.takeAll.beacon, fixture.beacon);
+    const { page, rule, fixture, call } = authoring;
+    append(rule.do(), ...call(fixture.take.beacon, fixture.beacon));
+    append(page.appendNewRule()!.do(), ...call(fixture.takeAll.beacon, fixture.beacon));
   }
 
-  test("a literal its type's existence hook reports gone gates both slots; the same literal holding a present value passes", () => {
-    const gone = newBrain();
-    placeBeacon(gone);
-    const present = newBrain();
-    present.fixture.light(true);
-    placeBeacon(present);
+  testEachPlacement(
+    "a literal its type's existence hook reports gone gates both slots; the same literal holding a present value passes",
+    (placement) => {
+      const gone = newBrain(placement);
+      placeBeacon(gone);
+      const present = newBrain(placement);
+      present.fixture.light(true);
+      placeBeacon(present);
 
-    const goneOutcome = buildAndRun(gone.environment, gone.brainDef);
-    const presentOutcome = buildAndRun(present.environment, present.brainDef);
+      const goneOutcome = buildAndRun(gone.environment, gone.brainDef);
+      const presentOutcome = buildAndRun(present.environment, present.brainDef);
 
-    assertRanClean(goneOutcome);
-    assertRanClean(presentOutcome);
-    assert.deepEqual(gone.fixture.received(takeKey("beacon")), []);
-    assert.deepEqual(gone.fixture.received(takeAllKey("beacon")), []);
-    assertTookHeld(present.fixture, "beacon", present.fixture.beacon.value as Value);
-  });
+      assertRanClean(goneOutcome);
+      assertRanClean(presentOutcome);
+      assert.deepEqual(gone.fixture.received(takeKey("beacon")), []);
+      assert.deepEqual(gone.fixture.received(takeAllKey("beacon")), []);
+      assertTookHeld(present.fixture, "beacon", present.fixture.beacon.value as Value);
+    }
+  );
 });
 
 describe("a literal tile of a nullable number type is tested as any other placed value", () => {
-  test("holding nil, it gates its actuator off; holding a number, the actuator runs with it", () => {
-    const run = (value: number | undefined) => {
-      const authoring = newBrain();
-      const nullableNumber = authoring.environment.brainServices.runtime.types.addNullableType(CoreTypeIds.Number);
-      append(authoring.rule.do(), authoring.fixture.record, literal(authoring, nullableNumber, value));
-      const outcome = buildAndRun(authoring.environment, authoring.brainDef);
-      assertRanClean(outcome);
-      return authoring.fixture.received(Keys.record);
-    };
+  testEachPlacement(
+    "holding nil, it gates its actuator off; holding a number, the actuator runs with it",
+    (placement) => {
+      const run = (value: number | undefined) => {
+        const authoring = newBrain(placement);
+        const nullableNumber = authoring.environment.brainServices.runtime.types.addNullableType(CoreTypeIds.Number);
+        append(
+          authoring.rule.do(),
+          ...authoring.call(authoring.fixture.record, literal(authoring, nullableNumber, value))
+        );
+        const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+        assertRanClean(outcome);
+        return authoring.fixture.received(Keys.record);
+      };
 
-    assert.deepEqual(run(undefined), []);
-    assert.deepEqual(run(5), [[mkNumberValue(5)]]);
-  });
+      assert.deepEqual(run(undefined), []);
+      assert.deepEqual(run(5), [[mkNumberValue(5)]]);
+    }
+  );
 });
 
 describe("the emitted nothing test depends on the placed value's static type", () => {
@@ -1045,8 +1318,9 @@ describe("the emitted nothing test depends on the placed value's static type", (
 
   /**
    * The DO-section shape of `[actuator] [sensor]`, for a one-slot actuator and
-   * an inline sensor: the sensor's call, `nothingTest`, the actuator's
-   * dispatch, and the gate tail. Constant and action ids are read off `shape`.
+   * an inline sensor: the sensor's call, `nothingTest` (the value's nothing
+   * test, then its conversion when it has one), the actuator's dispatch, and
+   * the gate tail. Constant and action ids are read off `shape`.
    */
   function expectedShape(shape: Shape, nothingTest: Shape): Shape {
     const nil = shape[1][1];
@@ -1065,34 +1339,34 @@ describe("the emitted nothing test depends on the placed value's static type", (
     ];
   }
 
-  test("a number, boolean, string, enum, and nil literal are placed with no test", () => {
-    /** A literal's name, its single-slot actuator and its tile in an authoring, and its push opcode. */
-    type LiteralCase = [string, (authoring: Authoring) => [IBrainTileDef, IBrainTileDef], Op];
+  testEachPlacement("a number, boolean, string, enum, and nil literal are placed with no test", (placement) => {
+    /** A literal's name, the tiles of a call placing it in its single-slot actuator in an authoring, and its push opcode. */
+    type LiteralCase = [string, (authoring: Authoring) => IBrainTileDef[], Op];
     const cases: LiteralCase[] = [
       [
         "number",
-        (authoring) => [authoring.fixture.record, literal(authoring, CoreTypeIds.Number, 5)],
+        (authoring) => authoring.call(authoring.fixture.record, literal(authoring, CoreTypeIds.Number, 5)),
         Op.PUSH_CONST_NUM,
       ],
       [
         "boolean",
-        (authoring) => [authoring.fixture.flag, literal(authoring, CoreTypeIds.Boolean, false)],
+        (authoring) => authoring.call(authoring.fixture.flag, literal(authoring, CoreTypeIds.Boolean, false)),
         Op.PUSH_CONST_VAL,
       ],
       [
         "string",
-        (authoring) => [authoring.fixture.text, literal(authoring, CoreTypeIds.String, "")],
+        (authoring) => authoring.call(authoring.fixture.text, literal(authoring, CoreTypeIds.String, "")),
         Op.PUSH_CONST_STR,
       ],
-      ["enum", (authoring) => [authoring.fixture.take.shade, authoring.fixture.dim], Op.PUSH_CONST_VAL],
+      ["enum", (authoring) => authoring.call(authoring.fixture.take.shade, authoring.fixture.dim), Op.PUSH_CONST_VAL],
       [
         "nil",
-        (authoring) => [authoring.fixture.mark, literal(authoring, CoreTypeIds.Nil, undefined)],
+        (authoring) => authoring.call(authoring.fixture.mark, literal(authoring, CoreTypeIds.Nil, undefined)),
         Op.PUSH_CONST_VAL,
       ],
     ];
     for (const [name, place, pushOp] of cases) {
-      const authoring = newBrain();
+      const authoring = newBrain(placement);
       append(authoring.rule.do(), ...place(authoring));
 
       const shape = doSectionShape(authoring);
@@ -1112,9 +1386,9 @@ describe("the emitted nothing test depends on the placed value's static type", (
     }
   });
 
-  test("a host's literal tile of a struct type is tested by truthiness alone", () => {
-    const authoring = newBrain();
-    append(authoring.rule.do(), authoring.fixture.take.beacon, authoring.fixture.beacon);
+  testEachPlacement("a host's literal tile of a struct type is tested by truthiness alone", (placement) => {
+    const authoring = newBrain(placement);
+    append(authoring.rule.do(), ...authoring.call(authoring.fixture.take.beacon, authoring.fixture.beacon));
 
     const shape = doSectionShape(authoring);
 
@@ -1135,9 +1409,9 @@ describe("the emitted nothing test depends on the placed value's static type", (
     ]);
   });
 
-  test("a number is tested with its `!= nil` operator", () => {
-    const authoring = newBrain();
-    append(authoring.rule.do(), authoring.fixture.record, authoring.fixture.five);
+  testEachPlacement("a number is tested with its `!= nil` operator", (placement) => {
+    const authoring = newBrain(placement);
+    append(authoring.rule.do(), ...authoring.call(authoring.fixture.record, authoring.fixture.five));
 
     const shape = doSectionShape(authoring);
 
@@ -1152,9 +1426,9 @@ describe("the emitted nothing test depends on the placed value's static type", (
     );
   });
 
-  test("a struct is tested by truthiness alone", () => {
-    const authoring = newBrain();
-    append(authoring.rule.do(), authoring.fixture.mark, authoring.fixture.pos);
+  testEachPlacement("a struct is tested by truthiness alone", (placement) => {
+    const authoring = newBrain(placement);
+    append(authoring.rule.do(), ...authoring.call(authoring.fixture.mark, authoring.fixture.pos));
 
     const shape = doSectionShape(authoring);
 
@@ -1167,9 +1441,9 @@ describe("the emitted nothing test depends on the placed value's static type", (
     );
   });
 
-  test("a list passes when truthy or a list", () => {
-    const authoring = newBrain();
-    append(authoring.rule.do(), authoring.fixture.take.list, authoring.fixture.held.list);
+  testEachPlacement("a list passes when truthy or a list", (placement) => {
+    const authoring = newBrain(placement);
+    append(authoring.rule.do(), ...authoring.call(authoring.fixture.take.list, authoring.fixture.held.list));
 
     const shape = doSectionShape(authoring);
 
@@ -1185,9 +1459,72 @@ describe("the emitted nothing test depends on the placed value's static type", (
     );
   });
 
-  test("a union passes when truthy or one of its members' boolean, number, and string types", () => {
-    const authoring = newBrain();
-    append(authoring.rule.do(), authoring.fixture.take.union, authoring.fixture.held.union);
+  testEachPlacement(
+    "a union passes when truthy or one of its members' boolean, number, and string types",
+    (placement) => {
+      const authoring = newBrain(placement);
+      append(authoring.rule.do(), ...authoring.call(authoring.fixture.take.union, authoring.fixture.held.union));
+
+      const shape = doSectionShape(authoring);
+
+      assert.deepEqual(
+        shape,
+        expectedShape(shape, [
+          [Op.DUP, undefined, undefined],
+          [Op.JMP_IF_TRUE, 10, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.Boolean, undefined],
+          [Op.JMP_IF_TRUE, 7, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.Number, undefined],
+          [Op.JMP_IF_TRUE, 4, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.String, undefined],
+          [Op.JMP_IF_FALSE, 4, undefined],
+        ])
+      );
+    }
+  );
+
+  testEachPlacement(
+    "an Any-typed value passes when truthy or a boolean, number, string, list, map, or buffer",
+    (placement) => {
+      const authoring = newBrain(placement);
+      append(authoring.rule.do(), ...authoring.call(authoring.fixture.take.any, authoring.fixture.held.any));
+
+      const shape = doSectionShape(authoring);
+
+      assert.deepEqual(
+        shape,
+        expectedShape(shape, [
+          [Op.DUP, undefined, undefined],
+          [Op.JMP_IF_TRUE, 19, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.Boolean, undefined],
+          [Op.JMP_IF_TRUE, 16, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.Number, undefined],
+          [Op.JMP_IF_TRUE, 13, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.String, undefined],
+          [Op.JMP_IF_TRUE, 10, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.List, undefined],
+          [Op.JMP_IF_TRUE, 7, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.Map, undefined],
+          [Op.JMP_IF_TRUE, 4, undefined],
+          [Op.DUP, undefined, undefined],
+          [Op.TYPE_CHECK, NativeType.Buffer, undefined],
+          [Op.JMP_IF_FALSE, 4, undefined],
+        ])
+      );
+    }
+  );
+
+  testEachPlacement("a converted value is tested once, before its conversion", (placement) => {
+    const authoring = newBrain(placement);
+    append(authoring.rule.do(), ...authoring.call(authoring.fixture.text, authoring.fixture.five));
 
     const shape = doSectionShape(authoring);
 
@@ -1195,49 +1532,10 @@ describe("the emitted nothing test depends on the placed value's static type", (
       shape,
       expectedShape(shape, [
         [Op.DUP, undefined, undefined],
-        [Op.JMP_IF_TRUE, 10, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.Boolean, undefined],
-        [Op.JMP_IF_TRUE, 7, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.Number, undefined],
-        [Op.JMP_IF_TRUE, 4, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.String, undefined],
-        [Op.JMP_IF_FALSE, 4, undefined],
-      ])
-    );
-  });
-
-  test("an Any-typed value passes when truthy or a boolean, number, string, list, map, or buffer", () => {
-    const authoring = newBrain();
-    append(authoring.rule.do(), authoring.fixture.take.any, authoring.fixture.held.any);
-
-    const shape = doSectionShape(authoring);
-
-    assert.deepEqual(
-      shape,
-      expectedShape(shape, [
-        [Op.DUP, undefined, undefined],
-        [Op.JMP_IF_TRUE, 19, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.Boolean, undefined],
-        [Op.JMP_IF_TRUE, 16, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.Number, undefined],
-        [Op.JMP_IF_TRUE, 13, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.String, undefined],
-        [Op.JMP_IF_TRUE, 10, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.List, undefined],
-        [Op.JMP_IF_TRUE, 7, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.Map, undefined],
-        [Op.JMP_IF_TRUE, 4, undefined],
-        [Op.DUP, undefined, undefined],
-        [Op.TYPE_CHECK, NativeType.Buffer, undefined],
-        [Op.JMP_IF_FALSE, 4, undefined],
+        [Op.PUSH_CONST_VAL, shape[1][1], undefined],
+        [Op.HOST_CALL, CoreFuncId.OpNotEqualToNumberNil, 2],
+        [Op.JMP_IF_FALSE, 5, undefined],
+        [Op.HOST_CALL, CoreFuncId.ConvNumberToString, 1],
       ])
     );
   });

@@ -45,8 +45,10 @@ questions with two separate answers:
 
 If a tile has more than one value placed after it, any one of them being nothing is
 enough to keep it from running. Placing the nil tile itself in the slot counts the same
-as leaving the slot empty. This check is for a value placed right after the tile; a value
-given after one of the tile's parameter tiles is not checked this way.
+as leaving the slot empty. A value given after one of the tile's parameter tiles is
+checked the same way. A parameter tile with nothing after it gives no value, so there
+is nothing to check: the tile runs and decides for itself what the parameter on its own
+means.
 
 ```brain
 {

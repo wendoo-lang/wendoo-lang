@@ -1408,6 +1408,34 @@ Sparse, optional, conditional, and repeated slots are represented by
 code that needs an omitted value to behave like a default must express
 that fallback explicitly, for example with `??`.
 
+**The nothing test and the conversion guard.** Both are obligations
+on the compilers. The brain compiler evaluates a call's argument
+values in placement order -- the order their tiles are placed, bare
+values and the values placed after parameter words together, the
+values of one repeated slot evaluating together at the position of
+the slot's first value, each tested on its own -- and applies the
+nothing test to every placed value that is not a literal (the nil
+literal, or a literal of a non-nullable number, boolean, string, or
+enum type), as soon as the value evaluates and before any conversion
+of it. A value whose static type is number, boolean, or string is
+nothing exactly when it is nil; a value of any other static type is
+nothing exactly when it is nil, void, unknown, an error value, or a
+struct whose type's existence hook reports it gone. A placed value
+the build drops as uncompilable evaluates to nothing, is tested, and
+suppresses its call. When a tested value is nothing the call is
+suppressed: no later argument value evaluates, the action is not
+dispatched (no body runs, no handle is allocated, no `AWAIT` runs,
+the call site's per-call state is untouched, and none of the action's
+outputs is written), and the call's result is `NIL_VALUE`. A lone
+parameter word places no value: nothing in it is tested, the action
+is dispatched, and the parameter's value slot keeps its `NIL_VALUE`
+filler. No compiler that emits an implicit conversion calls it with
+nil, so a conversion of nil is nil because the call is skipped; this
+binds every such compiler and no conversion. A VM sees ordinary
+bytecode, and owes the test and the guard nothing beyond the opcodes
+and host functions this contract requires of it, `TYPE_CHECK`
+included.
+
 **Sync host-call failure.** A synchronous host body reports failure
 instead of producing a result, and the failure escapes the dispatch
 before the call is observed. The calling fiber faults with the

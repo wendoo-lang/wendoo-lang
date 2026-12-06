@@ -4,10 +4,10 @@
  * All values of one repeated slot evaluate together, at the position of the
  * slot's first value. A value the build drops stands, as nothing, at the
  * position of its tiles. A lone parameter word and a modifier place no value.
- * Evaluation stops at the first bare value that is nothing; a parameter value
- * that is nothing does not stop it. Each value is an inline host sensor that
- * appends its name to a shared log when it evaluates, so the log shows the
- * order. These tests run brains on the VM.
+ * Evaluation stops at the first placed value that is nothing, bare or
+ * parameter, and the call is suppressed. Each value is an inline host sensor
+ * that appends its name to a shared log when it evaluates, so the log shows
+ * the order. These tests run brains on the VM.
  */
 
 import assert from "node:assert/strict";
@@ -29,6 +29,7 @@ import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileModifierDef, BrainTileParameterDef } from "@wendoo/core/brain/tiles";
 import {
+  type AsyncHandle,
   type BrainActionCallDef,
   type BrainActionCallSpec,
   bag,
@@ -64,12 +65,14 @@ const kFastModifierId = "argorder-fast";
 /** Host keys of the fixture's recording actions; each action logs its key when it runs. */
 const Keys = {
   act: "argorder.act",
+  defer: "argorder.defer",
   probe: "argorder.probe",
   gather: "argorder.gather",
   collect: "argorder.collect",
   mark: "argorder.mark",
   say: "argorder.say",
   sayAll: "argorder.sayAll",
+  echo: "argorder.echo",
 } as const;
 
 /** Tiles, call definitions, and observations the fixture module contributes to a test environment. */
@@ -81,6 +84,8 @@ interface Fixture {
    * modifier `fast`.
    */
   readonly act: IBrainTileDef;
+  /** Asynchronous actuator taking the same arguments as `act`; settles its handle at once. */
+  readonly defer: IBrainTileDef;
   /** Sensor reading true, taking the same arguments as `act`. */
   readonly probe: IBrainTileDef;
   /** Actuator gathering any number of bare numbers into one list, and taking the parameter `speed`. */
@@ -101,13 +106,15 @@ interface Fixture {
   readonly c: IBrainTileDef;
   /** Inline sensor declared to read a number that reads nil. */
   readonly none: IBrainTileDef;
+  /** Sensor taking one bare number and reading it back, recording each value it receives. */
+  readonly echo: IBrainTileDef;
   readonly speed: IBrainTileDef;
   readonly turn: IBrainTileDef;
   readonly flag: IBrainTileDef;
   readonly item: IBrainTileDef;
   readonly label: IBrainTileDef;
   readonly fast: IBrainTileDef;
-  /** Call definitions of `act` and `probe`, which share their slot layout. */
+  /** Call definitions of `act`, `defer`, and `probe`, which share their slot layout. */
   readonly actCallDef: BrainActionCallDef;
   readonly gatherCallDef: BrainActionCallDef;
   readonly collectCallDef: BrainActionCallDef;
@@ -119,7 +126,7 @@ interface Fixture {
   received(key: string): Value[][];
 }
 
-/** The arguments `act` and `probe` take. */
+/** The arguments `act`, `defer`, and `probe` take. */
 function actSpec(): BrainActionCallSpec {
   return bag(
     optional(param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true })),
@@ -140,12 +147,15 @@ function createFixture(): Fixture {
     const offset = nextId++;
     return { actionId: TARGET_ACTION_ID_BASE + offset, fnId: TARGET_FUNC_ID_BASE + offset };
   };
+  const note = (key: string, args: ReadonlyList<Value>): void => {
+    log.push(key);
+    const list = received.get(key) ?? [];
+    list.push(args.toArray());
+    received.set(key, list);
+  };
   const exec = (key: string, result: Value) => ({
     exec: (_ctx: unknown, args: ReadonlyList<Value>): Value => {
-      log.push(key);
-      const list = received.get(key) ?? [];
-      list.push(args.toArray());
-      received.set(key, list);
+      note(key, args);
       return result;
     },
   });
@@ -200,6 +210,18 @@ function createFixture(): Fixture {
   );
 
   const act = recorder(Keys.act, actCallDef);
+  const defer = createHostActuator({
+    key: Keys.defer,
+    ...ids(),
+    callDef: mkCallDef(actSpec()),
+    isAsync: true,
+    fn: {
+      exec: (_ctx: unknown, args: ReadonlyList<Value>, handle: AsyncHandle): void => {
+        note(Keys.defer, args);
+        handle.resolve(VOID_VALUE);
+      },
+    },
+  });
   const probe = createHostSensor({
     key: Keys.probe,
     ...ids(),
@@ -216,6 +238,18 @@ function createFixture(): Fixture {
   const b = value("b", mkNumberValue(2));
   const c = value("c", mkNumberValue(3));
   const none = value("none", NIL_VALUE);
+  const echo = createHostSensor({
+    key: Keys.echo,
+    ...ids(),
+    callDef: mkCallDef(bag(param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true }))),
+    outputType: CoreTypeIds.Number,
+    fn: {
+      exec: (_ctx: unknown, args: ReadonlyList<Value>): Value => {
+        note(Keys.echo, args);
+        return args.get(0);
+      },
+    },
+  });
 
   const module: WendooModule = {
     id: "argument-order-spec-host",
@@ -223,10 +257,10 @@ function createFixture(): Fixture {
       for (const tile of [speed, turn, flag, item, label, fast]) {
         api.registerTile(tile);
       }
-      for (const actuator of [act, gather, collect, mark, say, sayAll]) {
+      for (const actuator of [act, defer, gather, collect, mark, say, sayAll]) {
         api.registerHostActuator(actuator);
       }
-      for (const sensor of [probe, a, b, c, none]) {
+      for (const sensor of [probe, a, b, c, none, echo]) {
         api.registerHostSensor(sensor);
       }
     },
@@ -235,6 +269,7 @@ function createFixture(): Fixture {
   return {
     module,
     act: act.tile,
+    defer: defer.tile,
     probe: probe.tile,
     gather: gather.tile,
     collect: collect.tile,
@@ -245,6 +280,7 @@ function createFixture(): Fixture {
     b: b.tile,
     c: c.tile,
     none: none.tile,
+    echo: echo.tile,
     speed,
     turn,
     flag,
@@ -462,6 +498,28 @@ describe("bare and parameter values evaluate in placement order", () => {
     assert.deepEqual(bareSlot(args, f.actCallDef), mkNumberValue(2));
     assert.deepEqual(slot(args, f.actCallDef, f.speed.tileId), mkNumberValue(3));
   });
+
+  test("an asynchronous actuator's parameter and bare values evaluate in placement order, either placed first", () => {
+    /** A placement's name, its value tiles, and the values its parameter slot and its bare slot receive. */
+    type PlacementCase = [string, (f: Fixture) => IBrainTileDef[], number, number];
+    const cases: PlacementCase[] = [
+      ["parameter first", (f) => [f.speed, f.a, f.b], 1, 2],
+      ["bare first", (f) => [f.a, f.speed, f.b], 2, 1],
+    ];
+    for (const [name, place, speed, bare] of cases) {
+      const { environment, brainDef, rule, fixture } = newBrain();
+      const f = fixture;
+      append(rule.do(), f.defer, ...place(f));
+
+      const outcome = buildAndRun(environment, brainDef);
+
+      assertRanClean(outcome);
+      assert.deepEqual(f.log, ["a", "b", Keys.defer], `${name}: the values evaluate in placement order`);
+      const args = onlyCall(f, Keys.defer);
+      assert.deepEqual(slot(args, f.actCallDef, f.speed.tileId), mkNumberValue(speed), `${name}: the parameter value`);
+      assert.deepEqual(bareSlot(args, f.actCallDef), mkNumberValue(bare), `${name}: the bare value`);
+    }
+  });
 });
 
 describe("a repeated slot's values evaluate together at the slot's first value", () => {
@@ -532,34 +590,6 @@ describe("a bare value that is nothing stops evaluation where it is placed", () 
     assertRanClean(outcome);
     assert.deepEqual(f.log, ["a", "none"], "probe reads nothing, so the rule does not fire");
     assert.deepEqual(f.received(Keys.probe), []);
-  });
-
-  test("a parameter value that is nothing does not suppress the call", () => {
-    const { environment, brainDef, rule, fixture } = newBrain();
-    const f = fixture;
-    append(rule.do(), f.act, f.speed, f.none, f.a);
-
-    const outcome = buildAndRun(environment, brainDef);
-
-    assertRanClean(outcome);
-    assert.deepEqual(f.log, ["none", "a", Keys.act]);
-    const args = onlyCall(f, Keys.act);
-    assert.deepEqual(slot(args, f.actCallDef, f.speed.tileId), NIL_VALUE);
-    assert.deepEqual(bareSlot(args, f.actCallDef), mkNumberValue(1));
-  });
-
-  test("an element of a repeated parameter that is nothing does not suppress the call, and arrives as nil", () => {
-    const { environment, brainDef, rule, fixture } = newBrain();
-    const f = fixture;
-    append(rule.do(), f.collect, f.item, f.none, f.a, f.item, f.b);
-
-    const outcome = buildAndRun(environment, brainDef);
-
-    assertRanClean(outcome);
-    assert.deepEqual(f.log, ["none", "b", "a", Keys.collect]);
-    const args = onlyCall(f, Keys.collect);
-    assert.deepEqual(elements(slot(args, f.collectCallDef, f.item.tileId)), [NIL_VALUE, mkNumberValue(2)]);
-    assert.deepEqual(bareSlot(args, f.collectCallDef), mkNumberValue(1));
   });
 
   test("a bare value that is nothing in a repeated slot placed after a parameter value stops evaluation within the slot", () => {
@@ -644,6 +674,132 @@ describe("a bare value that is nothing stops evaluation where it is placed", () 
     );
     assert.deepEqual(f.log, ["a"], "act is suppressed");
     assert.deepEqual(f.received(Keys.act), []);
+  });
+});
+
+describe("a parameter value that is nothing stops evaluation where it is placed", () => {
+  test("placed before a bare value, it suppresses the call and the bare value does not evaluate", () => {
+    const { environment, brainDef, rule, fixture } = newBrain();
+    const f = fixture;
+    append(rule.do(), f.act, f.speed, f.none, f.a);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(f.log, ["none"], "act is suppressed");
+    assert.deepEqual(f.received(Keys.act), []);
+  });
+
+  test("placed after a bare value, it suppresses the call after the bare value evaluated", () => {
+    const { environment, brainDef, rule, fixture } = newBrain();
+    const f = fixture;
+    append(rule.do(), f.act, f.a, f.speed, f.none);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(f.log, ["a", "none"], "act is suppressed");
+    assert.deepEqual(f.received(Keys.act), []);
+  });
+
+  test("a sensor's values placed before it evaluate, and those after it do not", () => {
+    const { environment, brainDef, rule, fixture } = newBrain();
+    const f = fixture;
+    append(rule.when(), f.probe, f.a, f.speed, f.none, f.turn, f.b);
+    append(rule.do(), f.mark);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(f.log, ["a", "none"], "probe reads nothing, so the rule does not fire");
+    assert.deepEqual(f.received(Keys.probe), []);
+  });
+
+  test("an element of a repeated parameter that is nothing suppresses the call after the elements before it evaluated", () => {
+    const { environment, brainDef, rule, fixture } = newBrain();
+    const f = fixture;
+    append(rule.do(), f.collect, f.item, f.a, f.b, f.item, f.none, f.item, f.c);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(f.log, ["a", "none"], "collect is suppressed");
+    assert.deepEqual(f.received(Keys.collect), []);
+  });
+
+  test("a parameter value the build drops stands as nothing at the position of its tiles and suppresses the call", () => {
+    const { environment, brainDef, rule, fixture, open, close } = newBrain();
+    const f = fixture;
+    append(rule.do(), f.act, f.turn, f.a, f.speed, open, close, f.b);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.ok(
+      outcome.diagnostics.some((d) => d.code === CompilationDiagCode.UncompilableExpressionDropped),
+      "the empty group is reported as a drop"
+    );
+    assert.deepEqual(f.log, ["a"], "act is suppressed");
+    assert.deepEqual(f.received(Keys.act), []);
+  });
+
+  test("an element of a repeated parameter the build drops suppresses the call after the elements before it evaluated", () => {
+    const { environment, brainDef, rule, fixture, open, close } = newBrain();
+    const f = fixture;
+    append(rule.do(), f.collect, f.item, f.a, f.b, f.item, open, close);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.ok(
+      outcome.diagnostics.some((d) => d.code === CompilationDiagCode.UncompilableExpressionDropped),
+      "the empty group is reported as a drop"
+    );
+    assert.deepEqual(f.log, ["a"], "collect is suppressed");
+    assert.deepEqual(f.received(Keys.collect), []);
+  });
+
+  test("a value that is nothing behind a parameter word declaring `optionalValue` suppresses the call", () => {
+    const { environment, brainDef, rule, fixture } = newBrain();
+    const f = fixture;
+    append(rule.do(), f.act, f.speed, f.a, f.flag, f.none, f.b);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(f.log, ["a", "none"], "act is suppressed");
+    assert.deepEqual(f.received(Keys.act), []);
+  });
+});
+
+describe("a nested call that is suppressed places nothing", () => {
+  test("a sensor's parameter value that is a grouped sensor call suppressed by its own bare value suppresses the sensor, and its rule does not fire", () => {
+    const { environment, brainDef, rule, fixture, open, close } = newBrain();
+    const f = fixture;
+    append(rule.when(), f.probe, f.speed, open, f.echo, f.none, close);
+    append(rule.do(), f.act);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(f.log, ["none"], "echo and probe are suppressed");
+    assert.deepEqual(f.received(Keys.echo), []);
+    assert.deepEqual(f.received(Keys.probe), []);
+    assert.deepEqual(f.received(Keys.act), []);
+  });
+
+  test("a sensor's parameter value that is a grouped sensor call given a bare value runs both, and its rule fires", () => {
+    const { environment, brainDef, rule, fixture, open, close } = newBrain();
+    const f = fixture;
+    append(rule.when(), f.probe, f.speed, open, f.echo, f.a, close);
+    append(rule.do(), f.act);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(f.log, ["a", Keys.echo, Keys.probe, Keys.act]);
+    assert.deepEqual(onlyCall(f, Keys.echo), [mkNumberValue(1)]);
+    assert.deepEqual(slot(onlyCall(f, Keys.probe), f.actCallDef, f.speed.tileId), mkNumberValue(1));
   });
 });
 

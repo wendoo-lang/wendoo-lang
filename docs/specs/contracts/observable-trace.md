@@ -114,6 +114,12 @@ fault <fiberId> <errorCode>
 - `fault` -- one fiber fault. `<errorCode>` is the numeric wire-stable
   `ErrorCode`. Fault messages are implementation-defined and never render.
 
+A suppressed call -- one with a placed value that is nothing (see "The nothing
+test and the conversion guard" in `vm-contract.md`) -- is not dispatched and
+records no `action` or `tile` line. A skipped conversion compiled from a convert
+function is not dispatched and records no line, and a host conversion records no
+line whether it is called or skipped.
+
 ## Versioning
 
 `OBSERVABLE_TRACE_FORMAT_VERSION` in `packages/conformance/src/trace.ts` is the

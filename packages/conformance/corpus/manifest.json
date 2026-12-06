@@ -358,6 +358,23 @@
       "schedule": [16, 16]
     },
     {
+      "id": "lone-parameter-word",
+      "source": "packages/conformance/src/cases/lone-parameter-word.spec.ts",
+      "summary": "A sensor and an asynchronous actuator each called with a parameter word that has no value after it, which build with the missing-value warning and run, each dispatch carrying nil in the word's slot.",
+      "behaviors": [
+        "action-lone-parameter-word",
+        "async-handle-resolve",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-sync-action-call",
+        "host-sync-sensor-result",
+        "root-rule-respawn",
+        "rule-when-presence-gate"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
       "id": "modulo-operator",
       "source": "packages/conformance/src/cases/modulo-operator.spec.ts",
       "summary": "One rule per sign and fraction case of the core number modulo operator, emitting each truncated remainder (negative zero included), and a modulo by zero that evaluates nil and so gates its emit off.",
@@ -560,6 +577,42 @@
       "schedule": [16, 16]
     },
     {
+      "id": "placed-nil-async-suppressed",
+      "source": "packages/conformance/src/cases/placed-nil-async-suppressed.spec.ts",
+      "summary": "An asynchronous sensor and an asynchronous actuator whose `ticks` value reads nil off a struct variable no rule assigns, never dispatching: the sensor's rule never fires, and the actuator's rule does not park, its child rule running on every think.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "child-rule-spawn",
+        "child-rule-synchronous-cascade",
+        "host-sync-action-call",
+        "root-rule-respawn",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "struct-field-nil-read"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
+      "id": "placed-nil-parameter-gate",
+      "source": "packages/conformance/src/cases/placed-nil-parameter-gate.spec.ts",
+      "summary": "An asynchronous actuator and a sensor whose parameter value reads nil off a struct variable no rule assigns, never dispatching and never firing the sensor's rule, beside the same calls given the nil literal, which is not tested and dispatches as nil, and given an assigned variable, which dispatches its value.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "async-handle-resolve",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-sync-action-call",
+        "host-sync-sensor-result",
+        "root-rule-respawn",
+        "rule-when-presence-gate",
+        "struct-field-nil-read",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
       "id": "placed-nil-sensor-gate",
       "source": "packages/conformance/src/cases/placed-nil-sensor-gate.spec.ts",
       "summary": "WHEN-side sensor calls -- a profile sensor and the core timer -- whose placed anonymous value reads nil off a struct variable no rule assigns, never dispatching and never firing their rules, beside a sensor reading an assigned variable that dispatches and fires.",
@@ -575,6 +628,47 @@
       ],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16]
+    },
+    {
+      "id": "placed-nil-stops-later-values",
+      "source": "packages/conformance/src/cases/placed-nil-stops-later-values.spec.ts",
+      "summary": "Actuator calls whose first value reads nil off a struct variable no rule assigns, leaving a later random sensor read -- an element of the same repeated slot, and a parameter's value -- unevaluated, beside the same calls whose first value is an assigned variable, which read the sensor and dispatch.",
+      "behaviors": [
+        "action-argument-placement-order",
+        "action-placed-nil-gate",
+        "async-handle-resolve",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-sync-action-call",
+        "list-value-render",
+        "random-sensor-draw",
+        "repeated-arg-list-gather",
+        "root-rule-respawn",
+        "rule-when-empty",
+        "struct-field-nil-read",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
+      "id": "placed-parameter-before-bare",
+      "source": "packages/conformance/src/cases/placed-parameter-before-bare.spec.ts",
+      "summary": "Asynchronous actuator calls that place a `ticks` value before a bare value read off a sensor: a random sensor read as the `ticks` value is read first, and when the `ticks` value reads nil off a struct variable no rule assigns, the bare value's sensor is never read and the call never dispatches.",
+      "behaviors": [
+        "action-argument-placement-order",
+        "action-placed-nil-gate",
+        "async-handle-resolve",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-sync-action-call",
+        "random-sensor-draw",
+        "root-rule-respawn",
+        "rule-when-empty",
+        "struct-field-nil-read"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
     },
     {
       "id": "presence-gate",

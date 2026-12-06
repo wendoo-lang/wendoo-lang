@@ -2,8 +2,16 @@
   "version": 1,
   "behaviors": [
     {
+      "id": "action-argument-placement-order",
+      "description": "An action call's placed values -- bare values and the values placed after parameter words alike -- evaluate in the order their tiles are placed, each into its own slot of the arg buffer."
+    },
+    {
       "id": "action-callsite-state",
       "description": "Per-callsite host state and state slots persist across thinks at one call site and survive page reactivation."
+    },
+    {
+      "id": "action-lone-parameter-word",
+      "description": "A parameter word with no value after it places no value: the action runs with nil in the word's value slot, and when the parameter does not declare its value optional the build reports the missing value as a warning and still produces the program."
     },
     {
       "id": "action-output-field-write",
@@ -23,7 +31,7 @@
     },
     {
       "id": "action-placed-nil-gate",
-      "description": "A value placed in an action's anonymous slot that evaluates to nothing -- nil, void, unknown, or a struct its type's existence hook reports gone -- gates the call: no later argument evaluates, the action is not dispatched (an asynchronous one takes no handle), and the call reads nil, so a WHEN it is read in does not fire. 0, false, the empty string, and not-a-number are values and dispatch; an empty slot, the nil literal, and a literal of a non-nullable number, boolean, string, or enum type gate nothing."
+      "description": "A value placed in an action call, bare or after a parameter word, that evaluates to nothing -- nil, void, unknown, an error value, or a struct its type's existence hook reports gone -- gates the call where it is placed: no value placed after it evaluates, the action is not dispatched (an asynchronous one takes no handle, and its rule does not park), and the call reads nil, so a WHEN it is read in does not fire. 0, false, the empty string, and not-a-number are values and dispatch; an empty slot, a lone parameter word, the nil literal, and a literal of a non-nullable number, boolean, string, or enum type gate nothing."
     },
     {
       "id": "async-handle-cancel",

@@ -130,9 +130,9 @@ const kPresentFalsyTypes = List.from([
 ]);
 
 /**
- * The labels one action call's gated arguments jump to when a value placed in
- * an anonymous slot evaluates to nothing. Each is minted by the first argument
- * that needs it and marked at the call's gate tail.
+ * The labels one action call's placed values jump to when a tested value
+ * evaluates to nothing. Each is minted by the first value that needs it and
+ * marked at the call's gate tail.
  */
 interface NothingGate {
   /** Entry taken with the arg buffer and the tested value on the stack. */
@@ -141,23 +141,14 @@ interface NothingGate {
   elementLabel?: number;
 }
 
-/** One placed argument value of an action call. */
-interface PlacedArgValue {
-  /** The value's slot, expression, and tile position. */
-  readonly entry: SlotExpr;
-  /** Whether the call's nothing gate tests the value: true for a bare value. */
-  readonly gated: boolean;
-}
-
 /**
  * The placed argument values of an action call, in placement order (ascending
- * `at`): the bare values `anons`, each gated, merged with the values of the
- * parameters `parameters`, none gated. A lone parameter word places no value
- * and is left out. Each input list must be in placement order, as the parser
- * records it.
+ * `at`): the bare values `anons` merged with the parameters `parameters` that
+ * carry a value. A lone parameter word places no value and is left out. Each
+ * input list must be in placement order, as the parser records it.
  */
-function placedArgValues(anons: ReadonlyList<SlotExpr>, parameters: ReadonlyList<SlotExpr>): List<PlacedArgValue> {
-  const values = List.empty<PlacedArgValue>();
+function placedArgValues(anons: ReadonlyList<SlotExpr>, parameters: ReadonlyList<SlotExpr>): List<SlotExpr> {
+  const values = List.empty<SlotExpr>();
   let a = 0;
   let p = 0;
   while (a < anons.size() || p < parameters.size()) {
@@ -165,14 +156,23 @@ function placedArgValues(anons: ReadonlyList<SlotExpr>, parameters: ReadonlyList
       const entry = parameters.get(p);
       p++;
       if (entry.expr.kind !== "parameter" || entry.expr.value !== undefined) {
-        values.push({ entry, gated: false });
+        values.push(entry);
       }
     } else {
-      values.push({ entry: anons.get(a), gated: true });
+      values.push(anons.get(a));
       a++;
     }
   }
   return values;
+}
+
+/**
+ * The value node of the placed argument `expr`: a parameter's value, or `expr`
+ * itself for a bare value. A lone parameter word, which carries no value,
+ * yields the word itself.
+ */
+function placedValueNode(expr: Expr): Expr {
+  return expr.kind === "parameter" && expr.value !== undefined ? expr.value : expr;
 }
 
 /**
@@ -849,12 +849,13 @@ export class ExprCompiler implements ExprVisitor<void> {
 
   /**
    * Lowers an action call: its positional arg buffer, then its dispatch. Each
-   * anonymous argument placed as an expression other than a fixed literal (see
-   * {@link fixedLiteralType}) gates the call: when {@link emitNothingTest}
-   * finds it nothing, no later argument evaluates, the action is not
-   * dispatched, and NIL stands as the call's result. A fixed literal, the nil
-   * literal included, and an argument slot the author left empty gate nothing;
-   * an empty slot arrives as NIL.
+   * placed value -- a bare value or a parameter's value -- other than a fixed
+   * literal (see {@link fixedLiteralType}) gates the call: when
+   * {@link emitNothingTest} finds it nothing, no later argument evaluates, the
+   * action is not dispatched, and NIL stands as the call's result. A fixed
+   * literal, the nil literal included, a lone parameter word, and an argument
+   * slot the author left empty gate nothing; a lone word's slot and an empty
+   * slot arrive as NIL.
    *
    * Stack effect: `[] -> [result]`.
    */
@@ -990,11 +991,11 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Emits the tail an action call's gated arguments jump to, after its
+   * Emits the tail an action call's tested values jump to, after its
    * dispatch: the dispatched call jumps past the tail, and the tail drops the
    * arg buffer and the value that evaluated to nothing, then pushes NIL as the
    * call's result. A repeated slot's element enters one instruction earlier,
-   * dropping its list too. Emits nothing when no argument is gated.
+   * dropping its list too. Emits nothing when no value is tested.
    *
    * @param gate - The labels the call's arguments jumped to.
    * @param argc - Width of the call's arg buffer.
@@ -1089,7 +1090,7 @@ export class ExprCompiler implements ExprVisitor<void> {
   /**
    * Emit action arguments as a fixed-width positional arg buffer. The bare
    * values and the parameter values are emitted in one pass, in placement
-   * order (see {@link placedArgValues}); each bare value other than a fixed
+   * order (see {@link placedArgValues}); each value other than a fixed
    * literal gates the call. A parameter with a value fills its value slot
    * with it, and a lone word leaves that slot nil; either sets the
    * parameter's presence slot, when it has one, to `true`. The presence
@@ -1154,21 +1155,20 @@ export class ExprCompiler implements ExprVisitor<void> {
    * conversions are applied to each element before its `LIST_PUSH`, exactly as
    * a non-repeated slot converts its single value.
    *
-   * Every gated value placed as an expression other than a fixed literal (see
-   * {@link fixedLiteralType}) -- each element of a repeated slot included --
-   * is tested before its conversion, jumping to `gate`'s tail when it
-   * evaluated to nothing.
+   * Every placed value other than a fixed literal (see
+   * {@link fixedLiteralType}) -- a bare value or a parameter's value, each
+   * element of a repeated slot included -- is tested before its conversion,
+   * jumping to `gate`'s tail when it evaluated to nothing.
    */
   private emitSlotExprs(
-    values: ReadonlyList<PlacedArgValue>,
+    values: ReadonlyList<SlotExpr>,
     argSlots: ReadonlyList<BrainActionArgSlot>,
     emitSlotEntry: (slotId: number, emitValue: () => void) => void,
     gate: NothingGate
   ): void {
     const gathered = new Dict<number, boolean>();
     for (let i = 0; i < values.size(); i++) {
-      const value = values.get(i);
-      const slot = value.entry;
+      const slot = values.get(i);
       const argSlot = argSlots.at(slot.slotId);
       if (argSlot !== undefined && isDeclaredArgSlot(argSlot) && argSlot.repeated) {
         if (gathered.get(slot.slotId)) {
@@ -1178,32 +1178,41 @@ export class ExprCompiler implements ExprVisitor<void> {
         emitSlotEntry(slot.slotId, () => {
           this.emitter.listNew(this.repeatedSlotListTypeIdx(argSlot, values));
           for (let j = 0; j < values.size(); j++) {
-            const element = values.get(j);
-            const entry = element.entry;
+            const entry = values.get(j);
             if (entry.slotId !== slot.slotId) {
               continue;
             }
-            acceptExprVisitor(entry.expr, this);
-            if (element.gated && this.fixedLiteralType(entry.expr) === undefined) {
-              this.emitNothingTest(entry.expr, this.nothingGateLabel(gate, true));
-            }
-            this.emitConversionIfNeeded(entry.expr.nodeId);
+            this.emitPlacedValue(entry.expr, gate, true);
             this.emitter.listPush();
           }
         });
       } else {
         emitSlotEntry(slot.slotId, () => {
-          acceptExprVisitor(slot.expr, this);
-          if (value.gated && this.fixedLiteralType(slot.expr) === undefined) {
-            this.emitNothingTest(slot.expr, this.nothingGateLabel(gate, false));
-          }
-          // The conversion is stored on the entry's node (the ParameterExpr for
-          // a named parameter, the value node for an anonymous arg) -- the same
-          // node validateActionCallSlot annotates.
-          this.emitConversionIfNeeded(slot.expr.nodeId);
+          this.emitPlacedValue(slot.expr, gate, false);
         });
       }
     }
+  }
+
+  /**
+   * Lowers the placed argument `expr`, a bare value or a parameter carrying a
+   * value, onto the stack; tests its value node (see {@link placedValueNode})
+   * with {@link emitNothingTest} unless that node is a fixed literal (see
+   * {@link fixedLiteralType}), jumping to `gate`'s tail when it is nothing;
+   * then emits the conversion annotated on `expr`: on the ParameterExpr for a
+   * parameter, on the value node for a bare value.
+   *
+   * Stack effect: `[] -> [converted value]`.
+   *
+   * @param element - Whether the value is an element of a repeated slot, with its list below it.
+   */
+  private emitPlacedValue(expr: Expr, gate: NothingGate, element: boolean): void {
+    acceptExprVisitor(expr, this);
+    const value = placedValueNode(expr);
+    if (this.fixedLiteralType(value) === undefined) {
+      this.emitNothingTest(value, this.nothingGateLabel(gate, element));
+    }
+    this.emitConversionIfNeeded(expr.nodeId);
   }
 
   /**
@@ -1212,11 +1221,11 @@ export class ExprCompiler implements ExprVisitor<void> {
    * when the tile cannot be resolved it falls back to the first gathered
    * entry's inferred type, then to `Any`.
    */
-  private repeatedSlotListTypeIdx(argSlot: BrainActionDeclaredArgSlot, values: ReadonlyList<PlacedArgValue>): number {
+  private repeatedSlotListTypeIdx(argSlot: BrainActionDeclaredArgSlot, values: ReadonlyList<SlotExpr>): number {
     let elementTypeId: TypeId | undefined = this.resolveParameterDataType(argSlot.argSpec.tileId);
     if (elementTypeId === undefined) {
       for (let i = 0; i < values.size(); i++) {
-        const entry = values.get(i).entry;
+        const entry = values.get(i);
         if (entry.slotId === argSlot.slotId) {
           elementTypeId = this.context.typeEnv.get(entry.expr.nodeId)?.inferred;
           break;
