@@ -24,6 +24,7 @@ import {
   beginsOperand,
   collectProvidedCapabilities,
   collectProvidedOutputKeys,
+  isArithmeticOperator,
   parseBrainTiles,
   whenResultConsumerEligible,
 } from "../compiler/parser";
@@ -1089,6 +1090,154 @@ function isCompleteValueExpr(expr: Expr): expr is Expr & { span: Span } {
 }
 
 /**
+ * Whether a sensor call placed before `expr` reads all of it as one argument
+ * value: every operator joining its operands, outside parenthesized groups, is
+ * arithmetic (see `isArithmeticOperator`).
+ */
+function isArithmeticValueExpr(expr: Expr): boolean {
+  if (expr.parenGroup !== undefined) return true;
+  switch (expr.kind) {
+    case "binaryOp":
+      return (
+        isArithmeticOperator(expr.operator.op.id) &&
+        isArithmeticValueExpr(expr.left) &&
+        isArithmeticValueExpr(expr.right)
+      );
+    case "unaryOp":
+      return isArithmeticValueExpr(expr.operand);
+    case "assignment":
+      return false;
+    default:
+      return true;
+  }
+}
+
+/**
+ * Whether the operator tile at `tileIndex` joins operands of an argument value
+ * of a sensor call, outside any parenthesized group inside that value.
+ * `inSensorValue` says whether `expr` stands in such a value; pass false for
+ * the side's whole expression.
+ */
+function operatorStandsInSensorValue(expr: Expr, tileIndex: number, inSensorValue: boolean): boolean {
+  const inValue = inSensorValue && expr.parenGroup === undefined;
+  const within = (child: Expr, childInValue: boolean) =>
+    exprContainsTileIndex(child, tileIndex) && operatorStandsInSensorValue(child, tileIndex, childInValue);
+  switch (expr.kind) {
+    case "binaryOp":
+      if (exprContainsTileIndex(expr.left, tileIndex))
+        return operatorStandsInSensorValue(expr.left, tileIndex, inValue);
+      if (exprContainsTileIndex(expr.right, tileIndex))
+        return operatorStandsInSensorValue(expr.right, tileIndex, inValue);
+      return inValue;
+    case "assignment":
+      if (exprContainsTileIndex(expr.target, tileIndex))
+        return operatorStandsInSensorValue(expr.target, tileIndex, inValue);
+      if (exprContainsTileIndex(expr.value, tileIndex))
+        return operatorStandsInSensorValue(expr.value, tileIndex, inValue);
+      return inValue;
+    case "unaryOp":
+      return within(expr.operand, inValue);
+    case "fieldAccess":
+      return within(expr.object, inValue);
+    case "errorExpr":
+      return expr.expr !== undefined && within(expr.expr, inValue);
+    case "sensor":
+    case "actuator": {
+      const callIsSensor = expr.kind === "sensor";
+      for (let i = 0; i < expr.anons.size(); i++) {
+        if (within(expr.anons.get(i).expr, callIsSensor)) return true;
+      }
+      for (let i = 0; i < expr.parameters.size(); i++) {
+        const word = expr.parameters.get(i).expr;
+        if (word.kind === "parameter" && word.value !== undefined && within(word.value, callIsSensor)) return true;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+/**
+ * The expression whose result an infix operator other than an arithmetic one
+ * takes when it directly follows an argument value of the sensor `call`
+ * inside `root`, the side's expression. `filledSlotIds` lists the slots of
+ * `call` counted as filled.
+ * - `call` holding a parenthesized group of its own, standing as a left
+ *   operand or standing as a whole argument value of an actuator: `call`,
+ *   when it has every required argument.
+ * - `call` as the operand of a prefix operator: that unary expression, when
+ *   `call` has every required argument.
+ * - `call` as a right operand or an assigned value: the expression holding
+ *   it, up to the nearest enclosing parenthesized group or actuator argument
+ *   value, or `root`.
+ * Returns undefined when `call` is `root` outside a group, and when an
+ * argument value of another sensor holds `call` outside any group.
+ */
+function resultTakerAfterSensorValue(
+  root: Expr,
+  call: SensorExpr,
+  filledSlotIds: ReadonlyList<number>
+): Expr | undefined {
+  const callDef = call.tileDef.action.callDef;
+  const hasRequiredArgs = !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filledSlotIds, callDef.callSpec);
+  if (call.parenGroup !== undefined) return hasRequiredArgs ? call : undefined;
+  if (call === root) return undefined;
+  return resultTakerWithin(root, root, call, hasRequiredArgs);
+}
+
+/**
+ * Walks `expr` toward `call` for `resultTakerAfterSensorValue`. `region` is
+ * the outermost expression of the operator expression holding `expr`, or
+ * undefined when that expression is an argument value of a sensor, where
+ * only arithmetic operators continue.
+ */
+function resultTakerWithin(
+  expr: Expr,
+  region: Expr | undefined,
+  call: SensorExpr,
+  hasRequiredArgs: boolean
+): Expr | undefined {
+  const top = expr.parenGroup !== undefined ? expr : region;
+  if (expr === call) return top !== undefined && hasRequiredArgs ? call : undefined;
+  const holdsCall = (child: Expr) => exprContainsTileIndex(child, call.span.from);
+  switch (expr.kind) {
+    case "unaryOp":
+      if (expr.operand === call) return top !== undefined && hasRequiredArgs ? expr : undefined;
+      return resultTakerWithin(expr.operand, top, call, hasRequiredArgs);
+    case "binaryOp":
+      if (expr.right === call) return top;
+      return resultTakerWithin(holdsCall(expr.left) ? expr.left : expr.right, top, call, hasRequiredArgs);
+    case "assignment":
+      if (expr.value === call) return top;
+      return resultTakerWithin(holdsCall(expr.target) ? expr.target : expr.value, top, call, hasRequiredArgs);
+    case "fieldAccess":
+      return resultTakerWithin(expr.object, top, call, hasRequiredArgs);
+    case "errorExpr":
+      return expr.expr !== undefined ? resultTakerWithin(expr.expr, top, call, hasRequiredArgs) : undefined;
+    case "sensor":
+    case "actuator": {
+      for (let i = 0; i < expr.anons.size(); i++) {
+        const value = expr.anons.get(i).expr;
+        if (holdsCall(value)) {
+          return resultTakerWithin(value, expr.kind === "actuator" ? value : undefined, call, hasRequiredArgs);
+        }
+      }
+      for (let i = 0; i < expr.parameters.size(); i++) {
+        const word = expr.parameters.get(i).expr;
+        if (word.kind === "parameter" && word.value !== undefined && holdsCall(word.value)) {
+          const value = word.value;
+          return resultTakerWithin(value, expr.kind === "actuator" ? value : undefined, call, hasRequiredArgs);
+        }
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
  * Whether the insertion point follows the closing paren of a group that held
  * `expr`. Always false at a replacement point.
  */
@@ -1990,7 +2139,10 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  * Behavior is derived from the `expr` tree:
  * - **Empty / omitted** -- all placement-compatible tiles (expression position)
  * - **Actuator/sensor with unfilled slots** -- call spec tiles + infix operators if trailing value
- * - **Actuator/sensor with trailing complete value** -- infix operators (extend the value expr)
+ * - **Actuator with trailing complete value** -- infix operators (extend the value expr)
+ * - **Sensor with trailing complete value** -- arithmetic operators (extend the value expr);
+ *   where the call stands under an operator or in an open group, every other infix
+ *   operator too (it takes the call's result)
  * - **Complete actuator** (no unfilled slots, no trailing value) -- nothing (Void return)
  * - **Complete inline sensor** (no unfilled slots) -- infix operators (produces a value)
  * - **Complete non-inline sensor** (no unfilled slots, no trailing value) -- nothing
@@ -2134,7 +2286,36 @@ export function suggestTiles(
       ) {
         const leftExpr = trailingValueExpr(expr) ?? expr;
         const leftType = operatorOverloads ? getExprOutputType(leftExpr, operatorOverloads, conversions) : undefined;
-        suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, leftExpr);
+        // Only an arithmetic operator extends a sensor's argument value. Inside
+        // an open group every other operator takes the result of a call that
+        // has every required argument.
+        const afterSensorValue = expr.kind === "sensor" && leftExpr !== expr;
+        suggestInfixOperators(
+          context,
+          catalogs,
+          conversions,
+          result,
+          leftType,
+          operatorOverloads,
+          leftExpr,
+          afterSensorValue ? "arithmetic" : "all"
+        );
+        if (
+          afterSensorValue &&
+          expr.parenGroup === "unclosed" &&
+          !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filledSlotIds, callDef.callSpec)
+        ) {
+          suggestInfixOperators(
+            context,
+            catalogs,
+            conversions,
+            result,
+            getExprOutputType(expr),
+            operatorOverloads,
+            expr,
+            "resultTaking"
+          );
+        }
         suggestCloseParenIfNeeded(context, catalogs, result);
         const trailingForAccessor = trailingPrimaryExpr(leftExpr);
         // When the trailing value is the standalone action expression itself
@@ -2216,7 +2397,31 @@ export function suggestTiles(
         if (trailingValueExpr(innerExpr) !== undefined || operandComplete) {
           const leftExpr = trailingValueExpr(innerExpr) ?? expr;
           const leftType = operatorOverloads ? getExprOutputType(leftExpr, operatorOverloads, conversions) : undefined;
-          suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, leftExpr);
+          // Only an arithmetic operator extends a sensor's argument value; every
+          // other operator takes the result of the whole unary expression.
+          const afterSensorValue = innerExpr.kind === "sensor" && leftExpr !== expr;
+          suggestInfixOperators(
+            context,
+            catalogs,
+            conversions,
+            result,
+            leftType,
+            operatorOverloads,
+            leftExpr,
+            afterSensorValue ? "arithmetic" : "all"
+          );
+          if (afterSensorValue && operandComplete) {
+            suggestInfixOperators(
+              context,
+              catalogs,
+              conversions,
+              result,
+              getExprOutputType(expr, operatorOverloads, conversions),
+              operatorOverloads,
+              expr,
+              "resultTaking"
+            );
+          }
           suggestCloseParenIfNeeded(context, catalogs, result);
           const trailingForAccessor = trailingPrimaryExpr(leftExpr);
           // The operand sensor stands alone (no trailing slot value) when
@@ -2297,7 +2502,32 @@ export function suggestTiles(
         // the call's result.
         if (trailingExpr.kind !== "sensor" || !hasParametersNeedingValues(trailingExpr, awaitedWord)) {
           const leftType = operatorOverloads ? getExprOutputType(expr, operatorOverloads, conversions) : undefined;
-          suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, expr);
+          // After an argument value of the trailing sensor, an arithmetic
+          // operator extends that value and every other operator takes the
+          // call's result within the side's expression.
+          const sensorValue = trailingExpr.kind === "sensor" ? trailingValueExpr(trailingExpr) : undefined;
+          suggestInfixOperators(
+            context,
+            catalogs,
+            conversions,
+            result,
+            leftType,
+            operatorOverloads,
+            expr,
+            sensorValue !== undefined ? "resultTaking" : "all"
+          );
+          if (sensorValue !== undefined) {
+            suggestInfixOperators(
+              context,
+              catalogs,
+              conversions,
+              result,
+              getExprOutputType(sensorValue, operatorOverloads, conversions),
+              operatorOverloads,
+              sensorValue,
+              "arithmetic"
+            );
+          }
           suggestCloseParenIfNeeded(context, catalogs, result);
           suggestAccessorTiles(
             context,
@@ -2547,6 +2777,11 @@ function suggestExpressionTiles(
  *
  * The assignment operator is offered iff `leftExpr` is an l-value; it is
  * exempt from overload filtering.
+ *
+ * `operators` narrows the candidates: `arithmetic` keeps the operators that
+ * extend an argument value of a sensor call (see `isArithmeticOperator`), and
+ * `resultTaking` keeps every other infix operator, which after such a value
+ * takes the call's result.
  */
 function suggestInfixOperators(
   context: InsertionContext,
@@ -2555,7 +2790,8 @@ function suggestInfixOperators(
   result: TileSuggestionResult,
   leftOperandType?: TypeId,
   operatorOverloads?: IOperatorOverloads,
-  leftExpr?: Expr
+  leftExpr?: Expr,
+  operators: "all" | "arithmetic" | "resultTaking" = "all"
 ): void {
   const seen = new UniqueSet<string>();
   const canFilter = leftOperandType !== undefined && operatorOverloads !== undefined;
@@ -2573,6 +2809,7 @@ function suggestInfixOperators(
 
       const opDef = tileDef as BrainTileOperatorDef;
       if (opDef.op.parse.fixity !== "infix") continue;
+      if (operators !== "all" && isArithmeticOperator(opDef.op.id) !== (operators === "arithmetic")) continue;
 
       // Assignment is gated by the l-value check alone; it never consults
       // operator overloads (the compiler lowers assignment to store
@@ -3024,7 +3261,8 @@ function suggestForReplacementRole(
         // non-inline sensor as a primary. The head of the side's expression
         // does not: a sensor placed there starts an action call that no
         // operator can continue, so only a sensor that can host the
-        // displaced value in an anonymous slot is offered.
+        // displaced value in an anonymous slot is offered, and only where the
+        // whole side reads as that one argument value.
         const atExpressionHead = replacementIsAtExpressionHead(context);
         suggestExpressionsForAnonymousSlots(
           constraint.types,
@@ -3039,7 +3277,7 @@ function suggestForReplacementRole(
           context.availableOutputKeys,
           !atExpressionHead
         );
-        if (atExpressionHead) {
+        if (atExpressionHead && context.expr !== undefined && isArithmeticValueExpr(context.expr)) {
           suggestValueAbsorbingSensors(
             context,
             catalogs,
@@ -3105,7 +3343,21 @@ function suggestForReplacementRole(
         role.leftExpr && operatorOverloads
           ? getExprOutputType(role.leftExpr, operatorOverloads, conversions)
           : undefined;
-      suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, role.leftExpr);
+      // An operator joining operands of a sensor's argument value is arithmetic.
+      const inSensorValue =
+        context.expr !== undefined &&
+        context.replaceTileIndex !== undefined &&
+        operatorStandsInSensorValue(context.expr, context.replaceTileIndex, false);
+      suggestInfixOperators(
+        context,
+        catalogs,
+        conversions,
+        result,
+        leftType,
+        operatorOverloads,
+        role.leftExpr,
+        inSensorValue ? "arithmetic" : "all"
+      );
       // A close paren can only stand at an operator replacement when the
       // operator has no parsed right operand: an operand left behind after
       // the paren cannot re-parse.
@@ -3137,8 +3389,13 @@ function suggestForReplacementRole(
       suggestPrefixOperators(context, catalogs, result, operandType);
       // A non-inline sensor can replace the prefix operator when one of its
       // anonymous slots accepts the operand value: the operand re-parses as
-      // the sensor's argument.
-      if (operandType !== undefined) {
+      // the sensor's argument. At the head of the side the sensor starts the
+      // side's action call, so the whole side must read as that one argument
+      // value.
+      if (
+        operandType !== undefined &&
+        (!replacementIsAtExpressionHead(context) || (context.expr !== undefined && isArithmeticValueExpr(context.expr)))
+      ) {
         suggestValueAbsorbingSensors(
           context,
           catalogs,
@@ -3173,14 +3430,45 @@ function suggestForReplacementRole(
       // Replacement counterpart of the append path's trailing-value rule:
       // when the replaced tile directly follows a complete slot value, an
       // infix operator can extend that value (the displaced tiles re-parse
-      // as its right operand).
+      // as its right operand). After a sensor's argument value only an
+      // arithmetic operator extends it; every other operator takes the
+      // call's result where something can take it.
       const leftValue =
         context.replaceTileIndex !== undefined
           ? slotValueEndingAt(role.actionExpr, context.replaceTileIndex)
           : undefined;
       if (leftValue !== undefined) {
         const leftType = getExprOutputType(leftValue, operatorOverloads, conversions);
-        suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, leftValue);
+        suggestInfixOperators(
+          context,
+          catalogs,
+          conversions,
+          result,
+          leftType,
+          operatorOverloads,
+          leftValue,
+          role.actionExpr.kind === "sensor" ? "arithmetic" : "all"
+        );
+        const resultTaker =
+          role.actionExpr.kind === "sensor" && context.expr !== undefined
+            ? resultTakerAfterSensorValue(
+                context.expr,
+                role.actionExpr,
+                collectFilledSlotIds(role.actionExpr, role.excludeSlotId)
+              )
+            : undefined;
+        if (resultTaker !== undefined) {
+          suggestInfixOperators(
+            context,
+            catalogs,
+            conversions,
+            result,
+            getExprOutputType(resultTaker, operatorOverloads, conversions),
+            operatorOverloads,
+            resultTaker,
+            "resultTaking"
+          );
+        }
       }
       break;
     }
@@ -3270,9 +3558,10 @@ function suggestForWordBeforeReplacedTile(
  *
  * `insertionTileIndex` is the flat tile index the suggestion is for (the
  * append index, or the replaced tile's index). When a complete slot value
- * ends exactly there, prefix operators are not offered: the parser binds an
- * operator token at that position to the preceding value expression, so a
- * prefix operator cannot start the next slot's value. When a parameter word
+ * of an actuator ends exactly there, prefix operators are not offered: the
+ * parser binds an operator token at that position to the preceding value
+ * expression, so a prefix operator cannot start the next slot's value. A
+ * sensor's value ends at a prefix operator, which is offered. When a parameter word
  * awaits its value there (see `wordAwaitingValueAt`), the value tiles are
  * those fitting the word's type and no other slot's, and the call's argument
  * words are offered beside them only when the word declares `optionalValue`.
@@ -3442,10 +3731,11 @@ function suggestActionCallTiles(
         availableOutputKeys
       );
     }
-    // Prefix operators can start value sub-expressions (e.g., [negative] [1]),
-    // but not directly after a complete slot value: the parser reads the
-    // operator as a continuation of that value.
-    if (slotValueEndingAt(actionExpr, insertionTileIndex) === undefined) {
+    // Prefix operators can start value sub-expressions (e.g., [negative] [1]).
+    // Directly after a complete slot value an actuator's value takes the
+    // operator as its continuation, so none is offered there; a sensor's
+    // value ends at it, and the operator starts the next value.
+    if (actionExpr.kind === "sensor" || slotValueEndingAt(actionExpr, insertionTileIndex) === undefined) {
       suggestPrefixOperatorsForValue(ruleSide, catalogs, valueExpectedTypes, result, availableCapabilities);
     }
     // Open paren can start a grouped sub-expression (e.g., [duration] [(] [1] [+] [2] [)]).

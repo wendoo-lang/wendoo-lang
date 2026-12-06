@@ -112,6 +112,30 @@ function describeReadOnlyResultAssignment(
 }
 
 /**
+ * Which infix operators extend a value being parsed.
+ * - `expression`: every infix operator, comparisons, logic and assignment included.
+ * - `arithmetic`: add, subtract, multiply, divide and modulo only. Any other
+ *   operator tile ends the value and is left unconsumed.
+ */
+type ValueMode = "expression" | "arithmetic";
+
+/**
+ * Whether `opId` names an arithmetic operator: add, subtract, multiply, divide
+ * or modulo. These are the operators that extend an argument value of a sensor
+ * call; every other infix operator outside a parenthesized group ends that
+ * value.
+ */
+export function isArithmeticOperator(opId: string): boolean {
+  return (
+    opId === CoreOpId.Add ||
+    opId === CoreOpId.Subtract ||
+    opId === CoreOpId.Multiply ||
+    opId === CoreOpId.Divide ||
+    opId === CoreOpId.Modulo
+  );
+}
+
+/**
  * Parsing options that control recursive descent behavior.
  * These are threaded through recursive calls to handle context-sensitive parsing.
  */
@@ -122,6 +146,13 @@ type ParseOpts = {
   minOperatorPrecedence: number;
   /** If true, stop when encountering primary expression starts (modifiers, parameters, etc.) */
   primaryAdjacencyTerminates: boolean;
+  /**
+   * Which infix operators extend the value being parsed. An argument value takes
+   * the mode of its call (see `ActionCallContext.argValueMode`), the operands
+   * inside a value keep the value's mode, and a parenthesized group and the
+   * side's own expression are `expression`.
+   */
+  valueMode: ValueMode;
   /** When true, anonymous params check expression type for compatibility. Set by parseChoiceSpec. */
   choiceTypeFilter?: boolean;
 };
@@ -148,6 +179,8 @@ type ActionCallContext = {
   argSpecToSlotId: Dict<BrainActionCallArgSpec, number>;
   /** Set of successfully matched named specs */
   matchedNames: UniqueSet<string>;
+  /** The mode of the call's argument values: `arithmetic` for a sensor, `expression` for an actuator. */
+  argValueMode: ValueMode;
 };
 
 /**
@@ -231,6 +264,7 @@ class BrainParser {
       },
       minOperatorPrecedence: 0,
       primaryAdjacencyTerminates: false,
+      valueMode: "expression",
     });
 
     if (!this.atEnd()) {
@@ -250,11 +284,7 @@ class BrainParser {
    * The first expression is always accepted. Subsequent expressions are considered to be errors,
    * but still parsed and returned (wrapped in an error expression) to preserve as much context as possible.
    */
-  private parseTop(opts: {
-    stop: (nextTok: IBrainTileDef | undefined) => boolean;
-    minOperatorPrecedence: number;
-    primaryAdjacencyTerminates: boolean;
-  }): ReadonlyList<Expr> {
+  private parseTop(opts: ParseOpts): ReadonlyList<Expr> {
     const startTok = this.peek();
     if (!startTok || opts.stop(startTok)) {
       const exprs = List.empty<Expr>();
@@ -352,6 +382,7 @@ class BrainParser {
       modifiers: List.empty<SlotExpr>(),
       argSpecToSlotId,
       matchedNames: new UniqueSet<string>(),
+      argValueMode: actionTok.kind === "sensor" ? "arithmetic" : "expression",
     };
 
     const parseSuccess = this.parseCallSpec(callSpec, opts, ctx);
@@ -498,6 +529,7 @@ class BrainParser {
       modifiers: List.empty<SlotExpr>(),
       argSpecToSlotId: ctx.argSpecToSlotId,
       matchedNames: new UniqueSet<string>(),
+      argValueMode: ctx.argValueMode,
     };
 
     if (this.parseCallSpec(spec, opts, tempCtx, outerCtx)) {
@@ -531,13 +563,17 @@ class BrainParser {
   }
 
   /**
-   * Parse a single argument: an anonymous expression (spec.anonymous), a
-   * modifier tile (exact tileId match, no value), or a parameter tile (exact
-   * tileId match). A parameter's value is the expression after it when the next
-   * tile begins an operand; otherwise the word is lone, with no value and the next
+   * Parse a single argument: a bare value (spec.anonymous), a modifier tile
+   * (exact tileId match, no value), or a parameter tile (exact tileId match).
+   * A bare value is the expression at the next tile when that tile starts one
+   * (see `startsBareValue`); any other tile is left unconsumed and the bare
+   * value is absent, which matches an optional argument and fails a required
+   * one. A parameter's value is the expression after it when the next tile
+   * begins an operand; otherwise the word is lone, with no value and the next
    * tile unconsumed, and reports `ExpectedExpressionInSubExpr` at the word unless
-   * its parameter declares `optionalValue`. Every recorded argument carries `at`,
-   * the index of its first tile. Returns false if the argument does not match.
+   * its parameter declares `optionalValue`. Both values are parsed in the call's
+   * `argValueMode`. Every recorded argument carries `at`, the index of its first
+   * tile. Returns false if the argument does not match.
    */
   private parseArgSpec(spec: BrainActionCallSpec & { type: "arg" }, opts: ParseOpts, ctx: ActionCallContext): boolean {
     const nextTok = this.peek();
@@ -550,9 +586,8 @@ class BrainParser {
 
     // Check if this is an anonymous parameter
     if (spec.anonymous) {
-      // Parse any expression as anonymous input
-      if (nextTok.kind === "modifier" || nextTok.kind === "parameter") {
-        // Not an expression, this arg is not matched
+      if (!this.startsBareValue(nextTok)) {
+        // No bare value starts here, this arg is not matched
         return spec.required === false;
       }
       const anonPos = this.i;
@@ -560,6 +595,7 @@ class BrainParser {
         stop: (tok) => this.isPrimaryStart(tok) || opts.stop(tok),
         minOperatorPrecedence: 0,
         primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
+        valueMode: ctx.argValueMode,
       });
       if (opts.choiceTypeFilter && !this.isAnonTypeCompatible(spec, anonExpr)) {
         return false;
@@ -598,6 +634,7 @@ class BrainParser {
               stop: (tok) => this.isPrimaryStart(tok) || opts.stop(tok),
               minOperatorPrecedence: 0,
               primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
+              valueMode: ctx.argValueMode,
             })
           : undefined;
         if (value === undefined && spec.optionalValue !== true) {
@@ -627,6 +664,22 @@ class BrainParser {
     // No match - fail (return false)
     // The wrapping seq/choice/optional will determine if this is acceptable
     return false;
+  }
+
+  /**
+   * Whether `tok`, the tile at the current position, starts a bare value: it
+   * begins an operand (see `beginsOperand`), or it is a statement-level sensor
+   * tile, which starts a bare value although it does not begin an operand,
+   * unless it stands directly after a parameter word.
+   */
+  private startsBareValue(tok: IBrainTileDef): boolean {
+    if (beginsOperand(tok)) return true;
+    return tok.kind === "sensor" && !this.afterParameterWord();
+  }
+
+  /** Whether the tile before the current position is a parameter word. */
+  private afterParameterWord(): boolean {
+    return this.i > this.from && this.src.get(this.i - 1).kind === "parameter";
   }
 
   /**
@@ -842,6 +895,9 @@ class BrainParser {
    *    a. Consume operator
    *    b. Recursively parse right side with higher min precedence (for left-associativity)
    *    c. Build binary operation node
+   *
+   * In the `arithmetic` value mode the loop also ends at an operator tile that
+   * is not an arithmetic operator, leaving it unconsumed.
    */
   private parseExpression(opts: ParseOpts): Expr {
     const startPos = this.i;
@@ -882,6 +938,10 @@ class BrainParser {
       const opTok = nextTok as BrainTileOperatorDef;
       const op = opTok.op;
 
+      if (opts.valueMode === "arithmetic" && !isArithmeticOperator(op.id)) {
+        break;
+      }
+
       const opPrecedence = op.parse.precedence;
       if (opPrecedence < opts.minOperatorPrecedence) {
         break; // Precedence too low, let parent handle it
@@ -894,6 +954,7 @@ class BrainParser {
         stop: opts.stop,
         minOperatorPrecedence: op.id === CoreOpId.Assign ? opPrecedence : opPrecedence + 1,
         primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
+        valueMode: opts.valueMode,
       });
 
       if (op.id === CoreOpId.Assign) {
@@ -1084,6 +1145,7 @@ class BrainParser {
         stop: opts.stop,
         minOperatorPrecedence: op.parse.precedence,
         primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
+        valueMode: opts.valueMode,
       });
       return {
         nodeId: this.nextNodeId(),
@@ -1130,6 +1192,7 @@ class BrainParser {
         },
         minOperatorPrecedence: 0, // Reset precedence inside parens
         primaryAdjacencyTerminates: false,
+        valueMode: "expression",
       });
 
       // Expect and consume the closing parenthesis

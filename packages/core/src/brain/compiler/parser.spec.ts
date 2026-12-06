@@ -2091,12 +2091,7 @@ describe("A lone parameter word", () => {
     }
   });
 
-  /**
-   * The behavior while a bare value may start at a tile that does not begin an
-   * operand: after a lone word, an unfilled anonymous leaf of the same call takes
-   * the next tile as the start of its bare value.
-   */
-  describe("while a bare value may start at a tile that does not begin an operand", () => {
+  describe("after a lone word no tile starts a bare value", () => {
     let anonActuator: BrainTileActuatorDef;
 
     before(() => {
@@ -2111,45 +2106,43 @@ describe("A lone parameter word", () => {
       );
     });
 
-    /** A next tile after the lone word, the bare value the leaf makes of it, and the codes besides the word's own. */
-    const nextTiles: { name: string; tile: () => IBrainTileDef; kind: Expr["kind"]; codes: () => number[] }[] = [
+    /** A next tile after the lone word, and the codes its stranding reports besides the word's own. */
+    const nextTiles: { name: string; tile: () => IBrainTileDef; codes: () => number[] }[] = [
       {
-        name: "a statement-level sensor tile, which becomes the bare value",
+        name: "a statement-level sensor tile",
         tile: () => sensor,
-        kind: "sensor",
-        codes: () => [],
+        codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
       },
       {
-        name: "an actuator tile, consumed into an error expression",
+        name: "an actuator tile",
         tile: () => bareActuator,
-        kind: "errorExpr",
-        codes: () => [ParseDiagCode.UnexpectedTokenKindInExpression],
+        codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
       },
       {
-        name: "an infix operator, consumed into an error expression",
+        name: "an infix operator",
         tile: () => opAdd,
-        kind: "errorExpr",
-        codes: () => [ParseDiagCode.UnexpectedOperatorInExpression],
+        codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedOperatorInExpression],
       },
       {
-        name: "a closing parenthesis, consumed into an error expression",
+        name: "a closing parenthesis",
         tile: () => closeParen,
-        kind: "errorExpr",
-        codes: () => [ParseDiagCode.UnexpectedControlFlowInExpression],
+        codes: () => [
+          ParseDiagCode.UnexpectedExpressionAfterExpression,
+          ParseDiagCode.UnexpectedControlFlowInExpression,
+        ],
       },
     ];
 
     for (const next of nextTiles) {
       for (const optionalValue of [true, false]) {
-        test(`before ${next.name}, for a word ${optionalValue ? "declaring" : "not declaring"} optionalValue`, () => {
+        test(`${next.name} is left to the side, for a word ${optionalValue ? "declaring" : "not declaring"} optionalValue`, () => {
           const word = optionalValue ? paramSpeed : paramAmount;
           const result = parse([anonActuator, word, next.tile()]);
-          assert.equal(result.exprs.size(), 1, "the call holds every tile");
           const call = asCall(result.exprs.get(0));
           assertLone(call.parameters.get(0), word, 1);
-          assert.equal(call.anons.size(), 1);
-          assert.equal(call.anons.get(0).at, 2);
-          assert.equal(call.anons.get(0).expr.kind, next.kind);
+          assert.equal(call.anons.size(), 0, "the open bare value slot stays empty");
+          assert.deepEqual(call.span, { from: 0, to: 2 }, "the call ends at the lone word");
+          assert.equal(result.exprs.size(), 2, "the tile stands after the side's expression");
           assert.deepEqual(
             result.diags.toArray().map((diag) => diag.code),
             [...(optionalValue ? [] : [ParseDiagCode.ExpectedExpressionInSubExpr]), ...next.codes()]
@@ -2229,6 +2222,408 @@ describe("A lone parameter word", () => {
       assert.deepEqual(
         result.diags.toArray().map((diag) => diag.code),
         [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression]
+      );
+    });
+  });
+});
+
+// ---- Bare values and argument values ----
+
+describe("Bare values and argument values", () => {
+  const kPaceId = "argval.pace";
+  const kReachId = "argval.reach";
+  const kSoftId = "argval.soft";
+  /** `pace` declares `optionalValue`. */
+  let paramPace: BrainTileParameterDef;
+  /** `reach` does not declare `optionalValue`. */
+  let paramReach: BrainTileParameterDef;
+  let modSoft: BrainTileModifierDef;
+  /** Non-inline sensor with a struct result, taking an optional bare Number, `pace`, `reach`, and `soft`. */
+  let sensor: BrainTileSensorDef;
+  /** Actuator taking the same arguments as `sensor`. */
+  let actuator: BrainTileActuatorDef;
+  /** Actuator taking no arguments. */
+  let plainActuator: BrainTileActuatorDef;
+  let accessorF: BrainTileAccessorDef;
+  let opNot: BrainTileOperatorDef;
+  let opNegate: BrainTileOperatorDef;
+  let opGreater: BrainTileOperatorDef;
+  let opEqual: BrainTileOperatorDef;
+  let opAnd: BrainTileOperatorDef;
+  let opOr: BrainTileOperatorDef;
+  let opDivide: BrainTileOperatorDef;
+  let opModulo: BrainTileOperatorDef;
+
+  function register(fnId: number, name: string, callSpec: BrainActionCallSpec) {
+    return services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(callSpec));
+  }
+
+  function parse(tiles: IBrainTileDef[]) {
+    return parseBrainTiles(List.from(tiles), services.app.localizer);
+  }
+
+  /** The action call `expr` is; fails the test for any other node. */
+  function asCall(expr: Expr): ActuatorExpr | SensorExpr {
+    if (expr.kind !== "actuator" && expr.kind !== "sensor") assert.fail(`expected an action call, got ${expr.kind}`);
+    return expr;
+  }
+
+  /** The value of the parameter `entry` records; fails the test for a lone word. */
+  function valueOf(entry: SlotExpr): Expr {
+    const node = entry.expr;
+    if (node.kind !== "parameter" || node.value === undefined) assert.fail("expected a parameter with a value");
+    return node.value;
+  }
+
+  /** The codes of the diagnostics `result` reports. */
+  function codes(result: ParseResult): number[] {
+    return result.diags.toArray().map((diag) => diag.code);
+  }
+
+  /** The tiles a call may end with while its bare value slot is open: its own tile alone, a modifier, a lone word. */
+  const lastTiles: { name: string; tiles: () => IBrainTileDef[] }[] = [
+    { name: "the call's tile", tiles: () => [] },
+    { name: "a modifier", tiles: () => [modSoft] },
+    { name: "a lone parameter word", tiles: () => [paramPace] },
+  ];
+
+  before(() => {
+    paramPace = new BrainTileParameterDef(kPaceId, CoreTypeIds.Number);
+    paramReach = new BrainTileParameterDef(kReachId, CoreTypeIds.Number);
+    modSoft = new BrainTileModifierDef(kSoftId);
+    for (const tile of [paramPace, paramReach, modSoft]) services.edit.tiles.registerTileDef(tile);
+    const callSpec = () =>
+      bag(
+        optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+        optional(param(kPaceId, { optionalValue: true })),
+        optional(param(kReachId)),
+        optional(mod(kSoftId))
+      );
+    const structTypeId = services.runtime.types.addStructType("ArgValReading", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "f", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    accessorF = new BrainTileAccessorDef(structTypeId, "f", CoreTypeIds.Number);
+    sensor = new BrainTileSensorDef(
+      "argval.sense",
+      mkActionDescriptor("sensor", register(4070, "argval.sense", callSpec()), structTypeId)
+    );
+    actuator = new BrainTileActuatorDef(
+      "argval.act",
+      mkActionDescriptor("actuator", register(4071, "argval.act", callSpec()))
+    );
+    plainActuator = new BrainTileActuatorDef(
+      "argval.plain",
+      mkActionDescriptor("actuator", register(4072, "argval.plain", bag()))
+    );
+    opNot = new BrainTileOperatorDef("not", {}, services);
+    opNegate = new BrainTileOperatorDef("neg", {}, services);
+    opGreater = new BrainTileOperatorDef("gt", {}, services);
+    opEqual = new BrainTileOperatorDef("eq", {}, services);
+    opAnd = new BrainTileOperatorDef("and", {}, services);
+    opOr = new BrainTileOperatorDef("or", {}, services);
+    opDivide = new BrainTileOperatorDef("div", {}, services);
+    opModulo = new BrainTileOperatorDef("mod", {}, services);
+  });
+
+  describe("a bare value starts only at a tile that begins an operand", () => {
+    for (const last of lastTiles) {
+      test(`after ${last.name}, a tile that begins no operand is left to the side`, () => {
+        const nexts: [string, IBrainTileDef][] = [
+          ["an infix operator", opAdd],
+          ["an accessor", accessorF],
+          ["a closing parenthesis", closeParen],
+          ["an actuator tile", plainActuator],
+        ];
+        for (const call of [actuator, sensor]) {
+          for (const [name, next] of nexts) {
+            const result = parse([call, ...last.tiles(), next]);
+            const parsed = asCall(result.exprs.get(0));
+            assert.equal(parsed.anons.size(), 0, `${name} starts no bare value of the ${call.kind}`);
+            assert.equal(parsed.span.to, 1 + last.tiles().length, `the ${call.kind} ends before ${name}`);
+            assert.equal(result.exprs.size(), 2, `${name} stands after the side's expression`);
+          }
+        }
+      });
+
+      test(`after ${last.name} of a sensor under a prefix operator, an infix operator takes the call's result`, () => {
+        const result = parse([opNot, sensor, ...last.tiles(), opGreater, literal5]);
+        assert.deepEqual(codes(result), []);
+        const comparison = result.exprs.get(0);
+        if (comparison.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${comparison.kind}`);
+        assert.equal(comparison.operator, opGreater);
+        if (comparison.left.kind !== "unaryOp") assert.fail(`expected a unary operation, got ${comparison.left.kind}`);
+        assert.equal(asCall(comparison.left.operand).anons.size(), 0, "the bare value slot stays empty");
+      });
+
+      test(`after ${last.name} of a sensor under a prefix operator, an accessor takes the call's result`, () => {
+        const result = parse([opNegate, sensor, ...last.tiles(), accessorF]);
+        assert.deepEqual(codes(result), []);
+        const negation = result.exprs.get(0);
+        if (negation.kind !== "unaryOp") assert.fail(`expected a unary operation, got ${negation.kind}`);
+        const access = negation.operand;
+        if (access.kind !== "fieldAccess") assert.fail(`expected a field access, got ${access.kind}`);
+        assert.equal(access.accessor, accessorF);
+        assert.equal(asCall(access.object).anons.size(), 0, "the bare value slot stays empty");
+      });
+    }
+
+    test("a prefix operator starts a bare value after the call's tile and after a modifier", () => {
+      for (const call of [actuator, sensor]) {
+        for (const lead of [[], [modSoft]]) {
+          const result = parse([call, ...lead, opNegate, literal5]);
+          assert.deepEqual(codes(result), []);
+          const bare = asCall(result.exprs.get(0)).anons.get(0);
+          assert.equal(bare.at, 1 + lead.length);
+          assert.equal(bare.expr.kind, "unaryOp");
+        }
+      }
+    });
+
+    test("a prefix operator after a parameter word starts the word's value, never a bare value", () => {
+      for (const call of [actuator, sensor]) {
+        const parsed = asCall(parse([call, paramPace, opNegate, literal5]).exprs.get(0));
+        assert.equal(parsed.anons.size(), 0, "no bare value follows the word");
+        assert.equal(valueOf(parsed.parameters.get(0)).kind, "unaryOp");
+      }
+    });
+
+    test("transitional: a statement-level sensor tile starts a bare value, except directly after a parameter word", () => {
+      for (const call of [actuator, sensor]) {
+        for (const lead of [[], [modSoft]]) {
+          const result = parse([call, ...lead, sensor]);
+          assert.deepEqual(codes(result), []);
+          const bare = asCall(result.exprs.get(0)).anons.get(0);
+          assert.equal(bare.at, 1 + lead.length);
+          assert.equal(bare.expr.kind, "sensor", "the sensor tile is the bare value");
+        }
+
+        const afterWord = parse([call, paramPace, sensor]);
+        const parsed = asCall(afterWord.exprs.get(0));
+        assert.equal(parsed.anons.size(), 0, "no bare value starts after the word");
+        const word = parsed.parameters.get(0).expr;
+        assert.equal(word.kind === "parameter" ? word.value : word, undefined, "the word is lone");
+        assert.deepEqual(codes(afterWord), [ParseDiagCode.UnexpectedActionCallAfterExpression]);
+        const stranded = afterWord.exprs.get(1);
+        assert.equal(stranded.kind === "errorExpr" ? stranded.expr?.kind : undefined, "sensor");
+      }
+    });
+
+    test("a statement-level sensor standing as a bare value takes its own bare value and arithmetic tail", () => {
+      const result = parse([sensor, sensor, literal5, opAdd, literal2]);
+      assert.deepEqual(codes(result), []);
+      const outer = asCall(result.exprs.get(0));
+      assert.equal(outer.anons.size(), 1);
+      const inner = asCall(outer.anons.get(0).expr);
+      assert.deepEqual(inner.span, { from: 1, to: 5 });
+      const tail = inner.anons.get(0).expr;
+      if (tail.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${tail.kind}`);
+      assert.equal(tail.operator, opAdd);
+    });
+
+    test("a statement-level sensor standing as a bare value takes none of its own argument words", () => {
+      const result = parse([actuator, sensor, modSoft, paramReach, literal5]);
+      assert.deepEqual(codes(result), []);
+      const outer = asCall(result.exprs.get(0));
+      const inner = asCall(outer.anons.get(0).expr);
+      assert.deepEqual(inner.span, { from: 1, to: 2 });
+      assert.equal(inner.modifiers.size() + inner.parameters.size(), 0, "the nested sensor takes no word");
+      assert.equal(outer.modifiers.get(0).at, 2, "the modifier falls to the enclosing call");
+      assert.equal(outer.parameters.get(0).at, 3, "the parameter falls to the enclosing call");
+    });
+  });
+
+  describe("an argument value of a sensor call is arithmetic", () => {
+    test("add, subtract, multiply, divide and modulo extend a bare value and a parameter's value", () => {
+      for (const op of [opAdd, opSubtract, opMultiply, opDivide, opModulo]) {
+        const bare = parse([sensor, literal5, op, literal2]);
+        assert.deepEqual(codes(bare), [], op.op.id);
+        const bareValue = asCall(bare.exprs.get(0)).anons.get(0).expr;
+        if (bareValue.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${bareValue.kind}`);
+        assert.equal(bareValue.operator, op);
+
+        const named = parse([sensor, paramReach, literal5, op, literal2]);
+        assert.deepEqual(codes(named), [], op.op.id);
+        const namedValue = valueOf(asCall(named.exprs.get(0)).parameters.get(0));
+        if (namedValue.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${namedValue.kind}`);
+        assert.equal(namedValue.operator, op);
+      }
+    });
+
+    test("under a prefix operator a comparison or logical operator after the value takes the result instead", () => {
+      for (const op of [opGreater, opEqual, opAnd, opOr]) {
+        for (const argument of [[literal5], [paramReach, literal5]]) {
+          const result = parse([opNot, sensor, ...argument, op, literal2]);
+          assert.deepEqual(codes(result), [], op.op.id);
+          const root = result.exprs.get(0);
+          if (root.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${root.kind}`);
+          assert.equal(root.operator, op);
+          if (root.left.kind !== "unaryOp") assert.fail(`expected a unary operation, got ${root.left.kind}`);
+          const call = asCall(root.left.operand);
+          assert.equal(call.span.to, 2 + argument.length, "the call ends at its one-tile value");
+          const value = argument.length === 1 ? call.anons.get(0).expr : valueOf(call.parameters.get(0));
+          assert.equal(value.kind, "literal");
+        }
+      }
+    });
+
+    test("as a right operand a comparison after the value compares the call's result, and arithmetic stays in the value", () => {
+      const compared = parse([literal5, opAnd, sensor, paramReach, literal2, opEqual, literal3]);
+      assert.deepEqual(codes(compared), []);
+      const conjunction = compared.exprs.get(0);
+      if (conjunction.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${conjunction.kind}`);
+      const equality = conjunction.right;
+      if (equality.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${equality.kind}`);
+      assert.equal(equality.operator, opEqual);
+      assert.equal(valueOf(asCall(equality.left).parameters.get(0)).kind, "literal");
+
+      const scaled = parse([literal5, opAnd, sensor, paramReach, literal2, opMultiply, literal3]);
+      assert.deepEqual(codes(scaled), []);
+      const scaledRoot = scaled.exprs.get(0);
+      if (scaledRoot.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${scaledRoot.kind}`);
+      assert.equal(valueOf(asCall(scaledRoot.right).parameters.get(0)).kind, "binaryOp");
+    });
+
+    test("an assignment operator after the value ends the value", () => {
+      const result = parse([opNot, sensor, literal5, opAssign, literal2]);
+      const root = result.exprs.get(0);
+      const negation = root.kind === "errorExpr" ? root.expr : root;
+      if (negation?.kind !== "unaryOp") assert.fail(`expected a unary operation, got ${negation?.kind}`);
+      assert.equal(asCall(negation.operand).anons.get(0).expr.kind, "literal");
+    });
+
+    test("the operands inside the value keep its mode: under a prefix operator and in a right operand", () => {
+      const negated = parse([opNot, sensor, opNegate, literal5, opGreater, literal2]);
+      assert.deepEqual(codes(negated), []);
+      const negatedRoot = negated.exprs.get(0);
+      if (negatedRoot.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${negatedRoot.kind}`);
+      assert.equal(negatedRoot.operator, opGreater, "the comparison does not join the negated value");
+
+      const summed = parse([opNot, sensor, literal5, opAdd, literal2, opGreater, literal3]);
+      assert.deepEqual(codes(summed), []);
+      const summedRoot = summed.exprs.get(0);
+      if (summedRoot.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${summedRoot.kind}`);
+      assert.equal(summedRoot.operator, opGreater, "the comparison does not join the sum's right operand");
+    });
+
+    test("a parenthesized group is one operand and holds an ordinary expression", () => {
+      const result = parse([sensor, openParen, literal5, opGreater, literal2, closeParen, opAdd, literal3]);
+      assert.deepEqual(codes(result), []);
+      const value = asCall(result.exprs.get(0)).anons.get(0).expr;
+      if (value.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${value.kind}`);
+      assert.equal(value.operator, opAdd);
+      if (value.left.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${value.left.kind}`);
+      assert.equal(value.left.operator, opGreater);
+      assert.equal(value.left.parenGroup, "closed");
+    });
+
+    test("a further operand after the value ends it", () => {
+      const result = parse([sensor, paramReach, literal5, opNegate, literal2]);
+      assert.deepEqual(codes(result), []);
+      const call = asCall(result.exprs.get(0));
+      assert.equal(valueOf(call.parameters.get(0)).kind, "literal");
+      assert.equal(call.anons.get(0).at, 3, "the prefix operator starts the bare value");
+    });
+
+    test("at the head of a side a comparison after the value neither joins the value nor takes the result", () => {
+      for (const argument of [[literal5], [paramReach, literal5]]) {
+        const result = parse([sensor, ...argument, opGreater, literal2]);
+        const call = asCall(result.exprs.get(0));
+        assert.equal(call.span.to, 1 + argument.length, "the call ends at its one-tile value");
+        assert.ok(result.exprs.size() > 1, "the comparison stands after the side's expression");
+        assert.deepEqual(codes(result).slice(0, 2), [
+          ParseDiagCode.UnexpectedExpressionAfterExpression,
+          ParseDiagCode.UnexpectedOperatorInExpression,
+        ]);
+      }
+    });
+
+    test("under a prefix operator a comparison ends the bare value of a call whose spec is a seq or a choice", () => {
+      const seqSensor = new BrainTileSensorDef(
+        "argval.seq-sense",
+        mkActionDescriptor(
+          "sensor",
+          register(
+            4073,
+            "argval.seq-sense",
+            bag(optional(seq(param(kReachId), param(CoreParameterId.AnonymousNumber, { anonymous: true }))))
+          ),
+          CoreTypeIds.Number
+        )
+      );
+      const seqResult = parse([opNot, seqSensor, paramReach, literal5, literal3, opGreater, literal2]);
+      assert.deepEqual(codes(seqResult), []);
+      const seqRoot = seqResult.exprs.get(0);
+      if (seqRoot.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${seqRoot.kind}`);
+      assert.equal(seqRoot.operator, opGreater);
+      if (seqRoot.left.kind !== "unaryOp") assert.fail(`expected a unary operation, got ${seqRoot.left.kind}`);
+      const seqCall = asCall(seqRoot.left.operand);
+      assert.equal(seqCall.span.to, 5, "the call ends at its one-tile bare value");
+      assert.equal(valueOf(seqCall.parameters.get(0)).kind, "literal");
+      assert.equal(seqCall.anons.get(0).expr.kind, "literal");
+
+      // The String option comes first, so a Number value is parsed again for the Number option.
+      const choiceSensor = new BrainTileSensorDef(
+        "argval.choice-sense",
+        mkActionDescriptor(
+          "sensor",
+          register(
+            4074,
+            "argval.choice-sense",
+            bag(
+              optional(
+                choice(
+                  param(CoreParameterId.AnonymousString, { anonymous: true }),
+                  param(CoreParameterId.AnonymousNumber, { anonymous: true })
+                )
+              )
+            )
+          ),
+          CoreTypeIds.Number
+        )
+      );
+      const literalHi = new BrainTileLiteralDef(CoreTypeIds.String, "hi", {}, services);
+      for (const value of [literal5, literalHi]) {
+        const result = parse([opNot, choiceSensor, value, opGreater, literal2]);
+        assert.deepEqual(codes(result), [], value.tileId);
+        const root = result.exprs.get(0);
+        if (root.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${root.kind}`);
+        assert.equal(root.operator, opGreater, value.tileId);
+        if (root.left.kind !== "unaryOp") assert.fail(`expected a unary operation, got ${root.left.kind}`);
+        const call = asCall(root.left.operand);
+        assert.equal(call.span.to, 3, "the call ends at its one-tile bare value");
+        assert.equal(call.anons.get(0).expr.kind, "literal", value.tileId);
+      }
+    });
+  });
+
+  describe("an argument value of an actuator call is an ordinary expression", () => {
+    test("a comparison and a logical operator join a bare value and a parameter's value", () => {
+      for (const op of [opGreater, opEqual, opAnd, opOr]) {
+        const bare = parse([actuator, literal5, op, literal2]);
+        assert.deepEqual(codes(bare), [], op.op.id);
+        const bareValue = asCall(bare.exprs.get(0)).anons.get(0).expr;
+        if (bareValue.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${bareValue.kind}`);
+        assert.equal(bareValue.operator, op);
+
+        const named = parse([actuator, paramReach, literal5, op, literal2]);
+        assert.deepEqual(codes(named), [], op.op.id);
+        const namedValue = valueOf(asCall(named.exprs.get(0)).parameters.get(0));
+        if (namedValue.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${namedValue.kind}`);
+        assert.equal(namedValue.operator, op);
+      }
+    });
+
+    test("a comparison after the value of a sensor inside an actuator's value joins the actuator's value", () => {
+      const result = parse([actuator, sensor, literal5, opEqual, literal2]);
+      assert.deepEqual(codes(result), []);
+      const value = asCall(result.exprs.get(0)).anons.get(0).expr;
+      if (value.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${value.kind}`);
+      assert.equal(value.operator, opEqual);
+      assert.equal(
+        asCall(value.left).anons.get(0).expr.kind,
+        "literal",
+        "the sensor's own value ends at the comparison"
       );
     });
   });

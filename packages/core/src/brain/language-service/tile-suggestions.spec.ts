@@ -6063,3 +6063,213 @@ describe("A lone parameter word", () => {
     );
   });
 });
+
+describe("A sensor's argument value", () => {
+  let world: BrainServices;
+  let reach: BrainTileParameterDef;
+  let soft: BrainTileModifierDef;
+  let seven: BrainTileLiteralDef;
+  let yes: BrainTileLiteralDef;
+  /** Statement-level Boolean sensor taking a bare Number, `reach`, and `soft`. */
+  let sweep: BrainTileSensorDef;
+  /** Actuator taking a bare Boolean, `reach`, and `soft`. */
+  let flag: BrainTileActuatorDef;
+  let not: IBrainTileDef;
+  let negate: IBrainTileDef;
+  let and: IBrainTileDef;
+  let or: IBrainTileDef;
+  let add: IBrainTileDef;
+  let multiply: IBrainTileDef;
+  let equalTo: IBrainTileDef;
+  let greaterThan: IBrainTileDef;
+  let openParen: IBrainTileDef;
+  let closeParen: IBrainTileDef;
+
+  before(() => {
+    world = __test__createBrainServices();
+    reach = new BrainTileParameterDef("arg-value-pick.reach", CoreTypeIds.Number);
+    soft = new BrainTileModifierDef("arg-value-pick.soft");
+    seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    for (const tile of [reach, soft, seven, yes]) world.edit.tiles.registerTileDef(tile);
+    const args = (bareSlot: string) =>
+      bag(
+        optional(param(bareSlot, { anonymous: true })),
+        optional(param("arg-value-pick.reach")),
+        optional(mod("arg-value-pick.soft"))
+      );
+    const sweepFn = world.runtime.functions.register(
+      4790,
+      "arg-value-pick-sweep",
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(args(CoreParameterId.AnonymousNumber))
+    );
+    sweep = new BrainTileSensorDef("arg-value-pick-sweep", mkActionDescriptor("sensor", sweepFn, CoreTypeIds.Boolean));
+    const flagFn = world.runtime.functions.register(
+      4791,
+      "arg-value-pick-flag",
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(args(CoreParameterId.AnonymousBoolean))
+    );
+    flag = new BrainTileActuatorDef("arg-value-pick-flag", mkActionDescriptor("actuator", flagFn));
+    for (const tile of [sweep, flag]) world.edit.tiles.registerTileDef(tile);
+    const op = (id: string) => world.edit.tiles.get(mkOperatorTileId(id))!;
+    not = op(CoreOpId.Not);
+    negate = op(CoreOpId.Negate);
+    and = op(CoreOpId.And);
+    or = op(CoreOpId.Or);
+    add = op(CoreOpId.Add);
+    multiply = op(CoreOpId.Multiply);
+    equalTo = op(CoreOpId.EqualTo);
+    greaterThan = op(CoreOpId.GreaterThan);
+    openParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    closeParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  });
+
+  /** Every tile offered on `side` after `tiles`, or in place of the tile at `replaceTileIndex`. */
+  function offered(side: RuleSide, tiles: IBrainTileDef[], replaceTileIndex?: number): IBrainTileDef[] {
+    const context = buildInsertionContext({ side, existingTiles: List.from(tiles), replaceTileIndex });
+    const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
+  }
+
+  test("at the head of a side only arithmetic operators follow a sensor's value", () => {
+    for (const [name, tiles] of [
+      ["a bare value", [sweep, seven]],
+      ["a parameter's value", [sweep, reach, seven]],
+    ] as const) {
+      const after = offered(RuleSide.When, [...tiles]);
+      assert.ok(after.includes(add) && after.includes(multiply), `${name}: arithmetic operators extend the value`);
+      assert.ok(!after.includes(greaterThan), `${name}: a Number comparison cannot join the value`);
+      assert.ok(!after.includes(equalTo), `${name}: an equality cannot join the value or take the result`);
+      assert.ok(!after.includes(and) && !after.includes(or), `${name}: a logical operator cannot take the result`);
+    }
+  });
+
+  test("an actuator's value takes every operator its type has", () => {
+    const after = offered(RuleSide.Do, [flag, yes]);
+    assert.ok(after.includes(and) && after.includes(or), "logical operators extend the Boolean value");
+  });
+
+  test("under an operator, arithmetic extends the value and every other operator is typed by the call's result", () => {
+    for (const [name, lead] of [
+      ["under a prefix operator", [not]],
+      ["as a right operand", [yes, and]],
+    ] as const) {
+      const after = offered(RuleSide.When, [...lead, sweep, seven]);
+      assert.ok(after.includes(add) && after.includes(multiply), `${name}: arithmetic extends the Number value`);
+      assert.ok(after.includes(equalTo), `${name}: an equality takes the Boolean result`);
+      assert.ok(after.includes(and) && after.includes(or), `${name}: a logical operator takes the Boolean result`);
+      assert.ok(!after.includes(greaterThan), `${name}: a Number comparison fits neither the value nor the result`);
+    }
+  });
+
+  test("inside an open group, after the value of a complete call, arithmetic extends the value and every other operator is typed by the call's result", () => {
+    const after = offered(RuleSide.When, [openParen, sweep, seven]);
+    assert.ok(after.includes(add), "arithmetic extends the Number value");
+    assert.ok(after.includes(equalTo) && after.includes(and), "the other operators take the Boolean result");
+    assert.ok(!after.includes(greaterThan), "a Number comparison fits neither the value nor the result");
+    assert.ok(after.includes(closeParen), "the group can close");
+  });
+
+  test("a prefix operator starts the next value after a sensor's complete value, never after an actuator's", () => {
+    assert.ok(
+      offered(RuleSide.When, [sweep, reach, seven]).includes(negate),
+      "the sensor's parameter value ends at the prefix operator, which starts the bare value"
+    );
+    assert.ok(
+      !offered(RuleSide.Do, [flag, reach, seven]).includes(not),
+      "the actuator's parameter value takes an operator tile as its continuation"
+    );
+  });
+
+  test("in place of an operator inside a sensor's value only arithmetic operators are offered", () => {
+    const inValue = offered(RuleSide.When, [sweep, seven, add, seven], 2);
+    assert.ok(inValue.includes(multiply), "an arithmetic operator joins the operands");
+    assert.ok(!inValue.includes(greaterThan) && !inValue.includes(equalTo), "a comparison would end the value");
+
+    const inGroup = offered(RuleSide.When, [sweep, openParen, seven, add, seven, closeParen], 3);
+    assert.ok(inGroup.includes(greaterThan), "a group inside the value holds an ordinary expression");
+
+    const inActuatorValue = offered(RuleSide.Do, [flag, yes, and, yes], 2);
+    assert.ok(inActuatorValue.includes(or), "an actuator's value keeps every operator");
+  });
+
+  test("in place of an operator inside a group in a sensor's value, every operator the group's operands have is offered", () => {
+    for (const [name, tiles] of [
+      ["a closed group", [sweep, openParen, seven, add, seven, closeParen]],
+      ["an open group", [sweep, openParen, seven, add, seven]],
+    ] as const) {
+      const inGroup = offered(RuleSide.When, [...tiles], 3);
+      assert.ok(inGroup.includes(multiply), `${name}: an arithmetic operator joins the operands`);
+      assert.ok(
+        inGroup.includes(greaterThan) && inGroup.includes(equalTo),
+        `${name}: a comparison joins the Number operands`
+      );
+      assert.ok(!inGroup.includes(and) && !inGroup.includes(or), `${name}: a logical operator fits no Number operand`);
+    }
+  });
+
+  test("at the head of a side, in place of an argument directly after a sensor's value only arithmetic operators are offered", () => {
+    for (const [name, tiles, index] of [
+      ["a bare value", [sweep, seven, soft], 2],
+      ["a parameter's value", [sweep, reach, seven, soft], 3],
+    ] as const) {
+      const after = offered(RuleSide.When, [...tiles], index);
+      assert.ok(after.includes(add), `${name}: an arithmetic operator extends the value`);
+      assert.ok(!after.includes(greaterThan) && !after.includes(equalTo), `${name}: a comparison would end the value`);
+      assert.ok(!after.includes(and) && !after.includes(or), `${name}: a logical operator cannot take the result`);
+    }
+  });
+
+  test("in place of an argument directly after a sensor's value under an operator, arithmetic extends the value and every other operator is typed by the call's result", () => {
+    for (const [name, tiles, index] of [
+      ["under a prefix operator, after a bare value", [not, sweep, seven, soft], 3],
+      ["under a prefix operator, after a parameter's value", [not, sweep, reach, seven, soft], 4],
+      ["as a right operand", [yes, and, sweep, seven, soft], 4],
+      ["inside an open group", [openParen, sweep, seven, soft], 3],
+    ] as const) {
+      const after = offered(RuleSide.When, [...tiles], index);
+      assert.ok(after.includes(add) && after.includes(multiply), `${name}: arithmetic extends the Number value`);
+      assert.ok(after.includes(equalTo), `${name}: an equality takes the Boolean result`);
+      assert.ok(after.includes(and) && after.includes(or), `${name}: a logical operator takes the Boolean result`);
+      assert.ok(!after.includes(greaterThan), `${name}: a Number comparison fits neither the value nor the result`);
+    }
+  });
+
+  test("a sensor is offered at the head of a side whose comparison stands only inside a group", () => {
+    assert.ok(
+      offered(RuleSide.When, [seven, add, openParen, seven, greaterThan, seven, closeParen], 0).includes(sweep),
+      "in place of the first operand, the whole side reads as the sensor's one bare value"
+    );
+    assert.ok(
+      !offered(RuleSide.When, [seven, add, seven, greaterThan, seven], 0).includes(sweep),
+      "not where the comparison stands outside a group and would end the bare value"
+    );
+  });
+
+  test("a sensor is offered at the head of a side only where the whole side reads as its one bare value", () => {
+    assert.ok(
+      offered(RuleSide.When, [seven, add, seven], 0).includes(sweep),
+      "in place of the first operand of an arithmetic side"
+    );
+    assert.ok(
+      !offered(RuleSide.When, [seven, greaterThan, seven], 0).includes(sweep),
+      "not in place of the first operand of a comparison, which would end the bare value"
+    );
+    assert.ok(
+      offered(RuleSide.When, [negate, seven, add, seven], 0).includes(sweep),
+      "in place of a prefix operator heading an arithmetic side"
+    );
+    assert.ok(
+      !offered(RuleSide.When, [negate, seven, greaterThan, seven], 0).includes(sweep),
+      "not in place of a prefix operator heading a comparison"
+    );
+    assert.ok(
+      offered(RuleSide.When, [seven, greaterThan, negate, seven], 2).includes(sweep),
+      "in place of a prefix operator that is an operand, where the comparison takes the sensor's result"
+    );
+  });
+});
