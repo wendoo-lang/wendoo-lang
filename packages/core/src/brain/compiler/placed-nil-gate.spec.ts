@@ -1306,6 +1306,163 @@ describe("a placed value other than the nil literal is type-checked against its 
   });
 });
 
+/**
+ * Makes `authoring`'s root rule count thinks in a new Number variable `tick`,
+ * and returns a function that appends a rule whose DO side is `tiles` and that
+ * fires only on think `think`.
+ */
+function thinkCounter(authoring: Authoring): (think: number, tiles: IBrainTileDef[]) => void {
+  const { environment, brainDef, page, rule, assign } = authoring;
+  const tiles = environment.brainServices.edit.tiles;
+  const tick = variable(brainDef, "tick", CoreTypeIds.Number);
+  append(
+    rule.do(),
+    tick,
+    assign,
+    tick,
+    tiles.get(mkOperatorTileId(CoreOpId.Add))!,
+    literal(authoring, CoreTypeIds.Number, 1)
+  );
+  return (think, doTiles) => {
+    const onThink = page.appendNewRule()!;
+    append(
+      onThink.when(),
+      tick,
+      tiles.get(mkOperatorTileId(CoreOpId.EqualTo))!,
+      literal(authoring, CoreTypeIds.Number, think)
+    );
+    append(onThink.do(), ...doTiles);
+  };
+}
+
+describe("the nil literal assigned to a variable or a field stores nothing", () => {
+  test("assigned to a number, string, boolean, or struct variable, it builds clean and the variable then reads nothing", () => {
+    for (const [name, typeId, earlier, tag, reader, key] of [
+      [
+        "number",
+        CoreTypeIds.Number,
+        (a: Authoring) => literal(a, CoreTypeIds.Number, 7),
+        NativeType.Number,
+        "record",
+        Keys.record,
+      ],
+      [
+        "string",
+        CoreTypeIds.String,
+        (a: Authoring) => literal(a, CoreTypeIds.String, "hi"),
+        NativeType.String,
+        "text",
+        Keys.text,
+      ],
+      [
+        "boolean",
+        CoreTypeIds.Boolean,
+        (a: Authoring) => literal(a, CoreTypeIds.Boolean, true),
+        NativeType.Boolean,
+        "flag",
+        Keys.flag,
+      ],
+      ["struct", kPosTypeId, (a: Authoring) => a.fixture.pos, NativeType.Struct, "mark", Keys.mark],
+    ] as const) {
+      const authoring = newBrain();
+      const { environment, brainDef, page, fixture, assign } = authoring;
+      const held = variable(brainDef, "held", typeId);
+      const onThink = thinkCounter(authoring);
+
+      // Think 1 assigns an earlier value; think 2 assigns the nil literal.
+      onThink(1, [held, assign, earlier(authoring)]);
+      onThink(2, [held, assign, literal(authoring, CoreTypeIds.Nil, undefined)]);
+      append(page.appendNewRule()!.do(), fixture[reader], held);
+
+      const outcome = buildAndRun(environment, brainDef, 3);
+
+      assertRanClean(outcome);
+      assert.deepEqual(outcome.diagnostics, [], name);
+      assert.deepEqual(
+        tags(fixture.received(key)),
+        [[tag]],
+        `${name}: think 1 dispatched the earlier value; thinks 2 and 3 dispatched nothing`
+      );
+      assert.deepEqual(outcome.variable("held"), NIL_VALUE, `${name}: the variable holds nil`);
+    }
+  });
+
+  test("assigned to a field of a present struct, it builds clean and the field then reads nothing", () => {
+    const authoring = newBrain();
+    const { environment, brainDef, page, fixture, assign, posX } = authoring;
+    const spot = variable(brainDef, "spot", kPosTypeId);
+    const onThink = thinkCounter(authoring);
+
+    // Think 1 assigns a present struct; think 2 assigns the nil literal to its field.
+    onThink(1, [spot, assign, fixture.pos]);
+    onThink(2, [spot, posX, assign, literal(authoring, CoreTypeIds.Nil, undefined)]);
+    append(page.appendNewRule()!.do(), fixture.record, spot, posX);
+
+    const outcome = buildAndRun(environment, brainDef, 3);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, []);
+    assert.deepEqual(fixture.received(Keys.record), [[mkNumberValue(3)]], "only think 1 read the field's value");
+  });
+
+  test("an assignment of the nil literal used as a value has its target's type and builds clean", () => {
+    const authoring = newBrain();
+    const { environment, brainDef, rule, assign, open, close } = authoring;
+    const plus = environment.brainServices.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    const other = variable(brainDef, "other", CoreTypeIds.Number);
+    const held = variable(brainDef, "held", CoreTypeIds.Number);
+
+    append(
+      rule.do(),
+      other,
+      assign,
+      open,
+      held,
+      assign,
+      literal(authoring, CoreTypeIds.Nil, undefined),
+      close,
+      plus,
+      literal(authoring, CoreTypeIds.Number, 1)
+    );
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assert.deepEqual(outcome.diagnostics, []);
+  });
+
+  test("assigned to a field of a struct variable that is nothing, it raises no fault and no diagnostic", () => {
+    const authoring = newBrain();
+    const { environment, brainDef, rule, assign, posX } = authoring;
+    const spot = variable(brainDef, "spot", kPosTypeId);
+
+    append(rule.do(), spot, posX, assign, literal(authoring, CoreTypeIds.Nil, undefined));
+
+    const outcome = buildAndRun(environment, brainDef, 2);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, []);
+  });
+});
+
+describe("a value other than the nil literal assigned to a number variable is type-checked", () => {
+  test("a value of the nil type other than the nil literal, or a struct, assigned to a number variable is a type mismatch", () => {
+    for (const [name, value] of [
+      ["a variable of the nil type", (a: Authoring) => variable(a.brainDef, "none", CoreTypeIds.Nil)],
+      ["a struct", (a: Authoring) => a.fixture.pos],
+    ] as const) {
+      const authoring = newBrain();
+      const { environment, brainDef, rule, assign } = authoring;
+      const count = variable(brainDef, "count", CoreTypeIds.Number);
+
+      append(rule.do(), count, assign, value(authoring));
+
+      const outcome = buildAndRun(environment, brainDef);
+
+      assert.deepEqual(outcome.diagnostics, [TypeDiagCode.DataTypeMismatch], name);
+    }
+  });
+});
+
 describe("a gated asynchronous call allocates no handle", () => {
   testEachPlacement(
     "gated thinks dispatch nothing, and the first present call takes the handle an ungated run takes first",

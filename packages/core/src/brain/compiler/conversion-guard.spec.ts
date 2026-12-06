@@ -959,7 +959,7 @@ describe("the emitted conversion guard", () => {
     ]);
   });
 
-  test("the nil literal assigned through a conversion from nil emits no conversion", () => {
+  test("the nil literal assigned to a variable whose type a conversion from nil reaches emits no conversion", () => {
     const authoring = newBrain();
     const n = authoring.variable("n", CoreTypeIds.Number);
     append(authoring.rule.do(), n, authoring.op(CoreOpId.Assign), authoring.nil);

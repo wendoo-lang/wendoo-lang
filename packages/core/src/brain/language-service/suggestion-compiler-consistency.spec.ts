@@ -36,6 +36,7 @@ import {
   type ITileCatalog,
   isActionTileDef,
   mkControlFlowTileId,
+  mkLiteralTileId,
   mkOperatorTileId,
   RuleSide,
   RuleTriggerMode,
@@ -861,7 +862,12 @@ function corpus(): CorpusEntry[] {
       },
     },
   ];
-  return entries.concat(loneWordCorpus(), argumentValueCorpus());
+  return entries.concat(
+    loneWordCorpus(),
+    argumentValueCorpus(),
+    openRightOperandCorpus(),
+    groupedArgumentValueCorpus()
+  );
 }
 
 /**
@@ -987,6 +993,62 @@ function argumentValueCorpus(): CorpusEntry[] {
   when("statement-sensor-bare-value-before-modifier", [t.sweepSensor, t.pingSensor, t.softMod]);
   when("statement-sensor-bare-value-own-value", [timer, timer, t.numLit, plus, t.numLit]);
   return entries;
+}
+
+/**
+ * Corpus brains for an infix operator whose right operand is open on the WHEN
+ * side, after a Number operand: equal-to, not-equal-to, a comparison and an
+ * arithmetic operator; and for the assignment operator on the DO side, after a
+ * Number variable with its value open, and after a String variable with its
+ * value in place.
+ */
+function openRightOperandCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const entries: CorpusEntry[] = [];
+  for (const [name, id] of [
+    ["equal-to", CoreOpId.EqualTo],
+    ["not-equal-to", CoreOpId.NotEqualTo],
+    ["less-than", CoreOpId.LessThan],
+    ["plus", CoreOpId.Add],
+  ] as const) {
+    entries.push(sideEntry(`open-right-operand-${name}`, RuleSide.When, [t.numSensor, op(id)], [t.beepActuator]));
+  }
+  const assign = op(CoreOpId.Assign);
+  entries.push(sideEntry("open-right-operand-assignment", RuleSide.Do, [t.numVar, assign]));
+  entries.push(sideEntry("assigned-value-in-place", RuleSide.Do, [t.strVar, assign, t.strLit]));
+  return entries;
+}
+
+/**
+ * Corpus brains for a parenthesized group that is an argument's whole value:
+ * on the DO side, an open group as a bare value, an open group after a
+ * parameter word, and a closed group holding a Number after a parameter word;
+ * on the WHEN side, an open group as a bare value holding a Number and an
+ * equal-to operator with its right operand open.
+ */
+function groupedArgumentValueCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const equalTo = services.edit.tiles.get(mkOperatorTileId(CoreOpId.EqualTo))!;
+  return [
+    sideEntry("grouped-argument-value-open-bare", RuleSide.Do, [t.towActuator, open]),
+    sideEntry("grouped-argument-value-open-parameter", RuleSide.Do, [t.towActuator, t.reachParam, open]),
+    sideEntry("grouped-argument-value-closed-parameter", RuleSide.Do, [
+      t.towActuator,
+      t.reachParam,
+      open,
+      t.numLit,
+      close,
+    ]),
+    sideEntry(
+      "grouped-argument-value-open-equality",
+      RuleSide.When,
+      [t.sweepSensor, open, t.numLit, equalTo],
+      [t.beepActuator]
+    ),
+  ];
 }
 
 // ---- Positions ----
@@ -1265,16 +1327,18 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
 
 /**
  * Terminal tiles used to extend an unfinished insertion: one value of each
- * primitive type, both struct variables, the probe accessors (a struct value
- * may await its accessor), and the close paren. An accessor is only tried
- * directly after a tile producing its struct type.
+ * primitive type, the nil literal, the struct variables, the probe accessors
+ * (a struct value may await its accessor), and the close paren. An accessor is
+ * only tried directly after a tile producing its struct type.
  */
 function completionKit(): IBrainTileDef[] {
   const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const nilLit = services.edit.tiles.get(mkLiteralTileId(CoreTypeIds.Nil, "nil"))!;
   return [
     probeTiles.numLit,
     probeTiles.strLit,
     probeTiles.boolLit,
+    nilLit,
     probeTiles.vecVar,
     probeTiles.rawVar,
     probeTiles.sigVar,
@@ -1604,9 +1668,39 @@ function factoryInstantiatesOnInsert(tile: IBrainTileDef): boolean {
   return tile.kind === "factory";
 }
 
-/** The nil literal is never offered at typed positions: nil is not a tile-selectable type (the picker's expected-type inference skips Nil), though the compiler accepts nil values. */
-function nilLiteralNeverOffered(tile: IBrainTileDef): boolean {
-  return tile.kind === "literal" && (tile as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
+/**
+ * Whether `tile` is the nil literal and, in the parse of the side with it
+ * placed at `pos`, it is not the whole value of an argument of an action call
+ * (a bare value's expression, or a parameter's value), not the right operand
+ * of an equal-to or not-equal-to operation, and not the whole value of an
+ * assignment.
+ */
+function nilOutsideArgumentEqualityAndAssignmentValues(tile: IBrainTileDef, pos: Position): boolean {
+  if (tile.kind !== "literal" || (tile as BrainTileLiteralDef).valueType !== CoreTypeIds.Nil) return false;
+  const index = pos.replaceIndex ?? pos.rule.side(pos.side).tiles().size();
+  const isPlacedNil = (expr: Expr | undefined) => expr?.kind === "literal" && expr.span.from === index;
+  const exprs = parsedExprs(pos.side, mutatedSide(pos, tile));
+  for (let i = 0; i < exprs.size(); i++) {
+    const expr = exprs.get(i);
+    if (expr.kind === "actuator" || expr.kind === "sensor") {
+      for (let a = 0; a < expr.anons.size(); a++) {
+        if (isPlacedNil(expr.anons.get(a).expr)) return false;
+      }
+      for (let p = 0; p < expr.parameters.size(); p++) {
+        const word = expr.parameters.get(p).expr;
+        if (word.kind === "parameter" && isPlacedNil(word.value)) return false;
+      }
+    }
+    if (
+      expr.kind === "binaryOp" &&
+      (expr.operator.op.id === CoreOpId.EqualTo || expr.operator.op.id === CoreOpId.NotEqualTo) &&
+      isPlacedNil(expr.right)
+    ) {
+      return false;
+    }
+    if (expr.kind === "assignment" && isPlacedNil(expr.value)) return false;
+  }
+  return true;
 }
 
 /** Every expression the parser builds for `tiles` standing alone on `side`, nested expressions included. */
@@ -1914,7 +2008,7 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
     } else {
       if (hiddenFiltered(tile)) continue;
       if (factoryInstantiatesOnInsert(tile)) continue;
-      if (nilLiteralNeverOffered(tile)) continue;
+      if (nilOutsideArgumentEqualityAndAssignmentValues(tile, pos)) continue;
       if (tile.kind === "accessor") {
         if (accessorInsertionAccepted(tile, pos)) {
           report(tile, "under-offer", "compiler accepts the accessor insertion but it is not offered");
@@ -2167,7 +2261,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "In place of the base of a field access, the nil literal and a struct variable no accessor reads are offered; the compiler rejects each, with or without the accessor behind it.",
+    why: "In place of the base of a field access, a struct variable no accessor reads is offered; the compiler rejects it, with or without the accessor behind it.",
     entries: [
       // do: [drive] [probe.vecVar] [x], replace index 1
       //   offered tile is rejected by the compiler when inserted
@@ -2177,19 +2271,10 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ["two-anon-first-accessor/0-0/do/replace@1|over-offer|variable", ["probe.opaqueVar"]],
       // when: [negative] [gauge] [x], replace index 1
       //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@1|over-offer|literal", ["nil"]],
-      // when: [negative] [gauge] [x], replace index 1
-      //   offered tile is rejected by the compiler when inserted
       ["no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@1|over-offer|variable", ["probe.opaqueVar"]],
       // when: [negative] [gauge] [soft] [x], replace index 1
       //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@1|over-offer|literal", ["nil"]],
-      // when: [negative] [gauge] [soft] [x], replace index 1
-      //   offered tile is rejected by the compiler when inserted
       ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@1|over-offer|variable", ["probe.opaqueVar"]],
-      // when: [negative] [gauge] [pace] [x], replace index 1
-      //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@1|over-offer|literal", ["nil"]],
       // when: [negative] [gauge] [pace] [x], replace index 1
       //   offered tile is rejected by the compiler when inserted
       ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@1|over-offer|variable", ["probe.opaqueVar"]],
@@ -2224,6 +2309,12 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       // when: [(] [true] [)], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
       ["balanced-paren-condition/0-0/when/replace@2|under-offer|operator", ["AND", "OR", "equal to", "not equal to"]],
+      // do: [tow] [reach] [(] [7] [)], replace index 4
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "grouped-argument-value-closed-parameter/0-0/do/replace@4|under-offer|operator",
+        ["plus", "minus", "multiplied by", "divided by", "modulo"],
+      ],
     ],
   },
   {
@@ -2231,7 +2322,10 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     entries: [
       // do: [tow] [reach] [7], replace index 1
       //   offered tile is rejected by the compiler when inserted
-      ["argument-value-actuator-parameter-value/0-0/do/replace@1|over-offer|literal", ["true", "false", "7", "probe"]],
+      [
+        "argument-value-actuator-parameter-value/0-0/do/replace@1|over-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
       // do: [tow] [reach] [7], replace index 1
       //   offered tile is rejected by the compiler when inserted
       [
@@ -2248,7 +2342,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "no-value-open-actuator-lone-word-prefix-operator/0-0/do/replace@1|over-offer|literal",
-        ["true", "false", "7", "probe"],
+        ["true", "false", "nil", "7", "probe"],
       ],
       // do: [tow] [pace] [negative] [7], replace index 1
       //   offered tile is rejected by the compiler when inserted
@@ -2266,7 +2360,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "argument-value-under-prefix-parameter-value-modifier/0-0/when/replace@2|over-offer|literal",
-        ["true", "false", "7", "probe"],
+        ["true", "false", "nil", "7", "probe"],
       ],
       // when: [NOT] [sweep] [pace] [7] [soft], replace index 2
       //   offered tile is rejected by the compiler when inserted
@@ -2278,6 +2372,42 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "argument-value-under-prefix-parameter-value-modifier/0-0/when/replace@2|over-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // do: [tow] [reach] [(], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "grouped-argument-value-open-parameter/0-0/do/replace@1|over-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // do: [tow] [reach] [(], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "grouped-argument-value-open-parameter/0-0/do/replace@1|over-offer|sensor",
+        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+      ],
+      // do: [tow] [reach] [(], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "grouped-argument-value-open-parameter/0-0/do/replace@1|over-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // do: [tow] [reach] [(] [7] [)], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "grouped-argument-value-closed-parameter/0-0/do/replace@1|over-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // do: [tow] [reach] [(] [7] [)], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "grouped-argument-value-closed-parameter/0-0/do/replace@1|over-offer|sensor",
+        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+      ],
+      // do: [tow] [reach] [(] [7] [)], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "grouped-argument-value-closed-parameter/0-0/do/replace@1|over-offer|variable",
         ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
       ],
     ],
@@ -2301,7 +2431,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   compiler accepts insertion (complete) but tile is not offered
       [
         "no-value-open-actuator-lone-word-prefix-operator/0-0/do/replace@2|under-offer|literal",
-        ["true", "false", "7", "probe"],
+        ["true", "false", "nil", "7", "probe"],
       ],
       // do: [tow] [pace] [negative] [7], replace index 2
       //   compiler accepts insertion (complete) but tile is not offered: [random number] [current page] [previous page] [num reading]
@@ -2468,7 +2598,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|over-offer|literal",
-        ["true", "false", "7", "probe"],
+        ["true", "false", "nil", "7", "probe"],
       ],
       // when: [negative] [gauge] [soft] [x], replace index 2
       //   offered tile is rejected by the compiler when inserted
@@ -2495,7 +2625,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|over-offer|literal",
-        ["true", "false", "7", "probe"],
+        ["true", "false", "nil", "7", "probe"],
       ],
       // when: [negative] [gauge] [pace] [x], replace index 2
       //   offered tile is rejected by the compiler when inserted
@@ -2540,6 +2670,61 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       // when: [NOT] [sweep] [pace] [7] [soft], replace index 2
       //   offered tile is rejected by the compiler when inserted
       ["argument-value-under-prefix-parameter-value-modifier/0-0/when/replace@2|over-offer|controlFlow", ["("]],
+    ],
+  },
+  {
+    why: "A statement-level sensor is not offered as the open right operand of an infix operator; the parser accepts one there.",
+    entries: [
+      // when: [num reading] [equal to], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-right-operand-equal-to/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+      ],
+      // when: [num reading] [not equal to], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-right-operand-not-equal-to/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+      ],
+      // when: [num reading] [less than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-right-operand-less-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+      ],
+      // when: [num reading] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-right-operand-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+      ],
+      // when: [sweep] [(] [7] [equal to], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "grouped-argument-value-open-equality/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+      ],
+    ],
+  },
+  {
+    why: "A struct variable is not offered in place of an assignment's target when the assigned value reaches its field's type only through a conversion; the compiler accepts the variable followed by that field's accessor and converts the value into the field's type.",
+    entries: [
+      // do: [probe.strVar] [gets] [probe], replace index 0
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["assigned-value-in-place/0-0/do/replace@0|under-offer|variable", ["probe.rawVar", "probe.sigVar"]],
+    ],
+  },
+  {
+    why: "A prefix operator is offered after a parameter value that is a closed parenthesized group, in a call with an open bare value slot; the parser reads the operator as joining that group and the next operand, and the operator takes only one operand.",
+    entries: [
+      // do: [tow] [reach] [(] [7] [)], append
+      //   offered tile is rejected by the compiler when inserted
+      ["grouped-argument-value-closed-parameter/0-0/do/append|over-offer|operator", ["negative"]],
     ],
   },
 ];

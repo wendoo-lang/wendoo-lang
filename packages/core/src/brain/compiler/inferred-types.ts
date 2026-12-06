@@ -382,6 +382,15 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     typeInfo.inferred = expr.tileDef.outputType;
   }
 
+  /**
+   * Infers an assignment's type, the type of the value it stores, and gives its
+   * target that type. The nil literal is valid for any target and stores nil
+   * with the target's type. A value of the target's type, or of an unknown type
+   * or assigned to a target of an unknown type, is stored with its own type. A
+   * value whose type a registered conversion turns into the target's type has
+   * that conversion recorded on its TypeInfo, is stored with the target's type,
+   * and reports `DataTypeConverted`; any other value reports `DataTypeMismatch`.
+   */
   visitAssignment(expr: AssignmentExpr): void {
     // Visit the target variable (l-value)
     acceptExprVisitor(expr.target, this);
@@ -395,11 +404,15 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const assignmentTypeInfo = this.ensureTypeInfo(expr.nodeId);
 
     // The type the assignment stores: the value's type, or the target's type
-    // when a conversion bridges a mismatch.
+    // when the value is the nil literal or a conversion bridges a mismatch.
     let storedType = valueTypeInfo?.inferred || CoreTypeNames.Unknown;
 
-    // Check type compatibility: target should accept the value type
-    if (
+    // The nil literal fits any target, a variable or a field, with no
+    // conversion; every other value, one of the nil type included, is
+    // checked against the target's type.
+    if (this.isNilLiteral(expr.value)) {
+      storedType = targetTypeInfo.inferred;
+    } else if (
       valueTypeInfo &&
       targetTypeInfo.inferred !== CoreTypeNames.Unknown &&
       valueTypeInfo.inferred !== CoreTypeNames.Unknown &&

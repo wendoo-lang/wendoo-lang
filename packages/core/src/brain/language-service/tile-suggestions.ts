@@ -36,6 +36,7 @@ import {
   type ITileCatalog,
   isInlineTileDef,
   mkControlFlowTileId,
+  mkLiteralTileId,
   precedingSiblingConsumerEligible,
   RuleSide,
   RuleTriggerMode,
@@ -701,6 +702,14 @@ function isUnfinishedValue(value: Expr): boolean {
   }
 }
 
+/**
+ * Whether `value` is an open parenthesized group with nothing in it yet: an
+ * `ErrorExpr` the parser marks as an unclosed group.
+ */
+function isEmptyOpenGroup(value: Expr): boolean {
+  return value.kind === "errorExpr" && value.parenGroup === "unclosed";
+}
+
 /** Whether `expr` is a parameter whose placed value is unfinished (see `isUnfinishedValue`). */
 function hasUnfinishedValue(expr: Expr): expr is ParameterExpr {
   return expr.kind === "parameter" && expr.value !== undefined && isUnfinishedValue(expr.value);
@@ -1312,6 +1321,54 @@ function incompleteExprExpectedType(
 }
 
 /**
+ * Whether `operator` is equal-to or not-equal-to and has an overload taking
+ * `leftType` exactly as its left operand and nil as its right. False when
+ * `leftType` is undefined.
+ */
+function equalityTakesNilOnRight(
+  operator: BrainTileOperatorDef,
+  leftType: TypeId | undefined,
+  operatorOverloads: IOperatorOverloads
+): boolean {
+  const opId = operator.op.id;
+  if (opId !== CoreOpId.EqualTo && opId !== CoreOpId.NotEqualTo) return false;
+  return leftType !== undefined && operatorOverloads.resolve(opId, [leftType, CoreTypeIds.Nil]) !== undefined;
+}
+
+/**
+ * Whether the missing operand of the incomplete expression `expr` takes the
+ * nil literal: it is the value of an assignment, whatever the target, or the
+ * right operand of an equal-to or not-equal-to operation whose operator has
+ * an overload taking the left operand's type with nil on the right. Walks to
+ * the incomplete tail through right operands, prefix operands and assignment
+ * values.
+ */
+function missingOperandTakesNil(
+  expr: Expr,
+  operatorOverloads: IOperatorOverloads,
+  conversions: IConversionRegistry
+): boolean {
+  switch (expr.kind) {
+    case "binaryOp": {
+      if (isCompleteValueExpr(expr.right)) return false;
+      if (expr.right.kind !== "empty" && expr.right.kind !== "errorExpr") {
+        return missingOperandTakesNil(expr.right, operatorOverloads, conversions);
+      }
+      const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
+      return equalityTakesNilOnRight(expr.operator, leftType, operatorOverloads);
+    }
+    case "unaryOp":
+      return !isCompleteValueExpr(expr.operand) && missingOperandTakesNil(expr.operand, operatorOverloads, conversions);
+    case "assignment":
+      if (isCompleteValueExpr(expr.value)) return false;
+      if (expr.value.kind === "empty" || expr.value.kind === "errorExpr") return true;
+      return missingOperandTakesNil(expr.value, operatorOverloads, conversions);
+    default:
+      return false;
+  }
+}
+
+/**
  * Walks to the rightmost primary (leaf) expression in the tree.
  * Since accessor tiles bind at maximum precedence (postfix), the type
  * relevant for accessor suggestions is the trailing primary, not the
@@ -1590,6 +1647,11 @@ function isValueProducingTile(tileDef: IBrainTileDef): boolean {
   }
 }
 
+/** Whether `tileDef` is the nil literal, the literal tile of the nil type. */
+function isNilLiteral(tileDef: IBrainTileDef): boolean {
+  return tileDef.kind === "literal" && (tileDef as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
+}
+
 // ---- Replacement Context ----
 
 /**
@@ -1598,15 +1660,23 @@ function isValueProducingTile(tileDef: IBrainTileDef): boolean {
  * offers all value-producing tiles unchecked.
  */
 type ValueConstraint =
-  /** A single expected type; convertible and struct-field matches are offered. */
-  | { kind: "typed"; expectedType: TypeId }
+  /**
+   * A single expected type; convertible and struct-field matches are offered.
+   * `takesNil`: whether the nil literal is offered as well; true for the value
+   * of an assignment and for a parenthesized group that is a parameter's whole
+   * value.
+   */
+  | { kind: "typed"; expectedType: TypeId; takesNil?: boolean }
   /**
    * Operand of an operator. `types` are the operand types the operator's
    * overloads accept at this position, narrowed by the other operand's type
    * when it is known. The compiler applies operand conversions (binary and
    * unary alike), so convertible and struct-field matches are offered.
+   * `takesNil`: whether the nil literal is offered; true for the right
+   * operand of an equal-to or not-equal-to operation whose operator has an
+   * overload taking the left operand's type with nil on the right.
    */
-  | { kind: "operand"; types: ReadonlyList<TypeId> }
+  | { kind: "operand"; types: ReadonlyList<TypeId>; takesNil?: boolean }
   /**
    * Target of an assignment, or the base chain of a field-access target.
    * Only l-value tiles are valid here (see `isLValueTile`). When `valueType`
@@ -1747,10 +1817,17 @@ function findReplacementRole(
       }
       if (exprContainsTileIndex(expr.right, tileIndex)) {
         const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
+        const constraint = operandConstraint(expr.operator, 1, leftType, conversions);
         return findReplacementRole(
           expr.right,
           tileIndex,
-          { kind: "value", constraint: operandConstraint(expr.operator, 1, leftType, conversions) },
+          {
+            kind: "value",
+            constraint:
+              constraint?.kind === "operand" && equalityTakesNilOnRight(expr.operator, leftType, operatorOverloads)
+                ? { ...constraint, takesNil: true }
+                : constraint,
+          },
           operatorOverloads,
           conversions
         );
@@ -1795,7 +1872,7 @@ function findReplacementRole(
         return findReplacementRole(
           expr.value,
           tileIndex,
-          { kind: "value", constraint: { kind: "typed", expectedType } },
+          { kind: "value", constraint: { kind: "typed", expectedType, takesNil: true } },
           operatorOverloads,
           conversions
         );
@@ -1842,10 +1919,19 @@ function findReplacementRole(
         if (expr.span.to === expr.span.from + 2 && parentRole.kind === "actionCallArg") {
           return { kind: "actionCallArg", actionExpr: parentRole.actionExpr };
         }
+        // A parenthesized group that is the word's whole value takes the nil
+        // literal as its whole content.
         return findReplacementRole(
           expr.value,
           tileIndex,
-          { kind: "value", constraint: { kind: "typed", expectedType: expr.tileDef.dataType } },
+          {
+            kind: "value",
+            constraint: {
+              kind: "typed",
+              expectedType: expr.tileDef.dataType,
+              takesNil: expr.value.parenGroup !== undefined,
+            },
+          },
           operatorOverloads,
           conversions
         );
@@ -2460,6 +2546,9 @@ export function suggestTiles(
         const expectedType = incompleteExprExpectedType(expr, operatorOverloads, conversions);
         const ctx: InsertionContext = expectedType ? { ...context, expectedType } : context;
         suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true, true);
+        if (missingOperandTakesNil(expr, operatorOverloads, conversions)) {
+          suggestNilLiteral(context.ruleSide, catalogs, result);
+        }
       }
       break;
     }
@@ -2543,6 +2632,9 @@ export function suggestTiles(
         const expectedType = incompleteExprExpectedType(expr, operatorOverloads, conversions);
         const ctx: InsertionContext = expectedType ? { ...context, expectedType } : context;
         suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true);
+        if (missingOperandTakesNil(expr, operatorOverloads, conversions)) {
+          suggestNilLiteral(context.ruleSide, catalogs, result);
+        }
       }
       break;
 
@@ -2614,15 +2706,30 @@ function suggestOpenParen(
   }
 }
 
+/**
+ * Adds the nil literal, the literal tile of the nil type, to `result` as an
+ * exact match. Does nothing when no catalog holds it, when it is hidden or
+ * deprecated, or when its placement excludes `ruleSide`.
+ */
+function suggestNilLiteral(
+  ruleSide: RuleSide,
+  catalogs: ReadonlyList<ITileCatalog>,
+  result: TileSuggestionResult
+): void {
+  const tileDef = findTileInCatalogs(mkLiteralTileId(CoreTypeIds.Nil, "nil"), catalogs);
+  if (tileDef === undefined || tileDef.hidden || tileDef.deprecated || !isPlacementValid(tileDef, ruleSide)) return;
+  result.exact.push({ tileDef, compatibility: TileCompatibility.Exact, conversionCost: 0 });
+}
+
 // ---- Expression Position ----
 
 /**
  * Suggests tiles for a normal expression position (not inside an action call).
  *
  * When `valueOnly` is true, only value-producing tiles are suggested
- * (actuators are excluded because they return Void). This is used for
- * sub-expression positions like the right operand of a binary op or
- * assignment where a value is required.
+ * (actuators are excluded because they return Void), and the nil literal is
+ * left out. This is used for sub-expression positions like the right operand
+ * of a binary op or assignment where a value is required.
  *
  * When `allowNonInlineSensors` is true (only meaningful with `valueOnly`),
  * non-inline sensors are included in suggestions. This is used when the
@@ -2719,6 +2826,8 @@ function suggestExpressionTiles(
       // Inside unclosed parentheses, actuators are also excluded -- only
       // value-producing expressions are valid inside grouped expressions.
       if ((valueOnly || insideParens) && tileDef.kind === "actuator") continue;
+
+      if (valueOnly && isNilLiteral(tileDef)) continue;
 
       // Check placement compatibility with rule side
       if (!isPlacementValid(tileDef, context.ruleSide)) continue;
@@ -3295,6 +3404,9 @@ function suggestForReplacementRole(
           result,
           context.availableCapabilities
         );
+        if (constraint.takesNil === true) {
+          suggestNilLiteral(context.ruleSide, catalogs, result);
+        }
         suggestOpenParen(context.ruleSide, catalogs, result);
         break;
       }
@@ -3317,6 +3429,9 @@ function suggestForReplacementRole(
         expectedType: constraint?.kind === "typed" ? constraint.expectedType : context.expectedType,
       };
       suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true);
+      if (constraint?.kind === "typed" && constraint.takesNil === true) {
+        suggestNilLiteral(context.ruleSide, catalogs, result);
+      }
       break;
     }
 
@@ -3631,6 +3746,13 @@ function suggestActionCallTiles(
 
   // Collect expected types from available anonymous slots and suggest named tiles
   const valueExpectedTypes = List.empty<TypeId>();
+  // Whether an available anonymous slot takes a bare value.
+  let bareSlotOpen = false;
+  // Whether an unfinished placed value misses the right operand of an
+  // equal-to or not-equal-to operation whose overload takes nil.
+  let operandTakesNil = false;
+  // Whether a placed value is an open parenthesized group with nothing in it.
+  let emptyGroupOpen = false;
 
   for (let i = 0; i < availableSlots.size(); i++) {
     const slot = availableSlots.get(i);
@@ -3643,6 +3765,7 @@ function suggestActionCallTiles(
       // Anonymous slot: collect expected type for expression suggestions
       if (argTileDef.kind === "parameter") {
         valueExpectedTypes.push((argTileDef as BrainTileParameterDef).dataType);
+        bareSlotOpen = true;
       }
     } else if (!valuePending && !(followingValueNeedsTaker && argTileDef.kind === "modifier")) {
       // Named parameter or modifier tile: suggest it directly, but only when
@@ -3663,6 +3786,14 @@ function suggestActionCallTiles(
     const slotExpr = actionExpr.parameters.get(i).expr;
     if (hasUnfinishedValue(slotExpr)) {
       valueExpectedTypes.push(slotExpr.tileDef.dataType);
+      if (slotExpr.value !== undefined && isEmptyOpenGroup(slotExpr.value)) {
+        emptyGroupOpen = true;
+      } else if (
+        slotExpr.value !== undefined &&
+        missingOperandTakesNil(slotExpr.value, operatorOverloads, conversions)
+      ) {
+        operandTakesNil = true;
+      }
     }
   }
 
@@ -3678,6 +3809,7 @@ function suggestActionCallTiles(
     const isIncomplete = anonExpr.kind !== "empty" && anonExpr.kind !== "errorExpr" && !isCompleteValueExpr(anonExpr);
     const isErrorInUnclosedParen = includeAnonErrors && anonExpr.kind === "errorExpr";
     if (isIncomplete || isErrorInUnclosedParen) {
+      if (isEmptyOpenGroup(anonExpr)) emptyGroupOpen = true;
       // When the incomplete expression has an operator-derived expected type
       // (e.g., [1] [+] _ expects Number for the right operand), use that
       // instead of the outer slot type. The operator constraint is the
@@ -3685,6 +3817,7 @@ function suggestActionCallTiles(
       // would incorrectly promote conversion-only tiles to exact matches.
       let usedOperandType = false;
       if (isIncomplete) {
+        if (missingOperandTakesNil(anonExpr, opOverloads, conversions)) operandTakesNil = true;
         const operandType = incompleteExprExpectedType(anonExpr, opOverloads, conversions);
         if (operandType !== undefined) {
           valueExpectedTypes.push(operandType);
@@ -3730,6 +3863,14 @@ function suggestActionCallTiles(
         availableCapabilities,
         availableOutputKeys
       );
+      // The nil literal starts an argument value directly after a parameter
+      // word, in an open bare value slot while no placed value is pending, and
+      // as the whole content of an open group that is an argument's whole
+      // value; it also completes an unfinished value as the right operand of
+      // an equal-to or not-equal-to operation whose overload takes nil.
+      if (awaitedWord !== undefined || (bareSlotOpen && !valuePending) || emptyGroupOpen || operandTakesNil) {
+        suggestNilLiteral(ruleSide, catalogs, result);
+      }
     }
     // Prefix operators can start value sub-expressions (e.g., [negative] [1]).
     // Directly after a complete slot value an actuator's value takes the
@@ -3747,7 +3888,7 @@ function suggestActionCallTiles(
  * Suggests expression tiles that match one or more expected types. A tile
  * is suggested if it matches any of the expected types (exact or via
  * conversion). The best compatibility across all types is used for the
- * suggestion.
+ * suggestion. The nil literal is never suggested.
  *
  * When `allowNonInlineSensors` is true, non-inline sensors are included.
  * Used for operator operand positions parsed inside a Pratt expression,
@@ -3780,8 +3921,8 @@ function suggestExpressionsForAnonymousSlots(
       // Skip hidden tiles
       if (tileDef.hidden || tileDef.deprecated) continue;
 
-      // Only value-producing expression tiles
-      if (!isValueProducingTile(tileDef)) continue;
+      // Only value-producing expression tiles other than the nil literal
+      if (!isValueProducingTile(tileDef) || isNilLiteral(tileDef)) continue;
 
       // An argument value starts at a tile that begins an operand, or at a
       // factory tile, which places one. Operator operand positions also accept

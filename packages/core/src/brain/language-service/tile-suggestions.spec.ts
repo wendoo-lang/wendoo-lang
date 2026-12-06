@@ -64,6 +64,7 @@ import {
   BrainTileParameterDef,
   BrainTileSensorDef,
   BrainTileVariableDef,
+  TileCatalog,
 } from "@wendoo/core/brain/tiles";
 import type { ExecutionContext } from "@wendoo/core/runtime";
 import {
@@ -4569,7 +4570,7 @@ describe("Replacement roles carry position constraints", () => {
     const result = suggestTiles({ ruleSide: RuleSide.When, expr, replaceTileIndex: 1 }, catalogList(), services);
 
     assert.ok(offeredAnywhere(result, boolLitDef.tileId), "a Boolean literal is a direct operand for not");
-    assert.ok(offeredAnywhere(result, ptNilLit.tileId), "nil is a direct operand for not (nil overload)");
+    assert.ok(!offeredAnywhere(result, ptNilLit.tileId), "nil is not offered as the operand of a prefix operator");
     assert.ok(
       offeredAnywhere(result, ptNumVar.tileId),
       "a Number variable is offered: the compiler converts unary operands (Number -> Boolean)"
@@ -6271,5 +6272,429 @@ describe("A sensor's argument value", () => {
       offered(RuleSide.When, [seven, greaterThan, negate, seven], 2).includes(sweep),
       "in place of a prefix operator that is an operand, where the comparison takes the sensor's result"
     );
+  });
+});
+
+describe("The nil literal", () => {
+  let world: BrainServices;
+  let nil: IBrainTileDef;
+  let speed: BrainTileParameterDef;
+  let label: BrainTileParameterDef;
+  let armed: BrainTileParameterDef;
+  let spot: BrainTileParameterDef;
+  let seven: BrainTileLiteralDef;
+  let text: BrainTileLiteralDef;
+  let yes: BrainTileLiteralDef;
+  let count: BrainTileVariableDef;
+  /** Variable of the Boolean type. */
+  let ready: BrainTileVariableDef;
+  /** Variable of the nil type. */
+  let blank: BrainTileVariableDef;
+  /** Variable of the struct type `NilPickSpot`. */
+  let place: BrainTileVariableDef;
+  /** Variable of the Any type. */
+  let anything: BrainTileVariableDef;
+  /** Variable of the nullable Number type. */
+  let maybe: BrainTileVariableDef;
+  /** Parameter of the Any type. */
+  let anyWord: BrainTileParameterDef;
+  /** Parameter of the nil type. */
+  let nilWord: BrainTileParameterDef;
+  /** Parameter of the nullable Number type. */
+  let maybeWord: BrainTileParameterDef;
+  /** Actuator taking a bare Any value and the Any-typed parameter. */
+  let actAny: BrainTileActuatorDef;
+  /** Actuator taking a bare nullable Number value and the nullable Number and nil-typed parameters. */
+  let actMaybe: BrainTileActuatorDef;
+  /** Accessor on the Number field `x` of `NilPickSpot`. */
+  let placeX: BrainTileAccessorDef;
+  /** Actuator taking a bare Number, and the Number, String, Boolean and struct-typed parameters. */
+  let act: BrainTileActuatorDef;
+  /** Statement-level Boolean sensor taking the same arguments as `act`. */
+  let probe: BrainTileSensorDef;
+  let equalTo: IBrainTileDef;
+  let notEqualTo: IBrainTileDef;
+  let add: IBrainTileDef;
+  let lessThan: IBrainTileDef;
+  let greaterThan: IBrainTileDef;
+  let and: IBrainTileDef;
+  let assign: IBrainTileDef;
+  let negate: IBrainTileDef;
+  let not: IBrainTileDef;
+  let openParen: IBrainTileDef;
+  let closeParen: IBrainTileDef;
+
+  before(() => {
+    world = __test__createBrainServices();
+    const spotType = world.runtime.types.addStructType("NilPickSpot", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    speed = new BrainTileParameterDef("nil-pick.speed", CoreTypeIds.Number);
+    label = new BrainTileParameterDef("nil-pick.label", CoreTypeIds.String);
+    armed = new BrainTileParameterDef("nil-pick.armed", CoreTypeIds.Boolean);
+    spot = new BrainTileParameterDef("nil-pick.spot", spotType);
+    seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    text = new BrainTileLiteralDef(CoreTypeIds.String, "hi", {}, world);
+    yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    count = new BrainTileVariableDef("nil-pick.count", "count", CoreTypeIds.Number, "nil-pick-var-count");
+    ready = new BrainTileVariableDef("nil-pick.ready", "ready", CoreTypeIds.Boolean, "nil-pick-var-ready");
+    blank = new BrainTileVariableDef("nil-pick.blank", "blank", CoreTypeIds.Nil, "nil-pick-var-blank");
+    place = new BrainTileVariableDef("nil-pick.place", "place", spotType, "nil-pick-var-place");
+    placeX = new BrainTileAccessorDef(spotType, "x", CoreTypeIds.Number);
+    for (const tile of [speed, label, armed, spot, seven, text, yes, count, ready, blank, place, placeX]) {
+      world.edit.tiles.registerTileDef(tile);
+    }
+    const args = mkCallDef(
+      bag(
+        optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+        optional(param("nil-pick.speed")),
+        optional(param("nil-pick.label")),
+        optional(param("nil-pick.armed")),
+        optional(param("nil-pick.spot"))
+      )
+    );
+    const actFn = world.runtime.functions.register(4792, "nil-pick-act", false, { exec: () => NIL_VALUE }, args);
+    act = new BrainTileActuatorDef("nil-pick-act", mkActionDescriptor("actuator", actFn));
+    const probeFn = world.runtime.functions.register(4793, "nil-pick-probe", false, { exec: () => NIL_VALUE }, args);
+    probe = new BrainTileSensorDef("nil-pick-probe", mkActionDescriptor("sensor", probeFn, CoreTypeIds.Boolean));
+    for (const tile of [act, probe]) world.edit.tiles.registerTileDef(tile);
+    const maybeType = world.runtime.types.addNullableType(CoreTypeIds.Number);
+    anything = new BrainTileVariableDef("nil-pick.anything", "anything", CoreTypeIds.Any, "nil-pick-var-anything");
+    maybe = new BrainTileVariableDef("nil-pick.maybe", "maybe", maybeType, "nil-pick-var-maybe");
+    anyWord = new BrainTileParameterDef("nil-pick.any", CoreTypeIds.Any);
+    nilWord = new BrainTileParameterDef("nil-pick.none", CoreTypeIds.Nil);
+    maybeWord = new BrainTileParameterDef("nil-pick.maybe", maybeType);
+    const anonAny = new BrainTileParameterDef("nil-pick.anon-any", CoreTypeIds.Any, { hidden: true });
+    const anonMaybe = new BrainTileParameterDef("nil-pick.anon-maybe", maybeType, { hidden: true });
+    for (const tile of [anything, maybe, anyWord, nilWord, maybeWord, anonAny, anonMaybe]) {
+      world.edit.tiles.registerTileDef(tile);
+    }
+    const actAnyFn = world.runtime.functions.register(
+      4794,
+      "nil-pick-act-any",
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(bag(optional(param("nil-pick.anon-any", { anonymous: true })), optional(param("nil-pick.any"))))
+    );
+    actAny = new BrainTileActuatorDef("nil-pick-act-any", mkActionDescriptor("actuator", actAnyFn));
+    const actMaybeFn = world.runtime.functions.register(
+      4795,
+      "nil-pick-act-maybe",
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(
+        bag(
+          optional(param("nil-pick.anon-maybe", { anonymous: true })),
+          optional(param("nil-pick.maybe")),
+          optional(param("nil-pick.none"))
+        )
+      )
+    );
+    actMaybe = new BrainTileActuatorDef("nil-pick-act-maybe", mkActionDescriptor("actuator", actMaybeFn));
+    for (const tile of [actAny, actMaybe]) world.edit.tiles.registerTileDef(tile);
+    nil = world.edit.tiles
+      .getAll()
+      .toArray()
+      .find((t) => t.kind === "literal" && (t as BrainTileLiteralDef).valueType === CoreTypeIds.Nil)!;
+    const op = (id: string) => world.edit.tiles.get(mkOperatorTileId(id))!;
+    equalTo = op(CoreOpId.EqualTo);
+    notEqualTo = op(CoreOpId.NotEqualTo);
+    add = op(CoreOpId.Add);
+    lessThan = op(CoreOpId.LessThan);
+    greaterThan = op(CoreOpId.GreaterThan);
+    and = op(CoreOpId.And);
+    assign = op(CoreOpId.Assign);
+    negate = op(CoreOpId.Negate);
+    not = op(CoreOpId.Not);
+    openParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    closeParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  });
+
+  /**
+   * Every tile offered on `side` after `tiles`, or in place of the tile at
+   * `replaceTileIndex`, drawn from `catalog`.
+   */
+  function offered(
+    side: RuleSide,
+    tiles: IBrainTileDef[],
+    replaceTileIndex?: number,
+    catalog: ITileCatalog = world.edit.tiles
+  ): IBrainTileDef[] {
+    const context = buildInsertionContext({ side, existingTiles: List.from(tiles), replaceTileIndex });
+    const result = suggestTiles(context, List.from<ITileCatalog>([catalog]), world);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
+  }
+
+  /**
+   * How many times the nil literal's tile id is offered on `side` after
+   * `tiles`, or in place of the tile at `replaceTileIndex`.
+   */
+  function nilOfferCount(side: RuleSide, tiles: IBrainTileDef[], replaceTileIndex?: number): number {
+    return offered(side, tiles, replaceTileIndex).filter((tile) => tile.tileId === nil.tileId).length;
+  }
+
+  /** A catalog holding every tile of the fixture, with the nil literal swapped for one built with `opts`. */
+  function catalogWithNil(opts: { hidden?: boolean; deprecated?: boolean; placement?: TilePlacement }): ITileCatalog {
+    const catalog = new TileCatalog();
+    for (const tile of world.edit.tiles.getAll().toArray()) {
+      if (tile.tileId !== nil.tileId) catalog.add(tile);
+    }
+    catalog.add(new BrainTileLiteralDef(CoreTypeIds.Nil, undefined, { persist: false, ...opts }, world));
+    return catalog;
+  }
+
+  test("an open bare value slot of an actuator or a sensor offers the nil literal", () => {
+    assert.ok(offered(RuleSide.Do, [act]).includes(nil), "after the actuator's own tile");
+    assert.ok(offered(RuleSide.When, [probe]).includes(nil), "after the sensor's own tile");
+  });
+
+  test("directly after a parameter word the nil literal is offered, whatever the word's type", () => {
+    for (const [name, word] of [
+      ["a Number word", speed],
+      ["a String word", label],
+      ["a Boolean word", armed],
+      ["a struct-typed word", spot],
+    ] as const) {
+      assert.ok(offered(RuleSide.Do, [act, word]).includes(nil), `${name} of an actuator`);
+      assert.ok(offered(RuleSide.When, [probe, word]).includes(nil), `${name} of a sensor`);
+    }
+  });
+
+  test("after a parameter word the nil literal closes, the call's open bare value slot offers its value tiles", () => {
+    const after = offered(RuleSide.Do, [act, speed, nil]);
+    assert.ok(after.includes(seven), "a Number value fills the bare slot");
+    assert.ok(after.includes(nil), "the nil literal fills the bare slot");
+  });
+
+  test("in place of the tile that is an argument's whole value, the nil literal is offered", () => {
+    for (const [name, side, tiles, index] of [
+      ["an actuator's bare value", RuleSide.Do, [act, seven], 1],
+      ["an actuator's parameter value", RuleSide.Do, [act, speed, seven], 2],
+      ["a sensor's bare value", RuleSide.When, [probe, seven], 1],
+      ["a sensor's parameter value", RuleSide.When, [probe, label, text], 2],
+    ] as const) {
+      assert.ok(offered(side, [...tiles], index).includes(nil), name);
+    }
+  });
+
+  test("the right operand of equal-to and of not-equal-to offers the nil literal", () => {
+    for (const [name, left] of [
+      ["a Number left operand", seven],
+      ["a String left operand", text],
+    ] as const) {
+      for (const operator of [equalTo, notEqualTo]) {
+        assert.ok(offered(RuleSide.When, [left, operator]).includes(nil), `${name}, ${operator.tileId}`);
+      }
+    }
+  });
+
+  test("the right operand of an equality in a sensor's argument value or on its result offers the nil literal", () => {
+    assert.ok(
+      offered(RuleSide.When, [probe, armed, openParen, yes, equalTo]).includes(nil),
+      "an equality in a parenthesized parameter value"
+    );
+    assert.ok(offered(RuleSide.When, [not, probe, seven, equalTo]).includes(nil), "an equality on a negated call");
+  });
+
+  test("an open paren that starts an argument value offers the nil literal as the group's content", () => {
+    assert.ok(offered(RuleSide.Do, [act, openParen]).includes(nil), "a bare value");
+    assert.ok(offered(RuleSide.Do, [act, speed, openParen]).includes(nil), "a parameter value");
+  });
+
+  test("in place of the whole content of a parenthesized argument value, the nil literal is offered", () => {
+    assert.ok(offered(RuleSide.Do, [act, speed, openParen, seven, closeParen], 3).includes(nil));
+  });
+
+  test("the nil literal is offered once where more than one path offers it", () => {
+    assert.equal(nilOfferCount(RuleSide.When, [nil, equalTo]), 1, "the right operand of nil equal-to");
+    assert.equal(nilOfferCount(RuleSide.When, [blank, equalTo]), 1, "the right operand of a nil variable equal-to");
+    assert.equal(
+      nilOfferCount(RuleSide.When, [blank, equalTo, blank], 2),
+      1,
+      "in place of the right operand of a nil variable equal-to"
+    );
+    assert.equal(nilOfferCount(RuleSide.Do, [blank, assign]), 1, "the value of an assignment to a nil variable");
+    assert.equal(
+      nilOfferCount(RuleSide.Do, [blank, assign, nil], 2),
+      1,
+      "in place of the value of an assignment to a nil variable"
+    );
+  });
+
+  test("an argument position whose type is Any, the nil type or nullable offers the nil literal once", () => {
+    for (const [name, tiles] of [
+      ["an open bare Any slot", [actAny]],
+      ["after an Any-typed parameter word", [actAny, anyWord]],
+      ["an open bare nullable slot", [actMaybe]],
+      ["after a nullable parameter word", [actMaybe, maybeWord]],
+      ["after a nil-typed parameter word", [actMaybe, nilWord]],
+    ] as const) {
+      assert.equal(nilOfferCount(RuleSide.Do, [...tiles]), 1, name);
+    }
+  });
+
+  test("a hidden or deprecated nil literal, or one its placement keeps off the side, is not offered", () => {
+    for (const [name, opts] of [
+      ["hidden", { hidden: true }],
+      ["deprecated", { deprecated: true }],
+      ["placed on the WHEN side only", { placement: TilePlacement.WhenSide }],
+    ] as const) {
+      const catalog = catalogWithNil(opts);
+      for (const [where, tiles] of [
+        ["an open bare value slot", [act]],
+        ["after a parameter word", [act, speed]],
+        ["an assignment's value", [count, assign]],
+      ] as const) {
+        assert.ok(
+          !offered(RuleSide.Do, [...tiles], undefined, catalog).some((tile) => tile.tileId === nil.tileId),
+          `${name}, ${where}`
+        );
+      }
+    }
+  });
+
+  test("in place of the right operand of equal-to and of not-equal-to, the nil literal is offered", () => {
+    for (const [name, left] of [
+      ["a Number left operand", seven],
+      ["a String left operand", text],
+    ] as const) {
+      for (const operator of [equalTo, notEqualTo]) {
+        assert.ok(offered(RuleSide.When, [left, operator, left], 2).includes(nil), `${name}, ${operator.tileId}`);
+      }
+    }
+  });
+
+  test("the value of an assignment offers the nil literal, whatever the target's type", () => {
+    for (const [name, target, value] of [
+      ["a Number variable", [count], seven],
+      ["a struct variable", [place], place],
+      ["a field", [place, placeX], seven],
+    ] as const) {
+      assert.ok(offered(RuleSide.Do, [...target, assign]).includes(nil), `${name}, at append`);
+      assert.ok(
+        offered(RuleSide.Do, [...target, assign, value], target.length + 1).includes(nil),
+        `${name}, in place of the value`
+      );
+    }
+  });
+
+  test("no other operator operand offers the nil literal", () => {
+    for (const [name, side, tiles, index] of [
+      ["the right operand of an arithmetic operator", RuleSide.When, [seven, add], undefined],
+      ["the right operand of less than", RuleSide.When, [seven, lessThan], undefined],
+      ["the right operand of greater than", RuleSide.When, [seven, greaterThan], undefined],
+      ["the right operand of a logical operator", RuleSide.When, [yes, and], undefined],
+      ["the right operand of an arithmetic operator after the nil literal", RuleSide.When, [nil, add], undefined],
+      [
+        "in place of the right operand of an arithmetic operator after a nil variable",
+        RuleSide.When,
+        [blank, add, seven],
+        2,
+      ],
+      ["in place of the operand of a prefix operator", RuleSide.When, [negate, seven], 1],
+      [
+        "the right operand of an arithmetic operator in an assignment's value",
+        RuleSide.Do,
+        [count, assign, seven, add],
+        undefined,
+      ],
+      [
+        "in place of the right operand of an arithmetic operator in an assignment's value",
+        RuleSide.Do,
+        [count, assign, seven, add, seven],
+        4,
+      ],
+      [
+        "the right operand of an arithmetic operator in an argument's value",
+        RuleSide.Do,
+        [act, speed, seven, add],
+        undefined,
+      ],
+    ] as const) {
+      assert.ok(!offered(side, [...tiles], index).includes(nil), name);
+    }
+  });
+
+  test("the operand of a prefix operator does not offer the nil literal, at append and in place of the operand, through a group or a second prefix operator too", () => {
+    for (const [name, tiles, index] of [
+      ["after not", [not], undefined],
+      ["after negative", [negate], undefined],
+      ["in place of the operand of not", [not, yes], 1],
+      ["after not and an open paren", [not, openParen], undefined],
+      ["in place of the grouped operand of not", [not, openParen, yes, closeParen], 2],
+      ["in place of the operand of not inside a group", [openParen, not, yes, closeParen], 2],
+      ["in place of the operand of a second not", [not, not, yes], 2],
+    ] as const) {
+      assert.ok(!offered(RuleSide.When, [...tiles], index).includes(nil), name);
+    }
+  });
+
+  test("the operand of a prefix operator in an argument's value or an assignment's value does not offer the nil literal", () => {
+    for (const [name, tiles, index] of [
+      ["after not in an argument's value", [act, armed, not], undefined],
+      ["in place of the operand of not in an argument's value", [act, armed, not, yes], 3],
+      ["after not in an assignment's value", [ready, assign, not], undefined],
+      ["in place of the operand of not in an assignment's value", [ready, assign, not, yes], 3],
+      ["after negative in an assignment's value", [count, assign, negate], undefined],
+      ["in place of the operand of negative in an assignment's value", [count, assign, negate, seven], 3],
+    ] as const) {
+      assert.ok(!offered(RuleSide.Do, [...tiles], index).includes(nil), name);
+    }
+  });
+
+  test("in place of the left operand of an equality, an arithmetic or a logical operator, the nil literal is not offered", () => {
+    for (const [name, tiles] of [
+      ["equal-to with a Number right operand", [seven, equalTo, seven]],
+      ["not-equal-to with a Number right operand", [seven, notEqualTo, seven]],
+      ["equal-to with a String right operand", [text, equalTo, text]],
+      ["not-equal-to with a String right operand", [text, notEqualTo, text]],
+      ["an arithmetic operator", [seven, add, seven]],
+      ["a logical operator", [yes, and, yes]],
+    ] as const) {
+      assert.ok(!offered(RuleSide.When, [...tiles], 0).includes(nil), name);
+    }
+  });
+
+  test("in place of the left operand of an equality in an argument's value or an assignment's value, the nil literal is not offered", () => {
+    for (const [name, tiles] of [
+      ["in an argument's value", [act, armed, yes, equalTo, yes]],
+      ["in an assignment's value", [ready, assign, seven, equalTo, seven]],
+    ] as const) {
+      assert.ok(!offered(RuleSide.Do, [...tiles], 2).includes(nil), name);
+    }
+  });
+
+  test("the right operand of equal-to or not-equal-to does not offer the nil literal when no overload takes nil for the left operand's type", () => {
+    for (const [name, left] of [
+      ["a struct left operand", place],
+      ["an Any-typed left operand", anything],
+      ["a nullable left operand", maybe],
+    ] as const) {
+      for (const operator of [equalTo, notEqualTo]) {
+        assert.ok(!offered(RuleSide.When, [left, operator]).includes(nil), `${name}, ${operator.tileId}, at append`);
+        assert.ok(
+          !offered(RuleSide.When, [left, operator, left], 2).includes(nil),
+          `${name}, ${operator.tileId}, in place of the right operand`
+        );
+      }
+    }
+  });
+
+  test("in place of the base of a field access, the nil literal is not offered", () => {
+    for (const [name, side, tiles, index] of [
+      ["in an argument's value", RuleSide.Do, [act, place, placeX], 1],
+      ["in an assignment's value", RuleSide.Do, [count, assign, place, placeX], 2],
+      ["as the left operand of equal-to", RuleSide.When, [place, placeX, equalTo, seven], 0],
+    ] as const) {
+      assert.ok(!offered(side, [...tiles], index).includes(nil), name);
+    }
+  });
+
+  test("an empty side and the replacement of a side's whole expression offer the nil literal", () => {
+    assert.ok(offered(RuleSide.When, []).includes(nil), "an empty WHEN side");
+    assert.ok(offered(RuleSide.Do, []).includes(nil), "an empty DO side");
+    assert.ok(offered(RuleSide.When, [yes], 0).includes(nil), "in place of a WHEN side's only tile");
+    assert.ok(offered(RuleSide.Do, [count], 0).includes(nil), "in place of a DO side's only tile");
   });
 });
