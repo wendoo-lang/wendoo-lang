@@ -141,6 +141,40 @@ interface NothingGate {
   elementLabel?: number;
 }
 
+/** One placed argument value of an action call. */
+interface PlacedArgValue {
+  /** The value's slot, expression, and tile position. */
+  readonly entry: SlotExpr;
+  /** Whether the call's nothing gate tests the value: true for a bare value. */
+  readonly gated: boolean;
+}
+
+/**
+ * The placed argument values of an action call, in placement order (ascending
+ * `at`): the bare values `anons`, each gated, merged with the values of the
+ * parameters `parameters`, none gated. A lone parameter word places no value
+ * and is left out. Each input list must be in placement order, as the parser
+ * records it.
+ */
+function placedArgValues(anons: ReadonlyList<SlotExpr>, parameters: ReadonlyList<SlotExpr>): List<PlacedArgValue> {
+  const values = List.empty<PlacedArgValue>();
+  let a = 0;
+  let p = 0;
+  while (a < anons.size() || p < parameters.size()) {
+    if (p < parameters.size() && (a >= anons.size() || parameters.get(p).at < anons.get(a).at)) {
+      const entry = parameters.get(p);
+      p++;
+      if (entry.expr.kind !== "parameter" || entry.expr.value !== undefined) {
+        values.push({ entry, gated: false });
+      }
+    } else {
+      values.push({ entry: anons.get(a), gated: true });
+      a++;
+    }
+  }
+  return values;
+}
+
 /**
  * Compilation diagnostic with node reference. An "error" blocks producing a
  * program; a "warning" reports degraded output that still compiles.
@@ -1053,10 +1087,14 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Emit action arguments as a fixed-width positional arg buffer. A parameter
-   * with a value fills its value slot with it, and a lone word leaves that slot
-   * nil; either sets the parameter's presence slot, when it has one, to `true`.
-   * Every slot nothing fills holds nil.
+   * Emit action arguments as a fixed-width positional arg buffer. The bare
+   * values and the parameter values are emitted in one pass, in placement
+   * order (see {@link placedArgValues}); each bare value other than a fixed
+   * literal gates the call. A parameter with a value fills its value slot
+   * with it, and a lone word leaves that slot nil; either sets the
+   * parameter's presence slot, when it has one, to `true`. The presence
+   * slots, then the modifier counts, are emitted after the values. Every slot
+   * nothing fills holds nil.
    *
    * Stack effect: [] -> [slot0, slot1, ..., slotN]
    */
@@ -1077,16 +1115,7 @@ export class ExprCompiler implements ExprVisitor<void> {
       this.emitter.stackSetRel(argc - 1 - slotId);
     };
 
-    // Emit anonymous arguments, each gating the call, then the named
-    // parameters that have a value. Both accept repeated slots, whose
-    // same-slot values are gathered into one `List<T>`.
-    this.emitSlotExprs(anons, argSlots, emitSlotEntry, gate);
-    this.emitSlotExprs(
-      parameters.filter((entry) => entry.expr.kind !== "parameter" || entry.expr.value !== undefined),
-      argSlots,
-      emitSlotEntry,
-      undefined
-    );
+    this.emitSlotExprs(placedArgValues(anons, parameters), argSlots, emitSlotEntry, gate);
     for (let i = 0; i < parameters.size(); i++) {
       const presenceSlotId = findPresenceSlotId(argSlots, parameters.get(i).slotId);
       if (presenceSlotId !== undefined) {
@@ -1115,30 +1144,31 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Emit a list of slot expressions (the anonymous args or the named
-   * parameters) into their positional slots. A non-repeated slot takes the
-   * single value of its entry. A repeated slot (one from a `repeat` call-spec)
-   * gathers every entry that shares its slotId, in source order, into one
-   * `List<T>` value built with `LIST_NEW` + a `LIST_PUSH` per element; the list
-   * is emitted once, at the first entry of that slot, and the slot's remaining
-   * entries are folded into it. Per-element type conversions are applied to each
-   * element before its `LIST_PUSH`, exactly as a non-repeated slot converts its
-   * single value.
+   * Emit a call's placed argument values, in the order given, into their
+   * positional slots. A non-repeated slot takes the single value of its
+   * entry, emitted at that entry. A repeated slot (one from a `repeat`
+   * call-spec) gathers every entry that shares its slotId, in the order
+   * given, into one `List<T>` value built with `LIST_NEW` + a `LIST_PUSH` per
+   * element; the list is emitted once, at the first entry of that slot, and
+   * the slot's remaining entries are folded into it. Per-element type
+   * conversions are applied to each element before its `LIST_PUSH`, exactly as
+   * a non-repeated slot converts its single value.
    *
-   * When `gate` is given, every value placed as an expression other than a
-   * fixed literal (see {@link fixedLiteralType}) -- each element of a
-   * repeated slot included -- is tested before its conversion, jumping to the
-   * gate's tail when it evaluated to nothing.
+   * Every gated value placed as an expression other than a fixed literal (see
+   * {@link fixedLiteralType}) -- each element of a repeated slot included --
+   * is tested before its conversion, jumping to `gate`'s tail when it
+   * evaluated to nothing.
    */
   private emitSlotExprs(
-    slotExprs: ReadonlyList<SlotExpr>,
+    values: ReadonlyList<PlacedArgValue>,
     argSlots: ReadonlyList<BrainActionArgSlot>,
     emitSlotEntry: (slotId: number, emitValue: () => void) => void,
-    gate: NothingGate | undefined
+    gate: NothingGate
   ): void {
     const gathered = new Dict<number, boolean>();
-    for (let i = 0; i < slotExprs.size(); i++) {
-      const slot = slotExprs.get(i);
+    for (let i = 0; i < values.size(); i++) {
+      const value = values.get(i);
+      const slot = value.entry;
       const argSlot = argSlots.at(slot.slotId);
       if (argSlot !== undefined && isDeclaredArgSlot(argSlot) && argSlot.repeated) {
         if (gathered.get(slot.slotId)) {
@@ -1146,14 +1176,15 @@ export class ExprCompiler implements ExprVisitor<void> {
         }
         gathered.set(slot.slotId, true);
         emitSlotEntry(slot.slotId, () => {
-          this.emitter.listNew(this.repeatedSlotListTypeIdx(argSlot, slotExprs));
-          for (let j = 0; j < slotExprs.size(); j++) {
-            const entry = slotExprs.get(j);
+          this.emitter.listNew(this.repeatedSlotListTypeIdx(argSlot, values));
+          for (let j = 0; j < values.size(); j++) {
+            const element = values.get(j);
+            const entry = element.entry;
             if (entry.slotId !== slot.slotId) {
               continue;
             }
             acceptExprVisitor(entry.expr, this);
-            if (gate !== undefined && this.fixedLiteralType(entry.expr) === undefined) {
+            if (element.gated && this.fixedLiteralType(entry.expr) === undefined) {
               this.emitNothingTest(entry.expr, this.nothingGateLabel(gate, true));
             }
             this.emitConversionIfNeeded(entry.expr.nodeId);
@@ -1163,7 +1194,7 @@ export class ExprCompiler implements ExprVisitor<void> {
       } else {
         emitSlotEntry(slot.slotId, () => {
           acceptExprVisitor(slot.expr, this);
-          if (gate !== undefined && this.fixedLiteralType(slot.expr) === undefined) {
+          if (value.gated && this.fixedLiteralType(slot.expr) === undefined) {
             this.emitNothingTest(slot.expr, this.nothingGateLabel(gate, false));
           }
           // The conversion is stored on the entry's node (the ParameterExpr for
@@ -1181,11 +1212,11 @@ export class ExprCompiler implements ExprVisitor<void> {
    * when the tile cannot be resolved it falls back to the first gathered
    * entry's inferred type, then to `Any`.
    */
-  private repeatedSlotListTypeIdx(argSlot: BrainActionDeclaredArgSlot, slotExprs: ReadonlyList<SlotExpr>): number {
+  private repeatedSlotListTypeIdx(argSlot: BrainActionDeclaredArgSlot, values: ReadonlyList<PlacedArgValue>): number {
     let elementTypeId: TypeId | undefined = this.resolveParameterDataType(argSlot.argSpec.tileId);
     if (elementTypeId === undefined) {
-      for (let i = 0; i < slotExprs.size(); i++) {
-        const entry = slotExprs.get(i);
+      for (let i = 0; i < values.size(); i++) {
+        const entry = values.get(i).entry;
         if (entry.slotId === argSlot.slotId) {
           elementTypeId = this.context.typeEnv.get(entry.expr.nodeId)?.inferred;
           break;
