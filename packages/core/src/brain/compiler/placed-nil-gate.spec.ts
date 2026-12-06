@@ -29,7 +29,7 @@ import { buildDescriptorOutputTiles, setSensorOutput } from "@wendoo/core/app";
 import type { IBrainDef, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreControlFlowId, mkAccessorTileId, mkControlFlowTileId, mkOperatorTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__doSectionShape } from "@wendoo/core/brain/__test__";
-import { CompilationDiagCode } from "@wendoo/core/brain/compiler";
+import { CompilationDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, BrainTileParameterDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
@@ -41,6 +41,7 @@ import {
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
+  choice,
   ErrorCode,
   type ErrorValue,
   FALSE_VALUE,
@@ -61,6 +62,7 @@ import {
   NativeType,
   NIL_VALUE,
   Op,
+  optional,
   param,
   repeated,
   type StructValue,
@@ -142,7 +144,7 @@ interface Fixture {
   readonly flag: IBrainTileDef;
   /** Actuator taking one anonymous string. */
   readonly text: IBrainTileDef;
-  /** Actuator taking one anonymous `Pos`. */
+  /** Actuator taking one optional anonymous `Pos`. */
   readonly mark: IBrainTileDef;
   /** Actuator taking an anonymous `Pos` and an anonymous number. */
   readonly pair: IBrainTileDef;
@@ -156,6 +158,16 @@ interface Fixture {
   readonly probe: IBrainTileDef;
   /** Sensor taking one anonymous number, reading true and writing its run count to its `runs` output. */
   readonly scan: IBrainTileDef;
+  /** Sensor taking one anonymous boolean, reading true. */
+  readonly probeFlag: IBrainTileDef;
+  /** Sensor taking one anonymous string, reading true. */
+  readonly probeText: IBrainTileDef;
+  /** Actuator taking an optional number behind the number word and an optional anonymous number. */
+  readonly tune: IBrainTileDef;
+  /** Actuator taking a number behind the number word, declared `optionalValue`, so a presence slot follows its value slot. */
+  readonly throttle: IBrainTileDef;
+  /** Actuator taking one anonymous value of a choice group whose options are a number, then a string. */
+  readonly pick: IBrainTileDef;
   /** Output tile reading `scan`'s `runs` output. */
   readonly runs: IBrainTileDef;
   /** Inline sensor reading a fresh `Pos` whose `x` is 3. */
@@ -213,6 +225,11 @@ const Keys = {
   defer: "placednil.defer",
   probe: "placednil.probe",
   scan: "placednil.scan",
+  probeFlag: "placednil.probe-flag",
+  probeText: "placednil.probe-text",
+  tune: "placednil.tune",
+  throttle: "placednil.throttle",
+  pick: "placednil.pick",
 } as const;
 
 /** Key of the fixture's actuator taking one anonymous value of `kind`'s static type. */
@@ -250,6 +267,8 @@ function createFixture(): Fixture {
     return { actionId: TARGET_ACTION_ID_BASE + offset, fnId: TARGET_FUNC_ID_BASE + offset };
   };
   const anonNumber = param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true });
+  const anonBoolean = param(CoreParameterId.AnonymousBoolean, { name: "value", anonymous: true });
+  const anonString = param(CoreParameterId.AnonymousString, { name: "value", anonymous: true });
   const anonPos = param(kAnonPosParamId, { name: "pos", anonymous: true });
   const word = (name: string, dataType: TypeId) => new BrainTileParameterDef(`placednil-${name}`, dataType);
   const numberWord = word("number", CoreTypeIds.Number);
@@ -286,7 +305,7 @@ function createFixture(): Fixture {
         },
       },
     });
-  const prober = (key: string, callDef: ReturnType<typeof mkCallDef>) =>
+  const prober = (key: string, callDef: ReturnType<typeof mkCallDef>, receiveAs = key) =>
     createHostSensor({
       key,
       ...ids(),
@@ -294,7 +313,7 @@ function createFixture(): Fixture {
       outputType: CoreTypeIds.Boolean,
       fn: {
         exec: (_ctx, args: ReadonlyList<Value>): Value => {
-          receive(Keys.probe, args);
+          receive(receiveAs, args);
           return TRUE_VALUE;
         },
       },
@@ -317,21 +336,30 @@ function createFixture(): Fixture {
     });
 
   const record = recorder(Keys.record, mkCallDef(bag(anonNumber)));
-  const flag = recorder(
-    Keys.flag,
-    mkCallDef(bag(param(CoreParameterId.AnonymousBoolean, { name: "value", anonymous: true })))
-  );
-  const text = recorder(
-    Keys.text,
-    mkCallDef(bag(param(CoreParameterId.AnonymousString, { name: "value", anonymous: true })))
-  );
-  const mark = recorder(Keys.mark, mkCallDef(bag(anonPos)));
+  const flag = recorder(Keys.flag, mkCallDef(bag(anonBoolean)));
+  const text = recorder(Keys.text, mkCallDef(bag(anonString)));
+  const mark = recorder(Keys.mark, mkCallDef(bag(optional(anonPos))));
   const pair = recorder(Keys.pair, mkCallDef(bag(anonPos, anonNumber)));
   const gather = recorder(Keys.gather, mkCallDef(bag(repeated(anonNumber, { min: 0 }))));
   const defer = deferrer(Keys.defer, mkCallDef(bag(anonNumber)));
   const probe = prober(Keys.probe, mkCallDef(bag(anonPos)));
   const scan = scanner(Keys.scan, mkCallDef(bag(anonNumber)));
   const [runs] = buildDescriptorOutputTiles(scan.descriptor.outputs!);
+  const probeFlag = prober(Keys.probeFlag, mkCallDef(bag(anonBoolean)));
+  const probeText = prober(Keys.probeText, mkCallDef(bag(anonString)));
+  const tune = recorder(Keys.tune, mkCallDef(bag(optional(named(numberWord)), optional(anonNumber))));
+  const throttle = recorder(Keys.throttle, mkCallDef(bag(param(numberWord.parameterId, { optionalValue: true }))));
+  const pick = recorder(
+    Keys.pick,
+    mkCallDef(
+      bag(
+        choice(
+          param(CoreParameterId.AnonymousNumber, { name: "number", anonymous: true }),
+          param(CoreParameterId.AnonymousString, { name: "string", anonymous: true })
+        )
+      )
+    )
+  );
 
   const recordForm = recorder(wordFormKey(Keys.record), mkCallDef(bag(named(numberWord))), Keys.record);
   const flagForm = recorder(wordFormKey(Keys.flag), mkCallDef(bag(named(booleanWord))), Keys.flag);
@@ -344,7 +372,14 @@ function createFixture(): Fixture {
     Keys.gather
   );
   const deferForm = deferrer(wordFormKey(Keys.defer), mkCallDef(bag(named(numberWord))));
-  const probeForm = prober(wordFormKey(Keys.probe), mkCallDef(bag(named(posWord))));
+  const probeForm = prober(wordFormKey(Keys.probe), mkCallDef(bag(named(posWord))), Keys.probe);
+  const probeFlagForm = prober(wordFormKey(Keys.probeFlag), mkCallDef(bag(named(booleanWord))), Keys.probeFlag);
+  const probeTextForm = prober(wordFormKey(Keys.probeText), mkCallDef(bag(named(stringWord))), Keys.probeText);
+  const pickForm = recorder(
+    wordFormKey(Keys.pick),
+    mkCallDef(bag(choice(named(numberWord), named(stringWord)))),
+    Keys.pick
+  );
   const scanForm = scanner(wordFormKey(Keys.scan), mkCallDef(bag(named(numberWord))));
   const wordForms = new Map<IBrainTileDef, WordForm>([
     [record.tile, { tile: recordForm.tile, words: [numberWord] }],
@@ -356,6 +391,9 @@ function createFixture(): Fixture {
     [defer.tile, { tile: deferForm.tile, words: [numberWord] }],
     [probe.tile, { tile: probeForm.tile, words: [posWord] }],
     [scan.tile, { tile: scanForm.tile, words: [numberWord] }],
+    [probeFlag.tile, { tile: probeFlagForm.tile, words: [booleanWord] }],
+    [probeText.tile, { tile: probeTextForm.tile, words: [stringWord] }],
+    [pick.tile, { tile: pickForm.tile, words: [numberWord] }],
   ]);
   const pos = reader("placednil.pos", kPosTypeId, () =>
     mkClosedStructValue(kPosTypeId, List.from<Value>([mkNumberValue(3), mkNumberValue(4)]))
@@ -479,7 +517,7 @@ function createFixture(): Fixture {
       for (const tile of [numberWord, booleanWord, stringWord, posWord, ...heldWords]) {
         api.registerTile(tile);
       }
-      for (const actuator of [record, flag, text, mark, pair, gather, defer]) {
+      for (const actuator of [record, flag, text, mark, pair, gather, defer, tune, throttle, pick]) {
         api.registerHostActuator(actuator);
       }
       for (const actuator of [
@@ -490,11 +528,27 @@ function createFixture(): Fixture {
         pairForm,
         gatherForm,
         deferForm,
+        pickForm,
         ...heldForms,
       ]) {
         api.registerHostActuator(actuator);
       }
-      for (const sensor of [probe, scan, pos, voidPos, noFlag, noText, notANumber, five, probeForm, scanForm]) {
+      for (const sensor of [
+        probe,
+        scan,
+        probeFlag,
+        probeText,
+        pos,
+        voidPos,
+        noFlag,
+        noText,
+        notANumber,
+        five,
+        probeForm,
+        scanForm,
+        probeFlagForm,
+        probeTextForm,
+      ]) {
         api.registerHostSensor(sensor);
       }
       for (const kind of heldKinds) {
@@ -535,6 +589,11 @@ function createFixture(): Fixture {
     defer: defer.tile,
     probe: probe.tile,
     scan: scan.tile,
+    probeFlag: probeFlag.tile,
+    probeText: probeText.tile,
+    tune: tune.tile,
+    throttle: throttle.tile,
+    pick: pick.tile,
     runs,
     pos: pos.tile,
     voidPos: voidPos.tile,
@@ -659,6 +718,8 @@ interface RunOutcome {
   readonly errors: number[];
   /** Warning-severity build diagnostic codes. */
   readonly warnings: number[];
+  /** Every build diagnostic code, of any severity. */
+  readonly diagnostics: number[];
   /** Every fault the VM raised while the brain ran. */
   readonly faults: ErrorValue[];
   /** Firing outcomes of the rules that reached their WHEN gate, per think, keyed by rule function id. */
@@ -701,6 +762,7 @@ function buildAndRun(environment: WendooEnvironment, def: IBrainDef, thinks = 1)
   return {
     errors: codes("error"),
     warnings: codes("warning"),
+    diagnostics: build.diagnostics.toArray().map((d) => d.code),
     faults,
     gates,
     handles,
@@ -1043,6 +1105,7 @@ describe("an empty slot gates nothing", () => {
     const outcome = buildAndRun(environment, brainDef);
 
     assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, []);
     assert.deepEqual(tags(fixture.received(Keys.mark)), [[NativeType.Nil]]);
   });
 
@@ -1073,6 +1136,173 @@ describe("an empty slot gates nothing", () => {
     assertRanClean(outcome);
     assert.deepEqual(tags(fixture.received(Keys.probe)), [[NativeType.Nil]]);
     assert.equal(fixture.received(Keys.record).length, 1);
+  });
+});
+
+describe("the nil literal is a value for every argument slot", () => {
+  testEachPlacement(
+    "the nil literal fills a number, boolean, string, or struct slot of an actuator with no diagnostic",
+    (placement) => {
+      const authoring = newBrain(placement);
+      const { environment, brainDef, page, rule, fixture, call } = authoring;
+      const nil = literal(authoring, CoreTypeIds.Nil, undefined);
+
+      append(rule.do(), ...call(fixture.record, nil));
+      append(page.appendNewRule()!.do(), ...call(fixture.flag, nil));
+      append(page.appendNewRule()!.do(), ...call(fixture.text, nil));
+      append(page.appendNewRule()!.do(), ...call(fixture.mark, nil));
+
+      const outcome = buildAndRun(environment, brainDef);
+
+      assertRanClean(outcome);
+      assert.deepEqual(outcome.diagnostics, []);
+      for (const key of [Keys.record, Keys.flag, Keys.text, Keys.mark]) {
+        assert.deepEqual(tags(fixture.received(key)), [[NativeType.Nil]], key);
+      }
+    }
+  );
+
+  testEachPlacement(
+    "the nil literal fills a number, boolean, string, or struct slot of a sensor with no diagnostic, and its rule fires",
+    (placement) => {
+      const authoring = newBrain(placement);
+      const { environment, brainDef, page, rule, fixture, call } = authoring;
+      const nil = literal(authoring, CoreTypeIds.Nil, undefined);
+      const one = literal(authoring, CoreTypeIds.Number, 1);
+
+      append(rule.when(), ...call(fixture.scan, nil));
+      append(rule.do(), fixture.record, one);
+      for (const sensor of [fixture.probeFlag, fixture.probeText, fixture.probe]) {
+        const next = page.appendNewRule()!;
+        append(next.when(), ...call(sensor, nil));
+        append(next.do(), fixture.record, one);
+      }
+
+      const outcome = buildAndRun(environment, brainDef);
+
+      assertRanClean(outcome);
+      assert.deepEqual(outcome.diagnostics, []);
+      for (const key of [Keys.scan, Keys.probeFlag, Keys.probeText, Keys.probe]) {
+        assert.deepEqual(tags(fixture.received(key)), [[NativeType.Nil]], key);
+      }
+      assert.equal(fixture.received(Keys.record).length, 4, "every rule fired");
+    }
+  );
+
+  test("the nil literal after a word whose slot declares optionalValue fills its value slot with nil and its presence slot with true", () => {
+    const authoring = newBrain();
+    const { environment, brainDef, rule, fixture } = authoring;
+    const numberWord = fixture.wordForms.get(fixture.record)!.words[0];
+
+    append(rule.do(), fixture.throttle, numberWord, literal(authoring, CoreTypeIds.Nil, undefined));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, []);
+    assert.deepEqual(fixture.received(Keys.throttle), [[NIL_VALUE, TRUE_VALUE]]);
+  });
+
+  test("the nil literal closes its parameter word: a value after it fills the bare slot", () => {
+    /** Runs a brain whose one rule calls `tune` with its number word followed by `values`, returning the outcome and what `tune` received. */
+    const runTune = (values: (authoring: Authoring) => IBrainTileDef[]) => {
+      const authoring = newBrain();
+      const { environment, brainDef, rule, fixture } = authoring;
+      const numberWord = fixture.wordForms.get(fixture.record)!.words[0];
+      append(rule.do(), fixture.tune, numberWord, ...values(authoring));
+      return { outcome: buildAndRun(environment, brainDef), received: fixture.received(Keys.tune) };
+    };
+    const five = (authoring: Authoring) => literal(authoring, CoreTypeIds.Number, 5);
+
+    const closed = runTune((authoring) => [literal(authoring, CoreTypeIds.Nil, undefined), five(authoring)]);
+    const open = runTune((authoring) => [five(authoring)]);
+
+    assertRanClean(closed.outcome);
+    assert.deepEqual(closed.outcome.diagnostics, []);
+    assert.deepEqual(
+      closed.received,
+      [[NIL_VALUE, mkNumberValue(5)]],
+      "the word's value is nil; 5 fills the bare slot"
+    );
+    assertRanClean(open.outcome);
+    assert.deepEqual(open.outcome.diagnostics, []);
+    assert.deepEqual(open.received, [[mkNumberValue(5), NIL_VALUE]], "5 is the word's value; the bare slot is empty");
+  });
+
+  testEachPlacement("the nil literal is an element of a repeated slot with no diagnostic", (placement) => {
+    const authoring = newBrain(placement);
+    const { environment, brainDef, rule, fixture, call } = authoring;
+
+    append(
+      rule.do(),
+      ...call(
+        fixture.gather,
+        literal(authoring, CoreTypeIds.Number, 1),
+        literal(authoring, CoreTypeIds.Nil, undefined),
+        literal(authoring, CoreTypeIds.Number, 2)
+      )
+    );
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, []);
+    const gathered = fixture.received(Keys.gather);
+    assert.equal(gathered.length, 1);
+    const list = gathered[0][0];
+    assert.ok(isListValue(list), "the repeated slot holds a list");
+    assert.deepEqual(list.v.toArray(), [mkNumberValue(1), NIL_VALUE, mkNumberValue(2)]);
+  });
+
+  testEachPlacement("the nil literal fills a slot of a choice group with no diagnostic", (placement) => {
+    const authoring = newBrain(placement);
+    const { environment, brainDef, rule, fixture, call } = authoring;
+
+    append(rule.do(), ...call(fixture.pick, literal(authoring, CoreTypeIds.Nil, undefined)));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, []);
+    assert.deepEqual(fixture.received(Keys.pick), [[NIL_VALUE, NIL_VALUE]]);
+  });
+});
+
+describe("a placed value other than the nil literal is type-checked against its slot", () => {
+  testEachPlacement("a variable of the nil type in a number slot is a type mismatch", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
+    const none = variable(brainDef, "none", CoreTypeIds.Nil);
+
+    append(rule.do(), ...call(fixture.record, none));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, [TypeDiagCode.DataTypeMismatch]);
+  });
+
+  testEachPlacement("a struct in a number slot is a type mismatch", (placement) => {
+    const { environment, brainDef, rule, fixture, call } = newBrain(placement);
+
+    append(rule.do(), ...call(fixture.record, fixture.pos));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, [TypeDiagCode.DataTypeMismatch]);
+  });
+
+  testEachPlacement("a number literal in a string slot converts to a string", (placement) => {
+    const authoring = newBrain(placement);
+    const { environment, brainDef, rule, fixture, call } = authoring;
+
+    append(rule.do(), ...call(fixture.text, literal(authoring, CoreTypeIds.Number, 5)));
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(outcome.diagnostics, [TypeDiagCode.DataTypeConverted]);
+    assert.deepEqual(fixture.received(Keys.text), [[mkStringValue("5")]]);
   });
 });
 

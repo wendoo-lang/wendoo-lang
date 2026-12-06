@@ -67,6 +67,36 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     return undefined;
   }
 
+  /**
+   * Whether `expr` is the nil literal: a literal whose value type is the
+   * non-nullable nil type.
+   */
+  private isNilLiteral(expr: Expr): boolean {
+    if (expr.kind !== "literal") return false;
+    const def = this.typeRegistry.get(expr.tileDef.valueType);
+    return def !== undefined && !def.nullable && def.coreType === NativeType.Nil;
+  }
+
+  /**
+   * Checks the value of the placed argument `slotEntry` -- a bare value, or a
+   * parameter's value -- against the type of the slot it fills. Reports
+   * `TileNotFound` when the slot's tile is not registered and
+   * `TileTypeMismatch` when that tile is not a parameter. A value of the
+   * slot's type is valid as it is; a value a registered conversion reaches
+   * records that conversion on `slotEntry.expr`'s TypeInfo and reports
+   * `DataTypeConverted`; any other value reports `DataTypeMismatch`. In an
+   * anonymous slot of a choice group, the value is checked against the
+   * group's anonymous options instead: an option of its type, else the first
+   * option a conversion reaches, takes it, and `slotEntry` moves to that
+   * option's slot; with neither, it reports `DataTypeMismatch` naming every
+   * option.
+   *
+   * A parameter word with no value, an argument with no TypeInfo, and a slot
+   * that is not declared are skipped. The nil literal is held to the tile
+   * checks and, once past them, is valid in any slot: it reports nothing
+   * further, records no conversion, and stays in the slot the parser gave it.
+   * Every other value, including one of the nil type, is checked by type.
+   */
   private validateActionCallSlot(
     slotEntry: { slotId: number; expr: Expr },
     argSlots: ReadonlyList<BrainActionArgSlot>,
@@ -105,6 +135,10 @@ class InferredTypeVisitor implements ExprVisitor<void> {
 
     const parmTileDef = tileDef as BrainTileParameterDef;
     const slotTileType = parmTileDef.dataType;
+
+    // The nil literal, bare or as a parameter's value, fills any slot as placed.
+    const value = slotEntry.expr.kind === "parameter" && slotEntry.expr.value ? slotEntry.expr.value : slotEntry.expr;
+    if (this.isNilLiteral(value)) return;
 
     // An anonymous slot in a choice group settles against the whole option
     // set: an exact option match wins, otherwise the first option (in

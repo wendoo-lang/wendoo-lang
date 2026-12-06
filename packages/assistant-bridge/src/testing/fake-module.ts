@@ -33,6 +33,7 @@ import {
 import { mintDocumentId } from "@wendoo/core/brain/model";
 import { BrainTileFactoryDef } from "@wendoo/core/brain/tiles";
 import type { HandleId } from "@wendoo/core/runtime";
+import { mkBufferValueFromHex } from "@wendoo/core/runtime";
 import type { OperationEndingReport } from "../kit/index.js";
 import { DispatchOutcome } from "../target/adapter.js";
 
@@ -263,15 +264,35 @@ function registerSwatchLiteralFactory(api: WendooModuleApi): void {
   );
 }
 
+/** Value label of the fake target's byte-pattern literal, the tail of its tile id. */
+const FAKE_PATTERN_LITERAL_LABEL = "pattern";
+
+/**
+ * Registers the fake target's byte-pattern literal: a buffer value, a type no
+ * registered conversion turns into a number, so placing it in a number slot is
+ * a type mismatch.
+ */
+function registerPatternLiteral(api: WendooModuleApi): void {
+  api.registerTile(
+    new BrainTileLiteralDef(
+      CoreTypeIds.Buffer,
+      mkBufferValueFromHex("00ff"),
+      { valueLabel: FAKE_PATTERN_LITERAL_LABEL, persist: false },
+      api.brainServices
+    )
+  );
+}
+
 /**
  * The module the fake target installs: one boolean sensor reading the staged
  * signal, one synchronous actuator taking a modifier and a named parameter and
  * reporting a declared output, one asynchronous actuator taking an anonymous
  * number and settling at dispatch, one asynchronous actuator that leases the
- * world's one bell, and one literal factory minting values of their own
- * identity. A rehearsal over it observes gates, both dispatch kinds with their
- * arguments, a declared output's value, a call whose lifecycle spans thinks, and
- * every operation ending a world publishes.
+ * world's one bell, one literal factory minting values of their own identity,
+ * and one byte-pattern literal no number slot takes. A rehearsal over it
+ * observes gates, both dispatch kinds with their arguments, a declared output's
+ * value, a call whose lifecycle spans thinks, and every operation ending a
+ * world publishes.
  */
 export function createFakeModule(): WendooModule {
   return {
@@ -282,6 +303,7 @@ export function createFakeModule(): WendooModule {
       api.registerHostActuator(createHostActuator(chimeActuator));
       api.registerHostActuator(createHostActuator(ringActuator));
       registerSwatchLiteralFactory(api);
+      registerPatternLiteral(api);
       api.registerModifiers([
         { id: FakeTileIds.Loudly, label: "loudly" },
         { id: FakeTileIds.Immediately, label: "immediately" },

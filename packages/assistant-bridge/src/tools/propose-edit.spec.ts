@@ -3,6 +3,7 @@ import { describe, test } from "node:test";
 import type { DiagCode } from "@wendoo/core/brain/compiler";
 import { ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { createTargetAdapter } from "../testing/index.js";
+import { compileBrain } from "./compile.js";
 import type { ProposalAccepted, ProposalRejected } from "./propose-edit.js";
 import { proposeEdit } from "./propose-edit.js";
 import { readProject } from "./read-project.js";
@@ -18,6 +19,7 @@ const tiles = {
   numberFactory: "tile.lit.factory->number",
   variableFactory: "tile.var.factory->number",
   nil: "tile.literal->nil:<nil>->nil",
+  pattern: "tile.literal->buffer:<buffer>->pattern",
   boolean: "tile.literal->boolean:<boolean>->true",
 } as const;
 
@@ -237,7 +239,7 @@ describe("a refused proposal reports where the failure is", () => {
       op: "placeTiles",
       ruleId: firstRuleId(ws),
       side: "do",
-      tileIds: [tiles.actuator, tiles.parameter, tiles.nil],
+      tileIds: [tiles.actuator, tiles.parameter, tiles.pattern],
     });
 
     assert.deepEqual(result, {
@@ -245,10 +247,28 @@ describe("a refused proposal reports where the failure is", () => {
       code: TypeDiagCode.DataTypeMismatch,
       params: {
         expectedTypeIds: ["number:<number>"],
-        actualTypeIds: ["nil:<nil>"],
+        actualTypeIds: ["buffer:<buffer>"],
         ruleId: firstRuleId(ws),
       },
     });
+  });
+
+  test("accepts the nil literal after a parameter word, with no type diagnostic", () => {
+    const ws = createAuthoringWorkspace(createTargetAdapter(), "fake brain");
+
+    const result = proposeEdit(ws, {
+      op: "placeTiles",
+      ruleId: firstRuleId(ws),
+      side: "do",
+      tileIds: [tiles.actuator, tiles.parameter, tiles.nil],
+    });
+
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const typeCodes = new Set<number>(Object.values(TypeDiagCode).filter((code) => typeof code === "number"));
+    assert.deepEqual(
+      compileBrain(ws).diagnostics.filter((diagnostic) => typeCodes.has(diagnostic.code)),
+      []
+    );
   });
 });
 
@@ -300,7 +320,7 @@ const verdictCases: readonly VerdictCase[] = [
   {
     name: "a value of the wrong type in an argument slot",
     before: [whenSensor],
-    edit: { op: "placeTiles", ruleId: kRule, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.nil] },
+    edit: { op: "placeTiles", ruleId: kRule, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.pattern] },
     code: TypeDiagCode.DataTypeMismatch,
   },
   {

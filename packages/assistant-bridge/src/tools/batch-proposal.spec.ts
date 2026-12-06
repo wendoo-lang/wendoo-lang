@@ -16,7 +16,7 @@ const tiles = {
   actuator: "tile.actuator->actuator.fake.emit",
   parameter: "tile.parameter->parameter:fake.strength",
   numberFactory: "tile.lit.factory->number",
-  nil: "tile.literal->nil:<nil>->nil",
+  pattern: "tile.literal->buffer:<buffer>->pattern",
 } as const;
 
 /** Id of the one rule a fresh document opens with. */
@@ -147,7 +147,7 @@ describe("a refused batch leaves nothing behind", () => {
   function mistyped(ruleId: string): ProposeEditInput[] {
     return [
       { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
-      { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.nil] },
+      { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.pattern] },
     ];
   }
 
@@ -296,7 +296,7 @@ describe("an accepted batch replays into the document one command at a time", ()
       op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
-        { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.nil] },
+        { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.pattern] },
       ],
     });
     await new Promise((resolve) => setTimeout(resolve, batchReplayStepMs));
@@ -429,7 +429,7 @@ describe("what a watching workspace is told about landed edits", () => {
       op: "batch",
       commands: [
         { op: "placeTiles", ruleId, side: "when", tileIds: [tiles.sensor] },
-        { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.nil] },
+        { op: "placeTiles", ruleId, side: "do", tileIds: [tiles.actuator, tiles.parameter, tiles.pattern] },
       ],
     });
 

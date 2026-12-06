@@ -9,7 +9,7 @@ import { before, describe, test } from "node:test";
 import { List } from "@wendoo/core";
 import { type BrainServices, type IBrainTileDef, mkOperatorTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { parseRule, runBrainLinkPipeline, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import { parseBrainTiles, parseRule, runBrainLinkPipeline, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { BrainDef } from "@wendoo/core/brain/model";
 import {
   BrainTileAccessorDef,
@@ -644,6 +644,22 @@ describe("Conversion: choice slots", () => {
     const { typeInfo } = soleAnon(result);
     assert.deepEqual(diagCodes(result), [TypeDiagCode.DataTypeMismatch]);
     assert.equal(typeInfo.conversion, undefined);
+  });
+
+  test("the nil literal stays in the option the parser placed it in, with no diagnostic and no conversion", () => {
+    const nilLit = services.edit.tiles
+      .getAll()
+      .toArray()
+      .find((t) => t.kind === "literal" && (t as BrainTileLiteralDef).valueType === CoreTypeIds.Nil)!;
+    const parsed = parseBrainTiles(List.from<IBrainTileDef>([sendTile, nilLit]), services.app.localizer).exprs.get(0);
+    if (parsed.kind !== "actuator") throw new Error("the tiles parse as an actuator call");
+    const parsedSlotId = parsed.anons.get(0).slotId;
+
+    const result = typecheckDo([sendTile, nilLit]);
+    const { anon, typeInfo } = soleAnon(result);
+    assert.deepEqual(diagCodes(result), []);
+    assert.equal(typeInfo.conversion, undefined);
+    assert.equal(anon.slotId, parsedSlotId);
   });
 
   test("a parse-typed expression settles on its inferred type's exact option", () => {

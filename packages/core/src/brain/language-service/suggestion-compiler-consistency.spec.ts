@@ -2171,13 +2171,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     entries: [
       // do: [drive] [probe.vecVar] [x], replace index 1
       //   offered tile is rejected by the compiler when inserted
-      ["field-access-chain/0-0/do/replace@1|over-offer|literal", ["nil"]],
-      // do: [drive] [probe.vecVar] [x], replace index 1
-      //   offered tile is rejected by the compiler when inserted
       ["field-access-chain/0-0/do/replace@1|over-offer|variable", ["probe.opaqueVar"]],
-      // do: [steer] [vec reading] [x], replace index 1
-      //   offered tile is rejected by the compiler when inserted
-      ["two-anon-first-accessor/0-0/do/replace@1|over-offer|literal", ["nil"]],
       // do: [steer] [vec reading] [x], replace index 1
       //   offered tile is rejected by the compiler when inserted
       ["two-anon-first-accessor/0-0/do/replace@1|over-offer|variable", ["probe.opaqueVar"]],
