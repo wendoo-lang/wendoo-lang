@@ -4,8 +4,8 @@ import { List } from "@wendoo/core";
 import type { IBrainActionTileDef, IBrainTileDef, ParseDiag, ParseResult } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { ParseDiagCode, parseBrainTiles } from "@wendoo/core/brain/compiler";
-import { BrainTileActuatorDef, BrainTileParameterDef } from "@wendoo/core/brain/tiles";
-import { bag, CoreTypeIds, mkCallDef, optional, param } from "@wendoo/core/runtime";
+import { BrainTileActuatorDef, BrainTileModifierDef, BrainTileParameterDef } from "@wendoo/core/brain/tiles";
+import { bag, CoreTypeIds, choice, mkCallDef, mod, optional, param, repeated } from "@wendoo/core/runtime";
 import {
   applyBrokenTileBadges,
   BROKEN_TILE_BADGE_MESSAGE,
@@ -170,5 +170,43 @@ describe("a lone parameter word", () => {
     assert.deepEqual([...badges.keys()].sort(), [1, 2]);
     assert.equal(badges.get(1)?.type, "error");
     assert.equal(badges.get(2)?.type, "error");
+  });
+});
+
+describe("a modifier its call's bag turns away", () => {
+  const services = __test__createBrainServices();
+  const quickly = new BrainTileModifierDef("badges-speed.quickly");
+  const slowly = new BrainTileModifierDef("badges-speed.slowly");
+  const callDef = mkCallDef(
+    bag(
+      optional(
+        choice(repeated(mod("badges-speed.quickly"), { max: 3 }), repeated(mod("badges-speed.slowly"), { max: 3 }))
+      )
+    )
+  );
+  const actuator = new BrainTileActuatorDef("badges-speed.act", {
+    key: "badges-speed.act",
+    kind: "actuator",
+    callDef,
+    isAsync: false,
+  });
+
+  /** The badges computed for the side `tiles`. */
+  function badgesOf(tiles: IBrainTileDef[]) {
+    const parseResult = parseBrainTiles(List.from(tiles), services.app.localizer);
+    return computeTileBadges(parseResult, [], buildNodeMap(parseResult));
+  }
+
+  test("each modifier of the choice's other branch carries an error badge", () => {
+    const badges = badgesOf([actuator, slowly, quickly, quickly]);
+    assert.deepEqual([...badges.keys()].sort(), [2, 3]);
+    assert.equal(badges.get(2)?.type, "error");
+    assert.equal(badges.get(3)?.type, "error");
+  });
+
+  test("a modifier past its repeat's max carries an error badge", () => {
+    const badges = badgesOf([actuator, quickly, quickly, quickly, quickly]);
+    assert.deepEqual([...badges.keys()], [4]);
+    assert.equal(badges.get(4)?.type, "error");
   });
 });

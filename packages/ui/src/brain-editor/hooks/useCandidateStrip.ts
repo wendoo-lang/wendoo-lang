@@ -159,14 +159,14 @@ export function useCandidateStrip({
   const { candidates, pagesFirst } = useMemo(() => {
     if (!target) return { candidates: [] as StripCandidate[], pagesFirst: false };
     const tileSet = target.side === RuleSide.When ? ruleDef.when() : ruleDef.do();
-    const isInsert = target.mode === "insert";
-    const isReplace = target.mode === "replace";
-    const existingTiles = isInsert ? tileSet.tiles().slice(0, target.tileIndex ?? 0) : tileSet.tiles();
-    const replaceTileIndex = isReplace ? target.tileIndex : undefined;
+    const existingTiles = tileSet.tiles();
+    // Insert and replace targets are asked over the tiles before their index;
+    // an append target over the whole side.
+    const positionIndex =
+      target.mode === "insert" ? (target.tileIndex ?? 0) : target.mode === "replace" ? target.tileIndex : undefined;
     const context = buildInsertionContext({
       side: target.side,
-      expr: isInsert ? undefined : tileSet.expr(),
-      replaceTileIndex,
+      positionIndex,
       availableCapabilities,
       availableOutputKeys,
       ruleDef,
@@ -177,7 +177,7 @@ export function useCandidateStrip({
       : { exact: List.empty<TileSuggestion>(), withConversion: List.empty<TileSuggestion>() };
     return {
       candidates: buildStripCandidates(result, labelOf),
-      pagesFirst: shouldOrderPagesFirst(existingTiles.toArray(), replaceTileIndex),
+      pagesFirst: shouldOrderPagesFirst(existingTiles.toArray(), positionIndex),
     };
   }, [
     ruleDef,

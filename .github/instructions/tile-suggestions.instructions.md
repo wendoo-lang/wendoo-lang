@@ -2,7 +2,7 @@
 applyTo: "packages/core/src/brain/language-service/**"
 ---
 
-<!-- Last reviewed: 2026-03-12 -->
+<!-- Last reviewed: 2026-12-07 -->
 
 # Tile Suggestion Language Service
 
@@ -13,31 +13,53 @@ function-level details; this file captures rules and key behaviors.
 ## Quick Reference
 
 - **Tests**: `cd packages/core && npm test` (tile suggestion tests in `tile-suggestions.spec.ts`)
+- **Single spec**: `cd packages/core && npm run build:node && npx tsx --tsconfig tsconfig.node.json --test src/brain/language-service/<name>.spec.ts`.
+  Specs import the built package (`dist/node`), so run `npm run build:node` first: a single
+  spec run through tsx without it tests the stale build and says nothing about it.
 - **Import path**: `@wendoo/core/brain/language-service`
 - **Main entry point**: `suggestTiles(context, catalogs, services)`
-- **Context builder**: `buildInsertionContext(inputs)` in `insertion-context.ts` -- assembles the
-  `InsertionContext` for all three shapes (append, insert-at-index, replace-at-index)
-- **Parser helper**: `parseTilesForSuggestions(tiles)` -- returns `EmptyExpr` for empty lists
+- **Context builder**: `buildInsertionContext({ side, existingTiles, positionIndex?, expectedType?, availableCapabilities?, availableOutputKeys?, ruleDef? })`
+  in `insertion-context.ts`. `existingTiles` is required: the whole side. `positionIndex`
+  is the index of the tile a placed tile replaces or goes before, an integer from 0 to the
+  tile count; omitted, or at or above the tile count, it means the end of the side, and
+  below 0 it means 0. The builder parses the tiles before the position (the whole side at
+  its end) for `expr`, `holdsSecondExpr` and `unclosedParenDepth`. The gates and `ruleDef`
+  pass through unchanged.
+- **Parser helpers**: `parseSideForSuggestions(tiles)` returns `{ expr, holdsSecondExpr }`;
+  `parseTilesForSuggestions(tiles)` returns its `expr`, `EmptyExpr` for an empty list
 
 ## Core Types
 
-- **`InsertionContext`**: `{ ruleSide, expectedType?, expr?, replaceTileIndex?, availableCapabilities?, availableOutputKeys?, unclosedParenDepth?, matchedParen?, ruleDef?, holdsSecondExpr? }`
+- **`InsertionContext`**: `{ ruleSide, expectedType?, expr?, holdsSecondExpr?, availableCapabilities?, availableOutputKeys?, unclosedParenDepth?, ruleDef? }` --
+  describes a position by the tiles before it; it carries no tile list and no index
 - **`TileSuggestionResult`**: `{ exact, withConversion }` -- both `List<TileSuggestion>`
 - **`TileSuggestion`**: `{ tileDef, compatibility, conversionCost }`
 - **`TileCompatibility`**: `Exact (0)` / `Conversion (1)` / `Unchecked (2)`
 
-## Two Modes
+## One Position Rule
 
-**Append** (default, also used for insert-before on the truncated side): walks the right
-spine of the side's tree to the append position and collects the calls open there,
-innermost last. Offers are the argument tiles of every open call, the operand start where
-an open call has an anonymous slot that takes it, and the infix operators, accessors and
-close-paren that the enclosing expression accepts. An empty or error side gets all
-expression tiles.
+A tile placed inside a side only has to fit the tiles before it. At a position inside a
+side -- in place of the tile at an index, or before it -- the picker offers exactly what
+it offers when the side ends just before that index: the append offer over
+`tiles.slice(0, index)`. A user rewriting a condition or adjusting a calculation
+mid-rule is not made to delete the tail of the side to reach a tile that fits. It
+follows that:
 
-**Replacement** (`replaceTileIndex` set): Walks AST via `findReplacementRole` to determine
-structural role (expressionPosition, value, infixOperator, prefixOperator, actionCallArg,
-accessorPosition) and suggests accordingly.
+- Replacing the tile at an index and inserting before it are one position, asked with
+  that tile's index.
+- Nothing at or behind the position is parsed or type-checked: a parenthesis the side
+  balances, an operator, or a value standing there does not change the offer.
+- The rest of the side may become invalid once the tile is placed; the compiler reports it.
+
+The capability and output-key gates are supplied by the caller and do not follow this
+rule (invariant 17).
+
+**The offer** walks the right spine of the parse of the tiles before the position and
+collects the calls open there, innermost last. Offers are the argument tiles of every
+open call, the operand start where an open call has an anonymous slot that takes it, and
+the infix operators, accessors and close-paren that the enclosing expression accepts.
+When the tiles before the position are empty or an error, every expression tile is
+offered.
 
 ## Key Invariants
 
@@ -45,20 +67,19 @@ accessorPosition) and suggests accordingly.
 2. Infix operators are always excluded from `suggestExpressionTiles` -- only via `suggestInfixOperators` after a complete value
 3. Prefix operators are filtered by result type when an expected type constraint exists (no conversion-based matching)
 4. An infix operator or accessor after a call is offered where an enclosing expression takes the call's result: an argument value, an operator operand, a group, or the side's expression when its root is not a statement-level call. A statement-level call at the root of the side takes none, and an actuator's result is never taken. Each call an operator closes on its way out must be complete.
-5. Infix operators are filtered by their overloads against the operand they take: in append the expression `infixBinding` finds, in replacement the left operand.
+5. Infix operators are filtered by their overloads against the operand they take, the expression `infixBinding` finds.
 6. A call's named words are suppressed while that call awaits a required parameter value, holds an unfinished value or an unclosed group, or holds a struct value pending its accessor; an enclosing call's words are suppressed while any call inside it is incomplete.
-7. Unclosed parens also trigger value-pending suppression
+7. Nothing is offered at a position whose tiles before it hold a call no placed tile can complete (`holdsStrandedIncompleteCall`: a lone word of a parameter without `optionalValue` that is not their last tile, or a call ending before their end with a required argument unplaced) or a second top-level expression (`holdsSecondExpr`), unless the first expression of those tiles is an error: then every expression tile is offered, whatever follows it, since `suggestTiles` checks for an empty or error parse first.
 8. An accessor is typed by the primary that ends at the position (a value, or the result of the innermost open call), and is restricted to field types accepted where that primary stands.
 9. A statement-level sensor is offered at the start of the side and as the operand of a prefix operator outside every group and argument value. It is not offered at an infix operator's open operand, as an assigned value, inside a group, as a parameter's value, or at a bare-value start of any call, nested calls included, although the parser starts a bare value at one.
 10. Incomplete binary ops infer RHS type from operator overloads via `incompleteExprExpectedType`
 11. Accessor refinement is a type compatibility fallback -- struct-typed tiles go to `withConversion` when an accessor tile in the catalogs reads a field of that struct reaching the expected type
-12. Replacement mode excludes the replaced slot from filled-slot computation
-13. An appended infix operator is typed against the expression it binds to, found by its precedence and by the value mode (arithmetic inside a sensor's argument value) of each enclosing level.
-14. Operator-derived type overrides slot type for incomplete anon values (exact match on operand type, not conversion via outer slot type)
-15. Insert-before uses truncated tile context: `tiles.slice(0, N)` for inserting at position N
-16. Every call open at the position offers its remaining argument tiles, wherever it stands: at the root, as an operand, under any number of prefix operators, inside a group, or in another call's argument value. A tile two open calls accept is offered once.
-17. A parenthesis the side balances (`matchedParenAt`, carried on `InsertionContext.matchedParen`) is the only tile suggested at its own replacement position
-18. An unclosed group bounds the open calls: only calls inside the innermost unclosed group take arguments, and close-paren is offered when every one of them is complete.
+12. An appended infix operator is typed against the expression it binds to, found by its precedence and by the value mode (arithmetic inside a sensor's argument value) of each enclosing level.
+13. Operator-derived type overrides slot type for incomplete anon values (exact match on operand type, not conversion via outer slot type)
+14. Every call open at the position offers its remaining argument tiles, wherever it stands: at the root, as an operand, under any number of prefix operators, inside a group, or in another call's argument value. A tile two open calls accept is offered once.
+15. An unclosed group bounds the open calls: only calls inside the innermost unclosed group take arguments, and close-paren is offered when every one of them is complete.
+16. The nil literal is offered where an argument value can start: after a parameter word that awaits its value, at an open bare value slot, and in an empty group that is an argument's whole value. It is also offered as the right operand of equal-to and not-equal-to when an overload takes the left operand's type with nil on the right, as the value of an assignment, and where every expression tile is offered (no tiles before the position, or an error parse). It is not offered as the operand of a prefix operator or as the open right operand of any other operator.
+17. The capability and output-key gates (`availableCapabilities`, `availableOutputKeys`) are supplied by the caller, not derived from the tiles before the position. The editor and the assistant bridge pass `collectRuleHierarchyCapabilities` and `collectRuleHierarchyOutputKeys`, which read every tile of the rule hierarchy, the edited side's own tiles at and behind the position included; a tile gated on a provider is therefore offered at a position before its only provider on the same side.
 
 ## Call Spec Grammar Enforcement
 
@@ -72,18 +93,16 @@ accessorPosition) and suggests accordingly.
 - `repeat`: overrides repeatMax for descendants
 - `conditional`: evaluates condition via `findNamedSpec` -> then/else branch
 
-`suggestActionCallTiles` collects filled slots, computes available arg slots, then:
-
-- Anonymous slots -> collect expected types for expression suggestions
-- Named parameters/modifiers -> suggest directly (suppressed when valuePending)
-- Filled parameters with missing values -> collect expected types
-- Incomplete anon slots -> collect expected types (operator-derived type overrides slot type)
-
-**Open calls (append)**: each open call contributes its available named words; the
-innermost call with an available anonymous slot takes an operand, typed by its own slots;
-prefix operators are offered wherever an operand is, after any complete value; nil is
-offered at an awaited word, a bare start, an empty group that is an argument's whole
-value, and an eq/neq or assignment hole.
+**Open calls**: the open calls inside the innermost unclosed group are visited innermost
+first, up to the first call that is not complete. Each contributes the named parameter
+and modifier tiles of its available slots through `suggestCallWords`, unless a value of
+that call is pending (invariant 6). The innermost call with an available anonymous slot
+takes an operand, typed by its own anonymous slots, and a parameter word lone at the end
+takes its value; `suggestOperandStart` offers the start of either: the value tiles of the
+expected types, the nil literal, the prefix operators yielding one of the types, and the
+open paren. A lone word of a parameter declaring `optionalValue` also takes what follows
+a complete call, except a bare value. Prefix operators are offered wherever an operand
+is, after any complete value.
 
 ## Type Compatibility
 
@@ -98,4 +117,20 @@ value, and an eq/neq or assignment hole.
 
 Uses `node:test` and `node:assert/strict`. Spec files use package imports
 (`@wendoo/core/brain`, etc.). The `pretest` script runs `npm run build:node`
-automatically.
+automatically; a single spec needs the build run by hand (see Quick Reference).
+
+## Suggestion-Compiler Consistency Oracle
+
+`suggestion-compiler-consistency.spec.ts` checks the picker against the compiler for
+every catalog tile at the audited positions of a corpus of small brains, in both
+directions: a tile the compiler accepts must be offered, and an offered tile must be
+accepted. Each corpus side is audited at its end (`append`), and positions inside a side
+as `prefix@i` (at the tile with index `i`), each distinct question once: a `prefix@i`
+position is skipped when an earlier position (append positions first, then corpus order)
+has the same side kind, rule-hierarchy scope and gates, and tiles before it. The prefix
+entries of the open-call corpus are audited at their end only. A `prefix@i` position is
+judged as an append after the side's first `i` tiles: the picker's context comes from `buildInsertionContext` at index `i` with the
+whole hierarchy's gates, and the compiler judges `tiles.slice(0, i)` followed by the
+placed tile. Every disagreement no normalization rule covers must be listed, by class,
+in `KNOWN_DISCREPANCIES`, under a group whose `why` names its cause; the list is exact,
+so an unlisted, changed or stale class fails the audit.

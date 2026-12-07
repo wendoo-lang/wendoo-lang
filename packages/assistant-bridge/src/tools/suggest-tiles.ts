@@ -1,6 +1,5 @@
-import { List } from "@wendoo/core";
-import type { IBrainTileDef } from "@wendoo/core/brain";
-import { RuleSide } from "@wendoo/core/brain";
+import type { List } from "@wendoo/core";
+import type { RuleSide } from "@wendoo/core/brain";
 import type { InsertionContext, TileSuggestion } from "@wendoo/core/brain/language-service";
 import {
   buildInsertionContext,
@@ -21,11 +20,11 @@ export interface SuggestedTile {
   readonly label: string;
 }
 
-/** What a position offers: the tiles that may go in, or take the place of, the tile there. */
+/** What a position offers: the tiles that fit after the tiles before it. */
 export interface SuggestionView {
   readonly ruleId: string;
   readonly side: string;
-  /** Which question was asked: what may be inserted, or what may replace the tile standing there. */
+  /** The mode the request named; at one index both modes give the same offering. */
   readonly mode: "insert" | "replace";
   /** Index the offering was computed for. */
   readonly position: number;
@@ -51,45 +50,29 @@ function toSuggestedTiles(suggestions: List<TileSuggestion>, localizer: Localize
   return tiles;
 }
 
-/** The tiles of `side` up to `position`, which the insert shape asks over. */
-function tilePrefix(rule: BrainRuleDef, side: RuleSide, position: number): List<IBrainTileDef> {
-  const tiles = rule.side(side).tiles();
-  const prefix = List.empty<IBrainTileDef>();
-  for (let i = 0; i < position; i++) prefix.push(tiles.get(i)!);
-  return prefix;
-}
-
 /**
- * The insertion context for `position` on `side` of `rule`, in the shape `mode`
- * asks in: the insert shape over the tiles preceding the position, the
- * replacement shape over the whole side with `position` marked as the tile
- * being replaced. Both carry the outputs and capabilities the rule hierarchy
+ * The insertion context for `position` on `side` of `rule`, the index of the
+ * tile a placed tile is inserted before or replaces: what fits after the tiles
+ * before the position, with the outputs and capabilities the rule hierarchy
  * makes available there.
  */
-function insertionContext(
-  rule: BrainRuleDef,
-  side: RuleSide,
-  mode: "insert" | "replace",
-  position: number
-): InsertionContext {
-  const tileSet = side === RuleSide.When ? rule.when() : rule.do();
-  const replacing = mode === "replace";
+function insertionContext(rule: BrainRuleDef, side: RuleSide, position: number): InsertionContext {
   return buildInsertionContext({
     side,
-    expr: replacing ? tileSet.expr() : undefined,
-    replaceTileIndex: replacing ? position : undefined,
+    positionIndex: position,
     availableCapabilities: collectRuleHierarchyCapabilities(rule),
     availableOutputKeys: collectRuleHierarchyOutputKeys(rule),
     ruleDef: rule,
-    existingTiles: replacing ? tileSet.tiles() : tilePrefix(rule, side, position),
+    existingTiles: rule.side(side).tiles(),
   });
 }
 
 /**
- * Ask the legality oracle what one position offers: in insert mode the tiles
- * that may be placed there, in replace mode the tiles that may take the place
- * of the one standing there. Returns a {@link SuggestionError} when the request
- * names a rule or position the document does not hold.
+ * Ask the legality oracle what one position offers: the tiles that fit after
+ * the tiles before `input.position`, the same in insert and replace mode. A
+ * tile placed there may leave the tiles behind it invalid. Returns a
+ * {@link SuggestionError} when the request names a rule or position the
+ * document does not hold.
  */
 export function suggestTiles(
   workspace: AuthoringWorkspace,
@@ -105,7 +88,7 @@ export function suggestTiles(
   if (beyond) return { error: "position_out_of_range", named: String(position) };
 
   const result = coreSuggestTiles(
-    insertionContext(located.rule, side, input.mode, position),
+    insertionContext(located.rule, side, position),
     tileCatalogsOf(workspace.catalogs),
     workspace.environment.brainServices
   );

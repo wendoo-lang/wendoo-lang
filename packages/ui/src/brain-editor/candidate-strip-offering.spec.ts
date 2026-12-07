@@ -2,7 +2,7 @@
  * Pins the candidate offering's visibility as a reading of the armed position:
  * a position the oracle offers a tile at stands the panel, a position it offers
  * nothing at stands none, and the answer agrees with the offering that position
- * would build, for the append, insert and replace shapes alike. Pins with it
+ * would build, for the append, insert and replace targets alike. Pins with it
  * that a closed offering renders no panel while the armed position stands, that
  * it references no element it does not render, the sentence line's one owner --
  * the rule card, in both modes -- and the panel's place out of that card's flow.
@@ -152,20 +152,19 @@ function renderAskedRuleCard(ruleDef: BrainRuleDef, target: ArmedTileTarget | nu
 }
 
 /**
- * How many candidates the oracle offers at the position `target` arms, asked in
- * that target's own shape: the full tile list for an append or a replace, and
- * the list truncated at the insertion index for an insert.
+ * How many candidates the oracle offers at the position `target` arms, asked
+ * over the side's whole tile list with the target's index as `positionIndex`
+ * (none for an append).
  */
 function candidateCountAt(target: ArmedTileTarget): number {
   const tileSet = target.side === RuleSide.When ? target.ruleDef.when() : target.ruleDef.do();
   const tiles = tileSet.tiles();
-  const isInsert = target.mode === "insert";
   const context = buildInsertionContext({
     side: target.side,
-    expr: isInsert ? undefined : tileSet.expr(),
-    replaceTileIndex: target.mode === "replace" ? target.tileIndex : undefined,
+    positionIndex:
+      target.mode === "insert" ? (target.tileIndex ?? 0) : target.mode === "replace" ? target.tileIndex : undefined,
     ruleDef: target.ruleDef,
-    existingTiles: isInsert ? tiles.slice(0, target.tileIndex ?? 0) : tiles,
+    existingTiles: tiles,
   });
   const catalogs = List.from<ITileCatalog>([services.edit.tiles]).asReadonly();
   return buildStripCandidates(suggestTiles(context, catalogs, services), (tileDef) => tileDef.tileId).length;

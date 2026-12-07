@@ -57,8 +57,8 @@ interface OfferedIds {
 
 /**
  * The offering the editor's tile picker gets for replacing the tile at
- * `tileIndex`: the whole side, the expression it last parsed to, and the
- * capabilities and outputs the rule hierarchy provides.
+ * `tileIndex`: what fits after the tiles before it, with the capabilities and
+ * outputs the rule hierarchy provides.
  */
 function editorReplacementOffering(ws: AuthoringWorkspace, side: RuleSideName, tileIndex: number): OfferedIds {
   const rule = findRule(ws.brainDef, ruleIdAt(ws.brainDef, "0/0"))!.rule;
@@ -67,8 +67,7 @@ function editorReplacementOffering(ws: AuthoringWorkspace, side: RuleSideName, t
   const result = coreSuggestTiles(
     buildInsertionContext({
       side: ruleSide,
-      expr: tileSet.expr(),
-      replaceTileIndex: tileIndex,
+      positionIndex: tileIndex,
       availableCapabilities: collectRuleHierarchyCapabilities(rule),
       availableOutputKeys: collectRuleHierarchyOutputKeys(rule),
       ruleDef: rule,
@@ -127,7 +126,7 @@ describe("suggest_tiles replacement mode", () => {
     assert.equal(view.ruleId, ruleIdAt(ws.brainDef, "0/0"));
   });
 
-  test("asks what may stand where a tile already stands, not what may follow it", () => {
+  test("reads only the tiles before the position, not the tile standing there", () => {
     const ws = authoredWorkspace();
 
     const replacing = offeringAt(ws, "when", "replace", 0).exact.map((tile) => tile.tileId);
@@ -183,6 +182,20 @@ describe("suggest_tiles replacement mode", () => {
 });
 
 describe("suggest_tiles insert mode", () => {
+  test("answers with the same tiles replace mode answers at the same index", () => {
+    const ws = authoredWorkspace();
+
+    for (const side of ["when", "do"] as const) {
+      for (let position = 0; position < tileCount(ws, side); position++) {
+        assert.deepEqual(
+          toolOffering(offeringAt(ws, side, "insert", position)),
+          toolOffering(offeringAt(ws, side, "replace", position)),
+          `${side}[${position}]`
+        );
+      }
+    }
+  });
+
   test("answers over the tiles preceding the position, and defaults to the end of the side", () => {
     const ws = authoredWorkspace();
     const count = tileCount(ws, "do");

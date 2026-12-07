@@ -56,7 +56,6 @@ function candidateCount(ruleDef: BrainRuleDef, side: RuleSide): number {
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
     side,
-    expr: tileSet.expr(),
     ruleDef,
     existingTiles: tileSet.tiles(),
   });

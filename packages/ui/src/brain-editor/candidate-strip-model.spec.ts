@@ -446,7 +446,6 @@ function offeringForEmptySide(
   const context = buildInsertionContext({
     side,
     expectedType: options.expectedType,
-    expr: tileSet.expr(),
     existingTiles: tileSet.tiles(),
     ruleDef: rule,
   });
@@ -1815,7 +1814,6 @@ describe("an object word whose sentence form opens with an article", () => {
     const tileSet = rule.when();
     const context = buildInsertionContext({
       side: RuleSide.When,
-      expr: tileSet.expr(),
       existingTiles: tileSet.tiles(),
       ruleDef: rule,
     });
@@ -1908,7 +1906,6 @@ describe("operator symbol aliases", () => {
     const catalogs = List.from<ITileCatalog>([services.edit.tiles, brain.catalog()]).asReadonly();
     const context = buildInsertionContext({
       side,
-      expr: tileSet.expr(),
       existingTiles: tileSet.tiles(),
       ruleDef: rule,
     });

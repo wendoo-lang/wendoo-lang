@@ -106,23 +106,15 @@ describe("the offering each position asks for", () => {
   function contextFor(rule: BrainRuleDef, position: EditPointPosition, anchorTileIndex: number) {
     const tiles = rule.when().tiles();
     const arming = armEditPoint(position, anchorTileIndex, tiles.size());
-    if (arming.mode === "insert") {
-      return buildInsertionContext({
-        side: RuleSide.When,
-        existingTiles: tiles.slice(0, arming.tileIndex),
-        ruleDef: rule,
-      });
-    }
     return buildInsertionContext({
       side: RuleSide.When,
-      expr: rule.when().expr(),
-      replaceTileIndex: arming.mode === "replace" ? arming.tileIndex : undefined,
+      positionIndex: arming.mode === "append" ? undefined : arming.tileIndex,
       existingTiles: tiles,
       ruleDef: rule,
     });
   }
 
-  test("before truncates the tiles at the anchor and replace does not", () => {
+  test("before and replace read the tiles before the anchor, and after reads the anchor too", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const openParen = mkControlFlowTileId(CoreControlFlowId.OpenParen);
     const rule = ruleWithWhenTiles(brain, [coreTile(openParen), coreTile(openParen), numberLiteralTile(brain, 7)]);
@@ -130,20 +122,22 @@ describe("the offering each position asks for", () => {
 
     // Inserting before the second paren sees only the first: one paren open.
     assert.equal(contextFor(rule, "before", 1).unclosedParenDepth, 1);
-    // Replacing it sees every tile but the replaced one: still one paren open.
+    // Replacing it sees the same tiles: one paren open.
     assert.equal(contextFor(rule, "replace", 1).unclosedParenDepth, 1);
     // Inserting after it sees both parens.
     assert.equal(contextFor(rule, "after", 1).unclosedParenDepth, 2);
   });
 
-  test("replace names the anchor as the slot it excludes, and the others name none", () => {
+  test("replace and before build the same context at one anchor, and after reads the anchor tile", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, [numberLiteralTile(brain, 1), numberLiteralTile(brain, 2)]);
     rule.typecheck();
 
-    assert.equal(contextFor(rule, "replace", 0).replaceTileIndex, 0);
-    assert.equal(contextFor(rule, "before", 0).replaceTileIndex, undefined);
-    assert.equal(contextFor(rule, "after", 0).replaceTileIndex, undefined);
+    const replacing = contextFor(rule, "replace", 0);
+    const before = contextFor(rule, "before", 0);
+    assert.equal(replacing.expr?.kind, "empty");
+    assert.deepEqual(replacing, before);
+    assert.equal(contextFor(rule, "after", 0).expr?.kind, "literal");
   });
 
   test("after the last tile asks the question the side's end asks", () => {
@@ -153,13 +147,11 @@ describe("the offering each position asks for", () => {
     const atEnd = contextFor(rule, "after", 0);
     const appended = buildInsertionContext({
       side: RuleSide.When,
-      expr: rule.when().expr(),
       existingTiles: rule.when().tiles(),
       ruleDef: rule,
     });
 
-    assert.equal(atEnd.replaceTileIndex, appended.replaceTileIndex);
-    assert.equal(atEnd.expr, appended.expr);
+    assert.deepEqual(atEnd.expr, appended.expr);
     assert.equal(atEnd.unclosedParenDepth, appended.unclosedParenDepth);
   });
 });

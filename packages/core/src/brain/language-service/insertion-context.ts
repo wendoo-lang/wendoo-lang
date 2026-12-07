@@ -2,69 +2,58 @@ import type { ReadonlyList } from "../../platform/list";
 import type { UniqueSet } from "../../platform/uniqueset";
 import type { TypeId } from "../../runtime";
 import type { ReadonlyBitSet } from "../../util/bitset";
-import type { Expr } from "../compiler/types";
 import type { IBrainRuleDef, IBrainTileDef, RuleSide } from "../interfaces";
-import {
-  countUnclosedParens,
-  type InsertionContext,
-  matchedParenAt,
-  parseSideForSuggestions,
-} from "./tile-suggestions";
+import { countUnclosedParens, type InsertionContext, parseSideForSuggestions } from "./tile-suggestions";
 
 /**
- * Inputs resolved into an {@link InsertionContext}.
- *
- * The three insertion-point shapes map onto these fields as follows:
- * - Append: `existingTiles` is the full tile list of the target side;
- *   `expr` and `replaceTileIndex` are omitted.
- * - Insert-at-index: `existingTiles` is the tile list truncated at the
- *   insertion index; `expr` and `replaceTileIndex` are omitted.
- * - Replace-at-index: `existingTiles` is the full tile list, `expr` is the
- *   side's parsed expression, and `replaceTileIndex` is the index of the
- *   tile being replaced.
+ * Inputs resolved into an {@link InsertionContext}: the whole tile list of the
+ * target side, the position in it (`positionIndex`), and the gates of the rule
+ * hierarchy.
  */
 export interface InsertionContextInputs {
   side: RuleSide;
   expectedType?: TypeId;
-  expr?: Expr;
-  replaceTileIndex?: number;
+  /** The whole tile list of the target side. */
+  existingTiles: ReadonlyList<IBrainTileDef>;
+  /**
+   * The position in `existingTiles`: the index of the tile a placed tile
+   * replaces or goes before, an integer from 0 to the tile count. Replacing
+   * the tile at an index and inserting before it are the same position, so
+   * both pass that tile's index. Omitted, or at or above the tile count, it
+   * means the end of the side; below 0 it means 0.
+   */
+  positionIndex?: number;
   availableCapabilities?: ReadonlyBitSet;
   availableOutputKeys?: UniqueSet<string>;
   /** The rule being edited; supplies the WHEN-result type that gates WHEN-result-consuming tiles. */
   ruleDef?: IBrainRuleDef;
-  existingTiles?: ReadonlyList<IBrainTileDef>;
 }
 
 /**
- * Build the {@link InsertionContext} passed to `suggestTiles`. When `expr` is
- * not supplied, it is parsed from `existingTiles`; the unclosed-paren depth is
- * counted over `existingTiles`, excluding `replaceTileIndex` when set. In the
- * append and insert shapes `holdsSecondExpr` is read from the parse of
- * `existingTiles` (see `parseSideForSuggestions`). In the replace shape the
- * matched parenthesis at `replaceTileIndex` is resolved over `existingTiles`
- * (see `matchedParenAt`).
+ * Build the {@link InsertionContext} passed to `suggestTiles`. The parse
+ * (`expr`, `holdsSecondExpr`, see `parseSideForSuggestions`) and the
+ * unclosed-paren depth are read over the tiles before `positionIndex`: the
+ * whole side at its end. Nothing at or behind the position is read, so the
+ * context at index `i` equals the context for appending to the first `i`
+ * tiles.
  */
 export function buildInsertionContext(inputs: InsertionContextInputs): InsertionContext {
-  const { side, expectedType, replaceTileIndex, availableCapabilities, availableOutputKeys, ruleDef, existingTiles } =
+  const { side, expectedType, existingTiles, positionIndex, availableCapabilities, availableOutputKeys, ruleDef } =
     inputs;
-  const parsed =
-    existingTiles && (inputs.expr === undefined || replaceTileIndex === undefined)
-      ? parseSideForSuggestions(existingTiles)
-      : undefined;
-  const expr = inputs.expr ?? parsed?.expr;
-  const unclosedParenDepth = existingTiles ? countUnclosedParens(existingTiles, replaceTileIndex) : 0;
-  const matchedParen =
-    existingTiles && replaceTileIndex !== undefined ? matchedParenAt(existingTiles, replaceTileIndex) : undefined;
+  const count = existingTiles.size();
+  const before =
+    positionIndex === undefined || positionIndex >= count
+      ? existingTiles
+      : existingTiles.slice(0, positionIndex < 0 ? 0 : positionIndex);
+  const parsed = parseSideForSuggestions(before);
   return {
     ruleSide: side,
     expectedType,
-    expr,
-    replaceTileIndex,
-    holdsSecondExpr: replaceTileIndex === undefined && parsed?.holdsSecondExpr === true,
+    expr: parsed.expr,
+    holdsSecondExpr: parsed.holdsSecondExpr,
     availableCapabilities,
     availableOutputKeys,
-    matchedParen,
     ruleDef,
-    unclosedParenDepth,
+    unclosedParenDepth: countUnclosedParens(before),
   };
 }

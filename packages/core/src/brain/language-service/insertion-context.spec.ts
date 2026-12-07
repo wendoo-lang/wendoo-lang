@@ -1,16 +1,17 @@
 /**
- * Characterization suite for buildInsertionContext. Pins the three insertion
- * shapes: append (expr parsed from the full tile list), insert-at-index (expr
- * parsed from the truncated tile list), and replace-at-index (expr passed
- * through, replaced tile excluded from the unclosed-paren count).
+ * Characterization suite for buildInsertionContext, over the side's full tile
+ * list and an optional position index: at the end of the side the expression
+ * is parsed from the full list; at an index inside the side the context equals
+ * the context for appending to the tiles before that index.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { UniqueSet } from "@wendoo/core";
+import { type ReadonlyList, UniqueSet } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreControlFlowId, mkControlFlowTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import type { InsertionContext } from "@wendoo/core/brain/language-service";
 import { buildInsertionContext, parseTilesForSuggestions } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
@@ -54,7 +55,7 @@ function numberLiteralTile(brain: BrainDef, value: number): IBrainTileDef {
   return tileDef;
 }
 
-describe("buildInsertionContext -- append shape", () => {
+describe("buildInsertionContext -- appending to the whole side", () => {
   test("parses the expression from the full existing tile list", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, [numberLiteralTile(brain, 5)]);
@@ -63,7 +64,6 @@ describe("buildInsertionContext -- append shape", () => {
     const context = buildInsertionContext({ side: RuleSide.When, existingTiles: tiles });
 
     assert.equal(context.ruleSide, RuleSide.When);
-    assert.equal(context.replaceTileIndex, undefined);
     assert.equal(context.expr?.kind, parseTilesForSuggestions(tiles).kind);
     assert.equal(context.expr?.kind, "literal");
     assert.equal(context.unclosedParenDepth, 0);
@@ -109,83 +109,112 @@ describe("buildInsertionContext -- append shape", () => {
     assert.equal(context.availableOutputKeys, outputKeys);
     assert.equal(context.ruleDef, rule);
   });
+});
 
-  test("no existing tiles yields no expression and zero paren depth", () => {
-    const context = buildInsertionContext({ side: RuleSide.When });
-    assert.equal(context.expr, undefined);
-    assert.equal(context.unclosedParenDepth, 0);
+describe("buildInsertionContext -- the position index", () => {
+  /** The WHEN tiles `[(] [3] [4]`: an unclosed group holding a second expression. */
+  function threeTiles(): ReadonlyList<IBrainTileDef> {
+    const brain = BrainDef.emptyBrainDef(services);
+    return ruleWithWhenTiles(brain, [openParenTile(), numberLiteralTile(brain, 3), numberLiteralTile(brain, 4)])
+      .when()
+      .tiles();
+  }
+
+  /** The context fields at `positionIndex` of `tiles`. */
+  function at(tiles: ReadonlyList<IBrainTileDef>, positionIndex: number | undefined) {
+    return contextFields(buildInsertionContext({ side: RuleSide.When, positionIndex, existingTiles: tiles }));
+  }
+
+  test("index 0 is the start of the side", () => {
+    const fields = at(threeTiles(), 0);
+    assert.equal(fields.expr?.kind, "empty");
+    assert.equal(fields.unclosedParenDepth, 0);
+  });
+
+  test("an index inside the side reads the tiles before it", () => {
+    const tiles = threeTiles();
+    const appended = buildInsertionContext({ side: RuleSide.When, existingTiles: tiles.slice(0, 2) });
+    assert.deepEqual(at(tiles, 2), contextFields(appended));
+    assert.equal(at(tiles, 2).unclosedParenDepth, 1);
+  });
+
+  test("an index equal to the tile count is the end of the side", () => {
+    const tiles = threeTiles();
+    assert.deepEqual(at(tiles, 3), at(tiles, undefined));
+  });
+
+  test("an index above the tile count is the end of the side", () => {
+    const tiles = threeTiles();
+    assert.deepEqual(at(tiles, 7), at(tiles, undefined));
+  });
+
+  test("an index below 0 is index 0", () => {
+    const tiles = threeTiles();
+    assert.deepEqual(at(tiles, -1), at(tiles, 0));
+    assert.equal(at(tiles, -1).expr?.kind, "empty");
   });
 });
 
-describe("buildInsertionContext -- insert-at-index shape", () => {
-  test("parses the expression from the truncated tile list the insert flow supplies", () => {
+/** The fields of `context` that describe the tiles before the position. */
+function contextFields(context: InsertionContext) {
+  return {
+    expr: context.expr,
+    holdsSecondExpr: context.holdsSecondExpr,
+    unclosedParenDepth: context.unclosedParenDepth,
+  };
+}
+
+describe("buildInsertionContext -- a position inside the side", () => {
+  /** The context at `positionIndex` of `tiles` and the context for appending to the tiles before it. */
+  function atAndAppended(tiles: ReadonlyList<IBrainTileDef>, positionIndex: number) {
+    return {
+      at: contextFields(buildInsertionContext({ side: RuleSide.When, positionIndex, existingTiles: tiles })),
+      appended: contextFields(
+        buildInsertionContext({ side: RuleSide.When, existingTiles: tiles.slice(0, positionIndex) })
+      ),
+    };
+  }
+
+  test("in place of a tile, the context equals appending to the tiles before it", () => {
     const brain = BrainDef.emptyBrainDef(services);
-    const rule = ruleWithWhenTiles(brain, [openParenTile(), numberLiteralTile(brain, 3)]);
-    // The insert flow passes tiles.slice(0, insertIndex): the context sees
-    // only tiles preceding the insertion point.
-    const truncated = rule.when().tiles().slice(0, 1);
-
-    const context = buildInsertionContext({ side: RuleSide.When, existingTiles: truncated });
-
-    assert.equal(context.replaceTileIndex, undefined);
-    assert.equal(context.expr?.kind, parseTilesForSuggestions(truncated).kind);
-    assert.equal(context.unclosedParenDepth, 1, "only the truncated prefix contributes parens");
-  });
-});
-
-describe("buildInsertionContext -- replace-at-index shape", () => {
-  test("passes the supplied expression through and sets the replace index", () => {
-    const brain = BrainDef.emptyBrainDef(services);
-    const rule = ruleWithWhenTiles(brain, [numberLiteralTile(brain, 5)]);
-    rule.typecheck();
-    const expr = rule.when().expr();
-    assert.ok(expr, "a typechecked side exposes its parsed expression");
-
-    const context = buildInsertionContext({
-      side: RuleSide.When,
-      expr,
-      replaceTileIndex: 0,
-      existingTiles: rule.when().tiles(),
-    });
-
-    assert.equal(context.expr, expr, "a supplied expression is used verbatim, not re-parsed");
-    assert.equal(context.replaceTileIndex, 0);
-  });
-
-  test("excludes the replaced tile from the unclosed-paren count", () => {
-    const brain = BrainDef.emptyBrainDef(services);
-    const rule = ruleWithWhenTiles(brain, [openParenTile(), numberLiteralTile(brain, 1)]);
+    const rule = ruleWithWhenTiles(brain, [numberLiteralTile(brain, 5), numberLiteralTile(brain, 6)]);
     const tiles = rule.when().tiles();
 
-    const replacingParen = buildInsertionContext({ side: RuleSide.When, replaceTileIndex: 0, existingTiles: tiles });
-    assert.equal(replacingParen.unclosedParenDepth, 0, "the replaced open paren is not counted");
-
-    const replacingLiteral = buildInsertionContext({ side: RuleSide.When, replaceTileIndex: 1, existingTiles: tiles });
-    assert.equal(replacingLiteral.unclosedParenDepth, 1);
+    const { at, appended } = atAndAppended(tiles, 1);
+    assert.deepEqual(at, appended);
+    assert.equal(at.expr?.kind === "literal" ? at.expr.span.to : undefined, 1, "the replaced tile is not read");
   });
 
-  test("resolves the matched parenthesis at the replaced index, and only there", () => {
+  test("before a tile, the context equals appending to the tiles before it", () => {
+    const brain = BrainDef.emptyBrainDef(services);
+    const rule = ruleWithWhenTiles(brain, [openParenTile(), numberLiteralTile(brain, 3), closeParenTile()]);
+    const tiles = rule.when().tiles();
+
+    const { at, appended } = atAndAppended(tiles, 2);
+    assert.deepEqual(at, appended);
+    assert.equal(at.unclosedParenDepth, 1, "the close paren behind the position is not counted");
+  });
+
+  test("in place of a balanced open paren, the context is that of an empty side", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, [openParenTile(), numberLiteralTile(brain, 1), closeParenTile()]);
-    const tiles = rule.when().tiles();
 
-    const index = (replaceTileIndex: number) =>
-      buildInsertionContext({ side: RuleSide.When, replaceTileIndex, existingTiles: tiles }).matchedParen;
-
-    assert.equal(index(0), openParenTile());
-    assert.equal(index(2), closeParenTile());
-    assert.equal(index(1), undefined, "the value between the parens is no parenthesis");
+    const { at, appended } = atAndAppended(rule.when().tiles(), 0);
+    assert.deepEqual(at, appended);
+    assert.equal(at.expr?.kind, "empty");
+    assert.equal(at.unclosedParenDepth, 0);
   });
 
-  test("leaves the matched parenthesis unset for an unmatched paren and for the append shape", () => {
+  test("a second expression among the tiles before the position is carried", () => {
     const brain = BrainDef.emptyBrainDef(services);
-    const rule = ruleWithWhenTiles(brain, [openParenTile(), numberLiteralTile(brain, 1)]);
-    const tiles = rule.when().tiles();
+    const rule = ruleWithWhenTiles(brain, [
+      numberLiteralTile(brain, 5),
+      numberLiteralTile(brain, 6),
+      numberLiteralTile(brain, 7),
+    ]);
 
-    assert.equal(
-      buildInsertionContext({ side: RuleSide.When, replaceTileIndex: 0, existingTiles: tiles }).matchedParen,
-      undefined
-    );
-    assert.equal(buildInsertionContext({ side: RuleSide.When, existingTiles: tiles }).matchedParen, undefined);
+    const { at, appended } = atAndAppended(rule.when().tiles(), 2);
+    assert.deepEqual(at, appended);
+    assert.equal(at.holdsSecondExpr, true);
   });
 });

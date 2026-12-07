@@ -119,13 +119,21 @@ const suggestTilesInputSchema = z.discriminatedUnion("mode", [
       .int()
       .min(0)
       .optional()
-      .describe("Insertion index on that side; defaults to the end of the side."),
+      .describe(
+        "Index of the tile the placed tile would go before; defaults to the end of the side. Only the tiles before this index are read."
+      ),
   }),
   z.object({
     mode: z.literal("replace"),
     ruleId: ruleIdSchema,
     side: ruleSideSchema,
-    position: z.number().int().min(0).describe("Index of the tile that would be replaced."),
+    position: z
+      .number()
+      .int()
+      .min(0)
+      .describe(
+        "Index of the tile that would be replaced. Only the tiles before this index are read, so the answer is the one insert mode gives at the same index."
+      ),
   }),
 ]);
 
@@ -340,7 +348,7 @@ const toolDescriptions: Record<ToolName, string> = {
   simulate:
     "Run the compiled brain in a bounded rehearsal and return a summary of what happened: which rules fired, what their WHEN evaluated to, which actions dispatched, and how the state of the thing you are programming changed as it ran. Call before claiming the brain does something. A call the summary reports as pending had not finished when the run ended, so run again with more thinks before concluding anything about the brain from what did not appear.",
   suggest_tiles:
-    "Ask the editor which tiles are legal at one position. Insert mode answers what may go in at a spot; call before placing a tile you are not certain of, and ask again after each placement to see what may follow. Every tile it offers can be placed there, but one that leaves the expression unfinished only lands in a placeTiles run that finishes it. Replace mode answers what may stand in for a tile already there; that is the move for a tile that is wrong rather than missing, so ask in replace mode first and then swap it with a propose_edit replaceTile.",
+    "Ask the editor which tiles fit at one position of a rule side. The answer is the tiles that fit after the tiles before the position's index; nothing at or behind that index is read. Insert mode names the index of the tile a placed tile would go before, or the end of the side; replace mode names the index of the tile it would take the place of. At the same index both modes give the same answer. Call before placing a tile you are not certain of, and ask again after each placement to see what may follow. A tile that leaves the expression unfinished only lands in a placeTiles run that finishes it. For a tile that is wrong rather than missing, ask in replace mode at its index, then swap it with a propose_edit replaceTile. A tile placed inside a side fits the tiles before it but may leave the tiles behind it invalid. propose_edit rejects an edit whose end state reports a diagnostic the document did not report before it, a value conversion aside, and leaves the document untouched; so when the tiles behind no longer fit, change them in the same edit: a batch applies its commands in order and judges only the state they leave.",
 };
 
 /** JSON Schema draft the tool definitions are emitted in. */

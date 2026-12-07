@@ -1293,6 +1293,413 @@ describe("Bag repeat interleaving", () => {
   });
 });
 
+describe("A bag item's choice and repeat hold across its matches", () => {
+  const kModA = "bag-hold.a";
+  const kModB = "bag-hold.b";
+  const kParamP = "bag-hold.p";
+  const kParamV = "bag-hold.v";
+  let call: BrainTileActuatorDef;
+  let inner: BrainTileSensorDef;
+  let outer: BrainTileActuatorDef;
+  let tick: BrainTileActuatorDef;
+  let modA: BrainTileModifierDef;
+  let modB: BrainTileModifierDef;
+  let paramP: BrainTileParameterDef;
+  let paramV: BrainTileParameterDef;
+  let literal7: BrainTileLiteralDef;
+
+  /** The speed-modifier shape: a choice of two repeated modifiers beside an optional parameter. */
+  const speedSpec = (): BrainActionCallSpec =>
+    bag(optional(choice(repeated(mod(kModA), { max: 3 }), repeated(mod(kModB), { max: 3 }))), optional(param(kParamP)));
+
+  before(() => {
+    const noop = { exec: () => VOID_VALUE };
+    const callFn = services.runtime.functions.register(4080, "bag-hold-call", false, noop, mkCallDef(speedSpec()));
+    call = new BrainTileActuatorDef("bag-hold-call", mkActionDescriptor("actuator", callFn));
+    const innerFn = services.runtime.functions.register(4081, "bag-hold-inner", false, noop, mkCallDef(speedSpec()));
+    inner = new BrainTileSensorDef("bag-hold-inner", mkActionDescriptor("sensor", innerFn, CoreTypeIds.Number), {
+      placement: TilePlacement.EitherSide | TilePlacement.Inline,
+    });
+    const outerFn = services.runtime.functions.register(
+      4082,
+      "bag-hold-outer",
+      false,
+      noop,
+      mkCallDef(bag(optional(param(kParamV))))
+    );
+    outer = new BrainTileActuatorDef("bag-hold-outer", mkActionDescriptor("actuator", outerFn));
+    const tickFn = services.runtime.functions.register(
+      4083,
+      "bag-hold-tick",
+      false,
+      noop,
+      mkCallDef(bag(repeated(param("anon.number", { anonymous: true }), { min: 1, max: 2 })))
+    );
+    tick = new BrainTileActuatorDef("bag-hold-tick", mkActionDescriptor("actuator", tickFn));
+    modA = new BrainTileModifierDef(kModA);
+    modB = new BrainTileModifierDef(kModB);
+    paramP = new BrainTileParameterDef(kParamP, CoreTypeIds.Number);
+    paramV = new BrainTileParameterDef(kParamV, CoreTypeIds.Number);
+    literal7 = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, services);
+  });
+
+  const parse = (tiles: IBrainTileDef[]): ParseResult =>
+    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+
+  /** The tile indexes some diagnostic's span covers, among `indexes`. */
+  const covered = (result: ParseResult, indexes: number[]): number[] =>
+    indexes.filter((index) => result.diags.toArray().some((d) => d.span.from <= index && index < d.span.to));
+
+  /** The tile ids of the modifiers the call `expr` holds, in order. */
+  const modifierIds = (expr: Expr): string[] => {
+    if (expr.kind !== "actuator" && expr.kind !== "sensor") assert.fail(`expected a call, got ${expr.kind}`);
+    return expr.modifiers.toArray().map((m) => (m.expr.kind === "modifier" ? m.expr.tileDef.tileId : m.expr.kind));
+  };
+
+  test("a tile of the choice's other branch after a match is reported and left unfilled", () => {
+    const result = parse([call, modB, modA, modA]);
+    assert.deepEqual(covered(result, [2, 3]), [2, 3], "a diagnostic covers each turned-away tile");
+    assert.deepEqual(covered(result, [0, 1]), [], "no diagnostic covers the call or its filled tile");
+    assert.deepEqual(modifierIds(result.exprs.get(0)), [modB.tileId]);
+  });
+
+  test("a repeated modifier past its max is reported", () => {
+    const result = parse([call, modA, modA, modA, modA]);
+    assert.deepEqual(covered(result, [0, 1, 2, 3, 4]), [4]);
+    assert.deepEqual(modifierIds(result.exprs.get(0)), [modA.tileId, modA.tileId, modA.tileId]);
+  });
+
+  test("the repeated modifier at its max parses clean", () => {
+    const result = parse([call, modA, modA, modA]);
+    assert.deepEqual(result.diags.toArray(), []);
+  });
+
+  test("the same branch interleaved with another bag item parses clean with every fill", () => {
+    const result = parse([call, modA, paramP, literal1000, modA]);
+    assert.deepEqual(result.diags.toArray(), []);
+    assert.deepEqual(modifierIds(result.exprs.get(0)), [modA.tileId, modA.tileId]);
+  });
+
+  test("the other branch after an interleaved bag item is reported", () => {
+    const result = parse([call, modA, paramP, literal1000, modB]);
+    assert.deepEqual(covered(result, [0, 1, 2, 3, 4]), [4]);
+    assert.deepEqual(modifierIds(result.exprs.get(0)), [modA.tileId]);
+  });
+
+  test("a repeated bare value past its max is reported", () => {
+    const result = parse([tick, literal7, literal7, literal7]);
+    assert.deepEqual(covered(result, [0, 1, 2, 3]), [3]);
+    const expr = result.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator, got ${expr.kind}`);
+    assert.equal(expr.anons.size(), 2);
+  });
+
+  test("a nested call standing as an argument value holds its choice", () => {
+    const result = parse([outer, paramV, inner, modB, modA, modA]);
+    assert.deepEqual(covered(result, [0, 1, 2, 3, 4, 5]), [4, 5]);
+    const outerExpr = result.exprs.get(0);
+    if (outerExpr.kind !== "actuator") assert.fail(`expected an actuator, got ${outerExpr.kind}`);
+    const value = outerExpr.parameters.get(0).expr;
+    if (value.kind !== "parameter" || value.value === undefined) assert.fail("expected the parameter's value");
+    assert.deepEqual(modifierIds(value.value), [modB.tileId]);
+  });
+
+  test("a nested call standing as an argument value holds its repeat's max", () => {
+    const result = parse([outer, paramV, inner, modA, paramP, literal1000, modA, modA, modA]);
+    assert.deepEqual(covered(result, [0, 1, 2, 3, 4, 5, 6, 7, 8]), [8]);
+  });
+});
+
+describe("A bag item continues its first match", () => {
+  const kModA = "bag-cont.a";
+  const kModB = "bag-cont.b";
+  const kModX = "bag-cont.x";
+  const kModY = "bag-cont.y";
+  const kParamP = "bag-cont.p";
+  let nextFnId = 4090;
+  let modA: BrainTileModifierDef;
+  let modB: BrainTileModifierDef;
+  let modX: BrainTileModifierDef;
+  let modY: BrainTileModifierDef;
+  let paramP: BrainTileParameterDef;
+  let literal1: BrainTileLiteralDef;
+  let literalS: BrainTileLiteralDef;
+
+  before(() => {
+    modA = new BrainTileModifierDef(kModA);
+    modB = new BrainTileModifierDef(kModB);
+    modX = new BrainTileModifierDef(kModX);
+    modY = new BrainTileModifierDef(kModY);
+    paramP = new BrainTileParameterDef(kParamP, CoreTypeIds.Number);
+    literal1 = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+    literalS = new BrainTileLiteralDef(CoreTypeIds.String, "s", {}, services);
+  });
+
+  /** An actuator whose call spec is `spec`. */
+  const mkCall = (spec: BrainActionCallSpec): BrainTileActuatorDef => {
+    const fnId = nextFnId++;
+    const name = `bag-cont-call-${fnId}`;
+    const fn = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec));
+    return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", fn));
+  };
+
+  const parse = (tiles: IBrainTileDef[]): ParseResult =>
+    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+
+  /** The tile indexes some diagnostic's span covers, among `indexes`. */
+  const covered = (result: ParseResult, indexes: number[]): number[] =>
+    indexes.filter((index) => result.diags.toArray().some((d) => d.span.from <= index && index < d.span.to));
+
+  /** The call the side's first expression holds. */
+  const callOf = (result: ParseResult): ActuatorExpr => {
+    const expr = result.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator, got ${expr.kind}`);
+    return expr;
+  };
+
+  /** The tile ids of the modifiers the call holds, in order. */
+  const modifierIds = (result: ParseResult): string[] =>
+    callOf(result)
+      .modifiers.toArray()
+      .map((m) => (m.expr.kind === "modifier" ? m.expr.tileDef.tileId : m.expr.kind));
+
+  const optP = () => optional(param(kParamP));
+
+  test("a repeat whose item fills two slots continues with a whole repetition", () => {
+    const call = mkCall(bag(repeated(seq(mod(kModA), mod(kModB)), { max: 2 }), optP()));
+    const result = parse([call, modA, modB, paramP, literal1, modA, modB]);
+    assert.deepEqual(result.diags.toArray(), []);
+    assert.deepEqual(modifierIds(result), [modA.tileId, modB.tileId, modA.tileId, modB.tileId]);
+  });
+
+  test("a choice inside a repeat chooses anew in a continuation", () => {
+    const call = mkCall(bag(repeated(choice(mod(kModA), mod(kModB)), { max: 3 }), optP()));
+    const result = parse([call, modA, paramP, literal1, modB]);
+    assert.deepEqual(result.diags.toArray(), []);
+    assert.deepEqual(modifierIds(result), [modA.tileId, modB.tileId]);
+  });
+
+  test("a continuation of a repeated choice takes a different option at each repetition", () => {
+    const call = mkCall(bag(repeated(choice(mod(kModA), mod(kModB)), { max: 3 }), optP()));
+    const result = parse([call, modA, paramP, literal1, modB, modA]);
+    assert.deepEqual(result.diags.toArray(), []);
+    assert.deepEqual(modifierIds(result), [modA.tileId, modB.tileId, modA.tileId]);
+  });
+
+  test("a bare value continuing a repeated choice of anonymous options lands in the slot of its type", () => {
+    const anonNumber = param("anon.number", { anonymous: true });
+    const anonString = param("anon.string", { anonymous: true });
+    const call = mkCall(bag(repeated(choice(anonNumber, anonString), { max: 3 }), optP()));
+    const callDef = call.action.callDef;
+    const slotOf = (spec: BrainActionCallSpec): number =>
+      callDef.argSlots.toArray().findIndex((slot) => "argSpec" in slot && slot.argSpec === spec);
+    const result = parse([call, literal1, paramP, literal1, literalS]);
+    assert.deepEqual(result.diags.toArray(), []);
+    const anons = callOf(result)
+      .anons.toArray()
+      .map((a) => [a.at, a.slotId]);
+    assert.deepEqual(anons, [
+      [1, slotOf(anonNumber)],
+      [4, slotOf(anonString)],
+    ]);
+  });
+
+  test("one repeat spec placed twice keeps a total per place", () => {
+    const shared = repeated(mod(kModA), { max: 2 });
+    const call = mkCall(bag(optional(seq(mod(kModX), shared)), optional(seq(mod(kModY), shared))));
+    const clean = parse([call, modX, modA, modA, modY, modA, modA]);
+    assert.deepEqual(clean.diags.toArray(), []);
+    const past = parse([call, modX, modA, modA, modA]);
+    assert.deepEqual(covered(past, [0, 1, 2, 3, 4]), [4]);
+  });
+
+  test("a bag nested in a bag item keeps its record across the outer bag's continuations", () => {
+    const inner = bag(optional(choice(repeated(mod(kModA)), repeated(mod(kModB)))), optional(mod(kModX)));
+    const call = mkCall(bag(optional(inner), optP()));
+    const same = parse([call, modA, paramP, literal1, modA]);
+    assert.deepEqual(same.diags.toArray(), []);
+    assert.deepEqual(modifierIds(same), [modA.tileId, modA.tileId]);
+    const other = parse([call, modA, paramP, literal1, modB]);
+    assert.deepEqual(covered(other, [0, 1, 2, 3, 4]), [4]);
+    assert.deepEqual(modifierIds(other), [modA.tileId]);
+  });
+
+  test("a repeat's min bounds its total over the first match and its continuations", () => {
+    const call = mkCall(bag(repeated(mod(kModA), { min: 2, max: 3 }), optP()));
+    const result = parse([call, modA, paramP, literal1, modA]);
+    assert.deepEqual(result.diags.toArray(), []);
+    const short = parse([call, modA, paramP, literal1]);
+    assert.deepEqual(
+      short.diags.toArray().map((d) => d.code),
+      [ParseDiagCode.ActionCallParseFailure]
+    );
+  });
+
+  test("a continuation fills an argument outside the repeat only once", () => {
+    const call = mkCall(bag(seq(mod(kModX), repeated(mod(kModY))), optP()));
+    const result = parse([call, modX, modY, paramP, literal1, modX, modY]);
+    assert.deepEqual(covered(result, [0, 1, 2, 3, 4, 5]), [5]);
+    assert.deepEqual(modifierIds(result), [modX.tileId, modY.tileId]);
+  });
+
+  test("a repeat the first match went through with no repetition continues later", () => {
+    const call = mkCall(bag(seq(mod(kModX), repeated(mod(kModY))), optP()));
+    const result = parse([call, modX, paramP, literal1, modY]);
+    assert.deepEqual(result.diags.toArray(), []);
+    assert.deepEqual(modifierIds(result), [modX.tileId, modY.tileId]);
+  });
+
+  test("an item does not continue right after its own match, so a seq of repeats keeps its order", () => {
+    const call = mkCall(bag(seq(repeated(mod(kModA), { max: 2 }), repeated(mod(kModB), { max: 2 })), optP()));
+    const reversed = parse([call, modB, modA]);
+    assert.equal(callOf(reversed).span.to, 2, "the call ends before the A that follows B");
+    assert.deepEqual(covered(reversed, [2]), [2]);
+    const twice = parse([call, modA, modB, modA, modB]);
+    assert.equal(callOf(twice).span.to, 3, "the call ends before the second A");
+    assert.deepEqual(covered(twice, [3]), [3]);
+    assert.deepEqual(modifierIds(twice), [modA.tileId, modB.tileId]);
+  });
+
+  test("an item continues after another item's tiles, through a repeat its first match took or passed", () => {
+    const call = mkCall(bag(seq(repeated(mod(kModA), { max: 2 }), repeated(mod(kModB), { max: 2 })), optP()));
+    const after = parse([call, modA, modB, paramP, literal1, modA]);
+    assert.deepEqual(after.diags.toArray(), []);
+    assert.deepEqual(modifierIds(after), [modA.tileId, modB.tileId, modA.tileId]);
+    // The first match went through `repeated(B)` with no repetition, so B continues it.
+    const passed = parse([call, modA, paramP, literal1, modB]);
+    assert.deepEqual(passed.diags.toArray(), []);
+    assert.deepEqual(modifierIds(passed), [modA.tileId, modB.tileId]);
+  });
+
+  test("a match that satisfies its min is preferred to one that leaves the min pending", () => {
+    const inChoice = mkCall(bag(choice(repeated(mod(kModA), { min: 2, max: 3 }), seq(mod(kModA), mod(kModB))), optP()));
+    const seqOption = parse([inChoice, modA, modB]);
+    assert.deepEqual(seqOption.diags.toArray(), []);
+    assert.deepEqual(modifierIds(seqOption), [modA.tileId, modB.tileId]);
+    const besideSeq = mkCall(
+      bag(optional(repeated(mod(kModA), { min: 2, max: 3 })), optional(seq(mod(kModA), mod(kModB))))
+    );
+    const seqItem = parse([besideSeq, modA, modB]);
+    assert.deepEqual(seqItem.diags.toArray(), []);
+    assert.deepEqual(modifierIds(seqItem), [modA.tileId, modB.tileId]);
+  });
+
+  test("a match that leaves its min pending is taken when nothing else matches, and a continuation meets the min", () => {
+    const call = mkCall(bag(choice(repeated(mod(kModA), { min: 2, max: 3 }), seq(mod(kModA), mod(kModB))), optP()));
+    const result = parse([call, modA, paramP, literal1, modA]);
+    assert.deepEqual(result.diags.toArray(), []);
+    assert.deepEqual(modifierIds(result), [modA.tileId, modA.tileId]);
+  });
+
+  test("one continuation of an item holding a nested bag continues the nested items one after another", () => {
+    const call = mkCall(
+      bag(
+        optional(bag(optional(repeated(mod(kModA), { max: 3 })), optional(repeated(mod(kModB), { max: 3 })))),
+        optional(mod(kModX))
+      )
+    );
+    const both = parse([call, modA, modB, modX, modA, modB]);
+    assert.deepEqual(both.diags.toArray(), []);
+    assert.deepEqual(modifierIds(both), [modA.tileId, modB.tileId, modX.tileId, modA.tileId, modB.tileId]);
+    assert.deepEqual(parse([call, modA, modX, modA, modA]).diags.toArray(), []);
+    const reversed = parse([call, modA, modB, modX, modB, modA]);
+    assert.deepEqual(reversed.diags.toArray(), []);
+    assert.deepEqual(modifierIds(reversed), [modA.tileId, modB.tileId, modX.tileId, modB.tileId, modA.tileId]);
+  });
+});
+
+describe("A conditional opens only on a named spec that consumed a tile", () => {
+  const kModA = "named-cond.a";
+  const kModB = "named-cond.b";
+  const kModX = "named-cond.x";
+  const kModY = "named-cond.y";
+  const kParamP = "named-cond.p";
+  let nextFnId = 4180;
+  let modA: BrainTileModifierDef;
+  let modB: BrainTileModifierDef;
+  let modX: BrainTileModifierDef;
+  let modY: BrainTileModifierDef;
+  let paramP: BrainTileParameterDef;
+  let literal1: BrainTileLiteralDef;
+
+  before(() => {
+    modA = new BrainTileModifierDef(kModA);
+    modB = new BrainTileModifierDef(kModB);
+    modX = new BrainTileModifierDef(kModX);
+    modY = new BrainTileModifierDef(kModY);
+    paramP = new BrainTileParameterDef(kParamP, CoreTypeIds.Number);
+    literal1 = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+  });
+
+  const mkCall = (spec: BrainActionCallSpec): BrainTileActuatorDef => {
+    const fnId = nextFnId++;
+    const name = `named-cond-call-${fnId}`;
+    const fn = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec));
+    return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", fn));
+  };
+
+  const parse = (tiles: IBrainTileDef[]): ParseResult =>
+    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+
+  /** The end of the call the side's first expression holds. */
+  const callEnd = (result: ParseResult): number => {
+    const expr = result.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator, got ${expr.kind}`);
+    return expr.span.to;
+  };
+
+  test("a named choice that matches with no tile does not open its conditional", () => {
+    const speed = { ...choice(repeated(mod(kModA), { max: 3 }), repeated(mod(kModB), { max: 3 })), name: "speed" };
+    const call = mkCall(bag(optional(speed), optional(conditional("speed", optional(param(kParamP))))));
+    const alone = parse([call, paramP, literal1]);
+    assert.equal(callEnd(alone), 1, "the parameter is turned away");
+    assert.notDeepEqual(alone.diags.toArray(), []);
+    assert.deepEqual(parse([call, modA, paramP, literal1]).diags.toArray(), []);
+  });
+
+  test("a named bare value that is not placed does not satisfy its conditional", () => {
+    const value = { ...param("anon.number", { anonymous: true, required: false }), name: "value" };
+    const call = mkCall(bag(seq(mod(kModX), value), optional(conditional("value", mod(kModB), mod(kModY)))));
+    const without = parse([call, modX, modB]);
+    assert.equal(callEnd(without), 2, "the then-branch word is turned away");
+    assert.deepEqual(parse([call, modX, modY]).diags.toArray(), []);
+    assert.deepEqual(parse([call, modX, literal1, modB]).diags.toArray(), []);
+  });
+
+  test("a name recorded by an attempt that does not count is taken back", () => {
+    // The first item's seq takes A, records its name, then fails at the
+    // missing B; the A goes to the second item, and the name goes with the
+    // failed attempt.
+    const call = mkCall(
+      bag(
+        optional(seq({ ...mod(kModA), name: "a" }, mod(kModB))),
+        optional(mod(kModA)),
+        optional(conditional("a", optional(param(kParamP))))
+      )
+    );
+    const result = parse([call, modA, paramP, literal1]);
+    assert.equal(callEnd(result), 2, "the parameter is turned away");
+    assert.deepEqual(parse([call, modA, modB, paramP, literal1]).diags.toArray(), []);
+  });
+
+  test("a name recorded inside a repetition is seen by that repetition alone", () => {
+    // The second repetition takes B, so the name its first repetition
+    // recorded at A does not open the conditional there.
+    const call = mkCall(
+      repeated(seq(choice({ ...mod(kModA), name: "n" }, mod(kModB)), optional(conditional("n", mod(kModX)))), {
+        max: 3,
+      })
+    );
+    const second = parse([call, modA, modX, modB, modX]);
+    assert.equal(callEnd(second), 4, "the second repetition's conditional word is turned away");
+    assert.notDeepEqual(second.diags.toArray(), []);
+    assert.deepEqual(parse([call, modA, modX, modA, modX]).diags.toArray(), []);
+    const unnamed = parse([call, modB, modX]);
+    assert.equal(callEnd(unnamed), 2, "the conditional word is turned away");
+    assert.notDeepEqual(unnamed.diags.toArray(), []);
+  });
+});
+
 describe("anonymous choice type discrimination", () => {
   let services: BrainServices;
 

@@ -122,7 +122,6 @@ function offersOperator(environment: WendooEnvironment, brainDef: BrainDef, rule
   brainDef.typecheck();
   const context = buildInsertionContext({
     side: RuleSide.When,
-    expr: rule.when().expr(),
     ruleDef: rule,
     existingTiles: rule.when().tiles(),
   });

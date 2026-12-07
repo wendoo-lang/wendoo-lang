@@ -3126,10 +3126,10 @@ describe("typing a formula", () => {
     const intent = caretEditIntent(caret, tileSet.tiles().size());
     const context = buildInsertionContext({
       side: caret.side,
-      expr: intent.mode === "insert" ? undefined : tileSet.expr(),
-      replaceTileIndex: intent.mode === "replace" ? intent.tileIndex : undefined,
+      positionIndex:
+        intent.mode === "insert" ? (intent.tileIndex ?? 0) : intent.mode === "replace" ? intent.tileIndex : undefined,
       ruleDef: trace.ruleDef,
-      existingTiles: intent.mode === "insert" ? tileSet.tiles().slice(0, intent.tileIndex ?? 0) : tileSet.tiles(),
+      existingTiles: tileSet.tiles(),
     });
     const result = suggestTiles(context, traceCatalogs(trace), services);
     return categoryPriorityCandidateRanker(buildStripCandidates(result, traceLabelOf), null);

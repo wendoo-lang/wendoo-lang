@@ -33,7 +33,6 @@ export function sideOffersAppendedTile(inputs: AppendedTileInputs): boolean {
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
     side,
-    expr: tileSet.expr(),
     availableCapabilities,
     availableOutputKeys,
     ruleDef,
@@ -47,7 +46,7 @@ export function sideOffersAppendedTile(inputs: AppendedTileInputs): boolean {
 export interface OfferedTileInputs extends AppendedTileInputs {
   /** The tile asked about, which the oracle is asked to offer by id. */
   tileDef: IBrainTileDef;
-  /** Where on the side the tile would go; the side's tile count asks about its end. */
+  /** Index of the tile the placed tile replaces or goes before; the side's tile count means its end. */
   tileIndex: number;
 }
 
@@ -55,8 +54,9 @@ export interface OfferedTileInputs extends AppendedTileInputs {
  * True when the suggestion oracle offers `tileDef` at `tileIndex` of the given
  * side, whether it fits directly or through a conversion.
  *
- * Asked as if the tile were inserted at `tileIndex`, over the side's tiles up
- * to that index. False means the oracle does not offer the tile there.
+ * Asked over the tiles before `tileIndex`, the same for a tile placed in
+ * place of the tile at that index or before it. False means the oracle does
+ * not offer the tile there.
  */
 export function positionOffersTile(inputs: OfferedTileInputs): boolean {
   const { ruleDef, side, catalogs, services, availableCapabilities, availableOutputKeys, tileDef, tileIndex } = inputs;
@@ -66,7 +66,8 @@ export function positionOffersTile(inputs: OfferedTileInputs): boolean {
     availableCapabilities,
     availableOutputKeys,
     ruleDef,
-    existingTiles: tileSet.tiles().slice(0, tileIndex),
+    existingTiles: tileSet.tiles(),
+    positionIndex: tileIndex,
   });
   const result = suggestTiles(context, catalogs, services);
   const offers = (suggestions: ReadonlyList<TileSuggestion>) =>

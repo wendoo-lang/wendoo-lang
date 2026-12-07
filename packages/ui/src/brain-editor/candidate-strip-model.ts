@@ -137,13 +137,15 @@ export function tileCandidateGroup(tileDef: IBrainTileDef): TileCandidateGroup {
 
 /**
  * True when the tile preceding the armed position switches pages, in which
- * case page tiles lead the group order.
+ * case page tiles lead the group order. `existingTiles` is the side's whole
+ * tile list and `positionIndex` the index of the tile replaced or inserted
+ * before, undefined at the end of the side.
  */
 export function shouldOrderPagesFirst(
   existingTiles: readonly IBrainTileDef[],
-  replaceTileIndex: number | undefined
+  positionIndex: number | undefined
 ): boolean {
-  const precedingIndex = replaceTileIndex != null ? replaceTileIndex - 1 : existingTiles.length - 1;
+  const precedingIndex = positionIndex != null ? positionIndex - 1 : existingTiles.length - 1;
   if (precedingIndex < 0) return false;
   return existingTiles[precedingIndex]?.tileId === mkActuatorTileId(CoreHostActions.SwitchPage.key);
 }

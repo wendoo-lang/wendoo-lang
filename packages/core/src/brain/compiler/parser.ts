@@ -159,6 +159,12 @@ type ParseOpts = {
   valueMode: ValueMode;
   /** When true, anonymous params check expression type for compatibility. Set by parseChoiceSpec. */
   choiceTypeFilter?: boolean;
+  /**
+   * When true, the spec being parsed lies in a bag item and outside every
+   * repetition: a repeat here does not check its `min` (see `boundsHold`).
+   * Set by parseBagSpec, cleared for each repetition of a repeat.
+   */
+  inBagItem?: boolean;
 };
 
 /**
@@ -181,11 +187,174 @@ type ActionCallContext = {
   modifiers: List<SlotExpr>;
   /** Lookup map from argSpec reference to slot ID */
   argSpecToSlotId: Dict<BrainActionCallArgSpec, number>;
-  /** Set of successfully matched named specs */
-  matchedNames: UniqueSet<string>;
   /** The mode of the call's argument values: `arithmetic` for a sensor, `expression` for an actuator. */
   argValueMode: ValueMode;
+  /** The call's per-node match record, shared by every context of one call. */
+  state: SpecMatchState;
 };
+
+/**
+ * How `tryParseWithBacktrack` runs a spec. `match` counts the attempt when it
+ * consumed a tile; `bounded` also needs the repeats inside to satisfy their
+ * `min` (see `boundsHold`); `matchOrEmpty` counts any successful parse;
+ * `repetition` parses one repetition of a repeat's item afresh and needs its
+ * bounds to hold; `continuation` continues an earlier match (see
+ * `continueCallSpec`) and counts when it consumed a tile.
+ */
+type AttemptKind = "match" | "bounded" | "matchOrEmpty" | "repetition" | "continuation";
+
+/** One journaled write to a {@link SpecMatchState}: the store value or the recorded name it replaced. */
+type SpecMatchJournalEntry =
+  | { kind: "value"; store: Dict<number, number>; id: number; prev: number | undefined }
+  | { kind: "name"; id: number; prev: string | undefined };
+
+/**
+ * The shape of one spec node, computed once per call: its node count, its
+ * children's preorder offsets from it, whether a `repeat` lies inside it, and
+ * whether a `repeat` with a `min` above 0 does.
+ */
+type SpecLayout = { size: number; offsets: number[]; hasRepeat: boolean; hasMin: boolean };
+
+/**
+ * The record a call's spec matching keeps, shared by every context of the
+ * call. A spec node occurrence is named by its preorder index in the call spec
+ * tree, the root being 0 (see `childId`). Per occurrence it holds the value
+ * the match recorded, whether a bag item had its first match, and where a bag
+ * item's last match ended, and the name of a named spec occurrence that
+ * consumed a tile. Every write is journaled: `undo(mark())` restores the
+ * record as it was at the mark. The rules it serves are in
+ * `docs/devs/call-spec-matching.md`.
+ */
+class SpecMatchState {
+  private readonly values = new Dict<number, number>();
+  private readonly firstMatches = new Dict<number, number>();
+  private readonly ends = new Dict<number, number>();
+  private readonly names = new Dict<number, string>();
+  private readonly journal = List.empty<SpecMatchJournalEntry>();
+  private readonly layouts = new Dict<BrainActionCallSpec, SpecLayout>();
+
+  /** The value recorded for occurrence `id`, or undefined when it has none. */
+  get(id: number): number | undefined {
+    return this.values.get(id);
+  }
+
+  /** Record `value` for occurrence `id`. */
+  set(id: number, value: number): void {
+    this.write(this.values, id, value);
+  }
+
+  /** Whether the bag item occurrence `id` has had its first match. */
+  isFirstMatched(id: number): boolean {
+    return this.firstMatches.has(id);
+  }
+
+  /** Record that the bag item occurrence `id` has had its first match. */
+  setFirstMatched(id: number): void {
+    this.write(this.firstMatches, id, 1);
+  }
+
+  /** The tile index where the last match of bag item occurrence `id` ended, or undefined. */
+  endOf(id: number): number | undefined {
+    return this.ends.get(id);
+  }
+
+  /** Record that the last match of bag item occurrence `id` ended at tile index `pos`. */
+  setEnd(id: number, pos: number): void {
+    this.write(this.ends, id, pos);
+  }
+
+  /** Whether the record holds the name `name` at some occurrence. */
+  hasName(name: string): boolean {
+    let found = false;
+    this.names.forEach((recorded) => {
+      if (recorded === name) found = true;
+    });
+    return found;
+  }
+
+  /** Record that the occurrence `id` of a spec named `name` consumed a tile. */
+  addName(id: number, name: string): void {
+    if (this.names.get(id) === name) return;
+    this.writeName(id, name);
+  }
+
+  /** Drop the record of `spec`, at occurrence `id`, and of every occurrence inside it, names included. */
+  clearSubtree(spec: BrainActionCallSpec, id: number): void {
+    const limit = id + this.layout(spec).size;
+    for (let n = id; n < limit; n++) {
+      if (this.values.has(n)) this.write(this.values, n, undefined);
+      if (this.firstMatches.has(n)) this.write(this.firstMatches, n, undefined);
+      if (this.ends.has(n)) this.write(this.ends, n, undefined);
+      if (this.names.has(n)) this.writeName(n, undefined);
+    }
+  }
+
+  /** Drop the names recorded by `spec`, at occurrence `id`, and by every occurrence inside it. */
+  clearNames(spec: BrainActionCallSpec, id: number): void {
+    const limit = id + this.layout(spec).size;
+    for (let n = id; n < limit; n++) {
+      if (this.names.has(n)) this.writeName(n, undefined);
+    }
+  }
+
+  /** A point in the journal to pass to `undo`. */
+  mark(): number {
+    return this.journal.size();
+  }
+
+  /** Revert every write made since `mark`. */
+  undo(mark: number): void {
+    while (this.journal.size() > mark) {
+      const entry = this.journal.pop()!;
+      if (entry.kind === "name") {
+        if (entry.prev === undefined) this.names.delete(entry.id);
+        else this.names.set(entry.id, entry.prev);
+      } else if (entry.prev === undefined) entry.store.delete(entry.id);
+      else entry.store.set(entry.id, entry.prev);
+    }
+  }
+
+  /**
+   * The occurrence id of child `k` of `spec`, at occurrence `id`: a seq's or
+   * bag's items, a choice's options, an optional's or repeat's item, a
+   * conditional's `then` and then its `else`.
+   */
+  childId(spec: BrainActionCallSpec, id: number, k: number): number {
+    return id + this.layout(spec).offsets[k];
+  }
+
+  /** The layout of `spec`, computed on first use. */
+  layout(spec: BrainActionCallSpec): SpecLayout {
+    const known = this.layouts.get(spec);
+    if (known !== undefined) return known;
+    const offsets: number[] = [];
+    let size = 1;
+    let hasRepeat = spec.type === "repeat";
+    let hasMin = spec.type === "repeat" && (spec.min ?? 0) > 0;
+    for (const child of specChildren(spec)) {
+      const inner = this.layout(child);
+      offsets.push(size);
+      size += inner.size;
+      hasRepeat = hasRepeat || inner.hasRepeat;
+      hasMin = hasMin || inner.hasMin;
+    }
+    const layout: SpecLayout = { size, offsets, hasRepeat, hasMin };
+    this.layouts.set(spec, layout);
+    return layout;
+  }
+
+  private write(store: Dict<number, number>, id: number, value: number | undefined): void {
+    this.journal.push({ kind: "value", store, id, prev: store.get(id) });
+    if (value === undefined) store.delete(id);
+    else store.set(id, value);
+  }
+
+  private writeName(id: number, name: string | undefined): void {
+    this.journal.push({ kind: "name", id, prev: this.names.get(id) });
+    if (name === undefined) this.names.delete(id);
+    else this.names.set(id, name);
+  }
+}
 
 /**
  * Recursive descent parser for brain tile expressions with Pratt-style operator precedence.
@@ -389,11 +558,11 @@ class BrainParser {
       parameters: List.empty<SlotExpr>(),
       modifiers: List.empty<SlotExpr>(),
       argSpecToSlotId,
-      matchedNames: new UniqueSet<string>(),
       argValueMode: actionTok.kind === "sensor" ? "arithmetic" : "expression",
+      state: new SpecMatchState(),
     };
 
-    const parseSuccess = this.parseCallSpec(callSpec, opts, ctx);
+    const parseSuccess = this.parseCallSpec(callSpec, 0, opts, ctx) && this.boundsHold(callSpec, 0, ctx.state);
 
     // If parsing the call spec failed (e.g., required arguments missing), report an error
     if (!parseSuccess) {
@@ -442,48 +611,40 @@ class BrainParser {
   }
 
   /**
-   * Parse according to a grammar-based variant specification.
-   * Returns true if successful, false if no match.
-   *
-   * The spec system is inspired by parser combinators but adapted for this tile-based language:
-   * - arg: Match a specific tile (parameter/modifier) or anonymous expression
-   * - seq: Match all items in order (like concatenation)
-   * - choice: Match one of several alternatives (like alternation)
-   * - optional: Match zero or one occurrence (like ?)
-   * - repeat: Match multiple occurrences with bounds (like * or +)
-   *
-   * Results accumulate in the provided lists rather than returning new structures
-   * to avoid excessive allocation in hot parsing paths.
+   * Parse `spec`, at occurrence `id`, and return true when it matched. The
+   * grammar works like parser combinators: an `arg` matches one argument tile
+   * or bare value, a `seq` its items in order, a `choice` one option, an
+   * `optional` zero or one occurrence, a `repeat` repetitions within bounds, a
+   * `bag` its items in any order, and a `conditional` a branch picked by a
+   * named spec. Arguments accumulate in `ctx`, and the parse records what it
+   * went through in `ctx.state` (see `SpecMatchState`).
    */
-  private parseCallSpec(
-    spec: BrainActionCallSpec,
-    opts: ParseOpts,
-    ctx: ActionCallContext,
-    outerCtx?: ActionCallContext
-  ): boolean {
+  private parseCallSpec(spec: BrainActionCallSpec, id: number, opts: ParseOpts, ctx: ActionCallContext): boolean {
+    const startPos = this.i;
     let matched = false;
 
     switch (spec.type) {
       case "arg":
         matched = this.parseArgSpec(spec, opts, ctx);
+        if (matched && this.i > startPos) ctx.state.set(id, 1);
         break;
       case "seq":
-        matched = this.parseSeqSpec(spec, opts, ctx, outerCtx);
+        matched = this.parseSeqSpec(spec, id, opts, ctx);
         break;
       case "choice":
-        matched = this.parseChoiceSpec(spec, opts, ctx, outerCtx);
+        matched = this.parseChoiceSpec(spec, id, opts, ctx);
         break;
       case "optional":
-        matched = this.parseOptionalSpec(spec, opts, ctx, outerCtx);
+        matched = this.parseOptionalSpec(spec, id, opts, ctx);
         break;
       case "repeat":
-        matched = this.parseRepeatSpec(spec, opts, ctx, outerCtx);
+        matched = this.parseRepeatSpec(spec, id, opts, ctx);
         break;
       case "bag":
-        matched = this.parseBagSpec(spec, opts, ctx);
+        matched = this.parseBagSpec(spec, id, opts, ctx);
         break;
       case "conditional":
-        matched = this.parseConditionalSpec(spec, opts, ctx, outerCtx);
+        matched = this.parseConditionalSpec(spec, id, opts, ctx);
         break;
       default: {
         const _exhaustive: never = spec;
@@ -491,74 +652,232 @@ class BrainParser {
       }
     }
 
-    // Register named spec if it matched
-    if (matched && spec.name) {
-      ctx.matchedNames.add(spec.name);
-      if (outerCtx) {
-        outerCtx.matchedNames.add(spec.name);
-      }
-    }
-
+    // Record the name only when the spec consumed a tile: a conditional sees it
+    // as met then (B9 in docs/devs/call-spec-matching.md).
+    if (matched && spec.name && this.i > startPos) ctx.state.addName(id, spec.name);
     return matched;
   }
 
   /**
-   * Try to parse a spec with backtracking support.
-   * If parsing succeeds, commits the results to the provided lists.
-   * If parsing fails, restores the parser position and drops the diagnostics
-   * the attempt reported.
-   *
-   * Backtracking is needed for choice specs where we need to try alternatives.
-   * Example: choice([modifier: "quickly", parameter: "speed"]) requires trying
-   * the first option, and if it fails, rewinding and trying the second.
-   *
-   * We use temporary lists to collect results during speculative parsing,
-   * only committing them if the parse succeeds.
-   *
-   * Returns true if the spec matched AND consumed at least one token.
-   * This is important for bag specs where we want to know if an optional item
-   * actually matched something or just succeeded without consuming tokens.
-   *
-   * The context lists (contextAnons, contextParams, contextMods) contain already-parsed
-   * items from outer scopes (e.g., from previous bag iterations) and are used by
-   * conditionals to check if certain arguments have been provided.
+   * Continue the earlier match of `spec`, at occurrence `id`, with further
+   * repetitions of one repeat that match went through; a nested bag continues
+   * its items one after another, each under its own adjacency rule. Returns
+   * true when tiles were consumed; a continuation that returns false has
+   * consumed none.
+   * Call it through `tryParseWithBacktrack` with the `continuation` kind.
+   */
+  private continueCallSpec(spec: BrainActionCallSpec, id: number, opts: ParseOpts, ctx: ActionCallContext): boolean {
+    const continued = this.continueWithin(spec, id, opts, ctx);
+    if (continued && spec.name) ctx.state.addName(id, spec.name);
+    return continued;
+  }
+
+  /** The body of `continueCallSpec`, before the spec's name is recorded. */
+  private continueWithin(spec: BrainActionCallSpec, id: number, opts: ParseOpts, ctx: ActionCallContext): boolean {
+    const state = ctx.state;
+    switch (spec.type) {
+      case "arg":
+        return false;
+      case "seq": {
+        let k = 0;
+        for (const item of spec.items) {
+          if (this.continueCallSpec(item, state.childId(spec, id, k), opts, ctx)) return true;
+          k++;
+        }
+        return false;
+      }
+      case "bag": {
+        let continued = false;
+        while (this.continueBagStep(spec, id, opts, ctx)) continued = true;
+        return continued;
+      }
+      case "choice": {
+        const taken = state.get(id);
+        if (taken === undefined) return false;
+        return this.continueCallSpec(spec.options[taken], state.childId(spec, id, taken), opts, ctx);
+      }
+      case "optional":
+        return state.get(id) === 1 && this.continueCallSpec(spec.item, id + 1, opts, ctx);
+      case "conditional": {
+        const branch = state.get(id);
+        if (branch === 1) return this.continueCallSpec(spec.then, id + 1, opts, ctx);
+        if (branch === 0 && spec.else) return this.continueCallSpec(spec.else, state.childId(spec, id, 1), opts, ctx);
+        return false;
+      }
+      case "repeat": {
+        const total = state.get(id);
+        if (total === undefined) return false;
+        const count = this.parseRepetitions(spec, id + 1, total, opts, ctx);
+        if (count === total) return false;
+        state.set(id, count);
+        return true;
+      }
+      default: {
+        const _exhaustive: never = spec;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /**
+   * Continue the first item of `spec`, at occurrence `id`, in declaration
+   * order, that has had its first match and continues (see `continueBagItem`).
+   * Returns true when an item consumed tiles.
+   */
+  private continueBagStep(
+    spec: BrainActionCallSpec & { type: "bag" },
+    id: number,
+    opts: ParseOpts,
+    ctx: ActionCallContext
+  ): boolean {
+    const state = ctx.state;
+    let k = 0;
+    for (const item of spec.items) {
+      const itemId = state.childId(spec, id, k);
+      if (state.isFirstMatched(itemId) && this.continueBagItem(item, itemId, opts, ctx)) return true;
+      k++;
+    }
+    return false;
+  }
+
+  /**
+   * Continue `item`, the bag item at occurrence `itemId` that has had its first
+   * match, unless its last match ended at the current tile. Records where the
+   * continuation ended and returns true when it consumed tiles.
+   */
+  private continueBagItem(item: BrainActionCallSpec, itemId: number, opts: ParseOpts, ctx: ActionCallContext): boolean {
+    const state = ctx.state;
+    if (!state.layout(item).hasRepeat || state.endOf(itemId) === this.i) return false;
+    if (!this.tryParseWithBacktrack(item, itemId, opts, ctx, "continuation")) return false;
+    state.setEnd(itemId, this.i);
+    return true;
+  }
+
+  /**
+   * Whether every repeat the match recorded in `state` went through inside
+   * `spec`, at occurrence `id`, has a total of at least its `min`. A repeat
+   * inside a repetition is checked when that repetition ends, and an optional
+   * entered with no tile holds as a skipped one.
+   */
+  private boundsHold(spec: BrainActionCallSpec, id: number, state: SpecMatchState): boolean {
+    switch (spec.type) {
+      case "arg":
+        return true;
+      case "seq":
+      case "bag": {
+        let k = 0;
+        for (const item of spec.items) {
+          const itemId = state.childId(spec, id, k);
+          const reached = spec.type === "seq" || state.isFirstMatched(itemId);
+          if (reached && !this.boundsHold(item, itemId, state)) return false;
+          k++;
+        }
+        return true;
+      }
+      case "choice": {
+        const taken = state.get(id);
+        return taken === undefined || this.boundsHold(spec.options[taken], state.childId(spec, id, taken), state);
+      }
+      case "optional":
+        if (state.get(id) !== 1 || !this.consumedWithin(spec.item, id + 1, state)) return true;
+        return this.boundsHold(spec.item, id + 1, state);
+      case "conditional": {
+        const branch = state.get(id);
+        if (branch === 1) return this.boundsHold(spec.then, id + 1, state);
+        if (branch === 0 && spec.else) return this.boundsHold(spec.else, state.childId(spec, id, 1), state);
+        return true;
+      }
+      case "repeat": {
+        const total = state.get(id);
+        return total === undefined || total >= (spec.min ?? 0);
+      }
+      default: {
+        const _exhaustive: never = spec;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /** Whether the match recorded in `state` filled an argument inside `spec`, at occurrence `id`. */
+  private consumedWithin(spec: BrainActionCallSpec, id: number, state: SpecMatchState): boolean {
+    switch (spec.type) {
+      case "arg":
+        return state.get(id) === 1;
+      case "seq":
+      case "bag": {
+        let k = 0;
+        for (const item of spec.items) {
+          if (this.consumedWithin(item, state.childId(spec, id, k), state)) return true;
+          k++;
+        }
+        return false;
+      }
+      case "choice": {
+        const taken = state.get(id);
+        return taken !== undefined && this.consumedWithin(spec.options[taken], state.childId(spec, id, taken), state);
+      }
+      case "optional":
+        return state.get(id) === 1 && this.consumedWithin(spec.item, id + 1, state);
+      case "conditional": {
+        const branch = state.get(id);
+        if (branch === 1) return this.consumedWithin(spec.then, id + 1, state);
+        if (branch === 0 && spec.else) return this.consumedWithin(spec.else, state.childId(spec, id, 1), state);
+        return false;
+      }
+      case "repeat":
+        return (state.get(id) ?? 0) > 0;
+      default: {
+        const _exhaustive: never = spec;
+        return _exhaustive;
+      }
+    }
+  }
+
+  /**
+   * Try to parse `spec`, at occurrence `id`, as `kind` directs (see
+   * `AttemptKind`). An attempt that counts commits the arguments it parsed to
+   * `ctx` and returns true. Any other attempt restores the parser position,
+   * drops the diagnostics it reported, undoes what it recorded in
+   * `ctx.state`, and returns false.
    */
   private tryParseWithBacktrack(
     spec: BrainActionCallSpec,
+    id: number,
     opts: ParseOpts,
     ctx: ActionCallContext,
-    outerCtx?: ActionCallContext
+    kind: AttemptKind = "match"
   ): boolean {
     const savePos = this.i;
     const saveDiagCount = this.diags.size();
+    const saveState = ctx.state.mark();
     const tempCtx: ActionCallContext = {
       anons: List.empty<SlotExpr>(),
       parameters: List.empty<SlotExpr>(),
       modifiers: List.empty<SlotExpr>(),
       argSpecToSlotId: ctx.argSpecToSlotId,
-      matchedNames: new UniqueSet<string>(),
       argValueMode: ctx.argValueMode,
+      state: ctx.state,
     };
 
-    if (this.parseCallSpec(spec, opts, tempCtx, outerCtx)) {
-      // Success - check if we consumed any tokens
-      const consumedTokens = this.i > savePos;
-
-      if (consumedTokens) {
-        // Commit the results only if we actually consumed tokens
-        ctx.anons.push(...tempCtx.anons.toArray());
-        ctx.parameters.push(...tempCtx.parameters.toArray());
-        ctx.modifiers.push(...tempCtx.modifiers.toArray());
-        return true;
-      } else {
-        // Spec matched but didn't consume tokens (e.g., optional that didn't match)
-        // Roll back and return false for bag matching purposes.
-        this.rollback(savePos, saveDiagCount);
-        return false;
-      }
+    if (kind === "repetition") ctx.state.clearSubtree(spec, id);
+    const parsed =
+      kind === "continuation"
+        ? this.continueCallSpec(spec, id, opts, tempCtx)
+        : this.parseCallSpec(spec, id, opts, tempCtx);
+    const checksBounds = kind === "repetition" || kind === "bounded";
+    const counts =
+      parsed &&
+      (this.i > savePos || kind === "matchOrEmpty") &&
+      (!checksBounds || this.boundsHold(spec, id, ctx.state));
+    if (counts) {
+      ctx.anons.push(...tempCtx.anons.toArray());
+      ctx.parameters.push(...tempCtx.parameters.toArray());
+      ctx.modifiers.push(...tempCtx.modifiers.toArray());
+      return true;
     }
 
     this.rollback(savePos, saveDiagCount);
+    ctx.state.undo(saveState);
     return false;
   }
 
@@ -690,208 +1009,216 @@ class BrainParser {
     return this.i > this.from && this.src.get(this.i - 1).kind === "parameter";
   }
 
-  /**
-   * Parse all items in sequence
-   */
+  /** Parse all items in sequence. */
   private parseSeqSpec(
     spec: BrainActionCallSpec & { type: "seq" },
+    id: number,
     opts: ParseOpts,
-    ctx: ActionCallContext,
-    outerCtx?: ActionCallContext
+    ctx: ActionCallContext
   ): boolean {
+    let k = 0;
     for (const item of spec.items) {
-      if (!this.parseCallSpec(item, opts, ctx, outerCtx)) {
-        return false;
-      }
+      if (!this.parseCallSpec(item, ctx.state.childId(spec, id, k), opts, ctx)) return false;
+      k++;
     }
     return true;
   }
 
   /**
-   * Parse exactly one of the options.
-   *
-   * Options are first tried with the choice type filter, so a value whose
-   * type names one option lands in that option's slot. When no option matches
-   * under the filter, an outermost choice retries its options with the filter
-   * off: the value lands in the first anonymous option's slot, and type
-   * inference then settles the option -- converting the value into the first
-   * conversion-reachable option or reporting the type mismatch.
+   * Parse exactly one of the options, recording the index of the option taken.
+   * Options are tried in order with the choice type filter, so a value whose
+   * type names one option lands in that option's slot; an outermost choice
+   * then retries them with the filter off, and type inference settles the
+   * option. An option whose repeats satisfy their `min` is taken before one
+   * that leaves a `min` pending. When no option consumes a tile, the choice
+   * matches empty through the first option that matches empty.
    */
   private parseChoiceSpec(
     spec: BrainActionCallSpec & { type: "choice" },
+    id: number,
+    opts: ParseOpts,
+    ctx: ActionCallContext
+  ): boolean {
+    if (this.takeChoiceOption(spec, id, opts, ctx, "bounded")) return true;
+    if (ctx.state.layout(spec).hasMin && this.takeChoiceOption(spec, id, opts, ctx, "match")) return true;
+    return this.tryChoiceOptions(spec, id, opts, ctx, "matchOrEmpty");
+  }
+
+  /**
+   * Take the first option that parses as `kind` directs, under the choice type
+   * filter and then, for an outermost choice, without it.
+   */
+  private takeChoiceOption(
+    spec: BrainActionCallSpec & { type: "choice" },
+    id: number,
     opts: ParseOpts,
     ctx: ActionCallContext,
-    outerCtx?: ActionCallContext
+    kind: AttemptKind
   ): boolean {
-    const choiceOpts: ParseOpts = opts.choiceTypeFilter ? opts : { ...opts, choiceTypeFilter: true };
-    // Try each option until one succeeds
-    for (const option of spec.options) {
-      if (this.tryParseWithBacktrack(option, choiceOpts, ctx, outerCtx)) {
-        return true;
-      }
-    }
-
+    const filtered: ParseOpts = opts.choiceTypeFilter ? opts : { ...opts, choiceTypeFilter: true };
+    if (this.tryChoiceOptions(spec, id, filtered, ctx, kind)) return true;
     // A nested choice keeps its enclosing choice's filter: the retry belongs
     // to the outermost choice only.
-    if (!opts.choiceTypeFilter) {
-      for (const option of spec.options) {
-        if (this.tryParseWithBacktrack(option, opts, ctx, outerCtx)) {
-          return true;
-        }
-      }
-    }
+    return !opts.choiceTypeFilter && this.tryChoiceOptions(spec, id, opts, ctx, kind);
+  }
 
-    // None of the options matched
+  /** Take the first option, in order, that parses as `kind` directs, recording its index. */
+  private tryChoiceOptions(
+    spec: BrainActionCallSpec & { type: "choice" },
+    id: number,
+    opts: ParseOpts,
+    ctx: ActionCallContext,
+    kind: AttemptKind
+  ): boolean {
+    let k = 0;
+    for (const option of spec.options) {
+      if (this.tryParseWithBacktrack(option, ctx.state.childId(spec, id, k), opts, ctx, kind)) {
+        ctx.state.set(id, k);
+        return true;
+      }
+      k++;
+    }
     return false;
   }
 
   /**
-   * Parse zero or one occurrence
+   * Parse zero or one occurrence, recording whether the optional was entered:
+   * it is entered when its item parses, with or without consuming a tile.
    */
   private parseOptionalSpec(
     spec: BrainActionCallSpec & { type: "optional" },
+    id: number,
     opts: ParseOpts,
-    ctx: ActionCallContext,
-    outerCtx?: ActionCallContext
+    ctx: ActionCallContext
   ): boolean {
-    // Try to parse - if it fails, that's ok (optional)
-    this.tryParseWithBacktrack(spec.item, opts, ctx, outerCtx);
+    const entered = this.tryParseWithBacktrack(spec.item, id + 1, opts, ctx, "matchOrEmpty");
+    ctx.state.set(id, entered ? 1 : 0);
     return true; // Optional always succeeds
   }
 
   /**
-   * Parse repeated occurrences with min/max bounds
+   * Parse repetitions of the item, up to `max`, recording the repeat's total.
+   * Each repetition consumes at least one tile and parses the item afresh.
+   * The repeat fails below `min`, except in a bag item (`opts.inBagItem`),
+   * where `min` bounds the total at the end of the call (see `boundsHold`).
    */
   private parseRepeatSpec(
     spec: BrainActionCallSpec & { type: "repeat" },
+    id: number,
     opts: ParseOpts,
-    ctx: ActionCallContext,
-    outerCtx?: ActionCallContext
+    ctx: ActionCallContext
   ): boolean {
-    const min = spec.min ?? 0;
-    const max = spec.max ?? 999999; // Use large number instead of Infinity for cross-platform
-    let count = 0;
-
-    while (count < max) {
-      if (this.tryParseWithBacktrack(spec.item, opts, ctx, outerCtx)) {
-        count++;
-      } else {
-        break;
-      }
-    }
-
-    // Check if we met the minimum requirement
-    return count >= min;
+    const count = this.parseRepetitions(spec, id + 1, 0, opts, ctx);
+    ctx.state.set(id, count);
+    return opts.inBagItem === true || count >= (spec.min ?? 0);
   }
 
   /**
-   * Parse items in any order (unordered bag).
-   *
-   * The bag spec allows items to appear in any order. The parser will greedily
-   * match items until no more items from the bag can be matched.
-   *
-   * Algorithm:
-   * 1. Keep trying to match any item from the bag
-   * 2. Once matched, mark that item as consumed and try again
-   * 3. Continue until no items can be matched
-   * 4. Check if all required items were matched
-   *
-   * Items containing `repeat` specs are eligible for re-matching even after
-   * a previous successful match. This handles interleaved bag items like
-   * [slowly] [priority] [1] [slowly] where both [slowly] tiles belong to
-   * the same repeated speed modifier group but are separated by another
-   * bag item. Termination is guaranteed because tryParseWithBacktrack only
-   * returns true when at least one token is consumed.
+   * Parse repetitions of `spec`'s item, at occurrence `itemId`, starting from
+   * `count` repetitions already taken and stopping at `spec.max` or at the
+   * first repetition that does not parse. Returns the count reached. A name
+   * recorded inside the item is seen within its own repetition only: each
+   * repetition starts without one, and none is left when the repeat stops.
    */
-  private parseBagSpec(spec: BrainActionCallSpec & { type: "bag" }, opts: ParseOpts, ctx: ActionCallContext): boolean {
-    // Track which items have been successfully matched using a Set of indices
-    const matched = new Set<number>();
-    let anyMatched = true;
+  private parseRepetitions(
+    spec: BrainActionCallSpec & { type: "repeat" },
+    itemId: number,
+    count: number,
+    opts: ParseOpts,
+    ctx: ActionCallContext
+  ): number {
+    const max = spec.max ?? 999999; // Stands for no upper bound.
+    const itemOpts: ParseOpts = opts.inBagItem ? { ...opts, inBagItem: false } : opts;
+    let total = count;
+    while (total < max && this.tryParseWithBacktrack(spec.item, itemId, itemOpts, ctx, "repetition")) {
+      total++;
+    }
+    ctx.state.clearNames(spec.item, itemId);
+    return total;
+  }
 
-    // Pre-compute which items contain repeat specs (eligible for re-matching)
-    const retriable = new Set<number>();
-    let preIdx = 0;
+  /**
+   * Parse items in any order (unordered bag). Each step takes the first item,
+   * in declaration order, that makes its first match or continues an earlier
+   * one, and the steps repeat until none consumes a tile. A first match that
+   * leaves a repeat's `min` pending is taken only when no item makes one that
+   * does not. The bag fails when an item without a first match cannot match
+   * empty. The rules are in `docs/devs/call-spec-matching.md`.
+   */
+  private parseBagSpec(
+    spec: BrainActionCallSpec & { type: "bag" },
+    id: number,
+    opts: ParseOpts,
+    ctx: ActionCallContext
+  ): boolean {
+    const state = ctx.state;
+    const itemOpts: ParseOpts = opts.inBagItem ? opts : { ...opts, inBagItem: true };
+    const hasMin = state.layout(spec).hasMin;
+    let progressed = true;
+    while (progressed) {
+      progressed =
+        this.advanceBag(spec, id, itemOpts, ctx, "bounded") ||
+        (hasMin && this.advanceBag(spec, id, itemOpts, ctx, "match"));
+    }
+
+    let k = 0;
     for (const item of spec.items) {
-      if (specContainsRepeat(item)) {
-        retriable.add(preIdx);
-      }
-      preIdx++;
+      if (!state.isFirstMatched(state.childId(spec, id, k)) && !specMatchesEmpty(item)) return false;
+      k++;
     }
-
-    // Keep trying to match items until no more can be matched
-    while (anyMatched) {
-      anyMatched = false;
-
-      // Try each item, passing accumulated items as context for conditionals.
-      // Already-matched items with repeat descendants are retried so they can
-      // consume tokens that appear after other interleaved bag items.
-      let idx = 0;
-      for (const item of spec.items) {
-        if (!matched.has(idx) || retriable.has(idx)) {
-          if (this.tryParseWithBacktrack(item, opts, ctx, ctx)) {
-            matched.add(idx);
-            anyMatched = true;
-            break; // Start over from the first item
-          }
-        }
-        idx++;
-      }
-    }
-
-    // Check if all required items were matched
-    // An item is required if it's an arg with required=true (or required undefined/true by default)
-    // or if it's not wrapped in optional
-    let idx = 0;
-    for (const item of spec.items) {
-      if (!matched.has(idx)) {
-        // If the item is optional or an arg with required=false, it's ok to not match
-        if (item.type === "optional") {
-          idx++;
-          continue;
-        }
-        // Conditional items are never required (they may not match if condition isn't met)
-        if (item.type === "conditional") {
-          idx++;
-          continue;
-        }
-        if (item.type === "arg" && item.required === false) {
-          idx++;
-          continue;
-        }
-        // Otherwise, this is a required item that wasn't matched
-        // console.log(`DEBUG: Required item ${idx} not matched, type=${item.type}, required=${item.type === "arg" ? (item as any).required : "N/A"}`);
-        return false;
-      }
-      idx++;
-    }
-
     return true;
   }
 
   /**
-   * Parse a conditional spec that checks if a named call spec has been matched.
-   * Used in bag specs to make certain items conditionally available.
+   * Take one step of a bag: the first item, in declaration order, that makes
+   * its first match as `firstKind` directs or, when `firstKind` is `bounded`,
+   * continues. Returns true when an item consumed tiles.
+   */
+  private advanceBag(
+    spec: BrainActionCallSpec & { type: "bag" },
+    id: number,
+    itemOpts: ParseOpts,
+    ctx: ActionCallContext,
+    firstKind: AttemptKind
+  ): boolean {
+    const state = ctx.state;
+    let k = 0;
+    for (const item of spec.items) {
+      const itemId = state.childId(spec, id, k);
+      if (!state.isFirstMatched(itemId)) {
+        if (this.tryParseWithBacktrack(item, itemId, itemOpts, ctx, firstKind)) {
+          state.setFirstMatched(itemId);
+          state.setEnd(itemId, this.i);
+          return true;
+        }
+      } else if (firstKind === "bounded" && this.continueBagItem(item, itemId, itemOpts, ctx)) {
+        return true;
+      }
+      k++;
+    }
+    return false;
+  }
+
+  /**
+   * Parse a conditional spec, recording the branch parsed: `then` when the
+   * record holds the name its condition names (see `SpecMatchState.hasName`),
+   * `else` otherwise. With no `else` and the condition unmet, it matches empty.
    */
   private parseConditionalSpec(
     spec: BrainActionCallSpec & { type: "conditional" },
+    id: number,
     opts: ParseOpts,
-    ctx: ActionCallContext,
-    outerCtx?: ActionCallContext
+    ctx: ActionCallContext
   ): boolean {
-    // Check if the named spec has been matched
-    // Use outer context if provided (for bag specs checking already-parsed items)
-    const checkNames = outerCtx?.matchedNames || ctx.matchedNames;
-    const conditionMet = checkNames.has(spec.condition);
-
-    // Parse the appropriate branch
-    if (conditionMet) {
-      return this.parseCallSpec(spec.then, opts, ctx, outerCtx);
-    } else if (spec.else) {
-      return this.parseCallSpec(spec.else, opts, ctx, outerCtx);
-    } else {
-      // No else branch and condition not met - this is ok (like optional)
-      return true;
+    if (ctx.state.hasName(spec.condition)) {
+      ctx.state.set(id, 1);
+      return this.parseCallSpec(spec.then, id + 1, opts, ctx);
     }
+    if (spec.else) {
+      ctx.state.set(id, 0);
+      return this.parseCallSpec(spec.else, ctx.state.childId(spec, id, 1), opts, ctx);
+    }
+    return true;
   }
 
   /**
@@ -1294,33 +1621,56 @@ class BrainParser {
 // Helpers
 
 /**
- * Checks whether a call spec node contains a `repeat` spec anywhere in its tree.
- * Used by parseBagSpec to determine which items can be retried after an initial
- * match -- only items with repeat descendants may consume additional tokens on
- * later bag iterations.
+ * The children of a call spec node, in order: a seq's or bag's items, a
+ * choice's options, an optional's or repeat's item, a conditional's `then`
+ * and then its `else` when present. An argument has none.
  */
-function specContainsRepeat(spec: BrainActionCallSpec): boolean {
+function specChildren(spec: BrainActionCallSpec): readonly BrainActionCallSpec[] {
   switch (spec.type) {
     case "arg":
-      return false;
-    case "repeat":
-      return true;
+      return [];
+    case "seq":
+    case "bag":
+      return spec.items;
+    case "choice":
+      return spec.options;
     case "optional":
-      return specContainsRepeat(spec.item);
+    case "repeat":
+      return [spec.item];
+    case "conditional":
+      return spec.else ? [spec.then, spec.else] : [spec.then];
+    default: {
+      const _exhaustive: never = spec;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * Whether a call spec node can match without any tile: an argument declared
+ * `required: false`, an optional, a conditional, a repeat with a `min` of 0, a
+ * choice with such an option, and a seq or bag of such items.
+ */
+function specMatchesEmpty(spec: BrainActionCallSpec): boolean {
+  switch (spec.type) {
+    case "arg":
+      return spec.required === false;
+    case "optional":
+    case "conditional":
+      return true;
+    case "repeat":
+      return (spec.min ?? 0) === 0;
     case "seq":
     case "bag":
       for (const item of spec.items) {
-        if (specContainsRepeat(item)) return true;
+        if (!specMatchesEmpty(item)) return false;
       }
-      return false;
+      return true;
     case "choice":
       for (const option of spec.options) {
-        if (specContainsRepeat(option)) return true;
+        if (specMatchesEmpty(option)) return true;
       }
       return false;
-    case "conditional":
-      if (specContainsRepeat(spec.then)) return true;
-      return spec.else !== undefined && specContainsRepeat(spec.else);
     default: {
       const _exhaustive: never = spec;
       return _exhaustive;
