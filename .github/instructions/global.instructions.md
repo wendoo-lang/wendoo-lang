@@ -32,6 +32,9 @@ What to write:
   allowed values, and nullability semantics.
 - Brief inline comments where the logic itself is non-obvious and a reader
   would genuinely benefit from a hint about intent or an invariant.
+- A JSDoc block is a short paragraph, about ten lines at most. It states
+  what the symbol is and how to use it; a protocol, an ordering or a
+  lifecycle that needs more belongs in a docs page the comment names.
 
 What not to write:
 
@@ -63,6 +66,42 @@ not ask about and invites tangential questions.
 - Prefer a comment that states what the symbol does and how it fails:
   `Compiles and links a brain and returns the linked program. Throws if it fails
   to compile or link.`
+
+## Comments in Spec Files
+
+Spec files (`*.spec.ts`, `*.spec.tsx`) and test fixtures are read mostly by
+agents that have to learn the expected behavior and its mechanics from them.
+The rules of "Comments in Source Files" apply to them with the differences
+below. The same holds for explanatory strings a spec file keeps for its reader,
+such as the reason attached to an allowlist entry. The ten-line cap on a JSDoc
+block does not apply in spec files.
+
+A spec file may carry what a source file may not:
+
+- The reason an expectation is right: the rule, the spec section, or the
+  mechanism that produces the asserted result.
+- A contrast with a plausible wrong reading of the same case, where a reader
+  could otherwise take the assertion for a mistake.
+- A header comment, on the file or on a `describe` block, that defines the
+  model under test: a reference definition the suite checks, the design of a
+  corpus, the call specs of a fixture. It may be as long as the definition
+  needs.
+
+These stay out of spec files as they stay out of source files:
+
+- History and change narration: what the code did before, what a test asserted
+  before, why a test was rewritten.
+- Plan, phase, run, review or ticket identifiers, and references to anything a
+  fresh clone cannot open.
+- A comment that restates the assertion beside it.
+
+Two rules hold for spec files only:
+
+- A comment is true of the test beside it. It states what that test sets up
+  and asserts, or why; a comment the setup or the assertions contradict is a
+  defect, however helpful it reads.
+- The test title and the assertion message say what is expected; a comment
+  says why. Do not narrate each assertion.
 
 ## ASCII-Only Text in Comments and Documentation
 
