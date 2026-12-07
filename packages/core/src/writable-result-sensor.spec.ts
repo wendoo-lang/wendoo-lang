@@ -7,14 +7,19 @@ import { __test__appendTile } from "@wendoo/core/brain/__test__";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileAccessorDef, BrainTileLiteralDef, BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import {
+  bag,
   CoreOpId,
+  CoreParameterId,
   CoreTypeIds,
+  isDeclaredArgSlot,
   mkCallDef,
   mkNativeStructValue,
   mkNumberValue,
   mkTypeId,
   NativeType,
   type NumberValue,
+  optional,
+  param,
   TRUE_VALUE,
   type TypeId,
 } from "@wendoo/core/runtime";
@@ -200,21 +205,43 @@ describe("createHostSensor `inline` forwarding", () => {
     assert.equal(placement !== undefined && (placement & TilePlacement.Inline) !== 0, false);
   });
 
-  test("inline: true with a non-empty callDef throws", () => {
-    assert.throws(
-      () =>
-        createHostSensor({
-          key: "inl.args",
-          actionId: 41005,
-          fnId: 41105,
-          isAsync: false,
-          fn: { exec: () => mkNumberValue(0) },
-          callDef: mkCallDef({ type: "bag", items: [{ type: "arg", tileId: "x" }] }),
-          outputType: CoreTypeIds.Number,
-          inline: true,
-        }),
-      /takes no arguments/
+  test("inline: true with a non-empty callDef registers with the Inline bit and keeps the call definition's slots", () => {
+    const callDef = mkCallDef(
+      bag(
+        optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+        optional(param("inl.period", { optionalValue: true }))
+      )
     );
+    const def = createHostSensor({
+      key: "inl.args",
+      actionId: 41005,
+      fnId: 41105,
+      isAsync: false,
+      fn: { exec: () => mkNumberValue(0) },
+      callDef,
+      outputType: CoreTypeIds.Number,
+      inline: true,
+    });
+    const module: WendooModule = {
+      id: "inline-args-module",
+      install(api): void {
+        api.registerHostSensor(def);
+      },
+    };
+    const services = getEnvironmentServices(createWendooEnvironment({ modules: [coreModule(), module] }));
+
+    const tile = services.edit.tiles.get(def.tile.tileId) as BrainTileSensorDef | undefined;
+    assert.ok(tile !== undefined, "the inline sensor's tile is registered");
+    const placement = tile.placement;
+    assert.ok(placement !== undefined);
+    assert.equal((placement & TilePlacement.Inline) !== 0, true, "an inline sensor must carry the Inline bit");
+    const slotShape = (slots: BrainTileSensorDef["action"]["callDef"]["argSlots"]) =>
+      slots.toArray().map((slot) => ({
+        slotId: slot.slotId,
+        tileId: isDeclaredArgSlot(slot) ? slot.argSpec.tileId : undefined,
+      }));
+    assert.equal(callDef.argSlots.size() > 0, true);
+    assert.deepEqual(slotShape(tile.action.callDef.argSlots), slotShape(callDef.argSlots));
   });
 });
 

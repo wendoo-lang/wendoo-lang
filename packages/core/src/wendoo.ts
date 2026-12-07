@@ -213,9 +213,10 @@ export type CreateHostSensorOptions = (SyncHostActionOptions | AsyncHostActionOp
   readonly writableResult?: boolean;
   /**
    * When true, the sensor tile parses inline in a value expression, so operators
-   * and accessors can follow its result (for example `[light level] [>] [50]`).
-   * An inline sensor takes no arguments; combining `inline: true` with a non-empty
-   * `callDef` throws. Defaults to false, placing the tile on the WHEN side only.
+   * and accessors can follow its result (for example `[light level] [>] [50]`),
+   * and the call takes the arguments its `callDef` declares, placed after the
+   * tile as at statement level. Defaults to false, placing the tile on the WHEN
+   * side only.
    */
   readonly inline?: boolean;
 };
@@ -229,9 +230,6 @@ export type CreateHostActuatorOptions = (SyncHostActionOptions | AsyncHostAction
 /** Build a {@link HostSensorDefinition} from `options`. */
 export function createHostSensor(options: CreateHostSensorOptions): HostSensorDefinition {
   const isAsync = options.isAsync ?? false;
-  if (options.inline && options.callDef.argSlots.size() > 0) {
-    throw new Error(`Inline sensor '${options.key}' takes no arguments; remove the args or 'inline: true'`);
-  }
   const descriptor: ActionDescriptor = {
     key: options.key,
     kind: "sensor",

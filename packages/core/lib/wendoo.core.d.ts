@@ -466,8 +466,8 @@ declare module "wendoo" {
     language?: TileLanguageConfig;
     /**
      * When true, this sensor reads as an inline value in a mid-rule value slot
-     * and the tile picker offers it in those positions. An inline sensor takes
-     * no arguments.
+     * and the tile picker offers it in those positions. Operators and accessors
+     * can follow its result, and it takes the arguments its `args` declare.
      */
     inline?: boolean;
     /**

@@ -215,8 +215,8 @@ export enum DescriptorDiagCode {
   InlineMustBeBoolean = 2075,
   /** a sensor config's `presenceGated` value is not a boolean literal */
   PresenceGatedMustBeBoolean = 2076,
-  /** a sensor config declares `inline: true` together with a non-empty `args` (inline sensors take no arguments) */
-  InlineSensorTakesNoArgs = 2077,
+  /** Free slot -- available for reuse. */
+  Unused2077 = 2077,
   /** a config's `language.form` is not a string literal */
   LanguageFormMustBeStringLiteral = 2078,
   /** a config's `language.frame` is not one of the frame name literals */

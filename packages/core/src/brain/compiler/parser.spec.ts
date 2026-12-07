@@ -2421,15 +2421,16 @@ describe("Bare values and argument values", () => {
       assert.equal(tail.operator, opAdd);
     });
 
-    test("a statement-level sensor standing as a bare value takes none of its own argument words", () => {
+    test("a statement-level sensor standing as a bare value claims the argument words its spec accepts", () => {
       const result = parse([actuator, sensor, modSoft, paramReach, literal5]);
       assert.deepEqual(codes(result), []);
       const outer = asCall(result.exprs.get(0));
       const inner = asCall(outer.anons.get(0).expr);
-      assert.deepEqual(inner.span, { from: 1, to: 2 });
-      assert.equal(inner.modifiers.size() + inner.parameters.size(), 0, "the nested sensor takes no word");
-      assert.equal(outer.modifiers.get(0).at, 2, "the modifier falls to the enclosing call");
-      assert.equal(outer.parameters.get(0).at, 3, "the parameter falls to the enclosing call");
+      assert.deepEqual(inner.span, { from: 1, to: 5 });
+      assert.equal(inner.modifiers.get(0).at, 2, "the nested sensor takes the modifier");
+      assert.equal(inner.parameters.get(0).at, 3, "the nested sensor takes the parameter");
+      assert.equal(valueOf(inner.parameters.get(0)).kind, "literal");
+      assert.equal(outer.modifiers.size() + outer.parameters.size(), 0, "the enclosing call takes no word");
     });
   });
 

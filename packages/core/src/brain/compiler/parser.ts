@@ -140,12 +140,16 @@ export function isArithmeticOperator(opId: string): boolean {
  * These are threaded through recursive calls to handle context-sensitive parsing.
  */
 type ParseOpts = {
-  /** Predicate determining when to stop consuming tokens (context-dependent boundary) */
+  /**
+   * Whether `nextTok` ends the enclosing context for good: the end of the side,
+   * or the closing parenthesis of an enclosing group. Every expression and every
+   * call nested in that context ends there, whatever its grammar would accept.
+   * Any other tile ends an expression or a call only when its grammar, the
+   * minimum precedence, or the value mode does not let it take the tile.
+   */
   stop: (nextTok: IBrainTileDef | undefined) => boolean;
   /** Minimum precedence for operators to consume (enables Pratt parsing) */
   minOperatorPrecedence: number;
-  /** If true, stop when encountering primary expression starts (modifiers, parameters, etc.) */
-  primaryAdjacencyTerminates: boolean;
   /**
    * Which infix operators extend the value being parsed. An argument value takes
    * the mode of its call (see `ActionCallContext.argValueMode`), the operands
@@ -226,9 +230,9 @@ class BrainParser {
      * Using arrow functions instead of method references for Roblox-TS compatibility
      * (Roblox-TS doesn't support `this` binding with method references in Map constructors).
      *
-     * Non-inline sensors and actuators are NOT in this map. They have structured
-     * call grammars and are handled by parseActionCall(), not as general expressions.
-     * Only inline sensors (TilePlacement.Inline) appear here as expression primaries.
+     * A sensor tile in operand position, inline or statement-level, is parsed as
+     * an action call with its arguments (see `parseNudSensor`). An actuator in
+     * operand position reports `UnexpectedTokenKindInExpression`.
      */
     this.nudHandlers = new Dict<BrainTileKind, NudHandler>([
       ["literal", (tok, startPos, opts) => this.parseNudLiteral(tok, startPos, opts)],
@@ -263,7 +267,6 @@ class BrainParser {
         return !nextTok;
       },
       minOperatorPrecedence: 0,
-      primaryAdjacencyTerminates: false,
       valueMode: "expression",
     });
 
@@ -342,10 +345,15 @@ class BrainParser {
   /**
    * Parse a sensor or actuator call with its arguments according to its call spec grammar.
    *
-   * Unlike expressions, action calls have structured grammars that define:
+   * Action calls have structured grammars that define:
    * - Which parameters/modifiers are required vs optional
    * - The order and multiplicity of arguments
    * - Anonymous vs named parameters vs modifiers
+   *
+   * The call at the head of a side and a sensor call in operand position both
+   * parse here. The call ends at the first tile its spec does not accept, or at
+   * `opts.stop`, and leaves that tile unconsumed. Unplaced required arguments
+   * report `ActionCallParseFailure` over the call's span.
    */
   private parseActionCall(opts: ParseOpts): Expr {
     const startPos = this.i;
@@ -572,8 +580,10 @@ class BrainParser {
    * begins an operand; otherwise the word is lone, with no value and the next
    * tile unconsumed, and reports `ExpectedExpressionInSubExpr` at the word unless
    * its parameter declares `optionalValue`. Both values are parsed in the call's
-   * `argValueMode`. Every recorded argument carries `at`, the index of its first
-   * tile. Returns false if the argument does not match.
+   * `argValueMode` under the call's `opts.stop`, so a sensor call nested in the
+   * value takes its own arguments by its own spec (see `parseActionCall`). Every
+   * recorded argument carries `at`, the index of its first tile. Returns false
+   * if the argument does not match.
    */
   private parseArgSpec(spec: BrainActionCallSpec & { type: "arg" }, opts: ParseOpts, ctx: ActionCallContext): boolean {
     const nextTok = this.peek();
@@ -592,9 +602,8 @@ class BrainParser {
       }
       const anonPos = this.i;
       const anonExpr = this.parseExpression({
-        stop: (tok) => this.isPrimaryStart(tok) || opts.stop(tok),
+        stop: opts.stop,
         minOperatorPrecedence: 0,
-        primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
         valueMode: ctx.argValueMode,
       });
       if (opts.choiceTypeFilter && !this.isAnonTypeCompatible(spec, anonExpr)) {
@@ -631,9 +640,8 @@ class BrainParser {
         this.consume();
         const value = beginsOperand(this.peek())
           ? this.parseExpression({
-              stop: (tok) => this.isPrimaryStart(tok) || opts.stop(tok),
+              stop: opts.stop,
               minOperatorPrecedence: 0,
-              primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
               valueMode: ctx.argValueMode,
             })
           : undefined;
@@ -887,31 +895,35 @@ class BrainParser {
   }
 
   /**
-   * Parse an expression using Pratt parsing (top-down operator precedence).
-   *
-   * Algorithm:
-   * 1. Parse prefix (NUD - null denotation)
-   * 2. While next token is an operator with sufficient precedence:
-   *    a. Consume operator
-   *    b. Recursively parse right side with higher min precedence (for left-associativity)
-   *    c. Build binary operation node
-   *
-   * In the `arithmetic` value mode the loop also ends at an operator tile that
-   * is not an arithmetic operator, leaving it unconsumed.
+   * Parse an expression using Pratt parsing (top-down operator precedence):
+   * the operand at the current tile (see `parseNud`), then the accessors and
+   * infix operators after it (see `parseInfixTail`).
    */
   private parseExpression(opts: ParseOpts): Expr {
     const startPos = this.i;
-    let left = this.parseNud(opts);
+    const left = this.parseNud(opts);
+    return this.parseInfixTail(left, startPos, opts);
+  }
 
+  /**
+   * Extend `left`, an operand already parsed from the tiles starting at
+   * `startPos`, with the accessors and infix operators that follow it, and
+   * return the resulting expression.
+   *
+   * An accessor wraps the expression so far. An infix operator whose
+   * precedence is at least `opts.minOperatorPrecedence` is consumed and its
+   * right operand parsed with a higher minimum precedence (the same precedence
+   * for assignment, which is right-associative). In the `arithmetic` value mode
+   * only an arithmetic operator extends the expression. The tail ends, leaving
+   * the tile unconsumed, at `opts.stop`, at a prefix operator, which begins a
+   * further operand, or at the first tile that is neither an accessor nor an
+   * infix operator that extends it. An invalid assignment target reports a
+   * diagnostic and returns an error node.
+   */
+  private parseInfixTail(left: Expr, startPos: number, opts: ParseOpts): Expr {
     while (true) {
       const nextTok = this.peek();
       if (!nextTok || opts.stop(nextTok)) {
-        break;
-      }
-
-      // Stop if we hit a primary expression start and adjacency should terminate
-      // (prevents "move forward" from consuming "forward" as a variable)
-      if (opts.primaryAdjacencyTerminates && this.isPrimaryStart(nextTok)) {
         break;
       }
 
@@ -938,6 +950,11 @@ class BrainParser {
       const opTok = nextTok as BrainTileOperatorDef;
       const op = opTok.op;
 
+      // A prefix operator begins a further operand; it takes no left operand.
+      if (op.parse.fixity === "prefix") {
+        break;
+      }
+
       if (opts.valueMode === "arithmetic" && !isArithmeticOperator(op.id)) {
         break;
       }
@@ -953,7 +970,6 @@ class BrainParser {
       const right = this.parseExpression({
         stop: opts.stop,
         minOperatorPrecedence: op.id === CoreOpId.Assign ? opPrecedence : opPrecedence + 1,
-        primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
         valueMode: opts.valueMode,
       });
 
@@ -1034,7 +1050,7 @@ class BrainParser {
    *
    * In Pratt terminology:
    * - NUD handles tokens at the start of an expression (prefix operators, literals, variables, etc.)
-   * - LED (left denotation) handles infix operators - we handle this inline in parseExpression
+   * - LED (left denotation) handles infix operators and accessors - `parseInfixTail` handles them
    *
    * We dispatch to registered handlers based on token kind.
    */
@@ -1102,34 +1118,17 @@ class BrainParser {
   }
 
   /**
-   * Handle sensors in prefix (NUD) position.
-   *
-   * **Inline sensors** participate in Pratt expressions like literals -- they produce
-   * a SensorExpr with empty argument lists and no call spec parsing.
-   *
-   * **Non-inline sensors** can also appear in expression positions as operands of
-   * prefix operators (e.g., `[not] [see ...]`). When a non-inline sensor appears
-   * here, we back up the parser position and delegate to `parseActionCall()`, which
-   * consumes the sensor token and parses its arguments according to the call spec.
+   * Handle a sensor tile in operand position: an inline sensor, or a
+   * statement-level sensor under a prefix operator, inside a parenthesized
+   * group, as an operator's right operand, or as a call's bare value. Backs up to
+   * the sensor tile and parses it with `parseActionCall`, so the sensor takes
+   * every argument its call spec accepts and yields a `sensor` node with its
+   * anonymous values, parameters, modifiers, and span. Accessors and operators
+   * after the call apply to its result.
    */
   private parseNudSensor(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
-    const sensorTok = tok as BrainTileSensorDef;
-    if (!isInlineTileDef(tok)) {
-      // Non-inline sensor in expression position (e.g., operand of a prefix operator).
-      // Back up to re-consume the sensor token and parse as a full action call.
-      this.i = startPos;
-      return this.parseActionCall(opts);
-    }
-
-    return {
-      nodeId: this.nextNodeId(),
-      kind: "sensor",
-      tileDef: sensorTok,
-      anons: List.empty<SlotExpr>(),
-      parameters: List.empty<SlotExpr>(),
-      modifiers: List.empty<SlotExpr>(),
-      span: { from: startPos, to: this.i },
-    };
+    this.i = startPos;
+    return this.parseActionCall(opts);
   }
 
   /**
@@ -1144,7 +1143,6 @@ class BrainParser {
       const right = this.parseExpression({
         stop: opts.stop,
         minOperatorPrecedence: op.parse.precedence,
-        primaryAdjacencyTerminates: opts.primaryAdjacencyTerminates,
         valueMode: opts.valueMode,
       });
       return {
@@ -1171,8 +1169,13 @@ class BrainParser {
   }
 
   /**
-   * Handle control flow tokens in prefix position.
-   * Currently only handles opening parenthesis for grouped expressions.
+   * Handle control flow tokens in prefix position. An opening parenthesis
+   * starts a group: an ordinary expression, comparisons and logic included,
+   * that ends at the closing parenthesis, which the group consumes. A call
+   * inside the group takes its full grammar and ends at the latest at that
+   * closing parenthesis. A missing closing parenthesis reports
+   * `ExpectedClosingParen`. Any other control flow tile reports
+   * `UnexpectedControlFlowInExpression`.
    */
   private parseNudControlFlow(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
     const cfTok = tok as BrainTileControlFlowDef;
@@ -1191,7 +1194,6 @@ class BrainParser {
           return opts.stop(nextTok);
         },
         minOperatorPrecedence: 0, // Reset precedence inside parens
-        primaryAdjacencyTerminates: false,
         valueMode: "expression",
       });
 
@@ -1262,29 +1264,6 @@ class BrainParser {
     const actualName = SU.substring(actualTypeId, ltIdx + 1, gtIdx);
 
     return expectedName === actualName;
-  }
-
-  /**
-   * Check if a token can start a "primary" expression (parameter, modifier, or action call).
-   *
-   * This is used with primaryAdjacencyTerminates to prevent ambiguous parsing.
-   * Example: "move forward" should parse as action_call("move") + expression("forward"),
-   * not as action_call("move", anon=variable("forward")).
-   *
-   * When parsing anonymous arguments for an action, we stop if we see another primary,
-   * assuming it's the start of the next statement.
-   */
-  private isPrimaryStart(tok: IBrainTileDef | undefined): boolean {
-    if (!tok) {
-      return false;
-    }
-    return (
-      tok.kind === "modifier" ||
-      tok.kind === "parameter" ||
-      (tok.kind === "sensor" && !isInlineTileDef(tok)) ||
-      tok.kind === "actuator" ||
-      (tok.kind === "controlFlow" && (tok as BrainTileControlFlowDef).cfId === CoreControlFlowId.OpenParen)
-    );
   }
 
   /** Look at current token without consuming it */

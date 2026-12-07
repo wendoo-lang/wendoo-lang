@@ -21,7 +21,7 @@ Tiles -> Parser (Pratt + grammar) -> AST (Expr) -> Type Inference -> Bytecode Co
 - Tile IDs follow the pattern `tile.<area>-><id>`, built via `mkTileId(area, id)`
 - Call spec grammar helpers: `mod()`, `param()`, `bag()`, `choice()`, `seq()`, `optional()`, `repeated()`, `conditional()` from `interfaces/call-spec.ts`
 - `mkCallDef(callSpec)` flattens specs into `BrainActionArgSlot[]` keyed by `slotId`
-- **Inline sensors** must use an empty call spec -- arguments would create grammar ambiguities with the Pratt parser
+- **Inline sensors** take the full call-spec grammar; inside a value expression the innermost open call claims an argument word or a bare value (`docs/specs/inline-action-arguments.md`)
 - All operators are implemented as HOST_CALLs
 - Runtime values are tagged unions with `.t: NativeType`; use singletons (`NIL_VALUE`, `TRUE_VALUE`, etc.) and builders (`mkNumberValue`, etc.)
 - Runtime registration happens before tile registration: `registerCoreRuntimeComponents()` runs first; tile defs then look up `fnEntry` from the function registry
@@ -36,7 +36,7 @@ Follow the existing pattern (3 files + 2 wiring changes):
 3. **Register tile def** in `tiles/sensors.ts` (or `tiles/actuators.ts`): Create `BrainTileSensorDef` / `BrainTileActuatorDef`, pass `fnEntry` from function registry
 4. **Add ID** to `CoreSensorId` / `CoreActuatorId` enum in `interfaces/tiles.ts`
 
-For **inline sensors** (no arguments, participate in Pratt expressions): set `placement: TilePlacement.EitherSide | TilePlacement.Inline` and use an empty call spec.
+For **inline sensors** (participate in Pratt expressions): set `placement: TilePlacement.EitherSide | TilePlacement.Inline`; the call spec may declare arguments.
 
 ## Adding New Operators
 

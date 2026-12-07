@@ -151,7 +151,6 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
   let tags: string[] | undefined;
   let language: ITileLanguageMetadata | undefined;
   let inline = false;
-  let inlineNode: ts.Expression | undefined;
   let presenceGated = false;
   let outputs: ExtractedOutput[] | undefined;
 
@@ -296,7 +295,6 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
         break;
 
       case "inline":
-        inlineNode = value;
         if (value.kind === ts.SyntaxKind.TrueKeyword) {
           inline = true;
         } else if (value.kind === ts.SyntaxKind.FalseKeyword) {
@@ -327,13 +325,6 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
   }
   if (onExecuteNode === undefined) {
     addDiag(DescriptorDiagCode.OnExecuteRequired, arg, "`onExecute` method is required.");
-  }
-  if (kind === "sensor" && inline && args.length > 0) {
-    addDiag(
-      DescriptorDiagCode.InlineSensorTakesNoArgs,
-      inlineNode ?? arg,
-      "An inline sensor takes no arguments; remove `args` or `inline: true`."
-    );
   }
 
   let returnType: string | undefined;

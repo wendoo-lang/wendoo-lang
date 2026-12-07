@@ -5,19 +5,32 @@ import {
   type BrainServices,
   CoreCapabilityBits,
   type IBrainTileDef,
+  isActionTileDef,
   mkOperatorTileId,
+  mkVariableTileId,
   RuleSide,
   TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { parseTilesForSuggestions, suggestTiles } from "@wendoo/core/brain/language-service";
-import { BrainDef } from "@wendoo/core/brain/model";
-import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
-import { CoreOpId, CoreTypeIds, mkActuatorTileId, mkSensorTileId } from "@wendoo/core/runtime";
+import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
+import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import {
+  CoreOpId,
+  CoreParameterId,
+  CoreTypeIds,
+  extractNumberValue,
+  mkActuatorTileId,
+  mkParameterTileId,
+  mkSensorTileId,
+} from "@wendoo/core/runtime";
 import { UserTileProject } from "../compiler/compile.js";
 import { CompileDiagCode, DescriptorDiagCode } from "../compiler/diag-codes.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
+import { declaredArgSlot } from "../testsupport/declared-arg-slot.js";
 import { buildCompiledActionBundle } from "./action-bundle.js";
+import { registerUserTile } from "./registration-bridge.js";
+import { buildUserTileMetadata } from "./user-tile-metadata.js";
 
 function resolveCoreTypeId(typeName: string): string | undefined {
   switch (typeName) {
@@ -113,12 +126,13 @@ describe("SensorConfig `inline`", () => {
     );
   });
 
-  test("inline: true together with a non-empty args emits InlineSensorTakesNoArgs", () => {
+  test("inline: true together with a non-empty args compiles to an inline tile whose call definition holds the argument", () => {
     const source = `
 import { Sensor, param, type Context } from "wendoo";
 
 export default Sensor({
-  name: "bad-inline",
+  id: "snamount",
+  name: "amount-inline",
   inline: true,
   args: [param("amount", { type: "number", anonymous: true })],
   onExecute(ctx: Context, args: { amount: number }): number {
@@ -126,15 +140,33 @@ export default Sensor({
   },
 });
 `;
-    const { result } = compileOne("bad-inline.ts", source);
-    assert.equal(result.tsErrors.size, 0, "the source itself type-checks; the block is a descriptor rule");
-    const entry = result.results.get("bad-inline.ts");
+    const { services, result } = compileOne("amount-inline.ts", source);
+    assert.equal(result.tsErrors.size, 0, `TS errors: ${JSON.stringify([...result.tsErrors])}`);
+    const entry = result.results.get("amount-inline.ts");
     assert.ok(entry, "expected a compile entry");
-    assert.ok(
-      entry.diagnostics.some((d) => d.code === DescriptorDiagCode.InlineSensorTakesNoArgs),
-      "expected InlineSensorTakesNoArgs"
+    assert.deepEqual(
+      entry.diagnostics.map((d) => d.code),
+      [],
+      "an inline sensor with arguments raises no descriptor diagnostic"
     );
-    assert.equal(entry.program, undefined, "a diagnostic blocks program assembly");
+    assert.ok(entry.program, "expected a compiled program");
+    assert.equal(entry.program.inline, true, "program.inline must reflect the config");
+
+    const bundle = buildCompiledActionBundle(result, { resolveTypeId: resolveCoreTypeId, services });
+    assert.ok(bundle);
+    const sensorTile = bundle.tiles.find(
+      (tile) => tile.tileId === mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snamount`)
+    );
+    assert.ok(sensorTile && isActionTileDef(sensorTile), "expected the sensor tile in the bundle");
+    assert.ok(
+      sensorTile.placement !== undefined && (sensorTile.placement & TilePlacement.Inline) !== 0,
+      "an inline sensor tile must carry the Inline placement bit"
+    );
+    const callDef = sensorTile.action.callDef;
+    assert.equal(callDef.argSlots.size(), 1);
+    const slot = declaredArgSlot(callDef, 0);
+    assert.equal(slot.argSpec.tileId, mkParameterTileId(CoreParameterId.AnonymousNumber));
+    assert.equal(slot.argSpec.anonymous, true);
   });
 
   test("a non-boolean-literal inline value emits InlineMustBeBoolean", () => {
@@ -276,7 +308,7 @@ describe("inline sensor picker offering", () => {
     }
 
     // Build `[1] [+] _`: the RHS is a mid-rule value slot. Non-inline sensors are
-    // excluded there; inline sensors participate like a literal.
+    // excluded there; an inline sensor is offered as an operand.
     const oneLit = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
     const addOp = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
     const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([oneLit, addOp]));
@@ -315,6 +347,165 @@ describe("inline sensor picker offering", () => {
 
     const brain = environment.createBrain(environment.deserializeBrainJson(brainDef.toJson()));
     assert.equal(brain.status, "active", "a brain reading the inline sensor in a value slot must build");
+  });
+});
+
+const INLINE_SCALED_SENSOR = `
+import { Sensor, param, type Context } from "wendoo";
+
+export default Sensor({
+  id: "snscaled",
+  name: "scaled",
+  inline: true,
+  args: [param("amount", { type: "number", anonymous: true })],
+  onExecute(ctx: Context, args: { amount: number }): number {
+    return args.amount * 10;
+  },
+});
+`;
+
+describe("inline sensor with arguments in a running brain", () => {
+  test("the call's bare value reaches args and its result feeds the comparison and the sum around it", () => {
+    const { services, result } = compileOne("scaled.ts", INLINE_SCALED_SENSOR);
+    assert.equal(result.tsErrors.size, 0, `TS errors: ${JSON.stringify([...result.tsErrors])}`);
+    const entry = result.results.get("scaled.ts");
+    assert.ok(entry?.program, `expected a compiled program: ${JSON.stringify(entry?.diagnostics)}`);
+    registerUserTile(entry.program, services);
+    const metadata = buildUserTileMetadata(entry.program, (name) => services.runtime.types.resolveByName(name));
+    assert.ok(metadata);
+    const scaled = metadata.actionTile;
+
+    const num = (value: number) => new BrainTileLiteralDef(CoreTypeIds.Number, value, {}, services);
+    const op = (id: string) => {
+      const tile = services.edit.tiles.get(mkOperatorTileId(id));
+      assert.ok(tile, `expected operator tile ${id}`);
+      return tile;
+    };
+    const numVar = (name: string) =>
+      new BrainTileVariableDef(
+        mkVariableTileId(`inline-args-${name}`),
+        name,
+        CoreTypeIds.Number,
+        `inline-args-${name}`
+      );
+    const passed = numVar("passed");
+    const failed = numVar("failed");
+
+    const brainDef = new BrainDef(services);
+    const pageResult = brainDef.appendNewPage();
+    assert.ok(pageResult.success);
+    const page = pageResult.value!.page;
+    // WHEN scaled 3 > 25 DO passed = 1 + scaled 3
+    const first = page.children().get(0) as BrainRuleDef;
+    for (const tile of [scaled, num(3), op(CoreOpId.GreaterThan), num(25)]) {
+      __test__appendTile(first.when(), tile as never);
+    }
+    for (const tile of [passed, op(CoreOpId.Assign), num(1), op(CoreOpId.Add), scaled, num(3)]) {
+      __test__appendTile(first.do(), tile as never);
+    }
+    // WHEN scaled 2 > 25 DO failed = 1
+    const second = page.appendNewRule();
+    for (const tile of [scaled, num(2), op(CoreOpId.GreaterThan), num(25)]) {
+      __test__appendTile(second.when(), tile as never);
+    }
+    for (const tile of [failed, op(CoreOpId.Assign), num(1)]) {
+      __test__appendTile(second.do(), tile as never);
+    }
+
+    const brain = brainDef.compile();
+    brain.initialize();
+    brain.startup();
+    brain.think(16);
+    const read = (name: string) => {
+      const value = brain.getVariable(name);
+      return value === undefined ? undefined : extractNumberValue(value);
+    };
+    assert.equal(read("passed"), 31, "scaled 3 is 30, which passes the comparison and adds to 1");
+    assert.equal(read("failed"), 0, "scaled 2 is 20, which fails the comparison, so the variable keeps its initial 0");
+  });
+
+  test("an optional modifier and an optional named parameter reach args as an operand and nested in the call's own parameter value", () => {
+    const source = `
+import { Sensor, modifier, optional, param, type Context } from "wendoo";
+
+export default Sensor({
+  id: "snshift",
+  name: "shift",
+  inline: true,
+  args: [
+    optional(modifier("double", { label: "double" })),
+    optional(param("offset", { type: "number" })),
+  ],
+  onExecute(ctx: Context, args: { double: boolean; offset: number | undefined }): number {
+    const base = args.double ? 20 : 10;
+    return base + (args.offset ?? 0);
+  },
+});
+`;
+    const { services, result } = compileOne("shift.ts", source);
+    assert.equal(result.tsErrors.size, 0, `TS errors: ${JSON.stringify([...result.tsErrors])}`);
+    const entry = result.results.get("shift.ts");
+    assert.ok(entry?.program, `expected a compiled program: ${JSON.stringify(entry?.diagnostics)}`);
+    registerUserTile(entry.program, services);
+    const metadata = buildUserTileMetadata(entry.program, (name) => services.runtime.types.resolveByName(name));
+    assert.ok(metadata);
+    const shift = metadata.actionTile;
+    const double = metadata.modifierTiles[0];
+    const offset = metadata.parameterTiles[0];
+    assert.ok(double && offset, "expected the modifier tile and the parameter tile");
+
+    const num = (value: number) => new BrainTileLiteralDef(CoreTypeIds.Number, value, {}, services);
+    const op = (id: string) => {
+      const tile = services.edit.tiles.get(mkOperatorTileId(id));
+      assert.ok(tile, `expected operator tile ${id}`);
+      return tile;
+    };
+    const numVar = (name: string) =>
+      new BrainTileVariableDef(
+        mkVariableTileId(`inline-shift-${name}`),
+        name,
+        CoreTypeIds.Number,
+        `inline-shift-${name}`
+      );
+    const nested = numVar("nested");
+    const product = numVar("product");
+
+    const brainDef = new BrainDef(services);
+    const pageResult = brainDef.appendNewPage();
+    assert.ok(pageResult.success);
+    const page = pageResult.value!.page;
+    // DO nested = 1 + shift double offset shift offset 3
+    const first = page.children().get(0) as BrainRuleDef;
+    for (const tile of [
+      nested,
+      op(CoreOpId.Assign),
+      num(1),
+      op(CoreOpId.Add),
+      shift,
+      double,
+      offset,
+      shift,
+      offset,
+      num(3),
+    ]) {
+      __test__appendTile(first.do(), tile as never);
+    }
+    // DO product = shift double * 2
+    const second = page.appendNewRule();
+    for (const tile of [product, op(CoreOpId.Assign), shift, double, op(CoreOpId.Multiply), num(2)]) {
+      __test__appendTile(second.do(), tile as never);
+    }
+
+    const brain = brainDef.compile();
+    brain.initialize();
+    brain.startup();
+    brain.think(16);
+    const read = (name: string) => {
+      const value = brain.getVariable(name);
+      return value === undefined ? undefined : extractNumberValue(value);
+    };
+    assert.equal(read("nested"), 34, "the inner shift offset 3 is 13, the outer shift double offset 13 is 33, plus 1");
+    assert.equal(read("product"), 40, "shift double is 20, and * after the modifier takes the call's result");
   });
 });
 

@@ -2074,7 +2074,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "A parameter or modifier is offered in place of the value inside a parenthesis group, balanced or unclosed; the parser takes no argument word inside parentheses.",
+    why: "A parameter or modifier is offered in place of the value inside a parenthesis group, balanced or unclosed; an argument word no call inside the group claims ends the group, which is reported unclosed (ExpectedClosingParen), and the word binds to the enclosing call outside it.",
     entries: [
       // do: [drive] [(] [7] [)], replace index 2
       //   offered tile is rejected by the compiler when inserted
@@ -2091,34 +2091,14 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "A statement-level sensor with a bare value slot is offered in place of a prefix operator at the head of a side whose sensor call holds an argument word; in any completion that call stands inside the offered sensor's bare value, where the parser gives a statement-level sensor no argument word, so the word falls to the offered sensor, which does not declare it, and the side does not parse.",
+    why: "In place of the last argument of a sensor standing as an operand, an operand of another call's argument value included, or of a parameter word whose value can stand as a right operand, no infix operator and no accessor is offered; the parser lets either take the sensor's result there.",
     entries: [
-      // when: [NOT] [sees] [near], replace index 0
-      //   offered tile is rejected by the compiler when inserted
-      ["call-under-prefix-operator/0-0/when/replace@0|over-offer|sensor", ["timer", "sweep", "gauge"]],
-      // when: [negative] [gauge] [soft] [x], replace index 0
-      //   offered tile is rejected by the compiler when inserted
+      // when: [sweep] [ping] [soft], replace index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
       [
-        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@0|over-offer|sensor",
-        ["timer", "sweep", "gauge"],
+        "statement-sensor-bare-value-before-modifier/0-0/when/replace@2|under-offer|operator",
+        ["plus", "minus", "multiplied by", "divided by", "modulo"],
       ],
-      // when: [negative] [gauge] [pace] [x], replace index 0
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@0|over-offer|sensor",
-        ["timer", "sweep", "gauge"],
-      ],
-      // when: [NOT] [sweep] [7] [soft], replace index 0
-      //   offered tile is rejected by the compiler when inserted
-      ["argument-value-under-prefix-bare-value-modifier/0-0/when/replace@0|over-offer|sensor", ["timer"]],
-      // when: [NOT] [sweep] [pace] [7] [soft], replace index 0
-      //   offered tile is rejected by the compiler when inserted
-      ["argument-value-under-prefix-parameter-value-modifier/0-0/when/replace@0|over-offer|sensor", ["timer"]],
-    ],
-  },
-  {
-    why: "In place of the last argument of a sensor standing as an operand, or of a parameter word whose value can stand as a right operand, no infix operator and no accessor is offered; the parser lets either take the sensor's result there.",
-    entries: [
       // when: [NOT] [sees] [near], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
       ["call-under-prefix-operator/0-0/when/replace@2|under-offer|operator", ["AND", "OR", "equal to", "not equal to"]],
@@ -2645,7 +2625,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "In place of the first operand of an argument value that an operator extends, a statement-level sensor is offered, and inside the value of a sensor standing as a bare value the opening parenthesis too; the parser starts no parameter value and no such nested value at either.",
+    why: "In place of the first operand of a parameter value that an operator extends, a statement-level sensor is offered; the parser starts no parameter value at a statement-level sensor tile.",
     entries: [
       // when: [ping] [reach] [7] [plus] [7], replace index 2
       //   offered tile is rejected by the compiler when inserted
@@ -2653,19 +2633,10 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         "argument-value-root-parameter-value-arithmetic/0-0/when/replace@2|over-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
       ],
-      // when: [timer] [timer] [7] [plus] [7], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      ["statement-sensor-bare-value-own-value/0-0/when/replace@2|over-offer|controlFlow", ["("]],
-      // when: [timer] [timer] [7] [plus] [7], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "statement-sensor-bare-value-own-value/0-0/when/replace@2|over-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
-      ],
     ],
   },
   {
-    why: "An opening parenthesis is offered in place of a parameter word that has its value and a further argument word behind it; the group then encloses the value and the argument word, and the parser takes no argument word inside a group.",
+    why: "An opening parenthesis is offered in place of a parameter word that has its value and a further argument word behind it; the group then encloses the value and the argument word; an argument word no call inside the group claims ends the group, which is reported unclosed (ExpectedClosingParen), and the word binds to the enclosing call outside it.",
     entries: [
       // when: [NOT] [sweep] [pace] [7] [soft], replace index 2
       //   offered tile is rejected by the compiler when inserted
@@ -2720,11 +2691,26 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "A prefix operator is offered after a parameter value that is a closed parenthesized group, in a call with an open bare value slot; the parser reads the operator as joining that group and the next operand, and the operator takes only one operand.",
+    why: "A prefix operator is not offered after a complete argument value in a call whose spec has an anonymous slot not yet filled; a prefix operator begins a further operand, so the parser accepts it there as the start of that slot's bare value.",
     entries: [
-      // do: [tow] [reach] [(] [7] [)], append
-      //   offered tile is rejected by the compiler when inserted
-      ["grouped-argument-value-closed-parameter/0-0/do/append|over-offer|operator", ["negative"]],
+      // do: [steer] [7], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["two-anon-first-literal/0-0/do/append|under-offer|operator", ["negative"]],
+      // do: [steer] [vec reading] [x], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["two-anon-first-accessor/0-0/do/append|under-offer|operator", ["negative"]],
+      // do: [steer] [7] [7], replace index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["two-anon-complete/0-0/do/replace@2|under-offer|operator", ["negative"]],
+      // do: [tow] [pace] [reach] [7], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["lone-word-bare-slot-optional-value-before-parameter/0-0/do/append|under-offer|operator", ["negative"]],
+      // do: [tow] [reach] [7], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["argument-value-actuator-parameter-value/0-0/do/append|under-offer|operator", ["negative"]],
+      // do: [tow] [pace] [negative] [7], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-actuator-lone-word-prefix-operator/0-0/do/append|under-offer|operator", ["negative"]],
     ],
   },
 ];
