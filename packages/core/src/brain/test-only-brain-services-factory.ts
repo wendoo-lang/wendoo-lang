@@ -7,6 +7,14 @@ import type { IBrainTileDef, IBrainTileSet } from "./interfaces";
 import type { BrainServices } from "./services";
 import { createAppServices, createBrainServices } from "./services-factory";
 
+/** TEST-ONLY. The append spine and its helpers from the language service, reachable from specs. */
+export {
+  buildAppendSpine as __test__buildAppendSpine,
+  enclosingLevel as __test__enclosingLevel,
+  infixBinding as __test__infixBinding,
+  segmentCalls as __test__segmentCalls,
+} from "./language-service/append-spine";
+
 /**
  * TEST-ONLY. Creates a fresh BrainServices with all core components registered.
  *

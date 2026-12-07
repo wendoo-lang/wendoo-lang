@@ -28,7 +28,7 @@ import {
   parseBrainTiles,
   whenResultConsumerEligible,
 } from "../compiler/parser";
-import type { ActuatorExpr, Expr, ParameterExpr, SensorExpr, SlotExpr, Span } from "../compiler/types";
+import type { ActuatorExpr, BinaryOpExpr, Expr, ParameterExpr, SensorExpr, SlotExpr, Span } from "../compiler/types";
 import {
   CoreControlFlowId,
   type IBrainRuleDef,
@@ -54,6 +54,15 @@ import type { BrainTilePageDef } from "../tiles/pagetiles";
 import type { BrainTileParameterDef } from "../tiles/parameters";
 import type { BrainTileSensorDef } from "../tiles/sensors";
 import type { BrainTileVariableDef } from "../tiles/variables";
+import {
+  type AppendSpine,
+  buildAppendSpine,
+  enclosingLevel,
+  infixBinding,
+  type OpenCall,
+  type SpineLevelKind,
+  segmentCalls,
+} from "./append-spine";
 
 // ---- Public Types ----
 
@@ -109,17 +118,9 @@ export interface InsertionContext {
    */
   expectedType?: TypeId;
   /**
-   * The parsed expression tree at the insertion point. Behavior is derived
-   * from the expr kind:
-   * - `empty` or omitted -> suggest all placement-compatible tiles
-   * - `actuator` with unfilled slots or parameters needing values -> suggest call spec tiles
-   * - `actuator` with trailing complete value -> infix operators + remaining call spec tiles
-   * - `actuator` fully complete -> suggest nothing
-   * - `sensor` with unfilled slots or parameters needing values -> suggest call spec tiles
-   * - `sensor` with trailing complete value, or fully complete and inline -> infix
-   *   operators + remaining call spec tiles
-   * - value expr (literal, variable, binaryOp, unaryOp, assignment) -> suggest infix operators
-   * - `errorExpr` -> suggest all tiles (recovery)
+   * The side's first parsed expression (see `parseTilesForSuggestions`);
+   * omitted or `empty` for an empty side. Without `replaceTileIndex`, tiles
+   * are suggested for the position after the tiles it covers.
    */
   expr?: Expr;
   /**
@@ -129,6 +130,13 @@ export interface InsertionContext {
    * suggestions are constrained to what is valid there.
    */
   replaceTileIndex?: number;
+  /**
+   * True when the side's parse holds a further top-level expression after
+   * `expr` (see `parseSideForSuggestions`), which the parser rejects whatever
+   * tile is appended; without `replaceTileIndex` nothing is then suggested.
+   * Undefined or false: `expr` is the side's only expression.
+   */
+  holdsSecondExpr?: boolean;
   /**
    * The OR'd capabilities of all tiles in the current rule hierarchy that
    * precede the insertion point. A tile with non-empty `requirements()` is
@@ -145,10 +153,10 @@ export interface InsertionContext {
    */
   availableOutputKeys?: UniqueSet<string>;
   /**
-   * Number of unmatched open parentheses preceding the insertion point.
-   * When > 0, the close paren tile is suggested after complete expressions
-   * and non-inline sensors and actuators are excluded (only inline sensors
-   * and value-producing tiles are valid inside grouped expressions).
+   * Number of unmatched open parentheses preceding the insertion point (see
+   * `countUnclosedParens`). When > 0, non-inline sensors and actuators are
+   * not suggested at an expression start, and the close paren may be
+   * suggested after a complete expression.
    */
   unclosedParenDepth?: number;
   /**
@@ -540,13 +548,18 @@ function findNamedSpec(spec: BrainActionCallSpec, name: string): BrainActionCall
  * be satisfied), and a `conditional` applies only to its active branch.
  *
  * @param rootSpec The root call spec, used for conditional condition lookup.
+ * @param bagConditionalsOptional When true, a `conditional` standing directly
+ *   as an item of a `bag` is never required, as the parser reads it.
  */
 function hasUnfilledRequiredArg(
   spec: BrainActionCallSpec,
   argSlots: ReadonlyList<BrainActionArgSlot>,
   filledSlotIds: ReadonlyList<number>,
-  rootSpec: BrainActionCallSpec
+  rootSpec: BrainActionCallSpec,
+  bagConditionalsOptional = false
 ): boolean {
+  const unfilled = (inner: BrainActionCallSpec) =>
+    hasUnfilledRequiredArg(inner, argSlots, filledSlotIds, rootSpec, bagConditionalsOptional);
   switch (spec.type) {
     case "arg": {
       if (spec.required === false) return false;
@@ -556,7 +569,8 @@ function hasUnfilledRequiredArg(
     case "seq":
     case "bag":
       for (const item of spec.items) {
-        if (hasUnfilledRequiredArg(item, argSlots, filledSlotIds, rootSpec)) return true;
+        if (spec.type === "bag" && bagConditionalsOptional && item.type === "conditional") continue;
+        if (unfilled(item)) return true;
       }
       return false;
     case "optional":
@@ -565,17 +579,15 @@ function hasUnfilledRequiredArg(
       return (spec.min ?? 0) > 0 && !specHasAnyFill(spec.item, argSlots, filledSlotIds);
     case "choice": {
       for (const option of spec.options) {
-        if (specHasAnyFill(option, argSlots, filledSlotIds)) {
-          return hasUnfilledRequiredArg(option, argSlots, filledSlotIds, rootSpec);
-        }
+        if (specHasAnyFill(option, argSlots, filledSlotIds)) return unfilled(option);
       }
       return true;
     }
     case "conditional": {
       const condSpec = findNamedSpec(rootSpec, spec.condition);
       const conditionMet = condSpec !== undefined && specHasAnyFill(condSpec, argSlots, filledSlotIds);
-      if (conditionMet) return hasUnfilledRequiredArg(spec.then, argSlots, filledSlotIds, rootSpec);
-      return spec.else !== undefined && hasUnfilledRequiredArg(spec.else, argSlots, filledSlotIds, rootSpec);
+      if (conditionMet) return unfilled(spec.then);
+      return spec.else !== undefined && unfilled(spec.else);
     }
     default: {
       const _exhaustive: never = spec;
@@ -777,39 +789,51 @@ function hasParametersNeedingValues(
 }
 
 /**
- * Whether `expr`, or a call standing as an operand, an assignment value or an
- * accessed object inside it, holds a lone word no value can reach once a tile
- * is placed: a lone word of a parameter that does not declare `optionalValue`,
- * which is not the side's last tile and which the placed tile neither replaces
- * nor directly follows.
+ * Whether `expr` holds, among its operands, assignment values, accessed objects
+ * and argument values to any depth, a call that stays incomplete whatever tile
+ * is placed: a call with a lone word of a parameter that does not declare
+ * `optionalValue`, when the word is not the side's last tile and the placed
+ * tile neither replaces nor directly follows it; or, when the tile is
+ * appended, a call ending before `sideEnd` with a required argument unplaced
+ * as the parser reads it (see `hasUnfilledRequiredArg`).
  *
  * @param sideEnd Index after the side's last tile; undefined when a tile
  *   outside `expr` ends the side.
  * @param replacedIndex Index of the tile the placed tile replaces; undefined
  *   when the tile is appended.
  */
-function holdsStrandedLoneWord(expr: Expr, sideEnd: number | undefined, replacedIndex: number | undefined): boolean {
+function holdsStrandedIncompleteCall(
+  expr: Expr,
+  sideEnd: number | undefined,
+  replacedIndex: number | undefined
+): boolean {
+  const holds = (inner: Expr) => holdsStrandedIncompleteCall(inner, sideEnd, replacedIndex);
   switch (expr.kind) {
     case "binaryOp":
-      return (
-        holdsStrandedLoneWord(expr.left, sideEnd, replacedIndex) ||
-        holdsStrandedLoneWord(expr.right, sideEnd, replacedIndex)
-      );
+      return holds(expr.left) || holds(expr.right);
     case "unaryOp":
-      return holdsStrandedLoneWord(expr.operand, sideEnd, replacedIndex);
+      return holds(expr.operand);
     case "assignment":
-      return holdsStrandedLoneWord(expr.value, sideEnd, replacedIndex);
+      return holds(expr.value);
     case "fieldAccess":
-      return holdsStrandedLoneWord(expr.object, sideEnd, replacedIndex);
+      return holds(expr.object);
     case "sensor":
-    case "actuator":
+    case "actuator": {
       for (let i = 0; i < expr.parameters.size(); i++) {
         const slot = expr.parameters.get(i);
         const word = slot.expr;
+        if (word.kind === "parameter" && word.value !== undefined && holds(word.value)) return true;
         if (!isLoneWord(word) || declaresOptionalValue(expr, slot.slotId)) continue;
         if (word.span.to !== sideEnd && word.span.to !== replacedIndex && slot.at !== replacedIndex) return true;
       }
-      return false;
+      for (let i = 0; i < expr.anons.size(); i++) {
+        if (holds(expr.anons.get(i).expr)) return true;
+      }
+      if (replacedIndex !== undefined || expr.span.to === sideEnd) return false;
+      const callDef = expr.tileDef.action.callDef;
+      const filled = collectFilledSlotIds(expr);
+      return hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filled, callDef.callSpec, true);
+    }
     default:
       return false;
   }
@@ -885,193 +909,116 @@ function hasUnclosedParenGroupInArgs(actionExpr: ActuatorExpr | SensorExpr, excl
 }
 
 /**
- * Whether `actionExpr`'s call takes an argument tile at the position: an
- * argument slot is available, a parameter word awaits its value there, a
- * placed parameter or anonymous value is unfinished, or one of its arguments
- * holds a parenthesized group that is still open.
- *
- * @param awaitedWord The word awaiting its value at the position (see `wordAwaitingValueAt`).
- * @param unclosedParenDepth Unmatched open parens preceding the insertion point.
+ * Whether a value of `valueType` standing where `acceptedTypes` are accepted
+ * waits for an accessor: it is a struct, at least one type is accepted, and
+ * every accepted type is a type constraint (see `hasTypeConstraint`) the
+ * struct neither is nor converts to.
  */
-function actionCallTakesArgs(
-  actionExpr: ActuatorExpr | SensorExpr,
-  awaitedWord: ParameterSlotExpr | undefined,
-  unclosedParenDepth: number | undefined
+function awaitsAccessor(
+  valueType: TypeId | undefined,
+  acceptedTypes: ReadonlyList<TypeId> | undefined,
+  types: ITypeRegistry,
+  conversions: IConversionRegistry
 ): boolean {
-  const callDef = actionExpr.tileDef.action.callDef;
-  const availableArgSlots = List.empty<BrainActionDeclaredArgSlot>();
-  collectAvailableArgSlots(
-    callDef.callSpec,
-    callDef.argSlots,
-    collectFilledSlotIds(actionExpr),
-    availableArgSlots,
-    1,
-    callDef.callSpec
-  );
-  return (
-    availableArgSlots.size() > 0 ||
-    awaitedWord !== undefined ||
-    hasParametersNeedingValues(actionExpr, awaitedWord) ||
-    hasIncompleteAnonValues(actionExpr) ||
-    ((unclosedParenDepth ?? 0) > 0 && hasUnclosedParenGroupInArgs(actionExpr))
-  );
+  if (valueType === undefined || acceptedTypes === undefined || acceptedTypes.size() === 0) return false;
+  if (types.get(valueType)?.coreType !== NativeType.Struct) return false;
+  for (let i = 0; i < acceptedTypes.size(); i++) {
+    const accepted = acceptedTypes.get(i);
+    if (!hasTypeConstraint(accepted) || accepted === valueType) return false;
+    const path = conversions.findBestPath(valueType, accepted, MAX_COERCION_PATH_LENGTH);
+    if (path !== undefined && path.size() > 0) return false;
+  }
+  return true;
 }
 
 /**
- * Checks whether any slot in the action expr contains a complete value whose
- * output type is a struct that does not match the slot's expected type.
- *
- * When this is true the user likely needs to refine the value via accessor
- * tiles (e.g., `[me] [position]` produces Vector2 but the slot expects
- * Number -- the user wants `[me] [position] [x]`). Named modifier/parameter
- * tiles should be suppressed so only accessor and value tiles are visible.
+ * Whether a complete value placed in an argument of `actionExpr` waits for
+ * an accessor where it stands (see `awaitsAccessor`, with the types
+ * `argumentSlotTypes` gives), such as `[me] [position]` in a Number slot,
+ * which awaits `[x]`. The argument filling `excludeSlotId` is skipped.
  */
 function hasStructValuePendingAccessor(
   actionExpr: ActuatorExpr | SensorExpr,
   catalogs: ReadonlyList<ITileCatalog>,
   types: ITypeRegistry,
+  conversions: IConversionRegistry,
   excludeSlotId?: number
 ): boolean {
-  // Check parameter slots
+  const pending = (slot: SlotExpr, value: Expr | undefined) =>
+    slot.slotId !== excludeSlotId &&
+    value !== undefined &&
+    isCompleteValueExpr(value) &&
+    awaitsAccessor(getExprOutputType(value), argumentSlotTypes(actionExpr, value, catalogs), types, conversions);
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
-    if (actionExpr.parameters.get(i).slotId === excludeSlotId) continue;
-    const slotExpr = actionExpr.parameters.get(i).expr;
-    if (slotExpr.kind !== "parameter") continue;
-    if (slotExpr.value === undefined || !isCompleteValueExpr(slotExpr.value)) continue;
-
-    const outputType = getExprOutputType(slotExpr.value);
-    if (outputType === undefined || outputType === slotExpr.tileDef.dataType) continue;
-
-    const typeDef = types.get(outputType);
-    if (typeDef && typeDef.coreType === NativeType.Struct) return true;
+    const slot = actionExpr.parameters.get(i);
+    if (slot.expr.kind === "parameter" && pending(slot, slot.expr.value)) return true;
   }
-
-  // Check anonymous slots
-  const callDef = actionExpr.tileDef.action.callDef;
   for (let i = 0; i < actionExpr.anons.size(); i++) {
-    if (actionExpr.anons.get(i).slotId === excludeSlotId) continue;
-    const anonExpr = actionExpr.anons.get(i).expr;
-    if (!isCompleteValueExpr(anonExpr)) continue;
-
-    const outputType = getExprOutputType(anonExpr);
-    if (outputType === undefined) continue;
-
-    const typeDef = types.get(outputType);
-    if (!typeDef || typeDef.coreType !== NativeType.Struct) continue;
-
-    // Find the expected type for this slot
-    const slotId = actionExpr.anons.get(i).slotId;
-    for (let j = 0; j < callDef.argSlots.size(); j++) {
-      const slotDef = callDef.argSlots.get(j);
-      if (isDeclaredArgSlot(slotDef) && slotDef.slotId === slotId) {
-        const argTileDef = findTileInCatalogs(slotDef.argSpec.tileId, catalogs);
-        if (argTileDef && argTileDef.kind === "parameter") {
-          const expectedType = (argTileDef as BrainTileParameterDef).dataType;
-          if (outputType !== expectedType) return true;
-        }
-        break;
-      }
-    }
+    const slot = actionExpr.anons.get(i);
+    if (pending(slot, slot.expr)) return true;
   }
-
   return false;
 }
 
 /**
- * Collects the set of value types that an action call currently expects.
- * This includes types from:
- * 1. Available (unfilled) anonymous slots
- * 2. Filled parameter slots whose placed value is unfinished
- * 3. Filled anonymous slots with incomplete values
- * 4. Filled anonymous slots where value is a struct that doesn't match the
- *    expected type (struct-pending-accessor -- user needs to drill down)
- *
- * Used to filter accessor suggestions -- only accessors whose output type
- * is compatible with at least one expected type should be suggested.
+ * The value types the argument of `actionExpr` holding `value` accepts: the
+ * parameter's type for a parameter's value; for a bare value, its anonymous
+ * slot's type plus the type of every other anonymous option of the slot's
+ * choice group. Empty when no argument of `actionExpr` holds `value`.
  */
-function collectActionCallExpectedTypes(
+function argumentSlotTypes(
   actionExpr: ActuatorExpr | SensorExpr,
-  catalogs: ReadonlyList<ITileCatalog>,
-  types: ITypeRegistry
+  value: Expr,
+  catalogs: ReadonlyList<ITileCatalog>
+): ReadonlyList<TypeId> {
+  const accepted = List.empty<TypeId>();
+  for (let i = 0; i < actionExpr.parameters.size(); i++) {
+    const word = actionExpr.parameters.get(i).expr;
+    if (word.kind === "parameter" && word.value === value) {
+      accepted.push(word.tileDef.dataType);
+      return accepted.asReadonly();
+    }
+  }
+  const argSlots = actionExpr.tileDef.action.callDef.argSlots;
+  const pushAnonymousType = (slot: BrainActionDeclaredArgSlot) => {
+    const argTileDef = findTileInCatalogs(slot.argSpec.tileId, catalogs);
+    if (argTileDef && argTileDef.kind === "parameter") accepted.push((argTileDef as BrainTileParameterDef).dataType);
+  };
+  for (let i = 0; i < actionExpr.anons.size(); i++) {
+    if (actionExpr.anons.get(i).expr !== value) continue;
+    const slotId = actionExpr.anons.get(i).slotId;
+    for (let j = 0; j < argSlots.size(); j++) {
+      const slotDef = argSlots.get(j);
+      if (!isDeclaredArgSlot(slotDef) || slotDef.slotId !== slotId) continue;
+      pushAnonymousType(slotDef);
+      if (slotDef.choiceGroup !== undefined) {
+        for (let k = 0; k < argSlots.size(); k++) {
+          const sibling = argSlots.get(k);
+          if (!isDeclaredArgSlot(sibling) || !sibling.argSpec.anonymous) continue;
+          if (sibling.choiceGroup !== slotDef.choiceGroup || sibling.slotId === slotId) continue;
+          pushAnonymousType(sibling);
+        }
+      }
+      break;
+    }
+    break;
+  }
+  return accepted.asReadonly();
+}
+
+/** The parameter types of the anonymous slots among `slots`, one per slot. */
+function anonymousSlotTypes(
+  slots: ReadonlyList<BrainActionDeclaredArgSlot>,
+  catalogs: ReadonlyList<ITileCatalog>
 ): List<TypeId> {
-  const callDef = actionExpr.tileDef.action.callDef;
-  const filledSlotIds = collectFilledSlotIds(actionExpr);
-  const availableSlots = List.empty<BrainActionDeclaredArgSlot>();
-  collectAvailableArgSlots(callDef.callSpec, callDef.argSlots, filledSlotIds, availableSlots, 1, callDef.callSpec);
-
-  const expectedTypes = List.empty<TypeId>();
-
-  // Available anonymous slots
-  for (let i = 0; i < availableSlots.size(); i++) {
-    const slot = availableSlots.get(i);
+  const accepted = List.empty<TypeId>();
+  for (let i = 0; i < slots.size(); i++) {
+    const slot = slots.get(i);
     if (!slot.argSpec.anonymous) continue;
     const argTileDef = findTileInCatalogs(slot.argSpec.tileId, catalogs);
-    if (argTileDef && argTileDef.kind === "parameter") {
-      expectedTypes.push((argTileDef as BrainTileParameterDef).dataType);
-    }
+    if (argTileDef && argTileDef.kind === "parameter") accepted.push((argTileDef as BrainTileParameterDef).dataType);
   }
-
-  // Filled parameters with unfinished values
-  for (let i = 0; i < actionExpr.parameters.size(); i++) {
-    const slotExpr = actionExpr.parameters.get(i).expr;
-    if (hasUnfinishedValue(slotExpr)) {
-      expectedTypes.push(slotExpr.tileDef.dataType);
-    }
-  }
-
-  // Filled anonymous slots with incomplete values or struct-pending-accessor
-  for (let i = 0; i < actionExpr.anons.size(); i++) {
-    const anonExpr = actionExpr.anons.get(i).expr;
-    const slotId = actionExpr.anons.get(i).slotId;
-
-    // The types the slot accepts: its own parameter type, plus every sibling
-    // anonymous option's type when the slot belongs to a choice group (the
-    // compiler settles a choice fill against the whole option set).
-    const slotAcceptedTypes = List.empty<TypeId>();
-    for (let j = 0; j < callDef.argSlots.size(); j++) {
-      const slotDef = callDef.argSlots.get(j);
-      if (isDeclaredArgSlot(slotDef) && slotDef.slotId === slotId) {
-        const argTileDef = findTileInCatalogs(slotDef.argSpec.tileId, catalogs);
-        if (argTileDef && argTileDef.kind === "parameter") {
-          slotAcceptedTypes.push((argTileDef as BrainTileParameterDef).dataType);
-        }
-        if (slotDef.choiceGroup !== undefined) {
-          for (let k = 0; k < callDef.argSlots.size(); k++) {
-            const sibling = callDef.argSlots.get(k);
-            if (!isDeclaredArgSlot(sibling)) continue;
-            if (sibling.choiceGroup !== slotDef.choiceGroup || sibling.slotId === slotId) continue;
-            if (!sibling.argSpec.anonymous) continue;
-            const siblingTileDef = findTileInCatalogs(sibling.argSpec.tileId, catalogs);
-            if (siblingTileDef && siblingTileDef.kind === "parameter") {
-              slotAcceptedTypes.push((siblingTileDef as BrainTileParameterDef).dataType);
-            }
-          }
-        }
-        break;
-      }
-    }
-    if (slotAcceptedTypes.size() === 0) continue;
-
-    // Incomplete value -- user is building an expression
-    if (anonExpr.kind !== "empty" && anonExpr.kind !== "errorExpr" && !isCompleteValueExpr(anonExpr)) {
-      expectedTypes.push(...slotAcceptedTypes.toArray());
-      continue;
-    }
-
-    // Struct-pending-accessor: complete value whose type is a struct that
-    // doesn't match any accepted type -- user needs to apply accessor tiles.
-    if (isCompleteValueExpr(anonExpr)) {
-      const outputType = getExprOutputType(anonExpr);
-      if (outputType !== undefined && !slotAcceptedTypes.contains(outputType)) {
-        const typeDef = types.get(outputType);
-        if (typeDef && typeDef.coreType === NativeType.Struct) {
-          expectedTypes.push(...slotAcceptedTypes.toArray());
-        }
-      }
-    }
-  }
-
-  return expectedTypes;
+  return accepted;
 }
 
 /**
@@ -1247,14 +1194,6 @@ function resultTakerWithin(
 }
 
 /**
- * Whether the insertion point follows the closing paren of a group that held
- * `expr`. Always false at a replacement point.
- */
-function afterClosedGroup(context: InsertionContext, expr: Expr): boolean {
-  return context.replaceTileIndex === undefined && expr.parenGroup === "closed";
-}
-
-/**
  * For an incomplete expression, determines the expected type of the missing
  * sub-expression if it can be statically inferred. For example:
  * - `[$vec].[x] = _` -> the field type of x (Number)
@@ -1280,34 +1219,11 @@ function incompleteExprExpectedType(
         if (nestedType !== undefined) return nestedType;
 
         // If the nested expression couldn't determine a type (e.g., it's an errorExpr),
-        // try to infer the expected RHS type from this operator's overloads and the
-        // LHS type. For example, ["hello"] [!=] _ -> LHS is String, != has overload
-        // (String, String) -> Boolean, so the expected RHS type is String.
-        if (operatorOverloads) {
-          const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
-          if (leftType) {
-            const allOverloads = expr.operator.op.overloads();
-            let rhsType: TypeId | undefined;
-            let ambiguous = false;
-            for (let i = 0; i < allOverloads.size(); i++) {
-              const overload = allOverloads.get(i);
-              // Binary operators always have 2 argTypes; match on LHS type.
-              // Skip Nil-typed RHS overloads -- nil is not a tile-selectable type
-              // and should not cause ambiguity in expected-type inference.
-              if (overload.argTypes[0] === leftType && overload.argTypes[1] !== undefined) {
-                const rhs = overload.argTypes[1];
-                if (rhs === CoreTypeIds.Nil) continue;
-                if (rhsType === undefined) {
-                  rhsType = rhs;
-                } else if (rhsType !== rhs) {
-                  ambiguous = true;
-                  break;
-                }
-              }
-            }
-            if (!ambiguous && rhsType !== undefined) return rhsType;
-          }
-        }
+        // infer it from this operator's overloads and the LHS type. For example,
+        // ["hello"] [!=] _ -> LHS is String, != has overload (String, String) ->
+        // Boolean, so the expected RHS type is String. Nil is not a
+        // tile-selectable type, so an overload taking it does not count.
+        if (operatorOverloads) return rightOperandType(expr, operatorOverloads, conversions, true);
       }
       return undefined;
     case "unaryOp":
@@ -1390,117 +1306,33 @@ function trailingPrimaryExpr(expr: Expr): Expr {
 }
 
 /**
- * Computes the accepted types for the trailing primary's position within
- * a complete expression. This prevents accessor tiles from being suggested
- * when their field type would be incompatible with the enclosing context.
- *
- * For example, in `[$actor] [=] [it]` where both are ActorRef, adding an
- * accessor to `[it]` would change the RHS type to a field type (e.g.,
- * Number) that no longer matches the target variable's type. This function
- * returns `[ActorRef]` so that only accessors producing ActorRef would be
- * suggested (and since no ActorRef field produces ActorRef, none are).
- *
- * Walks the same path as `trailingPrimaryExpr`, collecting the innermost
- * type constraint from enclosing assignment or binary op contexts.
+ * The type the right operand of `expr` must have, read from the overloads of
+ * its operator that take the left operand's type exactly as their first
+ * operand: the one right-operand type they share. Undefined when the left
+ * operand's type is unknown, when no overload takes it, or when they disagree.
+ * With `skipNil`, an overload taking nil on the right does not count.
  */
-function trailingPrimaryAcceptedTypes(
-  expr: Expr,
-  operatorOverloads?: IOperatorOverloads,
-  conversions?: IConversionRegistry
-): ReadonlyList<TypeId> | undefined {
-  switch (expr.kind) {
-    case "assignment": {
-      // Recurse into the value -- a deeper constraint takes priority
-      const deeper = trailingPrimaryAcceptedTypes(expr.value, operatorOverloads, conversions);
-      if (deeper !== undefined) return deeper;
-      // The trailing primary sits directly in the value position;
-      // its type must match the assignment target type
-      const targetType =
-        expr.target.kind === "fieldAccess" ? expr.target.accessor.fieldTypeId : expr.target.tileDef.varType;
-      return List.from([targetType]);
-    }
-    case "binaryOp": {
-      const deeper = trailingPrimaryAcceptedTypes(expr.right, operatorOverloads, conversions);
-      if (deeper !== undefined) return deeper;
-      // The trailing primary is the right operand; infer the expected
-      // RHS type from operator overloads when available
-      if (operatorOverloads) {
-        const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
-        if (leftType) {
-          const allOverloads = expr.operator.op.overloads();
-          let rhsType: TypeId | undefined;
-          let ambiguous = false;
-          for (let i = 0; i < allOverloads.size(); i++) {
-            const overload = allOverloads.get(i);
-            if (overload.argTypes[0] === leftType && overload.argTypes[1] !== undefined) {
-              const rhs = overload.argTypes[1];
-              if (rhsType === undefined) {
-                rhsType = rhs;
-              } else if (rhsType !== rhs) {
-                ambiguous = true;
-                break;
-              }
-            }
-          }
-          if (!ambiguous && rhsType !== undefined) return List.from([rhsType]);
-        }
-      }
-      return undefined;
-    }
-    case "unaryOp":
-      return trailingPrimaryAcceptedTypes(expr.operand, operatorOverloads, conversions);
-    default:
-      // Leaf node (literal, variable, fieldAccess) -- no enclosing constraint
-      return undefined;
-  }
-}
-
-/**
- * The value an infix operator appended after `actionExpr` would extend: the
- * complete anonymous or parameter value with the highest `span.to`. Undefined
- * when no complete value exists or a modifier or lone parameter word stands
- * after it.
- */
-function trailingValueExpr(actionExpr: ActuatorExpr | SensorExpr): Expr | undefined {
-  let trailing: Expr | undefined;
-  let trailingEnd = -1;
-
-  for (let i = 0; i < actionExpr.anons.size(); i++) {
-    const slotExpr = actionExpr.anons.get(i).expr;
-    if (isCompleteValueExpr(slotExpr) && slotExpr.span.to > trailingEnd) {
-      trailing = slotExpr;
-      trailingEnd = slotExpr.span.to;
-    }
-  }
-
-  for (let i = 0; i < actionExpr.parameters.size(); i++) {
-    const slotExpr = actionExpr.parameters.get(i).expr;
-    if (slotExpr.kind === "parameter" && slotExpr.value !== undefined && isCompleteValueExpr(slotExpr.value)) {
-      const valueExpr = slotExpr.value;
-      if (valueExpr.span.to > trailingEnd) {
-        trailing = valueExpr;
-        trailingEnd = valueExpr.span.to;
-      }
-    }
-  }
-
-  if (trailing === undefined) return undefined;
-
-  // A modifier or lone word after the value ends the call's trailing value.
-  for (let i = 0; i < actionExpr.modifiers.size(); i++) {
-    const modExpr = actionExpr.modifiers.get(i).expr;
-    if (modExpr.kind === "modifier" && modExpr.span.to > trailingEnd) {
+function rightOperandType(
+  expr: BinaryOpExpr,
+  operatorOverloads: IOperatorOverloads,
+  conversions: IConversionRegistry | undefined,
+  skipNil: boolean
+): TypeId | undefined {
+  const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
+  if (!leftType) return undefined;
+  const allOverloads = expr.operator.op.overloads();
+  let rhsType: TypeId | undefined;
+  for (let i = 0; i < allOverloads.size(); i++) {
+    const overload = allOverloads.get(i);
+    const rhs = overload.argTypes[1];
+    if (overload.argTypes[0] !== leftType || rhs === undefined || (skipNil && rhs === CoreTypeIds.Nil)) continue;
+    if (rhsType === undefined) {
+      rhsType = rhs;
+    } else if (rhsType !== rhs) {
       return undefined;
     }
   }
-  for (let i = 0; i < actionExpr.parameters.size(); i++) {
-    const wordExpr = actionExpr.parameters.get(i).expr;
-    if (isLoneWord(wordExpr) && wordExpr.span.to > trailingEnd) {
-      return undefined;
-    }
-  }
-
-  return trailing;
+  return rhsType;
 }
 
 /**
@@ -2215,30 +2047,14 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
 // ---- Main API ----
 
 /**
- * Suggests tiles that are valid at a given insertion point.
- *
- * Given an insertion context (rule side, expected type, and optional parsed
- * expression), enumerates tiles from the provided catalogs and returns
- * those that are valid at that position, separated into exact type matches
- * and conversion-based matches.
- *
- * Behavior is derived from the `expr` tree:
- * - **Empty / omitted** -- all placement-compatible tiles (expression position)
- * - **Actuator/sensor with unfilled slots** -- call spec tiles + infix operators if trailing value
- * - **Actuator with trailing complete value** -- infix operators (extend the value expr)
- * - **Sensor with trailing complete value** -- arithmetic operators (extend the value expr);
- *   where the call stands under an operator or in an open group, every other infix
- *   operator too (it takes the call's result)
- * - **Complete actuator** (no unfilled slots, no trailing value) -- nothing (Void return)
- * - **Complete inline sensor** (no unfilled slots) -- infix operators (produces a value)
- * - **Complete non-inline sensor** (no unfilled slots, no trailing value) -- nothing
- *   (the parser cannot continue it with an operator or accessor at the top level)
- * - **Value expr** (literal, variable, binaryOp, unaryOp, assignment) -- infix operators
- * - **Error expr** -- all tiles (recovery)
- * - **Any expr holding a lone word no value can reach** (see `holdsStrandedLoneWord`) -- nothing
- *
- * **Deferred for future work:**
- * - InsideLoop placement flag checking
+ * Suggests the tiles valid at the insertion point `context` describes, split
+ * into exact and conversion-based matches. A matched parenthesis at
+ * `replaceTileIndex` is the only offer. Nothing is offered while the side
+ * holds a call no placed tile can complete, or, at append, a second top-level
+ * expression. A replaced tile inside the parsed expression is judged by its
+ * role (see `findReplacementRole`); otherwise the tiles valid after the side's
+ * last tile are offered (see `suggestAppendTiles`), every expression tile on
+ * an empty or error side.
  *
  * @param context - Describes the insertion point
  * @param catalogs - Tile catalogs to enumerate (e.g., core + game-specific)
@@ -2281,12 +2097,17 @@ export function suggestTiles(
     return result;
   }
 
-  // A lone word no value can reach leaves its call incomplete whatever tile is
-  // placed, so nothing is offered.
+  // A call that stays incomplete whatever tile is placed, and a second
+  // expression the parser rejects whatever tile is appended, leave nothing to offer.
   if (
     expr.kind !== "empty" &&
     expr.kind !== "errorExpr" &&
-    holdsStrandedLoneWord(expr, expr.parenGroup === "closed" ? undefined : expr.span.to, context.replaceTileIndex)
+    ((context.replaceTileIndex === undefined && context.holdsSecondExpr === true) ||
+      holdsStrandedIncompleteCall(
+        expr,
+        expr.parenGroup === "closed" ? undefined : expr.span.to,
+        context.replaceTileIndex
+      ))
   ) {
     return result;
   }
@@ -2318,333 +2139,359 @@ export function suggestTiles(
     // Tile is outside the AST (e.g., a paren) -- fall through to append mode.
   }
 
-  // ---- Append mode (existing behavior) ----
-  switch (expr.kind) {
-    case "empty":
-    case "errorExpr":
-      suggestExpressionTiles(context, catalogs, conversions, types, availableWhenResult, result);
-      break;
+  // ---- Append mode ----
+  if (expr.kind === "empty" || expr.kind === "errorExpr") {
+    suggestExpressionTiles(context, catalogs, conversions, types, availableWhenResult, result);
+  } else {
+    suggestAppendTiles(expr, { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result });
+  }
+  return result;
+}
 
-    case "actuator":
-    case "sensor": {
-      if (afterClosedGroup(context, expr)) {
-        const groupType = getExprOutputType(expr, operatorOverloads, conversions) ?? getExprOutputType(expr);
-        suggestInfixOperators(context, catalogs, conversions, result, groupType, operatorOverloads, expr);
-        suggestCloseParenIfNeeded(context, catalogs, result);
-        suggestAccessorTiles(context, catalogs, types, conversions, result, groupType);
-        break;
-      }
-      const callDef = expr.tileDef.action.callDef;
-      const filledSlotIds = collectFilledSlotIds(expr);
-      const awaitedWord = wordAwaitingValueAt(expr, expr.span.to);
-      const needsSlots = actionCallTakesArgs(expr, awaitedWord, context.unclosedParenDepth);
+// ---- Append Position ----
 
-      if (needsSlots) {
-        // Slots or parameter values still missing -- suggest call spec tiles
-        suggestActionCallTiles(
-          expr,
-          expr.span.to,
-          context.ruleSide,
+/** The context, catalogs, registries and result the append-position suggesters share. */
+interface AppendEnv {
+  readonly context: InsertionContext;
+  readonly catalogs: ReadonlyList<ITileCatalog>;
+  readonly conversions: IConversionRegistry;
+  readonly types: ITypeRegistry;
+  readonly operatorOverloads: IOperatorOverloads;
+  readonly availableWhenResult: TypeId | undefined;
+  readonly result: TileSuggestionResult;
+}
+
+/** The level kinds whose context types an expression standing in them; see `acceptedTypesAt`. */
+const kStandingLevelKinds = List.from<SpineLevelKind>([
+  "argumentValue",
+  "rightOperand",
+  "assignedValue",
+  "expressionRoot",
+  "statementRoot",
+]);
+
+/** The level kinds that bound the value an operand belongs to: an argument value, or the side's expression. */
+const kValueRegionKinds = List.from<SpineLevelKind>(["argumentValue", "expressionRoot", "statementRoot"]);
+
+/**
+ * Whether the open call `call` can be closed: it has every required argument,
+ * no parameter word must get a value first (`awaitedWord` is the word lone at
+ * the append position, if any; see `hasParametersNeedingValues`), no placed
+ * value is unfinished, and no placed value is a struct pending its
+ * accessor (see `hasStructValuePendingAccessor`).
+ */
+function callIsComplete(
+  call: ActuatorExpr | SensorExpr,
+  awaitedWord: ParameterSlotExpr | undefined,
+  env: AppendEnv
+): boolean {
+  const callDef = call.tileDef.action.callDef;
+  return (
+    !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, collectFilledSlotIds(call), callDef.callSpec) &&
+    !hasParametersNeedingValues(call, awaitedWord) &&
+    !hasIncompleteAnonValues(call) &&
+    !hasStructValuePendingAccessor(call, env.catalogs, env.types, env.conversions)
+  );
+}
+
+/** The argument slots of `call` available at the append position (see `collectAvailableArgSlots`). */
+function availableSlotsOf(call: ActuatorExpr | SensorExpr): ReadonlyList<BrainActionDeclaredArgSlot> {
+  const callDef = call.tileDef.action.callDef;
+  const available = List.empty<BrainActionDeclaredArgSlot>();
+  collectAvailableArgSlots(
+    callDef.callSpec,
+    callDef.argSlots,
+    collectFilledSlotIds(call),
+    available,
+    1,
+    callDef.callSpec
+  );
+  return available.asReadonly();
+}
+
+/**
+ * The value types accepted where an expression ending at the append position
+ * stands, when it is the node of the level at index `from` of `spine` or
+ * stands inside that node behind prefix operators or opening parentheses: the
+ * types of the argument slot holding it, the right-operand type of the infix
+ * operator whose right operand it is (see `rightOperandType`), or the type of
+ * the assignment target it is the value of. Undefined when nothing restricts
+ * it: at the side's expression, or after an operator whose overloads leave
+ * the right-operand type open.
+ */
+function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): ReadonlyList<TypeId> | undefined {
+  const standing = enclosingLevel(spine, from, kStandingLevelKinds);
+  if (standing === undefined) return undefined;
+  if (standing.kind === "argumentValue" && standing.owner !== undefined) {
+    return argumentSlotTypes(standing.owner.call, standing.node, env.catalogs);
+  }
+  const standingAt = spine.levels.indexOf(standing);
+  const parent = standingAt > 0 ? spine.levels.get(standingAt - 1).node : undefined;
+  if (standing.kind === "rightOperand" && parent?.kind === "binaryOp") {
+    const rhsType = rightOperandType(parent, env.operatorOverloads, env.conversions, false);
+    return rhsType !== undefined ? List.from([rhsType]) : undefined;
+  }
+  if (standing.kind === "assignedValue" && parent?.kind === "assignment") {
+    return List.from([
+      parent.target.kind === "fieldAccess" ? parent.target.accessor.fieldTypeId : parent.target.tileDef.varType,
+    ]);
+  }
+  return undefined;
+}
+
+/**
+ * Suggests the tiles that start the operand missing at the append position,
+ * where the leaf of `spine` is a hole, an empty open group or an error, typed
+ * by the operator expecting it (see `incompleteExprExpectedType`). In an
+ * argument value they are an argument's operand starts (see
+ * `suggestOperandStart`); elsewhere the value-producing expression tiles (see
+ * `suggestExpressionTiles`), statement-level sensors among them under a prefix
+ * operator. The nil literal joins where `missingOperandTakesNil` holds, and in
+ * an empty group that is an argument's whole value.
+ */
+function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
+  const leaf = spine.leaf;
+  if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup" && leaf.kind !== "error") return;
+  const { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
+  const region = enclosingLevel(spine, spine.levels.indexOf(leaf.level), kValueRegionKinds);
+  if (region === undefined) return;
+  const expectedType = incompleteExprExpectedType(region.node, operatorOverloads, conversions);
+  const takesNil = missingOperandTakesNil(region.node, operatorOverloads, conversions);
+  // In an argument value the operand takes the operator's type, or else the argument slot's types.
+  if (region.kind === "argumentValue" && region.owner !== undefined) {
+    suggestOperandStart(
+      expectedType !== undefined
+        ? List.from([expectedType])
+        : argumentSlotTypes(region.owner.call, region.node, catalogs),
+      true,
+      takesNil || (leaf.kind === "emptyGroup" && region.node === leaf.level.node),
+      context.ruleSide,
+      catalogs,
+      conversions,
+      types,
+      availableWhenResult,
+      hasPrecedingSiblingRule(context.ruleDef),
+      result,
+      context.availableCapabilities,
+      context.availableOutputKeys
+    );
+    return;
+  }
+  // Elsewhere it takes the operator's type, or else `context.expectedType`.
+  const underPrefix =
+    (leaf.kind === "hole" && leaf.parent?.kind === "unaryOp") ||
+    (leaf.kind === "error" && leaf.level.kind === "prefixOperand");
+  const ctx: InsertionContext = expectedType !== undefined ? { ...context, expectedType } : context;
+  suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true, underPrefix);
+  if (takesNil) suggestNilLiteral(context.ruleSide, catalogs, result);
+}
+
+/**
+ * Suggests the tiles valid after the last tile of `expr`, the side's first
+ * expression, neither empty nor an error, read from its spine (see
+ * `buildAppendSpine`): the start of a missing operand (see
+ * `suggestMissingOperand`); the value of a parameter word lone at the end;
+ * only the accessors of a value or call result that waits for one (see
+ * `awaitsAccessor`), with what may stand before them; otherwise the argument
+ * words and bare value of the open calls inside the innermost unclosed group
+ * up to the first call that is not complete (see `callIsComplete`), the infix
+ * operators an enclosing expression takes (see `infixBinding`), the accessors
+ * and the close paren. Each tile is kept once.
+ */
+function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
+  const { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
+  const spine = buildAppendSpine(expr);
+  const leaf = spine.leaf;
+  if (leaf.kind !== "callEnd" && leaf.kind !== "value") {
+    suggestMissingOperand(spine, env);
+    return;
+  }
+  const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
+  const operandStart = (expectedTypes: ReadonlyList<TypeId>) =>
+    suggestOperandStart(
+      expectedTypes,
+      true,
+      true,
+      context.ruleSide,
+      catalogs,
+      conversions,
+      types,
+      availableWhenResult,
+      hasPrecedingSibling,
+      result,
+      context.availableCapabilities,
+      context.availableOutputKeys
+    );
+
+  // The parameter word lone at the end of the innermost call, whose value an operand appended here starts.
+  const word = leaf.kind === "callEnd" ? leaf.word : undefined;
+  const awaitedWordOf = (call: ActuatorExpr | SensorExpr) =>
+    leaf.kind === "callEnd" && leaf.call.call === call ? word : undefined;
+  const isComplete = (call: ActuatorExpr | SensorExpr) => callIsComplete(call, awaitedWordOf(call), env);
+
+  // The expression an accessor appended here reads, and the level it stands at.
+  let primary: Expr | undefined;
+  let primaryAt = -1;
+  if (leaf.kind === "value") {
+    primary = leaf.expr;
+    primaryAt = spine.levels.indexOf(leaf.level);
+  } else if (leaf.call.enclosing.kind !== "statementRoot" && isComplete(leaf.call.call)) {
+    primary = leaf.call.call;
+    primaryAt = spine.levels.indexOf(leaf.call.enclosing);
+  }
+  const primaryType = primary !== undefined ? getExprOutputType(primary, operatorOverloads, conversions) : undefined;
+  const acceptedTypes = primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : undefined;
+  // A value or call result that waits for an accessor where it stands takes its
+  // accessors, restricted to the accepted types, and only the tiles that may
+  // stand before them: the close paren, and the innermost call's own argument tiles.
+  if (awaitsAccessor(primaryType, acceptedTypes, types, conversions)) {
+    const offeredBefore = result.exact.size() + result.withConversion.size();
+    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, acceptedTypes);
+    // No accessor reaching an accepted type leaves nothing to offer.
+    if (result.exact.size() + result.withConversion.size() > offeredBefore) {
+      // An unclosed group holding exactly the waiting expression can close before the accessor.
+      const grouped =
+        leaf.kind === "value"
+          ? leaf.level.kind === "group" && leaf.level.node === leaf.expr
+          : leaf.call.enclosing.kind === "group";
+      if (grouped) suggestCloseParenIfNeeded(context, catalogs, result);
+      if (leaf.kind === "callEnd") {
+        suggestArgumentsBeforeAccessor(
+          leaf.call,
+          word,
+          grouped,
           catalogs,
-          conversions,
-          types,
-          operatorOverloads,
-          availableWhenResult,
-          hasPrecedingSiblingRule(context.ruleDef),
-          result,
-          undefined,
           context.availableCapabilities,
-          context.availableOutputKeys,
-          context.unclosedParenDepth
+          result,
+          operandStart
         );
       }
-
-      // If the trailing child is a complete value expression, also offer infix
-      // operators so the user can extend it (e.g., [priority] [1] -> [priority] [1] [+] ...).
-      // For a complete inline sensor (no arg slots), also offer infix ops -- inline sensors
-      // are parsed inside the Pratt expression loop so infix operators can follow them.
-      // Non-inline sensors are parsed via parseActionCall which returns directly to parseTop,
-      // so neither infix operators nor accessors can follow them at the top level (they'd
-      // start a new expression).
-      if (
-        trailingValueExpr(expr) !== undefined ||
-        (expr.kind === "sensor" && !needsSlots && callDef.argSlots.size() === 0 && isInlineTileDef(expr.tileDef))
-      ) {
-        const leftExpr = trailingValueExpr(expr) ?? expr;
-        const leftType = operatorOverloads ? getExprOutputType(leftExpr, operatorOverloads, conversions) : undefined;
-        // Only an arithmetic operator extends a sensor's argument value. Inside
-        // an open group every other operator takes the result of a call that
-        // has every required argument.
-        const afterSensorValue = expr.kind === "sensor" && leftExpr !== expr;
-        suggestInfixOperators(
-          context,
-          catalogs,
-          conversions,
-          result,
-          leftType,
-          operatorOverloads,
-          leftExpr,
-          afterSensorValue ? "arithmetic" : "all"
-        );
-        if (
-          afterSensorValue &&
-          expr.parenGroup === "unclosed" &&
-          !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filledSlotIds, callDef.callSpec)
-        ) {
-          suggestInfixOperators(
-            context,
-            catalogs,
-            conversions,
-            result,
-            getExprOutputType(expr),
-            operatorOverloads,
-            expr,
-            "resultTaking"
-          );
-        }
-        suggestCloseParenIfNeeded(context, catalogs, result);
-        const trailingForAccessor = trailingPrimaryExpr(leftExpr);
-        // When the trailing value is the standalone action expression itself
-        // (a complete no-arg value sensor), no enclosing slot constrains its
-        // accessors -- offer them unrestricted, as for a variable or literal.
-        // When it is nested in a slot, restrict to the types that slot wants.
-        const acceptedTypes = leftExpr === expr ? undefined : collectActionCallExpectedTypes(expr, catalogs, types);
-        suggestAccessorTiles(
-          context,
-          catalogs,
-          types,
-          conversions,
-          result,
-          getExprOutputType(trailingForAccessor, operatorOverloads, conversions) ??
-            getExprOutputType(trailingForAccessor),
-          acceptedTypes
-        );
-      } else if (
-        expr.parenGroup === "unclosed" &&
-        !hasParametersNeedingValues(expr, awaitedWord) &&
-        !hasIncompleteAnonValues(expr) &&
-        !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filledSlotIds, callDef.callSpec)
-      ) {
-        suggestCloseParenIfNeeded(context, catalogs, result);
-        // Directly after a lone word, an operator or accessor takes the result
-        // of the sensor the group holds.
-        if (expr.kind === "sensor" && awaitedWord !== undefined) {
-          const resultType = getExprOutputType(expr);
-          suggestInfixOperators(context, catalogs, conversions, result, resultType, operatorOverloads, expr);
-          suggestAccessorTiles(context, catalogs, types, conversions, result, resultType);
-        }
-      }
-      break;
+      dedupeSuggestions(result);
     }
-
-    case "unaryOp": {
-      if (!afterClosedGroup(context, expr) && (expr.operand.kind === "sensor" || expr.operand.kind === "actuator")) {
-        // The operand is a non-inline sensor/actuator (e.g., [not] [see ...]).
-        // Handle similarly to the top-level sensor/actuator case: check for
-        // unfilled call spec slots and offer call spec tiles when needed.
-        const innerExpr = expr.operand as SensorExpr | ActuatorExpr;
-        const callDef = innerExpr.tileDef.action.callDef;
-        const filledSlotIds = collectFilledSlotIds(innerExpr);
-        const awaitedWord = wordAwaitingValueAt(innerExpr, expr.span.to);
-        const needsSlots = actionCallTakesArgs(innerExpr, awaitedWord, context.unclosedParenDepth);
-
-        if (needsSlots) {
-          suggestActionCallTiles(
-            innerExpr,
-            expr.span.to,
-            context.ruleSide,
-            catalogs,
-            conversions,
-            types,
-            operatorOverloads,
-            availableWhenResult,
-            hasPrecedingSiblingRule(context.ruleDef),
-            result,
-            undefined,
-            context.availableCapabilities,
-            context.availableOutputKeys,
-            context.unclosedParenDepth
-          );
-        }
-
-        // If the trailing child is a complete value or the operand sensor is
-        // complete, offer infix operators on the whole unaryOp expression.
-        // The sensor counts as complete when no required slot is unfilled and
-        // no placed value is pending -- unfilled optional slots do not block
-        // continuation, matching the parser.
-        // No Inline placement gate here: a prefix operator's operand is parsed inside
-        // a Pratt expression, so operators and accessors can follow the sensor even
-        // when it is non-inline.
-        const operandComplete =
-          innerExpr.kind === "sensor" &&
-          !hasParametersNeedingValues(innerExpr, awaitedWord) &&
-          !hasIncompleteAnonValues(innerExpr) &&
-          !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filledSlotIds, callDef.callSpec);
-        if (trailingValueExpr(innerExpr) !== undefined || operandComplete) {
-          const leftExpr = trailingValueExpr(innerExpr) ?? expr;
-          const leftType = operatorOverloads ? getExprOutputType(leftExpr, operatorOverloads, conversions) : undefined;
-          // Only an arithmetic operator extends a sensor's argument value; every
-          // other operator takes the result of the whole unary expression.
-          const afterSensorValue = innerExpr.kind === "sensor" && leftExpr !== expr;
-          suggestInfixOperators(
-            context,
-            catalogs,
-            conversions,
-            result,
-            leftType,
-            operatorOverloads,
-            leftExpr,
-            afterSensorValue ? "arithmetic" : "all"
-          );
-          if (afterSensorValue && operandComplete) {
-            suggestInfixOperators(
-              context,
-              catalogs,
-              conversions,
-              result,
-              getExprOutputType(expr, operatorOverloads, conversions),
-              operatorOverloads,
-              expr,
-              "resultTaking"
-            );
-          }
-          suggestCloseParenIfNeeded(context, catalogs, result);
-          const trailingForAccessor = trailingPrimaryExpr(leftExpr);
-          // The operand sensor stands alone (no trailing slot value) when
-          // leftExpr fell back to the whole unary expression -- offer its
-          // accessors unrestricted; otherwise restrict to the slot's types.
-          const innerAcceptedTypes =
-            leftExpr === expr ? undefined : collectActionCallExpectedTypes(innerExpr, catalogs, types);
-          suggestAccessorTiles(
-            context,
-            catalogs,
-            types,
-            conversions,
-            result,
-            getExprOutputType(trailingForAccessor, operatorOverloads, conversions) ??
-              getExprOutputType(trailingForAccessor),
-            innerAcceptedTypes
-          );
-        }
-      } else if (isCompleteValueExpr(expr)) {
-        const leftType = operatorOverloads ? getExprOutputType(expr, operatorOverloads, conversions) : undefined;
-        suggestInfixOperators(context, catalogs, conversions, result, leftType, operatorOverloads, expr);
-        suggestCloseParenIfNeeded(context, catalogs, result);
-        const trailingExpr = trailingPrimaryExpr(expr);
-        suggestAccessorTiles(
-          context,
-          catalogs,
-          types,
-          conversions,
-          result,
-          getExprOutputType(trailingExpr, operatorOverloads, conversions) ?? getExprOutputType(trailingExpr),
-          trailingPrimaryAcceptedTypes(expr, operatorOverloads, conversions)
-        );
-      } else {
-        // Incomplete unaryOp: operand missing. Allow non-inline sensors since
-        // they can now appear as operands of prefix operators (e.g., [not] [see]).
-        const expectedType = incompleteExprExpectedType(expr, operatorOverloads, conversions);
-        const ctx: InsertionContext = expectedType ? { ...context, expectedType } : context;
-        suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true, true);
-        if (missingOperandTakesNil(expr, operatorOverloads, conversions)) {
-          suggestNilLiteral(context.ruleSide, catalogs, result);
-        }
-      }
-      break;
-    }
-
-    case "literal":
-    case "variable":
-    case "output":
-    case "binaryOp":
-    case "assignment":
-    case "fieldAccess":
-      if (isCompleteValueExpr(expr)) {
-        const trailingExpr = trailingPrimaryExpr(expr);
-        // A sensor standing as an operand keeps its own argument list open:
-        // the parser reads the tiles that follow it as further arguments of
-        // that call, so its remaining call spec tiles belong here too.
-        const awaitedWord =
-          trailingExpr.kind === "sensor" ? wordAwaitingValueAt(trailingExpr, expr.span.to) : undefined;
-        if (
-          trailingExpr.kind === "sensor" &&
-          actionCallTakesArgs(trailingExpr, awaitedWord, context.unclosedParenDepth)
-        ) {
-          suggestActionCallTiles(
-            trailingExpr,
-            expr.span.to,
-            context.ruleSide,
-            catalogs,
-            conversions,
-            types,
-            operatorOverloads,
-            availableWhenResult,
-            hasPrecedingSiblingRule(context.ruleDef),
-            result,
-            undefined,
-            context.availableCapabilities,
-            context.availableOutputKeys,
-            context.unclosedParenDepth
-          );
-        }
-        // While a parameter of that call still needs its value, nothing takes
-        // the call's result.
-        if (trailingExpr.kind !== "sensor" || !hasParametersNeedingValues(trailingExpr, awaitedWord)) {
-          const leftType = operatorOverloads ? getExprOutputType(expr, operatorOverloads, conversions) : undefined;
-          // After an argument value of the trailing sensor, an arithmetic
-          // operator extends that value and every other operator takes the
-          // call's result within the side's expression.
-          const sensorValue = trailingExpr.kind === "sensor" ? trailingValueExpr(trailingExpr) : undefined;
-          suggestInfixOperators(
-            context,
-            catalogs,
-            conversions,
-            result,
-            leftType,
-            operatorOverloads,
-            expr,
-            sensorValue !== undefined ? "resultTaking" : "all"
-          );
-          if (sensorValue !== undefined) {
-            suggestInfixOperators(
-              context,
-              catalogs,
-              conversions,
-              result,
-              getExprOutputType(sensorValue, operatorOverloads, conversions),
-              operatorOverloads,
-              sensorValue,
-              "arithmetic"
-            );
-          }
-          suggestCloseParenIfNeeded(context, catalogs, result);
-          suggestAccessorTiles(
-            context,
-            catalogs,
-            types,
-            conversions,
-            result,
-            getExprOutputType(trailingExpr, operatorOverloads, conversions) ?? getExprOutputType(trailingExpr),
-            trailingPrimaryAcceptedTypes(expr, operatorOverloads, conversions)
-          );
-        }
-      } else {
-        const expectedType = incompleteExprExpectedType(expr, operatorOverloads, conversions);
-        const ctx: InsertionContext = expectedType ? { ...context, expectedType } : context;
-        suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true);
-        if (missingOperandTakesNil(expr, operatorOverloads, conversions)) {
-          suggestNilLiteral(context.ruleSide, catalogs, result);
-        }
-      }
-      break;
-
-    case "parameter":
-    case "modifier":
-      // Argument-level nodes, not top-level insertion points
-      break;
+    return;
   }
 
-  return result;
+  // A parameter word lone at the end takes its value; with `optionalValue`, also
+  // what follows a complete call, except a bare value.
+  if (leaf.kind === "callEnd" && word !== undefined) {
+    operandStart(List.from([word.expr.tileDef.dataType]));
+    if (!declaresOptionalValue(leaf.call.call, word.slotId)) return;
+  }
+
+  // The argument words of each open call inside the innermost unclosed group,
+  // innermost first, each by its own spec and fills, up to the first call that
+  // is not complete; that call's own words unless a value of it is pending.
+  const segment = segmentCalls(spine);
+  for (let i = segment.size() - 1; i >= 0; i--) {
+    const call = segment.get(i).call;
+    const wordsPending =
+      hasParametersNeedingValues(call, awaitedWordOf(call)) ||
+      hasIncompleteAnonValues(call) ||
+      hasStructValuePendingAccessor(call, catalogs, types, conversions);
+    if (!wordsPending) suggestCallWords(availableSlotsOf(call), true, catalogs, context.availableCapabilities, result);
+    if (!isComplete(call)) break;
+  }
+
+  // A bare value, nil included, for the innermost call with an available
+  // anonymous slot, typed by its anonymous slots, when every call inside it is complete.
+  if (word === undefined) {
+    for (let i = segment.size() - 1; i >= 0; i--) {
+      const call = segment.get(i).call;
+      const bareTypes = anonymousSlotTypes(availableSlotsOf(call), catalogs);
+      if (bareTypes.size() > 0) {
+        operandStart(bareTypes);
+        break;
+      }
+      if (!isComplete(call)) break;
+    }
+  }
+
+  // Each infix operator an enclosing expression takes, typed by the expression
+  // it binds to, when every call it ends is complete.
+  suggestInfixOperators(
+    context,
+    catalogs,
+    conversions,
+    result,
+    undefined,
+    operatorOverloads,
+    undefined,
+    "all",
+    (op) => {
+      const binding = infixBinding(spine, op);
+      if (binding === undefined) return undefined;
+      for (let i = 0; i < binding.closes.size(); i++) {
+        if (!isComplete(binding.closes.get(i).call)) return undefined;
+      }
+      return binding.level.node;
+    }
+  );
+
+  // The accessors of the value, or of the innermost call's result when that call
+  // is complete and an enclosing expression takes it, restricted to the accepted types.
+  if (primary !== undefined) {
+    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, acceptedTypes);
+  }
+
+  // The close paren when every call inside the open group is complete, or when
+  // `expr` is a closed group with `context.unclosedParenDepth` above 0.
+  let segmentComplete = true;
+  for (let i = 0; i < segment.size(); i++) {
+    if (!isComplete(segment.get(i).call)) segmentComplete = false;
+  }
+  if (spine.groupBarrier >= 0 ? segmentComplete : expr.parenGroup === "closed") {
+    suggestCloseParenIfNeeded(context, catalogs, result);
+  }
+  dedupeSuggestions(result);
+}
+
+/**
+ * Suggests the remaining argument tiles of `open`, the innermost open call,
+ * whose result waits for an accessor at the append position, when the call
+ * can end where an accessor reads its result: it is the whole content
+ * of an unclosed group (`grouped`), which can close first, or a word it can
+ * end with stays available (a modifier, or the word of a parameter that
+ * declares `optionalValue`). The tiles are its words and a value: that of
+ * `word`, the call's lone parameter word at the position, or else its bare
+ * value (see `suggestOperand`).
+ */
+function suggestArgumentsBeforeAccessor(
+  open: OpenCall,
+  word: ParameterSlotExpr | undefined,
+  grouped: boolean,
+  catalogs: ReadonlyList<ITileCatalog>,
+  availableCapabilities: ReadonlyBitSet | undefined,
+  result: TileSuggestionResult,
+  suggestOperand: (expectedTypes: ReadonlyList<TypeId>) => void
+): void {
+  const slots = availableSlotsOf(open.call);
+  let endingWordAvailable = false;
+  for (let i = 0; i < slots.size(); i++) {
+    const slot = slots.get(i);
+    const isModifier = findTileInCatalogs(slot.argSpec.tileId, catalogs)?.kind === "modifier";
+    if (isModifier || slot.argSpec.optionalValue === true) endingWordAvailable = true;
+  }
+  if (!grouped && !endingWordAvailable) return;
+  suggestCallWords(slots, true, catalogs, availableCapabilities, result);
+  const bareTypes = anonymousSlotTypes(slots, catalogs);
+  if (word !== undefined) suggestOperand(List.from([word.expr.tileDef.dataType]));
+  else if (bareTypes.size() > 0) suggestOperand(bareTypes);
+}
+
+/** Removes from `result` each suggestion of a tile suggested before it, `exact` first. */
+function dedupeSuggestions(result: TileSuggestionResult): void {
+  const seen = new UniqueSet<string>();
+  for (const list of [result.exact, result.withConversion]) {
+    const kept = List.empty<TileSuggestion>();
+    for (let i = 0; i < list.size(); i++) {
+      const suggestion = list.get(i);
+      if (seen.has(suggestion.tileDef.tileId)) continue;
+      seen.add(suggestion.tileDef.tileId);
+      kept.push(suggestion);
+    }
+    list.clear();
+    for (let i = 0; i < kept.size(); i++) list.push(kept.get(i));
+  }
 }
 
 // ---- Close Paren ----
@@ -2870,27 +2717,15 @@ function suggestExpressionTiles(
 // ---- Infix Operator Position ----
 
 /**
- * Suggests infix operator tiles that can extend a complete value expression.
- * Only includes operators with `fixity === "infix"` that pass placement checks.
- *
- * When `leftOperandType` and `operatorOverloads` are provided, filters operators
- * to those with at least one overload accepting the left operand type (directly
- * or via conversion). Operators needing LHS conversion go into `withConversion`.
- * When these are not provided, all infix operators are included as `Unchecked`.
- *
- * When the left expression is a binaryOp, higher-precedence candidate operators
- * would rebind with the right operand in the Pratt parser. In that case the
- * effective LHS type is the right operand's type (or a deeper nested operand),
- * not the overall expression's type. This allows e.g. `[a] [>] [b] [*]` where
- * `*` binds with `[b]` (Number) even though `>` produces Boolean.
- *
- * The assignment operator is offered iff `leftExpr` is an l-value; it is
- * exempt from overload filtering.
- *
- * `operators` narrows the candidates: `arithmetic` keeps the operators that
- * extend an argument value of a sensor call (see `isArithmeticOperator`), and
- * `resultTaking` keeps every other infix operator, which after such a value
- * takes the call's result.
+ * Suggests the placement-valid infix operator tiles that can extend a complete
+ * value, each in `exact` as `Unchecked`. `operators` narrows the candidates:
+ * `arithmetic` keeps those that extend a sensor's argument value (see
+ * `isArithmeticOperator`), `resultTaking` the others. A candidate's left
+ * operand is `bindingFor(candidate)` when `bindingFor` is given (undefined
+ * drops the candidate), else `leftExpr` of type `leftOperandType`. With
+ * `operatorOverloads` and a left type, a candidate needs an overload taking
+ * that type as its first operand (see `operatorHasFirstOperandOverload`). The
+ * assignment operator is offered only after an l-value, whatever its type.
  */
 function suggestInfixOperators(
   context: InsertionContext,
@@ -2900,12 +2735,10 @@ function suggestInfixOperators(
   leftOperandType?: TypeId,
   operatorOverloads?: IOperatorOverloads,
   leftExpr?: Expr,
-  operators: "all" | "arithmetic" | "resultTaking" = "all"
+  operators: "all" | "arithmetic" | "resultTaking" = "all",
+  bindingFor?: (operator: BrainTileOperatorDef) => Expr | undefined
 ): void {
   const seen = new UniqueSet<string>();
-  const canFilter = leftOperandType !== undefined && operatorOverloads !== undefined;
-  const lhsIsLValue =
-    leftExpr !== undefined && (leftExpr.kind === "variable" || leftExpr.kind === "fieldAccess") && isLValue(leftExpr);
 
   for (let ci = 0; ci < catalogs.size(); ci++) {
     const catalog = catalogs.get(ci);
@@ -2920,10 +2753,22 @@ function suggestInfixOperators(
       if (opDef.op.parse.fixity !== "infix") continue;
       if (operators !== "all" && isArithmeticOperator(opDef.op.id) !== (operators === "arithmetic")) continue;
 
+      const left = bindingFor !== undefined ? bindingFor(opDef) : leftExpr;
+      if (bindingFor !== undefined && left === undefined) continue;
+      const leftType =
+        bindingFor !== undefined && left !== undefined && operatorOverloads !== undefined
+          ? getExprOutputType(left, operatorOverloads, conversions)
+          : leftOperandType;
+
       // Assignment is gated by the l-value check alone; it never consults
       // operator overloads (the compiler lowers assignment to store
       // instructions for any type).
-      if (opDef.op.id === CoreOpId.Assign && !lhsIsLValue) continue;
+      if (
+        opDef.op.id === CoreOpId.Assign &&
+        !(left !== undefined && (left.kind === "variable" || left.kind === "fieldAccess") && isLValue(left))
+      ) {
+        continue;
+      }
 
       if (!isPlacementValid(tileDef, context.ruleSide)) continue;
 
@@ -2933,14 +2778,15 @@ function suggestInfixOperators(
       if (seen.has(tileDef.tileId)) continue;
       seen.add(tileDef.tileId);
 
-      if (canFilter && opDef.op.id !== CoreOpId.Assign) {
+      if (leftType !== undefined && operatorOverloads !== undefined && opDef.op.id !== CoreOpId.Assign) {
         // Check the overall expression type first (covers same/lower precedence operators).
         // For higher-precedence operators that would rebind with the right operand of a
-        // binaryOp, also check the effective LHS type at the rebinding point.
-        let matched = operatorHasFirstOperandOverload(opDef, leftOperandType);
-        if (!matched && leftExpr !== undefined && leftExpr.kind === "binaryOp") {
-          const reboundLhsType = effectiveLhsType(leftExpr, opDef.op.parse.precedence, operatorOverloads, conversions);
-          if (reboundLhsType !== undefined && reboundLhsType !== leftOperandType) {
+        // binaryOp, also check the effective LHS type at the rebinding point; a
+        // `bindingFor` operand is already the one the operator binds to.
+        let matched = operatorHasFirstOperandOverload(opDef, leftType);
+        if (!matched && bindingFor === undefined && left !== undefined && left.kind === "binaryOp") {
+          const reboundLhsType = effectiveLhsType(left, opDef.op.parse.precedence, operatorOverloads, conversions);
+          if (reboundLhsType !== undefined && reboundLhsType !== leftType) {
             matched = operatorHasFirstOperandOverload(opDef, reboundLhsType);
           }
         }
@@ -3257,12 +3103,11 @@ function anonymousSlotAccepts(
 }
 
 /**
- * Suggests non-inline sensors that can stand where the side's expression
- * currently starts by hosting the displaced value: the sensor begins a new
- * action call and the tiles after it re-parse as the value of one of its
- * anonymous slots. Only sensors with an anonymous slot that accepts one of
- * `absorbedTypes` (exactly or via conversion) are offered. Inline sensors
- * do not parse juxtaposed arguments and are excluded.
+ * Suggests sensors, inline and statement-level, that can take the replaced
+ * tile's place by hosting the value standing after it: those tiles re-parse as
+ * the value of one of the sensor's anonymous slots. Only sensors with an
+ * anonymous slot that accepts one of `absorbedTypes`, exactly or via
+ * conversion, are offered.
  */
 function suggestValueAbsorbingSensors(
   context: InsertionContext,
@@ -3283,7 +3128,7 @@ function suggestValueAbsorbingSensors(
       const tileDef = allTiles.get(ti);
 
       if (tileDef.hidden || tileDef.deprecated) continue;
-      if (tileDef.kind !== "sensor" || isInlineTileDef(tileDef)) continue;
+      if (tileDef.kind !== "sensor") continue;
 
       if (!isPlacementValid(tileDef, context.ruleSide)) continue;
 
@@ -3480,8 +3325,7 @@ function suggestForReplacementRole(
         suggestCloseParenIfNeeded(context, catalogs, result);
       }
       if (role.leftExpr) {
-        // Mirror the append path after a complete value: replacing the operator
-        // with an accessor of the left value's struct type is valid (e.g.,
+        // Replacing the operator with an accessor of the left value's struct type is valid (e.g.,
         // [pos] [=] -> [pos] [x]). Unrestricted accepted types offer all of the
         // struct's accessors, as for a standalone value; suggestAccessorTiles
         // no-ops when the left type is not a struct.
@@ -3502,9 +3346,9 @@ function suggestForReplacementRole(
         ? getExprOutputType(role.operandExpr, operatorOverloads, conversions)
         : undefined;
       suggestPrefixOperators(context, catalogs, result, operandType);
-      // A non-inline sensor can replace the prefix operator when one of its
-      // anonymous slots accepts the operand value: the operand re-parses as
-      // the sensor's argument. At the head of the side the sensor starts the
+      // A sensor can replace the prefix operator when one of its anonymous
+      // slots accepts the operand value: the operand re-parses as the
+      // sensor's argument. At the head of the side the sensor starts the
       // side's action call, so the whole side must read as that one argument
       // value.
       if (
@@ -3542,8 +3386,7 @@ function suggestForReplacementRole(
         context.availableOutputKeys,
         context.unclosedParenDepth
       );
-      // Replacement counterpart of the append path's trailing-value rule:
-      // when the replaced tile directly follows a complete slot value, an
+      // When the replaced tile directly follows a complete slot value, an
       // infix operator can extend that value (the displaced tiles re-parse
       // as its right operand). After a sensor's argument value only an
       // arithmetic operator extends it; every other operator takes the
@@ -3664,27 +3507,16 @@ function suggestForWordBeforeReplacedTile(
 // ---- Action Call Position ----
 
 /**
- * Suggests tiles for a position inside an action's argument list.
- *
- * Walks the call spec tree to determine which argument tiles are available,
- * respecting grammar constraints (choice exclusion, repeat cardinality,
- * conditional dependencies). Also identifies anonymous slots needing value
- * expressions and parameters whose value is still incomplete.
- *
- * `insertionTileIndex` is the flat tile index the suggestion is for (the
- * append index, or the replaced tile's index). When a complete slot value
- * of an actuator ends exactly there, prefix operators are not offered: the
- * parser binds an operator token at that position to the preceding value
- * expression, so a prefix operator cannot start the next slot's value. A
- * sensor's value ends at a prefix operator, which is offered. When a parameter word
- * awaits its value there (see `wordAwaitingValueAt`), the value tiles are
- * those fitting the word's type and no other slot's, and the call's argument
- * words are offered beside them only when the word declares `optionalValue`.
- * `displacedValue` is the expression a replaced tile outside the call leaves
- * standing after the position.
- *
- * `hasPrecedingSibling` states whether the edited rule has a rule above it at
- * its own nesting level; when false, tiles that read that rule are not offered.
+ * Suggests the tiles for the position at `insertionTileIndex`, the replaced
+ * tile's index, inside the argument list of `actionExpr`: its available
+ * argument words (see `collectAvailableArgSlots`) unless a value of it is
+ * pending, and the starts of a value typed by its open anonymous slots and its
+ * unfinished values. Directly after a word awaiting its value there (see
+ * `wordAwaitingValueAt`), the value takes that word's type alone, and the
+ * words join it only when the word declares `optionalValue`. `displacedValue`
+ * is the expression a replaced tile outside the call leaves standing after the
+ * position; `hasPrecedingSibling` states whether the edited rule has a rule
+ * above it at its own nesting level, which tiles reading that rule need.
  */
 function suggestActionCallTiles(
   actionExpr: ActuatorExpr | SensorExpr,
@@ -3742,43 +3574,21 @@ function suggestActionCallTiles(
     ((unclosedParenDepth ?? 0) > 0 && hasUnclosedParenGroupInArgs(actionExpr, replacedValueSlotId)) ||
     hasParametersNeedingValues(actionExpr, awaitedWord, replacedValueSlotId) ||
     hasIncompleteAnonValues(actionExpr, replacedValueSlotId) ||
-    hasStructValuePendingAccessor(actionExpr, catalogs, types, replacedValueSlotId);
+    hasStructValuePendingAccessor(actionExpr, catalogs, types, conversions, replacedValueSlotId);
 
-  // Collect expected types from available anonymous slots and suggest named tiles
-  const valueExpectedTypes = List.empty<TypeId>();
+  if (!valuePending)
+    suggestCallWords(availableSlots, !followingValueNeedsTaker, catalogs, availableCapabilities, result);
+
+  // Expected types of the value a tile placed here starts: the available
+  // anonymous slots' types, and those collected below.
+  const valueExpectedTypes = anonymousSlotTypes(availableSlots, catalogs);
   // Whether an available anonymous slot takes a bare value.
-  let bareSlotOpen = false;
+  const bareSlotOpen = valueExpectedTypes.size() > 0;
   // Whether an unfinished placed value misses the right operand of an
   // equal-to or not-equal-to operation whose overload takes nil.
   let operandTakesNil = false;
   // Whether a placed value is an open parenthesized group with nothing in it.
   let emptyGroupOpen = false;
-
-  for (let i = 0; i < availableSlots.size(); i++) {
-    const slot = availableSlots.get(i);
-
-    // Resolve the tile referenced by this slot
-    const argTileDef = findTileInCatalogs(slot.argSpec.tileId, catalogs);
-    if (!argTileDef) continue;
-
-    if (slot.argSpec.anonymous) {
-      // Anonymous slot: collect expected type for expression suggestions
-      if (argTileDef.kind === "parameter") {
-        valueExpectedTypes.push((argTileDef as BrainTileParameterDef).dataType);
-        bareSlotOpen = true;
-      }
-    } else if (!valuePending && !(followingValueNeedsTaker && argTileDef.kind === "modifier")) {
-      // Named parameter or modifier tile: suggest it directly, but only when
-      // no parameter/anonymous value is pending completion.
-      // Named call-spec tiles are never output tiles, so no output-identity gate applies.
-      if (!areRequirementsMet(argTileDef, availableCapabilities, undefined)) continue;
-      result.exact.push({
-        tileDef: argTileDef,
-        compatibility: TileCompatibility.Exact,
-        conversionCost: 0,
-      });
-    }
-  }
 
   // Also collect expected types from filled parameters whose placed value is unfinished
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
@@ -3848,40 +3658,97 @@ function suggestActionCallTiles(
     valueExpectedTypes.push(awaitedWord.expr.tileDef.dataType);
   }
 
-  // Suggest expression tiles matching the expected types.
   if (valueExpectedTypes.size() > 0) {
-    if (!followingValueNeedsTaker) {
-      suggestExpressionsForAnonymousSlots(
-        valueExpectedTypes,
-        ruleSide,
-        catalogs,
-        conversions,
-        types,
-        availableWhenResult,
-        hasPrecedingSibling,
-        result,
-        availableCapabilities,
-        availableOutputKeys
-      );
-      // The nil literal starts an argument value directly after a parameter
-      // word, in an open bare value slot while no placed value is pending, and
-      // as the whole content of an open group that is an argument's whole
-      // value; it also completes an unfinished value as the right operand of
-      // an equal-to or not-equal-to operation whose overload takes nil.
-      if (awaitedWord !== undefined || (bareSlotOpen && !valuePending) || emptyGroupOpen || operandTakesNil) {
-        suggestNilLiteral(ruleSide, catalogs, result);
-      }
-    }
-    // Prefix operators can start value sub-expressions (e.g., [negative] [1]).
-    // Directly after a complete slot value an actuator's value takes the
-    // operator as its continuation, so none is offered there; a sensor's
-    // value ends at it, and the operator starts the next value.
-    if (actionExpr.kind === "sensor" || slotValueEndingAt(actionExpr, insertionTileIndex) === undefined) {
-      suggestPrefixOperatorsForValue(ruleSide, catalogs, valueExpectedTypes, result, availableCapabilities);
-    }
-    // Open paren can start a grouped sub-expression (e.g., [duration] [(] [1] [+] [2] [)]).
-    suggestOpenParen(ruleSide, catalogs, result);
+    // The nil literal starts an argument value directly after a parameter
+    // word, in an open bare value slot while no placed value is pending, and
+    // as the whole content of an open group that is an argument's whole
+    // value; it also completes an unfinished value as the right operand of
+    // an equal-to or not-equal-to operation whose overload takes nil.
+    suggestOperandStart(
+      valueExpectedTypes,
+      !followingValueNeedsTaker,
+      awaitedWord !== undefined || (bareSlotOpen && !valuePending) || emptyGroupOpen || operandTakesNil,
+      ruleSide,
+      catalogs,
+      conversions,
+      types,
+      availableWhenResult,
+      hasPrecedingSibling,
+      result,
+      availableCapabilities,
+      availableOutputKeys
+    );
   }
+}
+
+/**
+ * Suggests the named parameter and modifier tiles of `slots`, the available
+ * argument slots of one call; modifiers only when `includeModifiers` is true.
+ * Anonymous slots are skipped.
+ */
+function suggestCallWords(
+  slots: ReadonlyList<BrainActionDeclaredArgSlot>,
+  includeModifiers: boolean,
+  catalogs: ReadonlyList<ITileCatalog>,
+  availableCapabilities: ReadonlyBitSet | undefined,
+  result: TileSuggestionResult
+): void {
+  for (let i = 0; i < slots.size(); i++) {
+    const slot = slots.get(i);
+    if (slot.argSpec.anonymous) continue;
+    const argTileDef = findTileInCatalogs(slot.argSpec.tileId, catalogs);
+    if (!argTileDef || (!includeModifiers && argTileDef.kind === "modifier")) continue;
+    // Named call-spec tiles are never output tiles, so no output-identity gate applies.
+    if (!areRequirementsMet(argTileDef, availableCapabilities, undefined)) continue;
+    result.exact.push({
+      tileDef: argTileDef,
+      compatibility: TileCompatibility.Exact,
+      conversionCost: 0,
+    });
+  }
+}
+
+/**
+ * Suggests the tiles that start an argument value fitting one of
+ * `expectedTypes`: value tiles (see `suggestExpressionsForAnonymousSlots`)
+ * when `offerValues` is true, with the nil literal when `offerNil` is true
+ * too; prefix operators yielding one of the types (see
+ * `suggestPrefixOperatorsForValue`); and the open paren.
+ *
+ * `hasPrecedingSibling` states whether the edited rule has a rule above it at
+ * its own nesting level; when false, tiles that read that rule are not offered.
+ */
+function suggestOperandStart(
+  expectedTypes: ReadonlyList<TypeId>,
+  offerValues: boolean,
+  offerNil: boolean,
+  ruleSide: RuleSide,
+  catalogs: ReadonlyList<ITileCatalog>,
+  conversions: IConversionRegistry,
+  types: ITypeRegistry,
+  availableWhenResult: TypeId | undefined,
+  hasPrecedingSibling: boolean,
+  result: TileSuggestionResult,
+  availableCapabilities?: ReadonlyBitSet,
+  availableOutputKeys?: UniqueSet<string>
+): void {
+  if (offerValues) {
+    suggestExpressionsForAnonymousSlots(
+      expectedTypes,
+      ruleSide,
+      catalogs,
+      conversions,
+      types,
+      availableWhenResult,
+      hasPrecedingSibling,
+      result,
+      availableCapabilities,
+      availableOutputKeys
+    );
+    if (offerNil) suggestNilLiteral(ruleSide, catalogs, result);
+  }
+  suggestPrefixOperatorsForValue(ruleSide, catalogs, expectedTypes, result, availableCapabilities);
+  suggestOpenParen(ruleSide, catalogs, result);
 }
 
 /**
@@ -3998,10 +3865,18 @@ const kSuggestionParseLocalizer = createDefaultLocalizer();
  * from the raw tile list on a rule side.
  */
 export function parseTilesForSuggestions(tiles: ReadonlyList<IBrainTileDef>): Expr {
-  if (tiles.size() === 0) return { nodeId: 0, kind: "empty" };
-  const result = parseBrainTiles(tiles, kSuggestionParseLocalizer);
-  if (result.exprs.size() === 0) return { nodeId: 0, kind: "empty" };
-  return result.exprs.get(0);
+  return parseSideForSuggestions(tiles).expr;
+}
+
+/**
+ * Parses a side's tile list: `expr` is its first expression, as
+ * `parseTilesForSuggestions` returns it, and `holdsSecondExpr` tells whether
+ * the parse holds a further top-level expression after it.
+ */
+export function parseSideForSuggestions(tiles: ReadonlyList<IBrainTileDef>): { expr: Expr; holdsSecondExpr: boolean } {
+  const exprs = tiles.size() === 0 ? undefined : parseBrainTiles(tiles, kSuggestionParseLocalizer).exprs;
+  if (exprs === undefined || exprs.size() === 0) return { expr: { nodeId: 0, kind: "empty" }, holdsSecondExpr: false };
+  return { expr: exprs.get(0), holdsSecondExpr: exprs.size() > 1 };
 }
 
 /** The control-flow id of `tileDef`, or undefined for a tile that is not a control-flow tile. */

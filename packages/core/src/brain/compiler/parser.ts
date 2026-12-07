@@ -117,7 +117,7 @@ function describeReadOnlyResultAssignment(
  * - `arithmetic`: add, subtract, multiply, divide and modulo only. Any other
  *   operator tile ends the value and is left unconsumed.
  */
-type ValueMode = "expression" | "arithmetic";
+export type ValueMode = "expression" | "arithmetic";
 
 /**
  * Whether `opId` names an arithmetic operator: add, subtract, multiply, divide
@@ -1026,6 +1026,7 @@ class BrainParser {
         left = {
           nodeId: this.nextNodeId(),
           kind: "assignment",
+          operator: opTok,
           target: left,
           value: right,
           span: { from: startPos, to: this.i },

@@ -85,6 +85,7 @@ import {
   CoreParameterId,
   CoreTypeIds,
   choice,
+  conditional,
   type IConversionRegistry,
   isDeclaredArgSlot,
   mkActionDescriptor,
@@ -94,6 +95,7 @@ import {
   NIL_VALUE,
   optional,
   param,
+  repeated,
   seq,
   TARGET_ACTION_ID_BASE,
   type TypeId,
@@ -188,6 +190,43 @@ const probeTiles = {} as {
    * `pace`, `reach`, and `soft`. Its result is the struct type with accessors.
    */
   gaugeSensor: BrainTileSensorDef;
+  /**
+   * Number parameter taken by `wave`, `wave ov`, `crest`, `move` and `move ov`;
+   * `wave ov` and `move ov` declare `optionalValue` on it, and `crest` requires it.
+   */
+  periodParam: BrainTileParameterDef;
+  /** Number parameter taken by `move` and `move ov`; `move ov` declares `optionalValue` on it. */
+  velocityParam: BrainTileParameterDef;
+  forwardMod: BrainTileModifierDef;
+  leftMod: BrainTileModifierDef;
+  /** Inline Number sensor taking an optional `period`. */
+  waveSensor: BrainTileSensorDef;
+  /** Inline Number sensor taking an optional `period` that declares `optionalValue`. */
+  waveOvSensor: BrainTileSensorDef;
+  /** Inline Number sensor taking an optional bare Number. */
+  jitterSensor: BrainTileSensorDef;
+  /** Inline Number sensor requiring `period`. */
+  crestSensor: BrainTileSensorDef;
+  /** Inline sensor taking an optional bare Number; its result is the struct type with accessors. */
+  locateSensor: BrainTileSensorDef;
+  /** Non-inline WHEN-side Number sensor taking an optional bare Number and optional `pace`, `reach`, and `left`. */
+  tallySensor: BrainTileSensorDef;
+  /** DO-side actuator requiring a bare Number speed, taking an optional bare Number of seconds and an optional `left`. */
+  spinActuator: BrainTileActuatorDef;
+  /** DO-side actuator taking optional `velocity`, `forward`, and `period`. */
+  moveActuator: BrainTileActuatorDef;
+  /** DO-side actuator taking optional `velocity`, `forward`, and `period`, both parameters declaring `optionalValue`. */
+  moveOvActuator: BrainTileActuatorDef;
+  /** Inline Number sensor taking an optional bare Buffer and an optional `left`. */
+  relaySensor: BrainTileSensorDef;
+  /** Inline Number sensor requiring one bare value, a Number or a String (a `choice`). */
+  pickSensor: BrainTileSensorDef;
+  /** Inline Number sensor taking, in a `seq`, a bare Number, an optional `period`, and an optional `left`. */
+  chainSensor: BrainTileSensorDef;
+  /** Inline Number sensor taking one or two bare Numbers (a `repeat` with `min` 1 and `max` 2). */
+  tickSensor: BrainTileSensorDef;
+  /** Inline Number sensor taking an optional `left` named `lft`, and requiring `period` once `lft` is placed. */
+  cueSensor: BrainTileSensorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -496,6 +535,141 @@ function registerProbeTiles(): void {
     metadata: { label: "gauge" },
   });
 
+  // The open-call probes: inline sensors taking arguments, a statement-level
+  // Number sensor with a bare value slot, and actuators that hold them.
+  probeTiles.periodParam = new BrainTileParameterDef("probe.period", CoreTypeIds.Number, {
+    metadata: { label: "period" },
+  });
+  probeTiles.velocityParam = new BrainTileParameterDef("probe.velocity", CoreTypeIds.Number, {
+    metadata: { label: "velocity" },
+  });
+  probeTiles.forwardMod = new BrainTileModifierDef("probe.forward", { metadata: { label: "forward" } });
+  probeTiles.leftMod = new BrainTileModifierDef("probe.left", { metadata: { label: "left" } });
+  const bareNumber = () => optional(param(CoreParameterId.AnonymousNumber, { anonymous: true }));
+  const inlineSensor = (fnId: number, name: string, label: string, spec: BrainActionCallSpec, outType: TypeId) =>
+    new BrainTileSensorDef(
+      name,
+      mkActionDescriptor(
+        "sensor",
+        fns.register(fnId, name, false, { exec: () => NIL_VALUE }, mkCallDef(spec)),
+        outType
+      ),
+      { placement: TilePlacement.EitherSide | TilePlacement.Inline, metadata: { label } }
+    );
+  probeTiles.waveSensor = inlineSensor(
+    4120,
+    "probe-wave",
+    "wave",
+    bag(optional(param("probe.period"))),
+    CoreTypeIds.Number
+  );
+  probeTiles.waveOvSensor = inlineSensor(
+    4121,
+    "probe-wave-ov",
+    "wave ov",
+    bag(optional(param("probe.period", { optionalValue: true }))),
+    CoreTypeIds.Number
+  );
+  probeTiles.jitterSensor = inlineSensor(4122, "probe-jitter", "jitter", bag(bareNumber()), CoreTypeIds.Number);
+  probeTiles.crestSensor = inlineSensor(
+    4123,
+    "probe-crest",
+    "crest",
+    bag(param("probe.period", { required: true })),
+    CoreTypeIds.Number
+  );
+  probeTiles.locateSensor = inlineSensor(4124, "probe-locate", "locate", bag(bareNumber()), vecTypeId);
+  const tallyFn = fns.register(
+    4125,
+    "probe-tally",
+    false,
+    { exec: () => NIL_VALUE },
+    mkCallDef(
+      bag(
+        bareNumber(),
+        optional(param("probe.pace", { optionalValue: true })),
+        optional(param("probe.reach")),
+        optional(mod("probe.left"))
+      )
+    )
+  );
+  probeTiles.tallySensor = new BrainTileSensorDef(
+    "probe-tally",
+    mkActionDescriptor("sensor", tallyFn, CoreTypeIds.Number),
+    {
+      metadata: { label: "tally" },
+    }
+  );
+  const spinFn = fns.register(
+    4126,
+    "probe-spin",
+    false,
+    { exec: () => VOID_VALUE },
+    mkCallDef(
+      bag(
+        param(CoreParameterId.AnonymousNumber, { name: "speed", required: true, anonymous: true }),
+        optional(param(CoreParameterId.AnonymousNumber, { name: "seconds", anonymous: true })),
+        optional(mod("probe.left"))
+      )
+    )
+  );
+  probeTiles.spinActuator = new BrainTileActuatorDef("probe-spin", mkActionDescriptor("actuator", spinFn), {
+    metadata: { label: "spin" },
+  });
+  const moveArgs = (optionalValue: boolean) =>
+    bag(
+      optional(param("probe.velocity", optionalValue ? { optionalValue } : undefined)),
+      optional(mod("probe.forward")),
+      optional(param("probe.period", optionalValue ? { optionalValue } : undefined))
+    );
+  const moveFn = fns.register(4127, "probe-move", false, { exec: () => VOID_VALUE }, mkCallDef(moveArgs(false)));
+  probeTiles.moveActuator = new BrainTileActuatorDef("probe-move", mkActionDescriptor("actuator", moveFn), {
+    metadata: { label: "move" },
+  });
+  const moveOvFn = fns.register(4128, "probe-move-ov", false, { exec: () => VOID_VALUE }, mkCallDef(moveArgs(true)));
+  probeTiles.moveOvActuator = new BrainTileActuatorDef("probe-move-ov", mkActionDescriptor("actuator", moveOvFn), {
+    metadata: { label: "move ov" },
+  });
+  probeTiles.relaySensor = inlineSensor(
+    4129,
+    "probe-relay",
+    "relay",
+    bag(optional(param("probe.buffer", { anonymous: true })), optional(mod("probe.left"))),
+    CoreTypeIds.Number
+  );
+
+  // The spec-grammar probes: inline sensors whose specs are a choice of two bare
+  // types, a sequence, a bounded repeat, and a conditional on a named modifier.
+  const bareOf = (paramId: string) => param(paramId, { anonymous: true });
+  probeTiles.pickSensor = inlineSensor(
+    4130,
+    "probe-pick",
+    "pick",
+    bag(choice(bareOf(CoreParameterId.AnonymousNumber), bareOf(CoreParameterId.AnonymousString))),
+    CoreTypeIds.Number
+  );
+  probeTiles.chainSensor = inlineSensor(
+    4131,
+    "probe-chain",
+    "chain",
+    seq(bareOf(CoreParameterId.AnonymousNumber), optional(param("probe.period")), optional(mod("probe.left"))),
+    CoreTypeIds.Number
+  );
+  probeTiles.tickSensor = inlineSensor(
+    4132,
+    "probe-tick",
+    "tick",
+    bag(repeated(bareOf(CoreParameterId.AnonymousNumber), { min: 1, max: 2 })),
+    CoreTypeIds.Number
+  );
+  probeTiles.cueSensor = inlineSensor(
+    4133,
+    "probe-cue",
+    "cue",
+    bag(optional({ ...mod("probe.left"), name: "lft" }), conditional("lft", param("probe.period", { required: true }))),
+    CoreTypeIds.Number
+  );
+
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
   // host binding, so its action resolves and links through the real pipeline.
@@ -535,6 +709,12 @@ function unboundActionTileIds(): string[] {
 interface CorpusEntry {
   name: string;
   build(): BrainDef;
+  /**
+   * True when the entry is audited at append positions only: each rule side
+   * yields its append position and no replace position. Absent or false, each
+   * side also yields a replace position for every tile.
+   */
+  appendOnly?: boolean;
 }
 
 function newBrain(name: string): { brain: BrainDef; rule: BrainRuleDef } {
@@ -866,7 +1046,8 @@ function corpus(): CorpusEntry[] {
     loneWordCorpus(),
     argumentValueCorpus(),
     openRightOperandCorpus(),
-    groupedArgumentValueCorpus()
+    groupedArgumentValueCorpus(),
+    openCallCorpus()
   );
 }
 
@@ -1051,6 +1232,180 @@ function groupedArgumentValueCorpus(): CorpusEntry[] {
   ];
 }
 
+/**
+ * Corpus brains for calls open inside other calls and expressions, audited at
+ * append positions only (see `CorpusEntry.appendOnly`): one entry for each
+ * distinct prefix of each side in `sides`, named by its side and tiles, so
+ * every append position along a side is audited once. A WHEN side has `beep`
+ * on DO.
+ */
+function openCallCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const not = op(CoreOpId.Not);
+  const plus = op(CoreOpId.Add);
+  const greaterThan = op(CoreOpId.GreaterThan);
+  const and = op(CoreOpId.And);
+  const or = op(CoreOpId.Or);
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const W = RuleSide.When;
+  const D = RuleSide.Do;
+  const [wave, waveOv, jitter, crest, locate, tally] = [
+    t.waveSensor,
+    t.waveOvSensor,
+    t.jitterSensor,
+    t.crestSensor,
+    t.locateSensor,
+    t.tallySensor,
+  ];
+  const [spin, move, moveOv, period, velocity, forward, left] = [
+    t.spinActuator,
+    t.moveActuator,
+    t.moveOvActuator,
+    t.periodParam,
+    t.velocityParam,
+    t.forwardMod,
+    t.leftMod,
+  ];
+  const seven = t.numLit;
+  const sides: [RuleSide, IBrainTileDef[]][] = [
+    // The inline-call grammar samples of docs/specs/inline-action-arguments.md.
+    [W, [wave, period, seven, plus, seven]],
+    [W, [wave, period, seven, greaterThan, seven]],
+    [W, [seven, plus, wave, period, seven]],
+    [W, [open, wave, period, seven, close, plus, seven]],
+    [D, [move, velocity, open, wave, close, period, seven]],
+    [D, [move, velocity, wave, period, seven, forward]],
+    [D, [move, velocity, wave, forward, period, seven]],
+    [W, [jitter, plus, seven, greaterThan, seven]],
+    [W, [jitter, seven, greaterThan, seven]],
+    [D, [move, velocity, jitter, seven]],
+    [D, [spin, jitter, seven]],
+    [D, [spin, jitter, seven, seven]],
+    [D, [spin, jitter, left, seven]],
+    [D, [spin, open, jitter, close, seven]],
+    // The samples with a parameter that declares optionalValue; the first holds an
+    // actuator after the first expression, which the parser rejects as a second expression.
+    [D, [moveOv, velocity, spin, seven]],
+    [D, [moveOv, velocity, jitter]],
+    [W, [waveOv, period, greaterThan, seven]],
+    [D, [moveOv, velocity, waveOv, period, forward]],
+    [D, [spin, waveOv, period, seven]],
+    // Lone words on an inline sensor, with and without optionalValue: before an
+    // infix operator, a closing parenthesis, an enclosing call's modifier, a
+    // parameter word and an actuator.
+    [W, [wave, period, greaterThan, seven]],
+    [W, [open, wave, period, close, plus, seven]],
+    [W, [open, waveOv, period, close, plus, seven]],
+    [D, [move, velocity, wave, period, forward]],
+    [D, [move, velocity, waveOv, period, period, seven]],
+    [D, [move, velocity, waveOv, period, spin, seven]],
+    [D, [spin, wave, period, left]],
+    [D, [spin, waveOv, period, left]],
+    [W, [t.sweepSensor, wave, period, t.softMod]],
+    [W, [t.sweepSensor, waveOv, period, t.softMod]],
+    [W, [not, t.sweepSensor, wave, period, or, t.boolLit]],
+    [W, [not, t.sweepSensor, waveOv, period, or, t.boolLit]],
+    // Lone words on a statement-level sensor and on an actuator.
+    [W, [open, tally, t.paceParam, greaterThan, seven, close]],
+    [W, [open, tally, t.paceParam, close, greaterThan, seven]],
+    [W, [t.sweepSensor, tally, t.reachParam, t.softMod]],
+    [W, [t.sweepSensor, tally, t.paceParam, t.softMod]],
+    [D, [move, velocity, forward]],
+    [D, [moveOv, velocity, forward]],
+    [D, [move, velocity, period, seven]],
+    [D, [moveOv, velocity, period, seven]],
+    // An inline sensor requiring a parameter, with and without it: at the head,
+    // nested in an actuator and in a statement-level sensor, and as a right operand.
+    [W, [crest, period, seven, greaterThan, seven]],
+    [D, [move, velocity, crest, period, seven, forward]],
+    [D, [move, velocity, crest, forward]],
+    [W, [seven, greaterThan, crest, period, seven]],
+    [W, [t.sweepSensor, crest, period, seven]],
+    // Nested statement-level sensors: an inner sensor with its own modifier,
+    // parameter and bare value, three calls deep, under one and two prefix
+    // operators, inside a group, and as the right operand in a bare value.
+    [W, [t.sweepSensor, tally, left, t.reachParam, seven, seven]],
+    [W, [t.sweepSensor, tally, tally, seven, t.softMod]],
+    [W, [not, t.sweepSensor, tally, seven, t.softMod]],
+    [W, [not, not, t.sweepSensor, tally, seven]],
+    [W, [open, t.sweepSensor, tally, seven, t.softMod, close]],
+    [W, [t.sweepSensor, open, tally, seven, close]],
+    [W, [t.sweepSensor, seven, plus, tally, seven]],
+    // An inner and an enclosing call declaring the same word.
+    [D, [move, velocity, wave, period, seven, period, seven]],
+    [W, [t.sweepSensor, tally, t.reachParam, seven, t.reachParam, seven]],
+    // A struct value of a parameter.
+    [D, [t.glideActuator, t.reachParam, t.vecVar, t.accX]],
+    [D, [t.driveActuator, seven, t.drivePower, t.vecVar, t.accX]],
+    [D, [t.towActuator, t.reachParam, t.vecVar, t.accX]],
+    // A complete inline call with an argument slot at the head of a WHEN side.
+    [W, [locate, seven]],
+    [W, [open, locate, seven, close, t.accX]],
+    // Statement-level sensors, struct values, and calls standing as operands and
+    // bare values: a right operand of a logical operator that does not take the
+    // sensor's result, a bare value under two prefix operators, a struct bare value
+    // under a prefix operator, a bare value directly and inside a group, a lone
+    // word, an actuator's bare value, and an inline sensor as one.
+    [W, [t.boolLit, and, t.gaugeSensor, seven]],
+    [W, [not, not, t.sweepSensor, seven]],
+    [W, [not, t.sweepSensor, t.vecVar]],
+    [W, [t.sweepSensor, t.gaugeSensor]],
+    [W, [t.sweepSensor, open, t.gaugeSensor]],
+    [W, [t.gaugeSensor, t.paceParam]],
+    [D, [spin, seven]],
+    [D, [t.towActuator, jitter]],
+    // A struct value converting to its slot's type, as a nested call's bare value.
+    [W, [seven, plus, t.relaySensor, t.sigVar, greaterThan, seven]],
+    [W, [seven, plus, t.relaySensor, t.sigVar, left]],
+    [W, [open, t.relaySensor, t.sigVar, close]],
+    [W, [t.sweepSensor, t.relaySensor, t.sigVar, left]],
+    [D, [spin, t.relaySensor, t.sigVar, left]],
+    // A struct-valued call taking an argument before the accessor that reads its
+    // result: a bare value inside a group the accessor reads, standing as a bare
+    // value, a right operand and an assigned value; a modifier; a lone word of a
+    // parameter that declares optionalValue; and a struct variable inside a group.
+    [W, [t.sweepSensor, open, locate, seven, close, t.accX]],
+    [W, [seven, plus, open, locate, seven, close, t.accX]],
+    [D, [t.numVar, op(CoreOpId.Assign), open, locate, seven, close, t.accX]],
+    [W, [t.sweepSensor, t.gaugeSensor, t.softMod, t.accX]],
+    [W, [t.sweepSensor, t.gaugeSensor, t.paceParam, t.accX]],
+    [W, [t.sweepSensor, open, t.vecVar, close, t.accX]],
+    // Nested calls whose specs are a choice of two bare types, a sequence, a
+    // bounded repeat, and a conditional on a named modifier, nested in a
+    // statement-level sensor's or an actuator's argument, or standing as an operand.
+    [W, [t.sweepSensor, t.pickSensor, t.strLit]],
+    [W, [seven, plus, t.chainSensor, seven, left]],
+    [W, [t.sweepSensor, t.tickSensor, seven, seven]],
+    [D, [move, velocity, t.cueSensor, left, period]],
+    // An assignment whose value holds a nested call.
+    [D, [t.numVar, op(CoreOpId.Assign), jitter, wave]],
+    // A group inside an argument value inside a group.
+    [W, [open, t.sweepSensor, jitter, open, seven, close]],
+  ];
+  const slug = (tile: IBrainTileDef) =>
+    tile === open
+      ? "open"
+      : tile === close
+        ? "close"
+        : tileName(tile)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-");
+  const entries: CorpusEntry[] = [];
+  const named = new Set<string>();
+  for (const [side, tiles] of sides) {
+    for (let k = 1; k <= tiles.length; k++) {
+      const prefix = tiles.slice(0, k);
+      const name = `open-call-${sideName(side)}-${prefix.map(slug).join("-")}`;
+      if (named.has(name)) continue;
+      named.add(name);
+      entries.push({ ...sideEntry(name, side, prefix, side === W ? [t.beepActuator] : []), appendOnly: true });
+    }
+  }
+  return entries;
+}
+
 // ---- Positions ----
 
 interface Position {
@@ -1076,6 +1431,7 @@ function enumeratePositions(entry: CorpusEntry): Position[] {
     for (const side of [RuleSide.When, RuleSide.Do]) {
       const tiles = rule.side(side).tiles();
       positions.push({ key: `${ruleKey}/${sideName(side)}/append`, ruleKey, brain, rule, side });
+      if (entry.appendOnly === true) continue;
       for (let i = 0; i < tiles.size(); i++) {
         positions.push({
           key: `${ruleKey}/${sideName(side)}/replace@${i}`,
@@ -1152,6 +1508,8 @@ interface SideVerdict {
   verdict: Verdict;
   /** True when the parse carried no conversion diagnostics. */
   conversionFree: boolean;
+  /** True when the parse carried no diagnostic and type checking rejected the side. */
+  typeRejected: boolean;
 }
 
 const verdictMemo = new Map<string, SideVerdict>();
@@ -1309,6 +1667,7 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
     }
   }
   let conversionFree = true;
+  const parseClean = verdict === "complete";
   if (verdict === "complete") {
     for (let i = 0; i < result.typeInfo.diags.size(); i++) {
       const code = result.typeInfo.diags.get(i).code as number;
@@ -1320,7 +1679,11 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
       }
     }
   }
-  const sv: SideVerdict = { verdict, conversionFree: verdict === "complete" && conversionFree };
+  const sv: SideVerdict = {
+    verdict,
+    conversionFree: verdict === "complete" && conversionFree,
+    typeRejected: parseClean && verdict === "invalid",
+  };
   verdictMemo.set(key, sv);
   return sv;
 }
@@ -1329,7 +1692,7 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
  * Terminal tiles used to extend an unfinished insertion: one value of each
  * primitive type, the nil literal, the struct variables, the probe accessors
  * (a struct value may await its accessor), and the close paren. An accessor is
- * only tried directly after a tile producing its struct type.
+ * tried only where `completionStepAllowed` lets it follow.
  */
 function completionKit(): IBrainTileDef[] {
   const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
@@ -1350,11 +1713,28 @@ function completionKit(): IBrainTileDef[] {
   ];
 }
 
-/** Whether `next` may follow `prev` in a completion: accessors only attach to their own struct type. */
+/**
+ * Whether `tile` can end a group or a call, so that an accessor directly after
+ * it can read that group or call: a closing parenthesis, a modifier, or a
+ * parameter word.
+ */
+function endsGroupOrCall(tile: IBrainTileDef): boolean {
+  return (
+    tile.kind === "modifier" ||
+    tile.kind === "parameter" ||
+    tile.tileId === mkControlFlowTileId(CoreControlFlowId.CloseParen)
+  );
+}
+
+/**
+ * Whether `next` may follow `prev` in a completion: an accessor follows only a
+ * tile producing its own struct type or a tile that can end a group or a call
+ * (see `endsGroupOrCall`); any other tile follows anything.
+ */
 function completionStepAllowed(prev: IBrainTileDef | undefined, next: IBrainTileDef): boolean {
   if (next.kind !== "accessor") return true;
   if (prev === undefined) return false;
-  return getTileOutputType(prev) === (next as BrainTileAccessorDef).structTypeId;
+  return endsGroupOrCall(prev) || getTileOutputType(prev) === (next as BrainTileAccessorDef).structTypeId;
 }
 
 const pipelineMemo = new Map<string, boolean>();
@@ -1491,6 +1871,11 @@ interface ListJudgement {
   conversionFree: boolean;
   /** True when the list as it stands parses with unfinished-expression diagnostics only. */
   unfinished: boolean;
+  /**
+   * True when the list as it stands parses with no diagnostic and type
+   * checking rejects it, as a struct value awaiting its accessor at the end.
+   */
+  typeRejected: boolean;
 }
 
 /**
@@ -1502,6 +1887,7 @@ function listAccepted(pos: Position, list: List<IBrainTileDef>): ListJudgement {
   const scope = positionScope(pos);
   let v = sideVerdict(list, pos.side, scope);
   const unfinished = v.verdict === "incomplete";
+  const typeRejected = v.typeRejected;
   if (unfinished) {
     const depth = countUnclosedParens(list);
     if (depth > 0) {
@@ -1510,15 +1896,30 @@ function listAccepted(pos: Position, list: List<IBrainTileDef>): ListJudgement {
       for (let i = 0; i < depth; i++) drained.push(closeParen);
       v = sideVerdict(drained, pos.side, scope);
       if (v.verdict === "complete" && pipelineAccepts(pos, drained)) {
-        return { ok: true, conversionFree: v.conversionFree, unfinished };
+        return { ok: true, conversionFree: v.conversionFree, unfinished, typeRejected };
       }
-      return { ok: false, conversionFree: false, unfinished };
+      return { ok: false, conversionFree: false, unfinished, typeRejected };
     }
   }
   if (v.verdict === "complete" && pipelineAccepts(pos, list)) {
-    return { ok: true, conversionFree: v.conversionFree, unfinished };
+    return { ok: true, conversionFree: v.conversionFree, unfinished, typeRejected };
   }
-  return { ok: false, conversionFree: false, unfinished };
+  return { ok: false, conversionFree: false, unfinished, typeRejected };
+}
+
+/** Whether a tile of `list` produces `type`. */
+function producesType(list: ReadonlyList<IBrainTileDef>, type: TypeId): boolean {
+  for (let i = 0; i < list.size(); i++) {
+    if (getTileOutputType(list.get(i)) === type) return true;
+  }
+  return false;
+}
+
+/** Whether a tile of `list` produces a struct type that an accessor of the completion kit reads. */
+function producesAccessorStruct(list: ReadonlyList<IBrainTileDef>): boolean {
+  return completionKit().some(
+    (tile) => tile.kind === "accessor" && producesType(list, (tile as BrainTileAccessorDef).structTypeId)
+  );
 }
 
 /**
@@ -1540,6 +1941,59 @@ function argumentWordsOf(tiles: ReadonlyList<IBrainTileDef>): IBrainTileDef[] {
   return [...words.values()];
 }
 
+/**
+ * Adds to `ids` the tile id of each named argument `spec` requires: an `arg`
+ * that is not anonymous and not declared `required: false`, outside every
+ * `optional` and every `repeat` without a positive `min`, in any option of a
+ * `choice` and either branch of a `conditional`.
+ */
+function collectRequiredWordIds(spec: BrainActionCallSpec, ids: Set<string>): void {
+  switch (spec.type) {
+    case "arg":
+      if (spec.anonymous !== true && spec.required !== false) ids.add(spec.tileId);
+      return;
+    case "seq":
+    case "bag":
+      for (const item of spec.items) collectRequiredWordIds(item, ids);
+      return;
+    case "choice":
+      for (const option of spec.options) collectRequiredWordIds(option, ids);
+      return;
+    case "repeat":
+      if ((spec.min ?? 0) > 0) collectRequiredWordIds(spec.item, ids);
+      return;
+    case "conditional":
+      collectRequiredWordIds(spec.then, ids);
+      if (spec.else !== undefined) collectRequiredWordIds(spec.else, ids);
+      return;
+    case "optional":
+      return;
+  }
+}
+
+/**
+ * The tile runs that give the action call `tile` one of its required argument
+ * words: a required modifier alone, and a required parameter word followed by
+ * each value tile of the completion kit as its value. Empty for a tile that is
+ * not an action call.
+ */
+function requiredArgumentRuns(tile: IBrainTileDef): IBrainTileDef[][] {
+  if (!isActionTileDef(tile)) return [];
+  const ids = new Set<string>();
+  collectRequiredWordIds(tile.action.callDef.callSpec, ids);
+  const values = completionKit().filter((kitTile) => kitTile.kind !== "accessor" && kitTile.kind !== "controlFlow");
+  const runs: IBrainTileDef[][] = [];
+  for (const id of ids) {
+    const word = services.edit.tiles.get(id)!;
+    if (word.kind === "parameter") {
+      for (const value of values) runs.push([word, value]);
+    } else {
+      runs.push([word]);
+    }
+  }
+  return runs;
+}
+
 /** Running result of a completion search. */
 interface CompletionSearch {
   /** True when some witness was accepted. */
@@ -1551,17 +2005,20 @@ interface CompletionSearch {
 /**
  * Calls `visit` on `list` with one tile of `kit` placed at index `at`, and
  * with a second kit tile behind the first where `visit` reports the list with
- * the first as unfinished. `at` of undefined places the tiles at the end of
- * the list. Only a kit tile `completionStepAllowed` lets follow the tile
- * before it is placed. Stops once `search` holds an accepted conversion-free
- * witness. `list` is restored before returning.
+ * the first as unfinished. Where the first ends a group or a call (see
+ * `endsGroupOrCall`) and `visit` reports the list as failing type checking
+ * only, an accessor reading a struct a tile of the list produces is tried
+ * behind it. `at` of undefined places the tiles at the end of the list. Only
+ * a kit tile `completionStepAllowed` lets follow the tile before it is placed.
+ * Stops once `search` holds an accepted conversion-free witness. `list` is
+ * restored before returning.
  */
 function withCompletions(
   list: List<IBrainTileDef>,
   at: number | undefined,
   kit: readonly IBrainTileDef[],
   search: CompletionSearch,
-  visit: (list: List<IBrainTileDef>) => boolean
+  visit: (list: List<IBrainTileDef>) => ListJudgement
 ): void {
   const index = at ?? list.size();
   const preceding = index > 0 ? list.get(index - 1) : undefined;
@@ -1569,9 +2026,13 @@ function withCompletions(
     if (search.accepted && search.conversionFree) return;
     if (!completionStepAllowed(preceding, first)) continue;
     list.insert(index, first);
-    if (visit(list)) {
+    const { unfinished, typeRejected } = visit(list);
+    if (unfinished || (typeRejected && endsGroupOrCall(first))) {
       for (const second of kit) {
         if (search.accepted && search.conversionFree) break;
+        const readsGroupOrCall =
+          second.kind === "accessor" && producesType(list, (second as BrainTileAccessorDef).structTypeId);
+        if (!unfinished && !readsGroupOrCall) continue;
         if (!completionStepAllowed(first, second)) continue;
         list.insert(index + 1, second);
         visit(list);
@@ -1583,16 +2044,15 @@ function withCompletions(
 }
 
 /**
- * Compiler-side acceptance of the side tile list `mutated`:
- * - "complete": the list is accepted as-is;
- * - "incomplete": the list is a step -- some completion of it is accepted;
- * - "rejected": no completion tried is accepted.
- *
- * A completion places up to two completion-kit tiles at index `afterAt` and,
- * in the same witness, up to two tiles at the end of the side, drawn from the
- * kit and from the argument words of the calls on the side. A second tile at
- * either point, and any end tile behind tiles placed at `afterAt`, is tried
- * only where the list so far parses as unfinished.
+ * Compiler-side acceptance of the side tile list `mutated`: "complete" when it
+ * is accepted as it stands, "incomplete" when some completion tried is
+ * accepted, "rejected" otherwise. A completion places at index `afterAt` up to
+ * two completion-kit tiles or one run of `requiredArgumentRuns` for the tile
+ * before `afterAt`, and up to two end tiles drawn from the kit and the argument
+ * words of the calls on the side (see `withCompletions` for which second tiles
+ * and accessors are tried). End tiles follow tiles placed at `afterAt` where
+ * the list so far parses unfinished, or fails type checking alone while a tile
+ * of it produces a struct a kit accessor reads.
  */
 function listAcceptance(pos: Position, mutated: List<IBrainTileDef>, afterAt: number): Acceptance {
   const direct = sideVerdict(mutated, pos.side, positionScope(pos));
@@ -1603,24 +2063,35 @@ function listAcceptance(pos: Position, mutated: List<IBrainTileDef>, afterAt: nu
   }
 
   const search: CompletionSearch = { accepted: false, conversionFree: false };
-  const judge = (list: List<IBrainTileDef>): boolean => {
-    const judgement = listAccepted(pos, list);
-    if (judgement.ok) {
+  const judgement = (list: List<IBrainTileDef>): ListJudgement => {
+    const judged = listAccepted(pos, list);
+    if (judged.ok) {
       search.accepted = true;
-      search.conversionFree = search.conversionFree || judgement.conversionFree;
+      search.conversionFree = search.conversionFree || judged.conversionFree;
     }
-    return judgement.unfinished;
+    return judged;
   };
   const afterKit = completionKit();
   const endKit = afterKit.concat(argumentWordsOf(mutated));
+  const continueAtEnd = (list: List<IBrainTileDef>): ListJudgement => {
+    const judged = judgement(list);
+    if (judged.unfinished || (judged.typeRejected && producesAccessorStruct(list))) {
+      withCompletions(list, undefined, endKit, search, judgement);
+    }
+    return judged;
+  };
 
-  judge(mutated);
-  withCompletions(mutated, undefined, endKit, search, judge);
-  withCompletions(mutated, afterAt, afterKit, search, (list) => {
-    const unfinished = judge(list);
-    if (unfinished) withCompletions(list, undefined, endKit, search, judge);
-    return unfinished;
-  });
+  // The list with its unclosed groups closed, end tiles alone, kit tiles at
+  // `afterAt` with end tiles behind them, and each required argument run with end tiles behind it.
+  judgement(mutated);
+  withCompletions(mutated, undefined, endKit, search, judgement);
+  withCompletions(mutated, afterAt, afterKit, search, continueAtEnd);
+  for (const run of requiredArgumentRuns(mutated.get(afterAt - 1))) {
+    if (search.accepted && search.conversionFree) break;
+    for (let i = 0; i < run.length; i++) mutated.insert(afterAt + i, run[i]);
+    continueAtEnd(mutated);
+    for (let i = 0; i < run.length; i++) mutated.remove(afterAt);
+  }
   return search.accepted
     ? { status: "incomplete", conversionFree: search.conversionFree }
     : { status: "rejected", conversionFree: false };
@@ -1629,7 +2100,8 @@ function listAcceptance(pos: Position, mutated: List<IBrainTileDef>, afterAt: nu
 /**
  * Compiler-side acceptance of inserting `tile` at the position, with
  * completions tried directly after the inserted tile (a prefix operator or a
- * struct value needs its continuation there) and at the end of the side (an
+ * struct value needs its continuation there, and an inserted call its
+ * required argument words) and at the end of the side (an
  * open group, a trailing operator, or a call missing a required argument is
  * finished there).
  *
@@ -2233,14 +2705,6 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "The assignment operator is offered behind a struct variable standing as a call's Number bare value; the compiler rejects the assignment whatever value follows.",
-    entries: [
-      // do: [tow] [probe.vecVar], append
-      //   offered tile is rejected by the compiler when inserted
-      ["bare-slot-struct-pending-accessor/0-0/do/append|over-offer|operator", ["gets"]],
-    ],
-  },
-  {
     why: "In place of the base of a field access, a struct variable no accessor reads is offered; the compiler rejects it, with or without the accessor behind it.",
     entries: [
       // do: [drive] [probe.vecVar] [x], replace index 1
@@ -2310,7 +2774,20 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "argument-value-actuator-parameter-value/0-0/do/replace@1|over-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "crest",
+          "locate",
+          "relay",
+          "cue",
+        ],
       ],
       // do: [tow] [reach] [7], replace index 1
       //   offered tile is rejected by the compiler when inserted
@@ -2328,7 +2805,20 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "no-value-open-actuator-lone-word-prefix-operator/0-0/do/replace@1|over-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "crest",
+          "locate",
+          "relay",
+          "cue",
+        ],
       ],
       // do: [tow] [pace] [negative] [7], replace index 1
       //   offered tile is rejected by the compiler when inserted
@@ -2346,7 +2836,20 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "argument-value-under-prefix-parameter-value-modifier/0-0/when/replace@2|over-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "crest",
+          "locate",
+          "relay",
+          "cue",
+        ],
       ],
       // when: [NOT] [sweep] [pace] [7] [soft], replace index 2
       //   offered tile is rejected by the compiler when inserted
@@ -2364,7 +2867,19 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "grouped-argument-value-open-parameter/0-0/do/replace@1|over-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "crest",
+          "locate",
+          "cue",
+        ],
       ],
       // do: [tow] [reach] [(], replace index 1
       //   offered tile is rejected by the compiler when inserted
@@ -2382,7 +2897,20 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   offered tile is rejected by the compiler when inserted
       [
         "grouped-argument-value-closed-parameter/0-0/do/replace@1|over-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "crest",
+          "locate",
+          "relay",
+          "cue",
+        ],
       ],
       // do: [tow] [reach] [(] [7] [)], replace index 1
       //   offered tile is rejected by the compiler when inserted
@@ -2414,11 +2942,23 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         ["true", "false", "nil", "7", "probe"],
       ],
       // do: [tow] [pace] [negative] [7], replace index 2
-      //   compiler accepts insertion (complete) but tile is not offered: [random number] [current page] [previous page] [num reading]
-      //   compiler accepts insertion (incomplete) but tile is not offered: [vec reading] [sig reading]
+      //   compiler accepts insertion (complete) but tile is not offered: [random number] [current page] [previous page] [num reading] [wave] [wave ov]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [vec reading] [sig reading] [crest] [relay]
       [
         "no-value-open-actuator-lone-word-prefix-operator/0-0/do/replace@2|under-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "crest",
+          "relay",
+          "cue",
+        ],
       ],
       // do: [tow] [pace] [negative] [7], replace index 2
       //   compiler accepts insertion (complete) but tile is not offered: [probe.numVar] [probe.strVar]
@@ -2427,135 +2967,364 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         "no-value-open-actuator-lone-word-prefix-operator/0-0/do/replace@2|under-offer|variable",
         ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
       ],
+      // do: [tow] [soft] [negative] [7], replace index 1
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "no-value-open-actuator-modifier-prefix-operator/0-0/do/replace@1|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
     ],
   },
   {
     why: "A statement-level sensor is not offered where a call's bare value starts; the parser starts a bare value at a statement-level sensor tile, although the tile begins no operand, unless it stands directly after a parameter word.",
     entries: [
       // when: [NOT] [sweep] [7] [equal to] [true], replace index 2
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "argument-value-under-prefix-bare-value-comparison/0-0/when/replace@2|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [true] [AND] [sweep] [7] [OR] [true], replace index 3
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "argument-value-under-infix-bare-value-logical/0-0/when/replace@3|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [7] [soft], replace index 2
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "argument-value-under-prefix-bare-value-modifier/0-0/when/replace@2|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [pace] [7] [soft], append
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "argument-value-under-prefix-parameter-value-modifier/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [pace] [7] [soft], replace index 2
-      //   compiler accepts insertion (complete) but tile is not offered
+      //   compiler accepts insertion (complete) but tile is not offered: [timer] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [gauge]
       [
         "argument-value-under-prefix-parameter-value-modifier/0-0/when/replace@2|under-offer|sensor",
-        ["timer", "sweep"],
+        ["timer", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [pace] [7] [soft], replace index 4
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "argument-value-under-prefix-parameter-value-modifier/0-0/when/replace@4|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [true] [AND] [sweep] [7] [soft], replace index 3
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "argument-value-under-infix-bare-value-modifier/0-0/when/replace@3|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [gauge], append
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "no-value-open-root-call-tile/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [OR] [true], replace index 2
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["no-value-open-under-prefix-call-tile-infix-operator/0-0/when/replace@2|under-offer|sensor", ["timer", "sweep"]],
+      //   compiler accepts insertion (complete) but tile is not offered: [timer] [sweep] [jitter] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [gauge]
+      [
+        "no-value-open-under-prefix-call-tile-infix-operator/0-0/when/replace@2|under-offer|sensor",
+        ["timer", "sweep", "gauge", "jitter", "tally", "pick", "chain", "tick"],
+      ],
       // when: [gauge] [soft], append
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "no-value-open-root-modifier/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [gauge] [soft], replace index 1
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "no-value-open-root-modifier/0-0/when/replace@1|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [soft] [OR] [true], replace index 2
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "no-value-open-under-prefix-modifier-infix-operator/0-0/when/replace@2|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [soft] [OR] [true], replace index 3
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["no-value-open-under-prefix-modifier-infix-operator/0-0/when/replace@3|under-offer|sensor", ["timer", "sweep"]],
+      //   compiler accepts insertion (complete) but tile is not offered: [timer] [sweep] [jitter] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [gauge]
+      [
+        "no-value-open-under-prefix-modifier-infix-operator/0-0/when/replace@3|under-offer|sensor",
+        ["timer", "sweep", "gauge", "jitter", "tally", "pick", "chain", "tick"],
+      ],
       // when: [gauge] [pace], replace index 1
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "no-value-open-root-lone-word/0-0/when/replace@1|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [NOT] [sweep] [pace] [OR] [true], replace index 2
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "no-value-open-under-prefix-lone-word-infix-operator/0-0/when/replace@2|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [sweep] [ping], replace index 1
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "statement-sensor-bare-value/0-0/when/replace@1|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [sweep] [ping] [soft], replace index 1
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "statement-sensor-bare-value-before-modifier/0-0/when/replace@1|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [timer] [timer] [7] [plus] [7], replace index 1
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["statement-sensor-bare-value-own-value/0-0/when/replace@1|under-offer|sensor", ["timer", "sweep"]],
+      //   compiler accepts insertion (complete) but tile is not offered: [timer] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [gauge]
+      [
+        "statement-sensor-bare-value-own-value/0-0/when/replace@1|under-offer|sensor",
+        ["timer", "sweep", "gauge", "tally"],
+      ],
+      // when: [jitter], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-jitter/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [NOT] [sweep], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-not-sweep/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [tally], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [tally], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [tally] [left], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-tally-left/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [tally] [left] [reach] [7], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-tally-left-reach-7/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [tally] [tally], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-tally-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [NOT] [sweep] [tally], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-not-sweep-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [NOT] [NOT] [sweep], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-not-not-sweep/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [NOT] [NOT] [sweep] [tally], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-not-not-sweep-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [sweep], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open-sweep/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [sweep] [tally], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open-sweep-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [(] [tally], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-sweep-open-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [7] [plus] [tally], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-7-plus-tally/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [tally] [reach] [7], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-tally-reach-7/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [locate], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-locate/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [locate], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open-locate/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [gauge], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-gauge/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [negative] [gauge] [soft] [x], replace index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|under-offer|sensor",
+        ["timer", "gauge", "tally"],
+      ],
+      // when: [negative] [gauge] [pace] [x], replace index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|under-offer|sensor",
+        ["timer", "gauge", "tally"],
+      ],
+      // when: [true] [AND] [gauge], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-true-and-gauge/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "gauge", "tally"],
+      ],
+      // when: [sweep] [gauge], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-sweep-gauge/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "gauge", "tally"],
+      ],
+      // when: [sweep] [(] [gauge], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-sweep-open-gauge/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [(] [locate], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-sweep-open-locate/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [plus] [(] [locate], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-7-plus-open-locate/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [gauge] [soft], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-sweep-gauge-soft/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "gauge"],
+      ],
+      // when: [sweep] [pick], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-pick/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [plus] [chain], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-7-plus-chain/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [tick], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-tick/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [tick] [7], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-tick-7/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [sweep] [jitter], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open-sweep-jitter/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
     ],
   },
   {
     why: "In place of a statement-level sensor whose result an accessor reads under an operator, no statement-level sensor is offered; the parser accepts one as that operand.",
     entries: [
       // when: [negative] [gauge] [x], replace index 1
-      //   compiler accepts insertion (incomplete) but tile is not offered: [timer] [sweep]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [timer] [sweep] [tally]
       //   compiler accepts insertion (complete) but tile is not offered: [gauge]
       [
         "no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@1|under-offer|sensor",
-        ["timer", "sweep", "gauge"],
+        ["timer", "sweep", "gauge", "tally"],
       ],
       // when: [negative] [gauge] [soft] [x], replace index 1
       //   compiler accepts insertion (complete) but tile is not offered
@@ -2566,72 +3335,13 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "In place of the last argument word of a sensor whose result an accessor reads, tiles that start a bare value and a parameter word that needs a value are offered; the accessor behind then reads the placed value, or follows a call left incomplete.",
-    entries: [
-      // when: [negative] [gauge] [soft] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|over-offer|operator", ["negative"]],
-      // when: [negative] [gauge] [soft] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|over-offer|controlFlow", ["("]],
-      // when: [negative] [gauge] [soft] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|over-offer|literal",
-        ["true", "false", "nil", "7", "probe"],
-      ],
-      // when: [negative] [gauge] [soft] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|over-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
-      ],
-      // when: [negative] [gauge] [soft] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|over-offer|variable",
-        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
-      ],
-      // when: [negative] [gauge] [soft] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@2|over-offer|parameter", ["reach"]],
-      // when: [negative] [gauge] [pace] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|over-offer|operator", ["negative"]],
-      // when: [negative] [gauge] [pace] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|over-offer|controlFlow", ["("]],
-      // when: [negative] [gauge] [pace] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|over-offer|literal",
-        ["true", "false", "nil", "7", "probe"],
-      ],
-      // when: [negative] [gauge] [pace] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|over-offer|sensor",
-        ["random number", "current page", "previous page", "vec reading", "num reading", "sig reading"],
-      ],
-      // when: [negative] [gauge] [pace] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|over-offer|variable",
-        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
-      ],
-      // when: [negative] [gauge] [pace] [x], replace index 2
-      //   offered tile is rejected by the compiler when inserted
-      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@2|over-offer|parameter", ["reach"]],
-    ],
-  },
-  {
     why: "In place of the first operand of a parameter value that an operator extends, a statement-level sensor is offered; the parser starts no parameter value at a statement-level sensor tile.",
     entries: [
       // when: [ping] [reach] [7] [plus] [7], replace index 2
       //   offered tile is rejected by the compiler when inserted
       [
         "argument-value-root-parameter-value-arithmetic/0-0/when/replace@2|over-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
     ],
   },
@@ -2644,73 +3354,524 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "A statement-level sensor is not offered as the open right operand of an infix operator; the parser accepts one there.",
+    why: "A statement-level sensor is not offered as the open right operand of an infix operator, or directly inside an opening parenthesis in a call's bare value; the parser accepts one there.",
     entries: [
       // when: [num reading] [equal to], append
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "open-right-operand-equal-to/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [num reading] [not equal to], append
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "open-right-operand-not-equal-to/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [num reading] [less than], append
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "open-right-operand-less-than/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [num reading] [plus], append
-      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep]
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "open-right-operand-plus/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
       // when: [sweep] [(] [7] [equal to], append
       //   compiler accepts insertion (incomplete) but tile is not offered
       [
         "grouped-argument-value-open-equality/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [wave] [period] [7] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-wave-period-7-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [wave] [period] [7] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-wave-period-7-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-7-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [wave] [period] [7] [)] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-open-wave-period-7-close-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [jitter] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-jitter-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [jitter] [plus] [7] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-jitter-plus-7-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [jitter] [7] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-jitter-7-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [wave ov] [period] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-wave-ov-period-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [wave ov] [period] [)] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-open-wave-ov-period-close-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [NOT] [sweep] [wave ov] [period] [OR], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-not-sweep-wave-ov-period-or/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [tally] [pace] [greater than], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open-tally-pace-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [tally] [pace] [)] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-open-tally-pace-close-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [crest] [period] [7] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-crest-period-7-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-7-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [(], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-sweep-open/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [sweep] [7] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-sweep-7-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [true] [AND], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-true-and/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [plus] [relay] [probe.sigVar] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-7-plus-relay-probe-sigvar-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [plus] [(], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-7-plus-open/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [sweep] [jitter] [(], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open-sweep-jitter-open/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
     ],
   },
   {
-    why: "A struct variable is not offered in place of an assignment's target when the assigned value reaches its field's type only through a conversion; the compiler accepts the variable followed by that field's accessor and converts the value into the field's type.",
+    why: "A struct variable is not offered in place of an assignment's target when the assigned value reaches its field's type only through a conversion or an accessor of its own; the compiler accepts the variable followed by that field's accessor, with the value converted or read by an accessor placed after it.",
     entries: [
       // do: [probe.strVar] [gets] [probe], replace index 0
       //   compiler accepts insertion (incomplete) but tile is not offered
       ["assigned-value-in-place/0-0/do/replace@0|under-offer|variable", ["probe.rawVar", "probe.sigVar"]],
+      // do: [probe.vecVar] [gets] [vec reading], replace index 0
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["struct-var-do/0-0/do/replace@0|under-offer|variable", ["probe.rawVar", "probe.sigVar"]],
     ],
   },
   {
-    why: "A prefix operator is not offered after a complete argument value in a call whose spec has an anonymous slot not yet filled; a prefix operator begins a further operand, so the parser accepts it there as the start of that slot's bare value.",
+    why: "On a side whose logical operator already has an operand of a type it does not take, a further logical operator after the operand call's value is offered; it ends the call, and the compiler rejects the side.",
     entries: [
-      // do: [steer] [7], append
+      // when: [true] [AND] [gauge] [7], append
+      //   offered tile is rejected by the compiler when inserted
+      ["open-call-when-true-and-gauge-7/0-0/when/append|over-offer|operator", ["AND", "OR"]],
+    ],
+  },
+  {
+    why: "Directly under one or two prefix operators at the start of the side, a struct variable of a type no accessor reads is offered as the operand; no overload of the operator takes it, and no accessor can follow it.",
+    entries: [
+      // when: [NOT], append
+      //   offered tile is rejected by the compiler when inserted
+      ["open-call-when-not/0-0/when/append|over-offer|variable", ["probe.opaqueVar"]],
+      // when: [NOT] [NOT], append
+      //   offered tile is rejected by the compiler when inserted
+      ["open-call-when-not-not/0-0/when/append|over-offer|variable", ["probe.opaqueVar"]],
+    ],
+  },
+  {
+    why: "In place of a parameter word whose value stays behind it, after a lone word of the same call, no inline sensor with a bare value slot is offered; the parser reads the placed sensor as the lone word's value and the value behind as the sensor's bare value.",
+    entries: [
+      // do: [glide] [pace] [reach] [7], replace index 2
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "lone-word-actuator-optional-value-before-parameter/0-0/do/replace@2|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+      // when: [scan] [pace] [reach] [7], replace index 2
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "lone-word-sensor-optional-value-before-parameter/0-0/when/replace@2|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+      // do: [glide] [reach] [pace] [7], replace index 2
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "lone-word-actuator-required-value-before-parameter/0-0/do/replace@2|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+      // when: [scan] [reach] [pace] [7], replace index 2
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "lone-word-sensor-required-value-before-parameter/0-0/when/replace@2|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+    ],
+  },
+  {
+    why: "In place of a prefix operator at the head of the side, before an operand that a comparison or a logical operator extends, no inline sensor with a bare value slot is offered; the parser reads the operand as the sensor's bare value, and the operator takes the sensor's result.",
+    entries: [
+      // when: [NOT] [sweep] [7] [equal to] [true], replace index 0
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "argument-value-under-prefix-bare-value-comparison/0-0/when/replace@0|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+      // when: [negative] [ping] [reach] [7] [greater than] [7], replace index 0
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "argument-value-under-prefix-parameter-value-comparison/0-0/when/replace@0|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+      // when: [NOT] [sweep] [OR] [true], replace index 0
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "no-value-open-under-prefix-call-tile-infix-operator/0-0/when/replace@0|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+      // when: [NOT] [sweep] [soft] [OR] [true], replace index 0
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "no-value-open-under-prefix-modifier-infix-operator/0-0/when/replace@0|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+      // when: [NOT] [sweep] [pace] [OR] [true], replace index 0
+      //   compiler accepts insertion (complete) but tile is not offered
+      [
+        "no-value-open-under-prefix-lone-word-infix-operator/0-0/when/replace@0|under-offer|sensor",
+        ["jitter", "pick", "chain", "tick"],
+      ],
+    ],
+  },
+  {
+    why: "In place of a prefix operator in an actuator's bare value, an inline sensor whose bare value slot takes the operand is offered although the actuator's slot does not take the sensor's struct result; no accessor can follow the sensor's value there.",
+    entries: [
+      // do: [tow] [negative] [7], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["no-value-open-actuator-call-tile-prefix-operator/0-0/do/replace@1|over-offer|sensor", ["locate"]],
+      // do: [tow] [soft] [negative] [7], replace index 2
+      //   offered tile is rejected by the compiler when inserted
+      ["no-value-open-actuator-modifier-prefix-operator/0-0/do/replace@2|over-offer|sensor", ["locate"]],
+    ],
+  },
+  {
+    why: "In place of the accessor that reads a struct-valued call's result, no argument word of the call and no tile that starts its bare value or a word's value is offered; the parser accepts each, and a word the call ends with, followed by an accessor, then completes the side.",
+    entries: [
+      // when: [negative] [gauge] [x], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
-      ["two-anon-first-literal/0-0/do/append|under-offer|operator", ["negative"]],
-      // do: [steer] [vec reading] [x], append
+      ["no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@2|under-offer|operator", ["negative"]],
+      // when: [negative] [gauge] [x], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
-      ["two-anon-first-accessor/0-0/do/append|under-offer|operator", ["negative"]],
-      // do: [steer] [7] [7], replace index 2
+      ["no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@2|under-offer|controlFlow", ["("]],
+      // when: [negative] [gauge] [x], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
-      ["two-anon-complete/0-0/do/replace@2|under-offer|operator", ["negative"]],
-      // do: [tow] [pace] [reach] [7], append
+      [
+        "no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@2|under-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // when: [negative] [gauge] [x], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
-      ["lone-word-bare-slot-optional-value-before-parameter/0-0/do/append|under-offer|operator", ["negative"]],
-      // do: [tow] [reach] [7], append
+      [
+        "no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@2|under-offer|sensor",
+        [
+          "random number",
+          "this page starts",
+          "timer",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sees",
+          "beacon",
+          "sig reading",
+          "scan",
+          "gauge",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "tally",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+        ],
+      ],
+      // when: [negative] [gauge] [x], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
-      ["argument-value-actuator-parameter-value/0-0/do/append|under-offer|operator", ["negative"]],
-      // do: [tow] [pace] [negative] [7], append
+      [
+        "no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@2|under-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // when: [negative] [gauge] [x], replace index 2
       //   compiler accepts insertion (incomplete) but tile is not offered
-      ["no-value-open-actuator-lone-word-prefix-operator/0-0/do/append|under-offer|operator", ["negative"]],
+      ["no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@2|under-offer|parameter", ["pace", "reach"]],
+      // when: [negative] [gauge] [x], replace index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-call-tile-accessor/0-0/when/replace@2|under-offer|modifier", ["soft"]],
+      // when: [negative] [gauge] [soft] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@3|under-offer|operator", ["negative"]],
+      // when: [negative] [gauge] [soft] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@3|under-offer|controlFlow", ["("]],
+      // when: [negative] [gauge] [soft] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@3|under-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // when: [negative] [gauge] [soft] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@3|under-offer|sensor",
+        [
+          "random number",
+          "this page starts",
+          "timer",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sees",
+          "beacon",
+          "sig reading",
+          "scan",
+          "gauge",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+        ],
+      ],
+      // when: [negative] [gauge] [soft] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-modifier-accessor/0-0/when/replace@3|under-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // when: [negative] [gauge] [soft] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-modifier-accessor/0-0/when/replace@3|under-offer|parameter", ["pace", "reach"]],
+      // when: [negative] [gauge] [pace] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@3|under-offer|operator", ["negative"]],
+      // when: [negative] [gauge] [pace] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@3|under-offer|controlFlow", ["("]],
+      // when: [negative] [gauge] [pace] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@3|under-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // when: [negative] [gauge] [pace] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@3|under-offer|sensor",
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+        ],
+      ],
+      // when: [negative] [gauge] [pace] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@3|under-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // when: [negative] [gauge] [pace] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@3|under-offer|parameter", ["reach"]],
+      // when: [negative] [gauge] [pace] [x], replace index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-lone-word-accessor/0-0/when/replace@3|under-offer|modifier", ["soft"]],
+    ],
+  },
+  {
+    why: "After a later item of a call's sequence, the word of an earlier optional item is offered; the parser reads a sequence in order, so the word finds no slot behind the later item, and the compiler rejects it.",
+    entries: [
+      // when: [7] [plus] [chain] [7] [left], append
+      //   offered tile is rejected by the compiler when inserted
+      ["open-call-when-7-plus-chain-7-left/0-0/when/append|over-offer|parameter", ["period"]],
+    ],
+  },
+  {
+    why: "The parser fills a repeated bare value past its `max`: after a call holds `max` bare values, no tile that starts a value is offered although the parser gives that call a further value; and the call is offered as an enclosing call's first bare value although it also takes every bare value placed after it, so the enclosing call's next required bare value stays unplaced and the compiler rejects the side.",
+    entries: [
+      // do: [steer] [7], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["two-anon-first-literal/0-0/do/replace@1|over-offer|sensor", ["tick"]],
+      // do: [steer] [vec reading] [x], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["two-anon-first-accessor/0-0/do/replace@1|over-offer|sensor", ["tick"]],
+      // do: [steer] [7] [7], replace index 1
+      //   offered tile is rejected by the compiler when inserted
+      ["two-anon-complete/0-0/do/replace@1|over-offer|sensor", ["tick"]],
+      // when: [sweep] [tick] [7] [7], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["open-call-when-sweep-tick-7-7/0-0/when/append|under-offer|operator", ["negative"]],
+      // when: [sweep] [tick] [7] [7], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["open-call-when-sweep-tick-7-7/0-0/when/append|under-offer|controlFlow", ["("]],
+      // when: [sweep] [tick] [7] [7], append
+      //   compiler accepts insertion (complete) but tile is not offered
+      ["open-call-when-sweep-tick-7-7/0-0/when/append|under-offer|literal", ["true", "false", "nil", "7", "probe"]],
+      // when: [sweep] [tick] [7] [7], append
+      //   compiler accepts insertion (complete) but tile is not offered: [random number] [this page starts] [timer] [current page] [previous page] [num reading] [sees] [beacon] [ping] [sweep] [wave] [wave ov] [jitter] [tally] [relay] [cue]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [vec reading] [sig reading] [scan] [gauge] [crest] [locate] [pick] [chain] [tick]
+      [
+        "open-call-when-sweep-tick-7-7/0-0/when/append|under-offer|sensor",
+        [
+          "random number",
+          "this page starts",
+          "timer",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sees",
+          "beacon",
+          "sig reading",
+          "scan",
+          "ping",
+          "sweep",
+          "gauge",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "tally",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+        ],
+      ],
+      // when: [sweep] [tick] [7] [7], append
+      //   compiler accepts insertion (complete) but tile is not offered: [probe.numVar] [probe.strVar]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [probe.vecVar] [probe.rawVar] [probe.sigVar]
+      [
+        "open-call-when-sweep-tick-7-7/0-0/when/append|under-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+    ],
+  },
+  {
+    why: "After the modifier that a `conditional` item of a call's bag names, only the branch's required word is offered; the parser reads a conditional standing in a bag as optional, so it also takes an infix operator on the call's result there and an enclosing call's argument word, which end the call.",
+    entries: [
+      // do: [move] [velocity] [cue] [left], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-do-move-velocity-cue-left/0-0/do/append|under-offer|operator",
+        ["plus", "minus", "multiplied by", "divided by", "modulo"],
+      ],
+      // do: [move] [velocity] [cue] [left], append
+      //   compiler accepts insertion (complete) but tile is not offered
+      ["open-call-do-move-velocity-cue-left/0-0/do/append|under-offer|modifier", ["forward"]],
     ],
   },
 ];
@@ -2871,10 +4032,11 @@ describe("suggestion-compiler consistency", () => {
 
     // Coverage floors: a corpus or catalog that silently shrinks would make
     // the audit pass vacuously.
-    assert.ok(entries.length >= 15, `corpus shrank to ${entries.length} brains`);
-    assert.ok(positionCount >= 80, `position enumeration shrank to ${positionCount}`);
-    assert.ok(loneWordCorpus().length >= 30, "the lone parameter word corpus shrank");
-    assert.ok(services.edit.tiles.getAll().size() >= 40, "tile catalog shrank");
+    assert.ok(entries.length >= 375, `corpus shrank to ${entries.length} brains`);
+    assert.ok(positionCount >= 1193, `position enumeration shrank to ${positionCount}`);
+    assert.ok(loneWordCorpus().length >= 34, "the lone parameter word corpus shrank");
+    assert.ok(openCallCorpus().length >= 259, "the open-call corpus shrank");
+    assert.ok(services.edit.tiles.getAll().size() >= 96, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
     if (failure !== undefined) assert.fail(failure);
@@ -3106,6 +4268,85 @@ describe("suggestion-compiler consistency", () => {
     assert.equal(insertionAcceptance(missingRequired, t.softMod).status, "rejected");
   });
 
+  test("a completion gives an inserted call a required argument word with a value of its own after it", () => {
+    const t = probeTiles;
+    const overOffered = (pos: Position, tile: IBrainTileDef) => {
+      const findings: Discrepancy[] = [];
+      auditPosition(pos, findings, new UniqueSet<string>([tile.tileId]));
+      return findings.filter((finding) => finding.direction === "over-offer").map((finding) => finding.tileName);
+    };
+
+    const beforeArgument = positionAt(
+      sideEntry("required-word-before-argument", RuleSide.Do, [t.driveActuator, t.numLit, t.drivePower, t.numLit]),
+      "do/replace@1"
+    );
+    assert.equal(
+      insertionAcceptance(beforeArgument, t.crestSensor).status,
+      "incomplete",
+      "the inserted call's required word and its value stand between the call and the enclosing call's word"
+    );
+    assert.deepEqual(overOffered(beforeArgument, t.crestSensor), []);
+
+    const bothRequired = positionAt(sideEntry("required-word-both-calls", RuleSide.Do, [t.haulActuator]), "do/append");
+    assert.equal(
+      insertionAcceptance(bothRequired, t.crestSensor).status,
+      "incomplete",
+      "the inserted call's required word follows it, and the enclosing call's required word ends the side"
+    );
+    assert.deepEqual(overOffered(bothRequired, t.crestSensor), []);
+
+    const valueLeftBehind = positionAt(
+      sideEntry("required-word-value-left-behind", RuleSide.Do, [t.towActuator, t.reachParam, t.numLit]),
+      "do/replace@1"
+    );
+    for (const tile of [t.crestSensor, t.waveSensor]) {
+      assert.equal(
+        insertionAcceptance(valueLeftBehind, tile).status,
+        "rejected",
+        `[${tileName(tile)}] in place of the word leaves its value with no slot; no placed word takes that value`
+      );
+      assert.deepEqual(overOffered(valueLeftBehind, tile), [tileName(tile)]);
+    }
+  });
+
+  test("a completion reads a closed group, or a call a word ends, with an accessor", () => {
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+    const appendAt = (name: string, tiles: IBrainTileDef[]) =>
+      positionAt(sideEntry(name, RuleSide.When, tiles, [t.beepActuator]), "when/append");
+    const overOffered = (pos: Position, tile: IBrainTileDef) => {
+      const findings: Discrepancy[] = [];
+      auditPosition(pos, findings, new UniqueSet<string>([tile.tileId]));
+      return findings.filter((finding) => finding.direction === "over-offer").map((finding) => finding.tileName);
+    };
+
+    const groupedCall = appendAt("accessor-after-group", [t.sweepSensor, open, t.locateSensor, t.numLit]);
+    for (const tile of [close, services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!]) {
+      assert.equal(
+        insertionAcceptance(groupedCall, tile).status,
+        "incomplete",
+        `[${tileName(tile)}] is finished by the group closing and an accessor reading it`
+      );
+      assert.deepEqual(overOffered(groupedCall, tile), []);
+    }
+    const callStart = appendAt("accessor-after-group-call-start", [t.sweepSensor, open, t.locateSensor]);
+    assert.equal(insertionAcceptance(callStart, t.numLit).status, "incomplete", "the call's bare value, then [)] [x]");
+
+    const endedByWord = appendAt("accessor-after-word", [t.sweepSensor, t.gaugeSensor]);
+    for (const tile of [t.softMod, t.paceParam, t.numLit, t.reachParam]) {
+      assert.equal(
+        insertionAcceptance(endedByWord, tile).status,
+        "incomplete",
+        `[${tileName(tile)}] is finished by a word ending gauge and an accessor reading its result`
+      );
+    }
+
+    const unreadable = appendAt("accessor-after-group-unreadable", [t.sweepSensor, open, t.opaqueVar]);
+    assert.equal(insertionAcceptance(unreadable, close).status, "rejected", "no accessor reads the opaque struct");
+    assert.deepEqual(overOffered(unreadable, close), [")"]);
+  });
+
   test("a DO-side insertion is judged under the WHEN result of an unfinished WHEN side", () => {
     const t = probeTiles;
     const pos = positionAt(
@@ -3185,7 +4426,7 @@ describe("suggestion-compiler consistency", () => {
       });
     }
 
-    assert.ok(ruleCount >= 20, `rule enumeration shrank to ${ruleCount}`);
+    assert.ok(ruleCount >= 373, `rule enumeration shrank to ${ruleCount}`);
     assert.ok(firstAtLevelCount > 0, "the corpus must hold rules that are first at their level");
     assert.ok(laterAtLevelCount > 0, "the corpus must hold rules with a preceding sibling");
   });

@@ -126,6 +126,8 @@ export type OutputExpr = {
 export type AssignmentExpr = {
   nodeId: number;
   kind: "assignment";
+  /** The assignment operator tile. */
+  operator: BrainTileOperatorDef;
   target: VariableExpr | FieldAccessExpr;
   value: Expr;
   span: Span;

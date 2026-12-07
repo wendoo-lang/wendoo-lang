@@ -310,40 +310,23 @@ test("Test 7: Complete value expr (literal) -> infix operators only", () => {
 // ---- Test 8: Complete actuator -> nothing ----
 
 test("Test 8: Complete actuator (all slots filled) -> nothing", () => {
-  const switchPageTileId = mkActuatorTileId(CoreHostActions.SwitchPage.key);
-  const switchPageTile = services.edit.tiles.get(switchPageTileId) as BrainTileActuatorDef;
+  const halt = new BrainTileModifierDef("complete-actuator.halt");
+  const fn = services.runtime.functions.register(
+    4209,
+    "complete-actuator",
+    false,
+    { exec: () => VOID_VALUE },
+    mkCallDef(optional(mod("complete-actuator.halt")))
+  );
+  const actuator = new BrainTileActuatorDef("complete-actuator", mkActionDescriptor("actuator", fn));
+  services.edit.tiles.registerTileDef(halt);
+  services.edit.tiles.registerTileDef(actuator);
 
-  if (switchPageTile) {
-    const callDef = switchPageTile.action.callDef;
-    const filledAnons = List.empty<SlotExpr>();
-    const filledParams = List.empty<SlotExpr>();
-    const filledMods = List.empty<SlotExpr>();
-    for (let i = 0; i < callDef.argSlots.size(); i++) {
-      const slot = callDef.argSlots.get(i);
-      if (!isDeclaredArgSlot(slot)) continue;
-      const fakeSlot: SlotExpr = { slotId: slot.slotId, expr: { nodeId: 100 + i, kind: "empty" }, at: 0 };
-      if (slot.argSpec.anonymous) {
-        filledAnons.push(fakeSlot);
-      } else {
-        filledParams.push(fakeSlot);
-      }
-    }
+  const ctx = buildInsertionContext({ side: RuleSide.Do, existingTiles: List.from<IBrainTileDef>([actuator, halt]) });
+  const result = suggestTiles(ctx, catalogList(), services);
 
-    const expr: ActuatorExpr = {
-      nodeId: 0,
-      kind: "actuator",
-      tileDef: switchPageTile,
-      anons: filledAnons,
-      parameters: filledParams,
-      modifiers: filledMods,
-      span: { from: 0, to: 0 },
-    };
-    const ctx: InsertionContext = { ruleSide: RuleSide.Do, expr };
-    const result = suggestTiles(ctx, catalogList(), services);
-
-    assert.equal(result.exact.size(), 0, "Complete actuator should suggest nothing (exact)");
-    assert.equal(result.withConversion.size(), 0, "Complete actuator should suggest nothing (conversion)");
-  }
+  assert.equal(result.exact.size(), 0, "Complete actuator should suggest nothing (exact)");
+  assert.equal(result.withConversion.size(), 0, "Complete actuator should suggest nothing (conversion)");
 });
 
 // ---- Test 9: Parameter needing value (errorExpr) -> value tiles ----
@@ -6175,14 +6158,14 @@ describe("A sensor's argument value", () => {
     assert.ok(after.includes(closeParen), "the group can close");
   });
 
-  test("a prefix operator starts the next value after a sensor's complete value, never after an actuator's", () => {
+  test("a prefix operator starts the next value after a complete value, in a sensor and in an actuator", () => {
     assert.ok(
       offered(RuleSide.When, [sweep, reach, seven]).includes(negate),
       "the sensor's parameter value ends at the prefix operator, which starts the bare value"
     );
     assert.ok(
-      !offered(RuleSide.Do, [flag, reach, seven]).includes(not),
-      "the actuator's parameter value takes an operator tile as its continuation"
+      offered(RuleSide.Do, [flag, reach, seven]).includes(not),
+      "the actuator's parameter value ends at the prefix operator, which starts the bare value"
     );
   });
 
@@ -6696,5 +6679,497 @@ describe("The nil literal", () => {
     assert.ok(offered(RuleSide.Do, []).includes(nil), "an empty DO side");
     assert.ok(offered(RuleSide.When, [yes], 0).includes(nil), "in place of a WHEN side's only tile");
     assert.ok(offered(RuleSide.Do, [count], 0).includes(nil), "in place of a DO side's only tile");
+  });
+});
+
+describe("Append over open calls", () => {
+  let world: BrainServices;
+  let speed: BrainTileParameterDef;
+  let period: BrainTileParameterDef;
+  let reach: BrainTileParameterDef;
+  let forward: BrainTileModifierDef;
+  let left: BrainTileModifierDef;
+  let soft: BrainTileModifierDef;
+  /** Inline Number sensor taking an optional `period`. */
+  let wave: BrainTileSensorDef;
+  /** `wave` whose `period` declares `optionalValue`. */
+  let waveOV: BrainTileSensorDef;
+  /** Inline Number sensor taking an optional bare Number. */
+  let jitter: BrainTileSensorDef;
+  /** Inline Number sensor requiring `period`. */
+  let crest: BrainTileSensorDef;
+  /** Inline sensor reading a spot struct, taking an optional bare Number. */
+  let locate: BrainTileSensorDef;
+  /** Inline sensor reading a blob struct, taking an optional bare Number. */
+  let weigh: BrainTileSensorDef;
+  /** Inline sensor reading a blob struct, taking an optional bare blob struct. */
+  let place: BrainTileSensorDef;
+  /** Statement-level Number sensor taking an optional bare Number, `reach` and `soft`. */
+  let tally: BrainTileSensorDef;
+  /** Statement-level Boolean sensor taking an optional bare Number, `reach` and `soft`. */
+  let sweep: BrainTileSensorDef;
+  /** Actuator taking a required bare Number, an optional bare Number and `left`. */
+  let spin: BrainTileActuatorDef;
+  /** Actuator taking an optional `speed`, `forward` and an optional `period`. */
+  let move: BrainTileActuatorDef;
+  /** Actuator taking an optional `reach` and `soft`. */
+  let glide: BrainTileActuatorDef;
+  /** Actuator taking an optional bare String and `soft`. */
+  let say: BrainTileActuatorDef;
+  /** Statement-level sensor reading a spot struct, taking an optional bare Number, `reach` and `soft`. */
+  let gauge: BrainTileSensorDef;
+  /** Inline Number sensor taking an optional bare Buffer and `soft`. */
+  let relay: BrainTileSensorDef;
+  /** Variable of a struct with a registered conversion to Buffer. */
+  let sig: BrainTileVariableDef;
+  /** Inline Number sensor: once its `left` is placed, a `conditional` item of its bag requires `period`. */
+  let cond: BrainTileSensorDef;
+  /** Inline Number sensor: a `seq` of `left` and a `conditional` requiring `period` once `left` is placed. */
+  let condSeq: BrainTileSensorDef;
+  let seven: BrainTileLiteralDef;
+  let hello: BrainTileLiteralDef;
+  /** Variable of the spot struct. */
+  let pos: BrainTileVariableDef;
+  /** Accessor of the spot's Number field. */
+  let x: BrainTileAccessorDef;
+  /** Accessor of the spot's field of a struct no accessor reads. */
+  let inner: BrainTileAccessorDef;
+  let not: IBrainTileDef;
+  let negate: IBrainTileDef;
+  let add: IBrainTileDef;
+  let greaterThan: IBrainTileDef;
+  let equalTo: IBrainTileDef;
+  let and: IBrainTileDef;
+  let assign: IBrainTileDef;
+  let openParen: IBrainTileDef;
+  let closeParen: IBrainTileDef;
+
+  before(() => {
+    world = __test__createBrainServices();
+    const types = world.runtime.types;
+    const blobTypeId = types.addStructType("OpenCallsBlob", {
+      atomId: 20601,
+      fields: List.from([{ name: "n", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const spotTypeId = types.addStructType("OpenCallsSpot", {
+      atomId: 20602,
+      fields: List.from([
+        { name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 },
+        { name: "inner", typeId: blobTypeId, fieldIndex: 1 },
+      ]),
+    });
+    speed = new BrainTileParameterDef("open-calls.speed", CoreTypeIds.Number);
+    period = new BrainTileParameterDef("open-calls.period", CoreTypeIds.Number);
+    reach = new BrainTileParameterDef("open-calls.reach", CoreTypeIds.Number);
+    forward = new BrainTileModifierDef("open-calls.forward");
+    left = new BrainTileModifierDef("open-calls.left");
+    soft = new BrainTileModifierDef("open-calls.soft");
+    seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    hello = new BrainTileLiteralDef(CoreTypeIds.String, "hello", {}, world);
+    pos = new BrainTileVariableDef(mkVariableTileId("open-calls-pos"), "pos", spotTypeId, "open-calls-pos");
+    x = new BrainTileAccessorDef(spotTypeId, "x", CoreTypeIds.Number);
+    inner = new BrainTileAccessorDef(spotTypeId, "inner", blobTypeId);
+
+    let nextFnId = 4800;
+    const entry = (name: string, callSpec: Parameters<typeof mkCallDef>[0]) =>
+      world.runtime.functions.register(nextFnId++, name, false, { exec: () => NIL_VALUE }, mkCallDef(callSpec));
+    const anonNumber = () => param(CoreParameterId.AnonymousNumber, { anonymous: true });
+    const inlineSensor = (name: string, callSpec: Parameters<typeof mkCallDef>[0], outputType = CoreTypeIds.Number) =>
+      new BrainTileSensorDef(name, mkActionDescriptor("sensor", entry(name, callSpec), outputType), {
+        placement: TilePlacement.EitherSide | TilePlacement.Inline,
+      });
+    const statementSensor = (name: string, outputType: string) =>
+      new BrainTileSensorDef(
+        name,
+        mkActionDescriptor(
+          "sensor",
+          entry(
+            name,
+            bag(optional(anonNumber()), optional(param("open-calls.reach")), optional(mod("open-calls.soft")))
+          ),
+          outputType
+        )
+      );
+    const actuator = (name: string, callSpec: Parameters<typeof mkCallDef>[0]) =>
+      new BrainTileActuatorDef(name, mkActionDescriptor("actuator", entry(name, callSpec)));
+
+    wave = inlineSensor("open-calls-wave", bag(optional(param("open-calls.period"))));
+    waveOV = inlineSensor("open-calls-wave-ov", bag(optional(param("open-calls.period", { optionalValue: true }))));
+    jitter = inlineSensor("open-calls-jitter", bag(optional(anonNumber())));
+    crest = inlineSensor("open-calls-crest", bag(param("open-calls.period", { required: true })));
+    locate = inlineSensor("open-calls-locate", bag(optional(anonNumber())), spotTypeId);
+    const blob = new BrainTileParameterDef("open-calls.blob", blobTypeId, { hidden: true });
+    world.edit.tiles.registerTileDef(blob);
+    weigh = inlineSensor("open-calls-weigh", bag(optional(anonNumber())), blobTypeId);
+    place = inlineSensor("open-calls-place", bag(optional(param("open-calls.blob", { anonymous: true }))), blobTypeId);
+    tally = statementSensor("open-calls-tally", CoreTypeIds.Number);
+    sweep = statementSensor("open-calls-sweep", CoreTypeIds.Boolean);
+    spin = actuator(
+      "open-calls-spin",
+      bag(
+        param(CoreParameterId.AnonymousNumber, { name: "speed", required: true, anonymous: true }),
+        optional(param(CoreParameterId.AnonymousNumber, { name: "seconds", anonymous: true })),
+        optional(mod("open-calls.left"))
+      )
+    );
+    move = actuator(
+      "open-calls-move",
+      bag(
+        optional(param("open-calls.speed")),
+        optional(mod("open-calls.forward")),
+        optional(param("open-calls.period"))
+      )
+    );
+    glide = actuator("open-calls-glide", bag(optional(param("open-calls.reach")), optional(mod("open-calls.soft"))));
+    say = actuator(
+      "open-calls-say",
+      bag(optional(param(CoreParameterId.AnonymousString, { anonymous: true })), optional(mod("open-calls.soft")))
+    );
+    gauge = statementSensor("open-calls-gauge", spotTypeId);
+    const sigTypeId = types.addStructType("OpenCallsSig", {
+      atomId: 20603,
+      fields: List.from([{ name: "n", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    world.shared.conversions.register({
+      id: 4890,
+      fromType: sigTypeId,
+      toType: CoreTypeIds.Buffer,
+      cost: 2,
+      fn: { exec: () => NIL_VALUE },
+    });
+    sig = new BrainTileVariableDef(mkVariableTileId("open-calls-sig"), "sig", sigTypeId, "open-calls-sig");
+    world.edit.tiles.registerTileDef(
+      new BrainTileParameterDef("open-calls.buffer", CoreTypeIds.Buffer, { hidden: true })
+    );
+    relay = inlineSensor(
+      "open-calls-relay",
+      bag(optional(param("open-calls.buffer", { anonymous: true })), optional(mod("open-calls.soft")))
+    );
+    const namedLeft = () => ({ ...mod("open-calls.left"), name: "lft" });
+    const periodOnceLeft = () => conditional("lft", param("open-calls.period", { required: true }));
+    cond = inlineSensor("open-calls-cond", bag(optional(namedLeft()), periodOnceLeft()));
+    condSeq = inlineSensor("open-calls-cond-seq", seq(namedLeft(), periodOnceLeft()));
+    for (const tile of [
+      speed,
+      period,
+      reach,
+      forward,
+      left,
+      soft,
+      seven,
+      hello,
+      pos,
+      x,
+      inner,
+      wave,
+      waveOV,
+      jitter,
+      crest,
+      locate,
+      weigh,
+      place,
+      tally,
+      sweep,
+      spin,
+      move,
+      glide,
+      say,
+      gauge,
+      relay,
+      sig,
+      cond,
+      condSeq,
+    ]) {
+      world.edit.tiles.registerTileDef(tile);
+    }
+    const op = (id: string) => world.edit.tiles.get(mkOperatorTileId(id))!;
+    not = op(CoreOpId.Not);
+    negate = op(CoreOpId.Negate);
+    add = op(CoreOpId.Add);
+    greaterThan = op(CoreOpId.GreaterThan);
+    equalTo = op(CoreOpId.EqualTo);
+    and = op(CoreOpId.And);
+    assign = op(CoreOpId.Assign);
+    openParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    closeParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  });
+
+  /** The suggestions for a tile appended on `side` after `tiles`. */
+  function suggest(side: RuleSide, tiles: IBrainTileDef[]): TileSuggestionResult {
+    const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
+    return suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+  }
+
+  /** Every tile offered on `side` after `tiles`, exact matches first. */
+  function offered(side: RuleSide, tiles: IBrainTileDef[]): IBrainTileDef[] {
+    const result = suggest(side, tiles);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
+  }
+
+  /** The ids of `tiles`, sorted. */
+  function ids(tiles: IBrainTileDef[]): string[] {
+    return tiles.map((tile) => tile.tileId).sort();
+  }
+
+  test("the argument words of every open call are offered, a word two calls take only once", () => {
+    const afterInner = offered(RuleSide.When, [sweep, wave]);
+    assert.ok(afterInner.includes(period), "the inner call's word");
+    assert.ok(afterInner.includes(reach) && afterInner.includes(soft), "the enclosing call's words");
+
+    const afterShared = offered(RuleSide.When, [sweep, tally]);
+    assert.equal(afterShared.filter((tile) => tile === reach).length, 1, "a word both calls take");
+    assert.equal(afterShared.filter((tile) => tile === soft).length, 1, "a modifier both calls take");
+  });
+
+  test("the words stop after the first call that is not complete, that call's own words included", () => {
+    const after = offered(RuleSide.Do, [move, speed, crest]);
+    assert.ok(after.includes(period), "the incomplete call's required word");
+    assert.ok(!after.includes(forward), "no word of the enclosing call");
+    assert.ok(!after.includes(add) && !after.includes(greaterThan), "no operator closing the incomplete call");
+  });
+
+  test("a bare value goes to the innermost call that takes one, typed by that call", () => {
+    const inner = suggest(RuleSide.Do, [say, jitter]);
+    assert.ok(listFind(inner.exact, (s) => s.tileDef === seven) !== undefined, "a Number value fits jitter");
+    assert.ok(
+      listFind(inner.withConversion, (s) => s.tileDef === hello) !== undefined &&
+        listFind(inner.exact, (s) => s.tileDef === hello) === undefined,
+      "a String value reaches jitter only through a conversion"
+    );
+    const outer = suggest(RuleSide.Do, [say]);
+    assert.ok(listFind(outer.exact, (s) => s.tileDef === hello) !== undefined, "a String value fits say");
+  });
+
+  test("a bare value passes a complete call to reach an enclosing taker, and never an incomplete one", () => {
+    const afterComplete = offered(RuleSide.Do, [spin, wave]);
+    assert.ok(afterComplete.includes(seven) && afterComplete.includes(negate), "spin takes the value");
+    const afterIncomplete = offered(RuleSide.Do, [spin, crest]);
+    assert.ok(!afterIncomplete.includes(seven) && !afterIncomplete.includes(negate), "crest must get its word first");
+  });
+
+  test("nothing is offered that leaves an incomplete call behind", () => {
+    assert.deepEqual(ids(offered(RuleSide.When, [seven, greaterThan, crest])), ids([period]));
+  });
+
+  test("after an argument value, arithmetic extends the value and a comparison binds where an expression takes it", () => {
+    const atRoot = offered(RuleSide.When, [wave, period, seven]);
+    assert.ok(atRoot.includes(add) && atRoot.includes(greaterThan), "the side's expression takes the call's result");
+
+    const inSensorValue = offered(RuleSide.When, [sweep, wave, period, seven]);
+    assert.ok(inSensorValue.includes(add), "arithmetic extends the inner value");
+    assert.ok(
+      !inSensorValue.includes(greaterThan) && !inSensorValue.includes(and),
+      "the enclosing sensor's value is arithmetic and the statement-level call takes no operator"
+    );
+
+    const inGroup = offered(RuleSide.When, [openParen, sweep, wave, period, seven]);
+    assert.ok(inGroup.includes(add), "arithmetic extends the inner value");
+    assert.ok(inGroup.includes(and) && inGroup.includes(equalTo), "the group takes the Boolean result of sweep");
+    assert.ok(!inGroup.includes(greaterThan), "a Number comparison fits neither the value nor sweep's result");
+
+    const asOperand = offered(RuleSide.When, [seven, greaterThan, wave, period, seven]);
+    assert.ok(asOperand.includes(add), "arithmetic extends the inner value");
+    assert.ok(asOperand.includes(and), "a logical operator takes the comparison's Boolean result");
+  });
+
+  test("an operator after a lone word declaring optionalValue takes the call's result, and none follows a word that does not", () => {
+    const afterOptional = offered(RuleSide.When, [waveOV, period]);
+    assert.ok(afterOptional.includes(add) && afterOptional.includes(greaterThan), "operators take wave's result");
+    assert.ok(afterOptional.includes(seven), "a value for the word");
+
+    const afterRequired = offered(RuleSide.When, [wave, period]);
+    assert.ok(afterRequired.includes(seven), "a value for the word");
+    assert.ok(!afterRequired.includes(add) && !afterRequired.includes(greaterThan), "no operator");
+  });
+
+  test("an accessor is typed by where the expression it reads stands", () => {
+    assert.deepEqual(ids(offered(RuleSide.Do, [glide, reach, pos])), ids([x]), "a parameter's struct value");
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [seven, greaterThan, locate])),
+      ids([x]),
+      "a sensor's struct result standing as a Number right operand"
+    );
+    const afterValue = offered(RuleSide.When, [seven, greaterThan, locate, seven]);
+    assert.ok(!afterValue.includes(x) && !afterValue.includes(inner), "the accessor would read the Number value");
+    const atRoot = offered(RuleSide.When, [locate]);
+    assert.ok(atRoot.includes(x) && atRoot.includes(inner), "nothing restricts the side's expression");
+  });
+
+  test("a call under one or two prefix operators keeps its arguments, and operators take the whole operand", () => {
+    for (const lead of [[not], [not, not]]) {
+      const after = offered(RuleSide.When, [...lead, sweep, seven]);
+      const label = `${lead.length} prefix operator(s)`;
+      assert.ok(after.includes(reach) && after.includes(soft), `${label}: sweep's words`);
+      assert.ok(after.includes(add), `${label}: arithmetic extends the value`);
+      assert.ok(after.includes(and), `${label}: a logical operator takes the Boolean operand`);
+      assert.ok(!after.includes(greaterThan), `${label}: a Number comparison fits nothing`);
+    }
+  });
+
+  test("an unclosed group bounds the open calls, and a closed one closes the calls inside it", () => {
+    const inside = offered(RuleSide.Do, [move, speed, openParen, wave]);
+    assert.ok(inside.includes(period) && inside.includes(closeParen), "wave's word and the close paren");
+    assert.ok(!inside.includes(forward), "no word of the call outside the group");
+
+    const after = offered(RuleSide.Do, [move, speed, openParen, wave, closeParen]);
+    assert.ok(after.includes(forward), "the enclosing call takes its words again");
+    assert.ok(!after.includes(closeParen), "no group is open");
+  });
+
+  test("the close paren is offered when every call inside the open group is complete", () => {
+    assert.ok(offered(RuleSide.When, [openParen, sweep, seven]).includes(closeParen), "a complete call");
+    assert.ok(offered(RuleSide.When, [openParen, waveOV, period]).includes(closeParen), "an optional word's call");
+    assert.ok(!offered(RuleSide.When, [openParen, crest]).includes(closeParen), "a call missing a required word");
+    assert.ok(!offered(RuleSide.When, [openParen, wave, period]).includes(closeParen), "a word awaiting its value");
+    assert.ok(
+      !offered(RuleSide.Do, [move, speed, openParen, openParen, seven, closeParen, forward]).includes(closeParen),
+      "a group an argument word ended is not open at the end"
+    );
+    assert.ok(
+      offered(RuleSide.When, [openParen, openParen, seven, closeParen]).includes(closeParen),
+      "a closed group in an open one"
+    );
+    assert.ok(!offered(RuleSide.When, [openParen, seven, closeParen]).includes(closeParen), "a balanced side");
+  });
+
+  test("a struct value waiting for its accessor gates every other tile", () => {
+    assert.deepEqual(ids(offered(RuleSide.When, [not, sweep, pos])), ids([x]), "a bare value");
+    assert.deepEqual(ids(offered(RuleSide.Do, [glide, reach, pos])), ids([x]), "a parameter's value");
+    assert.ok(!offered(RuleSide.Do, [glide, reach, pos]).includes(assign), "no assignment to the variable");
+  });
+
+  test("a call that no appended tile can complete leaves nothing to offer", () => {
+    assert.deepEqual(ids(offered(RuleSide.Do, [move, speed, crest, forward])), [], "closed by a word");
+    assert.deepEqual(ids(offered(RuleSide.When, [openParen, crest, closeParen])), [], "closed by a parenthesis");
+    assert.deepEqual(ids(offered(RuleSide.Do, [move, speed, wave, period, forward])), [], "a nested lone word");
+  });
+
+  test("a prefix operator follows a complete value where a call has a free bare slot", () => {
+    assert.ok(offered(RuleSide.Do, [spin, seven]).includes(negate), "spin's second bare value");
+    assert.ok(!offered(RuleSide.Do, [spin, seven, seven]).includes(negate), "no bare slot is left");
+  });
+
+  test("a complete call with a free argument slot takes operators and accessors on its result beside its own bare value", () => {
+    const afterCall = offered(RuleSide.When, [jitter]);
+    assert.ok(afterCall.includes(add) && afterCall.includes(greaterThan), "operators take jitter's result");
+    assert.ok(afterCall.includes(seven), "jitter's bare value");
+    const afterStructCall = offered(RuleSide.When, [locate]);
+    assert.ok(afterStructCall.includes(x), "an accessor reads locate's struct result");
+    assert.ok(afterStructCall.includes(seven), "locate's bare value");
+    assert.ok(offered(RuleSide.When, [jitter, seven]).includes(greaterThan), "a comparison after jitter's value");
+    assert.ok(offered(RuleSide.When, [openParen, sweep]).includes(and), "an open group takes sweep's result");
+  });
+
+  test("a bare value of a nested call takes values, prefix operators, the open paren and nil, and no statement-level sensor", () => {
+    const after = offered(RuleSide.When, [sweep, tally]);
+    assert.ok(after.includes(seven) && after.includes(negate) && after.includes(openParen), "a value start for tally");
+    assert.ok(after.includes(jitter), "an inline sensor begins the value");
+    assert.ok(!after.includes(sweep) && !after.includes(tally), "a statement-level sensor is not offered there");
+    assert.ok(
+      offered(RuleSide.Do, [spin, openParen, jitter]).some(
+        (tile) => tile.kind === "literal" && tile !== seven && tile !== hello
+      ),
+      "the nil literal starts jitter's value inside the group"
+    );
+  });
+
+  test("in place of the head of a value, an inline sensor is offered when its bare slot takes that value", () => {
+    const offeredInPlaceOfHead = (tiles: IBrainTileDef[]) => {
+      const context = buildInsertionContext({
+        side: RuleSide.When,
+        existingTiles: List.from(tiles),
+        replaceTileIndex: 0,
+      });
+      const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+      return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
+    };
+    for (const [shape, tiles] of [
+      ["an arithmetic value's first operand", [seven, add, seven]],
+      ["a prefix operator before a value", [negate, seven]],
+    ] as const) {
+      const offeredThere = offeredInPlaceOfHead([...tiles]);
+      assert.ok(offeredThere.includes(weigh), `${shape}: weigh's bare Number slot takes the value`);
+      assert.ok(!offeredThere.includes(place), `${shape}: place's bare blob slot does not take a Number`);
+    }
+  });
+
+  test("a struct value that converts to its slot's type leaves its call complete", () => {
+    const asOperand = offered(RuleSide.When, [seven, add, relay, sig]);
+    assert.ok(asOperand.includes(soft), "relay's own modifier");
+    assert.ok(asOperand.includes(greaterThan), "a comparison takes the sum");
+    assert.ok(offered(RuleSide.When, [openParen, relay, sig]).includes(closeParen), "the group closes");
+    assert.ok(offered(RuleSide.When, [sweep, relay, sig]).includes(reach), "the enclosing call's word");
+    assert.ok(offered(RuleSide.Do, [spin, relay, sig]).includes(left), "the enclosing actuator's modifier");
+
+    const context = buildInsertionContext({
+      side: RuleSide.When,
+      existingTiles: List.from<IBrainTileDef>([relay, sig, soft]),
+      replaceTileIndex: 2,
+    });
+    const inPlaceOfWord = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+    assert.ok(
+      listFind(inPlaceOfWord.exact, (suggestion) => suggestion.tileDef === soft) !== undefined,
+      "in place of the modifier, the modifier"
+    );
+  });
+
+  test("a struct-valued call waiting for its accessor keeps the argument tiles after which an accessor can read it", () => {
+    const inGroup = offered(RuleSide.When, [sweep, openParen, locate]);
+    assert.ok(inGroup.includes(x), "the accessor");
+    assert.ok(inGroup.includes(seven) && inGroup.includes(negate), "locate's bare value, then the group closes");
+    assert.ok(inGroup.includes(closeParen), "the group closes before the accessor");
+    assert.ok(!inGroup.includes(add) && !inGroup.includes(reach), "nothing takes the struct without an accessor");
+
+    const endedByWord = offered(RuleSide.When, [sweep, gauge]);
+    assert.ok(endedByWord.includes(x), "the accessor");
+    assert.ok(endedByWord.includes(soft) && endedByWord.includes(reach), "gauge's words");
+    assert.ok(endedByWord.includes(seven), "gauge's bare value, while soft can end the call afterwards");
+    assert.ok(!endedByWord.includes(closeParen) && !endedByWord.includes(and), "no group and no operator");
+
+    assert.deepEqual(ids(offered(RuleSide.When, [sweep, gauge, soft])), ids([x]), "no word is left to end gauge");
+    assert.deepEqual(ids(offered(RuleSide.When, [seven, greaterThan, locate])), ids([x]), "locate has no word");
+  });
+
+  test("a struct value that is a group's whole content waits for its accessor or the closing parenthesis", () => {
+    assert.deepEqual(ids(offered(RuleSide.When, [sweep, openParen, pos])), ids([x, closeParen]));
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [sweep, openParen, seven, add, pos])),
+      ids([x]),
+      "an operand of the group's content waits for its accessor alone"
+    );
+  });
+
+  test("a closed call is left behind incomplete only where the parser reports it so", () => {
+    const afterGroup = offered(RuleSide.When, [openParen, cond, left, closeParen]);
+    assert.ok(afterGroup.includes(add), "the parser accepts cond without the conditional's period");
+    const afterComparison = offered(RuleSide.When, [seven, add, cond, left, greaterThan, seven]);
+    assert.ok(afterComparison.includes(and), "the comparison closed cond, which the parser accepts");
+
+    assert.deepEqual(ids(offered(RuleSide.When, [openParen, condSeq, left, closeParen])), [], "the sequence fails");
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [seven, add, condSeq, left, greaterThan, seven])),
+      [],
+      "the comparison closed condSeq without its period"
+    );
+  });
+
+  test("an append after a second expression offers nothing; replacement and a context built by hand do not read it", () => {
+    const tiles = [move, speed, seven, spin, seven];
+    assert.deepEqual(ids(offered(RuleSide.Do, tiles)), []);
+    const context = buildInsertionContext({ side: RuleSide.Do, existingTiles: List.from<IBrainTileDef>(tiles) });
+    assert.equal(context.holdsSecondExpr, true);
+
+    const catalogs = List.from<ITileCatalog>([world.edit.tiles]);
+    const replacing = suggestTiles(
+      buildInsertionContext({ side: RuleSide.Do, existingTiles: List.from<IBrainTileDef>(tiles), replaceTileIndex: 2 }),
+      catalogs,
+      world
+    );
+    assert.ok(!replacing.exact.isEmpty(), "in place of the first expression's value");
+    const byHand = suggestTiles({ ruleSide: RuleSide.Do, expr: context.expr }, catalogs, world);
+    assert.ok(
+      byHand.exact.toArray().some((suggestion) => suggestion.tileDef === forward),
+      "move's modifier"
+    );
   });
 });

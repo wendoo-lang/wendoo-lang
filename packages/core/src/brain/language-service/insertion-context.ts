@@ -8,7 +8,7 @@ import {
   countUnclosedParens,
   type InsertionContext,
   matchedParenAt,
-  parseTilesForSuggestions,
+  parseSideForSuggestions,
 } from "./tile-suggestions";
 
 /**
@@ -39,13 +39,19 @@ export interface InsertionContextInputs {
  * Build the {@link InsertionContext} passed to `suggestTiles`. When `expr` is
  * not supplied, it is parsed from `existingTiles`; the unclosed-paren depth is
  * counted over `existingTiles`, excluding `replaceTileIndex` when set. In the
- * replace shape the matched parenthesis at `replaceTileIndex` is resolved over
- * `existingTiles` (see `matchedParenAt`).
+ * append and insert shapes `holdsSecondExpr` is read from the parse of
+ * `existingTiles` (see `parseSideForSuggestions`). In the replace shape the
+ * matched parenthesis at `replaceTileIndex` is resolved over `existingTiles`
+ * (see `matchedParenAt`).
  */
 export function buildInsertionContext(inputs: InsertionContextInputs): InsertionContext {
   const { side, expectedType, replaceTileIndex, availableCapabilities, availableOutputKeys, ruleDef, existingTiles } =
     inputs;
-  const expr = inputs.expr ?? (existingTiles ? parseTilesForSuggestions(existingTiles) : undefined);
+  const parsed =
+    existingTiles && (inputs.expr === undefined || replaceTileIndex === undefined)
+      ? parseSideForSuggestions(existingTiles)
+      : undefined;
+  const expr = inputs.expr ?? parsed?.expr;
   const unclosedParenDepth = existingTiles ? countUnclosedParens(existingTiles, replaceTileIndex) : 0;
   const matchedParen =
     existingTiles && replaceTileIndex !== undefined ? matchedParenAt(existingTiles, replaceTileIndex) : undefined;
@@ -54,6 +60,7 @@ export function buildInsertionContext(inputs: InsertionContextInputs): Insertion
     expectedType,
     expr,
     replaceTileIndex,
+    holdsSecondExpr: replaceTileIndex === undefined && parsed?.holdsSecondExpr === true,
     availableCapabilities,
     availableOutputKeys,
     matchedParen,
