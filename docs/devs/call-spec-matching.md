@@ -684,10 +684,20 @@ At the end of a prefix of argument tiles after a call's tile, the rules
 allow a tile next when the prefix followed by that tile is viable: some
 sequence the rules accept, complete and with no diagnostic, extends it. A
 bare value counts only where such a sequence fills it into an argument that
-takes its type, itself or by a registered conversion. The picker is
-compared on the call's own words and a bare value of each type it takes,
-with three answers per tile: what the picker offers, what the rules allow,
-and what the parser takes (some accepted extension parses clean). It is also
+takes its type, itself or by a registered conversion; an argument of the
+`any` type, anonymous or named, takes every type, as type checking does
+("Typed Bare Values"). The picker reads such an argument the same way for
+its whole value, or the whole value of a group that is the argument's value:
+it offers every value as an exact match after the word of a parameter of the
+`any` type, and at the start of a bare value when the first available
+anonymous argument in declaration order has the `any` type or lies in an
+outermost choice that holds an available one of that type; a value standing
+as such a whole value is complete as placed. An operand of an operator inside
+such an argument, a prefix operator's included, is matched by type as it is
+anywhere else. The picker is compared on the call's own words and a
+bare value of each type it takes, with three answers per tile: what the
+picker offers, what the rules allow, and what the parser takes (some
+accepted extension parses clean). It is also
 compared on completeness: inside an unclosed group the picker offers the
 closing parenthesis exactly when every call there is complete, and the rules
 read the call complete when the prefix is accepted.
@@ -718,6 +728,7 @@ bare value only by its own type or one a registered conversion reaches, while
 the picker also refines a struct value by the accessors that read its fields
 (invariants 6 and 11 of `.github/instructions/tile-suggestions.instructions.md`):
 it offers a struct one of whose fields an argument takes there, and holds a
-struct that fills an argument of another type pending an accessor. Those
-differences lie outside the comparison's model and are listed exactly apart
-from the picker's defects.
+struct that fills an argument of a type other than `any` that the struct
+neither is nor converts to pending an accessor. Those differences lie
+outside the comparison's model and are
+listed exactly apart from the picker's defects.

@@ -9,7 +9,7 @@ import { CoreHostActions } from "@wendoo/core/runtime";
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { List, type ReadonlyList, UniqueSet } from "@wendoo/core";
+import { coreModule, createWendooEnvironment, List, type ReadonlyList, UniqueSet } from "@wendoo/core";
 import {
   type BrainServices,
   CoreCapabilityBits,
@@ -36,7 +36,8 @@ import type {
   SensorExpr,
   VariableExpr,
 } from "@wendoo/core/brain/compiler";
-import { beginsOperand } from "@wendoo/core/brain/compiler";
+import { beginsOperand, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import {
   availableTriggerModes,
   buildInsertionContext,
@@ -65,7 +66,7 @@ import {
   BrainTileVariableDef,
   TileCatalog,
 } from "@wendoo/core/brain/tiles";
-import type { ExecutionContext } from "@wendoo/core/runtime";
+import type { BrainActionCallSpec, ExecutionContext } from "@wendoo/core/runtime";
 import {
   bag,
   CoreOpId,
@@ -7093,5 +7094,459 @@ describe("Append over open calls", () => {
       assert.ok(offersSignal(provided), "the gates include the beacon's output");
       assert.ok(!offersSignal(new UniqueSet<string>()), "the gates do not include it");
     });
+  });
+});
+
+/**
+ * An argument of the `any` type, anonymous or named, takes every value as it
+ * is ("Typed Bare Values" of `docs/devs/call-spec-matching.md`): the parser
+ * places every value there, and type checking accepts it with no diagnostic
+ * and no conversion. The picker offers there, as an exact match at cost 0,
+ * every value tile it offers at the start of an argument value (a
+ * statement-level sensor not among them, invariant 9 of
+ * `.github/instructions/tile-suggestions.instructions.md`), and reads a value
+ * standing there as complete.
+ *
+ * That reading holds for the argument's whole value, or the whole value of a
+ * group that is the argument's value. A bare value starts in such an argument
+ * when the first available anonymous argument in declaration order has the
+ * `any` type, or lies in an outermost choice one of whose available anonymous
+ * arguments has it: outside a choice the parser fills anonymous arguments in
+ * declaration order, and inside one the `any` argument lies in every value's
+ * exact tier, since it accepts every type. Before an anonymous argument of
+ * another type, an `any` argument later in the call adds nothing to the offer.
+ * An operand of an operator inside an `any` argument is typed as any other
+ * operand there is, by the operator or else by the argument's types matched
+ * as types: no value tile has the `any` type, so none is offered by it.
+ *
+ * The world is core's module with the usage corpus (`__test__usageCorpus`):
+ * `collect` takes any number of untyped bare values, whose parameter tile
+ * holds `any`; `configure` takes the named parameter `fallback` of the `any`
+ * type among its words; `take-number` takes a required bare number. The suite
+ * registers beside them:
+ *
+ * - `hold`: `bag(optional(anon(any)), optional(m(slowly)))`, one bare value of
+ *   the `any` type and a modifier;
+ * - `any-first`: `bag(optional(choice(anon(any), anon(number))))`, and
+ *   `any-last`, the same choice with its options swapped;
+ * - `pair-na`: `bag(optional(anon(number)), optional(anon(any)))`, and
+ *   `pair-an`, the same bag with its items swapped;
+ * - `one-option`: `bag(optional(choice(bag(optional(anon(number)),
+ *   optional(anon(any))))))`, the bag of `pair-na` as the one option of a choice;
+ * - `insist`: `bag(p(fallback), optional(m(slowly)))`, a required named
+ *   parameter of the `any` type, and `need`: `bag(anon(any))`, a required bare
+ *   value of that type;
+ * - `peek`: an inline Boolean sensor taking one untyped bare value,
+ *   `bag(optional(corpus value))`.
+ *
+ * Operators and the open paren are offered in `exact` as `Unchecked`, as
+ * everywhere; the value tiles and the nil literal are `Exact`.
+ *
+ * Each case also compiles what the picker offers (`assertEveryOfferCompiles`):
+ * every tile offered at the prefix leads, within at most two further offered
+ * tiles, to a side `parseRule` accepts with no parse diagnostic and no type
+ * diagnostic but a conversion (`DataTypeConverted`).
+ */
+describe("An argument of the any type", () => {
+  let world: BrainServices;
+  let catalog: ITileCatalog;
+  let hold: IBrainTileDef;
+  let anyFirst: IBrainTileDef;
+  let anyLast: IBrainTileDef;
+  let pairNA: IBrainTileDef;
+  let pairAN: IBrainTileDef;
+  let oneOption: IBrainTileDef;
+  let insist: IBrainTileDef;
+  let need: IBrainTileDef;
+  let peek: IBrainTileDef;
+  let collect: IBrainTileDef;
+  let configure: IBrainTileDef;
+  let fallback: IBrainTileDef;
+  let takeNumber: IBrainTileDef;
+  let slowly: IBrainTileDef;
+  let nil: IBrainTileDef;
+  let openParen: IBrainTileDef;
+  let closeParen: IBrainTileDef;
+  let negate: IBrainTileDef;
+  let not: IBrainTileDef;
+  /** The struct accessors of the corpus type `Spot`. */
+  let spotX: IBrainTileDef;
+  let spotY: IBrainTileDef;
+  /** The inline sensor reading a `Spot`, and the statement-level sensor reading an `Offset`. */
+  let stick: IBrainTileDef;
+  let steer: IBrainTileDef;
+
+  /** The corpus literal or variable tile of the value type `name`. */
+  const literal = (name: string) => corpus.valueTile(catalog, name, "literal");
+  const variable = (name: string) => corpus.valueTile(catalog, name, "variable");
+
+  before(() => {
+    world = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    catalog = world.edit.tiles;
+    catalog.registerTileDef(new BrainTileParameterDef("anon.any", CoreTypeIds.Any, { hidden: true }));
+    const anonAny = param("anon.any", { anonymous: true });
+    const word = (id: string) => `${corpus.prefix}${id}`;
+    const actuator = (fnId: number, key: string, spec: BrainActionCallSpec): IBrainTileDef => {
+      const fn = world.runtime.functions.register(fnId, word(key), false, { exec: () => VOID_VALUE }, mkCallDef(spec));
+      const tile = new BrainTileActuatorDef(word(key), mkActionDescriptor("actuator", fn));
+      catalog.registerTileDef(tile);
+      return tile;
+    };
+    hold = actuator(9830, "hold", bag(optional(anonAny), optional(mod(word("slowly")))));
+    anyFirst = actuator(9831, "any-first", bag(optional(choice(anonAny, param("anon.number", { anonymous: true })))));
+    anyLast = actuator(9832, "any-last", bag(optional(choice(param("anon.number", { anonymous: true }), anonAny))));
+    const anonNumber = param("anon.number", { anonymous: true });
+    pairNA = actuator(9834, "pair-na", bag(optional(anonNumber), optional(anonAny)));
+    pairAN = actuator(9835, "pair-an", bag(optional(anonAny), optional(anonNumber)));
+    oneOption = actuator(9836, "one-option", bag(optional(choice(bag(optional(anonNumber), optional(anonAny))))));
+    insist = actuator(9837, "insist", bag(param(word("fallback")), optional(mod(word("slowly")))));
+    need = actuator(9838, "need", bag(anonAny));
+    const peekFn = world.runtime.functions.register(
+      9833,
+      word("peek"),
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(bag(optional(param(word("value"), { anonymous: true }))))
+    );
+    peek = new BrainTileSensorDef(word("peek"), mkActionDescriptor("sensor", peekFn, CoreTypeIds.Boolean), {
+      placement: TilePlacement.EitherSide | TilePlacement.Inline,
+    });
+    catalog.registerTileDef(peek);
+    const get = (tileId: string): IBrainTileDef => {
+      const tile = catalog.get(tileId);
+      assert.ok(tile, tileId);
+      return tile;
+    };
+    collect = get(mkActuatorTileId(word("collect")));
+    configure = get(mkActuatorTileId(word("configure")));
+    takeNumber = get(mkActuatorTileId(word("take-number")));
+    fallback = get(mkParameterTileId(word("fallback")));
+    slowly = get(mkModifierTileId(word("slowly")));
+    stick = get(mkSensorTileId(word("stick")));
+    steer = get(mkSensorTileId(word("steer")));
+    spotX = get(mkAccessorTileId(corpus.typeIdOf("Spot"), "x"));
+    spotY = get(mkAccessorTileId(corpus.typeIdOf("Spot"), "y"));
+    nil = catalog
+      .getAll()
+      .toArray()
+      .find((t) => t.kind === "literal" && (t as BrainTileLiteralDef).valueType === CoreTypeIds.Nil)!;
+    openParen = get(mkControlFlowTileId(CoreControlFlowId.OpenParen));
+    closeParen = get(mkControlFlowTileId(CoreControlFlowId.CloseParen));
+    negate = get(mkOperatorTileId(CoreOpId.Negate));
+    not = get(mkOperatorTileId(CoreOpId.Not));
+  });
+
+  /** The picker's offer on `side` after `tiles`. */
+  function offer(side: RuleSide, tiles: IBrainTileDef[]): TileSuggestionResult {
+    const context = buildInsertionContext({
+      conversions: world.shared.conversions,
+      typeRegistry: world.runtime.types,
+      side,
+      existingTiles: List.from(tiles),
+    });
+    return suggestTiles(context, List.from<ITileCatalog>([catalog]), world);
+  }
+
+  /** The suggestion of `tile` in `result`, from either list, or undefined. */
+  function suggestionOf(result: TileSuggestionResult, tile: IBrainTileDef) {
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].find(
+      (s) => s.tileDef.tileId === tile.tileId
+    );
+  }
+
+  /**
+   * Asserts that `result` offers every kind of value an argument of the `any`
+   * type takes: a literal and a variable of a number, a string, a boolean, a
+   * buffer, a struct and an enum, an inline sensor and the nil literal as
+   * exact matches at cost 0, the open paren in `exact`, and nothing with a
+   * conversion.
+   */
+  function assertOffersEveryValue(result: TileSuggestionResult, where: string): void {
+    const values = [
+      ...["number", "string", "boolean", "buffer", "Spot", "Phase"].flatMap((name) => [literal(name), variable(name)]),
+      stick,
+      nil,
+    ];
+    for (const tile of values) {
+      const suggestion = suggestionOf(result, tile);
+      assert.ok(suggestion, `${where}: ${tile.tileId} is offered`);
+      assert.equal(suggestion.compatibility, TileCompatibility.Exact, `${where}: ${tile.tileId} is exact`);
+      assert.equal(suggestion.conversionCost, 0, `${where}: ${tile.tileId} costs nothing`);
+    }
+    assert.ok(resultContains(result, openParen.tileId), `${where}: the open paren is in exact`);
+    assert.equal(result.withConversion.size(), 0, `${where}: nothing needs a conversion`);
+  }
+
+  /**
+   * Asserts that `result` offers a bare value as the number argument takes it:
+   * a number exactly, a string by a conversion, and no buffer and no enum, which
+   * no conversion turns into a number.
+   */
+  function assertOffersANumber(result: TileSuggestionResult, where: string): void {
+    for (const tile of [literal("number"), variable("number")]) {
+      assert.equal(suggestionOf(result, tile)?.compatibility, TileCompatibility.Exact, `${where}: ${tile.tileId}`);
+    }
+    for (const tile of [literal("string"), variable("string")]) {
+      assert.equal(suggestionOf(result, tile)?.compatibility, TileCompatibility.Conversion, `${where}: ${tile.tileId}`);
+    }
+    for (const tile of ["buffer", "Phase"].flatMap((name) => [literal(name), variable(name)])) {
+      assert.equal(suggestionOf(result, tile), undefined, `${where}: ${tile.tileId} is not offered`);
+    }
+  }
+
+  /** The tiles `result` offers, each once; a factory tile is left out, since picking one places the tile it makes. */
+  function offeredTiles(result: TileSuggestionResult): IBrainTileDef[] {
+    const tiles = new Map<string, IBrainTileDef>();
+    for (const suggestion of [...result.exact.toArray(), ...result.withConversion.toArray()]) {
+      if (suggestion.tileDef.kind !== "factory") tiles.set(suggestion.tileDef.tileId, suggestion.tileDef);
+    }
+    return [...tiles.values()];
+  }
+
+  const compiled = new Map<string, boolean>();
+
+  /**
+   * Whether the rule with `tiles` on `side`, a close paren appended for each
+   * group they leave open, and nothing on the other side compiles: `parseRule`
+   * reports no parse diagnostic and no type diagnostic but `DataTypeConverted`,
+   * a conversion type checking records. The close parens are drained as the
+   * consistency oracle (`suggestion-compiler-consistency.spec.ts`) drains them.
+   */
+  function compiles(side: RuleSide, tiles: IBrainTileDef[]): boolean {
+    const key = `${side}|${tiles.map((t) => t.tileId).join(";")}`;
+    const known = compiled.get(key);
+    if (known !== undefined) return known;
+    const list = List.from(tiles);
+    for (let i = countUnclosedParens(List.from(tiles)); i > 0; i--) list.push(closeParen);
+    const empty = List.empty<IBrainTileDef>();
+    const result = parseRule(
+      side === RuleSide.When ? list : empty,
+      side === RuleSide.When ? empty : list,
+      List.from<ITileCatalog>([catalog]),
+      world.shared.conversions,
+      world.runtime.types,
+      world.app.localizer,
+      undefined,
+      undefined,
+      undefined,
+      world.edit.operatorOverloads
+    );
+    const clean =
+      result.parseResult.diags.size() === 0 &&
+      result.typeInfo.diags.toArray().every((diag) => diag.code === TypeDiagCode.DataTypeConverted);
+    compiled.set(key, clean);
+    return clean;
+  }
+
+  /** Whether `tiles` on `side` compile, or do after at most `further` more tiles, each one the picker offers. */
+  function reachesCompile(side: RuleSide, tiles: IBrainTileDef[], further: number): boolean {
+    if (compiles(side, tiles)) return true;
+    if (further === 0) return false;
+    const next = offeredTiles(offer(side, tiles)).map((tile) => [...tiles, tile]);
+    return next.some((n) => compiles(side, n)) || next.some((n) => reachesCompile(side, n, further - 1));
+  }
+
+  /**
+   * Asserts that every tile the picker offers on `side` after `tiles` leads to
+   * a rule that compiles within at most two further offered tiles (see
+   * `reachesCompile`), save the tiles `excluded` holds.
+   */
+  function assertEveryOfferCompiles(
+    side: RuleSide,
+    tiles: IBrainTileDef[],
+    where: string,
+    excluded: (tile: IBrainTileDef) => boolean = () => false
+  ): void {
+    for (const tile of offeredTiles(offer(side, tiles))) {
+      if (excluded(tile)) continue;
+      assert.ok(reachesCompile(side, [...tiles, tile], 2), `${where}: ${tile.tileId} leads to a rule that compiles`);
+    }
+  }
+
+  /** Whether `result` offers a literal or variable value tile of a corpus type, or the inline sensor. */
+  function offersAValue(result: TileSuggestionResult): boolean {
+    const values = [...corpus.valueTypes.flatMap((name) => [literal(name), variable(name)]), stick];
+    return values.some((tile) => suggestionOf(result, tile) !== undefined);
+  }
+
+  test("an open anonymous argument of the any type offers every value as an exact match", () => {
+    for (const [where, tiles] of [
+      ["collect", [collect]],
+      ["hold", [hold]],
+      ["need, a required bare value", [need]],
+    ] as const) {
+      assertOffersEveryValue(offer(RuleSide.Do, [...tiles]), where);
+      assertEveryOfferCompiles(RuleSide.Do, [...tiles], where);
+    }
+  });
+
+  test("an empty group that is the whole value of an argument of the any type offers every value", () => {
+    assertOffersEveryValue(offer(RuleSide.Do, [hold, openParen]), "hold (");
+    assertEveryOfferCompiles(RuleSide.Do, [hold, openParen], "hold (");
+  });
+
+  test("a statement-level sensor is not offered at the start of a bare value of the any type", () => {
+    // Invariant 9: the parser starts a bare value at a statement-level sensor, but the picker does not offer one there.
+    assert.equal(suggestionOf(offer(RuleSide.Do, [collect]), steer), undefined);
+  });
+
+  test("a named parameter of the any type offers every value after its word", () => {
+    for (const [where, tiles] of [
+      ["configure fallback", [configure, fallback]],
+      ["insist fallback, a required parameter", [insist, fallback]],
+    ] as const) {
+      assertOffersEveryValue(offer(RuleSide.Do, [...tiles]), where);
+      assertEveryOfferCompiles(RuleSide.Do, [...tiles], where);
+    }
+  });
+
+  test("a required named parameter of the any type leaves the call complete after its value", () => {
+    const tiles = [insist, fallback, variable("Spot")];
+    assert.ok(resultContains(offer(RuleSide.Do, tiles), slowly.tileId), "the call's word is offered");
+    assertEveryOfferCompiles(RuleSide.Do, tiles, "insist fallback $Spot");
+  });
+
+  test("a struct value in an argument of the any type leaves the call complete", () => {
+    const afterBare = offer(RuleSide.Do, [hold, variable("Spot")]);
+    assert.ok(resultContains(afterBare, slowly.tileId), "the call's word is offered after a bare struct");
+    assertEveryOfferCompiles(RuleSide.Do, [hold, variable("Spot")], "hold $Spot");
+    const afterNamed = offer(RuleSide.Do, [configure, fallback, variable("Spot")]);
+    assert.ok(
+      resultContains(afterNamed, mkParameterTileId(`${corpus.prefix}amount`)),
+      "the call's other words are offered after a struct parameter value"
+    );
+    assertEveryOfferCompiles(RuleSide.Do, [configure, fallback, variable("Spot")], "configure fallback $Spot");
+    // Inside an unclosed group the close paren is offered exactly when every call there is complete (invariant 15).
+    const grouped = offer(RuleSide.When, [openParen, peek, variable("Spot")]);
+    assert.ok(resultContains(grouped, closeParen.tileId), "the group around the sensor can close");
+    assertEveryOfferCompiles(RuleSide.When, [openParen, peek, variable("Spot")], "WHEN ( peek $Spot");
+  });
+
+  test("every accessor of a struct value standing in an argument of the any type is offered", () => {
+    // Every field type fits the argument, so no accessor is held back (invariant 8), and the struct needs none (invariant 6).
+    for (const [where, tiles] of [
+      ["a bare value", [hold, variable("Spot")]],
+      ["a parameter value", [configure, fallback, literal("Spot")]],
+      ["a bare value of the any option of a choice", [anyLast, variable("Spot")]],
+    ] as const) {
+      const result = offer(RuleSide.Do, [...tiles]);
+      for (const accessor of [spotX, spotY]) {
+        const suggestion = suggestionOf(result, accessor);
+        assert.ok(suggestion, `${where}: ${accessor.tileId}`);
+        assert.equal(suggestion.compatibility, TileCompatibility.Exact, `${where}: ${accessor.tileId} is exact`);
+      }
+      assertEveryOfferCompiles(RuleSide.Do, [...tiles], where);
+    }
+  });
+
+  test("a second value is offered only where the argument repeats", () => {
+    assert.ok(offersAValue(offer(RuleSide.Do, [collect, literal("number")])), "collect repeats its value");
+    assertOffersEveryValue(offer(RuleSide.Do, [collect, variable("Spot")]), "collect after a struct");
+    assert.ok(!offersAValue(offer(RuleSide.Do, [hold, literal("number")])), "hold takes one value");
+    assert.ok(!offersAValue(offer(RuleSide.Do, [configure, fallback, literal("string")])), "fallback takes one value");
+    for (const [where, tiles] of [
+      ["collect 1", [collect, literal("number")]],
+      ["collect $Spot", [collect, variable("Spot")]],
+      ["hold 1", [hold, literal("number")]],
+      ["configure fallback string", [configure, fallback, literal("string")]],
+    ] as const) {
+      assertEveryOfferCompiles(RuleSide.Do, [...tiles], where);
+    }
+  });
+
+  test("a typed bare argument before an any argument types the first bare value", () => {
+    // Outside a choice the parser fills anonymous arguments in declaration order: the first value fills the number argument.
+    assertOffersANumber(offer(RuleSide.Do, [pairNA]), "pair-na");
+    assertEveryOfferCompiles(RuleSide.Do, [pairNA], "pair-na");
+    // A struct is offered by a conversion, through an accessor reaching a number (Type Compatibility, rule 5).
+    assert.equal(
+      suggestionOf(offer(RuleSide.Do, [pairNA]), variable("Spot"))?.compatibility,
+      TileCompatibility.Conversion
+    );
+    // The second value fills the `any` argument.
+    assertOffersEveryValue(offer(RuleSide.Do, [pairNA, literal("number")]), "pair-na 1");
+    assertEveryOfferCompiles(RuleSide.Do, [pairNA, literal("number")], "pair-na 1");
+  });
+
+  test("an any argument before a typed bare argument takes the first bare value", () => {
+    assertOffersEveryValue(offer(RuleSide.Do, [pairAN]), "pair-an");
+    // The picker offers `negative` here by the type of the number argument among the call's anonymous arguments, but
+    // the parser fills the `any` argument first, so the operand of `negative` stands in the `any` argument, where the
+    // picker offers the open paren alone: no value tile has the `any` type. The parser and type checking take a
+    // number there, but no offered tile reaches it, so `negative` is left out.
+    assert.ok(compiles(RuleSide.Do, [pairAN, negate, literal("number")]), "pair-an negative 1");
+    assertEveryOfferCompiles(RuleSide.Do, [pairAN], "pair-an", (tile) => tile.tileId === negate.tileId);
+    // The second value fills the number argument.
+    assertOffersANumber(offer(RuleSide.Do, [pairAN, literal("string")]), "pair-an string");
+    assertEveryOfferCompiles(RuleSide.Do, [pairAN, literal("string")], "pair-an string");
+  });
+
+  test("a one-option choice of a number and an any argument offers every value exactly at its start", () => {
+    // Inside the choice every value is in the tier of the `any` argument, which accepts every type.
+    assertOffersEveryValue(offer(RuleSide.Do, [oneOption]), "one-option");
+    assertEveryOfferCompiles(RuleSide.Do, [oneOption], "one-option");
+    // Once a string fills the `any` argument, the picker offers the nil literal and values by a conversion to the
+    // number argument left (a string, a boolean, a struct through an accessor), but the parser holds each bare value
+    // of the choice to its tier: the tier of the nil literal, a string, a boolean or a struct is the `any` argument
+    // alone, which is filled, so the parser turns the value away. A number fills the number argument and compiles.
+    const afterString = [oneOption, literal("string")];
+    const turnedAway = new Set([
+      nil.tileId,
+      ...offer(RuleSide.Do, afterString)
+        .withConversion.toArray()
+        .map((s) => s.tileDef.tileId),
+    ]);
+    assert.ok(!compiles(RuleSide.Do, [...afterString, nil]), "one-option string nil");
+    assert.ok(!compiles(RuleSide.Do, [...afterString, literal("string")]), "one-option string string");
+    assertEveryOfferCompiles(RuleSide.Do, afterString, "one-option string", (tile) => turnedAway.has(tile.tileId));
+  });
+
+  test("a choice of an any argument and a number argument offers every value exactly, in both orders", () => {
+    // The `any` option lies in every value's exact tier, so no value is matched by a conversion to the number option.
+    assertOffersEveryValue(offer(RuleSide.Do, [anyFirst]), "any-first");
+    assertOffersEveryValue(offer(RuleSide.Do, [anyLast]), "any-last");
+    assertEveryOfferCompiles(RuleSide.Do, [anyFirst], "any-first");
+    assertEveryOfferCompiles(RuleSide.Do, [anyLast], "any-last");
+  });
+
+  test("after its value the choice of an any argument and a number argument takes no other value", () => {
+    for (const [where, tiles] of [
+      ["any-first after a number, in the any option", [anyFirst, literal("number")]],
+      ["any-first after a string, in the any option", [anyFirst, literal("string")]],
+      ["any-last after a number, in the number option", [anyLast, literal("number")]],
+      ["any-last after a string, in the any option", [anyLast, literal("string")]],
+    ] as const) {
+      assert.ok(!offersAValue(offer(RuleSide.Do, [...tiles])), where);
+      assertEveryOfferCompiles(RuleSide.Do, [...tiles], where);
+    }
+  });
+
+  test("an argument of the any type in a nested call offers every value", () => {
+    // `peek` is the innermost open call with an available bare value; it takes the value, not `take-number`.
+    assertOffersEveryValue(offer(RuleSide.Do, [takeNumber, peek]), "take-number peek");
+    assertEveryOfferCompiles(RuleSide.Do, [takeNumber, peek], "take-number peek");
+    const after = offer(RuleSide.Do, [takeNumber, peek, variable("Spot")]);
+    assert.ok(suggestionOf(after, spotX), "the nested struct value takes its accessors");
+    assert.ok(!offersAValue(after), "the nested call takes one value and the outer call's value is its result");
+    assertEveryOfferCompiles(RuleSide.Do, [takeNumber, peek, variable("Spot")], "take-number peek $Spot");
+  });
+
+  test("what is offered behind a prefix operator inside an argument of the any type compiles", () => {
+    // After `not` there the picker offers the open paren, and inside that group the open paren again: the operand is
+    // typed by the argument's types, and no value tile has the `any` type. The parser and type checking take a value
+    // there, but no offered tile reaches it, so the open paren is left out.
+    assert.ok(compiles(RuleSide.Do, [hold, not, openParen, literal("boolean"), closeParen]), "hold not ( boolean )");
+    const notOperand = (tile: IBrainTileDef) => tile.tileId === openParen.tileId;
+    for (const [where, side, tiles, excluded] of [
+      ["hold negative $Spot", RuleSide.Do, [hold, negate, variable("Spot")], undefined],
+      ["hold not", RuleSide.Do, [hold, not], notOperand],
+      ["hold ( negative $Spot", RuleSide.Do, [hold, openParen, negate, variable("Spot")], undefined],
+      ["hold ( not", RuleSide.Do, [hold, openParen, not], notOperand],
+      ["WHEN ( peek negative $Spot", RuleSide.When, [openParen, peek, negate, variable("Spot")], undefined],
+      ["WHEN ( peek not", RuleSide.When, [openParen, peek, not], notOperand],
+      ["configure fallback negative $Spot", RuleSide.Do, [configure, fallback, negate, variable("Spot")], undefined],
+    ] as const) {
+      assertEveryOfferCompiles(side, [...tiles], where, excluded);
+    }
   });
 });

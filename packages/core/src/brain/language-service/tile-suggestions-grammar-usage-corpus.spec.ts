@@ -24,7 +24,7 @@
  * `OUTSIDE_MODEL` holds: the picker refines a struct value by its accessors,
  * as its own rules say, where the comparison counts a value only by its own
  * type or a registered conversion. Otherwise it is a picker defect, classed by
- * the first cause of `CORPUS_CAUSES` and then of the shared `CAUSES`
+ * the first of the shared `CAUSES`
  * (`__fixtures__/tile-suggestions-grammar-causes.ts`) whose test holds.
  * `SMALLEST` holds the smallest entry of each cause and refinement with what a
  * user sees. Every entry is in
@@ -58,7 +58,7 @@ import {
   __test__usageCorpus as corpus,
   __test__grammar as grammar,
 } from "@wendoo/core/brain/compiler/__test__";
-import type { BrainActionCallSpec, StructTypeDef } from "@wendoo/core/runtime";
+import type { StructTypeDef } from "@wendoo/core/runtime";
 import { CAUSES, type Cause, type Question, questionOf } from "./__fixtures__/tile-suggestions-grammar-causes";
 
 type GrammarSymbol = __test__GrammarSymbol;
@@ -90,11 +90,6 @@ const kNotStruct: readonly string[] = ["number", "string", "boolean", "buffer", 
 /** Whether `symbol` is a value of a corpus struct type. */
 const isStructValue = (symbol: GrammarSymbol | undefined): boolean =>
   symbol?.kind === "value" && symbol.valueType !== undefined && !kNotStruct.includes(symbol.valueType);
-
-/** The argument leaves of `spec`. */
-function leavesOf(spec: BrainActionCallSpec): BrainActionCallSpec[] {
-  return spec.type === "arg" ? [spec] : grammar.children(spec).flatMap(leavesOf);
-}
 
 /**
  * The services of the run, which the suite installs before it classes an
@@ -174,27 +169,9 @@ const OUTSIDE_MODEL: readonly Cause[] = [
   },
 ];
 
-/**
- * The causes of the picker defects the corpus shows beyond the shared ones,
- * tried before them.
- */
-const CORPUS_CAUSES: readonly Cause[] = [
-  {
-    id: "untyped-argument",
-    why: "An anonymous argument whose tile id names no type takes a value of every type (Typed Bare Values), and its parameter tile holds the `any` type; the picker offers no value for it and holds the call incomplete once a value of a struct type stands in it, as though `any` were a type the value must match.",
-    holds: (q) =>
-      leavesOf(q.subject.spec).some((leaf) => leaf.type === "arg" && leaf.anonymous) &&
-      leavesOf(q.subject.spec).every(
-        (leaf) => leaf.type !== "arg" || !leaf.anonymous || !leaf.tileId.includes("->anon.")
-      ) &&
-      (q.next?.kind === "value" || q.prefix.some((symbol) => symbol.kind === "value")),
-    listed: [],
-  },
-];
-
-/** The id of the first cause of `CORPUS_CAUSES`, then of `CAUSES`, whose test holds for `question`, or `unexplained`. */
+/** The id of the first cause of `CAUSES` whose test holds for `question`, or `unexplained`. */
 function corpusCauseOf(question: Question): string {
-  return [...CORPUS_CAUSES, ...CAUSES].find((cause) => cause.holds(question))?.id ?? "unexplained";
+  return CAUSES.find((cause) => cause.holds(question))?.id ?? "unexplained";
 }
 
 /** The id of the first refinement of `OUTSIDE_MODEL` whose test holds for `question`, or undefined. */
@@ -227,11 +204,6 @@ const SMALLEST: readonly { cause: string; entry: string; sees: string }[] = [
     cause: "prefix-parse",
     entry: "tile.actuator->corpus.travel | picker-alone | withholds | [corpus.place 1] | corpus.place",
     sees: "After `travel place 1` the picker does not offer the second `place` word, which the call needs to be complete.",
-  },
-  {
-    cause: "untyped-argument",
-    entry: "tile.actuator->corpus.collect | picker-alone | withholds | [] | 1",
-    sees: "After `collect`, whose values take every type, the picker offers no value tile at all.",
   },
 ];
 
@@ -667,7 +639,6 @@ const EXPECTED_RUN = {
   perCause: {
     "against-parser": 133,
     "prefix-parse": 1,
-    "untyped-argument": 3140,
   },
   outsideModel: {
     "accessor-offer": 1405,

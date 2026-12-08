@@ -46,22 +46,7 @@ const kPickerPlan = { budget: 40000, maxPrefix: 3, seed: 20261207, samples: 4, s
  * profile's actions, grouped by cause, as `grammar.comparePicker` writes it.
  * The list is exact.
  */
-const KNOWN_PICKER_DISAGREEMENTS: readonly { why: string; entries: readonly string[] }[] = [
-  {
-    why: "The picker offers a bare value only where its type is the anonymous argument's type or converts to it, and no type converts to `any`: the anonymous argument of `emit-all`, whose tile names no type the rules read and whose parameter is of type `any`, takes a value of every type, and the parser accepts one, but the picker offers none.",
-    entries: [
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1 1] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1 1 1] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1 1 1 1] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1 1 1 1 1] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1 1 1 1 1 1] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1 1 1 1 1 1 1] | 1",
-      "tile.actuator->actuator.conformance.emit-all | picker-alone | withholds | [1 1 1 1 1 1 1 1] | 1",
-    ],
-  },
-];
+const KNOWN_PICKER_DISAGREEMENTS: readonly { why: string; entries: readonly string[] }[] = [];
 
 /** The least exhaustive length every action reaches within the budget. */
 const kMinExhaustiveLength = 4;

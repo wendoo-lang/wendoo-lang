@@ -13,7 +13,6 @@
 cause: against-parser | tile.actuator->corpus.glide | against-parser offers 7 | ccee63b0254b65d0
 cause: against-parser | tile.actuator->corpus.place | against-parser offers 126 | b4c27b845a5690ea
 cause: prefix-parse | tile.actuator->corpus.travel | picker-alone withholds 1 | 4b30088231f5f89b
-cause: untyped-argument | tile.actuator->corpus.collect | picker-alone incomplete 180, picker-alone withholds 2960 | 8d8208365379e783
 inherited, features: shared-tile | tile.actuator->corpus.burst | inherited incomplete 1, inherited withholds 20 | 3cff4f9a99496f8e
 inherited, features: shared-tile | tile.actuator->corpus.finish | inherited incomplete 27, inherited withholds 470 | 33afe74dda23d7fd
 inherited, features: shared-tile | tile.actuator->corpus.place | inherited incomplete 24, inherited withholds 186 | d976084825e3b2ce

@@ -3397,9 +3397,10 @@ function slotSpec(call: IBrainActionTileDef, slotId: number | undefined): BrainA
 /**
  * Whether the value `symbol` may fill `arg` as type checking sees it: `arg`
  * (an anonymous argument by the type its tile id names, one naming no type
- * taking every value; a parameter by its tile's type) takes the value's type
- * itself or one a path of registered conversions reaches within
- * `MAX_COERCION_PATH_LENGTH` steps, as type checking converts.
+ * or the `any` type taking every value; a parameter by its tile's type, the
+ * `any` type taking every value) takes the value's type itself or one a path
+ * of registered conversions reaches within `MAX_COERCION_PATH_LENGTH` steps,
+ * as type checking converts.
  */
 function valueFits(
   harness: __test__GrammarHarness,
@@ -3416,6 +3417,7 @@ function valueFits(
   } else {
     const tile = harness.tileOf({ name: wordName(arg.tileId), kind: "param", tileId: arg.tileId });
     argType = (tile as BrainTileParameterDef).dataType;
+    if (argType === CoreTypeIds.Any) return true;
   }
   const valueType = types.resolveByName(symbol.valueType ?? "number");
   if (argType === undefined || valueType === undefined) return false;

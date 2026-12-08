@@ -2,7 +2,7 @@
 applyTo: "packages/core/src/brain/language-service/**"
 ---
 
-<!-- Last reviewed: 2026-12-07 -->
+<!-- Last reviewed: 2026-12-08 -->
 
 # Tile Suggestion Language Service
 
@@ -115,6 +115,19 @@ is, after any complete value.
 4. Conversion available -> `Conversion`, cost = sum of steps
 5. Struct field match fallback -> `Conversion`, cost = 1 + conversion cost
 6. No match -> excluded
+
+An argument of the `any` type, anonymous or named, takes every value as it is, and the picker
+reads it so for the argument's whole value, or the whole value of a group that is the argument's
+value. Every value tile is `Exact`, cost 0, after the word of a parameter of the `any` type, and
+at the start of a bare value when the first available anonymous argument of the call, in
+declaration order, has the `any` type or lies in an outermost choice (`outermostChoiceHolding`)
+one of whose available anonymous arguments has it: outside a choice the parser fills anonymous
+arguments in declaration order, and inside one the `any` argument lies in every value's exact
+tier ("Typed Bare Values" of `docs/devs/call-spec-matching.md`). A
+value standing as such a whole value neither waits for an accessor nor restricts the accessors
+after it. Anywhere else `any` is matched as any other type is: at the start of a bare value that
+fills an anonymous argument of another type first, as the operand of an operator inside the
+argument, a prefix operator's included, and as an assigned value.
 
 ## Tests
 
