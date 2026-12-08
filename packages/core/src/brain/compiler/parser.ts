@@ -183,6 +183,22 @@ type ParseOpts = {
 };
 
 /**
+ * One parse of an argument value that a side remembers (see `parseArgValue`):
+ * the `stop` and `valueMode` it was parsed under, the value, the tile index
+ * where it ended, the diagnostics it reported, in order (undefined when it
+ * reported none), and the parse remembered at the same tile under another
+ * `stop` or `valueMode`, if any.
+ */
+type ArgValueParse = {
+  stop: ParseOpts["stop"];
+  valueMode: ValueMode;
+  expr: Expr;
+  end: number;
+  diags: List<ParseDiag> | undefined;
+  other: ArgValueParse | undefined;
+};
+
+/**
  * NUD (Null Denotation) handler - parses a token in prefix position.
  * Part of Pratt parsing terminology: NUD handles tokens that start expressions,
  * while LED (Left Denotation, not explicitly named here) handles infix operators.
@@ -403,6 +419,11 @@ class BrainParser {
   private readonly to: number;
   private readonly from: number;
   private nodeIdCounter: number = 0;
+  /**
+   * The argument values parsed so far, by the tile index each starts at (see
+   * `parseArgValue`); created with the first one.
+   */
+  private argValues: Dict<number, ArgValueParse> | undefined;
 
   constructor(
     private readonly src: ReadonlyList<IBrainTileDef>,
@@ -955,12 +976,7 @@ class BrainParser {
     if (spec.anonymous) {
       if (!this.startsBareValue(nextTok)) return false;
       const anonPos = this.i;
-      const anonExpr = this.parseExpression({
-        stop: opts.stop,
-        minOperatorPrecedence: 0,
-        valueMode: ctx.argValueMode,
-        inArgumentValue: true,
-      });
+      const anonExpr = this.parseArgValue(opts.stop, ctx.argValueMode);
       const refusesOtherType =
         opts.choiceTypeFilter === true ||
         (opts.untypedChoice !== undefined && choiceTakesType(opts.untypedChoice, anonExpr));
@@ -996,14 +1012,7 @@ class BrainParser {
       if (paramTok.tileId === spec.tileId) {
         const paramPos = this.i;
         this.consume();
-        const value = beginsOperand(this.peek())
-          ? this.parseExpression({
-              stop: opts.stop,
-              minOperatorPrecedence: 0,
-              valueMode: ctx.argValueMode,
-              inArgumentValue: true,
-            })
-          : undefined;
+        const value = beginsOperand(this.peek()) ? this.parseArgValue(opts.stop, ctx.argValueMode) : undefined;
         if (value === undefined && spec.optionalValue !== true) {
           this.diags.push({
             code: ParseDiagCode.ExpectedExpressionInSubExpr,
@@ -1031,6 +1040,76 @@ class BrainParser {
     // No match - fail (return false)
     // The wrapping seq/choice/optional will determine if this is acceptable
     return false;
+  }
+
+  /**
+   * Parse the argument value at the current tile, a bare value or a
+   * parameter's value, as an expression under `stop` in `valueMode`. When the
+   * side has already parsed a value at this tile under the same `stop` and
+   * `valueMode`, the remembered parse is replayed: the same value is returned,
+   * the parser moves to where it ended, and its diagnostics are reported again.
+   * The rule is in `docs/devs/call-spec-matching.md`.
+   */
+  private parseArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): Expr {
+    // A remembered parse depends only on what it is keyed by. The start tile:
+    // the tiles from there up to `to`, the tile before a position that
+    // `afterParameterWord` reads, and the localizer are fixed for the parser.
+    // `stop`, by identity: every stop condition reads only the tile it is given
+    // and the condition it wraps. No stop condition changes how a value parses,
+    // since the only tile a stop accepts before the end of the side is a closing
+    // parenthesis, which ends an infix tail and fails every argument whatever
+    // the stop; `stop` is in the key so that a remembered parse stays right if
+    // one ever does. `valueMode`. The other options are fixed here (the
+    // enclosing choice's and bag's options do not reach a value), and a nested
+    // call keeps its match record in a context of its own, so nothing of the
+    // enclosing call is read. Nothing changes the value or its
+    // diagnostics after the parse. The node id counter is not replayed: the
+    // value keeps its first ids, and a value reaches a side's tree at most once,
+    // since the tree consumes each tile once, so ids in the tree stay unique.
+    const replayed = this.replayArgValue(stop, valueMode);
+    if (replayed !== undefined) return replayed;
+    const startPos = this.i;
+    const diagStart = this.diags.size();
+    // The body of `parseExpression` is inlined, and the lookup and the record
+    // sit in helpers, to keep the stack a nesting level takes close to that of
+    // a plain expression: nesting depth is bounded by the stack.
+    const opts: ParseOpts = { stop, minOperatorPrecedence: 0, valueMode, inArgumentValue: true };
+    const expr = this.parseInfixTail(this.parseNud(opts), startPos, opts);
+    this.rememberArgValue(startPos, diagStart, opts, expr);
+    return expr;
+  }
+
+  /**
+   * Replay the remembered parse of the argument value at the current tile
+   * under `stop` in `valueMode` (see `parseArgValue`) and return its value, or
+   * return undefined when the side has none.
+   */
+  private replayArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): Expr | undefined {
+    let parsed = this.argValues?.get(this.i);
+    while (parsed !== undefined && (parsed.stop !== stop || parsed.valueMode !== valueMode)) parsed = parsed.other;
+    if (parsed === undefined) return undefined;
+    const diags = parsed.diags;
+    if (diags !== undefined) {
+      for (let d = 0; d < diags.size(); d++) this.diags.push(diags.get(d));
+    }
+    this.i = parsed.end;
+    return parsed.expr;
+  }
+
+  /**
+   * Remember `expr`, the argument value parsed from `startPos` to the current
+   * tile under `opts`, with the diagnostics reported after the first
+   * `diagStart` (see `parseArgValue`).
+   */
+  private rememberArgValue(startPos: number, diagStart: number, opts: ParseOpts, expr: Expr): void {
+    let diags: List<ParseDiag> | undefined;
+    if (this.diags.size() > diagStart) {
+      diags = List.empty<ParseDiag>();
+      for (let d = diagStart; d < this.diags.size(); d++) diags.push(this.diags.get(d));
+    }
+    if (this.argValues === undefined) this.argValues = new Dict<number, ArgValueParse>();
+    const other = this.argValues.get(startPos);
+    this.argValues.set(startPos, { stop: opts.stop, valueMode: opts.valueMode, expr, end: this.i, diags, other });
   }
 
   /**

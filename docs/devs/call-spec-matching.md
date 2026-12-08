@@ -379,6 +379,15 @@ An attempt runs in one of these kinds:
 - `continuation` follows the path the first match recorded and counts when it
   consumed a tile.
 
+An attempt that is undone takes the argument values it parsed with it, and the
+next attempt meets the same tiles. Within one side, the parser parses an
+argument value, a bare value or a parameter's value, once per tile it starts
+at, stop condition and value mode (`parseArgValue`), and replays that parse
+when it meets the same three again: the same value with its node ids, the tile
+where it ended, and the diagnostics it reported, in order. Nothing else a
+value's parse reads can differ between the two, so parse time grows linearly
+with the depth of nested values, however many alternatives fail after one.
+
 ### First match
 
 A bag repeats steps until no item consumes a tile. Each step takes the first
