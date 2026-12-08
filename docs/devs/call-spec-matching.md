@@ -182,7 +182,8 @@ reads the type of the field (`$Spot .Spot.x` is a number), an assignment the
 type it stores, and a group its expression's type. A value the parser reports
 as no expression, such as a group that holds none, has no type, and neither
 has an operator expression no overload takes, through a conversion or
-without, nor a sensor call with no output type. The parser knows an
+without, nor an assignment whose value neither is nor converts to its
+target's type, nor a sensor call with no output type. The parser knows an
 anonymous argument by the type the name its tile id spells resolves to in
 the type registry (`number` for `anon.number`; `anonymousArgTypeAtParse` in
 `compiler/parser.ts`), where that name names the type of the argument's
@@ -205,7 +206,12 @@ the mismatch names the types of the anonymous arguments of the outermost
 choice that holds the slot, in declaration order, each type once, and no
 named parameter's type; elsewhere it names the slot's type. So a value of the
 converted tier reports the conversion, and a value of the third tier in a
-typed argument reports the mismatch.
+typed argument reports the mismatch. These values have the failed type
+(`kFailedType` in `compiler/value-type.ts`): an error node, an operator
+expression no overload takes, an assignment whose value neither is nor
+converts to its target's type, and an operator, parameter word or assignment
+over such a value. Each one's problem is reported by its own diagnostic or by
+one below it, and no slot judges it.
 
 A choice with one option applies this rule to every anonymous argument
 inside that option, at any depth. In
@@ -425,7 +431,10 @@ next attempt meets the same tiles. Within one side, the parser parses an
 argument value, a bare value or a parameter's value, once per tile it starts
 at, stop condition and value mode (`parseArgValue`), and replays that parse
 when it meets the same three again: the same value with its node ids, the tile
-where it ended, and the diagnostics it reported, in order. A value's type is
+where it ended, and the diagnostics with no error node it reported. The
+diagnostic of an error node is not reported while parsing: the parse result
+derives one for each error node in the final tree, so an undone attempt and a
+replay carry it with the node. A value's type is
 computed once, when a choice first consults it, and its tier among the
 anonymous arguments of a choice once per call. Nothing else a
 value's parse reads can differ between the two, so parse time grows linearly

@@ -103,7 +103,10 @@ export interface TypecheckResult {
   };
 }
 
-/** Returns `result` with `extra` appended to its diagnostics (or `result` unchanged when `extra` is empty). */
+/**
+ * Returns `result` with `extra` appended to its diagnostics, after the
+ * parser's (or `result` unchanged when `extra` is empty).
+ */
 function appendParseDiags(result: ParseResult, extra: ReadonlyList<ParseDiag>): ParseResult {
   if (extra.size() === 0) {
     return result;

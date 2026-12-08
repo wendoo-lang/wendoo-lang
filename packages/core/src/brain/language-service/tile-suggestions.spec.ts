@@ -36,7 +36,7 @@ import type {
   SensorExpr,
   VariableExpr,
 } from "@wendoo/core/brain/compiler";
-import { beginsOperand, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import { beginsOperand, ParseDiagCode, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import {
   availableTriggerModes,
@@ -359,7 +359,13 @@ test("Test 9: Actuator with parameter needing value (errorExpr) -> value tiles",
       nodeId: 10,
       kind: "parameter",
       tileDef: priorityParamDef,
-      value: { nodeId: 11, kind: "errorExpr", message: "Expected expression" },
+      value: {
+        nodeId: 11,
+        kind: "errorExpr",
+        code: ParseDiagCode.ExpectedExpressionInSubExpr,
+        message: "Expected expression",
+        span: { from: 1, to: 1 },
+      },
       span: { from: 0, to: 0 },
     };
     const paramSlot: SlotExpr = { slotId: 999, expr: paramExpr, at: 0 };

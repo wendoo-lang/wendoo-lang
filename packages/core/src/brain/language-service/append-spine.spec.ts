@@ -603,7 +603,8 @@ describeCases("holes and errors", [
     },
   },
   {
-    title: "1 = 2: an assignment to a literal is an error root that drops the value",
+    title:
+      "1 = 2: an assignment to a literal is an error root holding the target and the value, which the spine does not enter",
     tiles: () => [lit1, opAssign, lit2],
     spines: {
       1: "expressionRoot:e0 | - | value(1)@0 | -1",

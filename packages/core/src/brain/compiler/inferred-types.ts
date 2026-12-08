@@ -11,6 +11,7 @@ import {
   isDeclaredArgSlot,
   MAX_COERCION_PATH_LENGTH,
   outermostChoiceHolding,
+  type TypeId,
 } from "../../runtime";
 import type { IBrainTileDef, ITileCatalog } from "../interfaces";
 import { tileSentenceWord } from "../language-service/sentence-projection";
@@ -36,10 +37,11 @@ import type {
 import { acceptExprVisitor, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
 import {
   isNilLiteral,
-  resolveAssignment,
-  resolveBinaryOperator,
+  kFailedType,
   resolveFieldAccess,
-  resolveUnaryOperator,
+  typeAssignment,
+  typeBinaryOperator,
+  typeUnaryOperator,
 } from "./value-type";
 
 class InferredTypeVisitor implements ExprVisitor<void> {
@@ -62,6 +64,33 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     return typeInfo;
   }
 
+  /**
+   * The type an operator reads for an operand or value of TypeInfo `info`:
+   * `kFailedType` when the node has the failed type, else its inferred type,
+   * or its expected type when the inferred one is unknown.
+   */
+  private operandType(info: TypeInfo): TypeId {
+    if (info.failed) return kFailedType;
+    return info.inferred !== CoreTypeNames.Unknown ? info.inferred : info.expected;
+  }
+
+  /**
+   * Give the operator or assignment node of `typeInfo` the failed type and
+   * report `diag`, the failure of its own check, in one step. The node binds
+   * no overload.
+   */
+  private failCheck(typeInfo: TypeInfo, diag: TypeInfoDiag): void {
+    typeInfo.failed = true;
+    typeInfo.overload = undefined;
+    this.diags.push(diag);
+  }
+
+  /** Give the node of `typeInfo` the failed type absorbed from an operand or value, reporting nothing. */
+  private absorbFailure(typeInfo: TypeInfo): void {
+    typeInfo.failed = true;
+    typeInfo.overload = undefined;
+  }
+
   private findTileDefById(tileId: string): IBrainTileDef | undefined {
     for (let i = 0; i < this.catalogs.size(); i++) {
       const catalog = this.catalogs.get(i);
@@ -77,12 +106,13 @@ class InferredTypeVisitor implements ExprVisitor<void> {
    * Checks the value of the placed argument `slotEntry` -- a bare value, or a
    * parameter's value -- in the slot the parser gave it, and never moves it.
    * Reports `TileNotFound` or `TileTypeMismatch` when the slot's tile is not
-   * a registered parameter. The nil literal, a slot of the `any` type and a
-   * value of the slot's type pass; a value a registered conversion reaches
-   * records it on its TypeInfo and reports `DataTypeConverted`; any other
-   * value reports `DataTypeMismatch` (see `choiceArgTypes`). A lone parameter
-   * word, a value with no TypeInfo and an undeclared slot are skipped. The
-   * rule is "Typed Bare Values" of `docs/devs/call-spec-matching.md`.
+   * a registered parameter. The nil literal, a value of the failed type (see
+   * `kFailedType`), a slot of the `any` type and a value of the slot's type
+   * pass; a value a registered conversion reaches records it on its TypeInfo
+   * and reports `DataTypeConverted`; any other value reports
+   * `DataTypeMismatch` (see `choiceArgTypes`). A lone parameter word, a value
+   * with no TypeInfo and an undeclared slot are skipped. The rule is "Typed
+   * Bare Values" of `docs/devs/call-spec-matching.md`.
    */
   private validateActionCallSlot(
     slotEntry: { slotId: number; expr: Expr },
@@ -119,6 +149,9 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       });
       return;
     }
+
+    // A value of the failed type has its problem reported already.
+    if (typeInfo.failed) return;
 
     const parmTileDef = tileDef as BrainTileParameterDef;
     const slotTileType = parmTileDef.dataType;
@@ -184,13 +217,16 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const rightTypeInfo = this.env.get(expr.right.nodeId);
 
     if (expr.operator.op && leftTypeInfo && rightTypeInfo) {
-      const leftType = leftTypeInfo.inferred !== CoreTypeNames.Unknown ? leftTypeInfo.inferred : leftTypeInfo.expected;
-      const rightType =
-        rightTypeInfo.inferred !== CoreTypeNames.Unknown ? rightTypeInfo.inferred : rightTypeInfo.expected;
+      const leftType = this.operandType(leftTypeInfo);
+      const rightType = this.operandType(rightTypeInfo);
 
-      const typing = resolveBinaryOperator(expr.operator.op, leftType, rightType, this.conversions);
-      typeInfo.overload = typing?.overload;
-      if (typing) {
+      const typing = typeBinaryOperator(expr.operator.op, leftType, rightType, this.conversions);
+      if (typing === "absorbed") {
+        this.absorbFailure(typeInfo);
+        return;
+      }
+      if (typing !== "failed") {
+        typeInfo.overload = typing.overload;
         typeInfo.inferred = typing.overload.resultType;
         const converted = typing.converted;
         if (converted) {
@@ -214,7 +250,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       }
 
       // No viable conversion found
-      this.diags.push({
+      this.failCheck(typeInfo, {
         code: TypeDiagCode.NoOverloadForBinaryOp,
         nodeId: expr.nodeId,
         message: `No overload found for operator ${expr.operator.op.id} with argument types [${leftType}, ${rightType}]`,
@@ -229,12 +265,15 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const operandTypeInfo = this.env.get(expr.operand.nodeId);
 
     if (expr.operator.op && operandTypeInfo) {
-      const operandType =
-        operandTypeInfo.inferred !== CoreTypeNames.Unknown ? operandTypeInfo.inferred : operandTypeInfo.expected;
+      const operandType = this.operandType(operandTypeInfo);
 
-      const typing = resolveUnaryOperator(expr.operator.op, operandType, this.conversions);
-      typeInfo.overload = typing?.overload;
-      if (typing) {
+      const typing = typeUnaryOperator(expr.operator.op, operandType, this.conversions);
+      if (typing === "absorbed") {
+        this.absorbFailure(typeInfo);
+        return;
+      }
+      if (typing !== "failed") {
+        typeInfo.overload = typing.overload;
         typeInfo.inferred = typing.overload.resultType;
         const converted = typing.converted;
         if (converted) {
@@ -256,7 +295,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       }
 
       // No viable conversion found
-      this.diags.push({
+      this.failCheck(typeInfo, {
         code: TypeDiagCode.NoOverloadForUnaryOp,
         nodeId: expr.nodeId,
         message: `No overload found for operator ${expr.operator.op.id} with argument type [${operandType}]`,
@@ -287,7 +326,10 @@ class InferredTypeVisitor implements ExprVisitor<void> {
    * or assigned to a target of an unknown type, is stored with its own type. A
    * value whose type a registered conversion turns into the target's type has
    * that conversion recorded on its TypeInfo, is stored with the target's type,
-   * and reports `DataTypeConverted`; any other value reports `DataTypeMismatch`.
+   * and reports `DataTypeConverted`; any other value is stored with its own
+   * type, reports `DataTypeMismatch` and gives the assignment the failed type.
+   * A value of the failed type is not judged: it is stored with its inferred
+   * type, and the assignment has the failed type (see `kFailedType`).
    */
   visitAssignment(expr: AssignmentExpr): void {
     // Visit the target variable (l-value)
@@ -304,14 +346,26 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     // The nil literal fits any target, a variable or a field, with no
     // conversion; every other value, one of the nil type included, is
     // checked against the target's type.
-    const typing = resolveAssignment(
+    const typing = typeAssignment(
       targetTypeInfo.inferred,
-      valueTypeInfo?.inferred,
+      valueTypeInfo?.failed ? kFailedType : valueTypeInfo?.inferred,
       isNilLiteral(expr.value, this.typeRegistry),
       this.conversions
     );
-    const storedType = typing.storedType;
-    if (valueTypeInfo && typing.conversion) {
+    const valueType = valueTypeInfo?.inferred ?? CoreTypeNames.Unknown;
+    if (typing === "failed") {
+      this.failCheck(assignmentTypeInfo, {
+        code: TypeDiagCode.DataTypeMismatch,
+        nodeId: expr.nodeId,
+        message: `Cannot assign value of type '${valueType}' to variable of type '${targetTypeInfo.inferred}'`,
+        params: {
+          actualTypeIds: List.from([valueType]),
+          expectedTypeIds: List.from([targetTypeInfo.inferred]),
+        },
+      });
+    } else if (typing === "absorbed") {
+      this.absorbFailure(assignmentTypeInfo);
+    } else if (valueTypeInfo && typing.conversion) {
       const conversion = typing.conversion.conversion;
       valueTypeInfo.conversion = conversion;
       this.diags.push({
@@ -324,25 +378,19 @@ class InferredTypeVisitor implements ExprVisitor<void> {
           conversionCost: conversion.cost,
         },
       });
-    } else if (valueTypeInfo && typing.mismatch) {
-      this.diags.push({
-        code: TypeDiagCode.DataTypeMismatch,
-        nodeId: expr.nodeId,
-        message: `Cannot assign value of type '${valueTypeInfo.inferred}' to variable of type '${targetTypeInfo.inferred}'`,
-        params: {
-          actualTypeIds: List.from([valueTypeInfo.inferred]),
-          expectedTypeIds: List.from([targetTypeInfo.inferred]),
-        },
-      });
     }
 
     // The assignment expression produces the stored value, and the target's
     // type tracks it.
+    const storedType = typing === "failed" || typing === "absorbed" ? valueType : typing.storedType;
     assignmentTypeInfo.inferred = storedType;
     targetTypeInfo.inferred = storedType;
   }
 
-  /** Infers a parameter's type as its value's; a lone word, with no value, keeps the unknown type. */
+  /**
+   * Infers a parameter's type as its value's, the failed type included; a lone
+   * word, with no value, keeps the unknown type.
+   */
   visitParameter(expr: ParameterExpr): void {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);
     if (expr.value === undefined) return;
@@ -350,6 +398,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const valueTypeInfo = this.env.get(expr.value.nodeId);
     if (valueTypeInfo) {
       typeInfo.inferred = valueTypeInfo.inferred;
+      if (valueTypeInfo.failed) typeInfo.failed = true;
     }
   }
 
@@ -405,11 +454,12 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     acceptExprVisitor(expr.object, this);
 
     // The accessor must be applied to a base of its own struct type. A base
-    // whose type cannot be determined (an unfinished or error expression) is
-    // not judged here; its own diagnostics cover it.
-    const objectTypeId = this.env.get(expr.object.nodeId)?.inferred;
+    // whose type cannot be determined, or of the failed type, is not judged
+    // here.
+    const objectTypeInfo = this.env.get(expr.object.nodeId);
+    const objectTypeId = objectTypeInfo?.inferred;
     const typing = resolveFieldAccess(expr.accessor, objectTypeId, this.typeRegistry);
-    if (typing.baseMismatch && objectTypeId !== undefined) {
+    if (typing.baseMismatch && objectTypeId !== undefined && !objectTypeInfo?.failed) {
       const fieldLabel = tileSentenceWord(expr.accessor, this.localizer);
       const structTypeName = this.typeRegistry.get(expr.accessor.structTypeId)?.name ?? expr.accessor.structTypeId;
       const baseTypeName = this.typeRegistry.get(objectTypeId)?.name ?? objectTypeId;
@@ -437,10 +487,17 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     this.ensureTypeInfo(expr.nodeId);
   }
 
+  /**
+   * Gives an error node the failed type (see `kFailedType`) and infers the
+   * expressions it holds, each with its own diagnostics.
+   */
   visitError(expr: ErrorExpr): void {
-    this.ensureTypeInfo(expr.nodeId);
+    this.ensureTypeInfo(expr.nodeId).failed = true;
     if (expr.expr) {
       acceptExprVisitor(expr.expr, this);
+    }
+    if (expr.trailing) {
+      acceptExprVisitor(expr.trailing, this);
     }
   }
 }
@@ -450,8 +507,9 @@ class InferredTypeVisitor implements ExprVisitor<void> {
  * diagnostics: operators with no overload for their operand types, action call slots that
  * reference no parameter tile, and argument values that fit the slot the parser gave them
  * neither as they are nor through a registered conversion (a slot of the `any` type takes every
- * value). `catalogs` resolve tiles, `conversions` operator and slot conversions, `typeRegistry`
- * field ids, and `localizer` names tiles in the diagnostics.
+ * value). No operator, assignment or slot judges a value of the failed type (see
+ * `kFailedType`). `catalogs` resolve tiles, `conversions` operator and slot conversions,
+ * `typeRegistry` field ids, and `localizer` names tiles in the diagnostics.
  */
 export function computeInferredTypes(
   expr: Expr,

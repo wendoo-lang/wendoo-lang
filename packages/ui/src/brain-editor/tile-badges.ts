@@ -295,10 +295,9 @@ class MarkAllVisitor implements ExprVisitor<void> {
   }
   visitEmpty(_expr: EmptyExpr): void {}
   visitError(expr: ErrorExpr): void {
-    if (expr.span) {
-      markSpanWithBadge(this.badges, expr.span, this.type, this.message);
-    }
+    markSpanWithBadge(this.badges, expr.span, this.type, this.message);
     if (expr.expr) acceptExprVisitor(expr.expr, this);
+    if (expr.trailing) acceptExprVisitor(expr.trailing, this);
   }
 
   private visitSlots(expr: ActuatorExpr | SensorExpr): void {
@@ -387,6 +386,9 @@ class WarningCollector implements ExprVisitor<void> {
     if (expr.expr) {
       markAllTiles(expr.expr, this.badges, "error", "Parse error");
     }
+    if (expr.trailing) {
+      markAllTiles(expr.trailing, this.badges, "error", "Parse error");
+    }
   }
 
   private visitSlots(expr: ActuatorExpr | SensorExpr): void {
@@ -453,6 +455,7 @@ class NodeMapCollector implements ExprVisitor<void> {
   visitError(expr: ErrorExpr): void {
     this.add(expr);
     if (expr.expr) acceptExprVisitor(expr.expr, this);
+    if (expr.trailing) acceptExprVisitor(expr.trailing, this);
   }
 
   private visitSlots(expr: ActuatorExpr | SensorExpr): void {

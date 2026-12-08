@@ -10,8 +10,10 @@
  * expression (an overload of the operand types as they are, else one reached
  * through a conversion of the right operand, else of the left), a prefix
  * operator, a field access, an assignment and a group; a value the parser
- * reports as no expression has no type, and so has an operator expression no
- * overload takes.
+ * reports as no expression has no type, and so have an operator expression no
+ * overload takes and an assignment whose value neither is nor converts to its
+ * target's type: each has the failed type, which inference marks with
+ * `TypeInfo.failed` and this suite reads as the unknown type.
  *
  * "The parser places a value by its type" checks that a computed value is
  * matched by its type among the options of a choice: in the usage corpus's
@@ -96,7 +98,8 @@ describe("the typing rule of a value expression", () => {
   /**
    * Compiles `side` (tokens separated by spaces) as the WHEN side of a rule
    * with an empty DO side, and returns the side's first expression with the
-   * type inference records for it.
+   * type inference records for it: the unknown type when inference gives it
+   * the failed type.
    */
   function compile(side: string) {
     const result = parseRule(
@@ -108,7 +111,8 @@ describe("the typing rule of a value expression", () => {
       services.app.localizer
     );
     const expr = result.whenParseResult.exprs.get(0);
-    return { expr, inferred: result.typeInfo.typeEnv.get(expr.nodeId)?.inferred };
+    const typeInfo = result.typeInfo.typeEnv.get(expr.nodeId);
+    return { expr, inferred: typeInfo?.failed ? CoreTypeNames.Unknown : typeInfo?.inferred };
   }
 
   describe("the type of each value form", () => {
@@ -166,7 +170,11 @@ describe("the typing rule of a value expression", () => {
         type: "number",
         why: "a value a conversion turns into the target's type stores that type",
       },
-      { side: "$Spot = 1", type: "number", why: "a mismatched value stores its own type" },
+      {
+        side: "$Spot = 1",
+        type: undefined,
+        why: "a value that neither is nor converts to the target's type gives the assignment the failed type",
+      },
       { side: "$Spot = nil", type: "Spot", why: "the nil literal stores the target's type" },
       { side: "( 1 + 1 )", type: "number", why: "a group has its expression's type" },
       { side: "( ( #Spot .Spot.x ) )", type: "number", why: "a nested group has its expression's type" },

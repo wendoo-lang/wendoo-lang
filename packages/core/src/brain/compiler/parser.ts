@@ -53,7 +53,7 @@ import {
 } from "../tiles";
 import { type DiagParams, ParseDiagCode } from "./diagnostics";
 import { isLValue } from "./lvalue";
-import type { Expr, FieldAccessExpr, ParenGroupState, ParseDiag, ParseResult, SlotExpr } from "./types";
+import type { ErrorExpr, Expr, FieldAccessExpr, ParenGroupState, ParseDiag, ParseResult, SlotExpr } from "./types";
 import { valueTypeOf } from "./value-type";
 
 /**
@@ -63,6 +63,92 @@ import { valueTypeOf } from "./value-type";
  */
 function markParenGroup(expr: Expr, state: ParenGroupState): void {
   if (expr.parenGroup === undefined) expr.parenGroup = state;
+}
+
+/** The parse diagnostic an error node stands for (see `ErrorExpr`). */
+type ErrorExprDiag = ParseDiag & { code: ParseDiagCode };
+
+/**
+ * Build error node `nodeId` for `diag`, holding `expr`, the expression the
+ * problem is about, and `trailing`, an expression parsed after it that belongs
+ * to the same problem, when given. Every error node of a parse is built here.
+ */
+function mkErrorExpr(nodeId: number, diag: ErrorExprDiag, expr?: Expr, trailing?: Expr): ErrorExpr {
+  const node: ErrorExpr = {
+    nodeId,
+    kind: "errorExpr",
+    code: diag.code,
+    message: diag.message,
+    span: diag.span,
+  };
+  if (diag.params !== undefined) node.params = diag.params;
+  if (expr !== undefined) node.expr = expr;
+  if (trailing !== undefined) node.trailing = trailing;
+  return node;
+}
+
+/** Whether diagnostic `a` comes after `b` in tile order: by span start, then span end, then code. */
+function followsInTileOrder(a: ParseDiag, b: ParseDiag): boolean {
+  if (a.span.from !== b.span.from) return a.span.from > b.span.from;
+  if (a.span.to !== b.span.to) return a.span.to > b.span.to;
+  return a.code > b.code;
+}
+
+/** Insert `diag` into `diags`, a list in tile order, after every diagnostic it does not precede. */
+function insertInTileOrder(diags: List<ParseDiag>, diag: ParseDiag): void {
+  let at = diags.size();
+  while (at > 0 && followsInTileOrder(diags.get(at - 1), diag)) at--;
+  diags.insert(at, diag);
+}
+
+/**
+ * Insert into `diags`, a list in tile order, the diagnostic of each error node
+ * in `expr`, in tree order: a node before the nodes inside it.
+ */
+function addErrorNodeDiags(expr: Expr, diags: List<ParseDiag>): void {
+  switch (expr.kind) {
+    case "errorExpr": {
+      const diag: ParseDiag = { code: expr.code, message: expr.message, span: expr.span };
+      if (expr.params !== undefined) diag.params = expr.params;
+      insertInTileOrder(diags, diag);
+      if (expr.expr !== undefined) addErrorNodeDiags(expr.expr, diags);
+      if (expr.trailing !== undefined) addErrorNodeDiags(expr.trailing, diags);
+      return;
+    }
+    case "binaryOp":
+      addErrorNodeDiags(expr.left, diags);
+      addErrorNodeDiags(expr.right, diags);
+      return;
+    case "unaryOp":
+      addErrorNodeDiags(expr.operand, diags);
+      return;
+    case "assignment":
+      addErrorNodeDiags(expr.target, diags);
+      addErrorNodeDiags(expr.value, diags);
+      return;
+    case "parameter":
+      if (expr.value !== undefined) addErrorNodeDiags(expr.value, diags);
+      return;
+    case "fieldAccess":
+      addErrorNodeDiags(expr.object, diags);
+      return;
+    case "sensor":
+    case "actuator":
+      for (const slots of [expr.anons, expr.parameters, expr.modifiers]) {
+        for (let s = 0; s < slots.size(); s++) addErrorNodeDiags(slots.get(s).expr, diags);
+      }
+      return;
+    case "literal":
+    case "variable":
+    case "output":
+    case "modifier":
+    case "empty":
+      return;
+    default: {
+      const _exhaustive: never = expr;
+      return;
+    }
+  }
 }
 
 /**
@@ -186,10 +272,11 @@ type ParseOpts = {
 /**
  * One parse of an argument value that a side remembers (see `parseArgValue`):
  * the `stop` and `valueMode` it was parsed under, the value, the tile index
- * where it ended, the diagnostics it reported, in order (undefined when it
- * reported none), the parse remembered at the same tile under another `stop`
- * or `valueMode`, if any, and the value's type once `typed` (see
- * `typeArgValue`).
+ * where it ended, the diagnostics with no error node it reported, in order
+ * (undefined when it reported none; the diagnostics of the value's error
+ * nodes are not among them), the parse remembered at the same tile under
+ * another `stop` or `valueMode`, if any, and the value's type once `typed`
+ * (see `typeArgValue`).
  */
 type ArgValueParse = {
   stop: ParseOpts["stop"];
@@ -448,6 +535,11 @@ class SpecMatchState {
  */
 class BrainParser {
   private i = 0;
+  /**
+   * The diagnostics reported so far for problems that have no error node. An
+   * error node is its own diagnostic, so none is reported here for it (see
+   * `result`).
+   */
   private readonly diags: List<ParseDiag> = List.from([]);
   private readonly nudHandlers: Dict<BrainTileKind, NudHandler>;
   private readonly to: number;
@@ -516,7 +608,7 @@ class BrainParser {
       // Empty input is valid and produces an empty expression
       const exprs = new List<Expr>();
       exprs.push({ nodeId: this.nextNodeId(), kind: "empty" });
-      return { exprs, diags: this.diags.asReadonly(), nextNodeId: this.nodeIdCounter };
+      return this.result(exprs);
     }
 
     const exprs = this.parseTop({
@@ -535,7 +627,19 @@ class BrainParser {
       });
     }
 
-    return { exprs, diags: this.diags.asReadonly(), nextNodeId: this.nodeIdCounter };
+    return this.result(exprs);
+  }
+
+  /**
+   * The parse result of `exprs`: the diagnostics reported for problems with no
+   * error node, and one diagnostic for each error node in `exprs`, in the
+   * order `ParseResult.diags` states.
+   */
+  private result(exprs: ReadonlyList<Expr>): ParseResult {
+    const diags = List.empty<ParseDiag>();
+    for (let d = 0; d < this.diags.size(); d++) insertInTileOrder(diags, this.diags.get(d));
+    for (let e = 0; e < exprs.size(); e++) addErrorNodeDiags(exprs.get(e), diags);
+    return { exprs, diags: diags.asReadonly(), nextNodeId: this.nodeIdCounter };
   }
 
   /**
@@ -548,16 +652,13 @@ class BrainParser {
     const startTok = this.peek();
     if (!startTok || opts.stop(startTok)) {
       const exprs = List.empty<Expr>();
-      this.diags.push({
-        code: ParseDiagCode.ExpectedExpressionFoundEOF,
-        message: `Expected expression, found end of input`,
-        span: { from: this.i, to: this.i + 1 },
-      });
-      exprs.push({
-        nodeId: this.nextNodeId(),
-        kind: "errorExpr",
-        message: "Expected expression, found end of input",
-      });
+      exprs.push(
+        mkErrorExpr(this.nextNodeId(), {
+          code: ParseDiagCode.ExpectedExpressionFoundEOF,
+          message: `Expected expression, found end of input`,
+          span: { from: this.i, to: this.i + 1 },
+        })
+      );
       return exprs.asReadonly();
     }
 
@@ -581,19 +682,14 @@ class BrainParser {
         exprs.push(parser());
       } else {
         const startPos = this.i;
-        this.diags.push({
+        const nodeId = this.nextNodeId();
+        const diag: ErrorExprDiag = {
           code: diagCode,
           message: errorMessage,
           span: { from: startPos, to: startPos + 1 },
           params: isActionCall ? { tileId: nextTok.tileId } : undefined,
-        });
-        exprs.push({
-          nodeId: this.nextNodeId(),
-          kind: "errorExpr",
-          expr: parser(),
-          message: errorMessage,
-          span: { from: startPos, to: startPos + 1 },
-        });
+        };
+        exprs.push(mkErrorExpr(nodeId, diag, parser()));
       }
     }
     return exprs.asReadonly();
@@ -616,18 +712,12 @@ class BrainParser {
     const startPos = this.i;
     const actionTok = this.consume()!;
     if (actionTok.kind !== "sensor" && actionTok.kind !== "actuator") {
-      this.diags.push({
+      return mkErrorExpr(this.nextNodeId(), {
         code: ParseDiagCode.ExpectedSensorOrActuator,
         message: `Expected sensor or actuator, found '${actionTok.kind}'`,
         span: { from: startPos, to: this.i },
         params: { tileId: actionTok.tileId, tileKind: actionTok.kind },
       });
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "errorExpr",
-        message: `Expected sensor or actuator, found '${actionTok.kind}'`,
-        span: { from: startPos, to: this.i },
-      };
     }
 
     const actionCall = actionTok as unknown as IBrainActionTileDef;
@@ -683,18 +773,12 @@ class BrainParser {
         span: { from: startPos, to: this.i },
       };
     } else {
-      this.diags.push({
+      return mkErrorExpr(this.nextNodeId(), {
         code: ParseDiagCode.UnexpectedActionCallKind,
         message: `Unexpected action call kind '${actionTok.kind}'`,
         span: { from: startPos, to: this.i },
         params: { tileId: actionTok.tileId, tileKind: actionTok.kind },
       });
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "errorExpr",
-        message: `Unexpected action call kind '${actionTok.kind}'`,
-        span: { from: startPos, to: this.i },
-      };
     }
   }
 
@@ -1442,8 +1526,9 @@ class BrainParser {
    * operator binds when its precedence is at least `opts.minOperatorPrecedence`
    * (assignment is right-associative); in the `arithmetic` value mode only an
    * arithmetic operator does. Inside an argument value an assignment reports
-   * `AssignmentInArgumentValue` on its operator tile and parses on; an invalid
-   * assignment target returns an error node. Value modes and what ends an
+   * `AssignmentInArgumentValue` on its operator tile and parses on; a target
+   * that takes no assignment returns an error node holding the target and the
+   * value (`trailing`). Value modes and what ends an
    * argument value are in `docs/devs/call-spec-matching.md` (N9, W2).
    */
   private parseInfixTail(left: Expr, startPos: number, opts: ParseOpts): Expr {
@@ -1510,53 +1595,34 @@ class BrainParser {
           });
         }
         if (left.kind !== "variable" && left.kind !== "fieldAccess") {
-          this.diags.push({
+          const diag: ErrorExprDiag = {
             code: ParseDiagCode.InvalidAssignmentTarget,
             message: `Invalid assignment target - expected variable or field access`,
             span: { from: startPos, to: this.i },
-          });
-          return {
-            nodeId: this.nextNodeId(),
-            kind: "errorExpr",
-            message: `Invalid assignment target - expected variable or field access`,
-            span: { from: startPos, to: this.i },
-            expr: left,
           };
+          return mkErrorExpr(this.nextNodeId(), diag, left, right);
         }
         if (left.kind === "fieldAccess" && left.accessor.readOnly) {
           const fieldLabel = tileSentenceWord(left.accessor, this.localizer);
-          this.diags.push({
+          const diag: ErrorExprDiag = {
             code: ParseDiagCode.ReadOnlyFieldAssignment,
             message: `Cannot assign to read-only field "${fieldLabel}"`,
             span: { from: startPos, to: this.i },
             params: { fieldName: left.accessor.fieldName, fieldLabel },
-          });
-          return {
-            nodeId: this.nextNodeId(),
-            kind: "errorExpr",
-            message: `Cannot assign to read-only field "${fieldLabel}"`,
-            span: { from: startPos, to: this.i },
-            expr: left,
           };
+          return mkErrorExpr(this.nextNodeId(), diag, left, right);
         }
         // A writable field on a read-only base (e.g. a sensor result) is not an
         // l-value; the field has storage but the base it hangs off does not.
         if (left.kind === "fieldAccess" && !isLValue(left)) {
           const described = describeReadOnlyResultAssignment(left, this.localizer);
-          const message = described.message;
-          this.diags.push({
+          const diag: ErrorExprDiag = {
             code: ParseDiagCode.ReadOnlyResultFieldAssignment,
-            message,
+            message: described.message,
             span: { from: startPos, to: this.i },
             params: described.params,
-          });
-          return {
-            nodeId: this.nextNodeId(),
-            kind: "errorExpr",
-            message,
-            span: { from: startPos, to: this.i },
-            expr: left,
           };
+          return mkErrorExpr(this.nextNodeId(), diag, left, right);
         }
         left = {
           nodeId: this.nextNodeId(),
@@ -1594,17 +1660,11 @@ class BrainParser {
     const startPos = this.i;
     const tok = this.consume();
     if (!tok) {
-      this.diags.push({
+      return mkErrorExpr(this.nextNodeId(), {
         code: ParseDiagCode.ExpectedExpressionInSubExpr,
         message: `Expected expression, found end of input`,
         span: { from: startPos, to: this.i },
       });
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "errorExpr",
-        message: "Expected expression, found end of input",
-        span: { from: startPos, to: this.i },
-      };
     }
 
     const handler = this.nudHandlers.get(tok.kind);
@@ -1612,18 +1672,12 @@ class BrainParser {
       return handler(tok, startPos, opts);
     }
 
-    this.diags.push({
+    return mkErrorExpr(this.nextNodeId(), {
       code: ParseDiagCode.UnexpectedTokenKindInExpression,
       message: `Unexpected token of kind '${tok.kind}' in expression`,
       span: { from: startPos, to: this.i },
       params: { tileId: tok.tileId, tileKind: tok.kind },
     });
-    return {
-      nodeId: this.nextNodeId(),
-      kind: "errorExpr",
-      message: `Unexpected token of kind '${tok.kind}' in expression`,
-      span: { from: startPos, to: this.i },
-    };
   }
 
   private parseNudLiteral(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
@@ -1690,18 +1744,12 @@ class BrainParser {
         span: { from: startPos, to: this.i },
       };
     } else {
-      this.diags.push({
+      return mkErrorExpr(this.nextNodeId(), {
         code: ParseDiagCode.UnexpectedOperatorInExpression,
         message: `Unexpected operator '${opTok.op.id}' in expression`,
         span: { from: startPos, to: this.i },
         params: { tileId: opTok.tileId, operatorId: opTok.op.id },
       });
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "errorExpr",
-        message: `Unexpected operator '${opTok.op.id}' in expression`,
-        span: { from: startPos, to: this.i },
-      };
     }
   }
 
@@ -1755,18 +1803,12 @@ class BrainParser {
         return expr;
       }
     } else {
-      this.diags.push({
+      return mkErrorExpr(this.nextNodeId(), {
         code: ParseDiagCode.UnexpectedControlFlowInExpression,
         message: `Unexpected control flow token '${cfTok.cfId}' in expression`,
         span: { from: startPos, to: this.i },
         params: { tileId: cfTok.tileId, controlFlowId: cfTok.cfId },
       });
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "errorExpr",
-        message: `Unexpected control flow token '${cfTok.cfId}' in expression`,
-        span: { from: startPos, to: this.i },
-      };
     }
   }
 

@@ -138,10 +138,12 @@ export class ExprPrinter implements ExprVisitor<string> {
   }
 
   visitError(expr: ErrorExpr): string {
-    const spanStr = expr.span ? ` (${expr.span.from}-${expr.span.to})` : "";
-    let result = `${this.getIndent()}Error: ${expr.message}${spanStr} #${expr.nodeId}`;
+    let result = `${this.getIndent()}Error: ${expr.message} (${expr.span.from}-${expr.span.to}) #${expr.nodeId}`;
     if (expr.expr) {
       result += `\n${this.getIndent()}  Expr:\n${acceptExprVisitor(expr.expr, this.child().child())}`;
+    }
+    if (expr.trailing) {
+      result += `\n${this.getIndent()}  Trailing:\n${acceptExprVisitor(expr.trailing, this.child().child())}`;
     }
     return result;
   }

@@ -170,6 +170,18 @@ describe("nested calls on the usage corpus", () => {
     assert.deepEqual(disagreements.slice(0, 20), []);
   });
 
+  test("every error node of every side has its one diagnostic, and every diagnostic of an error node's code but a lone parameter word's has its node", () => {
+    // The parser derives the diagnostic of an error node from the tree, so a
+    // node and its diagnostic come and go together.
+    const mismatches: string[] = [];
+    for (const [key, sides] of sideTiles) {
+      for (const tiles of sides) {
+        for (const found of harness.errorNodeMismatches(tiles)) mismatches.push(`${key} | ${found}`);
+      }
+    }
+    assert.deepEqual(mismatches.slice(0, 20), []);
+  });
+
   test("the budget: every head is compared on the stated sides, nested sides among them", (t) => {
     const counts: Record<string, { sides: number; legal: number; deep: number }> = {};
     for (const [key, r] of results) {

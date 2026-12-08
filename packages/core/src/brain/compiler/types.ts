@@ -19,7 +19,7 @@ import type {
   BrainTileSensorDef,
   BrainTileVariableDef,
 } from "../tiles";
-import type { DiagCode, DiagParams } from "./diagnostics";
+import type { DiagCode, DiagParams, ParseDiagCode } from "./diagnostics";
 
 /**
  * Parse diagnostic with source location. Classify its severity with
@@ -29,7 +29,7 @@ export interface ParseDiag {
   code: DiagCode;
   message: string;
   span: Span;
-  /** Machine-readable values `message` interpolates; absent when it interpolates none. */
+  /** Machine-readable values the diagnostic carries (see `DiagParams`); absent when it carries none. */
   params?: DiagParams;
 }
 
@@ -43,6 +43,14 @@ export interface ParseDiag {
  */
 export interface ParseResult {
   exprs: ReadonlyList<Expr>;
+  /**
+   * The parse diagnostics. One stands for each error node in `exprs` (see
+   * `ErrorExpr`); the others report problems that have no error node. From
+   * `parseBrainTiles` they are in tile order: by span start, then span end,
+   * then code. Diagnostics equal in all three keys keep the order they were
+   * reported in, those with no error node first, then those of error nodes in
+   * tree order.
+   */
   diags: ReadonlyList<ParseDiag>;
   /** Next available node ID after parsing (for chaining multiple parse passes with unique IDs). */
   nextNodeId: number;
@@ -181,13 +189,27 @@ export type FieldAccessExpr = {
 } & ParenGrouped;
 /** AST node representing an intentionally empty input slot. */
 export type EmptyExpr = { nodeId: number; kind: "empty" } & ParenGrouped;
-/** AST node representing a parse error, optionally wrapping a partial expression. */
+/**
+ * AST node representing a parse error. The node is its parse diagnostic:
+ * `parseBrainTiles` reports one diagnostic with its `code`, `message`, `span`
+ * and `params` for each error node in the tree, and none for a node it left
+ * out of the tree.
+ */
 export type ErrorExpr = {
   nodeId: number;
   kind: "errorExpr";
+  /** The expression the problem is about, when the parser parsed one. */
   expr?: Expr;
+  /**
+   * An expression parsed after `expr` that belongs to the same problem: the
+   * value of an assignment whose target takes no assignment.
+   */
+  trailing?: Expr;
+  code: ParseDiagCode;
   message: string;
-  span?: Span;
+  span: Span;
+  /** Machine-readable values the diagnostic carries (see `DiagParams`); absent when it carries none. */
+  params?: DiagParams;
 } & ParenGrouped;
 
 /**
@@ -195,10 +217,10 @@ export type ErrorExpr = {
  *
  * Design notes:
  * - Uses discriminated union (not classes) for cross-platform serialization and pattern matching
- * - Every variant except 'empty' and 'errorExpr' includes a span for precise source mapping
+ * - Every variant except 'empty' includes a span for precise source mapping
  * - Sensors and actuators share structure but are kept distinct for type safety
  * - Anonymous args vs named parameters vs modifiers are segregated to enforce grammar rules
- * - 'errorExpr' can wrap a partial expression, allowing recovery and continued parsing
+ * - 'errorExpr' can wrap partial expressions, allowing recovery and continued parsing
  */
 export type Expr =
   | BinaryOpExpr
@@ -294,6 +316,13 @@ export type TypeInfo = {
    * back to the name-keyed `GET_FIELD`/`SET_FIELD` path.
    */
   fieldId?: number;
+  /**
+   * True when the node has the failed type (see `kFailedType`): its problem,
+   * or one in an operand or value it absorbs, is reported. `inferred` then
+   * holds the unknown type for an error node or an operator, and its value's
+   * inferred type for an assignment or a parameter word. Absent otherwise.
+   */
+  failed?: true;
 };
 
 /**
@@ -304,7 +333,7 @@ export type TypeInfoDiag = {
   code: DiagCode;
   nodeId: number;
   message: string;
-  /** Machine-readable values `message` interpolates; absent when it interpolates none. */
+  /** Machine-readable values the diagnostic carries (see `DiagParams`); absent when it carries none. */
   params?: DiagParams;
 };
 

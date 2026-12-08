@@ -27,6 +27,20 @@ Tiles -> Parser (Pratt + grammar) -> AST (Expr) -> Type Inference -> Bytecode Co
 - Runtime registration happens before tile registration: `registerCoreRuntimeComponents()` runs first; tile defs then look up `fnEntry` from the function registry
 - VM runtime details are in `vm.instructions.md` (loaded only for `runtime/` files)
 
+## One Problem, One Diagnostic
+
+The parser and type checking never check what has been reported to decide
+whether to report a problem; they agree by construction. An error node is its
+parse diagnostic: build it with `mkErrorExpr` in `compiler/parser.ts` and
+report nothing beside it, since `parseBrainTiles` derives one diagnostic for
+each error node in the final tree, and keep every parsed expression in the
+tree (an expression after the one a problem is about is the node's
+`trailing`). Type checking gives the failed type (`kFailedType` in
+`compiler/value-type.ts`) to an error node, and to an operator or an
+assignment whose check fails in the step that reports so; an operator,
+parameter word or assignment over a value of that type has it and reports
+nothing, and no slot judges it.
+
 ## Adding New Sensors / Actuators
 
 Follow the existing pattern (3 files + 2 wiring changes):

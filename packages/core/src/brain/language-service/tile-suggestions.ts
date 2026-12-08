@@ -29,7 +29,7 @@ import {
   parseBrainTiles,
   whenResultConsumerEligible,
 } from "../compiler/parser";
-import type { ActuatorExpr, BinaryOpExpr, Expr, ParameterExpr, SensorExpr, SlotExpr, Span } from "../compiler/types";
+import type { ActuatorExpr, BinaryOpExpr, Expr, ParameterExpr, SensorExpr, SlotExpr } from "../compiler/types";
 import {
   CoreControlFlowId,
   type IBrainRuleDef,
@@ -735,51 +735,6 @@ function hasIncompleteAnonValues(actionExpr: ActuatorExpr | SensorExpr): boolean
 }
 
 /**
- * Whether an unclosed parenthesized group sits anywhere inside `expr`,
- * including a group marked on `expr` itself.
- */
-function holdsUnclosedParenGroup(expr: Expr): boolean {
-  if (expr.parenGroup === "unclosed") return true;
-  switch (expr.kind) {
-    case "binaryOp":
-      return holdsUnclosedParenGroup(expr.left) || holdsUnclosedParenGroup(expr.right);
-    case "unaryOp":
-      return holdsUnclosedParenGroup(expr.operand);
-    case "assignment":
-      return holdsUnclosedParenGroup(expr.target) || holdsUnclosedParenGroup(expr.value);
-    case "parameter":
-      return expr.value !== undefined && holdsUnclosedParenGroup(expr.value);
-    case "fieldAccess":
-      return holdsUnclosedParenGroup(expr.object);
-    case "errorExpr":
-      return expr.expr !== undefined && holdsUnclosedParenGroup(expr.expr);
-    case "sensor":
-    case "actuator":
-      return hasUnclosedParenGroupInArgs(expr);
-    default:
-      return false;
-  }
-}
-
-/** Whether any slot in `slots` holds an unclosed paren group. */
-function slotsHoldUnclosedParenGroup(slots: ReadonlyList<SlotExpr>): boolean {
-  for (let i = 0; i < slots.size(); i++) {
-    if (holdsUnclosedParenGroup(slots.get(i).expr)) return true;
-  }
-  return false;
-}
-
-/**
- * Whether an unclosed parenthesized group is being written inside one of
- * `actionExpr`'s arguments, so no further argument can join the call until it
- * closes. A group marked on the call node itself encloses the whole call and
- * does not count. Modifier slots hold no sub-expression and are skipped.
- */
-function hasUnclosedParenGroupInArgs(actionExpr: ActuatorExpr | SensorExpr): boolean {
-  return slotsHoldUnclosedParenGroup(actionExpr.anons) || slotsHoldUnclosedParenGroup(actionExpr.parameters);
-}
-
-/**
  * Whether a value of `valueType` standing where `acceptedTypes` are accepted
  * waits for an accessor: it is a struct, at least one type is accepted, and
  * every accepted type is a type constraint (see `hasTypeConstraint`) the
@@ -955,7 +910,7 @@ function isWholeValueOf(spine: AppendSpine, outer: number, inner: number): boole
  * infix operator. For example, a literal `[1]` or a binary op `[1] [+] [1]`
  * are complete values, while `empty` and `errorExpr` are not.
  */
-function isCompleteValueExpr(expr: Expr): expr is Expr & { span: Span } {
+function isCompleteValueExpr(expr: Expr): boolean {
   switch (expr.kind) {
     case "literal":
     case "variable":

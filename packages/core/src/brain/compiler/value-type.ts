@@ -21,6 +21,19 @@ import {
 import type { BrainTileAccessorDef } from "../tiles";
 import type { Expr } from "./types";
 
+/**
+ * The failed type. An error node has it, and so do an operator whose operand
+ * types no overload takes and an assignment whose value neither is nor
+ * converts to its target's type, each from the check that reports so. An
+ * operator with an operand of the failed type has it and reports nothing; so
+ * do a parameter word and an assignment whose value has it, and a slot does
+ * not judge a value of it. A field access reads its accessor's field type
+ * from an object of it. The unknown type is not the failed type and is
+ * judged by operators and slots. Type inference marks a node of it with
+ * `TypeInfo.failed`; this id only passes it to the rules here.
+ */
+export const kFailedType: TypeId = "<failed>";
+
 /** A conversion of one value to another type: the conversion's first step, the value's type and the type reached. */
 export type ValueConversion = { conversion: Conversion; from: TypeId; to: TypeId };
 
@@ -72,6 +85,26 @@ export function resolveBinaryOperator(
   return undefined;
 }
 
+/**
+ * How an operator expression or an assignment types by the rule of
+ * `kFailedType`: `absorbed` when an operand or the assigned value has the
+ * failed type, `failed` when its own check fails, else its typing. Both
+ * `absorbed` and `failed` give the expression the failed type; only `failed`
+ * is reported.
+ */
+export type TypingOutcome<T> = T | "absorbed" | "failed";
+
+/** Type infix operator `op` over `leftType` and `rightType` by the rule of `kFailedType` (see `resolveBinaryOperator`). */
+export function typeBinaryOperator(
+  op: IReadOnlyRegisteredOperator,
+  leftType: TypeId,
+  rightType: TypeId,
+  conversions: IConversionRegistry
+): TypingOutcome<BinaryOperatorTyping> {
+  if (leftType === kFailedType || rightType === kFailedType) return "absorbed";
+  return resolveBinaryOperator(op, leftType, rightType, conversions) ?? "failed";
+}
+
 /** The types a prefix operator's operand is converted to, in the order they are tried. */
 const kPrefixOperandTargets: readonly TypeId[] = [CoreTypeIds.Number, CoreTypeIds.Boolean, CoreTypeIds.String];
 
@@ -106,6 +139,16 @@ export function resolveUnaryOperator(
   return undefined;
 }
 
+/** Type prefix operator `op` over `operandType` by the rule of `kFailedType` (see `resolveUnaryOperator`). */
+export function typeUnaryOperator(
+  op: IReadOnlyRegisteredOperator,
+  operandType: TypeId,
+  conversions: IConversionRegistry
+): TypingOutcome<UnaryOperatorTyping> {
+  if (operandType === kFailedType) return "absorbed";
+  return resolveUnaryOperator(op, operandType, conversions) ?? "failed";
+}
+
 /**
  * What a field access reads: the type of the field, its numeric id on the
  * object's struct type (undefined when the object is not a struct type
@@ -115,11 +158,11 @@ export function resolveUnaryOperator(
 export type FieldAccessTyping = { typeId: TypeId; fieldId: number | undefined; baseMismatch: boolean };
 
 /**
- * Resolve `accessor` applied to an object of type `objectTypeId` (unknown or
- * undefined when the object has no type). An object of another known type
- * reads the accessor's own field type; an object of a struct type holding a
- * field of the accessor's name reads that field's type and id; any other
- * object reads the accessor's own field type.
+ * Resolve `accessor` applied to an object of type `objectTypeId` (unknown,
+ * failed or undefined when the object has no type). An object of another
+ * known type reads the accessor's own field type; an object of a struct type
+ * holding a field of the accessor's name reads that field's type and id; any
+ * other object reads the accessor's own field type.
  */
 export function resolveFieldAccess(
   accessor: BrainTileAccessorDef,
@@ -127,7 +170,10 @@ export function resolveFieldAccess(
   typeRegistry: ITypeRegistry
 ): FieldAccessTyping {
   const baseIsDeterminate =
-    objectTypeId !== undefined && objectTypeId !== CoreTypeNames.Unknown && objectTypeId !== CoreTypeIds.Unknown;
+    objectTypeId !== undefined &&
+    objectTypeId !== CoreTypeNames.Unknown &&
+    objectTypeId !== CoreTypeIds.Unknown &&
+    objectTypeId !== kFailedType;
   if (baseIsDeterminate && objectTypeId !== accessor.structTypeId) {
     return { typeId: accessor.fieldTypeId, fieldId: undefined, baseMismatch: true };
   }
@@ -186,6 +232,22 @@ export function resolveAssignment(
   return { storedType, conversion: undefined, mismatch: false };
 }
 
+/**
+ * Type an assignment by the rule of `kFailedType`: `absorbed` when the value
+ * has the failed type, `failed` when `resolveAssignment` finds a mismatch,
+ * else the typing of `resolveAssignment`.
+ */
+export function typeAssignment(
+  targetType: TypeId,
+  valueType: TypeId | undefined,
+  valueIsNil: boolean,
+  conversions: IConversionRegistry
+): TypingOutcome<AssignmentTyping> {
+  if (valueType === kFailedType) return "absorbed";
+  const typing = resolveAssignment(targetType, valueType, valueIsNil, conversions);
+  return typing.mismatch ? "failed" : typing;
+}
+
 /** Whether `expr` is the nil literal: a literal whose value type is the non-nullable nil type. */
 export function isNilLiteral(expr: Expr, typeRegistry: ITypeRegistry): boolean {
   if (expr.kind !== "literal") return false;
@@ -200,7 +262,8 @@ export function isNilLiteral(expr: Expr, typeRegistry: ITypeRegistry): boolean {
  * `resolveUnaryOperator`), a field access's field type (`resolveFieldAccess`),
  * an assignment's stored type (`resolveAssignment`). A parenthesized group is
  * its expression. A parameter word has its value's type, and a modifier or an
- * actuator call the void type name. An empty or error node has no type.
+ * actuator call the void type name. An empty node has no type, nor has an
+ * expression of the failed type (see `kFailedType`).
  */
 export function valueTypeOf(
   expr: Expr,
@@ -208,10 +271,10 @@ export function valueTypeOf(
   typeRegistry: ITypeRegistry
 ): TypeId | undefined {
   const typeId = inferredTypeOf(expr, conversions, typeRegistry);
-  return typeId === CoreTypeNames.Unknown ? undefined : typeId;
+  return typeId === CoreTypeNames.Unknown || typeId === kFailedType ? undefined : typeId;
 }
 
-/** The type type inference records for `expr`, the unknown type included. */
+/** The type type inference gives `expr`, the unknown type and `kFailedType` included. */
 function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegistry: ITypeRegistry): TypeId {
   switch (expr.kind) {
     case "literal":
@@ -225,13 +288,13 @@ function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegist
     case "binaryOp": {
       const leftType = inferredTypeOf(expr.left, conversions, typeRegistry);
       const rightType = inferredTypeOf(expr.right, conversions, typeRegistry);
-      const typing = resolveBinaryOperator(expr.operator.op, leftType, rightType, conversions);
-      return typing?.overload.resultType ?? CoreTypeNames.Unknown;
+      const typing = typeBinaryOperator(expr.operator.op, leftType, rightType, conversions);
+      return typing === "absorbed" || typing === "failed" ? kFailedType : typing.overload.resultType;
     }
     case "unaryOp": {
       const operandType = inferredTypeOf(expr.operand, conversions, typeRegistry);
-      const typing = resolveUnaryOperator(expr.operator.op, operandType, conversions);
-      return typing?.overload.resultType ?? CoreTypeNames.Unknown;
+      const typing = typeUnaryOperator(expr.operator.op, operandType, conversions);
+      return typing === "absorbed" || typing === "failed" ? kFailedType : typing.overload.resultType;
     }
     case "fieldAccess":
       return resolveFieldAccess(expr.accessor, inferredTypeOf(expr.object, conversions, typeRegistry), typeRegistry)
@@ -240,7 +303,8 @@ function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegist
       const targetType = inferredTypeOf(expr.target, conversions, typeRegistry);
       const valueType = inferredTypeOf(expr.value, conversions, typeRegistry);
       const valueIsNil = isNilLiteral(expr.value, typeRegistry);
-      return resolveAssignment(targetType, valueType, valueIsNil, conversions).storedType;
+      const typing = typeAssignment(targetType, valueType, valueIsNil, conversions);
+      return typing === "absorbed" || typing === "failed" ? kFailedType : typing.storedType;
     }
     case "parameter":
       return expr.value === undefined ? CoreTypeNames.Unknown : inferredTypeOf(expr.value, conversions, typeRegistry);
@@ -248,8 +312,9 @@ function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegist
     case "actuator":
       return CoreTypeNames.Void;
     case "empty":
-    case "errorExpr":
       return CoreTypeNames.Unknown;
+    case "errorExpr":
+      return kFailedType;
     default: {
       const _exhaustive: never = expr;
       return _exhaustive;

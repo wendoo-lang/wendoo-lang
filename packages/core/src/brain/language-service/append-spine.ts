@@ -125,7 +125,8 @@ export type SpineLeaf =
       /**
        * An error node covering tiles: a tile that does not begin an operand
        * where an operand was expected, or an assignment to a target that does
-       * not take one, whose value the parser dropped.
+       * not take one, holding the target and the value. The spine ends at the
+       * error node and does not enter it.
        */
       readonly kind: "error";
       readonly level: SpineLevel;
@@ -143,12 +144,9 @@ export interface AppendSpine {
   readonly groupBarrier: number;
 }
 
-/**
- * The tiles `expr` covers: its span, or no tile at `at` for an empty
- * expression and for an error node the parser gave no span.
- */
+/** The tiles `expr` covers: its span, or no tile at `at` for an empty expression. */
 function extentOf(expr: Expr, at: number): Span {
-  if (expr.kind === "empty" || expr.span === undefined) return { from: at, to: at };
+  if (expr.kind === "empty") return { from: at, to: at };
   return expr.span;
 }
 

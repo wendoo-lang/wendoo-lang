@@ -163,7 +163,7 @@ import { ParseDiagCode } from "./diagnostics";
 import { computeExpectedTypes } from "./expected-types";
 import { computeInferredTypes } from "./inferred-types";
 import { anonymousArgTypeAtParse, parseBrainTiles, validateTilePlacement } from "./parser";
-import type { Expr, TypeEnv, TypeInfo } from "./types";
+import type { Expr, ParameterExpr, ParseResult, TypeEnv, TypeInfo } from "./types";
 import { valueTypeOf } from "./value-type";
 
 export { __test__usageCorpus } from "./test-only-call-spec-usage-corpus";
@@ -1363,6 +1363,11 @@ export type __test__GrammarHarness = {
    */
   typeDisagreements(tiles: readonly IBrainTileDef[]): string[];
   /**
+   * Parses `tiles` as one side and returns every mismatch between its error
+   * nodes and its diagnostics (see `errorNodeMismatches`).
+   */
+  errorNodeMismatches(tiles: readonly IBrainTileDef[]): string[];
+  /**
    * The types of the services (see `__test__GrammarTypes`): `typeOf` resolves
    * a name in the type registry, and `reaches` holds when the types differ and
    * the conversion registry finds a path between them within
@@ -1541,6 +1546,15 @@ function createHarness(
     });
     return valueTypeDisagreements(result.exprs.toArray(), env, services);
   };
+  const nodeMismatches = (tiles: readonly IBrainTileDef[]): string[] =>
+    errorNodeMismatches(
+      parseBrainTiles(
+        List.from<IBrainTileDef>([...tiles]),
+        services.shared.conversions,
+        services.runtime.types,
+        services.app.localizer
+      )
+    );
   const types: GrammarTypes = {
     typeOf: (name) => services.runtime.types.resolveByName(name),
     reaches: (from, to) =>
@@ -1556,6 +1570,7 @@ function createHarness(
     parseSide,
     placementDiags,
     typeDisagreements,
+    errorNodeMismatches: nodeMismatches,
     types,
   };
 }
@@ -1596,18 +1611,113 @@ function collectCalls(node: unknown, base: number, out: Map<number, __test__Pars
 /** The part of a slot expression the comparison reads. */
 type SlotFill = { at: number; slotId: number };
 
+/** The codes of the parse diagnostics an error node stands for. */
+const kErrorNodeCodes: ReadonlySet<number> = new Set([
+  ParseDiagCode.ExpectedExpressionFoundEOF,
+  ParseDiagCode.UnexpectedActionCallAfterExpression,
+  ParseDiagCode.UnexpectedExpressionAfterExpression,
+  ParseDiagCode.ExpectedSensorOrActuator,
+  ParseDiagCode.UnexpectedActionCallKind,
+  ParseDiagCode.ExpectedExpressionInSubExpr,
+  ParseDiagCode.UnexpectedTokenKindInExpression,
+  ParseDiagCode.UnexpectedOperatorInExpression,
+  ParseDiagCode.UnexpectedControlFlowInExpression,
+  ParseDiagCode.InvalidAssignmentTarget,
+  ParseDiagCode.ReadOnlyFieldAssignment,
+  ParseDiagCode.ReadOnlyResultFieldAssignment,
+]);
+
+/** Every node of `expr`, the expressions an error node holds included, a node before the nodes inside it. */
+function treeNodes(expr: Expr, out: Expr[] = []): Expr[] {
+  out.push(expr);
+  const inside: (Expr | undefined)[] = [];
+  switch (expr.kind) {
+    case "binaryOp":
+      inside.push(expr.left, expr.right);
+      break;
+    case "unaryOp":
+      inside.push(expr.operand);
+      break;
+    case "assignment":
+      inside.push(expr.target, expr.value);
+      break;
+    case "parameter":
+      inside.push(expr.value);
+      break;
+    case "fieldAccess":
+      inside.push(expr.object);
+      break;
+    case "errorExpr":
+      inside.push(expr.expr, expr.trailing);
+      break;
+    case "sensor":
+    case "actuator":
+      for (const slots of [expr.anons, expr.parameters, expr.modifiers]) {
+        for (const slot of slots.toArray()) inside.push(slot.expr);
+      }
+      break;
+    default:
+      break;
+  }
+  for (const node of inside) if (node !== undefined) treeNodes(node, out);
+  return out;
+}
+
+/**
+ * TEST-ONLY. Every mismatch between the error nodes of `result`'s tree and its
+ * diagnostics, each written `<kind> <code>@<from>-<to>`: `node` for an error
+ * node that no diagnostic with its code, message and span stands for, and
+ * `diagnostic` for a diagnostic of an error node's code (`kErrorNodeCodes`)
+ * that no error node stands for. Each diagnostic stands for one node. The
+ * `ExpectedExpressionInSubExpr` of a lone parameter word, a parameter node
+ * with no value spanning the diagnostic's tiles, has no error node and is no
+ * mismatch.
+ */
+function errorNodeMismatches(result: ParseResult): string[] {
+  const nodes = result.exprs.toArray().flatMap((expr) => treeNodes(expr));
+  const key = (code: number, message: string, from: number, to: number) => `${code}@${from}-${to} ${message}`;
+  const pending = new Map<string, number>();
+  for (const node of nodes) {
+    if (node.kind !== "errorExpr") continue;
+    const k = key(node.code, node.message, node.span.from, node.span.to);
+    pending.set(k, (pending.get(k) ?? 0) + 1);
+  }
+  const loneWords = new Set(
+    nodes
+      .filter((node): node is ParameterExpr => node.kind === "parameter" && node.value === undefined)
+      .map((node) => `${node.span.from}-${node.span.to}`)
+  );
+  const out: string[] = [];
+  for (const diag of result.diags.toArray()) {
+    if (!kErrorNodeCodes.has(diag.code)) continue;
+    const k = key(diag.code, diag.message, diag.span.from, diag.span.to);
+    const left = pending.get(k) ?? 0;
+    if (left > 0) pending.set(k, left - 1);
+    else if (
+      !(diag.code === ParseDiagCode.ExpectedExpressionInSubExpr && loneWords.has(`${diag.span.from}-${diag.span.to}`))
+    ) {
+      out.push(`diagnostic ${diag.code}@${diag.span.from}-${diag.span.to}`);
+    }
+  }
+  for (const [k, left] of pending) {
+    for (let n = 0; n < left; n++) out.push(`node ${k.slice(0, k.indexOf(" "))}`);
+  }
+  return out;
+}
+
 /**
  * TEST-ONLY. Every argument value in `exprs`, at any depth -- a bare value or
  * a parameter's value of any call -- whose type by the typing rule the parser
  * applies (`valueTypeOf`) differs from the type inference recorded for it in
- * `env` (the unknown type standing for no type), each written
- * `<span start>: <type at parse> != <inferred type>`.
+ * `env` (the unknown type standing for no type and for the failed type), each
+ * written `<span start>: <type at parse> != <inferred type>`.
  */
 function valueTypeDisagreements(exprs: readonly Expr[], env: TypeEnv, services: BrainServices): string[] {
   const out: string[] = [];
   const check = (value: Expr, at: number): void => {
     const atParse = valueTypeOf(value, services.shared.conversions, services.runtime.types) ?? CoreTypeNames.Unknown;
-    const inferred = env.get(value.nodeId)?.inferred;
+    const typeInfo = env.get(value.nodeId);
+    const inferred = typeInfo?.failed ? CoreTypeNames.Unknown : typeInfo?.inferred;
     if (atParse !== inferred) out.push(`${at}: ${atParse} != ${inferred}`);
   };
   const visit = (expr: Expr): void => {
@@ -1642,6 +1752,7 @@ function valueTypeDisagreements(exprs: readonly Expr[], env: TypeEnv, services: 
         return;
       case "errorExpr":
         if (expr.expr !== undefined) visit(expr.expr);
+        if (expr.trailing !== undefined) visit(expr.trailing);
         return;
       default:
         return;
@@ -3701,6 +3812,7 @@ export const __test__grammar = {
   nestedVerdict,
   classifyNested,
   valueTypeDisagreements,
+  errorNodeMismatches,
   sideAlphabet,
   sampleSides,
   compareNested,

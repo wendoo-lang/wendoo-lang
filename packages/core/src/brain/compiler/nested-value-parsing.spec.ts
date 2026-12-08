@@ -302,14 +302,15 @@ describe("a value parsed again after a failed alternative reports its diagnostic
     assert.deepEqual(headCall(result).span, { from: 0, to: 6 });
   });
 
-  test("a lone parameter word inside an assignment as an actuator's value, in order", () => {
+  test("a lone parameter word inside an assignment as an actuator's value, in tile order", () => {
     // The value's parse reports the lone word while it parses the assignment's
-    // value, and the assignment once that value ends; the replay reports the
-    // two in the same order.
+    // value, and the assignment once that value ends, and the replay reports
+    // the two again; the result lists them by span start, whatever order they
+    // were reported in.
     const result = parse([ab, varV, opAssign, lw, P]);
     assert.deepEqual(diagsOf(result), [
-      { code: ParseDiagCode.ExpectedExpressionInSubExpr, from: 4, to: 5 },
       { code: ParseDiagCode.AssignmentInArgumentValue, from: 2, to: 3 },
+      { code: ParseDiagCode.ExpectedExpressionInSubExpr, from: 4, to: 5 },
     ]);
     const anon = headCall(result).anons.get(0);
     assert.equal(anon.expr.kind, "assignment");
@@ -345,8 +346,8 @@ describe("a value is replayed only under the value mode it was parsed under", ()
     // belongs to it.
     const result = parse([rpt, openParen, ss, lit5, opGreater, lit3]);
     assert.deepEqual(diagsOf(result), [
-      { code: ParseDiagCode.ActionCallParseFailure, from: 2, to: 3 },
       { code: ParseDiagCode.ExpectedClosingParen, from: 1, to: 3 },
+      { code: ParseDiagCode.ActionCallParseFailure, from: 2, to: 3 },
     ]);
     const anons = headCall(result).anons.toArray();
     assert.deepEqual(

@@ -412,12 +412,15 @@ describe("the tiers of a bare value in a choice, and type checking in place", ()
     assert.deepEqual(r.types, ["DataTypeConverted>number"]);
   });
 
-  test("a value with no type is in the last tier: it fills the first argument and is a mismatch", () => {
+  test("a value with no type is in the last tier: it fills the first argument, and type checking adds no diagnostic", () => {
+    // The empty group's value is an error node: it has the failed type, which
+    // the argument's slot does not judge, so type checking reports nothing
+    // beyond the parse diagnostics.
     const tile = action(choice(anonOf("Seat"), anonOf("number")));
     const r = run(tile, ["(", ")"]);
     assert.deepEqual(r.atParse, ["anon.Seat"], "an empty group, no expression, has no type");
     assert.ok(r.parseDiags.length > 0, "the group reports that it holds no expression");
-    assert.deepEqual(r.types, ["DataTypeMismatch>Seat|number"]);
+    assert.deepEqual(r.types, []);
   });
 
   test("the nil literal stays in the argument the parser gives it, with no diagnostic", () => {

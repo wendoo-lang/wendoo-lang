@@ -713,7 +713,7 @@ export class BrainCompiler {
     for (let i = 1; i < exprs.size(); i++) {
       const extra = exprs.get(i);
       const reason = extra.kind === "errorExpr" ? extra.message : "Expression after the side's first expression";
-      const tileIndex = extra.kind === "errorExpr" ? extra.span?.from : undefined;
+      const tileIndex = extra.kind === "errorExpr" ? extra.span.from : undefined;
       compiler.reportDroppedExpr(extra.nodeId, tileIndex, reason);
     }
 

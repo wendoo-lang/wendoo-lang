@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { List } from "@wendoo/core";
 import type { IBrainActionTileDef, IBrainTileDef, ParseDiag, ParseResult } from "@wendoo/core/brain";
-import { mkOperatorTileId, mkVariableTileId } from "@wendoo/core/brain";
+import { CoreControlFlowId, mkControlFlowTileId, mkOperatorTileId, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { ParseDiagCode, parseBrainTiles } from "@wendoo/core/brain/compiler";
+import { ParseDiagCode, parseBrainTiles, parseRule } from "@wendoo/core/brain/compiler";
 import {
   BrainTileActuatorDef,
   BrainTileLiteralDef,
@@ -263,6 +263,62 @@ describe("an assignment inside an argument value", () => {
       parseResult.diags.toArray().map((d) => d.code),
       [ParseDiagCode.AssignmentInArgumentValue]
     );
+    assert.deepEqual([...badges.keys()], [2]);
+  });
+});
+
+describe("a problem below an argument or an operand", () => {
+  // Type checking gives an error node, and an operator over one, the failed
+  // type, which neither an operator nor a slot judges; so the type
+  // diagnostics add no badge to those the parse diagnostics give.
+  const services = __test__createBrainServices();
+  const one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+  const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+  const openParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const amount = new BrainTileParameterDef("badges-problem.amount", CoreTypeIds.Number);
+  services.edit.tiles.registerTileDef(amount);
+  const callDef = mkCallDef(
+    bag(optional(param("anon.number", { anonymous: true })), optional(param("badges-problem.amount")))
+  );
+  const actuator = new BrainTileActuatorDef("badges-problem.act", {
+    key: "badges-problem.act",
+    kind: "actuator",
+    callDef,
+    isAsync: false,
+  });
+
+  /** The DO side `tiles` type-checked, its badges with the rule's type diagnostics and with none. */
+  function badgesOf(tiles: IBrainTileDef[]) {
+    const result = parseRule(
+      List.empty<IBrainTileDef>(),
+      List.from(tiles),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const side = result.doParseResult;
+    const nodeMap = buildNodeMap(side);
+    return {
+      typeDiags: result.typeInfo.diags.toArray(),
+      badges: computeTileBadges(side, result.typeInfo.diags.toArray(), nodeMap),
+      parseOnly: computeTileBadges(side, [], nodeMap),
+    };
+  }
+
+  test("an argument whose value is an error node: the word and the group carry the parse badges alone", () => {
+    // `amount (`: the group holds no expression and does not close.
+    const { typeDiags, badges, parseOnly } = badgesOf([actuator, amount, openParen]);
+    assert.deepEqual(typeDiags, []);
+    assert.deepEqual([...badges.entries()], [...parseOnly.entries()]);
+    assert.deepEqual([...badges.keys()].sort(), [1, 2]);
+  });
+
+  test("an operand that is an error node: one badge, the parse diagnostic's, on the operator", () => {
+    // `1 +` as the actuator's bare value: the right operand is missing.
+    const { typeDiags, badges, parseOnly } = badgesOf([actuator, one, add]);
+    assert.deepEqual(typeDiags, []);
+    assert.deepEqual([...badges.entries()], [...parseOnly.entries()]);
     assert.deepEqual([...badges.keys()], [2]);
   });
 });

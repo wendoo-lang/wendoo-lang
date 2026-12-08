@@ -1319,7 +1319,7 @@ export class ExprCompiler implements ExprVisitor<void> {
 
   /** Lowers an unparseable expression: reports it as a dropped expression and leaves NIL on the operand stack. */
   visitError(expr: ErrorExpr): void {
-    this.reportDroppedExpr(expr.nodeId, expr.span?.from, expr.message);
+    this.reportDroppedExpr(expr.nodeId, expr.span.from, expr.message);
     this.pushNilPlaceholder();
   }
 

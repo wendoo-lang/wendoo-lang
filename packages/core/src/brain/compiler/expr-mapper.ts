@@ -89,6 +89,9 @@ class ExprMapperVisitor implements ExprVisitor<void> {
     if (expr.expr) {
       acceptExprVisitor(expr.expr, this);
     }
+    if (expr.trailing) {
+      acceptExprVisitor(expr.trailing, this);
+    }
   }
 }
 

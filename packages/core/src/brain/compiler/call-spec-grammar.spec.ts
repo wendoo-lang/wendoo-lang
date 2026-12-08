@@ -239,20 +239,28 @@ describe("call-spec grammar conformance", () => {
     typedHarness = grammar.createHarness(typedServices, { firstFnId: 9000 });
   });
 
-  type ExhaustiveRun = { entries: string[]; extended: string[]; compared: number; typeDisagreements: string[] };
+  type ExhaustiveRun = {
+    entries: string[];
+    extended: string[];
+    compared: number;
+    typeDisagreements: string[];
+    nodeMismatches: string[];
+  };
   let exhaustiveRun: ExhaustiveRun | undefined;
   /**
    * Every mismatch over every case's exhaustive sequences, as allowlist
    * entries: the shortest forms and every soundness mismatch in `entries`, the
    * completeness mismatches that extend one in `extended`; and every bare
    * value whose type at parse differs from its inferred type
-   * (`harness.typeDisagreements`).
+   * (`harness.typeDisagreements`); and every mismatch between a sequence's
+   * error nodes and its diagnostics (`harness.errorNodeMismatches`).
    */
   const runExhaustive = (): ExhaustiveRun => {
     if (exhaustiveRun) return exhaustiveRun;
     const entries: string[] = [];
     const extended: string[] = [];
     const typeDisagreements: string[] = [];
+    const nodeMismatches: string[] = [];
     let compared = 0;
     for (const grammarCase of GRAMMAR_CASES) {
       const caseHarness = harnessOf(grammarCase);
@@ -264,12 +272,16 @@ describe("call-spec grammar conformance", () => {
       extended.push(...result.extensions);
       compared += result.compared;
       for (const sequence of sequences) {
-        for (const found of caseHarness.typeDisagreements([call, ...sequence.map(caseHarness.tileOf)])) {
+        const tiles = [call, ...sequence.map(caseHarness.tileOf)];
+        for (const found of caseHarness.typeDisagreements(tiles)) {
           typeDisagreements.push(`${grammarCase.name} | ${grammar.show(sequence)} | ${found}`);
+        }
+        for (const found of caseHarness.errorNodeMismatches(tiles)) {
+          nodeMismatches.push(`${grammarCase.name} | ${grammar.show(sequence)} | ${found}`);
         }
       }
     }
-    exhaustiveRun = { entries, extended, compared, typeDisagreements };
+    exhaustiveRun = { entries, extended, compared, typeDisagreements, nodeMismatches };
     return exhaustiveRun;
   };
 
@@ -290,6 +302,12 @@ describe("call-spec grammar conformance", () => {
     // The parser and type checking read one typing rule (`valueTypeOf`); a
     // bare value here is one literal or variable tile.
     assert.deepEqual(runExhaustive().typeDisagreements.slice(0, 20), []);
+  });
+
+  test("every error node of every case's sequences has its one diagnostic, and every diagnostic of an error node's code but a lone parameter word's has its node", () => {
+    // The parser derives the diagnostic of an error node from the tree, so a
+    // node and its diagnostic come and go together.
+    assert.deepEqual(runExhaustive().nodeMismatches.slice(0, 20), []);
   });
 
   test("the extensions of the listed incompleteness are the fixture's, exactly", () => {

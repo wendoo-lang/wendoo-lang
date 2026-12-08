@@ -3426,7 +3426,7 @@ describe("An assignment is not an argument value", () => {
     const parsed = check([], [actuator, wave, paramPeriod, numVar, opAssign, literal5]).doParseResult;
     assert.deepEqual(
       parsed.diags.toArray().map((d) => `${d.code}@${d.span.from}-${d.span.to}`),
-      [`${ParseDiagCode.AssignmentInArgumentValue}@4-5`, `${ParseDiagCode.InvalidAssignmentTarget}@1-6`]
+      [`${ParseDiagCode.InvalidAssignmentTarget}@1-6`, `${ParseDiagCode.AssignmentInArgumentValue}@4-5`]
     );
   });
 
