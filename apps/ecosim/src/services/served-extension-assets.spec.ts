@@ -21,8 +21,9 @@ import { coreModule, mkActuatorTileId, mkSensorTileId } from "@wendoo/core/app";
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { isCompilerControlledPath, type Mount } from "@wendoo/ts-compiler";
 import { createEcosimModule } from "../brain";
-import { createVfsAwareVisualProvider } from "../brain/editor/visual-provider";
+import { createVfsAwareVisualProvider, genVisualForTile } from "../brain/editor/visual-provider";
 import {
+  ECOSIM_DETECT_EXT_COORDINATE,
   ECOSIM_LIB_COORDINATE,
   ECOSIM_LIB_REFERENCE,
   ECOSIM_TELEPORT_EXT_COORDINATE,
@@ -30,6 +31,10 @@ import {
 
 const TELEPORT_ICON_PATH = `.libraries/${ECOSIM_TELEPORT_EXT_COORDINATE}/teleport.svg`;
 const TELEPORT_REFERENCE = `embedded:${ECOSIM_TELEPORT_EXT_COORDINATE}`;
+const DETECT_REFERENCE = `embedded:${ECOSIM_DETECT_EXT_COORDINATE}`;
+
+/** The prefix of a compiler-minted icon URL; the rest is the icon's path in the served file system. */
+const VFS_URL_PREFIX = "/vfs/";
 
 const SIM_MOUNTS: readonly Mount[] = [];
 
@@ -53,6 +58,7 @@ function ecosimEmbedRecord(): EmbeddedExtension[] {
     buildEmbeddedExtensionFromDir(extensionDir("../../lib"), ECOSIM_LIB_COORDINATE),
     buildEmbeddedExtensionFromDir(extensionDir("../../../../packages/core/lib"), CORE_LIB_COORDINATE),
     buildEmbeddedExtensionFromDir(extensionDir("../../extensions/lib-ecosim-teleport"), ECOSIM_TELEPORT_EXT_COORDINATE),
+    buildEmbeddedExtensionFromDir(extensionDir("../../extensions/lib-ecosim-detect"), ECOSIM_DETECT_EXT_COORDINATE),
   ];
 }
 
@@ -226,6 +232,70 @@ describe("sim served extension assets", () => {
       host.bumpVfsRevision();
       const after = provider.resolveAssetUrl("/vfs/tiles/host.svg");
       assert.equal(await resolveObjectURL(after)?.text(), "<svg id='b'/>", "re-resolution yields the fresh content");
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  test("every tile the embedded add-ons install resolves to an icon file the served file system carries", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const filesystem = createInMemoryProjectFileSystem({
+      shouldExclude: (path) => isCompilerControlledPath(path, SIM_MOUNTS),
+    });
+    const host = new AppEnvironmentHost({
+      projectManager: stubProjectManager(filesystem, { [ECOSIM_LIB_COORDINATE]: ECOSIM_LIB_REFERENCE }),
+      modules: [coreModule(), createEcosimModule()],
+      mounts: SIM_MOUNTS,
+      embeddedExtensions: ecosimEmbedRecord(),
+    });
+
+    try {
+      await host.initialize("sim-p1");
+      const platformTileIds = new Set<string>();
+      for (const catalog of host.env.tileCatalogs()) {
+        catalog.getAll().forEach((tileDef) => {
+          platformTileIds.add(tileDef.tileId);
+        });
+      }
+
+      await host.updateProjectExtensions({
+        [ECOSIM_LIB_COORDINATE]: ECOSIM_LIB_REFERENCE,
+        [ECOSIM_TELEPORT_EXT_COORDINATE]: TELEPORT_REFERENCE,
+        [ECOSIM_DETECT_EXT_COORDINATE]: DETECT_REFERENCE,
+      });
+
+      const addOnNamespaces = [ECOSIM_TELEPORT_EXT_COORDINATE, ECOSIM_DETECT_EXT_COORDINATE];
+      const addOnActions = (host.lastUserTileMetadata ?? []).filter((m) => addOnNamespaces.includes(m.namespace));
+      assert.deepEqual(
+        [...new Set(addOnActions.map((m) => m.namespace))].sort(),
+        [...addOnNamespaces].sort(),
+        "each add-on registers an action"
+      );
+
+      // Each add-on tile carries the compiler-minted `/vfs/<path>` URL of its
+      // icon, which must name a file the served snapshot holds.
+      const served = host.servedProjectFileSystem.exportSnapshot();
+      const addOnTileIds: string[] = [];
+      const withoutIcon: string[] = [];
+      for (const catalog of host.env.tileCatalogs()) {
+        catalog.getAll().forEach((tileDef) => {
+          if (platformTileIds.has(tileDef.tileId)) {
+            return;
+          }
+          addOnTileIds.push(tileDef.tileId);
+          const iconUrl = genVisualForTile(tileDef).iconUrl ?? "";
+          const path = iconUrl.startsWith(VFS_URL_PREFIX) ? iconUrl.slice(VFS_URL_PREFIX.length) : undefined;
+          if (path === undefined || served.get(path)?.kind !== "file") {
+            withoutIcon.push(tileDef.tileId);
+          }
+        });
+      }
+      for (const action of addOnActions) {
+        const tileId = action.kind === "sensor" ? mkSensorTileId(action.key) : mkActuatorTileId(action.key);
+        assert.ok(addOnTileIds.includes(tileId), `the sweep walks the ${action.namespace} tile ${tileId}`);
+      }
+      assert.deepEqual(withoutIcon, [], `add-on tiles without a served icon: ${withoutIcon.join(", ")}`);
     } finally {
       host.dispose();
       restoreLocalStorage();

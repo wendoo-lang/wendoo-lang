@@ -577,6 +577,12 @@ These are wired up by the host app (see `apps/ecosim/src/App.tsx` `DocsBrainEdit
 
 ## Consuming This Package
 
+A consuming app must serve three icons under `assets/brain/icons/` of its public root, because
+this package loads them by fixed name through `staticAssetUrl`: `question_mark.svg`, the icon for
+a tile whose visual names none (`BrainTile.tsx`, `BrainCandidateStrip.tsx`, `BrainPrintView.tsx`,
+and `DocsRule.tsx` in `packages/docs`), and `page.svg` and `brain2.svg`, the editor's own chrome
+(`BrainEditorDialog.tsx`).
+
 In a new webapp, add these configurations:
 
 **package.json**: `"@wendoo/ui": "file:../../packages/ui"`

@@ -106,6 +106,12 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
         vis.iconUrl = `${ICON_BASE}/page3.svg`;
       }
       break;
+    case "missing":
+      // A missing tile stands in for a tile no catalog holds, so it has no art of its own.
+      if (!vis.iconUrl) {
+        vis.iconUrl = `${ICON_BASE}/question_mark.svg`;
+      }
+      break;
     case "undefined":
     case "sensor":
     case "actuator":
@@ -115,7 +121,6 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
     case "controlFlow":
     case "modifier":
     case "output":
-    case "missing":
       break;
     default:
       assertUnreachable(tileDef.kind);

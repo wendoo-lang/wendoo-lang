@@ -110,7 +110,9 @@ const target = getTargetActor(ctx);
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`
   for steering
 - Tile icons: SVGs in `public/assets/brain/icons/`, addressed through `ICON_BASE` from
-  `brain/icon-base.ts`
+  `brain/icon-base.ts`. Every tile the editor can show has an icon file there:
+  `brain/editor/tile-visuals.spec.ts` walks them all and fails on a tile or data type without
+  one, and on a file in the folder that nothing draws and its exact unused list omits
 - All brain edits go through the Command Pattern with undo/redo (`BrainCommandHistory` in core)
 
 ## Folder Host Mode

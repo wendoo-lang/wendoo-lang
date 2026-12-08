@@ -88,6 +88,8 @@ These instructions apply to all Copilot features, including inline tab completio
 - The brain editor is decoupled from app-specific concepts via `BrainEditorProvider`
   context. App-specific tile visuals, data type icons, and custom literal types are
   injected through the config, not imported directly.
+- A consuming app serves `question_mark.svg`, `page.svg` and `brain2.svg` under
+  `assets/brain/icons/`: this package loads them by fixed name through `staticAssetUrl`.
 - Do not add app-specific types (e.g., Archetype, Actor) to this package.
 - Touch targets are floored once, for both apps, in `src/ui.css` ("Coarse-pointer
   target floor"): 44px on both axes for controls and 1rem for fields, under
