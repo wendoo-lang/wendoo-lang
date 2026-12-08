@@ -1,0 +1,71 @@
+# Disagreements of the tile picker with the call-spec rules and the parser on
+# the usage corpus actions, one line per cause and action as `cause: <cause> |
+# <tile id> | <count by kind> | <hash of the sorted entries>`, and per action
+# for the disagreements the parser shares as `inherited, features: <features>
+# | <tile id> | ...`, and per refinement outside the comparison's model and
+# action as `outside the model: <refinement> | <tile id> | ...`; a kind is the
+# class and what the picker does, and an entry reads `<tile id> | <class> |
+# <what the picker does> | [<prefix>] | <tile>`.
+# `tile-suggestions-grammar-usage-corpus.spec.ts` compares this file exactly;
+# run it with WENDOO_REGENERATE_GOLDENS=1 to rewrite it and the full listing
+# beside it.
+
+cause: against-parser | tile.actuator->corpus.banner | against-parser offers 9 | 855442a1ac2cc7f4
+cause: against-parser | tile.actuator->corpus.caption | against-parser offers 2 | 36236639b5128934
+cause: against-parser | tile.actuator->corpus.glide | against-parser offers 7 | ccee63b0254b65d0
+cause: against-parser | tile.actuator->corpus.place | against-parser offers 308 | ddabc0064817942d
+cause: against-parser | tile.actuator->corpus.score | against-parser offers 2 | c5583e310f0f9374
+cause: against-parser | tile.actuator->corpus.send | against-parser offers 2 | 3e103388688a206e
+cause: against-parser | tile.actuator->corpus.sweep | against-parser offers 29 | 36cd8da28c5f2092
+cause: prefix-parse | tile.actuator->corpus.travel | picker-alone withholds 1 | 4b30088231f5f89b
+cause: untyped-argument | tile.actuator->corpus.collect | picker-alone incomplete 180, picker-alone withholds 2960 | 8d8208365379e783
+inherited, features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.burst | inherited incomplete 6, inherited withholds 27 | 4aaa8340fe5e777d
+inherited, features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.finish | inherited incomplete 118, inherited withholds 661 | 4d7fa602624628b2
+inherited, features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.place | inherited incomplete 218, inherited withholds 882 | f5fa30b1b06f3e94
+inherited, features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.score | inherited incomplete 36, inherited withholds 36 | 2c9f00e3929f127d
+inherited, features: typed-choice-skippable-value | tile.actuator->corpus.banner | inherited incomplete 39 | 4d7e207a461f7061
+inherited, features: typed-choice-skippable-value | tile.actuator->corpus.caption | inherited incomplete 2 | 28e08ec5a2142588
+inherited, features: typed-choice-skippable-value | tile.actuator->corpus.play | inherited incomplete 24 | cef47229df348f9d
+outside the model: accessor-offer | tile.actuator->corpus.banner | picker-alone offers 36 | 8e9605d85a230b14
+outside the model: accessor-offer | tile.actuator->corpus.beep | picker-alone offers 81 | eea81de5596cedfb
+outside the model: accessor-offer | tile.actuator->corpus.burst | picker-alone offers 23 | 2c257549c7b88f1b
+outside the model: accessor-offer | tile.actuator->corpus.caption | picker-alone offers 18 | ca0f9ba3d20150b4
+outside the model: accessor-offer | tile.actuator->corpus.configure | picker-alone offers 27 | 5a2afe64f68169f3
+outside the model: accessor-offer | tile.actuator->corpus.finish | picker-alone offers 15 | 2c8fa89c38b81e40
+outside the model: accessor-offer | tile.actuator->corpus.glide | picker-alone offers 86 | 0bf49564d2303a4e
+outside the model: accessor-offer | tile.actuator->corpus.nudge | picker-alone offers 9 | 58706c02f6c97459
+outside the model: accessor-offer | tile.actuator->corpus.place | picker-alone offers 801 | fc45155dd3b73eed
+outside the model: accessor-offer | tile.actuator->corpus.plot | picker-alone offers 27 | 3402a564a02d610a
+outside the model: accessor-offer | tile.actuator->corpus.score | picker-alone offers 22 | d8b54447ca971119
+outside the model: accessor-offer | tile.actuator->corpus.send | picker-alone offers 8 | b15b8d0212568868
+outside the model: accessor-offer | tile.actuator->corpus.show | picker-alone offers 27 | cafe3e6371ec8b5a
+outside the model: accessor-offer | tile.actuator->corpus.sweep | picker-alone offers 126 | 920447097f7a121b
+outside the model: accessor-offer | tile.actuator->corpus.take-flag | picker-alone offers 9 | 9ae291e581db5a7b
+outside the model: accessor-offer | tile.actuator->corpus.take-number | picker-alone offers 9 | dc89203674f8f72c
+outside the model: accessor-offer | tile.actuator->corpus.take-text | picker-alone offers 9 | ec59200035638029
+outside the model: accessor-offer | tile.actuator->corpus.title | picker-alone offers 9 | 315bf0ef8069756b
+outside the model: accessor-offer | tile.actuator->corpus.write | picker-alone offers 45 | a90d3676be6dcbcf
+outside the model: accessor-offer | tile.sensor->corpus.steer | picker-alone offers 17 | d1ba691498acc2a9
+outside the model: accessor-offer | tile.sensor->corpus.within | picker-alone offers 9 | a80d66a55e8ffeff
+outside the model: pending-accessor | tile.actuator->corpus.aim | picker-alone incomplete 8 | a78794a81f7d31dd
+outside the model: pending-accessor | tile.actuator->corpus.banner | picker-alone incomplete 36, picker-alone withholds 27 | e436a6d216cc1880
+outside the model: pending-accessor | tile.actuator->corpus.beep | picker-alone incomplete 9, picker-alone withholds 72 | 6c058d1ee332d224
+outside the model: pending-accessor | tile.actuator->corpus.burst | picker-alone incomplete 19, picker-alone withholds 24 | 30b86306e5bcf110
+outside the model: pending-accessor | tile.actuator->corpus.caption | picker-alone incomplete 9, picker-alone withholds 9 | 4fa0157d1cd86fc4
+outside the model: pending-accessor | tile.actuator->corpus.finish | picker-alone incomplete 126, picker-alone withholds 306 | 034fc2d9bcade25f
+outside the model: pending-accessor | tile.actuator->corpus.glide | picker-alone incomplete 26, picker-alone withholds 236 | a3b3b0495bd70af8
+outside the model: pending-accessor | tile.actuator->corpus.nudge | picker-alone incomplete 9 | 479e984d4b0b9622
+outside the model: pending-accessor | tile.actuator->corpus.place | picker-alone incomplete 120, picker-alone withholds 450 | 67ad0f5d607e9e06
+outside the model: pending-accessor | tile.actuator->corpus.play | picker-alone incomplete 21, picker-alone withholds 14 | 27077e62367248b9
+outside the model: pending-accessor | tile.actuator->corpus.score | picker-alone incomplete 144, picker-alone withholds 8 | 6ef901f939b8cd00
+outside the model: pending-accessor | tile.actuator->corpus.send | picker-alone incomplete 8 | bf9341549e16614d
+outside the model: pending-accessor | tile.actuator->corpus.show | picker-alone incomplete 17, picker-alone withholds 51 | 35a476496ceb81cc
+outside the model: pending-accessor | tile.actuator->corpus.sweep | picker-alone incomplete 9, picker-alone withholds 117 | 95e2366d157849e9
+outside the model: pending-accessor | tile.actuator->corpus.take-flag | picker-alone incomplete 9 | ab2358881ae07f47
+outside the model: pending-accessor | tile.actuator->corpus.take-number | picker-alone incomplete 9 | 986b2eb9604baefb
+outside the model: pending-accessor | tile.actuator->corpus.take-text | picker-alone incomplete 9 | 203fa537cbd2537f
+outside the model: pending-accessor | tile.actuator->corpus.title | picker-alone incomplete 9 | b29b526eb3497f47
+outside the model: pending-accessor | tile.actuator->corpus.write | picker-alone incomplete 45, picker-alone withholds 54 | 4a417431625bf3ea
+outside the model: pending-accessor | tile.sensor->corpus.nearest | picker-alone incomplete 54, picker-alone withholds 120 | 17e38a57a2025913
+outside the model: pending-accessor | tile.sensor->corpus.steer | picker-alone incomplete 72, picker-alone withholds 224 | d983897d2227924c
+outside the model: pending-accessor | tile.sensor->corpus.within | picker-alone incomplete 9 | bb05b100bcb37553

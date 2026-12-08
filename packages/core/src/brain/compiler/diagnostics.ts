@@ -92,8 +92,13 @@ export enum ParseDiagCode {
   /** Rule carrying the `then` trigger mode placed first at its level, where it has no rule to follow */
   ThenTriggerNoPrecedingSiblingRule = 1022,
 
-  /** Free slot -- available for reuse. */
-  Unused1023 = 1023,
+  /**
+   * Assignment operator inside an argument value: a bare value or a parameter's
+   * value, at any depth of parentheses and inside the argument values of calls
+   * nested there. Reported on the operator tile alone; the assignment stays in
+   * the parse tree, so the rule compiles and runs with it.
+   */
+  AssignmentInArgumentValue = 1023,
 }
 
 /**
@@ -279,6 +284,7 @@ export function diagnosticSeverity(code: DiagCode): DiagnosticSeverity {
     case ParseDiagCode.InvalidAssignmentTarget:
     case ParseDiagCode.ReadOnlyFieldAssignment:
     case ParseDiagCode.ReadOnlyResultFieldAssignment:
+    case ParseDiagCode.AssignmentInArgumentValue:
       return "warning";
 
     case TypeDiagCode.NoOverloadForBinaryOp:

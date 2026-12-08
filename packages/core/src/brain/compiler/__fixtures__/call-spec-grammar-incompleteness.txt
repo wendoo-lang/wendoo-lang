@@ -1,0 +1,16 @@
+# Completeness mismatches of the named call specs whose sequence extends that
+# of a shorter mismatch, one line per case as `features: <features> | <case> |
+# <count by kind> | <hash of the sorted entries>`; an entry reads `<case> |
+# <kind> | <sequence>`, and the shortest forms are listed by cause in
+# `call-spec-grammar.spec.ts`. The spec compares this file exactly; run it
+# with WENDOO_REGENERATE_GOLDENS=1 to rewrite it and the full listing beside it.
+
+features: conditional-demands-after-optional | nested bag judged where its first match ends | stops-early 285 | c054ac8b12c599c3
+features: empty-choice-before-continuation | choice of repeats after a word in a seq | refuses 1, stops-early 34 | 2828602d483b8a7f
+features: shared-tile | min-2 repeat beside a max-1 repeat of its word | reports-incomplete 15 | f5c9ccdf9efcece8
+features: shared-tile | min-2 repeat beside an optional of its word | reports-incomplete 15 | d64adf9a340a6a21
+features: shared-tile | optional choice of a min-2 repeat or its word | refuses 1, stops-early 29 | f6b989682f1fe432
+features: shared-tile | optional min-2 repeat beside an optional seq | refuses 3, stops-early 41 | 4be34d6f6c3988a1
+features: shared-tile | repeat beside a seq sharing its first word | refuses 3, stops-early 89 | 58a9600bd41780f0
+features: shared-tile, typed-choice-skippable-value | continued repeat of a typed option takes any value | refuses 33, stops-early 1551 | 073eee33c8f97e57
+features: shared-tile, typed-choice-skippable-value | typed choice whose later option holds a bare value not required before a required one | stops-early 1090 | d480b4d27c508860

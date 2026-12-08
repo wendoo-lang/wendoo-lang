@@ -1,0 +1,15 @@
+# Completeness mismatches of the usage corpus actions, one line per action as
+# `features: <features> | <tile id> | <count by kind> | <hash of the sorted
+# entries>`; an entry reads `<tile id> | <kind> | <sequence>`. Every entry has
+# the one cause `call-spec-grammar-usage-corpus.spec.ts` states. The spec
+# compares this file exactly; run it with WENDOO_REGENERATE_GOLDENS=1 to rewrite it
+# and the full listing beside it.
+
+features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.burst | refuses 237, stops-early 942 | 83e95b30dce66512
+features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.finish | refuses 1706, stops-early 402 | c5abe2ee846ca185
+features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.place | refuses 218, stops-early 129 | 13fabf9fe5a88025
+features: shared-tile, typed-choice-skippable-value | tile.actuator->corpus.score | refuses 36, stops-early 1618 | 4e15900a13f31697
+features: typed-choice-skippable-value | tile.actuator->corpus.banner | refuses 39, stops-early 490 | 02aaf67fb7f587d0
+features: typed-choice-skippable-value | tile.actuator->corpus.caption | refuses 182, stops-early 251 | 1c850acd323279f8
+features: typed-choice-skippable-value | tile.actuator->corpus.play | refuses 24, stops-early 703 | d99db1a572ae328d
+features: typed-choice-skippable-value | tile.actuator->corpus.sweep | refuses 261, stops-early 124 | f1747ab9724f0c9f

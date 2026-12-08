@@ -71,6 +71,7 @@ const parseDiagMessages: Record<number, string> = {
   [ParseDiagCode.UnknownOperator]: "Unknown operator",
   [ParseDiagCode.InvalidAssignmentTarget]: "Invalid assignment target",
   [ParseDiagCode.ReadOnlyFieldAssignment]: "Cannot assign to read-only field",
+  [ParseDiagCode.AssignmentInArgumentValue]: "An assignment cannot be an argument value",
 };
 
 const typeDiagMessages: Record<number, string> = {

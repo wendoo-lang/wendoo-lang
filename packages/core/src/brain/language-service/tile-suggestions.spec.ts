@@ -6155,6 +6155,11 @@ describe("Append over open calls", () => {
   let cond: BrainTileSensorDef;
   /** Inline Number sensor: a `seq` of `left` and a `conditional` requiring `period` once `left` is placed. */
   let condSeq: BrainTileSensorDef;
+  /**
+   * Inline Number sensor: a bag of an optional `left` and a `conditional`
+   * requiring `soft` once `left` is placed, else `forward`.
+   */
+  let condElse: BrainTileSensorDef;
   let seven: BrainTileLiteralDef;
   let hello: BrainTileLiteralDef;
   /** Variable of the spot struct. */
@@ -6278,6 +6283,10 @@ describe("Append over open calls", () => {
     const periodOnceLeft = () => conditional("lft", param("open-calls.period", { required: true }));
     cond = inlineSensor("open-calls-cond", bag(optional(namedLeft()), periodOnceLeft()));
     condSeq = inlineSensor("open-calls-cond-seq", seq(namedLeft(), periodOnceLeft()));
+    condElse = inlineSensor(
+      "open-calls-cond-else",
+      bag(optional(namedLeft()), conditional("lft", mod("open-calls.soft"), mod("open-calls.forward")))
+    );
     for (const tile of [
       speed,
       period,
@@ -6308,6 +6317,7 @@ describe("Append over open calls", () => {
       sig,
       cond,
       condSeq,
+      condElse,
     ]) {
       world.edit.tiles.registerTileDef(tile);
     }
@@ -6548,17 +6558,57 @@ describe("Append over open calls", () => {
     );
   });
 
+  test("the assignment operator is offered only where it extends an expression outside every argument value", () => {
+    const count = new BrainTileVariableDef(
+      mkVariableTileId("open-calls-count"),
+      "count",
+      CoreTypeIds.Number,
+      "open-calls-count"
+    );
+    const bare = offered(RuleSide.Do, [spin, count]);
+    assert.ok(bare.includes(add) && !bare.includes(assign), "a bare value takes arithmetic and no assignment");
+    assert.ok(!offered(RuleSide.Do, [glide, reach, count]).includes(assign), "a parameter's value");
+    const grouped = offered(RuleSide.Do, [spin, openParen, count]);
+    assert.ok(grouped.includes(add) && !grouped.includes(assign), "a group inside a bare value");
+    assert.ok(offered(RuleSide.Do, [count]).includes(assign), "the side's expression");
+    assert.ok(offered(RuleSide.Do, [openParen, count]).includes(assign), "a group at the side's root");
+  });
+
   test("a closed call is left behind incomplete only where the parser reports it so", () => {
-    const afterGroup = offered(RuleSide.When, [openParen, cond, left, closeParen]);
-    assert.ok(afterGroup.includes(add), "the parser accepts cond without the conditional's period");
-    const afterComparison = offered(RuleSide.When, [seven, add, cond, left, greaterThan, seven]);
-    assert.ok(afterComparison.includes(and), "the comparison closed cond, which the parser accepts");
+    // The conditional item of cond's bag requires period once left is placed,
+    // and with no left it has no branch to require anything.
+    assert.deepEqual(ids(offered(RuleSide.When, [openParen, cond, left, closeParen])), [], "the bag fails");
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [seven, add, cond, left, greaterThan, seven])),
+      [],
+      "the comparison closed cond without its period"
+    );
+    assert.ok(offered(RuleSide.When, [openParen, cond, closeParen]).includes(add), "cond without left is complete");
+    assert.ok(
+      offered(RuleSide.When, [openParen, cond, left, period, seven, closeParen]).includes(add),
+      "cond with left and period is complete"
+    );
 
     assert.deepEqual(ids(offered(RuleSide.When, [openParen, condSeq, left, closeParen])), [], "the sequence fails");
     assert.deepEqual(
       ids(offered(RuleSide.When, [seven, add, condSeq, left, greaterThan, seven])),
       [],
       "the comparison closed condSeq without its period"
+    );
+  });
+
+  test("a closed call whose conditional matched its else word before the condition's word keeps the else branch", () => {
+    // The parser matches forward against the conditional while left is unplaced,
+    // so the conditional takes its else branch and keeps it once left is placed
+    // ("The Combinators"): the comparison closes a complete call.
+    const keptElse = offered(RuleSide.When, [openParen, condElse, forward, left, greaterThan, seven]);
+    assert.ok(keptElse.includes(closeParen), "the group can close");
+    assert.ok(keptElse.includes(add), "the comparison's right operand takes arithmetic");
+    // With left placed and neither branch's word, the then branch requires soft.
+    assert.deepEqual(
+      ids(offered(RuleSide.When, [openParen, condElse, left, greaterThan, seven])),
+      [],
+      "the comparison closed condElse without soft"
     );
   });
 

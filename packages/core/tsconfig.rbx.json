@@ -18,5 +18,15 @@
     "preserveSymlinks": true
   },
   "include": ["src"],
-  "exclude": ["src/tooling/**", "**/*.node.ts", "**/*.spec.ts", "**/__fixtures__/**", "src/docs/**", "dist/**", "out/**"]
+  "exclude": [
+    "src/tooling/**",
+    "**/*.node.ts",
+    "**/*.spec.ts",
+    "src/brain/compiler/test-only-call-spec-grammar.ts",
+    "src/brain/compiler/test-only-call-spec-usage-corpus.ts",
+    "**/__fixtures__/**",
+    "src/docs/**",
+    "dist/**",
+    "out/**"
+  ]
 }

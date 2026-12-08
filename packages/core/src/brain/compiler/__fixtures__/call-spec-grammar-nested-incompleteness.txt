@@ -1,0 +1,73 @@
+# Completeness mismatches of the nested call-spec sides, one line per side
+# group as `features: <features of its specs> | <specs> | <count by kind> |
+# <hash of the sorted entries>`; an entry reads `<specs> | <kind> | <side>`.
+# The spec `call-spec-grammar-nested.spec.ts` compares this file exactly; run
+# it with WENDOO_REGENERATE_GOLDENS=1 to rewrite it and the full listing beside it.
+
+features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(af()) ; I: repeated(repeated(astr(), { min: 2 }), { min: 2 }) | refuses 4 | 483b3a6d9fbc4fbb
+features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(af(), m("A")) ; I: repeated(repeated(p("iP"), { min: 1, max: 2 }), { min: 2 }) | reports-incomplete 1 | ef0606c037588640
+features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(pr("P"), pr("Q")) ; I: repeated(repeated(m("A"), { min: 1, max: 2 }), { min: 2 }) | refuses 1 | 88f4cc3c08447df7
+features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(pr("P"), pv("Q")) ; I: repeated(repeated(mf("A"), { max: 2 }), { min: 2 }) | refuses 4 | 790e3095b3ab7442
+features: I:repeat-in-repeat, I:min-over-varying-item | O: choice(astr(), anon()) ; I: repeated(repeated(m("A"), { max: 2 }), { min: 2 }) ; J: conditional("none", astr(), pf("P")) | refuses 2 | 3052340a907830c5
+features: I:repeat-in-repeat, I:min-over-varying-item | O: conditional("none", pr("P"), astr()) ; I: repeated(repeated(pf("P")), { min: 2 }) | reports-incomplete 1 | 63e763ed5c193a60
+features: I:repeat-in-repeat, I:min-over-varying-item | O: repeated(p("P"), { max: 2 }) ; I: repeated(repeated(mf("iA"), { min: 1, max: 2 }), { min: 2 }) | refuses 1 | aeec05130b82c00c
+features: I:repeat-in-repeat, I:min-over-varying-item | O: seq(m("A"), anon()) ; I: repeated(repeated(astr(), { max: 2 }), { min: 2 }) | refuses 2 | a6152465b39e7cf1
+features: I:repeat-in-repeat, I:min-over-varying-item | O: seq(p("P"), pv("Q")) ; I: repeated(repeated(m("iA")), { min: 2 }) | refuses 2 | ade282796da63469
+features: I:repeat-in-repeat, I:min-over-varying-item, J:shared-tile | O: conditional("none", mf("A"), pv("P")) ; I: repeated(repeated(anon(), { min: 1, max: 2 }), { min: 2 }) ; J: seq(pf("jP"), pv("jP")) | refuses 2 | 167d3ffd2b469fe6
+features: I:repeat-in-repeat, J:shared-tile | O: seq(pr("P"), pr("Q")) ; I: repeated(repeated(mf("A")), { max: 2 }) ; J: choice(pf("P"), pv("P")) | refuses 3 | 62405f2851414714
+features: I:shared-tile | O: choice(pf("P"), pv("Q")) ; I: seq(pf("P"), pr("P")) | refuses 3, reports-incomplete 2 | 2061db955050e385
+features: I:shared-tile | O: conditional("none", pr("P"), pr("Q")) ; I: bag(af(), anon()) | refuses 5 | e4716d6d769e826a
+features: I:shared-tile | O: optional(bag(astr())) ; I: seq(af(), astr()) ; J: conditional("none", optional(anon())) | refuses 28 | 7498bc38a0de00c6
+features: I:shared-tile | O: optional(repeated(astr())) ; I: choice(pf("P"), pv("P")) | refuses 11 | c0507aed28b209cf
+features: I:shared-tile | O: repeated(pr("P"), { min: 2 }) ; I: seq(pf("P"), pv("P")) | refuses 4 | d1b8c84d881c76e9
+features: I:shared-tile, J:repeat-in-repeat | O: conditional("none", pr("P"), astr()) ; I: bag(p("P"), pv("P")) ; J: repeated(repeated(p("P"), { min: 1, max: 2 }), { max: 2 }) | refuses 5 | d26b303cfc3bde2c
+features: J:repeat-in-repeat, J:min-over-varying-item | O: repeated(optional(af()), { min: 1, max: 2 }) ; I: conditional("none", pr("P")) ; J: repeated(repeated(anon(), { min: 1, max: 2 }), { min: 2 }) | refuses 9 | efd4037446fc0e02
+features: O:repeat-in-repeat, I:repeat-in-repeat, I:min-over-varying-item | O: repeated(repeated(af(), { max: 2 })) ; I: repeated(repeated(anon()), { min: 2 }) | refuses 43 | efb6d526c13e4d5d
+features: O:repeat-in-repeat, I:shared-tile, J:repeat-in-repeat, J:min-over-varying-item | O: repeated(repeated(anon(), { min: 1, max: 2 })) ; I: choice(pv("iP"), pf("iP")) ; J: repeated(repeated(mf("jA"), { max: 2 }), { min: 2 }) | refuses 2 | ab029f7b6fea5344
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: optional(bag(pv("P"))) ; J: choice(astr(), pr("P")) | refuses 10 | b5fa246b58f6a972
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(anon(), { max: 2 }), { min: 2 }) ; I: bag(repeated(af(), { min: 2 })) | refuses 83 | d0d465bbae94343d
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(anon(), { max: 2 }), { min: 2 }) ; I: choice(pr("iP"), astr()) | refuses 71 | 3c5b2f254170572b
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(astr(), { max: 2 }), { min: 2 }) ; I: optional(optional(pr("iP"))) ; J: bag(af(), m("jA")) | refuses 142 | 4e863b0e789387a6
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(astr(), { max: 2 }), { min: 2 }) ; I: seq(pv("iP"), mf("iA")) | refuses 91 | 2af45f403ec5dde5
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(m("A"), { min: 1, max: 2 }), { min: 2 }) ; I: conditional("none", astr(), pr("iP")) | refuses 10 | 5202e90789bf8b5a
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(m("A"), { min: 1, max: 2 }), { min: 2 }) ; I: optional(conditional("none", anon())) ; J: choice(p("jP"), mf("jA")) | refuses 12 | 85bcaf36d7798f13
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(m("A"), { min: 2 }), { min: 2 }) ; I: bag(conditional("none", pf("iP"))) | refuses 24 | c11bf08a260fadfa
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(m("A"), { min: 2 }), { min: 2 }) ; I: repeated(optional(af()), { min: 1, max: 2 }) | refuses 21 | 2ac23c6317584b92
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(mf("A")), { min: 2 }) ; I: bag(optional(astr())) | refuses 34 | e75de80afcce4b52
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(mf("A"), { max: 2 }), { min: 2 }) ; I: repeated(conditional("none", af()), { min: 1, max: 2 }) | refuses 7 | eacfef9e873889b9
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("P")), { min: 2 }) ; I: bag(conditional("none", pf("iP"))) | refuses 1, reports-incomplete 15 | b52314d36929945e
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("P")), { min: 2 }) ; I: conditional("none", repeated(p("iP"), { min: 1, max: 2 })) | reports-incomplete 13 | b806f46f39fc434a
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("P")), { min: 2 }) ; I: repeated(bag(pf("iP")), { min: 2 }) | reports-incomplete 9 | f648dff317bc976f
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("P"), { min: 1, max: 2 }), { min: 2 }) ; I: conditional("none", bag(p("iP"))) | refuses 1, reports-incomplete 13 | 536487caa99dffa6
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("P"), { min: 1, max: 2 }), { min: 2 }) ; I: repeated(conditional("none", m("iA")), { max: 2 }) | reports-incomplete 12 | 78b3ea5416422152
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(pr("P"), { min: 1, max: 2 }), { min: 2 }) ; I: optional(repeated(pf("iP"))) | reports-incomplete 12 | 42ed9978d34a9a0f
+features: O:repeat-in-repeat, O:min-over-varying-item, I:repeat-in-repeat | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: repeated(repeated(pr("P"), { max: 2 }), { max: 2 }) | refuses 11 | 731af8c311455240
+features: O:repeat-in-repeat, O:min-over-varying-item, I:repeat-in-repeat | O: repeated(repeated(anon()), { min: 2 }) ; I: repeated(repeated(af(), { max: 2 }), { max: 2 }) | refuses 127 | 029d684c50927dfb
+features: O:repeat-in-repeat, O:min-over-varying-item, I:shared-tile | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: choice(mf("iA"), m("iA")) | refuses 13 | 378fec79c1121cc4
+features: O:repeat-in-repeat, O:min-over-varying-item, I:shared-tile, J:repeat-in-repeat | O: repeated(repeated(p("P")), { min: 2 }) ; I: seq(anon(), astr()) ; J: repeated(repeated(pr("P"), { min: 1, max: 2 }), { min: 1, max: 2 }) | refuses 2, reports-incomplete 16 | 271835989bc11246
+features: O:repeat-in-repeat, O:min-over-varying-item, J:shared-tile | O: repeated(repeated(anon(), { min: 1, max: 2 }), { min: 2 }) ; I: conditional("none", mf("iA"), pf("iP")) ; J: choice(pv("jP"), pf("jP")) | refuses 102 | c89fa81c88604a1c
+features: O:shared-tile | O: bag(af(), astr()) ; I: repeated(conditional("none", m("iA")), { max: 2 }) | refuses 71 | 75cee62361dd57da
+features: O:shared-tile | O: bag(mf("A"), m("A")) ; I: choice(mf("iA"), anon()) | refuses 44 | bedaba67a994b424
+features: O:shared-tile | O: bag(mf("A"), m("A")) ; I: seq(astr(), p("iP")) | refuses 55 | 63484fd401a515ae
+features: O:shared-tile | O: bag(pf("P"), p("P")) ; I: seq(astr(), pv("iP")) | refuses 45, reports-incomplete 21 | 2673ad8d0dec39d8
+features: O:shared-tile | O: bag(pf("P"), pv("P")) ; I: choice(p("P"), p("Q")) | refuses 54 | e14903792c55256d
+features: O:shared-tile | O: bag(pv("P"), p("P")) ; I: bag(repeated(pr("iP"), { max: 2 })) | refuses 3 | 639a98d85de8ec3f
+features: O:shared-tile | O: bag(pv("P"), p("P")) ; I: seq(pv("P"), p("Q")) | refuses 2 | 4aafd1f599190205
+features: O:shared-tile | O: choice(pf("P"), pv("P")) ; I: seq(pv("P"), mf("A")) | refuses 26 | a7c102482eda556a
+features: O:shared-tile | O: seq(pf("P"), p("P")) ; I: choice(astr(), pf("iP")) | refuses 38, reports-incomplete 17 | 2e23a14acc601d10
+features: O:shared-tile | O: seq(pf("P"), p("P")) ; I: repeated(bag(pr("P")), { min: 2 }) | refuses 25, reports-incomplete 7 | e6071857b6262cca
+features: O:shared-tile | O: seq(pf("P"), pr("P")) ; I: choice(pv("P"), pf("Q")) | refuses 30, reports-incomplete 17 | f0fe5487d4634b7e
+features: O:shared-tile | O: seq(pf("P"), pr("P")) ; I: conditional("none", af()) | refuses 23, reports-incomplete 8 | 837556ea40c3e737
+features: O:shared-tile | O: seq(pf("P"), pr("P")) ; I: seq(pf("iP"), pf("iQ")) ; J: repeated(optional(p("jP"))) | refuses 14, reports-incomplete 8 | abb03e1fc7920bab
+features: O:shared-tile, I:repeat-in-repeat | O: bag(pf("P"), pv("P")) ; I: repeated(repeated(mf("iA"), { min: 2 }), { min: 1, max: 2 }) | refuses 50 | 4f9a0c1afaee3626
+features: O:shared-tile, I:repeat-in-repeat | O: choice(p("P"), pv("P")) ; I: repeated(repeated(af(), { max: 2 }), { max: 2 }) | refuses 17 | a6b0e43d46cf5887
+features: O:shared-tile, I:repeat-in-repeat | O: choice(p("P"), pv("P")) ; I: repeated(repeated(anon()), { min: 1, max: 2 }) | refuses 19 | d731d9bd10aff554
+features: O:shared-tile, I:repeat-in-repeat | O: seq(pf("P"), pv("P")) ; I: repeated(repeated(astr(), { min: 1, max: 2 }), { min: 1, max: 2 }) | refuses 44 | d89fcfa687accbb4
+features: O:shared-tile, I:repeat-in-repeat | O: seq(pf("P"), pv("P")) ; I: repeated(repeated(m("iA"), { min: 2 }), { max: 2 }) | refuses 41 | 2df880bf62bd5030
+features: O:shared-tile, I:repeat-in-repeat, I:min-over-varying-item | O: bag(af(), astr()) ; I: repeated(repeated(m("A"), { min: 1, max: 2 }), { min: 2 }) | refuses 85 | 2fec74b848dd4c3f
+features: O:shared-tile, I:repeat-in-repeat, I:min-over-varying-item | O: bag(p("P"), pv("P")) ; I: repeated(repeated(pf("P"), { min: 1, max: 2 }), { min: 2 }) | refuses 11 | 5e695c023ea249f1
+features: O:shared-tile, I:repeat-in-repeat, I:min-over-varying-item | O: conditional("none", af(), astr()) ; I: repeated(repeated(astr(), { min: 1, max: 2 }), { min: 2 }) | refuses 9 | a527d11704f6f01f
+features: O:shared-tile, I:repeat-in-repeat, I:min-over-varying-item | O: conditional("none", af(), astr()) ; I: repeated(repeated(p("P")), { min: 2 }) ; J: choice(mf("A"), pr("P")) | reports-incomplete 1 | 4b926ac93563bb80
+features: O:shared-tile, I:shared-tile | O: choice(p("P"), pr("P")) ; I: bag(pf("iP"), pr("iP")) | refuses 3, reports-incomplete 1 | 4d7262d17c4516c4
+features: O:shared-tile, I:shared-tile | O: choice(p("P"), pv("P")) ; I: seq(p("P"), pr("P")) | refuses 21 | 26ad511706d82826
+features: O:shared-tile, I:shared-tile | O: seq(pf("P"), p("P")) ; I: choice(pf("P"), p("P")) ; J: conditional("none", p("P"), af()) | refuses 33, reports-incomplete 10 | 6d804c5611567d44

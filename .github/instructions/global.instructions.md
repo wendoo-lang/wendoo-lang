@@ -74,7 +74,9 @@ agents that have to learn the expected behavior and its mechanics from them.
 The rules of "Comments in Source Files" apply to them with the differences
 below. The same holds for explanatory strings a spec file keeps for its reader,
 such as the reason attached to an allowlist entry. The ten-line cap on a JSDoc
-block does not apply in spec files.
+block does not apply in spec files. Test-support modules that only tests
+import (`test-only-*.ts`, and source files under a `__fixtures__/` directory)
+follow the same rules as spec files.
 
 A spec file may carry what a source file may not:
 

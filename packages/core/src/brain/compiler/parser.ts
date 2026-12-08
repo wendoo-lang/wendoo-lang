@@ -15,6 +15,7 @@ import {
   type BrainActionCallArgSpec,
   type BrainActionCallSpec,
   CoreOpId,
+  CoreTypeNames,
   type IConversionRegistry,
   type ITypeRegistry,
   isDeclaredArgSlot,
@@ -157,8 +158,22 @@ type ParseOpts = {
    * side's own expression are `expression`.
    */
   valueMode: ValueMode;
+  /**
+   * When true, the expression being parsed lies inside an argument value: a
+   * bare value or a parameter's value, the operands and parenthesized groups
+   * inside it, and the calls nested there with their own argument values. An
+   * assignment operator here reports `AssignmentInArgumentValue`.
+   */
+  inArgumentValue?: boolean;
   /** When true, anonymous params check expression type for compatibility. Set by parseChoiceSpec. */
   choiceTypeFilter?: boolean;
+  /**
+   * The layout of the outermost choice whose options are being parsed with the
+   * types of bare values not consulted (see `takeChoiceOption`): an anonymous
+   * argument there refuses a bare value of another type when an
+   * anonymous argument of that choice accepts the value's type.
+   */
+  untypedChoice?: SpecLayout;
   /**
    * When true, the spec being parsed lies in a bag item and outside every
    * repetition: a repeat here does not check its `min` (see `boundsHold`).
@@ -210,10 +225,19 @@ type SpecMatchJournalEntry =
 
 /**
  * The shape of one spec node, computed once per call: its node count, its
- * children's preorder offsets from it, whether a `repeat` lies inside it, and
- * whether a `repeat` with a `min` above 0 does.
+ * children's preorder offsets from it, whether a `repeat` lies inside it,
+ * whether a `repeat` with a `min` above 0 does, the types the anonymous
+ * arguments inside it take (see `anonTypeName`), and whether one of them
+ * accepts every type.
  */
-type SpecLayout = { size: number; offsets: number[]; hasRepeat: boolean; hasMin: boolean };
+type SpecLayout = {
+  size: number;
+  offsets: number[];
+  hasRepeat: boolean;
+  hasMin: boolean;
+  anonTypes: string[];
+  anyAnonType: boolean;
+};
 
 /**
  * The record a call's spec matching keeps, shared by every context of the
@@ -331,14 +355,21 @@ class SpecMatchState {
     let size = 1;
     let hasRepeat = spec.type === "repeat";
     let hasMin = spec.type === "repeat" && (spec.min ?? 0) > 0;
+    const anonType = spec.type === "arg" && spec.anonymous ? anonTypeName(spec) : undefined;
+    const anonTypes: string[] = anonType === undefined ? [] : [anonType];
+    let anyAnonType = spec.type === "arg" && spec.anonymous === true && anonType === undefined;
     for (const child of specChildren(spec)) {
       const inner = this.layout(child);
       offsets.push(size);
       size += inner.size;
       hasRepeat = hasRepeat || inner.hasRepeat;
       hasMin = hasMin || inner.hasMin;
+      for (const typeName of inner.anonTypes) {
+        if (!anonTypes.includes(typeName)) anonTypes.push(typeName);
+      }
+      anyAnonType = anyAnonType || inner.anyAnonType;
     }
-    const layout: SpecLayout = { size, offsets, hasRepeat, hasMin };
+    const layout: SpecLayout = { size, offsets, hasRepeat, hasMin, anonTypes, anyAnonType };
     this.layouts.set(spec, layout);
     return layout;
   }
@@ -625,7 +656,7 @@ class BrainParser {
 
     switch (spec.type) {
       case "arg":
-        matched = this.parseArgSpec(spec, opts, ctx);
+        matched = spec.required === false ? this.parseOptionalArg(spec, opts, ctx) : this.parseArgSpec(spec, opts, ctx);
         if (matched && this.i > startPos) ctx.state.set(id, 1);
         break;
       case "seq":
@@ -890,42 +921,50 @@ class BrainParser {
   }
 
   /**
-   * Parse a single argument: a bare value (spec.anonymous), a modifier tile
-   * (exact tileId match, no value), or a parameter tile (exact tileId match).
-   * A bare value is the expression at the next tile when that tile starts one
-   * (see `startsBareValue`); any other tile is left unconsumed and the bare
-   * value is absent, which matches an optional argument and fails a required
-   * one. A parameter's value is the expression after it when the next tile
-   * begins an operand; otherwise the word is lone, with no value and the next
-   * tile unconsumed, and reports `ExpectedExpressionInSubExpr` at the word unless
-   * its parameter declares `optionalValue`. Both values are parsed in the call's
-   * `argValueMode` under the call's `opts.stop`, so a sensor call nested in the
-   * value takes its own arguments by its own spec (see `parseActionCall`). Every
-   * recorded argument carries `at`, the index of its first tile. Returns false
-   * if the argument does not match.
+   * Parse an argument declared `required: false` as that argument inside an
+   * `optional`: when it does not match, the parser position and diagnostics are
+   * restored and it matches with no tile. Always returns true.
+   */
+  private parseOptionalArg(
+    spec: BrainActionCallSpec & { type: "arg" },
+    opts: ParseOpts,
+    ctx: ActionCallContext
+  ): boolean {
+    const savePos = this.i;
+    const saveDiagCount = this.diags.size();
+    if (!this.parseArgSpec(spec, opts, ctx)) this.rollback(savePos, saveDiagCount);
+    return true;
+  }
+
+  /**
+   * Parse a single argument as a required one: a bare value (spec.anonymous)
+   * at a tile that starts one (see `startsBareValue`), or the modifier or
+   * parameter tile of `spec.tileId`. A parameter's value is the expression
+   * after it when the next tile begins an operand; otherwise the word is lone
+   * and reports `ExpectedExpressionInSubExpr` unless its parameter declares
+   * `optionalValue`. Values are parsed as argument values (`inArgumentValue`)
+   * in the call's `argValueMode` under `opts.stop`, so a sensor call nested in
+   * a value takes its own arguments by its own spec. Every recorded argument
+   * carries `at`, the index of its first tile. Returns false if the argument
+   * does not match.
    */
   private parseArgSpec(spec: BrainActionCallSpec & { type: "arg" }, opts: ParseOpts, ctx: ActionCallContext): boolean {
     const nextTok = this.peek();
-    if (!nextTok || opts.stop(nextTok)) {
-      // No token available
-      // If explicitly marked as not required (false), that's ok
-      // If not specified or true, it's a failure
-      return spec.required === false;
-    }
+    if (!nextTok || opts.stop(nextTok)) return false;
 
-    // Check if this is an anonymous parameter
     if (spec.anonymous) {
-      if (!this.startsBareValue(nextTok)) {
-        // No bare value starts here, this arg is not matched
-        return spec.required === false;
-      }
+      if (!this.startsBareValue(nextTok)) return false;
       const anonPos = this.i;
       const anonExpr = this.parseExpression({
         stop: opts.stop,
         minOperatorPrecedence: 0,
         valueMode: ctx.argValueMode,
+        inArgumentValue: true,
       });
-      if (opts.choiceTypeFilter && !this.isAnonTypeCompatible(spec, anonExpr)) {
+      const refusesOtherType =
+        opts.choiceTypeFilter === true ||
+        (opts.untypedChoice !== undefined && choiceTakesType(opts.untypedChoice, anonExpr));
+      if (refusesOtherType && !this.isAnonTypeCompatible(spec, anonExpr)) {
         return false;
       }
       const slotId = ctx.argSpecToSlotId.get(spec)!;
@@ -962,6 +1001,7 @@ class BrainParser {
               stop: opts.stop,
               minOperatorPrecedence: 0,
               valueMode: ctx.argValueMode,
+              inArgumentValue: true,
             })
           : undefined;
         if (value === undefined && spec.optionalValue !== true) {
@@ -1028,10 +1068,12 @@ class BrainParser {
    * Parse exactly one of the options, recording the index of the option taken.
    * Options are tried in order with the choice type filter, so a value whose
    * type names one option lands in that option's slot; an outermost choice
-   * then retries them with the filter off, and type inference settles the
-   * option. An option whose repeats satisfy their `min` is taken before one
-   * that leaves a `min` pending. When no option consumes a tile, the choice
-   * matches empty through the first option that matches empty.
+   * then retries them with the filter off, where a value whose type an
+   * anonymous argument of the choice accepts fills only an argument of
+   * its type, and type inference settles the rest. An option whose repeats
+   * satisfy their `min` is taken before one that leaves a `min` pending. When
+   * no option consumes a tile, the choice matches empty through the first
+   * option that matches empty.
    */
   private parseChoiceSpec(
     spec: BrainActionCallSpec & { type: "choice" },
@@ -1041,7 +1083,8 @@ class BrainParser {
   ): boolean {
     if (this.takeChoiceOption(spec, id, opts, ctx, "bounded")) return true;
     if (ctx.state.layout(spec).hasMin && this.takeChoiceOption(spec, id, opts, ctx, "match")) return true;
-    return this.tryChoiceOptions(spec, id, opts, ctx, "matchOrEmpty");
+    const emptyOpts = opts.choiceTypeFilter ? opts : this.untypedChoiceOpts(spec, opts, ctx);
+    return this.tryChoiceOptions(spec, id, emptyOpts, ctx, "matchOrEmpty");
   }
 
   /**
@@ -1059,7 +1102,21 @@ class BrainParser {
     if (this.tryChoiceOptions(spec, id, filtered, ctx, kind)) return true;
     // A nested choice keeps its enclosing choice's filter: the retry belongs
     // to the outermost choice only.
-    return !opts.choiceTypeFilter && this.tryChoiceOptions(spec, id, opts, ctx, kind);
+    if (opts.choiceTypeFilter) return false;
+    return this.tryChoiceOptions(spec, id, this.untypedChoiceOpts(spec, opts, ctx), ctx, kind);
+  }
+
+  /**
+   * `opts` for parsing the options of `spec` with types not consulted, under
+   * the anonymous argument types of the outermost such choice: an enclosing
+   * one when the options of a choice that holds `spec` are already parsed so.
+   */
+  private untypedChoiceOpts(
+    spec: BrainActionCallSpec & { type: "choice" },
+    opts: ParseOpts,
+    ctx: ActionCallContext
+  ): ParseOpts {
+    return opts.untypedChoice ? opts : { ...opts, untypedChoice: ctx.state.layout(spec) };
   }
 
   /** Take the first option, in order, that parses as `kind` directs, recording its index. */
@@ -1143,7 +1200,8 @@ class BrainParser {
    * one, and the steps repeat until none consumes a tile. A first match that
    * leaves a repeat's `min` pending is taken only when no item makes one that
    * does not. The bag fails when an item without a first match cannot match
-   * empty. The rules are in `docs/devs/call-spec-matching.md`.
+   * empty once the steps end (see `specMatchesEmpty`). The rules are in
+   * `docs/devs/call-spec-matching.md`.
    */
   private parseBagSpec(
     spec: BrainActionCallSpec & { type: "bag" },
@@ -1163,7 +1221,7 @@ class BrainParser {
 
     let k = 0;
     for (const item of spec.items) {
-      if (!state.isFirstMatched(state.childId(spec, id, k)) && !specMatchesEmpty(item)) return false;
+      if (!state.isFirstMatched(state.childId(spec, id, k)) && !specMatchesEmpty(item, state)) return false;
       k++;
     }
     return true;
@@ -1233,19 +1291,14 @@ class BrainParser {
   }
 
   /**
-   * Extend `left`, an operand already parsed from the tiles starting at
-   * `startPos`, with the accessors and infix operators that follow it, and
-   * return the resulting expression.
-   *
-   * An accessor wraps the expression so far. An infix operator whose
-   * precedence is at least `opts.minOperatorPrecedence` is consumed and its
-   * right operand parsed with a higher minimum precedence (the same precedence
-   * for assignment, which is right-associative). In the `arithmetic` value mode
-   * only an arithmetic operator extends the expression. The tail ends, leaving
-   * the tile unconsumed, at `opts.stop`, at a prefix operator, which begins a
-   * further operand, or at the first tile that is neither an accessor nor an
-   * infix operator that extends it. An invalid assignment target reports a
-   * diagnostic and returns an error node.
+   * Extend `left`, an operand parsed from the tiles starting at `startPos`, with
+   * the accessors and infix operators that follow it, and return the result. An
+   * operator binds when its precedence is at least `opts.minOperatorPrecedence`
+   * (assignment is right-associative); in the `arithmetic` value mode only an
+   * arithmetic operator does. Inside an argument value an assignment reports
+   * `AssignmentInArgumentValue` on its operator tile and parses on; an invalid
+   * assignment target returns an error node. Value modes and what ends an
+   * argument value are in `docs/devs/call-spec-matching.md` (N9, W2).
    */
   private parseInfixTail(left: Expr, startPos: number, opts: ParseOpts): Expr {
     while (true) {
@@ -1291,6 +1344,7 @@ class BrainParser {
         break; // Precedence too low, let parent handle it
       }
 
+      const opPos = this.i;
       this.consume(); // Consume operator
 
       // Parse right-hand side with adjusted precedence
@@ -1298,9 +1352,17 @@ class BrainParser {
         stop: opts.stop,
         minOperatorPrecedence: op.id === CoreOpId.Assign ? opPrecedence : opPrecedence + 1,
         valueMode: opts.valueMode,
+        inArgumentValue: opts.inArgumentValue,
       });
 
       if (op.id === CoreOpId.Assign) {
+        if (opts.inArgumentValue === true) {
+          this.diags.push({
+            code: ParseDiagCode.AssignmentInArgumentValue,
+            message: `An assignment cannot be the value of an argument`,
+            span: { from: opPos, to: opPos + 1 },
+          });
+        }
         if (left.kind !== "variable" && left.kind !== "fieldAccess") {
           this.diags.push({
             code: ParseDiagCode.InvalidAssignmentTarget,
@@ -1472,6 +1534,7 @@ class BrainParser {
         stop: opts.stop,
         minOperatorPrecedence: op.parse.precedence,
         valueMode: opts.valueMode,
+        inArgumentValue: opts.inArgumentValue,
       });
       return {
         nodeId: this.nextNodeId(),
@@ -1523,6 +1586,7 @@ class BrainParser {
         },
         minOperatorPrecedence: 0, // Reset precedence inside parens
         valueMode: "expression",
+        inArgumentValue: opts.inArgumentValue,
       });
 
       // Expect and consume the closing parenthesis
@@ -1569,29 +1633,9 @@ class BrainParser {
    * cannot be determined (graceful fallback).
    */
   private isAnonTypeCompatible(spec: BrainActionCallArgSpec, expr: Expr): boolean {
-    const parsed = parseTileId(spec.tileId);
-    if (!parsed) return true;
-    const kAnonPrefix = "anon.";
-    if (!SU.startsWith(parsed.id, kAnonPrefix)) return true;
-    const expectedName = SU.substring(parsed.id, SU.length(kAnonPrefix));
-
-    let actualTypeId: string | undefined;
-    if (expr.kind === "variable") {
-      actualTypeId = expr.tileDef.varType;
-    } else if (expr.kind === "literal") {
-      actualTypeId = expr.tileDef.valueType;
-    } else if (expr.kind === "sensor") {
-      actualTypeId = expr.tileDef.action?.outputType;
-    }
-    if (!actualTypeId) return true;
-
-    const ltIdx = SU.indexOf(actualTypeId, "<");
-    if (ltIdx < 0) return true;
-    const gtIdx = SU.indexOf(actualTypeId, ">", ltIdx + 1);
-    if (gtIdx < 0) return true;
-    const actualName = SU.substring(actualTypeId, ltIdx + 1, gtIdx);
-
-    return expectedName === actualName;
+    const expectedName = anonTypeName(spec);
+    const actualName = bareValueTypeName(expr);
+    return expectedName === undefined || actualName === undefined || expectedName === actualName;
   }
 
   /** Look at current token without consuming it */
@@ -1647,28 +1691,78 @@ function specChildren(spec: BrainActionCallSpec): readonly BrainActionCallSpec[]
 }
 
 /**
- * Whether a call spec node can match without any tile: an argument declared
- * `required: false`, an optional, a conditional, a repeat with a `min` of 0, a
- * choice with such an option, and a seq or bag of such items.
+ * The type an anonymous argument takes, as its tile id spells it (`number` for
+ * `anon.number`), or undefined when it accepts every type: its tile id names
+ * no type, or names the core `any` type (`anon.any`).
  */
-function specMatchesEmpty(spec: BrainActionCallSpec): boolean {
+function anonTypeName(spec: BrainActionCallArgSpec): string | undefined {
+  const parsed = parseTileId(spec.tileId);
+  if (!parsed) return undefined;
+  const kAnonPrefix = "anon.";
+  if (!SU.startsWith(parsed.id, kAnonPrefix)) return undefined;
+  const name = SU.substring(parsed.id, SU.length(kAnonPrefix));
+  return name === CoreTypeNames.Any ? undefined : name;
+}
+
+/**
+ * The name of the type of the bare value `expr`, as an anonymous argument's
+ * tile id spells it, or undefined when it is not known before type inference:
+ * a variable's, a literal's, or a sensor's output type, the name between the
+ * angle brackets of its type id.
+ */
+function bareValueTypeName(expr: Expr): string | undefined {
+  let typeId: string | undefined;
+  if (expr.kind === "variable") {
+    typeId = expr.tileDef.varType;
+  } else if (expr.kind === "literal") {
+    typeId = expr.tileDef.valueType;
+  } else if (expr.kind === "sensor") {
+    typeId = expr.tileDef.action?.outputType;
+  }
+  if (!typeId) return undefined;
+  const ltIdx = SU.indexOf(typeId, "<");
+  if (ltIdx < 0) return undefined;
+  const gtIdx = SU.indexOf(typeId, ">", ltIdx + 1);
+  if (gtIdx < 0) return undefined;
+  return SU.substring(typeId, ltIdx + 1, gtIdx);
+}
+
+/**
+ * Whether an anonymous argument inside the choice of `layout` accepts the type
+ * of the bare value `expr`; false when that type is not known.
+ */
+function choiceTakesType(layout: SpecLayout, expr: Expr): boolean {
+  const name = bareValueTypeName(expr);
+  return name !== undefined && (layout.anyAnonType || layout.anonTypes.includes(name));
+}
+
+/**
+ * Whether a call spec node can match without any tile, with the names recorded
+ * in `state`: an argument declared `required: false`, an optional, a repeat
+ * with a `min` of 0, a choice with such an option, a seq or bag of such items,
+ * and a conditional whose branch its condition picks can (its `then` when the
+ * name is recorded, else its `else`; with no `else` it can).
+ */
+function specMatchesEmpty(spec: BrainActionCallSpec, state: SpecMatchState): boolean {
   switch (spec.type) {
     case "arg":
       return spec.required === false;
     case "optional":
-    case "conditional":
       return true;
+    case "conditional":
+      if (state.hasName(spec.condition)) return specMatchesEmpty(spec.then, state);
+      return spec.else === undefined || specMatchesEmpty(spec.else, state);
     case "repeat":
       return (spec.min ?? 0) === 0;
     case "seq":
     case "bag":
       for (const item of spec.items) {
-        if (!specMatchesEmpty(item)) return false;
+        if (!specMatchesEmpty(item, state)) return false;
       }
       return true;
     case "choice":
       for (const option of spec.options) {
-        if (specMatchesEmpty(option)) return true;
+        if (specMatchesEmpty(option, state)) return true;
       }
       return false;
     default: {

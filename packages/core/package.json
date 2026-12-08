@@ -171,6 +171,22 @@
         "default": "./dist/esm/brain/test-only-brain-services-factory.js"
       }
     },
+    "./brain/compiler/__test__": {
+      "node": {
+        "import": {
+          "types": "./dist/node/brain/compiler/test-only-call-spec-grammar.d.ts",
+          "default": "./dist/node/brain/compiler/test-only-call-spec-grammar.js"
+        },
+        "require": {
+          "types": "./dist/node/brain/compiler/test-only-call-spec-grammar.d.ts",
+          "default": "./dist/node/brain/compiler/test-only-call-spec-grammar.js"
+        }
+      },
+      "import": {
+        "types": "./dist/esm/brain/compiler/test-only-call-spec-grammar.d.ts",
+        "default": "./dist/esm/brain/compiler/test-only-call-spec-grammar.js"
+      }
+    },
     "./brain/model": {
       "node": {
         "import": {
@@ -549,6 +565,8 @@
         "!src/tooling/**",
         "!src/**/*.node.ts",
         "!src/**/*.spec.ts",
+        "!src/brain/compiler/test-only-call-spec-grammar.ts",
+        "!src/brain/compiler/test-only-call-spec-usage-corpus.ts",
         "!src/**/__fixtures__/**/*.ts",
         "!src/docs/**/*.ts",
         "scripts/post-build-rbx.js",

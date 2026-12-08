@@ -446,6 +446,17 @@ describe("parameters whose value is optional", () => {
     ]);
   });
 
+  test("DO move speed + 1: speed is lone, and an operator after an actuator's lone word does not parse", () => {
+    // `+` does not begin an operand, so speed is lone; the actuator has no
+    // result for `+` to take, so `+` starts a second expression with no left
+    // operand, and 1 after it a third.
+    expectParse([moveOV, paramSpeed, opAdd, lit1], "move[0-2](1:speed) ; !(!) ; !(1)", [
+      [ParseDiagCode.UnexpectedExpressionAfterExpression, 2, 3],
+      [ParseDiagCode.UnexpectedOperatorInExpression, 2, 3],
+      [ParseDiagCode.UnexpectedExpressionAfterExpression, 3, 4],
+    ]);
+  });
+
   test("DO move speed jitter: jitter begins an operand, so it is speed's value", () => {
     expectParse([moveOV, paramSpeed, jitter], "move[0-3](1:speed=jitter[2-3])");
   });

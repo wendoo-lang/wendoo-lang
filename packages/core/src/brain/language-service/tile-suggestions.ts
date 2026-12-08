@@ -58,6 +58,7 @@ import {
   enclosingLevel,
   infixBinding,
   type OpenCall,
+  type SpineLevel,
   type SpineLevelKind,
   segmentCalls,
 } from "./append-spine";
@@ -461,26 +462,24 @@ function findNamedSpec(spec: BrainActionCallSpec, name: string): BrainActionCall
 }
 
 /**
- * Whether the call spec still requires an argument that has no fill,
+ * Whether the call spec requires an argument that has no fill,
  * mirroring the parser's required-argument semantics: `optional` items are
  * never required, an `arg` with `required: false` may stay unfilled, a
  * `repeat` requires a fill only when its `min` is positive, a `choice`
  * requires a fill in one of its options (and its filled option must itself
- * be satisfied), and a `conditional` applies only to its active branch.
+ * be satisfied), and a `conditional` applies only to its active branch: the
+ * `else` branch when it holds a fill, else `then` when its condition has a
+ * fill, else `else`.
  *
  * @param rootSpec The root call spec, used for conditional condition lookup.
- * @param bagConditionalsOptional When true, a `conditional` standing directly
- *   as an item of a `bag` is never required, as the parser reads it.
  */
 function hasUnfilledRequiredArg(
   spec: BrainActionCallSpec,
   argSlots: ReadonlyList<BrainActionArgSlot>,
   filledSlotIds: ReadonlyList<number>,
-  rootSpec: BrainActionCallSpec,
-  bagConditionalsOptional = false
+  rootSpec: BrainActionCallSpec
 ): boolean {
-  const unfilled = (inner: BrainActionCallSpec) =>
-    hasUnfilledRequiredArg(inner, argSlots, filledSlotIds, rootSpec, bagConditionalsOptional);
+  const unfilled = (inner: BrainActionCallSpec) => hasUnfilledRequiredArg(inner, argSlots, filledSlotIds, rootSpec);
   switch (spec.type) {
     case "arg": {
       if (spec.required === false) return false;
@@ -490,7 +489,6 @@ function hasUnfilledRequiredArg(
     case "seq":
     case "bag":
       for (const item of spec.items) {
-        if (spec.type === "bag" && bagConditionalsOptional && item.type === "conditional") continue;
         if (unfilled(item)) return true;
       }
       return false;
@@ -505,6 +503,7 @@ function hasUnfilledRequiredArg(
       return true;
     }
     case "conditional": {
+      if (spec.else !== undefined && specHasAnyFill(spec.else, argSlots, filledSlotIds)) return unfilled(spec.else);
       const condSpec = findNamedSpec(rootSpec, spec.condition);
       const conditionMet = condSpec !== undefined && specHasAnyFill(condSpec, argSlots, filledSlotIds);
       if (conditionMet) return unfilled(spec.then);
@@ -707,7 +706,7 @@ function holdsStrandedIncompleteCall(expr: Expr, sideEnd: number | undefined): b
       if (expr.span.to === sideEnd) return false;
       const callDef = expr.tileDef.action.callDef;
       const filled = collectFilledSlotIds(expr);
-      return hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filled, callDef.callSpec, true);
+      return hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, filled, callDef.callSpec);
     }
     default:
       return false;
@@ -1379,6 +1378,13 @@ const kStandingLevelKinds = List.from<SpineLevelKind>([
 /** The level kinds that bound the value an operand belongs to: an argument value, or the side's expression. */
 const kValueRegionKinds = List.from<SpineLevelKind>(["argumentValue", "expressionRoot", "statementRoot"]);
 
+const kArgumentValueKinds = List.from<SpineLevelKind>(["argumentValue"]);
+
+/** Whether `level` of `spine` lies inside an argument value: it is an argument value level or one encloses it. */
+function insideArgumentValue(spine: AppendSpine, level: SpineLevel): boolean {
+  return enclosingLevel(spine, spine.levels.indexOf(level), kArgumentValueKinds) !== undefined;
+}
+
 /**
  * Whether the open call `call` can be closed: it has every required argument,
  * no parameter word must get a value first (`awaitedWord` is the word lone at
@@ -1613,7 +1619,8 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   }
 
   // Each infix operator an enclosing expression takes, typed by the expression
-  // it binds to, when every call it ends is complete.
+  // it binds to, when every call it ends is complete; the assignment operator
+  // only where that expression stands outside every argument value.
   suggestInfixOperators(
     context,
     catalogs,
@@ -1629,6 +1636,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
       for (let i = 0; i < binding.closes.size(); i++) {
         if (!isComplete(binding.closes.get(i).call)) return undefined;
       }
+      if (op.op.id === CoreOpId.Assign && insideArgumentValue(spine, binding.level)) return undefined;
       return binding.level.node;
     }
   );

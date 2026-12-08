@@ -22,17 +22,23 @@ import {
   type WendooModule,
 } from "@wendoo/core";
 import type { IBrainDef, IBrainTileDef } from "@wendoo/core/brain";
-import { CoreControlFlowId, mkControlFlowTileId } from "@wendoo/core/brain";
+import { CoreControlFlowId, mkControlFlowTileId, mkOperatorTileId, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__appendTile } from "@wendoo/core/brain/__test__";
-import { type BrainBuildDiagnostic, CompilationDiagCode } from "@wendoo/core/brain/compiler";
+import { type BrainBuildDiagnostic, CompilationDiagCode, ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
-import { BrainTileModifierDef, BrainTileParameterDef } from "@wendoo/core/brain/tiles";
+import {
+  BrainTileLiteralDef,
+  BrainTileModifierDef,
+  BrainTileParameterDef,
+  BrainTileVariableDef,
+} from "@wendoo/core/brain/tiles";
 import {
   type AsyncHandle,
   type BrainActionCallDef,
   type BrainActionCallSpec,
   bag,
+  CoreOpId,
   CoreParameterId,
   CoreTypeIds,
   type ErrorValue,
@@ -910,5 +916,36 @@ describe("a suppressed call leaves the brain running", () => {
     assert.deepEqual(f.log, [...think, ...think, ...think], "probe reads nothing, so its rule does not fire");
     assert.deepEqual(f.received(Keys.probe), []);
     assert.deepEqual(f.received(Keys.act), []);
+  });
+});
+
+describe("an assignment placed as an argument value", () => {
+  test("the rule builds with the diagnostic at warning severity, and the assignment runs as the bare value", () => {
+    const { environment, brainDef, rule, fixture } = newBrain();
+    const f = fixture;
+    const count = new BrainTileVariableDef(
+      mkVariableTileId("argorder.count"),
+      "count",
+      CoreTypeIds.Number,
+      "argorder.count"
+    );
+    brainDef.catalog().registerTileDef(count);
+    const assign = environment.brainServices.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!;
+    const seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, environment.brainServices);
+    append(rule.do(), f.act, count, assign, seven);
+    // The second rule reads the variable the first rule's bare value assigned.
+    append(appendRule(brainDef).do(), f.act, f.speed, count);
+
+    const build = environment.linkBrain(brainDef);
+    assert.ok(build.program, "a warning does not block the program");
+    assert.deepEqual(
+      build.diagnostics.toArray().map((d) => [d.code, d.severity]),
+      [[ParseDiagCode.AssignmentInArgumentValue, "warning"]]
+    );
+
+    assertRanClean(buildAndRun(environment, brainDef));
+    const [first, second] = f.received(Keys.act);
+    assert.deepEqual(bareSlot(first!, f.actCallDef), mkNumberValue(7));
+    assert.deepEqual(slot(second!, f.actCallDef, f.speed.tileId), mkNumberValue(7));
   });
 });

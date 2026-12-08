@@ -43,7 +43,9 @@ You are an independent comment reviewer. Do NOT edit any files; only read and re
    inputs, outputs, invariants, errors) or a genuine non-obvious intent or
    constraint, within that length.
 
-   SPEC file (`*.spec.ts`, `*.spec.tsx`, files under `__fixtures__/`). Rules
+   SPEC file (`*.spec.ts`, `*.spec.tsx`, and the test-support modules only
+   tests import: `test-only-*.ts` and source files under a `__fixtures__/`
+   directory). Rules
    (a), (b), (e) and (f) do not apply: a comment may give the reason an
    expectation is right, contrast it with a plausible wrong reading, and define
    the model under test at whatever length that needs. A comment FAILS if it:

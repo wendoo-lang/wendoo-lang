@@ -2,10 +2,17 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { List } from "@wendoo/core";
 import type { IBrainActionTileDef, IBrainTileDef, ParseDiag, ParseResult } from "@wendoo/core/brain";
+import { mkOperatorTileId, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { ParseDiagCode, parseBrainTiles } from "@wendoo/core/brain/compiler";
-import { BrainTileActuatorDef, BrainTileModifierDef, BrainTileParameterDef } from "@wendoo/core/brain/tiles";
-import { bag, CoreTypeIds, choice, mkCallDef, mod, optional, param, repeated } from "@wendoo/core/runtime";
+import {
+  BrainTileActuatorDef,
+  BrainTileLiteralDef,
+  BrainTileModifierDef,
+  BrainTileParameterDef,
+  BrainTileVariableDef,
+} from "@wendoo/core/brain/tiles";
+import { bag, CoreOpId, CoreTypeIds, choice, mkCallDef, mod, optional, param, repeated } from "@wendoo/core/runtime";
 import {
   applyBrokenTileBadges,
   BROKEN_TILE_BADGE_MESSAGE,
@@ -208,5 +215,39 @@ describe("a modifier its call's bag turns away", () => {
     const badges = badgesOf([actuator, quickly, quickly, quickly, quickly]);
     assert.deepEqual([...badges.keys()], [4]);
     assert.equal(badges.get(4)?.type, "error");
+  });
+});
+
+describe("an assignment inside an argument value", () => {
+  const services = __test__createBrainServices();
+  const count = new BrainTileVariableDef(
+    mkVariableTileId("badges-assign.count"),
+    "count",
+    CoreTypeIds.Number,
+    "badges-assign.count"
+  );
+  const seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, services);
+  const assign = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!;
+  const callDef = mkCallDef(bag(optional(param("anon.number", { anonymous: true }))));
+  const actuator = new BrainTileActuatorDef("badges-assign.act", {
+    key: "badges-assign.act",
+    kind: "actuator",
+    callDef,
+    isAsync: false,
+  });
+
+  /** The parse result of the side `tiles` and the badges computed from it. */
+  function badgesOf(tiles: IBrainTileDef[]) {
+    const parseResult = parseBrainTiles(List.from(tiles), services.app.localizer);
+    return { parseResult, badges: computeTileBadges(parseResult, [], buildNodeMap(parseResult)) };
+  }
+
+  test("the operator tile alone carries a badge, from the diagnostic of its own code", () => {
+    const { parseResult, badges } = badgesOf([actuator, count, assign, seven]);
+    assert.deepEqual(
+      parseResult.diags.toArray().map((d) => d.code),
+      [ParseDiagCode.AssignmentInArgumentValue]
+    );
+    assert.deepEqual([...badges.keys()], [2]);
   });
 });

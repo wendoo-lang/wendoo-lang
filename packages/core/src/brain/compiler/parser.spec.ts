@@ -18,6 +18,7 @@ import {
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { ActuatorExpr, Expr, ParseResult, SensorExpr, SlotExpr } from "@wendoo/core/brain/compiler";
 import {
+  diagnosticSeverity,
   ParseDiagCode,
   parseBrainTiles,
   parseRule,
@@ -3033,6 +3034,508 @@ describe("Bare values and argument values", () => {
         "literal",
         "the sensor's own value ends at the comparison"
       );
+    });
+  });
+});
+
+describe("A conditional needs what the branch its condition picks needs", () => {
+  const kModLeft = "cond-needs.left";
+  const kModEcho = "cond-needs.echo";
+  const kModPlain = "cond-needs.plain";
+  const kModTargeted = "cond-needs.targeted";
+  const kParamPeriod = "cond-needs.period";
+  const kParamVolume = "cond-needs.volume";
+  let nextFnId = 4600;
+  let modLeft: BrainTileModifierDef;
+  let modEcho: BrainTileModifierDef;
+  let modPlain: BrainTileModifierDef;
+  let modTargeted: BrainTileModifierDef;
+  let paramPeriod: BrainTileParameterDef;
+  let paramVolume: BrainTileParameterDef;
+  /** `bag(optional(left named "l"), conditional("l", period))`: the then branch requires `period`. */
+  let thenCall: BrainTileActuatorDef;
+  /** `bag(conditional("v", echo, plain), optional(volume named "v"))`: each branch requires its word. */
+  let eachCall: BrainTileActuatorDef;
+
+  const mkCall = (spec: BrainActionCallSpec): BrainTileActuatorDef => {
+    const fnId = nextFnId++;
+    const name = `cond-needs-call-${fnId}`;
+    const fn = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec));
+    return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", fn));
+  };
+
+  const parse = (tiles: IBrainTileDef[]): ParseResult =>
+    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+
+  /** The codes of the diagnostics `result` reports. */
+  const codes = (result: ParseResult): number[] => result.diags.toArray().map((diag) => diag.code);
+
+  /** The end of the call the side's first expression holds. */
+  const callEnd = (result: ParseResult): number => {
+    const expr = result.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator, got ${expr.kind}`);
+    return expr.span.to;
+  };
+
+  before(() => {
+    modLeft = new BrainTileModifierDef(kModLeft);
+    modEcho = new BrainTileModifierDef(kModEcho);
+    modPlain = new BrainTileModifierDef(kModPlain);
+    modTargeted = new BrainTileModifierDef(kModTargeted);
+    paramPeriod = new BrainTileParameterDef(kParamPeriod, CoreTypeIds.Number);
+    paramVolume = new BrainTileParameterDef(kParamVolume, CoreTypeIds.Number);
+    thenCall = mkCall(
+      bag(optional({ ...mod(kModLeft), name: "l" }), conditional("l", param(kParamPeriod, { required: true })))
+    );
+    eachCall = mkCall(
+      bag(conditional("v", mod(kModEcho), mod(kModPlain)), optional({ ...param(kParamVolume), name: "v" }))
+    );
+  });
+
+  test("the named word alone leaves the then branch's word missing", () => {
+    const result = parse([thenCall, modLeft]);
+    assert.deepEqual(codes(result), [ParseDiagCode.ActionCallParseFailure]);
+    assert.equal(callEnd(result), 2, "the call consumes the named word");
+  });
+
+  test("the then branch's word after the named word completes the call", () => {
+    assert.deepEqual(codes(parse([thenCall, modLeft, paramPeriod, literal3])), []);
+  });
+
+  test("with no named word and no else branch the conditional matches with no tile", () => {
+    assert.deepEqual(codes(parse([thenCall])), []);
+    const early = parse([thenCall, paramPeriod, literal3]);
+    assert.equal(callEnd(early), 1, "the then branch's word is turned away");
+    assert.notDeepEqual(codes(early), []);
+  });
+
+  test("with no named word the else branch's word is required", () => {
+    assert.deepEqual(codes(parse([eachCall])), [ParseDiagCode.ActionCallParseFailure]);
+    assert.deepEqual(codes(parse([eachCall, modPlain])), []);
+  });
+
+  test("a conditional that matched its else branch keeps it when the named word follows", () => {
+    assert.deepEqual(codes(parse([eachCall, modPlain, paramVolume, literal5])), []);
+  });
+
+  test("the named word alone leaves the then branch's word missing, and that word completes the call", () => {
+    const named = parse([eachCall, paramVolume, literal5]);
+    assert.deepEqual(codes(named), [ParseDiagCode.ActionCallParseFailure]);
+    assert.equal(callEnd(named), 3, "the call consumes the named word and its value");
+    assert.deepEqual(codes(parse([eachCall, paramVolume, literal5, modEcho])), []);
+  });
+
+  test("after the named word the else branch's word is turned away", () => {
+    const result = parse([eachCall, paramVolume, literal5, modPlain]);
+    assert.equal(callEnd(result), 3, "the else branch's word is not consumed");
+    assert.notDeepEqual(codes(result), []);
+  });
+
+  test("a conditional inside an optional stays optional, the ecosim move shape", () => {
+    // `optional(conditional(...))` matches with no tile whatever its branch
+    // requires, so the named choice alone completes the call.
+    const call = mkCall(
+      bag(
+        optional(choice(mod(kModLeft), { ...mod(kModTargeted), name: "targeted" })),
+        optional(conditional("targeted", param(kParamPeriod, { required: true })))
+      )
+    );
+    assert.deepEqual(codes(parse([call, modTargeted])), []);
+    assert.deepEqual(codes(parse([call, modTargeted, paramPeriod, literal3])), []);
+    assert.equal(callEnd(parse([call, modLeft, paramPeriod, literal3])), 2, "the word is turned away off the branch");
+  });
+
+  test("a name matched inside an optional in a top-level seq opens a later conditional", () => {
+    const call = mkCall(seq(optional({ ...mod(kModLeft), name: "l" }), conditional("l", mod(kModEcho))));
+    assert.deepEqual(codes(parse([call, modLeft, modEcho])), []);
+    assert.deepEqual(codes(parse([call, modLeft])), [ParseDiagCode.ActionCallParseFailure]);
+  });
+
+  test("a bag item that is a seq or a repeat with min 0 is satisfied with no tile", () => {
+    const seqItem = mkCall(bag(seq(optional(mod(kModEcho)), optional(mod(kModPlain))), mod(kModLeft)));
+    assert.deepEqual(codes(parse([seqItem, modLeft])), []);
+    const repeatItem = mkCall(bag(repeated(mod(kModEcho), { max: 2 }), mod(kModLeft)));
+    assert.deepEqual(codes(parse([repeatItem, modLeft])), []);
+  });
+});
+
+describe("An argument declared required: false matches with no tile wherever it stands", () => {
+  const kModA = "not-required.a";
+  const kModB = "not-required.b";
+  const kModC = "not-required.c";
+  const kParamP = "not-required.p";
+  let nextFnId = 4650;
+  let modA: BrainTileModifierDef;
+  let modB: BrainTileModifierDef;
+  let modC: BrainTileModifierDef;
+  let paramP: BrainTileParameterDef;
+
+  const mkCall = (spec: BrainActionCallSpec): BrainTileActuatorDef => {
+    const fnId = nextFnId++;
+    const name = `not-required-call-${fnId}`;
+    const fn = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec));
+    return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", fn));
+  };
+
+  const parse = (tiles: IBrainTileDef[]): ParseResult =>
+    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+
+  /** The codes of the diagnostics `result` reports. */
+  const codes = (result: ParseResult): number[] => result.diags.toArray().map((diag) => diag.code);
+
+  /** The tile index each argument of the side's call starts at, in tile order. */
+  const argumentStarts = (result: ParseResult): number[] => {
+    const expr = result.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator, got ${expr.kind}`);
+    return [...expr.anons.toArray(), ...expr.parameters.toArray(), ...expr.modifiers.toArray()]
+      .map((arg) => arg.at)
+      .sort((a, b) => a - b);
+  };
+
+  /** The three kinds of argument, each declared `required: false`. */
+  const notRequired = (): { name: string; spec: () => BrainActionCallSpec; tiles: () => IBrainTileDef[] }[] => [
+    { name: "a modifier", spec: () => ({ ...mod(kModA), required: false }), tiles: () => [modA] },
+    { name: "a parameter", spec: () => param(kParamP, { required: false }), tiles: () => [paramP, literal5] },
+    {
+      name: "an anonymous value",
+      spec: () => param("anon.number", { anonymous: true, required: false }),
+      tiles: () => [literal5],
+    },
+  ];
+
+  before(() => {
+    modA = new BrainTileModifierDef(kModA);
+    modB = new BrainTileModifierDef(kModB);
+    modC = new BrainTileModifierDef(kModC);
+    paramP = new BrainTileParameterDef(kParamP, CoreTypeIds.Number);
+  });
+
+  test("in a seq, before a required word", () => {
+    for (const arg of notRequired()) {
+      const call = mkCall(seq(arg.spec(), mod(kModB)));
+      const without = parse([call, modB]);
+      assert.deepEqual(codes(without), [], arg.name);
+      assert.deepEqual(argumentStarts(without), [1], arg.name);
+      const placed = [call, ...arg.tiles(), modB];
+      assert.deepEqual(codes(parse(placed)), [], arg.name);
+      assert.deepEqual(argumentStarts(parse(placed)), [1, placed.length - 1], arg.name);
+    }
+  });
+
+  test("in a bag, beside a required word", () => {
+    for (const arg of notRequired()) {
+      const call = mkCall(bag(arg.spec(), mod(kModB)));
+      assert.deepEqual(codes(parse([call, modB])), [], arg.name);
+      assert.deepEqual(codes(parse([call, modB, ...arg.tiles()])), [], arg.name);
+      assert.deepEqual(codes(parse([call, ...arg.tiles()])), [ParseDiagCode.ActionCallParseFailure], arg.name);
+    }
+  });
+
+  test("as a choice option, before a required word", () => {
+    for (const arg of notRequired()) {
+      const call = mkCall(seq(choice(arg.spec(), mod(kModC)), mod(kModB)));
+      assert.deepEqual(codes(parse([call, modB])), [], arg.name);
+      assert.deepEqual(codes(parse([call, ...arg.tiles(), modB])), [], arg.name);
+      assert.deepEqual(codes(parse([call, modC, modB])), [], arg.name);
+    }
+  });
+
+  test("in a repeat's item, before a required word", () => {
+    for (const arg of notRequired()) {
+      const call = mkCall(repeated(seq(arg.spec(), mod(kModB)), { max: 2 }));
+      assert.deepEqual(codes(parse([call, modB, modB])), [], arg.name);
+      assert.deepEqual(codes(parse([call, modB, ...arg.tiles(), modB])), [], arg.name);
+      assert.deepEqual(argumentStarts(parse([call, modB, modB])), [1, 2], arg.name);
+    }
+  });
+
+  test("as the whole call spec", () => {
+    for (const arg of notRequired()) {
+      const call = mkCall(arg.spec());
+      assert.deepEqual(codes(parse([call])), [], arg.name);
+      assert.deepEqual(codes(parse([call, ...arg.tiles()])), [], arg.name);
+    }
+  });
+});
+
+describe("An assignment is not an argument value", () => {
+  const kParamReach = "assign-arg.reach";
+  const kParamPeriod = "assign-arg.period";
+  let paramReach: BrainTileParameterDef;
+  let paramPeriod: BrainTileParameterDef;
+  /** Actuator taking an optional bare Number and an optional `reach`. */
+  let actuator: BrainTileActuatorDef;
+  /** Statement-level sensor taking an optional bare Number. */
+  let sensor: BrainTileSensorDef;
+  /** Inline Number sensor taking an optional `period`. */
+  let wave: BrainTileSensorDef;
+  let numVar: BrainTileVariableDef;
+
+  function register(fnId: number, name: string, callSpec: BrainActionCallSpec) {
+    return services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(callSpec));
+  }
+
+  /** The rule with `whenTiles` and `doTiles` parsed and type-checked against the catalog. */
+  function check(whenTiles: IBrainTileDef[], doTiles: IBrainTileDef[]) {
+    return parseRule(
+      List.from(whenTiles),
+      List.from(doTiles),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+  }
+
+  /** The parse diagnostics of one side as `code@from-to`, and the codes of the rule's type diagnostics. */
+  function report(result: ReturnType<typeof check>, side: "when" | "do") {
+    const parsed = side === "when" ? result.whenParseResult : result.doParseResult;
+    return {
+      parse: parsed.diags.toArray().map((d) => `${d.code}@${d.span.from}-${d.span.to}`),
+      type: result.typeInfo.diags.toArray().map((d) => d.code),
+    };
+  }
+
+  const only = (at: number) => ({ parse: [`${ParseDiagCode.AssignmentInArgumentValue}@${at}-${at + 1}`], type: [] });
+  const clean = { parse: [], type: [] };
+
+  before(() => {
+    paramReach = new BrainTileParameterDef(kParamReach, CoreTypeIds.Number);
+    paramPeriod = new BrainTileParameterDef(kParamPeriod, CoreTypeIds.Number);
+    services.edit.tiles.registerTileDef(paramReach);
+    services.edit.tiles.registerTileDef(paramPeriod);
+    const bareNumber = () => optional(param("anon.number", { anonymous: true }));
+    actuator = new BrainTileActuatorDef(
+      "assign-arg-act",
+      mkActionDescriptor("actuator", register(4700, "assign-arg-act", bag(bareNumber(), optional(param(kParamReach)))))
+    );
+    sensor = new BrainTileSensorDef(
+      "assign-arg-sensor",
+      mkActionDescriptor("sensor", register(4701, "assign-arg-sensor", bag(bareNumber())), CoreTypeIds.Boolean)
+    );
+    wave = new BrainTileSensorDef(
+      "assign-arg-wave",
+      mkActionDescriptor(
+        "sensor",
+        register(4702, "assign-arg-wave", bag(optional(param(kParamPeriod)))),
+        CoreTypeIds.Number
+      ),
+      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+    );
+    numVar = new BrainTileVariableDef(
+      mkVariableTileId("assign-arg-num"),
+      "assign_num",
+      CoreTypeIds.Number,
+      "assign-arg-num"
+    );
+  });
+
+  test("in an actuator's bare value the operator tile carries the one diagnostic", () => {
+    const result = check([], [actuator, numVar, opAssign, literal5]);
+    assert.deepEqual(report(result, "do"), only(2));
+    const expr = result.doParseResult.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator, got ${expr.kind}`);
+    assert.equal(expr.anons.get(0).expr.kind, "assignment", "the assignment stays the bare value");
+  });
+
+  test("in a parameter's value the operator tile carries the one diagnostic", () => {
+    assert.deepEqual(report(check([], [actuator, paramReach, numVar, opAssign, literal5]), "do"), only(3));
+  });
+
+  test("inside a group in a value the operator tile carries the one diagnostic", () => {
+    assert.deepEqual(report(check([], [actuator, openParen, numVar, opAssign, literal5, closeParen]), "do"), only(3));
+    assert.deepEqual(
+      report(check([], [actuator, literal2, opAdd, openParen, numVar, opAssign, literal5, closeParen]), "do"),
+      only(5)
+    );
+  });
+
+  test("inside a group in a nested call's value the operator tile carries the one diagnostic", () => {
+    assert.deepEqual(
+      report(check([], [actuator, wave, paramPeriod, openParen, numVar, opAssign, literal5, closeParen]), "do"),
+      only(5)
+    );
+  });
+
+  test("inside a group in a sensor's argument the operator tile carries the one diagnostic", () => {
+    assert.deepEqual(report(check([sensor, openParen, numVar, opAssign, literal5, closeParen], []), "when"), only(3));
+  });
+
+  test("an invalid target inside an argument value reports its own diagnostic beside the operator's", () => {
+    // The nested call ends at the assignment operator, which its arithmetic
+    // value does not take; the assignment then extends the actuator's bare
+    // value with the call as its target, which takes no assignment.
+    const parsed = check([], [actuator, wave, paramPeriod, numVar, opAssign, literal5]).doParseResult;
+    assert.deepEqual(
+      parsed.diags.toArray().map((d) => `${d.code}@${d.span.from}-${d.span.to}`),
+      [`${ParseDiagCode.AssignmentInArgumentValue}@4-5`, `${ParseDiagCode.InvalidAssignmentTarget}@1-6`]
+    );
+  });
+
+  test("outside every argument value an assignment parses as it does anywhere", () => {
+    assert.deepEqual(report(check([], [numVar, opAssign, literal5]), "do"), clean);
+    assert.deepEqual(report(check([], [openParen, numVar, opAssign, literal5, closeParen]), "do"), clean);
+    assert.deepEqual(report(check([], [numVar, opAssign, wave, paramPeriod, literal5]), "do"), clean);
+    // A sensor's arithmetic value ends at the operator, which then stands
+    // after the statement-level call and is no part of its argument value.
+    const after = report(check([sensor, numVar, opAssign, literal5], []), "when");
+    assert.ok(!after.parse.some((entry) => entry.startsWith(`${ParseDiagCode.AssignmentInArgumentValue}@`)));
+  });
+
+  test("the diagnostic is a warning, as the other assignment diagnostics are, so the rule builds", () => {
+    assert.equal(diagnosticSeverity(ParseDiagCode.AssignmentInArgumentValue), "warning");
+  });
+});
+
+describe("A bare value in a choice goes to an anonymous argument of its type", () => {
+  const kModX = "typed-choice.x";
+  let nextFnId = 4750;
+  let modX: BrainTileModifierDef;
+  let literalString: BrainTileLiteralDef;
+  let literalTrue: BrainTileLiteralDef;
+
+  const anonNumber = () => param(CoreParameterId.AnonymousNumber, { anonymous: true });
+  const anonString = () => param(CoreParameterId.AnonymousString, { anonymous: true });
+
+  const mkCall = (spec: BrainActionCallSpec): BrainTileActuatorDef => {
+    const fnId = nextFnId++;
+    const name = `typed-choice-call-${fnId}`;
+    const fn = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec));
+    return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", fn));
+  };
+
+  const parse = (tiles: IBrainTileDef[]): ParseResult =>
+    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+
+  /** The codes of the diagnostics `result` reports. */
+  const codes = (result: ParseResult): number[] => result.diags.toArray().map((diag) => diag.code);
+
+  /** The slot of `call` that `arg`, by identity, occupies. */
+  const slotOf = (call: BrainTileActuatorDef, arg: BrainActionCallSpec): number => {
+    const slot = call.action.callDef.argSlots.toArray().find((s) => "argSpec" in s && s.argSpec === arg);
+    if (slot === undefined) assert.fail("the argument has no slot");
+    return slot.slotId;
+  };
+
+  /** The slot each bare value of the side's call fills, in tile order. */
+  const anonSlots = (result: ParseResult): number[] => {
+    const expr = result.exprs.get(0);
+    if (expr.kind !== "actuator") assert.fail(`expected an actuator, got ${expr.kind}`);
+    return [...expr.anons.toArray()].sort((a, b) => a.at - b.at).map((anon) => anon.slotId);
+  };
+
+  before(() => {
+    modX = new BrainTileModifierDef(kModX);
+    literalString = new BrainTileLiteralDef(CoreTypeIds.String, "s", {}, services);
+    literalTrue = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, services);
+  });
+
+  test("a number does not fill a string argument when an option's number argument takes it", () => {
+    // The second option's arguments take a number. The one not required takes
+    // the value and the required one is left without, so the option does not
+    // match; the value never goes to the first option's string argument.
+    const string = anonString();
+    const call = mkCall(
+      choice(string, seq(param(CoreParameterId.AnonymousNumber, { anonymous: true, required: false }), anonNumber()))
+    );
+    const result = parse([call, literal5]);
+    assert.ok(codes(result).includes(ParseDiagCode.ActionCallParseFailure));
+    assert.ok(!anonSlots(result).includes(slotOf(call, string)));
+    const placed = parse([call, literalString]);
+    assert.deepEqual(codes(placed), []);
+    assert.deepEqual(anonSlots(placed), [slotOf(call, string)]);
+  });
+
+  test("a value goes to the option of its type, and to the first option when none takes its type", () => {
+    const number = anonNumber();
+    const string = anonString();
+    const call = mkCall(choice(number, string));
+    for (const [value, slot] of [
+      [literal5, slotOf(call, number)],
+      [literalString, slotOf(call, string)],
+      [literalTrue, slotOf(call, number)],
+    ] as const) {
+      const result = parse([call, value]);
+      assert.deepEqual(codes(result), [], value.tileId);
+      assert.deepEqual(anonSlots(result), [slot], value.tileId);
+    }
+  });
+
+  test("a typed choice in a bag picks by type beside the bag's other items", () => {
+    const number = anonNumber();
+    const string = anonString();
+    const call = mkCall(bag(optional(choice(number, string)), optional(mod(kModX))));
+    assert.deepEqual(anonSlots(parse([call, modX, literalString])), [slotOf(call, string)]);
+    assert.deepEqual(anonSlots(parse([call, literalString, modX])), [slotOf(call, string)]);
+    assert.deepEqual(anonSlots(parse([call, literalTrue, modX])), [slotOf(call, number)]);
+    assert.deepEqual(codes(parse([call, literalString, modX])), []);
+  });
+
+  test("a typed choice in a repeat picks by type at every repetition", () => {
+    const number = anonNumber();
+    const string = anonString();
+    const call = mkCall(repeated(choice(number, string), { max: 3 }));
+    const result = parse([call, literal5, literalString, literalTrue]);
+    assert.deepEqual(codes(result), []);
+    assert.deepEqual(anonSlots(result), [slotOf(call, number), slotOf(call, string), slotOf(call, number)]);
+  });
+
+  describe("an anonymous argument of the `any` type accepts every type", () => {
+    // `anon.any` names the core `any` type, so among a choice's options it
+    // accepts a value of every type, as an argument whose tile id names no
+    // type does: a value goes to the first anonymous argument, in declaration
+    // order, that accepts its type ("Typed Bare Values").
+    const anonAny = () => param("anon.any", { anonymous: true });
+    let spot: BrainTileVariableDef;
+
+    before(() => {
+      const spotTypeId = mkTypeId(NativeType.Struct, "TypedChoiceSpot");
+      spot = new BrainTileVariableDef(mkVariableTileId("typed-choice.spot"), "spot", spotTypeId, "typed-choice-spot");
+    });
+
+    /** The slot the one bare value of each of a number, a string and a struct fills on `call`. */
+    const slotsByValue = (call: BrainTileActuatorDef): number[] =>
+      [literal5, literalString, spot].map((value) => {
+        const result = parse([call, value]);
+        assert.deepEqual(codes(result), [], value.tileId);
+        return anonSlots(result)[0];
+      });
+
+    test("after a number option, it takes every value but a number", () => {
+      const number = anonNumber();
+      const any = anonAny();
+      const call = mkCall(choice(number, any));
+      assert.deepEqual(slotsByValue(call), [slotOf(call, number), slotOf(call, any), slotOf(call, any)]);
+    });
+
+    test("before a number option, it takes every value, a number included", () => {
+      const any = anonAny();
+      const number = anonNumber();
+      const call = mkCall(choice(any, number));
+      assert.deepEqual(slotsByValue(call), [slotOf(call, any), slotOf(call, any), slotOf(call, any)]);
+    });
+
+    test("beside a number argument in the bag of a one-option choice, the earlier of the two takes what it accepts", () => {
+      const any = anonAny();
+      const number = anonNumber();
+      const anyFirst = mkCall(bag(optional(choice(bag(optional(any), optional(number))))));
+      assert.deepEqual(slotsByValue(anyFirst), [slotOf(anyFirst, any), slotOf(anyFirst, any), slotOf(anyFirst, any)]);
+      const numberAfter = anonNumber();
+      const anyAfter = anonAny();
+      const numberFirst = mkCall(bag(optional(choice(bag(optional(numberAfter), optional(anyAfter))))));
+      assert.deepEqual(slotsByValue(numberFirst), [
+        slotOf(numberFirst, numberAfter),
+        slotOf(numberFirst, anyAfter),
+        slotOf(numberFirst, anyAfter),
+      ]);
+    });
+
+    test("outside every choice, a repeat of it takes values of every type in turn", () => {
+      const any = anonAny();
+      const call = mkCall(repeated(any, { min: 0 }));
+      const result = parse([call, literal5, literalString, spot]);
+      assert.deepEqual(codes(result), []);
+      assert.deepEqual(anonSlots(result), [slotOf(call, any), slotOf(call, any), slotOf(call, any)]);
     });
   });
 });

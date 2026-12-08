@@ -241,6 +241,14 @@ const probeTiles = {} as {
   dashActuator: BrainTileActuatorDef;
   /** DO-side actuator taking, in its bag, up to three words each `forward` or `left` (a `repeat` of a `choice`), and an optional `period`. */
   hopActuator: BrainTileActuatorDef;
+  /**
+   * Inline Number sensor taking, in its bag, an optional `reach` named `rch`
+   * and a `conditional` on it with a required branch each way: `soft` once
+   * `rch` is placed, `left` otherwise.
+   */
+  ringSensor: BrainTileSensorDef;
+  /** DO-side actuator taking, in a `seq`, a `forward` declared `required: false` and then a required `soft`. */
+  nudgeActuator: BrainTileActuatorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -712,6 +720,26 @@ function registerProbeTiles(): void {
   );
   probeTiles.hopActuator = new BrainTileActuatorDef("probe-hop", mkActionDescriptor("actuator", hopFn), {
     metadata: { label: "hop" },
+  });
+
+  // A conditional standing in a bag with a required word in each branch, and
+  // an argument declared `required: false` before a required one in a seq.
+  probeTiles.ringSensor = inlineSensor(
+    4136,
+    "probe-ring",
+    "ring",
+    bag(optional({ ...param("probe.reach"), name: "rch" }), conditional("rch", mod("probe.soft"), mod("probe.left"))),
+    CoreTypeIds.Number
+  );
+  const nudgeFn = fns.register(
+    4137,
+    "probe-nudge",
+    false,
+    { exec: () => VOID_VALUE },
+    mkCallDef(seq({ ...mod("probe.forward"), required: false }, mod("probe.soft")))
+  );
+  probeTiles.nudgeActuator = new BrainTileActuatorDef("probe-nudge", mkActionDescriptor("actuator", nudgeFn), {
+    metadata: { label: "nudge" },
   });
 
   tiles.registerTileDef(speedParam);
@@ -1435,6 +1463,20 @@ function openCallCorpus(): CorpusEntry[] {
     [D, [t.dashActuator, left, period, seven, forward]],
     [D, [t.hopActuator, forward, period, seven, left, forward]],
     [D, [t.hopActuator, left, left, left]],
+    // A conditional in a bag whose branches each require a word: no word, the
+    // else branch's word, the condition's word with the then branch's word after
+    // it, and the else branch's word matched before the condition's word, which
+    // keeps the else branch. A comparison closes the call after the else
+    // branch's word and the condition's word, in both orders.
+    [W, [t.ringSensor, plus, seven]],
+    [W, [t.ringSensor, left, plus, seven]],
+    [W, [t.ringSensor, t.reachParam, seven, t.softMod, plus, seven]],
+    [W, [t.ringSensor, left, t.reachParam, seven, plus, seven]],
+    [W, [t.ringSensor, left, t.reachParam, seven, greaterThan, seven]],
+    [W, [t.ringSensor, t.reachParam, seven, left, greaterThan, seven]],
+    // An argument declared `required: false` before a required one in a seq.
+    [D, [t.nudgeActuator, t.softMod]],
+    [D, [t.nudgeActuator, forward, t.softMod]],
   ];
   const slug = (tile: IBrainTileDef) =>
     tile === open
@@ -3067,6 +3109,34 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         "statement-sensor-bare-value-own-value/0-0/when/prefix@4|under-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
+      // when: [ring] [left] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-ring-left-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [ring] [reach] [7] [soft] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-ring-reach-7-soft-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [ring] [left] [reach] [7] [plus], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-ring-left-reach-7-plus/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [ring] [left] [reach] [7] [greater than], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "open-call-when-ring-left-reach-7-greater-than/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
     ],
   },
   {
@@ -3171,25 +3241,25 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "After a later item of a call's sequence, the word of an earlier optional item is offered; the parser reads a sequence in order, so the word finds no slot behind the later item, and the compiler rejects it.",
+    why: "After a later item of a call's sequence, the word of an earlier item that may be left out (an `optional`, or an argument declared `required: false`) is offered; the parser reads a sequence in order, so the word finds no slot behind the later item, and the compiler rejects it.",
     entries: [
       // when: [7] [plus] [chain] [7] [left], append
       //   offered tile is rejected by the compiler when inserted
       ["open-call-when-7-plus-chain-7-left/0-0/when/append|over-offer|parameter", ["period"]],
+      // do: [nudge] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      ["open-call-do-nudge-soft/0-0/do/append|over-offer|modifier", ["forward"]],
     ],
   },
   {
-    why: "After the modifier that a `conditional` item of a call's bag names, only the branch's required word is offered; the parser reads a conditional standing in a bag as optional, so it also takes an infix operator on the call's result there and an enclosing call's argument word, which end the call.",
+    why: "After a `conditional` item of a call's bag has matched its `else` branch with a tile, placing the word its condition names makes the picker offer the `then` branch's word among the call's available words. The parser keeps the branch a conditional matched with a tile, so it turns the word away.",
     entries: [
-      // do: [move] [velocity] [cue] [left], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "open-call-do-move-velocity-cue-left/0-0/do/append|under-offer|operator",
-        ["plus", "minus", "multiplied by", "divided by", "modulo"],
-      ],
-      // do: [move] [velocity] [cue] [left], append
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["open-call-do-move-velocity-cue-left/0-0/do/append|under-offer|modifier", ["forward"]],
+      // when: [ring] [left] [reach] [7], append
+      //   offered tile is rejected by the compiler when inserted
+      ["open-call-when-ring-left-reach-7/0-0/when/append|over-offer|modifier", ["soft"]],
+      // when: [ring] [left] [reach] [7] [plus] [7], append
+      //   offered tile is rejected by the compiler when inserted
+      ["open-call-when-ring-left-reach-7-plus-7/0-0/when/append|over-offer|modifier", ["soft"]],
     ],
   },
   {
