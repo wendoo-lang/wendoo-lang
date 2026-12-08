@@ -230,7 +230,7 @@ function suggestFor(
   for (const tile of extraTiles) {
     extraCatalog.registerTileDef(tile);
   }
-  const expr: Expr = parseTilesForSuggestions(List.from(placed));
+  const expr: Expr = parseTilesForSuggestions(List.from(placed), services.shared.conversions, services.runtime.types);
   const ctx: InsertionContext = { ruleSide: RuleSide.When, expr };
   return suggestTiles(ctx, List.from<ITileCatalog>([services.edit.tiles, extraCatalog]), services);
 }
@@ -585,7 +585,11 @@ export default Sensor({
     );
     const posVar = manufactureVariable(services, typeId, "assign-pos");
 
-    const expr: Expr = parseTilesForSuggestions(List.from<IBrainTileDef>([posVar]));
+    const expr: Expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([posVar]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     const result = suggestTiles(
       { ruleSide: RuleSide.Do, expr },
       List.from<ITileCatalog>([services.edit.tiles]),
@@ -605,7 +609,11 @@ export default Sensor({
     const typeId = positionTypeId(services);
 
     const posVar = manufactureVariable(services, typeId, "warm-assign-pos");
-    const expr: Expr = parseTilesForSuggestions(List.from<IBrainTileDef>([posVar]));
+    const expr: Expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([posVar]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     const result = suggestTiles(
       { ruleSide: RuleSide.Do, expr },
       List.from<ITileCatalog>([services.edit.tiles]),
@@ -646,7 +654,11 @@ export default Sensor({
     const reAddedTypeId = positionTypeId(services);
     assert.equal(reAddedTypeId, typeId, "the re-added struct resolves to the same deterministic type id");
     const posVar = manufactureVariable(services, reAddedTypeId, "readd-pos");
-    const expr: Expr = parseTilesForSuggestions(List.from<IBrainTileDef>([posVar]));
+    const expr: Expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([posVar]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     const result = suggestTiles(
       { ruleSide: RuleSide.Do, expr },
       List.from<ITileCatalog>([services.edit.tiles]),

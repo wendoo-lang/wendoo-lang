@@ -3,6 +3,7 @@ import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import { parseBrainTiles } from "@wendoo/core/brain/compiler";
 import type { SentenceSegment } from "@wendoo/core/brain/language-service";
 import type { Localizer } from "@wendoo/core/localization";
+import type { IConversionRegistry, ITypeRegistry } from "@wendoo/core/runtime";
 import { isOperatorSymbolPrefix } from "./candidate-strip-model";
 
 /**
@@ -10,10 +11,17 @@ import { isOperatorSymbolPrefix } from "./candidate-strip-model";
  * empty side may end; a side left mid-expression -- a trailing infix operator, a
  * prefix operator with no operand, an unclosed group -- may not.
  *
+ * @param conversions - Conversion registry the parse types argument values with.
+ * @param typeRegistry - Type registry the parse types argument values with.
  * @param localizer - Locale the parse names tiles in.
  */
-export function canEndSideExpression(tiles: ReadonlyList<IBrainTileDef>, localizer: Localizer): boolean {
-  return parseBrainTiles(tiles, localizer).diags.size() === 0;
+export function canEndSideExpression(
+  tiles: ReadonlyList<IBrainTileDef>,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry,
+  localizer: Localizer
+): boolean {
+  return parseBrainTiles(tiles, conversions, typeRegistry, localizer).diags.size() === 0;
 }
 
 /** True when `segment` is glue holding nothing but the space between two words. */

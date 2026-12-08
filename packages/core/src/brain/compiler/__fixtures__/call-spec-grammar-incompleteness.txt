@@ -7,10 +7,12 @@
 
 features: conditional-demands-after-optional | nested bag judged where its first match ends | stops-early 285 | c054ac8b12c599c3
 features: empty-choice-before-continuation | choice of repeats after a word in a seq | refuses 1, stops-early 34 | 2828602d483b8a7f
+features: shared-tile | continued repeat of a typed option holds a value to its tier | refuses 12, stops-early 640 | 329c434c6376761d
 features: shared-tile | min-2 repeat beside a max-1 repeat of its word | reports-incomplete 15 | f5c9ccdf9efcece8
 features: shared-tile | min-2 repeat beside an optional of its word | reports-incomplete 15 | d64adf9a340a6a21
+features: shared-tile | nested typed choices whose inner and outer tiers differ | stops-early 620 | 3ae4fc63d0001bd5
 features: shared-tile | optional choice of a min-2 repeat or its word | refuses 1, stops-early 29 | f6b989682f1fe432
 features: shared-tile | optional min-2 repeat beside an optional seq | refuses 3, stops-early 41 | 4be34d6f6c3988a1
 features: shared-tile | repeat beside a seq sharing its first word | refuses 3, stops-early 89 | 58a9600bd41780f0
-features: shared-tile, typed-choice-skippable-value | continued repeat of a typed option takes any value | refuses 33, stops-early 1551 | 073eee33c8f97e57
-features: shared-tile, typed-choice-skippable-value | typed choice whose later option holds a bare value not required before a required one | stops-early 1090 | d480b4d27c508860
+features: shared-tile, failed-unit-binds-later | earlier option needs the value its argument not required took, of a struct | binds-later 682 | 06e99e8d63a611f3
+features: shared-tile, failed-unit-binds-later | typed choice whose later option holds a bare value not required before a required one | stops-early 1090 | d480b4d27c508860

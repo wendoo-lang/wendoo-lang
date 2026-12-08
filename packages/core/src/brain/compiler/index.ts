@@ -50,6 +50,7 @@ export type {
   VariableExpr,
 } from "./types";
 export { acceptExprVisitor } from "./types";
+export { valueTypeOf } from "./value-type";
 
 import type { Localizer } from "../../localization/localizer";
 import { Dict } from "../../platform/dict";
@@ -166,8 +167,8 @@ export function parseRule(
   availableCapabilities = collectProvidedCapabilities(whenSrc, availableCapabilities);
   availableCapabilities = collectProvidedCapabilities(doSrc, availableCapabilities);
 
-  const whenParsed = parseBrainTiles(whenSrc, localizer);
-  const doParsed = parseBrainTiles(doSrc, localizer, -1, 0, whenParsed.nextNodeId);
+  const whenParsed = parseBrainTiles(whenSrc, conversions, typeRegistry, localizer);
+  const doParsed = parseBrainTiles(doSrc, conversions, typeRegistry, localizer, -1, 0, whenParsed.nextNodeId);
 
   // The WHEN result available per side: WHEN-side tiles read the enclosing
   // rule's result; DO-side tiles read this rule's own (its WHEN expression's

@@ -277,7 +277,7 @@ export class BrainRuleDef implements IBrainRuleDef {
         const operatorOverloads = brain?.servicesOperatorOverloads();
         const enclosing = this.ancestor();
         const inheritedWhenResultType = enclosing
-          ? getRuleWhenResultType(enclosing, operatorOverloads, conversions)
+          ? getRuleWhenResultType(enclosing, conversions, typeRegistry, operatorOverloads)
           : undefined;
         const typecheckResult = parseRule(
           whenTiles,

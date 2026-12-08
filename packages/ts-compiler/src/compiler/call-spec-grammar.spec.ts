@@ -308,6 +308,7 @@ describe("call specs authored in TypeScript", () => {
   let services: BrainServices;
   let harness: __test__GrammarHarness;
   let discovered: __test__CatalogAction[];
+  let argTypes: { checked: number; disagreements: string[] };
   const results = new Map<string, { entries: string[]; extensions: string[]; compared: number; legal: number }>();
 
   before(() => {
@@ -355,6 +356,7 @@ describe("call specs authored in TypeScript", () => {
         symbol.kind === "value" ? undefined : (bundleCatalog.get(symbol.tileId) ?? catalog.get(symbol.tileId)),
     });
     discovered = grammar.catalogActions(bundleCatalog);
+    argTypes = grammar.anonymousArgTypeDisagreements([bundleCatalog, catalog], services);
     const byTile = new Map(discovered.map((action) => [action.tile.tileId, action]));
     for (const action of authored) {
       const found = byTile.get(tileIdOf(action));
@@ -428,6 +430,13 @@ describe("call specs authored in TypeScript", () => {
     assert.equal(discovered.length, authored.length);
     assert.ok(discovered.some((action) => action.tile.kind === "sensor"));
     assert.ok(discovered.some((action) => action.tile.kind === "actuator"));
+  });
+
+  test("the parser knows every anonymous argument of a compiled action by the type of its parameter tile", () => {
+    // The converted tier of "Typed Bare Values" resolves an argument's type
+    // from the name its tile id spells; type checking reads the parameter tile.
+    assert.ok(argTypes.checked > 0, "the compiled actions hold anonymous arguments");
+    assert.deepEqual(argTypes.disagreements, []);
   });
 
   test("the parser agrees with the reference on every compiled action, soundness and completeness alike", () => {
@@ -636,6 +645,7 @@ describe("TypeScript-authored twins of the usage corpus", () => {
   /** Per value type, the option of the choice a bare value fills and its diagnostic codes: authored, and built in core. */
   let untypedFills: { authored: string[]; typeless: string[] };
   let twinResults: Map<string, { twin: string[]; corpus: string[] }>;
+  let twinArgTypes: { checked: number; disagreements: string[] };
   const id = (key: string): string => `twin-${key}`;
 
   before(() => {
@@ -695,6 +705,7 @@ describe("TypeScript-authored twins of the usage corpus", () => {
         .compareCatalogAction(harness, bare(action), plan, environment.brainServices.app.localizer)
         .entries.map((entry) => `${key}${entry.slice(action.tile.tileId.length)}`);
     const twinTiles = new Map(grammar.catalogActions(bundleCatalog).map((action) => [action.tile.tileId, action]));
+    twinArgTypes = grammar.anonymousArgTypeDisagreements([bundleCatalog, catalog], environment.brainServices);
     // The authored untyped action, and the same choice built in core with the
     // corpus's typeless value, each given a bare value of three types.
     const typeless = harness.mkCall(
@@ -734,6 +745,13 @@ describe("TypeScript-authored twins of the usage corpus", () => {
       [],
       "no twin's spec has a feature that lets ordered matching stop short"
     );
+  });
+
+  test("the parser knows every anonymous argument of a twin by the type of its parameter tile", () => {
+    // The converted tier of "Typed Bare Values" resolves an argument's type
+    // from the name its tile id spells; type checking reads the parameter tile.
+    assert.ok(twinArgTypes.checked > 0, "the twins hold anonymous arguments");
+    assert.deepEqual(twinArgTypes.disagreements, []);
   });
 
   test("an untyped anonymous value is written as the type `any` and compiles to an argument whose tile id names `any`", () => {

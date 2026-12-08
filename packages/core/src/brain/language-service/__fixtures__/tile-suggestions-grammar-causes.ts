@@ -69,9 +69,9 @@ export type Question = {
 
 /** Whether the rules, on `spec` (a reading of the subject's spec), answer as the picker does on `question`. */
 function rulesOnReadingAnswer(spec: Spec, question: Question): boolean {
-  const { subject, doing, prefix, next } = question;
-  if (next === undefined) return grammar.referenceVerdict(spec, prefix).legal === (doing === "complete");
-  const viability = grammar.createViability(spec, subject.alphabet);
+  const { subject, harness, doing, prefix, next } = question;
+  if (next === undefined) return grammar.referenceVerdict(spec, prefix, harness.types).legal === (doing === "complete");
+  const viability = grammar.createViability(spec, subject.alphabet, harness.types);
   return viability.viable([...prefix, next], grammar.tightHorizon(spec)) === (doing === "offers");
 }
 
@@ -211,7 +211,11 @@ export const CAUSES: readonly Cause[] = [
       const filled = fillCounts(q);
       const unfilledChoice = (node: Spec): boolean => {
         if (node.type === "choice") {
-          if (!holdsFill(node, filled) && node.options.some((o) => grammar.referenceVerdict(o, []).legal)) return true;
+          if (
+            !holdsFill(node, filled) &&
+            node.options.some((o) => grammar.referenceVerdict(o, [], q.harness.types).legal)
+          )
+            return true;
           return node.options.some((o) => holdsFill(o, filled) && unfilledChoice(o));
         }
         if (node.type === "seq" || node.type === "bag") return node.items.some(unfilledChoice);
@@ -235,7 +239,7 @@ export const CAUSES: readonly Cause[] = [
   },
   {
     id: "typed-value",
-    why: "The picker offers a bare value of every type that converts to the type of an anonymous argument it reads as available, where among the options of a choice a value whose type an anonymous argument of the choice takes fills only an argument of its type (Typed Bare Values).",
+    why: "The picker offers a bare value of every type that converts to the type of an anonymous argument it reads as available, where among the options of a choice a value whose type an anonymous argument of the choice takes fills only an argument of its type, in a first match and in a continuation alike (Typed Bare Values).",
     holds: (q) =>
       q.next?.kind === "value" &&
       rulesOnReadingAnswer(
@@ -243,14 +247,16 @@ export const CAUSES: readonly Cause[] = [
         q
       ),
     listed: [
-      'continued repeat of a typed option takes any value | picker-alone | offers | ["s"] | 1',
-      'continued repeat of a typed option takes any value | picker-alone | offers | [1] | "s"',
-      'continued repeat of a typed option takes any value | picker-alone | offers | [1 1] | "s"',
-      'continued repeat of a typed option takes any value | picker-alone | offers | [X "s"] | 1',
-      'continued repeat of a typed option takes any value | picker-alone | offers | [X 1] | "s"',
-      'continued repeat of a typed option takes any value | picker-alone | offers | ["s" "s"] | 1',
-      'continued repeat of a typed option takes any value | picker-alone | offers | [X 1 1] | "s"',
-      'continued repeat of a typed option takes any value | picker-alone | offers | [X "s" "s"] | 1',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | ["s"] | 1',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | [1] | "s"',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | [1 1] | "s"',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | [X "s"] | 1',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | [X 1] | "s"',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | ["s" "s"] | 1',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | ["s" X] | 1',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | [1 X] | "s"',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | [1 1 X] | "s"',
+      'continued repeat of a typed option holds a value to its tier | picker-alone | offers | [1 X 1] | "s"',
     ],
   },
   {

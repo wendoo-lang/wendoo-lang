@@ -468,10 +468,17 @@ export class BrainCompiler {
     const whenSideWhenResult = availableWhenResultType(
       ruleDef,
       RuleSide.When,
-      this.operatorOverloads,
-      this.conversions
+      this.conversions,
+      this.typeRegistry,
+      this.operatorOverloads
     );
-    const doSideWhenResult = availableWhenResultType(ruleDef, RuleSide.Do, this.operatorOverloads, this.conversions);
+    const doSideWhenResult = availableWhenResultType(
+      ruleDef,
+      RuleSide.Do,
+      this.conversions,
+      this.typeRegistry,
+      this.operatorOverloads
+    );
     this.pushParseDiags(
       validateWhenResultConsumers(whenTiles, whenSideWhenResult, this.conversions, this.typeRegistry, this.localizer),
       rulePath
@@ -482,8 +489,16 @@ export class BrainCompiler {
     );
 
     // A rule's parse diagnostics precede the compilation diagnostics its tiles yield.
-    const whenParseResult = parseBrainTiles(whenTiles, this.localizer, -1, 0);
-    const doParseResult = parseBrainTiles(doTiles, this.localizer, -1, 0, whenParseResult.nextNodeId);
+    const whenParseResult = parseBrainTiles(whenTiles, this.conversions, this.typeRegistry, this.localizer, -1, 0);
+    const doParseResult = parseBrainTiles(
+      doTiles,
+      this.conversions,
+      this.typeRegistry,
+      this.localizer,
+      -1,
+      0,
+      whenParseResult.nextNodeId
+    );
     this.pushParseDiags(whenParseResult.diags, rulePath);
     this.pushParseDiags(doParseResult.diags, rulePath);
 

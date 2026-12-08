@@ -210,7 +210,7 @@ function suggestFor(
   for (const tile of extraTiles) {
     extraCatalog.registerTileDef(tile);
   }
-  const expr: Expr = parseTilesForSuggestions(List.from(placed));
+  const expr: Expr = parseTilesForSuggestions(List.from(placed), services.shared.conversions, services.runtime.types);
   const ctx: InsertionContext = { ruleSide: RuleSide.When, expr };
   return suggestTiles(ctx, List.from<ITileCatalog>([services.edit.tiles, extraCatalog]), services);
 }

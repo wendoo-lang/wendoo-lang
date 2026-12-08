@@ -239,7 +239,12 @@ function nameOf(tile: IBrainTileDef): string {
 
 /** The first expression of the parse of `tiles`. */
 function rootOf(tiles: IBrainTileDef[]): Expr {
-  return parseBrainTiles(List.from(tiles), services.app.localizer).exprs.get(0);
+  return parseBrainTiles(
+    List.from(tiles),
+    services.shared.conversions,
+    services.runtime.types,
+    services.app.localizer
+  ).exprs.get(0);
 }
 
 /** A short rendering of `expr`: a call by its name, operations parenthesized, an error node as `!`. */
@@ -841,7 +846,12 @@ describe("the walk agrees with the parser", () => {
       for (let length = 0; length <= tiles.length; length++) {
         const prefix = tiles.slice(0, length);
         const label = `prefix: ${prefix.map(nameOf).join(" ")}`;
-        const result = parseBrainTiles(List.from(prefix), services.app.localizer);
+        const result = parseBrainTiles(
+          List.from(prefix),
+          services.shared.conversions,
+          services.runtime.types,
+          services.app.localizer
+        );
         assert.equal(result.exprs.size(), 1, label);
         const root = result.exprs.get(0);
         const spine = __test__buildAppendSpine(root);
@@ -896,7 +906,12 @@ describe("the walk agrees with the parser", () => {
           assert.ok(groupIndexes.length <= countUnclosedParens(List.from(prefix)), label);
           const closers = (count: number) => Array.from({ length: count }, () => closeParen);
           const exprCount = (count: number) =>
-            parseBrainTiles(List.from([...prefix, ...closers(count)]), services.app.localizer).exprs.size();
+            parseBrainTiles(
+              List.from([...prefix, ...closers(count)]),
+              services.shared.conversions,
+              services.runtime.types,
+              services.app.localizer
+            ).exprs.size();
           assert.equal(exprCount(groupIndexes.length), 1, `${label}: closing every group level`);
           assert.equal(exprCount(groupIndexes.length + 1), 2, `${label}: closing one more`);
         }
@@ -905,7 +920,12 @@ describe("the walk agrees with the parser", () => {
         // and to no call after a hole, an empty group or an error.
         for (const word of words) {
           const owner = opensOperand ? undefined : [...calls].reverse().find((call) => takesWord(call.call, word));
-          const reparsed = parseBrainTiles(List.from([...prefix, word]), services.app.localizer).exprs.get(0);
+          const reparsed = parseBrainTiles(
+            List.from([...prefix, word]),
+            services.shared.conversions,
+            services.runtime.types,
+            services.app.localizer
+          ).exprs.get(0);
           const taker = callWithArgumentAt(reparsed, appendAt);
           const wordLabel = `${label} + ${nameOf(word)}`;
           if (owner === undefined) {
@@ -1005,7 +1025,12 @@ describe("infixBinding agrees with the parser", () => {
       const tiles = entry.tiles();
       for (let length = 0; length <= tiles.length; length++) {
         const prefix = tiles.slice(0, length);
-        const before = parseBrainTiles(List.from(prefix), services.app.localizer);
+        const before = parseBrainTiles(
+          List.from(prefix),
+          services.shared.conversions,
+          services.runtime.types,
+          services.app.localizer
+        );
         const spine = __test__buildAppendSpine(before.exprs.get(0));
         const leaf = spine.leaf;
         const start =
@@ -1030,7 +1055,12 @@ describe("infixBinding agrees with the parser", () => {
         for (const operator of operators) {
           pairs++;
           const label = `${prefix.map(nameOf).join(" ")} + ${nameOf(operator)} 1`;
-          const after = parseBrainTiles(List.from([...prefix, operator, lit1]), services.app.localizer);
+          const after = parseBrainTiles(
+            List.from([...prefix, operator, lit1]),
+            services.shared.conversions,
+            services.runtime.types,
+            services.app.localizer
+          );
           const taken = operationsWithRightAt(after, operator, length + 1);
           const binding = __test__infixBinding(spine, operator);
           if (binding === undefined) {

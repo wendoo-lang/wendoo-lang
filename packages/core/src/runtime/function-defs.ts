@@ -390,6 +390,94 @@ function argTileId(tileIdOrSpec: string | BrainActionCallArgSpec): string {
   return TypeUtils.isString(tileIdOrSpec) ? tileIdOrSpec : tileIdOrSpec.tileId;
 }
 
+/** The anonymous argument specs inside `spec`, at any depth, `spec` itself included, in declaration order. */
+export function anonymousArgsWithin(spec: BrainActionCallSpec): BrainActionCallArgSpec[] {
+  const out: BrainActionCallArgSpec[] = [];
+  const visit = (node: BrainActionCallSpec): void => {
+    switch (node.type) {
+      case "arg":
+        if (node.anonymous === true) out.push(node);
+        return;
+      case "seq":
+      case "bag":
+        for (const item of node.items) visit(item);
+        return;
+      case "choice":
+        for (const option of node.options) visit(option);
+        return;
+      case "optional":
+      case "repeat":
+        visit(node.item);
+        return;
+      case "conditional":
+        visit(node.then);
+        if (node.else) visit(node.else);
+        return;
+      default: {
+        const _exhaustive: never = node;
+        return;
+      }
+    }
+  };
+  visit(spec);
+  return out;
+}
+
+/**
+ * The outermost `choice` of `callSpec` whose options hold the argument spec
+ * `arg` at any depth, or undefined when no choice holds it.
+ */
+export function outermostChoiceHolding(
+  callSpec: BrainActionCallSpec,
+  arg: BrainActionCallArgSpec
+): BrainActionCallChoiceSpec | undefined {
+  const holds = (node: BrainActionCallSpec): boolean => {
+    switch (node.type) {
+      case "arg":
+        return node === arg;
+      case "seq":
+      case "bag":
+        return node.items.some(holds);
+      case "choice":
+        return node.options.some(holds);
+      case "optional":
+      case "repeat":
+        return holds(node.item);
+      case "conditional":
+        return holds(node.then) || (node.else !== undefined && holds(node.else));
+      default: {
+        const _exhaustive: never = node;
+        return _exhaustive;
+      }
+    }
+  };
+  const find = (node: BrainActionCallSpec): BrainActionCallChoiceSpec | undefined => {
+    switch (node.type) {
+      case "arg":
+        return undefined;
+      case "choice":
+        return holds(node) ? node : undefined;
+      case "seq":
+      case "bag":
+        for (const item of node.items) {
+          const found = find(item);
+          if (found) return found;
+        }
+        return undefined;
+      case "optional":
+      case "repeat":
+        return find(node.item);
+      case "conditional":
+        return find(node.then) ?? (node.else ? find(node.else) : undefined);
+      default: {
+        const _exhaustive: never = node;
+        return _exhaustive;
+      }
+    }
+  };
+  return find(callSpec);
+}
+
 let nextChoiceGroupId = 0;
 
 /**

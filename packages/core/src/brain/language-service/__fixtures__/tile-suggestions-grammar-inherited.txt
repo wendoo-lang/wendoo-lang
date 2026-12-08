@@ -44,4 +44,4 @@ features: shared-tile | seq(pf("P"), choice(bag(pr("Q")), pv("P"))) | inherited 
 features: shared-tile | seq(pf("P"), p("P")) | inherited incomplete 1 | dd2746f2007f1b05
 features: shared-tile | seq(pf("P"), pr("P")) | inherited incomplete 1 | ef61b09246c3e021
 features: shared-tile | seq(pf("P"), pv("P")) | inherited incomplete 2 | 9d8e47161472c7ac
-features: shared-tile, typed-choice-skippable-value | typed choice whose later option holds a bare value not required before a required one | inherited incomplete 1 | e51215652e6dd05b
+features: shared-tile, failed-unit-binds-later | typed choice whose later option holds a bare value not required before a required one | inherited incomplete 1 | e51215652e6dd05b

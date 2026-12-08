@@ -80,16 +80,11 @@ const EXPECTED_COMPARED = 176276;
  * under `kPlan`.
  */
 const OUTSIDE_EXACT_CLASS: readonly string[] = [
-  "tile.actuator->corpus.banner | typed-choice-skippable-value",
-  "tile.actuator->corpus.burst | shared-tile, typed-choice-skippable-value",
-  "tile.actuator->corpus.caption | typed-choice-skippable-value",
-  "tile.actuator->corpus.finish | shared-tile, typed-choice-skippable-value",
+  "tile.actuator->corpus.burst | shared-tile",
+  "tile.actuator->corpus.finish | shared-tile",
   "tile.actuator->corpus.glide | shared-tile",
-  "tile.actuator->corpus.place | shared-tile, typed-choice-skippable-value",
-  "tile.actuator->corpus.play | typed-choice-skippable-value",
-  "tile.actuator->corpus.score | shared-tile, typed-choice-skippable-value",
-  "tile.actuator->corpus.sweep | typed-choice-skippable-value",
-  "tile.actuator->corpus.title | typed-choice-skippable-value",
+  "tile.actuator->corpus.place | shared-tile",
+  "tile.actuator->corpus.score | shared-tile",
   "tile.actuator->corpus.travel | shared-tile",
 ];
 
@@ -100,14 +95,13 @@ const OUTSIDE_EXACT_CLASS: readonly string[] = [
  * choice and its type rule holds there ("Typed Bare Values").
  */
 const kCause =
-  "A bare value of a type no anonymous argument of the call takes is tried with types consulted first, and the " +
-  "option that holds every anonymous argument matches without it and ends before it; the parser does not go back " +
-  "to give the value to an anonymous argument, nor to move an earlier such value out of the argument a later value " +
-  "of that argument's own type needs. The rules fill it into an anonymous argument and leave its type to type " +
-  "checking, which converts it where a registered conversion reaches that argument's type and reports a mismatch " +
-  "otherwise. A user sees the call stop at that value -- turned away as a second expression, or the call reported " +
-  "incomplete -- where the same tiles in another order may parse and convert, as `banner 1 center` does and " +
-  "`banner center 1` does not.";
+  "A bare value of a type no anonymous argument of the call takes, and no registered conversion brings to one, " +
+  "lies in the last tier of the choice that holds every anonymous argument: it fills the first of them still free, " +
+  "and the parser does not go back to leave that argument to a later value of the argument's own type, whose tier " +
+  "is that argument alone. The rules give the first value another argument, where type checking reports the " +
+  "mismatch, and the later value its own. A user sees the call stop at the later value -- turned away as a second " +
+  "expression, or the call reported incomplete -- where the same tiles in the other order parse, as `score 1 <Plan>` " +
+  "does and `score <Plan> 1` does not.";
 
 /** The fixture of the completeness mismatches, its full listing, and the variable that rewrites both. */
 const kFixturePath = resolve(__dirname, "__fixtures__", "call-spec-grammar-usage-corpus-incompleteness.txt");
@@ -181,6 +175,17 @@ describe("call-spec grammar conformance on the usage corpus", () => {
     assert.ok(actions.some((action) => action.tile.kind === "sensor"));
     assert.ok(actions.some((action) => action.tile.kind === "actuator"));
     for (const action of actions) assert.ok(action.tile.tileId.includes(`->${corpus.prefix}`), action.tile.tileId);
+  });
+
+  test("the parser knows every anonymous argument by the type of its parameter tile", () => {
+    // The converted tier of "Typed Bare Values" resolves an argument's type
+    // from the name its tile id spells; type checking reads the parameter
+    // tile. The corpus's untyped value has a tile id that names no type and a
+    // parameter tile of the `any` type, which the parser reads as accepting
+    // every type.
+    const { checked, disagreements } = grammar.anonymousArgTypeDisagreements([services.edit.tiles], services);
+    assert.ok(checked > 0, "the corpus's actions hold anonymous arguments");
+    assert.deepEqual(disagreements, []);
   });
 
   test("every action's wide alphabet holds a value of every corpus type, one no argument takes among them", () => {

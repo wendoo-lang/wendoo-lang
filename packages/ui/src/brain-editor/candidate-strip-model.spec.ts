@@ -444,6 +444,8 @@ function offeringForEmptySide(
   const catalogs = List.from<ITileCatalog>([services.edit.tiles, brain.catalog()]).asReadonly();
   const tileSet = side === RuleSide.When ? rule.when() : rule.do();
   const context = buildInsertionContext({
+    conversions: services.shared.conversions,
+    typeRegistry: services.runtime.types,
     side,
     expectedType: options.expectedType,
     existingTiles: tileSet.tiles(),
@@ -1813,6 +1815,8 @@ describe("an object word whose sentence form opens with an article", () => {
     const catalogs = List.from<ITileCatalog>([services.edit.tiles, brain.catalog()]).asReadonly();
     const tileSet = rule.when();
     const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       existingTiles: tileSet.tiles(),
       ruleDef: rule,
@@ -1905,6 +1909,8 @@ describe("operator symbol aliases", () => {
     tileSet.appendTile(operand);
     const catalogs = List.from<ITileCatalog>([services.edit.tiles, brain.catalog()]).asReadonly();
     const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side,
       existingTiles: tileSet.tiles(),
       ruleDef: rule,

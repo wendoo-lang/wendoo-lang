@@ -164,7 +164,7 @@ before(() => {
 // ---- Helpers ----
 
 function parse(tiles: IBrainTileDef[]): ParseResult {
-  return parseBrainTiles(List.from(tiles), services.app.localizer);
+  return parseBrainTiles(List.from(tiles), services.shared.conversions, services.runtime.types, services.app.localizer);
 }
 
 const repeat = (n: number, tiles: IBrainTileDef[]): IBrainTileDef[] => Array.from({ length: n }, () => tiles).flat();

@@ -1623,6 +1623,8 @@ function positionAt(entry: CorpusEntry, slot: string): Position {
  */
 function deriveContext(pos: Position): InsertionContext {
   return buildInsertionContext({
+    conversions: services.shared.conversions,
+    typeRegistry: services.runtime.types,
     side: pos.side,
     ruleDef: pos.rule,
     positionIndex: pos.prefixLength,
@@ -1709,7 +1711,13 @@ function hierarchyCapabilitiesFor(rule: IBrainRuleDef, judgedSide: RuleSide): Bi
  * the live rule tree the same way the picker and the compiler derive it.
  */
 function whenResultAvailableFor(rule: IBrainRuleDef, side: RuleSide): TypeId | undefined {
-  return availableWhenResultType(rule, side, services.edit.operatorOverloads, services.shared.conversions);
+  return availableWhenResultType(
+    rule,
+    side,
+    services.shared.conversions,
+    services.runtime.types,
+    services.edit.operatorOverloads
+  );
 }
 
 /** Stable memo-key text for a capability set: its set bit indices. */
@@ -1944,7 +1952,12 @@ function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): b
         replacedSides.push({ set, original: copyTiles(set.tiles()) });
         const whenResult =
           side === RuleSide.When
-            ? getRuleWhenResultType(rule, services.edit.operatorOverloads, services.shared.conversions)
+            ? getRuleWhenResultType(
+                rule,
+                services.shared.conversions,
+                services.runtime.types,
+                services.edit.operatorOverloads
+              )
             : undefined;
         setSideTiles(set, whenResult === undefined ? List.empty<IBrainTileDef>() : standInWhenSide(rule, whenResult));
         changed = true;

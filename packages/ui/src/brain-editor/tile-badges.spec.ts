@@ -143,7 +143,12 @@ describe("a lone parameter word", () => {
 
   /** The parse result of the side `tiles`, the node map built from it, and the badges computed from both. */
   function badgesOf(tiles: IBrainTileDef[]) {
-    const parseResult = parseBrainTiles(List.from(tiles), services.app.localizer);
+    const parseResult = parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
     const nodeMap = buildNodeMap(parseResult);
     return { parseResult, nodeMap, badges: computeTileBadges(parseResult, [], nodeMap) };
   }
@@ -200,7 +205,12 @@ describe("a modifier its call's bag turns away", () => {
 
   /** The badges computed for the side `tiles`. */
   function badgesOf(tiles: IBrainTileDef[]) {
-    const parseResult = parseBrainTiles(List.from(tiles), services.app.localizer);
+    const parseResult = parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
     return computeTileBadges(parseResult, [], buildNodeMap(parseResult));
   }
 
@@ -238,7 +248,12 @@ describe("an assignment inside an argument value", () => {
 
   /** The parse result of the side `tiles` and the badges computed from it. */
   function badgesOf(tiles: IBrainTileDef[]) {
-    const parseResult = parseBrainTiles(List.from(tiles), services.app.localizer);
+    const parseResult = parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
     return { parseResult, badges: computeTileBadges(parseResult, [], buildNodeMap(parseResult)) };
   }
 

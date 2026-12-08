@@ -119,7 +119,7 @@ cause: choice-fill | choice(pv("P"), pf("P")) | picker-alone incomplete 1 | 5f57
 cause: choice-fill | choice(pv("P"), pf("Q")) | picker-alone incomplete 1 | a27d07da3528a437
 cause: choice-fill | choice(seq(af(), af()), pr("P"), anon()) | picker-alone incomplete 1 | b23c17631a87f5f9
 cause: choice-fill | conditional("none", astr(), choice(anon(), pf("P"))) | picker-alone incomplete 1 | 1752f9f704962160
-cause: choice-fill | continued repeat of a typed option takes any value | picker-alone incomplete 2 | e0484d31c2af3bdb
+cause: choice-fill | continued repeat of a typed option holds a value to its tier | picker-alone incomplete 2 | cf958979817ea306
 cause: choice-fill | repeat in a choice in a seq in a bag | picker-alone incomplete 2 | 7eb0b2d8f64c51b2
 cause: choice-fill | repeat in required choice | picker-alone incomplete 2 | 597f44ee1fb0bba6
 cause: choice-fill | seq(mf("A"), choice(pf("P"), astr())) | picker-alone incomplete 2 | 7faecc329d80f2e2
@@ -453,3 +453,4 @@ cause: slot-count | repeated(repeated(mf("A"), { min: 1, max: 2 })) | picker-alo
 cause: slot-count | repeated(repeated(mf("A"), { min: 1, max: 2 }), { max: 2 }) | picker-alone withholds 2 | da3ce98cded1a319
 cause: slot-count | repeated(repeated(mf("A"), { min: 1, max: 2 }), { min: 1, max: 2 }) | picker-alone withholds 2 | 92a573f65ef298f5
 cause: slot-count | repeated(repeated(mf("A"), { min: 1, max: 2 }), { min: 2 }) | picker-alone withholds 2 | a3c9bc24759f575a
+cause: typed-value | continued repeat of a typed option holds a value to its tier | picker-alone offers 4 | 4f7dc305b7cb1350

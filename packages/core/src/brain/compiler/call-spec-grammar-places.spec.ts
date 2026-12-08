@@ -334,7 +334,7 @@ describe("call-spec grammar conformance by place", () => {
       for (const sequence of sequences) {
         const length = sequence.length;
         const head = outcomeAt(kHead, t, sequence).outcome;
-        const kind = grammar.classify(grammar.referenceVerdict(spec, sequence), head, sequence, slotsOf);
+        const kind = grammar.classify(grammar.referenceVerdict(spec, sequence, harness.types), head, sequence, slotsOf);
         if (kind !== undefined && grammar.soundnessKinds.includes(kind)) {
           unsound.push(`${grammar.printSpec(spec)} | ${kind} | ${grammar.show(sequence)}`);
         }

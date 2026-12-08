@@ -341,23 +341,34 @@ describe("Parentheses expressions", () => {
   test("a group marks the expression it holds with its closure state", () => {
     const closed = parseBrainTiles(
       List.from<IBrainTileDef>([openParen, literal2, opAdd, literal3, closeParen]),
+      services.shared.conversions,
+      services.runtime.types,
       services.app.localizer
     );
     assert.equal(closed.exprs.get(0).parenGroup, "closed");
 
     const unclosed = parseBrainTiles(
       List.from<IBrainTileDef>([openParen, literal2, opAdd, literal3]),
+      services.shared.conversions,
+      services.runtime.types,
       services.app.localizer
     );
     assert.equal(unclosed.exprs.get(0).parenGroup, "unclosed");
 
-    const ungrouped = parseBrainTiles(List.from<IBrainTileDef>([literal2, opAdd, literal3]), services.app.localizer);
+    const ungrouped = parseBrainTiles(
+      List.from<IBrainTileDef>([literal2, opAdd, literal3]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
     assert.equal(ungrouped.exprs.get(0).parenGroup, undefined);
   });
 
   test("directly nested groups keep the innermost group's state", () => {
     const outerOpen = parseBrainTiles(
       List.from<IBrainTileDef>([openParen, openParen, literal2, closeParen]),
+      services.shared.conversions,
+      services.runtime.types,
       services.app.localizer
     );
     assert.equal(outerOpen.exprs.get(0).parenGroup, "closed");
@@ -366,6 +377,8 @@ describe("Parentheses expressions", () => {
   test("a group inside a call marks the argument, not the call", () => {
     const parsed = parseBrainTiles(
       List.from<IBrainTileDef>([everySensor, openParen, literal2, opAdd, literal3, closeParen]),
+      services.shared.conversions,
+      services.runtime.types,
       services.app.localizer
     );
     const call = parsed.exprs.get(0);
@@ -1068,7 +1081,12 @@ describe("Assignment target l-value (output base)", () => {
   });
 
   function parse(tiles: IBrainTileDef[]) {
-    return parseBrainTiles(List.from(tiles), services.app.localizer);
+    return parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
   }
 
   test("[writableOutput] [x] = [10] -> accepted (writableResult opt-in)", () => {
@@ -1153,7 +1171,12 @@ describe("Assignment target l-value (literal base)", () => {
   });
 
   function parse(tiles: IBrainTileDef[]) {
-    return parseBrainTiles(List.from(tiles), services.app.localizer);
+    return parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
   }
 
   test("[literal] [routed] = [10] -> accepted: the store routes through the type's setter", () => {
@@ -1345,7 +1368,12 @@ describe("A bag item's choice and repeat hold across its matches", () => {
   });
 
   const parse = (tiles: IBrainTileDef[]): ParseResult =>
-    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+    parseBrainTiles(
+      List.from<IBrainTileDef>(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
 
   /** The tile indexes some diagnostic's span covers, among `indexes`. */
   const covered = (result: ParseResult, indexes: number[]): number[] =>
@@ -1445,7 +1473,12 @@ describe("A bag item continues its first match", () => {
   };
 
   const parse = (tiles: IBrainTileDef[]): ParseResult =>
-    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+    parseBrainTiles(
+      List.from<IBrainTileDef>(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
 
   /** The tile indexes some diagnostic's span covers, among `indexes`. */
   const covered = (result: ParseResult, indexes: number[]): number[] =>
@@ -1640,7 +1673,12 @@ describe("A conditional opens only on a named spec that consumed a tile", () => 
   };
 
   const parse = (tiles: IBrainTileDef[]): ParseResult =>
-    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+    parseBrainTiles(
+      List.from<IBrainTileDef>(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
 
   /** The end of the call the side's first expression holds. */
   const callEnd = (result: ParseResult): number => {
@@ -1710,8 +1748,8 @@ describe("anonymous choice type discrimination", () => {
 
   test("variable matches correct anonymous type in choice(anon.A, anon.B)", () => {
     const kActId = "type-disc-act";
-    const kTypeAlpha = mkTypeId(NativeType.Struct, "Alpha");
-    const kTypeBeta = mkTypeId(NativeType.Struct, "Beta");
+    const kTypeAlpha = services.runtime.types.addStructType("Alpha", { atomId: mkTestAtomId(), fields: List.empty() });
+    const kTypeBeta = services.runtime.types.addStructType("Beta", { atomId: mkTestAtomId(), fields: List.empty() });
 
     const callDef = mkCallDef(
       bag(optional(choice(param("anon.Alpha", { anonymous: true }), param("anon.Beta", { anonymous: true }))))
@@ -2140,7 +2178,12 @@ describe("A lone parameter word", () => {
   }
 
   function parse(tiles: IBrainTileDef[]) {
-    return parseBrainTiles(List.from(tiles), services.app.localizer);
+    return parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
   }
 
   /** The action call `expr` is; fails the test for any other node. */
@@ -2667,7 +2710,12 @@ describe("Bare values and argument values", () => {
   }
 
   function parse(tiles: IBrainTileDef[]) {
-    return parseBrainTiles(List.from(tiles), services.app.localizer);
+    return parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
   }
 
   /** The action call `expr` is; fails the test for any other node. */
@@ -3065,7 +3113,12 @@ describe("A conditional needs what the branch its condition picks needs", () => 
   };
 
   const parse = (tiles: IBrainTileDef[]): ParseResult =>
-    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+    parseBrainTiles(
+      List.from<IBrainTileDef>(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
 
   /** The codes of the diagnostics `result` reports. */
   const codes = (result: ParseResult): number[] => result.diags.toArray().map((diag) => diag.code);
@@ -3178,7 +3231,12 @@ describe("An argument declared required: false matches with no tile wherever it 
   };
 
   const parse = (tiles: IBrainTileDef[]): ParseResult =>
-    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+    parseBrainTiles(
+      List.from<IBrainTileDef>(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
 
   /** The codes of the diagnostics `result` reports. */
   const codes = (result: ParseResult): number[] => result.diags.toArray().map((diag) => diag.code);
@@ -3405,7 +3463,12 @@ describe("A bare value in a choice goes to an anonymous argument of its type", (
   };
 
   const parse = (tiles: IBrainTileDef[]): ParseResult =>
-    parseBrainTiles(List.from<IBrainTileDef>(tiles), services.app.localizer);
+    parseBrainTiles(
+      List.from<IBrainTileDef>(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
 
   /** The codes of the diagnostics `result` reports. */
   const codes = (result: ParseResult): number[] => result.diags.toArray().map((diag) => diag.code);

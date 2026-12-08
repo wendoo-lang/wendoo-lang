@@ -61,10 +61,18 @@ describe("buildInsertionContext -- appending to the whole side", () => {
     const rule = ruleWithWhenTiles(brain, [numberLiteralTile(brain, 5)]);
     const tiles = rule.when().tiles();
 
-    const context = buildInsertionContext({ side: RuleSide.When, existingTiles: tiles });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side: RuleSide.When,
+      existingTiles: tiles,
+    });
 
     assert.equal(context.ruleSide, RuleSide.When);
-    assert.equal(context.expr?.kind, parseTilesForSuggestions(tiles).kind);
+    assert.equal(
+      context.expr?.kind,
+      parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind
+    );
     assert.equal(context.expr?.kind, "literal");
     assert.equal(context.unclosedParenDepth, 0);
   });
@@ -73,7 +81,12 @@ describe("buildInsertionContext -- appending to the whole side", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, []);
 
-    const context = buildInsertionContext({ side: RuleSide.Do, existingTiles: rule.do().tiles() });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side: RuleSide.Do,
+      existingTiles: rule.do().tiles(),
+    });
 
     assert.equal(context.ruleSide, RuleSide.Do);
     assert.equal(context.expr?.kind, "empty");
@@ -84,7 +97,12 @@ describe("buildInsertionContext -- appending to the whole side", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, [openParenTile(), openParenTile(), numberLiteralTile(brain, 1)]);
 
-    const context = buildInsertionContext({ side: RuleSide.When, existingTiles: rule.when().tiles() });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side: RuleSide.When,
+      existingTiles: rule.when().tiles(),
+    });
 
     assert.equal(context.unclosedParenDepth, 2);
   });
@@ -96,6 +114,8 @@ describe("buildInsertionContext -- appending to the whole side", () => {
     const outputKeys = new UniqueSet<string>();
 
     const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       expectedType: CoreTypeIds.Number,
       availableCapabilities: capabilities,
@@ -122,7 +142,15 @@ describe("buildInsertionContext -- the position index", () => {
 
   /** The context fields at `positionIndex` of `tiles`. */
   function at(tiles: ReadonlyList<IBrainTileDef>, positionIndex: number | undefined) {
-    return contextFields(buildInsertionContext({ side: RuleSide.When, positionIndex, existingTiles: tiles }));
+    return contextFields(
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.When,
+        positionIndex,
+        existingTiles: tiles,
+      })
+    );
   }
 
   test("index 0 is the start of the side", () => {
@@ -133,7 +161,12 @@ describe("buildInsertionContext -- the position index", () => {
 
   test("an index inside the side reads the tiles before it", () => {
     const tiles = threeTiles();
-    const appended = buildInsertionContext({ side: RuleSide.When, existingTiles: tiles.slice(0, 2) });
+    const appended = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side: RuleSide.When,
+      existingTiles: tiles.slice(0, 2),
+    });
     assert.deepEqual(at(tiles, 2), contextFields(appended));
     assert.equal(at(tiles, 2).unclosedParenDepth, 1);
   });
@@ -168,9 +201,22 @@ describe("buildInsertionContext -- a position inside the side", () => {
   /** The context at `positionIndex` of `tiles` and the context for appending to the tiles before it. */
   function atAndAppended(tiles: ReadonlyList<IBrainTileDef>, positionIndex: number) {
     return {
-      at: contextFields(buildInsertionContext({ side: RuleSide.When, positionIndex, existingTiles: tiles })),
+      at: contextFields(
+        buildInsertionContext({
+          conversions: services.shared.conversions,
+          typeRegistry: services.runtime.types,
+          side: RuleSide.When,
+          positionIndex,
+          existingTiles: tiles,
+        })
+      ),
       appended: contextFields(
-        buildInsertionContext({ side: RuleSide.When, existingTiles: tiles.slice(0, positionIndex) })
+        buildInsertionContext({
+          conversions: services.shared.conversions,
+          typeRegistry: services.runtime.types,
+          side: RuleSide.When,
+          existingTiles: tiles.slice(0, positionIndex),
+        })
       ),
     };
   }

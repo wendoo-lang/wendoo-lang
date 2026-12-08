@@ -67,7 +67,7 @@ function bundleTileCount(bundle: CompiledActionBundle, tileId: string): number {
 
 /** Tile ids the picker offers when `placed` is the current tile sequence on the WHEN side. */
 function suggestedTileIds(bundle: CompiledActionBundle, placed: readonly IBrainTileDef[]): Set<string> {
-  const expr: Expr = parseTilesForSuggestions(List.from(placed));
+  const expr: Expr = parseTilesForSuggestions(List.from(placed), services.shared.conversions, services.runtime.types);
   const ctx: InsertionContext = { ruleSide: RuleSide.When, expr };
   const result: TileSuggestionResult = suggestTiles(ctx, catalogsFor(bundle), services);
   const ids = new Set<string>();
@@ -78,7 +78,11 @@ function suggestedTileIds(bundle: CompiledActionBundle, placed: readonly IBrainT
 
 /** The modifier tile ids the parser bound into `sensor`'s slots when `modifier` is placed after it. */
 function boundModifierIds(sensor: IBrainTileDef, modifier: IBrainTileDef): string[] {
-  const expr: Expr = parseTilesForSuggestions(List.from([sensor, modifier]));
+  const expr: Expr = parseTilesForSuggestions(
+    List.from([sensor, modifier]),
+    services.shared.conversions,
+    services.runtime.types
+  );
   if (expr.kind !== "sensor") return [];
   const mods = (expr as SensorExpr).modifiers;
   const ids: string[] = [];

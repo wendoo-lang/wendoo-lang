@@ -882,8 +882,15 @@ function BrainRuleEditorCard({
       ? {
           caretPosition: composerCaret,
           pivoted: isPivoted,
+          // A host that supplies no services cannot be asked, so the side stands open.
           canEndArmedSide: () =>
-            canEndSideExpression((stripTarget.side === RuleSide.Do ? ruleDef.do() : ruleDef.when()).tiles(), localizer),
+            brainServices === undefined ||
+            canEndSideExpression(
+              (stripTarget.side === RuleSide.Do ? ruleDef.do() : ruleDef.when()).tiles(),
+              brainServices.shared.conversions,
+              brainServices.runtime.types,
+              localizer
+            ),
           isRuleEmpty: () => !ruleHasTiles(),
           doTileCount: () => ruleDef.do().tiles().size(),
           ownNewestPlacement,

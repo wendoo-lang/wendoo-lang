@@ -13,18 +13,23 @@
  * each bare value ends after type checking and which diagnostics the rule
  * carries, for every kind of value a user places: a literal, a variable, a
  * sensor's result (an inline sensor with no argument, an inline sensor with a
- * modifier of its own), an output tile, a literal with an accessor, an
- * operator expression, a group, a value a registered conversion turns into an
+ * modifier of its own), an output tile, a literal with an accessor, a chain of
+ * two accessors, an operator expression (one that resolves through a
+ * conversion of either operand among them), a prefix operator, a group, a
+ * nested group, an assignment, a value a registered conversion turns into an
  * option's type, and one no conversion reaches. The expectation is "Typed Bare
  * Values": the option of the value's inferred type, else the first option a
- * conversion reaches, else a mismatch naming every option.
+ * conversion reaches, else a mismatch naming every option. Every compiled rule
+ * also checks that each argument value has at parse the type type inference
+ * gives it (`grammar.valueTypeDisagreements`): the parser and type checking
+ * read one typing rule.
  *
  * Side notation: a word is its corpus word (`toward`); `1`, `"s"` and `yes`
  * are the corpus literals of number, string and boolean; `#T` is the corpus
  * literal of type `T` and `$T` its variable; `@key` is the corpus sensor
  * `corpus.<key>` and `!key` the corpus actuator; `^name` is the output tile `name` of `scan`; `.T.field` is
- * the accessor of `field` on struct `T`; `+`, `<`, `not`, `(` and `)` are
- * core's operators and parentheses. An argument is named by its spec name,
+ * the accessor of `field` on struct `T`; `+`, `<`, `not`, `neg` (negation),
+ * `=` (assignment), `(` and `)` are core's operators and parentheses. An argument is named by its spec name,
  * else by its word or anonymous tile id less its area, with `#k` for the
  * `k`-th argument of a tile id the spec places more than once.
  */
@@ -43,7 +48,7 @@ import {
   mkControlFlowTileId,
   mkOperatorTileId,
 } from "@wendoo/core/brain";
-import { ParseDiagCode, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import { ParseDiagCode, parseBrainTiles, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import {
   type __test__GrammarHarness,
   __test__usageCorpus as corpus,
@@ -70,6 +75,28 @@ const anonOf = (type: string) => param(`anon.${type}`, { anonymous: true });
 
 /** The name of a parse or type diagnostic code. */
 const codeName = (code: number): string => ParseDiagCode[code] ?? TypeDiagCode[code] ?? String(code);
+
+/**
+ * Every argument of every call in `node`, at any depth, as `<call's first
+ * tile>:<argument's first tile>@<slot id>`, in tree order.
+ */
+function argumentSlots(node: unknown, out: string[] = []): string[] {
+  if (node === null || typeof node !== "object") return out;
+  const items = (node as { toArray?: () => unknown[] }).toArray?.() ?? (Array.isArray(node) ? node : undefined);
+  if (items !== undefined) {
+    for (const item of items) argumentSlots(item, out);
+    return out;
+  }
+  const call = node as { kind?: string; span?: { from: number }; anons?: List<{ at: number; slotId: number }> };
+  if ((call.kind === "actuator" || call.kind === "sensor") && call.anons !== undefined) {
+    const args = node as Record<"anons" | "parameters" | "modifiers", List<{ at: number; slotId: number }>>;
+    for (const list of [args.anons, args.parameters, args.modifiers]) {
+      for (const a of list.toArray()) out.push(`${call.span?.from}:${a.at}@${a.slotId}`);
+    }
+  }
+  for (const [key, value] of Object.entries(node)) if (key !== "tileDef") argumentSlots(value, out);
+  return out;
+}
 
 /** Per slot of `callDef`, the name the file header gives its argument. */
 function slotNames(callDef: BrainActionCallDef): string[] {
@@ -117,7 +144,13 @@ describe("the usage corpus's hand-worked rules", () => {
         const [, type, field] = token.split(".");
         return catalog.get(mkAccessorTileId(corpus.typeIdOf(type), field));
       }
-      const operators: Record<string, string> = { "+": CoreOpId.Add, "<": CoreOpId.LessThan, not: CoreOpId.Not };
+      const operators: Record<string, string> = {
+        "+": CoreOpId.Add,
+        "<": CoreOpId.LessThan,
+        not: CoreOpId.Not,
+        neg: CoreOpId.Negate,
+        "=": CoreOpId.Assign,
+      };
       if (operators[token]) return catalog.get(mkOperatorTileId(operators[token]));
       if (token === "(") return catalog.get(mkControlFlowTileId(CoreControlFlowId.OpenParen));
       if (token === ")") return catalog.get(mkControlFlowTileId(CoreControlFlowId.CloseParen));
@@ -185,7 +218,21 @@ describe("the usage corpus's hand-worked rules", () => {
         side: "$Seat .Seat.rank",
         fills: ["0:anon.number"],
         diags: [],
-        why: "the accessor extends the value (W2); the compound value has no type at parse and takes the first anonymous argument",
+        why: "the accessor extends the value (W2); the value has the field's type, a number, and takes the number argument",
+      },
+      {
+        key: "score",
+        side: "$Seat .Seat.rank $Seat",
+        fills: ["0:anon.number", "2:anon.Seat"],
+        diags: [],
+        why: "the number the accessor reads and the struct after it each take the argument of its type",
+      },
+      {
+        key: "score",
+        side: "1 + 1 1",
+        fills: ["0:anon.number"],
+        diags: turnedValue(3),
+        why: "an operator expression has its overload's result type at parse: a number after it is turned away, as after a plain number",
       },
       {
         key: "score",
@@ -528,13 +575,15 @@ describe("the usage corpus's hand-worked rules", () => {
 
     /**
      * Compiles the rule `WHEN when DO doSide` and returns, for the call that
-     * heads `doSide` (or `when` when `doSide` is empty), the argument each bare
-     * value ends in after type checking, in placement order, and every
+     * heads `doSide` (or `when` when `doSide` is empty), the argument the
+     * parser places each bare value in, in placement order, and every
      * diagnostic of the rule: a parse code by name, `DataTypeConverted>T` for a
      * conversion to `T`, and `DataTypeMismatch>T|U|...` naming the types the
-     * mismatch expected.
+     * mismatch expected. It asserts that type checking leaves every argument
+     * of every call in the slot the parser gave it: each side parsed alone is
+     * the tree before type checking.
      */
-    function settle(when: string, doSide: string) {
+    function placedIn(when: string, doSide: string) {
       const result = parseRule(
         List.from(sideTiles(when)),
         List.from(sideTiles(doSide)),
@@ -543,6 +592,22 @@ describe("the usage corpus's hand-worked rules", () => {
         services.runtime.types,
         services.app.localizer
       );
+      for (const [side, checked] of [
+        [when, result.whenParseResult],
+        [doSide, result.doParseResult],
+      ] as const) {
+        const parsed = parseBrainTiles(
+          List.from(sideTiles(side)),
+          services.shared.conversions,
+          services.runtime.types,
+          services.app.localizer
+        );
+        assert.deepEqual(
+          argumentSlots(checked.exprs),
+          argumentSlots(parsed.exprs),
+          `${when} | ${doSide}: type checking moves no argument of "${side}"`
+        );
+      }
       const expr = (doSide !== "" ? result.doParseResult : result.whenParseResult).exprs.get(0) as unknown as {
         kind: string;
         tileDef: IBrainActionTileDef;
@@ -554,6 +619,11 @@ describe("the usage corpus's hand-worked rules", () => {
         .toArray()
         .sort((a, b) => a.at - b.at)
         .map((a) => names[a.slotId]);
+      assert.deepEqual(
+        grammar.valueTypeDisagreements(result.parseResult.exprs.toArray(), result.typeInfo.typeEnv, services),
+        [],
+        `${when} | ${doSide}: every argument value has at parse the type inference gives it`
+      );
       const diags = [
         ...result.parseResult.diags.toArray().map((d) => codeName(d.code)),
         ...result.typeInfo.diags.toArray().map((d) => {
@@ -579,10 +649,12 @@ describe("the usage corpus's hand-worked rules", () => {
     };
 
     /**
-     * Where "Typed Bare Values" settles a value of type `type` among
-     * `options` (argument name and type, in declaration order): the option of
-     * its type; else the first a conversion reaches, with `DataTypeConverted`;
-     * else a mismatch naming every option, the value left in the first.
+     * Where the tiers of "Typed Bare Values" place a lone value of type
+     * `type` among `options` (the anonymous arguments of the outermost choice,
+     * name and type, in declaration order), and what type checking reports
+     * there: the option of its type; else the first a conversion reaches, with
+     * `DataTypeConverted`; else the first option, with a mismatch naming the
+     * type of every option.
      */
     function byRule(options: readonly (readonly [string, string])[], type: string) {
       const exact = options.find(([, t]) => t === type);
@@ -594,18 +666,16 @@ describe("the usage corpus's hand-worked rules", () => {
 
     /**
      * One shape under the rule: the call's tiles before the value, the side it
-     * heads, and its anonymous options in declaration order. `innerChoice`
-     * and `mismatchTypes` state where the compiled rule departs from `byRule`
-     * on this shape, each with its reason; both are departures of type
-     * checking from "Typed Bare Values".
+     * heads, and the anonymous arguments of its outermost choice in
+     * declaration order, at any depth: in `!place` the inner choice's three
+     * structs come before the wrapper's number argument. A named parameter
+     * inside the choice, such as `!burst`'s duration, is no option.
      */
     type Shape = {
       name: string;
       head: string;
       side: "when" | "do";
       options: readonly (readonly [string, string])[];
-      innerChoice?: { options: readonly (readonly [string, string])[]; why: string };
-      mismatchTypes?: { types: readonly string[]; why: string };
     };
 
     const SHAPES: readonly Shape[] = [
@@ -640,19 +710,6 @@ describe("the usage corpus's hand-worked rules", () => {
           ["anon.Plan", "Plan"],
           ["anon.number", "number"],
         ],
-        innerChoice: {
-          options: [
-            ["anon.Glyph", "Glyph"],
-            ["anon.Piece", "Piece"],
-            ["anon.Plan", "Plan"],
-          ],
-          why:
-            "the parser gives a value whose type it does not know, or whose type no argument takes, to the first " +
-            "anonymous argument in declaration order, which lies in the inner choice of three structs; type checking " +
-            "settles a value only among the options of the innermost choice holding its argument, so it never moves " +
-            "the value to the wrapper's number argument: a compound number, or a string a conversion would turn " +
-            "into a number, is a mismatch naming the three structs alone",
-        },
       },
       {
         name: "one-option choice around a number and a struct",
@@ -681,12 +738,6 @@ describe("the usage corpus's hand-worked rules", () => {
           ["anon.Piece", "Piece"],
           ["anon.Flash", "Flash"],
         ],
-        mismatchTypes: {
-          types: ["Piece", "Flash", "number"],
-          why:
-            "a mismatch names the type of every argument of the choice holding the value, the duration " +
-            "parameter's number among them, though no bare value fills that parameter",
-        },
       },
       {
         name: "one-option choice around a choice of two structs",
@@ -717,7 +768,12 @@ describe("the usage corpus's hand-worked rules", () => {
       },
     ];
 
-    /** The kinds of value a user places: the tiles of one, its inferred type, whether it needs `scan` in the rule. */
+    /**
+     * The kinds of value a user places: the tiles of one, its inferred type,
+     * whether it needs `scan` in the rule, and `own`, the diagnostics the value
+     * reports wherever it stands (a conversion of an operand inside it, an
+     * assignment as an argument value).
+     */
     const VALUES: readonly {
       kind: string;
       tiles: string;
@@ -725,6 +781,7 @@ describe("the usage corpus's hand-worked rules", () => {
       scan?: true;
       arithmeticOnly?: true;
       whenOnlyTile?: true;
+      own?: readonly string[];
     }[] = [
       { kind: "number literal", tiles: "1", type: "number" },
       { kind: "string literal", tiles: '"s"', type: "string" },
@@ -749,39 +806,71 @@ describe("the usage corpus's hand-worked rules", () => {
       { kind: "group around a variable", tiles: "( $Piece )", type: "Piece" },
       { kind: "group around a variable", tiles: "( $Spot )", type: "Spot" },
       { kind: "group around arithmetic", tiles: "( 1 + 1 )", type: "number" },
+      {
+        kind: "a number plus a string, the right operand converted",
+        tiles: '1 + "s"',
+        type: "number",
+        own: ["DataTypeConverted>number"],
+      },
+      {
+        kind: "a string plus a number, the right operand converted",
+        tiles: '"s" + 1',
+        type: "string",
+        own: ["DataTypeConverted>string"],
+      },
+      {
+        kind: "a boolean plus a number, the left operand converted",
+        tiles: "yes + 1",
+        type: "number",
+        own: ["DataTypeConverted>number"],
+      },
+      {
+        kind: "an enum plus a string, the left operand converted",
+        tiles: '#Phase + "s"',
+        type: "string",
+        own: ["DataTypeConverted>string"],
+      },
+      { kind: "a negated number", tiles: "neg 1", type: "number" },
+      {
+        kind: "not on a number, the operand converted",
+        tiles: "not 1",
+        type: "boolean",
+        own: ["DataTypeConverted>boolean"],
+      },
+      { kind: "group around an accessor", tiles: "( #Spot .Spot.x )", type: "number" },
+      { kind: "nested group", tiles: "( ( 1 + 1 ) )", type: "number" },
+      { kind: "two accessors", tiles: "@self .Piece.at .Offset.dx", type: "number" },
+      { kind: "two accessors", tiles: "@self .Piece.owner .Seat.tag", type: "string" },
+      { kind: "assignment", tiles: "$Spot = #Spot", type: "Spot", own: ["AssignmentInArgumentValue"] },
     ];
 
-    /** Whether the parser knows the type of `tiles` before inference: a literal, a variable, a sensor call, an output tile, or a group around one. */
-    const typedAtParse = (tiles: string): boolean => !/[+<.]|not/.test(tiles.replace(/^\( | \)$/g, ""));
-
-    /** What the compiled rule gives `value` on `shape`: `byRule`, but where the shape states a departure. */
+    /**
+     * What the compiled rule gives `value` on `shape`: `byRule`, with the
+     * diagnostics the value reports wherever it stands. The parser knows the
+     * type of every value and places it by its tier, and type checking checks
+     * it in that argument without moving it.
+     */
     function expectedOn(shape: Shape, value: (typeof VALUES)[number]) {
-      const inner = shape.innerChoice;
-      const outerOnly = shape.options.filter(([name]) => !inner?.options.some(([n]) => n === name));
-      const parsedOuter = typedAtParse(value.tiles) && outerOnly.some(([, type]) => type === value.type);
-      const settled = inner && !parsedOuter ? byRule(inner.options, value.type) : byRule(shape.options, value.type);
-      const diags = settled.diags.map((d) =>
-        shape.mismatchTypes && d.startsWith("DataTypeMismatch>")
-          ? `DataTypeMismatch>${shape.mismatchTypes.types.join("|")}`
-          : d
-      );
+      const placed = byRule(shape.options, value.type);
       // Core places comparison tiles on the WHEN side only.
-      return { anons: settled.anons, diags: value.whenOnlyTile ? [...diags, "TilePlacementSideMismatch"] : diags };
+      const own = [...placed.diags, ...(value.own ?? [])];
+      return { anons: placed.anons, diags: value.whenOnlyTile ? [...own, "TilePlacementSideMismatch"] : own };
     }
 
     for (const shape of SHAPES) {
       for (const value of VALUES) {
         // On the WHEN side the value is a sensor's argument value, which takes
-        // arithmetic only (N9), and an output tile needs `scan` heading the
-        // WHEN side, which the shape's own sensor heads there: those kinds are
-        // placed on DO shapes only.
-        if (shape.side === "when" && (value.scan || (!value.arithmeticOnly && /[<]|not/.test(value.tiles)))) continue;
+        // arithmetic only (N9), an output tile needs `scan` heading the WHEN
+        // side, which the shape's own sensor heads there, and core places the
+        // assignment tile on the DO side only: those kinds are placed on DO
+        // shapes only.
+        if (shape.side === "when" && (value.scan || (!value.arithmeticOnly && /[<=]|not/.test(value.tiles)))) continue;
         const id = `${shape.head} ${value.tiles}`;
-        test(`${shape.name}: ${value.kind} (${value.tiles}) settles by type${shape.innerChoice || shape.mismatchTypes ? ", as the shape's departure states" : ""}`, () => {
+        test(`${shape.name}: ${value.kind} (${value.tiles}) is placed by type`, () => {
           const when = shape.side === "when" ? id : value.scan ? "@scan" : "";
           const doSide = shape.side === "do" ? id : "";
           const expected = expectedOn(shape, value);
-          assert.deepEqual(settle(when, doSide), { anons: [...expected.anons], diags: [...expected.diags].sort() });
+          assert.deepEqual(placedIn(when, doSide), { anons: [...expected.anons], diags: [...expected.diags].sort() });
         });
       }
     }
@@ -792,31 +881,49 @@ describe("the usage corpus's hand-worked rules", () => {
         side: "!score @self .Piece.owner 1 + 1",
         anons: ["anon.Seat", "anon.number"],
         diags: [],
-        why: "two values of no type at parse fill the anonymous arguments in declaration order, and type checking moves each to the argument of its type",
+        why: "each value takes the anonymous argument of its type at parse: the Seat the accessor reads and the number the operator yields",
       },
       {
         side: "!score 1 + 1 @self .Piece.owner",
         anons: ["anon.number", "anon.Seat"],
         diags: [],
-        why: "in the other order the parser's slots are already the arguments of their types",
+        why: "in the other order as well",
       },
       {
         side: "!score 1 + 1 1 + 1",
-        anons: ["anon.number", "anon.number"],
-        diags: [],
-        why: "the parser gives the second number the struct argument, and type checking moves it to the number argument the first already fills: two values end in one argument, with no diagnostic (a departure of type checking from the rules)",
+        anons: ["anon.number"],
+        diags: ["UnexpectedExpressionAfterExpression"],
+        why: "the second number never fills the struct argument, since an argument of the choice takes its type, and one argument holds one value: it is turned away",
+      },
+      {
+        side: "!score 1 yes",
+        anons: ["anon.number"],
+        diags: ["UnexpectedExpressionAfterExpression"],
+        why: "no argument of the choice takes a boolean and a conversion reaches the number argument alone, so the boolean is held to it; the number has filled it, so the boolean is turned away",
       },
       {
         side: "!place $Piece 1 + 1",
         anons: ["anon.Piece", "anon.number"],
         diags: [],
-        why: "the struct takes its option of the inner choice, so the compound number takes the next free anonymous argument, the wrapper's number",
+        why: "the struct takes its option of the inner choice and the number the wrapper's number argument",
       },
       {
         side: "!place 1 + 1 $Piece",
-        anons: ["anon.Glyph"],
-        diags: ["DataTypeMismatch>Glyph|Piece|Plan", "UnexpectedExpressionAfterExpression"],
-        why: "in the other order the compound number takes the inner choice's first option, and the struct, whose type an argument of the choice takes, fills no other: the struct is turned away and the number is a mismatch",
+        anons: ["anon.number", "anon.Piece"],
+        diags: [],
+        why: "in the other order the number takes the wrapper's number argument and the struct its option of the inner choice, as when the struct comes first",
+      },
+      {
+        side: '!place "s" $Piece',
+        anons: ["anon.number", "anon.Piece"],
+        diags: ["DataTypeConverted>number"],
+        why: "no argument of the outer choice takes a string and a conversion reaches the number argument alone, so the string fills it and is converted; the struct takes its option of the inner choice",
+      },
+      {
+        side: '!place $Piece "s"',
+        anons: ["anon.Piece", "anon.number"],
+        diags: ["DataTypeConverted>number"],
+        why: "after the struct the string is held to its tier as when it comes first, and fills the number argument",
       },
       {
         side: "!send $Spot",
@@ -828,19 +935,19 @@ describe("the usage corpus's hand-worked rules", () => {
         side: '!send "s" + "s"',
         anons: ["anon.string"],
         diags: [],
-        why: "the parser gives the compound string the first option, and type checking moves it to the string option the parser did not take",
+        why: "the string the operator yields takes the string option at parse",
       },
       {
         side: "!banner 1 center",
         anons: ["anon.string"],
         diags: ["DataTypeConverted>string"],
-        why: "the number, of a type no argument takes, fills the text argument first and is converted",
+        why: "no argument takes a number and a conversion reaches the text argument's string, so the number fills it and is converted",
       },
       {
         side: "!banner center 1",
-        anons: [],
-        diags: ["UnexpectedExpressionAfterExpression"],
-        why: "after the word the number is refused: a completeness mismatch of the corpus suite",
+        anons: ["anon.string"],
+        diags: ["DataTypeConverted>string"],
+        why: "after the word the number is held to its tier as when it comes first: the text argument, which it fills and is converted in",
       },
       {
         side: "!glide $Piece",
@@ -852,7 +959,7 @@ describe("the usage corpus's hand-worked rules", () => {
 
     for (const c of MANY) {
       test(`${c.side}: ${c.why}`, () => {
-        assert.deepEqual(settle("", c.side), {
+        assert.deepEqual(placedIn("", c.side), {
           anons: [...c.anons],
           diags: [...c.diags].sort(),
         });
@@ -862,8 +969,9 @@ describe("the usage corpus's hand-worked rules", () => {
     /**
      * Rules whose bare value is a nested sensor call ("Nested Calls"): the
      * sensor takes its own words first (N3), it is one value of its output type
-     * to the call around it (N5), and type checking settles that value as
-     * "Typed Bare Values" says. `when` is the WHEN side, `side` the DO side.
+     * to the call around it (N5), placed by its tier and checked there by type
+     * checking as "Typed Bare Values" says. `when` is the WHEN side, `side` the
+     * DO side.
      */
     const NESTED: readonly {
       when: string;
@@ -877,7 +985,7 @@ describe("the usage corpus's hand-worked rules", () => {
         side: "!send @stick raw",
         anons: ["anon.buffer"],
         diags: ["DataTypeConverted>buffer"],
-        why: "the sensor's modifier binds to the sensor, its Spot reaches the four-type choice, no option takes it, and the conversion settles it in the buffer option",
+        why: "the sensor's modifier binds to the sensor, its Spot reaches the four-type choice, no option takes it, and it is placed in the buffer option, which a conversion reaches",
       },
       {
         when: "",
@@ -912,7 +1020,7 @@ describe("the usage corpus's hand-worked rules", () => {
         side: "!score @self .Piece.owner",
         anons: ["anon.Seat"],
         diags: [],
-        why: "the accessor directly after the inline sensor reads its result (W2); the Seat, of no type at parse, settles in the Seat argument",
+        why: "the accessor directly after the inline sensor reads its result (W2); the Seat it reads takes the Seat argument",
       },
       {
         when: "",
@@ -926,7 +1034,7 @@ describe("the usage corpus's hand-worked rules", () => {
         side: "!finish lose @self .Piece.owner",
         anons: ["anon.Seat"],
         diags: [],
-        why: "inside the one-option choice around a bag of words and values, the accessor's Seat settles in the Seat argument",
+        why: "inside the one-option choice around a bag of words and values, the accessor's Seat is placed in the Seat argument",
       },
       {
         when: "",
@@ -940,7 +1048,7 @@ describe("the usage corpus's hand-worked rules", () => {
         side: "!glide toward @self .Piece.at",
         anons: ["anon.Offset#0"],
         diags: [],
-        why: "the accessor's Offset, of no type at parse, takes the choice's first option, which is its type",
+        why: "the accessor's Offset takes the choice's Offset option",
       },
       {
         when: "@nearest @steer left left",
@@ -953,7 +1061,7 @@ describe("the usage corpus's hand-worked rules", () => {
 
     for (const c of NESTED) {
       test(`${c.when} | ${c.side}: ${c.why}`, () => {
-        assert.deepEqual(settle(c.when, c.side), {
+        assert.deepEqual(placedIn(c.when, c.side), {
           anons: [...c.anons],
           diags: [...c.diags].sort(),
         });
@@ -961,19 +1069,78 @@ describe("the usage corpus's hand-worked rules", () => {
     }
 
     /**
+     * Rules whose bare values fall in the converted tier of a choice
+     * ("Typed Bare Values"): `!convert-pair` holds a one-option choice around
+     * a bag of a string argument and then a number argument, and no argument
+     * takes a boolean, while a conversion reaches both from a boolean. A
+     * boolean takes the first argument of its tier the grammar reaches that
+     * is free; a string's tier is its own argument alone.
+     */
+    describe("bare values of the converted tier", () => {
+      before(() => {
+        const name = `${corpus.prefix}convert-pair`;
+        if (catalog.has(`tile.actuator->${name}`)) return;
+        const spec = bag(optional(choice(bag(optional(anonOf("string")), optional(anonOf("number"))))));
+        const fn = services.runtime.functions.register(9812, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec));
+        catalog.registerTileDef(new BrainTileActuatorDef(name, mkActionDescriptor("actuator", fn)));
+      });
+
+      const CASES: readonly { side: string; anons: readonly string[]; diags: readonly string[]; why: string }[] = [
+        {
+          side: "!convert-pair yes",
+          anons: ["anon.string"],
+          diags: ["DataTypeConverted>string"],
+          why: "a conversion reaches both free arguments, and the string argument, the first the grammar reaches, takes the boolean",
+        },
+        {
+          side: '!convert-pair "s" yes',
+          anons: ["anon.string", "anon.number"],
+          diags: ["DataTypeConverted>number"],
+          why: "the string takes its own argument; the boolean after it is held to its tier as when it comes first, and fills the number argument, the one of its tier still free",
+        },
+        {
+          side: "!convert-pair yes yes",
+          anons: ["anon.string", "anon.number"],
+          diags: ["DataTypeConverted>number", "DataTypeConverted>string"],
+          why: "the first boolean takes the string argument and the second the number argument",
+        },
+        {
+          side: "!convert-pair yes yes yes",
+          anons: ["anon.string", "anon.number"],
+          diags: ["DataTypeConverted>number", "DataTypeConverted>string", "UnexpectedExpressionAfterExpression"],
+          why: "both arguments of the third boolean's tier are filled, so it is turned away",
+        },
+        {
+          side: '!convert-pair yes "s"',
+          anons: ["anon.string"],
+          diags: ["DataTypeConverted>string", "UnexpectedExpressionAfterExpression"],
+          why:
+            "the boolean takes the string argument, the first of its tier, and the parser does not go back to leave " +
+            "it to the number argument, so the string, whose tier is the string argument alone, is turned away where " +
+            'the rules accept the boolean in the number argument: ordered matching stops short ("Where Ordered ' +
+            'Matching Stops Short", a tile that can fill more than one argument leaf)',
+        },
+      ];
+
+      for (const c of CASES) {
+        test(`${c.side}: ${c.why}`, () => {
+          assert.deepEqual(placedIn("", c.side), { anons: [...c.anons], diags: [...c.diags].sort() });
+        });
+      }
+    });
+
+    /**
      * An anonymous argument of the core `any` type, as the TypeScript authoring
      * surface writes an untyped value (`anon.any`), in a choice beside a number
-     * argument, before it (`!any-first`) and after it (`!any-last`). The parser
-     * gives a value the first option that accepts its type ("Typed Bare
-     * Values"), so the `any` option takes every value but a number after the
-     * number option, and every value before it. Type checking settles the value
-     * by exact type, else by conversion, and the `any` type is exact for no
-     * value and reached by no conversion: it moves the value out of the `any`
-     * option where another option takes its type or a conversion reaches one,
-     * and reports a mismatch elsewhere. Each rule where it does is a departure
-     * of type checking from "Typed Bare Values", stated with its reason.
+     * argument, before it (`!any-first`) and after it (`!any-last`). It accepts
+     * every type, so it lies in the exact tier of every value ("Typed Bare
+     * Values"): the parser gives a value the first argument of its tier the
+     * grammar reaches, the `any` option for every value but a number after
+     * the number option. Type checking accepts every value in an argument of
+     * the `any` type as it is, with no diagnostic and no conversion, in a
+     * choice and outside every choice alike.
      */
-    describe("an anonymous argument of the `any` type in a choice", () => {
+    describe("an anonymous argument of the `any` type", () => {
       before(() => {
         if (!catalog.has("tile.parameter->anon.any")) {
           catalog.registerTileDef(new BrainTileParameterDef("anon.any", CoreTypeIds.Any, { hidden: true }));
@@ -994,58 +1161,54 @@ describe("the usage corpus's hand-worked rules", () => {
         }
       });
 
-      const kMovedByConversion =
-        "type checking moves the string out of the `any` option to the number option a conversion reaches, and reports the conversion";
-      const kMismatch =
-        "no option has the struct's type and no conversion reaches one, so type checking reports a mismatch naming both options, though the `any` option the parser chose accepts it";
       const CASES: readonly { side: string; anons: readonly string[]; diags: readonly string[]; why: string }[] = [
         {
           side: "!any-last 1",
           anons: ["anon.number"],
           diags: [],
-          why: "the number takes the number option, its own type",
+          why: "the number takes the number option, the first argument of its tier",
         },
         {
           side: '!any-last "s"',
-          anons: ["anon.number"],
-          diags: ["DataTypeConverted>number"],
-          why: `the parser gives the string the \`any\` option; ${kMovedByConversion} (a departure)`,
+          anons: ["anon.any"],
+          diags: [],
+          why: "the `any` option is the one argument of the string's tier and takes it as it is",
         },
         {
           side: "!any-last $Spot",
           anons: ["anon.any"],
-          diags: ["DataTypeMismatch>number|any"],
-          why: `the parser gives the struct the \`any\` option; ${kMismatch} (a departure)`,
+          diags: [],
+          why: "the `any` option is the one argument of the struct's tier and takes it as it is",
         },
         {
           side: "!any-first 1",
-          anons: ["anon.number"],
+          anons: ["anon.any"],
           diags: [],
-          why: "the parser gives the number the `any` option, the first that accepts it; type checking moves it to the number option, its own type (a departure)",
+          why: "the `any` option accepts the number as the number option does, and the grammar reaches it first",
         },
         {
           side: '!any-first "s"',
-          anons: ["anon.number"],
-          diags: ["DataTypeConverted>number"],
-          why: `the parser gives the string the \`any\` option; ${kMovedByConversion} (a departure)`,
+          anons: ["anon.any"],
+          diags: [],
+          why: "the `any` option is the one argument of the string's tier and takes it as it is",
         },
         {
           side: "!any-first $Spot",
           anons: ["anon.any"],
-          diags: ["DataTypeMismatch>any|number"],
-          why: `the parser gives the struct the \`any\` option; ${kMismatch} (a departure)`,
+          diags: [],
+          why: "the `any` option is the one argument of the struct's tier and takes it as it is",
         },
         {
           side: "!collect 1",
           anons: ["value"],
-          diags: ["DataTypeMismatch>any"],
-          why: "outside every choice the corpus's untyped value, whose parameter tile holds `any`, takes the number, and type checking reports a mismatch with `any`, which no value has (a departure)",
+          diags: [],
+          why: "outside every choice the corpus's untyped value, whose parameter tile holds `any`, takes the number as it is",
         },
       ];
 
       for (const c of CASES) {
         test(`${c.side}: ${c.why}`, () => {
-          assert.deepEqual(settle("", c.side), { anons: [...c.anons], diags: [...c.diags].sort() });
+          assert.deepEqual(placedIn("", c.side), { anons: [...c.anons], diags: [...c.diags].sort() });
         });
       }
     });

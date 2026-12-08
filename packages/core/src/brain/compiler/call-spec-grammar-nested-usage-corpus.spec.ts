@@ -19,11 +19,12 @@
  * longer sides. Soundness holds with no exception, and completeness is exact:
  * the completeness entries of each head are pinned in `KNOWN_INCOMPLETENESS` by
  * their count and a hash of their sorted text (`grammar.textHash`), and every
- * one of them holds an operand of a type no anonymous argument of the head
- * takes (the feature `typed-choice-skippable-value`, the cause the usage
- * corpus's parser comparison states) or a group (the feature `shared-tile`: a
- * group of no type at parse fills the first anonymous argument, where a later
- * reading gives it another and the value after it the first).
+ * one of them is a case of the feature `shared-tile`: an operand that every
+ * anonymous argument of the head's choice takes, in the last tier (an operand
+ * of a type no argument takes and no conversion brings to one, or a group that
+ * holds no expression, an empty one or one whose first tile is a word, which
+ * has no type), fills the first free one, where a later reading gives it
+ * another and leaves the first to a later value of that argument's type.
  */
 
 import assert from "node:assert/strict";
@@ -59,16 +60,15 @@ const kSample = { seed: 20261207, count: 300, minLength: 4, maxLength: 12, depth
 /**
  * The completeness entries of each head, as `<head> | <kind> | <side>`, by
  * count and hash: the head's one-option choice holds every anonymous argument,
- * an operand of a type none of them takes is tried with types consulted first,
- * the option matches without it and ends before it, and the parser does not go
- * back; a group takes the first anonymous argument and the parser does not go
- * back to leave it to another. A user sees the call stop at that operand, or at
- * the value after the group, where the rules give each an argument and leave
- * the types to type checking.
+ * an operand of a type none of them takes, and a group that holds no
+ * expression, lie in the last tier, take the first anonymous argument still
+ * free, and the parser does not go back to leave it to a later value of that
+ * argument's type. A user sees the call stop at that later value, where the
+ * rules give each value an argument and leave the types to type checking.
  */
 const KNOWN_INCOMPLETENESS: Readonly<Record<string, { count: number; hash: string }>> = {
-  score: { count: 284, hash: "4a60e5dcc782e1b9" },
-  finish: { count: 587, hash: "0e84c9e520d69381" },
+  score: { count: 97, hash: "ba6b47d9db3e8922" },
+  finish: { count: 200, hash: "ec5b8c96af1b97f4" },
 };
 
 /** The types the anonymous arguments of a corpus spec name, from their tile ids. */
@@ -82,6 +82,8 @@ describe("nested calls on the usage corpus", () => {
   let harness: __test__GrammarHarness;
   const results = new Map<string, ReturnType<typeof grammar.compareNested>>();
   const heads = new Map<string, BrainActionCallSpec>();
+  /** Per head, the tiles of every compared side, the head's tile first. */
+  const sideTiles = new Map<string, IBrainTileDef[][]>();
 
   before(() => {
     const services = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
@@ -110,7 +112,12 @@ describe("nested calls on the usage corpus", () => {
       const long = grammar
         .sampleSides(headSpec, sensors, alphabet, kSample)
         .filter((side) => !known.has(grammar.showSide(side)));
-      results.set(key, grammar.compareNested(harness, head, headSpec, sensorTiles, sensors, [...short, ...long], key));
+      const sides = [...short, ...long];
+      results.set(key, grammar.compareNested(harness, head, headSpec, sensorTiles, sensors, sides, key));
+      sideTiles.set(
+        key,
+        sides.map((side) => [head, ...harness.sideTiles(sensorTiles, side)])
+      );
     }
   });
 
@@ -129,7 +136,7 @@ describe("nested calls on the usage corpus", () => {
     assert.deepEqual(pinned, KNOWN_INCOMPLETENESS);
   });
 
-  test("every completeness entry holds an operand of a type no anonymous argument of its head takes, or a group", () => {
+  test("every completeness entry holds an operand of a type no anonymous argument of its head takes, or a group that holds no expression", () => {
     const outputOf = new Map<string, string>([
       ...kSensors.map((s): [string, string] => [`@${s.key}`, s.outputType]),
       ["1", "number"],
@@ -140,13 +147,27 @@ describe("nested calls on the usage corpus", () => {
       const taken = new Set(anonymousTypes(heads.get(key)!));
       for (const entry of r.entries.filter((e) => !grammar.isSoundnessEntry(e))) {
         const tokens = entry.split(" | ")[2].split(" ");
-        const foreign = tokens.some((token) => {
+        const foreign = tokens.some((token, k) => {
           const type = outputOf.get(token) ?? (token.startsWith("<") ? token.slice(1, -1) : undefined);
-          return token === "(" || (type !== undefined && !taken.has(type));
+          const next = tokens[k + 1];
+          const emptyGroup = token === "(" && (next === undefined || next === ")" || next.startsWith(corpus.prefix));
+          return emptyGroup || (type !== undefined && !taken.has(type));
         });
         assert.ok(foreign, entry);
       }
     }
+  });
+
+  test("every argument value of every side has at parse the type type inference gives it", () => {
+    // The parser and type checking read one typing rule (`valueTypeOf`): a
+    // sensor call, a group and a value alike.
+    const disagreements: string[] = [];
+    for (const [key, sides] of sideTiles) {
+      for (const tiles of sides) {
+        for (const found of harness.typeDisagreements(tiles)) disagreements.push(`${key} | ${found}`);
+      }
+    }
+    assert.deepEqual(disagreements.slice(0, 20), []);
   });
 
   test("the budget: every head is compared on the stated sides, nested sides among them", (t) => {

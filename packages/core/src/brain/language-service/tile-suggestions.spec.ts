@@ -115,7 +115,13 @@ function catalogList(): List<ITileCatalog> {
 
 /** The insertion point in place of the tile at `positionIndex` of `tiles` on `side`. */
 function replacing(side: RuleSide, tiles: ReadonlyList<IBrainTileDef>, positionIndex: number): InsertionContext {
-  return buildInsertionContext({ side, existingTiles: tiles, positionIndex });
+  return buildInsertionContext({
+    conversions: services.shared.conversions,
+    typeRegistry: services.runtime.types,
+    side,
+    existingTiles: tiles,
+    positionIndex,
+  });
 }
 
 function listFind<T>(list: List<T>, predicate: (item: T) => boolean): T | undefined {
@@ -326,7 +332,12 @@ test("Test 8: Complete actuator (all slots filled) -> nothing", () => {
   services.edit.tiles.registerTileDef(halt);
   services.edit.tiles.registerTileDef(actuator);
 
-  const ctx = buildInsertionContext({ side: RuleSide.Do, existingTiles: List.from<IBrainTileDef>([actuator, halt]) });
+  const ctx = buildInsertionContext({
+    conversions: services.shared.conversions,
+    typeRegistry: services.runtime.types,
+    side: RuleSide.Do,
+    existingTiles: List.from<IBrainTileDef>([actuator, halt]),
+  });
   const result = suggestTiles(ctx, catalogList(), services);
 
   assert.equal(result.exact.size(), 0, "Complete actuator should suggest nothing (exact)");
@@ -411,7 +422,7 @@ test("Test 10: Integration -- parse [actuator, priority] -> suggest value tiles"
   services.edit.tiles.registerTileDef(testActuatorDef);
 
   const tileSequence = List.from([testActuatorDef as IBrainTileDef, testParamDef as IBrainTileDef]);
-  const expr = parseTilesForSuggestions(tileSequence);
+  const expr = parseTilesForSuggestions(tileSequence, services.shared.conversions, services.runtime.types);
 
   assert.equal(expr.kind, "actuator", "Parsed expr should be an ActuatorExpr");
   if (expr.kind === "actuator") {
@@ -449,6 +460,8 @@ describe("Replace operand/operator in binary expression", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
 
     const ctx = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.Either,
       existingTiles: List.from<IBrainTileDef>([litTileDef, addOpDef, litTileDef]),
       positionIndex: 0,
@@ -472,6 +485,8 @@ describe("Replace operand/operator in binary expression", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
 
     const ctx = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.Either,
       existingTiles: List.from<IBrainTileDef>([litTileDef, addOpDef, litTileDef]),
       positionIndex: 1,
@@ -503,6 +518,8 @@ describe("Replace operand/operator in binary expression", () => {
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
 
     const ctx = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.Either,
       existingTiles: List.from<IBrainTileDef>([notOpDef, litTileDef]),
       positionIndex: 1,
@@ -541,6 +558,8 @@ describe("Replace operand/operator in binary expression", () => {
       .find((t) => t.kind === "literal") as BrainTileLiteralDef;
 
     const ctx = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.Do,
       existingTiles: List.from<IBrainTileDef>([testActuatorDef, testParamDef, litTileDef]),
       positionIndex: 2,
@@ -565,6 +584,8 @@ describe("Replace operand/operator in binary expression", () => {
 
     if (testActuatorDef && testParamDef) {
       const ctx = buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Do,
         existingTiles: List.from<IBrainTileDef>([testActuatorDef, testParamDef]),
         positionIndex: 0,
@@ -587,6 +608,8 @@ describe("Replace operand/operator in binary expression", () => {
 
     if (testActuatorDef && testParamDef) {
       const ctx = buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Do,
         existingTiles: List.from<IBrainTileDef>([testActuatorDef, testParamDef]),
         positionIndex: 1,
@@ -629,7 +652,7 @@ describe("Parameter value expression chains", () => {
 
   test("Test 18: [move] [priority] [1] -> infix operators", () => {
     const tiles = List.from<IBrainTileDef>([testActuatorDef, testParamDef, numLitDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "actuator");
     if (expr.kind === "actuator") {
@@ -647,7 +670,7 @@ describe("Parameter value expression chains", () => {
   test("Test 19: [move] [priority] [1] [+] -> value tiles", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([testActuatorDef, testParamDef, numLitDef, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "actuator");
     if (expr.kind === "actuator") {
@@ -677,7 +700,7 @@ describe("Parameter value expression chains", () => {
   test("Test 20: [move] [priority] [1] [+] [1] -> infix operators", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([testActuatorDef, testParamDef, numLitDef, addOpDef, numLitDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "actuator");
     if (expr.kind === "actuator") {
@@ -702,7 +725,7 @@ describe("Parameter value expression chains", () => {
       ) as BrainTileLiteralDef;
 
     const tiles = List.from<IBrainTileDef>([localNumLit, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "binaryOp");
     if (expr.kind === "binaryOp") {
@@ -736,7 +759,7 @@ describe("Parameter value expression chains", () => {
 
   test("Test 22: [move] [priority] -> includes prefix operators", () => {
     const tiles = List.from<IBrainTileDef>([testActuatorDef, testParamDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "actuator");
     if (expr.kind === "actuator") {
@@ -766,7 +789,7 @@ describe("Parameter value expression chains", () => {
   test("Test 23: [move] [priority] [negative] [1] -> infix operators", () => {
     const negOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Negate)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([testActuatorDef, testParamDef, negOpDef, numLitDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "actuator");
     if (expr.kind === "actuator") {
@@ -793,7 +816,7 @@ describe("Parameter value expression chains", () => {
 
   test("Test 77: [move] [priority] _ -> open paren suggested", () => {
     const tiles = List.from<IBrainTileDef>([testActuatorDef, testParamDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "actuator");
     if (expr.kind === "actuator") {
@@ -1281,7 +1304,11 @@ describe("Non-inline sensor operator suggestions", () => {
     );
     services.edit.tiles.registerTileDef(plainSensorDef);
 
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([plainSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([plainSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "sensor");
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
 
@@ -1305,7 +1332,11 @@ describe("Non-inline sensor operator suggestions", () => {
     );
     services.edit.tiles.registerTileDef(inlineSensorDef);
 
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([inlineSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([inlineSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "sensor");
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
 
@@ -1414,6 +1445,8 @@ describe("Operator overload filtering", () => {
 
     const result = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Either,
         existingTiles: List.from<IBrainTileDef>([numLitDef, addOpDef, numLitDef]),
         positionIndex: 1,
@@ -1460,7 +1493,7 @@ describe("Incomplete expression type constraints", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
 
     const tiles = List.from<IBrainTileDef>([sayDef, strLitDef, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "actuator");
     if (expr.kind === "actuator") {
@@ -1581,7 +1614,7 @@ describe("Incomplete expression type constraints", () => {
     const negateTileId = mkOperatorTileId(CoreOpId.Negate);
 
     const numTiles = List.from<IBrainTileDef>([numActDef, numLitDef, addOpDef]);
-    const numExpr = parseTilesForSuggestions(numTiles);
+    const numExpr = parseTilesForSuggestions(numTiles, services.shared.conversions, services.runtime.types);
     assert.equal(numExpr.kind, "actuator");
     if (numExpr.kind === "actuator") {
       const result = suggestTiles({ ruleSide: RuleSide.Do, expr: numExpr }, catalogList(), services);
@@ -1679,7 +1712,7 @@ describe("Accessor / struct field suggestions", () => {
 
   test("Test 42: parseTilesForSuggestions [$pos] [x] -> fieldAccess expr", () => {
     const tiles = List.from<IBrainTileDef>([posVarDef, accessorXDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "fieldAccess");
     if (expr.kind === "fieldAccess") {
@@ -1701,7 +1734,7 @@ describe("Accessor / struct field suggestions", () => {
   test("Test 43: [$pos] [x] [=] -> value tiles for assignment RHS", () => {
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([posVarDef, accessorXDef, assignOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "assignment");
     if (expr.kind === "assignment") {
@@ -1736,7 +1769,7 @@ describe("Accessor / struct field suggestions", () => {
       ) as BrainTileLiteralDef;
 
     const tiles = List.from<IBrainTileDef>([posVarDef, accessorXDef, assignOpDef, numLitDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "assignment");
     if (expr.kind === "assignment") {
@@ -1753,6 +1786,8 @@ describe("Accessor / struct field suggestions", () => {
   test("Test 45: Replace accessor tile -> the struct's accessors and infix operators", () => {
     const result = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Either,
         existingTiles: List.from<IBrainTileDef>([posVarDef, accessorXDef]),
         positionIndex: 1,
@@ -1826,7 +1861,7 @@ describe("Accessor / struct field suggestions", () => {
 
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([posVarDef, assignOpDef, posVarDef2]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "assignment");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
@@ -1844,7 +1879,7 @@ describe("Accessor / struct field suggestions", () => {
 
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([numVarDef, assignOpDef, posVarDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "assignment");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
@@ -1868,10 +1903,19 @@ describe("Accessor / struct field suggestions", () => {
   test("Test 80: Replace [=] after struct variable -> struct accessors offered", () => {
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([posVarDef, assignOpDef]);
-    assert.equal(parseTilesForSuggestions(tiles).kind, "assignment");
+    assert.equal(
+      parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind,
+      "assignment"
+    );
 
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 1 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 1,
+      }),
       catalogList(),
       services
     );
@@ -1892,10 +1936,19 @@ describe("Accessor / struct field suggestions", () => {
     services.edit.tiles.registerTileDef(numVarDef);
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([numVarDef, assignOpDef]);
-    assert.equal(parseTilesForSuggestions(tiles).kind, "assignment");
+    assert.equal(
+      parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind,
+      "assignment"
+    );
 
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 1 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 1,
+      }),
       catalogList(),
       services
     );
@@ -1909,6 +1962,8 @@ describe("Accessor / struct field suggestions", () => {
 
     const result = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Either,
         existingTiles: List.from<IBrainTileDef>([posVarDef, addOpDef, posVarDef]),
         positionIndex: 1,
@@ -1930,7 +1985,7 @@ describe("Accessor / struct field suggestions", () => {
     services.edit.tiles.registerTileDef(receivedValueOut);
 
     const tiles = List.from<IBrainTileDef>([posVarDef, accessorXDef, assignOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "assignment");
 
     // Root rule: no output keys are provided. The output tile is type-compatible
@@ -1987,7 +2042,7 @@ describe("Accessor / struct field suggestions", () => {
     services.edit.tiles.registerTileDef(guardedLit);
 
     const tiles = List.from<IBrainTileDef>([posVarDef, accessorXDef, assignOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "assignment");
 
     const withoutCap = suggestTiles(
@@ -2027,12 +2082,14 @@ describe("Accessor / struct field suggestions", () => {
     services.edit.tiles.registerTileDef(rssiOut);
 
     const tiles = List.from<IBrainTileDef>([posVarDef, accessorXDef, assignOpDef, numLitDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "assignment");
 
     // In place of the RHS literal (index 3): what fits after [$pos] [x] [=].
     const suppressed = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Do,
         existingTiles: tiles,
         positionIndex: 3,
@@ -2049,6 +2106,8 @@ describe("Accessor / struct field suggestions", () => {
     // With the declaring sensor in scope, the same position offers the tile.
     const withKey = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Do,
         existingTiles: tiles,
         positionIndex: 3,
@@ -2177,7 +2236,11 @@ describe("Accessor suggestions after value sensors", () => {
   });
 
   test("no-arg value sensor -> its struct accessors are offered", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([readingSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([readingSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "sensor");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2200,7 +2263,11 @@ describe("Accessor suggestions after value sensors", () => {
     );
     services.edit.tiles.registerTileDef(plainReadingSensorDef);
 
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([plainReadingSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([plainReadingSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "sensor");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2209,7 +2276,11 @@ describe("Accessor suggestions after value sensors", () => {
   });
 
   test("[not] [value sensor] -> its struct accessors are offered (unary-wrapped parity)", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([notOpDef, readingSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([notOpDef, readingSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "unaryOp");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2218,7 +2289,11 @@ describe("Accessor suggestions after value sensors", () => {
   });
 
   test("struct value in an actuator Number slot -> only accessors the slot accepts", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([observeNumberDef, readingSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([observeNumberDef, readingSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "actuator");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2230,7 +2305,11 @@ describe("Accessor suggestions after value sensors", () => {
   });
 
   test("struct value in a sensor Number slot -> only accessors the slot accepts", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([senseNumberDef, readingSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([senseNumberDef, readingSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "sensor");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2243,7 +2322,11 @@ describe("Accessor suggestions after value sensors", () => {
 
   test("value sensor as an assignment RHS -> no accessors (whole struct assigned)", () => {
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([readingVarDef, assignOpDef, readingSensorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([readingVarDef, assignOpDef, readingSensorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "assignment");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2252,7 +2335,11 @@ describe("Accessor suggestions after value sensors", () => {
   });
 
   test("[reading] [value] -> assign NOT offered (sensor result is read-only)", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([readingSensorDef, accValueDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([readingSensorDef, accValueDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "fieldAccess");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2264,7 +2351,11 @@ describe("Accessor suggestions after value sensors", () => {
   });
 
   test("[writable reading] [value] -> assign offered (writableResult sensor)", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([writableReadingSensorDef, accValueDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([writableReadingSensorDef, accValueDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "fieldAccess");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2281,7 +2372,11 @@ describe("Accessor suggestions after value sensors", () => {
     const assignTileId = mkOperatorTileId(CoreOpId.Assign);
     const availableOutputKeys = new UniqueSet<string>([writableOutput.outputKey, readOnlyOutput.outputKey]);
 
-    const writableExpr = parseTilesForSuggestions(List.from<IBrainTileDef>([writableOutput, accValueDef]));
+    const writableExpr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([writableOutput, accValueDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(writableExpr.kind, "fieldAccess");
     const writable = suggestTiles(
       { ruleSide: RuleSide.Do, expr: writableExpr, availableOutputKeys },
@@ -2293,7 +2388,11 @@ describe("Accessor suggestions after value sensors", () => {
       "assign should be offered after a field access on a writableResult output"
     );
 
-    const readOnlyExpr = parseTilesForSuggestions(List.from<IBrainTileDef>([readOnlyOutput, accValueDef]));
+    const readOnlyExpr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([readOnlyOutput, accValueDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(readOnlyExpr.kind, "fieldAccess");
     const readOnly = suggestTiles(
       { ruleSide: RuleSide.Do, expr: readOnlyExpr, availableOutputKeys },
@@ -2307,7 +2406,11 @@ describe("Accessor suggestions after value sensors", () => {
   });
 
   test("[$reading] [value] -> assign offered (variable base, unchanged)", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([readingVarDef, accValueDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([readingVarDef, accValueDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "fieldAccess");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -2336,7 +2439,7 @@ describe("Sub-expression filtering", () => {
     const neOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.NotEqualTo)) as BrainTileOperatorDef;
 
     const tiles = List.from<IBrainTileDef>([strLitDef, neOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "binaryOp");
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
@@ -2383,7 +2486,7 @@ describe("Sub-expression filtering", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
 
     const tiles = List.from<IBrainTileDef>([numLitDef, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     const result = suggestTiles({ ruleSide: RuleSide.Either, expr }, catalogList(), services);
 
@@ -2412,7 +2515,7 @@ describe("Sub-expression filtering", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
 
     const tiles = List.from<IBrainTileDef>([numLitDef, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     const result = suggestTiles({ ruleSide: RuleSide.Either, expr }, catalogList(), services);
 
@@ -2431,7 +2534,7 @@ describe("Sub-expression filtering", () => {
     const sensorDef = services.edit.tiles.get(mkSensorTileId(CoreHostActions.OnPageEntered.key)) as BrainTileSensorDef;
 
     const tiles = List.from<IBrainTileDef>([notOpDef, sensorDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "unaryOp");
     if (expr.kind === "unaryOp") {
@@ -2446,7 +2549,7 @@ describe("Sub-expression filtering", () => {
   test("Test 52: Incomplete [not] -> non-inline sensors suggested", () => {
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([notOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
 
@@ -2471,7 +2574,7 @@ describe("Sub-expression filtering", () => {
     const sensorDef = services.edit.tiles.get(mkSensorTileId(CoreHostActions.OnPageEntered.key)) as BrainTileSensorDef;
 
     const tiles = List.from<IBrainTileDef>([notOpDef, sensorDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
 
@@ -2515,7 +2618,7 @@ describe("Sub-expression filtering", () => {
 
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([notOpDef, seeDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "unaryOp");
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
@@ -2536,7 +2639,7 @@ describe("Sub-expression filtering", () => {
     const modNearDef = services.edit.tiles.get(mkModifierTileId("test.near54")) as BrainTileModifierDef;
 
     const tiles = List.from<IBrainTileDef>([notOpDef, seeDef, modNearDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
 
@@ -2581,7 +2684,13 @@ describe("Sub-expression filtering", () => {
     const tiles = List.from<IBrainTileDef>([notOpDef, sensorDef]);
 
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.When, existingTiles: tiles, positionIndex: 1 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.When,
+        existingTiles: tiles,
+        positionIndex: 1,
+      }),
       catalogList(),
       services
     );
@@ -2618,7 +2727,13 @@ describe("Sub-expression filtering", () => {
     const tiles = List.from<IBrainTileDef>([notOpDef, seeDef, modNearDef]);
 
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.When, existingTiles: tiles, positionIndex: 2 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.When,
+        existingTiles: tiles,
+        positionIndex: 2,
+      }),
       catalogList(),
       services
     );
@@ -2641,7 +2756,7 @@ describe("Sub-expression filtering", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
 
     const tiles = List.from<IBrainTileDef>([numLitDef, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
 
@@ -2922,7 +3037,7 @@ describe("Struct-specific operator and accessor behavior", () => {
 
   test("Test 65: parseTilesForSuggestions [$pos] [mag] -> assign excluded (read-only)", () => {
     const tiles = List.from<IBrainTileDef>([posVarDef, accessorMagDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     assert.equal(expr.kind, "fieldAccess");
     if (expr.kind === "fieldAccess") {
@@ -2936,7 +3051,7 @@ describe("Struct-specific operator and accessor behavior", () => {
 
       // Non-readOnly accessor on same struct should still allow assign
       const tiles2 = List.from<IBrainTileDef>([posVarDef, accessorXDef]);
-      const expr2 = parseTilesForSuggestions(tiles2);
+      const expr2 = parseTilesForSuggestions(tiles2, services.shared.conversions, services.runtime.types);
       const result2 = suggestTiles({ ruleSide: RuleSide.Do, expr: expr2 }, catalogList(), services);
       assert.ok(
         listFind(result2.exact, (s) => s.tileDef.tileId === mkOperatorTileId(CoreOpId.Assign)) !== undefined,
@@ -3017,7 +3132,7 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
       ) as BrainTileLiteralDef;
 
     const tiles = List.from<IBrainTileDef>([openParen, numLitDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 1);
@@ -3045,7 +3160,7 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
   test("Test 68: [(] _ (empty) -> no actuators, no non-inline sensors", () => {
     const openParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
     const tiles = List.from<IBrainTileDef>([openParen]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 1);
@@ -3105,7 +3220,7 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as IBrainTileDef;
 
     const tiles = List.from<IBrainTileDef>([openParen, numLitDef, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 1);
@@ -3141,7 +3256,13 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
 
     assert.equal(depth, 1);
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Either, existingTiles: tiles, positionIndex: 2 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Either,
+        existingTiles: tiles,
+        positionIndex: 2,
+      }),
       catalogList(),
       services
     );
@@ -3176,7 +3297,13 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
 
     assert.equal(depth, 1);
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Either, existingTiles: tiles, positionIndex: 2 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Either,
+        existingTiles: tiles,
+        positionIndex: 2,
+      }),
       catalogList(),
       services
     );
@@ -3243,7 +3370,7 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
 
   test("Test 78: [say] [(] _ -> named params suppressed, value tiles offered", () => {
     const tiles = List.from<IBrainTileDef>([sayActuatorDef, openParen]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 1);
@@ -3265,7 +3392,7 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
 
   test("Test 79: [say] [(] [5] _ -> named params suppressed, close paren + infix ops", () => {
     const tiles = List.from<IBrainTileDef>([sayActuatorDef, openParen, numLitDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 1);
@@ -3289,7 +3416,7 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
 
   test("Test 80: [say] [(] [5] [)] _ -> named params available again", () => {
     const tiles = List.from<IBrainTileDef>([sayActuatorDef, openParen, numLitDef, closeParen]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 0);
@@ -3305,7 +3432,13 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
 
     assert.equal(depth, 0);
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 1 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 1,
+      }),
       catalogList(),
       services
     );
@@ -3331,7 +3464,13 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
     const tiles = List.from<IBrainTileDef>([sayActuatorDef, openParen, numLitDef, closeParen]);
 
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 1 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 1,
+      }),
       catalogList(),
       services
     );
@@ -3350,7 +3489,7 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
 
   test("Test 84: [say] [(] [5] [+] _ -> Number is exact, String is conversion only", () => {
     const tiles = List.from<IBrainTileDef>([sayActuatorDef, openParen, numLitDef, addOpDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 1);
@@ -3375,7 +3514,13 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
     const tiles = List.from<IBrainTileDef>([sayActuatorDef, openParen]);
 
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 0 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 0,
+      }),
       catalogList(),
       services
     );
@@ -3388,7 +3533,13 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
     const tiles = List.from<IBrainTileDef>([sayActuatorDef, openParen, numLitDef, addOpDef]);
 
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 1 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 1,
+      }),
       catalogList(),
       services
     );
@@ -3404,7 +3555,13 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
 
     assert.equal(depth, 1);
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 2 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 2,
+      }),
       catalogList(),
       services
     );
@@ -3427,7 +3584,13 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
 
     assert.equal(depth, 0);
     const result = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: tiles, positionIndex: 1 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: tiles,
+        positionIndex: 1,
+      }),
       catalogList(),
       services
     );
@@ -3450,7 +3613,7 @@ describe("Unclosed parens suppress named tiles in action calls", () => {
     // and countUnclosedParens returns 0. This simulates what the UI should
     // pass to suggestTiles for insert-before mode.
     const tilesBeforeInsert = List.empty<IBrainTileDef>();
-    const expr = parseTilesForSuggestions(tilesBeforeInsert);
+    const expr = parseTilesForSuggestions(tilesBeforeInsert, services.shared.conversions, services.runtime.types);
     const depth = countUnclosedParens(tilesBeforeInsert);
 
     assert.equal(depth, 0);
@@ -3547,7 +3710,7 @@ describe("Paren groups around and inside a call", () => {
     return suggestTiles(
       {
         ruleSide: RuleSide.Either,
-        expr: parseTilesForSuggestions(list),
+        expr: parseTilesForSuggestions(list, services.shared.conversions, services.runtime.types),
         unclosedParenDepth: countUnclosedParens(list),
       },
       catalogList(),
@@ -3629,6 +3792,8 @@ describe("Replace repeated modifier and anonymous slot value", () => {
   test("Test 74: Replace repeated modifier preserves choice exclusion", () => {
     const result74 = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Do,
         existingTiles: List.from<IBrainTileDef>([richActuatorDef, modFastDef, modFastDef]),
         positionIndex: 2,
@@ -3673,6 +3838,8 @@ describe("Replace repeated modifier and anonymous slot value", () => {
 
     const result75 = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Do,
         existingTiles: List.from<IBrainTileDef>([actuatorDef75, litDef]),
         positionIndex: 1,
@@ -3705,6 +3872,8 @@ describe("Replace repeated modifier and anonymous slot value", () => {
 
     const result76 = suggestTiles(
       buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
         side: RuleSide.Do,
         existingTiles: List.from<IBrainTileDef>([switchPageTile, pageDef]),
         positionIndex: 1,
@@ -3905,7 +4074,7 @@ describe("Right-spine operator rebinding", () => {
 
     // Use parseTilesForSuggestions to match the real UI flow
     const tiles = List.from<IBrainTileDef>([numVarDef, gtOpDef, numVarDef]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
 
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
 
@@ -4103,7 +4272,7 @@ describe("WHEN-result consumption", () => {
     const rule = firstRule();
     __test__appendTile(rule.when(), bufferProducerDef);
     assert.equal(
-      getRuleWhenResultType(rule, services.edit.operatorOverloads, services.shared.conversions),
+      getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types, services.edit.operatorOverloads),
       CoreTypeIds.Buffer
     );
   });
@@ -4112,7 +4281,7 @@ describe("WHEN-result consumption", () => {
     const rule = firstRule();
     __test__appendTile(rule.when(), booleanProducerDef);
     assert.equal(
-      getRuleWhenResultType(rule, services.edit.operatorOverloads, services.shared.conversions),
+      getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types, services.edit.operatorOverloads),
       CoreTypeIds.Boolean
     );
   });
@@ -4120,7 +4289,10 @@ describe("WHEN-result consumption", () => {
   test("getRuleWhenResultType returns undefined for a lone empty WHEN", () => {
     const rule = firstRule();
     assert.equal(rule.when().tiles().size(), 0);
-    assert.equal(getRuleWhenResultType(rule, services.edit.operatorOverloads, services.shared.conversions), undefined);
+    assert.equal(
+      getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types, services.edit.operatorOverloads),
+      undefined
+    );
   });
 
   test("getRuleWhenResultType falls through an empty child WHEN to the ancestor's result type", () => {
@@ -4129,7 +4301,12 @@ describe("WHEN-result consumption", () => {
     const child = parent.appendNewRule();
     assert.equal(child.when().tiles().size(), 0, "child WHEN is empty");
     assert.equal(
-      getRuleWhenResultType(child, services.edit.operatorOverloads, services.shared.conversions),
+      getRuleWhenResultType(
+        child,
+        services.shared.conversions,
+        services.runtime.types,
+        services.edit.operatorOverloads
+      ),
       CoreTypeIds.Buffer,
       "child sees the parent's WHEN-result type"
     );
@@ -4143,7 +4320,12 @@ describe("WHEN-result consumption", () => {
     child.setTrigger(RuleTriggerMode.Then);
     assert.equal(child.when().tiles().size(), 0, "child WHEN is empty");
     assert.equal(
-      getRuleWhenResultType(child, services.edit.operatorOverloads, services.shared.conversions),
+      getRuleWhenResultType(
+        child,
+        services.shared.conversions,
+        services.runtime.types,
+        services.edit.operatorOverloads
+      ),
       CoreTypeIds.Boolean,
       "the mode's arming read is the rule's own captured WHEN result"
     );
@@ -4243,7 +4425,7 @@ describe("An operand position offers what its operator takes", () => {
   test("Replacing a binary operand offers only operator-compatible types", () => {
     const addOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([ptNumLit, addOpDef, ptNumLit]);
-    assert.equal(parseTilesForSuggestions(tiles).kind, "binaryOp");
+    assert.equal(parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind, "binaryOp");
 
     const result = suggestTiles(replacing(RuleSide.Do, tiles, 2), catalogList(), services);
 
@@ -4270,7 +4452,7 @@ describe("An operand position offers what its operator takes", () => {
       .toArray()
       .find((t) => t.kind === "literal" && (t as BrainTileLiteralDef).valueType === CoreTypeIds.Boolean)!;
     const tiles = List.from<IBrainTileDef>([notOpDef, boolLitDef]);
-    assert.equal(parseTilesForSuggestions(tiles).kind, "unaryOp");
+    assert.equal(parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind, "unaryOp");
 
     const result = suggestTiles(replacing(RuleSide.When, tiles, 1), catalogList(), services);
 
@@ -4384,7 +4566,7 @@ describe("Sensor and operator parity in value positions", () => {
   test("Non-inline sensor offered when replacing a prefix-op operand", () => {
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([notOpDef, vpOptSensor]);
-    assert.equal(parseTilesForSuggestions(tiles).kind, "unaryOp");
+    assert.equal(parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind, "unaryOp");
 
     const result = suggestTiles(replacing(RuleSide.When, tiles, 1), catalogList(), services);
 
@@ -4401,7 +4583,10 @@ describe("Sensor and operator parity in value positions", () => {
   test("Non-inline sensor NOT offered in non-operand value positions", () => {
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
     const assignTiles = List.from<IBrainTileDef>([vpNumVar, assignOpDef, vpNumLit]);
-    assert.equal(parseTilesForSuggestions(assignTiles).kind, "assignment");
+    assert.equal(
+      parseTilesForSuggestions(assignTiles, services.shared.conversions, services.runtime.types).kind,
+      "assignment"
+    );
 
     const assignResult = suggestTiles(replacing(RuleSide.Do, assignTiles, 2), catalogList(), services);
     assert.ok(
@@ -4410,7 +4595,10 @@ describe("Sensor and operator parity in value positions", () => {
     );
 
     const slotTiles = List.from<IBrainTileDef>([vpDrive, vpNumLit]);
-    assert.equal(parseTilesForSuggestions(slotTiles).kind, "actuator");
+    assert.equal(
+      parseTilesForSuggestions(slotTiles, services.shared.conversions, services.runtime.types).kind,
+      "actuator"
+    );
 
     const slotResult = suggestTiles(replacing(RuleSide.Do, slotTiles, 1), catalogList(), services);
     assert.ok(
@@ -4422,7 +4610,7 @@ describe("Sensor and operator parity in value positions", () => {
   test("Infix operators offered after a prefix-op expr with only optional slots unfilled", () => {
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([notOpDef, vpOptSensor]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "unaryOp");
 
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
@@ -4438,7 +4626,7 @@ describe("Sensor and operator parity in value positions", () => {
   test("No infix operators while the operand has a required slot unfilled", () => {
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([notOpDef, vpReqSensor]);
-    const expr = parseTilesForSuggestions(tiles);
+    const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "unaryOp");
 
     const result = suggestTiles({ ruleSide: RuleSide.When, expr }, catalogList(), services);
@@ -4453,7 +4641,7 @@ describe("Sensor and operator parity in value positions", () => {
 
   test("Named-arg replacement offers infix operators after a complete trailing value", () => {
     const tiles = List.from<IBrainTileDef>([vpDrive, vpNumLit, vpPower, vpNumLit]);
-    assert.equal(parseTilesForSuggestions(tiles).kind, "actuator");
+    assert.equal(parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind, "actuator");
 
     const result = suggestTiles(replacing(RuleSide.Do, tiles, 2), catalogList(), services);
 
@@ -4589,7 +4777,11 @@ describe("Multi-anonymous-slot action calls", () => {
 
   test("literal in the first of two anonymous slots -> second-slot value tiles AND infix operators", () => {
     const numLit = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, services);
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([steerDef, numLit]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([steerDef, numLit]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "actuator");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -4605,7 +4797,11 @@ describe("Multi-anonymous-slot action calls", () => {
   });
 
   test("accessor-refined sensor value in the first slot -> second-slot value tiles AND infix operators", () => {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([steerDef, axisSensorDef, accAxisDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([steerDef, axisSensorDef, accAxisDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "actuator");
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
@@ -4623,7 +4819,11 @@ describe("Multi-anonymous-slot action calls", () => {
   test("both anonymous slots filled -> only infix continuation, no value tiles", () => {
     const numLit7 = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, services);
     const numLit9 = new BrainTileLiteralDef(CoreTypeIds.Number, 9, {}, services);
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([steerDef, numLit7, numLit9]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([steerDef, numLit7, numLit9]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     assert.equal(expr.kind, "actuator");
     assert.equal((expr as ActuatorExpr).anons.size(), 2, "the parser fills both anonymous slots");
 
@@ -4633,6 +4833,71 @@ describe("Multi-anonymous-slot action calls", () => {
       resultContains(result, mkOperatorTileId(CoreOpId.Add)),
       "infix operators still extend the trailing value"
     );
+  });
+});
+
+/**
+ * A bare value stands in an anonymous argument of an inner choice whose
+ * outermost choice holds a further anonymous argument: the call spec is
+ * `choice(bag(optional(choice(anon(NestedAlpha), anon(NestedBeta))),
+ * optional(anon(number))))`. An empty open group after the call's tile has no
+ * type, so the parser places it in the first anonymous argument, the inner
+ * choice's `NestedAlpha`; inside the group the picker offers the value tiles of
+ * the types the outermost choice's anonymous arguments take, as the parser
+ * places a value of any of them in the argument of its type and type checking
+ * accepts it there.
+ */
+describe("A bare value in a nested choice", () => {
+  let actDef: BrainTileActuatorDef;
+  let numberVarDef: BrainTileVariableDef;
+  let alphaVarDef: BrainTileVariableDef;
+
+  before(() => {
+    const alpha = services.runtime.types.addStructType("NestedAlpha", { atomId: mkTestAtomId(), fields: List.empty() });
+    const beta = services.runtime.types.addStructType("NestedBeta", { atomId: mkTestAtomId(), fields: List.empty() });
+    services.edit.tiles.registerTileDef(new BrainTileParameterDef("anon.NestedAlpha", alpha, { hidden: true }));
+    services.edit.tiles.registerTileDef(new BrainTileParameterDef("anon.NestedBeta", beta, { hidden: true }));
+    const fn = services.runtime.functions.register(
+      4380,
+      "test-nested-choice",
+      false,
+      { exec: () => VOID_VALUE },
+      mkCallDef(
+        choice(
+          bag(
+            optional(
+              choice(param("anon.NestedAlpha", { anonymous: true }), param("anon.NestedBeta", { anonymous: true }))
+            ),
+            optional(param(CoreParameterId.AnonymousNumber, { anonymous: true }))
+          )
+        )
+      )
+    );
+    actDef = new BrainTileActuatorDef("test-nested-choice", mkActionDescriptor("actuator", fn));
+    services.edit.tiles.registerTileDef(actDef);
+    numberVarDef = new BrainTileVariableDef("test.nestedNumber", "nestedNumber", CoreTypeIds.Number, "var-nested-1");
+    services.edit.tiles.registerTileDef(numberVarDef);
+    alphaVarDef = new BrainTileVariableDef("test.nestedAlpha", "nestedAlpha", alpha, "var-nested-2");
+    services.edit.tiles.registerTileDef(alphaVarDef);
+  });
+
+  test("inside an open group, the value tiles of every type of the outermost choice are offered", () => {
+    const openParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([actDef, openParen]),
+      services.shared.conversions,
+      services.runtime.types
+    );
+    assert.equal(expr.kind, "actuator");
+    const anons = (expr as ActuatorExpr).anons;
+    assert.equal(anons.size(), 1, "the group is the call's one bare value");
+    const slot = actDef.action.callDef.argSlots.get(anons.get(0).slotId);
+    assert.ok(slot !== undefined && isDeclaredArgSlot(slot));
+    assert.equal(slot.argSpec.tileId, mkParameterTileId("anon.NestedAlpha"), "the group has no type: first argument");
+
+    const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
+    assert.ok(resultContains(result, alphaVarDef.tileId), "a value of the inner choice's type");
+    assert.ok(resultContains(result, numberVarDef.tileId), "a value of the outer choice's number argument");
   });
 });
 
@@ -4714,7 +4979,7 @@ describe("Preceding-sibling consumption", () => {
   test("is offered as a prefix operator's operand in the second root rule", () => {
     const [, second] = rootRules(2);
     __test__appendTile(second.when(), services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!);
-    const expr = parseTilesForSuggestions(second.when().tiles());
+    const expr = parseTilesForSuggestions(second.when().tiles(), services.shared.conversions, services.runtime.types);
     const result = suggestTiles({ ruleSide: RuleSide.When, ruleDef: second, expr }, catalogList(), services);
     assert.ok(offered(result, siblingReaderDef.tileId));
   });
@@ -4722,7 +4987,7 @@ describe("Preceding-sibling consumption", () => {
   test("is not offered as a prefix operator's operand in the first root rule", () => {
     const [first] = rootRules(2);
     __test__appendTile(first.when(), services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!);
-    const expr = parseTilesForSuggestions(first.when().tiles());
+    const expr = parseTilesForSuggestions(first.when().tiles(), services.shared.conversions, services.runtime.types);
     const result = suggestTiles({ ruleSide: RuleSide.When, ruleDef: first, expr }, catalogList(), services);
     assert.ok(!offered(result, siblingReaderDef.tileId));
   });
@@ -4749,7 +5014,7 @@ describe("Preceding-sibling consumption", () => {
     return {
       ruleSide: RuleSide.When,
       ruleDef: rule,
-      expr: parseTilesForSuggestions(before),
+      expr: parseTilesForSuggestions(before, services.shared.conversions, services.runtime.types),
       unclosedParenDepth: countUnclosedParens(before),
     };
   }
@@ -4792,7 +5057,7 @@ describe("Preceding-sibling consumption", () => {
   test("is offered in a WHEN-side anonymous Boolean slot in the second root rule", () => {
     const [, second] = rootRules(2);
     __test__appendTile(second.when(), anonBooleanSlotSensor());
-    const expr = parseTilesForSuggestions(second.when().tiles());
+    const expr = parseTilesForSuggestions(second.when().tiles(), services.shared.conversions, services.runtime.types);
     const result = suggestTiles({ ruleSide: RuleSide.When, ruleDef: second, expr }, catalogList(), services);
     assert.ok(offered(result, siblingReaderDef.tileId));
   });
@@ -4800,7 +5065,7 @@ describe("Preceding-sibling consumption", () => {
   test("is not offered in a WHEN-side anonymous Boolean slot in the first root rule", () => {
     const [first] = rootRules(2);
     __test__appendTile(first.when(), anonBooleanSlotSensor());
-    const expr = parseTilesForSuggestions(first.when().tiles());
+    const expr = parseTilesForSuggestions(first.when().tiles(), services.shared.conversions, services.runtime.types);
     const result = suggestTiles({ ruleSide: RuleSide.When, ruleDef: first, expr }, catalogList(), services);
     assert.ok(!offered(result, siblingReaderDef.tileId));
   });
@@ -4844,7 +5109,11 @@ describe("Conversion depth in withConversion offerings", () => {
 
   /** Tile ids offered in the actuator's anonymous String slot, on either list. */
   function slotOffering(): string[] {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([stringSlotActuatorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([stringSlotActuatorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
     return [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef.tileId);
   }
@@ -4901,7 +5170,12 @@ describe("a sensor standing as a binary operand keeps offering its own arguments
       services.edit.tiles.get(mkOperatorTileId(CoreOpId.And))!,
       operandSensorDef,
     ]);
-    const context = buildInsertionContext({ side: RuleSide.When, existingTiles: tiles });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side: RuleSide.When,
+      existingTiles: tiles,
+    });
     assert.equal(context.expr?.kind, "binaryOp", "the side parses to a binary op whose right operand is the sensor");
     const result = suggestTiles(context, catalogList(), services);
     return [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef.tileId);
@@ -4960,7 +5234,11 @@ describe("a struct value is offered into a field-typed slot only when an accesso
 
   /** Tile ids offered in the actuator's anonymous Number slot, on either list. */
   function slotOffering(): string[] {
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([numberSlotActuatorDef]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([numberSlotActuatorDef]),
+      services.shared.conversions,
+      services.runtime.types
+    );
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
     return [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef.tileId);
   }
@@ -5061,7 +5339,13 @@ describe("A parameter declaring optionalValue", () => {
    */
   function offering(world: OptionalValueWorld, side: RuleSide, names: TileName[], positionIndex?: number) {
     const existingTiles = List.from(names.map((name) => world.tiles[name]));
-    const context = buildInsertionContext({ side, existingTiles, positionIndex });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side,
+      existingTiles,
+      positionIndex,
+    });
     const result = suggestTiles(context, List.from<ITileCatalog>([world.services.edit.tiles]), world.services);
     const entryOf = (s: { tileDef: IBrainTileDef; compatibility: TileCompatibility; conversionCost: number }) =>
       `${s.tileDef.tileId}:${s.compatibility}:${s.conversionCost}`;
@@ -5233,7 +5517,13 @@ describe("A lone parameter word", () => {
 
   /** What is offered on `side` after `tiles`, or in place of the tile at `positionIndex`. */
   function suggestions(side: RuleSide, tiles: IBrainTileDef[], positionIndex?: number): TileSuggestionResult {
-    const context = buildInsertionContext({ side, existingTiles: List.from(tiles), positionIndex });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side,
+      existingTiles: List.from(tiles),
+      positionIndex,
+    });
     return suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
   }
 
@@ -5611,7 +5901,13 @@ describe("A sensor's argument value", () => {
 
   /** Every tile offered on `side` after `tiles`, or in place of the tile at `positionIndex`. */
   function offered(side: RuleSide, tiles: IBrainTileDef[], positionIndex?: number): IBrainTileDef[] {
-    const context = buildInsertionContext({ side, existingTiles: List.from(tiles), positionIndex });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side,
+      existingTiles: List.from(tiles),
+      positionIndex,
+    });
     const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
     return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
   }
@@ -5867,7 +6163,13 @@ describe("The nil literal", () => {
     positionIndex?: number,
     catalog: ITileCatalog = world.edit.tiles
   ): IBrainTileDef[] {
-    const context = buildInsertionContext({ side, existingTiles: List.from(tiles), positionIndex });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side,
+      existingTiles: List.from(tiles),
+      positionIndex,
+    });
     const result = suggestTiles(context, List.from<ITileCatalog>([catalog]), world);
     return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
   }
@@ -6335,7 +6637,12 @@ describe("Append over open calls", () => {
 
   /** The suggestions for a tile appended on `side` after `tiles`. */
   function suggest(side: RuleSide, tiles: IBrainTileDef[]): TileSuggestionResult {
-    const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side,
+      existingTiles: List.from(tiles),
+    });
     return suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
   }
 
@@ -6521,6 +6828,8 @@ describe("Append over open calls", () => {
     assert.ok(offered(RuleSide.Do, [spin, relay, sig]).includes(left), "the enclosing actuator's modifier");
 
     const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       existingTiles: List.from<IBrainTileDef>([relay, sig, soft]),
       positionIndex: 2,
@@ -6615,12 +6924,23 @@ describe("Append over open calls", () => {
   test("an append after a second expression offers nothing; replacement and a context built by hand do not read it", () => {
     const tiles = [move, speed, seven, spin, seven];
     assert.deepEqual(ids(offered(RuleSide.Do, tiles)), []);
-    const context = buildInsertionContext({ side: RuleSide.Do, existingTiles: List.from<IBrainTileDef>(tiles) });
+    const context = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      side: RuleSide.Do,
+      existingTiles: List.from<IBrainTileDef>(tiles),
+    });
     assert.equal(context.holdsSecondExpr, true);
 
     const catalogs = List.from<ITileCatalog>([world.edit.tiles]);
     const replacing = suggestTiles(
-      buildInsertionContext({ side: RuleSide.Do, existingTiles: List.from<IBrainTileDef>(tiles), positionIndex: 2 }),
+      buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side: RuleSide.Do,
+        existingTiles: List.from<IBrainTileDef>(tiles),
+        positionIndex: 2,
+      }),
       catalogs,
       world
     );
@@ -6649,7 +6969,13 @@ describe("Append over open calls", () => {
      * after the tiles before the position.
      */
     function offeredAt(side: RuleSide, tiles: IBrainTileDef[], positionIndex: number): IBrainTileDef[] {
-      const context = buildInsertionContext({ side, existingTiles: List.from(tiles), positionIndex });
+      const context = buildInsertionContext({
+        conversions: services.shared.conversions,
+        typeRegistry: services.runtime.types,
+        side,
+        existingTiles: List.from(tiles),
+        positionIndex,
+      });
       const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
       const atPosition = [...result.exact.toArray(), ...result.withConversion.toArray()].map(
         (suggestion) => suggestion.tileDef
@@ -6750,6 +7076,8 @@ describe("Append over open calls", () => {
       world.edit.tiles.registerTileDef(beacon);
       const offersSignal = (outputKeys: UniqueSet<string>) => {
         const context = buildInsertionContext({
+          conversions: services.shared.conversions,
+          typeRegistry: services.runtime.types,
           side: RuleSide.When,
           existingTiles: List.from<IBrainTileDef>([beacon]),
           positionIndex: 0,

@@ -22,9 +22,28 @@ import {
 /** One named call spec. */
 export type NamedCallSpec = { name: string; spec: BrainActionCallSpec };
 
+/**
+ * One named call spec compared in the usage corpus's environment, with the
+ * names of the types of the bare values its sequences are drawn from.
+ */
+export type TypedCallSpec = NamedCallSpec & { values: readonly string[] };
+
 const { m, p, pr, pv, anon, astr, aany, mf, pf, af, named } = grammar;
 
 const namedSpec = (name: string, spec: BrainActionCallSpec): NamedCallSpec => ({ name, spec });
+
+/** An anonymous argument whose tile id spells the type named `type`. */
+const anonOf = (type: string): BrainActionCallSpec => param(`anon.${type}`, { anonymous: true });
+
+/** The name of the constructed type of a list of numbers, and the name the typed cases' registry aliases to `Seat`. */
+export const kNumberListName = "List<number:<number>>";
+export const kSeatAlias = "SeatAlias";
+
+const typedSpec = (name: string, spec: BrainActionCallSpec, values: readonly string[]): TypedCallSpec => ({
+  name,
+  spec,
+  values,
+});
 
 const sharedRepeat = repeated(m("A"), { max: 2 });
 
@@ -279,7 +298,7 @@ export const NAMED_CALL_SPECS: readonly NamedCallSpec[] = [
     choice(astr(), seq(af(), anon()))
   ),
   namedSpec(
-    "continued repeat of a typed option takes any value",
+    "continued repeat of a typed option holds a value to its tier",
     bag(choice(repeated(anon(), { max: 3 }), repeated(astr(), { max: 3 })), optional(m("X")))
   ),
   // An anonymous argument whose tile id names no type takes a value of every type.
@@ -306,5 +325,66 @@ export const NAMED_CALL_SPECS: readonly NamedCallSpec[] = [
   namedSpec(
     "flat bag judged at the end of the call",
     bag(seq(m("C"), named("n", repeated(m("A")))), conditional("n", m("B")), m("X"))
+  ),
+];
+
+/**
+ * The named call specs compared in the usage corpus's environment, where no
+ * conversion reaches or leaves a struct type (`Seat`, `Piece`), so a value's
+ * converted tier differs from its last one, and where the registry resolves
+ * `kSeatAlias` to `Seat`. Each lists the types of its sequences' bare values.
+ */
+export const TYPED_CALL_SPECS: readonly TypedCallSpec[] = [
+  // The exact tier compares the types the names resolve to.
+  typedSpec("choice of a number and a list of numbers", choice(anon(), anonOf(kNumberListName)), [
+    "number",
+    "string",
+    kNumberListName,
+    "Seat",
+  ]),
+  typedSpec("choice of a number and an alias of a struct", choice(anon(), anonOf(kSeatAlias)), [
+    "number",
+    "string",
+    "Seat",
+    "Piece",
+  ]),
+  // The converted tier differs from the last one, at the top, in nested choices and in a repeat.
+  typedSpec("typed choice of a struct and a number", choice(anonOf("Seat"), anon()), [
+    "number",
+    "boolean",
+    "Seat",
+    "Piece",
+  ]),
+  typedSpec(
+    "nested typed choices whose inner and outer tiers differ",
+    choice(bag(optional(choice(anonOf("Seat"), astr())), optional(anon()))),
+    ["number", "string", "boolean", "Seat", "Piece"]
+  ),
+  typedSpec(
+    "typed choice of a struct and a number inside a repeat",
+    bag(repeated(choice(anonOf("Seat"), anon()), { max: 3 }), optional(m("X"))),
+    ["number", "boolean", "Seat", "Piece"]
+  ),
+  // A continued value is held to its tier among the anonymous arguments of the outermost choice.
+  typedSpec(
+    "continued repeat of a number option beside a struct option",
+    bag(choice(repeated(anon(), { max: 3 }), anonOf("Seat")), optional(m("X"))),
+    ["number", "boolean", "Seat"]
+  ),
+  typedSpec(
+    "continued repeat of a typed choice beside a struct option",
+    bag(choice(repeated(choice(anon(), anonOf("Seat")), { max: 3 }), anonOf("Piece")), optional(m("X"))),
+    ["number", "Seat", "Piece"]
+  ),
+  // An earlier option fails after a leaf it may leave out took the tile it needs further on, and a later option takes it.
+  typedSpec("earlier option needs the word its optional took", choice(seq(optional(m("A")), m("A")), m("A")), []),
+  typedSpec("earlier option needs the value its argument not required took", choice(seq(af(), anon()), anon()), [
+    "number",
+    "string",
+  ]),
+  typedSpec(
+    "earlier option needs the value its argument not required took, of a struct",
+    choice(seq(af(), anonOf("Seat")), astr()),
+    ["number", "string", "Seat", "Piece"]
   ),
 ];

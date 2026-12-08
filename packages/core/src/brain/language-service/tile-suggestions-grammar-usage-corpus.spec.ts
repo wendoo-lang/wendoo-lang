@@ -111,16 +111,16 @@ const viabilities = new Map<__test__PickerSubject, __test__Viability>();
  * conversion (`grammar.valueFits`), within the tight horizon.
  */
 function acceptsTypeAt(q: Question, type: string): boolean {
-  const { subject, prefix } = q;
+  const { subject, harness, prefix } = q;
   let viability = viabilities.get(subject);
   if (viability === undefined) {
-    viability = grammar.createViability(subject.spec, subject.alphabet);
+    viability = grammar.createViability(subject.spec, subject.alphabet, harness.types);
     viabilities.set(subject, viability);
   }
   const value = grammar.valueSymbol(type);
   const at = prefix[prefix.length - 1]?.kind === "param" ? prefix.length - 1 : prefix.length;
   for (const sequence of viability.extensions([...prefix, value], grammar.tightHorizon(subject.spec))) {
-    const verdict = grammar.referenceVerdict(subject.spec, sequence);
+    const verdict = grammar.referenceVerdict(subject.spec, sequence, harness.types);
     const whole = verdict.legal || (verdict.firstUnconsumed === sequence.length && !verdict.incomplete);
     const fills = verdict.bindings.some((binding) => {
       const arg = binding.fills.find(([index]) => index === at)?.[2];
@@ -215,8 +215,8 @@ const SMALLEST: readonly { cause: string; entry: string; sees: string }[] = [
   },
   {
     cause: "against-parser",
-    entry: 'tile.actuator->corpus.place | against-parser | offers | [] | "s"',
-    sees: "After `place` the picker offers a text value; placed, the parser turns it away where the rules give it to an argument and type checking converts it.",
+    entry: "tile.actuator->corpus.place | against-parser | offers | [<Phase>] | <Plan>",
+    sees: "After `place` and an enum value the picker offers a Plan value; placed, the parser turns it away, since the enum, which no argument takes and no conversion brings to one, filled the first argument, the Glyph option of the inner choice, where the rules give the enum to the number argument and the Plan to its option.",
   },
   {
     cause: "pending-accessor",
@@ -569,12 +569,12 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
       let compared = 0;
       for (const action of actions) {
         const full = { ...kOwnPlan, samples: 0, tightHorizon: false };
-        const reach = grammar.allowedNext(action.spec, action.alphabet, full);
+        const reach = grammar.allowedNext(action.spec, action.alphabet, full, harness.types);
         if (reach.prefixLength < 0) continue;
         const tight = { ...full, budget: Number.MAX_SAFE_INTEGER, maxPrefix: reach.prefixLength, tightHorizon: true };
         const answers = (plan: __test__PickerPlan) =>
           grammar
-            .allowedNext(action.spec, action.alphabet, plan)
+            .allowedNext(action.spec, action.alphabet, plan, harness.types)
             .questions.map((q) => `${grammar.show(q.prefix)} | ${[...q.allowed].sort().join(" ")} | ${q.legal}`)
             .sort();
         assert.deepEqual(answers(tight), answers(full), action.tile.tileId);
@@ -663,15 +663,15 @@ const kTightHorizonCompared = 37;
 /** The counts `the budget` test pins. */
 const EXPECTED_RUN = {
   actions: 44,
-  prefixes: 3526,
+  prefixes: 3468,
   perCause: {
-    "against-parser": 359,
+    "against-parser": 133,
     "prefix-parse": 1,
     "untyped-argument": 3140,
   },
   outsideModel: {
-    "accessor-offer": 1413,
-    "pending-accessor": 2489,
+    "accessor-offer": 1405,
+    "pending-accessor": 2904,
   },
-  inherited: 2049,
+  inherited: 788,
 };

@@ -185,6 +185,7 @@ type NestedRun = {
   unsound: string[];
   compared: ComparedGroup[];
   exactClassMismatches: string[];
+  typeDisagreements: string[];
 };
 
 /** The header of the fixture and of its listing. */
@@ -229,6 +230,7 @@ describe("call-spec grammar conformance on nested calls", () => {
       unsound: [],
       compared: [],
       exactClassMismatches: [],
+      typeDisagreements: [],
     };
     for (const group of sideGroups()) {
       const key = `${group.origin} ${group.shared ? "shared" : "apart"}`;
@@ -248,6 +250,11 @@ describe("call-spec grammar conformance on nested calls", () => {
         result.exactClassMismatches.push(`${group.label} | ${incomplete.length}`);
       }
       result.compared.push({ label: group.label, features, incomplete });
+      for (const side of sides) {
+        for (const found of harness.typeDisagreements([head, ...harness.sideTiles(tiles, side)])) {
+          result.typeDisagreements.push(`${group.label} | ${grammar.showSide(side)} | ${found}`);
+        }
+      }
     }
     run = result;
     return result;
@@ -255,6 +262,12 @@ describe("call-spec grammar conformance on nested calls", () => {
 
   test("the parser is sound on every nested side", () => {
     assert.deepEqual(nestedRun().unsound, [], "the parser divides, binds and reports only as the rules do");
+  });
+
+  test("every argument value of every nested side has at parse the type type inference gives it", () => {
+    // The parser and type checking read one typing rule (`valueTypeOf`): a
+    // sensor call, a group and a value alike.
+    assert.deepEqual(nestedRun().typeDisagreements.slice(0, 20), []);
   });
 
   test("on sides whose specs have none of the stated features the parser does exactly what the rules allow", () => {
@@ -305,7 +318,7 @@ describe("call-spec grammar conformance on nested calls", () => {
       );
       const side =
         text === "" ? [] : text.split(" ").map((name) => alphabet.find((s) => s.name === name) as SideSymbol);
-      const verdict = grammar.nestedVerdict(head, sensors, side);
+      const verdict = grammar.nestedVerdict(head, sensors, side, harness.types);
       const calls = verdict.calls.map((call) => {
         const state = call.verdict.legal ? "legal" : call.verdict.incomplete ? "incomplete" : "illegal";
         return `${call.at}..${call.end} ${grammar.show(call.sequence)} @${call.tileAt.join(",")} ${state}`;
@@ -481,7 +494,7 @@ describe("call-spec grammar conformance on nested calls", () => {
         }),
       };
       return grammar.classifyNested(
-        grammar.nestedVerdict(head, sensors, side),
+        grammar.nestedVerdict(head, sensors, side, harness.types),
         outcome,
         side,
         (sensor) => slots[sensor + 1]
@@ -633,10 +646,10 @@ const EXPECTED_RUN = {
   exactClass: {
     "pairs of one node shared": 20,
     "pairs of one node apart": 115,
-    "drawn pairs shared": 46,
-    "drawn pairs apart": 152,
-    "drawn triples shared": 23,
-    "drawn triples apart": 31,
+    "drawn pairs shared": 47,
+    "drawn pairs apart": 162,
+    "drawn triples shared": 28,
+    "drawn triples apart": 36,
   },
   sides: 354572,
   legal: 16364,

@@ -71,6 +71,16 @@ describe("call-spec grammar conformance on the production call specs of core", (
     assert.deepEqual(entries, [], "the parser accepts, binds, consumes and reports exactly as the rules do");
   });
 
+  test("the parser knows every anonymous argument by the type of its parameter tile", () => {
+    // The converted tier of "Typed Bare Values" resolves an argument's type
+    // from the name its tile id spells; type checking reads the parameter
+    // tile. The two agree on every argument, so a value placed by conversion
+    // at parse is the value type checking converts.
+    const { checked, disagreements } = grammar.anonymousArgTypeDisagreements([services.edit.tiles], services);
+    assert.ok(checked > 0, "core's actions hold anonymous arguments");
+    assert.deepEqual(disagreements, []);
+  });
+
   test("every production spec of core is in the exact class", () => {
     const outside = actions
       .map((action) => `${action.tile.tileId} | ${grammar.specFeatures(action.spec).join(", ")}`)

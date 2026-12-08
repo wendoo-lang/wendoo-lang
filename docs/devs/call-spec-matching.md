@@ -140,35 +140,72 @@ side, in a group at the root, or on a call's result -- reports nothing.
 ## Typed Bare Values
 
 A bare value fills an anonymous argument whatever its type, except among the
-options of a `choice`: the value goes to the first option whose anonymous
-argument accepts its type, and only when no option's anonymous argument does,
-to the first option with an anonymous argument, where type checking converts
-the value or reports the mismatch. The anonymous arguments of a choice are
-those inside its options at any depth, and one whose tile id names no type,
-or names the `any` type (`anon.any`), accepts every type. A value whose type an anonymous argument of the choice
-accepts therefore never fills an anonymous argument of another type there,
-even when the option that holds the argument of its type does not match: the
-call is then incomplete, or the value is turned away. A call with several
-anonymous arguments fills them in the order its spec matches them: in
-declaration order within a `seq` or a `bag`. A choice inside an option of
-another choice obeys the rule of each. A continuation of a bag item follows the
-option its first match took, so no choice is made there and no type is
-consulted.
+options of a `choice`. The anonymous arguments of a choice are those inside
+its options at any depth; one whose tile id names no type, or names the `any`
+type (`anon.any`), accepts every type. Among them a bare value is held to the
+best of three tiers the choice offers it:
 
-The parser knows a value's type before type inference only for a literal, a
-variable, a sensor call, or a group around one of these; any other value, such
-as `1 + 1`, `( 1 + 1 )` or `$x + 1`, is matched with no type at parse, so it
-takes the first option whose anonymous argument the rules above give it. Type
-checking then settles a choice's bare value: it moves the value to the option
-whose anonymous argument has the value's inferred type, else to the first
-option, in declaration order, that a registered conversion reaches, and
-reports a mismatch when neither exists (`validateActionCallSlot` in
-`compiler/inferred-types.ts`). Type checking holds the `any` type to be no
-value's type and reached by no conversion, a departure from the rule above
-that `call-spec-usage-corpus.spec.ts` pins: a value in an argument of the
-`any` type outside every choice reports a mismatch, and in a choice it moves
-out of the `any` option to an option of its type or one a conversion
-reaches, else reports a mismatch.
+1. **Exact.** The anonymous arguments that accept the value's type.
+2. **Converted.** When no anonymous argument of the choice accepts the
+   value's type, those whose type a registered conversion reaches from the
+   value's type, within `MAX_COERCION_PATH_LENGTH` steps, as type checking
+   asks the conversion registry.
+3. **Any argument.** When the choice has neither, every anonymous argument of
+   the choice.
+
+The value fills only an argument of its tier: the first one the ordered
+grammar reaches ("Which Reading the Grammar Takes"). A value's tier depends
+on its type and on the choice alone, not on what stands before it in the
+call: a value of the converted or the third tier is placed wherever it
+stands, as one of the exact tier is, and every attempt of the choice over
+its options holds each bare value to its tier. When no argument of its tier
+can take it -- the argument is filled, or the option that holds it does not
+match -- the call is incomplete there, or the value is turned away. A value
+with no type is in the third tier. For a choice inside an option of another
+choice the outermost choice decides the tier. A call with several anonymous
+arguments fills them in the order its spec matches them: in declaration
+order within a `seq` or a `bag`. A continuation of a bag item follows the
+option its first match took, so no choice is made there, and a bare value it
+takes is held to its tier among the anonymous arguments of the outermost
+choice that holds the continued item, as in a first match: in
+`bag(choice(repeated(anon(number)), anon(Seat)), optional(mod(X)))`, after
+`1 X` a number continues the number repeat and a `Seat` is turned away, its
+tier being the `Seat` argument alone.
+
+The parser knows the type of every value, by the typing rule type inference
+applies (`valueTypeOf` in `compiler/value-type.ts`): a literal, a variable or
+an output tile has its own type, a sensor call its output type, an operator
+expression the result type of the overload it resolves to, through a
+registered conversion of one operand when no overload takes the operands as
+they are (`1 + "s"` is a number, its string converted), a value an accessor
+reads the type of the field (`$Spot .Spot.x` is a number), an assignment the
+type it stores, and a group its expression's type. A value the parser reports
+as no expression, such as a group that holds none, has no type, and neither
+has an operator expression no overload takes, through a conversion or
+without, nor a sensor call with no output type. The parser knows an
+anonymous argument by the type the name its tile id spells resolves to in
+the type registry (`number` for `anon.number`; `anonymousArgTypeAtParse` in
+`compiler/parser.ts`), where that name names the type of the argument's
+parameter tile. The argument is in a value's exact tier when that type is the
+value's type, and in its converted tier when a conversion reaches that type
+from the value's type. Types are compared, not names: the name of a
+constructed type (`List<number:<number>>`) or a name the registry aliases to
+a type stands for that type as any other name does. An argument whose name
+resolves to no type is in no value's exact or converted tier.
+
+Type checking checks each argument value in the slot the parser gave it and
+never moves it (`validateActionCallSlot` in `compiler/inferred-types.ts`).
+The nil literal is valid in any slot. A slot whose parameter tile has the
+`any` type, an anonymous argument or a named parameter alike, takes every
+value as it is, with no diagnostic and no conversion. In any other slot a
+value of the slot's type is valid; a value a registered conversion turns into
+the slot's type records that conversion and reports `DataTypeConverted`; any
+other value reports `DataTypeMismatch`. In an anonymous slot inside a choice
+the mismatch names the types of the anonymous arguments of the outermost
+choice that holds the slot, in declaration order, each type once, and no
+named parameter's type; elsewhere it names the slot's type. So a value of the
+converted tier reports the conversion, and a value of the third tier in a
+typed argument reports the mismatch.
 
 A choice with one option applies this rule to every anonymous argument
 inside that option, at any depth. In
@@ -177,7 +214,8 @@ number and a bare `Seat` are matched by type in either order, and a second
 number never fills the `Seat` argument. Outside a choice, bare values fill
 anonymous arguments in declaration order whatever their types: in
 `bag(optional(anon(number)), optional(anon(Seat)))` the first bare value
-fills the number argument and the second the `Seat` argument, of either type.
+fills the number argument and the second the `Seat` argument, of either type,
+and type checking converts each value or reports the mismatch.
 
 ## Which Reading the Grammar Takes
 
@@ -193,7 +231,7 @@ part.
   further step before it stops.
 - **O2. Declaration order.** Within a `seq`, the readings of an earlier item
   decide before those of a later one. Among the options of a choice, an
-  earlier option comes before a later one where O3 to O5 do not decide. In a
+  earlier option comes before a later one where O3 and O4 do not decide. In a
   bag, at each step the first item in declaration order that can take the next
   tile takes it, by its first match or by a continuation, where O4 does not
   decide.
@@ -205,20 +243,23 @@ part.
   first match or continues before the first item whose first match leaves a
   `min` pending. Only inside a bag item can a match leave a `min` pending
   (B4).
-- **O5. Types among the options.** The value goes to the first option whose
-  anonymous argument accepts its type, and when none does, to the first option
-  with an anonymous argument ("Typed Bare Values"). A choice takes an option
-  that puts no bare value into an anonymous argument of another type before
-  one that does.
+- **O5. Types among the options.** A bare value goes to the first anonymous
+  argument of its tier ("Typed Bare Values") that the readings O1 to O4 and
+  declaration order reach, wherever it stands in the call. The tier of the
+  values an option fills decides nothing between options: an option that
+  fills an argument with a value of the converted or the third tier comes
+  before a later option as one that fills only arguments of the values' own
+  types does.
 
 The order applies to every reading the rules allow, so the preferred reading
 of a legal sequence is legal. An accepted call has the binding of the
 preferred reading; a call that stops has the binding and the diagnostics of
 the preferred reading among those that reach furthest ("What an Incomplete
-Call Consumes"). The ordered matcher finds the preferred reading whenever it
-accepts, and it does not go back to a later reading when the preferred one
-fails further on; "Where Ordered Matching Stops Short" lists where that makes
-it refuse a sequence that a later reading allows.
+Call Consumes"). The ordered matcher does not go back into a match that
+counted when the reading it took fails further on; "Where Ordered Matching
+Stops Short" lists where that makes it refuse a sequence that a later
+reading allows, and where it binds a sequence as a later reading. Outside
+those features it finds the preferred reading whenever it accepts.
 
 ## Nested Calls
 
@@ -384,7 +425,9 @@ next attempt meets the same tiles. Within one side, the parser parses an
 argument value, a bare value or a parameter's value, once per tile it starts
 at, stop condition and value mode (`parseArgValue`), and replays that parse
 when it meets the same three again: the same value with its node ids, the tile
-where it ended, and the diagnostics it reported, in order. Nothing else a
+where it ended, and the diagnostics it reported, in order. A value's type is
+computed once, when a choice first consults it, and its tier among the
+anonymous arguments of a choice once per call. Nothing else a
 value's parse reads can differ between the two, so parse time grows linearly
 with the depth of nested values, however many alternatives fail after one.
 
@@ -397,11 +440,11 @@ attempt or continues. When no item does, and the bag holds a repeat with a
 match that leaves a `min` pending is taken only when no item makes one that
 satisfies its bounds. A `choice` prefers its options the same way: a `bounded`
 attempt over its options first, a `match` attempt next, and an empty match
-last. The `bounded` and `match` attempts consult the types of bare values
-first, and an outermost choice then makes the same attempt with types not
-consulted; it makes its empty match that way too. With types not consulted an
-anonymous argument refuses a value of another type when an anonymous
-argument of the choice accepts the value's type. Repeats are greedy: a repeat takes every repetition it can, up to `max`,
+last. Each of the three is one attempt over the options, made under the
+tiers of the outermost choice: an anonymous argument inside its options, at
+any depth, takes a bare value only when it lies in the value's tier ("Typed
+Bare Values"), and a choice inside an option matches its own options under
+those same tiers. Repeats are greedy: a repeat takes every repetition it can, up to `max`,
 and the parser does not backtrack into a match that counted.
 
 Inside a bag item, outside every repetition, a repeat does not check its
@@ -414,7 +457,10 @@ the branch its condition picks then.
 ### Continuation
 
 A continuation of a bag item walks the path its first match recorded: a `seq`
-continues one of its items, a `choice` its taken option, an `optional` its item
+continues one of its items, a `choice` its taken option under the tiers of
+the outermost choice that holds it, where an anonymous argument takes a bare
+value only when it lies in the value's tier ("Typed Bare Values"), as in a
+first match, an `optional` its item
 only when entered, a `conditional` the branch it parsed, and a `repeat` takes
 further repetitions up to its `max`. A nested bag continues its items that had
 their first match, one after another, until none continues: each step takes
@@ -460,8 +506,10 @@ the readings in that order and does not go back into a match that counted, so
 where the preferred reading fails further on and a later reading would not, it
 accepts less than the rules allow: it refuses a legal sequence, stops before a
 tile the rules would consume, or reports an incomplete call the rules
-complete. It never accepts more, and what it accepts it binds as the preferred
-reading. That happens only in a call spec with one of these features:
+complete. It never accepts a sequence the rules refuse. Where a later reading
+takes the tiles the failed one left, it binds them as that later reading.
+Both happen only in a call spec with one of these features, and outside them
+the parser binds what it accepts as the preferred reading:
 
 - **A repeat inside a repeat's item.** The inner repeat takes every repetition
   it can within one repetition of the outer one, so an outer `min` that the
@@ -471,8 +519,9 @@ reading. That happens only in a call spec with one of these features:
   tiles can fall into fewer repetitions than the `min` where shorter matches
   would meet it.
 - **A tile that can fill more than one argument leaf:** a word placed at two
-  leaves, or two anonymous arguments, since outside a choice a bare value fills
-  an anonymous argument of any type; two anonymous arguments in different
+  leaves, or two anonymous arguments, since a bare value can fill more than
+  one: outside a choice an anonymous argument of any type, and in a choice
+  every argument of its tier; two anonymous arguments in different
   options of one choice, each option taking exactly one tile, do not count, as
   one match of the choice fills only one of them. The first leaf in matching
   order that accepts the tile takes it, and the parser does not go back to
@@ -480,12 +529,6 @@ reading. That happens only in a call spec with one of these features:
   `optional` before an item that takes the same tile, a repeat beside an item
   that needs its word, a lone word in the first argument of its parameter where
   another declares `optionalValue`.
-- **A choice holding an anonymous argument of a named type that a match of its
-  option may leave unfilled or fill again:** one inside an `optional` or a
-  `repeat` within the option, or declared `required: false`. The options are
-  tried with types consulted first, and an option that matches there without a
-  value of another type ends before it, where the rules let that option take
-  the value when no anonymous argument of the choice accepts its type.
 - **A conditional whose `then` branch needs a tile, sharing a unit with the
   spec it names, inside which that spec may be left out:** the unit is the
   innermost bag item, `optional`, option of a `choice` or repetition that
@@ -502,9 +545,24 @@ reading. That happens only in a call spec with one of these features:
   `seq` every tile of the item's first match that passes through the choice
   is the choice's own, and a first match takes a tile, so the choice never
   matches with no tile there.
+- **A unit the parser tries whole that fails after a leaf it may leave out
+  took a tile the unit needs further on, where a later reading takes the
+  tile:** the unit is an option of a choice, or the item of an `optional` or
+  of a repeat; the leaf lies inside an `optional` or a repeat of the unit, or
+  is declared `required: false`, before a leaf of the same tile in a `seq`, or
+  beside it in a bag. The first leaf takes the tile, the unit fails for want
+  of it, and the parser does not go back into the unit to leave the leaf out.
+  When what follows the failed unit -- a later option, or the spec after the
+  `optional` skipped or the repeat ended -- takes the tile, the parser binds
+  that later reading, where the preferred reading leaves the leaf out and
+  keeps the unit: in `choice(seq(optional(m("A")), m("A")), m("A"))`, `A`
+  fills the last option's argument, where the rules fill the first option's
+  second, and in `choice(seq(anon(number, required: false), anon(number)),
+  anon(number))` `1` fills the last option's argument, where the rules fill
+  the first option's second.
 
 For a call spec with none of these features the parser accepts exactly what
-the rules allow.
+the rules allow, and binds every call as the preferred reading.
 
 ## Conformance
 
@@ -521,11 +579,20 @@ the order of "Which Reading the Grammar Takes": every reading bounds from above
 what the parser may accept, and the first is the preferred reading, whose
 binding an accepted call must have. For a call that stops, it gives the
 readings that reach furthest, the preferred first, and the parser must stop at
-the same tile with that reading's fills and diagnostics.
+the same tile with that reading's fills and diagnostics. In a call spec with
+the last feature of "Where Ordered Matching Stops Short" a call bound as a
+later reading is listed as a mismatch of its own kind (`binds-later`) with
+the completeness mismatches; anywhere else it fails the comparison. The
+reference takes the types of the environment as an input: the type a name
+resolves to, of a value or of an anonymous argument, and whether a
+registered conversion reaches one type from another, which the comparison
+builds from the type and conversion registries, as the tiers ask them.
 
 `packages/core/src/brain/compiler/call-spec-grammar.spec.ts` compares the
 parser with the reference over every short tile sequence and a seeded sample
-of longer ones for a table of named call specs;
+of longer ones for a table of named call specs in core's environment, and for
+a table of call specs over struct types, a constructed type and a type alias
+in the usage corpus's, where no conversion reaches or leaves a struct type;
 `call-spec-grammar-generated.spec.ts` does the same for every call spec tree
 up to a size and a seeded sample of larger trees, and
 `call-spec-grammar-production.spec.ts` for every action a core environment
@@ -545,9 +612,12 @@ calls as argument values, to three levels, with specs drawn from the
 generated trees; `call-spec-grammar-places.spec.ts` checks "Where a Call
 Stands". `call-spec-grammar-generated.spec.ts` also draws a seeded sample of
 trees whose shapes hold a choice of one option and whose leaves add a bare
-boolean and a bare struct value. The parser accepts, binds and reports only
-what the rules give, with no exception. Every case where it accepts less is
-listed exactly: for the named cases, the generated trees up to a size and the
+boolean and a bare struct value: in core's environment a conversion reaches
+a number or a string from a boolean, and none reaches any type from the
+struct, so between them the two values reach all three tiers. The parser
+accepts and reports only what the rules give, with no exception, and binds
+as the preferred reading but in a call spec with the binding feature. Every
+case where it accepts less, or binds a later reading, is listed exactly: for the named cases, the generated trees up to a size and the
 trees authored in TypeScript, the shortest form of each (a sequence no
 shorter mismatch is a prefix of) by cause in the spec file, and every longer
 one in a fixture file (`__fixtures__/call-spec-grammar-incompleteness.txt`,
@@ -594,11 +664,12 @@ its completeness mismatches are listed in
 `__fixtures__/call-spec-grammar-usage-corpus-incompleteness.txt` per action
 under its features, every one of the one cause the spec states. `packages/core/src/brain/compiler/call-spec-usage-corpus.spec.ts`
 holds the corpus's hand-worked rules: the binding and diagnostics of chosen
-calls, worked from this page, and where type checking settles every kind of
-bare value -- a literal, a variable, a sensor's result, an output tile, an
-accessor, an operator expression, a group, a converted value and a
-mismatched one -- in each choice of the corpus, and of a struct sensor's
-result standing as the value of a corpus action.
+calls, worked from this page, and, for every kind of bare value -- a
+literal, a variable, a sensor's result, an output tile, an accessor, an
+operator expression, a group, a converted value and a mismatched one -- in
+each choice of the corpus, the argument the parser gives it and what type
+checking reports there, and of a struct sensor's result standing as the
+value of a corpus action.
 `call-spec-grammar-nested-usage-corpus.spec.ts` compares the parser with the
 nested reference on sides whose head is a corpus actuator and whose values
 hold the corpus's inline struct sensors, and the ts-compiler package's

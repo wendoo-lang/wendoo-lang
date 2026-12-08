@@ -276,7 +276,7 @@ before(() => {
 // ---- Helpers ----
 
 function parse(tiles: IBrainTileDef[]): ParseResult {
-  return parseBrainTiles(List.from(tiles), services.app.localizer);
+  return parseBrainTiles(List.from(tiles), services.shared.conversions, services.runtime.types, services.app.localizer);
 }
 
 function nameOf(tile: IBrainTileDef): string {
@@ -817,12 +817,12 @@ describe("an unclosed group holding an inline call", () => {
   });
 });
 
-describe("a choice with the type filter over a nested call", () => {
+describe("a choice of typed alternatives over a nested call", () => {
   test("sort crest: the String alternative rejects the Number call, which the Number alternative takes once", () => {
     expectParse([sort, crest], "sort[0-2](1:#=crest[1-2])", [[ParseDiagCode.ActionCallParseFailure, 1, 2]]);
   });
 
-  test("flip crest: no alternative accepts the Number call under the filter, so the first anonymous alternative takes it once", () => {
+  test("flip crest: no alternative takes a number and a conversion reaches both, so the first, the String alternative, takes the Number call once", () => {
     expectParse([flip, crest], "flip[0-2](1:#str=crest[1-2])", [[ParseDiagCode.ActionCallParseFailure, 1, 2]]);
   });
 });

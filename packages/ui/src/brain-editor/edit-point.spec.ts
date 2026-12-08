@@ -107,6 +107,8 @@ describe("the offering each position asks for", () => {
     const tiles = rule.when().tiles();
     const arming = armEditPoint(position, anchorTileIndex, tiles.size());
     return buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       positionIndex: arming.mode === "append" ? undefined : arming.tileIndex,
       existingTiles: tiles,
@@ -146,6 +148,8 @@ describe("the offering each position asks for", () => {
     rule.typecheck();
     const atEnd = contextFor(rule, "after", 0);
     const appended = buildInsertionContext({
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       existingTiles: rule.when().tiles(),
       ruleDef: rule,

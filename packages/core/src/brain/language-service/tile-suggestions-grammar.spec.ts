@@ -433,7 +433,7 @@ describe("the tile picker held to the call-spec grammar", () => {
         const subject = grammar.pickerSubject(harness, services, known.spec, known.name);
         const prefix = grammar.symbols(subject.alphabet, known.prefix);
         const asked = grammar
-          .allowedNext(known.spec, subject.alphabet, { ...kCallPlan, samples: 0 })
+          .allowedNext(known.spec, subject.alphabet, { ...kCallPlan, samples: 0 }, harness.types)
           .questions.find((q) => grammar.show(q.prefix) === known.prefix);
         assert.ok(asked, "the prefix is viable and asked");
         assert.deepEqual([...asked.allowed].sort(), [...known.allowed].sort(), "the rules allow");
@@ -454,7 +454,7 @@ describe("the tile picker held to the call-spec grammar", () => {
     const allowedAfter = (spec: Spec, text: string): string[] => {
       const alphabet = grammar.alphabetOf(spec);
       const asked = grammar
-        .allowedNext(spec, alphabet, { ...kCallPlan, samples: 0 })
+        .allowedNext(spec, alphabet, { ...kCallPlan, samples: 0 }, harness.types)
         .questions.find((q) => grammar.show(q.prefix) === text);
       assert.ok(asked, `[${text}] is asked`);
       return [...asked.allowed].sort();
@@ -485,7 +485,7 @@ describe("the tile picker held to the call-spec grammar", () => {
       for (const tree of grammar.enumerateTrees(1, 2, grammar.typedLeafKinds)) {
         const alphabet = grammar.alphabetOf(tree.spec);
         const bound = grammar.completionBound(tree.spec);
-        const viability = grammar.createViability(tree.spec, alphabet);
+        const viability = grammar.createViability(tree.spec, alphabet, harness.types);
         for (const sequence of grammar.enumerateSequences(alphabet, 3)) {
           const label = `${grammar.printSpec(tree.spec)} [${grammar.show(sequence)}]`;
           assert.equal(viability.viable(sequence, bound), viability.viable(sequence, bound + 2), label);
@@ -547,16 +547,16 @@ const EXPECTED_AGREEMENT = {
   all: {
     "exhaustive 1 exact": 9,
     "exhaustive 2 exact": 59,
-    "exhaustive 3 exact": 553,
-    "exhaustive 3 outside": 252,
-    "sampled 4 exact": 27,
-    "sampled 4 outside": 15,
-    "sampled 5 exact": 24,
-    "sampled 5 outside": 16,
+    "exhaustive 3 exact": 565,
+    "exhaustive 3 outside": 240,
+    "sampled 4 exact": 33,
+    "sampled 4 outside": 9,
+    "sampled 5 exact": 26,
+    "sampled 5 outside": 14,
     "sampled 6 exact": 16,
     "sampled 6 outside": 22,
-    "named exact": 73,
-    "named outside": 20,
+    "named exact": 74,
+    "named outside": 19,
     "production exact": 7,
   },
   agreeing: {
@@ -564,10 +564,10 @@ const EXPECTED_AGREEMENT = {
     "exhaustive 2 exact": 51,
     "exhaustive 3 exact": 423,
     "exhaustive 3 outside": 120,
-    "sampled 4 exact": 13,
-    "sampled 4 outside": 6,
-    "sampled 5 exact": 9,
-    "sampled 5 outside": 5,
+    "sampled 4 exact": 14,
+    "sampled 4 outside": 5,
+    "sampled 5 exact": 10,
+    "sampled 5 outside": 4,
     "sampled 6 exact": 7,
     "sampled 6 outside": 12,
     "named exact": 22,
@@ -578,9 +578,9 @@ const EXPECTED_AGREEMENT = {
 
 /** The counts `the budget` test pins: prefixes asked, parses, verdicts, prefix lengths, defects by cause, inherited entries. */
 const EXPECTED_RUN = {
-  prefixes: 5111,
-  parses: 19484,
-  verdicts: 120949,
+  prefixes: 5109,
+  parses: 19476,
+  verdicts: 120981,
   prefixLengths: {
     "exhaustive 2": 21,
     "exhaustive 3": 852,
@@ -608,7 +608,7 @@ const EXPECTED_RUN = {
     "repeat-choice": 42,
     "shared-occurrence": 1,
     "optional-entered": 2,
-    "typed-value": 8,
+    "typed-value": 14,
   },
   inherited: 101,
 };

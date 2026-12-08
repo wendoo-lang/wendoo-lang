@@ -18,15 +18,17 @@ function-level details; this file captures rules and key behaviors.
   spec run through tsx without it tests the stale build and says nothing about it.
 - **Import path**: `@wendoo/core/brain/language-service`
 - **Main entry point**: `suggestTiles(context, catalogs, services)`
-- **Context builder**: `buildInsertionContext({ side, existingTiles, positionIndex?, expectedType?, availableCapabilities?, availableOutputKeys?, ruleDef? })`
-  in `insertion-context.ts`. `existingTiles` is required: the whole side. `positionIndex`
+- **Context builder**: `buildInsertionContext({ side, conversions, typeRegistry, existingTiles, positionIndex?, expectedType?, availableCapabilities?, availableOutputKeys?, ruleDef? })`
+  in `insertion-context.ts`. `conversions` and `typeRegistry` are required: the parser types
+  the bare values of a choice with them. `existingTiles` is required: the whole side. `positionIndex`
   is the index of the tile a placed tile replaces or goes before, an integer from 0 to the
   tile count; omitted, or at or above the tile count, it means the end of the side, and
   below 0 it means 0. The builder parses the tiles before the position (the whole side at
   its end) for `expr`, `holdsSecondExpr` and `unclosedParenDepth`. The gates and `ruleDef`
   pass through unchanged.
-- **Parser helpers**: `parseSideForSuggestions(tiles)` returns `{ expr, holdsSecondExpr }`;
-  `parseTilesForSuggestions(tiles)` returns its `expr`, `EmptyExpr` for an empty list
+- **Parser helpers**: `parseSideForSuggestions(tiles, conversions, typeRegistry)` returns
+  `{ expr, holdsSecondExpr }`; `parseTilesForSuggestions(tiles, conversions, typeRegistry)`
+  returns its `expr`, `EmptyExpr` for an empty list
 
 ## Core Types
 

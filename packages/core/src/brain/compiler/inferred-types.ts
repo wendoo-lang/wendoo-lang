@@ -1,17 +1,16 @@
 import type { Localizer } from "../../localization/localizer";
 import { List, type ReadonlyList } from "../../platform/list";
 import {
-  type BrainActionArgSlot,
-  type BrainActionDeclaredArgSlot,
+  anonymousArgsWithin,
+  type BrainActionCallDef,
+  type BrainActionCallSpec,
   CoreTypeIds,
   CoreTypeNames,
   type IConversionRegistry,
   type ITypeRegistry,
   isDeclaredArgSlot,
   MAX_COERCION_PATH_LENGTH,
-  NativeType,
-  type StructTypeDef,
-  type TypeId,
+  outermostChoiceHolding,
 } from "../../runtime";
 import type { IBrainTileDef, ITileCatalog } from "../interfaces";
 import { tileSentenceWord } from "../language-service/sentence-projection";
@@ -35,6 +34,13 @@ import type {
   VariableExpr,
 } from "./types";
 import { acceptExprVisitor, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
+import {
+  isNilLiteral,
+  resolveAssignment,
+  resolveBinaryOperator,
+  resolveFieldAccess,
+  resolveUnaryOperator,
+} from "./value-type";
 
 class InferredTypeVisitor implements ExprVisitor<void> {
   diags = List.empty<TypeInfoDiag>();
@@ -68,38 +74,19 @@ class InferredTypeVisitor implements ExprVisitor<void> {
   }
 
   /**
-   * Whether `expr` is the nil literal: a literal whose value type is the
-   * non-nullable nil type.
-   */
-  private isNilLiteral(expr: Expr): boolean {
-    if (expr.kind !== "literal") return false;
-    const def = this.typeRegistry.get(expr.tileDef.valueType);
-    return def !== undefined && !def.nullable && def.coreType === NativeType.Nil;
-  }
-
-  /**
    * Checks the value of the placed argument `slotEntry` -- a bare value, or a
-   * parameter's value -- against the type of the slot it fills. Reports
-   * `TileNotFound` when the slot's tile is not registered and
-   * `TileTypeMismatch` when that tile is not a parameter. A value of the
-   * slot's type is valid as it is; a value a registered conversion reaches
-   * records that conversion on `slotEntry.expr`'s TypeInfo and reports
-   * `DataTypeConverted`; any other value reports `DataTypeMismatch`. In an
-   * anonymous slot of a choice group, the value is checked against the
-   * group's anonymous options instead: an option of its type, else the first
-   * option a conversion reaches, takes it, and `slotEntry` moves to that
-   * option's slot; with neither, it reports `DataTypeMismatch` naming every
-   * option.
-   *
-   * A parameter word with no value, an argument with no TypeInfo, and a slot
-   * that is not declared are skipped. The nil literal is held to the tile
-   * checks and, once past them, is valid in any slot: it reports nothing
-   * further, records no conversion, and stays in the slot the parser gave it.
-   * Every other value, including one of the nil type, is checked by type.
+   * parameter's value -- in the slot the parser gave it, and never moves it.
+   * Reports `TileNotFound` or `TileTypeMismatch` when the slot's tile is not
+   * a registered parameter. The nil literal, a slot of the `any` type and a
+   * value of the slot's type pass; a value a registered conversion reaches
+   * records it on its TypeInfo and reports `DataTypeConverted`; any other
+   * value reports `DataTypeMismatch` (see `choiceArgTypes`). A lone parameter
+   * word, a value with no TypeInfo and an undeclared slot are skipped. The
+   * rule is "Typed Bare Values" of `docs/devs/call-spec-matching.md`.
    */
   private validateActionCallSlot(
     slotEntry: { slotId: number; expr: Expr },
-    argSlots: ReadonlyList<BrainActionArgSlot>,
+    callDef: BrainActionCallDef,
     context: string,
     slotType: "anonymous" | "parameter"
   ): void {
@@ -108,7 +95,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const typeInfo = this.env.get(slotEntry.expr.nodeId);
     if (!typeInfo) return;
 
-    const slotDef = argSlots.get(slotEntry.slotId);
+    const slotDef = callDef.argSlots.get(slotEntry.slotId);
     if (!isDeclaredArgSlot(slotDef)) return;
     const tileId = slotDef.argSpec.tileId;
     const tileDef = this.findTileDefById(tileId);
@@ -138,100 +125,55 @@ class InferredTypeVisitor implements ExprVisitor<void> {
 
     // The nil literal, bare or as a parameter's value, fills any slot as placed.
     const value = slotEntry.expr.kind === "parameter" && slotEntry.expr.value ? slotEntry.expr.value : slotEntry.expr;
-    if (this.isNilLiteral(value)) return;
+    if (isNilLiteral(value, this.typeRegistry)) return;
 
-    // An anonymous slot in a choice group settles against the whole option
-    // set: an exact option match wins, otherwise the first option (in
-    // declaration order) reachable via a registered conversion takes the
-    // value with that conversion, otherwise the fill is a type mismatch.
-    if (slotDef.choiceGroup !== undefined && slotDef.argSpec.anonymous) {
-      // The group's anonymous options, in declaration order, with their types.
-      const options: { slot: BrainActionDeclaredArgSlot; dataType: TypeId }[] = [];
-      argSlots.forEach((s) => {
-        if (!isDeclaredArgSlot(s) || s.choiceGroup !== slotDef.choiceGroup || !s.argSpec.anonymous) return;
-        const td = this.findTileDefById(s.argSpec.tileId);
-        if (td && td.kind === "parameter") {
-          options.push({ slot: s, dataType: (td as BrainTileParameterDef).dataType });
-        }
-      });
+    // A slot of the `any` type takes every value as it is.
+    if (slotTileType === CoreTypeIds.Any || typeInfo.inferred === slotTileType) return;
 
-      // Exact option match wins; the value moves to that option's slot.
-      for (const option of options) {
-        if (typeInfo.inferred === option.dataType) {
-          slotEntry.slotId = option.slot.slotId;
-          return;
-        }
-      }
-
-      // First conversion-reachable option in declaration order.
-      for (const option of options) {
-        const convPath = this.conversions.findBestPath(typeInfo.inferred, option.dataType, MAX_COERCION_PATH_LENGTH);
-        if (convPath && convPath.size() > 0) {
-          const conversion = convPath.get(0);
-          slotEntry.slotId = option.slot.slotId;
-          typeInfo.conversion = conversion;
-          this.diags.push({
-            code: TypeDiagCode.DataTypeConverted,
-            nodeId: slotEntry.expr.nodeId,
-            message: `Applied conversion from ${typeInfo.inferred} to ${option.dataType} for ${context} ${slotType} slot (cost: ${conversion.cost})`,
-            params: {
-              actualTypeIds: List.from([typeInfo.inferred]),
-              expectedTypeIds: List.from([option.dataType]),
-              conversionCost: conversion.cost,
-            },
-          });
-          return;
-        }
-      }
-
-      // No option matches exactly or via conversion.
-      const expectedTypes: string[] = [];
-      argSlots.forEach((s) => {
-        if (!isDeclaredArgSlot(s) || s.choiceGroup !== slotDef.choiceGroup) return;
-        const td = this.findTileDefById(s.argSpec.tileId);
-        if (td && td.kind === "parameter") {
-          expectedTypes.push((td as BrainTileParameterDef).dataType);
-        } else {
-          expectedTypes.push("invalid choice option"); // to indicate an invalid choice option
-        }
-      });
+    const convPath = this.conversions.findBestPath(typeInfo.inferred, slotTileType, MAX_COERCION_PATH_LENGTH);
+    if (convPath && convPath.size() > 0) {
+      const conversion = convPath.get(0);
+      typeInfo.conversion = conversion;
       this.diags.push({
-        code: TypeDiagCode.DataTypeMismatch,
+        code: TypeDiagCode.DataTypeConverted,
         nodeId: slotEntry.expr.nodeId,
-        message: `${context} ${slotType} slot type mismatch: expected ${expectedTypes.join(" or ")}, got ${typeInfo.inferred}`,
+        message: `Applied conversion from ${typeInfo.inferred} to ${slotTileType} for ${context} ${slotType} slot (cost: ${conversion.cost})`,
         params: {
-          expectedTypeIds: List.from(expectedTypes),
           actualTypeIds: List.from([typeInfo.inferred]),
+          expectedTypeIds: List.from([slotTileType]),
+          conversionCost: conversion.cost,
         },
       });
-    } else if (typeInfo.inferred !== slotTileType) {
-      // Non-choice slot: try conversion before reporting mismatch
-      const convPath = this.conversions.findBestPath(typeInfo.inferred, slotTileType, MAX_COERCION_PATH_LENGTH);
-      if (convPath && convPath.size() > 0) {
-        const conversion = convPath.get(0);
-        typeInfo.conversion = conversion;
-        this.diags.push({
-          code: TypeDiagCode.DataTypeConverted,
-          nodeId: slotEntry.expr.nodeId,
-          message: `Applied conversion from ${typeInfo.inferred} to ${slotTileType} for ${context} ${slotType} slot (cost: ${conversion.cost})`,
-          params: {
-            actualTypeIds: List.from([typeInfo.inferred]),
-            expectedTypeIds: List.from([slotTileType]),
-            conversionCost: conversion.cost,
-          },
-        });
-      } else {
-        this.diags.push({
-          code: TypeDiagCode.DataTypeMismatch,
-          nodeId: slotEntry.expr.nodeId,
-          message: `${context} ${slotType} slot type mismatch: expected ${slotTileType}, got ${typeInfo.inferred}`,
-          params: {
-            expectedTypeIds: List.from([slotTileType]),
-            actualTypeIds: List.from([typeInfo.inferred]),
-          },
-        });
-      }
+      return;
     }
+
+    const choice = slotDef.argSpec.anonymous ? outermostChoiceHolding(callDef.callSpec, slotDef.argSpec) : undefined;
+    const expectedTypes = choice ? this.choiceArgTypes(choice) : [slotTileType];
+    this.diags.push({
+      code: TypeDiagCode.DataTypeMismatch,
+      nodeId: slotEntry.expr.nodeId,
+      message: `${context} ${slotType} slot type mismatch: expected ${expectedTypes.join(" or ")}, got ${typeInfo.inferred}`,
+      params: {
+        expectedTypeIds: List.from(expectedTypes),
+        actualTypeIds: List.from([typeInfo.inferred]),
+      },
+    });
+  }
+
+  /**
+   * The types of the anonymous arguments inside `choice`, at any depth, in
+   * declaration order, each type once: the data type of each argument's
+   * parameter tile, or `invalid choice option` for a tile that is not a
+   * registered parameter.
+   */
+  private choiceArgTypes(choice: BrainActionCallSpec): string[] {
+    const types: string[] = [];
+    for (const arg of anonymousArgsWithin(choice)) {
+      const td = this.findTileDefById(arg.tileId);
+      const dataType = td && td.kind === "parameter" ? (td as BrainTileParameterDef).dataType : "invalid choice option";
+      if (!types.includes(dataType)) types.push(dataType);
+    }
+    return types;
   }
 
   visitBinaryOp(expr: BinaryOpExpr): void {
@@ -246,59 +188,29 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       const rightType =
         rightTypeInfo.inferred !== CoreTypeNames.Unknown ? rightTypeInfo.inferred : rightTypeInfo.expected;
 
-      // Try direct overload match
-      typeInfo.overload = expr.operator.op.get([leftType, rightType]);
-      if (typeInfo.overload) {
-        typeInfo.inferred = typeInfo.overload.resultType;
+      const typing = resolveBinaryOperator(expr.operator.op, leftType, rightType, this.conversions);
+      typeInfo.overload = typing?.overload;
+      if (typing) {
+        typeInfo.inferred = typing.overload.resultType;
+        const converted = typing.converted;
+        if (converted) {
+          // The conversion is stored on the converted operand's node.
+          const operand = converted.operand === "right" ? expr.right : expr.left;
+          const operandTypeInfo = converted.operand === "right" ? rightTypeInfo : leftTypeInfo;
+          operandTypeInfo.conversion = converted.conversion;
+          this.diags.push({
+            code: TypeDiagCode.DataTypeConverted,
+            nodeId: operand.nodeId,
+            message: `Applied conversion from ${converted.from} to ${converted.to} for operator ${expr.operator.op.id} (cost: ${converted.conversion.cost})`,
+            params: {
+              operatorId: expr.operator.op.id,
+              actualTypeIds: List.from([converted.from]),
+              expectedTypeIds: List.from([converted.to]),
+              conversionCost: converted.conversion.cost,
+            },
+          });
+        }
         return;
-      }
-
-      // Try converting right operand to match left
-      const rightToLeftConv = this.conversions.findBestPath(rightType, leftType, MAX_COERCION_PATH_LENGTH);
-      if (rightToLeftConv?.size()) {
-        const conversion = rightToLeftConv.get(0);
-        typeInfo.overload = expr.operator.op.get([leftType, leftType]);
-        if (typeInfo.overload) {
-          // Store conversion on the RIGHT operand node
-          rightTypeInfo.conversion = conversion;
-          typeInfo.inferred = typeInfo.overload.resultType;
-          this.diags.push({
-            code: TypeDiagCode.DataTypeConverted,
-            nodeId: expr.right.nodeId,
-            message: `Applied conversion from ${rightType} to ${leftType} for operator ${expr.operator.op.id} (cost: ${conversion.cost})`,
-            params: {
-              operatorId: expr.operator.op.id,
-              actualTypeIds: List.from([rightType]),
-              expectedTypeIds: List.from([leftType]),
-              conversionCost: conversion.cost,
-            },
-          });
-          return;
-        }
-      }
-
-      // Try converting left operand to match right
-      const leftToRightConv = this.conversions.findBestPath(leftType, rightType, MAX_COERCION_PATH_LENGTH);
-      if (leftToRightConv?.size()) {
-        const conversion = leftToRightConv.get(0);
-        typeInfo.overload = expr.operator.op.get([rightType, rightType]);
-        if (typeInfo.overload) {
-          // Store conversion on the LEFT operand node
-          leftTypeInfo.conversion = conversion;
-          typeInfo.inferred = typeInfo.overload.resultType;
-          this.diags.push({
-            code: TypeDiagCode.DataTypeConverted,
-            nodeId: expr.left.nodeId,
-            message: `Applied conversion from ${leftType} to ${rightType} for operator ${expr.operator.op.id} (cost: ${conversion.cost})`,
-            params: {
-              operatorId: expr.operator.op.id,
-              actualTypeIds: List.from([leftType]),
-              expectedTypeIds: List.from([rightType]),
-              conversionCost: conversion.cost,
-            },
-          });
-          return;
-        }
       }
 
       // No viable conversion found
@@ -320,41 +232,27 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       const operandType =
         operandTypeInfo.inferred !== CoreTypeNames.Unknown ? operandTypeInfo.inferred : operandTypeInfo.expected;
 
-      // Try direct overload match
-      typeInfo.overload = expr.operator.op.get([operandType]);
-      if (typeInfo.overload) {
-        typeInfo.inferred = typeInfo.overload.resultType;
-        return;
-      }
-
-      // Since we can't enumerate all overloads, try converting to common types
-      const commonTypes = [CoreTypeIds.Number, CoreTypeIds.Boolean, CoreTypeIds.String];
-
-      for (const targetType of commonTypes) {
-        if (targetType === operandType) continue; // Already tried
-
-        const conversionPath = this.conversions.findBestPath(operandType, targetType, MAX_COERCION_PATH_LENGTH);
-        if (conversionPath?.size()) {
-          const conversion = conversionPath.get(0);
-          typeInfo.overload = expr.operator.op.get([targetType]);
-          if (typeInfo.overload) {
-            // Store conversion on the operand node
-            operandTypeInfo.conversion = conversion;
-            typeInfo.inferred = typeInfo.overload.resultType;
-            this.diags.push({
-              code: TypeDiagCode.DataTypeConverted,
-              nodeId: expr.operand.nodeId,
-              message: `Applied conversion from ${operandType} to ${targetType} for operator ${expr.operator.op.id} (cost: ${conversion.cost})`,
-              params: {
-                operatorId: expr.operator.op.id,
-                actualTypeIds: List.from([operandType]),
-                expectedTypeIds: List.from([targetType]),
-                conversionCost: conversion.cost,
-              },
-            });
-            return;
-          }
+      const typing = resolveUnaryOperator(expr.operator.op, operandType, this.conversions);
+      typeInfo.overload = typing?.overload;
+      if (typing) {
+        typeInfo.inferred = typing.overload.resultType;
+        const converted = typing.converted;
+        if (converted) {
+          // The conversion is stored on the operand node.
+          operandTypeInfo.conversion = converted.conversion;
+          this.diags.push({
+            code: TypeDiagCode.DataTypeConverted,
+            nodeId: expr.operand.nodeId,
+            message: `Applied conversion from ${converted.from} to ${converted.to} for operator ${expr.operator.op.id} (cost: ${converted.conversion.cost})`,
+            params: {
+              operatorId: expr.operator.op.id,
+              actualTypeIds: List.from([converted.from]),
+              expectedTypeIds: List.from([converted.to]),
+              conversionCost: converted.conversion.cost,
+            },
+          });
         }
+        return;
       }
 
       // No viable conversion found
@@ -403,52 +301,39 @@ class InferredTypeVisitor implements ExprVisitor<void> {
 
     const assignmentTypeInfo = this.ensureTypeInfo(expr.nodeId);
 
-    // The type the assignment stores: the value's type, or the target's type
-    // when the value is the nil literal or a conversion bridges a mismatch.
-    let storedType = valueTypeInfo?.inferred || CoreTypeNames.Unknown;
-
     // The nil literal fits any target, a variable or a field, with no
     // conversion; every other value, one of the nil type included, is
     // checked against the target's type.
-    if (this.isNilLiteral(expr.value)) {
-      storedType = targetTypeInfo.inferred;
-    } else if (
-      valueTypeInfo &&
-      targetTypeInfo.inferred !== CoreTypeNames.Unknown &&
-      valueTypeInfo.inferred !== CoreTypeNames.Unknown &&
-      targetTypeInfo.inferred !== valueTypeInfo.inferred
-    ) {
-      // Try conversion before reporting mismatch
-      const convPath = this.conversions.findBestPath(
-        valueTypeInfo.inferred,
-        targetTypeInfo.inferred,
-        MAX_COERCION_PATH_LENGTH
-      );
-      if (convPath && convPath.size() > 0) {
-        const conversion = convPath.get(0);
-        valueTypeInfo.conversion = conversion;
-        storedType = targetTypeInfo.inferred;
-        this.diags.push({
-          code: TypeDiagCode.DataTypeConverted,
-          nodeId: expr.value.nodeId,
-          message: `Applied conversion from ${valueTypeInfo.inferred} to ${targetTypeInfo.inferred} for assignment (cost: ${conversion.cost})`,
-          params: {
-            actualTypeIds: List.from([valueTypeInfo.inferred]),
-            expectedTypeIds: List.from([targetTypeInfo.inferred]),
-            conversionCost: conversion.cost,
-          },
-        });
-      } else {
-        this.diags.push({
-          code: TypeDiagCode.DataTypeMismatch,
-          nodeId: expr.nodeId,
-          message: `Cannot assign value of type '${valueTypeInfo.inferred}' to variable of type '${targetTypeInfo.inferred}'`,
-          params: {
-            actualTypeIds: List.from([valueTypeInfo.inferred]),
-            expectedTypeIds: List.from([targetTypeInfo.inferred]),
-          },
-        });
-      }
+    const typing = resolveAssignment(
+      targetTypeInfo.inferred,
+      valueTypeInfo?.inferred,
+      isNilLiteral(expr.value, this.typeRegistry),
+      this.conversions
+    );
+    const storedType = typing.storedType;
+    if (valueTypeInfo && typing.conversion) {
+      const conversion = typing.conversion.conversion;
+      valueTypeInfo.conversion = conversion;
+      this.diags.push({
+        code: TypeDiagCode.DataTypeConverted,
+        nodeId: expr.value.nodeId,
+        message: `Applied conversion from ${valueTypeInfo.inferred} to ${targetTypeInfo.inferred} for assignment (cost: ${conversion.cost})`,
+        params: {
+          actualTypeIds: List.from([valueTypeInfo.inferred]),
+          expectedTypeIds: List.from([targetTypeInfo.inferred]),
+          conversionCost: conversion.cost,
+        },
+      });
+    } else if (valueTypeInfo && typing.mismatch) {
+      this.diags.push({
+        code: TypeDiagCode.DataTypeMismatch,
+        nodeId: expr.nodeId,
+        message: `Cannot assign value of type '${valueTypeInfo.inferred}' to variable of type '${targetTypeInfo.inferred}'`,
+        params: {
+          actualTypeIds: List.from([valueTypeInfo.inferred]),
+          expectedTypeIds: List.from([targetTypeInfo.inferred]),
+        },
+      });
     }
 
     // The assignment expression produces the stored value, and the target's
@@ -477,7 +362,6 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);
     typeInfo.inferred = CoreTypeNames.Void;
     const callDef = expr.tileDef.action.callDef;
-    const argSlots = callDef.argSlots;
     expr.anons.forEach((e) => {
       acceptExprVisitor(e.expr, this);
     });
@@ -488,10 +372,10 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       acceptExprVisitor(e.expr, this);
     });
     expr.anons.forEach((e) => {
-      this.validateActionCallSlot(e, argSlots, "Actuator", "anonymous");
+      this.validateActionCallSlot(e, callDef, "Actuator", "anonymous");
     });
     expr.parameters.forEach((e) => {
-      this.validateActionCallSlot(e, argSlots, "Actuator", "parameter");
+      this.validateActionCallSlot(e, callDef, "Actuator", "parameter");
     });
   }
 
@@ -499,7 +383,6 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);
     typeInfo.inferred = expr.tileDef.action.outputType ?? CoreTypeNames.Unknown;
     const callDef = expr.tileDef.action.callDef;
-    const argSlots = callDef.argSlots;
     expr.anons.forEach((e) => {
       acceptExprVisitor(e.expr, this);
     });
@@ -510,10 +393,10 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       acceptExprVisitor(e.expr, this);
     });
     expr.anons.forEach((e) => {
-      this.validateActionCallSlot(e, argSlots, "Sensor", "anonymous");
+      this.validateActionCallSlot(e, callDef, "Sensor", "anonymous");
     });
     expr.parameters.forEach((e) => {
-      this.validateActionCallSlot(e, argSlots, "Sensor", "parameter");
+      this.validateActionCallSlot(e, callDef, "Sensor", "parameter");
     });
   }
 
@@ -525,9 +408,8 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     // whose type cannot be determined (an unfinished or error expression) is
     // not judged here; its own diagnostics cover it.
     const objectTypeId = this.env.get(expr.object.nodeId)?.inferred;
-    const baseIsDeterminate =
-      objectTypeId !== undefined && objectTypeId !== CoreTypeNames.Unknown && objectTypeId !== CoreTypeIds.Unknown;
-    if (baseIsDeterminate && objectTypeId !== expr.accessor.structTypeId) {
+    const typing = resolveFieldAccess(expr.accessor, objectTypeId, this.typeRegistry);
+    if (typing.baseMismatch && objectTypeId !== undefined) {
       const fieldLabel = tileSentenceWord(expr.accessor, this.localizer);
       const structTypeName = this.typeRegistry.get(expr.accessor.structTypeId)?.name ?? expr.accessor.structTypeId;
       const baseTypeName = this.typeRegistry.get(objectTypeId)?.name ?? objectTypeId;
@@ -542,30 +424,13 @@ class InferredTypeVisitor implements ExprVisitor<void> {
           actualTypeIds: List.from([objectTypeId]),
         },
       });
-      typeInfo.inferred = expr.accessor.fieldTypeId;
-      return;
     }
 
-    // Resolve the field against the OBJECT's concrete struct type. Look the
-    // field up by name so a sparse/author-assigned field id space is handled
-    // correctly, and set this node's type from the object's actual field so a
-    // nested chain stays reliable.
-    const objectDef = objectTypeId !== undefined ? this.typeRegistry.get(objectTypeId) : undefined;
-    if (objectDef !== undefined && objectDef.coreType === NativeType.Struct) {
-      const fields = (objectDef as StructTypeDef).fields;
-      for (let i = 0; i < fields.size(); i++) {
-        const field = fields.get(i);
-        if (field.name === expr.accessor.fieldName) {
-          typeInfo.fieldId = field.fieldIndex;
-          typeInfo.inferred = field.typeId;
-          return;
-        }
-      }
-    }
-
-    // Object is not a concrete struct with this field: leave fieldId undefined (the
-    // emitter falls back to the name-keyed path) and best-effort the result type.
-    typeInfo.inferred = expr.accessor.fieldTypeId;
+    // A field the object's concrete struct type holds by name carries its
+    // numeric id; otherwise `fieldId` stays undefined and the emitter falls
+    // back to the name-keyed path.
+    if (typing.fieldId !== undefined) typeInfo.fieldId = typing.fieldId;
+    typeInfo.inferred = typing.typeId;
   }
 
   visitEmpty(expr: EmptyExpr): void {
@@ -581,23 +446,12 @@ class InferredTypeVisitor implements ExprVisitor<void> {
 }
 
 /**
- * Computes inferred type information for all nodes in an expression tree and validates type correctness.
- *
- * Traverses the expression tree depth-first, inferring types for each node based on operator overloads,
- * tile definitions, and expression context. Validates that:
- * - Binary and unary operators have valid overloads for their operand types
- * - Action call slots (actuators/sensors) reference valid tile definitions
- * - Parameter and anonymous argument types match their expected slot types
- * - Choice group slots match at least one option in the choice
- *
- * @param expr - The root expression node to analyze
- * @param catalogs - Array of tile catalogs used to resolve tile definitions
- * @param env - The type environment to populate with inferred type information
- * @param conversions - Conversion registry used to resolve operator/slot type conversions
- * @param typeRegistry - Type registry used to resolve a field access to the numeric field
- *   id of the accessed field on its object's concrete struct type
- * @param localizer - Locale the diagnostics name tiles in
- * @returns A list of type diagnostics for any type errors or mismatches encountered during analysis
+ * Computes inferred type information for every node of `expr` into `env` and returns the type
+ * diagnostics: operators with no overload for their operand types, action call slots that
+ * reference no parameter tile, and argument values that fit the slot the parser gave them
+ * neither as they are nor through a registered conversion (a slot of the `any` type takes every
+ * value). `catalogs` resolve tiles, `conversions` operator and slot conversions, `typeRegistry`
+ * field ids, and `localizer` names tiles in the diagnostics.
  */
 export function computeInferredTypes(
   expr: Expr,

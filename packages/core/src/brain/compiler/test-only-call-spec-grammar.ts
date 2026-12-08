@@ -67,11 +67,20 @@
  * `optionalValue`, and otherwise the call reports the missing value
  * (`ExpectedExpressionInSubExpr`) on the word and the sequence is not legal. A
  * bare value fills an anonymous argument whatever its type, except among the
- * options of a `choice`: a value of a type that an anonymous argument of the
- * choice takes (in any option, at any depth; one whose tile id names no type,
- * or names the `any` type, takes every type) fills only an anonymous argument of its type there, and a
- * value of a type none takes fills any. A continuation follows the option taken
- * and consults no type.
+ * options of a `choice`, whose anonymous arguments are those in any option at
+ * any depth (one whose tile id names no type, or names the `any` type, takes
+ * every type): there a value fills only an argument of its tier, the
+ * arguments that take its type when there is one, else those whose type a
+ * conversion of the environment reaches from its type when there is one, else
+ * any. The types are those of the environment (`__test__GrammarTypes`, which
+ * the comparison builds from the type and conversion registries): an argument
+ * takes the type its tile id's name resolves to, a value has the type its
+ * name resolves to, and an argument whose name resolves to no type is in no
+ * value's exact or converted tier. A value with no type is in the last tier,
+ * and for nested choices the outermost decides. A continuation follows the
+ * option its first match took, and a bare value it takes is held to its tier
+ * among the anonymous arguments of the outermost choice holding the continued
+ * item, as in a first match.
  *
  * The reference reads the rules of the docs page as written, among them: a
  * first match consumes at least one tile; a repeat inside a repeat's item, and
@@ -95,9 +104,9 @@
  * `required: false` takes its tile before it matches with none, and a bag takes
  * a further step before it stops (greedy); a choice prefers an option that
  * consumes a tile to one that consumes none, among those an option whose match
- * leaves no repeat below its `min` to one that leaves a `min` pending, among
- * those an option that puts no bare value into an anonymous argument of another
- * type to one that does, and then the earlier option; a bag step prefers the
+ * leaves no repeat below its `min` to one that leaves a `min` pending, and then
+ * the earlier option, whatever tier the bare values its options fill lie in (a
+ * value's tier does not depend on what stands before it); a bag step prefers the
  * earliest item, in declaration order, that makes a first match leaving no
  * `min` pending or continues, and only then the earliest whose first match
  * leaves a `min` pending; a `seq` orders by its earlier items first.
@@ -114,11 +123,13 @@
  * readings of its spine.
  */
 
+import { Dict } from "../../platform/dict";
 import { List } from "../../platform/list";
 import { mod, param } from "../../runtime/call-spec";
 import { MAX_COERCION_PATH_LENGTH } from "../../runtime/conversion-defs";
 import { CoreTypeIds, CoreTypeNames } from "../../runtime/core-types";
 import {
+  anonymousArgsWithin,
   type BrainActionCallArgSpec,
   type BrainActionCallDef,
   type BrainActionCallSpec,
@@ -149,7 +160,11 @@ import { BrainTileParameterDef } from "../tiles/parameters";
 import { BrainTileSensorDef } from "../tiles/sensors";
 import { BrainTileVariableDef } from "../tiles/variables";
 import { ParseDiagCode } from "./diagnostics";
-import { parseBrainTiles, validateTilePlacement } from "./parser";
+import { computeExpectedTypes } from "./expected-types";
+import { computeInferredTypes } from "./inferred-types";
+import { anonymousArgTypeAtParse, parseBrainTiles, validateTilePlacement } from "./parser";
+import type { Expr, TypeEnv, TypeInfo } from "./types";
+import { valueTypeOf } from "./value-type";
 
 export { __test__usageCorpus } from "./test-only-call-spec-usage-corpus";
 
@@ -416,7 +431,25 @@ function printSpec(spec: BrainActionCallSpec): string {
 
 // ---- The reference matcher ----
 
-/** An argument token: a modifier, a parameter with its value (or lone), or a bare value. */
+/**
+ * TEST-ONLY. The types of an environment, as the reference asks them, each a
+ * type id: `typeOf` gives the type a name resolves to -- the name of a value's
+ * type, or the name an anonymous argument's tile id spells (`number` for
+ * `anon.number`) -- or undefined when no type has that name; `reaches` tells
+ * whether a registered conversion turns a value of type `from` into one of
+ * type `to`, a type other than `from` (see the harness's `types`).
+ */
+export type __test__GrammarTypes = {
+  typeOf(name: string): string | undefined;
+  reaches(from: string, to: string): boolean;
+};
+type GrammarTypes = __test__GrammarTypes;
+
+/**
+ * An argument token: a modifier, a parameter with its value (or lone), or a
+ * bare value; `type` is a bare value's type as `types`, the environment's,
+ * resolves its name (undefined for a word and for a value with no type).
+ */
 type Token = {
   kind: GrammarSymbol["kind"];
   tileId: string;
@@ -424,9 +457,11 @@ type Token = {
   at: number;
   end: number;
   lone: boolean;
+  type: string | undefined;
+  types: GrammarTypes;
 };
 
-function tokenize(sequence: readonly GrammarSymbol[]): Token[] {
+function tokenize(sequence: readonly GrammarSymbol[], types: GrammarTypes): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   while (i < sequence.length) {
@@ -440,6 +475,8 @@ function tokenize(sequence: readonly GrammarSymbol[]): Token[] {
       at: i,
       end,
       lone: symbol.kind === "param" && !hasValue,
+      type: symbol.kind === "value" && symbol.valueType !== undefined ? types.typeOf(symbol.valueType) : undefined,
+      types,
     });
     i = end;
   }
@@ -524,34 +561,53 @@ function anonTypesIn(spec: BrainActionCallSpec): AnonTypes {
 }
 
 /**
- * Whether every bare value `fills` puts into an anonymous argument of another
- * type has a type no anonymous argument of the choice `spec` takes (the
- * section "Typed Bare Values" of the docs page).
+ * The type an anonymous argument takes in the environment `types`: the `any`
+ * type when it accepts every type (see `anonTypeOf`), else the type the name
+ * its tile id spells resolves to, or undefined when no type has that name.
+ */
+function argTypeIn(arg: BrainActionCallArgSpec, types: GrammarTypes): string | undefined {
+  const name = anonTypeOf(arg);
+  return name === undefined ? CoreTypeIds.Any : types.typeOf(name);
+}
+
+const choiceArgTypes = new WeakMap<BrainActionCallSpec, { types: GrammarTypes; argTypes: (string | undefined)[] }>();
+/** The types the anonymous arguments of the choice `spec` take in `types` (see `argTypeIn`), in declaration order. */
+function choiceArgTypesIn(spec: BrainActionCallSpec, types: GrammarTypes): (string | undefined)[] {
+  const known = choiceArgTypes.get(spec);
+  if (known !== undefined && known.types === types) return known.argTypes;
+  const argTypes = anonymousArgsWithin(spec).map((arg) => argTypeIn(arg, types));
+  choiceArgTypes.set(spec, { types, argTypes });
+  return argTypes;
+}
+
+/**
+ * Whether every bare value `fills` puts into an anonymous argument lies in an
+ * argument of its tier among the anonymous arguments of the choice `spec`
+ * (the section "Typed Bare Values" of the docs page), types compared as the
+ * environment of the tokens resolves them: the arguments that accept every
+ * type or the value's type when there is one; else those whose type a
+ * conversion reaches from the value's type, when there is one; else every
+ * argument. A value with no type is in the last tier, and an argument whose
+ * name resolves to no type is in no value's exact or converted tier. Every
+ * choice holds its own options' fills to this; a fill that lies in its tier
+ * among an enclosing choice's arguments lies in its tier among an inner
+ * choice's too, so the outermost choice decides.
  */
 function typedFills(
   spec: BrainActionCallSpec & { type: "choice" },
   tokens: Token[],
   fills: readonly RefFill[]
 ): boolean {
-  const taken = anonTypesIn(spec);
   return fills.every(([at, , arg]) => {
-    const own = arg.anonymous ? anonTypeOf(arg) : undefined;
-    const value = tokens.find((t) => t.at === at)?.valueType;
-    if (own === undefined || value === undefined || own === value) return true;
-    return !taken.any && !taken.types.has(value);
-  });
-}
-
-/**
- * Whether every bare value `fills` puts into an anonymous argument has that
- * argument's type, or the argument names no type: the fills of a choice's
- * option that the section "Which Reading the Grammar Takes" prefers.
- */
-function ownTypedFills(tokens: Token[], fills: readonly RefFill[]): boolean {
-  return fills.every(([at, , arg]) => {
-    const own = arg.anonymous ? anonTypeOf(arg) : undefined;
-    const value = tokens.find((t) => t.at === at)?.valueType;
-    return own === undefined || value === undefined || own === value;
+    if (!arg.anonymous) return true;
+    const token = tokens.find((t) => t.at === at);
+    const value = token?.type;
+    if (token === undefined || value === undefined) return true;
+    const own = argTypeIn(arg, token.types);
+    const argTypes = choiceArgTypesIn(spec, token.types);
+    if (argTypes.includes(CoreTypeIds.Any) || argTypes.includes(value)) return own === CoreTypeIds.Any || own === value;
+    const converted = argTypes.filter((type) => type !== undefined && token.types.reaches(value, type));
+    return converted.length === 0 || (own !== undefined && converted.includes(own));
   });
 }
 
@@ -632,9 +688,8 @@ function refMatchWithin(
         .flatMap((option, k) => refMatch(tokens, option, ids[k], put(s, id, k), inner))
         .filter((r) => typedFills(spec, tokens, r.fills.slice(s.fills.length)));
       return byRank(readings, (r) => {
-        if (r.pos === s.pos) return 4;
-        const pending = refBounds(spec, id, r) ? 0 : 2;
-        return pending + (ownTypedFills(tokens, r.fills.slice(s.fills.length)) ? 0 : 1);
+        if (r.pos === s.pos) return 2;
+        return refBounds(spec, id, r) ? 0 : 1;
       });
     }
     case "optional":
@@ -762,8 +817,13 @@ function refContinueWithin(tokens: Token[], spec: BrainActionCallSpec, id: numbe
     case "bag":
       return refBagRun(tokens, spec, id, s);
     case "choice": {
+      // The continuation follows the option taken, and a bare value it takes is
+      // held to its tier among the choice's anonymous arguments, as in a first match.
       const taken = s.rec.get(id);
-      return taken === undefined ? [] : refContinue(tokens, spec.options[taken], ids[taken], s);
+      if (taken === undefined) return [];
+      return refContinue(tokens, spec.options[taken], ids[taken], s).filter((r) =>
+        typedFills(spec, tokens, r.fills.slice(s.fills.length))
+      );
     }
     case "optional":
       return s.rec.get(id) === 1 ? refContinue(tokens, spec.item, ids[0], s) : [];
@@ -958,9 +1018,16 @@ function distinctBindings(spec: BrainActionCallSpec, states: readonly RefState[]
   return [...byKey.values()];
 }
 
-/** The reference matcher: the verdict of the rules on `sequence` as the arguments of a call to `spec`. */
-function referenceVerdict(spec: BrainActionCallSpec, sequence: readonly GrammarSymbol[]): GrammarVerdict {
-  const tokens = tokenize(sequence);
+/**
+ * The reference matcher: the verdict of the rules on `sequence` as the
+ * arguments of a call to `spec`, in an environment whose types are `types`.
+ */
+function referenceVerdict(
+  spec: BrainActionCallSpec,
+  sequence: readonly GrammarSymbol[],
+  types: GrammarTypes
+): GrammarVerdict {
+  const tokens = tokenize(sequence, types);
   const readings = refSpine(tokens, spec, 0, kRefStart);
   const full = readings.filter((s) => s.complete && refBounds(spec, 0, s));
   const bindings = distinctBindings(
@@ -1147,14 +1214,17 @@ type ParserOutcome = __test__ParserOutcome;
 /**
  * TEST-ONLY. A disagreement between the parser and the reference. Soundness
  * kinds: `accepts-illegal` (clean, the reference rejects), `wrong-binding`
- * (no reference binding fills the same slots from the same tiles),
- * `overconsumes` (the call consumes a tile the reference turns away),
- * `unreported` (the first tile the call leaves is covered by no diagnostic),
- * `wrong-diagnostic` (the call's diagnostics differ from what the rules
- * report). Completeness kinds: `refuses` (the reference accepts, the parser
- * reports), `stops-early` (both reject, the call ends before the first tile
- * the reference turns away) and `reports-incomplete` (both stop at the same
- * tile, where the parser reports an incomplete call the rules complete).
+ * (the binding is not the preferred reading's, and not a later reading's
+ * where `binds-later` applies), `overconsumes` (the call consumes a tile the
+ * reference turns away), `unreported` (the first tile the call leaves is
+ * covered by no diagnostic), `wrong-diagnostic` (the call's diagnostics differ
+ * from what the rules report). Kinds listed with the completeness mismatches:
+ * `refuses` (the reference accepts, the parser reports), `stops-early` (both
+ * reject, the call ends before the first tile the reference turns away),
+ * `reports-incomplete` (both stop at the same tile, where the parser reports
+ * an incomplete call the rules complete), and `binds-later` (in a call spec
+ * with the feature `failed-unit-binds-later`, the call accepts or stops where
+ * the rules do with the binding of a later reading than the preferred one).
  */
 export type __test__MismatchKind =
   | "accepts-illegal"
@@ -1164,7 +1234,8 @@ export type __test__MismatchKind =
   | "wrong-diagnostic"
   | "refuses"
   | "stops-early"
-  | "reports-incomplete";
+  | "reports-incomplete"
+  | "binds-later";
 type MismatchKind = __test__MismatchKind;
 
 const SOUNDNESS_KINDS: readonly MismatchKind[] = [
@@ -1211,14 +1282,17 @@ function expectedDiagnostics(verdict: GrammarVerdict & { legal: false }, sequenc
  * `slotsOf` gives the slots an argument spec may fill. The parser's fills must
  * be those of the preferred reading, of a legal sequence and of one the call
  * stops in alike, and its diagnostics up to the first tile the call leaves
- * those the rules give (see `expectedDiagnostics`). Returns the kind of the
- * first disagreement found, or undefined when they agree.
+ * those the rules give (see `expectedDiagnostics`). When `laterReading` holds
+ * (the call spec has the feature `failed-unit-binds-later`), fills of a later
+ * reading are `binds-later`. Returns the kind of the first disagreement found,
+ * or undefined when they agree.
  */
 function classify(
   verdict: GrammarVerdict,
   outcome: ParserOutcome,
   sequence: readonly GrammarSymbol[],
-  slotsOf: (arg: BrainActionCallArgSpec) => readonly number[]
+  slotsOf: (arg: BrainActionCallArgSpec) => readonly number[],
+  laterReading = false
 ): MismatchKind | undefined {
   const length = sequence.length;
   const covered = outcome.diags.some((d) => d.from <= outcome.consumed && outcome.consumed < d.to);
@@ -1227,9 +1301,11 @@ function classify(
   const same = (binding: GrammarBinding): boolean =>
     binding.fills.length === parsed.length &&
     binding.fills.every(([at, , arg], k) => parsed[k][0] === at && slotsOf(arg).includes(parsed[k][1]));
+  const otherBinding = (): MismatchKind =>
+    laterReading && verdict.bindings.slice(1).some(same) ? "binds-later" : "wrong-binding";
   if (verdict.legal) {
     if (!outcome.clean) return "refuses";
-    return same(verdict.bindings[0]) ? undefined : "wrong-binding";
+    return same(verdict.bindings[0]) ? undefined : otherBinding();
   }
   if (outcome.clean) return "accepts-illegal";
   if (outcome.consumed > verdict.firstUnconsumed) return "overconsumes";
@@ -1237,7 +1313,7 @@ function classify(
   const reportsIncomplete = outcome.diags.some((d) => d.code === ParseDiagCode.ActionCallParseFailure && d.from === -1);
   if (reportsIncomplete && !verdict.incomplete) return "reports-incomplete";
   const preferred = verdict.bindings[0];
-  if (preferred !== undefined && !same(preferred)) return "wrong-binding";
+  if (preferred !== undefined && !same(preferred)) return otherBinding();
   const actual = outcome.diags
     .filter((d) => d.from <= verdict.firstUnconsumed)
     .map((d) => `${d.code}@${d.from}`)
@@ -1280,6 +1356,19 @@ export type __test__GrammarHarness = {
   parseSide(tiles: readonly IBrainTileDef[], base: number): __test__SideOutcome;
   /** The placement diagnostics of `tiles` standing on `side`, indexes less `base`. */
   placementDiags(tiles: readonly IBrainTileDef[], side: RuleSide, base: number): __test__GrammarDiag[];
+  /**
+   * Parses `tiles` as one side, infers its types, and returns every argument
+   * value whose type at parse differs from the type inference records for it
+   * (see `valueTypeDisagreements`).
+   */
+  typeDisagreements(tiles: readonly IBrainTileDef[]): string[];
+  /**
+   * The types of the services (see `__test__GrammarTypes`): `typeOf` resolves
+   * a name in the type registry, and `reaches` holds when the types differ and
+   * the conversion registry finds a path between them within
+   * `MAX_COERCION_PATH_LENGTH` steps, as type checking asks it.
+   */
+  types: GrammarTypes;
 };
 
 /** The first action call expression in `node`, at any depth, whose span starts at `from`. */
@@ -1361,7 +1450,12 @@ function createHarness(
     side: __test__GrammarSide = { before: [], after: [] }
   ): ParserOutcome => {
     const placed = [...side.before, call, ...sequence.map(tileOf), ...side.after];
-    const result = parseBrainTiles(List.from<IBrainTileDef>(placed), services.app.localizer);
+    const result = parseBrainTiles(
+      List.from<IBrainTileDef>(placed),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
     const base = side.before.length + 1;
     const expr = findCall(result.exprs, side.before.length) as
       | {
@@ -1406,7 +1500,12 @@ function createHarness(
       return tileOf(symbol as GrammarSymbol);
     });
   const parseSide = (tiles: readonly IBrainTileDef[], base: number): __test__SideOutcome => {
-    const result = parseBrainTiles(List.from<IBrainTileDef>([...tiles]), services.app.localizer);
+    const result = parseBrainTiles(
+      List.from<IBrainTileDef>([...tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
     const calls = new Map<number, __test__ParsedCall>();
     collectCalls(result.exprs, base, calls);
     const diags = result.diags
@@ -1418,7 +1517,47 @@ function createHarness(
     validateTilePlacement(List.from<IBrainTileDef>([...tiles]), side, services.app.localizer)
       .toArray()
       .map((d) => ({ code: d.code as number, from: d.span.from - base, to: d.span.to - base }));
-  return { tileOf, mkCall, outcome, slotsOf, mkSensor, sideTiles, parseSide, placementDiags };
+  const typeDisagreements = (tiles: readonly IBrainTileDef[]): string[] => {
+    const result = parseBrainTiles(
+      List.from<IBrainTileDef>([...tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const env: TypeEnv = new Dict<number, TypeInfo>();
+    const catalogs = List.from<ITileCatalog>([services.edit.tiles]);
+    result.exprs.forEach((expr) => {
+      computeExpectedTypes(expr, env);
+    });
+    result.exprs.forEach((expr) => {
+      computeInferredTypes(
+        expr,
+        catalogs,
+        env,
+        services.shared.conversions,
+        services.runtime.types,
+        services.app.localizer
+      );
+    });
+    return valueTypeDisagreements(result.exprs.toArray(), env, services);
+  };
+  const types: GrammarTypes = {
+    typeOf: (name) => services.runtime.types.resolveByName(name),
+    reaches: (from, to) =>
+      from !== to && (services.shared.conversions.findBestPath(from, to, MAX_COERCION_PATH_LENGTH)?.size() ?? 0) > 0,
+  };
+  return {
+    tileOf,
+    mkCall,
+    outcome,
+    slotsOf,
+    mkSensor,
+    sideTiles,
+    parseSide,
+    placementDiags,
+    typeDisagreements,
+    types,
+  };
 }
 
 /** Every action call expression in `node`, at any depth, into `out` by its first tile, indexes less `base`. */
@@ -1458,6 +1597,61 @@ function collectCalls(node: unknown, base: number, out: Map<number, __test__Pars
 type SlotFill = { at: number; slotId: number };
 
 /**
+ * TEST-ONLY. Every argument value in `exprs`, at any depth -- a bare value or
+ * a parameter's value of any call -- whose type by the typing rule the parser
+ * applies (`valueTypeOf`) differs from the type inference recorded for it in
+ * `env` (the unknown type standing for no type), each written
+ * `<span start>: <type at parse> != <inferred type>`.
+ */
+function valueTypeDisagreements(exprs: readonly Expr[], env: TypeEnv, services: BrainServices): string[] {
+  const out: string[] = [];
+  const check = (value: Expr, at: number): void => {
+    const atParse = valueTypeOf(value, services.shared.conversions, services.runtime.types) ?? CoreTypeNames.Unknown;
+    const inferred = env.get(value.nodeId)?.inferred;
+    if (atParse !== inferred) out.push(`${at}: ${atParse} != ${inferred}`);
+  };
+  const visit = (expr: Expr): void => {
+    switch (expr.kind) {
+      case "sensor":
+      case "actuator":
+        for (const slot of expr.anons.toArray()) {
+          check(slot.expr, slot.at);
+          visit(slot.expr);
+        }
+        for (const slot of expr.parameters.toArray()) visit(slot.expr);
+        return;
+      case "parameter":
+        if (expr.value !== undefined) {
+          check(expr.value, expr.span?.from ?? -1);
+          visit(expr.value);
+        }
+        return;
+      case "binaryOp":
+        visit(expr.left);
+        visit(expr.right);
+        return;
+      case "unaryOp":
+        visit(expr.operand);
+        return;
+      case "fieldAccess":
+        visit(expr.object);
+        return;
+      case "assignment":
+        visit(expr.target);
+        visit(expr.value);
+        return;
+      case "errorExpr":
+        if (expr.expr !== undefined) visit(expr.expr);
+        return;
+      default:
+        return;
+    }
+  };
+  for (const expr of exprs) visit(expr);
+  return out;
+}
+
+/**
  * TEST-ONLY. The mismatches of one call spec over `sequences`, as entries
  * `<label> | <kind> | <sequence>`, every mismatch an entry. `extensions` holds
  * the completeness entries whose sequence extends that of an earlier
@@ -1473,14 +1667,15 @@ function compareSequences(
   side?: __test__GrammarSide
 ): { entries: string[]; extensions: string[]; compared: number; legal: number } {
   const slotsOf = harness.slotsOf(call.action.callDef);
+  const laterReading = specFeatures(spec).includes("failed-unit-binds-later");
   const entries: string[] = [];
   const extensions: string[] = [];
   const incomplete = new Set<string>();
   let legal = 0;
   for (const sequence of sequences) {
-    const verdict = referenceVerdict(spec, sequence);
+    const verdict = referenceVerdict(spec, sequence, harness.types);
     if (verdict.legal) legal++;
-    const kind = classify(verdict, harness.outcome(call, sequence, side), sequence, slotsOf);
+    const kind = classify(verdict, harness.outcome(call, sequence, side), sequence, slotsOf, laterReading);
     if (!kind) continue;
     const entry = `${label} | ${kind} | ${show(sequence)}`;
     entries.push(entry);
@@ -1605,7 +1800,8 @@ function unitSymbols(unit: SideUnit): [GrammarSymbol, number][] {
 function nestedVerdict(
   headSpec: BrainActionCallSpec,
   sensors: readonly __test__NestedSensor[],
-  side: readonly SideSymbol[]
+  side: readonly SideSymbol[],
+  types: GrammarTypes
 ): NestedVerdict {
   type Operand = { end: number; valueType: string | undefined };
   const calls: NestedCall[] = [];
@@ -1671,11 +1867,11 @@ function nestedVerdict(
     const pairs = units.flatMap(unitSymbols);
     const sequence = pairs.map(([symbol]) => symbol);
     const tileAt = pairs.map(([, tile]) => tile);
-    const verdict = referenceVerdict(spec, sequence);
+    const verdict = referenceVerdict(spec, sequence, types);
     const reach = referenceReach(verdict, sequence.length);
     const end = reach < sequence.length ? tileAt[reach] : pos;
     const own = sequence.slice(0, reach);
-    const ownVerdict = reach === sequence.length ? verdict : referenceVerdict(spec, own);
+    const ownVerdict = reach === sequence.length ? verdict : referenceVerdict(spec, own, types);
     calls.push({ at, sensor, end, sequence: own, tileAt: tileAt.slice(0, reach), verdict: ownVerdict });
     return end;
   };
@@ -1718,15 +1914,17 @@ const kCutCodes: readonly number[] = [
  * call around it binds a tile it leaves, and `stops-early` otherwise. With the
  * extents equal, each call is classified on its own sequence as one call
  * (`classify`), and then the diagnostics no call owns: the groups' and the
- * cut's. A short extent returns `stops-early` without the later steps;
- * otherwise returns the first soundness kind found, else the first
- * completeness kind, else undefined.
+ * cut's. `laterReading` tells, per sensor index, whether that call's spec has
+ * the feature `failed-unit-binds-later` (see `classify`). A short extent
+ * returns `stops-early` without the later steps; otherwise returns the first
+ * soundness kind found, else the first completeness kind, else undefined.
  */
 function classifyNested(
   verdict: NestedVerdict,
   outcome: SideOutcome,
   side: readonly SideSymbol[],
-  slotsOf: (sensor: number) => (arg: BrainActionCallArgSpec) => readonly number[]
+  slotsOf: (sensor: number) => (arg: BrainActionCallArgSpec) => readonly number[],
+  laterReading: (sensor: number) => boolean = () => false
 ): MismatchKind | undefined {
   let early = false;
   for (const call of verdict.calls) {
@@ -1765,7 +1963,7 @@ function classifyNested(
         return { code: d.code, from, to: from + 1 };
       }),
     };
-    const kind = classify(call.verdict, local, call.sequence, slotsOf(call.sensor));
+    const kind = classify(call.verdict, local, call.sequence, slotsOf(call.sensor), laterReading(call.sensor));
     if (kind !== undefined && SOUNDNESS_KINDS.includes(kind)) return kind;
     incomplete ??= kind;
   }
@@ -1869,19 +2067,23 @@ function compareNested(
   const headSlots = harness.slotsOf(head.action.callDef);
   const sensorSlots = sensorTiles.map((tile) => harness.slotsOf(tile.action.callDef));
   const slotsOf = (sensor: number) => (sensor < 0 ? headSlots : sensorSlots[sensor]);
+  const laterReadings = [headSpec, ...sensors.map((sensor) => sensor.spec)].map((spec) =>
+    specFeatures(spec).includes("failed-unit-binds-later")
+  );
+  const laterReading = (sensor: number): boolean => laterReadings[sensor + 1];
   const entries: string[] = [];
   const extensions: string[] = [];
   const incomplete = new Set<string>();
   let legal = 0;
   let deep = 0;
   for (const side of sides) {
-    const verdict = nestedVerdict(headSpec, sensors, side);
+    const verdict = nestedVerdict(headSpec, sensors, side, harness.types);
     if (verdict.cut === undefined && verdict.calls.every((call) => call.verdict.legal)) legal++;
     const depthOf = (call: NestedCall): number =>
       verdict.calls.filter((outer) => outer.at < call.at && call.at < outer.end).length;
     if (verdict.calls.some((call) => depthOf(call) >= 2)) deep++;
     const outcome = harness.parseSide([head, ...harness.sideTiles(sensorTiles, side)], 1);
-    const kind = classifyNested(verdict, outcome, side, slotsOf);
+    const kind = classifyNested(verdict, outcome, side, slotsOf, laterReading);
     if (!kind) continue;
     const entry = `${label} | ${kind} | ${showSide(side)}`;
     entries.push(entry);
@@ -1946,6 +2148,44 @@ function catalogActions(catalog: ITileCatalog): CatalogAction[] {
     }
     return { tile, spec, side: tile.kind === "sensor" ? RuleSide.When : RuleSide.Do, alphabet };
   });
+}
+
+/**
+ * TEST-ONLY. Whether the parser knows the type of every anonymous argument of
+ * the action tiles of `catalogs` as type checking does: for each argument
+ * (see `anonymousArgsWithin`), the type the parser resolves from its tile id
+ * (`anonymousArgTypeAtParse`) against the `dataType` of its parameter tile,
+ * looked up in `catalogs` in order. Returns how many arguments were checked
+ * and every disagreement, written `<action tile id> <argument tile id>: <type
+ * at parse> != <tile's data type>` (`none` for no type, `no tile` for a tile
+ * no catalog holds or one that is not a parameter).
+ */
+function anonymousArgTypeDisagreements(
+  catalogs: readonly ITileCatalog[],
+  services: BrainServices
+): { checked: number; disagreements: string[] } {
+  const tileOf = (tileId: string): IBrainTileDef | undefined => {
+    for (const catalog of catalogs) {
+      const tile = catalog.get(tileId);
+      if (tile) return tile;
+    }
+    return undefined;
+  };
+  let checked = 0;
+  const disagreements: string[] = [];
+  for (const catalog of catalogs) {
+    for (const tile of catalog.getAll().toArray()) {
+      if (tile.kind !== "sensor" && tile.kind !== "actuator") continue;
+      for (const arg of anonymousArgsWithin((tile as IBrainActionTileDef).action.callDef.callSpec)) {
+        checked++;
+        const atParse = anonymousArgTypeAtParse(arg, services.runtime.types) ?? "none";
+        const param = tileOf(arg.tileId);
+        const dataType = param?.kind === "parameter" ? (param as BrainTileParameterDef).dataType : "no tile";
+        if (atParse !== dataType) disagreements.push(`${tile.tileId} ${arg.tileId}: ${atParse} != ${dataType}`);
+      }
+    }
+  }
+  return { checked, disagreements };
 }
 
 /**
@@ -2053,9 +2293,9 @@ export type __test__SpecFeature =
   | "repeat-in-repeat"
   | "min-over-varying-item"
   | "shared-tile"
-  | "typed-choice-skippable-value"
   | "conditional-demands-after-optional"
-  | "empty-choice-before-continuation";
+  | "empty-choice-before-continuation"
+  | "failed-unit-binds-later";
 type SpecFeature = __test__SpecFeature;
 
 /** The least and the most argument tokens one match of `spec` takes (the most may be infinite). */
@@ -2121,6 +2361,47 @@ function conditionalDemandsInLeavableUnit(spec: BrainActionCallSpec): boolean {
   });
 }
 
+/**
+ * Whether `spec` has a unit the parser tries whole -- an option of a choice,
+ * the item of an optional or of a repeat -- holding a leaf `a` the unit may
+ * leave out before a leaf `b` that can take the same tile, while a leaf
+ * outside the unit can take that tile too. `a` comes before `b` when the
+ * innermost node holding both is a `seq` with `a` in an earlier item, or a bag;
+ * the unit may leave `a` out when a node on the way from that node down to
+ * `a`, `a` included, can match with no tile or is a repeat. Two leaves can take
+ * the same tile when they are words of one tile id, or both anonymous.
+ */
+function failedUnitBindsLater(spec: BrainActionCallSpec): boolean {
+  type Leaf = { arg: BrainActionCallArgSpec; path: BrainActionCallSpec[] };
+  const leaves: Leaf[] = [];
+  const units: BrainActionCallSpec[] = [];
+  const visit = (node: BrainActionCallSpec, path: BrainActionCallSpec[]): void => {
+    const here = [...path, node];
+    if (node.type === "arg") leaves.push({ arg: node, path: here });
+    if (node.type === "choice" || node.type === "optional" || node.type === "repeat") units.push(...children(node));
+    for (const child of children(node)) visit(child, here);
+  };
+  visit(spec, []);
+  const share = (a: BrainActionCallArgSpec, b: BrainActionCallArgSpec): boolean =>
+    a.anonymous === true ? b.anonymous === true : b.anonymous !== true && a.tileId === b.tileId;
+  return units.some((unit) => {
+    const inside = leaves.filter((leaf) => leaf.path.includes(unit));
+    const outside = leaves.filter((leaf) => !leaf.path.includes(unit));
+    return inside.some((a) =>
+      inside.some((b) => {
+        if (a === b || !share(a.arg, b.arg) || !outside.some((c) => share(a.arg, c.arg))) return false;
+        let lca = 0;
+        while (a.path[lca + 1] === b.path[lca + 1]) lca++;
+        const holder = a.path[lca];
+        const before =
+          holder.type === "bag" ||
+          (holder.type === "seq" && holder.items.indexOf(a.path[lca + 1]) < holder.items.indexOf(b.path[lca + 1]));
+        return before && a.path.slice(lca + 1).some((node) => node.type === "repeat" || matchesEmpty(node, kRefStart));
+      })
+    );
+  });
+}
+
 /** The features of `spec` that let ordered matching stop short, in the order `__test__SpecFeature` lists them. */
 function specFeatures(spec: BrainActionCallSpec): SpecFeature[] {
   const found = new Set<SpecFeature>();
@@ -2130,11 +2411,9 @@ function specFeatures(spec: BrainActionCallSpec): SpecFeature[] {
   let choices = 0;
   type At = {
     inRepeat: boolean;
-    inChoice: boolean;
     inBag: boolean;
     /** Whether a `seq` of two or more items lies between the node and the bag item that holds it. */
     besideInItem: boolean;
-    skippable: boolean;
     singleOptions: Map<number, number>;
   };
   const visit = (node: BrainActionCallSpec, at: At): void => {
@@ -2145,8 +2424,6 @@ function specFeatures(spec: BrainActionCallSpec): SpecFeature[] {
         return;
       }
       anonymous.push(at.singleOptions);
-      const skipped = at.skippable || (at.inChoice && node.required === false);
-      if (skipped && anonTypeOf(node) !== undefined) found.add("typed-choice-skippable-value");
       return;
     }
     if (node.type === "repeat") {
@@ -2161,13 +2438,10 @@ function specFeatures(spec: BrainActionCallSpec): SpecFeature[] {
       const later = node.options.some((option, k) => k > first && empty[k] && holdsRepeat(option));
       if (first >= 0 && later) found.add("empty-choice-before-continuation");
     }
-    const skips = node.type === "optional" || node.type === "repeat";
     const inner: At = {
       inRepeat: at.inRepeat || node.type === "repeat",
-      inChoice: at.inChoice || node.type === "choice",
       inBag: (at.inBag || node.type === "bag") && node.type !== "repeat",
       besideInItem: node.type === "bag" ? false : at.besideInItem || (node.type === "seq" && node.items.length > 1),
-      skippable: at.skippable || (at.inChoice && skips),
       singleOptions: at.singleOptions,
     };
     if (node.type !== "choice") {
@@ -2183,10 +2457,8 @@ function specFeatures(spec: BrainActionCallSpec): SpecFeature[] {
   };
   visit(spec, {
     inRepeat: false,
-    inChoice: false,
     inBag: false,
     besideInItem: false,
-    skippable: false,
     singleOptions: new Map(),
   });
   // Two anonymous leaves share a value unless they lie in different options,
@@ -2195,13 +2467,14 @@ function specFeatures(spec: BrainActionCallSpec): SpecFeature[] {
     [...a].some(([choice, option]) => b.has(choice) && b.get(choice) !== option);
   if (anonymous.some((a, i) => anonymous.some((b, j) => j > i && !apart(a, b)))) found.add("shared-tile");
   if (conditionalDemandsInLeavableUnit(spec)) found.add("conditional-demands-after-optional");
+  if (failedUnitBindsLater(spec)) found.add("failed-unit-binds-later");
   const order: readonly SpecFeature[] = [
     "repeat-in-repeat",
     "min-over-varying-item",
     "shared-tile",
-    "typed-choice-skippable-value",
     "conditional-demands-after-optional",
     "empty-choice-before-continuation",
+    "failed-unit-binds-later",
   ];
   return order.filter((feature) => found.has(feature));
 }
@@ -2825,7 +3098,11 @@ export type __test__Viability = {
 };
 
 /** The viability of prefixes of `spec` over `alphabet` (see `__test__Viability`). */
-function createViability(spec: BrainActionCallSpec, alphabet: readonly GrammarSymbol[]): __test__Viability {
+function createViability(
+  spec: BrainActionCallSpec,
+  alphabet: readonly GrammarSymbol[],
+  types: GrammarTypes
+): __test__Viability {
   const bounds = occurrenceBounds(spec);
   const legal = new Map<string, boolean>();
   /** Per sequence: the length of the shortest completion found, and the largest depth with none. */
@@ -2846,7 +3123,7 @@ function createViability(spec: BrainActionCallSpec, alphabet: readonly GrammarSy
     let known = legal.get(key);
     if (known === undefined) {
       verdicts++;
-      known = referenceVerdict(spec, sequence).legal;
+      known = referenceVerdict(spec, sequence, types).legal;
       legal.set(key, known);
     }
     return known;
@@ -2914,12 +3191,13 @@ export type __test__AllowedNext = { prefix: GrammarSymbol[]; allowed: Set<string
 function allowedNext(
   spec: BrainActionCallSpec,
   alphabet: readonly GrammarSymbol[],
-  plan: __test__PickerPlan
+  plan: __test__PickerPlan,
+  types: GrammarTypes
 ): { prefixLength: number; horizon: number; questions: __test__AllowedNext[]; viability: __test__Viability } {
   const horizon = pickerHorizon(spec, plan);
   const reach = lengthWithin(alphabet, plan.budget, plan.maxPrefix + 1 + horizon);
   const prefixLength = Math.min(plan.maxPrefix, reach - 1 - horizon);
-  const viability = createViability(spec, alphabet);
+  const viability = createViability(spec, alphabet, types);
   const questions: __test__AllowedNext[] = [];
   const asked = new Set<string>();
   const ask = (prefix: GrammarSymbol[]): void => {
@@ -2930,7 +3208,7 @@ function allowedNext(
     for (const symbol of alphabet) {
       if (viability.viable([...prefix, symbol], horizon)) allowed.add(symbol.name);
     }
-    questions.push({ prefix, allowed, legal: referenceVerdict(spec, prefix).legal });
+    questions.push({ prefix, allowed, legal: referenceVerdict(spec, prefix, types).legal });
   };
   const walk = (prefix: GrammarSymbol[]): void => {
     if (!viability.viable(prefix, horizon)) return;
@@ -2941,7 +3219,7 @@ function allowedNext(
   // A sampled prefix is asked only where the completions of one prefix fit the budget.
   if (plan.samples > 0 && lengthWithin(alphabet, plan.budget, horizon + 1) === horizon + 1) {
     const sampled = sampleSequences(spec, alphabet, plan.seed, plan.samples, plan.sampleMin, plan.sampleMax);
-    for (const sequence of sampled.filter((s) => referenceVerdict(spec, s).legal)) {
+    for (const sequence of sampled.filter((s) => referenceVerdict(spec, s, types).legal)) {
       for (let end = Math.max(prefixLength + 1, 0); end <= sequence.length; end++) ask(sequence.slice(0, end));
     }
   }
@@ -3057,7 +3335,12 @@ function pickerReading(
   prefix: readonly GrammarSymbol[]
 ): { offered: Set<string>; complete: boolean } {
   const offerOf = (tiles: IBrainTileDef[], side: RuleSide): Set<string> => {
-    const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
+    const context = buildInsertionContext({
+      side,
+      conversions: services.shared.conversions,
+      typeRegistry: services.runtime.types,
+      existingTiles: List.from(tiles),
+    });
     const result = suggestTiles(context, subject.catalogs, services);
     const ids = new Set<string>();
     for (const list of [result.exact, result.withConversion]) {
@@ -3168,7 +3451,12 @@ function comparePicker(
   parses: number;
   verdicts: number;
 } {
-  const { prefixLength, horizon, questions, viability } = allowedNext(subject.spec, subject.alphabet, plan);
+  const { prefixLength, horizon, questions, viability } = allowedNext(
+    subject.spec,
+    subject.alphabet,
+    plan,
+    harness.types
+  );
   const entries: string[] = [];
   let parses = 0;
   for (const { prefix, allowed, legal } of questions) {
@@ -3185,7 +3473,7 @@ function comparePicker(
       if (allowed.has(symbol.name)) {
         for (const sequence of viability.extensions(next, horizon)) {
           if (!rules) {
-            const verdict = referenceVerdict(subject.spec, sequence);
+            const verdict = referenceVerdict(subject.spec, sequence, harness.types);
             // A call that consumes every tile, complete: legal, or with lone words missing their values.
             const whole = verdict.legal || (verdict.firstUnconsumed === sequence.length && !verdict.incomplete);
             rules = whole && verdict.bindings.some((b) => fits(b.fills.find(([index]) => index === at)?.[2]));
@@ -3398,6 +3686,7 @@ export const __test__grammar = {
   specFeatures,
   createHarness,
   catalogActions,
+  anonymousArgTypeDisagreements,
   compareCatalogAction,
   compareCatalogActionOverTypes,
   compareSequences,
@@ -3409,6 +3698,7 @@ export const __test__grammar = {
   canonicalKey,
   nestedVerdict,
   classifyNested,
+  valueTypeDisagreements,
   sideAlphabet,
   sampleSides,
   compareNested,

@@ -651,7 +651,12 @@ describe("Conversion: choice slots", () => {
       .getAll()
       .toArray()
       .find((t) => t.kind === "literal" && (t as BrainTileLiteralDef).valueType === CoreTypeIds.Nil)!;
-    const parsed = parseBrainTiles(List.from<IBrainTileDef>([sendTile, nilLit]), services.app.localizer).exprs.get(0);
+    const parsed = parseBrainTiles(
+      List.from<IBrainTileDef>([sendTile, nilLit]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    ).exprs.get(0);
     if (parsed.kind !== "actuator") throw new Error("the tiles parse as an actuator call");
     const parsedSlotId = parsed.anons.get(0).slotId;
 
@@ -662,15 +667,16 @@ describe("Conversion: choice slots", () => {
     assert.equal(anon.slotId, parsedSlotId);
   });
 
-  test("a parse-typed expression settles on its inferred type's exact option", () => {
-    // [str] [+] [str] is untyped at parse time and lands in the first option's
-    // slot; inference types it String and moves it to the String option.
+  test("an operator expression takes the option of its inferred type at parse", () => {
+    // [str] [+] [str] has the String overload's result type at parse, so it
+    // lands in the String option's slot, where type checking accepts it with no
+    // conversion.
     const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
     const result = typecheckDo([sendTile, chStrLit, add, chStrLit]);
     const { anon, typeInfo } = soleAnon(result);
     assert.deepEqual(diagCodes(result), []);
     assert.equal(typeInfo.conversion, undefined);
-    assert.equal(anon.slotId, sendStringSlot, "the String-typed expression moves to the String option's slot");
+    assert.equal(anon.slotId, sendStringSlot, "the String-typed expression stands in the String option's slot");
   });
 
   test("the choice conversion is emitted as the conversion call", () => {

@@ -72,7 +72,14 @@ function applyCompile(env: WendooEnvironment, project: UserTileProject): void {
 
 /** Tile ids the oracle offers on the DO side after `placed`, over the environment's live catalog chain. */
 function offeredTileIds(env: WendooEnvironment, placed: readonly IBrainTileDef[] = []): Set<string> {
-  const context: InsertionContext = { ruleSide: RuleSide.Do, expr: parseTilesForSuggestions(List.from(placed)) };
+  const context: InsertionContext = {
+    ruleSide: RuleSide.Do,
+    expr: parseTilesForSuggestions(
+      List.from(placed),
+      env.brainServices.shared.conversions,
+      env.brainServices.runtime.types
+    ),
+  };
   const catalogs = List.from<ITileCatalog>([...env.tileCatalogs()]);
   const result = suggestTiles(context, catalogs, env.brainServices);
   const ids = new Set<string>();

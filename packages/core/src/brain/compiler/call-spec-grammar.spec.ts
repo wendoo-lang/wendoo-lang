@@ -11,7 +11,13 @@
  *
  * The universe is small and exact: modifiers, parameters each followed by one
  * number value or lone, and bare values filling anonymous leaves. A
- * `conditional` appears only with a named spec it names.
+ * `conditional` appears only with a named spec it names. The cases of
+ * `NAMED_CALL_SPECS` are compared in core's environment, whose number, string
+ * and boolean convert in every direction; the cases of `TYPED_CALL_SPECS` in
+ * the usage corpus's, where no conversion reaches or leaves a struct type, so
+ * a value's converted tier differs from its last one, over the bare values of
+ * the types each case lists, and where the registry resolves an alias name to
+ * `Seat`.
  *
  * Soundness (the parser accepts only what the rules allow, binds as the
  * preferred reading binds, and reports what the rules report) holds with no
@@ -33,6 +39,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { before, describe, test } from "node:test";
 
+import { coreModule, createWendooEnvironment } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
@@ -40,11 +47,12 @@ import {
   type __test__GrammarSymbol,
   type __test__GrammarVerdict,
   type __test__ParserOutcome,
+  __test__usageCorpus as corpus,
   __test__grammar as grammar,
 } from "@wendoo/core/brain/compiler/__test__";
 import { type BrainActionCallSpec, bag, choice, optional, seq } from "@wendoo/core/runtime";
 
-import { NAMED_CALL_SPECS } from "./__fixtures__/call-spec-grammar-cases";
+import { kSeatAlias, NAMED_CALL_SPECS, TYPED_CALL_SPECS } from "./__fixtures__/call-spec-grammar-cases";
 
 type GrammarSymbol = __test__GrammarSymbol;
 type GrammarVerdict = __test__GrammarVerdict;
@@ -54,8 +62,18 @@ const { show } = grammar;
 
 // ---- The specs under test ----
 
-/** One call spec under test: its name, its spec, the alphabet of its sequences, and the longest sequence. */
-type GrammarCase = { name: string; spec: BrainActionCallSpec; alphabet: GrammarSymbol[]; maxLength: number };
+/**
+ * One call spec under test: its name, its spec, the alphabet of its sequences,
+ * the longest sequence, and whether it is compared in the usage corpus's
+ * environment (`typed`) rather than core's.
+ */
+type GrammarCase = {
+  name: string;
+  spec: BrainActionCallSpec;
+  alphabet: GrammarSymbol[];
+  maxLength: number;
+  typed: boolean;
+};
 
 /**
  * The most sequences a case enumerates, and the longest sequence it
@@ -64,12 +82,23 @@ type GrammarCase = { name: string; spec: BrainActionCallSpec; alphabet: GrammarS
 const kSequenceBudget = 8000;
 const kMaxLength = 7;
 
-function grammarCase(name: string, spec: BrainActionCallSpec): GrammarCase {
-  const alphabet = grammar.sequenceAlphabet(spec);
-  return { name, spec, alphabet, maxLength: grammar.lengthWithin(alphabet, kSequenceBudget, kMaxLength) };
+/**
+ * A case of `spec`: over its sequence alphabet, or, given `values`, over its
+ * words and a bare value of each type `values` names.
+ */
+function grammarCase(name: string, spec: BrainActionCallSpec, values?: readonly string[]): GrammarCase {
+  const alphabet =
+    values === undefined
+      ? grammar.sequenceAlphabet(spec)
+      : [...grammar.alphabetOf(spec).filter((symbol) => symbol.kind !== "value"), ...values.map(grammar.valueSymbol)];
+  const maxLength = grammar.lengthWithin(alphabet, kSequenceBudget, kMaxLength);
+  return { name, spec, alphabet, maxLength, typed: values !== undefined };
 }
 
-const GRAMMAR_CASES: readonly GrammarCase[] = NAMED_CALL_SPECS.map(({ name, spec }) => grammarCase(name, spec));
+const GRAMMAR_CASES: readonly GrammarCase[] = [
+  ...NAMED_CALL_SPECS.map(({ name, spec }) => grammarCase(name, spec)),
+  ...TYPED_CALL_SPECS.map(({ name, spec, values }) => grammarCase(name, spec, values)),
+];
 
 /** The fixture of the listed mismatches' extensions, its full listing, and the variable that rewrites both. */
 const kFixturePath = resolve(__dirname, "__fixtures__", "call-spec-grammar-incompleteness.txt");
@@ -100,7 +129,7 @@ const fixtureGroups = (entries: readonly string[]) =>
   }));
 
 /** The sequences the table enumerates under `kSequenceBudget` and `kMaxLength`. */
-const EXPECTED_EXHAUSTIVE = 362067;
+const EXPECTED_EXHAUSTIVE = 402908;
 
 /**
  * The shortest form of every completeness mismatch the exhaustive comparison
@@ -146,20 +175,33 @@ const KNOWN_INCOMPLETENESS: readonly { why: string; entries: readonly string[] }
     ],
   },
   {
-    why: "A choice's option whose repeat holds an anonymous argument of a named type ends at the first value that argument refuses, and the parser takes that option and does not go back. With types consulted, the number repeat takes its numbers and ends before a boolean, a type no anonymous argument of the choice takes, which the rules let it take in the same match; with types not consulted, the number repeat takes a boolean and ends before a string, which the rules give, with the boolean, to the string repeat. The item cannot continue right after its own first match, so the tile is turned away.",
+    why: "A boolean, a type no anonymous argument of the choice takes, lies in its converted tier, which holds both repeats: the number repeat, the first the grammar reaches, takes it and ends before a string, whose tier is the string repeat alone. The parser takes that option and does not go back to give the boolean, with the string, to the string repeat, as the rules do. The item cannot continue right after its own first match, and a continuation after X keeps the number repeat's option and holds the string to its tier, so the string is turned away. The boolean is a tile that can fill more than one argument leaf.",
     entries: [
-      "continued repeat of a typed option takes any value | refuses | 1 yes",
-      'continued repeat of a typed option takes any value | refuses | "s" yes',
-      'continued repeat of a typed option takes any value | refuses | yes "s"',
-      "continued repeat of a typed option takes any value | refuses | X 1 yes",
-      'continued repeat of a typed option takes any value | refuses | X "s" yes',
-      'continued repeat of a typed option takes any value | refuses | X yes "s"',
-      "continued repeat of a typed option takes any value | refuses | 1 1 yes",
-      'continued repeat of a typed option takes any value | refuses | "s" "s" yes',
-      'continued repeat of a typed option takes any value | refuses | yes yes "s"',
-      "continued repeat of a typed option takes any value | refuses | X 1 1 yes",
-      'continued repeat of a typed option takes any value | refuses | X "s" "s" yes',
-      'continued repeat of a typed option takes any value | refuses | X yes yes "s"',
+      'continued repeat of a typed option holds a value to its tier | refuses | yes "s"',
+      'continued repeat of a typed option holds a value to its tier | refuses | X yes "s"',
+      'continued repeat of a typed option holds a value to its tier | refuses | yes X "s"',
+      'continued repeat of a typed option holds a value to its tier | refuses | yes yes "s"',
+      'continued repeat of a typed option holds a value to its tier | refuses | X yes yes "s"',
+      'continued repeat of a typed option holds a value to its tier | refuses | yes X yes "s"',
+      'continued repeat of a typed option holds a value to its tier | refuses | yes yes X "s"',
+    ],
+  },
+  {
+    why: "The outermost choice decides the tiers. A boolean lies in its converted tier, the string and the number arguments, and a Piece, which no conversion leaves, in its last tier, every argument: the bag reaches the inner choice first, which takes the value in its string or Seat argument. A later string or Seat, whose tier is its own argument alone, then finds that argument filled or in the option the inner choice did not take, and the parser does not go back. The rules give the first value the number argument. The value is a tile that can fill more than one argument leaf.",
+    entries: [
+      'nested typed choices whose inner and outer tiers differ | refuses | yes "s"',
+      "nested typed choices whose inner and outer tiers differ | refuses | yes <Seat>",
+      'nested typed choices whose inner and outer tiers differ | refuses | <Piece> "s"',
+      "nested typed choices whose inner and outer tiers differ | refuses | <Piece> <Seat>",
+    ],
+  },
+  {
+    why: "An earlier option holds a leaf it may leave out, an optional or an argument declared `required: false`, before a leaf that takes the same tile. The first leaf takes the tile, the option then fails for want of it, and the parser does not go back into the option to leave the leaf out: the next option takes the tile. The call is accepted, bound as that later reading, where the rules' preferred reading leaves the leaf out and binds the earlier option.",
+    entries: [
+      "earlier option needs the word its optional took | binds-later | A",
+      "earlier option needs the value its argument not required took | binds-later | 1",
+      'earlier option needs the value its argument not required took | binds-later | "s"',
+      "earlier option needs the value its argument not required took, of a struct | binds-later | <Piece>",
     ],
   },
   {
@@ -185,33 +227,49 @@ const kLegalShare = 0.06;
 describe("call-spec grammar conformance", () => {
   let services: BrainServices;
   let harness: __test__GrammarHarness;
+  let typedHarness: __test__GrammarHarness;
+  /** The harness a case is compared on: the usage corpus's environment for a typed case, else core's. */
+  const harnessOf = (grammarCase: GrammarCase): __test__GrammarHarness => (grammarCase.typed ? typedHarness : harness);
 
   before(() => {
     services = __test__createBrainServices();
     harness = grammar.createHarness(services);
+    const typedServices = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    typedServices.runtime.types.addTypeNameAlias(kSeatAlias, corpus.typeIdOf("Seat"));
+    typedHarness = grammar.createHarness(typedServices, { firstFnId: 9000 });
   });
 
-  let exhaustiveRun: { entries: string[]; extended: string[]; compared: number } | undefined;
+  type ExhaustiveRun = { entries: string[]; extended: string[]; compared: number; typeDisagreements: string[] };
+  let exhaustiveRun: ExhaustiveRun | undefined;
   /**
    * Every mismatch over every case's exhaustive sequences, as allowlist
    * entries: the shortest forms and every soundness mismatch in `entries`, the
-   * completeness mismatches that extend one in `extended`.
+   * completeness mismatches that extend one in `extended`; and every bare
+   * value whose type at parse differs from its inferred type
+   * (`harness.typeDisagreements`).
    */
-  const runExhaustive = (): { entries: string[]; extended: string[]; compared: number } => {
+  const runExhaustive = (): ExhaustiveRun => {
     if (exhaustiveRun) return exhaustiveRun;
     const entries: string[] = [];
     const extended: string[] = [];
+    const typeDisagreements: string[] = [];
     let compared = 0;
     for (const grammarCase of GRAMMAR_CASES) {
-      const call = harness.mkCall(grammarCase.spec);
+      const caseHarness = harnessOf(grammarCase);
+      const call = caseHarness.mkCall(grammarCase.spec);
       const sequences = grammar.enumerateSequences(grammarCase.alphabet, grammarCase.maxLength);
-      const result = grammar.compareSequences(harness, call, grammarCase.spec, sequences, grammarCase.name);
+      const result = grammar.compareSequences(caseHarness, call, grammarCase.spec, sequences, grammarCase.name);
       const extensions = new Set(result.extensions);
       entries.push(...result.entries.filter((entry) => !extensions.has(entry)));
       extended.push(...result.extensions);
       compared += result.compared;
+      for (const sequence of sequences) {
+        for (const found of caseHarness.typeDisagreements([call, ...sequence.map(caseHarness.tileOf)])) {
+          typeDisagreements.push(`${grammarCase.name} | ${grammar.show(sequence)} | ${found}`);
+        }
+      }
     }
-    exhaustiveRun = { entries, extended, compared };
+    exhaustiveRun = { entries, extended, compared, typeDisagreements };
     return exhaustiveRun;
   };
 
@@ -226,6 +284,12 @@ describe("call-spec grammar conformance", () => {
     const allowed = KNOWN_INCOMPLETENESS.flatMap((group) => group.entries);
     const incomplete = entries.filter((entry) => !grammar.isSoundnessEntry(entry));
     assert.deepEqual(grammar.diffAllowlist(incomplete, allowed), { unlisted: [], stale: [] });
+  });
+
+  test("every bare value of every case's sequences has at parse the type type inference gives it", () => {
+    // The parser and type checking read one typing rule (`valueTypeOf`); a
+    // bare value here is one literal or variable tile.
+    assert.deepEqual(runExhaustive().typeDisagreements.slice(0, 20), []);
   });
 
   test("the extensions of the listed incompleteness are the fixture's, exactly", () => {
@@ -281,7 +345,8 @@ describe("call-spec grammar conformance", () => {
           kSampleMin,
           kSampleMax
         );
-        const result = grammar.compareSequences(harness, harness.mkCall(spec), spec, sequences, label);
+        const caseHarness = harnessOf(grammarCase);
+        const result = grammar.compareSequences(caseHarness, caseHarness.mkCall(spec), spec, sequences, label);
         unsound.push(...result.entries.filter(grammar.isSoundnessEntry));
         compared += result.compared;
         legal += result.legal;
@@ -315,7 +380,11 @@ describe("call-spec grammar conformance", () => {
   describe("the suite's mechanics", () => {
     const grammarNamed = (name: string): GrammarCase => GRAMMAR_CASES.find((c) => c.name === name)!;
     const verdictOf = (name: string, text: string): GrammarVerdict =>
-      grammar.referenceVerdict(grammarNamed(name).spec, grammar.symbols(grammarNamed(name).alphabet, text));
+      grammar.referenceVerdict(
+        grammarNamed(name).spec,
+        grammar.symbols(grammarNamed(name).alphabet, text),
+        harnessOf(grammarNamed(name)).types
+      );
     /** Where the reference stops on `text`: legal, or the first tile it does not consume and whether it is incomplete. */
     const stopOf = (name: string, text: string) => {
       const verdict = verdictOf(name, text);
@@ -432,7 +501,11 @@ describe("call-spec grammar conformance", () => {
       assert.deepEqual(optionOf('"s"'), [1]);
       // A boolean is a type no option takes, so it fills either option's
       // argument, each a legal binding, the earlier option preferred (O2).
-      const boolean = grammar.referenceVerdict(grammarNamed(typed).spec, [grammar.valueSymbol("boolean")]);
+      const boolean = grammar.referenceVerdict(
+        grammarNamed(typed).spec,
+        [grammar.valueSymbol("boolean")],
+        harness.types
+      );
       assert.ok(boolean.legal);
       assert.deepEqual(
         boolean.bindings.map((b) => [...b.choices.values()][0]),
@@ -444,7 +517,11 @@ describe("call-spec grammar conformance", () => {
       const { anon, astr, af } = grammar;
       /** The fills of each legal binding of `text`, as `<tile>@<occurrence>`, in the reference's order. */
       const readings = (spec: BrainActionCallSpec, text: string): string[] => {
-        const verdict = grammar.referenceVerdict(spec, grammar.symbols(grammar.sequenceAlphabet(spec), text));
+        const verdict = grammar.referenceVerdict(
+          spec,
+          grammar.symbols(grammar.sequenceAlphabet(spec), text),
+          harness.types
+        );
         assert.ok(verdict.legal, text);
         return verdict.bindings.map((b) => b.fills.map(([at, occurrence]) => `${at}@${occurrence}`).join(" "));
       };
@@ -461,7 +538,11 @@ describe("call-spec grammar conformance", () => {
       /** The option index of the choice in each legal binding of `text`, the preferred first. */
       const optionsOf = (name: string, text: string): number[] => {
         const alphabet = [...grammarNamed(name).alphabet, ...Object.values(grammar.values)];
-        const verdict = grammar.referenceVerdict(grammarNamed(name).spec, grammar.symbols(alphabet, text));
+        const verdict = grammar.referenceVerdict(
+          grammarNamed(name).spec,
+          grammar.symbols(alphabet, text),
+          harness.types
+        );
         assert.ok(verdict.legal, text);
         return verdict.bindings.map((b) => [...b.choices.values()][0]);
       };
@@ -486,6 +567,80 @@ describe("call-spec grammar conformance", () => {
       assert.deepEqual(optionsOf(inBag, "1"), [0, 2]);
       assert.deepEqual(optionsOf(inBag, '"s"'), [1, 2]);
       assert.deepEqual(optionsOf(inBag, "yes"), [2]);
+    });
+
+    test("the reference compares the types the names of a value and an argument resolve to", () => {
+      /** The option of the choice in each legal binding of `text`, the preferred first. */
+      const optionsOf = (name: string, text: string): number[] => {
+        const verdict = verdictOf(name, text);
+        assert.ok(verdict.legal, text);
+        return verdict.bindings.map((b) => [...b.choices.values()][0]);
+      };
+      // A list of numbers is the type the second argument's name resolves to:
+      // its exact tier is that argument alone.
+      assert.deepEqual(optionsOf("choice of a number and a list of numbers", "<List<number:<number>>>"), [1]);
+      // The alias resolves to `Seat`, the type of the value.
+      assert.deepEqual(optionsOf("choice of a number and an alias of a struct", "<Seat>"), [1]);
+      // No argument takes a Piece and no conversion reaches either from it: any argument.
+      assert.deepEqual(optionsOf("choice of a number and an alias of a struct", "<Piece>"), [0, 1]);
+    });
+
+    test("the reference holds a value a continuation takes to its tier among the outermost choice's arguments", () => {
+      const struct = "continued repeat of a number option beside a struct option";
+      // The Seat's tier is the Seat argument alone, in the option not taken.
+      assert.deepEqual(stopOf(struct, "1 X <Seat>"), illegal(2, false));
+      // A boolean's tier is the number repeat, which a conversion reaches.
+      assert.deepEqual(fillsOf(struct, "1 X yes"), [[0, 1, 2]]);
+      // The outermost choice holds the Piece argument, so a choice inside the
+      // continued repeat does not take the Piece.
+      assert.deepEqual(
+        stopOf("continued repeat of a typed choice beside a struct option", "1 X <Piece>"),
+        illegal(2, false)
+      );
+    });
+
+    test("an earlier option that fails after a leaf it may leave out took its tile binds a later reading", () => {
+      /**
+       * The rules' preferred reading of `text` (the option the choice takes,
+       * and the occurrence each tile fills), the parser's fills of the same
+       * call, and the kind the comparison gives the parser's outcome.
+       */
+      const bindingsOf = (name: string, text: string) => {
+        const grammarCase = grammarNamed(name);
+        const call = typedHarness.mkCall(grammarCase.spec);
+        const sequence = grammar.symbols(grammarCase.alphabet, text);
+        const verdict = verdictOf(name, text);
+        assert.ok(verdict.legal, text);
+        const outcome = typedHarness.outcome(call, sequence);
+        const slotsOf = typedHarness.slotsOf(call.action.callDef);
+        const occurrenceOf = (slot: number): number[] =>
+          verdict.bindings.flatMap((b) => b.fills.filter(([, , arg]) => slotsOf(arg).includes(slot)).map(([, o]) => o));
+        return {
+          preferred: verdict.bindings[0].fills.map(([at, occurrence]) => `${at}@${occurrence}`),
+          parser: outcome.fills.map(([at, slot]) => `${at}@${occurrenceOf(slot)[0]}`),
+          kind: grammar.classify(verdict, outcome, sequence, slotsOf, true),
+        };
+      };
+      // The rules leave the optional, or the argument not required, out and
+      // fill the earlier option's second leaf (occurrence 4, or 3, of option
+      // 0); the parser's leaf takes the tile, the option fails, and option 1
+      // (the last occurrence) binds it.
+      assert.deepEqual(bindingsOf("earlier option needs the word its optional took", "A"), {
+        preferred: ["0@4"],
+        parser: ["0@5"],
+        kind: "binds-later",
+      });
+      assert.deepEqual(bindingsOf("earlier option needs the value its argument not required took", "1"), {
+        preferred: ["0@3"],
+        parser: ["0@4"],
+        kind: "binds-later",
+      });
+      // A Piece lies in the last tier, every argument: the rules give it the
+      // Seat argument of option 0, the parser the string argument of option 1.
+      assert.deepEqual(
+        bindingsOf("earlier option needs the value its argument not required took, of a struct", "<Piece>"),
+        { preferred: ["0@3"], parser: ["0@4"], kind: "binds-later" }
+      );
     });
 
     test("a conditional keeps the branch it took with no tile once the match around it took tiles", () => {
@@ -520,7 +675,7 @@ describe("call-spec grammar conformance", () => {
       const kinds = (spec: BrainActionCallSpec, text: string, alter: (outcome: ParserOutcome) => ParserOutcome) => {
         const call = harness.mkCall(spec);
         const sequence = grammar.symbols(grammar.sequenceAlphabet(spec), text);
-        const verdict = grammar.referenceVerdict(spec, sequence);
+        const verdict = grammar.referenceVerdict(spec, sequence, harness.types);
         const slotsOf = harness.slotsOf(call.action.callDef);
         const outcome = harness.outcome(call, sequence);
         return [

@@ -175,29 +175,53 @@ before(() => {
 
 describe("where a rule side may end", () => {
   test("an empty side may end", () => {
-    assert.equal(canEndSideExpression(tiles(), localizer), true);
+    assert.equal(canEndSideExpression(tiles(), services.shared.conversions, services.runtime.types, localizer), true);
   });
 
   test("a bare sensor may end", () => {
-    assert.equal(canEndSideExpression(tiles(makeSensor("composer-see")), localizer), true);
+    assert.equal(
+      canEndSideExpression(
+        tiles(makeSensor("composer-see")),
+        services.shared.conversions,
+        services.runtime.types,
+        localizer
+      ),
+      true
+    );
   });
 
   test("a bare actuator on a DO side may end", () => {
-    assert.equal(canEndSideExpression(tiles(makeActuator("composer-end-jump")), localizer), true);
+    assert.equal(
+      canEndSideExpression(
+        tiles(makeActuator("composer-end-jump")),
+        services.shared.conversions,
+        services.runtime.types,
+        localizer
+      ),
+      true
+    );
   });
 
   test("a trailing infix operator may not end", () => {
     const side = tiles(makeSensor("composer-hear"), coreTile(mkOperatorTileId(CoreOpId.And)));
-    assert.equal(canEndSideExpression(side, localizer), false);
+    assert.equal(canEndSideExpression(side, services.shared.conversions, services.runtime.types, localizer), false);
   });
 
   test("a leading prefix operator with no operand may not end", () => {
-    assert.equal(canEndSideExpression(tiles(coreTile(mkOperatorTileId(CoreOpId.Not))), localizer), false);
+    assert.equal(
+      canEndSideExpression(
+        tiles(coreTile(mkOperatorTileId(CoreOpId.Not))),
+        services.shared.conversions,
+        services.runtime.types,
+        localizer
+      ),
+      false
+    );
   });
 
   test("an unclosed group may not end", () => {
     const side = tiles(coreTile(mkControlFlowTileId(CoreControlFlowId.OpenParen)), makeSensor("composer-smell"));
-    assert.equal(canEndSideExpression(side, localizer), false);
+    assert.equal(canEndSideExpression(side, services.shared.conversions, services.runtime.types, localizer), false);
   });
 });
 
@@ -317,7 +341,12 @@ describe("the period key", () => {
   test("settles the rule where the side being composed may end", () => {
     const action = decideComposerPeriod({
       filter: "",
-      armedSideCanEnd: canEndSideExpression(tiles(makeSensor("composer-period-see")), localizer),
+      armedSideCanEnd: canEndSideExpression(
+        tiles(makeSensor("composer-period-see")),
+        services.shared.conversions,
+        services.runtime.types,
+        localizer
+      ),
       ruleIsEmpty: false,
       wordInProgressCommits: false,
     });
@@ -327,7 +356,7 @@ describe("the period key", () => {
   test("settles a rule whose condition stands alone behind an empty DO side", () => {
     const action = decideComposerPeriod({
       filter: "",
-      armedSideCanEnd: canEndSideExpression(tiles(), localizer),
+      armedSideCanEnd: canEndSideExpression(tiles(), services.shared.conversions, services.runtime.types, localizer),
       ruleIsEmpty: false,
       wordInProgressCommits: false,
     });
@@ -368,7 +397,7 @@ describe("the period key", () => {
     const side = tiles(makeSensor("composer-period-hear"), coreTile(mkOperatorTileId(CoreOpId.And)));
     const action = decideComposerPeriod({
       filter: "",
-      armedSideCanEnd: canEndSideExpression(side, localizer),
+      armedSideCanEnd: canEndSideExpression(side, services.shared.conversions, services.runtime.types, localizer),
       ruleIsEmpty: false,
       wordInProgressCommits: false,
     });
@@ -378,7 +407,7 @@ describe("the period key", () => {
   test("does nothing on a rule with nothing composed on either side", () => {
     const action = decideComposerPeriod({
       filter: "",
-      armedSideCanEnd: canEndSideExpression(tiles(), localizer),
+      armedSideCanEnd: canEndSideExpression(tiles(), services.shared.conversions, services.runtime.types, localizer),
       ruleIsEmpty: true,
       wordInProgressCommits: false,
     });

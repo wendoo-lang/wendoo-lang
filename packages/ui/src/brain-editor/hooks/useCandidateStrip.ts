@@ -164,16 +164,21 @@ export function useCandidateStrip({
     // an append target over the whole side.
     const positionIndex =
       target.mode === "insert" ? (target.tileIndex ?? 0) : target.mode === "replace" ? target.tileIndex : undefined;
-    const context = buildInsertionContext({
-      side: target.side,
-      positionIndex,
-      availableCapabilities,
-      availableOutputKeys,
-      ruleDef,
-      existingTiles,
-    });
     const result = brainServices
-      ? suggestTiles(context, catalogs, brainServices)
+      ? suggestTiles(
+          buildInsertionContext({
+            side: target.side,
+            conversions: brainServices.shared.conversions,
+            typeRegistry: brainServices.runtime.types,
+            positionIndex,
+            availableCapabilities,
+            availableOutputKeys,
+            ruleDef,
+            existingTiles,
+          }),
+          catalogs,
+          brainServices
+        )
       : { exact: List.empty<TileSuggestion>(), withConversion: List.empty<TileSuggestion>() };
     return {
       candidates: buildStripCandidates(result, labelOf),

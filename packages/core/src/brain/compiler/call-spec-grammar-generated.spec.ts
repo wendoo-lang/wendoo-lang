@@ -567,7 +567,7 @@ describe("call-spec grammar conformance on generated trees", () => {
       const slotsOf = harness.slotsOf(harness.mkCall(spec).action.callDef);
       const kindOf = (text: string, outcome: Parameters<typeof grammar.classify>[1]) => {
         const sequence = grammar.symbols(alphabet, text);
-        return grammar.classify(grammar.referenceVerdict(spec, sequence), outcome, sequence, slotsOf);
+        return grammar.classify(grammar.referenceVerdict(spec, sequence, harness.types), outcome, sequence, slotsOf);
       };
       const slotA = slotsOf(argA)[0];
       const slotP = slotsOf(argP)[0];
@@ -641,7 +641,7 @@ describe("call-spec grammar conformance on generated trees", () => {
     });
 
     test("each feature is found on a tree that has it, and none on a tree free of them", () => {
-      const { mf, astr, anon } = grammar;
+      const { mf, af, astr, anon } = grammar;
       const featuresOf = (spec: Parameters<typeof grammar.specFeatures>[0]) => grammar.specFeatures(spec);
       const clean = bag(optional(m("A")), optional(p("P")), repeated(m("B"), { max: 3 }), choice(anon(), m("C")));
       assert.deepEqual(featuresOf(clean), []);
@@ -655,10 +655,31 @@ describe("call-spec grammar conformance on generated trees", () => {
       // Options that take one token each: one match of the choice fills one of the two leaves.
       assert.deepEqual(featuresOf(choice(anon(), astr())), []);
       assert.deepEqual(featuresOf(choice(m("A"), seq(anon(), astr()))), ["shared-tile"]);
-      assert.deepEqual(featuresOf(choice(seq(m("A"), optional(astr())), p("P"))), ["typed-choice-skippable-value"]);
-      assert.deepEqual(featuresOf(choice(p("P"), repeated(astr()))), ["typed-choice-skippable-value"]);
+      // One typed leaf that a match of its option may leave unfilled or fill
+      // again: a bare value is held to its tier wherever it stands, and no
+      // other leaf takes it, so the leaf takes it or nothing does.
+      assert.deepEqual(featuresOf(choice(seq(m("A"), optional(astr())), p("P"))), []);
+      assert.deepEqual(featuresOf(choice(p("P"), repeated(astr()))), []);
       // The optional around the choice is not inside an option: the value fills it or nothing.
       assert.deepEqual(featuresOf(optional(choice(astr(), p("P")))), []);
+      // A unit holds a leaf it may leave out before a leaf of the same tile, and
+      // a leaf outside the unit takes that tile too: an option, an optional's
+      // item, a repetition.
+      assert.deepEqual(featuresOf(choice(seq(optional(m("A")), m("A")), m("A"))), [
+        "shared-tile",
+        "failed-unit-binds-later",
+      ]);
+      assert.deepEqual(featuresOf(seq(optional(seq(mf("A"), m("A"))), mf("A"))), [
+        "shared-tile",
+        "failed-unit-binds-later",
+      ]);
+      assert.deepEqual(featuresOf(seq(repeated(seq(af(), anon())), astr())), [
+        "shared-tile",
+        "failed-unit-binds-later",
+      ]);
+      // No leaf outside the unit takes the tile, or the leaf of the unit cannot be left out.
+      assert.deepEqual(featuresOf(choice(seq(optional(m("A")), m("A")), m("B"))), ["shared-tile"]);
+      assert.deepEqual(featuresOf(choice(seq(m("A"), m("A")), m("A"))), ["shared-tile"]);
       const demands = optional(seq(m("A"), named("n", optional(pv("P"))), conditional("n", p("Q"))));
       assert.deepEqual(featuresOf(demands), ["conditional-demands-after-optional"]);
       assert.deepEqual(
@@ -717,32 +738,32 @@ const EXPECTED_RUN = {
   },
   sequences: 1173304,
   sampledSequences: 226064,
-  legal: 144325,
+  legal: 144321,
   exactClass: {
     "exhaustive 1 distinct": 10,
     "exhaustive 2 distinct": 66,
-    "exhaustive 3 distinct": 630,
+    "exhaustive 3 distinct": 642,
     "exhaustive 3 shared": 9,
-    "exhaustive 4 distinct": 7890,
+    "exhaustive 4 distinct": 8270,
     "exhaustive 4 shared": 81,
-    "sampled 5 distinct": 62,
+    "sampled 5 distinct": 67,
     "sampled 5 shared": 2,
     "sampled 6 distinct": 41,
     "sampled 6 shared": 3,
-    "sampled 7 distinct": 45,
+    "sampled 7 distinct": 48,
     "sampled 7 shared": 1,
-    "sampled 8 distinct": 17,
+    "sampled 8 distinct": 20,
     "sampled 8 shared": 5,
-    "sampled 9 distinct": 18,
+    "sampled 9 distinct": 22,
     "wide 2 distinct": 17,
-    "wide 3 distinct": 9,
+    "wide 3 distinct": 11,
     "wide 3 shared": 1,
-    "wide 4 distinct": 23,
+    "wide 4 distinct": 25,
     "wide 4 shared": 1,
-    "wide 5 distinct": 33,
+    "wide 5 distinct": 36,
     "wide 5 shared": 2,
-    "wide 6 distinct": 28,
+    "wide 6 distinct": 29,
     "wide 6 shared": 4,
   },
-  fixtureEntries: 27053,
+  fixtureEntries: 23938,
 };

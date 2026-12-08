@@ -12,9 +12,11 @@ import { List, type ReadonlyList } from "../../platform/list";
 import { StringUtils as SU } from "../../platform/string";
 import { UniqueSet } from "../../platform/uniqueset";
 import {
+  anonymousArgsWithin,
   type BrainActionCallArgSpec,
   type BrainActionCallSpec,
   CoreOpId,
+  CoreTypeIds,
   CoreTypeNames,
   type IConversionRegistry,
   type ITypeRegistry,
@@ -52,6 +54,7 @@ import {
 import { type DiagParams, ParseDiagCode } from "./diagnostics";
 import { isLValue } from "./lvalue";
 import type { Expr, FieldAccessExpr, ParenGroupState, ParseDiag, ParseResult, SlotExpr } from "./types";
+import { valueTypeOf } from "./value-type";
 
 /**
  * Record on `expr` that a parenthesized group held it and how that group ended.
@@ -165,15 +168,13 @@ type ParseOpts = {
    * assignment operator here reports `AssignmentInArgumentValue`.
    */
   inArgumentValue?: boolean;
-  /** When true, anonymous params check expression type for compatibility. Set by parseChoiceSpec. */
-  choiceTypeFilter?: boolean;
   /**
-   * The layout of the outermost choice whose options are being parsed with the
-   * types of bare values not consulted (see `takeChoiceOption`): an anonymous
-   * argument there refuses a bare value of another type when an
-   * anonymous argument of that choice accepts the value's type.
+   * The layout of the outermost choice whose options are being parsed or
+   * continued (see `parseChoiceSpec`, `continueWithin`): an anonymous argument
+   * there takes a bare value only when it lies in the value's tier among that
+   * choice's anonymous arguments (see `tierTakes`).
    */
-  untypedChoice?: SpecLayout;
+  tierChoice?: SpecLayout;
   /**
    * When true, the spec being parsed lies in a bag item and outside every
    * repetition: a repeat here does not check its `min` (see `boundsHold`).
@@ -186,8 +187,9 @@ type ParseOpts = {
  * One parse of an argument value that a side remembers (see `parseArgValue`):
  * the `stop` and `valueMode` it was parsed under, the value, the tile index
  * where it ended, the diagnostics it reported, in order (undefined when it
- * reported none), and the parse remembered at the same tile under another
- * `stop` or `valueMode`, if any.
+ * reported none), the parse remembered at the same tile under another `stop`
+ * or `valueMode`, if any, and the value's type once `typed` (see
+ * `typeArgValue`).
  */
 type ArgValueParse = {
   stop: ParseOpts["stop"];
@@ -196,6 +198,8 @@ type ArgValueParse = {
   end: number;
   diags: List<ParseDiag> | undefined;
   other: ArgValueParse | undefined;
+  typed: boolean;
+  typeId: TypeId | undefined;
 };
 
 /**
@@ -242,18 +246,46 @@ type SpecMatchJournalEntry =
 /**
  * The shape of one spec node, computed once per call: its node count, its
  * children's preorder offsets from it, whether a `repeat` lies inside it,
- * whether a `repeat` with a `min` above 0 does, the types the anonymous
- * arguments inside it take (see `anonTypeName`), and whether one of them
- * accepts every type.
+ * whether a `repeat` with a `min` above 0 does, and for a choice the types of
+ * the anonymous arguments inside it (undefined for any other node).
  */
 type SpecLayout = {
   size: number;
   offsets: number[];
   hasRepeat: boolean;
   hasMin: boolean;
-  anonTypes: string[];
-  anyAnonType: boolean;
+  choiceTypes: ChoiceTypes | undefined;
 };
+
+/**
+ * The types the anonymous arguments inside a choice take, at any depth:
+ * `names`, each type name once (see `anonTypeName`) in declaration order;
+ * `acceptsAll`, whether one of them accepts every type; and, filled by the
+ * parser on first use, `targets`, the types of the arguments at parse as
+ * `anonymousArgTypeAtParse` gives them, each type once (the `any` type for an
+ * argument that accepts every type; a name that resolves to no type is left
+ * out), and `tiers`, the tier of each value type asked.
+ */
+type ChoiceTypes = {
+  names: string[];
+  acceptsAll: boolean;
+  targets: TypeId[] | undefined;
+  tiers: Dict<TypeId, ChoiceTier> | undefined;
+};
+
+/**
+ * The tier of a bare value's type among the anonymous arguments of a choice
+ * (see `docs/devs/call-spec-matching.md`, "Typed Bare Values"): `exact` when
+ * an argument accepts the type, else `converted` when a registered conversion
+ * reaches the type of an argument, with those types, else `any`.
+ */
+type ChoiceTier = { kind: "exact" | "converted" | "any"; converted: TypeId[] };
+
+/**
+ * The `any` tier: every anonymous argument of the choice, for a value with no
+ * type or one neither the exact nor the converted tier holds.
+ */
+const kAnyTier: ChoiceTier = { kind: "any", converted: [] };
 
 /**
  * The record a call's spec matching keeps, shared by every context of the
@@ -371,21 +403,23 @@ class SpecMatchState {
     let size = 1;
     let hasRepeat = spec.type === "repeat";
     let hasMin = spec.type === "repeat" && (spec.min ?? 0) > 0;
-    const anonType = spec.type === "arg" && spec.anonymous ? anonTypeName(spec) : undefined;
-    const anonTypes: string[] = anonType === undefined ? [] : [anonType];
-    let anyAnonType = spec.type === "arg" && spec.anonymous === true && anonType === undefined;
     for (const child of specChildren(spec)) {
       const inner = this.layout(child);
       offsets.push(size);
       size += inner.size;
       hasRepeat = hasRepeat || inner.hasRepeat;
       hasMin = hasMin || inner.hasMin;
-      for (const typeName of inner.anonTypes) {
-        if (!anonTypes.includes(typeName)) anonTypes.push(typeName);
-      }
-      anyAnonType = anyAnonType || inner.anyAnonType;
     }
-    const layout: SpecLayout = { size, offsets, hasRepeat, hasMin, anonTypes, anyAnonType };
+    let choiceTypes: ChoiceTypes | undefined;
+    if (spec.type === "choice") {
+      choiceTypes = { names: [], acceptsAll: false, targets: undefined, tiers: undefined };
+      for (const arg of anonymousArgsWithin(spec)) {
+        const name = anonTypeName(arg);
+        if (name === undefined) choiceTypes.acceptsAll = true;
+        else if (!choiceTypes.names.includes(name)) choiceTypes.names.push(name);
+      }
+    }
+    const layout: SpecLayout = { size, offsets, hasRepeat, hasMin, choiceTypes };
     this.layouts.set(spec, layout);
     return layout;
   }
@@ -427,6 +461,8 @@ class BrainParser {
 
   constructor(
     private readonly src: ReadonlyList<IBrainTileDef>,
+    private readonly conversions: IConversionRegistry,
+    private readonly typeRegistry: ITypeRegistry,
     private readonly localizer: Localizer,
     to: number = -1,
     from: number = 0,
@@ -746,7 +782,10 @@ class BrainParser {
       case "choice": {
         const taken = state.get(id);
         if (taken === undefined) return false;
-        return this.continueCallSpec(spec.options[taken], state.childId(spec, id, taken), opts, ctx);
+        // A bare value the continuation takes is held to its tier among the
+        // anonymous arguments of the outermost choice, as in a first match.
+        const tierOpts: ParseOpts = opts.tierChoice ? opts : { ...opts, tierChoice: state.layout(spec) };
+        return this.continueCallSpec(spec.options[taken], state.childId(spec, id, taken), tierOpts, ctx);
       }
       case "optional":
         return state.get(id) === 1 && this.continueCallSpec(spec.item, id + 1, opts, ctx);
@@ -976,15 +1015,14 @@ class BrainParser {
     if (spec.anonymous) {
       if (!this.startsBareValue(nextTok)) return false;
       const anonPos = this.i;
-      const anonExpr = this.parseArgValue(opts.stop, ctx.argValueMode);
-      const refusesOtherType =
-        opts.choiceTypeFilter === true ||
-        (opts.untypedChoice !== undefined && choiceTakesType(opts.untypedChoice, anonExpr));
-      if (refusesOtherType && !this.isAnonTypeCompatible(spec, anonExpr)) {
-        return false;
+      const anonValue = this.parseArgValue(opts.stop, ctx.argValueMode);
+      if (opts.tierChoice !== undefined) {
+        this.typeArgValue(anonValue);
+        const tier = this.choiceTier(opts.tierChoice, anonValue.typeId);
+        if (!tierTakes(tier, anonymousArgTypeAtParse(spec, this.typeRegistry), anonValue.typeId)) return false;
       }
       const slotId = ctx.argSpecToSlotId.get(spec)!;
-      ctx.anons.push({ slotId, expr: anonExpr, at: anonPos });
+      ctx.anons.push({ slotId, expr: anonValue.expr, at: anonPos });
       return true;
     }
 
@@ -1012,7 +1050,7 @@ class BrainParser {
       if (paramTok.tileId === spec.tileId) {
         const paramPos = this.i;
         this.consume();
-        const value = beginsOperand(this.peek()) ? this.parseArgValue(opts.stop, ctx.argValueMode) : undefined;
+        const value = beginsOperand(this.peek()) ? this.parseArgValue(opts.stop, ctx.argValueMode).expr : undefined;
         if (value === undefined && spec.optionalValue !== true) {
           this.diags.push({
             code: ParseDiagCode.ExpectedExpressionInSubExpr,
@@ -1044,13 +1082,14 @@ class BrainParser {
 
   /**
    * Parse the argument value at the current tile, a bare value or a
-   * parameter's value, as an expression under `stop` in `valueMode`. When the
-   * side has already parsed a value at this tile under the same `stop` and
-   * `valueMode`, the remembered parse is replayed: the same value is returned,
-   * the parser moves to where it ended, and its diagnostics are reported again.
-   * The rule is in `docs/devs/call-spec-matching.md`.
+   * parameter's value, as an expression under `stop` in `valueMode`, and
+   * return the side's record of that parse. When the side has already parsed a
+   * value at this tile under the same `stop` and `valueMode`, the remembered
+   * parse is replayed: the same record is returned, the parser moves to where
+   * it ended, and its diagnostics are reported again. The rule is in
+   * `docs/devs/call-spec-matching.md`.
    */
-  private parseArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): Expr {
+  private parseArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): ArgValueParse {
     // A remembered parse depends only on what it is keyed by. The start tile:
     // the tiles from there up to `to`, the tile before a position that
     // `afterParameterWord` reads, and the localizer are fixed for the parser.
@@ -1062,10 +1101,12 @@ class BrainParser {
     // one ever does. `valueMode`. The other options are fixed here (the
     // enclosing choice's and bag's options do not reach a value), and a nested
     // call keeps its match record in a context of its own, so nothing of the
-    // enclosing call is read. Nothing changes the value or its
-    // diagnostics after the parse. The node id counter is not replayed: the
-    // value keeps its first ids, and a value reaches a side's tree at most once,
-    // since the tree consumes each tile once, so ids in the tree stay unique.
+    // enclosing call is read. Nothing changes the value or its diagnostics
+    // after the parse, and the value's type depends only on the value and on
+    // the registries, which are fixed for the parser. The node id counter is
+    // not replayed: the value keeps its first ids, and a value reaches a
+    // side's tree at most once, since the tree consumes each tile once, so ids
+    // in the tree stay unique.
     const replayed = this.replayArgValue(stop, valueMode);
     if (replayed !== undefined) return replayed;
     const startPos = this.i;
@@ -1075,16 +1116,15 @@ class BrainParser {
     // a plain expression: nesting depth is bounded by the stack.
     const opts: ParseOpts = { stop, minOperatorPrecedence: 0, valueMode, inArgumentValue: true };
     const expr = this.parseInfixTail(this.parseNud(opts), startPos, opts);
-    this.rememberArgValue(startPos, diagStart, opts, expr);
-    return expr;
+    return this.rememberArgValue(startPos, diagStart, opts, expr);
   }
 
   /**
    * Replay the remembered parse of the argument value at the current tile
-   * under `stop` in `valueMode` (see `parseArgValue`) and return its value, or
+   * under `stop` in `valueMode` (see `parseArgValue`) and return its record, or
    * return undefined when the side has none.
    */
-  private replayArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): Expr | undefined {
+  private replayArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): ArgValueParse | undefined {
     let parsed = this.argValues?.get(this.i);
     while (parsed !== undefined && (parsed.stop !== stop || parsed.valueMode !== valueMode)) parsed = parsed.other;
     if (parsed === undefined) return undefined;
@@ -1093,15 +1133,15 @@ class BrainParser {
       for (let d = 0; d < diags.size(); d++) this.diags.push(diags.get(d));
     }
     this.i = parsed.end;
-    return parsed.expr;
+    return parsed;
   }
 
   /**
    * Remember `expr`, the argument value parsed from `startPos` to the current
    * tile under `opts`, with the diagnostics reported after the first
-   * `diagStart` (see `parseArgValue`).
+   * `diagStart` (see `parseArgValue`), and return the record.
    */
-  private rememberArgValue(startPos: number, diagStart: number, opts: ParseOpts, expr: Expr): void {
+  private rememberArgValue(startPos: number, diagStart: number, opts: ParseOpts, expr: Expr): ArgValueParse {
     let diags: List<ParseDiag> | undefined;
     if (this.diags.size() > diagStart) {
       diags = List.empty<ParseDiag>();
@@ -1109,7 +1149,67 @@ class BrainParser {
     }
     if (this.argValues === undefined) this.argValues = new Dict<number, ArgValueParse>();
     const other = this.argValues.get(startPos);
-    this.argValues.set(startPos, { stop: opts.stop, valueMode: opts.valueMode, expr, end: this.i, diags, other });
+    const parsed: ArgValueParse = {
+      stop: opts.stop,
+      valueMode: opts.valueMode,
+      expr,
+      end: this.i,
+      diags,
+      other,
+      typed: false,
+      typeId: undefined,
+    };
+    this.argValues.set(startPos, parsed);
+    return parsed;
+  }
+
+  /**
+   * Record on `parsed` the type of the argument value it holds, by the typing
+   * rule of `valueTypeOf`; it stays undefined for a value with no type.
+   * Computed once per remembered value.
+   */
+  private typeArgValue(parsed: ArgValueParse): void {
+    if (parsed.typed) return;
+    parsed.typeId = valueTypeOf(parsed.expr, this.conversions, this.typeRegistry);
+    parsed.typed = true;
+  }
+
+  /**
+   * The tier of a value of type `typeId` among the anonymous arguments of the
+   * choice laid out as `layout` (see `ChoiceTier`): `any` for a value with no
+   * type; `exact` when the type at parse of an argument (see
+   * `anonymousArgTypeAtParse`) is the `any` type or the value's; else `converted` with the
+   * argument types a registered conversion reaches from the value's type within
+   * `MAX_COERCION_PATH_LENGTH` steps, when there is one; else `any`. Each
+   * argument type is resolved once per layout, each value type's tier computed
+   * once per layout.
+   */
+  private choiceTier(layout: SpecLayout, typeId: TypeId | undefined): ChoiceTier {
+    const types = layout.choiceTypes!;
+    if (typeId === undefined) return kAnyTier;
+    const known = types.tiers?.get(typeId);
+    if (known !== undefined) return known;
+    if (types.targets === undefined) {
+      types.targets = types.acceptsAll ? [CoreTypeIds.Any] : [];
+      for (const name of types.names) {
+        const target = this.typeRegistry.resolveByName(name);
+        if (target !== undefined && !types.targets.includes(target)) types.targets.push(target);
+      }
+    }
+    let tier: ChoiceTier;
+    if (types.targets.includes(CoreTypeIds.Any) || types.targets.includes(typeId)) {
+      tier = { kind: "exact", converted: [] };
+    } else {
+      const converted: TypeId[] = [];
+      for (const target of types.targets) {
+        const path = this.conversions.findBestPath(typeId, target, MAX_COERCION_PATH_LENGTH);
+        if (path !== undefined && path.size() > 0) converted.push(target);
+      }
+      tier = converted[0] !== undefined ? { kind: "converted", converted } : kAnyTier;
+    }
+    if (types.tiers === undefined) types.tiers = new Dict<TypeId, ChoiceTier>();
+    types.tiers.set(typeId, tier);
+    return tier;
   }
 
   /**
@@ -1145,14 +1245,13 @@ class BrainParser {
 
   /**
    * Parse exactly one of the options, recording the index of the option taken.
-   * Options are tried in order with the choice type filter, so a value whose
-   * type names one option lands in that option's slot; an outermost choice
-   * then retries them with the filter off, where a value whose type an
-   * anonymous argument of the choice accepts fills only an argument of
-   * its type, and type inference settles the rest. An option whose repeats
-   * satisfy their `min` is taken before one that leaves a `min` pending. When
-   * no option consumes a tile, the choice matches empty through the first
-   * option that matches empty.
+   * Every attempt over the options is made under the tiers of the outermost
+   * choice (`tierChoice`: an enclosing choice's when one holds `spec`, else
+   * `spec`'s own), where a bare value fills only an anonymous argument of its
+   * tier (see `tierTakes`). An option that consumes a tile with its repeats at
+   * their `min` is taken first, then one that leaves a `min` pending; when no
+   * option consumes a tile, the choice matches empty through the first option
+   * that matches empty.
    */
   private parseChoiceSpec(
     spec: BrainActionCallSpec & { type: "choice" },
@@ -1160,42 +1259,10 @@ class BrainParser {
     opts: ParseOpts,
     ctx: ActionCallContext
   ): boolean {
-    if (this.takeChoiceOption(spec, id, opts, ctx, "bounded")) return true;
-    if (ctx.state.layout(spec).hasMin && this.takeChoiceOption(spec, id, opts, ctx, "match")) return true;
-    const emptyOpts = opts.choiceTypeFilter ? opts : this.untypedChoiceOpts(spec, opts, ctx);
-    return this.tryChoiceOptions(spec, id, emptyOpts, ctx, "matchOrEmpty");
-  }
-
-  /**
-   * Take the first option that parses as `kind` directs, under the choice type
-   * filter and then, for an outermost choice, without it.
-   */
-  private takeChoiceOption(
-    spec: BrainActionCallSpec & { type: "choice" },
-    id: number,
-    opts: ParseOpts,
-    ctx: ActionCallContext,
-    kind: AttemptKind
-  ): boolean {
-    const filtered: ParseOpts = opts.choiceTypeFilter ? opts : { ...opts, choiceTypeFilter: true };
-    if (this.tryChoiceOptions(spec, id, filtered, ctx, kind)) return true;
-    // A nested choice keeps its enclosing choice's filter: the retry belongs
-    // to the outermost choice only.
-    if (opts.choiceTypeFilter) return false;
-    return this.tryChoiceOptions(spec, id, this.untypedChoiceOpts(spec, opts, ctx), ctx, kind);
-  }
-
-  /**
-   * `opts` for parsing the options of `spec` with types not consulted, under
-   * the anonymous argument types of the outermost such choice: an enclosing
-   * one when the options of a choice that holds `spec` are already parsed so.
-   */
-  private untypedChoiceOpts(
-    spec: BrainActionCallSpec & { type: "choice" },
-    opts: ParseOpts,
-    ctx: ActionCallContext
-  ): ParseOpts {
-    return opts.untypedChoice ? opts : { ...opts, untypedChoice: ctx.state.layout(spec) };
+    const tierOpts: ParseOpts = opts.tierChoice ? opts : { ...opts, tierChoice: ctx.state.layout(spec) };
+    if (this.tryChoiceOptions(spec, id, tierOpts, ctx, "bounded")) return true;
+    if (ctx.state.layout(spec).hasMin && this.tryChoiceOptions(spec, id, tierOpts, ctx, "match")) return true;
+    return this.tryChoiceOptions(spec, id, tierOpts, ctx, "matchOrEmpty");
   }
 
   /** Take the first option, in order, that parses as `kind` directs, recording its index. */
@@ -1703,20 +1770,6 @@ class BrainParser {
     }
   }
 
-  /**
-   * Check if an anonymous expression's type is compatible with the expected
-   * anonymous param type. Used inside choice specs to discriminate between
-   * anonymous options of different types.
-   *
-   * Returns true when the types are compatible or when the expression type
-   * cannot be determined (graceful fallback).
-   */
-  private isAnonTypeCompatible(spec: BrainActionCallArgSpec, expr: Expr): boolean {
-    const expectedName = anonTypeName(spec);
-    const actualName = bareValueTypeName(expr);
-    return expectedName === undefined || actualName === undefined || expectedName === actualName;
-  }
-
   /** Look at current token without consuming it */
   private peek(): IBrainTileDef | undefined {
     if (this.i >= this.to) {
@@ -1784,35 +1837,30 @@ function anonTypeName(spec: BrainActionCallArgSpec): string | undefined {
 }
 
 /**
- * The name of the type of the bare value `expr`, as an anonymous argument's
- * tile id spells it, or undefined when it is not known before type inference:
- * a variable's, a literal's, or a sensor's output type, the name between the
- * angle brackets of its type id.
+ * Whether an anonymous argument whose type at parse is `argType` (see
+ * `anonymousArgTypeAtParse`) lies in `tier`, the tier of a bare value of type
+ * `valueType`: in the `exact` tier when it accepts every type or its type is
+ * the value's, in the `converted` tier when its type is one the tier holds,
+ * in the `any` tier always. An argument with no type at parse lies only in the
+ * `any` tier.
  */
-function bareValueTypeName(expr: Expr): string | undefined {
-  let typeId: string | undefined;
-  if (expr.kind === "variable") {
-    typeId = expr.tileDef.varType;
-  } else if (expr.kind === "literal") {
-    typeId = expr.tileDef.valueType;
-  } else if (expr.kind === "sensor") {
-    typeId = expr.tileDef.action?.outputType;
-  }
-  if (!typeId) return undefined;
-  const ltIdx = SU.indexOf(typeId, "<");
-  if (ltIdx < 0) return undefined;
-  const gtIdx = SU.indexOf(typeId, ">", ltIdx + 1);
-  if (gtIdx < 0) return undefined;
-  return SU.substring(typeId, ltIdx + 1, gtIdx);
+function tierTakes(tier: ChoiceTier, argType: TypeId | undefined, valueType: TypeId | undefined): boolean {
+  if (tier.kind === "any") return true;
+  if (argType === undefined) return false;
+  if (tier.kind === "exact") return argType === CoreTypeIds.Any || argType === valueType;
+  return tier.converted.includes(argType);
 }
 
 /**
- * Whether an anonymous argument inside the choice of `layout` accepts the type
- * of the bare value `expr`; false when that type is not known.
+ * The type the anonymous argument `spec` takes at parse: the core `any` type
+ * when it accepts every type (see `anonTypeName`), else the type its tile id
+ * names as `typeRegistry` resolves that name, or undefined when no type has
+ * it. An argument with no type here lies in no value's exact or converted
+ * tier.
  */
-function choiceTakesType(layout: SpecLayout, expr: Expr): boolean {
-  const name = bareValueTypeName(expr);
-  return name !== undefined && (layout.anyAnonType || layout.anonTypes.includes(name));
+export function anonymousArgTypeAtParse(spec: BrainActionCallArgSpec, typeRegistry: ITypeRegistry): TypeId | undefined {
+  const name = anonTypeName(spec);
+  return name === undefined ? CoreTypeIds.Any : typeRegistry.resolveByName(name);
 }
 
 /**
@@ -1858,6 +1906,8 @@ function specMatchesEmpty(spec: BrainActionCallSpec, state: SpecMatchState): boo
  * Parse a slice of brain tiles into an {@link ParseResult}.
  *
  * @param src - The full source list of tiles.
+ * @param conversions - Conversion registry the type of an argument value is resolved with.
+ * @param typeRegistry - Type registry the type of an argument value is resolved with.
  * @param localizer - Locale the diagnostics name tiles in.
  * @param to - Exclusive end index (`-1` means end of `src`).
  * @param from - Inclusive start index.
@@ -1865,12 +1915,14 @@ function specMatchesEmpty(spec: BrainActionCallSpec, state: SpecMatchState): boo
  */
 export function parseBrainTiles(
   src: ReadonlyList<IBrainTileDef>,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry,
   localizer: Localizer,
   to: number = -1,
   from: number = 0,
   startNodeId: number = 0
 ): ParseResult {
-  const parser = new BrainParser(src, localizer, to, from, startNodeId);
+  const parser = new BrainParser(src, conversions, typeRegistry, localizer, to, from, startNodeId);
   return parser.parse();
 }
 

@@ -126,6 +126,14 @@ describe("call-spec grammar conformance on the production call specs of the ecos
     }
   });
 
+  test("the parser knows every anonymous argument by the type of its parameter tile", () => {
+    // The converted tier of "Typed Bare Values" resolves an argument's type
+    // from the name its tile id spells; type checking reads the parameter tile.
+    const { checked, disagreements } = grammar.anonymousArgTypeDisagreements([services.edit.tiles], services);
+    assert.ok(checked > 0, "the module's actions hold anonymous arguments");
+    assert.deepEqual(disagreements, []);
+  });
+
   test("the parser agrees with the reference on every action, soundness and completeness alike", () => {
     const entries = [...results.values()].flatMap((result) => result.entries);
     assert.deepEqual(failures(entries, KNOWN_INCOMPLETENESS), { soundness: [], unlisted: [], stale: [] });

@@ -311,7 +311,11 @@ describe("inline sensor picker offering", () => {
     // excluded there; an inline sensor is offered as an operand.
     const oneLit = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
     const addOp = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
-    const expr = parseTilesForSuggestions(List.from<IBrainTileDef>([oneLit, addOp]));
+    const expr = parseTilesForSuggestions(
+      List.from<IBrainTileDef>([oneLit, addOp]),
+      services.shared.conversions,
+      services.runtime.types
+    );
 
     const suggestions = suggestTiles({ ruleSide: RuleSide.When, expr }, List.from([services.edit.tiles]), services);
 

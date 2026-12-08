@@ -2,6 +2,7 @@ import { createDefaultLocalizer } from "../../localization/localizer";
 import { List, type ReadonlyList } from "../../platform/list";
 import { UniqueSet } from "../../platform/uniqueset";
 import {
+  anonymousArgsWithin,
   type BrainActionArgSlot,
   type BrainActionCallArgSpec,
   type BrainActionCallSpec,
@@ -15,6 +16,7 @@ import {
   isDeclaredArgSlot,
   MAX_COERCION_PATH_LENGTH,
   NativeType,
+  outermostChoiceHolding,
   type TypeId,
 } from "../../runtime";
 import { BitSet, type ReadonlyBitSet } from "../../util/bitset";
@@ -830,8 +832,9 @@ function hasStructValuePendingAccessor(
 /**
  * The value types the argument of `actionExpr` holding `value` accepts: the
  * parameter's type for a parameter's value; for a bare value, its anonymous
- * slot's type plus the type of every other anonymous option of the slot's
- * choice group. Empty when no argument of `actionExpr` holds `value`.
+ * slot's type plus the type of every other anonymous argument of the
+ * outermost choice holding the slot (see `outermostChoiceHolding`). Empty when
+ * no argument of `actionExpr` holds `value`.
  */
 function argumentSlotTypes(
   actionExpr: ActuatorExpr | SensorExpr,
@@ -846,27 +849,21 @@ function argumentSlotTypes(
       return accepted.asReadonly();
     }
   }
-  const argSlots = actionExpr.tileDef.action.callDef.argSlots;
-  const pushAnonymousType = (slot: BrainActionDeclaredArgSlot) => {
-    const argTileDef = findTileInCatalogs(slot.argSpec.tileId, catalogs);
+  const callDef = actionExpr.tileDef.action.callDef;
+  const pushAnonymousType = (arg: BrainActionCallArgSpec) => {
+    const argTileDef = findTileInCatalogs(arg.tileId, catalogs);
     if (argTileDef && argTileDef.kind === "parameter") accepted.push((argTileDef as BrainTileParameterDef).dataType);
   };
   for (let i = 0; i < actionExpr.anons.size(); i++) {
     if (actionExpr.anons.get(i).expr !== value) continue;
-    const slotId = actionExpr.anons.get(i).slotId;
-    for (let j = 0; j < argSlots.size(); j++) {
-      const slotDef = argSlots.get(j);
-      if (!isDeclaredArgSlot(slotDef) || slotDef.slotId !== slotId) continue;
-      pushAnonymousType(slotDef);
-      if (slotDef.choiceGroup !== undefined) {
-        for (let k = 0; k < argSlots.size(); k++) {
-          const sibling = argSlots.get(k);
-          if (!isDeclaredArgSlot(sibling) || !sibling.argSpec.anonymous) continue;
-          if (sibling.choiceGroup !== slotDef.choiceGroup || sibling.slotId === slotId) continue;
-          pushAnonymousType(sibling);
-        }
+    const slotDef = callDef.argSlots.get(actionExpr.anons.get(i).slotId);
+    if (slotDef === undefined || !isDeclaredArgSlot(slotDef)) break;
+    pushAnonymousType(slotDef.argSpec);
+    const choice = outermostChoiceHolding(callDef.callSpec, slotDef.argSpec);
+    if (choice !== undefined) {
+      for (const sibling of anonymousArgsWithin(choice)) {
+        if (sibling !== slotDef.argSpec) pushAnonymousType(sibling);
       }
-      break;
     }
     break;
   }
@@ -1180,26 +1177,24 @@ export function whenExprResultType(
 
 /**
  * Derives the type of a rule's WHEN result: the value the rule's WHEN side
- * produces and the runtime captures for the DO side to consume.
- *
- * Reads only the WHEN side, typing its expression with `whenExprResultType`.
- *
- * An empty WHEN produces no result of its own; this walks the `ancestor()` chain
- * to the nearest enclosing rule that produces one. An empty WHEN under an
- * `otherwise` or `then` trigger mode is the exception: the mode's arming read is
- * the rule's WHEN value, so it produces `Boolean` and ends the walk. Returns
- * undefined when no enclosing rule produces a typable WHEN result.
+ * produces and the runtime captures for the DO side to consume. Reads only the
+ * WHEN side, parsed with `conversions` and `typeRegistry` and typed with
+ * `whenExprResultType`. An empty WHEN walks the `ancestor()` chain to the
+ * nearest rule that produces a result, except under an `otherwise` or `then`
+ * trigger mode, whose arming read makes it produce `Boolean`. Returns undefined
+ * when no enclosing rule produces a typable WHEN result.
  */
 export function getRuleWhenResultType(
   ruleDef: IBrainRuleDef,
-  operatorOverloads?: IOperatorOverloads,
-  conversions?: IConversionRegistry
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry,
+  operatorOverloads?: IOperatorOverloads
 ): TypeId | undefined {
   let current: IBrainRuleDef | undefined = ruleDef;
   while (current) {
     const whenTiles = current.when().tiles();
     if (whenTiles.size() > 0) {
-      const expr = parseTilesForSuggestions(whenTiles);
+      const expr = parseTilesForSuggestions(whenTiles, conversions, typeRegistry);
       return whenExprResultType(expr, operatorOverloads, conversions);
     }
     if (current.trigger() !== RuleTriggerMode.When) {
@@ -1216,21 +1211,23 @@ export function getRuleWhenResultType(
  * A DO-side tile reads this rule's own WHEN result (with the empty-WHEN ancestor
  * fall-through of `getRuleWhenResultType`). A WHEN-side tile reads the ancestor's
  * WHEN result -- the rule's own result is not captured while its WHEN is still
- * being evaluated -- so a root rule's WHEN side has none. Returns undefined when
- * no rule is supplied or no enclosing rule produces a typable WHEN result.
+ * being evaluated -- so a root rule's WHEN side has none. Each WHEN side is
+ * read as `getRuleWhenResultType` reads it. Returns undefined when no rule is
+ * supplied or no enclosing rule produces a typable WHEN result.
  */
 export function availableWhenResultType(
   ruleDef: IBrainRuleDef | undefined,
   ruleSide: RuleSide,
-  operatorOverloads?: IOperatorOverloads,
-  conversions?: IConversionRegistry
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry,
+  operatorOverloads?: IOperatorOverloads
 ): TypeId | undefined {
   if (ruleDef === undefined) return undefined;
   if (ruleSide === RuleSide.When) {
     const ancestor = ruleDef.ancestor();
-    return ancestor ? getRuleWhenResultType(ancestor, operatorOverloads, conversions) : undefined;
+    return ancestor ? getRuleWhenResultType(ancestor, conversions, typeRegistry, operatorOverloads) : undefined;
   }
-  return getRuleWhenResultType(ruleDef, operatorOverloads, conversions);
+  return getRuleWhenResultType(ruleDef, conversions, typeRegistry, operatorOverloads);
 }
 
 // ---- Rule hierarchy gates ----
@@ -1332,8 +1329,9 @@ export function suggestTiles(
   const availableWhenResult = availableWhenResultType(
     context.ruleDef,
     context.ruleSide,
-    operatorOverloads,
-    conversions
+    conversions,
+    types,
+    operatorOverloads
   );
 
   const expr: Expr = context.expr ?? { nodeId: 0, kind: "empty" };
@@ -2327,21 +2325,32 @@ function suggestExpressionsForAnonymousSlots(
 const kSuggestionParseLocalizer = createDefaultLocalizer();
 
 /**
- * Parses a tile list and returns the first expression, or an EmptyExpr
- * if the list is empty. This is a convenience for building InsertionContext.expr
- * from the raw tile list on a rule side.
+ * Parses a tile list with `conversions` and `typeRegistry` (see
+ * `parseBrainTiles`) and returns the first expression, or an EmptyExpr if the
+ * list is empty. This is a convenience for building InsertionContext.expr from
+ * the raw tile list on a rule side.
  */
-export function parseTilesForSuggestions(tiles: ReadonlyList<IBrainTileDef>): Expr {
-  return parseSideForSuggestions(tiles).expr;
+export function parseTilesForSuggestions(
+  tiles: ReadonlyList<IBrainTileDef>,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry
+): Expr {
+  return parseSideForSuggestions(tiles, conversions, typeRegistry).expr;
 }
 
 /**
- * Parses a side's tile list: `expr` is its first expression, as
+ * Parses a side's tile list with `conversions` and `typeRegistry` (see
+ * `parseBrainTiles`): `expr` is its first expression, as
  * `parseTilesForSuggestions` returns it, and `holdsSecondExpr` tells whether
  * the parse holds a further top-level expression after it.
  */
-export function parseSideForSuggestions(tiles: ReadonlyList<IBrainTileDef>): { expr: Expr; holdsSecondExpr: boolean } {
-  const exprs = tiles.size() === 0 ? undefined : parseBrainTiles(tiles, kSuggestionParseLocalizer).exprs;
+export function parseSideForSuggestions(
+  tiles: ReadonlyList<IBrainTileDef>,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry
+): { expr: Expr; holdsSecondExpr: boolean } {
+  const exprs =
+    tiles.size() === 0 ? undefined : parseBrainTiles(tiles, conversions, typeRegistry, kSuggestionParseLocalizer).exprs;
   if (exprs === undefined || exprs.size() === 0) return { expr: { nodeId: 0, kind: "empty" }, holdsSecondExpr: false };
   return { expr: exprs.get(0), holdsSecondExpr: exprs.size() > 1 };
 }

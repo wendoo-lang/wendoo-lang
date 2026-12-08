@@ -33,6 +33,8 @@ export function sideOffersAppendedTile(inputs: AppendedTileInputs): boolean {
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
     side,
+    conversions: services.shared.conversions,
+    typeRegistry: services.runtime.types,
     availableCapabilities,
     availableOutputKeys,
     ruleDef,
@@ -63,6 +65,8 @@ export function positionOffersTile(inputs: OfferedTileInputs): boolean {
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
     side,
+    conversions: services.shared.conversions,
+    typeRegistry: services.runtime.types,
     availableCapabilities,
     availableOutputKeys,
     ruleDef,
