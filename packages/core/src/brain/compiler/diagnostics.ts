@@ -23,10 +23,10 @@ import type { RuleSide } from "../interfaces";
  * Parser diagnostic codes (1000-1999)
  */
 export enum ParseDiagCode {
-  /** Unexpected token found after when expression */
+  /** Unexpected token found after when expression. No parse reports it. */
   UnexpectedTokenAfterExpression = 1000,
 
-  /** Expected expression but found end of input */
+  /** Expected expression but found end of input. No parse reports it. */
   ExpectedExpressionFoundEOF = 1001,
 
   /** Unexpected action call after expression */
@@ -35,16 +35,20 @@ export enum ParseDiagCode {
   /** Unexpected expression after previous expression */
   UnexpectedExpressionAfterExpression = 1003,
 
-  /** Expected sensor or actuator but found different token kind */
+  /** Expected sensor or actuator but found different token kind. No parse reports it. */
   ExpectedSensorOrActuator = 1004,
 
   /** Failed to parse action call - required arguments missing or invalid */
   ActionCallParseFailure = 1005,
 
-  /** Unexpected action call kind */
+  /** Unexpected action call kind. No parse reports it. */
   UnexpectedActionCallKind = 1006,
 
-  /** Expected expression but found end of input in sub-expression */
+  /**
+   * Expected an expression where none stands: an operand at the end of the
+   * side or at the closing parenthesis of its group, or the value after a
+   * parameter word whose parameter declares no `optionalValue`.
+   */
   ExpectedExpressionInSubExpr = 1007,
 
   /** Unexpected token kind in expression */
@@ -95,8 +99,10 @@ export enum ParseDiagCode {
   /**
    * Assignment operator inside an argument value: a bare value or a parameter's
    * value, at any depth of parentheses and inside the argument values of calls
-   * nested there. Reported on the operator tile alone; the assignment stays in
-   * the parse tree, so the rule compiles and runs with it.
+   * nested there. An assignment whose target takes an assignment reports it on
+   * the operator tile alone and stays in the parse tree, so the rule compiles
+   * and runs with it; one whose target takes none is an error node of this code
+   * over the whole assignment, its one report.
    */
   AssignmentInArgumentValue = 1023,
 }

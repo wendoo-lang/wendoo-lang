@@ -1119,7 +1119,8 @@ function corpus(): CorpusEntry[] {
     argumentValueCorpus(),
     openRightOperandCorpus(),
     groupedArgumentValueCorpus(),
-    openCallCorpus()
+    openCallCorpus(),
+    unmendableDiagCorpus()
   );
 }
 
@@ -1302,6 +1303,142 @@ function groupedArgumentValueCorpus(): CorpusEntry[] {
       [t.beepActuator]
     ),
   ];
+}
+
+/**
+ * Corpus brains whose tiles hold a problem no appended tile mends, audited at
+ * append positions only. No tile placed after them makes the side compile.
+ * Where the parse tree shows the problem -- an error node other than the
+ * missing operand where the next tile goes, or an assignment node inside an
+ * argument value -- nothing is offered. The error node is the empty or unfinished
+ * expression of a closed group (alone; after an infix operator; under a prefix
+ * operator; nested in a group; as a sensor's bare value and parameter's value
+ * on WHEN; on DO as a bare value, a parameter's value, an assigned value, and
+ * before the word a call requires), and such a group followed by an operator,
+ * an accessor, a later bare value or a later word of its call; a stray tile,
+ * alone, as an operand, and followed by further tiles; an assignment to a
+ * target that takes none, at the root, as a bare value and as a parameter's
+ * value; and the side's first expression as an error node, alone and followed
+ * by tiles. The assignment node stands in a bare value, open or complete, a
+ * parameter's value, a group as a bare value on DO and on WHEN, a later bare
+ * value, and a group under an operator. An unclosed group that a further
+ * argument of its call follows (a bare value, an opening parenthesis, a word)
+ * is a problem the tree does not show: its offers are listed in
+ * `KNOWN_DISCREPANCIES`. A WHEN side has `beep` on DO.
+ */
+function unmendableDiagCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const plus = op(CoreOpId.Add);
+  const not = op(CoreOpId.Not);
+  const and = op(CoreOpId.And);
+  const assign = op(CoreOpId.Assign);
+  const empty = [open, close];
+  const dangling = [open, t.numLit, plus, close];
+  const entries: CorpusEntry[] = [];
+  const add = (name: string, side: RuleSide, tiles: IBrainTileDef[]) => {
+    const other = side === RuleSide.When ? [t.beepActuator] : [];
+    entries.push({ ...sideEntry(`unmendable-diag-${name}`, side, tiles, other), appendOnly: true });
+  };
+  // A closed group holding a problem, last on the side.
+  add("group-alone-empty", RuleSide.When, empty);
+  add("group-alone-dangling-operator", RuleSide.When, dangling);
+  add("group-alone-prefix-operator", RuleSide.When, [open, not, close]);
+  add("group-alone-assignment-to-literal", RuleSide.When, [open, t.numLit, assign, t.numLit, close]);
+  add("group-after-infix-empty", RuleSide.When, [t.numLit, plus, ...empty]);
+  add("group-after-infix-dangling-operator", RuleSide.When, [t.numLit, plus, ...dangling]);
+  add("group-under-prefix-empty", RuleSide.When, [not, ...empty]);
+  add("group-under-prefix-dangling-operator", RuleSide.When, [not, open, t.boolLit, and, close]);
+  add("group-nested-in-group", RuleSide.When, [open, ...dangling, close]);
+  add("group-nested-in-unclosed-group", RuleSide.When, [open, t.numLit, plus, ...empty]);
+  add("group-in-unclosed-group", RuleSide.When, [open, ...empty]);
+  add("group-when-bare-value", RuleSide.When, [t.sweepSensor, ...empty]);
+  add("group-when-parameter-value", RuleSide.When, [t.pingSensor, t.reachParam, ...dangling]);
+  add("group-bare-value-empty", RuleSide.Do, [t.towActuator, ...empty]);
+  add("group-bare-value-dangling-operator", RuleSide.Do, [t.towActuator, ...dangling]);
+  add("group-bare-value-assignment-to-literal", RuleSide.Do, [t.towActuator, open, t.numLit, assign, t.numLit, close]);
+  add("group-parameter-value", RuleSide.Do, [t.towActuator, t.reachParam, ...empty]);
+  add("group-assigned-value-empty", RuleSide.Do, [t.numVar, assign, ...empty]);
+  add("group-assigned-value-dangling-operator", RuleSide.Do, [t.numVar, assign, ...dangling]);
+  add("group-before-required-word", RuleSide.Do, [t.haulActuator, ...empty]);
+  // A closed group holding a problem, with tiles after it.
+  add("group-then-operator", RuleSide.When, [...empty, plus]);
+  add("group-then-operator-operand", RuleSide.When, [t.numLit, plus, ...empty, plus, t.numLit]);
+  add("group-then-dangling-operator", RuleSide.When, [t.numLit, plus, ...empty, plus]);
+  add("dangling-group-then-operator-operand", RuleSide.When, [...dangling, plus, t.numLit]);
+  add("group-in-unclosed-group-then-operator-operand", RuleSide.When, [open, ...empty, plus, t.numLit]);
+  add("group-then-accessor", RuleSide.When, [...empty, t.accX]);
+  add("group-after-infix-then-accessor", RuleSide.When, [t.numLit, plus, ...empty, t.accX]);
+  add("group-bare-value-then-operator-operand", RuleSide.When, [t.jitterSensor, ...empty, plus, t.numLit]);
+  add("group-when-bare-value-then-operator-operand", RuleSide.When, [t.sweepSensor, ...empty, plus, t.numLit]);
+  add("group-when-bare-value-then-word", RuleSide.When, [t.sweepSensor, ...empty, t.softMod]);
+  add("group-bare-value-then-word", RuleSide.Do, [t.towActuator, ...empty, t.softMod]);
+  add("group-parameter-value-then-word", RuleSide.Do, [t.towActuator, t.reachParam, ...empty, t.softMod]);
+  add("group-bare-value-then-bare-value", RuleSide.Do, [t.steerActuator, ...empty, t.numLit]);
+  add("assignment-group-then-operator-operand", RuleSide.Do, [
+    t.towActuator,
+    open,
+    t.numLit,
+    assign,
+    t.numLit,
+    close,
+    plus,
+    t.numLit,
+  ]);
+  add("group-then-stray-close", RuleSide.Do, [...empty, close]);
+  // A stray tile.
+  add("stray-close-alone", RuleSide.When, [close]);
+  add("stray-close-under-prefix", RuleSide.When, [not, close]);
+  add("stray-close-after-infix", RuleSide.When, [t.numLit, plus, close]);
+  add("stray-close-under-prefix-then-operator-operand", RuleSide.When, [not, close, plus, t.numLit]);
+  add("stray-close-then-operator-operand", RuleSide.When, [t.numLit, close, plus, t.numLit]);
+  add("stray-close-then-value", RuleSide.When, [close, t.numLit]);
+  // An assignment to a target that takes none.
+  add("assignment-to-literal", RuleSide.When, [t.numLit, assign, t.numLit]);
+  add("assignment-to-literal-then-operator-operand", RuleSide.When, [t.numLit, assign, t.numLit, plus, t.numLit]);
+  add("assignment-to-literal-bare-value", RuleSide.Do, [t.towActuator, t.numLit, assign, t.numLit]);
+  add("assignment-to-literal-bare-value-group", RuleSide.Do, [t.towActuator, t.numLit, assign, ...empty]);
+  add("assignment-to-literal-parameter-value", RuleSide.Do, [t.towActuator, t.reachParam, t.numLit, assign, t.numLit]);
+  // An assignment node inside an argument value.
+  add("assignment-bare-value-open", RuleSide.Do, [t.towActuator, t.numVar, assign]);
+  add("assignment-bare-value", RuleSide.Do, [t.towActuator, t.numVar, assign, t.numLit]);
+  add("assignment-parameter-value", RuleSide.Do, [t.towActuator, t.reachParam, t.numVar, assign, t.numLit]);
+  add("assignment-bare-value-group", RuleSide.Do, [t.towActuator, open, t.numVar, assign, t.numLit, close]);
+  add("assignment-later-bare-value", RuleSide.Do, [t.steerActuator, t.numLit, t.numVar, assign, t.numLit]);
+  add("assignment-group-under-operator", RuleSide.Do, [
+    t.towActuator,
+    t.numLit,
+    plus,
+    open,
+    t.numVar,
+    assign,
+    t.numLit,
+    close,
+  ]);
+  add("assignment-when-bare-value-group", RuleSide.When, [t.sweepSensor, open, t.numVar, assign, t.numLit, close]);
+  // An unclosed group that a further argument of its call follows: offers are
+  // made there, and listed in `KNOWN_DISCREPANCIES`.
+  add("unclosed-group-then-bare-value", RuleSide.Do, [t.steerActuator, open, t.numLit, t.numLit]);
+  add("unclosed-group-then-open-group", RuleSide.Do, [t.steerActuator, open, t.numLit, open]);
+  add("unclosed-group-around-closed-group-then-bare-value", RuleSide.Do, [
+    t.steerActuator,
+    open,
+    open,
+    t.numLit,
+    close,
+    t.numLit,
+  ]);
+  add("unclosed-group-parameter-value-then-word", RuleSide.Do, [
+    t.towActuator,
+    t.reachParam,
+    open,
+    t.numLit,
+    t.softMod,
+  ]);
+  add("unclosed-group-when-bare-value-then-word", RuleSide.When, [t.sweepSensor, open, t.numLit, t.softMod]);
+  return entries;
 }
 
 /**
@@ -2519,19 +2656,25 @@ function offeredTileIds(ctx: InsertionContext): UniqueSet<string> {
 /**
  * Audits every catalog tile at the position and appends a finding for each
  * disagreement between the offer set and compiler acceptance that no
- * normalization rule covers. An error-recovery position yields no finding.
- * The offer set is the picker's unless `offeredOverride` supplies one.
+ * normalization rule covers. The position after opening parentheses alone
+ * yields no finding. The offer set is the picker's unless `offeredOverride`
+ * supplies one.
  */
 function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverride?: UniqueSet<string>): void {
   const ctx = deriveContext(pos);
   const offered = offeredOverride ?? offeredTileIds(ctx);
   const allTiles = services.edit.tiles.getAll();
 
-  // Error-recovery positions offer everything by contract; the compiler
-  // cannot meaningfully accept or reject additions to an already-broken
-  // expression, so both directions are skipped.
+  // A root error node covering no tile at the end of the tiles before the
+  // position is the missing operand after opening parentheses alone; that
+  // position is not audited (the picker withholds a statement-level sensor
+  // there, invariant 9, which the parser takes inside a group). Every other
+  // position is. Where the parse holds an error node other than the missing
+  // operand at the position, the picker offers nothing, and the under-offer
+  // direction checks every tile and its completions against that.
   const expr = ctx.expr;
-  if (expr !== undefined && expr.kind === "errorExpr") return;
+  const before = tilesBefore(pos).size();
+  if (expr !== undefined && expr.kind === "errorExpr" && expr.span.from === before && expr.span.to === before) return;
 
   const report = (tile: IBrainTileDef, direction: "under-offer" | "over-offer", detail: string) => {
     discrepancies.push({
@@ -3298,6 +3441,116 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ["open-call-do-hop-left-left/0-0/do/append|under-offer|modifier", ["forward"]],
     ],
   },
+  {
+    why: "An unclosed group that a further argument of its call follows is a problem no appended tile mends, and the parse tree does not show it: the group marker keeps the innermost group's state, and its diagnostic has no node. The picker offers what fits after that further argument, and the compiler rejects every such tile.",
+    entries: [
+      // do: [steer] [(] [7] [7], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-then-bare-value/0-0/do/append|over-offer|operator",
+        ["plus", "minus", "multiplied by", "divided by", "modulo"],
+      ],
+      // do: [steer] [(] [7] [(], append
+      //   offered tile is rejected by the compiler when inserted
+      ["unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|operator", ["negative"]],
+      // do: [steer] [(] [7] [(], append
+      //   offered tile is rejected by the compiler when inserted
+      ["unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|controlFlow", ["("]],
+      // do: [steer] [(] [7] [(], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // do: [steer] [(] [7] [(], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|sensor",
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+          "ring",
+        ],
+      ],
+      // do: [steer] [(] [7] [(], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // do: [steer] [(] [(] [7] [)] [7], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-around-closed-group-then-bare-value/0-0/do/append|over-offer|operator",
+        ["plus", "minus", "multiplied by", "divided by", "modulo"],
+      ],
+      // do: [tow] [reach] [(] [7] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      ["unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|operator", ["negative"]],
+      // do: [tow] [reach] [(] [7] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      ["unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|controlFlow", ["("]],
+      // do: [tow] [reach] [(] [7] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // do: [tow] [reach] [(] [7] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|sensor",
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+          "ring",
+        ],
+      ],
+      // do: [tow] [reach] [(] [7] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // do: [tow] [reach] [(] [7] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      ["unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|parameter", ["pace"]],
+      // when: [sweep] [(] [7] [soft], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "unmendable-diag-unclosed-group-when-bare-value-then-word/0-0/when/append|over-offer|parameter",
+        ["pace", "reach"],
+      ],
+    ],
+  },
 ];
 
 /** The reproducing findings of one class. */
@@ -3454,6 +3707,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(questionCount >= 433, `the distinct questions asked shrank to ${questionCount}`);
     assert.ok(loneWordCorpus().length >= 34, "the lone parameter word corpus shrank");
     assert.ok(openCallCorpus().length >= 259, "the open-call corpus shrank");
+    assert.ok(unmendableDiagCorpus().length >= 58, "the corpus of problems no appended tile mends shrank");
     assert.ok(services.edit.tiles.getAll().size() >= 96, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));

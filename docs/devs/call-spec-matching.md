@@ -133,9 +133,11 @@ operator inside one, at any depth of parentheses and inside the value of a
 call nested in it, reports `AssignmentInArgumentValue` on the operator's own
 tile, at warning severity, and the assignment parses on as it does anywhere,
 its target and value included, so the tiles after it belong where they would
-without the diagnostic. An invalid target there reports its own diagnostic
-beside it. An assignment outside every argument value -- at the root of a
-side, in a group at the root, or on a call's result -- reports nothing.
+without the diagnostic. An assignment there whose target takes no assignment
+is one error node of that code over the whole assignment, holding the target
+and the value, and reports nothing else. An assignment outside every argument
+value -- at the root of a side, in a group at the root, or on a call's
+result -- reports nothing.
 
 ## Typed Bare Values
 
@@ -304,18 +306,28 @@ one call; these rules divide the tiles of a side among the calls open there.
   opened in the group takes, and that does not continue the group's
   expression, ends the group without its closing parenthesis: the group
   reports `ExpectedClosingParen` from its opening parenthesis to that tile,
-  and the tile is offered to the calls open outside the group. A tile that
-  begins no operand directly after an opening parenthesis is reported as no
-  expression (`UnexpectedTokenKindInExpression` for a word,
-  `UnexpectedControlFlowInExpression` for a closing parenthesis,
-  `ExpectedExpressionInSubExpr` at the end of the side) and stands as the
-  group's expression, of no known type.
+  and the tile is offered to the calls open outside the group. A word
+  directly after an opening parenthesis is reported as no expression
+  (`UnexpectedTokenKindInExpression`) and stands as the group's expression,
+  of no known type. At the group's closing parenthesis or the end of the
+  side, an operand -- the group's expression, or the operand of an operator
+  inside it -- is missing: nothing is consumed, the missing operand reports
+  `ExpectedExpressionInSubExpr` at that position, and a closing parenthesis
+  closes the group (`( )` and `( 1 + )` are closed groups).
 - **N8. A tile no call takes.** A tile that no open call takes at the side's
-  top level ends the side's expression. It is reported as B7 says, with
-  `UnexpectedExpressionAfterExpression`, together with
-  `UnexpectedTokenKindInExpression` for a word and
-  `UnexpectedControlFlowInExpression` for a closing parenthesis, and the rules
-  place no tile after it.
+  top level ends the side's expression. It is reported as B7 says: a word
+  with `UnexpectedTokenKindInExpression`, an infix operator with
+  `UnexpectedOperatorInExpression` and a closing parenthesis with
+  `UnexpectedControlFlowInExpression`, each a stray tile and its own one
+  report; an actuator or statement-level sensor with
+  `UnexpectedActionCallAfterExpression`; a tile that begins an expression, a
+  group included, with `UnexpectedExpressionAfterExpression`, beside any
+  problem inside that expression (`1 ( )` reports the unexpected group and
+  its missing expression); and the rules place no tile after it. A stray tile
+  directly before an infix operator or an accessor starts an expression over
+  the stray tile's error node, and that expression stands alone as well: the
+  stray tile is its one report (`1 ) + 1` reports
+  `UnexpectedControlFlowInExpression` alone).
 - **N9. Value mode.** A call's argument values are arithmetic when the call
   is a sensor and ordinary expressions when it is an actuator, whichever call
   encloses it; a group's expression is an ordinary expression.
@@ -352,12 +364,12 @@ Calls). Only these differ by place:
   result: an infix operator or accessor directly after its tile, a modifier or
   a lone parameter word does not parse, and starts a second expression with
   no left operand (`DO move speed + 1` reports
-  `UnexpectedExpressionAfterExpression` and `UnexpectedOperatorInExpression`
-  on `+`). An accessor wraps the expression before it. The accessors and
-  infix operators after an operand extend it up to a prefix operator, which
-  begins a further operand, or up to the first tile that is neither an
-  accessor nor an infix operator that extends it; that tile is left to what
-  encloses the expression.
+  `UnexpectedOperatorInExpression` on `+` and
+  `UnexpectedExpressionAfterExpression` on `1`). An accessor wraps the
+  expression before it. The accessors and infix operators after an operand
+  extend it up to a prefix operator, which begins a further operand, or up to
+  the first tile that is neither an accessor nor an infix operator that
+  extends it; that tile is left to what encloses the expression.
 - **W3. A tile the call turns away.** The tile is offered to the calls and
   the expression around the call (N3). Where nothing takes it, at the head of
   a side, as an operand, and as an argument value of a call that takes no
@@ -374,7 +386,7 @@ Calls). Only these differ by place:
   `TilePlacementSideMismatch`; directly after a parameter word, where its tile
   starts no value, `UnexpectedActionCallAfterExpression`; and its result takes
   no infix operator: the operator starts a second expression and reports
-  `UnexpectedExpressionAfterExpression` and `UnexpectedOperatorInExpression`.
+  `UnexpectedOperatorInExpression`.
 
 ## How the Parser Carries Them Out
 
@@ -692,6 +704,12 @@ The tile picker (`suggestTiles`) is held to the same rules as the parser.
 At the end of a prefix of argument tiles after a call's tile, the rules
 allow a tile next when the prefix followed by that tile is viable: some
 sequence the rules accept, complete and with no diagnostic, extends it. A
+prefix whose parse holds an error node other than the missing operand where
+the next tile goes, or an assignment inside an argument value, holds a
+problem no tile placed after it mends; no sequence extends it, and the picker
+offers no tile there. A prefix holding an unclosed group that a further
+argument of its call follows holds such a problem too, but its parse does not
+show it, and the picker offers tiles there. A
 bare value counts only where such a sequence fills it into an argument that
 takes its type, itself or by a registered conversion; an argument of the
 `any` type, anonymous or named, takes every type, as type checking does

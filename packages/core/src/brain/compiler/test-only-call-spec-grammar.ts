@@ -163,7 +163,7 @@ import { ParseDiagCode } from "./diagnostics";
 import { computeExpectedTypes } from "./expected-types";
 import { computeInferredTypes } from "./inferred-types";
 import { anonymousArgTypeAtParse, parseBrainTiles, validateTilePlacement } from "./parser";
-import type { Expr, ParameterExpr, ParseResult, TypeEnv, TypeInfo } from "./types";
+import type { AssignmentExpr, Expr, ParameterExpr, ParseResult, TypeEnv, TypeInfo } from "./types";
 import { valueTypeOf } from "./value-type";
 
 export { __test__usageCorpus } from "./test-only-call-spec-usage-corpus";
@@ -1247,13 +1247,13 @@ const SOUNDNESS_KINDS: readonly MismatchKind[] = [
 ];
 
 /**
- * The codes a turned-away tile gets where it starts (B7): the tile after a
- * finished call starts an unexpected expression, and a word there is no
- * expression either.
+ * The codes a turned-away tile gets where it starts (B7): a value after a
+ * finished call starts an unexpected expression; a word there is no
+ * expression, its one report.
  */
 const kTurnedAwayCodes: Record<GrammarSymbol["kind"], readonly number[]> = {
-  mod: [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression],
-  param: [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression],
+  mod: [ParseDiagCode.UnexpectedTokenKindInExpression],
+  param: [ParseDiagCode.UnexpectedTokenKindInExpression],
   value: [ParseDiagCode.UnexpectedExpressionAfterExpression],
 };
 
@@ -1613,11 +1613,8 @@ type SlotFill = { at: number; slotId: number };
 
 /** The codes of the parse diagnostics an error node stands for. */
 const kErrorNodeCodes: ReadonlySet<number> = new Set([
-  ParseDiagCode.ExpectedExpressionFoundEOF,
   ParseDiagCode.UnexpectedActionCallAfterExpression,
   ParseDiagCode.UnexpectedExpressionAfterExpression,
-  ParseDiagCode.ExpectedSensorOrActuator,
-  ParseDiagCode.UnexpectedActionCallKind,
   ParseDiagCode.ExpectedExpressionInSubExpr,
   ParseDiagCode.UnexpectedTokenKindInExpression,
   ParseDiagCode.UnexpectedOperatorInExpression,
@@ -1625,6 +1622,7 @@ const kErrorNodeCodes: ReadonlySet<number> = new Set([
   ParseDiagCode.InvalidAssignmentTarget,
   ParseDiagCode.ReadOnlyFieldAssignment,
   ParseDiagCode.ReadOnlyResultFieldAssignment,
+  ParseDiagCode.AssignmentInArgumentValue,
 ]);
 
 /** Every node of `expr`, the expressions an error node holds included, a node before the nodes inside it. */
@@ -1670,8 +1668,9 @@ function treeNodes(expr: Expr, out: Expr[] = []): Expr[] {
  * `diagnostic` for a diagnostic of an error node's code (`kErrorNodeCodes`)
  * that no error node stands for. Each diagnostic stands for one node. The
  * `ExpectedExpressionInSubExpr` of a lone parameter word, a parameter node
- * with no value spanning the diagnostic's tiles, has no error node and is no
- * mismatch.
+ * with no value spanning the diagnostic's tiles, and the
+ * `AssignmentInArgumentValue` of an assignment node, on its operator tile
+ * (between its target and its value), have no error node and are no mismatch.
  */
 function errorNodeMismatches(result: ParseResult): string[] {
   const nodes = result.exprs.toArray().flatMap((expr) => treeNodes(expr));
@@ -1687,16 +1686,23 @@ function errorNodeMismatches(result: ParseResult): string[] {
       .filter((node): node is ParameterExpr => node.kind === "parameter" && node.value === undefined)
       .map((node) => `${node.span.from}-${node.span.to}`)
   );
+  const assignments = nodes.filter((node): node is AssignmentExpr => node.kind === "assignment");
+  const onAssignmentOperator = (from: number): boolean =>
+    assignments.some(
+      (node) => node.value.kind !== "empty" && node.target.span.to <= from && from < node.value.span.from
+    );
   const out: string[] = [];
   for (const diag of result.diags.toArray()) {
     if (!kErrorNodeCodes.has(diag.code)) continue;
     const k = key(diag.code, diag.message, diag.span.from, diag.span.to);
     const left = pending.get(k) ?? 0;
+    const span = `${diag.span.from}-${diag.span.to}`;
     if (left > 0) pending.set(k, left - 1);
     else if (
-      !(diag.code === ParseDiagCode.ExpectedExpressionInSubExpr && loneWords.has(`${diag.span.from}-${diag.span.to}`))
+      !(diag.code === ParseDiagCode.ExpectedExpressionInSubExpr && loneWords.has(span)) &&
+      !(diag.code === ParseDiagCode.AssignmentInArgumentValue && onAssignmentOperator(diag.span.from))
     ) {
-      out.push(`diagnostic ${diag.code}@${diag.span.from}-${diag.span.to}`);
+      out.push(`diagnostic ${diag.code}@${span}`);
     }
   }
   for (const [k, left] of pending) {
@@ -1936,15 +1942,11 @@ function nestedVerdict(
     let inner: Operand = { end: j + 2, valueType: undefined };
     const first = side[j + 1];
     if (beginsSideOperand(first)) inner = operand(j + 1);
-    else if (first === undefined) {
+    else if (first === undefined || first.kind === "close") {
       groupDiags.push([j + 1, `${ParseDiagCode.ExpectedExpressionInSubExpr}@${j + 1}`]);
       inner = { end: j + 1, valueType: undefined };
     } else {
-      const code =
-        first.kind === "close"
-          ? ParseDiagCode.UnexpectedControlFlowInExpression
-          : ParseDiagCode.UnexpectedTokenKindInExpression;
-      groupDiags.push([j + 1, `${code}@${j + 1}`]);
+      groupDiags.push([j + 1, `${ParseDiagCode.UnexpectedTokenKindInExpression}@${j + 1}`]);
     }
     if (side[inner.end]?.kind === "close") return { end: inner.end + 1, valueType: inner.valueType };
     groupDiags.push([j, `${ParseDiagCode.ExpectedClosingParen}@${j}`]);
@@ -1998,15 +2000,13 @@ function nestedVerdict(
 
 /**
  * The codes the parser reports at the cut, by the tile there (B7): a word is
- * an unexpected expression and no expression at all, a closing parenthesis an
- * unexpected expression and control flow, any other tile an unexpected
- * expression.
+ * no expression and a closing parenthesis is control flow, each a stray tile
+ * and its own one report; any other tile starts an unexpected expression,
+ * reported on the cut's tile, a group whatever it holds included.
  */
 function cutCodes(symbol: SideSymbol): number[] {
   if (symbol.kind === "mod" || symbol.kind === "param") return [...kTurnedAwayCodes.mod];
-  if (symbol.kind === "close") {
-    return [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedControlFlowInExpression];
-  }
+  if (symbol.kind === "close") return [ParseDiagCode.UnexpectedControlFlowInExpression];
   return [ParseDiagCode.UnexpectedExpressionAfterExpression];
 }
 

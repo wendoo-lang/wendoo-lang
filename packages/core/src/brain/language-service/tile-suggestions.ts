@@ -716,6 +716,54 @@ function holdsStrandedIncompleteCall(expr: Expr, sideEnd: number | undefined): b
 }
 
 /**
+ * Whether `expr` holds a problem its parse tree shows and no appended tile
+ * mends: an error node other than the missing operand at the append position
+ * (the zero-width node at `sideEnd` where the next tile goes), or an
+ * assignment node inside an argument value, at any depth below a call's bare
+ * value or parameter's value. The walk visits operands, an assignment's target
+ * and value, an accessed object, a parameter's value and every argument of a call.
+ *
+ * @param sideEnd Index after the last tile before the position; undefined
+ *   when a tile outside `expr` ends those tiles.
+ * @param inArgumentValue Whether `expr` lies inside an argument value.
+ */
+function holdsUnmendableProblem(expr: Expr, sideEnd: number | undefined, inArgumentValue: boolean): boolean {
+  const holds = (inner: Expr) => holdsUnmendableProblem(inner, sideEnd, inArgumentValue);
+  switch (expr.kind) {
+    case "errorExpr":
+      return expr.span.from !== sideEnd || expr.span.to !== sideEnd;
+    case "binaryOp":
+      return holds(expr.left) || holds(expr.right);
+    case "unaryOp":
+      return holds(expr.operand);
+    case "assignment":
+      return inArgumentValue || holds(expr.target) || holds(expr.value);
+    case "parameter":
+      return expr.value !== undefined && holds(expr.value);
+    case "fieldAccess":
+      return holds(expr.object);
+    case "sensor":
+    case "actuator":
+      for (const args of [expr.anons, expr.parameters, expr.modifiers]) {
+        for (let i = 0; i < args.size(); i++) {
+          if (holdsUnmendableProblem(args.get(i).expr, sideEnd, true)) return true;
+        }
+      }
+      return false;
+    case "literal":
+    case "variable":
+    case "output":
+    case "modifier":
+    case "empty":
+      return false;
+    default: {
+      const _exhaustive: never = expr;
+      return false;
+    }
+  }
+}
+
+/**
  * Checks whether any filled anonymous slot in the action expr has an
  * incomplete value expression (e.g., a binary op with missing right operand).
  * This is the anonymous-slot counterpart of hasParametersNeedingValues.
@@ -1319,12 +1367,14 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
 
 /**
  * Suggests the tiles valid after the tiles `context` describes, split into
- * exact and conversion-based matches. When those tiles are empty or their
- * first expression is an error, the tiles that start an expression are
- * offered, whatever follows that expression. Otherwise nothing is offered
- * while they hold a call no placed tile can complete or a second top-level
- * expression, and the tiles `suggestAppendTiles` finds are offered when they
- * hold neither.
+ * exact and conversion-based matches: the tiles that start an expression when
+ * those tiles are empty or are opening parentheses alone, else the tiles
+ * `suggestAppendTiles` finds. Nothing is offered while they hold a call no
+ * placed tile can complete, a second top-level expression, or a problem their
+ * parse tree shows and no appended tile mends: an error node other than the
+ * missing operand at the position, or an assignment inside an argument value.
+ * An unclosed group that a further argument of its call follows is a problem
+ * no appended tile mends that the tree does not show, and tiles are offered there.
  *
  * @param context - Describes the insertion point by the tiles before it
  * @param catalogs - Tile catalogs to enumerate (e.g., core + game-specific)
@@ -1355,16 +1405,25 @@ export function suggestTiles(
   );
 
   const expr: Expr = context.expr ?? { nodeId: 0, kind: "empty" };
-  if (expr.kind === "empty" || expr.kind === "errorExpr") {
+  if (expr.kind === "empty") {
     suggestExpressionTiles(context, catalogs, conversions, types, availableWhenResult, result);
     return result;
   }
-  // A call that stays incomplete whatever tile is placed, and a second
-  // expression the parser rejects whatever tile follows, leave nothing to offer.
+  // A problem the parse tree shows and no appended tile mends, a call that
+  // stays incomplete whatever tile is placed, and a second expression the
+  // parser rejects whatever tile follows leave nothing to offer.
+  const sideEnd = expr.parenGroup === "closed" ? undefined : expr.span.to;
   if (
     context.holdsSecondExpr === true ||
-    holdsStrandedIncompleteCall(expr, expr.parenGroup === "closed" ? undefined : expr.span.to)
+    holdsUnmendableProblem(expr, sideEnd, false) ||
+    holdsStrandedIncompleteCall(expr, sideEnd)
   ) {
+    return result;
+  }
+  // An error node left standing is the missing operand of the innermost of
+  // the opening parentheses that are the only tiles.
+  if (expr.kind === "errorExpr") {
+    suggestExpressionTiles(context, catalogs, conversions, types, availableWhenResult, result);
     return result;
   }
   suggestAppendTiles(expr, { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result });
@@ -1473,7 +1532,7 @@ function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): Read
 
 /**
  * Suggests the tiles that start the operand missing at the append position,
- * where the leaf of `spine` is a hole, an empty open group or an error, typed
+ * where the leaf of `spine` is a hole or an empty open group, typed
  * by the operator expecting it (see `incompleteExprExpectedType`). In an
  * argument value they are an argument's operand starts (see
  * `suggestOperandStart`); elsewhere the value-producing expression tiles (see
@@ -1483,7 +1542,7 @@ function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): Read
  */
 function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const leaf = spine.leaf;
-  if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup" && leaf.kind !== "error") return;
+  if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup") return;
   const { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
   const region = enclosingLevel(spine, spine.levels.indexOf(leaf.level), kValueRegionKinds);
   if (region === undefined) return;
@@ -1514,9 +1573,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     return;
   }
   // Elsewhere it takes the operator's type, or else `context.expectedType`.
-  const underPrefix =
-    (leaf.kind === "hole" && leaf.parent?.kind === "unaryOp") ||
-    (leaf.kind === "error" && leaf.level.kind === "prefixOperand");
+  const underPrefix = leaf.kind === "hole" && leaf.parent?.kind === "unaryOp";
   const ctx: InsertionContext = expectedType !== undefined ? { ...context, expectedType } : context;
   suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true, underPrefix);
   if (takesNil) suggestNilLiteral(context.ruleSide, catalogs, result);
@@ -1524,15 +1581,15 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
 
 /**
  * Suggests the tiles valid after the last tile of `expr`, the side's first
- * expression, neither empty nor an error, read from its spine (see
- * `buildAppendSpine`): the start of a missing operand (see
- * `suggestMissingOperand`); the value of a parameter word lone at the end;
- * only the accessors of a value or call result that waits for one (see
- * `awaitsAccessor`), with what may stand before them; otherwise the argument
- * words and bare value of the open calls inside the innermost unclosed group
- * up to the first call that is not complete (see `callIsComplete`), the infix
- * operators an enclosing expression takes (see `infixBinding`), the accessors
- * and the close paren. Each tile is kept once.
+ * expression, not an error node and holding none but a missing operand at the
+ * append position, read from its spine (see `buildAppendSpine`): the start of
+ * a missing operand (see `suggestMissingOperand`); the value of a parameter
+ * word lone at the end; only the accessors of a value or call result that
+ * waits for one (see `awaitsAccessor`), with what may stand before them;
+ * otherwise the argument words and bare value of the open calls inside the
+ * innermost unclosed group up to the first call that is not complete (see
+ * `callIsComplete`), the infix operators an enclosing expression takes (see
+ * `infixBinding`), the accessors and the close paren. Each tile is kept once.
  */
 function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   const { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;

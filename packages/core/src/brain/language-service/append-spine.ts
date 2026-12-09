@@ -4,7 +4,6 @@ import type {
   ActuatorExpr,
   AssignmentExpr,
   BinaryOpExpr,
-  ErrorExpr,
   Expr,
   ParameterExpr,
   SensorExpr,
@@ -82,9 +81,8 @@ export interface OpenCall {
 /**
  * What stands last on the right spine, directly before the append position: a
  * missing operand (`hole`), an opening parenthesis with nothing after it
- * (`emptyGroup`), the end of the innermost open call (`callEnd`), a complete
- * operand (`value`), or tiles the parser could not read as an operand
- * (`error`).
+ * (`emptyGroup`), the end of the innermost open call (`callEnd`), or a
+ * complete operand (`value`).
  */
 export type SpineLeaf =
   | {
@@ -120,17 +118,6 @@ export type SpineLeaf =
       readonly kind: "value";
       readonly level: SpineLevel;
       readonly expr: Expr;
-    }
-  | {
-      /**
-       * An error node covering tiles: a tile that does not begin an operand
-       * where an operand was expected, or an assignment to a target that does
-       * not take one, holding the target and the value. The spine ends at the
-       * error node and does not enter it.
-       */
-      readonly kind: "error";
-      readonly level: SpineLevel;
-      readonly expr: ErrorExpr;
     };
 
 /** The right spine of a parsed side, from its root down to the append position. */
@@ -197,15 +184,16 @@ function lastArgument(call: SensorExpr | ActuatorExpr): SlotExpr | undefined {
 }
 
 /**
- * Walks the right spine of `root`, a side's first expression as
- * `parseBrainTiles` returns it for tiles starting at index 0, down to the end
- * of the tiles it covers, the closing parentheses of the groups holding it
- * included. Each node the walk passes adds the levels it opens and records each
- * sensor or actuator call as open; the walk ends at a {@link SpineLeaf}. The
- * root level is `statementRoot` for a statement-level sensor or actuator call
- * outside any group, else `expressionRoot`. The innermost `group` level on the
- * spine is the group barrier. Every group directly around a closed `root`
- * counts as closed.
+ * Walks the right spine of `root`, a side's first expression as `parseBrainTiles`
+ * returns it for tiles starting at index 0, down to the end of the tiles it
+ * covers, the closing parentheses of the groups holding it included. Each node
+ * the walk passes adds the levels it opens and records each sensor or actuator
+ * call as open; the walk ends at a {@link SpineLeaf}. The root level is
+ * `statementRoot` for a statement-level sensor or actuator call outside any
+ * group, else `expressionRoot`. The innermost `group` level is the group
+ * barrier. Every group directly around a closed `root` counts as closed. An
+ * error node the walk reaches is read as a missing operand: call it for a
+ * `root` whose right spine holds no error node covering a tile outside a closed group.
  */
 export function buildAppendSpine(root: Expr): AppendSpine {
   const levels = List.empty<SpineLevel>();
@@ -248,9 +236,8 @@ export function buildAppendSpine(root: Expr): AppendSpine {
       case "empty":
         return finish({ kind: "hole", level, parent: undefined });
       case "errorExpr":
-        // An error covering tiles is an error leaf; one covering no tile is an
-        // empty group directly inside an unclosed group, and a parentless hole elsewhere.
-        if (span.from < span.to) return finish({ kind: "error", level, expr: node });
+        // The missing operand: an empty group directly inside an unclosed
+        // group, and a parentless hole elsewhere.
         return finish(opens > 0 ? { kind: "emptyGroup", level } : { kind: "hole", level, parent: undefined });
       case "binaryOp":
       case "assignment": {
@@ -362,8 +349,8 @@ export interface InfixBinding {
 
 /**
  * Where the parser binds `operator` appended at the position of `spine`, or
- * undefined when no level takes it: after a hole, an empty group or an error
- * leaf, and when the only level that would take it is a `statementRoot`. From
+ * undefined when no level takes it: after a hole or an empty group, and when
+ * the only level that would take it is a `statementRoot`. From
  * the leaf's level, or for a `callEnd` leaf from the innermost call's enclosing
  * level, the operator ending that call, the walk goes outward to the first
  * level whose floor the operator's precedence reaches and whose mode takes it

@@ -82,6 +82,7 @@ let opAdd: BrainTileOperatorDef;
 let opMultiply: BrainTileOperatorDef;
 let opSubtract: BrainTileOperatorDef;
 let opAssign: BrainTileOperatorDef;
+let opNot: BrainTileOperatorDef;
 let openParen: BrainTileControlFlowDef;
 let closeParen: BrainTileControlFlowDef;
 
@@ -149,6 +150,7 @@ before(() => {
   opMultiply = new BrainTileOperatorDef("mul", {}, services);
   opSubtract = new BrainTileOperatorDef("sub", {}, services);
   opAssign = new BrainTileOperatorDef("assign", {}, services);
+  opNot = new BrainTileOperatorDef("not", {}, services);
   openParen = new BrainTileControlFlowDef(CoreControlFlowId.OpenParen);
   closeParen = new BrainTileControlFlowDef(CoreControlFlowId.CloseParen);
 });
@@ -336,6 +338,36 @@ describe("Parentheses expressions", () => {
       tiles: [everySensor, openParen, opAdd, closeParen],
       shouldPass: false,
     });
+  });
+
+  test("a closing parenthesis where an operand is missing is no operand: the group closes over the missing one, one report", () => {
+    // The closing parenthesis ends the group's expression, so the operand
+    // there is a zero-width error node and the group consumes the parenthesis:
+    // `( )`, `( 2 + )` and `not ( )` each report the missing operand alone.
+    const parse = (tiles: IBrainTileDef[]) =>
+      parseBrainTiles(List.from(tiles), services.shared.conversions, services.runtime.types, services.app.localizer);
+    const diags = (result: ParseResult) =>
+      result.diags.toArray().map((d) => `${ParseDiagCode[d.code]}@${d.span.from}-${d.span.to}`);
+
+    const empty = parse([openParen, closeParen]);
+    assert.deepEqual(diags(empty), ["ExpectedExpressionInSubExpr@1-1"]);
+    const emptyRoot = empty.exprs.get(0);
+    assert.equal(emptyRoot.kind, "errorExpr");
+    assert.equal(emptyRoot.parenGroup, "closed");
+
+    const dangling = parse([openParen, literal2, opAdd, closeParen]);
+    assert.deepEqual(diags(dangling), ["ExpectedExpressionInSubExpr@3-3"]);
+    const danglingRoot = dangling.exprs.get(0);
+    if (danglingRoot.kind !== "binaryOp") assert.fail(`expected an operation, got ${danglingRoot.kind}`);
+    assert.equal(danglingRoot.parenGroup, "closed");
+    assert.equal(danglingRoot.right.kind, "errorExpr", "the missing right operand");
+
+    const underPrefix = parse([opNot, openParen, closeParen]);
+    assert.deepEqual(diags(underPrefix), ["ExpectedExpressionInSubExpr@2-2"]);
+    const prefixRoot = underPrefix.exprs.get(0);
+    if (prefixRoot.kind !== "unaryOp") assert.fail(`expected a prefix operation, got ${prefixRoot.kind}`);
+    assert.equal(prefixRoot.operand.parenGroup, "closed");
+    assert.equal(underPrefix.exprs.size(), 1, "one expression on the side");
   });
 
   test("a group marks the expression it holds with its closure state", () => {
@@ -2302,7 +2334,7 @@ describe("A lone parameter word", () => {
       name: "an infix operator, stranded after the side's expression as at any non-inline call",
       tiles: (word) => [sensor, word, opAdd],
       wordAt: 1,
-      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedOperatorInExpression],
+      codes: () => [ParseDiagCode.UnexpectedOperatorInExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
         assert.equal(result.exprs.get(1).kind, "errorExpr");
@@ -2312,7 +2344,7 @@ describe("A lone parameter word", () => {
       name: "an accessor, stranded after the side's expression as at any non-inline call",
       tiles: (word) => [sensor, word, accessorF],
       wordAt: 1,
-      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression],
+      codes: () => [ParseDiagCode.UnexpectedTokenKindInExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
         assert.equal(result.exprs.get(1).kind, "errorExpr");
@@ -2332,7 +2364,7 @@ describe("A lone parameter word", () => {
       name: "an assignment operator, stranded after the side's expression",
       tiles: (word) => [actuator, word, opAssign],
       wordAt: 1,
-      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedOperatorInExpression],
+      codes: () => [ParseDiagCode.UnexpectedOperatorInExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
         assert.equal(result.exprs.get(1).kind, "errorExpr");
@@ -2342,7 +2374,7 @@ describe("A lone parameter word", () => {
       name: "a group control-flow tile, stranded after the side's expression",
       tiles: (word) => [actuator, word, new BrainTileControlFlowDef(CoreControlFlowId.Group)],
       wordAt: 1,
-      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedControlFlowInExpression],
+      codes: () => [ParseDiagCode.UnexpectedControlFlowInExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
         assert.equal(result.exprs.get(1).kind, "errorExpr");
@@ -2352,7 +2384,7 @@ describe("A lone parameter word", () => {
       name: "an await control-flow tile, stranded after the side's expression",
       tiles: (word) => [actuator, word, new BrainTileControlFlowDef(CoreControlFlowId.Await)],
       wordAt: 1,
-      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedControlFlowInExpression],
+      codes: () => [ParseDiagCode.UnexpectedControlFlowInExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
         assert.equal(result.exprs.get(1).kind, "errorExpr");
@@ -2362,7 +2394,7 @@ describe("A lone parameter word", () => {
       name: "a missing tile, stranded after the side's expression",
       tiles: (word) => [actuator, word, new BrainTileMissingDef("tile.page->lone-gone", "page", "gone")],
       wordAt: 1,
-      codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression],
+      codes: () => [ParseDiagCode.UnexpectedTokenKindInExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
         assert.equal(result.exprs.get(1).kind, "errorExpr");
@@ -2572,15 +2604,12 @@ describe("A lone parameter word", () => {
       {
         name: "an infix operator",
         tile: () => opAdd,
-        codes: () => [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedOperatorInExpression],
+        codes: () => [ParseDiagCode.UnexpectedOperatorInExpression],
       },
       {
         name: "a closing parenthesis",
         tile: () => closeParen,
-        codes: () => [
-          ParseDiagCode.UnexpectedExpressionAfterExpression,
-          ParseDiagCode.UnexpectedControlFlowInExpression,
-        ],
+        codes: () => [ParseDiagCode.UnexpectedControlFlowInExpression],
       },
     ];
 
@@ -2672,7 +2701,7 @@ describe("A lone parameter word", () => {
       assert.equal(asCall(result.exprs.get(0)).parameters.size(), 0, "the abandoned word is not the call's");
       assert.deepEqual(
         result.diags.toArray().map((diag) => diag.code),
-        [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedTokenKindInExpression]
+        [ParseDiagCode.UnexpectedTokenKindInExpression]
       );
     });
   });
@@ -2988,9 +3017,11 @@ describe("Bare values and argument values", () => {
         const call = asCall(result.exprs.get(0));
         assert.equal(call.span.to, 1 + argument.length, "the call ends at its one-tile value");
         assert.ok(result.exprs.size() > 1, "the comparison stands after the side's expression");
-        assert.deepEqual(codes(result).slice(0, 2), [
-          ParseDiagCode.UnexpectedExpressionAfterExpression,
+        // The comparison operator is an error node, its own one diagnostic; the
+        // value after it is a further expression, wrapped as unexpected.
+        assert.deepEqual(codes(result), [
           ParseDiagCode.UnexpectedOperatorInExpression,
+          ParseDiagCode.UnexpectedExpressionAfterExpression,
         ]);
       }
     });
@@ -3419,15 +3450,25 @@ describe("An assignment is not an argument value", () => {
     assert.deepEqual(report(check([sensor, openParen, numVar, opAssign, literal5, closeParen], []), "when"), only(3));
   });
 
-  test("an invalid target inside an argument value reports its own diagnostic beside the operator's", () => {
+  test("an invalid target inside an argument value: one error node of the operator's code over the assignment, holding target and value", () => {
     // The nested call ends at the assignment operator, which its arithmetic
     // value does not take; the assignment then extends the actuator's bare
-    // value with the call as its target, which takes no assignment.
+    // value with the call as its target, which takes no assignment. The one
+    // problem is that an assignment stands in an argument value, whatever its
+    // target; the target's own problem is not reported beside it. The node
+    // spans the assignment, as an error node spans the tiles it holds.
     const parsed = check([], [actuator, wave, paramPeriod, numVar, opAssign, literal5]).doParseResult;
     assert.deepEqual(
       parsed.diags.toArray().map((d) => `${d.code}@${d.span.from}-${d.span.to}`),
-      [`${ParseDiagCode.InvalidAssignmentTarget}@1-6`, `${ParseDiagCode.AssignmentInArgumentValue}@4-5`]
+      [`${ParseDiagCode.AssignmentInArgumentValue}@1-6`]
     );
+    const call = parsed.exprs.get(0);
+    if (call.kind !== "actuator") assert.fail(`expected an actuator, got ${call.kind}`);
+    const value = call.anons.get(0).expr;
+    if (value.kind !== "errorExpr") assert.fail(`expected an error node, got ${value.kind}`);
+    assert.equal(value.code, ParseDiagCode.AssignmentInArgumentValue);
+    assert.equal(value.expr?.kind, "sensor", "the node holds the target");
+    assert.equal(value.trailing?.kind, "literal", "and the value");
   });
 
   test("outside every argument value an assignment parses as it does anywhere", () => {

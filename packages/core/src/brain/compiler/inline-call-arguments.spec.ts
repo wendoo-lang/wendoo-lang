@@ -449,9 +449,9 @@ describe("parameters whose value is optional", () => {
   test("DO move speed + 1: speed is lone, and an operator after an actuator's lone word does not parse", () => {
     // `+` does not begin an operand, so speed is lone; the actuator has no
     // result for `+` to take, so `+` starts a second expression with no left
-    // operand, and 1 after it a third.
-    expectParse([moveOV, paramSpeed, opAdd, lit1], "move[0-2](1:speed) ; !(!) ; !(1)", [
-      [ParseDiagCode.UnexpectedExpressionAfterExpression, 2, 3],
+    // operand, and 1 after it a third. The second expression is a stray tile,
+    // its own one diagnostic; the third is wrapped as unexpected.
+    expectParse([moveOV, paramSpeed, opAdd, lit1], "move[0-2](1:speed) ; ! ; !(1)", [
       [ParseDiagCode.UnexpectedOperatorInExpression, 2, 3],
       [ParseDiagCode.UnexpectedExpressionAfterExpression, 3, 4],
     ]);
@@ -560,9 +560,8 @@ describe("an argument tile declared by an inner and an enclosing call", () => {
         paramPeriod,
         lit5,
       ],
-      "move[0-11](1:speed=sway[2-9](3:speed=wave[4-7](5:period=1) 7:period=2) 9:period=3) ; !(!) ; !(5)",
+      "move[0-11](1:speed=sway[2-9](3:speed=wave[4-7](5:period=1) 7:period=2) 9:period=3) ; ! ; !(5)",
       [
-        [ParseDiagCode.UnexpectedExpressionAfterExpression, 11, 12],
         [ParseDiagCode.UnexpectedTokenKindInExpression, 11, 12],
         [ParseDiagCode.UnexpectedExpressionAfterExpression, 12, 13],
       ]
@@ -572,8 +571,7 @@ describe("an argument tile declared by an inner and an enclosing call", () => {
 
 describe("closing a call is final", () => {
   test("spin wave left period 2: after left closes wave, period does not go back to wave", () => {
-    expectParse([spin, wave, modLeft, paramPeriod, lit2], "spin[0-3](1:#speed=wave[1-2] 2:left) ; !(!) ; !(2)", [
-      [ParseDiagCode.UnexpectedExpressionAfterExpression, 3, 4],
+    expectParse([spin, wave, modLeft, paramPeriod, lit2], "spin[0-3](1:#speed=wave[1-2] 2:left) ; ! ; !(2)", [
       [ParseDiagCode.UnexpectedTokenKindInExpression, 3, 4],
       [ParseDiagCode.UnexpectedExpressionAfterExpression, 4, 5],
     ]);

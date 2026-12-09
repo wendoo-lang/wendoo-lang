@@ -47,9 +47,7 @@ export interface ParseResult {
    * The parse diagnostics. One stands for each error node in `exprs` (see
    * `ErrorExpr`); the others report problems that have no error node. From
    * `parseBrainTiles` they are in tile order: by span start, then span end,
-   * then code. Diagnostics equal in all three keys keep the order they were
-   * reported in, those with no error node first, then those of error nodes in
-   * tree order.
+   * then code.
    */
   diags: ReadonlyList<ParseDiag>;
   /** Next available node ID after parsing (for chaining multiple parse passes with unique IDs). */

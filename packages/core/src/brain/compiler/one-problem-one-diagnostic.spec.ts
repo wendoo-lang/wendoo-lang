@@ -6,9 +6,18 @@
  *   diagnostic of each error node from the final tree, so each error node in
  *   the tree has exactly one diagnostic, and a diagnostic of an error node's
  *   code has its node, but for the `ExpectedExpressionInSubExpr` of a lone
- *   parameter word, which has none. The tree holds every expression the
+ *   parameter word and the `AssignmentInArgumentValue` of an assignment that
+ *   stays in the tree, which have none. The tree holds every expression the
  *   parser parsed: an assignment whose target takes no assignment is an
  *   error node holding the target and, as its trailing expression, the value.
+ * - One stray tile, one parse diagnostic. A tile that ends an expression is
+ *   never its operand: a missing operand at a group's closing parenthesis is
+ *   a zero-width error node and the group closes there. A further expression
+ *   on the side is wrapped in an error node that reports it as unexpected,
+ *   unless it begins with a stray tile (its leftmost leaf an error node
+ *   holding no expression, and no group around it), which is its own report.
+ *   Inside an argument value an
+ *   assignment to a target that takes none is one error node.
  * - The failed type (`kFailedType` in `value-type.ts`): an error node has it,
  *   and so do an operator whose operand types no overload takes and an
  *   assignment whose value neither is nor converts to its target's type, each
@@ -23,7 +32,9 @@
  * and asserts every diagnostic of the side, parse and type together.
  * "Type checking reports a problem of its own" holds the guards: a second,
  * independent problem is reported, and so is a value of the unknown type
- * where no overload or slot takes it. "The parse diagnostics are in tile
+ * where no overload or slot takes it. "One stray tile, one parse
+ * diagnostic" holds the sides of the three rules above with their tree
+ * facts, and the sides that keep two reports for two problems. "The parse diagnostics are in tile
  * order" pins the order `ParseResult.diags` states for `parseBrainTiles`: by
  * span start, then span end, then code, whatever order the parser reported
  * them in. "A diagnostic with no error node" pins that an attempt the parser
@@ -38,10 +49,11 @@
  * takes a number, `!chant` its actuator needing one or more of the modifier
  * `loudly`, whose word `times` takes a number, and `.T.field` the accessor of
  * `field` on struct `T`; `@vague` is this file's
- * inline sensor whose output type is the unknown type; `+`, `*`, `not`,
- * `neg`, `=`, `(` and `)` are core's operators and parentheses. Every side is
- * the DO side of a rule with an empty WHEN side, and a diagnostic is written
- * `<code name>@<from>-<to>`, a type diagnostic with the span of its node.
+ * inline sensor whose output type is the unknown type; `+`, `*`, `==`,
+ * `not`, `neg`, `=`, `(` and `)` are core's operators and parentheses. Every
+ * side is the DO side of a rule with an empty WHEN side, but a side a test
+ * names WHEN, which is the WHEN side of a rule with an empty DO side; a
+ * diagnostic is written `<code name>@<from>-<to>`, a type diagnostic with the span of its node.
  */
 
 import assert from "node:assert/strict";
@@ -108,6 +120,7 @@ function tileOf(token: string): IBrainTileDef {
     const operators: Record<string, string> = {
       "+": CoreOpId.Add,
       "*": CoreOpId.Multiply,
+      "==": CoreOpId.EqualTo,
       not: CoreOpId.Not,
       neg: CoreOpId.Negate,
       "=": CoreOpId.Assign,
@@ -126,11 +139,20 @@ function tilesOf(side: string): IBrainTileDef[] {
   return side.split(" ").map(tileOf);
 }
 
-/** Parses and type-checks `side` as the DO side of a rule with an empty WHEN side. */
-function check(side: string) {
+/** The side of a rule a test side stands on. */
+type On = "do" | "when";
+
+/**
+ * Parses and type-checks `side` as the DO side of a rule with an empty WHEN
+ * side, or, with `on` set to `when`, as the WHEN side of a rule with an empty
+ * DO side.
+ */
+function check(side: string, on: On = "do") {
+  const tiles = List.from(tilesOf(side));
+  const empty = List.empty<IBrainTileDef>();
   return parseRule(
-    List.empty<IBrainTileDef>(),
-    List.from(tilesOf(side)),
+    on === "when" ? tiles : empty,
+    on === "when" ? empty : tiles,
     List.from([catalog]),
     services.shared.conversions,
     services.runtime.types,
@@ -138,10 +160,11 @@ function check(side: string) {
   );
 }
 
-/** Every diagnostic of `side`, the parse diagnostics in their order and then the type diagnostics. */
-function diagnose(side: string): string[] {
-  const result = check(side);
-  const parse = result.doParseResult.diags.toArray().map((d) => `${ParseDiagCode[d.code]}@${d.span.from}-${d.span.to}`);
+/** Every diagnostic of `side` on `on`, the parse diagnostics in their order and then the type diagnostics. */
+function diagnose(side: string, on: On = "do"): string[] {
+  const result = check(side, on);
+  const sideResult = on === "when" ? result.whenParseResult : result.doParseResult;
+  const parse = sideResult.diags.toArray().map((d) => `${ParseDiagCode[d.code]}@${d.span.from}-${d.span.to}`);
   const type = result.typeInfo.diags.toArray().map((d) => {
     const node = result.parseResult.nodes.get(d.nodeId);
     const span = node === undefined || node.kind === "empty" ? "?" : `${node.span.from}-${node.span.to}`;
@@ -271,6 +294,146 @@ describe("type checking reports a problem of its own", () => {
   });
 });
 
+/** The expressions of the parse of `side` on `on`, the side's first one first. */
+function exprsOf(side: string, on: On = "do"): Expr[] {
+  const result = check(side, on);
+  return (on === "when" ? result.whenParseResult : result.doParseResult).exprs.toArray();
+}
+
+describe("one stray tile, one parse diagnostic", () => {
+  test("( ): an empty group reports its missing expression once and is closed", () => {
+    // The closing parenthesis ends the group's expression, so it is no
+    // operand: the missing one is a zero-width error node at that tile, and
+    // the group consumes the parenthesis.
+    assert.deepEqual(diagnose("( )"), ["ExpectedExpressionInSubExpr@1-1"]);
+    const [root] = exprsOf("( )");
+    if (root.kind !== "errorExpr") assert.fail(`expected an error node, got ${root.kind}`);
+    assert.equal(root.parenGroup, "closed");
+    assert.deepEqual(root.span, { from: 1, to: 1 });
+  });
+
+  test("a group with a dangling operator reports the missing operand once and is closed", () => {
+    assert.deepEqual(diagnose("( 1 + )"), ["ExpectedExpressionInSubExpr@3-3"]);
+    assert.deepEqual(diagnose("( not )"), ["ExpectedExpressionInSubExpr@2-2"]);
+    const [root] = exprsOf("( 1 + )");
+    if (root.kind !== "binaryOp") assert.fail(`expected an operation, got ${root.kind}`);
+    assert.equal(root.parenGroup, "closed");
+    assert.equal(root.right.kind, "errorExpr");
+  });
+
+  test("WHEN ( 1 + ) == 1: the comparison after the closed group parses, one report", () => {
+    assert.deepEqual(diagnose("( 1 + ) == 1", "when"), ["ExpectedExpressionInSubExpr@3-3"]);
+    const exprs = exprsOf("( 1 + ) == 1", "when");
+    assert.equal(exprs.length, 1, "one expression on the side");
+    const [root] = exprs;
+    if (root.kind !== "binaryOp") assert.fail(`expected an operation, got ${root.kind}`);
+    assert.equal(root.operator.op.id, CoreOpId.EqualTo);
+    assert.equal(root.left.parenGroup, "closed");
+    assert.deepEqual(root.span, { from: 0, to: 6 });
+  });
+
+  test("an empty group in an operand position reports once, the group closed", () => {
+    assert.deepEqual(diagnose("1 + ( )"), ["ExpectedExpressionInSubExpr@3-3"]);
+    assert.deepEqual(diagnose("!nudge ( )"), ["ExpectedExpressionInSubExpr@2-2"]);
+    assert.deepEqual(diagnose("!plot across ( )"), ["ExpectedExpressionInSubExpr@3-3"]);
+    const [call] = exprsOf("!nudge ( )");
+    if (call.kind !== "actuator") assert.fail(`expected an actuator, got ${call.kind}`);
+    assert.equal(call.anons.get(0).expr.parenGroup, "closed");
+  });
+
+  test("1 ): a stray closing parenthesis reports once, an error node standing alone", () => {
+    assert.deepEqual(diagnose("1 )"), ["UnexpectedControlFlowInExpression@1-2"]);
+    const [, stray] = exprsOf("1 )");
+    if (stray.kind !== "errorExpr") assert.fail(`expected an error node, got ${stray.kind}`);
+    assert.equal(stray.code, ParseDiagCode.UnexpectedControlFlowInExpression);
+    assert.equal(stray.expr, undefined);
+  });
+
+  test("1 ) + 1: a stray tile before an operator reports once, the operator expression standing alone", () => {
+    // The further expression is an operation whose left operand is the stray
+    // tile's error node: it begins with a stray tile, so it is not wrapped.
+    assert.deepEqual(diagnose("1 ) + 1"), ["UnexpectedControlFlowInExpression@1-2"]);
+    const exprs = exprsOf("1 ) + 1");
+    assert.equal(exprs.length, 2, "the side's expression and the further one");
+    const extra = exprs[1];
+    if (extra.kind !== "binaryOp") assert.fail(`expected an operation, got ${extra.kind}`);
+    assert.equal(extra.left.kind, "errorExpr");
+    assert.equal(extra.right.kind, "literal");
+  });
+
+  test("1 ) = 1: an assignment over a stray tile stands alone; the stray tile and the target's problem report", () => {
+    // The leftmost leaf of the further expression, inside the error node of
+    // the assignment's target, is the stray tile, so the expression is not
+    // wrapped; the assignment's target takes no assignment, its own report.
+    assert.deepEqual(diagnose("1 ) = 1"), ["UnexpectedControlFlowInExpression@1-2", "InvalidAssignmentTarget@1-4"]);
+  });
+
+  test("1 ( ) + 1: an operation over a group after the expression keeps both reports", () => {
+    // The operation begins with a group, no stray tile: it is wrapped, and the
+    // group's missing expression reports as well.
+    assert.deepEqual(diagnose("1 ( ) + 1"), [
+      "UnexpectedExpressionAfterExpression@1-2",
+      "ExpectedExpressionInSubExpr@2-2",
+    ]);
+  });
+
+  test("1 ( ): a group after the expression is unexpected and empty, two problems, two reports", () => {
+    // A stray tile stands alone; a group is no stray tile, whatever it holds,
+    // so the side reports the second expression and the group's own problem.
+    assert.deepEqual(diagnose("1 ( )"), ["UnexpectedExpressionAfterExpression@1-2", "ExpectedExpressionInSubExpr@2-2"]);
+    assert.deepEqual(diagnose("1 ( 1 + )"), [
+      "UnexpectedExpressionAfterExpression@1-2",
+      "ExpectedExpressionInSubExpr@4-4",
+    ]);
+    const [, extra] = exprsOf("1 ( )");
+    if (extra.kind !== "errorExpr") assert.fail(`expected an error node, got ${extra.kind}`);
+    assert.equal(extra.code, ParseDiagCode.UnexpectedExpressionAfterExpression);
+    assert.equal(extra.expr?.kind, "errorExpr", "the wrapped group's missing expression");
+    assert.equal(extra.expr?.parenGroup, "closed");
+  });
+
+  test("1 1 +: an operator expression after the expression keeps both reports", () => {
+    // The second expression is an operation holding an error node, not an
+    // error node: it is wrapped, and its missing operand reports as well.
+    assert.deepEqual(diagnose("1 1 +"), ["UnexpectedExpressionAfterExpression@1-2", "ExpectedExpressionInSubExpr@3-3"]);
+  });
+
+  test("1 1 = 1: an assignment to a target that takes none, after the expression, keeps both reports", () => {
+    // The second expression is an error node holding the target and the
+    // value, no stray tile: it is wrapped, and its target's problem reports too.
+    assert.deepEqual(diagnose("1 1 = 1"), ["UnexpectedExpressionAfterExpression@1-2", "InvalidAssignmentTarget@1-4"]);
+  });
+
+  test("two independent problems report twice", () => {
+    assert.deepEqual(diagnose("( ) )"), ["ExpectedExpressionInSubExpr@1-1", "UnexpectedControlFlowInExpression@2-3"]);
+    assert.deepEqual(diagnose("!nudge 1 + ( ) )"), [
+      "ExpectedExpressionInSubExpr@4-4",
+      "UnexpectedControlFlowInExpression@5-6",
+    ]);
+  });
+
+  test("an assignment to a target that takes none in an argument value is one error node over the whole assignment", () => {
+    // Its code is the problem that holds whatever the target is; its span runs
+    // from the target to the end of the value, and it holds both.
+    assert.deepEqual(diagnose("!nudge 1 = 1"), ["AssignmentInArgumentValue@1-4"]);
+    const [call] = exprsOf("!nudge 1 = 1");
+    if (call.kind !== "actuator") assert.fail(`expected an actuator, got ${call.kind}`);
+    const value = call.anons.get(0).expr;
+    if (value.kind !== "errorExpr") assert.fail(`expected an error node, got ${value.kind}`);
+    assert.equal(value.code, ParseDiagCode.AssignmentInArgumentValue);
+    assert.deepEqual(value.span, { from: 1, to: 4 });
+    assert.equal(value.expr?.kind, "literal", "the target");
+    assert.equal(value.trailing?.kind, "literal", "the value");
+  });
+
+  test("an assignment to a variable in an argument value keeps its node and the report on its operator", () => {
+    assert.deepEqual(diagnose("!nudge $number = 1"), ["AssignmentInArgumentValue@2-3"]);
+    const [call] = exprsOf("!nudge $number = 1");
+    if (call.kind !== "actuator") assert.fail(`expected an actuator, got ${call.kind}`);
+    assert.equal(call.anons.get(0).expr.kind, "assignment");
+  });
+});
+
 describe("the failed type on a node's type information", () => {
   /** The type information of the DO side's first expression in `side`. */
   function rootInfo(side: string) {
@@ -358,7 +521,7 @@ describe("a diagnostic with no error node", () => {
 });
 
 describe("an error node is its diagnostic", () => {
-  test("every error node of these sides has its one diagnostic, and every diagnostic of an error node's code but a lone parameter word's has its node", () => {
+  test("every error node of these sides has its one diagnostic, and every diagnostic of an error node's code but a lone parameter word's and a kept assignment's has its node", () => {
     const harness = grammar.createHarness(services);
     const sides = [
       "1 =",
@@ -370,6 +533,15 @@ describe("an error node is its diagnostic", () => {
       "1 1 !nudge",
       "!nudge ( * ) 1 =",
       "!nudge $number = ( 1 = )",
+      "( )",
+      "( 1 + ) == 1",
+      "1 )",
+      "1 ( )",
+      "1 1 = 1",
+      "!nudge 1 = 1",
+      "1 ) + 1",
+      "1 ) = 1",
+      "1 ( ) + 1",
     ];
     for (const side of sides) {
       assert.deepEqual(harness.errorNodeMismatches(tilesOf(side)), [], side);

@@ -60,8 +60,8 @@ rule (invariant 17).
 collects the calls open there, innermost last. Offers are the argument tiles of every
 open call, the operand start where an open call has an anonymous slot that takes it, and
 the infix operators, accessors and close-paren that the enclosing expression accepts.
-When the tiles before the position are empty or an error, every expression tile is
-offered.
+When the tiles before the position are empty, or are opening parentheses alone, every
+expression tile is offered.
 
 ## Key Invariants
 
@@ -71,7 +71,7 @@ offered.
 4. An infix operator or accessor after a call is offered where an enclosing expression takes the call's result: an argument value, an operator operand, a group, or the side's expression when its root is not a statement-level call. A statement-level call at the root of the side takes none, and an actuator's result is never taken. Each call an operator closes on its way out must be complete.
 5. Infix operators are filtered by their overloads against the operand they take, the expression `infixBinding` finds.
 6. A call's named words are suppressed while that call awaits a required parameter value, holds an unfinished value or an unclosed group, or holds a struct value pending its accessor; an enclosing call's words are suppressed while any call inside it is incomplete.
-7. Nothing is offered at a position whose tiles before it hold a call no placed tile can complete (`holdsStrandedIncompleteCall`: a lone word of a parameter without `optionalValue` that is not their last tile, or a call ending before their end with a required argument unplaced) or a second top-level expression (`holdsSecondExpr`), unless the first expression of those tiles is an error: then every expression tile is offered, whatever follows it, since `suggestTiles` checks for an empty or error parse first.
+7. Nothing is offered at a position whose tiles before it hold a problem their parse tree shows and no placed tile mends (`holdsUnmendableProblem`), a call no placed tile can complete (`holdsStrandedIncompleteCall`: a lone word of a parameter without `optionalValue` that is not their last tile, or a call ending before their end with a required argument unplaced) or a second top-level expression (`holdsSecondExpr`). The tree shows two such problems. One is an error node anywhere in their parse but the missing operand at the position, the zero-width error node where the next tile goes after an infix, prefix or assignment operator or an opening parenthesis; it may stand inside a closed group, under an operator, an accessor, a call's argument or a parameter's value, as a stray tile, as an assignment to a target that takes none, or as the first expression itself. The other is an assignment node inside an argument value, at any depth below a call's bare value or a parameter's value, inside a group or under an operator: the parser keeps it in the tree and reports `AssignmentInArgumentValue`. No value, operator, accessor, argument word, nil literal or closing parenthesis is offered there, whatever another invariant offers at such a position. One problem no placed tile mends is not covered, because the tree does not show it: an unclosed group that a further argument of its call follows (a bare value, an opening parenthesis or a word), whose group marker keeps the innermost group's state and whose diagnostic has no node. Tiles are offered there, and the oracle lists them in `KNOWN_DISCREPANCIES`.
 8. An accessor is typed by the primary that ends at the position (a value, or the result of the innermost open call), and is restricted to field types accepted where that primary stands.
 9. A statement-level sensor is offered at the start of the side and as the operand of a prefix operator outside every group and argument value. It is not offered at an infix operator's open operand, as an assigned value, inside a group, as a parameter's value, or at a bare-value start of any call, nested calls included, although the parser starts a bare value at one.
 10. Incomplete binary ops infer RHS type from operator overloads via `incompleteExprExpectedType`
@@ -80,7 +80,7 @@ offered.
 13. Operator-derived type overrides slot type for incomplete anon values (exact match on operand type, not conversion via outer slot type)
 14. Every call open at the position offers its remaining argument tiles, wherever it stands: at the root, as an operand, under any number of prefix operators, inside a group, or in another call's argument value. A tile two open calls accept is offered once.
 15. An unclosed group bounds the open calls: only calls inside the innermost unclosed group take arguments, and close-paren is offered when every one of them is complete.
-16. The nil literal is offered where an argument value can start: after a parameter word that awaits its value, at an open bare value slot, and in an empty group that is an argument's whole value. It is also offered as the right operand of equal-to and not-equal-to when an overload takes the left operand's type with nil on the right, as the value of an assignment, and where every expression tile is offered (no tiles before the position, or an error parse). It is not offered as the operand of a prefix operator or as the open right operand of any other operator.
+16. The nil literal is offered where an argument value can start: after a parameter word that awaits its value, at an open bare value slot, and in an empty group that is an argument's whole value. It is also offered as the right operand of equal-to and not-equal-to when an overload takes the left operand's type with nil on the right, as the value of an assignment, and where every expression tile is offered (no tiles before the position, or opening parentheses alone). It is not offered as the operand of a prefix operator or as the open right operand of any other operator.
 17. The capability and output-key gates (`availableCapabilities`, `availableOutputKeys`) are supplied by the caller, not derived from the tiles before the position. The editor and the assistant bridge pass `collectRuleHierarchyCapabilities` and `collectRuleHierarchyOutputKeys`, which read every tile of the rule hierarchy, the edited side's own tiles at and behind the position included; a tile gated on a provider is therefore offered at a position before its only provider on the same side.
 18. The assignment operator is offered only after an l-value, and only where the expression it would extend stands outside every argument value: not in a bare value or a parameter's value, a group inside one, or a nested call's argument value, where the parser reports `AssignmentInArgumentValue`. At the side's root and in a group there it is offered.
 
@@ -147,6 +147,8 @@ has the same side kind, rule-hierarchy scope and gates, and tiles before it. The
 entries of the open-call corpus are audited at their end only. A `prefix@i` position is
 judged as an append after the side's first `i` tiles: the picker's context comes from `buildInsertionContext` at index `i` with the
 whole hierarchy's gates, and the compiler judges `tiles.slice(0, i)` followed by the
-placed tile. Every disagreement no normalization rule covers must be listed, by class,
-in `KNOWN_DISCREPANCIES`, under a group whose `why` names its cause; the list is exact,
-so an unlisted, changed or stale class fails the audit.
+placed tile. A position after opening parentheses alone is not audited; every other
+position is, those whose tiles hold a problem no placed tile mends included. Every
+disagreement no normalization rule covers must be listed, by class, in
+`KNOWN_DISCREPANCIES`, under a group whose `why` names its cause; the list is exact, so an
+unlisted, changed or stale class fails the audit.

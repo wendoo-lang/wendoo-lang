@@ -28,7 +28,6 @@ import type { BitSet, ReadonlyBitSet } from "../../util/bitset";
 import {
   type BrainTileKind,
   CoreControlFlowId,
-  type IBrainActionTileDef,
   type IBrainTileDef,
   type ITileCatalog,
   isInlineTileDef,
@@ -53,7 +52,16 @@ import {
 } from "../tiles";
 import { type DiagParams, ParseDiagCode } from "./diagnostics";
 import { isLValue } from "./lvalue";
-import type { ErrorExpr, Expr, FieldAccessExpr, ParenGroupState, ParseDiag, ParseResult, SlotExpr } from "./types";
+import type {
+  ErrorExpr,
+  Expr,
+  FieldAccessExpr,
+  ParenGroupState,
+  ParseDiag,
+  ParseResult,
+  SlotExpr,
+  VariableExpr,
+} from "./types";
 import { valueTypeOf } from "./value-type";
 
 /**
@@ -601,32 +609,13 @@ class BrainParser {
   /**
    * Main entry point for parsing - consumes entire token stream.
    * Returns both the parsed expressions and any diagnostics encountered.
+   * Empty input is valid and produces an empty expression.
    */
   parse(): ParseResult {
-    const start = this.peek();
-    if (!start) {
-      // Empty input is valid and produces an empty expression
-      const exprs = new List<Expr>();
-      exprs.push({ nodeId: this.nextNodeId(), kind: "empty" });
-      return this.result(exprs);
-    }
-
-    const exprs = this.parseTop({
-      stop: (nextTok: IBrainTileDef | undefined) => {
-        return !nextTok;
-      },
-      minOperatorPrecedence: 0,
-      valueMode: "expression",
-    });
-
-    if (!this.atEnd()) {
-      this.diags.push({
-        code: ParseDiagCode.UnexpectedTokenAfterExpression,
-        message: `Unexpected token after when expression`,
-        span: { from: this.i, to: this.i + 1 },
-      });
-    }
-
+    const exprs = List.empty<Expr>();
+    const first = this.peek();
+    if (first === undefined) exprs.push({ nodeId: this.nextNodeId(), kind: "empty" });
+    else this.parseTop(first, exprs);
     return this.result(exprs);
   }
 
@@ -643,90 +632,61 @@ class BrainParser {
   }
 
   /**
-   * Parse top-level sequence of expressions/action-calls until hitting stop condition.
-   *
-   * The first expression is always accepted. Subsequent expressions are considered to be errors,
-   * but still parsed and returned (wrapped in an error expression) to preserve as much context as possible.
+   * Parse the side from its first tile, `first`, to its end into `exprs`: an
+   * expression or a statement-level call, then each further one the tiles
+   * after it hold. Each further one is wrapped in an error node that reports it
+   * as unexpected, unless it begins with a stray tile -- an error node that
+   * holds no expression and that no group holds (see `beginsWithStrayTile`) --
+   * and stands alone, the stray tile its own diagnostic.
    */
-  private parseTop(opts: ParseOpts): ReadonlyList<Expr> {
-    const startTok = this.peek();
-    if (!startTok || opts.stop(startTok)) {
-      const exprs = List.empty<Expr>();
-      exprs.push(
-        mkErrorExpr(this.nextNodeId(), {
-          code: ParseDiagCode.ExpectedExpressionFoundEOF,
-          message: `Expected expression, found end of input`,
-          span: { from: this.i, to: this.i + 1 },
-        })
-      );
-      return exprs.asReadonly();
-    }
-
-    const exprs = List.empty<Expr>();
-    while (true) {
-      const nextTok = this.peek();
-      if (!nextTok || opts.stop(nextTok)) {
-        break;
+  private parseTop(first: IBrainTileDef, exprs: List<Expr>): void {
+    const opts: ParseOpts = { stop: (nextTok) => !nextTok, minOperatorPrecedence: 0, valueMode: "expression" };
+    for (let nextTok: IBrainTileDef | undefined = first; nextTok !== undefined; nextTok = this.peek()) {
+      const startPos = this.i;
+      const call = statementCallTile(nextTok);
+      // A further expression's wrapping node takes its id before the ids inside it, whether or not it is built.
+      const nodeId = exprs.size() > 0 ? this.nextNodeId() : undefined;
+      const expr = call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts);
+      if (nodeId === undefined || beginsWithStrayTile(expr)) {
+        exprs.push(expr);
+        continue;
       }
-
-      const isActionCall = (nextTok.kind === "sensor" && !isInlineTileDef(nextTok)) || nextTok.kind === "actuator";
-      const parser = isActionCall ? () => this.parseActionCall(opts) : () => this.parseExpression(opts);
-      const diagCode = isActionCall
-        ? ParseDiagCode.UnexpectedActionCallAfterExpression
-        : ParseDiagCode.UnexpectedExpressionAfterExpression;
-      const errorMessage = isActionCall
-        ? `Unexpected action call '${nextTok.tileId}' after expression`
-        : `Unexpected expression after previous expression`;
-
-      if (exprs.size() === 0) {
-        exprs.push(parser());
-      } else {
-        const startPos = this.i;
-        const nodeId = this.nextNodeId();
-        const diag: ErrorExprDiag = {
-          code: diagCode,
-          message: errorMessage,
-          span: { from: startPos, to: startPos + 1 },
-          params: isActionCall ? { tileId: nextTok.tileId } : undefined,
-        };
-        exprs.push(mkErrorExpr(nodeId, diag, parser()));
-      }
+      const diag: ErrorExprDiag =
+        call !== undefined
+          ? {
+              code: ParseDiagCode.UnexpectedActionCallAfterExpression,
+              message: `Unexpected action call '${call.tileId}' after expression`,
+              span: { from: startPos, to: startPos + 1 },
+              params: { tileId: call.tileId },
+            }
+          : {
+              code: ParseDiagCode.UnexpectedExpressionAfterExpression,
+              message: `Unexpected expression after previous expression`,
+              span: { from: startPos, to: startPos + 1 },
+            };
+      exprs.push(mkErrorExpr(nodeId, diag, expr));
     }
-    return exprs.asReadonly();
   }
 
   /**
-   * Parse a sensor or actuator call with its arguments according to its call spec grammar.
-   *
-   * Action calls have structured grammars that define:
-   * - Which parameters/modifiers are required vs optional
-   * - The order and multiplicity of arguments
-   * - Anonymous vs named parameters vs modifiers
-   *
-   * The call at the head of a side and a sensor call in operand position both
-   * parse here. The call ends at the first tile its spec does not accept, or at
-   * `opts.stop`, and leaves that tile unconsumed. Unplaced required arguments
-   * report `ActionCallParseFailure` over the call's span.
+   * Parse the sensor or actuator call at the current tile, `actionTok`, with its
+   * arguments by its call spec grammar: which arguments are required or optional,
+   * their order and multiplicity, and anonymous values vs parameters vs
+   * modifiers. A statement-level call of the side and a sensor call in operand
+   * position both parse here. The call ends at the first tile its spec does not
+   * accept, or at `opts.stop`, and leaves that tile unconsumed. Unplaced required
+   * arguments report `ActionCallParseFailure` over the call's span.
    */
-  private parseActionCall(opts: ParseOpts): Expr {
+  private parseActionCall(actionTok: BrainTileSensorDef | BrainTileActuatorDef, opts: ParseOpts): Expr {
     const startPos = this.i;
-    const actionTok = this.consume()!;
-    if (actionTok.kind !== "sensor" && actionTok.kind !== "actuator") {
-      return mkErrorExpr(this.nextNodeId(), {
-        code: ParseDiagCode.ExpectedSensorOrActuator,
-        message: `Expected sensor or actuator, found '${actionTok.kind}'`,
-        span: { from: startPos, to: this.i },
-        params: { tileId: actionTok.tileId, tileKind: actionTok.kind },
-      });
-    }
-
-    const actionCall = actionTok as unknown as IBrainActionTileDef;
-    const callSpec = actionCall.action.callDef.callSpec;
+    this.consume();
+    const callDef = actionTok.action.callDef;
+    const callSpec = callDef.callSpec;
 
     // Build lookup map from argSpec to slotId for O(1) access during parsing
     const argSpecToSlotId = new Dict<BrainActionCallArgSpec, number>();
-    for (let i = 0; i < actionCall.action.callDef.argSlots.size(); i++) {
-      const slot = actionCall.action.callDef.argSlots.get(i);
+    for (let i = 0; i < callDef.argSlots.size(); i++) {
+      const slot = callDef.argSlots.get(i);
       if (isDeclaredArgSlot(slot)) argSpecToSlotId.set(slot.argSpec, slot.slotId);
     }
 
@@ -756,30 +716,22 @@ class BrainParser {
       return {
         nodeId: this.nextNodeId(),
         kind: "actuator",
-        tileDef: actionTok as BrainTileActuatorDef,
+        tileDef: actionTok,
         anons: ctx.anons,
         parameters: ctx.parameters,
         modifiers: ctx.modifiers,
         span: { from: startPos, to: this.i },
       };
-    } else if (actionTok.kind === "sensor") {
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "sensor",
-        tileDef: actionTok as BrainTileSensorDef,
-        anons: ctx.anons,
-        parameters: ctx.parameters,
-        modifiers: ctx.modifiers,
-        span: { from: startPos, to: this.i },
-      };
-    } else {
-      return mkErrorExpr(this.nextNodeId(), {
-        code: ParseDiagCode.UnexpectedActionCallKind,
-        message: `Unexpected action call kind '${actionTok.kind}'`,
-        span: { from: startPos, to: this.i },
-        params: { tileId: actionTok.tileId, tileKind: actionTok.kind },
-      });
     }
+    return {
+      nodeId: this.nextNodeId(),
+      kind: "sensor",
+      tileDef: actionTok,
+      anons: ctx.anons,
+      parameters: ctx.parameters,
+      modifiers: ctx.modifiers,
+      span: { from: startPos, to: this.i },
+    };
   }
 
   /**
@@ -1178,11 +1130,11 @@ class BrainParser {
     // the tiles from there up to `to`, the tile before a position that
     // `afterParameterWord` reads, and the localizer are fixed for the parser.
     // `stop`, by identity: every stop condition reads only the tile it is given
-    // and the condition it wraps. No stop condition changes how a value parses,
-    // since the only tile a stop accepts before the end of the side is a closing
-    // parenthesis, which ends an infix tail and fails every argument whatever
-    // the stop; `stop` is in the key so that a remembered parse stays right if
-    // one ever does. `valueMode`. The other options are fixed here (the
+    // and the condition it wraps. A stop changes how a value parses only at a
+    // closing parenthesis, the one tile a stop accepts before the end of the
+    // side: under a stop that ends there the operand there is missing, and
+    // under one that does not it is an error node for that tile.
+    // `valueMode`. The other options are fixed here (the
     // enclosing choice's and bag's options do not reach a value), and a nested
     // call keeps its match record in a context of its own, so nothing of the
     // enclosing call is read. Nothing changes the value or its diagnostics
@@ -1525,11 +1477,12 @@ class BrainParser {
    * the accessors and infix operators that follow it, and return the result. An
    * operator binds when its precedence is at least `opts.minOperatorPrecedence`
    * (assignment is right-associative); in the `arithmetic` value mode only an
-   * arithmetic operator does. Inside an argument value an assignment reports
-   * `AssignmentInArgumentValue` on its operator tile and parses on; a target
-   * that takes no assignment returns an error node holding the target and the
-   * value (`trailing`). Value modes and what ends an
-   * argument value are in `docs/devs/call-spec-matching.md` (N9, W2).
+   * arithmetic operator does. An assignment whose target takes no assignment is
+   * an error node over it holding the target and the value (`trailing`): of code
+   * `AssignmentInArgumentValue` inside an argument value, else of the target's
+   * problem (`assignmentTargetDiag`). Any other assignment inside an argument
+   * value reports that code on its operator tile and parses on. Value modes and
+   * what ends an argument value are in `docs/devs/call-spec-matching.md` (N9, W2).
    */
   private parseInfixTail(left: Expr, startPos: number, opts: ParseOpts): Expr {
     while (true) {
@@ -1587,48 +1540,23 @@ class BrainParser {
       });
 
       if (op.id === CoreOpId.Assign) {
+        const target = left;
         if (opts.inArgumentValue === true) {
-          this.diags.push({
-            code: ParseDiagCode.AssignmentInArgumentValue,
-            message: `An assignment cannot be the value of an argument`,
-            span: { from: opPos, to: opPos + 1 },
-          });
-        }
-        if (left.kind !== "variable" && left.kind !== "fieldAccess") {
-          const diag: ErrorExprDiag = {
-            code: ParseDiagCode.InvalidAssignmentTarget,
-            message: `Invalid assignment target - expected variable or field access`,
-            span: { from: startPos, to: this.i },
-          };
-          return mkErrorExpr(this.nextNodeId(), diag, left, right);
-        }
-        if (left.kind === "fieldAccess" && left.accessor.readOnly) {
-          const fieldLabel = tileSentenceWord(left.accessor, this.localizer);
-          const diag: ErrorExprDiag = {
-            code: ParseDiagCode.ReadOnlyFieldAssignment,
-            message: `Cannot assign to read-only field "${fieldLabel}"`,
-            span: { from: startPos, to: this.i },
-            params: { fieldName: left.accessor.fieldName, fieldLabel },
-          };
-          return mkErrorExpr(this.nextNodeId(), diag, left, right);
-        }
-        // A writable field on a read-only base (e.g. a sensor result) is not an
-        // l-value; the field has storage but the base it hangs off does not.
-        if (left.kind === "fieldAccess" && !isLValue(left)) {
-          const described = describeReadOnlyResultAssignment(left, this.localizer);
-          const diag: ErrorExprDiag = {
-            code: ParseDiagCode.ReadOnlyResultFieldAssignment,
-            message: described.message,
-            span: { from: startPos, to: this.i },
-            params: described.params,
-          };
-          return mkErrorExpr(this.nextNodeId(), diag, left, right);
+          const code = ParseDiagCode.AssignmentInArgumentValue;
+          const message = `An assignment cannot be the value of an argument`;
+          if (!takesAssignment(target)) {
+            const diag: ErrorExprDiag = { code, message, span: { from: startPos, to: this.i } };
+            return mkErrorExpr(this.nextNodeId(), diag, target, right);
+          }
+          this.diags.push({ code, message, span: { from: opPos, to: opPos + 1 } });
+        } else if (!takesAssignment(target)) {
+          return mkErrorExpr(this.nextNodeId(), this.assignmentTargetDiag(target, startPos), target, right);
         }
         left = {
           nodeId: this.nextNodeId(),
           kind: "assignment",
           operator: opTok,
-          target: left,
+          target,
           value: right,
           span: { from: startPos, to: this.i },
         };
@@ -1648,24 +1576,62 @@ class BrainParser {
   }
 
   /**
+   * The diagnostic of an assignment, from `startPos` to the current tile, whose
+   * target `target` takes no assignment: `InvalidAssignmentTarget` for a target
+   * that is neither a variable nor a field access, `ReadOnlyFieldAssignment` for
+   * a read-only field, and `ReadOnlyResultFieldAssignment` for a writable field
+   * on a read-only base (a field with storage on a base with none).
+   */
+  private assignmentTargetDiag(target: Expr, startPos: number): ErrorExprDiag {
+    const span = { from: startPos, to: this.i };
+    if (target.kind !== "fieldAccess") {
+      return {
+        code: ParseDiagCode.InvalidAssignmentTarget,
+        message: `Invalid assignment target - expected variable or field access`,
+        span,
+      };
+    }
+    if (target.accessor.readOnly) {
+      const fieldLabel = tileSentenceWord(target.accessor, this.localizer);
+      return {
+        code: ParseDiagCode.ReadOnlyFieldAssignment,
+        message: `Cannot assign to read-only field "${fieldLabel}"`,
+        span,
+        params: { fieldName: target.accessor.fieldName, fieldLabel },
+      };
+    }
+    const described = describeReadOnlyResultAssignment(target, this.localizer);
+    return {
+      code: ParseDiagCode.ReadOnlyResultFieldAssignment,
+      message: described.message,
+      span,
+      params: described.params,
+    };
+  }
+
+  /**
    * Parse NUD (null denotation) - a token in prefix position.
    *
    * In Pratt terminology:
    * - NUD handles tokens at the start of an expression (prefix operators, literals, variables, etc.)
    * - LED (left denotation) handles infix operators and accessors - `parseInfixTail` handles them
    *
-   * We dispatch to registered handlers based on token kind.
+   * We dispatch to registered handlers based on token kind. At the end of the
+   * side, or at a tile `opts.stop` ends the expression at, no operand stands:
+   * nothing is consumed and the operand is a zero-width error node reporting
+   * `ExpectedExpressionInSubExpr`, so the tile is left to what it ends.
    */
   private parseNud(opts: ParseOpts): Expr {
     const startPos = this.i;
-    const tok = this.consume();
-    if (!tok) {
+    const tok = this.peek();
+    if (!tok || opts.stop(tok)) {
       return mkErrorExpr(this.nextNodeId(), {
         code: ParseDiagCode.ExpectedExpressionInSubExpr,
-        message: `Expected expression, found end of input`,
-        span: { from: startPos, to: this.i },
+        message: tok ? `Expected expression, found closing parenthesis` : `Expected expression, found end of input`,
+        span: { from: startPos, to: startPos },
       });
     }
+    this.consume();
 
     const handler = this.nudHandlers.get(tok.kind);
     if (handler) {
@@ -1718,7 +1684,7 @@ class BrainParser {
    */
   private parseNudSensor(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
     this.i = startPos;
-    return this.parseActionCall(opts);
+    return this.parseActionCall(tok as BrainTileSensorDef, opts);
   }
 
   /**
@@ -1758,7 +1724,9 @@ class BrainParser {
    * starts a group: an ordinary expression, comparisons and logic included,
    * that ends at the closing parenthesis, which the group consumes. A call
    * inside the group takes its full grammar and ends at the latest at that
-   * closing parenthesis. A missing closing parenthesis reports
+   * closing parenthesis. A group with no expression before its closing
+   * parenthesis holds the zero-width error node of the missing one and is
+   * closed by that parenthesis. A missing closing parenthesis reports
    * `ExpectedClosingParen`. Any other control flow tile reports
    * `UnexpectedControlFlowInExpression`.
    */
@@ -1828,15 +1796,44 @@ class BrainParser {
     }
     return tok;
   }
-
-  /** Check if we've reached the end of the token range */
-  private atEnd(): boolean {
-    return this.i >= this.to;
-  }
 }
 
 //--------------------------------------------------
 // Helpers
+
+/**
+ * Whether `expr` begins with a stray tile: its leftmost leaf, reached through
+ * left operands, assignment targets, accessed objects and the expressions
+ * error nodes hold, is an error node for a tile that begins no operand,
+ * holding no expression, and no group holds that leaf or a node on the way.
+ */
+function beginsWithStrayTile(expr: Expr): boolean {
+  let node = expr;
+  while (node.parenGroup === undefined) {
+    if (node.kind === "binaryOp") node = node.left;
+    else if (node.kind === "assignment") node = node.target;
+    else if (node.kind === "fieldAccess") node = node.object;
+    else if (node.kind === "errorExpr" && node.expr !== undefined) node = node.expr;
+    else return node.kind === "errorExpr";
+  }
+  return false;
+}
+
+/** Whether `target` takes an assignment: a variable, or a field access that is an l-value (see `isLValue`). */
+function takesAssignment(target: Expr): target is VariableExpr | FieldAccessExpr {
+  return target.kind === "variable" || (target.kind === "fieldAccess" && isLValue(target));
+}
+
+/**
+ * The call `tok` heads when it starts an expression of the side: `tok` itself
+ * when it is an actuator or a statement-level sensor, undefined for any other
+ * tile, an inline sensor included, which starts an ordinary expression.
+ */
+function statementCallTile(tok: IBrainTileDef): BrainTileSensorDef | BrainTileActuatorDef | undefined {
+  if (tok.kind === "actuator") return tok as BrainTileActuatorDef;
+  if (tok.kind === "sensor" && !isInlineTileDef(tok)) return tok as BrainTileSensorDef;
+  return undefined;
+}
 
 /**
  * The children of a call spec node, in order: a seq's or bag's items, a

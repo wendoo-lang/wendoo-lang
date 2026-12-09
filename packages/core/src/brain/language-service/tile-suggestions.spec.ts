@@ -364,11 +364,12 @@ test("Test 9: Actuator with parameter needing value (errorExpr) -> value tiles",
         kind: "errorExpr",
         code: ParseDiagCode.ExpectedExpressionInSubExpr,
         message: "Expected expression",
-        span: { from: 1, to: 1 },
+        span: { from: 2, to: 2 },
       },
-      span: { from: 0, to: 0 },
+      span: { from: 1, to: 2 },
     };
-    const paramSlot: SlotExpr = { slotId: 999, expr: paramExpr, at: 0 };
+    // The actuator at 0 and the word at 1; the value is missing at 2, the end of the tiles.
+    const paramSlot: SlotExpr = { slotId: 999, expr: paramExpr, at: 1 };
 
     const expr: ActuatorExpr = {
       nodeId: 0,
@@ -377,7 +378,7 @@ test("Test 9: Actuator with parameter needing value (errorExpr) -> value tiles",
       anons: List.empty<SlotExpr>(),
       parameters: List.from<SlotExpr>([paramSlot]),
       modifiers: List.empty<SlotExpr>(),
-      span: { from: 0, to: 0 },
+      span: { from: 0, to: 2 },
     };
     const ctx: InsertionContext = { ruleSide: RuleSide.Do, expr };
     const result = suggestTiles(ctx, catalogList(), services);
@@ -7057,10 +7058,9 @@ describe("Append over open calls", () => {
       assert.deepEqual(ids(offeredAt(RuleSide.Do, [move, speed, forward, seven], 3)), []);
     });
 
-    test("behind an error expression followed by further tiles, every expression start is offered", () => {
-      const behindError = offeredAt(RuleSide.When, [closeParen, seven, seven], 2);
-      assert.ok(behindError.length > 0);
-      assert.deepEqual(ids(behindError), ids(offered(RuleSide.When, [])));
+    test("behind a stray tile followed by further tiles, nothing is offered", () => {
+      // `)` first is an error node no appended tile mends.
+      assert.deepEqual(ids(offeredAt(RuleSide.When, [closeParen, seven, seven], 2)), []);
     });
 
     test("a tile gated on a provider is offered before its only provider when the caller's gates include it", () => {
@@ -7554,5 +7554,204 @@ describe("An argument of the any type", () => {
     ] as const) {
       assertEveryOfferCompiles(side, [...tiles], where, excluded);
     }
+  });
+});
+
+/**
+ * Invariant 7: nothing is offered at a position whose tiles hold a problem
+ * their parse tree shows and no appended tile mends -- any error node of their
+ * parse but the missing operand at the position, the zero-width node where the
+ * next tile goes, and any assignment node inside an argument value. The error
+ * node may lie inside a closed group (`( )` holds the error node of its missing
+ * expression, `( 1 + )` that of its missing right operand), under an operator,
+ * an accessor, a call's argument or a parameter's value, with tiles after it;
+ * it may be a stray tile (`)` where no group is open), an assignment to a
+ * target that takes none, or the side's first expression itself. An assignment
+ * to a variable inside an argument value is an assignment node, not an error
+ * node: the parser keeps it and reports `AssignmentInArgumentValue` beside the
+ * tree, at any depth below a bare value or a parameter's value, inside a group
+ * or under an operator; outside every argument value the assignment is valid.
+ * No value, operator, accessor, word of a call, nil literal or closing
+ * parenthesis is offered where the tiles hold either problem. An unclosed group
+ * that a further argument of its call follows is a problem no appended tile
+ * mends that the tree does not show; the consistency oracle lists what is
+ * offered there. Where the tiles are empty, end at a missing operand, or hold
+ * no such problem, the picker offers what fits; those offers are pinned by
+ * their size and a member of each kind they hold.
+ *
+ * Side notation, as in `one-problem-one-diagnostic.spec.ts`: `1` and
+ * `$number` are the usage corpus's number literal and variable, `!nudge` its
+ * actuator taking an optional bare number, `!plot` its actuator whose word
+ * `across` takes a number, `!chant` its actuator needing the modifier
+ * `loudly`, whose word `times` takes a number, `!collect` its actuator taking
+ * any number of bare values of any type; `@within` is its statement-level
+ * sensor taking an optional bare number, `@nearest` its sensor taking a bare
+ * struct value and the word `above`; `.x` reads the field `x` of its struct
+ * `Spot`. The operators and parentheses are core's.
+ */
+describe("Nothing is offered where the tiles hold a problem their parse tree shows and no appended tile mends", () => {
+  let world: BrainServices;
+  let catalog: ITileCatalog;
+
+  before(() => {
+    world = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    catalog = world.edit.tiles;
+  });
+
+  /** The tile of one side token (see the header). */
+  function tileOf(token: string): IBrainTileDef {
+    const operators: Record<string, string> = {
+      "+": CoreOpId.Add,
+      "<": CoreOpId.LessThan,
+      "=": CoreOpId.Assign,
+      not: CoreOpId.Not,
+    };
+    let tile: IBrainTileDef | undefined;
+    if (token === "1") tile = corpus.valueTile(catalog, "number", "literal");
+    else if (token === "$number") tile = corpus.valueTile(catalog, "number", "variable");
+    else if (token === "across" || token === "times") tile = catalog.get(mkParameterTileId(`${corpus.prefix}${token}`));
+    else if (token === "above") tile = catalog.get(mkModifierTileId(`${corpus.prefix}${token}`));
+    else if (token.startsWith("!")) tile = catalog.get(mkActuatorTileId(`${corpus.prefix}${token.slice(1)}`));
+    else if (token.startsWith("@")) tile = catalog.get(mkSensorTileId(`${corpus.prefix}${token.slice(1)}`));
+    else if (token === ".x") tile = catalog.get(mkAccessorTileId(corpus.typeIdOf("Spot"), "x"));
+    else if (operators[token] !== undefined) tile = catalog.get(mkOperatorTileId(operators[token]));
+    else if (token === "(") tile = catalog.get(mkControlFlowTileId(CoreControlFlowId.OpenParen));
+    else if (token === ")") tile = catalog.get(mkControlFlowTileId(CoreControlFlowId.CloseParen));
+    assert.ok(tile, `a tile for the side token ${token}`);
+    return tile;
+  }
+
+  /** The tile ids the picker offers at the end of `side`, tokens separated by spaces, on `ruleSide`. */
+  function offeredIds(ruleSide: RuleSide, side: string): string[] {
+    const context = buildInsertionContext({
+      conversions: world.shared.conversions,
+      typeRegistry: world.runtime.types,
+      side: ruleSide,
+      existingTiles: List.from(side === "" ? [] : side.split(" ").map(tileOf)),
+    });
+    const result = suggestTiles(context, List.from<ITileCatalog>([catalog]), world);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef.tileId);
+  }
+
+  test("on a WHEN side, a closed group holding a problem, last or with tiles after it, leaves nothing to offer", () => {
+    for (const side of [
+      "( )",
+      "( ( ) )",
+      "( 1 + )",
+      "( not )",
+      "( 1 = 1 )",
+      "1 + ( )",
+      "1 < ( )",
+      "not ( )",
+      "1 + ( 1 + )",
+      "( ( 1 + ) )",
+      "( 1 + ( ) )",
+      "( not ( ) )",
+      "1 + ( 1 = 1 )",
+      "( ( )",
+      "( ) +",
+      "1 + ( ) +",
+      "1 + ( ) + 1",
+      "( 1 + ) + 1",
+      "( ( ) + 1",
+      "( ) .x",
+      "1 + ( ) .x",
+      "@within ( ) + 1",
+      "@nearest ( ) above",
+    ]) {
+      assert.deepEqual(offeredIds(RuleSide.When, side), [], `WHEN ${side}`);
+    }
+  });
+
+  test("on a WHEN side, a stray tile and an assignment to a target that takes none leave nothing to offer", () => {
+    for (const side of [")", ") 1", "not )", "1 + )", "1 ) + 1", "1 = 1", "1 = 1 + 1"]) {
+      assert.deepEqual(offeredIds(RuleSide.When, side), [], `WHEN ${side}`);
+    }
+  });
+
+  test("on a DO side, a problem in a bare value, a parameter's value or an assigned value, or before a call's word, leaves nothing to offer", () => {
+    for (const side of [
+      "!nudge ( )",
+      "!nudge 1 + ( )",
+      "!nudge ( 1 + )",
+      "!nudge not ( )",
+      "!nudge ( ( ) )",
+      "!nudge ( 1 = )",
+      "!nudge ( 1 = 1 )",
+      "!nudge ( 1 = 1 ) + 1",
+      "!nudge 1 = 1",
+      "!nudge 1 = ( )",
+      "!collect ( ) 1",
+      "!plot across ( )",
+      "!plot across 1 + ( )",
+      "!plot across 1 = 1",
+      "$number = ( )",
+      "$number = ( 1 + )",
+      // `loudly` is unplaced and the call would take it; no tile mends the group.
+      "!chant times ( )",
+      "( ) )",
+    ]) {
+      assert.deepEqual(offeredIds(RuleSide.Do, side), [], `DO ${side}`);
+    }
+  });
+
+  test("on a DO side, an assignment to a variable inside an argument value leaves nothing to offer", () => {
+    for (const side of [
+      "!nudge $number =",
+      "!nudge $number = 1",
+      "!plot across $number = 1",
+      "!nudge ( $number = 1 )",
+      "!collect 1 $number = 1",
+      "!nudge 1 + ( $number = 1 )",
+    ]) {
+      assert.deepEqual(offeredIds(RuleSide.Do, side), [], `DO ${side}`);
+    }
+  });
+
+  test("an assignment to a variable outside every argument value offers what fits after it", () => {
+    const literal = corpus.valueTile(catalog, "number", "literal").tileId;
+    const openParen = mkControlFlowTileId(CoreControlFlowId.OpenParen);
+    const add = mkOperatorTileId(CoreOpId.Add);
+    for (const [side, size, members] of [
+      ["$number =", 39, [literal, openParen]],
+      ["$number = 1", 5, [add]],
+      ["( $number = 1 )", 5, [add]],
+    ] as const) {
+      const offered = offeredIds(RuleSide.Do, side);
+      assert.equal(offered.length, size, `DO ${side}: the offer's size`);
+      for (const member of members) assert.ok(offered.includes(member), `DO ${side}: offers ${member}`);
+    }
+  });
+
+  test("an empty side, tiles ending at a missing operand and a lone word at the end offer what fits there", () => {
+    const literal = corpus.valueTile(catalog, "number", "literal").tileId;
+    const openParen = mkControlFlowTileId(CoreControlFlowId.OpenParen);
+    const nudge = mkActuatorTileId(`${corpus.prefix}nudge`);
+    for (const [ruleSide, side, size, members] of [
+      [RuleSide.When, "", 55, [literal, openParen]],
+      [RuleSide.When, "1 +", 38, [literal, openParen]],
+      [RuleSide.When, "(", 44, [literal, openParen]],
+      [RuleSide.When, "( (", 44, [literal, openParen]],
+      [RuleSide.Do, "", 78, [literal, openParen, nudge]],
+      [RuleSide.Do, "!nudge 1 +", 38, [literal, openParen]],
+      [RuleSide.Do, "!nudge (", 39, [literal, openParen]],
+      // The word awaits its number; a lone word at the end is no error node.
+      [RuleSide.Do, "!plot across", 39, [literal, openParen]],
+    ] as const) {
+      const offered = offeredIds(ruleSide, side);
+      const where = `${ruleSide === RuleSide.When ? "WHEN" : "DO"} ${side}`;
+      assert.equal(offered.length, size, `${where}: the offer's size`);
+      for (const member of members) assert.ok(offered.includes(member), `${where}: offers ${member}`);
+    }
+  });
+
+  test("a closed group holding no problem is a complete value", () => {
+    const add = mkOperatorTileId(CoreOpId.Add);
+    const closeParen = mkControlFlowTileId(CoreControlFlowId.CloseParen);
+    const whenGroup = offeredIds(RuleSide.When, "( 1 + 1 )");
+    assert.equal(whenGroup.length, 11, "WHEN ( 1 + 1 ): the offer's size");
+    assert.ok(whenGroup.includes(add), "WHEN ( 1 + 1 )");
+    assert.ok(!whenGroup.includes(closeParen), "WHEN ( 1 + 1 ): no group is open");
+    assert.ok(offeredIds(RuleSide.Do, "!nudge ( 1 )").includes(add), "DO !nudge ( 1 )");
   });
 });

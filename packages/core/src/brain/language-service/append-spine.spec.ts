@@ -277,8 +277,8 @@ function brief(expr: Expr): string {
  *   names its owner call in parentheses;
  * - the open calls, innermost last, each as `name@i` with `i` the index of its
  *   enclosing level, or `-` when no call is open;
- * - the leaf: `hole(op)@i`, `emptyGroup@i`, `callEnd(name word)`,
- *   `value(expr)@i` or `error@i`, with `i` the index of its level;
+ * - the leaf: `hole(op)@i`, `emptyGroup@i`, `callEnd(name word)` or
+ *   `value(expr)@i`, with `i` the index of its level;
  * - the group barrier.
  */
 function renderSpine(spine: AppendSpine): string {
@@ -307,9 +307,6 @@ function renderSpine(spine: AppendSpine): string {
       break;
     case "value":
       leafText = `value(${brief(leaf.expr)})@${at(leaf.level)}`;
-      break;
-    case "error":
-      leafText = `error@${at(leaf.level)}`;
       break;
   }
   return `${levelText} | ${callText} | ${leafText} | ${spine.groupBarrier}`;
@@ -587,36 +584,13 @@ describeCases("parenthesized groups", [
   },
 ]);
 
-describeCases("holes and errors", [
-  {
-    title: "1 + +: an operator where an operand belongs is an error leaf in the operand's level",
-    tiles: () => [lit1, opAdd, opAdd],
-    spines: {
-      3: "expressionRoot:e0 > rightOperand:e121 | - | error@1 | -1",
-    },
-  },
-  {
-    title: "+: an infix operator at the head of the side is an error root",
-    tiles: () => [opAdd],
-    spines: {
-      1: "expressionRoot:e0 | - | error@0 | -1",
-    },
-  },
+describeCases("an empty side and an empty closed group", [
   {
     title:
-      "1 = 2: an assignment to a literal is an error root holding the target and the value, which the spine does not enter",
-    tiles: () => [lit1, opAssign, lit2],
-    spines: {
-      1: "expressionRoot:e0 | - | value(1)@0 | -1",
-      2: "expressionRoot:e0 | - | error@0 | -1",
-      3: "expressionRoot:e0 | - | error@0 | -1",
-    },
-  },
-  {
-    title: "( ): a closing parenthesis in an empty group is an error inside the group",
+      "( ): an empty group closes at its parenthesis and holds the error node of its missing expression, a closed group and a value",
     tiles: () => [openParen, closeParen],
     spines: {
-      2: "expressionRoot:e0 > group:e0 | - | error@1 | 1",
+      2: "expressionRoot:e0 | - | value(!)@0 | -1",
     },
   },
   {
@@ -624,6 +598,98 @@ describeCases("holes and errors", [
     tiles: () => [],
     spines: {
       0: "expressionRoot:e0 | - | hole()@0 | -1",
+    },
+  },
+]);
+
+/**
+ * A closed group ends the spine at a `value` leaf in every operand position,
+ * whatever its expression holds: the walk does not enter a closed group, and an
+ * error node inside one, the empty or unfinished expression of `( )` or
+ * `( 1 + )`, is no hole at the append position. Whether the tiles before the
+ * position hold a problem no appended tile mends is the picker's question
+ * (invariant 7 of `.github/instructions/tile-suggestions.instructions.md`), not
+ * the spine's.
+ */
+describeCases("a closed group holding an error node", [
+  {
+    title: "1 + ( ): as an infix operator's right operand",
+    tiles: () => [lit1, opAdd, openParen, closeParen],
+    spines: {
+      4: "expressionRoot:e0 > rightOperand:e121 | - | value(!)@1 | -1",
+    },
+  },
+  {
+    title: "NOT ( ): as a prefix operator's operand",
+    tiles: () => [opNot, openParen, closeParen],
+    spines: {
+      3: "expressionRoot:e0 > prefixOperand:e150 | - | value(!)@1 | -1",
+    },
+  },
+  {
+    title: "( 1 + ): at the root, holding an operation whose right operand is missing",
+    tiles: () => [openParen, lit1, opAdd, closeParen],
+    spines: {
+      4: "expressionRoot:e0 | - | value((1 + !))@0 | -1",
+    },
+  },
+  {
+    title: "( NOT ): at the root, holding a prefix operation whose operand is missing",
+    tiles: () => [openParen, opNot, closeParen],
+    spines: {
+      3: "expressionRoot:e0 | - | value((NOT !))@0 | -1",
+    },
+  },
+  {
+    title: "jitter ( ): as a bare value",
+    tiles: () => [jitter, openParen, closeParen],
+    spines: {
+      3: "expressionRoot:e0 > argumentValue(jitter):a0 | jitter@0 | value(!)@1 | -1",
+    },
+  },
+  {
+    title: "move speed ( 1 + ): as a parameter's value",
+    tiles: () => [move, paramSpeed, openParen, lit1, opAdd, closeParen],
+    spines: {
+      6: "statementRoot:e0 > argumentValue(move):e0 | move@0 | value((1 + !))@1 | -1",
+    },
+  },
+  {
+    title: "$delay = ( ): as an assigned value",
+    tiles: () => [varDelay, opAssign, openParen, closeParen],
+    spines: {
+      4: "expressionRoot:e0 > assignedValue:e10 | - | value(!)@1 | -1",
+    },
+  },
+  {
+    title: "( ( 1 + ) ): directly nested closed groups",
+    tiles: () => [openParen, openParen, lit1, opAdd, closeParen, closeParen],
+    spines: {
+      5: "expressionRoot:e0 | - | value((1 + !))@0 | -1",
+      6: "expressionRoot:e0 | - | value((1 + !))@0 | -1",
+    },
+    rootGroupsUnknown: true,
+  },
+  {
+    title: "( 1 + ( ) ): a closed group holding a closed group that holds a problem",
+    tiles: () => [openParen, lit1, opAdd, openParen, closeParen, closeParen],
+    spines: {
+      5: "expressionRoot:e0 > group:e0 > rightOperand:e121 | - | value(!)@2 | 1",
+      6: "expressionRoot:e0 | - | value((1 + !))@0 | -1",
+    },
+  },
+  {
+    title: "( 1 = 2 ): holding an assignment to a target that takes none",
+    tiles: () => [openParen, lit1, opAssign, lit2, closeParen],
+    spines: {
+      5: "expressionRoot:e0 | - | value(!)@0 | -1",
+    },
+  },
+  {
+    title: "jitter ( 1 + 2 ): a closed group holding no error node",
+    tiles: () => [jitter, openParen, lit1, opAdd, lit2, closeParen],
+    spines: {
+      6: "expressionRoot:e0 > argumentValue(jitter):a0 | jitter@0 | value((1 + 2))@1 | -1",
     },
   },
 ]);
@@ -855,6 +921,7 @@ describe("the walk agrees with the parser", () => {
         );
         assert.equal(result.exprs.size(), 1, label);
         const root = result.exprs.get(0);
+        if (holdsErrorCoveringTile(root)) continue;
         const spine = __test__buildAppendSpine(root);
         const levels = spine.levels.toArray();
         const calls = spine.calls.toArray();
@@ -872,7 +939,7 @@ describe("the walk agrees with the parser", () => {
         for (const level of levels) assert.ok(endsAtAppend(level.node), `${label}: level ${level.kind}`);
         for (const call of calls) assert.equal(call.call.span.to, appendAt, label);
         const leaf = spine.leaf;
-        if (leaf.kind === "value" || leaf.kind === "error") assert.ok(endsAtAppend(leaf.expr), label);
+        if (leaf.kind === "value") assert.ok(endsAtAppend(leaf.expr), label);
 
         // The leaf sits in the innermost level; a call end is the innermost call's.
         const innermost = levels[levels.length - 1];
@@ -902,7 +969,7 @@ describe("the walk agrees with the parser", () => {
         // groups, and one more starts a second expression.
         const groupIndexes = levels.flatMap((level, i) => (level.kind === "group" ? [i] : []));
         assert.equal(spine.groupBarrier, groupIndexes.length === 0 ? -1 : groupIndexes[groupIndexes.length - 1], label);
-        const opensOperand = leaf.kind === "hole" || leaf.kind === "emptyGroup" || leaf.kind === "error";
+        const opensOperand = leaf.kind === "hole" || leaf.kind === "emptyGroup";
         if (!opensOperand && entry.rootGroupsUnknown !== true) {
           assert.ok(groupIndexes.length <= countUnclosedParens(List.from(prefix)), label);
           const closers = (count: number) => Array.from({ length: count }, () => closeParen);
@@ -918,7 +985,7 @@ describe("the walk agrees with the parser", () => {
         }
 
         // An appended argument word binds to the innermost open call that takes it,
-        // and to no call after a hole, an empty group or an error.
+        // and to no call after a hole or an empty group.
         for (const word of words) {
           const owner = opensOperand ? undefined : [...calls].reverse().find((call) => takesWord(call.call, word));
           const reparsed = parseBrainTiles(
@@ -943,6 +1010,16 @@ describe("the walk agrees with the parser", () => {
 });
 
 type InfixExpr = BinaryOpExpr | Extract<Expr, { kind: "assignment" }>;
+
+/**
+ * Whether `root` holds an error node that covers a tile. The picker builds no
+ * spine over such tiles (they hold a problem no appended tile mends), and
+ * `buildAppendSpine` reads every error node it reaches as a missing operand,
+ * so the properties skip them.
+ */
+function holdsErrorCoveringTile(root: Expr): boolean {
+  return nodesIn(root).some((node) => node.kind === "errorExpr" && node.span.from < node.span.to);
+}
 
 /** Every node of `expr`, its own included, error nodes' inner expressions and argument values searched too. */
 function nodesIn(expr: Expr, into: Expr[] = []): Expr[] {
@@ -1032,6 +1109,7 @@ describe("infixBinding agrees with the parser", () => {
           services.runtime.types,
           services.app.localizer
         );
+        if (holdsErrorCoveringTile(before.exprs.get(0))) continue;
         const spine = __test__buildAppendSpine(before.exprs.get(0));
         const leaf = spine.leaf;
         const start =
@@ -1066,15 +1144,7 @@ describe("infixBinding agrees with the parser", () => {
           const binding = __test__infixBinding(spine, operator);
           if (binding === undefined) {
             unbound++;
-            // After an error leaf the parser extends an expression holding the
-            // error node, which keeps its diagnostic.
-            const overExpression = taken.filter(
-              (operation) =>
-                !nodesIn(operation.kind === "binaryOp" ? operation.left : operation.target).some(
-                  (node) => node.kind === "errorExpr"
-                )
-            );
-            assert.deepEqual(overExpression.map(extentText), [], `${label}: no level takes the operator`);
+            assert.deepEqual(taken.map(extentText), [], `${label}: no level takes the operator`);
             for (let i = start; i >= 0 && i >= reachedFrom; i--) rejects.add(i);
             continue;
           }

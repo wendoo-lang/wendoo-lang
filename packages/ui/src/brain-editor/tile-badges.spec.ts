@@ -322,3 +322,41 @@ describe("a problem below an argument or an operand", () => {
     assert.deepEqual([...badges.keys()], [2]);
   });
 });
+
+describe("an empty group and a stray tile each carry one badge", () => {
+  // `( )`: the group holds no expression and closes at its parenthesis; the
+  // missing expression is a zero-width error node, and the badge of an empty
+  // span goes on the tile before it, the opening parenthesis. `1 )`: the
+  // closing parenthesis after the side's first expression is a stray tile, an
+  // error node holding no expression that no group holds, so it stands alone
+  // as its own one diagnostic, on its own tile.
+  const services = __test__createBrainServices();
+  const one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+  const openParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+
+  /** The parse diagnostic codes of the side `tiles` and the badges computed from its parse. */
+  function badgesOf(tiles: IBrainTileDef[]) {
+    const parseResult = parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const codes = parseResult.diags.toArray().map((d) => d.code);
+    return { codes, badges: computeTileBadges(parseResult, [], buildNodeMap(parseResult)) };
+  }
+
+  test("( ): one diagnostic and one badge, on the opening parenthesis", () => {
+    const { codes, badges } = badgesOf([openParen, closeParen]);
+    assert.deepEqual(codes, [ParseDiagCode.ExpectedExpressionInSubExpr]);
+    assert.deepEqual([...badges.keys()], [0]);
+  });
+
+  test("1 ): one diagnostic and one error badge, on the closing parenthesis", () => {
+    const { codes, badges } = badgesOf([one, closeParen]);
+    assert.deepEqual(codes, [ParseDiagCode.UnexpectedControlFlowInExpression]);
+    assert.deepEqual([...badges.keys()], [1]);
+    assert.equal(badges.get(1)?.type, "error");
+  });
+});

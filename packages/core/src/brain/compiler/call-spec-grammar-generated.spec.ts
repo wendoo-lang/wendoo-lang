@@ -571,10 +571,8 @@ describe("call-spec grammar conformance on generated trees", () => {
       };
       const slotA = slotsOf(argA)[0];
       const slotP = slotsOf(argP)[0];
-      const turnedAway = (at: number) => [
-        { code: 1003, from: at, to: at + 1 },
-        { code: 1008, from: at, to: at + 1 },
-      ];
+      // A turned-away word is no expression: that is its one report (B7).
+      const turnedAway = (at: number) => [{ code: 1008, from: at, to: at + 1 }];
       // "A" is legal, A filling its own slot.
       assert.equal(kindOf("A", { clean: true, consumed: 1, fills: [[0, slotA]], diags: [] }), undefined);
       assert.equal(kindOf("A", { clean: true, consumed: 1, fills: [[0, slotP]], diags: [] }), "wrong-binding");
@@ -589,7 +587,11 @@ describe("call-spec grammar conformance on generated trees", () => {
         kindOf("A A", { clean: false, consumed: 1, fills, diags: [{ code: 1005, from: -1, to: 1 }] }),
         "unreported"
       );
-      assert.equal(kindOf("A A", { clean: false, consumed: 1, fills, diags: [turnedAway(1)[0]] }), "wrong-diagnostic");
+      // The word reported as an unexpected expression as well is a second report of one problem.
+      assert.equal(
+        kindOf("A A", { clean: false, consumed: 1, fills, diags: [{ code: 1003, from: 1, to: 2 }, ...turnedAway(1)] }),
+        "wrong-diagnostic"
+      );
       assert.equal(
         kindOf("A A", { clean: false, consumed: 1, fills, diags: [{ code: 1005, from: -1, to: 1 }, ...turnedAway(1)] }),
         "reports-incomplete"

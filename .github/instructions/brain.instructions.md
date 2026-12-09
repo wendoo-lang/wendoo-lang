@@ -35,11 +35,13 @@ parse diagnostic: build it with `mkErrorExpr` in `compiler/parser.ts` and
 report nothing beside it, since `parseBrainTiles` derives one diagnostic for
 each error node in the final tree, and keep every parsed expression in the
 tree (an expression after the one a problem is about is the node's
-`trailing`). Type checking gives the failed type (`kFailedType` in
-`compiler/value-type.ts`) to an error node, and to an operator or an
-assignment whose check fails in the step that reports so; an operator,
-parameter word or assignment over a value of that type has it and reports
-nothing, and no slot judges it.
+`trailing`). A tile that ends an expression is never its operand: an operand
+missing at the end of the side or at the closing parenthesis of its group is
+a zero-width error node, and the tile is left to what it ends. Type checking
+gives the failed type (`kFailedType` in `compiler/value-type.ts`) to an error
+node, and to an operator or an assignment whose check fails in the step that
+reports so; an operator, parameter word or assignment over a value of that
+type has it and reports nothing, and no slot judges it.
 
 ## Adding New Sensors / Actuators
 

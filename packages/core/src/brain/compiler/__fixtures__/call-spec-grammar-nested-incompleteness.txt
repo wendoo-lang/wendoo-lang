@@ -4,7 +4,7 @@
 # The spec `call-spec-grammar-nested.spec.ts` compares this file exactly; run
 # it with WENDOO_REGENERATE_GOLDENS=1 to rewrite it and the full listing beside it.
 
-features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(af()) ; I: repeated(repeated(astr(), { min: 2 }), { min: 2 }) | refuses 4 | 483b3a6d9fbc4fbb
+features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(af()) ; I: repeated(repeated(astr(), { min: 2 }), { min: 2 }) | refuses 3 | 4035d633581e5fe5
 features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(af(), m("A")) ; I: repeated(repeated(p("iP"), { min: 1, max: 2 }), { min: 2 }) | reports-incomplete 1 | ef0606c037588640
 features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(pr("P"), pr("Q")) ; I: repeated(repeated(m("A"), { min: 1, max: 2 }), { min: 2 }) | refuses 1 | 88f4cc3c08447df7
 features: I:repeat-in-repeat, I:min-over-varying-item | O: bag(pr("P"), pv("Q")) ; I: repeated(repeated(mf("A"), { max: 2 }), { min: 2 }) | refuses 4 | 790e3095b3ab7442
@@ -17,7 +17,7 @@ features: I:repeat-in-repeat, I:min-over-varying-item, J:shared-tile | O: condit
 features: I:repeat-in-repeat, J:shared-tile | O: seq(pr("P"), pr("Q")) ; I: repeated(repeated(mf("A")), { max: 2 }) ; J: choice(pf("P"), pv("P")) | refuses 3 | 62405f2851414714
 features: I:shared-tile | O: choice(pf("P"), pv("Q")) ; I: seq(pf("P"), pr("P")) | refuses 3, reports-incomplete 2 | 2061db955050e385
 features: I:shared-tile | O: conditional("none", pr("P"), pr("Q")) ; I: bag(af(), anon()) | refuses 5 | e4716d6d769e826a
-features: I:shared-tile | O: optional(bag(astr())) ; I: seq(af(), astr()) ; J: conditional("none", optional(anon())) | refuses 28 | 7498bc38a0de00c6
+features: I:shared-tile | O: optional(bag(astr())) ; I: seq(af(), astr()) ; J: conditional("none", optional(anon())) | refuses 29 | 5f3d04118f0442c3
 features: I:shared-tile | O: optional(repeated(astr())) ; I: choice(pf("P"), pv("P")) | refuses 11 | c0507aed28b209cf
 features: I:shared-tile | O: repeated(pr("P"), { min: 2 }) ; I: seq(pf("P"), pv("P")) | refuses 4 | d1b8c84d881c76e9
 features: I:shared-tile, J:repeat-in-repeat | O: conditional("none", pr("P"), astr()) ; I: bag(p("P"), pv("P")) ; J: repeated(repeated(p("P"), { min: 1, max: 2 }), { max: 2 }) | refuses 5 | d26b303cfc3bde2c
@@ -25,7 +25,7 @@ features: J:repeat-in-repeat, J:min-over-varying-item | O: repeated(optional(af(
 features: O:repeat-in-repeat, I:repeat-in-repeat, I:min-over-varying-item | O: repeated(repeated(af(), { max: 2 })) ; I: repeated(repeated(anon()), { min: 2 }) | refuses 43 | efb6d526c13e4d5d
 features: O:repeat-in-repeat, I:shared-tile, J:repeat-in-repeat, J:min-over-varying-item | O: repeated(repeated(anon(), { min: 1, max: 2 })) ; I: choice(pv("iP"), pf("iP")) ; J: repeated(repeated(mf("jA"), { max: 2 }), { min: 2 }) | refuses 2 | ab029f7b6fea5344
 features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: optional(bag(pv("P"))) ; J: choice(astr(), pr("P")) | refuses 10 | b5fa246b58f6a972
-features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(anon(), { max: 2 }), { min: 2 }) ; I: bag(repeated(af(), { min: 2 })) | refuses 83 | d0d465bbae94343d
+features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(anon(), { max: 2 }), { min: 2 }) ; I: bag(repeated(af(), { min: 2 })) | refuses 80 | 10fa83e43c251155
 features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(anon(), { max: 2 }), { min: 2 }) ; I: choice(pr("iP"), astr()) | refuses 71 | 3c5b2f254170572b
 features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(astr(), { max: 2 }), { min: 2 }) ; I: optional(optional(pr("iP"))) ; J: bag(af(), m("jA")) | refuses 142 | 4e863b0e789387a6
 features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(astr(), { max: 2 }), { min: 2 }) ; I: seq(pv("iP"), mf("iA")) | refuses 91 | 2af45f403ec5dde5
@@ -41,9 +41,9 @@ features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("
 features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("P"), { min: 1, max: 2 }), { min: 2 }) ; I: conditional("none", bag(p("iP"))) | refuses 1, reports-incomplete 13 | 536487caa99dffa6
 features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(p("P"), { min: 1, max: 2 }), { min: 2 }) ; I: repeated(conditional("none", m("iA")), { max: 2 }) | reports-incomplete 12 | 78b3ea5416422152
 features: O:repeat-in-repeat, O:min-over-varying-item | O: repeated(repeated(pr("P"), { min: 1, max: 2 }), { min: 2 }) ; I: optional(repeated(pf("iP"))) | reports-incomplete 12 | 42ed9978d34a9a0f
-features: O:repeat-in-repeat, O:min-over-varying-item, I:repeat-in-repeat | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: repeated(repeated(pr("P"), { max: 2 }), { max: 2 }) | refuses 11 | 731af8c311455240
-features: O:repeat-in-repeat, O:min-over-varying-item, I:repeat-in-repeat | O: repeated(repeated(anon()), { min: 2 }) ; I: repeated(repeated(af(), { max: 2 }), { max: 2 }) | refuses 127 | 029d684c50927dfb
-features: O:repeat-in-repeat, O:min-over-varying-item, I:shared-tile | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: choice(mf("iA"), m("iA")) | refuses 13 | 378fec79c1121cc4
+features: O:repeat-in-repeat, O:min-over-varying-item, I:repeat-in-repeat | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: repeated(repeated(pr("P"), { max: 2 }), { max: 2 }) | refuses 9 | e11422c0ffbe0dc4
+features: O:repeat-in-repeat, O:min-over-varying-item, I:repeat-in-repeat | O: repeated(repeated(anon()), { min: 2 }) ; I: repeated(repeated(af(), { max: 2 }), { max: 2 }) | refuses 124 | 2ea946b9149f5d5a
+features: O:repeat-in-repeat, O:min-over-varying-item, I:shared-tile | O: repeated(repeated(af(), { min: 2 }), { min: 2 }) ; I: choice(mf("iA"), m("iA")) | refuses 12 | 17831e7e2c36d38c
 features: O:repeat-in-repeat, O:min-over-varying-item, I:shared-tile, J:repeat-in-repeat | O: repeated(repeated(p("P")), { min: 2 }) ; I: seq(anon(), astr()) ; J: repeated(repeated(pr("P"), { min: 1, max: 2 }), { min: 1, max: 2 }) | refuses 2, reports-incomplete 16 | 271835989bc11246
 features: O:repeat-in-repeat, O:min-over-varying-item, J:shared-tile | O: repeated(repeated(anon(), { min: 1, max: 2 }), { min: 2 }) ; I: conditional("none", mf("iA"), pf("iP")) ; J: choice(pv("jP"), pf("jP")) | refuses 102 | c89fa81c88604a1c
 features: O:shared-tile | O: bag(af(), astr()) ; I: repeated(conditional("none", m("iA")), { max: 2 }) | refuses 71 | 75cee62361dd57da
@@ -63,7 +63,7 @@ features: O:shared-tile, I:repeat-in-repeat | O: bag(pf("P"), pv("P")) ; I: repe
 features: O:shared-tile, I:repeat-in-repeat | O: choice(p("P"), pv("P")) ; I: repeated(repeated(af(), { max: 2 }), { max: 2 }) | refuses 17 | a6b0e43d46cf5887
 features: O:shared-tile, I:repeat-in-repeat | O: choice(p("P"), pv("P")) ; I: repeated(repeated(anon()), { min: 1, max: 2 }) | refuses 19 | d731d9bd10aff554
 features: O:shared-tile, I:repeat-in-repeat | O: seq(pf("P"), pv("P")) ; I: repeated(repeated(astr(), { min: 1, max: 2 }), { min: 1, max: 2 }) | refuses 44 | d89fcfa687accbb4
-features: O:shared-tile, I:repeat-in-repeat | O: seq(pf("P"), pv("P")) ; I: repeated(repeated(m("iA"), { min: 2 }), { max: 2 }) | refuses 41 | 2df880bf62bd5030
+features: O:shared-tile, I:repeat-in-repeat | O: seq(pf("P"), pv("P")) ; I: repeated(repeated(m("iA"), { min: 2 }), { max: 2 }) | refuses 42 | aefb5217a1aa36cd
 features: O:shared-tile, I:repeat-in-repeat, I:min-over-varying-item | O: bag(af(), astr()) ; I: repeated(repeated(m("A"), { min: 1, max: 2 }), { min: 2 }) | refuses 85 | 2fec74b848dd4c3f
 features: O:shared-tile, I:repeat-in-repeat, I:min-over-varying-item | O: bag(p("P"), pv("P")) ; I: repeated(repeated(pf("P"), { min: 1, max: 2 }), { min: 2 }) | refuses 11 | 5e695c023ea249f1
 features: O:shared-tile, I:repeat-in-repeat, I:min-over-varying-item | O: conditional("none", af(), astr()) ; I: repeated(repeated(astr(), { min: 1, max: 2 }), { min: 2 }) | refuses 9 | a527d11704f6f01f

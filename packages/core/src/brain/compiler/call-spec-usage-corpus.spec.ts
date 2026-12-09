@@ -198,8 +198,8 @@ describe("the usage corpus's hand-worked rules", () => {
       return { fills, diags };
     }
 
-    const TURNED_WORD = ["UnexpectedExpressionAfterExpression", "UnexpectedTokenKindInExpression"];
-    const turnedWord = (at: number): string[] => TURNED_WORD.map((code) => `${code}@${at}`);
+    // A turned-away word is no expression, its one report; a value starts an unexpected expression.
+    const turnedWord = (at: number): string[] => [`UnexpectedTokenKindInExpression@${at}`];
     const turnedValue = (at: number): string[] => [`UnexpectedExpressionAfterExpression@${at}`];
     const incomplete = "ActionCallParseFailure@-1";
 

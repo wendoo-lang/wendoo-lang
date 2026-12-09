@@ -194,9 +194,9 @@ describe("nested calls on the usage corpus", () => {
 
 /** The sides, legal sides and sides with a call two levels down, per head. */
 const EXPECTED_COUNTS = {
-  send: { sides: 2680, legal: 60, deep: 0 },
-  aim: { sides: 1764, legal: 50, deep: 0 },
-  score: { sides: 1764, legal: 316, deep: 0 },
-  finish: { sides: 2680, legal: 1193, deep: 0 },
+  send: { sides: 2680, legal: 59, deep: 0 },
+  aim: { sides: 1764, legal: 49, deep: 0 },
+  score: { sides: 1764, legal: 314, deep: 0 },
+  finish: { sides: 2680, legal: 1191, deep: 0 },
   glide: { sides: 763, legal: 477, deep: 0 },
 };

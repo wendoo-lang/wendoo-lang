@@ -227,7 +227,7 @@ const REFUSED_PLACES: readonly RefusedPlace[] = [
     side: RuleSide.When,
     tiles: (t) => [t.statementSensor, t.op("add"), t.one],
     at: 1,
-    codes: [ParseDiagCode.UnexpectedExpressionAfterExpression, ParseDiagCode.UnexpectedOperatorInExpression],
+    codes: [ParseDiagCode.UnexpectedOperatorInExpression],
     placement: false,
   },
 ];
