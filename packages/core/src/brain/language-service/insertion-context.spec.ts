@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { type ReadonlyList, UniqueSet } from "@wendoo/core";
+import type { ReadonlyList } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreControlFlowId, mkControlFlowTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
@@ -16,7 +16,6 @@ import { buildInsertionContext, parseTilesForSuggestions } from "@wendoo/core/br
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds } from "@wendoo/core/runtime";
-import { BitSet } from "@wendoo/core/util";
 
 let services: BrainServices;
 
@@ -107,26 +106,20 @@ describe("buildInsertionContext -- appending to the whole side", () => {
     assert.equal(context.unclosedParenDepth, 2);
   });
 
-  test("passes capability, output-key, rule, and expected-type inputs through unchanged", () => {
+  test("passes the rule and expected-type inputs through unchanged", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, []);
-    const capabilities = new BitSet();
-    const outputKeys = new UniqueSet<string>();
 
     const context = buildInsertionContext({
       conversions: services.shared.conversions,
       typeRegistry: services.runtime.types,
       side: RuleSide.When,
       expectedType: CoreTypeIds.Number,
-      availableCapabilities: capabilities,
-      availableOutputKeys: outputKeys,
       ruleDef: rule,
       existingTiles: rule.when().tiles(),
     });
 
     assert.equal(context.expectedType, CoreTypeIds.Number);
-    assert.equal(context.availableCapabilities, capabilities);
-    assert.equal(context.availableOutputKeys, outputKeys);
     assert.equal(context.ruleDef, rule);
   });
 });
@@ -157,6 +150,7 @@ describe("buildInsertionContext -- the position index", () => {
     const fields = at(threeTiles(), 0);
     assert.equal(fields.expr?.kind, "empty");
     assert.equal(fields.unclosedParenDepth, 0);
+    assert.deepEqual(fields.tilesBefore, []);
   });
 
   test("an index inside the side reads the tiles before it", () => {
@@ -169,6 +163,7 @@ describe("buildInsertionContext -- the position index", () => {
     });
     assert.deepEqual(at(tiles, 2), contextFields(appended));
     assert.equal(at(tiles, 2).unclosedParenDepth, 1);
+    assert.deepEqual(at(tiles, 2).tilesBefore, tiles.slice(0, 2).toArray());
   });
 
   test("an index equal to the tile count is the end of the side", () => {
@@ -191,6 +186,7 @@ describe("buildInsertionContext -- the position index", () => {
 /** The fields of `context` that describe the tiles before the position. */
 function contextFields(context: InsertionContext) {
   return {
+    tilesBefore: context.tilesBefore?.toArray(),
     expr: context.expr,
     holdsSecondExpr: context.holdsSecondExpr,
     unclosedParenDepth: context.unclosedParenDepth,

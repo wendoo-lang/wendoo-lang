@@ -24,7 +24,6 @@ import {
   MAX_COERCION_PATH_LENGTH,
   type TypeId,
 } from "../../runtime";
-import type { BitSet, ReadonlyBitSet } from "../../util/bitset";
 import {
   type BrainTileKind,
   CoreControlFlowId,
@@ -52,6 +51,7 @@ import {
 } from "../tiles";
 import { type DiagParams, ParseDiagCode } from "./diagnostics";
 import { isLValue } from "./lvalue";
+import { missingCapabilities, missingOutput, type ProviderScope, providersSeenAt } from "./provider-scope";
 import type {
   ErrorExpr,
   Expr,
@@ -1229,11 +1229,10 @@ class BrainParser {
    * choice laid out as `layout` (see `ChoiceTier`): `any` for a value with no
    * type; `exact` when the type at parse of an argument (see
    * `anonymousArgTypeAtParse`) takes every value (`takesEveryValue`) or is the
-   * value's; else `converted` with the
-   * argument types a registered conversion reaches from the value's type within
-   * `MAX_COERCION_PATH_LENGTH` steps, when there is one; else `any`. Each
-   * argument type is resolved once per layout, each value type's tier computed
-   * once per layout.
+   * value's; else `converted` with the argument types a registered conversion
+   * reaches from the value's type within `MAX_COERCION_PATH_LENGTH` steps, when
+   * there is one; else `any`. Each argument type is resolved once per layout,
+   * each value type's tier computed once per layout.
    */
   private choiceTier(layout: SpecLayout, typeId: TypeId | undefined): ChoiceTier {
     const types = layout.choiceTypes!;
@@ -2037,9 +2036,9 @@ function anonTypeName(spec: BrainActionCallArgSpec): string | undefined {
  * Whether an anonymous argument whose type at parse is `argType` (see
  * `anonymousArgTypeAtParse`) lies in `tier`, the tier of a bare value of type
  * `valueType`: in the `exact` tier when its type takes every value
- * (`takesEveryValue`) or is the value's, in the `converted` tier when its type is one the tier holds,
- * in the `any` tier always. An argument with no type at parse lies only in the
- * `any` tier.
+ * (`takesEveryValue`) or is the value's, in the `converted` tier when its type
+ * is one the tier holds, in the `any` tier always. An argument with no type at
+ * parse lies only in the `any` tier.
  */
 function tierTakes(tier: ChoiceTier, argType: TypeId | undefined, valueType: TypeId | undefined): boolean {
   if (tier.kind === "any") return true;
@@ -2243,43 +2242,30 @@ export function validateTriggerMode(trigger: RuleTriggerMode, hasPrecedingSiblin
 }
 
 /**
- * Add the output identity keys (see `mkOutputVarKey`) provided by every tile in
- * `tiles` to `keys`.
- */
-export function collectProvidedOutputKeys(tiles: ReadonlyList<IBrainTileDef>, keys: UniqueSet<string>): void {
-  for (let i = 0; i < tiles.size(); i++) {
-    const provided = tiles.get(i).providedOutputs();
-    for (let j = 0; j < provided.size(); j++) {
-      keys.add(provided.get(j));
-    }
-  }
-}
-
-/**
- * Validate that every output value-tile in a rule side's tile list has a
- * providing tile: its `outputKey` must be a member of `providedKeys` (the keys
- * provided across the rule's WHEN and DO sides and its ancestor rules). Returns
- * one {@link ParseDiagCode.OutputTileMissingProvider} diagnostic per offending
+ * Validate that every output tile of a rule side sees a provider of its
+ * `outputKey` (see `providersSeenAt`, over `exprs`, the parse of `tiles`, and
+ * `surroundings`, see `sideSurroundings`). Returns one
+ * {@link ParseDiagCode.OutputTileMissingProvider} diagnostic per offending
  * tile, spanning the tile's index in `tiles`, naming the tile by its
  * {@link tileSentenceWord} in `localizer`'s locale.
  */
 export function validateOutputProviders(
   tiles: ReadonlyList<IBrainTileDef>,
-  providedKeys: UniqueSet<string>,
+  exprs: ReadonlyList<Expr>,
+  surroundings: ProviderScope,
   localizer: Localizer
 ): List<ParseDiag> {
   const diags = List.empty<ParseDiag>();
   for (let i = 0; i < tiles.size(); i++) {
     const tile = tiles.get(i);
     if (tile.kind !== "output") continue;
-    const outputDef = tile as BrainTileOutputDef;
-    if (providedKeys.has(outputDef.outputKey)) continue;
+    if (!missingOutput(tile, providersSeenAt(tiles, exprs, i, surroundings))) continue;
     const label = tileSentenceWord(tile, localizer);
     diags.push({
       code: ParseDiagCode.OutputTileMissingProvider,
-      message: `Output tile "${label}" has no providing action in this rule or an enclosing rule`,
+      message: `Tile "${label}" needs the action that gives its value before it in this rule, or in a rule around it`,
       span: { from: i, to: i + 1 },
-      params: { tileId: tile.tileId, tileLabel: label, outputKey: outputDef.outputKey },
+      params: { tileId: tile.tileId, tileLabel: label, outputKey: (tile as BrainTileOutputDef).outputKey },
     });
   }
   return diags;
@@ -2341,21 +2327,6 @@ export function validateWhenResultConsumers(
 }
 
 /**
- * OR the `capabilities()` bits of every tile in `tiles` into `acc` and return
- * the combined set.
- */
-export function collectProvidedCapabilities(tiles: ReadonlyList<IBrainTileDef>, acc: BitSet): BitSet {
-  let result = acc;
-  for (let i = 0; i < tiles.size(); i++) {
-    const cap = tiles.get(i).capabilities();
-    if (!cap.isEmpty()) {
-      result = result.or(cap as BitSet);
-    }
-  }
-  return result;
-}
-
-/**
  * The visible sensor tiles in `catalogs` whose `capabilities()` cover every bit
  * in `neededBits`, deduplicated by label, in catalog order. Each label is the
  * tile's {@link tileSentenceWord} in `localizer`'s locale. `labels` and
@@ -2395,33 +2366,26 @@ function capabilityProviders(
 }
 
 /**
- * Validate that every tile in a rule side's tile list has its `requirements()`
- * bits covered by `availableCapabilities` (the OR'd `capabilities()` of every
- * tile in the rule's WHEN and DO sides and its ancestor rules). Returns one
+ * Validate that every tile of a rule side sees providers covering its
+ * `requirements()` bits (see `providersSeenAt`, over `exprs`, the parse of
+ * `tiles`, and `surroundings`, see `sideSurroundings`). Returns one
  * {@link ParseDiagCode.TileRequirementsNotProvided} diagnostic per offending
  * tile, spanning the tile's index in `tiles`, naming the tile by its
- * {@link tileSentenceWord} in `localizer`'s locale. The message suggests
- * providing sensors by the same reading when `catalogs` contains sensors
- * covering the missing bits.
+ * {@link tileSentenceWord} in `localizer`'s locale. The message suggests the
+ * sensors of `catalogs` that provide the missing bits, by the same reading.
  */
 export function validateCapabilityRequirements(
   tiles: ReadonlyList<IBrainTileDef>,
-  availableCapabilities: ReadonlyBitSet,
+  exprs: ReadonlyList<Expr>,
+  surroundings: ProviderScope,
   catalogs: ReadonlyList<ITileCatalog>,
   localizer: Localizer
 ): List<ParseDiag> {
   const diags = List.empty<ParseDiag>();
   for (let i = 0; i < tiles.size(); i++) {
     const tile = tiles.get(i);
-    const requirements = tile.requirements();
-    if (requirements.isEmpty()) continue;
-    const uncovered = List.empty<number>();
-    const msb = requirements.msb();
-    for (let b = 0; b <= msb; b++) {
-      if (requirements.get(b) === 1 && availableCapabilities.get(b) === 0) {
-        uncovered.push(b);
-      }
-    }
+    if (tile.requirements().isEmpty()) continue;
+    const uncovered = missingCapabilities(tile, providersSeenAt(tiles, exprs, i, surroundings));
     if (uncovered.size() === 0) continue;
     const label = tileSentenceWord(tile, localizer);
     const providers = capabilityProviders(uncovered, catalogs, localizer);
@@ -2432,8 +2396,8 @@ export function validateCapabilityRequirements(
     }
     const message =
       providers.labels.size() > 0
-        ? `Tile "${label}" requires a sensor like ${providerText} in this rule or an enclosing rule`
-        : `Tile "${label}" requires a providing sensor in this rule or an enclosing rule`;
+        ? `Tile "${label}" needs a sensor like ${providerText} before it in this rule, or in a rule around it`
+        : `Tile "${label}" needs a providing sensor before it in this rule, or in a rule around it`;
     diags.push({
       code: ParseDiagCode.TileRequirementsNotProvided,
       message,

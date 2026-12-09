@@ -13,9 +13,11 @@ not pay the energy, or the world had no blip to give.
 
 ---
 
-Place `tile:tile.out->boolean:<boolean>.shot fired` in the rule that shoots or in
-any rule below it. Every `shoot` call sets it, so a creature can count the blips
-it really sent instead of the times it tried.
+Place `tile:tile.out->boolean:<boolean>.shot fired` after the `shoot` call on the DO
+side of the rule that shoots, or anywhere in a rule nested under that rule, as in the
+example below. Every `shoot`
+call sets it, so a creature can count the blips it really sent instead of the times
+it tried.
 
 ## Example
 

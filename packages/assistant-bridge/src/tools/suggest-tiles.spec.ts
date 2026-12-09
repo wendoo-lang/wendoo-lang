@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { RuleSide } from "@wendoo/core/brain";
-import {
-  buildInsertionContext,
-  collectRuleHierarchyCapabilities,
-  collectRuleHierarchyOutputKeys,
-  suggestTiles as coreSuggestTiles,
-} from "@wendoo/core/brain/language-service";
-import { createTargetAdapter, ruleIdAt } from "../testing/index.js";
+import { buildInsertionContext, suggestTiles as coreSuggestTiles } from "@wendoo/core/brain/language-service";
+import { BrainTileOutputDef } from "@wendoo/core/brain/tiles";
+import { CoreTypeIds } from "@wendoo/core/runtime";
+import { createTargetAdapter, FAKE_EMIT_OUTPUT, ruleIdAt } from "../testing/index.js";
 import { proposeEdit } from "./propose-edit.js";
 import type { SuggestionView } from "./suggest-tiles.js";
 import { suggestTiles } from "./suggest-tiles.js";
@@ -57,8 +54,7 @@ interface OfferedIds {
 
 /**
  * The offering the editor's tile picker gets for replacing the tile at
- * `tileIndex`: what fits after the tiles before it, with the capabilities and
- * outputs the rule hierarchy provides.
+ * `tileIndex`: what fits after the tiles before it, in the rule.
  */
 function editorReplacementOffering(ws: AuthoringWorkspace, side: RuleSideName, tileIndex: number): OfferedIds {
   const rule = findRule(ws.brainDef, ruleIdAt(ws.brainDef, "0/0"))!.rule;
@@ -70,8 +66,6 @@ function editorReplacementOffering(ws: AuthoringWorkspace, side: RuleSideName, t
       typeRegistry: ws.environment.brainServices.runtime.types,
       side: ruleSide,
       positionIndex: tileIndex,
-      availableCapabilities: collectRuleHierarchyCapabilities(rule),
-      availableOutputKeys: collectRuleHierarchyOutputKeys(rule),
       ruleDef: rule,
       existingTiles: tileSet.tiles(),
     }),
@@ -221,5 +215,50 @@ describe("suggest_tiles insert mode", () => {
         named: String(beyond),
       }
     );
+  });
+});
+
+describe("suggest_tiles and provider order", () => {
+  // An output tile is offered only where a tile placed there sees its
+  // provider: in a rule around it on either side, on its own rule's WHEN side
+  // from the DO side, or earlier on its own side once the provider's call has
+  // ended. The picker reads the rule. The fake target's `emit` provides the
+  // output `emitted`.
+
+  /**
+   * The output tile reading `emit`'s output, registered in the document's own
+   * catalog, which the workspace's catalogs include: the fake target declares
+   * the output on `emit` but registers no tile for it.
+   */
+  function registerEmittedTile(ws: AuthoringWorkspace): string {
+    const emitted = new BrainTileOutputDef(CoreTypeIds.Boolean, FAKE_EMIT_OUTPUT);
+    ws.brainDef.catalog().registerTileDef(emitted);
+    return emitted.tileId;
+  }
+
+  /** Whether `view` offers the tile `tileId`, exact or by conversion. */
+  function offers(view: SuggestionView, tileId: string): boolean {
+    return [...view.exact, ...view.withConversion].some((tile) => tile.tileId === tileId);
+  }
+
+  test("not offered on the WHEN side of the rule whose DO side provides it", () => {
+    const ws = authoredWorkspace();
+    const emitted = registerEmittedTile(ws);
+    assert.ok(!offers(offeringAt(ws, "when", "insert", 0), emitted));
+  });
+
+  test("offered on the WHEN side of a rule under the one whose DO side provides it", () => {
+    const ws = authoredWorkspace();
+    const emitted = registerEmittedTile(ws);
+    const child = proposeEdit(ws, { op: "addChildRule", parentRuleId: ruleIdAt(ws.brainDef, "0/0") });
+    assert.equal(child.ok, true, JSON.stringify(child));
+    const view = suggestTiles(ws, {
+      mode: "insert",
+      ruleId: ruleIdAt(ws.brainDef, "0/0/0"),
+      side: "when",
+      position: 0,
+    });
+    assert.ok("exact" in view, JSON.stringify(view));
+    assert.ok(offers(view, emitted));
   });
 });

@@ -64,7 +64,6 @@ src/
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
     candidate-strip-model.ts Candidate grouping, filtering, commit keys, ranker seam
     hooks/
-      useRuleCapabilities.ts   Rule capability detection
       useTileSelection.ts      Tile selection flow + factory tile handoff
       useCandidateStrip.ts     Oracle query + filter/offering/commit state for the strip
 ```

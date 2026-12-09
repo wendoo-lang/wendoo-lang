@@ -20,11 +20,7 @@ import { BYTECODE_VERSION, type FunctionBytecode, type Instr, Op } from "../../r
 import { NIL_VALUE, TRUE_VALUE, type Value } from "../../runtime/value";
 import type { IBrainDef, IBrainPageDef, IBrainRuleDef, IBrainTileDef, ITileCatalog } from "../interfaces";
 import { CoreCapabilityBits, RuleSide, RuleTriggerMode } from "../interfaces";
-import {
-  availableWhenResultType,
-  collectRuleHierarchyCapabilities,
-  collectRuleHierarchyOutputKeys,
-} from "../language-service/tile-suggestions";
+import { availableWhenResultType } from "../language-service/tile-suggestions";
 import { childRulePath, rootRulePath } from "../rule-path";
 import { ConstantPool } from "./constant-pool";
 import { type BrainBuildDiagnostic, type BrainBuildResult, type DiagParams, diagnosticSeverity } from "./diagnostics";
@@ -40,6 +36,7 @@ import {
   validateTriggerMode,
   validateWhenResultConsumers,
 } from "./parser";
+import { ancestorProviderScope, sideSurroundings } from "./provider-scope";
 import { type CompilationDiag, ExprCompiler } from "./rule-compiler";
 import { acceptExprVisitor, type Expr, type ParseDiag, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
 
@@ -432,6 +429,16 @@ export class BrainCompiler {
   ): RuleCompileResult {
     const whenTiles = ruleDef.when().tiles();
     const doTiles = ruleDef.do().tiles();
+    const whenParseResult = parseBrainTiles(whenTiles, this.conversions, this.typeRegistry, this.localizer, -1, 0);
+    const doParseResult = parseBrainTiles(
+      doTiles,
+      this.conversions,
+      this.typeRegistry,
+      this.localizer,
+      -1,
+      0,
+      whenParseResult.nextNodeId
+    );
 
     // A tile whose placement excludes the side it appears on blocks the build.
     this.pushParseDiags(validateTilePlacement(whenTiles, RuleSide.When, this.localizer), rulePath);
@@ -444,21 +451,25 @@ export class BrainCompiler {
 
     this.pushParseDiags(validateTriggerMode(ruleDef.trigger(), siblingIndex > 0), rulePath);
 
-    // An output tile with no providing sensor in the rule hierarchy (this
-    // rule's WHEN and DO sides plus every ancestor rule's) blocks the build.
-    const providedOutputKeys = collectRuleHierarchyOutputKeys(ruleDef);
-    this.pushParseDiags(validateOutputProviders(whenTiles, providedOutputKeys, this.localizer), rulePath);
-    this.pushParseDiags(validateOutputProviders(doTiles, providedOutputKeys, this.localizer), rulePath);
-
-    // A tile whose required capabilities no tile in the rule hierarchy
-    // provides blocks the build.
-    const availableCapabilities = collectRuleHierarchyCapabilities(ruleDef);
+    // An output tile, or a tile with required capabilities, that sees no
+    // provider of what it needs (see `providersSeenAt`) blocks the build.
+    const ancestors = ancestorProviderScope(ruleDef);
+    const whenSurroundings = sideSurroundings(RuleSide.When, whenTiles, ancestors);
+    const doSurroundings = sideSurroundings(RuleSide.Do, whenTiles, ancestors);
     this.pushParseDiags(
-      validateCapabilityRequirements(whenTiles, availableCapabilities, this.catalogs, this.localizer),
+      validateOutputProviders(whenTiles, whenParseResult.exprs, whenSurroundings, this.localizer),
       rulePath
     );
     this.pushParseDiags(
-      validateCapabilityRequirements(doTiles, availableCapabilities, this.catalogs, this.localizer),
+      validateOutputProviders(doTiles, doParseResult.exprs, doSurroundings, this.localizer),
+      rulePath
+    );
+    this.pushParseDiags(
+      validateCapabilityRequirements(whenTiles, whenParseResult.exprs, whenSurroundings, this.catalogs, this.localizer),
+      rulePath
+    );
+    this.pushParseDiags(
+      validateCapabilityRequirements(doTiles, doParseResult.exprs, doSurroundings, this.catalogs, this.localizer),
       rulePath
     );
 
@@ -489,16 +500,6 @@ export class BrainCompiler {
     );
 
     // A rule's parse diagnostics precede the compilation diagnostics its tiles yield.
-    const whenParseResult = parseBrainTiles(whenTiles, this.conversions, this.typeRegistry, this.localizer, -1, 0);
-    const doParseResult = parseBrainTiles(
-      doTiles,
-      this.conversions,
-      this.typeRegistry,
-      this.localizer,
-      -1,
-      0,
-      whenParseResult.nextNodeId
-    );
     this.pushParseDiags(whenParseResult.diags, rulePath);
     this.pushParseDiags(doParseResult.diags, rulePath);
 

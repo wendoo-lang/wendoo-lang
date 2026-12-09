@@ -114,7 +114,6 @@ src/
       TileCommands.ts        Add/Insert/Replace/Remove tile commands
       index.ts               Barrel
     hooks/
-      useRuleCapabilities.ts   Rule capability detection
       useTileSelection.ts      Tile selection flow + factory handoff
       index.ts                 Barrel
 ```

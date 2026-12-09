@@ -10,8 +10,8 @@ import { BrainTileDefBase } from "../model/tiledef";
  *
  * Identity is the `(outputType, name)` pair: two actions declaring the same
  * identity produce the same {@link mkOutputTileId tile id} and therefore one
- * shared tile. The tile is offered downstream only when an action listing its
- * {@link outputKey} in its `providedOutputs` is present in the rule hierarchy.
+ * shared tile. The tile is offered only where it sees an action listing its
+ * {@link outputKey} in its `providedOutputs` (see `providersSeenAt`).
  */
 export class BrainTileOutputDef extends BrainTileDefBase {
   readonly kind = "output";
@@ -57,9 +57,10 @@ export class BrainTileOutputDef extends BrainTileDefBase {
 /**
  * Build the inline output value-tiles for a built-in action's declared
  * {@link ActionOutputSpec} outputs. The declaring action exposes each tile's
- * {@link BrainTileOutputDef.outputKey} through its `providedOutputs`, which gates
- * the tile downstream; the action writes each output with `setSensorOutput` and
- * the tile reads the matching backing rule variable.
+ * {@link BrainTileOutputDef.outputKey} through its `providedOutputs`, so each
+ * tile is offered where it sees the action (see `providersSeenAt`); the action
+ * writes each output with `setSensorOutput` and the tile reads the matching
+ * backing rule variable.
  */
 export function buildDescriptorOutputTiles(outputs: readonly ActionOutputSpec[]): BrainTileOutputDef[] {
   const tiles: BrainTileOutputDef[] = [];

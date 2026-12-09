@@ -788,6 +788,34 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
       ]);
     });
 
+    test("a consumer standing before its only provider on the side", () => {
+      // A gated tile sees a provider earlier on its own side once the
+      // provider's call has ended, never one after it.
+      const beacon = new BrainTileSensorDef(
+        "badges-kind.beacon",
+        {
+          key: "badges-kind.beacon",
+          kind: "sensor",
+          callDef: mkCallDef(bag()),
+          isAsync: false,
+          outputType: CoreTypeIds.Number,
+        },
+        {
+          placement: TilePlacement.EitherSide | TilePlacement.Inline,
+          capabilities: new BitSet().set(8),
+          providedOutputs: List.from([signal.outputKey]),
+        }
+      );
+      const greaterThan = reg.get(mkOperatorTileId(CoreOpId.GreaterThan))!;
+      assert.deepEqual(badgesOf("when", [signal, greaterThan, beacon]).rows, [
+        [0, "error", soleMessage(ParseDiagCode.OutputTileMissingProvider)],
+      ]);
+      assert.deepEqual(badgesOf("when", [gated, greaterThan, beacon]).rows, [
+        [0, "error", soleMessage(ParseDiagCode.TileRequirementsNotProvided)],
+      ]);
+      assert.deepEqual(badgesOf("when", [beacon, greaterThan, signal]).rows, [], "after the provider's call");
+    });
+
     test("a tile needing a rule above it, in the first rule at its level", () => {
       assert.deepEqual(badgesOf("when", [siblingReader], { hasPrecedingSibling: false }).rows, [
         [0, "error", soleMessage(ParseDiagCode.NoPrecedingSiblingRule)],

@@ -36,13 +36,17 @@ import type {
   SensorExpr,
   VariableExpr,
 } from "@wendoo/core/brain/compiler";
-import { beginsOperand, ParseDiagCode, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import {
+  beginsOperand,
+  ParseDiagCode,
+  parseRule,
+  ruleSideSurroundings,
+  TypeDiagCode,
+} from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import {
   availableTriggerModes,
   buildInsertionContext,
-  collectRuleHierarchyCapabilities,
-  collectRuleHierarchyOutputKeys,
   countUnclosedParens,
   getRuleWhenResultType,
   getTileOutputType,
@@ -143,6 +147,35 @@ function listEvery<T>(list: List<T>, predicate: (item: T) => boolean): boolean {
 
 function resultContains(result: TileSuggestionResult, tileId: string): boolean {
   return listFind(result.exact, (s) => s.tileDef.tileId === tileId) !== undefined;
+}
+
+let nextProviderFnId = 4940;
+
+/**
+ * A rule whose WHEN side holds one no-argument Boolean sensor giving
+ * `capabilities` and the output keys of `outputs`. A tile placed on the rule's
+ * DO side sees that sensor, which stands on the rule's own WHEN side (see
+ * `sideSurroundings`): a context naming this rule and `RuleSide.Do` places a
+ * tile in the sensor's scope.
+ */
+function ruleWithWhenProvider(capabilities: BitSet, outputs: BrainTileOutputDef[] = []): BrainRuleDef {
+  const id = `test-when-provider-${nextProviderFnId}`;
+  const fnEntry = services.runtime.functions.register(
+    nextProviderFnId++,
+    id,
+    false,
+    { exec: () => NIL_VALUE },
+    mkCallDef(bag())
+  );
+  const provider = new BrainTileSensorDef(id, mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean), {
+    metadata: { label: id },
+    capabilities,
+    providedOutputs: List.from(outputs.map((output) => output.outputKey)),
+  });
+  const brain = BrainDef.emptyBrainDef(services, id);
+  const rule = brain.pages().get(0).children().get(0) as BrainRuleDef;
+  __test__appendTile(rule.when(), provider);
+  return rule;
 }
 
 // ---- Test 1: No type constraint, WHEN side ----
@@ -1997,14 +2030,10 @@ describe("Accessor / struct field suggestions", () => {
     const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "assignment");
 
-    // Root rule: no output keys are provided. The output tile is type-compatible
-    // (Number matches the x field) but must be filtered because no declaring
-    // sensor is in scope.
-    const suppressed = suggestTiles(
-      { ruleSide: RuleSide.Do, expr, availableOutputKeys: new UniqueSet<string>() },
-      catalogList(),
-      services
-    );
+    // No rule and no tile before the position provide the key. The output
+    // tile is type-compatible (Number matches the x field) but must be
+    // filtered because no declaring sensor is in scope.
+    const suppressed = suggestTiles({ ruleSide: RuleSide.Do, expr, tilesBefore: tiles }, catalogList(), services);
     assert.ok(
       !resultContains(suppressed, receivedValueOut.tileId),
       "output tile must not leak into the value slot without a declaring sensor"
@@ -2020,9 +2049,14 @@ describe("Accessor / struct field suggestions", () => {
       ) !== undefined;
     assert.ok(hasNumberValue, "type-compatible non-output value tiles remain offered in the value slot");
 
-    // Declaring sensor in scope (its output key available): the same tile surfaces.
+    // Declaring sensor in scope (on the rule's WHEN side): the same tile surfaces.
     const withKey = suggestTiles(
-      { ruleSide: RuleSide.Do, expr, availableOutputKeys: new UniqueSet<string>([receivedValueOut.outputKey]) },
+      {
+        ruleSide: RuleSide.Do,
+        expr,
+        tilesBefore: tiles,
+        ruleDef: ruleWithWhenProvider(new BitSet(), [receivedValueOut]),
+      },
       catalogList(),
       services
     );
@@ -2054,18 +2088,14 @@ describe("Accessor / struct field suggestions", () => {
     const expr = parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "assignment");
 
-    const withoutCap = suggestTiles(
-      { ruleSide: RuleSide.Do, expr, availableCapabilities: new BitSet() },
-      catalogList(),
-      services
-    );
+    const withoutCap = suggestTiles({ ruleSide: RuleSide.Do, expr, tilesBefore: tiles }, catalogList(), services);
     assert.ok(
       !resultContains(withoutCap, guardedLit.tileId),
       "capability-gated value tile is filtered when its capability is unavailable"
     );
 
     const withCap = suggestTiles(
-      { ruleSide: RuleSide.Do, expr, availableCapabilities: new BitSet().set(requireBit) },
+      { ruleSide: RuleSide.Do, expr, tilesBefore: tiles, ruleDef: ruleWithWhenProvider(new BitSet().set(requireBit)) },
       catalogList(),
       services
     );
@@ -2102,7 +2132,6 @@ describe("Accessor / struct field suggestions", () => {
         side: RuleSide.Do,
         existingTiles: tiles,
         positionIndex: 3,
-        availableOutputKeys: new UniqueSet<string>(),
       }),
       catalogList(),
       services
@@ -2120,7 +2149,7 @@ describe("Accessor / struct field suggestions", () => {
         side: RuleSide.Do,
         existingTiles: tiles,
         positionIndex: 3,
-        availableOutputKeys: new UniqueSet<string>([rssiOut.outputKey]),
+        ruleDef: ruleWithWhenProvider(new BitSet(), [rssiOut]),
       }),
       catalogList(),
       services
@@ -2379,7 +2408,6 @@ describe("Accessor suggestions after value sensors", () => {
     const writableOutput = new BrainTileOutputDef(readingStructTypeId, "found", { writableResult: true });
     const readOnlyOutput = new BrainTileOutputDef(readingStructTypeId, "seen");
     const assignTileId = mkOperatorTileId(CoreOpId.Assign);
-    const availableOutputKeys = new UniqueSet<string>([writableOutput.outputKey, readOnlyOutput.outputKey]);
 
     const writableExpr = parseTilesForSuggestions(
       List.from<IBrainTileDef>([writableOutput, accValueDef]),
@@ -2387,11 +2415,7 @@ describe("Accessor suggestions after value sensors", () => {
       services.runtime.types
     );
     assert.equal(writableExpr.kind, "fieldAccess");
-    const writable = suggestTiles(
-      { ruleSide: RuleSide.Do, expr: writableExpr, availableOutputKeys },
-      catalogList(),
-      services
-    );
+    const writable = suggestTiles({ ruleSide: RuleSide.Do, expr: writableExpr }, catalogList(), services);
     assert.ok(
       listFind(writable.exact, (s) => s.tileDef.tileId === assignTileId) !== undefined,
       "assign should be offered after a field access on a writableResult output"
@@ -2403,11 +2427,7 @@ describe("Accessor suggestions after value sensors", () => {
       services.runtime.types
     );
     assert.equal(readOnlyExpr.kind, "fieldAccess");
-    const readOnly = suggestTiles(
-      { ruleSide: RuleSide.Do, expr: readOnlyExpr, availableOutputKeys },
-      catalogList(),
-      services
-    );
+    const readOnly = suggestTiles({ ruleSide: RuleSide.Do, expr: readOnlyExpr }, catalogList(), services);
     assert.ok(
       listFind(readOnly.exact, (s) => s.tileDef.tileId === assignTileId) === undefined,
       "assign should NOT be offered after a field access on an output not declared writableResult"
@@ -2796,16 +2816,16 @@ describe("Capability requirements filtering", () => {
     );
     services.edit.tiles.registerTileDef(reqLitDef);
 
-    // No capability context at all -> excluded (fail closed)
-    const result1 = suggestTiles({ ruleSide: RuleSide.When }, catalogList(), services);
+    // No rule -> excluded (fail closed)
+    const result1 = suggestTiles({ ruleSide: RuleSide.Do }, catalogList(), services);
     assert.ok(
       listFind(result1.exact, (s) => s.tileDef.tileId === reqLitDef.tileId) === undefined,
-      "Should be excluded when the capability context is absent"
+      "Should be excluded when no rule is named"
     );
 
-    // Empty capabilities -> excluded
+    // A provider giving no capabilities -> excluded
     const result2 = suggestTiles(
-      { ruleSide: RuleSide.When, availableCapabilities: new BitSet() },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(new BitSet()) },
       catalogList(),
       services
     );
@@ -2817,7 +2837,7 @@ describe("Capability requirements filtering", () => {
     // Matching capabilities -> included
     const capBitSet = new BitSet().set(requireBit);
     const result3 = suggestTiles(
-      { ruleSide: RuleSide.When, availableCapabilities: capBitSet },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(capBitSet) },
       catalogList(),
       services
     );
@@ -2829,7 +2849,7 @@ describe("Capability requirements filtering", () => {
     // Non-matching capabilities -> excluded
     const wrongCapBitSet = new BitSet().set(requireBit + 1);
     const result4 = suggestTiles(
-      { ruleSide: RuleSide.When, availableCapabilities: wrongCapBitSet },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(wrongCapBitSet) },
       catalogList(),
       services
     );
@@ -2847,9 +2867,9 @@ describe("Capability requirements filtering", () => {
     });
     services.edit.tiles.registerTileDef(outputDef);
 
-    // Absent declaring sensor (empty provided-key set) -> not surfaced.
+    // A provider declaring no output -> not surfaced.
     const without = suggestTiles(
-      { ruleSide: RuleSide.When, availableOutputKeys: new UniqueSet<string>() },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(new BitSet()) },
       catalogList(),
       services
     );
@@ -2858,9 +2878,9 @@ describe("Capability requirements filtering", () => {
       "output tile must be hidden without a declaring sensor"
     );
 
-    // Declaring sensor present (its provided key available) -> surfaced.
+    // Declaring sensor on the rule's WHEN side -> surfaced on its DO side.
     const withSensor = suggestTiles(
-      { ruleSide: RuleSide.When, availableOutputKeys: new UniqueSet<string>([outputDef.outputKey]) },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(new BitSet(), [outputDef]) },
       catalogList(),
       services
     );
@@ -2872,21 +2892,21 @@ describe("Capability requirements filtering", () => {
     services.edit.tiles.delete(outputDef.tileId);
   });
 
-  test("Output tiles are fail-closed: no keys context means no output tiles", () => {
+  test("Output tiles are fail-closed: with no rule named, no output tile is offered", () => {
     const outputDef = new BrainTileOutputDef(CoreTypeIds.Number, "rssi", {
       metadata: { label: "signal strength" },
     });
     services.edit.tiles.registerTileDef(outputDef);
 
-    // No availableOutputKeys context at all -> the output tile is not offered.
+    // No rule and no tile before the position: nothing provides the key.
     const result = suggestTiles({ ruleSide: RuleSide.When }, catalogList(), services);
     assert.ok(
       listFind(result.exact, (s) => s.tileDef.tileId === outputDef.tileId) === undefined,
-      "output tile must not be offered when the keys context is absent"
+      "output tile must not be offered when no rule is named"
     );
     assert.ok(
       listFind(result.withConversion, (s) => s.tileDef.tileId === outputDef.tileId) === undefined,
-      "output tile must not be offered via conversion when the keys context is absent"
+      "output tile must not be offered via conversion when no rule is named"
     );
 
     services.edit.tiles.delete(outputDef.tileId);
@@ -2901,7 +2921,7 @@ describe("Capability requirements filtering", () => {
 
     // Only the "value" identity is provided; "speed" must stay hidden.
     const result = suggestTiles(
-      { ruleSide: RuleSide.When, availableOutputKeys: new UniqueSet<string>([valueOut.outputKey]) },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(new BitSet(), [valueOut]) },
       catalogList(),
       services
     );
@@ -2935,7 +2955,7 @@ describe("Capability requirements filtering", () => {
 
     // Partial
     const result1 = suggestTiles(
-      { ruleSide: RuleSide.When, availableCapabilities: new BitSet().set(2) },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(new BitSet().set(2)) },
       catalogList(),
       services
     );
@@ -2946,7 +2966,7 @@ describe("Capability requirements filtering", () => {
 
     // Full
     const result2 = suggestTiles(
-      { ruleSide: RuleSide.When, availableCapabilities: new BitSet().set(2).set(4) },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(new BitSet().set(2).set(4)) },
       catalogList(),
       services
     );
@@ -2957,7 +2977,7 @@ describe("Capability requirements filtering", () => {
 
     // Superset
     const result3 = suggestTiles(
-      { ruleSide: RuleSide.When, availableCapabilities: new BitSet().set(2).set(3).set(4) },
+      { ruleSide: RuleSide.Do, ruleDef: ruleWithWhenProvider(new BitSet().set(2).set(3).set(4)) },
       catalogList(),
       services
     );
@@ -4659,7 +4679,7 @@ describe("Sensor and operator parity in value positions", () => {
   });
 });
 
-describe("Rule hierarchy gate derivation", () => {
+describe("Side surroundings", () => {
   const HIER_CAP_BIT = 11;
 
   /** A no-arg Number sensor that provides `output` and the probe capability bit. */
@@ -4672,7 +4692,7 @@ describe("Rule hierarchy gate derivation", () => {
     });
   }
 
-  test("collection covers the rule's WHEN and DO sides and all ancestor rules", () => {
+  test("a DO side's surroundings hold its own WHEN side, both sides' hold the ancestor's, and a WHEN side's hold nothing of its own rule", () => {
     const out = new BrainTileOutputDef(CoreTypeIds.Number, "hierSignal", { metadata: { label: "hier signal" } });
     const provider = mkProviderSensor(4361, "test-hier-provider", out);
 
@@ -4681,40 +4701,39 @@ describe("Rule hierarchy gate derivation", () => {
     __test__appendTile(rule.when(), provider);
     const child = rule.appendNewRule();
 
-    assert.ok(collectRuleHierarchyOutputKeys(rule).has(out.outputKey), "own WHEN side provides the key");
-    assert.ok(collectRuleHierarchyOutputKeys(child).has(out.outputKey), "an ancestor's WHEN side provides the key");
-    assert.equal(collectRuleHierarchyCapabilities(child).get(HIER_CAP_BIT), 1, "ancestor capability is visible");
+    assert.ok(ruleSideSurroundings(rule, RuleSide.Do).outputKeys.has(out.outputKey), "own WHEN side, seen from DO");
+    assert.ok(!ruleSideSurroundings(rule, RuleSide.When).outputKeys.has(out.outputKey), "not its own WHEN side");
+    for (const side of [RuleSide.When, RuleSide.Do]) {
+      const surroundings = ruleSideSurroundings(child, side);
+      assert.ok(surroundings.outputKeys.has(out.outputKey), "an ancestor's WHEN side provides the key");
+      assert.equal(surroundings.capabilities.get(HIER_CAP_BIT), 1, "ancestor capability is visible");
+    }
 
     const otherBrain = BrainDef.emptyBrainDef(services, "hier-empty");
     const otherRule = otherBrain.pages().get(0).children().get(0) as BrainRuleDef;
-    assert.ok(!collectRuleHierarchyOutputKeys(otherRule).has(out.outputKey), "an unrelated rule sees no key");
-    assert.equal(
-      collectRuleHierarchyCapabilities(otherRule).get(HIER_CAP_BIT),
-      0,
-      "an unrelated rule sees no capability"
-    );
+    const unrelated = ruleSideSurroundings(otherRule, RuleSide.Do);
+    assert.ok(!unrelated.outputKeys.has(out.outputKey), "an unrelated rule sees no key");
+    assert.equal(unrelated.capabilities.get(HIER_CAP_BIT), 0, "an unrelated rule sees no capability");
   });
 
-  test("collection is a live walk: replacing the providing tile drops its keys", () => {
+  test("the surroundings are read live: replacing the providing tile drops its keys", () => {
     const out = new BrainTileOutputDef(CoreTypeIds.Number, "hierSwap", { metadata: { label: "hier swap" } });
     const provider = mkProviderSensor(4362, "test-hier-swap-provider", out);
 
     const brain = BrainDef.emptyBrainDef(services, "hier-swap");
     const rule = brain.pages().get(0).children().get(0) as BrainRuleDef;
     __test__appendTile(rule.when(), provider);
-    assert.ok(collectRuleHierarchyOutputKeys(rule).has(out.outputKey), "the provider's key is collected");
-    assert.equal(collectRuleHierarchyCapabilities(rule).get(HIER_CAP_BIT), 1, "the provider's capability is collected");
+    const seen = ruleSideSurroundings(rule, RuleSide.Do);
+    assert.ok(seen.outputKeys.has(out.outputKey), "the provider's key is seen");
+    assert.equal(seen.capabilities.get(HIER_CAP_BIT), 1, "the provider's capability is seen");
 
-    // Replace (not remove/append) the WHEN tile: a fresh collection reflects it.
+    // Replace (not remove/append) the WHEN tile: a fresh reading reflects it.
     const replacement = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, services);
     brain.catalog().registerTileDef(replacement);
     rule.when().replaceTileAtIndex(0, replacement);
-    assert.ok(!collectRuleHierarchyOutputKeys(rule).has(out.outputKey), "the key disappears with its provider");
-    assert.equal(
-      collectRuleHierarchyCapabilities(rule).get(HIER_CAP_BIT),
-      0,
-      "the capability disappears with its provider"
-    );
+    const after = ruleSideSurroundings(rule, RuleSide.Do);
+    assert.ok(!after.outputKeys.has(out.outputKey), "the key disappears with its provider");
+    assert.equal(after.capabilities.get(HIER_CAP_BIT), 0, "the capability disappears with its provider");
   });
 });
 
@@ -7064,7 +7083,7 @@ describe("Append over open calls", () => {
       assert.deepEqual(ids(offeredAt(RuleSide.When, [closeParen, seven, seven], 2)), []);
     });
 
-    test("a tile gated on a provider is offered before its only provider when the caller's gates include it", () => {
+    test("a tile gated on a provider is offered after its only provider's call on the same side, not before it", () => {
       const signal = new BrainTileOutputDef(CoreTypeIds.Number, "prefix-signal", { metadata: { label: "signal" } });
       const beaconFn = world.runtime.functions.register(
         4990,
@@ -7077,29 +7096,16 @@ describe("Append over open calls", () => {
         "prefix-beacon",
         mkActionDescriptor("sensor", beaconFn, CoreTypeIds.Number),
         {
+          placement: TilePlacement.EitherSide | TilePlacement.Inline,
           providedOutputs: List.from([signal.outputKey]),
         }
       );
       world.edit.tiles.registerTileDef(signal);
       world.edit.tiles.registerTileDef(beacon);
-      const offersSignal = (outputKeys: UniqueSet<string>) => {
-        const context = buildInsertionContext({
-          conversions: services.shared.conversions,
-          typeRegistry: services.runtime.types,
-          side: RuleSide.When,
-          existingTiles: List.from<IBrainTileDef>([beacon]),
-          positionIndex: 0,
-          availableOutputKeys: outputKeys,
-        });
-        const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
-        return [...result.exact.toArray(), ...result.withConversion.toArray()].some(
-          (suggestion) => suggestion.tileDef.tileId === signal.tileId
-        );
-      };
-      const provided = new UniqueSet<string>();
-      provided.add(signal.outputKey);
-      assert.ok(offersSignal(provided), "the gates include the beacon's output");
-      assert.ok(!offersSignal(new UniqueSet<string>()), "the gates do not include it");
+      const offersSignalAt = (positionIndex: number) =>
+        offeredAt(RuleSide.When, [beacon, greaterThan, seven], positionIndex).includes(signal);
+      assert.ok(!offersSignalAt(0), "in place of the beacon nothing before the position provides the output");
+      assert.ok(offersSignalAt(2), "after the beacon's call and an operator the beacon is seen");
     });
   });
 });

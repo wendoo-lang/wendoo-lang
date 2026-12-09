@@ -1,4 +1,4 @@
-import { List, type ReadonlyBitSet, type ReadonlyList, type UniqueSet } from "@wendoo/core";
+import { List, type ReadonlyList } from "@wendoo/core";
 import { type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/brain";
 import { buildInsertionContext, suggestTiles, type TileSuggestion } from "@wendoo/core/brain/language-service";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
@@ -40,8 +40,6 @@ export interface UseCandidateStripOptions {
   target: ArmedTileTarget | null;
   /** The catalogs the offering is drawn from, host catalogs plus the brain's own. */
   catalogs: ReadonlyList<ITileCatalog>;
-  availableCapabilities?: ReadonlyBitSet;
-  availableOutputKeys?: UniqueSet<string>;
   /** The rule's revision, from `ruleRevisions`; re-queries the oracle when it changes. */
   revision: string;
   /** Called after each placement the strip completes, whichever commit path made it. */
@@ -126,8 +124,6 @@ export function useCandidateStrip({
   ruleDef,
   target,
   catalogs,
-  availableCapabilities,
-  availableOutputKeys,
   revision,
   onCommitted,
   onEditLiteral,
@@ -171,8 +167,6 @@ export function useCandidateStrip({
             conversions: brainServices.shared.conversions,
             typeRegistry: brainServices.runtime.types,
             positionIndex,
-            availableCapabilities,
-            availableOutputKeys,
             ruleDef,
             existingTiles,
           }),
@@ -184,17 +178,7 @@ export function useCandidateStrip({
       candidates: buildStripCandidates(result, labelOf),
       pagesFirst: shouldOrderPagesFirst(existingTiles.toArray(), positionIndex),
     };
-  }, [
-    ruleDef,
-    target,
-    availableCapabilities,
-    availableOutputKeys,
-    catalogs,
-    brainServices,
-    labelOf,
-    revision,
-    commitCounter,
-  ]);
+  }, [ruleDef, target, catalogs, brainServices, labelOf, revision, commitCounter]);
 
   // The offering stands exactly where the armed position offers a tile, read off
   // the same query the chips are built from. A host that supplies no brain

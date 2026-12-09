@@ -1,4 +1,5 @@
 import { createDefaultLocalizer } from "../../localization/localizer";
+import { Dict } from "../../platform/dict";
 import { List, type ReadonlyList } from "../../platform/list";
 import { UniqueSet } from "../../platform/uniqueset";
 import {
@@ -18,16 +19,9 @@ import {
   outermostChoiceHolding,
   type TypeId,
 } from "../../runtime";
-import { BitSet, type ReadonlyBitSet } from "../../util/bitset";
 import { isLValue } from "../compiler/lvalue";
-import {
-  beginsOperand,
-  collectProvidedCapabilities,
-  collectProvidedOutputKeys,
-  isArithmeticOperator,
-  parseBrainTiles,
-  whenResultConsumerEligible,
-} from "../compiler/parser";
+import { beginsOperand, isArithmeticOperator, parseBrainTiles, whenResultConsumerEligible } from "../compiler/parser";
+import { needsProvider, providersMet, providersSeenAt, ruleSideSurroundings } from "../compiler/provider-scope";
 import type {
   ActuatorExpr,
   AssignmentExpr,
@@ -120,11 +114,10 @@ export interface TileSuggestionResult {
 }
 
 /**
- * Describes an insertion point by the tiles before it: the side, the gates of
- * the rule hierarchy, and the parse of those tiles -- the whole side at its
- * end, the tiles before the index for a position in place of a tile or before
- * it. Nothing at or behind the position is read. Build it with
- * `buildInsertionContext`.
+ * Describes an insertion point by the tiles before it: the side, the rule, and
+ * those tiles with their parse -- the whole side at its end, the tiles before
+ * the index for a position in place of a tile or before it. Nothing at or
+ * behind the position is read. Build it with `buildInsertionContext`.
  */
 export interface InsertionContext {
   /** Which side of the rule: When, Do, or Either */
@@ -152,24 +145,13 @@ export interface InsertionContext {
    */
   holdsSecondExpr?: boolean;
   /**
-   * The OR'd capabilities available at the position, supplied by the caller.
-   * `collectRuleHierarchyCapabilities` computes them from every tile of the
-   * rule hierarchy, the edited side's own tiles at and behind the position
-   * included. A tile with non-empty `requirements()` is offered only when this
-   * is present and covers every required bit; when undefined, no
-   * requirements-bearing tile is offered (fail closed). Tiles with empty
-   * requirements are unaffected.
+   * The tiles before the position, which `expr` is the parse of. A tile that
+   * needs a provider (see `needsProvider`) is offered only when, placed after
+   * them, it sees the providers it needs (see `providersSeenAt`) there or in
+   * the surroundings of `ruleSide` of `ruleDef` (see `ruleSideSurroundings`).
+   * Omitted: no tile before the position provides anything.
    */
-  availableCapabilities?: ReadonlyBitSet;
-  /**
-   * The output identity keys (see `mkOutputVarKey`) available at the position,
-   * supplied by the caller. `collectRuleHierarchyOutputKeys` computes them from
-   * every tile of the rule hierarchy, the edited side's own tiles at and behind
-   * the position included. An output tile is offered only when this is present
-   * and contains its `outputKey`; when undefined, no output tile is offered
-   * (fail closed).
-   */
-  availableOutputKeys?: UniqueSet<string>;
+  tilesBefore?: ReadonlyList<IBrainTileDef>;
   /**
    * Number of unmatched open parentheses among the tiles before the position
    * (see `countUnclosedParens`). When > 0, non-inline sensors and actuators are
@@ -181,8 +163,10 @@ export interface InsertionContext {
    * The rule whose side is being edited. Supplies the WHEN-result type available
    * at this insertion point (see `getRuleWhenResultType`), which gates tiles that
    * declare `consumesWhenResult()`: on the DO side the rule's own WHEN result, on
-   * the WHEN side the ancestor's. When undefined, no WHEN result is available and
-   * WHEN-result-consuming tiles are not offered.
+   * the WHEN side the ancestor's. It also supplies the side's surroundings, the
+   * providers outside the side (see `tilesBefore`). When undefined, no WHEN
+   * result is available, WHEN-result-consuming tiles are not offered, and the
+   * surroundings provide nothing.
    */
   ruleDef?: IBrainRuleDef;
 }
@@ -229,31 +213,42 @@ function isPlacementValid(tileDef: IBrainTileDef, ruleSide: RuleSide): boolean {
 }
 
 /**
- * Checks if a tile is admissible given the rule hierarchy's available
- * capabilities and provided output identities. Requirements-bearing tiles are
- * fail-closed: a tile with non-empty `requirements()` passes only when
- * `availableCapabilities` is present and covers every required bit. Output
- * tiles are fail-closed: an output tile passes only when `availableOutputKeys`
- * is present and contains its `outputKey` (a declaring sensor is in scope).
+ * Whether a tile placed at a position sees the providers it needs; true for a
+ * tile that needs none (see `needsProvider`). Build it with `providerGateAt`.
  */
-function areRequirementsMet(
-  tileDef: IBrainTileDef,
-  availableCapabilities: ReadonlyBitSet | undefined,
-  availableOutputKeys: UniqueSet<string> | undefined
-): boolean {
-  const requirements = tileDef.requirements();
-  if (!requirements.isEmpty()) {
-    if (availableCapabilities === undefined) return false;
-    const msb = requirements.msb();
-    for (let i = 0; i <= msb; i++) {
-      if (requirements.get(i) === 1 && availableCapabilities.get(i) === 0) return false;
-    }
-  }
-  if (tileDef.kind === "output") {
-    if (availableOutputKeys === undefined) return false;
-    if (!availableOutputKeys.has((tileDef as BrainTileOutputDef).outputKey)) return false;
-  }
-  return true;
+type ProviderGate = (tileDef: IBrainTileDef) => boolean;
+
+/**
+ * The provider gate of the position `context` describes: each tile is judged
+ * placed after `context.tilesBefore`, by what it sees there once those tiles
+ * and it are parsed (see `providersSeenAt`), over the surroundings of
+ * `context.ruleSide` of `context.ruleDef` (see `ruleSideSurroundings`). The
+ * parse is skipped where the surroundings already give the tile what it needs,
+ * or where even every tile before the position, counted together, does not
+ * give the rest; answers are memoized.
+ */
+function providerGateAt(
+  context: InsertionContext,
+  conversions: IConversionRegistry,
+  types: ITypeRegistry
+): ProviderGate {
+  const surroundings = ruleSideSurroundings(context.ruleDef, context.ruleSide);
+  const before = context.tilesBefore ?? List.empty<IBrainTileDef>();
+  // Read over no parse, every provider before the position counts: what any placed tile can see at most.
+  const reachable = providersSeenAt(before, List.empty<Expr>(), before.size(), surroundings);
+  const memo = new Dict<string, boolean>();
+  return (tileDef) => {
+    if (!needsProvider(tileDef) || providersMet(tileDef, surroundings)) return true;
+    if (!providersMet(tileDef, reachable)) return false;
+    const known = memo.get(tileDef.tileId);
+    if (known !== undefined) return known;
+    const placed = List.from(before.toArray());
+    placed.push(tileDef);
+    const exprs = parseBrainTiles(placed, conversions, types, kSuggestionParseLocalizer).exprs;
+    const met = providersMet(tileDef, providersSeenAt(placed, exprs, before.size(), surroundings));
+    memo.set(tileDef.tileId, met);
+    return met;
+  };
 }
 
 /**
@@ -1346,42 +1341,6 @@ export function availableWhenResultType(
   return getRuleWhenResultType(ruleDef, conversions, typeRegistry, operatorOverloads);
 }
 
-// ---- Rule hierarchy gates ----
-
-/**
- * The OR'd `capabilities()` of every tile in the rule's WHEN and DO sides and
- * in all its ancestor rules. Supplies `InsertionContext.availableCapabilities`
- * for positions inside the rule: capability-gated tiles (non-empty
- * `requirements()`) are offered only under a providing tile in this set.
- */
-export function collectRuleHierarchyCapabilities(ruleDef: IBrainRuleDef): ReadonlyBitSet {
-  let result = new BitSet();
-  let current: IBrainRuleDef | undefined = ruleDef;
-  while (current) {
-    result = collectProvidedCapabilities(current.when().tiles(), result);
-    result = collectProvidedCapabilities(current.do().tiles(), result);
-    current = current.ancestor();
-  }
-  return result;
-}
-
-/**
- * The output identity keys provided by every tile in the rule's WHEN and DO
- * sides and in all its ancestor rules. Supplies
- * `InsertionContext.availableOutputKeys` for positions inside the rule: an
- * output tile is offered only when its `outputKey` is a member.
- */
-export function collectRuleHierarchyOutputKeys(ruleDef: IBrainRuleDef): UniqueSet<string> {
-  const result = new UniqueSet<string>();
-  let current: IBrainRuleDef | undefined = ruleDef;
-  while (current) {
-    collectProvidedOutputKeys(current.when().tiles(), result);
-    collectProvidedOutputKeys(current.do().tiles(), result);
-    current = current.ancestor();
-  }
-  return result;
-}
-
 /**
  * Whether `ruleDef` has a rule above it at its own nesting level. Gates tiles
  * declaring `CoreCapabilityBits.RequiresPrecedingSiblingRule`, which the
@@ -1452,9 +1411,12 @@ export function suggestTiles(
     operatorOverloads
   );
 
+  // The providers a tile placed here sees gate the tiles that need one.
+  const providersSeen = providerGateAt(context, conversions, types);
+
   const expr: Expr = context.expr ?? { nodeId: 0, kind: "empty" };
   if (expr.kind === "empty") {
-    suggestExpressionTiles(context, catalogs, conversions, types, availableWhenResult, result);
+    suggestExpressionTiles(context, providersSeen, catalogs, conversions, types, availableWhenResult, result);
     return result;
   }
   // A problem the parse tree shows and no appended tile mends, a call that
@@ -1471,18 +1433,28 @@ export function suggestTiles(
   // An error node left standing is the missing operand of the innermost of
   // the opening parentheses that are the only tiles.
   if (expr.kind === "errorExpr") {
-    suggestExpressionTiles(context, catalogs, conversions, types, availableWhenResult, result);
+    suggestExpressionTiles(context, providersSeen, catalogs, conversions, types, availableWhenResult, result);
     return result;
   }
-  suggestAppendTiles(expr, { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result });
+  suggestAppendTiles(expr, {
+    context,
+    providersSeen,
+    catalogs,
+    conversions,
+    types,
+    operatorOverloads,
+    availableWhenResult,
+    result,
+  });
   return result;
 }
 
 // ---- Append Position ----
 
-/** The context, catalogs, registries and result the append-position suggesters share. */
+/** The context, provider gate, catalogs, registries and result the append-position suggesters share. */
 interface AppendEnv {
   readonly context: InsertionContext;
+  readonly providersSeen: ProviderGate;
   readonly catalogs: ReadonlyList<ITileCatalog>;
   readonly conversions: IConversionRegistry;
   readonly types: ITypeRegistry;
@@ -1607,7 +1579,7 @@ function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): Acce
 function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const leaf = spine.leaf;
   if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup") return;
-  const { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
+  const { context, providersSeen, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
   const leafAt = spine.levels.indexOf(leaf.level);
   const region = enclosingLevel(spine, leafAt, kValueRegionKinds);
   if (region === undefined) return;
@@ -1634,8 +1606,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
       availableWhenResult,
       hasPrecedingSiblingRule(context.ruleDef),
       result,
-      context.availableCapabilities,
-      context.availableOutputKeys
+      providersSeen
     );
     return;
   }
@@ -1649,6 +1620,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const ctx: InsertionContext = expectedType !== undefined ? { ...context, expectedType } : context;
   suggestExpressionTiles(
     ctx,
+    providersSeen,
     catalogs,
     conversions,
     types,
@@ -1674,7 +1646,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
  * `infixBinding`), the accessors and the close paren. Each tile is kept once.
  */
 function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
-  const { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
+  const { context, providersSeen, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
   const spine = buildAppendSpine(expr);
   const leaf = spine.leaf;
   if (leaf.kind !== "callEnd" && leaf.kind !== "value") {
@@ -1696,8 +1668,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
       availableWhenResult,
       hasPrecedingSibling,
       result,
-      context.availableCapabilities,
-      context.availableOutputKeys
+      providersSeen
     );
 
   // The parameter word lone at the end of the innermost call, whose value an operand appended here starts.
@@ -1724,7 +1695,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   // stand before them: the close paren, and the innermost call's own argument tiles.
   if (awaitsAccessor(primaryType, accepted, types, conversions)) {
     const offeredBefore = result.exact.size() + result.withConversion.size();
-    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, accepted);
+    suggestAccessorTiles(context, providersSeen, catalogs, types, conversions, result, primaryType, accepted);
     // No accessor reaching an accepted type leaves nothing to offer.
     if (result.exact.size() + result.withConversion.size() > offeredBefore) {
       // An unclosed group holding exactly the waiting expression can close before the accessor.
@@ -1734,15 +1705,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
           : leaf.call.enclosing.kind === "group";
       if (grouped) suggestCloseParenIfNeeded(context, catalogs, result);
       if (leaf.kind === "callEnd") {
-        suggestArgumentsBeforeAccessor(
-          leaf.call,
-          word,
-          grouped,
-          catalogs,
-          context.availableCapabilities,
-          result,
-          operandStart
-        );
+        suggestArgumentsBeforeAccessor(leaf.call, word, grouped, catalogs, providersSeen, result, operandStart);
       }
       dedupeSuggestions(result);
     }
@@ -1767,7 +1730,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
       hasParametersNeedingValues(call, awaitedWordOf(call)) ||
       hasIncompleteAnonValues(call) ||
       hasStructValuePendingAccessor(call, catalogs, types, conversions);
-    if (!wordsPending) suggestCallWords(availableSlotsOf(call), true, catalogs, context.availableCapabilities, result);
+    if (!wordsPending) suggestCallWords(availableSlotsOf(call), true, catalogs, providersSeen, result);
     if (!isComplete(call)) break;
   }
 
@@ -1791,6 +1754,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   // only where that expression stands outside every argument value.
   suggestInfixOperators(
     context,
+    providersSeen,
     catalogs,
     conversions,
     result,
@@ -1812,7 +1776,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   // The accessors of the value, or of the innermost call's result when that call
   // is complete and an enclosing expression takes it, restricted to the accepted types.
   if (primary !== undefined) {
-    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, accepted);
+    suggestAccessorTiles(context, providersSeen, catalogs, types, conversions, result, primaryType, accepted);
   }
 
   // The close paren when every call inside the open group is complete, or when
@@ -1842,7 +1806,7 @@ function suggestArgumentsBeforeAccessor(
   word: ParameterSlotExpr | undefined,
   grouped: boolean,
   catalogs: ReadonlyList<ITileCatalog>,
-  availableCapabilities: ReadonlyBitSet | undefined,
+  providersSeen: ProviderGate,
   result: TileSuggestionResult,
   suggestOperand: (argTypes: ReadonlyList<TypeId>, everyValue: boolean) => void
 ): void {
@@ -1854,7 +1818,7 @@ function suggestArgumentsBeforeAccessor(
     if (isModifier || slot.argSpec.optionalValue === true) endingWordAvailable = true;
   }
   if (!grouped && !endingWordAvailable) return;
-  suggestCallWords(slots, true, catalogs, availableCapabilities, result);
+  suggestCallWords(slots, true, catalogs, providersSeen, result);
   const bareTypes = anonymousSlotTypes(slots, catalogs);
   if (word !== undefined) {
     const wordTypes = List.from([word.expr.tileDef.dataType]);
@@ -1971,10 +1935,12 @@ function suggestNilLiteral(
  * in expression NUD position.
  *
  * When `asOperand` is true, the tiles stand as an operator's operand (see
- * `fitWhereStanding`).
+ * `fitWhereStanding`). A tile needing a provider is offered when
+ * `providersSeen` passes it.
  */
 function suggestExpressionTiles(
   context: InsertionContext,
+  providersSeen: ProviderGate,
   catalogs: ReadonlyList<ITileCatalog>,
   conversions: IConversionRegistry,
   types: ITypeRegistry,
@@ -2052,8 +2018,8 @@ function suggestExpressionTiles(
       // Check placement compatibility with rule side
       if (!isPlacementValid(tileDef, context.ruleSide)) continue;
 
-      // Check capability requirements
-      if (!areRequirementsMet(tileDef, context.availableCapabilities, context.availableOutputKeys)) continue;
+      // A tile needing a provider is valid only where it sees one.
+      if (!providersSeen(tileDef)) continue;
 
       // A WHEN-result consumer is valid only where its required WHEN result is available.
       if (!whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;
@@ -2098,10 +2064,12 @@ function suggestExpressionTiles(
  * drops the candidate), else `leftExpr` of type `leftOperandType`. With
  * `operatorOverloads` and a left type, a candidate needs an overload taking
  * that type as its first operand (see `operatorHasFirstOperandOverload`). The
- * assignment operator is offered only after an l-value, whatever its type.
+ * assignment operator is offered only after an l-value, whatever its type. A
+ * tile needing a provider is offered when `providersSeen` passes it.
  */
 function suggestInfixOperators(
   context: InsertionContext,
+  providersSeen: ProviderGate,
   catalogs: ReadonlyList<ITileCatalog>,
   conversions: IConversionRegistry,
   result: TileSuggestionResult,
@@ -2145,8 +2113,7 @@ function suggestInfixOperators(
 
       if (!isPlacementValid(tileDef, context.ruleSide)) continue;
 
-      // Check capability requirements
-      if (!areRequirementsMet(tileDef, context.availableCapabilities, context.availableOutputKeys)) continue;
+      if (!providersSeen(tileDef)) continue;
 
       if (seen.has(tileDef.tileId)) continue;
       seen.add(tileDef.tileId);
@@ -2189,10 +2156,12 @@ function suggestInfixOperators(
  *
  * `accepted` restricts the field types to those that fit its types where the
  * value stands (see `AcceptedTypes`); omitted, or for an operand standing in
- * a target that takes every value, every accessor is offered.
+ * a target that takes every value, every accessor is offered. A tile needing
+ * a provider is offered when `providersSeen` passes it.
  */
 function suggestAccessorTiles(
   context: InsertionContext,
+  providersSeen: ProviderGate,
   catalogs: ReadonlyList<ITileCatalog>,
   types: ITypeRegistry,
   serviceConversions: IConversionRegistry,
@@ -2250,8 +2219,7 @@ function suggestAccessorTiles(
 
       if (!isPlacementValid(tileDef, context.ruleSide)) continue;
 
-      // Check capability requirements
-      if (!areRequirementsMet(tileDef, context.availableCapabilities, context.availableOutputKeys)) continue;
+      if (!providersSeen(tileDef)) continue;
 
       if (seen.has(tileDef.tileId)) continue;
       seen.add(tileDef.tileId);
@@ -2276,7 +2244,8 @@ function suggestAccessorTiles(
  *
  * Like infix operators, conversion-based matching is not used -- suggesting
  * `not` when the context expects String (via Boolean->String conversion)
- * would be confusing.
+ * would be confusing. A tile needing a provider is offered when
+ * `providersSeen` passes it.
  */
 function suggestPrefixOperatorsForValue(
   ruleSide: RuleSide,
@@ -2284,7 +2253,7 @@ function suggestPrefixOperatorsForValue(
   expectedTypes: ReadonlyList<TypeId>,
   anyResult: boolean,
   result: TileSuggestionResult,
-  availableCapabilities?: ReadonlyBitSet
+  providersSeen: ProviderGate
 ): void {
   const seen = new UniqueSet<string>();
 
@@ -2302,8 +2271,7 @@ function suggestPrefixOperatorsForValue(
 
       if (!isPlacementValid(tileDef, ruleSide)) continue;
 
-      // Operator tiles only (filtered above); no output-identity gate applies.
-      if (!areRequirementsMet(tileDef, availableCapabilities, undefined)) continue;
+      if (!providersSeen(tileDef)) continue;
 
       if (seen.has(tileDef.tileId)) continue;
 
@@ -2339,13 +2307,14 @@ function suggestPrefixOperatorsForValue(
 /**
  * Suggests the named parameter and modifier tiles of `slots`, the available
  * argument slots of one call; modifiers only when `includeModifiers` is true.
- * Anonymous slots are skipped.
+ * Anonymous slots are skipped. A word needing a provider is offered when
+ * `providersSeen` passes it.
  */
 function suggestCallWords(
   slots: ReadonlyList<BrainActionDeclaredArgSlot>,
   includeModifiers: boolean,
   catalogs: ReadonlyList<ITileCatalog>,
-  availableCapabilities: ReadonlyBitSet | undefined,
+  providersSeen: ProviderGate,
   result: TileSuggestionResult
 ): void {
   for (let i = 0; i < slots.size(); i++) {
@@ -2353,8 +2322,7 @@ function suggestCallWords(
     if (slot.argSpec.anonymous) continue;
     const argTileDef = findTileInCatalogs(slot.argSpec.tileId, catalogs);
     if (!argTileDef || (!includeModifiers && argTileDef.kind === "modifier")) continue;
-    // Named call-spec tiles are never output tiles, so no output-identity gate applies.
-    if (!areRequirementsMet(argTileDef, availableCapabilities, undefined)) continue;
+    if (!providersSeen(argTileDef)) continue;
     result.exact.push({
       tileDef: argTileDef,
       compatibility: TileCompatibility.Exact,
@@ -2377,6 +2345,7 @@ function suggestCallWords(
  *
  * `hasPrecedingSibling` states whether the edited rule has a rule above it at
  * its own nesting level; when false, tiles that read that rule are not offered.
+ * A tile needing a provider is offered when `providersSeen` passes it.
  */
 function suggestOperandStart(
   expectedTypes: ReadonlyList<TypeId>,
@@ -2391,8 +2360,7 @@ function suggestOperandStart(
   availableWhenResult: TypeId | undefined,
   hasPrecedingSibling: boolean,
   result: TileSuggestionResult,
-  availableCapabilities?: ReadonlyBitSet,
-  availableOutputKeys?: UniqueSet<string>
+  providersSeen: ProviderGate
 ): void {
   const filled = everyValue ? expectedTypes : typesNotTakingEveryValue(expectedTypes);
   if (offerValues) {
@@ -2406,12 +2374,11 @@ function suggestOperandStart(
       availableWhenResult,
       hasPrecedingSibling,
       result,
-      availableCapabilities,
-      availableOutputKeys
+      providersSeen
     );
     if (offerNil) suggestNilLiteral(ruleSide, catalogs, result);
   }
-  suggestPrefixOperatorsForValue(ruleSide, catalogs, filled, everyValue && asOperand, result, availableCapabilities);
+  suggestPrefixOperatorsForValue(ruleSide, catalogs, filled, everyValue && asOperand, result, providersSeen);
   suggestOpenParen(ruleSide, catalogs, result);
 }
 
@@ -2434,7 +2401,8 @@ function typesNotTakingEveryValue(types: ReadonlyList<TypeId>): ReadonlyList<Typ
  * when `allowNonInlineSensors` is true, at an operator operand (invariant 9
  * of `.github/instructions/tile-suggestions.instructions.md`). When
  * `hasPrecedingSibling` (the edited rule has a rule above it at its own
- * nesting level) is false, tiles that read that rule are not offered.
+ * nesting level) is false, tiles that read that rule are not offered. A tile
+ * needing a provider is offered when `providersSeen` passes it.
  */
 function suggestExpressionsForAnonymousSlots(
   expectedTypes: ReadonlyList<TypeId> | undefined,
@@ -2446,8 +2414,7 @@ function suggestExpressionsForAnonymousSlots(
   availableWhenResult: TypeId | undefined,
   hasPrecedingSibling: boolean,
   result: TileSuggestionResult,
-  availableCapabilities?: ReadonlyBitSet,
-  availableOutputKeys?: UniqueSet<string>,
+  providersSeen: ProviderGate,
   allowNonInlineSensors = false
 ): void {
   const seen = new UniqueSet<string>();
@@ -2472,8 +2439,8 @@ function suggestExpressionsForAnonymousSlots(
       // Check placement
       if (!isPlacementValid(tileDef, ruleSide)) continue;
 
-      // Check capability + output-identity requirements
-      if (!areRequirementsMet(tileDef, availableCapabilities, availableOutputKeys)) continue;
+      // A tile needing a provider is valid only where it sees one.
+      if (!providersSeen(tileDef)) continue;
 
       // A WHEN-result consumer is valid only where its required WHEN result is available.
       if (!whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;

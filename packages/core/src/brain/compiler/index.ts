@@ -20,8 +20,6 @@ export { runBrainLinkPipeline } from "./link-brain";
 export { linkBrainProgram } from "./linker";
 export {
   beginsOperand,
-  collectProvidedCapabilities,
-  collectProvidedOutputKeys,
   parseBrainTiles,
   validateCapabilityRequirements,
   validateOutputProviders,
@@ -30,6 +28,15 @@ export {
   validateWhenResultConsumers,
   whenResultConsumerEligible,
 } from "./parser";
+export {
+  ancestorProviderScope,
+  emptyProviderScope,
+  type ProviderScope,
+  providersMet,
+  providersSeenAt,
+  ruleSideSurroundings,
+  sideSurroundings,
+} from "./provider-scope";
 export type { CompilationDiag } from "./rule-compiler";
 export { treeshakeProgram } from "./tree-shaker";
 export type {
@@ -72,8 +79,6 @@ import { computeExpectedTypes } from "./expected-types";
 import { mapExprs } from "./expr-mapper";
 import { computeInferredTypes } from "./inferred-types";
 import {
-  collectProvidedCapabilities,
-  collectProvidedOutputKeys,
   parseBrainTiles,
   validateCapabilityRequirements,
   validateOutputProviders,
@@ -82,6 +87,7 @@ import {
   validateTriggerMode,
   validateWhenResultConsumers,
 } from "./parser";
+import { type ProviderScope, sideSurroundings } from "./provider-scope";
 import type { Expr, ParseDiag, ParseResult, TypeEnv, TypeInfo, TypeInfoDiag } from "./types";
 
 /** Combined parse + type-check result for a single rule's `when` and `do` sides. */
@@ -121,33 +127,14 @@ function appendParseDiags(result: ParseResult, extra: ReadonlyList<ParseDiag>): 
 }
 
 /**
- * Parse and type-check a rule's `when` and `do` tile lists, returning combined
- * and per-side results. `inheritedOutputKeys` carries the output identity keys
- * provided by the rule's ancestor rules; an output tile whose key is provided
- * neither there nor by the rule's own sides gets an
- * {@link ParseDiagCode.OutputTileMissingProvider} diagnostic.
- * `inheritedCapabilities` carries the OR'd capability bits provided by the
- * rule's ancestor rules; a tile whose `requirements()` bits are covered
- * neither there nor by the rule's own sides gets a
- * {@link ParseDiagCode.TileRequirementsNotProvided} diagnostic.
- * `inheritedWhenResultType` carries the WHEN-result type produced by the
- * nearest enclosing rule (see `getRuleWhenResultType`); it is what a WHEN-side
- * tile may consume, and what a DO-side tile may consume when `whenSrc` is
- * empty (a non-empty `whenSrc` produces the DO side's WHEN result itself,
- * typed with `operatorOverloads`). A tile declaring `consumesWhenResult(T)`
- * with no compatible WHEN result available on its side gets a
- * {@link ParseDiagCode.TileWhenResultUnavailable} diagnostic.
- * `hasPrecedingSiblingRule` states whether the rule has a rule above it at its
- * own nesting level; when it is `false`, a tile declaring
- * {@link CoreCapabilityBits.RequiresPrecedingSiblingRule} gets a
- * {@link ParseDiagCode.NoPrecedingSiblingRule} diagnostic.
- * It defaults to `true`, which reports nothing.
- * `trigger` is the rule's trigger mode; `otherwise` and `then` need a preceding
- * sibling, so either one combined with `hasPrecedingSiblingRule: false` gets a
- * {@link ParseDiagCode.OtherwiseTriggerNoPrecedingSiblingRule} or
- * {@link ParseDiagCode.ThenTriggerNoPrecedingSiblingRule} diagnostic. It
- * defaults to `when`, which reports nothing.
- * `localizer` is the locale every diagnostic names a tile in.
+ * Parse and type-check a rule's `when` and `do` tile lists, returning combined and per-side results
+ * with each side's validator diagnostics (see the `validate*` functions of `parser.ts`).
+ * @param inheritedOutputKeys - Output keys the ancestor rules provide (see `ancestorProviderScope`).
+ * @param inheritedCapabilities - Capability bits the ancestor rules provide; gated tiles follow `providersSeenAt`.
+ * @param inheritedWhenResultType - The nearest enclosing rule's WHEN-result type (see `getRuleWhenResultType`).
+ * @param operatorOverloads - Types this rule's WHEN expression, the WHEN result its DO side reads.
+ * @param hasPrecedingSiblingRule - Whether a rule stands above this one at its nesting level; defaults to `true`.
+ * @param trigger - The rule's trigger mode (see `validateTriggerMode`); defaults to `when`.
  */
 export function parseRule(
   whenSrc: ReadonlyList<IBrainTileDef>,
@@ -163,21 +150,16 @@ export function parseRule(
   hasPrecedingSiblingRule: boolean = true,
   trigger: RuleTriggerMode = RuleTriggerMode.When
 ): TypecheckResult {
-  // Output and capability providers are visible across the whole rule (both
-  // sides) and its ancestors; placement is validated per side.
-  const providedOutputKeys = new UniqueSet<string>();
-  inheritedOutputKeys?.forEach((key) => {
-    providedOutputKeys.add(key);
-  });
-  collectProvidedOutputKeys(whenSrc, providedOutputKeys);
-  collectProvidedOutputKeys(doSrc, providedOutputKeys);
-
-  let availableCapabilities = inheritedCapabilities ? new BitSet(inheritedCapabilities as BitSet) : new BitSet();
-  availableCapabilities = collectProvidedCapabilities(whenSrc, availableCapabilities);
-  availableCapabilities = collectProvidedCapabilities(doSrc, availableCapabilities);
-
   const whenParsed = parseBrainTiles(whenSrc, conversions, typeRegistry, localizer);
   const doParsed = parseBrainTiles(doSrc, conversions, typeRegistry, localizer, -1, 0, whenParsed.nextNodeId);
+
+  // What each side's tiles see from outside the side (see `sideSurroundings`).
+  const ancestors: ProviderScope = {
+    capabilities: inheritedCapabilities ?? new BitSet(),
+    outputKeys: inheritedOutputKeys ?? new UniqueSet<string>(),
+  };
+  const whenSurroundings = sideSurroundings(RuleSide.When, whenSrc, ancestors);
+  const doSurroundings = sideSurroundings(RuleSide.Do, whenSrc, ancestors);
 
   // The WHEN result available per side: WHEN-side tiles read the enclosing
   // rule's result; DO-side tiles read this rule's own (its WHEN expression's
@@ -198,9 +180,9 @@ export function parseRule(
         appendParseDiags(
           appendParseDiags(
             appendParseDiags(whenParsed, validateTilePlacement(whenSrc, RuleSide.When, localizer)),
-            validateOutputProviders(whenSrc, providedOutputKeys, localizer)
+            validateOutputProviders(whenSrc, whenParsed.exprs, whenSurroundings, localizer)
           ),
-          validateCapabilityRequirements(whenSrc, availableCapabilities, catalogs, localizer)
+          validateCapabilityRequirements(whenSrc, whenParsed.exprs, whenSurroundings, catalogs, localizer)
         ),
         validateWhenResultConsumers(whenSrc, whenSideWhenResult, conversions, typeRegistry, localizer)
       ),
@@ -213,9 +195,9 @@ export function parseRule(
       appendParseDiags(
         appendParseDiags(
           appendParseDiags(doParsed, validateTilePlacement(doSrc, RuleSide.Do, localizer)),
-          validateOutputProviders(doSrc, providedOutputKeys, localizer)
+          validateOutputProviders(doSrc, doParsed.exprs, doSurroundings, localizer)
         ),
-        validateCapabilityRequirements(doSrc, availableCapabilities, catalogs, localizer)
+        validateCapabilityRequirements(doSrc, doParsed.exprs, doSurroundings, catalogs, localizer)
       ),
       validateWhenResultConsumers(doSrc, doSideWhenResult, conversions, typeRegistry, localizer)
     ),

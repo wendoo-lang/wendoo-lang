@@ -85,8 +85,9 @@ const parseDiagMessages: Record<number, string> = {
   [ParseDiagCode.ReadOnlyFieldAssignment]: "Cannot assign to read-only field",
   [ParseDiagCode.ReadOnlyResultFieldAssignment]: "Cannot assign to a field of this value",
   [ParseDiagCode.TilePlacementSideMismatch]: "Cannot be used on this side",
-  [ParseDiagCode.OutputTileMissingProvider]: "Needs the tile that gives this value",
-  [ParseDiagCode.TileRequirementsNotProvided]: "Needs another tile in this rule or a rule around it",
+  [ParseDiagCode.OutputTileMissingProvider]:
+    "Needs the tile that gives this value, placed before it or in a rule around it",
+  [ParseDiagCode.TileRequirementsNotProvided]: "Needs another tile before it, or in a rule around it",
   [ParseDiagCode.TileWhenResultUnavailable]: "Needs a WHEN that gives the right kind of result",
   [ParseDiagCode.AssignmentInArgumentValue]: "An assignment cannot be an argument value",
 };

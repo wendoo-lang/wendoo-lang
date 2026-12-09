@@ -38,11 +38,15 @@ export interface CatalogTile {
    * for a tile that also stands inside a value expression.
    */
   readonly placement: readonly string[];
-  /** Capability bits the tile requires some tile above it to provide. */
+  /**
+   * Capability bits the tile needs a tile to provide before it in its rule (on
+   * its own side once that tile's call ends, or on the WHEN side for a DO-side
+   * tile), or anywhere in a rule around it.
+   */
   readonly requires: readonly string[];
-  /** Capability bits the tile provides to tiles below it. */
+  /** Capability bits the tile provides to the tiles that see it, as `requires` says. */
   readonly provides: readonly string[];
-  /** Output identity keys the tile provides, which downstream value tiles read. */
+  /** Output identity keys the tile provides; an output tile reads its key where it sees this tile, as `requires` says. */
   readonly outputs: readonly string[];
   /** Type of WHEN result the tile consumes; absent for tiles that consume none. */
   readonly consumesWhenResult?: string;

@@ -37,6 +37,7 @@ import {
   type BrainServices,
   type BrainTileKind,
   CoreControlFlowId,
+  childRulePath,
   type IBrainRuleDef,
   type IBrainTileDef,
   type IBrainTileSet,
@@ -47,16 +48,18 @@ import {
   mkOperatorTileId,
   RuleSide,
   RuleTriggerMode,
+  rootRulePath,
   TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { Expr, ParseDiag } from "@wendoo/core/brain/compiler";
 import {
+  ancestorProviderScope,
   type BrainBuildDiagnostic,
-  collectProvidedCapabilities,
-  collectProvidedOutputKeys,
   ParseDiagCode,
+  type ProviderScope,
   parseRule,
+  ruleSideSurroundings,
   runBrainLinkPipeline,
   TypeDiagCode,
 } from "@wendoo/core/brain/compiler";
@@ -64,8 +67,6 @@ import {
   availableTriggerModes,
   availableWhenResultType,
   buildInsertionContext,
-  collectRuleHierarchyCapabilities,
-  collectRuleHierarchyOutputKeys,
   countUnclosedParens,
   getRuleWhenResultType,
   getTileOutputType,
@@ -1738,14 +1739,13 @@ function enumeratePositions(entry: CorpusEntry): Position[] {
 }
 
 /**
- * The question a position asks: its side, the scope and gates of its rule
- * hierarchy, and the tiles before it. The picker and the compiler read nothing
- * else of a position, so two positions with one question get one answer.
+ * The question a position asks: its side, the scope its rule hierarchy
+ * supplies to the side, and the tiles before it. The picker and the compiler
+ * read nothing else of a position, so two positions with one question get one
+ * answer.
  */
 function questionKey(pos: Position): string {
-  const capabilities = bitSetKey(collectRuleHierarchyCapabilities(pos.rule));
-  const outputKeys = collectRuleHierarchyOutputKeys(pos.rule).toArray().sort().join(",");
-  return `${sideName(pos.side)}|${positionScope(pos).key}|${capabilities}|${outputKeys}|${tileListKey(tilesBefore(pos))}`;
+  return `${sideName(pos.side)}|${positionScope(pos).key}|${tileListKey(tilesBefore(pos))}`;
 }
 
 /**
@@ -1793,8 +1793,8 @@ function positionAt(entry: CorpusEntry, slot: string): Position {
 
 /**
  * The picker's context for the position, built as the editor builds it: by
- * `buildInsertionContext` over the side's tiles and the position's index, with
- * the capabilities and output keys of the whole rule hierarchy.
+ * `buildInsertionContext` over the side's tiles, the position's index and the
+ * rule.
  */
 function deriveContext(pos: Position): InsertionContext {
   return buildInsertionContext({
@@ -1803,8 +1803,6 @@ function deriveContext(pos: Position): InsertionContext {
     side: pos.side,
     ruleDef: pos.rule,
     positionIndex: pos.prefixLength,
-    availableCapabilities: collectRuleHierarchyCapabilities(pos.rule),
-    availableOutputKeys: collectRuleHierarchyOutputKeys(pos.rule),
     existingTiles: pos.rule.side(pos.side).tiles(),
   });
 }
@@ -1861,44 +1859,6 @@ function tileListKey(tiles: ReadonlyList<IBrainTileDef>): string {
 }
 
 /**
- * Output identity keys visible to one side of a rule from the rest of the
- * hierarchy: the rule's other side plus every ancestor rule's WHEN and DO
- * sides. The judged side's own providers are collected by parseRule from the
- * tile list itself.
- */
-function hierarchyProvidedKeysFor(rule: IBrainRuleDef, judgedSide: RuleSide): UniqueSet<string> {
-  const keys = new UniqueSet<string>();
-  const otherSide = judgedSide === RuleSide.When ? RuleSide.Do : RuleSide.When;
-  collectProvidedOutputKeys(rule.side(otherSide).tiles(), keys);
-  let ancestor = rule.ancestor();
-  while (ancestor) {
-    collectProvidedOutputKeys(ancestor.when().tiles(), keys);
-    collectProvidedOutputKeys(ancestor.do().tiles(), keys);
-    ancestor = ancestor.ancestor();
-  }
-  return keys;
-}
-
-/**
- * Capability bits visible to one side of a rule from the rest of the
- * hierarchy: the rule's other side plus every ancestor rule's WHEN and DO
- * sides. The judged side's own providers are collected by parseRule from the
- * tile list itself.
- */
-function hierarchyCapabilitiesFor(rule: IBrainRuleDef, judgedSide: RuleSide): BitSet {
-  let caps = new BitSet();
-  const otherSide = judgedSide === RuleSide.When ? RuleSide.Do : RuleSide.When;
-  caps = collectProvidedCapabilities(rule.side(otherSide).tiles(), caps);
-  let ancestor = rule.ancestor();
-  while (ancestor) {
-    caps = collectProvidedCapabilities(ancestor.when().tiles(), caps);
-    caps = collectProvidedCapabilities(ancestor.do().tiles(), caps);
-    ancestor = ancestor.ancestor();
-  }
-  return caps;
-}
-
-/**
  * The WHEN-result type available to tiles on one side of a rule, derived from
  * the live rule tree the same way the picker and the compiler derive it.
  */
@@ -1925,24 +1885,24 @@ function bitSetKey(bits: ReadonlyBitSet): string {
 
 /**
  * What the rest of the rule hierarchy supplies to one judged side of a rule:
- * the provided output keys, capability bits, and available WHEN-result type
- * the output-provider, capability-requirement, and WHEN-result checks read.
+ * the side's surroundings, which the output-provider and
+ * capability-requirement checks read, and the available WHEN-result type the
+ * WHEN-result check reads.
  */
 interface SideScope {
-  providedKeys: UniqueSet<string>;
-  hierarchyCaps: BitSet;
+  /** The side's surroundings, read through production (`ruleSideSurroundings`). */
+  surroundings: ProviderScope;
   whenResult: TypeId | undefined;
-  /** Memo-key text identifying the three values. */
+  /** Memo-key text identifying the values. */
   key: string;
 }
 
 /** The scope of `side` of `rule`, read from the rule tree as it stands. */
 function sideScope(rule: IBrainRuleDef, side: RuleSide): SideScope {
-  const providedKeys = hierarchyProvidedKeysFor(rule, side);
-  const hierarchyCaps = hierarchyCapabilitiesFor(rule, side);
+  const surroundings = ruleSideSurroundings(rule, side);
   const whenResult = whenResultAvailableFor(rule, side);
-  const key = `${providedKeys.toArray().sort().join(",")}|${bitSetKey(hierarchyCaps)}|wr:${whenResult ?? ""}`;
-  return { providedKeys, hierarchyCaps, whenResult, key };
+  const key = `${surroundings.outputKeys.toArray().sort().join(",")}|${bitSetKey(surroundings.capabilities)}|wr:${whenResult ?? ""}`;
+  return { surroundings, whenResult, key };
 }
 
 const positionScopes = new WeakMap<Position, SideScope>();
@@ -1960,7 +1920,9 @@ function positionScope(pos: Position): SideScope {
 /**
  * Parse + type-check verdict for one side's tile list, judged in isolation
  * (the other side does not constrain what the inserted tile may be) under the
- * scope the rest of the hierarchy supplies.
+ * scope the rest of the hierarchy supplies: the side's surroundings are handed
+ * to `parseRule` as what the ancestors provide, the other side left empty, so
+ * `parseRule` judges the side by exactly those surroundings.
  * "complete" means no diagnostics beyond informational conversions;
  * "incomplete" means only unfinished-expression diagnostics were produced
  * (type diagnostics are ignored: the unfinished tail cannot type-check, so
@@ -1968,7 +1930,7 @@ function positionScope(pos: Position): SideScope {
  * "invalid" means a structural or type error was reported.
  */
 function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: SideScope): SideVerdict {
-  const { providedKeys, hierarchyCaps, whenResult } = scope;
+  const { surroundings, whenResult } = scope;
   const key = `${side}|${scope.key}|${tileListKey(tiles)}`;
   const memoized = verdictMemo.get(key);
   if (memoized !== undefined) return memoized;
@@ -1983,8 +1945,8 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
           services.shared.conversions,
           services.runtime.types,
           services.app.localizer,
-          providedKeys,
-          hierarchyCaps,
+          surroundings.outputKeys,
+          surroundings.capabilities,
           whenResult,
           services.edit.operatorOverloads
         )
@@ -1995,8 +1957,8 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
           services.shared.conversions,
           services.runtime.types,
           services.app.localizer,
-          providedKeys,
-          hierarchyCaps,
+          surroundings.outputKeys,
+          surroundings.capabilities,
           whenResult,
           services.edit.operatorOverloads
         );
@@ -3375,17 +3337,6 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "A tile that needs a provider in the rule hierarchy is offered at a position before its only provider on the same side: the capability and output-key gates the picker is given are collected over the whole rule hierarchy, the tiles at and behind the position included, and the compiler rejects the tile after the tiles before the position, which provide nothing it needs.",
-    entries: [
-      // when: [beacon], at index 0
-      //   offered tile is rejected by the compiler when inserted
-      ["output-provider-child/0-0/when/prefix@0|over-offer|output", ["signal"]],
-      // when: [beacon], at index 0
-      //   offered tile is rejected by the compiler when inserted
-      ["output-provider-child/0-0/when/prefix@0|over-offer|literal", ["gated 42"]],
-    ],
-  },
-  {
     why: "After a prefix operator whose operand is a struct-valued call that no accessor has read, every infix operator but assignment is offered; no overload of the prefix operator takes the struct, and once an infix operator follows, no accessor can read it, so the compiler rejects the side.",
     entries: [
       // when: [negative] [gauge] [x], at index 2
@@ -3847,7 +3798,7 @@ describe("suggestion-compiler consistency", () => {
     );
   });
 
-  test("the picker's context at a position inside a side reads the tiles before it, with the whole hierarchy's gates", () => {
+  test("the picker's context at a position inside a side reads the tiles before it; a provider at the position is not seen, one on the rule's WHEN side is seen from DO", () => {
     const t = probeTiles;
     const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
     const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
@@ -3855,21 +3806,25 @@ describe("suggestion-compiler consistency", () => {
     const beforeClose = deriveContext(positionAt(balanced, "do/prefix@3"));
     assert.equal(beforeClose.unclosedParenDepth, 1, "the close paren at the position is not read");
     assert.equal(beforeClose.expr?.kind === "actuator" ? beforeClose.expr.span.to : undefined, 3);
+    assert.deepEqual(beforeClose.tilesBefore?.toArray(), [t.driveActuator, open, t.numLit]);
     assert.equal(deriveContext(positionAt(balanced, "do/prefix@1")).unclosedParenDepth, 0);
     assert.equal(deriveContext(positionAt(balanced, "do/append")).unclosedParenDepth, 0);
 
     const provider = positionAt(sideEntry("context-provider", RuleSide.When, [t.beaconSensor]), "when/prefix@0");
     const ctx = deriveContext(provider);
     assert.equal(ctx.expr?.kind, "empty");
-    assert.deepEqual(ctx.availableOutputKeys?.toArray(), collectRuleHierarchyOutputKeys(provider.rule).toArray());
-    assert.ok(
-      ctx.availableOutputKeys?.has(t.beaconOutput.outputKey),
-      "the provider standing at the position counts among the hierarchy's output providers"
+    assert.deepEqual(ctx.tilesBefore?.toArray(), []);
+    const atProvider = offeredTileIds(ctx);
+    assert.ok(!atProvider.has(t.beaconOutput.tileId), "the provider standing at the position gives no output key");
+    assert.ok(!atProvider.has(t.gatedLit.tileId), "the provider standing at the position gives no capability");
+
+    const fromWhen = positionAt(
+      sideEntry("context-provider-when", RuleSide.Do, [t.driveActuator], [t.beaconSensor]),
+      "do/append"
     );
-    assert.ok(
-      ctx.availableCapabilities?.get(PROBE_CAPABILITY_BIT) === 1,
-      "the provider standing at the position counts among the hierarchy's capability providers"
-    );
+    const afterWhen = offeredTileIds(deriveContext(fromWhen));
+    assert.ok(afterWhen.has(t.beaconOutput.tileId), "the rule's WHEN-side provider gives its output key to DO");
+    assert.ok(afterWhen.has(t.gatedLit.tileId), "the rule's WHEN-side provider gives its capability to DO");
   });
 
   test("an offered argument word is excused only where it parses once a bare argument stands before it", () => {
@@ -4480,10 +4435,8 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       outcome.pipelineErrorCodes.includes(ParseDiagCode.OutputTileMissingProvider),
       "pipeline rejects with OutputTileMissingProvider"
     );
-    assert.ok(
-      outcome.messages.some((m) => m.includes(`"signal"`) && m.includes("no providing action")),
-      "message names the output tile and the missing provider"
-    );
+    const missing = outcome.parseDiags.find((d) => d.code === ParseDiagCode.OutputTileMissingProvider);
+    assert.equal(missing?.params?.tileId, probeTiles.beaconOutput.tileId, "the diagnostic names the output tile");
   });
 
   test("output tile with its providing sensor in the same rule compiles", () => {
@@ -4547,6 +4500,199 @@ describe("compiler validation of accessor pairing, placement, output providers, 
     assert.ok(result.program !== undefined, "the pipeline produces a program");
     for (let i = 0; i < result.diagnostics.size(); i++) {
       assert.notEqual(result.diagnostics.get(i).severity, "error", result.diagnostics.get(i).message);
+    }
+  });
+
+  /**
+   * Provider order. A gated tile sees a provider in a rule around it, on the
+   * WHEN side of its own rule when it stands on DO, or earlier on its own side
+   * once the provider's call has ended (`providersSeenAt`). Each row is a rule,
+   * with an optional child rule, judged twice: by `parseRule`, handed what the
+   * ancestors provide through `ancestorProviderScope`, and by the build
+   * pipeline. Both must report the provider codes on the same tiles of the
+   * same rules, and those must be the row's expected ones.
+   *
+   * `relay` is an inline Number sensor taking an optional bare Number and an
+   * optional `gain` word, giving the beacon's output key and capability bit;
+   * `carry` is an actuator taking an optional bare Number and an optional
+   * `load` word. They are built here, outside the audited catalog.
+   */
+  test("provider order: parseRule and the build pipeline report the provider codes on the same tiles", () => {
+    const t = probeTiles;
+    const fns = services.runtime.functions;
+    const gain = new BrainTileParameterDef("probe.orderGain", CoreTypeIds.Number, { metadata: { label: "gain" } });
+    const relayFn = fns.register(
+      4960,
+      "probe-order-relay",
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(
+        bag(
+          optional(param(CoreParameterId.AnonymousNumber, { name: "input", anonymous: true })),
+          optional(param("probe.orderGain"))
+        )
+      )
+    );
+    const relay = new BrainTileSensorDef(
+      "probe-order-relay",
+      mkActionDescriptor("sensor", relayFn, CoreTypeIds.Number),
+      {
+        metadata: { label: "relay" },
+        placement: TilePlacement.EitherSide | TilePlacement.Inline,
+        capabilities: new BitSet().set(PROBE_CAPABILITY_BIT),
+        providedOutputs: List.from([t.beaconOutput.outputKey]),
+      }
+    );
+    const load = new BrainTileParameterDef("probe.orderLoad", CoreTypeIds.Number, { metadata: { label: "load" } });
+    const carryFn = fns.register(
+      4961,
+      "probe-order-carry",
+      false,
+      { exec: () => VOID_VALUE },
+      mkCallDef(
+        bag(
+          optional(param(CoreParameterId.AnonymousNumber, { name: "amount", anonymous: true })),
+          optional(param("probe.orderLoad"))
+        )
+      )
+    );
+    const carry = new BrainTileActuatorDef("probe-order-carry", mkActionDescriptor("actuator", carryFn), {
+      metadata: { label: "carry" },
+    });
+    const gt = services.edit.tiles.get(mkOperatorTileId(CoreOpId.GreaterThan))!;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+    const out = t.beaconOutput;
+    const gated = t.gatedLit;
+    const seven = t.numLit;
+    const missingOut = ParseDiagCode.OutputTileMissingProvider;
+    const missingCap = ParseDiagCode.TileRequirementsNotProvided;
+
+    interface Row {
+      name: string;
+      when: IBrainTileDef[];
+      do: IBrainTileDef[];
+      childWhen?: IBrainTileDef[];
+      childDo?: IBrainTileDef[];
+      /** The provider codes expected, each as `rule|side|index|code`, `rule` being `root` or `child`. */
+      expected: string[];
+    }
+    const rows: Row[] = [
+      { name: "earlier on WHEN, call ended", when: [relay, gt, out], do: [], expected: [] },
+      { name: "earlier on WHEN, capability", when: [relay, gt, gated], do: [], expected: [] },
+      {
+        name: "later on WHEN",
+        when: [out, gt, relay, gt, gated],
+        do: [],
+        expected: [`root|when|0|${missingOut}`],
+      },
+      { name: "WHEN provider seen from DO", when: [relay], do: [carry, out], expected: [] },
+      {
+        name: "DO provider not seen from WHEN",
+        when: [out, gt, seven],
+        do: [carry, relay],
+        expected: [`root|when|0|${missingOut}`],
+      },
+      {
+        name: "own bare value",
+        when: [],
+        do: [carry, relay, out],
+        expected: [`root|do|2|${missingOut}`],
+      },
+      {
+        name: "own parameter value",
+        when: [],
+        do: [carry, relay, gain, gated],
+        expected: [`root|do|3|${missingCap}`],
+      },
+      {
+        name: "group inside own argument",
+        when: [],
+        do: [carry, relay, open, out, close],
+        expected: [`root|do|3|${missingOut}`],
+      },
+      { name: "closed group before", when: [open, relay, close, gt, out], do: [], expected: [] },
+      { name: "outer argument after nested provider", when: [], do: [carry, load, relay, seven, gated], expected: [] },
+      {
+        name: "ancestor WHEN side",
+        when: [relay],
+        do: [],
+        childWhen: [out, gt, seven],
+        childDo: [carry, gated],
+        expected: [],
+      },
+      {
+        name: "ancestor DO side",
+        when: [],
+        do: [carry, relay],
+        childWhen: [gated, gt, seven],
+        childDo: [carry, out],
+        expected: [],
+      },
+      {
+        name: "child DO provider not seen from child WHEN",
+        when: [],
+        do: [],
+        childWhen: [out, gt, seven],
+        childDo: [carry, relay],
+        expected: [`child|when|0|${missingOut}`],
+      },
+    ];
+
+    const providerCodes = new Set<number>([missingOut, missingCap]);
+    const rootPath = rootRulePath(0, 0);
+    const childPath = childRulePath(rootPath, 0);
+    for (const row of rows) {
+      const { brain, rule } = newBrain(`provider-order-${row.name}`);
+      fill(rule, row.when, row.do);
+      const child = rule.appendNewRule();
+      fill(child, row.childWhen ?? [], row.childDo ?? []);
+
+      const byParseRule: string[] = [];
+      const byPipeline: string[] = [];
+      const parsedAt: string[] = [];
+      for (const [label, path, judged] of [
+        ["root", rootPath, rule],
+        ["child", childPath, child],
+      ] as const) {
+        const ancestors = ancestorProviderScope(judged);
+        const parsed = parseRule(
+          judged.when().tiles(),
+          judged.do().tiles(),
+          catalogList(),
+          services.shared.conversions,
+          services.runtime.types,
+          services.app.localizer,
+          ancestors.outputKeys,
+          ancestors.capabilities,
+          undefined,
+          services.edit.operatorOverloads
+        );
+        for (const [side, sideResult] of [
+          ["when", parsed.whenParseResult],
+          ["do", parsed.doParseResult],
+        ] as const) {
+          for (let i = 0; i < sideResult.diags.size(); i++) {
+            const diag = sideResult.diags.get(i);
+            if (!providerCodes.has(diag.code as number)) continue;
+            byParseRule.push(`${path}|${diag.code}|${diag.params?.tileId}`);
+            parsedAt.push(`${label}|${side}|${diag.span.from}|${diag.code}`);
+          }
+        }
+      }
+      const result = runBrainLinkPipeline(
+        brain,
+        { catalogs: catalogList(), actionResolver: services.runtime.actions, typeRegistry: services.runtime.types },
+        services.shared.conversions
+      );
+      for (let i = 0; i < result.diagnostics.size(); i++) {
+        const diag = result.diagnostics.get(i);
+        if (!providerCodes.has(diag.code as number)) continue;
+        assert.equal(diag.severity, "error", `${row.name}: a provider code stops the build`);
+        byPipeline.push(`${diag.params?.rulePath}|${diag.code}|${diag.params?.tileId}`);
+      }
+      assert.deepEqual(byPipeline.sort(), [...byParseRule].sort(), `${row.name}: the pipeline agrees with parseRule`);
+      assert.deepEqual(parsedAt.sort(), [...row.expected].sort(), `${row.name}: the codes the rule gives`);
     }
   });
 

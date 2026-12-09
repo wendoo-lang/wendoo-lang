@@ -3,11 +3,9 @@ import { Error } from "../../platform/error";
 import { List, type ReadonlyList } from "../../platform/list";
 import { StringUtils as SU } from "../../platform/string";
 import { task, type thread } from "../../platform/task";
-import { UniqueSet } from "../../platform/uniqueset";
 import type { IConversionRegistry, IRngServices } from "../../runtime";
 import { EventEmitter, type EventEmitterConsumer } from "../../util";
-import { BitSet } from "../../util/bitset";
-import { collectProvidedCapabilities, collectProvidedOutputKeys, parseRule } from "../compiler";
+import { ancestorProviderScope, parseRule } from "../compiler";
 import {
   type BrainRuleDefEvents,
   type IBrainDef,
@@ -262,18 +260,9 @@ export class BrainRuleDef implements IBrainRuleDef {
       const localizer = brain?.servicesLocalizer();
 
       if (conversions && typeRegistry && localizer) {
-        // Output and capability providers in ancestor rules are visible to
-        // this rule's tiles, as is the nearest enclosing rule's WHEN result.
-        const inheritedOutputKeys = new UniqueSet<string>();
-        let inheritedCapabilities = new BitSet();
-        let ancestor = this.ancestor();
-        while (ancestor) {
-          collectProvidedOutputKeys(ancestor.when().tiles(), inheritedOutputKeys);
-          collectProvidedOutputKeys(ancestor.do().tiles(), inheritedOutputKeys);
-          inheritedCapabilities = collectProvidedCapabilities(ancestor.when().tiles(), inheritedCapabilities);
-          inheritedCapabilities = collectProvidedCapabilities(ancestor.do().tiles(), inheritedCapabilities);
-          ancestor = ancestor.ancestor();
-        }
+        // What the ancestor rules provide is visible to this rule's tiles, as
+        // is the nearest enclosing rule's WHEN result.
+        const ancestors = ancestorProviderScope(this);
         const operatorOverloads = brain?.servicesOperatorOverloads();
         const enclosing = this.ancestor();
         const inheritedWhenResultType = enclosing
@@ -286,8 +275,8 @@ export class BrainRuleDef implements IBrainRuleDef {
           conversions,
           typeRegistry,
           localizer,
-          inheritedOutputKeys,
-          inheritedCapabilities,
+          ancestors.outputKeys,
+          ancestors.capabilities,
           inheritedWhenResultType,
           operatorOverloads,
           hasPrecedingSibling,

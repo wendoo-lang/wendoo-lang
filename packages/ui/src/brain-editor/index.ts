@@ -84,7 +84,6 @@ export type { EditorArmingFacts, EditorMode, EditorModeFacts } from "./editor-mo
 // The one derived value naming the editor's keyboard context
 export { deriveEditorMode, kEditorModes } from "./editor-mode";
 // Hooks
-export { useRuleCapabilities, useRuleOutputKeys } from "./hooks/useRuleCapabilities";
 export { useTileSelection } from "./hooks/useTileSelection";
 export { RenameVariableDialog } from "./RenameVariableDialog";
 // Clipboard utilities

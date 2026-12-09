@@ -54,8 +54,10 @@ and `prebuild` scripts handle that.
      through `getSelf(ctx)`.
    - `export default { ...EcosimHostActions.<Name>, callDef, fn, isAsync, metadata, ... }
      satisfies CreateHostSensorOptions` (or `CreateHostActuatorOptions`). Sensors also declare
-     `outputType` and, when they feed the DO side, a `capabilities` bitset from
-     `brain/tileids.ts`.
+     `outputType` and, when they provide something another tile needs (such as the target
+     actor that `it` reads), a `capabilities` bitset from `brain/tileids.ts`. A tile sees such a
+     provider by the provider order of `brain.instructions.md` ("Provider Order"): before it
+     on its own side, on its rule's WHEN side from the DO side, or in a rule around it.
    - `export const modifiers: ModifierTileInput[]` and `export const parameters:
      ParameterTileInput[]` for the tiles the call spec references.
 3. Add the tile id strings to `TileIds` in `brain/tileids.ts`.

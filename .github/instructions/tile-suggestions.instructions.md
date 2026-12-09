@@ -18,22 +18,22 @@ function-level details; this file captures rules and key behaviors.
   spec run through tsx without it tests the stale build and says nothing about it.
 - **Import path**: `@wendoo/core/brain/language-service`
 - **Main entry point**: `suggestTiles(context, catalogs, services)`
-- **Context builder**: `buildInsertionContext({ side, conversions, typeRegistry, existingTiles, positionIndex?, expectedType?, availableCapabilities?, availableOutputKeys?, ruleDef? })`
+- **Context builder**: `buildInsertionContext({ side, conversions, typeRegistry, existingTiles, positionIndex?, expectedType?, ruleDef? })`
   in `insertion-context.ts`. `conversions` and `typeRegistry` are required: the parser types
   the bare values of a choice with them. `existingTiles` is required: the whole side. `positionIndex`
   is the index of the tile a placed tile replaces or goes before, an integer from 0 to the
   tile count; omitted, or at or above the tile count, it means the end of the side, and
-  below 0 it means 0. The builder parses the tiles before the position (the whole side at
-  its end) for `expr`, `holdsSecondExpr` and `unclosedParenDepth`. The gates and `ruleDef`
-  pass through unchanged.
+  below 0 it means 0. The builder keeps the tiles before the position (the whole side at
+  its end) as `tilesBefore` and parses them for `expr`, `holdsSecondExpr` and
+  `unclosedParenDepth`. `ruleDef` passes through unchanged.
 - **Parser helpers**: `parseSideForSuggestions(tiles, conversions, typeRegistry)` returns
   `{ expr, holdsSecondExpr }`; `parseTilesForSuggestions(tiles, conversions, typeRegistry)`
   returns its `expr`, `EmptyExpr` for an empty list
 
 ## Core Types
 
-- **`InsertionContext`**: `{ ruleSide, expectedType?, expr?, holdsSecondExpr?, availableCapabilities?, availableOutputKeys?, unclosedParenDepth?, ruleDef? }` --
-  describes a position by the tiles before it; it carries no tile list and no index
+- **`InsertionContext`**: `{ ruleSide, expectedType?, expr?, holdsSecondExpr?, tilesBefore?, unclosedParenDepth?, ruleDef? }` --
+  describes a position by the tiles before it, their parse and the rule; it carries no index
 - **`TileSuggestionResult`**: `{ exact, withConversion }` -- both `List<TileSuggestion>`
 - **`TileSuggestion`**: `{ tileDef, compatibility, conversionCost }`
 - **`TileCompatibility`**: `Exact (0)` / `Conversion (1)` / `Unchecked (2)`
@@ -53,8 +53,8 @@ follows that:
   balances, an operator, or a value standing there does not change the offer.
 - The rest of the side may become invalid once the tile is placed; the compiler reports it.
 
-The capability and output-key gates are supplied by the caller and do not follow this
-rule (invariant 17).
+The provider gates follow this rule as well: they read the tiles before the position and
+the rule, never a tile at or behind the position (invariant 17).
 
 **The offer** walks the right spine of the parse of the tiles before the position and
 collects the calls open there, innermost last. Offers are the argument tiles of every
@@ -81,7 +81,7 @@ expression tile is offered.
 14. Every call open at the position offers its remaining argument tiles, wherever it stands: at the root, as an operand, under any number of prefix operators, inside a group, or in another call's argument value. A tile two open calls accept is offered once.
 15. An unclosed group bounds the open calls: only calls inside the innermost unclosed group take arguments, and close-paren is offered when every one of them is complete.
 16. The nil literal is offered where an argument value can start: after a parameter word that awaits its value, at an open bare value slot, and in an empty group that is an argument's whole value. It is also offered as the right operand of equal-to and not-equal-to when an overload takes the left operand's type with nil on the right, as the value of an assignment, and where every expression tile is offered (no tiles before the position, or opening parentheses alone). It is not offered as the operand of a prefix operator or as the open right operand of any other operator.
-17. The capability and output-key gates (`availableCapabilities`, `availableOutputKeys`) are supplied by the caller, not derived from the tiles before the position. The editor and the assistant bridge pass `collectRuleHierarchyCapabilities` and `collectRuleHierarchyOutputKeys`, which read every tile of the rule hierarchy, the edited side's own tiles at and behind the position included; a tile gated on a provider is therefore offered at a position before its only provider on the same side.
+17. A tile gated on a provider (with `requirements()` bits, or an output tile; argument words included) is offered only where it sees the providers it needs by the provider order of `brain.instructions.md` ("Provider Order"). The gates follow the position: the candidate is judged placed there, the tiles before the position (`tilesBefore`) and it parsed together, by `providersSeenAt` over the surroundings of the side (`ruleSideSurroundings` of `ruleDef` and `ruleSide`; none without a rule). The trial parse is skipped where the surroundings already give the candidate what it needs, or where even every tile before the position, counted together, does not give the rest.
 18. The assignment operator is offered only after an l-value, and only where the expression it would extend stands outside every argument value: not in a bare value or a parameter's value, a group inside one, or a nested call's argument value, where the parser reports `AssignmentInArgumentValue`. At the side's root and in a group there it is offered.
 
 ## Call Spec Grammar Enforcement
@@ -163,12 +163,13 @@ directions: a tile the compiler accepts must be offered, and an offered tile mus
 accepted. Each corpus side is audited at its end (`append`), and positions inside a side
 as `prefix@i` (at the tile with index `i`), each distinct question once: a `prefix@i`
 position is skipped when an earlier position (append positions first, then corpus order)
-has the same side kind, rule-hierarchy scope and gates, and tiles before it. The prefix
-entries of the open-call corpus are audited at their end only. A `prefix@i` position is
-judged as an append after the side's first `i` tiles: the picker's context comes from `buildInsertionContext` at index `i` with the
-whole hierarchy's gates, and the compiler judges `tiles.slice(0, i)` followed by the
-placed tile. A position after opening parentheses alone is not audited; every other
-position is, those whose tiles hold a problem no placed tile mends included. Every
-disagreement no normalization rule covers must be listed, by class, in
-`KNOWN_DISCREPANCIES`, under a group whose `why` names its cause; the list is exact, so an
-unlisted, changed or stale class fails the audit.
+has the same side kind, rule-hierarchy scope, and tiles before it; the scope is the side's
+surroundings, read through `ruleSideSurroundings`, and its WHEN result. The prefix entries
+of the open-call corpus are audited at their end only. A `prefix@i` position is judged as
+an append after the side's first `i` tiles: the picker's context comes from
+`buildInsertionContext` at index `i` with the rule, and the compiler judges
+`tiles.slice(0, i)` followed by the placed tile. A position after opening parentheses
+alone is not audited; every other position is, those whose tiles hold a problem no placed
+tile mends included. Every disagreement no normalization rule covers must be listed, by
+class, in `KNOWN_DISCREPANCIES`, under a group whose `why` names its cause; the list is
+exact, so an unlisted, changed or stale class fails the audit.

@@ -61,7 +61,6 @@ import { decideSentenceCellEntry } from "./composer-input-model";
 import { armEditPoint, type EditPointArming, type EditPointPosition, editPointPositionOf } from "./edit-point";
 import { kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { useCandidateStrip } from "./hooks/useCandidateStrip";
-import { useRuleCapabilities, useRuleOutputKeys } from "./hooks/useRuleCapabilities";
 import { composeAfterTileCreation, useTileSelection } from "./hooks/useTileSelection";
 import { literalNameBase, literalWord, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
 import { usePageGrid } from "./PageGridContext";
@@ -336,9 +335,6 @@ function BrainRuleEditorCard({
   const [triggerBadge, setTriggerBadge] = useState<TileBadge | undefined>(() => storedTriggerBadge(ruleDef));
   const [doBadges, setDoBadges] = useState<Map<number, TileBadge>>(new Map());
 
-  const availableCapabilities = useRuleCapabilities(ruleDef, revision);
-  const availableOutputKeys = useRuleOutputKeys(ruleDef, revision);
-
   // Every catalog this rule places from: the host's, plus the tiles the brain
   // minted for itself.
   const catalogs = useMemo(() => {
@@ -359,11 +355,9 @@ function BrainRuleEditorCard({
         side,
         catalogs,
         services: brainServices,
-        availableCapabilities,
-        availableOutputKeys,
       });
     return { whenSide: offers(RuleSide.When), doSide: offers(RuleSide.Do) };
-  }, [ruleDef, revision, catalogs, brainServices, availableCapabilities, availableOutputKeys]);
+  }, [ruleDef, revision, catalogs, brainServices]);
 
   // The caret this rule's composition stands at, carried by the target armed
   // from the sentence. A rule holds it exactly while it is being composed.
@@ -425,8 +419,6 @@ function BrainRuleEditorCard({
     ruleDef,
     target: stripTarget,
     catalogs,
-    availableCapabilities,
-    availableOutputKeys,
     revision,
     onCommitted: recordComposerCommit,
     onEditLiteral: openLiteralEditor,
@@ -720,8 +712,6 @@ function BrainRuleEditorCard({
       tileDef,
       catalogs,
       services: brainServices,
-      availableCapabilities,
-      availableOutputKeys,
     });
   };
 

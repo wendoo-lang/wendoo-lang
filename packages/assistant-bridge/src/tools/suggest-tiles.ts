@@ -3,8 +3,6 @@ import type { BrainServices, RuleSide } from "@wendoo/core/brain";
 import type { InsertionContext, TileSuggestion } from "@wendoo/core/brain/language-service";
 import {
   buildInsertionContext,
-  collectRuleHierarchyCapabilities,
-  collectRuleHierarchyOutputKeys,
   suggestTiles as coreSuggestTiles,
   tileSentenceWord,
 } from "@wendoo/core/brain/language-service";
@@ -53,8 +51,7 @@ function toSuggestedTiles(suggestions: List<TileSuggestion>, localizer: Localize
 /**
  * The insertion context for `position` on `side` of `rule`, the index of the
  * tile a placed tile is inserted before or replaces: what fits after the tiles
- * before the position, parsed with the registries of `services`, with the
- * outputs and capabilities the rule hierarchy makes available there.
+ * before the position, parsed with the registries of `services`, in `rule`.
  */
 function insertionContext(
   rule: BrainRuleDef,
@@ -67,8 +64,6 @@ function insertionContext(
     conversions: services.shared.conversions,
     typeRegistry: services.runtime.types,
     positionIndex: position,
-    availableCapabilities: collectRuleHierarchyCapabilities(rule),
-    availableOutputKeys: collectRuleHierarchyOutputKeys(rule),
     ruleDef: rule,
     existingTiles: rule.side(side).tiles(),
   });

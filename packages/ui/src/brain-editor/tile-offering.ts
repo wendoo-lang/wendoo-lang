@@ -1,4 +1,4 @@
-import type { ReadonlyBitSet, ReadonlyList, UniqueSet } from "@wendoo/core";
+import type { ReadonlyList } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { RuleSide } from "@wendoo/core/brain";
 import { buildInsertionContext, suggestTiles, type TileSuggestion } from "@wendoo/core/brain/language-service";
@@ -13,8 +13,6 @@ export interface AppendedTileInputs {
   /** The catalogs the tile would be placed from; an empty list offers nothing. */
   catalogs: ReadonlyList<ITileCatalog>;
   services: BrainServices;
-  availableCapabilities?: ReadonlyBitSet;
-  availableOutputKeys?: UniqueSet<string>;
 }
 
 /**
@@ -29,14 +27,12 @@ export interface AppendedTileInputs {
  * expression.
  */
 export function sideOffersAppendedTile(inputs: AppendedTileInputs): boolean {
-  const { ruleDef, side, catalogs, services, availableCapabilities, availableOutputKeys } = inputs;
+  const { ruleDef, side, catalogs, services } = inputs;
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
     side,
     conversions: services.shared.conversions,
     typeRegistry: services.runtime.types,
-    availableCapabilities,
-    availableOutputKeys,
     ruleDef,
     existingTiles: tileSet.tiles(),
   });
@@ -61,14 +57,12 @@ export interface OfferedTileInputs extends AppendedTileInputs {
  * not offer the tile there.
  */
 export function positionOffersTile(inputs: OfferedTileInputs): boolean {
-  const { ruleDef, side, catalogs, services, availableCapabilities, availableOutputKeys, tileDef, tileIndex } = inputs;
+  const { ruleDef, side, catalogs, services, tileDef, tileIndex } = inputs;
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
     side,
     conversions: services.shared.conversions,
     typeRegistry: services.runtime.types,
-    availableCapabilities,
-    availableOutputKeys,
     ruleDef,
     existingTiles: tileSet.tiles(),
     positionIndex: tileIndex,
