@@ -109,25 +109,45 @@ is, after any complete value.
 
 ## Type Compatibility
 
-1. No constraint -> `Unchecked`
-2. Unknown output type -> `Unchecked`
-3. Exact match -> `Exact`, cost 0
+A value tile standing as the whole value of an argument or of an assignment, or of a group that
+is, fills a target and is classified by how type checking decides that it fits
+(`fitValueToTarget` in `compiler/value-type.ts`). One standing as an operator's operand is
+matched exactly or by a conversion; a tile of the `any` type never matches exactly there, since
+no operator overload takes it (`fitWhereStanding`).
+
+1. A tile of the `any` type or the unknown type standing as an operand, with no constraint -> excluded
+2. No constraint (none, or the unknown type in either spelling, `isUnknownType`) -> `Unchecked`
+3. Fits as it is -> `Exact`, cost 0
 4. Conversion available -> `Conversion`, cost = sum of steps
-5. Struct field match fallback -> `Conversion`, cost = 1 + conversion cost
+5. Struct field match fallback -> `Conversion`, cost = 1 + the field's conversion cost
 6. No match -> excluded
 
-An argument of the `any` type, anonymous or named, takes every value as it is, and the picker
-reads it so for the argument's whole value, or the whole value of a group that is the argument's
-value. Every value tile is `Exact`, cost 0, after the word of a parameter of the `any` type, and
-at the start of a bare value when the first available anonymous argument of the call, in
-declaration order, has the `any` type or lies in an outermost choice (`outermostChoiceHolding`)
-one of whose available anonymous arguments has it: outside a choice the parser fills anonymous
-arguments in declaration order, and inside one the `any` argument lies in every value's exact
-tier ("Typed Bare Values" of `docs/devs/call-spec-matching.md`). A
-value standing as such a whole value neither waits for an accessor nor restricts the accessors
-after it. Anywhere else `any` is matched as any other type is: at the start of a bare value that
-fills an anonymous argument of another type first, as the operand of an operator inside the
-argument, a prefix operator's included, and as an assigned value.
+A target of the `any` type or the unknown type takes every value as it is. The picker reads an
+argument of the `any` type, anonymous or named, so for the argument's whole value, or the whole
+value of a group that is the argument's value. Every value tile is `Exact`, cost 0, after the
+word of a parameter of the `any` type, and at the start of a bare value when the first available
+anonymous argument of the call, in declaration order, has the `any` type or lies in an
+outermost choice (`outermostChoiceHolding`) one of whose available anonymous arguments has it:
+outside a choice the parser fills anonymous arguments in declaration order, and inside one the
+`any` argument lies in every value's exact tier ("Typed Bare Values" of
+`docs/devs/call-spec-matching.md`). At the open value of an assignment to a target of the `any`
+type every value tile is `Exact`, cost 0, as well. A value standing as such a whole value
+neither waits for an accessor nor restricts the accessors after it.
+
+Inside such an argument or assigned value, an operand under an operator is typed by the
+operator: a right operand by the operator's overloads, as anywhere else. Under a prefix
+operator the target adds no constraint, and the operand is offered as under that operator at
+the side's root: every value tile but those of the `any` type and the unknown type, unchecked;
+a struct there waits for an accessor, and every accessor is offered. No prefix operator is
+offered where such a whole value starts: none yields the `any` type (the consistency oracle
+lists it). Anywhere else `any` is matched as any other type is, as at the start of a bare value
+that fills an anonymous argument of another type first.
+
+A value tile of the `any` type or the unknown type fits a typed target only by a registered
+conversion: at a typed argument's or assigned value's start it is offered as a `Conversion`
+when one reaches the type, and not at all otherwise. Neither is offered as an operator's
+operand, and after a value of the `any` type no operator but assignment and no accessor is
+offered, since none applies.
 
 ## Tests
 

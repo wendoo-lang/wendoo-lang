@@ -249,6 +249,10 @@ const probeTiles = {} as {
   ringSensor: BrainTileSensorDef;
   /** DO-side actuator taking, in a `seq`, a `forward` declared `required: false` and then a required `soft`. */
   nudgeActuator: BrainTileActuatorDef;
+  /** Variable of the `any` type. */
+  anyVar: BrainTileVariableDef;
+  /** Inline no-arg value sensor whose output type is the `any` type. */
+  anySensor: BrainTileSensorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -742,6 +746,10 @@ function registerProbeTiles(): void {
     metadata: { label: "nudge" },
   });
 
+  // A variable and an inline sensor of the `any` type.
+  probeTiles.anyVar = new BrainTileVariableDef("probe.anyVar", "anything", CoreTypeIds.Any, "probe-var-any");
+  probeTiles.anySensor = inlineSensor(4138, "probe-any-read", "any reading", bag(), CoreTypeIds.Any);
+
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
   // host binding, so its action resolves and links through the real pipeline.
@@ -1120,8 +1128,38 @@ function corpus(): CorpusEntry[] {
     openRightOperandCorpus(),
     groupedArgumentValueCorpus(),
     openCallCorpus(),
-    unmendableDiagCorpus()
+    unmendableDiagCorpus(),
+    anyValueCorpus()
   );
+}
+
+/**
+ * Corpus brains for the `any` type on the value side. On the DO side: a value
+ * assigned to the `any` variable, whose open value takes every value, a struct
+ * there, which needs no accessor, and a sum there, whose open right operand
+ * the operator types. On the WHEN side: the `any` variable and the `any`
+ * sensor alone, after which no operator is offered, since no operator takes a
+ * value of the `any` type. Each side is audited at every position. A value of
+ * the `any` type fits no typed target, so a side holding one there is not in
+ * the corpus: every position of the catalog's typed targets audits the two
+ * tiles of the `any` type, which the picker withholds and the compiler
+ * rejects there.
+ */
+function anyValueCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const assign = op(CoreOpId.Assign);
+  const plus = op(CoreOpId.Add);
+  const onDo = (name: string, tiles: IBrainTileDef[]) => sideEntry(`any-value-${name}`, RuleSide.Do, tiles);
+  const onWhen = (name: string, tiles: IBrainTileDef[]) =>
+    sideEntry(`any-value-${name}`, RuleSide.When, tiles, [t.beepActuator]);
+  return [
+    onDo("assigned-to-any-number", [t.anyVar, assign, t.numLit]),
+    onDo("assigned-to-any-struct", [t.anyVar, assign, t.vecVar]),
+    onDo("assigned-to-any-sum", [t.anyVar, assign, t.numLit, plus, t.numLit]),
+    onWhen("variable-alone", [t.anyVar]),
+    onWhen("sensor-alone", [t.anySensor]),
+  ];
 }
 
 /**
@@ -3413,6 +3451,14 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
+    why: "Where the value of an assignment whose target has the `any` type starts, no prefix operator is offered: the picker offers a prefix operator by an overload whose result type is one of the expected types, and none yields the `any` type, though the target takes every result. The compiler accepts the operator with an operand of its own type after it.",
+    entries: [
+      // do: [probe.anyVar] [gets] [7], at index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["any-value-assigned-to-any-number/0-0/do/prefix@2|under-offer|operator", ["NOT", "negative"]],
+    ],
+  },
+  {
     why: "After a later item of a call's sequence, the word of an earlier item that may be left out (an `optional`, or an argument declared `required: false`) is offered; the parser reads a sequence in order, so the word finds no slot behind the later item, and the compiler rejects it.",
     entries: [
       // when: [7] [plus] [chain] [7] [left], append
@@ -3724,6 +3770,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(loneWordCorpus().length >= 34, "the lone parameter word corpus shrank");
     assert.ok(openCallCorpus().length >= 259, "the open-call corpus shrank");
     assert.ok(unmendableDiagCorpus().length >= 58, "the corpus of problems no appended tile mends shrank");
+    assert.ok(anyValueCorpus().length >= 5, "the corpus of values of the any type shrank");
     assert.ok(services.edit.tiles.getAll().size() >= 96, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));

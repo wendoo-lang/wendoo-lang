@@ -50,7 +50,13 @@ export type {
   VariableExpr,
 } from "./types";
 export { acceptExprVisitor } from "./types";
-export { valueTypeOf } from "./value-type";
+export {
+  fitValueToTarget,
+  isUnknownType,
+  takesEveryValue,
+  type ValueFit,
+  valueTypeOf,
+} from "./value-type";
 
 import type { Localizer } from "../../localization/localizer";
 import { Dict } from "../../platform/dict";

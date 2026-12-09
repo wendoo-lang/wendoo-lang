@@ -171,8 +171,12 @@ stands, as one of the exact tier is, and every attempt of the choice over
 its options holds each bare value to its tier. When no argument of its tier
 can take it -- the argument is filled, or the option that holds it does not
 match -- the call is incomplete there, or the value is turned away. A value
-with no type is in the third tier. For a choice inside an option of another
-choice the outermost choice decides the tier. A call with several anonymous
+with no type is in the third tier. A value of the `any` type is placed by
+the same tiers as a value of any other type: an argument of the `any` type
+is in its exact tier, an argument a registered conversion from the `any`
+type reaches is in its converted tier, and else it is in the third tier. For
+a choice inside an option of another choice the outermost choice decides the
+tier. A call with several anonymous
 arguments fills them in the order its spec matches them: in declaration
 order within a `seq` or a `bag`. A continuation of a bag item follows the
 option its first match took, so no choice is made there, and a bare value it
@@ -192,8 +196,8 @@ reads the type of the field (`$Spot .Spot.x` is a number), an assignment the
 type it stores, and a group its expression's type. A value the parser reports
 as no expression, such as a group that holds none, has no type, and neither
 has an operator expression no overload takes, through a conversion or
-without, nor an assignment whose value neither is nor converts to its
-target's type, nor a sensor call with no output type. The parser knows an
+without, nor an assignment whose value does not fit its target
+(`fitValueToTarget`), nor a sensor call with no output type. The parser knows an
 anonymous argument by the type the name its tile id spells resolves to in
 the type registry (`number` for `anon.number`; `anonymousArgTypeAtParse` in
 `compiler/parser.ts`), where that name names the type of the argument's
@@ -206,22 +210,33 @@ resolves to no type is in no value's exact or converted tier.
 
 Type checking checks each argument value in the slot the parser gave it and
 never moves it (`validateActionCallSlot` in `compiler/inferred-types.ts`).
-The nil literal is valid in any slot. A slot whose parameter tile has the
-`any` type, an anonymous argument or a named parameter alike, takes every
-value as it is, with no diagnostic and no conversion. In any other slot a
-value of the slot's type is valid; a value a registered conversion turns into
-the slot's type records that conversion and reports `DataTypeConverted`; any
-other value reports `DataTypeMismatch`. In an anonymous slot inside a choice
+The nil literal is valid in any slot. Every other value is judged by how it
+fits the slot's type, the one rule an assignment's value and the tile picker
+read as well (`fitValueToTarget` in `compiler/value-type.ts`). It fits as it
+is, with no diagnostic and no conversion, when it has no type, when its type
+is the slot's, or when the slot takes every value: a slot whose parameter tile
+has the `any` type or the unknown type, in either of its spellings
+(`isUnknownType`), an anonymous argument or a named parameter alike. Else a
+value a registered conversion turns into the slot's type records that
+conversion and reports `DataTypeConverted`. Any other value reports
+`DataTypeMismatch`, one of the `any` type or of the unknown type included:
+such a value may hold a value of any type at run time, which a typed store
+or call would misread. A host lets a value of the `any` type into a typed
+target by registering a conversion from the `any` type to the target's type,
+which runs, guarded, at run time. In an anonymous slot inside a choice
 the mismatch names the types of the anonymous arguments of the outermost
 choice that holds the slot, in declaration order, each type once, and no
 named parameter's type; elsewhere it names the slot's type. So a value of the
 converted tier reports the conversion, and a value of the third tier in a
 typed argument reports the mismatch. These values have the failed type
 (`kFailedType` in `compiler/value-type.ts`): an error node, an operator
-expression no overload takes, an assignment whose value neither is nor
-converts to its target's type, and an operator, parameter word or assignment
+expression no overload takes, an assignment whose value does not fit its
+target (`fitValueToTarget`), and an operator, parameter word or assignment
 over such a value. Each one's problem is reported by its own diagnostic or by
-one below it, and no slot judges it.
+one below it, and no slot judges it. An operator judges its operands by its
+overloads, not by this rule; no overload takes a value of the `any` type, so
+an operator over one reports `NoOverloadForBinaryOp` or
+`NoOverloadForUnaryOp`.
 
 A choice with one option applies this rule to every anonymous argument
 inside that option, at any depth. In
@@ -759,16 +774,22 @@ argument of its call follows holds such a problem too, but its parse does not
 show it, and the picker offers tiles there. A
 bare value counts only where such a sequence fills it into an argument that
 takes its type, itself or by a registered conversion; an argument of the
-`any` type, anonymous or named, takes every type, as type checking does
-("Typed Bare Values"). The picker reads such an argument the same way for
+`any` type, anonymous or named, takes every type, and a value of the `any`
+type fits a typed argument only by a registered conversion, as type checking
+decides ("Typed Bare Values").
+The picker reads such an argument the same way for
 its whole value, or the whole value of a group that is the argument's value:
 it offers every value as an exact match after the word of a parameter of the
 `any` type, and at the start of a bare value when the first available
 anonymous argument in declaration order has the `any` type or lies in an
 outermost choice that holds an available one of that type; a value standing
-as such a whole value is complete as placed. An operand of an operator inside
-such an argument, a prefix operator's included, is matched by type as it is
-anywhere else. The picker is compared on the call's own words and a
+as such a whole value is complete as placed. It offers a value of the `any`
+type where a typed argument's whole value starts only by a registered
+conversion. An operand of an operator inside an argument is matched by type
+as it is anywhere else, and a value of the `any` type is no operand: no
+overload takes it. Under a prefix operator inside an argument that takes
+every value, the operand is offered as under that operator at the root of a
+side. The picker is compared on the call's own words and a
 bare value of each type it takes, with three answers per tile: what the
 picker offers, what the rules allow, and what the parser takes (some
 accepted extension parses clean). It is also
@@ -802,7 +823,8 @@ bare value only by its own type or one a registered conversion reaches, while
 the picker also refines a struct value by the accessors that read its fields
 (invariants 6 and 11 of `.github/instructions/tile-suggestions.instructions.md`):
 it offers a struct one of whose fields an argument takes there, and holds a
-struct that fills an argument of a type other than `any` that the struct
+struct that fills an argument of a type that does not take every value
+(`takesEveryValue`) and that the struct
 neither is nor converts to pending an accessor. Those differences lie
 outside the comparison's model and are
 listed exactly apart from the picker's defects.

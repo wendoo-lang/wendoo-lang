@@ -4,12 +4,10 @@ import {
   anonymousArgsWithin,
   type BrainActionCallDef,
   type BrainActionCallSpec,
-  CoreTypeIds,
   CoreTypeNames,
   type IConversionRegistry,
   type ITypeRegistry,
   isDeclaredArgSlot,
-  MAX_COERCION_PATH_LENGTH,
   outermostChoiceHolding,
   type TypeId,
 } from "../../runtime";
@@ -36,7 +34,9 @@ import type {
 } from "./types";
 import { acceptExprVisitor, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
 import {
+  fitValueToTarget,
   isNilLiteral,
+  isUnknownType,
   kFailedType,
   resolveFieldAccess,
   typeAssignment,
@@ -71,7 +71,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
    */
   private operandType(info: TypeInfo): TypeId {
     if (info.failed) return kFailedType;
-    return info.inferred !== CoreTypeNames.Unknown ? info.inferred : info.expected;
+    return isUnknownType(info.inferred) ? info.expected : info.inferred;
   }
 
   /**
@@ -107,10 +107,11 @@ class InferredTypeVisitor implements ExprVisitor<void> {
    * parameter's value -- in the slot the parser gave it, and never moves it.
    * Reports `TileNotFound` or `TileTypeMismatch` when the slot's tile is not
    * a registered parameter. The nil literal, a value of the failed type (see
-   * `kFailedType`), a slot of the `any` type and a value of the slot's type
+   * `kFailedType`) and a value the slot takes as it is (`fitValueToTarget`)
    * pass; a value a registered conversion reaches records it on its TypeInfo
-   * and reports `DataTypeConverted`; any other value reports
-   * `DataTypeMismatch` (see `choiceArgTypes`). A lone parameter word, a value
+   * and reports `DataTypeConverted`; any other value, one of the `any` type or
+   * the unknown type included, reports `DataTypeMismatch` (see
+   * `choiceArgTypes`). A lone parameter word, a value
    * with no TypeInfo and an undeclared slot are skipped. The rule is "Typed
    * Bare Values" of `docs/devs/call-spec-matching.md`.
    */
@@ -160,12 +161,10 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const value = slotEntry.expr.kind === "parameter" && slotEntry.expr.value ? slotEntry.expr.value : slotEntry.expr;
     if (isNilLiteral(value, this.typeRegistry)) return;
 
-    // A slot of the `any` type takes every value as it is.
-    if (slotTileType === CoreTypeIds.Any || typeInfo.inferred === slotTileType) return;
-
-    const convPath = this.conversions.findBestPath(typeInfo.inferred, slotTileType, MAX_COERCION_PATH_LENGTH);
-    if (convPath && convPath.size() > 0) {
-      const conversion = convPath.get(0);
+    const fit = fitValueToTarget(typeInfo.inferred, slotTileType, this.conversions);
+    if (fit?.kind === "asIs") return;
+    if (fit !== undefined) {
+      const conversion = fit.path.get(0);
       typeInfo.conversion = conversion;
       this.diags.push({
         code: TypeDiagCode.DataTypeConverted,
@@ -322,14 +321,14 @@ class InferredTypeVisitor implements ExprVisitor<void> {
   /**
    * Infers an assignment's type, the type of the value it stores, and gives its
    * target that type. The nil literal stores nil with any target's type. A
-   * value of the target's type, or of an unknown type or assigned to a target
-   * of an unknown type, is stored with its own type. A value a registered
-   * conversion turns into the target's type records it on its TypeInfo, is
-   * stored with the target's type and reports `DataTypeConverted`; any other
-   * value keeps its type, reports `DataTypeMismatch` and gives the assignment
-   * the failed type. A value of the failed type, or any value assigned to an
-   * error node, is not judged: it is stored with its inferred type, and the
-   * assignment has the failed type (`kFailedType`).
+   * value the target takes as it is (`fitValueToTarget`) is stored with its own
+   * type. A value a registered conversion turns into the target's type records
+   * it on its TypeInfo, is stored with the target's type and reports
+   * `DataTypeConverted`; any other value keeps its type, reports
+   * `DataTypeMismatch` and gives the assignment the failed type. A value of the
+   * failed type, or any value assigned to an error node, is not judged: it is
+   * stored with its inferred type, and the assignment has the failed type
+   * (`kFailedType`).
    */
   visitAssignment(expr: AssignmentExpr): void {
     // Visit the target variable (l-value)
@@ -505,11 +504,11 @@ class InferredTypeVisitor implements ExprVisitor<void> {
 /**
  * Computes inferred type information for every node of `expr` into `env` and returns the type
  * diagnostics: operators with no overload for their operand types, action call slots that
- * reference no parameter tile, and argument values that fit the slot the parser gave them
- * neither as they are nor through a registered conversion (a slot of the `any` type takes every
- * value). No operator, assignment or slot judges a value of the failed type (see
- * `kFailedType`). `catalogs` resolve tiles, `conversions` operator and slot conversions,
- * `typeRegistry` field ids, and `localizer` names tiles in the diagnostics.
+ * reference no parameter tile, and assigned and argument values that fit their target neither
+ * as they are nor through a registered conversion (see `fitValueToTarget`). No operator,
+ * assignment or slot judges a value of the failed type (see `kFailedType`). `catalogs` resolve
+ * tiles, `conversions` operator, assignment and slot conversions, `typeRegistry` field ids, and
+ * `localizer` names tiles in the diagnostics.
  */
 export function computeInferredTypes(
   expr: Expr,

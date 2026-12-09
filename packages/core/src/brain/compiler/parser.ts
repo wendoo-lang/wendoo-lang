@@ -63,7 +63,7 @@ import type {
   Span,
   VariableExpr,
 } from "./types";
-import { valueTypeOf } from "./value-type";
+import { fitValueToTarget, takesEveryValue, valueTypeOf } from "./value-type";
 
 /**
  * Record on `expr` that a parenthesized group held it and how that group ended.
@@ -1228,7 +1228,8 @@ class BrainParser {
    * The tier of a value of type `typeId` among the anonymous arguments of the
    * choice laid out as `layout` (see `ChoiceTier`): `any` for a value with no
    * type; `exact` when the type at parse of an argument (see
-   * `anonymousArgTypeAtParse`) is the `any` type or the value's; else `converted` with the
+   * `anonymousArgTypeAtParse`) takes every value (`takesEveryValue`) or is the
+   * value's; else `converted` with the
    * argument types a registered conversion reaches from the value's type within
    * `MAX_COERCION_PATH_LENGTH` steps, when there is one; else `any`. Each
    * argument type is resolved once per layout, each value type's tier computed
@@ -1247,7 +1248,7 @@ class BrainParser {
       }
     }
     let tier: ChoiceTier;
-    if (types.targets.includes(CoreTypeIds.Any) || types.targets.includes(typeId)) {
+    if (types.targets.some(takesEveryValue) || types.targets.includes(typeId)) {
       tier = { kind: "exact", converted: [] };
     } else {
       const converted: TypeId[] = [];
@@ -2035,15 +2036,15 @@ function anonTypeName(spec: BrainActionCallArgSpec): string | undefined {
 /**
  * Whether an anonymous argument whose type at parse is `argType` (see
  * `anonymousArgTypeAtParse`) lies in `tier`, the tier of a bare value of type
- * `valueType`: in the `exact` tier when it accepts every type or its type is
- * the value's, in the `converted` tier when its type is one the tier holds,
+ * `valueType`: in the `exact` tier when its type takes every value
+ * (`takesEveryValue`) or is the value's, in the `converted` tier when its type is one the tier holds,
  * in the `any` tier always. An argument with no type at parse lies only in the
  * `any` tier.
  */
 function tierTakes(tier: ChoiceTier, argType: TypeId | undefined, valueType: TypeId | undefined): boolean {
   if (tier.kind === "any") return true;
   if (argType === undefined) return false;
-  if (tier.kind === "exact") return argType === CoreTypeIds.Any || argType === valueType;
+  if (tier.kind === "exact") return takesEveryValue(argType) || argType === valueType;
   return tier.converted.includes(argType);
 }
 
@@ -2287,8 +2288,9 @@ export function validateOutputProviders(
 /**
  * Whether a tile is valid with respect to the WHEN result available at its
  * position. A tile that declares `consumesWhenResult(T)` requires a WHEN
- * result of type `T`: it is valid only when `availableType` is present and is
- * `T` exactly or converts to `T`. A tile that declares nothing is always valid.
+ * result fitting `T` as a target (`fitValueToTarget`): it is valid only when
+ * `availableType` is present and is `T`, converts to `T`, or `T` takes every
+ * value. A tile that declares nothing is always valid.
  */
 export function whenResultConsumerEligible(
   tileDef: IBrainTileDef,
@@ -2297,10 +2299,7 @@ export function whenResultConsumerEligible(
 ): boolean {
   const required = tileDef.consumesWhenResult();
   if (required === undefined) return true;
-  if (availableType === undefined) return false;
-  if (availableType === required) return true;
-  const path = conversions.findBestPath(availableType, required, MAX_COERCION_PATH_LENGTH);
-  return path !== undefined && path.size() > 0;
+  return availableType !== undefined && fitValueToTarget(availableType, required, conversions) !== undefined;
 }
 
 /**

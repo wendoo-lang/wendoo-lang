@@ -5,6 +5,7 @@
  * stated in "Typed Bare Values" of `docs/devs/call-spec-matching.md`.
  */
 
+import type { List } from "../../platform/list";
 import {
   type Conversion,
   CoreTypeIds,
@@ -23,8 +24,8 @@ import type { Expr } from "./types";
 
 /**
  * The failed type. An error node has it, and so do an operator whose operand
- * types no overload takes and an assignment whose value neither is nor
- * converts to its target's type, each from the check that reports so. An
+ * types no overload takes and an assignment whose value does not fit its
+ * target (`fitValueToTarget`), each from the check that reports so. An
  * operator with an operand of the failed type has it and reports nothing; so
  * do a parameter word and an assignment whose value has it, and a slot does
  * not judge a value of it. A field access reads its accessor's field type
@@ -36,6 +37,61 @@ export const kFailedType: TypeId = "<failed>";
 
 /** A conversion of one value to another type: the conversion's first step, the value's type and the type reached. */
 export type ValueConversion = { conversion: Conversion; from: TypeId; to: TypeId };
+
+/**
+ * Whether `typeId` is the unknown type, in either spelling: the type name
+ * `CoreTypeNames.Unknown`, which type inference stores, or the type id
+ * `CoreTypeIds.Unknown`, which a variable with no produced type carries.
+ */
+export function isUnknownType(typeId: TypeId): boolean {
+  return typeId === CoreTypeNames.Unknown || typeId === CoreTypeIds.Unknown;
+}
+
+/** Whether a target of type `targetType` takes every value as it is: it is the `any` type or the unknown type. */
+export function takesEveryValue(targetType: TypeId): boolean {
+  return targetType === CoreTypeIds.Any || isUnknownType(targetType);
+}
+
+/**
+ * How a value fits a target (see `fitValueToTarget`): `asIs` when it is taken
+ * with no conversion; `converted` with `path`, the registered conversions that
+ * turn it into the target's type, in order, never empty.
+ */
+export type ValueFit = { kind: "asIs" } | { kind: "converted"; path: List<Conversion> };
+
+/**
+ * The registered conversions that turn a value of type `valueType` into
+ * `targetType` within `MAX_COERCION_PATH_LENGTH` steps, in order, or
+ * undefined when none does or the two types are one.
+ */
+export function registeredConversionPath(
+  valueType: TypeId,
+  targetType: TypeId,
+  conversions: IConversionRegistry
+): List<Conversion> | undefined {
+  const path = conversions.findBestPath(valueType, targetType, MAX_COERCION_PATH_LENGTH);
+  return path !== undefined && path.size() > 0 ? path : undefined;
+}
+
+/**
+ * How a value of type `valueType` (undefined when it has none) fits a target
+ * of type `targetType`, an argument's declared type or an assignment's target
+ * type. As it is when it has no type, when its type is the target's, or when
+ * the target takes every value (see `takesEveryValue`); else by the
+ * registered conversion that reaches the target's type (see
+ * `registeredConversionPath`); else undefined, a value of the `any` type or
+ * of the unknown type included. The nil literal is not judged here: it fills
+ * any target as placed.
+ */
+export function fitValueToTarget(
+  valueType: TypeId | undefined,
+  targetType: TypeId,
+  conversions: IConversionRegistry
+): ValueFit | undefined {
+  if (valueType === undefined || valueType === targetType || takesEveryValue(targetType)) return { kind: "asIs" };
+  const path = registeredConversionPath(valueType, targetType, conversions);
+  return path !== undefined ? { kind: "converted", path } : undefined;
+}
 
 /**
  * How an infix operator applies to two operand types: the overload it calls,
@@ -169,11 +225,7 @@ export function resolveFieldAccess(
   objectTypeId: TypeId | undefined,
   typeRegistry: ITypeRegistry
 ): FieldAccessTyping {
-  const baseIsDeterminate =
-    objectTypeId !== undefined &&
-    objectTypeId !== CoreTypeNames.Unknown &&
-    objectTypeId !== CoreTypeIds.Unknown &&
-    objectTypeId !== kFailedType;
+  const baseIsDeterminate = objectTypeId !== undefined && !isUnknownType(objectTypeId) && objectTypeId !== kFailedType;
   if (baseIsDeterminate && objectTypeId !== accessor.structTypeId) {
     return { typeId: accessor.fieldTypeId, fieldId: undefined, baseMismatch: true };
   }
@@ -198,12 +250,13 @@ export function resolveFieldAccess(
 export type AssignmentTyping = { storedType: TypeId; conversion: ValueConversion | undefined; mismatch: boolean };
 
 /**
- * Resolve an assignment of a value of type `valueType` to a target of type
- * `targetType` (either one unknown when it has no type). The nil literal
- * (`valueIsNil`) stores the target's type. A value of a known type other than
- * a known target's stores the target's type when a registered conversion
- * reaches it, and is a mismatch storing its own type otherwise. Any other
- * value stores its own type, or the unknown type when it has none.
+ * Resolve an assignment of a value of type `valueType` (undefined when it has
+ * none) to a target of type `targetType`, by how the value fits the target
+ * (`fitValueToTarget`). The nil literal (`valueIsNil`) stores the target's
+ * type. A value taken as it is stores its own type, or the unknown type when
+ * it has none; a value a conversion reaches stores the target's type with that
+ * conversion; any other value, one of the `any` type or of the unknown type
+ * included, is a mismatch storing its own type.
  */
 export function resolveAssignment(
   targetType: TypeId,
@@ -213,23 +266,14 @@ export function resolveAssignment(
 ): AssignmentTyping {
   if (valueIsNil) return { storedType: targetType, conversion: undefined, mismatch: false };
   const storedType = valueType || CoreTypeNames.Unknown;
-  if (
-    valueType !== undefined &&
-    targetType !== CoreTypeNames.Unknown &&
-    valueType !== CoreTypeNames.Unknown &&
-    targetType !== valueType
-  ) {
-    const path = conversions.findBestPath(valueType, targetType, MAX_COERCION_PATH_LENGTH);
-    if (path !== undefined && path.size() > 0) {
-      return {
-        storedType: targetType,
-        conversion: { conversion: path.get(0), from: valueType, to: targetType },
-        mismatch: false,
-      };
-    }
-    return { storedType, conversion: undefined, mismatch: true };
-  }
-  return { storedType, conversion: undefined, mismatch: false };
+  const fit = fitValueToTarget(valueType, targetType, conversions);
+  if (fit === undefined) return { storedType, conversion: undefined, mismatch: true };
+  if (fit.kind === "asIs") return { storedType, conversion: undefined, mismatch: false };
+  return {
+    storedType: targetType,
+    conversion: { conversion: fit.path.get(0), from: storedType, to: targetType },
+    mismatch: false,
+  };
 }
 
 /**
@@ -271,7 +315,7 @@ export function valueTypeOf(
   typeRegistry: ITypeRegistry
 ): TypeId | undefined {
   const typeId = inferredTypeOf(expr, conversions, typeRegistry);
-  return typeId === CoreTypeNames.Unknown || typeId === kFailedType ? undefined : typeId;
+  return isUnknownType(typeId) || typeId === kFailedType ? undefined : typeId;
 }
 
 /** The type type inference gives `expr`, the unknown type and `kFailedType` included. */

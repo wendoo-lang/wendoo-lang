@@ -14,7 +14,6 @@ import {
   type IOperatorOverloads,
   type ITypeRegistry,
   isDeclaredArgSlot,
-  MAX_COERCION_PATH_LENGTH,
   NativeType,
   outermostChoiceHolding,
   type TypeId,
@@ -38,6 +37,13 @@ import type {
   SensorExpr,
   SlotExpr,
 } from "../compiler/types";
+import {
+  fitValueToTarget,
+  isUnknownType,
+  registeredConversionPath,
+  takesEveryValue,
+  type ValueFit,
+} from "../compiler/value-type";
 import {
   CoreControlFlowId,
   type IBrainRuleDef,
@@ -125,9 +131,11 @@ export interface InsertionContext {
   ruleSide: RuleSide;
   /**
    * The expected type at this position, if known. When set, tiles are
-   * filtered and classified by type compatibility. When undefined or
-   * CoreTypeIds.Unknown, all placement-compatible tiles are returned
-   * as Unchecked.
+   * filtered and classified by type compatibility. When undefined or the
+   * unknown type in either spelling (see `isUnknownType`), all
+   * placement-compatible tiles are returned as Unchecked, except a tile of the
+   * `any` type or the unknown type standing as an operator's operand, which is
+   * excluded.
    */
   expectedType?: TypeId;
   /**
@@ -270,16 +278,37 @@ function findTileInCatalogs(tileId: TileId, catalogs: ReadonlyList<ITileCatalog>
 }
 
 /**
- * Whether the given expected type represents an actual type constraint.
- * CoreTypeIds.Unknown means "no constraint" -- all tiles should be included.
+ * Whether the given expected type represents an actual type constraint: the
+ * unknown type, in either spelling (see `isUnknownType`), means "no
+ * constraint" -- all tiles should be included.
  */
 function hasTypeConstraint(expectedType: TypeId | undefined): boolean {
-  return expectedType !== undefined && expectedType !== CoreTypeIds.Unknown;
+  return expectedType !== undefined && !isUnknownType(expectedType);
 }
 
 /**
- * Classifies a tile's type compatibility against an expected type.
- * Returns undefined if the tile is not compatible at all.
+ * How a value of `valueType` fits `expectedType` where it stands: as a value
+ * filling a target, by `fitValueToTarget`; as an operator's operand
+ * (`asOperand`), as it is only when it has the expected type and that type is
+ * not the `any` type, which no operator overload takes, else by a registered
+ * conversion (see `registeredConversionPath`).
+ */
+function fitWhereStanding(
+  valueType: TypeId,
+  expectedType: TypeId,
+  conversions: IConversionRegistry,
+  asOperand: boolean
+): ValueFit | undefined {
+  if (!asOperand) return fitValueToTarget(valueType, expectedType, conversions);
+  if (valueType === expectedType && valueType !== CoreTypeIds.Any) return { kind: "asIs" };
+  const path = registeredConversionPath(valueType, expectedType, conversions);
+  return path !== undefined ? { kind: "converted", path } : undefined;
+}
+
+/**
+ * Classifies a tile's type compatibility against an expected type, standing
+ * as a value filling a target or as an operator's operand (`asOperand`; see
+ * `fitWhereStanding`). Returns undefined if the tile is not compatible at all.
  *
  * A struct output is also compatible when an accessor tile in `catalogs` reads
  * a field of that struct which reaches the expected type; such a tile is
@@ -289,29 +318,26 @@ function classifyTypeCompatibility(
   outputType: TypeId | undefined,
   expectedType: TypeId | undefined,
   conversions: IConversionRegistry,
-  catalogs: ReadonlyList<ITileCatalog>
+  catalogs: ReadonlyList<ITileCatalog>,
+  asOperand: boolean
 ): { compatibility: TileCompatibility; cost: number } | undefined {
-  // If no constraint or unknown output type, compatibility is unchecked
-  if (!hasTypeConstraint(expectedType) || !outputType || outputType === CoreTypeIds.Unknown) {
+  // An operand of the `any` type or the unknown type with no type to convert it to fits no operator.
+  const untyped = outputType === CoreTypeIds.Any || (outputType !== undefined && isUnknownType(outputType));
+  if (asOperand && untyped && !hasTypeConstraint(expectedType)) return undefined;
+  // If no constraint or no output type, compatibility is unchecked
+  if (!hasTypeConstraint(expectedType) || !outputType) {
     return { compatibility: TileCompatibility.Unchecked, cost: 0 };
   }
 
-  // Exact type match
-  if (outputType === expectedType) {
+  const fit = fitWhereStanding(outputType, expectedType!, conversions, asOperand);
+  if (fit?.kind === "asIs") {
     return { compatibility: TileCompatibility.Exact, cost: 0 };
   }
-
-  // Conversion match
-  const path = conversions.findBestPath(outputType, expectedType!, MAX_COERCION_PATH_LENGTH);
-  if (path !== undefined && path.size() > 0) {
-    let totalCost = 0;
-    for (let i = 0; i < path.size(); i++) {
-      totalCost += path.get(i).cost;
-    }
-    return { compatibility: TileCompatibility.Conversion, cost: totalCost };
+  if (fit !== undefined) {
+    return { compatibility: TileCompatibility.Conversion, cost: conversionCost(fit.path) };
   }
 
-  const refinementCost = accessorRefinementCost(outputType, expectedType!, conversions, catalogs);
+  const refinementCost = accessorRefinementCost(outputType, expectedType!, conversions, catalogs, asOperand);
   if (refinementCost !== undefined) {
     return { compatibility: TileCompatibility.Conversion, cost: refinementCost };
   }
@@ -320,17 +346,28 @@ function classifyTypeCompatibility(
   return undefined;
 }
 
+/** The total cost of the conversions of `path`. */
+function conversionCost(path: ReadonlyList<{ cost: number }>): number {
+  let totalCost = 0;
+  for (let i = 0; i < path.size(); i++) {
+    totalCost += path.get(i).cost;
+  }
+  return totalCost;
+}
+
 /**
  * The cost of refining a value of `structTypeId` into `expectedType` with one
  * accessor tile from `catalogs`: 1 for the accessor step plus any conversion
- * from the accessor's field type. Returns undefined when no accessor tile reads
- * a field of that struct which reaches the expected type.
+ * of the accessor's field type, which fits the expected type where the value
+ * stands (see `fitWhereStanding`). Returns undefined when no accessor tile
+ * reads a field of that struct which reaches the expected type.
  */
 function accessorRefinementCost(
   structTypeId: TypeId,
   expectedType: TypeId,
   conversions: IConversionRegistry,
-  catalogs: ReadonlyList<ITileCatalog>
+  catalogs: ReadonlyList<ITileCatalog>,
+  asOperand: boolean
 ): number | undefined {
   let bestCost: number | undefined;
 
@@ -343,15 +380,10 @@ function accessorRefinementCost(
 
       const accessorDef = tileDef as BrainTileAccessorDef;
       if (accessorDef.structTypeId !== structTypeId) continue;
-      const fieldTypeId = accessorDef.fieldTypeId;
-      if (fieldTypeId === expectedType) return 1; // Can't do better
-
-      const path = conversions.findBestPath(fieldTypeId, expectedType, MAX_COERCION_PATH_LENGTH);
-      if (path === undefined || path.size() === 0) continue;
-      let cost = 1; // accessor step
-      for (let j = 0; j < path.size(); j++) {
-        cost += path.get(j).cost;
-      }
+      const fit = fitWhereStanding(accessorDef.fieldTypeId, expectedType, conversions, asOperand);
+      if (fit === undefined) continue;
+      if (fit.kind === "asIs") return 1; // Can't do better
+      const cost = 1 + conversionCost(fit.path); // accessor step plus the conversion
       if (bestCost === undefined || cost < bestCost) bestCost = cost;
     }
   }
@@ -791,24 +823,21 @@ function hasIncompleteAnonValues(actionExpr: ActuatorExpr | SensorExpr): boolean
 }
 
 /**
- * Whether a value of `valueType` standing where `acceptedTypes` are accepted
+ * Whether a value of `valueType` standing where `accepted` types are accepted
  * waits for an accessor: it is a struct, at least one type is accepted, and
- * every accepted type is a type constraint (see `hasTypeConstraint`) the
- * struct neither is nor converts to.
+ * the struct fits none of them where it stands (see `fitWhereStanding`).
  */
 function awaitsAccessor(
   valueType: TypeId | undefined,
-  acceptedTypes: ReadonlyList<TypeId> | undefined,
+  accepted: AcceptedTypes,
   types: ITypeRegistry,
   conversions: IConversionRegistry
 ): boolean {
+  const acceptedTypes = accepted.types;
   if (valueType === undefined || acceptedTypes === undefined || acceptedTypes.size() === 0) return false;
   if (types.get(valueType)?.coreType !== NativeType.Struct) return false;
   for (let i = 0; i < acceptedTypes.size(); i++) {
-    const accepted = acceptedTypes.get(i);
-    if (!hasTypeConstraint(accepted) || accepted === valueType) return false;
-    const path = conversions.findBestPath(valueType, accepted, MAX_COERCION_PATH_LENGTH);
-    if (path !== undefined && path.size() > 0) return false;
+    if (fitWhereStanding(valueType, acceptedTypes.get(i), conversions, accepted.asOperand) !== undefined) return false;
   }
   return true;
 }
@@ -816,9 +845,9 @@ function awaitsAccessor(
 /**
  * Whether a complete value placed in an argument of `actionExpr` waits for
  * an accessor where it stands (see `awaitsAccessor`, with the types
- * `argumentSlotTypes` gives, read by `argumentValueTypes`), such as
- * `[me] [position]` in a Number slot, which awaits `[x]`. A value in an
- * argument of the `any` type never waits.
+ * `argumentSlotTypes` gives), such as `[me] [position]` in a Number slot,
+ * which awaits `[x]`. A value in an argument that takes every value never
+ * waits.
  */
 function hasStructValuePendingAccessor(
   actionExpr: ActuatorExpr | SensorExpr,
@@ -831,7 +860,7 @@ function hasStructValuePendingAccessor(
     isCompleteValueExpr(value) &&
     awaitsAccessor(
       getExprOutputType(value),
-      argumentValueTypes(argumentSlotTypes(actionExpr, value, catalogs)),
+      { types: argumentSlotTypes(actionExpr, value, catalogs), asOperand: false },
       types,
       conversions
     );
@@ -903,26 +932,23 @@ function anonymousSlotTypes(
 }
 
 /**
- * The types a value filling an argument of one of `argTypes` is matched
- * against, exactly or by conversion, or undefined when one of them is the
- * `any` type: such an argument takes every value as it is, with no conversion.
+ * Whether a target of one of `targetTypes` takes every value as it is, with no
+ * conversion: one of them does (see `takesEveryValue`), such as the `any` type.
  */
-function argumentValueTypes(argTypes: ReadonlyList<TypeId>): ReadonlyList<TypeId> | undefined {
-  return takesEveryValue(argTypes) ? undefined : argTypes;
-}
-
-/** Whether an argument of one of `argTypes` takes every value as it is: one of them is the `any` type. */
-function takesEveryValue(argTypes: ReadonlyList<TypeId>): boolean {
-  return argTypes.contains(CoreTypeIds.Any);
+function oneTakesEveryValue(targetTypes: ReadonlyList<TypeId>): boolean {
+  for (let i = 0; i < targetTypes.size(); i++) {
+    if (takesEveryValue(targetTypes.get(i))) return true;
+  }
+  return false;
 }
 
 /**
  * Whether a bare value of `call` starting at the append position takes every
  * value as it is, where `slots` are the call's available argument slots in
- * declaration order: the first anonymous slot among them has the `any` type,
- * or lies in an outermost choice of the call's spec (see
- * `outermostChoiceHolding`) that holds an anonymous slot among them of that
- * type.
+ * declaration order: the first anonymous slot among them has a type that
+ * takes every value (see `takesEveryValue`), or lies in an outermost choice of
+ * the call's spec (see `outermostChoiceHolding`) that holds an anonymous slot
+ * among them of such a type.
  */
 function bareValueTakesEveryValue(
   call: ActuatorExpr | SensorExpr,
@@ -931,7 +957,7 @@ function bareValueTakesEveryValue(
 ): boolean {
   const takesAny = (arg: BrainActionCallArgSpec) => {
     const argTileDef = findTileInCatalogs(arg.tileId, catalogs);
-    return argTileDef?.kind === "parameter" && (argTileDef as BrainTileParameterDef).dataType === CoreTypeIds.Any;
+    return argTileDef?.kind === "parameter" && takesEveryValue((argTileDef as BrainTileParameterDef).dataType);
   };
   let first: BrainActionCallArgSpec | undefined;
   for (let i = 0; i < slots.size() && first === undefined; i++) {
@@ -1001,6 +1027,10 @@ function assignmentTargetType(target: AssignmentExpr["target"]): TypeId | undefi
  * - `[$vec].[x] = _` -> the field type of x (Number)
  * - `[$numVar] = _` -> the variable type (Number)
  * - `[1] [+] _` -> undefined (operator result depends on overload resolution)
+ *
+ * In the value of an assignment whose target takes every value (see
+ * `takesEveryValue`), an operand under an operator is typed by the operator
+ * alone, as at the side's root: undefined under a prefix operator.
  */
 function incompleteExprExpectedType(
   expr: Expr,
@@ -1008,8 +1038,14 @@ function incompleteExprExpectedType(
   conversions?: IConversionRegistry
 ): TypeId | undefined {
   switch (expr.kind) {
-    case "assignment":
-      return assignmentTargetType(expr.target);
+    case "assignment": {
+      const targetType = assignmentTargetType(expr.target);
+      const valueMissing = expr.value.kind === "empty" || expr.value.kind === "errorExpr";
+      if (targetType !== undefined && takesEveryValue(targetType) && !valueMissing) {
+        return incompleteExprExpectedType(expr.value, operatorOverloads, conversions);
+      }
+      return targetType;
+    }
     case "binaryOp":
       // Walk to the incomplete tail
       if (!isCompleteValueExpr(expr.right)) {
@@ -1249,7 +1285,7 @@ export function whenExprResultType(
   conversions?: IConversionRegistry
 ): TypeId | undefined {
   const outputType = getExprOutputType(expr, operatorOverloads, conversions);
-  if (outputType === undefined || outputType === CoreTypeIds.Unknown || outputType === CoreTypeIds.Void) {
+  if (outputType === undefined || isUnknownType(outputType) || outputType === CoreTypeIds.Void) {
     return undefined;
   }
   return outputType;
@@ -1469,6 +1505,8 @@ const kValueRegionKinds = List.from<SpineLevelKind>(["argumentValue", "expressio
 
 const kArgumentValueKinds = List.from<SpineLevelKind>(["argumentValue"]);
 
+const kAssignedValueKinds = List.from<SpineLevelKind>(["assignedValue"]);
+
 /** Whether `level` of `spine` lies inside an argument value: it is an argument value level or one encloses it. */
 function insideArgumentValue(spine: AppendSpine, level: SpineLevel): boolean {
   return enclosingLevel(spine, spine.levels.indexOf(level), kArgumentValueKinds) !== undefined;
@@ -1511,34 +1549,46 @@ function availableSlotsOf(call: ActuatorExpr | SensorExpr): ReadonlyList<BrainAc
 }
 
 /**
+ * The value types accepted where an expression stands (see `acceptedTypesAt`):
+ * `types` is undefined when nothing restricts it. `asOperand` tells whether it stands as
+ * an operator's operand rather than as the whole value of an argument or of
+ * an assignment, or of a group that is (see `fitWhereStanding`).
+ */
+interface AcceptedTypes {
+  readonly types: ReadonlyList<TypeId> | undefined;
+  readonly asOperand: boolean;
+}
+
+/**
  * The value types accepted where an expression ending at the append position
  * stands, when it is the node of the level at index `from` of `spine` or
  * stands inside that node behind prefix operators or opening parentheses: the
  * types of the argument slot holding it, the right-operand type of the infix
  * operator whose right operand it is (see `rightOperandType`), or the type of
- * the assignment target it is the value of. Undefined when nothing restricts
- * it: at the side's expression, as the whole value of an argument that takes
- * every value (see `argumentValueTypes` and `isWholeValueOf`), or after an
- * operator whose overloads leave the right-operand type open.
+ * the assignment target it is the value of, standing as the whole value of
+ * that argument or assignment (see `isWholeValueOf`) or as an operand.
+ * Undefined types when nothing restricts it: at the side's expression, or
+ * after an operator whose overloads leave the right-operand type open.
  */
-function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): ReadonlyList<TypeId> | undefined {
+function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): AcceptedTypes {
   const standing = enclosingLevel(spine, from, kStandingLevelKinds);
-  if (standing === undefined) return undefined;
+  if (standing === undefined) return { types: undefined, asOperand: false };
   const standingAt = spine.levels.indexOf(standing);
+  const asOperand = !isWholeValueOf(spine, standingAt, from);
   if (standing.kind === "argumentValue" && standing.owner !== undefined) {
     const argTypes = argumentSlotTypes(standing.owner.call, standing.node, env.catalogs);
-    return isWholeValueOf(spine, standingAt, from) ? argumentValueTypes(argTypes) : argTypes;
+    return { types: argTypes, asOperand };
   }
   const parent = standingAt > 0 ? spine.levels.get(standingAt - 1).node : undefined;
   if (standing.kind === "rightOperand" && parent?.kind === "binaryOp") {
     const rhsType = rightOperandType(parent, env.operatorOverloads, env.conversions, false);
-    return rhsType !== undefined ? List.from([rhsType]) : undefined;
+    return { types: rhsType !== undefined ? List.from([rhsType]) : undefined, asOperand: true };
   }
   if (standing.kind === "assignedValue" && parent?.kind === "assignment") {
     const targetType = assignmentTargetType(parent.target);
-    return targetType !== undefined ? List.from([targetType]) : undefined;
+    return { types: targetType !== undefined ? List.from([targetType]) : undefined, asOperand };
   }
-  return undefined;
+  return { types: undefined, asOperand: false };
 }
 
 /**
@@ -1548,27 +1598,33 @@ function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): Read
  * argument value they are an argument's operand starts (see
  * `suggestOperandStart`); elsewhere the value-producing expression tiles (see
  * `suggestExpressionTiles`), statement-level sensors among them under a prefix
- * operator. The nil literal joins where `missingOperandTakesNil` holds, and in
- * an empty group that is an argument's whole value.
+ * operator. The missing operand stands as an operator's operand (see
+ * `fitWhereStanding`) unless it is the whole value of an argument or of an
+ * assignment, or of a group that is. The nil literal joins where
+ * `missingOperandTakesNil` holds, and in an empty group that is an argument's
+ * whole value.
  */
 function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const leaf = spine.leaf;
   if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup") return;
   const { context, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
-  const region = enclosingLevel(spine, spine.levels.indexOf(leaf.level), kValueRegionKinds);
+  const leafAt = spine.levels.indexOf(leaf.level);
+  const region = enclosingLevel(spine, leafAt, kValueRegionKinds);
   if (region === undefined) return;
   const expectedType = incompleteExprExpectedType(region.node, operatorOverloads, conversions);
   const takesNil = missingOperandTakesNil(region.node, operatorOverloads, conversions);
   // In an argument value the operand takes the operator's type, or else the
-  // argument slot's types, every type only for the argument's whole value.
+  // argument slot's types; an argument that takes every value constrains
+  // nothing, and an operand inside it is offered as at the side's root.
   if (region.kind === "argumentValue" && region.owner !== undefined) {
     const argTypes = argumentSlotTypes(region.owner.call, region.node, catalogs);
     const wholeValue =
       !(leaf.kind === "hole" && leaf.parent !== undefined) &&
-      isWholeValueOf(spine, spine.levels.indexOf(region), spine.levels.indexOf(leaf.level));
+      isWholeValueOf(spine, spine.levels.indexOf(region), leafAt);
     suggestOperandStart(
       expectedType !== undefined ? List.from([expectedType]) : argTypes,
-      expectedType === undefined && wholeValue && takesEveryValue(argTypes),
+      expectedType === undefined && oneTakesEveryValue(argTypes),
+      !wholeValue,
       true,
       takesNil || (leaf.kind === "emptyGroup" && region.node === leaf.level.node),
       context.ruleSide,
@@ -1585,8 +1641,23 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   }
   // Elsewhere it takes the operator's type, or else `context.expectedType`.
   const underPrefix = leaf.kind === "hole" && leaf.parent?.kind === "unaryOp";
+  const assignedValue = enclosingLevel(spine, leafAt, kAssignedValueKinds);
+  const wholeAssignedValue =
+    leaf.kind === "hole"
+      ? leaf.parent?.kind === "assignment"
+      : assignedValue !== undefined && isWholeValueOf(spine, spine.levels.indexOf(assignedValue), leafAt);
   const ctx: InsertionContext = expectedType !== undefined ? { ...context, expectedType } : context;
-  suggestExpressionTiles(ctx, catalogs, conversions, types, availableWhenResult, result, true, underPrefix);
+  suggestExpressionTiles(
+    ctx,
+    catalogs,
+    conversions,
+    types,
+    availableWhenResult,
+    result,
+    true,
+    underPrefix,
+    !wholeAssignedValue
+  );
   if (takesNil) suggestNilLiteral(context.ruleSide, catalogs, result);
 }
 
@@ -1615,6 +1686,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
     suggestOperandStart(
       argTypes,
       everyValue,
+      false,
       true,
       true,
       context.ruleSide,
@@ -1645,13 +1717,14 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
     primaryAt = spine.levels.indexOf(leaf.call.enclosing);
   }
   const primaryType = primary !== undefined ? getExprOutputType(primary, operatorOverloads, conversions) : undefined;
-  const acceptedTypes = primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : undefined;
+  const accepted: AcceptedTypes =
+    primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : { types: undefined, asOperand: false };
   // A value or call result that waits for an accessor where it stands takes its
   // accessors, restricted to the accepted types, and only the tiles that may
   // stand before them: the close paren, and the innermost call's own argument tiles.
-  if (awaitsAccessor(primaryType, acceptedTypes, types, conversions)) {
+  if (awaitsAccessor(primaryType, accepted, types, conversions)) {
     const offeredBefore = result.exact.size() + result.withConversion.size();
-    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, acceptedTypes);
+    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, accepted);
     // No accessor reaching an accepted type leaves nothing to offer.
     if (result.exact.size() + result.withConversion.size() > offeredBefore) {
       // An unclosed group holding exactly the waiting expression can close before the accessor.
@@ -1680,7 +1753,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   // what follows a complete call, except a bare value.
   if (leaf.kind === "callEnd" && word !== undefined) {
     const wordTypes = List.from([word.expr.tileDef.dataType]);
-    operandStart(wordTypes, takesEveryValue(wordTypes));
+    operandStart(wordTypes, oneTakesEveryValue(wordTypes));
     if (!declaresOptionalValue(leaf.call.call, word.slotId)) return;
   }
 
@@ -1739,7 +1812,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   // The accessors of the value, or of the innermost call's result when that call
   // is complete and an enclosing expression takes it, restricted to the accepted types.
   if (primary !== undefined) {
-    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, acceptedTypes);
+    suggestAccessorTiles(context, catalogs, types, conversions, result, primaryType, accepted);
   }
 
   // The close paren when every call inside the open group is complete, or when
@@ -1785,7 +1858,7 @@ function suggestArgumentsBeforeAccessor(
   const bareTypes = anonymousSlotTypes(slots, catalogs);
   if (word !== undefined) {
     const wordTypes = List.from([word.expr.tileDef.dataType]);
-    suggestOperand(wordTypes, takesEveryValue(wordTypes));
+    suggestOperand(wordTypes, oneTakesEveryValue(wordTypes));
   } else if (bareTypes.size() > 0) {
     suggestOperand(bareTypes, bareValueTakesEveryValue(open.call, slots, catalogs));
   }
@@ -1896,6 +1969,9 @@ function suggestNilLiteral(
  * insertion point is the operand of a prefix operator (e.g., [not] _),
  * where non-inline sensors can appear because the parser supports them
  * in expression NUD position.
+ *
+ * When `asOperand` is true, the tiles stand as an operator's operand (see
+ * `fitWhereStanding`).
  */
 function suggestExpressionTiles(
   context: InsertionContext,
@@ -1905,7 +1981,8 @@ function suggestExpressionTiles(
   availableWhenResult: TypeId | undefined,
   result: TileSuggestionResult,
   valueOnly = false,
-  allowNonInlineSensors = false
+  allowNonInlineSensors = false,
+  asOperand = false
 ): void {
   const seen = new UniqueSet<string>();
   const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
@@ -1990,7 +2067,7 @@ function suggestExpressionTiles(
 
       // Determine type compatibility
       const outputType = getTileOutputType(tileDef);
-      const typeResult = classifyTypeCompatibility(outputType, context.expectedType, conversions, catalogs);
+      const typeResult = classifyTypeCompatibility(outputType, context.expectedType, conversions, catalogs, asOperand);
 
       // Not compatible at all -- skip
       if (!typeResult) continue;
@@ -2109,6 +2186,10 @@ function suggestInfixOperators(
  * selecting a named field from the struct value. For example, if the
  * expression [$my_position] produces a struct with field "x" of type
  * Number, this function suggests the accessor tile for "x".
+ *
+ * `accepted` restricts the field types to those that fit its types where the
+ * value stands (see `AcceptedTypes`); omitted, or for an operand standing in
+ * a target that takes every value, every accessor is offered.
  */
 function suggestAccessorTiles(
   context: InsertionContext,
@@ -2117,13 +2198,18 @@ function suggestAccessorTiles(
   serviceConversions: IConversionRegistry,
   result: TileSuggestionResult,
   leftExprType: TypeId | undefined,
-  acceptedFieldTypes?: ReadonlyList<TypeId>
+  accepted?: AcceptedTypes
 ): void {
   if (leftExprType === undefined) return;
 
   const typeDef = types.get(leftExprType);
   if (!typeDef || typeDef.coreType !== NativeType.Struct) return;
 
+  // An operand standing in a target that takes every value is typed by its operator alone.
+  const acceptedFieldTypes =
+    accepted?.types !== undefined && accepted.asOperand && oneTakesEveryValue(accepted.types)
+      ? undefined
+      : accepted?.types;
   const conversions = acceptedFieldTypes ? serviceConversions : undefined;
   const seen = new UniqueSet<string>();
 
@@ -2151,7 +2237,8 @@ function suggestAccessorTiles(
             accessorDef.fieldTypeId,
             acceptedFieldTypes.get(ai),
             conversions,
-            catalogs
+            catalogs,
+            accepted?.asOperand ?? false
           );
           if (compat) {
             fieldAccepted = true;
@@ -2183,8 +2270,9 @@ function suggestAccessorTiles(
 /**
  * Suggests prefix operator tiles in a value position, where they can start
  * a sub-expression (e.g., [negative] [1]). Only includes operators with
- * `fixity === "prefix"` that pass placement checks and have at least one
- * overload whose result type exactly matches one of the expected types.
+ * `fixity === "prefix"` that pass placement checks and, unless `anyResult` is
+ * true, have at least one overload whose result type exactly matches one of
+ * the expected types.
  *
  * Like infix operators, conversion-based matching is not used -- suggesting
  * `not` when the context expects String (via Boolean->String conversion)
@@ -2194,6 +2282,7 @@ function suggestPrefixOperatorsForValue(
   ruleSide: RuleSide,
   catalogs: ReadonlyList<ITileCatalog>,
   expectedTypes: ReadonlyList<TypeId>,
+  anyResult: boolean,
   result: TileSuggestionResult,
   availableCapabilities?: ReadonlyBitSet
 ): void {
@@ -2220,7 +2309,7 @@ function suggestPrefixOperatorsForValue(
 
       // Check if any overload's result type exactly matches any expected type
       const allOverloads = opDef.op.overloads();
-      let matched = false;
+      let matched = anyResult;
 
       for (let oi = 0; oi < allOverloads.size() && !matched; oi++) {
         const overload = allOverloads.get(oi);
@@ -2277,10 +2366,14 @@ function suggestCallWords(
 /**
  * Suggests the tiles that start an argument value fitting one of
  * `expectedTypes`: value tiles of those types, or of every type when
- * `everyValue` is true (see `suggestExpressionsForAnonymousSlots`), when
- * `offerValues` is true, with the nil literal when `offerNil` is true too;
- * prefix operators yielding one of `expectedTypes` (see
- * `suggestPrefixOperatorsForValue`); and the open paren.
+ * `everyValue` is true (see `suggestExpressionsForAnonymousSlots`), standing
+ * as an operator's operand when `asOperand` is true (see `fitWhereStanding`),
+ * when `offerValues` is true, with the nil literal when `offerNil` is true too;
+ * prefix operators yielding one of `expectedTypes`, or every one for an
+ * operand that takes every value, as at the side's root (see
+ * `suggestPrefixOperatorsForValue`); and the open paren. When `everyValue` is
+ * false, a type among `expectedTypes` that takes every value (see
+ * `takesEveryValue`) is not one the value fills, and is left out.
  *
  * `hasPrecedingSibling` states whether the edited rule has a rule above it at
  * its own nesting level; when false, tiles that read that rule are not offered.
@@ -2288,6 +2381,7 @@ function suggestCallWords(
 function suggestOperandStart(
   expectedTypes: ReadonlyList<TypeId>,
   everyValue: boolean,
+  asOperand: boolean,
   offerValues: boolean,
   offerNil: boolean,
   ruleSide: RuleSide,
@@ -2300,9 +2394,11 @@ function suggestOperandStart(
   availableCapabilities?: ReadonlyBitSet,
   availableOutputKeys?: UniqueSet<string>
 ): void {
+  const filled = everyValue ? expectedTypes : typesNotTakingEveryValue(expectedTypes);
   if (offerValues) {
     suggestExpressionsForAnonymousSlots(
-      everyValue ? undefined : expectedTypes,
+      everyValue ? undefined : filled,
+      asOperand,
       ruleSide,
       catalogs,
       conversions,
@@ -2315,22 +2411,34 @@ function suggestOperandStart(
     );
     if (offerNil) suggestNilLiteral(ruleSide, catalogs, result);
   }
-  suggestPrefixOperatorsForValue(ruleSide, catalogs, expectedTypes, result, availableCapabilities);
+  suggestPrefixOperatorsForValue(ruleSide, catalogs, filled, everyValue && asOperand, result, availableCapabilities);
   suggestOpenParen(ruleSide, catalogs, result);
+}
+
+/** The types of `types` that do not take every value (see `takesEveryValue`), in order. */
+function typesNotTakingEveryValue(types: ReadonlyList<TypeId>): ReadonlyList<TypeId> {
+  const kept = List.empty<TypeId>();
+  for (let i = 0; i < types.size(); i++) {
+    if (!takesEveryValue(types.get(i))) kept.push(types.get(i));
+  }
+  return kept.asReadonly();
 }
 
 /**
  * Suggests the value-producing expression tiles (never the nil literal) that
  * match one of `expectedTypes`, each at its best match, exact or by
- * conversion; with `expectedTypes` undefined, every one of a known type,
- * exact at cost 0. Non-inline sensors join when `allowNonInlineSensors` is
- * true, at an operator operand (invariant 9 of
- * `.github/instructions/tile-suggestions.instructions.md`). When
+ * conversion, standing as an operator's operand when `asOperand` is true (see
+ * `fitWhereStanding`). With `expectedTypes` undefined: every one, exact at
+ * cost 0, as a target's whole value; every one but those of the `any` type
+ * and the unknown type, unchecked, as an operand. Non-inline sensors join
+ * when `allowNonInlineSensors` is true, at an operator operand (invariant 9
+ * of `.github/instructions/tile-suggestions.instructions.md`). When
  * `hasPrecedingSibling` (the edited rule has a rule above it at its own
  * nesting level) is false, tiles that read that rule are not offered.
  */
 function suggestExpressionsForAnonymousSlots(
   expectedTypes: ReadonlyList<TypeId> | undefined,
+  asOperand: boolean,
   ruleSide: RuleSide,
   catalogs: ReadonlyList<ITileCatalog>,
   conversions: IConversionRegistry,
@@ -2377,15 +2485,28 @@ function suggestExpressionsForAnonymousSlots(
       if (seen.has(tileDef.tileId)) continue;
 
       const outputType = getTileOutputType(tileDef);
-      if (!outputType || outputType === CoreTypeIds.Unknown) continue;
+      if (!outputType) continue;
 
-      // Undefined `expectedTypes` take every type exactly; else find the best match among them.
+      // Undefined `expectedTypes` take every type: exactly as a target's whole
+      // value, unchecked as an operand, where no tile of the `any` type or the
+      // unknown type stands (see `classifyTypeCompatibility`); else find the
+      // best match among them.
       let bestCompatibility: TileCompatibility | undefined =
-        expectedTypes === undefined ? TileCompatibility.Exact : undefined;
+        expectedTypes !== undefined
+          ? undefined
+          : asOperand
+            ? classifyTypeCompatibility(outputType, undefined, conversions, catalogs, true)?.compatibility
+            : TileCompatibility.Exact;
       let bestCost = 0;
 
       for (let ei = 0; expectedTypes !== undefined && ei < expectedTypes.size(); ei++) {
-        const typeResult = classifyTypeCompatibility(outputType, expectedTypes.get(ei), conversions, catalogs);
+        const typeResult = classifyTypeCompatibility(
+          outputType,
+          expectedTypes.get(ei),
+          conversions,
+          catalogs,
+          asOperand
+        );
         if (!typeResult) continue;
 
         if (typeResult.compatibility === TileCompatibility.Exact) {

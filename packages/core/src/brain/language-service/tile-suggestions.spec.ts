@@ -72,6 +72,7 @@ import {
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
+  CoreTypeNames,
   choice,
   conditional,
   type IConversionRegistry,
@@ -7476,12 +7477,11 @@ describe("An argument of the any type", () => {
 
   test("an any argument before a typed bare argument takes the first bare value", () => {
     assertOffersEveryValue(offer(RuleSide.Do, [pairAN]), "pair-an");
-    // The picker offers `negative` here by the type of the number argument among the call's anonymous arguments, but
-    // the parser fills the `any` argument first, so the operand of `negative` stands in the `any` argument, where the
-    // picker offers the open paren alone: no value tile has the `any` type. The parser and type checking take a
-    // number there, but no offered tile reaches it, so `negative` is left out.
+    // The parser fills the `any` argument first, so the operand of `negative` stands in the `any` argument, which
+    // constrains nothing: the picker offers it as under `negative` at the side's root, a number among it.
     assert.ok(compiles(RuleSide.Do, [pairAN, negate, literal("number")]), "pair-an negative 1");
-    assertEveryOfferCompiles(RuleSide.Do, [pairAN], "pair-an", (tile) => tile.tileId === negate.tileId);
+    assert.ok(suggestionOf(offer(RuleSide.Do, [pairAN, negate]), literal("number")), "pair-an negative: a number");
+    assertEveryOfferCompiles(RuleSide.Do, [pairAN], "pair-an");
     // The second value fills the number argument.
     assertOffersANumber(offer(RuleSide.Do, [pairAN, literal("string")]), "pair-an string");
     assertEveryOfferCompiles(RuleSide.Do, [pairAN, literal("string")], "pair-an string");
@@ -7537,22 +7537,35 @@ describe("An argument of the any type", () => {
     assertEveryOfferCompiles(RuleSide.Do, [takeNumber, peek, variable("Spot")], "take-number peek $Spot");
   });
 
-  test("what is offered behind a prefix operator inside an argument of the any type compiles", () => {
-    // After `not` there the picker offers the open paren, and inside that group the open paren again: the operand is
-    // typed by the argument's types, and no value tile has the `any` type. The parser and type checking take a value
-    // there, but no offered tile reaches it, so the open paren is left out.
-    assert.ok(compiles(RuleSide.Do, [hold, not, openParen, literal("boolean"), closeParen]), "hold not ( boolean )");
-    const notOperand = (tile: IBrainTileDef) => tile.tileId === openParen.tileId;
-    for (const [where, side, tiles, excluded] of [
-      ["hold negative $Spot", RuleSide.Do, [hold, negate, variable("Spot")], undefined],
-      ["hold not", RuleSide.Do, [hold, not], notOperand],
-      ["hold ( negative $Spot", RuleSide.Do, [hold, openParen, negate, variable("Spot")], undefined],
-      ["hold ( not", RuleSide.Do, [hold, openParen, not], notOperand],
-      ["WHEN ( peek negative $Spot", RuleSide.When, [openParen, peek, negate, variable("Spot")], undefined],
-      ["WHEN ( peek not", RuleSide.When, [openParen, peek, not], notOperand],
-      ["configure fallback negative $Spot", RuleSide.Do, [configure, fallback, negate, variable("Spot")], undefined],
+  test("what is offered behind a prefix operator inside an argument of the any type is what the root offers there", () => {
+    // The argument takes every value, so it adds no constraint: the operand of `not` is offered as it is under
+    // `not` at the root of a side, which types it by no overload and offers every value tile but those of the
+    // `any` type and the unknown type, unchecked. Some of them, such as a buffer, no overload of `not` takes
+    // through a conversion: the root offers them too, the gap of typing a prefix operator's operand by its
+    // overloads.
+    assert.ok(compiles(RuleSide.Do, [hold, not, literal("boolean")]), "hold not boolean");
+    const valueIds = (result: TileSuggestionResult) =>
+      [...result.exact.toArray(), ...result.withConversion.toArray()]
+        .filter((s) => s.tileDef.kind === "literal" || s.tileDef.kind === "variable" || s.tileDef.kind === "sensor")
+        .map((s) => `${s.tileDef.tileId}:${s.compatibility}`)
+        .sort();
+    const underNotAtRoot = valueIds(offer(RuleSide.When, [openParen, not]));
+    for (const [where, side, tiles] of [
+      ["hold ( not", RuleSide.Do, [hold, openParen, not]],
+      ["WHEN ( peek not", RuleSide.When, [openParen, peek, not]],
     ] as const) {
-      assertEveryOfferCompiles(side, [...tiles], where, excluded);
+      assert.deepEqual(valueIds(offer(side, [...tiles])), underNotAtRoot, where);
+    }
+    assert.ok(suggestionOf(offer(RuleSide.Do, [hold, not]), literal("boolean")), "hold not: a boolean is offered");
+    // A struct under `negative` there waits for an accessor, and every accessor is offered.
+    for (const [where, side, tiles] of [
+      ["hold negative $Spot", RuleSide.Do, [hold, negate, variable("Spot")]],
+      ["hold ( negative $Spot", RuleSide.Do, [hold, openParen, negate, variable("Spot")]],
+      ["WHEN ( peek negative $Spot", RuleSide.When, [openParen, peek, negate, variable("Spot")]],
+      ["configure fallback negative $Spot", RuleSide.Do, [configure, fallback, negate, variable("Spot")]],
+    ] as const) {
+      assert.ok(suggestionOf(offer(side, [...tiles]), spotX), `${where}: the accessor is offered`);
+      assertEveryOfferCompiles(side, [...tiles], where);
     }
   });
 });
@@ -7778,5 +7791,300 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
     assert.ok(whenGroup.includes(add), "WHEN ( 1 + 1 )");
     assert.ok(!whenGroup.includes(closeParen), "WHEN ( 1 + 1 ): no group is open");
     assert.ok(offeredIds(RuleSide.Do, "!nudge ( 1 )").includes(add), "DO !nudge ( 1 )");
+  });
+});
+
+/**
+ * Values of the `any` type and targets that take every value. A target is an
+ * argument's declared type or an assignment's target type; a value fits it as
+ * type checking decides (`fitValueToTarget`): a target of the `any` type or of
+ * the unknown type takes every value as it is, and a value of the `any` type
+ * or of the unknown type fits a typed target only by a registered conversion.
+ * An operator's operand is typed by the operator, and no overload takes the
+ * `any` type or the unknown type, so a value of either is no operand; under a
+ * prefix operator inside a target that takes every value the operand is
+ * offered as under that operator at the side's root.
+ *
+ * Tiles: `anything` a variable of the `any` type, `any reading` an inline
+ * sensor of the `any` type, `unk name` and `unk id` variables of the two
+ * unknown spellings (`CoreTypeNames.Unknown`, `CoreTypeIds.Unknown`), `count`
+ * and `text` variables of a number and a string, `spot` a variable of the
+ * struct `AnyPickSpot` and `x` its number field's accessor, `7`, `"s"` and
+ * `true` literals, `act` an actuator taking an optional bare number and an
+ * optional number word `power`, and `take` one taking an optional bare value
+ * of the `any` type. A conversion from the `any` type to a string is
+ * registered, so `text` takes a value of the `any` type by it.
+ */
+describe("Values of the any type and targets that take every value", () => {
+  let world: BrainServices;
+  const t = {} as Record<
+    "anything" | "anySensor" | "unkName" | "unkId" | "count" | "text" | "spot" | "x" | "seven" | "str" | "yes",
+    IBrainTileDef
+  > &
+    Record<"act" | "power" | "take", IBrainTileDef>;
+  let add: IBrainTileDef;
+  let assign: IBrainTileDef;
+  let negate: IBrainTileDef;
+  let not: IBrainTileDef;
+  let openParen: IBrainTileDef;
+
+  before(() => {
+    world = __test__createBrainServices();
+    const catalog = world.edit.tiles;
+    const fns = world.runtime.functions;
+    const spotType = world.runtime.types.addStructType("AnyPickSpot", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    t.anything = new BrainTileVariableDef("any-pick.anything", "anything", CoreTypeIds.Any, "any-pick-anything");
+    t.anySensor = new BrainTileSensorDef(
+      "any-pick-read",
+      mkActionDescriptor(
+        "sensor",
+        fns.register(4796, "any-pick-read", false, { exec: () => NIL_VALUE }, mkCallDef(bag())),
+        CoreTypeIds.Any
+      ),
+      { placement: TilePlacement.EitherSide | TilePlacement.Inline, metadata: { label: "any reading" } }
+    );
+    t.unkName = new BrainTileVariableDef("any-pick.unkName", "unk name", CoreTypeNames.Unknown, "any-pick-unk-name");
+    t.unkId = new BrainTileVariableDef("any-pick.unkId", "unk id", CoreTypeIds.Unknown, "any-pick-unk-id");
+    t.count = new BrainTileVariableDef("any-pick.count", "count", CoreTypeIds.Number, "any-pick-count");
+    t.text = new BrainTileVariableDef("any-pick.text", "text", CoreTypeIds.String, "any-pick-text");
+    t.spot = new BrainTileVariableDef("any-pick.spot", "spot", spotType, "any-pick-spot");
+    t.x = new BrainTileAccessorDef(spotType, "x", CoreTypeIds.Number);
+    t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    t.str = new BrainTileLiteralDef(CoreTypeIds.String, "s", {}, world);
+    t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    t.power = new BrainTileParameterDef("any-pick.power", CoreTypeIds.Number);
+    const anonAny = new BrainTileParameterDef("any-pick.anon-any", CoreTypeIds.Any, { hidden: true });
+    catalog.registerTileDef(anonAny);
+    const actuator = (fnId: number, key: string, spec: BrainActionCallSpec) =>
+      new BrainTileActuatorDef(
+        key,
+        mkActionDescriptor("actuator", fns.register(fnId, key, false, { exec: () => VOID_VALUE }, mkCallDef(spec)))
+      );
+    t.act = actuator(
+      4797,
+      "any-pick-act",
+      bag(optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })), optional(param("any-pick.power")))
+    );
+    t.take = actuator(4798, "any-pick-take", bag(optional(param("any-pick.anon-any", { anonymous: true }))));
+    for (const tile of Object.values(t)) catalog.registerTileDef(tile);
+    world.shared.conversions.register({
+      id: 4799,
+      fromType: CoreTypeIds.Any,
+      toType: CoreTypeIds.String,
+      cost: 1,
+      fn: { exec: () => NIL_VALUE },
+    });
+    const op = (id: string) => catalog.get(mkOperatorTileId(id))!;
+    add = op(CoreOpId.Add);
+    assign = op(CoreOpId.Assign);
+    negate = op(CoreOpId.Negate);
+    not = op(CoreOpId.Not);
+    openParen = catalog.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  });
+
+  /** The picker's offer on `side` after `tiles`. */
+  function offer(side: RuleSide, tiles: IBrainTileDef[]): TileSuggestionResult {
+    const context = buildInsertionContext({
+      conversions: world.shared.conversions,
+      typeRegistry: world.runtime.types,
+      side,
+      existingTiles: List.from(tiles),
+    });
+    return suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+  }
+
+  /** The suggestion of `tile` in `result`, from either list, or undefined. */
+  function suggestionOf(result: TileSuggestionResult, tile: IBrainTileDef) {
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].find(
+      (s) => s.tileDef.tileId === tile.tileId
+    );
+  }
+
+  /** The tiles before each DO-side position whose open value fills a number target. */
+  const typedTargets = () =>
+    [
+      ["a typed bare value", [t.act]],
+      ["a typed parameter's value", [t.act, t.power]],
+      ["a group that is a typed bare value", [t.act, openParen]],
+      ["a value assigned to a number variable", [t.count, assign]],
+      ["a value assigned to a number field", [t.spot, t.x, assign]],
+    ] as const;
+
+  /** The tiles before each position where the open value is an operator's operand. */
+  const operands = () =>
+    [
+      ["WHEN: under not", RuleSide.When, [not]],
+      ["WHEN: under negative", RuleSide.When, [negate]],
+      ["WHEN: the right operand of plus", RuleSide.When, [t.seven, add]],
+      ["DO: the right operand of plus in a typed bare value", RuleSide.Do, [t.act, t.seven, add]],
+      ["DO: under negative in a typed bare value", RuleSide.Do, [t.act, negate]],
+      ["DO: under negative in an argument of the any type", RuleSide.Do, [t.take, negate]],
+      ["DO: the right operand of plus in a value assigned to a number", RuleSide.Do, [t.count, assign, t.seven, add]],
+      [
+        "DO: the right operand of plus in a value assigned to anything",
+        RuleSide.Do,
+        [t.anything, assign, t.seven, add],
+      ],
+      ["DO: under negative in a value assigned to anything", RuleSide.Do, [t.anything, assign, negate]],
+    ] as const;
+
+  test("the open value of an assignment to a target of the any type offers every value tile as an exact match", () => {
+    for (const [where, tiles] of [
+      ["anything gets", [t.anything, assign]],
+      ["anything gets (", [t.anything, assign, openParen]],
+    ] as const) {
+      const result = offer(RuleSide.Do, [...tiles]);
+      for (const tile of [t.seven, t.str, t.yes, t.count, t.text, t.spot, t.anything, t.anySensor]) {
+        const suggestion = suggestionOf(result, tile);
+        assert.ok(suggestion, `${where}: ${tile.tileId} is offered`);
+        assert.equal(suggestion.compatibility, TileCompatibility.Exact, `${where}: ${tile.tileId} is exact`);
+        assert.equal(suggestion.conversionCost, 0, `${where}: ${tile.tileId} costs nothing`);
+      }
+      assert.equal(result.withConversion.size(), 0, `${where}: nothing needs a conversion`);
+    }
+  });
+
+  test("an operand under an operator in the value of a target of the any type is typed by the operator", () => {
+    // `7 +` takes what it takes at the side's root: a number exactly, a string by a conversion, the struct through
+    // its number accessor, and no value of the `any` type.
+    const assigned = offer(RuleSide.Do, [t.anything, assign, t.seven, add]);
+    const atRoot = offer(RuleSide.Do, [t.seven, add]);
+    for (const tile of [t.seven, t.str, t.yes, t.count, t.text, t.spot, t.anything, t.anySensor]) {
+      assert.equal(
+        suggestionOf(assigned, tile)?.compatibility,
+        suggestionOf(atRoot, tile)?.compatibility,
+        `${tile.tileId} is offered as at the side's root`
+      );
+    }
+    assert.equal(suggestionOf(assigned, t.count)?.compatibility, TileCompatibility.Exact);
+    assert.equal(suggestionOf(assigned, t.text)?.compatibility, TileCompatibility.Conversion);
+  });
+
+  test("a struct assigned to a target of the any type waits for no accessor", () => {
+    // The target takes the struct as it is, so every accessor is offered and none is required.
+    const result = offer(RuleSide.Do, [t.anything, assign, t.spot]);
+    assert.equal(suggestionOf(result, t.x)?.compatibility, TileCompatibility.Exact, "the accessor is offered");
+    assert.ok(suggestionOf(result, assign), "the assignment operator is offered after the variable");
+  });
+
+  test("a value tile of the any type is not offered where a typed argument value or assigned value starts", () => {
+    // No conversion from the `any` type reaches a number, so type checking reports a mismatch there.
+    for (const [where, tiles] of typedTargets()) {
+      const result = offer(RuleSide.Do, [...tiles]);
+      for (const tile of [t.anything, t.anySensor]) {
+        assert.equal(suggestionOf(result, tile), undefined, `${where}: ${tile.tileId}`);
+      }
+    }
+  });
+
+  test("a value tile of the any type is offered by a conversion where a registered conversion reaches the target", () => {
+    const result = offer(RuleSide.Do, [t.text, assign]);
+    for (const tile of [t.anything, t.anySensor]) {
+      assert.equal(suggestionOf(result, tile)?.compatibility, TileCompatibility.Conversion, tile.tileId);
+    }
+  });
+
+  test("a value tile of the any type or of either unknown spelling is not offered as an operator's operand", () => {
+    for (const [where, side, tiles] of operands()) {
+      const result = offer(side, [...tiles]);
+      for (const tile of [t.anything, t.anySensor, t.unkName, t.unkId]) {
+        assert.equal(suggestionOf(result, tile), undefined, `${where}: ${tile.tileId}`);
+      }
+      assert.ok(suggestionOf(result, t.seven), `${where}: a number is offered`);
+    }
+  });
+
+  test("under a prefix operator inside a target that takes every value the operand is offered as at the side's root", () => {
+    // The target adds no constraint; `negative` alone types its operand, as at the root, where every value tile
+    // but those of the `any` type and the unknown type is offered unchecked.
+    const atRoot = offer(RuleSide.Do, [negate]);
+    for (const [where, tiles] of [
+      ["take negative", [t.take, negate]],
+      ["anything gets negative", [t.anything, assign, negate]],
+    ] as const) {
+      const result = offer(RuleSide.Do, [...tiles]);
+      for (const tile of [t.seven, t.str, t.yes, t.count, t.text, t.spot, t.anything, t.unkId, negate, not]) {
+        assert.equal(
+          suggestionOf(result, tile)?.compatibility,
+          suggestionOf(atRoot, tile)?.compatibility,
+          `${where}: ${tile.tileId} as at the root`
+        );
+      }
+    }
+  });
+
+  test("a struct under a prefix operator inside a target that takes every value is offered its accessors", () => {
+    // `negative` takes no struct, so the struct waits for an accessor; the target restricts no field type.
+    for (const [where, tiles] of [
+      ["take negative spot", [t.take, negate, t.spot]],
+      ["anything gets negative spot", [t.anything, assign, negate, t.spot]],
+    ] as const) {
+      assert.ok(suggestionOf(offer(RuleSide.Do, [...tiles]), t.x), where);
+    }
+  });
+
+  test("after a value of the any type no operator but assignment and no accessor is offered", () => {
+    for (const [where, side, tiles] of [
+      ["WHEN anything", RuleSide.When, [t.anything]],
+      ["WHEN any reading", RuleSide.When, [t.anySensor]],
+      ["DO act anything", RuleSide.Do, [t.act, t.anything]],
+      ["DO act power any reading", RuleSide.Do, [t.act, t.power, t.anySensor]],
+      ["DO count gets anything", RuleSide.Do, [t.count, assign, t.anything]],
+    ] as const) {
+      const offered = [...offer(side, [...tiles]).exact.toArray(), ...offer(side, [...tiles]).withConversion.toArray()];
+      const extending = offered.filter(
+        (s) =>
+          s.tileDef.kind === "accessor" ||
+          (s.tileDef.kind === "operator" &&
+            (s.tileDef as BrainTileOperatorDef).op.parse.fixity === "infix" &&
+            s.tileDef.tileId !== assign.tileId)
+      );
+      assert.deepEqual(
+        extending.map((s) => s.tileDef.tileId),
+        [],
+        where
+      );
+    }
+  });
+
+  test("an expected type of either unknown spelling is no constraint", () => {
+    // A target of the unknown type takes every value as it is: every value tile is offered, unchecked.
+    for (const target of [t.unkName, t.unkId]) {
+      const result = offer(RuleSide.Do, [target, assign]);
+      for (const tile of [t.seven, t.str, t.spot, t.anything]) {
+        assert.equal(
+          suggestionOf(result, tile)?.compatibility,
+          TileCompatibility.Unchecked,
+          `${target.tileId}: ${tile.tileId}`
+        );
+      }
+    }
+  });
+
+  test("a value tile of either unknown spelling is not offered where a typed argument value or assigned value starts", () => {
+    // Type checking reports a mismatch for a value of the unknown type in a typed target, and no conversion
+    // from it is registered.
+    for (const [where, tiles] of typedTargets()) {
+      const result = offer(RuleSide.Do, [...tiles]);
+      for (const tile of [t.unkName, t.unkId]) {
+        assert.equal(suggestionOf(result, tile), undefined, `${where}: ${tile.tileId}`);
+      }
+    }
+  });
+
+  test("a value tile of either unknown spelling is an exact match where a target that takes every value starts", () => {
+    // An argument of the `any` type and a value assigned to anything take a value of the unknown type as it is.
+    for (const [where, tiles] of [
+      ["an argument of the any type", [t.take]],
+      ["a value assigned to anything", [t.anything, assign]],
+    ] as const) {
+      const result = offer(RuleSide.Do, [...tiles]);
+      for (const tile of [t.unkName, t.unkId]) {
+        assert.equal(suggestionOf(result, tile)?.compatibility, TileCompatibility.Exact, `${where}: ${tile.tileId}`);
+      }
+    }
   });
 });
