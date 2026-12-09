@@ -65,8 +65,18 @@ stands:
 
 1. in a rule around it (any ancestor rule), on either side;
 2. on the WHEN side of its own rule, when the tile stands on the DO side;
-3. earlier on its own side, with the provider's whole call finished before the
-   tile: a tile inside the provider's own arguments does not see it.
+3. earlier on its own side, with the provider's whole call finished and
+   evaluated before the tile: a tile inside the provider's own arguments does
+   not see it, and, at every level of calls around the tile, a tile in one
+   value of a call does not see a provider in another value of that call that
+   evaluates after the tile's value.
+
+A call's placed values (its bare values and its parameters' values; a lone
+parameter word and a modifier place none) evaluate in placement order, except
+that every value of a repeated argument evaluates where the first of them
+stands. One function states that order, `argumentEvaluationOrder` in
+`compiler/evaluation-order.ts`; the compiler emits a call's values by it, and
+clause 3 reads it.
 
 A DO-side provider is not seen by a WHEN-side tile of the same rule, and a
 provider later on the same side is not seen. A tile that sees no provider of
@@ -77,23 +87,21 @@ The rule is stated once, in `compiler/provider-scope.ts`: `sideSurroundings`
 (with `ancestorProviderScope` and `ruleSideSurroundings`) gives clauses 1 and 2,
 every tile of those sides counting whatever its parse, and `providersSeenAt`
 gives clause 3 over the parse of the side: a provider tile counts at the index
-asked about unless the span of the call node it heads holds that index; a tile
-heading no call node (in the side's surplus, or a stray tile an error node
-covers) ends right after itself, so every later tile sees it. Everything that
-asks what a tile sees reads these functions: the validators of `parser.ts`, and
-through them `parseRule` and `BrainCompiler.compileRuleBody`, and the tile
-picker, which judges a candidate placed at the position. Never re-implement the
-rule elsewhere; other code calls these functions.
+asked about unless the span of the call node it heads holds that index, or it
+stands in a value of a call around that index that evaluates after the value
+holding the index; a tile heading no call node (in the side's surplus, or a
+stray tile an error node covers) ends right after itself, so every later tile
+sees it. Everything that asks what a tile sees reads these functions: the
+validators of `parser.ts`, and through them `parseRule` and
+`BrainCompiler.compileRuleBody`, and the tile picker, which judges a candidate
+placed at the position. Never re-implement the rule elsewhere; other code calls
+these functions.
 
 The rule guarantees order, not freshness. `and` and `or` skip their right side,
 and a call whose argument is nothing is not dispatched, so a provider seen by a
 tile may not have run in this evaluation: WHEN `a or p` DO `t`, where the call
 `p` provides what `t` needs, builds, and when `a` is true, `t` reads what an
-earlier evaluation of `p` left. The values of a repeated argument are all
-evaluated where the first of them stands (`emitSlotExprs` in
-`compiler/rule-compiler.ts` gathers them into one list there), so a later value
-of that argument is evaluated before a provider call that stands between it and
-the first value.
+earlier evaluation of `p` left.
 
 ## Adding New Sensors / Actuators
 

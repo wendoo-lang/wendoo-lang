@@ -627,22 +627,68 @@ describe("BrainRuleDef", () => {
       assert.equal(rules[rules.length - 1].isDirty(), true, "the deepest descendant reports dirty");
     });
 
-    test("editing a DO tile leaves the descendants clean", () => {
-      const { brain, rules } = ruleChain("do-edit-brain", 4);
+    test("editing a DO tile marks the rules nested under the rule, and no rule beside it", () => {
+      // A rule's providers and WHEN result reach every rule nested under it,
+      // so a DO edit leaves their stored results possibly out of date; the
+      // rule's own WHEN side, the rule around it, its siblings and their
+      // children read nothing from that DO side.
+      const brain = BrainDef.emptyBrainDef(services, "do-edit-brain");
+      const parent = brain.pages().get(0).children().get(0) as BrainRuleDef;
+      const before = parent.appendNewRule();
+      const beforeChild = before.appendNewRule();
+      const edited = parent.appendNewRule();
+      const child = edited.appendNewRule();
+      const grandchild = child.appendNewRule();
+      const after = parent.appendNewRule();
+      const afterChild = after.appendNewRule();
       brain.typecheck();
 
-      const marks = watchDirtyMarks(rules);
-      __test__appendTile(rules[0].do(), editableTile());
-      marks.stop();
+      __test__appendTile(edited.do(), editableTile());
 
-      assert.equal(marks.do[0], 1, "the edited DO side is marked dirty once");
-      assert.equal(marks.when[0], 0, "editing the DO side leaves the WHEN side alone");
-      for (let i = 1; i < rules.length; i++) {
-        assert.equal(marks.when[i], 0, `the descendant at depth ${i} keeps its WHEN side clean`);
-        assert.equal(marks.do[i], 0, `the descendant at depth ${i} keeps its DO side clean`);
-        assert.equal(rules[i].isDirty(), false, `the descendant at depth ${i} reports clean`);
+      assert.equal(edited.do().isDirty(), true, "the edited DO side reads dirty");
+      assert.equal(edited.when().isDirty(), false, "the edited rule's WHEN side reads clean");
+      for (const [nested, what] of [
+        [child, "the child"],
+        [grandchild, "the grandchild"],
+      ] as const) {
+        assert.equal(nested.when().isDirty(), true, `${what}'s WHEN side reads dirty`);
+        assert.equal(nested.do().isDirty(), true, `${what}'s DO side reads dirty`);
       }
-      assert.equal(rules[0].isDirty(), true, "the edited rule reports dirty");
+      assert.equal(parent.when().isDirty(), false, "the rule around the edited one keeps its WHEN side clean");
+      assert.equal(parent.do().isDirty(), false, "the rule around the edited one keeps its DO side clean");
+      for (const [beside, what] of [
+        [before, "the sibling before"],
+        [beforeChild, "the child of the sibling before"],
+        [after, "the sibling after"],
+        [afterChild, "the child of the sibling after"],
+      ] as const) {
+        assert.equal(beside.isDirty(), false, `${what} reads clean`);
+      }
+    });
+
+    test("one tile edit at the top of a chain marks every nested tile set, linearly in the chain's length", () => {
+      // Every tile set the edit may leave out of date is marked. A marking
+      // that multiplied on its way down (each rule marking its children once
+      // per marked side) would grow exponentially with the chain instead.
+      for (const side of ["when", "do"] as const) {
+        const { brain, rules } = ruleChain(`edit-marks-${side}-brain`, kMaxBrainRuleDepth + 1);
+        brain.typecheck();
+        const marks = watchDirtyMarks(rules);
+
+        __test__appendTile(side === "when" ? rules[0].when() : rules[0].do(), editableTile());
+        marks.stop();
+
+        assert.ok(marks.do[0] >= 1, `${side} edit: the top rule's DO side is marked`);
+        for (let i = 1; i < rules.length; i++) {
+          assert.ok(marks.when[i] >= 1, `${side} edit: the WHEN side at depth ${i} is marked`);
+          assert.ok(marks.do[i] >= 1, `${side} edit: the DO side at depth ${i} is marked`);
+        }
+        const total = marks.total();
+        assert.ok(
+          total <= 3 * rules.length,
+          `${side} edit: marks stay linear in the chain; ${rules.length} rules produced ${total} marks`
+        );
+      }
     });
 
     test("an edit deep in the subtree still reaches the root's rule_dirtyChanged", async () => {
@@ -809,6 +855,256 @@ describe("BrainRuleDef", () => {
         0,
         "the re-derived result stands until the next change"
       );
+    });
+  });
+
+  /**
+   * A nested rule's check reads more than its own tiles: the providers of every
+   * rule around it, on both of their sides, and the WHEN result of the nearest
+   * enclosing rule. Each test edits a rule around a nested one, runs the
+   * brain's typecheck pass, and reads the nested rule's STORED result, the one
+   * the editor paints badges from.
+   *
+   * Fixture tiles: `whenProvider` is a WHEN-side sensor and `doProvider` a
+   * DO-side actuator, each providing the output key of `out` and the
+   * capability bit `gated` requires. `numberWhen` and `bufferWhen` are WHEN-side
+   * sensors reading a Number and a Buffer; `consumer` is a DO actuator
+   * consuming a Number WHEN result.
+   */
+  describe("a nested rule's stored check follows the rules around it", () => {
+    const capabilityBit = 11;
+    let out: BrainTileOutputDef;
+    let gated: BrainTileLiteralDef;
+    let whenProvider: BrainTileSensorDef;
+    let doProvider: BrainTileActuatorDef;
+    let numberWhen: BrainTileSensorDef;
+    let bufferWhen: BrainTileSensorDef;
+    let consumer: BrainTileActuatorDef;
+
+    before(() => {
+      const fns = services.runtime.functions;
+      const register = (fnId: number, name: string) =>
+        fns.register(fnId, name, false, { exec: () => NIL_VALUE }, mkCallDef(bag()));
+      out = new BrainTileOutputDef(CoreTypeIds.Number, "tcNestedSignal", { metadata: { label: "tc nested signal" } });
+      gated = new BrainTileLiteralDef(
+        CoreTypeIds.Number,
+        13,
+        { metadata: { label: "tc nested gated" }, persist: false, requirements: new BitSet().set(capabilityBit) },
+        services
+      );
+      const provides = {
+        capabilities: new BitSet().set(capabilityBit),
+        providedOutputs: List.from([out.outputKey]),
+      };
+      whenProvider = new BrainTileSensorDef(
+        "test-tc-nested-when-provider",
+        mkActionDescriptor("sensor", register(4421, "test-tc-nested-when-provider"), CoreTypeIds.Boolean),
+        { metadata: { label: "tc nested when provider" }, ...provides }
+      );
+      doProvider = new BrainTileActuatorDef(
+        "test-tc-nested-do-provider",
+        mkActionDescriptor("actuator", register(4422, "test-tc-nested-do-provider")),
+        { metadata: { label: "tc nested do provider" }, ...provides }
+      );
+      numberWhen = new BrainTileSensorDef(
+        "test-tc-nested-number-when",
+        mkActionDescriptor("sensor", register(4423, "test-tc-nested-number-when"), CoreTypeIds.Number),
+        { metadata: { label: "tc nested number when" } }
+      );
+      bufferWhen = new BrainTileSensorDef(
+        "test-tc-nested-buffer-when",
+        mkActionDescriptor("sensor", register(4424, "test-tc-nested-buffer-when"), CoreTypeIds.Buffer),
+        { metadata: { label: "tc nested buffer when" } }
+      );
+      consumer = new BrainTileActuatorDef(
+        "test-tc-nested-consumer",
+        mkActionDescriptor("actuator", register(4425, "test-tc-nested-consumer")),
+        { metadata: { label: "tc nested consumer" }, consumesWhenResult: CoreTypeIds.Number }
+      );
+    });
+
+    /** A brain holding a chain of `length` rules, each the only child of the one above it, root first. */
+    function chain(name: string, length: number): { brain: BrainDef; rules: BrainRuleDef[] } {
+      const brain = BrainDef.emptyBrainDef(services, name);
+      const rules = [brain.pages().get(0).children().get(0) as BrainRuleDef];
+      for (let i = 1; i < length; i++) rules.push(rules[i - 1].appendNewRule());
+      return { brain, rules };
+    }
+
+    /** The codes of the stored result of `rule`, both sides, parse and type diagnostics, sorted. */
+    function storedCodes(rule: BrainRuleDef): number[] {
+      const result = rule.do().typecheckResult();
+      assert.ok(result, "the rule stores a typecheck result");
+      const codes: number[] = [];
+      result.whenParseResult.diags.forEach((diag) => {
+        codes.push(diag.code as number);
+      });
+      result.doParseResult.diags.forEach((diag) => {
+        codes.push(diag.code as number);
+      });
+      result.typeInfo.diags.forEach((diag) => {
+        codes.push(diag.code as number);
+      });
+      return codes.sort((a, b) => a - b);
+    }
+
+    const missingOut = ParseDiagCode.OutputTileMissingProvider;
+    const missingCap = ParseDiagCode.TileRequirementsNotProvided;
+    const providerCodes = [missingOut, missingCap].sort((a, b) => a - b);
+
+    /** The provider codes in the stored result of `rule`. */
+    function storedProviderCodes(rule: BrainRuleDef): number[] {
+      return storedCodes(rule).filter((code) => code === missingOut || code === missingCap);
+    }
+
+    /**
+     * Places the provider on `side` of `around`, `out` and `gated` on the
+     * nested rule `nested`, then removes the provider and puts it back,
+     * asserting the nested rule's stored provider codes after each typecheck
+     * pass of `brain`.
+     */
+    function assertFollowsProvider(
+      brain: BrainDef,
+      around: BrainRuleDef,
+      side: "when" | "do",
+      nested: BrainRuleDef,
+      what: string
+    ): void {
+      const sideSet = side === "when" ? around.when() : around.do();
+      const provider = side === "when" ? whenProvider : doProvider;
+      __test__appendTile(sideSet, provider);
+      __test__appendTile(nested.do(), out);
+      __test__appendTile(nested.when(), gated);
+      brain.typecheck();
+      assert.deepEqual(storedProviderCodes(nested), [], `${what}: the provider is there`);
+
+      sideSet.removeTileAtIndex(0);
+      brain.typecheck();
+      assert.deepEqual(storedProviderCodes(nested), providerCodes, `${what}: the only provider is gone`);
+
+      __test__appendTile(sideSet, provider);
+      brain.typecheck();
+      assert.deepEqual(storedProviderCodes(nested), [], `${what}: the provider is back`);
+    }
+
+    test("a parent's DO side losing and regaining the only provider", () => {
+      const { brain, rules } = chain("tc-nested-parent-do", 2);
+      assertFollowsProvider(brain, rules[0], "do", rules[1], "parent DO");
+    });
+
+    test("a parent's WHEN side losing and regaining the only provider", () => {
+      const { brain, rules } = chain("tc-nested-parent-when", 2);
+      assertFollowsProvider(brain, rules[0], "when", rules[1], "parent WHEN");
+    });
+
+    test("a grandparent's DO side losing and regaining the only provider", () => {
+      const { brain, rules } = chain("tc-nested-grandparent-do", 3);
+      assertFollowsProvider(brain, rules[0], "do", rules[2], "grandparent DO");
+    });
+
+    test("a grandparent's WHEN side losing and regaining the only provider", () => {
+      const { brain, rules } = chain("tc-nested-grandparent-when", 3);
+      assertFollowsProvider(brain, rules[0], "when", rules[2], "grandparent WHEN");
+    });
+
+    test("a child's WHEN-result consumer follows the parent's WHEN-result type", () => {
+      // The child's WHEN side is empty, so its DO side reads the parent's WHEN
+      // result; no conversion takes a Buffer to a Number.
+      const { brain, rules } = chain("tc-nested-when-result", 2);
+      const [parent, child] = rules;
+      __test__appendTile(parent.when(), numberWhen);
+      __test__appendTile(child.do(), consumer);
+      const unavailable = ParseDiagCode.TileWhenResultUnavailable;
+      const has = () => storedCodes(child).includes(unavailable);
+      brain.typecheck();
+      assert.equal(has(), false, "a Number WHEN result feeds the consumer");
+
+      parent.when().replaceTileAtIndex(0, bufferWhen);
+      brain.typecheck();
+      assert.equal(has(), true, "a Buffer WHEN result does not");
+
+      parent.when().replaceTileAtIndex(0, numberWhen);
+      brain.typecheck();
+      assert.equal(has(), false, "a Number WHEN result again feeds the consumer");
+    });
+
+    /** How many times `work` makes each of `rules` store a freshly derived typecheck result. */
+    function countChecks(rules: BrainRuleDef[], work: () => void): number[] {
+      const counts = rules.map(() => 0);
+      const unsubs = rules.map((rule, index) =>
+        rule
+          .do()
+          .events()
+          .on("tileSet_typechecked", () => {
+            counts[index]++;
+          })
+      );
+      work();
+      for (const unsub of unsubs) unsub();
+      return counts;
+    }
+
+    test("a rule re-checks the rules nested under it, and a pass over unchanged rules checks none", () => {
+      const { brain, rules } = chain("tc-nested-check-count", 3);
+      const page = brain.pages().get(0);
+      const neighbour = page.appendNewRule() as BrainRuleDef;
+      const neighbourChild = neighbour.appendNewRule();
+      const watched = [...rules, neighbour, neighbourChild];
+      brain.typecheck();
+
+      assert.deepEqual(
+        countChecks(watched, () => {
+          brain.typecheck();
+        }),
+        [0, 0, 0, 0, 0],
+        "nothing changed, so nothing is checked"
+      );
+      assert.deepEqual(
+        countChecks(watched, () => {
+          __test__appendTile(rules[1].do(), doProvider);
+          brain.typecheck();
+        }),
+        [0, 1, 1, 0, 0],
+        "the edited rule and the rule under it are checked once each; every other rule is not"
+      );
+      const stored = rules[2].do().typecheckResult();
+      assert.deepEqual(
+        countChecks(watched, () => {
+          brain.typecheck();
+        }),
+        [0, 0, 0, 0, 0],
+        "the next pass checks nothing"
+      );
+      assert.equal(rules[2].do().typecheckResult(), stored, "the nested rule keeps its stored result");
+    });
+
+    test("a nested rule checked on its own follows a DO edit of a rule around it", () => {
+      // Chain a > b > c > d; `out` stands on c and d, the provider moves from
+      // a's WHEN side to a's DO side. The DO edit on a marks b, c and d dirty,
+      // so `d.typecheck()` re-checks d although no pass started at a.
+      const { brain, rules } = chain("tc-nested-direct-check", 4);
+      const [a, b, c, d] = rules;
+      __test__appendTile(a.when(), whenProvider);
+      __test__appendTile(c.do(), out);
+      __test__appendTile(d.do(), out);
+      brain.typecheck();
+      const hasMissingOut = (rule: BrainRuleDef) => storedCodes(rule).includes(missingOut);
+      assert.equal(hasMissingOut(d), false, "the provider on a's WHEN side reaches d");
+
+      a.when().removeTileAtIndex(0);
+      brain.typecheck();
+      assert.equal(hasMissingOut(c), true, "c lost its only provider");
+      assert.equal(hasMissingOut(d), true, "d lost its only provider");
+
+      __test__appendTile(a.do(), doProvider);
+      assert.equal(b.isDirty(), true, "b may be out of date after the edit on a");
+      assert.equal(c.isDirty(), true, "c may be out of date after the edit on a");
+      assert.equal(d.isDirty(), true, "d may be out of date after the edit on a");
+
+      d.typecheck();
+      assert.equal(hasMissingOut(d), false, "the provider on a's DO side reaches d");
+      assert.equal(d.isDirty(), false, "d holds a current result");
+      assert.equal(c.isDirty(), true, "d's check leaves c dirty");
     });
   });
 });

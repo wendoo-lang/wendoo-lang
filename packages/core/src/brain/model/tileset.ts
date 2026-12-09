@@ -88,17 +88,9 @@ export class BrainTileSet implements IBrainTileSet {
     return this.typecheckResult_;
   }
 
+  /** Whether this side is marked dirty: set by `markDirty`, cleared by a stored typecheck result or `markClean`. */
   isDirty(): boolean {
-    // Marked dirty locally
-    if (this.dirty) return true;
-
-    // Ancestor's 'When' side is dirty (we might rely on output tiles from it)
-    if (this.rule()?.ancestor()?.when().isDirty()) return true;
-
-    // 'Do' side is also dirty if its 'When' side is dirty (same reason)
-    if (this.side_ === RuleSide.Do && this.rule()?.when().isDirty()) return true;
-
-    return false;
+    return this.dirty;
   }
 
   markDirty(): void {

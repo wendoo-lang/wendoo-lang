@@ -215,13 +215,13 @@ export class BrainRuleDef implements IBrainRuleDef {
   }
 
   /**
-   * Marks both sides of this rule, and both sides of every descendant rule, as
-   * needing recompilation. After this call `isDirty()` reads true for this rule
-   * and for the whole subtree beneath it.
+   * Marks both sides of this rule, and both sides of every rule nested under
+   * it, as needing a typecheck: marking the WHEN side carries the mark to the
+   * DO side and on to every nested rule. After this call `isDirty()` reads
+   * true for this rule and for the whole subtree beneath it.
    */
   markDirty(): void {
     this.when_.markDirty();
-    this.do_.markDirty();
   }
 
   private gatherCatalogs(): List<ITileCatalog> {
@@ -237,11 +237,16 @@ export class BrainRuleDef implements IBrainRuleDef {
     return brain.deserializationCatalogs();
   }
 
+  /**
+   * Checks this rule, then every rule nested under it, storing each result on
+   * the rule's tile sets. A rule is checked when either side is dirty, it has
+   * no stored result, or it has gained or lost a preceding sibling, or carries
+   * a different trigger mode, since its stored result was produced; any other
+   * rule keeps its stored result. An edit of either side of a rule marks every
+   * rule nested under it dirty, so a nested rule is checked after an edit
+   * around it whether the pass starts at the page or at the nested rule.
+   */
   typecheck(): void {
-    // Compile this rule if either side is dirty, has never been typechecked
-    // (e.g. a freshly deserialized rule), or now stands in a different place
-    // among its siblings, or carries a different trigger mode, than the stored
-    // result was produced for.
     const hasPrecedingSibling = this.myIndex_() > 0;
     if (
       this.when_.isDirty() ||
@@ -289,7 +294,6 @@ export class BrainRuleDef implements IBrainRuleDef {
       }
     }
 
-    // Compile children
     this.children_.forEach((child) => {
       child.typecheck();
     });
@@ -785,13 +789,17 @@ export class BrainRuleDef implements IBrainRuleDef {
     this.unsubscribeFromTileSet_(tileSet);
 
     const unsubTileSetChanged = tileSet.events().on("tileSet_dirtyChanged", (data) => {
-      if (data.isDirty && data.side === RuleSide.When) {
-        // DO side may have dependencies on WHEN side, so mark it dirty too
-        this.do_.markDirty();
-        // Similarly, mark all children dirty
-        this.children_.forEach((child) => {
-          child.markDirty();
-        });
+      // A mark travels WHEN -> own DO -> each child's WHEN, so marking one side
+      // marks, once each, the tile sets that read from it: the DO side after
+      // the WHEN side, and both sides of every rule nested under the rule.
+      if (data.isDirty) {
+        if (data.side === RuleSide.When) {
+          this.do_.markDirty();
+        } else {
+          this.children_.forEach((child) => {
+            child.when_.markDirty();
+          });
+        }
       }
       this.emitDirtyChangedDebounced_();
     });

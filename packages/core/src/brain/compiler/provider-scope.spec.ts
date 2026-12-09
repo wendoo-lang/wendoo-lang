@@ -9,7 +9,10 @@
  * 1. in a rule around it (any ancestor rule), on either side;
  * 2. on the WHEN side of its own rule, when the tile stands on the DO side;
  * 3. earlier on its own side, with the provider's whole call finished before
- *    the tile: a tile inside the provider's own arguments does not see it.
+ *    the tile: a tile inside the provider's own arguments does not see it,
+ *    and a tile inside a value of a call does not see it in another value of
+ *    that call that evaluates after the tile's value
+ *    (`argumentEvaluationOrder`).
  *
  * Clauses 1 and 2 are the side's surroundings (`sideSurroundings`,
  * `ancestorProviderScope`, `ruleSideSurroundings`); clause 3 is
@@ -26,6 +29,11 @@
  * - `gated`: a Number literal requiring `kBit` (gate kind: capability).
  * - `carry`: an actuator taking an optional bare Number and an optional `load`
  *   word with a Number value; it provides nothing.
+ * - `carryAll`: an actuator taking any number of bare Numbers, gathered into
+ *   one list (a repeated argument), and an optional `load` word with a Number
+ *   value; it provides nothing.
+ * - `pass`: an inline Number sensor taking an optional bare Number; it
+ *   provides nothing.
  */
 
 import assert from "node:assert/strict";
@@ -71,6 +79,7 @@ import {
   NIL_VALUE,
   optional,
   param,
+  repeated,
   VOID_VALUE,
 } from "@wendoo/core/runtime";
 import { BitSet } from "@wendoo/core/util";
@@ -84,6 +93,8 @@ let signal: BrainTileOutputDef;
 let gated: BrainTileLiteralDef;
 let carry: BrainTileActuatorDef;
 let load: BrainTileParameterDef;
+let carryAll: BrainTileActuatorDef;
+let pass: BrainTileSensorDef;
 let seven: BrainTileLiteralDef;
 let greaterThan: IBrainTileDef;
 let open: IBrainTileDef;
@@ -136,8 +147,34 @@ before(() => {
   carry = new BrainTileActuatorDef("pscope-carry", mkActionDescriptor("actuator", carryFn), {
     metadata: { label: "carry" },
   });
+  const carryAllFn = fns.register(
+    4952,
+    "pscope-carry-all",
+    false,
+    { exec: () => VOID_VALUE },
+    mkCallDef(
+      bag(
+        repeated(param(CoreParameterId.AnonymousNumber, { name: "amounts", anonymous: true }), { min: 0 }),
+        optional(param("pscope.load"))
+      )
+    )
+  );
+  carryAll = new BrainTileActuatorDef("pscope-carry-all", mkActionDescriptor("actuator", carryAllFn), {
+    metadata: { label: "carry all" },
+  });
+  const passFn = fns.register(
+    4953,
+    "pscope-pass",
+    false,
+    { exec: () => NIL_VALUE },
+    mkCallDef(bag(optional(param(CoreParameterId.AnonymousNumber, { name: "input", anonymous: true }))))
+  );
+  pass = new BrainTileSensorDef("pscope-pass", mkActionDescriptor("sensor", passFn, CoreTypeIds.Number), {
+    metadata: { label: "pass" },
+    placement: TilePlacement.EitherSide | TilePlacement.Inline,
+  });
   seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
-  for (const tile of [signal, gain, relay, gated, load, carry, seven]) tiles.registerTileDef(tile);
+  for (const tile of [signal, gain, relay, gated, load, carry, carryAll, pass, seven]) tiles.registerTileDef(tile);
   greaterThan = tiles.get(mkOperatorTileId(CoreOpId.GreaterThan))!;
   open = tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
   close = tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
@@ -200,6 +237,48 @@ describe("providersSeenAt: earlier on the side, the provider's call finished (cl
     const surroundings = sideSurroundings(RuleSide.Do, List.from<IBrainTileDef>([relay]), emptyProviderScope());
     assert.deepEqual(seenAt([signal, greaterThan, gated], 0, surroundings), { output: true, capability: true });
     assert.deepEqual(seenAt([signal, greaterThan, gated], 2, surroundings), { output: true, capability: true });
+  });
+});
+
+/**
+ * A call's placed values evaluate in placement order, except that every value
+ * of a repeated argument evaluates where the first of them stands
+ * (`argumentEvaluationOrder`). A tile in a value of a call does not see a
+ * provider standing anywhere in another value of the same call that evaluates
+ * after the tile's value, at every nesting level. In `carryAll 7 load relay 7
+ * signal`, `relay` takes the second 7 as its bare value and its call ends
+ * there; `signal` is the repeated argument's second value, so it evaluates
+ * with the first 7, before the value of `load`.
+ */
+describe("providersSeenAt: a provider in a value that evaluates after the tile's value is not seen", () => {
+  test("a later value of a repeated argument does not see a provider in a value placed between it and the first", () => {
+    assertSeen([carryAll, seven, load, relay, seven, signal], 5, false, "signal evaluates before load's value");
+  });
+
+  test("a later value of a repeated argument sees a provider placed before the argument's first value", () => {
+    // `relay` takes the first 7; the second 7 is carryAll's first bare value.
+    assertSeen([carryAll, load, relay, seven, seven, signal], 5, true, "load's value evaluates first");
+  });
+
+  test("a later value of a repeated argument sees a provider inside an earlier value of that argument", () => {
+    // `relay`, taking 7, is carryAll's first bare value; signal is its second.
+    assertSeen([carryAll, relay, seven, signal], 3, true, "the earlier value evaluates first");
+  });
+
+  test("a parameter value placed between two values of a repeated argument does not see a provider in the later value", () => {
+    // The later value evaluates before the parameter value, but the provider
+    // stands after the tile: the rule only removes what a tile sees.
+    assertSeen([carryAll, seven, load, signal, relay, seven], 3, false, "relay stands after the tile");
+  });
+
+  test("the rule holds for a tile nested in a group that is the later value", () => {
+    assertSeen([carryAll, seven, load, relay, seven, open, signal, close], 6, false, "the group is the later value");
+    assertSeen([carryAll, load, relay, seven, seven, open, signal, close], 6, true, "load's value evaluates first");
+  });
+
+  test("the rule holds one call level down: a tile that is the bare value of a call inside the later value", () => {
+    assertSeen([carryAll, seven, load, relay, seven, pass, signal], 6, false, "pass is the later value");
+    assertSeen([carryAll, load, relay, seven, seven, pass, signal], 6, true, "load's value evaluates first");
   });
 });
 
@@ -304,6 +383,16 @@ describe("the picker judges a gated candidate placed at the position", () => {
   test("offered as a later argument of an outer call, after the nested provider's call", () => {
     const { rule } = ruleTree([], [carry, load, relay, seven]);
     assertOffered(offered(rule, RuleSide.Do), true, "carry's bare value after relay took 7");
+  });
+
+  test("not offered as a later value of a repeated argument when the provider stands between it and the first", () => {
+    const { rule } = ruleTree([], [carryAll, seven, load, relay, seven]);
+    assertOffered(offered(rule, RuleSide.Do), false, "carryAll's second bare value evaluates before load's value");
+  });
+
+  test("offered as a later value of a repeated argument when the provider stands before the argument's first value", () => {
+    const { rule } = ruleTree([], [carryAll, load, relay, seven, seven]);
+    assertOffered(offered(rule, RuleSide.Do), true, "load's value evaluates before carryAll's bare values");
   });
 
   test("not offered on the WHEN side of a rule whose only provider stands on its DO side", () => {

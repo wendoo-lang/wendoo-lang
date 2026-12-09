@@ -4512,10 +4512,17 @@ describe("compiler validation of accessor pairing, placement, output providers, 
    * pipeline. Both must report the provider codes on the same tiles of the
    * same rules, and those must be the row's expected ones.
    *
+   * A call's placed values evaluate in placement order, except that every
+   * value of a repeated argument evaluates where the first of them stands
+   * (`argumentEvaluationOrder`); a tile in a value of a call does not see a
+   * provider in another value of that call that evaluates after the tile's.
+   *
    * `relay` is an inline Number sensor taking an optional bare Number and an
    * optional `gain` word, giving the beacon's output key and capability bit;
    * `carry` is an actuator taking an optional bare Number and an optional
-   * `load` word. They are built here, outside the audited catalog.
+   * `load` word, and `carryAll` one taking any number of bare Numbers (a
+   * repeated argument) and an optional `load` word. They are built here,
+   * outside the audited catalog.
    */
   test("provider order: parseRule and the build pipeline report the provider codes on the same tiles", () => {
     const t = probeTiles;
@@ -4558,6 +4565,21 @@ describe("compiler validation of accessor pairing, placement, output providers, 
     );
     const carry = new BrainTileActuatorDef("probe-order-carry", mkActionDescriptor("actuator", carryFn), {
       metadata: { label: "carry" },
+    });
+    const carryAllFn = fns.register(
+      4962,
+      "probe-order-carry-all",
+      false,
+      { exec: () => VOID_VALUE },
+      mkCallDef(
+        bag(
+          repeated(param(CoreParameterId.AnonymousNumber, { name: "amounts", anonymous: true }), { min: 0 }),
+          optional(param("probe.orderLoad"))
+        )
+      )
+    );
+    const carryAll = new BrainTileActuatorDef("probe-order-carry-all", mkActionDescriptor("actuator", carryAllFn), {
+      metadata: { label: "carry all" },
     });
     const gt = services.edit.tiles.get(mkOperatorTileId(CoreOpId.GreaterThan))!;
     const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
@@ -4613,6 +4635,26 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       },
       { name: "closed group before", when: [open, relay, close, gt, out], do: [], expected: [] },
       { name: "outer argument after nested provider", when: [], do: [carry, load, relay, seven, gated], expected: [] },
+      {
+        // `relay` takes the second 7; `out` is carryAll's second bare value,
+        // which evaluates with the first, before load's value.
+        name: "later value of a repeated argument, provider between",
+        when: [],
+        do: [carryAll, seven, load, relay, seven, out],
+        expected: [`root|do|5|${missingOut}`],
+      },
+      {
+        name: "later value of a repeated argument, provider between, capability, inside a group",
+        when: [],
+        do: [carryAll, seven, load, relay, seven, open, gated, close],
+        expected: [`root|do|6|${missingCap}`],
+      },
+      {
+        name: "later value of a repeated argument, provider before the first",
+        when: [],
+        do: [carryAll, load, relay, seven, seven, out],
+        expected: [],
+      },
       {
         name: "ancestor WHEN side",
         when: [relay],

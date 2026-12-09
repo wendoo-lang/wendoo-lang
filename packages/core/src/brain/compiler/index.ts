@@ -16,6 +16,7 @@ export {
   TypeDiagCode,
 } from "./diagnostics";
 export { BytecodeEmitter } from "./emitter";
+export { argumentEvaluationOrder } from "./evaluation-order";
 export { runBrainLinkPipeline } from "./link-brain";
 export { linkBrainProgram } from "./linker";
 export {

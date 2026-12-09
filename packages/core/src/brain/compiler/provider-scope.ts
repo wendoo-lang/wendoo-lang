@@ -4,8 +4,9 @@ import { UniqueSet } from "../../platform/uniqueset";
 import { BitSet, type ReadonlyBitSet } from "../../util/bitset";
 import { type IBrainRuleDef, type IBrainTileDef, RuleSide } from "../interfaces";
 import type { BrainTileOutputDef } from "../tiles/outputs";
+import { argumentEvaluationOrder } from "./evaluation-order";
 import { mapExprs } from "./expr-mapper";
-import type { Expr } from "./types";
+import type { ActuatorExpr, Expr, SensorExpr, SlotExpr, Span } from "./types";
 
 /**
  * What a set of provider tiles gives the tiles that see them: the OR of their
@@ -65,22 +66,77 @@ export function ruleSideSurroundings(ruleDef: IBrainRuleDef | undefined, side: R
   return sideSurroundings(side, ruleDef.when().tiles(), ancestorProviderScope(ruleDef));
 }
 
-/** The index after the last tile of each call in `exprs`, keyed by the index of the call's own tile. */
-function callEnds(exprs: ReadonlyList<Expr>): Dict<number, number> {
-  const ends = new Dict<number, number>();
-  mapExprs(exprs).forEach((node) => {
-    if (node.kind === "sensor" || node.kind === "actuator") ends.set(node.span.from, node.span.to);
-  });
-  return ends;
+/** The tile index each argument of `call` starts at (its `at`): bare values, parameters and modifiers. */
+function argumentStarts(call: ActuatorExpr | SensorExpr): List<number> {
+  const starts = List.empty<number>();
+  for (const args of [call.anons, call.parameters, call.modifiers]) {
+    for (let i = 0; i < args.size(); i++) starts.push(args.get(i).at);
+  }
+  return starts;
+}
+
+/**
+ * The tiles of the argument of `call` that the tile at `index` stands in: from
+ * the argument's start, the greatest of `starts` not after `index`, to the
+ * next start or the end of the call. Undefined when `index` stands before
+ * every argument.
+ */
+function argumentSpanAt(
+  call: ActuatorExpr | SensorExpr,
+  starts: ReadonlyList<number>,
+  index: number
+): Span | undefined {
+  let from = -1;
+  let to = call.span.to;
+  for (let i = 0; i < starts.size(); i++) {
+    const start = starts.get(i);
+    if (start <= index && start > from) from = start;
+  }
+  if (from < 0) return undefined;
+  for (let i = 0; i < starts.size(); i++) {
+    const start = starts.get(i);
+    if (start > from && start < to) to = start;
+  }
+  return { from, to };
+}
+
+/**
+ * Marks in `hidden` the tiles that stand in a value of `call` that evaluates
+ * (see `argumentEvaluationOrder`) after the value holding the tile at `index`.
+ */
+function hideLaterValues(call: ActuatorExpr | SensorExpr, index: number, hidden: Dict<number, boolean>): void {
+  const starts = argumentStarts(call);
+  const own = argumentSpanAt(call, starts, index);
+  if (own === undefined) return;
+  const steps = argumentEvaluationOrder(call);
+  let ownRank = -1;
+  const ranks = List.empty<SlotExpr>();
+  for (let s = 0; s < steps.size(); s++) {
+    const values = steps.get(s).values;
+    for (let v = 0; v < values.size(); v++) {
+      if (values.get(v).at === own.from) ownRank = ranks.size();
+      ranks.push(values.get(v));
+    }
+  }
+  if (ownRank < 0) return;
+  for (let r = ownRank + 1; r < ranks.size(); r++) {
+    const span = argumentSpanAt(call, starts, ranks.get(r).at);
+    if (span === undefined) continue;
+    for (let i = span.from; i < span.to; i++) hidden.set(i, true);
+  }
 }
 
 /**
  * What the tile at `index` of a side sees: `surroundings` (see
- * `sideSurroundings`), plus each tile before `index` on the side, except one
- * heading a call node of `exprs`, the parse of `tiles`, whose span holds
- * `index` (the tile at `index` stands inside that call's arguments). A tile
- * heading no call node (in the side's surplus, or a stray tile an error node
- * covers) ends right after itself, so every later tile sees it.
+ * `sideSurroundings`), plus each tile before `index` on the side, except
+ *
+ * - one heading a call node of `exprs`, the parse of `tiles`, whose span holds
+ *   `index` (the tile at `index` stands inside that call's arguments);
+ * - one standing in a value of a call holding `index` that evaluates (see
+ *   `argumentEvaluationOrder`) after the value of that call `index` stands in.
+ *
+ * A tile heading no call node (in the side's surplus, or a stray tile an
+ * error node covers) ends right after itself, so every later tile sees it.
  */
 export function providersSeenAt(
   tiles: ReadonlyList<IBrainTileDef>,
@@ -88,10 +144,16 @@ export function providersSeenAt(
   index: number,
   surroundings: ProviderScope
 ): ProviderScope {
-  const ends = callEnds(exprs);
+  const ends = new Dict<number, number>();
+  const hidden = new Dict<number, boolean>();
+  mapExprs(exprs).forEach((node) => {
+    if (node.kind !== "sensor" && node.kind !== "actuator") return;
+    ends.set(node.span.from, node.span.to);
+    if (node.span.from < index && index < node.span.to) hideLaterValues(node, index, hidden);
+  });
   const seen = List.empty<IBrainTileDef>();
   for (let i = 0; i < index && i < tiles.size(); i++) {
-    if ((ends.get(i) ?? i + 1) <= index) seen.push(tiles.get(i));
+    if ((ends.get(i) ?? i + 1) <= index && !hidden.get(i)) seen.push(tiles.get(i));
   }
   return withProviders(surroundings, seen);
 }

@@ -41,6 +41,7 @@ import {
   diagnosticSeverity,
   LinkDiagCode,
 } from "./diagnostics";
+import { type ArgumentEvaluation, argumentEvaluationOrder } from "./evaluation-order";
 import type {
   ActuatorExpr,
   AssignmentExpr,
@@ -139,31 +140,6 @@ interface NothingGate {
   argLabel?: number;
   /** Entry taken with the arg buffer, a repeated slot's list, and the tested element on the stack. */
   elementLabel?: number;
-}
-
-/**
- * The placed argument values of an action call, in placement order (ascending
- * `at`): the bare values `anons` merged with the parameters `parameters` that
- * carry a value. A lone parameter word places no value and is left out. Each
- * input list must be in placement order, as the parser records it.
- */
-function placedArgValues(anons: ReadonlyList<SlotExpr>, parameters: ReadonlyList<SlotExpr>): List<SlotExpr> {
-  const values = List.empty<SlotExpr>();
-  let a = 0;
-  let p = 0;
-  while (a < anons.size() || p < parameters.size()) {
-    if (p < parameters.size() && (a >= anons.size() || parameters.get(p).at < anons.get(a).at)) {
-      const entry = parameters.get(p);
-      p++;
-      if (entry.expr.kind !== "parameter" || entry.expr.value !== undefined) {
-        values.push(entry);
-      }
-    } else {
-      values.push(anons.get(a));
-      a++;
-    }
-  }
-  return values;
 }
 
 /**
@@ -869,7 +845,7 @@ export class ExprCompiler implements ExprVisitor<void> {
     const argc = argSlots.size();
     const gate: NothingGate = {};
 
-    this.emitActionArguments(argSlots, expr.anons, expr.parameters, expr.modifiers, gate);
+    this.emitActionArguments(argSlots, argumentEvaluationOrder(expr), expr.parameters, expr.modifiers, gate);
     const callSiteId = this.nextCallSiteId();
     this.emitActionDispatch(action, argc, callSiteId, expr.nodeId);
     this.emitNothingGateTail(gate, argc);
@@ -1093,9 +1069,9 @@ export class ExprCompiler implements ExprVisitor<void> {
 
   /**
    * Emit action arguments as a fixed-width positional arg buffer. The bare
-   * values and the parameter values are emitted in one pass, in placement
-   * order (see {@link placedArgValues}); each value other than a fixed
-   * literal gates the call. A parameter with a value fills its value slot
+   * values and the parameter values are emitted in one pass, by the steps of
+   * `evaluations` (see `argumentEvaluationOrder`); each value other than a
+   * fixed literal gates the call. A parameter with a value fills its value slot
    * with it, and a lone word leaves that slot nil; either sets the
    * parameter's presence slot, when it has one, to `true`. The presence
    * slots, then the modifier counts, are emitted after the values. Every slot
@@ -1105,7 +1081,7 @@ export class ExprCompiler implements ExprVisitor<void> {
    */
   private emitActionArguments(
     argSlots: ReadonlyList<BrainActionArgSlot>,
-    anons: ReadonlyList<SlotExpr>,
+    evaluations: ReadonlyList<ArgumentEvaluation>,
     parameters: ReadonlyList<SlotExpr>,
     modifiers: ReadonlyList<SlotExpr>,
     gate: NothingGate
@@ -1120,7 +1096,7 @@ export class ExprCompiler implements ExprVisitor<void> {
       this.emitter.stackSetRel(argc - 1 - slotId);
     };
 
-    this.emitSlotExprs(placedArgValues(anons, parameters), argSlots, emitSlotEntry, gate);
+    this.emitSlotExprs(evaluations, argSlots, emitSlotEntry, gate);
     for (let i = 0; i < parameters.size(); i++) {
       const presenceSlotId = findPresenceSlotId(argSlots, parameters.get(i).slotId);
       if (presenceSlotId !== undefined) {
@@ -1149,50 +1125,35 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Emit a call's placed argument values, in the order given, into their
-   * positional slots. A non-repeated slot takes the single value of its
-   * entry, emitted at that entry. A repeated slot (one from a `repeat`
-   * call-spec) gathers every entry that shares its slotId, in the order
-   * given, into one `List<T>` value built with `LIST_NEW` + a `LIST_PUSH` per
-   * element; the list is emitted once, at the first entry of that slot, and
-   * the slot's remaining entries are folded into it. Per-element type
-   * conversions are applied to each element before its `LIST_PUSH`, exactly as
-   * a non-repeated slot converts its single value.
-   *
-   * Every placed value other than a fixed literal (see
-   * {@link fixedLiteralType}) -- a bare value or a parameter's value, each
-   * element of a repeated slot included -- is tested before its conversion,
-   * jumping to `gate`'s tail when it evaluated to nothing.
+   * Emit a call's placed argument values into their positional slots, step by
+   * step in the order given (see `argumentEvaluationOrder`). A step of a
+   * non-repeated slot emits its single value; a step of a repeated slot emits
+   * one `List<T>` built with `LIST_NEW` and a `LIST_PUSH` per value, in
+   * order, each element converted as a single value is. Every placed value
+   * other than a fixed literal (see {@link fixedLiteralType}), each element
+   * of a repeated slot included, is tested before its conversion, jumping to
+   * `gate`'s tail when it evaluated to nothing.
    */
   private emitSlotExprs(
-    values: ReadonlyList<SlotExpr>,
+    evaluations: ReadonlyList<ArgumentEvaluation>,
     argSlots: ReadonlyList<BrainActionArgSlot>,
     emitSlotEntry: (slotId: number, emitValue: () => void) => void,
     gate: NothingGate
   ): void {
-    const gathered = new Dict<number, boolean>();
-    for (let i = 0; i < values.size(); i++) {
-      const slot = values.get(i);
-      const argSlot = argSlots.at(slot.slotId);
-      if (argSlot !== undefined && isDeclaredArgSlot(argSlot) && argSlot.repeated) {
-        if (gathered.get(slot.slotId)) {
-          continue;
-        }
-        gathered.set(slot.slotId, true);
-        emitSlotEntry(slot.slotId, () => {
-          this.emitter.listNew(this.repeatedSlotListTypeIdx(argSlot, values));
-          for (let j = 0; j < values.size(); j++) {
-            const entry = values.get(j);
-            if (entry.slotId !== slot.slotId) {
-              continue;
-            }
-            this.emitPlacedValue(entry.expr, gate, true);
+    for (let i = 0; i < evaluations.size(); i++) {
+      const step = evaluations.get(i);
+      const argSlot = argSlots.at(step.slotId);
+      if (step.repeated && argSlot !== undefined && isDeclaredArgSlot(argSlot)) {
+        emitSlotEntry(step.slotId, () => {
+          this.emitter.listNew(this.repeatedSlotListTypeIdx(argSlot, step.values));
+          for (let j = 0; j < step.values.size(); j++) {
+            this.emitPlacedValue(step.values.get(j).expr, gate, true);
             this.emitter.listPush();
           }
         });
       } else {
-        emitSlotEntry(slot.slotId, () => {
-          this.emitPlacedValue(slot.expr, gate, false);
+        emitSlotEntry(step.slotId, () => {
+          this.emitPlacedValue(step.values.get(0).expr, gate, false);
         });
       }
     }
@@ -1222,19 +1183,13 @@ export class ExprCompiler implements ExprVisitor<void> {
   /**
    * Resolve the constant-pool type-table index for a repeated slot's gathered
    * `List<T>`. The element type `T` is the slot parameter tile's `dataType`;
-   * when the tile cannot be resolved it falls back to the first gathered
-   * entry's inferred type, then to `Any`.
+   * when the tile cannot be resolved it falls back to the inferred type of the
+   * first of `values`, the slot's gathered values, then to `Any`.
    */
   private repeatedSlotListTypeIdx(argSlot: BrainActionDeclaredArgSlot, values: ReadonlyList<SlotExpr>): number {
     let elementTypeId: TypeId | undefined = this.resolveParameterDataType(argSlot.argSpec.tileId);
-    if (elementTypeId === undefined) {
-      for (let i = 0; i < values.size(); i++) {
-        const entry = values.get(i);
-        if (entry.slotId === argSlot.slotId) {
-          elementTypeId = this.context.typeEnv.get(entry.expr.nodeId)?.inferred;
-          break;
-        }
-      }
+    if (elementTypeId === undefined && values.size() > 0) {
+      elementTypeId = this.context.typeEnv.get(values.get(0).expr.nodeId)?.inferred;
     }
     const listTypeId = this.context.typeRegistry.instantiate("List", List.from([elementTypeId ?? CoreTypeIds.Any]));
     return this.context.constantPool.addType(listTypeId);
