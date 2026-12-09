@@ -345,6 +345,22 @@ describe("a dropped expression leaves a program the VM runs", () => {
     assert.equal(fixture.markCalls(), 1, "only the surviving first expression ran");
   });
 
+  test("the side's surplus drops once, however many tiles it holds, and the first expression runs", () => {
+    // The tiles after the side's expression are one error node, not parsed.
+    const fixture = createFixture();
+    const { environment, brainDef, rule } = newBrain(fixture);
+
+    __test__appendTile(rule.do(), fixture.markTile);
+    __test__appendTile(rule.do(), fixture.markTile);
+    __test__appendTile(rule.do(), fixture.markTile);
+
+    const outcome = buildAndRun(environment, brainDef, 1);
+
+    assertRecovered(outcome);
+    assert.equal(droppedDiags(outcome).length, 1);
+    assert.equal(fixture.markCalls(), 1, "only the side's expression ran");
+  });
+
   test("a binary operator with no overload gates its rule off instead of faulting", () => {
     const fixture = createFixture();
     const { environment, brainDef, rule } = newBrain(fixture);

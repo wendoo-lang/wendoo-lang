@@ -1257,9 +1257,6 @@ const kTurnedAwayCodes: Record<GrammarSymbol["kind"], readonly number[]> = {
   value: [ParseDiagCode.UnexpectedExpressionAfterExpression],
 };
 
-/** `codes` sorted and written as one string, for comparing lists of codes. */
-const codeList = (codes: readonly number[]): string => [...codes].sort((a, b) => a - b).join(",");
-
 /**
  * The diagnostics the rules give a call that `verdict` rejects, as
  * `<code>@<index>`, sorted: `ActionCallParseFailure` on the call's tile when it
@@ -1340,8 +1337,10 @@ export type __test__GrammarSide = { before: readonly IBrainTileDef[]; after: rea
  * TEST-ONLY. Parses sequences as the arguments of calls on one services
  * instance. `tileOf` gives the tile of a symbol (this kit's words and values
  * by default); `mkCall` registers an actuator with a call spec; `outcome`
- * parses a sequence after a call's tile, inside `side` when given; `slotsOf`
- * gives the slots of a call def an argument spec occupies.
+ * parses a sequence after a call's tile, inside `side` when given, whose
+ * `before` tiles must leave the call's tile where an operand stands (after a
+ * complete expression the call lies in the side's surplus, which is not
+ * parsed); `slotsOf` gives the slots of a call def an argument spec occupies.
  */
 export type __test__GrammarHarness = {
   tileOf(symbol: GrammarSymbol): IBrainTileDef;
@@ -2052,39 +2051,41 @@ function nestedVerdict(
   return {
     calls: calls.filter((call) => before(call.at) && !inSurplus(call.at)).sort((a, b) => a.at - b.at),
     cut,
-    groupDiags: groupDiags.filter((entry) => before(entry[0]) && !inSurplus(entry[0], entry)).map(([, diag]) => diag),
+    // A zero-width missing operand at the cut stands before it.
+    groupDiags: groupDiags
+      .filter(
+        (entry) =>
+          (before(entry[0]) ||
+            (entry[0] === cut && entry[1] === `${ParseDiagCode.ExpectedExpressionInSubExpr}@${cut}`)) &&
+          !inSurplus(entry[0], entry)
+      )
+      .map(([, diag]) => diag),
   };
 }
 
 /**
- * The codes the parser reports at the cut, by the tile there (B7): a word is
- * no expression and a closing parenthesis is control flow, each a stray tile
- * and its own one report; any other tile starts an unexpected expression,
- * reported on the cut's tile, a group whatever it holds included.
+ * The code of the side's surplus, which starts at the cut, by the tile there
+ * (N8): `UnexpectedTokenKindInExpression` for a word,
+ * `UnexpectedControlFlowInExpression` for a closing parenthesis,
+ * `UnexpectedExpressionAfterExpression` for any other tile, a group included.
  */
-function cutCodes(symbol: SideSymbol): number[] {
-  if (symbol.kind === "mod" || symbol.kind === "param") return [...kTurnedAwayCodes.mod];
-  if (symbol.kind === "close") return [ParseDiagCode.UnexpectedControlFlowInExpression];
-  return [ParseDiagCode.UnexpectedExpressionAfterExpression];
+function cutCode(symbol: SideSymbol): number {
+  if (symbol.kind === "mod" || symbol.kind === "param") return ParseDiagCode.UnexpectedTokenKindInExpression;
+  if (symbol.kind === "close") return ParseDiagCode.UnexpectedControlFlowInExpression;
+  return ParseDiagCode.UnexpectedExpressionAfterExpression;
 }
-
-/** The codes `cutCodes` gives: the ones read at the cut, where a call starting there may report its own. */
-const kCutCodes: readonly number[] = [
-  ParseDiagCode.UnexpectedExpressionAfterExpression,
-  ParseDiagCode.UnexpectedTokenKindInExpression,
-  ParseDiagCode.UnexpectedControlFlowInExpression,
-];
 
 /**
  * Compare the parser's `outcome` on a nested side with the reference's
  * `verdict`. `slotsOf` gives, per sensor index (-1 for the head), the slots an
  * argument spec may fill. Every call's extent is compared first: one past the
- * reference's is `overconsumes`; one short of it is `wrong-binding` when a
- * call around it binds a tile it leaves, and `stops-early` otherwise. With the
- * extents equal, each call is classified on its own sequence as one call
- * (`classify`), and then the diagnostics no call owns: the groups' and the
- * cut's. `laterReading` tells, per sensor index, whether that call's spec has
- * the feature `failed-unit-binds-later` (see `classify`). A short extent
+ * reference's is `overconsumes`; one short of it is `wrong-binding` when a call
+ * around it binds a tile it leaves, and `stops-early` otherwise. A call the
+ * parser never reaches because it lies in the side's surplus is `stops-early`
+ * too. With the extents equal, each call is classified on its own sequence as
+ * one call (`classify`), and then the diagnostics no call owns: the groups' and
+ * the cut's. `laterReading` tells, per sensor index, whether that call's spec
+ * has the feature `failed-unit-binds-later` (see `classify`). A short extent
  * returns `stops-early` without the later steps; otherwise returns the first
  * soundness kind found, else the first completeness kind, else undefined.
  */
@@ -2096,8 +2097,14 @@ function classifyNested(
   laterReading: (sensor: number) => boolean = () => false
 ): MismatchKind | undefined {
   let early = false;
+  // The parser does not parse the side's surplus, which starts where the head ends.
+  const headEnd = outcome.calls.get(-1)?.to ?? Number.POSITIVE_INFINITY;
   for (const call of verdict.calls) {
     const parsed = outcome.calls.get(call.at);
+    if (parsed === undefined && call.at >= headEnd) {
+      early = true;
+      continue;
+    }
     if (parsed === undefined) return "wrong-binding";
     if (parsed.to > call.end) return "overconsumes";
     if (parsed.to < call.end) {
@@ -2137,12 +2144,17 @@ function classifyNested(
     incomplete ??= kind;
   }
   const cut = verdict.cut ?? Number.POSITIVE_INFINITY;
-  const rest = outcome.diags.filter((d) => !owned.has(d) && d.from < cut).map((d) => `${d.code}@${d.from}`);
+  // A zero-width diagnostic at the cut stands before it.
+  const beforeCut = (d: __test__GrammarDiag): boolean => d.from < cut || (d.from === cut && d.to === cut);
+  const rest = outcome.diags.filter((d) => !owned.has(d) && beforeCut(d)).map((d) => `${d.code}@${d.from}`);
   if (rest.sort().join(" ") !== [...verdict.groupDiags].sort().join(" ")) return "wrong-diagnostic";
   if (verdict.cut !== undefined) {
-    const actual = outcome.diags.filter((d) => d.from === cut && kCutCodes.includes(d.code)).map((d) => d.code);
+    // The surplus is not parsed: its one diagnostic is the only one at or after the cut.
+    const actual = outcome.diags.filter((d) => !owned.has(d) && !beforeCut(d));
     if (actual.length === 0) return "unreported";
-    if (codeList(actual) !== codeList(cutCodes(side[cut]))) return "wrong-diagnostic";
+    if (actual.length !== 1 || actual[0].code !== cutCode(side[cut]) || actual[0].from !== cut) {
+      return "wrong-diagnostic";
+    }
   }
   return incomplete;
 }

@@ -2309,25 +2309,27 @@ describe("A lone parameter word", () => {
       },
     },
     {
-      name: "an actuator tile, which starts a call of its own after the side's expression",
+      name: "an actuator tile, which starts the side's surplus after the side's expression",
       tiles: (word) => [actuator, word, bareActuator],
       wordAt: 1,
       codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
-        const stranded = result.exprs.get(1);
-        assert.equal(stranded.kind === "errorExpr" ? stranded.expr?.kind : undefined, "actuator");
+        const surplus = result.exprs.get(1);
+        assert.equal(surplus.kind, "errorExpr");
+        assert.equal(surplus.kind === "errorExpr" ? surplus.expr : "none", undefined, "the surplus is not parsed");
       },
     },
     {
-      name: "a statement-level sensor tile, which starts a call of its own after the side's expression",
+      name: "a statement-level sensor tile, which starts the side's surplus after the side's expression",
       tiles: (word) => [actuator, word, sensor],
       wordAt: 1,
       codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
       then: (result) => {
         assert.equal(result.exprs.size(), 2);
-        const stranded = result.exprs.get(1);
-        assert.equal(stranded.kind === "errorExpr" ? stranded.expr?.kind : undefined, "sensor");
+        const surplus = result.exprs.get(1);
+        assert.equal(surplus.kind, "errorExpr");
+        assert.equal(surplus.kind === "errorExpr" ? surplus.expr : "none", undefined, "the surplus is not parsed");
       },
     },
     {
@@ -2889,8 +2891,8 @@ describe("Bare values and argument values", () => {
         const word = parsed.parameters.get(0).expr;
         assert.equal(word.kind === "parameter" ? word.value : word, undefined, "the word is lone");
         assert.deepEqual(codes(afterWord), [ParseDiagCode.UnexpectedActionCallAfterExpression]);
-        const stranded = afterWord.exprs.get(1);
-        assert.equal(stranded.kind === "errorExpr" ? stranded.expr?.kind : undefined, "sensor");
+        const surplus = afterWord.exprs.get(1);
+        assert.equal(surplus.kind === "errorExpr" ? surplus.expr : "none", undefined, "the surplus is not parsed");
       }
     });
 
@@ -3016,13 +3018,9 @@ describe("Bare values and argument values", () => {
         const result = parse([sensor, ...argument, opGreater, literal2]);
         const call = asCall(result.exprs.get(0));
         assert.equal(call.span.to, 1 + argument.length, "the call ends at its one-tile value");
-        assert.ok(result.exprs.size() > 1, "the comparison stands after the side's expression");
-        // The comparison operator is an error node, its own one diagnostic; the
-        // value after it is a further expression, wrapped as unexpected.
-        assert.deepEqual(codes(result), [
-          ParseDiagCode.UnexpectedOperatorInExpression,
-          ParseDiagCode.UnexpectedExpressionAfterExpression,
-        ]);
+        assert.equal(result.exprs.size(), 2, "the comparison starts the side's surplus");
+        // The surplus is one problem, of the code of a stray operator.
+        assert.deepEqual(codes(result), [ParseDiagCode.UnexpectedOperatorInExpression]);
       }
     });
 

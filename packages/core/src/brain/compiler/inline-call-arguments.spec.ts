@@ -441,19 +441,18 @@ describe("parameters whose value is optional", () => {
   });
 
   test("DO move speed spin 1: spin is the next action, so speed is lone", () => {
-    expectParse([moveOV, paramSpeed, spin, lit1], "move[0-2](1:speed) ; !(spin[2-4](3:#speed=1))", [
-      [ParseDiagCode.UnexpectedActionCallAfterExpression, 2, 3],
+    // spin starts the side's surplus, one problem over it, not parsed.
+    expectParse([moveOV, paramSpeed, spin, lit1], "move[0-2](1:speed) ; !", [
+      [ParseDiagCode.UnexpectedActionCallAfterExpression, 2, 4],
     ]);
   });
 
   test("DO move speed + 1: speed is lone, and an operator after an actuator's lone word does not parse", () => {
     // `+` does not begin an operand, so speed is lone; the actuator has no
-    // result for `+` to take, so `+` starts a second expression with no left
-    // operand, and 1 after it a third. The second expression is a stray tile,
-    // its own one diagnostic; the third is wrapped as unexpected.
-    expectParse([moveOV, paramSpeed, opAdd, lit1], "move[0-2](1:speed) ; ! ; !(1)", [
-      [ParseDiagCode.UnexpectedOperatorInExpression, 2, 3],
-      [ParseDiagCode.UnexpectedExpressionAfterExpression, 3, 4],
+    // result for `+` to take, so `+` starts the side's surplus, reported once
+    // with the code of a stray operator.
+    expectParse([moveOV, paramSpeed, opAdd, lit1], "move[0-2](1:speed) ; !", [
+      [ParseDiagCode.UnexpectedOperatorInExpression, 2, 4],
     ]);
   });
 
@@ -560,20 +559,16 @@ describe("an argument tile declared by an inner and an enclosing call", () => {
         paramPeriod,
         lit5,
       ],
-      "move[0-11](1:speed=sway[2-9](3:speed=wave[4-7](5:period=1) 7:period=2) 9:period=3) ; ! ; !(5)",
-      [
-        [ParseDiagCode.UnexpectedTokenKindInExpression, 11, 12],
-        [ParseDiagCode.UnexpectedExpressionAfterExpression, 12, 13],
-      ]
+      "move[0-11](1:speed=sway[2-9](3:speed=wave[4-7](5:period=1) 7:period=2) 9:period=3) ; !",
+      [[ParseDiagCode.UnexpectedTokenKindInExpression, 11, 13]]
     );
   });
 });
 
 describe("closing a call is final", () => {
   test("spin wave left period 2: after left closes wave, period does not go back to wave", () => {
-    expectParse([spin, wave, modLeft, paramPeriod, lit2], "spin[0-3](1:#speed=wave[1-2] 2:left) ; ! ; !(2)", [
-      [ParseDiagCode.UnexpectedTokenKindInExpression, 3, 4],
-      [ParseDiagCode.UnexpectedExpressionAfterExpression, 4, 5],
+    expectParse([spin, wave, modLeft, paramPeriod, lit2], "spin[0-3](1:#speed=wave[1-2] 2:left) ; !", [
+      [ParseDiagCode.UnexpectedTokenKindInExpression, 3, 5],
     ]);
   });
 
@@ -670,14 +665,14 @@ describe("a nested statement-level sensor takes its own arguments", () => {
 
 describe("a statement-level sensor directly after a parameter word", () => {
   test("is not the word's value and starts no bare value", () => {
-    expectParse([gauge, paramSpeed, gauge], "gauge[0-2](1:speed) ; !(gauge[2-3])", [
+    expectParse([gauge, paramSpeed, gauge], "gauge[0-2](1:speed) ; !", [
       [ParseDiagCode.ExpectedExpressionInSubExpr, 1, 2],
       [ParseDiagCode.UnexpectedActionCallAfterExpression, 2, 3],
     ]);
   });
 
   test("after a nested call's parameter word, is not the word's value and starts no bare value", () => {
-    expectParse([timer, gauge, paramSpeed, gauge], "timer[0-3](1:#=gauge[1-3](2:speed)) ; !(gauge[3-4])", [
+    expectParse([timer, gauge, paramSpeed, gauge], "timer[0-3](1:#=gauge[1-3](2:speed)) ; !", [
       [ParseDiagCode.ExpectedExpressionInSubExpr, 2, 3],
       [ParseDiagCode.UnexpectedActionCallAfterExpression, 3, 4],
     ]);
@@ -721,17 +716,17 @@ describe("a prefix operator after a complete value begins a further operand", ()
     expectParse([spin, lit1, opNegate, lit2], "spin[0-4](1:#speed=1 2:#seconds=(NEG 2))");
   });
 
-  test("jitter 1 NEG 2: at the head of a side, NEG 2 is a second expression", () => {
-    expectParse([jitter, lit1, opNegate, lit2], "jitter[0-2](1:#=1) ; !((NEG 2))", [
-      [ParseDiagCode.UnexpectedExpressionAfterExpression, 2, 3],
+  test("jitter 1 NEG 2: at the head of a side, NEG 2 is the side's surplus", () => {
+    expectParse([jitter, lit1, opNegate, lit2], "jitter[0-2](1:#=1) ; !", [
+      [ParseDiagCode.UnexpectedExpressionAfterExpression, 2, 4],
     ]);
   });
 
-  test("DO move speed wave period 1 NEG 2: NEG 2 is not period's value, and with no bare slot in move it is a second expression", () => {
+  test("DO move speed wave period 1 NEG 2: NEG 2 is not period's value, and with no bare slot in move it is the side's surplus", () => {
     expectParse(
       [move, paramSpeed, wave, paramPeriod, lit1, opNegate, lit2],
-      "move[0-5](1:speed=wave[2-5](3:period=1)) ; !((NEG 2))",
-      [[ParseDiagCode.UnexpectedExpressionAfterExpression, 5, 6]]
+      "move[0-5](1:speed=wave[2-5](3:period=1)) ; !",
+      [[ParseDiagCode.UnexpectedExpressionAfterExpression, 5, 7]]
     );
   });
 

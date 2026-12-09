@@ -15,12 +15,11 @@
  *   zero-width error node and the group closes there, and an argument word in
  *   an argument value that a call tile before it in the same group names is
  *   left to the calls. A stray tile where an operand would stand holds the
- *   operand after it. A further expression on the side is wrapped in an error
- *   node that reports it as unexpected, unless it starts at a stray tile,
- *   which is its own report; in a group that closes, the tiles between its
- *   expression and its closing parenthesis are one problem, reported by the
- *   first of them and not parsed. An assignment over an error-node target is
- *   not judged. Inside an argument value an assignment to a target that takes
+ *   operand after it. After the side's expression, the tiles to the end of the
+ *   side are one problem, reported by the first of them and not parsed; in a
+ *   group that closes, the tiles between its expression and its closing
+ *   parenthesis are one problem the same way. An assignment over an
+ *   error-node target is not judged. Inside an argument value an assignment to a target that takes
  *   none is one error node.
  * - The failed type (`kFailedType` in `value-type.ts`): an error node has it,
  *   and so do an operator whose operand types no overload takes and an
@@ -33,21 +32,21 @@
  * "A side with one problem" holds one side for each shape an expression takes
  * over a problem below it -- an operator over a missing or failed operand, a
  * slot, an assignment and an accessor over a value of the failed type -- and
- * asserts every diagnostic of the side, parse and type together. "Type
- * checking reports a problem of its own" holds the guards: a second,
- * independent problem is reported, and so is a value of the unknown type where
- * no overload or slot takes it. "One stray tile, one parse diagnostic" holds
- * sides of the missing-operand, stray-tile and further-expression rules of the
- * second rule above with their tree facts, and the sides that keep two reports
- * for two problems. "The parse diagnostics are in tile order" pins the order
- * `ParseResult.diags` states for `parseBrainTiles`: by span start, then span
- * end, then code, whatever order the parser reported them in. "A diagnostic
+ * asserts every diagnostic of the side, parse and type together. "Type checking
+ * reports a problem of its own" holds the guards: a second, independent problem
+ * is reported, and so is a value of the unknown type where no overload or slot
+ * takes it. "One stray tile, one parse diagnostic" holds sides of the
+ * missing-operand, stray-tile and side surplus rules of the second rule
+ * above with their tree facts, and the sides that keep two reports for two
+ * problems. "The parse diagnostics are in tile order" pins the order
+ * `ParseResult.diags` states for `parseBrainTiles` by span start, then span
+ * end, whatever order the parser reported them in. "A diagnostic
  * with no error node" pins that an attempt the parser undoes and replays
- * carries such a diagnostic once. The four describes after "An error node is
- * its diagnostic" pin the sides of the argument word, stray tile, group and
- * assignment rules above with their tree facts, and "One stray tile inserted
- * into a clean expression reports once" holds the property, beside the call
- * and group sides outside its domain.
+ * carries such a diagnostic once. The five describes after "An error node is
+ * its diagnostic" pin the sides of the argument word, stray tile, group,
+ * assignment and side surplus rules above with their tree facts, and "One stray
+ * tile inserted into a clean expression reports once" holds the property,
+ * beside the call and group sides outside its domain.
  *
  * Side notation, as in `value-type.spec.ts`: `1` is the usage corpus's number
  * literal, `$T` its variable of type `T`, `@stick` its inline sensor reading a
@@ -55,18 +54,18 @@
  * actuator taking a bare `Spot`, `!place` its actuator taking optional bare
  * values of a one-option choice, `!collect` its actuator taking any number of
  * untyped bare values, `!plot` its actuator whose word `across` takes a number,
- * `!chant` its actuator needing one or more of the modifier `loudly`, whose
- * word `times` takes a number, `!beep` its actuator taking an optional bare
- * number, the words `duration` (a number, no `optionalValue`) and `volume` and
- * the modifier `immediately` once, and `.T.field` the accessor of `field` on
- * struct `T`. This file's inline sensors: `@vague`, whose output type is the
- * unknown type; `@gauge`, of a number, taking an optional bare number;
- * `@first`, of a number, taking an optional bare number followed by its
- * modifier `then`, and its modifier `also`. `+`, `*`, `==`, `not`, `neg`, `=`,
- * `(` and `)` are core's operators and parentheses. Every side is the DO side
- * of a rule with an empty WHEN side, but a side a test names WHEN, which is the
- * WHEN side of a rule with an empty DO side; a diagnostic is written `<code
- * name>@<from>-<to>`, a type diagnostic with the span of its node.
+ * `loudly` a modifier of an actuator no side here places, `!beep` its actuator
+ * taking an optional bare number, the words `duration` (a number, no
+ * `optionalValue`) and `volume` and the modifier `immediately` once, and
+ * `.T.field` the accessor of `field` on struct `T`. This file's inline sensors:
+ * `@vague`, whose output type is the unknown type; `@gauge`, of a number,
+ * taking an optional bare number; `@first`, of a number, taking an optional
+ * bare number followed by its modifier `then`, and its modifier `also`. `+`,
+ * `*`, `==`, `not`, `neg`, `=`, `(` and `)` are core's operators and
+ * parentheses. Every side is the DO side of a rule with an empty WHEN side, but
+ * a side a test names WHEN, which is the WHEN side of a rule with an empty DO
+ * side; a diagnostic is written `<code name>@<from>-<to>`, a type diagnostic
+ * with the span of its node.
  */
 
 import assert from "node:assert/strict";
@@ -162,7 +161,7 @@ function tileOf(token: string): IBrainTileDef {
     if (token === "@gauge") return gauge;
     if (token === "@first") return catalog.get("tile.sensor->one-problem.first");
     if (token === "then" || token === "also") return catalog.get(mkModifierTileId(`one-problem.${token}`));
-    if (["across", "times", "duration", "volume"].includes(token))
+    if (["across", "duration", "volume"].includes(token))
       return catalog.get(mkParameterTileId(`${corpus.prefix}${token}`));
     if (token === "immediately" || token === "loudly") return catalog.get(mkModifierTileId(`${corpus.prefix}${token}`));
     if (token.startsWith("$")) return corpus.valueTile(catalog, token.slice(1), "variable");
@@ -325,9 +324,12 @@ describe("type checking reports a problem of its own", () => {
     assert.deepEqual(diagnose("!aim ( 1 + $Spot ) .Spot.x"), ["NoOverloadForBinaryOp@2-5", "DataTypeMismatch@1-7"]);
   });
 
-  test("the expression an error node wraps reports its own type error", () => {
-    // A second expression on the side is an error node wrapping it.
-    assert.deepEqual(diagnose("1 1 + $Spot"), ["UnexpectedExpressionAfterExpression@1-2", "NoOverloadForBinaryOp@1-4"]);
+  test("the expression an error node holds reports its own type error", () => {
+    // A group's surplus is an error node holding the group's expression.
+    assert.deepEqual(diagnose("( 1 + $Spot 1 )"), [
+      "UnexpectedExpressionAfterExpression@4-5",
+      "NoOverloadForBinaryOp@1-4",
+    ]);
   });
 
   test("the value of an assignment whose target takes no assignment is in the tree and reports its own type error", () => {
@@ -396,67 +398,14 @@ describe("one stray tile, one parse diagnostic", () => {
     assert.equal(call.anons.get(0).expr.parenGroup, "closed");
   });
 
-  test("1 ): a stray closing parenthesis reports once, an error node standing alone", () => {
+  test("1 ): a stray closing parenthesis after the side's expression is the side's surplus, reported once", () => {
     assert.deepEqual(diagnose("1 )"), ["UnexpectedControlFlowInExpression@1-2"]);
-    const [, stray] = exprsOf("1 )");
-    if (stray.kind !== "errorExpr") assert.fail(`expected an error node, got ${stray.kind}`);
-    assert.equal(stray.code, ParseDiagCode.UnexpectedControlFlowInExpression);
-    assert.equal(stray.expr, undefined);
-  });
-
-  test("1 ) + 1: a stray tile before an operator reports once, the operator expression standing alone", () => {
-    // The further expression is an operation whose left operand is the stray
-    // tile's error node: it begins with a stray tile, so it is not wrapped.
-    assert.deepEqual(diagnose("1 ) + 1"), ["UnexpectedControlFlowInExpression@1-2"]);
-    const exprs = exprsOf("1 ) + 1");
-    assert.equal(exprs.length, 2, "the side's expression and the further one");
-    const extra = exprs[1];
-    if (extra.kind !== "binaryOp") assert.fail(`expected an operation, got ${extra.kind}`);
-    assert.equal(extra.left.kind, "errorExpr");
-    assert.equal(extra.right.kind, "literal");
-  });
-
-  test("1 ) = 1: an assignment over a stray tile stands alone, the stray tile its one report", () => {
-    // The further expression starts at the stray tile, so it is not wrapped;
-    // the assignment's target is the stray tile's error node, which is not
-    // judged as a target.
-    assert.deepEqual(diagnose("1 ) = 1"), ["UnexpectedControlFlowInExpression@1-2"]);
-  });
-
-  test("1 ( ) + 1: an operation over a group after the expression keeps both reports", () => {
-    // The operation begins with a group, no stray tile: it is wrapped, and the
-    // group's missing expression reports as well.
-    assert.deepEqual(diagnose("1 ( ) + 1"), [
-      "UnexpectedExpressionAfterExpression@1-2",
-      "ExpectedExpressionInSubExpr@2-2",
-    ]);
-  });
-
-  test("1 ( ): a group after the expression is unexpected and empty, two problems, two reports", () => {
-    // A stray tile stands alone; a group is no stray tile, whatever it holds,
-    // so the side reports the second expression and the group's own problem.
-    assert.deepEqual(diagnose("1 ( )"), ["UnexpectedExpressionAfterExpression@1-2", "ExpectedExpressionInSubExpr@2-2"]);
-    assert.deepEqual(diagnose("1 ( 1 + )"), [
-      "UnexpectedExpressionAfterExpression@1-2",
-      "ExpectedExpressionInSubExpr@4-4",
-    ]);
-    const [, extra] = exprsOf("1 ( )");
-    if (extra.kind !== "errorExpr") assert.fail(`expected an error node, got ${extra.kind}`);
-    assert.equal(extra.code, ParseDiagCode.UnexpectedExpressionAfterExpression);
-    assert.equal(extra.expr?.kind, "errorExpr", "the wrapped group's missing expression");
-    assert.equal(extra.expr?.parenGroup, "closed");
-  });
-
-  test("1 1 +: an operator expression after the expression keeps both reports", () => {
-    // The second expression is an operation holding an error node, not an
-    // error node: it is wrapped, and its missing operand reports as well.
-    assert.deepEqual(diagnose("1 1 +"), ["UnexpectedExpressionAfterExpression@1-2", "ExpectedExpressionInSubExpr@3-3"]);
-  });
-
-  test("1 1 = 1: an assignment to a target that takes none, after the expression, keeps both reports", () => {
-    // The second expression is an error node holding the target and the
-    // value, no stray tile: it is wrapped, and its target's problem reports too.
-    assert.deepEqual(diagnose("1 1 = 1"), ["UnexpectedExpressionAfterExpression@1-2", "InvalidAssignmentTarget@1-4"]);
+    const exprs = exprsOf("1 )");
+    assert.equal(exprs.length, 2, "the side's expression and its surplus");
+    const surplus = exprs[1];
+    if (surplus.kind !== "errorExpr") assert.fail(`expected an error node, got ${surplus.kind}`);
+    assert.equal(surplus.code, ParseDiagCode.UnexpectedControlFlowInExpression);
+    assert.deepEqual(surplus.span, { from: 1, to: 2 });
   });
 
   test("two independent problems report twice", () => {
@@ -536,22 +485,25 @@ describe("the failed type on a node's type information", () => {
 });
 
 describe("the parse diagnostics are in tile order", () => {
-  // Two problems: a second call on the side, and that call's missing
-  // `loudly`. The parser reports the call's failure while parsing it; the
-  // diagnostic of the error node that wraps the call is derived from the tree
-  // after the parse. Tile order puts the error node's first.
+  // The parser reports a lone word's missing value while parsing; the
+  // diagnostic of an error node is derived from the tree after the parse.
+  // Tile order sorts the two together.
 
   test("two diagnostics with one start are ordered by span end", () => {
-    assert.deepEqual(diagnose("!nudge !chant times 1"), [
-      "UnexpectedActionCallAfterExpression@1-2",
-      "ActionCallParseFailure@1-4",
+    // The missing operand covers no tile at the word; the lone word's missing
+    // value covers the word.
+    assert.deepEqual(diagnose("!beep 1 + duration"), [
+      "ExpectedExpressionInSubExpr@3-3",
+      "ExpectedExpressionInSubExpr@3-4",
     ]);
   });
 
-  test("two diagnostics with one span are ordered by code", () => {
-    assert.deepEqual(diagnose("!nudge !chant"), [
-      "UnexpectedActionCallAfterExpression@1-2",
-      "ActionCallParseFailure@1-2",
+  test("a diagnostic derived from the tree that starts first comes first", () => {
+    // The group's surplus is an error node; the lone word after the group is
+    // reported while parsing, before the tree is read.
+    assert.deepEqual(diagnose("!beep ( 1 1 ) duration"), [
+      "UnexpectedExpressionAfterExpression@3-4",
+      "ExpectedExpressionInSubExpr@5-6",
     ]);
   });
 });
@@ -755,18 +707,9 @@ describe("a stray tile at an operand position is skipped when an operand follows
     assert.deepEqual(diagnose("1 + * 1"), ["UnexpectedOperatorInExpression@2-3"]);
   });
 
-  test("a stray tile with no operand after it holds nothing, as an operand or after the side's expression", () => {
+  test("a stray tile with no operand after it holds nothing and stands as the operand", () => {
     assert.deepEqual(diagnose("1 + )"), ["UnexpectedControlFlowInExpression@2-3"]);
-    assert.deepEqual(diagnose("1 ) + 1"), ["UnexpectedControlFlowInExpression@1-2"]);
-    assert.deepEqual(diagnose("1 )"), ["UnexpectedControlFlowInExpression@1-2"]);
-  });
-
-  test("1 ) 1: a stray tile after the side's expression holds nothing, and the expression after it is unexpected", () => {
-    // Two problems, each on its own tile, never two on the closing parenthesis.
-    assert.deepEqual(diagnose("1 ) 1"), [
-      "UnexpectedControlFlowInExpression@1-2",
-      "UnexpectedExpressionAfterExpression@2-3",
-    ]);
+    assert.deepEqual(diagnose(") + 1"), ["UnexpectedControlFlowInExpression@0-1"]);
   });
 });
 
@@ -879,11 +822,11 @@ describe("an assignment over an error-node target is not judged", () => {
     assert.equal(result.typeInfo.typeEnv.get(root.nodeId)?.failed, true);
   });
 
-  test("1 ) = 1: the stray tile is the one report", () => {
-    assert.deepEqual(diagnose("1 ) = 1"), ["UnexpectedControlFlowInExpression@1-2"]);
-    const [, extra] = exprsOf("1 ) = 1");
-    if (extra?.kind !== "assignment") assert.fail(`expected an assignment, got ${extra?.kind}`);
-    assert.equal(extra.target.kind, "errorExpr");
+  test(") = 1: the stray tile is the one report", () => {
+    assert.deepEqual(diagnose(") = 1"), ["UnexpectedControlFlowInExpression@0-1"]);
+    const [root] = exprsOf(") = 1");
+    if (root.kind !== "assignment") assert.fail(`expected an assignment, got ${root.kind}`);
+    assert.equal(root.target.kind, "errorExpr");
   });
 
   test("1 = 1: a target that is no error node and takes no assignment is judged", () => {
@@ -892,6 +835,78 @@ describe("an assignment over an error-node target is not judged", () => {
 
   test("inside an argument value, an assignment over an error node reports on its operator", () => {
     assert.deepEqual(diagnose("!nudge ( ) = 1"), ["ExpectedExpressionInSubExpr@2-2", "AssignmentInArgumentValue@3-4"]);
+  });
+});
+
+/**
+ * After the side's expression, every tile to the end of the side is the
+ * side's surplus: one error node holding nothing, the second entry of the
+ * parse, of the code its first tile has after an expression (a stray tile's,
+ * `UnexpectedActionCallAfterExpression` for a statement-level call, else
+ * `UnexpectedExpressionAfterExpression`), over the surplus. The surplus is not
+ * parsed, so nothing inside it reports.
+ */
+describe("the side's surplus is one problem", () => {
+  /** The side's surplus node of `side`, asserted to hold nothing. */
+  function surplusOf(side: string) {
+    const exprs = exprsOf(side);
+    assert.equal(exprs.length, 2, "the side's expression and its surplus");
+    const surplus = exprs[1];
+    if (surplus.kind !== "errorExpr") assert.fail(`expected an error node, got ${surplus.kind}`);
+    assert.equal(surplus.expr, undefined, "the surplus holds nothing");
+    assert.equal(surplus.trailing, undefined, "the surplus holds nothing");
+    return surplus;
+  }
+
+  test("1 1 1: the tiles after the side's expression are one problem over them", () => {
+    assert.deepEqual(diagnose("1 1 1"), ["UnexpectedExpressionAfterExpression@1-3"]);
+    assert.deepEqual(surplusOf("1 1 1").span, { from: 1, to: 3 });
+  });
+
+  test("a surplus starting at a stray tile has its code, to the end of the side", () => {
+    assert.deepEqual(diagnose("1 ) 1"), ["UnexpectedControlFlowInExpression@1-3"]);
+    assert.deepEqual(diagnose("1 ) + 1"), ["UnexpectedControlFlowInExpression@1-4"]);
+    assert.deepEqual(diagnose("1 )"), ["UnexpectedControlFlowInExpression@1-2"]);
+    assert.deepEqual(diagnose("!collect ) 1 1"), ["UnexpectedControlFlowInExpression@1-4"]);
+    assert.deepEqual(diagnose("!beep ( 1 ) + 1 ) immediately"), ["UnexpectedControlFlowInExpression@6-8"]);
+  });
+
+  test("1 !beep 1: a surplus starting at a statement-level call has the code of an unexpected call", () => {
+    assert.deepEqual(diagnose("1 !beep 1"), ["UnexpectedActionCallAfterExpression@1-3"]);
+    // Parsed, the call's lone word would report its missing value while
+    // parsing, beside the tree.
+    assert.deepEqual(diagnose("1 !beep duration"), ["UnexpectedActionCallAfterExpression@1-3"]);
+  });
+
+  test("nothing inside the surplus reports: a group, an assignment, a missing operand, a type problem", () => {
+    // Parsed, `1 ( )` would add the group's missing expression, `1 1 = 1` the
+    // target that takes no assignment, `1 1 +` the missing operand and
+    // `1 1 + $Spot` the operator no overload takes.
+    assert.deepEqual(diagnose("1 ( )"), ["UnexpectedExpressionAfterExpression@1-3"]);
+    // Parsed, the group would report that it does not close.
+    assert.deepEqual(diagnose("1 ( 1"), ["UnexpectedExpressionAfterExpression@1-3"]);
+    assert.deepEqual(diagnose("1 1 = 1"), ["UnexpectedExpressionAfterExpression@1-4"]);
+    assert.deepEqual(diagnose("1 1 +"), ["UnexpectedExpressionAfterExpression@1-3"]);
+    assert.deepEqual(diagnose("1 1 + $Spot"), ["UnexpectedExpressionAfterExpression@1-4"]);
+    surplusOf("1 ( )");
+    surplusOf("1 1 = 1");
+  });
+
+  test("a problem inside the side's expression reports beside the surplus", () => {
+    assert.deepEqual(diagnose("( ) 1 )"), [
+      "ExpectedExpressionInSubExpr@1-1",
+      "UnexpectedExpressionAfterExpression@2-4",
+    ]);
+    assert.deepEqual(diagnose("!beep immediately 1 + immediately 1"), [
+      "ExpectedExpressionInSubExpr@4-4",
+      "UnexpectedTokenKindInExpression@4-6",
+    ]);
+  });
+
+  test("a stray tile at the start of the side is at an operand position and holds the operand after it", () => {
+    assert.deepEqual(diagnose(") 1"), ["UnexpectedControlFlowInExpression@0-1"]);
+    assert.deepEqual(diagnose("* 1"), ["UnexpectedOperatorInExpression@0-1"]);
+    assert.equal(exprsOf(") 1").length, 1);
   });
 });
 
@@ -936,26 +951,24 @@ describe("one stray tile inserted into a clean expression reports once", () => {
   });
 
   test("outside the domain: a stray tile in a call or a group, pinned with its count", () => {
-    // `!collect ) 1 1`: the stray tile ends the call, and each further unit
-    // of the side reports on its own, three problems.
-    assert.deepEqual(diagnose("!collect ) 1 1"), [
-      "UnexpectedControlFlowInExpression@1-2",
-      "UnexpectedExpressionAfterExpression@2-3",
-      "UnexpectedExpressionAfterExpression@3-4",
-    ]);
+    // `!collect ) 1 1`: the stray tile ends the call and starts the side's
+    // surplus, one problem.
+    assert.deepEqual(diagnose("!collect ) 1 1"), ["UnexpectedControlFlowInExpression@1-4"]);
     // `( ) 1 )`: the first parenthesis pairs with the second, so the group is
-    // empty and closes; the `1` and the last parenthesis follow it.
+    // empty and closes; the `1` starts the side's surplus. Two problems.
     assert.deepEqual(diagnose("( ) 1 )"), [
       "ExpectedExpressionInSubExpr@1-1",
-      "UnexpectedExpressionAfterExpression@2-3",
-      "UnexpectedControlFlowInExpression@3-4",
+      "UnexpectedExpressionAfterExpression@2-4",
     ]);
     // `!beep ( 1 ) + 1 ) immediately`: the group closes at its pair, the sum
-    // is beep's value, and the stray parenthesis ends the call, leaving the
-    // modifier to the side.
-    assert.deepEqual(diagnose("!beep ( 1 ) + 1 ) immediately"), [
-      "UnexpectedControlFlowInExpression@6-7",
-      "UnexpectedTokenKindInExpression@7-8",
+    // is beep's value, and the stray parenthesis ends the call and starts the
+    // side's surplus.
+    assert.deepEqual(diagnose("!beep ( 1 ) + 1 ) immediately"), ["UnexpectedControlFlowInExpression@6-8"]);
+    // `) !beep 1`: a stray tile at the start of the side holds nothing (a call
+    // tile begins no operand), and the call starts the side's surplus.
+    assert.deepEqual(diagnose(") !beep 1"), [
+      "UnexpectedControlFlowInExpression@0-1",
+      "UnexpectedActionCallAfterExpression@1-3",
     ]);
   });
 });

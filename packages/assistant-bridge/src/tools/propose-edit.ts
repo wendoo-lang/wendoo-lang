@@ -1,5 +1,6 @@
 import type { IBrainTileDef, ITileCatalog, RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
 import { isDisplayFormat, isVariableFactoryTileId, mkPageTileId } from "@wendoo/core/brain";
+import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainCommand, BrainDef, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import {
   AddPageCommand,
@@ -651,25 +652,57 @@ function dropTilesRegisteredSince(catalog: ITileCatalog, before: ReadonlySet<str
 }
 
 /**
- * Every parse and type diagnostic `rule`'s own typecheck reported, for the whole
- * rule, each addressed to the rule that reported it.
+ * A diagnostic as the proposal policy judges it: the diagnostic a tool returns,
+ * and the weight it counts with (see `newDiagnostics`).
  */
-function ruleDiagnostics(rule: BrainRuleDef): ToolDiagnostic[] {
+interface JudgedDiagnostic {
+  readonly diagnostic: ToolDiagnostic;
+  readonly weight: number;
+}
+
+/**
+ * The parse codes a side's or a group's surplus carries: the code its first
+ * tile has after an expression. By the parser's rules a diagnostic of one of
+ * these codes whose span covers more than one tile is a surplus, and only such
+ * a diagnostic covers more than one.
+ */
+const kSurplusCodes: ReadonlySet<number> = new Set<number>([
+  ParseDiagCode.UnexpectedExpressionAfterExpression,
+  ParseDiagCode.UnexpectedActionCallAfterExpression,
+  ParseDiagCode.UnexpectedTokenKindInExpression,
+  ParseDiagCode.UnexpectedOperatorInExpression,
+  ParseDiagCode.UnexpectedControlFlowInExpression,
+]);
+
+/** `diagnostic` judged with weight 1. */
+const once = (diagnostic: ToolDiagnostic): JudgedDiagnostic => ({ diagnostic, weight: 1 });
+
+/**
+ * Every parse and type diagnostic `rule`'s own typecheck reported, for the whole
+ * rule, each addressed to the rule that reported it. A parse diagnostic of a
+ * surplus code weighs one per tile its span covers, at least one, so a surplus
+ * that grows by a tile weighs more; every other diagnostic weighs one.
+ */
+function ruleDiagnostics(rule: BrainRuleDef): JudgedDiagnostic[] {
   // Both sides hold the same whole-rule typecheck result.
   const result = rule.when().typecheckResult();
   if (!result) return [];
   const noRuleIds = new Map<string, string>();
   const ruleId = rule.ruleId();
-  const diagnostics: ToolDiagnostic[] = [];
+  const diagnostics: JudgedDiagnostic[] = [];
   const addressed = (diagnostic: ToolDiagnostic): ToolDiagnostic => ({
     code: diagnostic.code,
     params: { ...diagnostic.params, ruleId },
   });
   result.parseResult.diags.forEach((diag) => {
-    diagnostics.push(addressed(toToolDiagnostic(diag.code, diag.params, noRuleIds)));
+    const width = kSurplusCodes.has(diag.code) ? diag.span.to - diag.span.from : 1;
+    diagnostics.push({
+      diagnostic: addressed(toToolDiagnostic(diag.code, diag.params, noRuleIds)),
+      weight: Math.max(1, width),
+    });
   });
   result.typeInfo.diags.forEach((diag) => {
-    diagnostics.push(addressed(toToolDiagnostic(diag.code, diag.params, noRuleIds)));
+    diagnostics.push(once(addressed(toToolDiagnostic(diag.code, diag.params, noRuleIds))));
   });
   return diagnostics;
 }
@@ -679,15 +712,15 @@ function ruleDiagnostics(rule: BrainRuleDef): ToolDiagnostic[] {
  * other diagnostic naming one of the rules in `ruleIds`. Pass an empty set for
  * an edit whose rule the document does not hold yet.
  */
-function buildDiagnostics(workspace: AuthoringWorkspace, ruleIds: ReadonlySet<string>): ToolDiagnostic[] {
+function buildDiagnostics(workspace: AuthoringWorkspace, ruleIds: ReadonlySet<string>): JudgedDiagnostic[] {
   const build = workspace.environment.linkBrain(workspace.brainDef);
   const byPath = ruleIdsByPath(workspace.brainDef);
-  const diagnostics: ToolDiagnostic[] = [];
+  const diagnostics: JudgedDiagnostic[] = [];
   build.diagnostics.forEach((diag) => {
     const diagnostic = toToolDiagnostic(diag.code, diag.params, byPath);
     const named = diagnostic.params?.ruleId;
     if (diag.severity === "error" || (typeof named === "string" && ruleIds.has(named))) {
-      diagnostics.push(diagnostic);
+      diagnostics.push(once(diagnostic));
     }
   });
   return diagnostics;
@@ -697,8 +730,8 @@ function buildDiagnostics(workspace: AuthoringWorkspace, ruleIds: ReadonlySet<st
  * Every diagnostic the document reports that bears on an edit to `rules`: each
  * of those rules' own typecheck, and the whole-brain build.
  */
-function proposalDiagnostics(workspace: AuthoringWorkspace, rules: readonly RuleRef[]): ToolDiagnostic[] {
-  const diagnostics: ToolDiagnostic[] = [];
+function proposalDiagnostics(workspace: AuthoringWorkspace, rules: readonly RuleRef[]): JudgedDiagnostic[] {
+  const diagnostics: JudgedDiagnostic[] = [];
   const ruleIds = new Set<string>();
   for (const { ruleId, rule } of rules) {
     rule.typecheck();
@@ -714,33 +747,33 @@ function diagnosticKey(diagnostic: ToolDiagnostic): string {
   return `${diagnostic.code}@${typeof ruleId === "string" ? ruleId : ""}`;
 }
 
-/** How many diagnostics of each key `diagnostics` holds. */
-function countByKey(diagnostics: readonly ToolDiagnostic[]): Map<string, number> {
+/** The summed weight of the diagnostics of each key `diagnostics` holds. */
+function countByKey(diagnostics: readonly JudgedDiagnostic[]): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const diagnostic of diagnostics) {
+  for (const { diagnostic, weight } of diagnostics) {
     const key = diagnosticKey(diagnostic);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
+    counts.set(key, (counts.get(key) ?? 0) + weight);
   }
   return counts;
 }
 
 /**
  * The rejection-relevant diagnostics an edit introduced: those whose
- * `(code, ruleId)` key the document reports more often after the edit than
- * before it. A diagnostic already standing in the document, in any rule and at
- * any severity, is not one of these, so an edit that leaves the document no
- * worse carries none. An edit that removes diagnostics without adding any
- * carries none either.
+ * `(code, ruleId)` key the document reports with more weight after the edit
+ * than before it (a surplus weighs its tiles, see `ruleDiagnostics`). A
+ * diagnostic already standing in the document, in any rule and at any
+ * severity, is not one of these, so an edit that leaves the document no worse
+ * carries none, and neither does one that only removes diagnostics.
  */
-function newDiagnostics(before: readonly ToolDiagnostic[], after: readonly ToolDiagnostic[]): ToolDiagnostic[] {
+function newDiagnostics(before: readonly JudgedDiagnostic[], after: readonly JudgedDiagnostic[]): ToolDiagnostic[] {
   const beforeCounts = countByKey(before);
   const seen = new Map<string, number>();
   const introduced: ToolDiagnostic[] = [];
-  for (const diagnostic of after) {
+  for (const { diagnostic, weight } of after) {
     const key = diagnosticKey(diagnostic);
-    const index = (seen.get(key) ?? 0) + 1;
-    seen.set(key, index);
-    if (index > (beforeCounts.get(key) ?? 0)) introduced.push(diagnostic);
+    const reached = (seen.get(key) ?? 0) + weight;
+    seen.set(key, reached);
+    if (reached > (beforeCounts.get(key) ?? 0)) introduced.push(diagnostic);
   }
   return introduced;
 }
@@ -749,7 +782,7 @@ function newDiagnostics(before: readonly ToolDiagnostic[], after: readonly ToolD
 function refusalFor(
   workspace: AuthoringWorkspace,
   rules: readonly RuleRef[],
-  before: readonly ToolDiagnostic[]
+  before: readonly JudgedDiagnostic[]
 ): ProposalRejected | undefined {
   const introduced = newDiagnostics(before, proposalDiagnostics(workspace, rules));
   const decision = decideProposal(introduced);
@@ -792,7 +825,7 @@ interface EditTransaction {
 function decideApplied(
   workspace: AuthoringWorkspace,
   landing: EditLanding,
-  before: readonly ToolDiagnostic[],
+  before: readonly JudgedDiagnostic[],
   transaction: EditTransaction
 ): ProposalResult {
   const refusal = refusalFor(workspace, landing.judged ? [landing.judged] : [], before);

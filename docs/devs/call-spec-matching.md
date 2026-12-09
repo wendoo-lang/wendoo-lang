@@ -335,31 +335,27 @@ one call; these rules divide the tiles of a side among the calls open there.
   reports `ExpectedExpressionInSubExpr` at that position, and a closing
   parenthesis closes the group (`( )` and `( 1 + )` are closed groups).
 - **N8. A tile no call takes.** A tile that no open call takes at the side's
-  top level ends the side's expression. It is reported as B7 says: a word with
-  `UnexpectedTokenKindInExpression`, an infix operator with
-  `UnexpectedOperatorInExpression` and a closing parenthesis with
-  `UnexpectedControlFlowInExpression`, each a stray tile and its own one
-  report; an actuator or statement-level sensor with
-  `UnexpectedActionCallAfterExpression`; a tile that begins an expression, a
-  group included, with `UnexpectedExpressionAfterExpression`, beside any
-  problem inside that expression (`1 ( )` reports the unexpected group and its
-  missing expression); and the rules place no tile after it. A stray tile
-  directly before an infix operator or an accessor starts an expression over
-  the stray tile's error node, and that expression stands alone as well: the
-  stray tile is its one report (`1 ) + 1` reports
-  `UnexpectedControlFlowInExpression` alone), and an assignment over it is not
-  judged as a target (`1 ) = 1` reports the stray tile alone). Where an
-  operand would stand, a tile that begins no operand is a stray tile reported
-  by the same codes; when the tile after it begins an operand other than a
-  statement-level sensor, its error node holds that operand and the expression
-  goes on as if the stray tile were absent (`1 + ) 1` reports
-  `UnexpectedControlFlowInExpression` alone). A stray tile after the side's
-  expression holds nothing (`1 ) 1` reports the stray tile and the unexpected
-  `1`). In an argument value, outside every group that closes inside it (a
-  group with no matching closing parenthesis lets a word end it, N7), a
-  parameter word or a modifier where an operand would stand is not consumed
-  when a call tile before it in the same group -- held by the same groups that
-  close -- has a spec that names it: the operand is missing there, reported by
+  top level ends the side's expression, and it and every tile after it to the
+  end of the side are the side's surplus: one problem over it, with the code
+  of its first tile. A word reports `UnexpectedTokenKindInExpression` (B7), an
+  infix operator `UnexpectedOperatorInExpression` and a closing parenthesis
+  `UnexpectedControlFlowInExpression`, each a stray tile; an actuator or
+  statement-level sensor `UnexpectedActionCallAfterExpression`; a tile that
+  begins an expression, a group included,
+  `UnexpectedExpressionAfterExpression`. The rules place no tile in the
+  surplus, so nothing inside it reports (`1 1 1` reports once over the second
+  and third `1`, `1 ( )` the unexpected expression alone, `1 ) + 1` the stray
+  parenthesis alone). Where an operand would stand, a tile that begins no
+  operand is a stray tile reported by the same codes; when the tile after it
+  begins an operand other than a statement-level sensor, its error node holds
+  that operand and the expression goes on as if the stray tile were absent (`1
+  + ) 1` reports `UnexpectedControlFlowInExpression` alone), and an assignment
+  over it is not judged as a target (`) = 1` reports the stray tile alone). In
+  an argument value, outside every group that closes inside it (a group with
+  no matching closing parenthesis lets a word end it, N7), a parameter word or
+  a modifier where an operand would stand is not consumed when a call tile
+  before it in the same group -- held by the same groups that close -- has a
+  spec that names it: the operand is missing there, reported by
   `ExpectedExpressionInSubExpr` zero-width, at the word, and the word is
   offered to the open calls as N3 says (`move 1 + fast`, `fast` being
   `move`'s, reports the missing operand alone). Any other word there is a
@@ -400,34 +396,32 @@ Calls). Only these differ by place:
   place, the first tile its spec turns away. In an argument value, an
   argument word that a call tile before it in the same group names, where an
   operand would stand, ends the value, the operand missing (N8).
-- **W2. An operator or accessor after the call.** After a call's last
-  argument value, an operator that the value's mode (N9) takes extends that
-  value, so the call takes the operator and its right operand: an arithmetic
-  operator after a sensor's last value; an accessor there belongs to the value
-  as well. A comparison or logical operator there, and every infix operator
-  and accessor directly after a call's tile, a modifier or a lone parameter
-  word, takes the call's result instead. Around a nested sensor call, an
-  operator it does not take extends the value of the enclosing call when that
-  value's mode takes it: a comparison after a sensor call that is an
-  actuator's argument value compares the sensor's result. An actuator has no
-  result: an infix operator or accessor directly after its tile, a modifier or
-  a lone parameter word does not parse, and starts a second expression with
-  no left operand (`DO move speed + 1` reports
-  `UnexpectedOperatorInExpression` on `+` and
-  `UnexpectedExpressionAfterExpression` on `1`). An accessor wraps the
-  expression before it. The accessors and infix operators after an operand
-  extend it up to a prefix operator, which begins a further operand, or up to
-  the first tile that is neither an accessor nor an infix operator that
-  extends it; that tile is left to what encloses the expression.
-- **W3. A tile the call turns away.** The tile is offered to the calls and
-  the expression around the call (N3). Where nothing takes it, at the head of
-  a side, as an operand, and as an argument value of a call that takes no
-  further tile, it is reported where it stands as N8 says. Inside a group
-  with a matching closing parenthesis, the tile starts the group's surplus,
-  reported once with the code it has at the head (N6). Inside a group with
-  none, the group first reports `ExpectedClosingParen` from its opening
-  parenthesis to that tile (N7), and the tile is then reported as at the
-  head.
+- **W2. An operator or accessor after the call.** After a call's last argument
+  value, an operator that the value's mode (N9) takes extends that value, so
+  the call takes the operator and its right operand: an arithmetic operator
+  after a sensor's last value; an accessor there belongs to the value as well.
+  A comparison or logical operator there, and every infix operator and
+  accessor directly after a call's tile, a modifier or a lone parameter word,
+  takes the call's result instead. Around a nested sensor call, an operator it
+  does not take extends the value of the enclosing call when that value's mode
+  takes it: a comparison after a sensor call that is an actuator's argument
+  value compares the sensor's result. An actuator has no result: an infix
+  operator or accessor directly after its tile, a modifier or a lone parameter
+  word does not parse, and starts the side's surplus (N8: `DO move speed + 1`
+  reports `UnexpectedOperatorInExpression` once, over `+ 1`). An accessor
+  wraps the expression before it. The accessors and infix operators after an
+  operand extend it up to a prefix operator, which begins a further operand,
+  or up to the first tile that is neither an accessor nor an infix operator
+  that extends it; that tile is left to what encloses the expression.
+- **W3. A tile the call turns away.** The tile is offered to the calls and the
+  expression around the call (N3). Where nothing takes it, at the head of a
+  side, as an operand, and as an argument value of a call that takes no
+  further tile, it starts the side's surplus, reported once with the code N8
+  gives it. Inside a group with a matching closing parenthesis, the tile
+  starts the group's surplus, reported once with the code it has at the head
+  (N6). Inside a group with none, the group first reports
+  `ExpectedClosingParen` from its opening parenthesis to that tile (N7), and
+  the tile is then reported as at the head.
 - **W4. Places the language refuses.** An actuator stands only at the head of
   a DO side. At the head of a WHEN side it reports
   `TilePlacementSideMismatch`; as the operand of an operator or inside a
@@ -437,7 +431,7 @@ Calls). Only these differ by place:
   the head of a WHEN side and as a bare value. On the DO side it reports
   `TilePlacementSideMismatch`; directly after a parameter word, where its tile
   starts no value, `UnexpectedActionCallAfterExpression`; and its result takes
-  no infix operator: the operator starts a second expression and reports
+  no infix operator: the operator starts the side's surplus and reports
   `UnexpectedOperatorInExpression`.
 
 ## How the Parser Carries Them Out

@@ -708,8 +708,8 @@ export class BrainCompiler {
 
     const compiler = new ExprCompiler(emitter, context);
 
-    // Only the first expression is emitted; every later one is parser recovery
-    // output that code generation discards.
+    // Only the first expression is emitted; the second, when there is one, is
+    // the side's surplus, which code generation discards.
     for (let i = 1; i < exprs.size(); i++) {
       const extra = exprs.get(i);
       const reason = extra.kind === "errorExpr" ? extra.message : "Expression after the side's first expression";

@@ -123,7 +123,7 @@ export function buildNodeMap(parseResult: ParseResult): Map<number, Expr> {
  * the rule's type diagnostics (resolved to tiles via `nodeMap`).
  *
  * Error badges: the tiles of each error node's own span in the side's first
- * expression, and every tile of each further expression.
+ * expression, and every tile of the side's surplus, its second entry.
  * Warning badges: in the first expression, for a missing operand or value (a
  * zero-width error node no group holds), the operator before it, its parameter
  * word, or the tile after its assignment target; and, for each parse

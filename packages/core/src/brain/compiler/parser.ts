@@ -659,36 +659,19 @@ class BrainParser {
 
   /**
    * Parse the side from its first tile, `first`, to its end into `exprs`: an
-   * expression or a statement-level call, then, for each tile the expressions
-   * before it leave, what `parseFurther` builds there.
+   * expression or a statement-level call, then, when a tile remains, the side's
+   * surplus. The surplus runs from that tile to the end of the range and is not
+   * parsed: it is one error node holding nothing, with the diagnostic
+   * `followingTileDiag` gives its first tile, over the whole surplus.
    */
   private parseTop(first: IBrainTileDef, exprs: List<Expr>): void {
     const opts: ParseOpts = { stop: (nextTok) => !nextTok, minOperatorPrecedence: 0, valueMode: "expression" };
     const call = statementCallTile(first);
     exprs.push(call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts));
-    for (let following = this.peek(); following !== undefined; following = this.peek())
-      exprs.push(this.parseFurther(following, opts));
-  }
-
-  /**
-   * Parse what stands at the current tile `tok` after the side's previous
-   * expression, which does not take it, under `opts`: a stray tile, one that
-   * begins no operand and no call, is its own error node, which the accessors
-   * and operators after it extend; any other tile begins an expression or a
-   * statement-level call, wrapped in an error node that reports it as
-   * unexpected (see `followingTileDiag`).
-   */
-  private parseFurther(tok: IBrainTileDef, opts: ParseOpts): Expr {
-    const startPos = this.i;
-    const diag = followingTileDiag(tok, { from: startPos, to: startPos + 1 });
-    const call = statementCallTile(tok);
-    if (call === undefined && !beginsOperand(tok)) {
-      this.consume();
-      return this.parseInfixTail(mkErrorExpr(this.nextNodeId(), diag), startPos, opts);
-    }
-    const nodeId = this.nextNodeId();
-    const further = call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts);
-    return mkErrorExpr(nodeId, diag, further);
+    const surplus = this.peek();
+    if (surplus === undefined) return;
+    exprs.push(mkErrorExpr(this.nextNodeId(), followingTileDiag(surplus, { from: this.i, to: this.to })));
+    this.i = this.to;
   }
 
   /**
@@ -1930,9 +1913,9 @@ class BrainParser {
 // Helpers
 
 /**
- * The diagnostic of `tok`, a stray tile over `span`: a tile that begins no
- * operand, consumed where an operand or a further expression would stand. An
- * infix operator reports `UnexpectedOperatorInExpression`, a control flow tile
+ * The diagnostic of `tok`, a tile that begins no operand, over `span`: the
+ * tile alone where it stands as an operand, or the whole surplus of a side or
+ * a group that starts at it. An infix operator reports `UnexpectedOperatorInExpression`, a control flow tile
  * `UnexpectedControlFlowInExpression`, any other tile
  * `UnexpectedTokenKindInExpression`.
  */

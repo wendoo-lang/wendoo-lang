@@ -415,3 +415,67 @@ describe("an error node that holds a healthy expression", () => {
     assert.deepEqual(badgesOf([actuator, one, add, fast]), [[2, "warning"]]);
   });
 });
+
+describe("the side's surplus", () => {
+  // After the side's expression, the tiles to the end of the side are one
+  // error node: each of them is painted as an error, and the first carries
+  // the one diagnostic's badge.
+  const services = __test__createBrainServices();
+  const one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+  const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+
+  /** The diagnostic count of the side `tiles` and its badges by tile index, with their type. */
+  function badgesOf(tiles: IBrainTileDef[]) {
+    const parseResult = parseBrainTiles(
+      List.from(tiles),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const badges = computeTileBadges(parseResult, [], buildNodeMap(parseResult));
+    return {
+      count: parseResult.diags.size(),
+      badges: [...badges.entries()].map(([index, badge]): [number, TileBadge["type"]] => [index, badge.type]).sort(),
+    };
+  }
+
+  test("1 1 1: one diagnostic; both surplus tiles carry an error badge", () => {
+    assert.deepEqual(badgesOf([one, one, one]), {
+      count: 1,
+      badges: [
+        [1, "error"],
+        [2, "error"],
+      ],
+    });
+  });
+
+  test("1 ) ): the first surplus tile shows the diagnostic's message, a later one the painting's", () => {
+    // The messages are compared with each other and with a one-tile surplus,
+    // never with their wording: the first `)` shows what the lone stray
+    // parenthesis of `1 )` shows, and the second `)` shows something else.
+    const messagesOf = (tiles: IBrainTileDef[]) => {
+      const parseResult = parseBrainTiles(
+        List.from(tiles),
+        services.shared.conversions,
+        services.runtime.types,
+        services.app.localizer
+      );
+      return computeTileBadges(parseResult, [], buildNodeMap(parseResult));
+    };
+    const surplus = messagesOf([one, closeParen, closeParen]);
+    const lone = messagesOf([one, closeParen]);
+    assert.equal(surplus.get(1)?.message, lone.get(1)?.message, "the first surplus tile carries the diagnostic");
+    assert.notEqual(surplus.get(2)?.message, surplus.get(1)?.message, "a later surplus tile carries the painting");
+    assert.equal(surplus.get(2)?.type, "error");
+  });
+
+  test("1 ) 1: one diagnostic; the stray tile and the tile after it carry an error badge", () => {
+    assert.deepEqual(badgesOf([one, closeParen, one]), {
+      count: 1,
+      badges: [
+        [1, "error"],
+        [2, "error"],
+      ],
+    });
+  });
+});

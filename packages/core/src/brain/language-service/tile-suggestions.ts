@@ -137,9 +137,9 @@ export interface InsertionContext {
    */
   expr?: Expr;
   /**
-   * True when the parse of the tiles before the position holds a further
-   * top-level expression after `expr` (see `parseSideForSuggestions`), which
-   * the parser rejects whatever tile follows; nothing is then suggested.
+   * True when the parse of the tiles before the position holds the side's
+   * surplus after `expr` (see `parseSideForSuggestions`), which no tile that
+   * follows mends; nothing is then suggested.
    * Undefined or false: `expr` is their only expression.
    */
   holdsSecondExpr?: boolean;
@@ -1382,7 +1382,7 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  * exact and conversion-based matches: the tiles that start an expression when
  * those tiles are empty or are opening parentheses alone, else the tiles
  * `suggestAppendTiles` finds. Nothing is offered while they hold a call no
- * placed tile can complete, a second top-level expression, or a problem their
+ * placed tile can complete, the side's surplus, or a problem their
  * parse tree shows and no appended tile mends: an error node other than the
  * missing operand at the position, or an assignment inside an argument value.
  * An unclosed group that a further argument of its call follows is a problem
@@ -1422,8 +1422,8 @@ export function suggestTiles(
     return result;
   }
   // A problem the parse tree shows and no appended tile mends, a call that
-  // stays incomplete whatever tile is placed, and a second expression the
-  // parser rejects whatever tile follows leave nothing to offer.
+  // stays incomplete whatever tile is placed, and the side's surplus, which no
+  // tile that follows mends, leave nothing to offer.
   const sideEnd = expr.parenGroup === "closed" ? undefined : expr.span.to;
   if (
     context.holdsSecondExpr === true ||
@@ -2443,7 +2443,7 @@ export function parseTilesForSuggestions(
  * Parses a side's tile list with `conversions` and `typeRegistry` (see
  * `parseBrainTiles`): `expr` is its first expression, as
  * `parseTilesForSuggestions` returns it, and `holdsSecondExpr` tells whether
- * the parse holds a further top-level expression after it.
+ * the parse holds the side's surplus, its second entry, after it.
  */
 export function parseSideForSuggestions(
   tiles: ReadonlyList<IBrainTileDef>,

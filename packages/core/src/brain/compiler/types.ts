@@ -42,6 +42,11 @@ export interface ParseDiag {
  * - Incremental parsing where some regions have errors but others are valid
  */
 export interface ParseResult {
+  /**
+   * The side's expressions. From `parseBrainTiles`: the side's expression (an
+   * `empty` node for an empty side) and, when tiles remain after it, the
+   * side's surplus, one error node holding nothing over those tiles to the end.
+   */
   exprs: ReadonlyList<Expr>;
   /**
    * The parse diagnostics. One stands for each error node in `exprs` (see

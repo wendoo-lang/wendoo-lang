@@ -6929,7 +6929,7 @@ describe("Append over open calls", () => {
     );
   });
 
-  test("an append after a second expression offers nothing; replacement and a context built by hand do not read it", () => {
+  test("an append after the side's surplus offers nothing; replacement and a context built by hand do not read it", () => {
     const tiles = [move, speed, seven, spin, seven];
     assert.deepEqual(ids(offered(RuleSide.Do, tiles)), []);
     const context = buildInsertionContext({
@@ -7020,8 +7020,8 @@ describe("Append over open calls", () => {
       assert.ok(offeredAt(RuleSide.When, [seven, equalTo, seven], 0).includes(nil));
     });
 
-    test("after tiles holding a second expression or a call no tile can complete, nothing is offered", () => {
-      assert.deepEqual(ids(offeredAt(RuleSide.Do, [move, speed, seven, spin, seven], 4)), [], "a second expression");
+    test("after tiles holding the side's surplus or a call no tile can complete, nothing is offered", () => {
+      assert.deepEqual(ids(offeredAt(RuleSide.Do, [move, speed, seven, spin, seven], 4)), [], "the side's surplus");
       assert.deepEqual(
         ids(offeredAt(RuleSide.When, [seven, add, condSeq, left, greaterThan, seven], 5)),
         [],
@@ -7675,6 +7675,15 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
       assert.deepEqual(offeredIds(RuleSide.When, side), [], `WHEN ${side}`);
     }
     for (const side of ["!beep ( 1 immediately )", "!beep 1 + immediately"]) {
+      assert.deepEqual(offeredIds(RuleSide.Do, side), [], `DO ${side}`);
+    }
+  });
+
+  test("after the side's surplus, the tiles its expression leaves, nothing is offered", () => {
+    for (const side of ["1 1", "1 1 1", "1 ) 1", "1 ( )"]) {
+      assert.deepEqual(offeredIds(RuleSide.When, side), [], `WHEN ${side}`);
+    }
+    for (const side of ["!collect ) 1 1", "!beep 1 !beep"]) {
       assert.deepEqual(offeredIds(RuleSide.Do, side), [], `DO ${side}`);
     }
   });

@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { RuleSide } from "@wendoo/core/brain";
+import {
+  CoreControlFlowId,
+  mkControlFlowTileId,
+  mkLiteralTileId,
+  mkOperatorTileId,
+  RuleSide,
+} from "@wendoo/core/brain";
 import { CompilationDiagCode, ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainJson } from "@wendoo/core/brain/model";
 import { AddRuleCommand, AddTileCommand, BrainRuleDef } from "@wendoo/core/brain/model";
+import { CoreOpId, CoreTypeIds } from "@wendoo/core/runtime";
 import { RehearsalRejection, RehearsalRejectionCode } from "../kit/index.js";
 import type { TraceSummary } from "../simulate/summarizer.js";
 import { createTargetAdapter, FAKE_SUBJECT, ruleIdAt } from "../testing/index.js";
@@ -69,8 +76,8 @@ function wipBrainJson(): BrainJson {
   place(workspace, rule.clean, RuleSide.Do, tiles.actuator);
   place(workspace, rule.clean, RuleSide.Do, tiles.modifier);
 
-  // A second WHEN sensor is an expression code generation drops: a warning the
-  // build recovers from.
+  // A second WHEN sensor is the side's surplus, which code generation drops: a
+  // warning the build recovers from.
   place(workspace, rule.warned, RuleSide.When, tiles.sensor);
   place(workspace, rule.warned, RuleSide.When, tiles.sensor);
 
@@ -184,9 +191,11 @@ describe("propose_edit judges an edit by what it introduced", () => {
     assert.deepEqual(documentDiagnostics(workspace), diagnosticsBefore, "the standing warning neither grew nor shrank");
   });
 
-  test("rejects an edit that raises a standing warning's count, naming the parse code over the drop", () => {
+  test("rejects an edit that lengthens a side's surplus, naming its parse code over the drop", () => {
     const workspace = wipWorkspace();
 
+    // A further WHEN sensor joins the side's surplus: one warning, over one
+    // more tile, which the policy weighs by its tiles.
     const rejected = proposeEdit(workspace, {
       op: "placeTile",
       ruleId: wipRules(workspace).warned,
@@ -286,6 +295,83 @@ describe("propose_edit judges an edit by what it introduced", () => {
     assert.deepEqual(documentTileIds(workspace), tileIdsBefore, "the run's minted tile left the catalog with it");
     assert.equal(workspace.history.undoDepth(), historyBefore);
     assert.deepEqual(readProject(workspace), projectBefore);
+  });
+});
+
+/**
+ * A side's surplus, and a closed group's, is one diagnostic however many tiles
+ * it covers; the policy weighs such a diagnostic by the tiles its span covers,
+ * so an edit that lengthens a surplus introduces it, and one that keeps or
+ * shortens it does not. Every other diagnostic counts once: an unclosed
+ * group's `ExpectedClosingParen` grows as its tiles come in. Each case builds a
+ * WHEN side on a fresh rule through core commands, then proposes the edit.
+ * `T` is the boolean literal true, `and` and `not` core's operators.
+ */
+describe("propose_edit weighs a surplus by its tiles", () => {
+  const T = mkLiteralTileId(CoreTypeIds.Boolean, "true");
+  const and = mkOperatorTileId(CoreOpId.And);
+  const not = mkOperatorTileId(CoreOpId.Not);
+  const open = mkControlFlowTileId(CoreControlFlowId.OpenParen);
+  const close = mkControlFlowTileId(CoreControlFlowId.CloseParen);
+
+  /** A work-in-progress session with a fourth rule whose WHEN side holds `when`; returns it and that rule's id. */
+  function withWhen(when: string[]): { workspace: AuthoringWorkspace; ruleId: string } {
+    const workspace = wipWorkspace();
+    workspace.history.executeCommand(new AddRuleCommand(findPage(workspace.brainDef, 0)!));
+    const ruleId = ruleIdAt(workspace.brainDef, "0/3");
+    for (const tileId of when) place(workspace, ruleId, RuleSide.When, tileId);
+    return { workspace, ruleId };
+  }
+
+  test("deleting a tile so healthy tiles join the surplus is rejected", () => {
+    // `T and T T` -> `T T T`: the surplus grows from one tile to two.
+    const { workspace, ruleId } = withWhen([T, and, T, T]);
+    const edit = proposeEdit(workspace, { op: "deleteTile", ruleId, side: "when", position: 1 });
+    assert.equal(edit.ok, false);
+    assert.equal((edit as { code: number }).code, ParseDiagCode.UnexpectedExpressionAfterExpression);
+  });
+
+  test("an edit that leaves the surplus the same length is accepted", () => {
+    // `T and T T` -> `T and not T T`: the tile goes into the expression.
+    const inside = withWhen([T, and, T, T]);
+    const edit = proposeEdit(inside.workspace, {
+      op: "placeTile",
+      ruleId: inside.ruleId,
+      side: "when",
+      tileId: not,
+      position: 2,
+    });
+    assert.equal(edit.ok, true, JSON.stringify(edit));
+    // A tile on the other side leaves the surplus as it is.
+    const other = withWhen([T, and, T, T]);
+    const onDo = proposeEdit(other.workspace, {
+      op: "placeTile",
+      ruleId: other.ruleId,
+      side: "do",
+      tileId: tiles.actuator,
+    });
+    assert.equal(onDo.ok, true, JSON.stringify(onDo));
+  });
+
+  test("an edit that shortens the surplus without removing it is accepted", () => {
+    const { workspace, ruleId } = withWhen([T, and, T, T, T]);
+    const edit = proposeEdit(workspace, { op: "deleteTile", ruleId, side: "when", position: 4 });
+    assert.equal(edit.ok, true, JSON.stringify(edit));
+  });
+
+  test("a closed group's surplus that grows is rejected", () => {
+    // `( T T )` -> `( T T T )`.
+    const { workspace, ruleId } = withWhen([open, T, T, close]);
+    const edit = proposeEdit(workspace, { op: "placeTile", ruleId, side: "when", tileId: T, position: 3 });
+    assert.equal(edit.ok, false);
+    assert.equal((edit as { code: number }).code, ParseDiagCode.UnexpectedExpressionAfterExpression);
+  });
+
+  test("an unclosed group gaining a tile is judged by its count, as any diagnostic of no surplus code", () => {
+    // `( T and` -> `( T and T`: the missing operand goes, the group stays unclosed.
+    const { workspace, ruleId } = withWhen([open, T, and]);
+    const edit = proposeEdit(workspace, { op: "placeTile", ruleId, side: "when", tileId: T });
+    assert.equal(edit.ok, true, JSON.stringify(edit));
   });
 });
 

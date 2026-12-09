@@ -46,13 +46,15 @@ statement-level sensor follows it, its error node holds that operand and the
 expression goes on (`parseStrayTile`). In a group whose opening parenthesis has
 a matching closing parenthesis (`matchingCloseParen`), the tiles between its
 expression and that parenthesis are its surplus, one error node and not parsed;
-a group with none ends at the first tile it does not take. An assignment whose
-target is an error node is an assignment node over it, not judged. Type checking
-gives the failed type (`kFailedType` in `compiler/value-type.ts`) to an error
-node, and to an operator or an assignment whose check fails in the step that
-reports so; an operator, parameter word or assignment over a value of that type,
-or an assignment to a target of it, has it and reports nothing, and no slot
-judges it.
+a group with none ends at the first tile it does not take. After the side's
+expression, the tiles to the end of the side are the side's surplus: one error
+node holding nothing, not parsed, the second entry of the parse (`parseTop`). An
+assignment whose target is an error node is an assignment node over it, not
+judged. Type checking gives the failed type (`kFailedType` in
+`compiler/value-type.ts`) to an error node, and to an operator or an assignment
+whose check fails in the step that reports so; an operator, parameter word or
+assignment over a value of that type, or an assignment to a target of it, has it
+and reports nothing, and no slot judges it.
 
 ## Adding New Sensors / Actuators
 
