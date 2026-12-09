@@ -60,6 +60,7 @@ import type {
   ParseDiag,
   ParseResult,
   SlotExpr,
+  Span,
   VariableExpr,
 } from "./types";
 import { valueTypeOf } from "./value-type";
@@ -262,6 +263,16 @@ type ParseOpts = {
    * assignment operator here reports `AssignmentInArgumentValue`.
    */
   inArgumentValue?: boolean;
+  /**
+   * When true, the expression being parsed lies in an argument value and in
+   * no group that closes inside it: the value itself, the operands inside it,
+   * and groups with no matching closing parenthesis. A parameter word or a
+   * modifier at an operand position here, that a call tile before it in the
+   * same group names, is not consumed: the operand is missing, and the word is
+   * left to the calls (see `leavesWord`). Every argument value starts with it
+   * set, and a group with a matching closing parenthesis clears it.
+   */
+  leavesArgumentWords?: boolean;
   /**
    * The layout of the outermost choice whose options are being parsed or
    * continued (see `parseChoiceSpec`, `continueWithin`): an anonymous argument
@@ -558,6 +569,21 @@ class BrainParser {
    * `parseArgValue`); created with the first one.
    */
   private argValues: Dict<number, ArgValueParse> | undefined;
+  /**
+   * The tile index of the matching closing parenthesis of each opening one
+   * that has one in the parser's range, by the opening one's index (see
+   * `matchingCloseParen`); computed on first use.
+   */
+  private matchedOpenParens: Dict<number, number> | undefined;
+  /**
+   * The index of the innermost opening parenthesis with a match whose group
+   * holds each tile of the parser's range, -1 for a tile no such group holds,
+   * by the tile's offset from `from` (see `closedGroupAt`); computed with
+   * `matchedOpenParens`.
+   */
+  private closedGroups: List<number> | undefined;
+  /** The words each call spec names (see `specWords`), computed on first use per spec. */
+  private readonly wordsBySpec = new Dict<BrainActionCallSpec, UniqueSet<string>>();
 
   constructor(
     private readonly src: ReadonlyList<IBrainTileDef>,
@@ -633,39 +659,36 @@ class BrainParser {
 
   /**
    * Parse the side from its first tile, `first`, to its end into `exprs`: an
-   * expression or a statement-level call, then each further one the tiles
-   * after it hold. Each further one is wrapped in an error node that reports it
-   * as unexpected, unless it begins with a stray tile -- an error node that
-   * holds no expression and that no group holds (see `beginsWithStrayTile`) --
-   * and stands alone, the stray tile its own diagnostic.
+   * expression or a statement-level call, then, for each tile the expressions
+   * before it leave, what `parseFurther` builds there.
    */
   private parseTop(first: IBrainTileDef, exprs: List<Expr>): void {
     const opts: ParseOpts = { stop: (nextTok) => !nextTok, minOperatorPrecedence: 0, valueMode: "expression" };
-    for (let nextTok: IBrainTileDef | undefined = first; nextTok !== undefined; nextTok = this.peek()) {
-      const startPos = this.i;
-      const call = statementCallTile(nextTok);
-      // A further expression's wrapping node takes its id before the ids inside it, whether or not it is built.
-      const nodeId = exprs.size() > 0 ? this.nextNodeId() : undefined;
-      const expr = call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts);
-      if (nodeId === undefined || beginsWithStrayTile(expr)) {
-        exprs.push(expr);
-        continue;
-      }
-      const diag: ErrorExprDiag =
-        call !== undefined
-          ? {
-              code: ParseDiagCode.UnexpectedActionCallAfterExpression,
-              message: `Unexpected action call '${call.tileId}' after expression`,
-              span: { from: startPos, to: startPos + 1 },
-              params: { tileId: call.tileId },
-            }
-          : {
-              code: ParseDiagCode.UnexpectedExpressionAfterExpression,
-              message: `Unexpected expression after previous expression`,
-              span: { from: startPos, to: startPos + 1 },
-            };
-      exprs.push(mkErrorExpr(nodeId, diag, expr));
+    const call = statementCallTile(first);
+    exprs.push(call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts));
+    for (let following = this.peek(); following !== undefined; following = this.peek())
+      exprs.push(this.parseFurther(following, opts));
+  }
+
+  /**
+   * Parse what stands at the current tile `tok` after the side's previous
+   * expression, which does not take it, under `opts`: a stray tile, one that
+   * begins no operand and no call, is its own error node, which the accessors
+   * and operators after it extend; any other tile begins an expression or a
+   * statement-level call, wrapped in an error node that reports it as
+   * unexpected (see `followingTileDiag`).
+   */
+  private parseFurther(tok: IBrainTileDef, opts: ParseOpts): Expr {
+    const startPos = this.i;
+    const diag = followingTileDiag(tok, { from: startPos, to: startPos + 1 });
+    const call = statementCallTile(tok);
+    if (call === undefined && !beginsOperand(tok)) {
+      this.consume();
+      return this.parseInfixTail(mkErrorExpr(this.nextNodeId(), diag), startPos, opts);
     }
+    const nodeId = this.nextNodeId();
+    const further = call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts);
+    return mkErrorExpr(nodeId, diag, further);
   }
 
   /**
@@ -1128,7 +1151,9 @@ class BrainParser {
   private parseArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): ArgValueParse {
     // A remembered parse depends only on what it is keyed by. The start tile:
     // the tiles from there up to `to`, the tile before a position that
-    // `afterParameterWord` reads, and the localizer are fixed for the parser.
+    // `afterParameterWord` reads, the parenthesis pairing `matchingCloseParen`
+    // reads, and the localizer are fixed for the parser; the test that leaves
+    // an argument word (`leavesWord`) reads only the tiles and that pairing.
     // `stop`, by identity: every stop condition reads only the tile it is given
     // and the condition it wraps. A stop changes how a value parses only at a
     // closing parenthesis, the one tile a stop accepts before the end of the
@@ -1150,7 +1175,13 @@ class BrainParser {
     // The body of `parseExpression` is inlined, and the lookup and the record
     // sit in helpers, to keep the stack a nesting level takes close to that of
     // a plain expression: nesting depth is bounded by the stack.
-    const opts: ParseOpts = { stop, minOperatorPrecedence: 0, valueMode, inArgumentValue: true };
+    const opts: ParseOpts = {
+      stop,
+      minOperatorPrecedence: 0,
+      valueMode,
+      inArgumentValue: true,
+      leavesArgumentWords: true,
+    };
     const expr = this.parseInfixTail(this.parseNud(opts), startPos, opts);
     return this.rememberArgValue(startPos, diagStart, opts, expr);
   }
@@ -1477,12 +1508,12 @@ class BrainParser {
    * the accessors and infix operators that follow it, and return the result. An
    * operator binds when its precedence is at least `opts.minOperatorPrecedence`
    * (assignment is right-associative); in the `arithmetic` value mode only an
-   * arithmetic operator does. An assignment whose target takes no assignment is
-   * an error node over it holding the target and the value (`trailing`): of code
-   * `AssignmentInArgumentValue` inside an argument value, else of the target's
-   * problem (`assignmentTargetDiag`). Any other assignment inside an argument
-   * value reports that code on its operator tile and parses on. Value modes and
-   * what ends an argument value are in `docs/devs/call-spec-matching.md` (N9, W2).
+   * arithmetic operator does. An assignment whose target takes no assignment and
+   * is no error node is an error node over it holding the target and the value:
+   * of code `AssignmentInArgumentValue` inside an argument value, else of the
+   * target's problem (`assignmentTargetDiag`). Any other assignment inside an
+   * argument value reports that code on its operator tile and parses on. Value
+   * modes and what ends a value: docs/devs/call-spec-matching.md (N9, W2).
    */
   private parseInfixTail(left: Expr, startPos: number, opts: ParseOpts): Expr {
     while (true) {
@@ -1537,21 +1568,22 @@ class BrainParser {
         minOperatorPrecedence: op.id === CoreOpId.Assign ? opPrecedence : opPrecedence + 1,
         valueMode: opts.valueMode,
         inArgumentValue: opts.inArgumentValue,
+        leavesArgumentWords: opts.leavesArgumentWords,
       });
 
       if (op.id === CoreOpId.Assign) {
-        const target = left;
-        if (opts.inArgumentValue === true) {
-          const code = ParseDiagCode.AssignmentInArgumentValue;
-          const message = `An assignment cannot be the value of an argument`;
-          if (!takesAssignment(target)) {
-            const diag: ErrorExprDiag = { code, message, span: { from: startPos, to: this.i } };
-            return mkErrorExpr(this.nextNodeId(), diag, target, right);
-          }
-          this.diags.push({ code, message, span: { from: opPos, to: opPos + 1 } });
-        } else if (!takesAssignment(target)) {
-          return mkErrorExpr(this.nextNodeId(), this.assignmentTargetDiag(target, startPos), target, right);
+        const code = ParseDiagCode.AssignmentInArgumentValue;
+        const message = `An assignment cannot be the value of an argument`;
+        // A target that is an error node is its own problem and is not judged.
+        const target = left.kind === "errorExpr" || takesAssignment(left) ? left : undefined;
+        if (target === undefined) {
+          const diag: ErrorExprDiag =
+            opts.inArgumentValue === true
+              ? { code, message, span: { from: startPos, to: this.i } }
+              : this.assignmentTargetDiag(left, startPos);
+          return mkErrorExpr(this.nextNodeId(), diag, left, right);
         }
+        if (opts.inArgumentValue === true) this.diags.push({ code, message, span: { from: opPos, to: opPos + 1 } });
         left = {
           nodeId: this.nextNodeId(),
           kind: "assignment",
@@ -1610,24 +1642,27 @@ class BrainParser {
   }
 
   /**
-   * Parse NUD (null denotation) - a token in prefix position.
-   *
-   * In Pratt terminology:
-   * - NUD handles tokens at the start of an expression (prefix operators, literals, variables, etc.)
-   * - LED (left denotation) handles infix operators and accessors - `parseInfixTail` handles them
-   *
-   * We dispatch to registered handlers based on token kind. At the end of the
-   * side, or at a tile `opts.stop` ends the expression at, no operand stands:
+   * Parse NUD (null denotation) - a token in prefix position - by the handler
+   * of its kind. At the end of the side, at a tile `opts.stop` ends the
+   * expression at, or, where `opts.leavesArgumentWords` holds, at an argument
+   * word a call tile before it names (see `leavesWord`), no operand stands:
    * nothing is consumed and the operand is a zero-width error node reporting
-   * `ExpectedExpressionInSubExpr`, so the tile is left to what it ends.
+   * `ExpectedExpressionInSubExpr`, so the tile is left to what it ends. Any
+   * other tile that has no handler, or that its handler refuses (a non-prefix
+   * operator, a control flow tile other than an opening parenthesis), is a
+   * stray tile (see `parseStrayTile`).
    */
   private parseNud(opts: ParseOpts): Expr {
     const startPos = this.i;
     const tok = this.peek();
-    if (!tok || opts.stop(tok)) {
+    if (!tok || opts.stop(tok) || (opts.leavesArgumentWords === true && this.leavesWord(tok, startPos))) {
       return mkErrorExpr(this.nextNodeId(), {
         code: ParseDiagCode.ExpectedExpressionInSubExpr,
-        message: tok ? `Expected expression, found closing parenthesis` : `Expected expression, found end of input`,
+        message: !tok
+          ? `Expected expression, found end of input`
+          : isArgumentWord(tok)
+            ? `Expected expression before the argument word`
+            : `Expected expression, found closing parenthesis`,
         span: { from: startPos, to: startPos },
       });
     }
@@ -1637,13 +1672,21 @@ class BrainParser {
     if (handler) {
       return handler(tok, startPos, opts);
     }
+    return this.parseStrayTile(tok, startPos, opts);
+  }
 
-    return mkErrorExpr(this.nextNodeId(), {
-      code: ParseDiagCode.UnexpectedTokenKindInExpression,
-      message: `Unexpected token of kind '${tok.kind}' in expression`,
-      span: { from: startPos, to: this.i },
-      params: { tileId: tok.tileId, tileKind: tok.kind },
-    });
+  /**
+   * The error node of `tok`, a stray tile at `startPos` in operand position
+   * that the parser has consumed (see `strayTileDiag`). When the tile after it
+   * begins an operand, the node holds that operand (`expr`), parsed under
+   * `opts`, so the expression goes on over the node as if the stray tile were
+   * absent; otherwise it holds nothing and stands as the operand.
+   */
+  private parseStrayTile(tok: IBrainTileDef, startPos: number, opts: ParseOpts): ErrorExpr {
+    const nodeId = this.nextNodeId();
+    const diag = strayTileDiag(tok, { from: startPos, to: startPos + 1 });
+    const operand = beginsOperand(this.peek()) ? this.parseNud(opts) : undefined;
+    return mkErrorExpr(nodeId, diag, operand);
   }
 
   private parseNudLiteral(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
@@ -1688,55 +1731,49 @@ class BrainParser {
   }
 
   /**
-   * Handle operators in prefix position (unary operators).
+   * Handle an operator in operand position: a prefix operator and its operand,
+   * or a stray tile for any other operator (see `parseStrayTile`).
    */
   private parseNudOperator(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
     const opTok = tok as BrainTileOperatorDef;
     const op = opTok.op;
-
-    if (op.parse.fixity === "prefix") {
-      // Parse operand with same precedence as the operator (right-associative for unary)
-      const right = this.parseExpression({
-        stop: opts.stop,
-        minOperatorPrecedence: op.parse.precedence,
-        valueMode: opts.valueMode,
-        inArgumentValue: opts.inArgumentValue,
-      });
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "unaryOp",
-        operator: opTok,
-        operand: right,
-        span: { from: startPos, to: this.i },
-      };
-    } else {
-      return mkErrorExpr(this.nextNodeId(), {
-        code: ParseDiagCode.UnexpectedOperatorInExpression,
-        message: `Unexpected operator '${opTok.op.id}' in expression`,
-        span: { from: startPos, to: this.i },
-        params: { tileId: opTok.tileId, operatorId: opTok.op.id },
-      });
-    }
+    if (op.parse.fixity !== "prefix") return this.parseStrayTile(tok, startPos, opts);
+    // Parse operand with same precedence as the operator (right-associative for unary)
+    const right = this.parseExpression({
+      stop: opts.stop,
+      minOperatorPrecedence: op.parse.precedence,
+      valueMode: opts.valueMode,
+      inArgumentValue: opts.inArgumentValue,
+      leavesArgumentWords: opts.leavesArgumentWords,
+    });
+    return {
+      nodeId: this.nextNodeId(),
+      kind: "unaryOp",
+      operator: opTok,
+      operand: right,
+      span: { from: startPos, to: this.i },
+    };
   }
 
   /**
    * Handle control flow tokens in prefix position. An opening parenthesis
-   * starts a group: an ordinary expression, comparisons and logic included,
-   * that ends at the closing parenthesis, which the group consumes. A call
-   * inside the group takes its full grammar and ends at the latest at that
-   * closing parenthesis. A group with no expression before its closing
-   * parenthesis holds the zero-width error node of the missing one and is
-   * closed by that parenthesis. A missing closing parenthesis reports
-   * `ExpectedClosingParen`. Any other control flow tile reports
-   * `UnexpectedControlFlowInExpression`.
+   * starts a group: an ordinary expression, comparisons and logic included.
+   * In a group with a matching closing parenthesis (see `matchingCloseParen`),
+   * the tiles between the expression and that parenthesis are its surplus,
+   * not parsed: one error node over them, of the first surplus tile's code
+   * (`followingTileDiag`), holding the expression. The group consumes the
+   * parenthesis. A group with none ends at the first tile its expression does
+   * not take, reports `ExpectedClosingParen`, and leaves that tile. A group
+   * with no expression holds the zero-width error node of the missing one.
+   * Any other control flow tile is a stray tile (see `parseStrayTile`).
    */
   private parseNudControlFlow(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
     const cfTok = tok as BrainTileControlFlowDef;
     if (cfTok.cfId === CoreControlFlowId.OpenParen) {
-      // Parse the inner expression with reset precedence (parens override precedence)
-      const expr = this.parseExpression({
+      const match = this.matchingCloseParen(startPos);
+      const groupOpts: ParseOpts = {
+        // Stop at closing paren or outer stop condition
         stop: (nextTok) => {
-          // Stop at closing paren or outer stop condition
           if (
             nextTok &&
             nextTok.kind === "controlFlow" &&
@@ -1749,7 +1786,15 @@ class BrainParser {
         minOperatorPrecedence: 0, // Reset precedence inside parens
         valueMode: "expression",
         inArgumentValue: opts.inArgumentValue,
-      });
+        // A group with no match lets a word end it and reach the calls outside.
+        leavesArgumentWords: match === undefined ? opts.leavesArgumentWords : undefined,
+      };
+      let expr = this.parseExpression(groupOpts);
+      if (match !== undefined && this.i < match) {
+        const span = { from: this.i, to: match };
+        expr = mkErrorExpr(this.nextNodeId(), followingTileDiag(this.src.get(this.i), span), expr);
+        this.i = match;
+      }
 
       // Expect and consume the closing parenthesis
       const closeParen = this.peek();
@@ -1770,14 +1815,28 @@ class BrainParser {
         markParenGroup(expr, "unclosed");
         return expr;
       }
-    } else {
-      return mkErrorExpr(this.nextNodeId(), {
-        code: ParseDiagCode.UnexpectedControlFlowInExpression,
-        message: `Unexpected control flow token '${cfTok.cfId}' in expression`,
-        span: { from: startPos, to: this.i },
-        params: { tileId: cfTok.tileId, controlFlowId: cfTok.cfId },
-      });
     }
+    return this.parseStrayTile(tok, startPos, opts);
+  }
+
+  /**
+   * The tile ids of the parameter words and modifiers `spec` names, anywhere
+   * in its tree; computed once per spec.
+   */
+  private specWords(spec: BrainActionCallSpec): UniqueSet<string> {
+    const known = this.wordsBySpec.get(spec);
+    if (known !== undefined) return known;
+    const names = new UniqueSet<string>();
+    const visit = (node: BrainActionCallSpec): void => {
+      if (node.type === "arg") {
+        if (node.anonymous !== true) names.add(node.tileId);
+        return;
+      }
+      for (const child of specChildren(node)) visit(child);
+    };
+    visit(spec);
+    this.wordsBySpec.set(spec, names);
+    return names;
   }
 
   /** Look at current token without consuming it */
@@ -1796,27 +1855,142 @@ class BrainParser {
     }
     return tok;
   }
+
+  /**
+   * The tile index of the closing parenthesis that matches the opening one at
+   * tile index `at`, or undefined when it has none: the parenthesis tiles of
+   * the parser's range paired as brackets pair, an opening one left unpaired
+   * at the end having none. Reads the tiles alone; the pairing is computed
+   * once, on first use.
+   */
+  private matchingCloseParen(at: number): number | undefined {
+    return this.pairParens().get(at);
+  }
+
+  /**
+   * The index of the innermost opening parenthesis with a matching closing
+   * one whose group holds the tile at `at` (the parentheses themselves belong
+   * to the group around them), or -1 when no such group holds it. A group with
+   * no matching closing parenthesis holds no tile here.
+   */
+  private closedGroupAt(at: number): number {
+    this.pairParens();
+    return (this.closedGroups as List<number>).get(at - this.from);
+  }
+
+  /** The pairing of the parser range's parentheses (see `matchingCloseParen`), computed once. */
+  private pairParens(): Dict<number, number> {
+    if (this.matchedOpenParens !== undefined) return this.matchedOpenParens;
+    const matched = new Dict<number, number>();
+    const open = List.empty<number>();
+    for (let k = this.from; k < this.to; k++) {
+      const tok = this.src.get(k);
+      if (tok.kind !== "controlFlow") continue;
+      const cfId = (tok as BrainTileControlFlowDef).cfId;
+      if (cfId === CoreControlFlowId.OpenParen) open.push(k);
+      else if (cfId === CoreControlFlowId.CloseParen) {
+        const opener = open.pop();
+        if (opener !== undefined) matched.set(opener, k);
+      }
+    }
+    const groups = List.empty<number>();
+    const enclosing = List.empty<number>();
+    const innermost = (): number => (enclosing.size() > 0 ? enclosing.get(enclosing.size() - 1) : -1);
+    for (let k = this.from; k < this.to; k++) {
+      if (enclosing.size() > 0 && matched.get(innermost()) === k) enclosing.pop();
+      groups.push(innermost());
+      if (matched.get(k) !== undefined) enclosing.push(k);
+    }
+    this.matchedOpenParens = matched;
+    this.closedGroups = groups;
+    return matched;
+  }
+
+  /**
+   * Whether `tok`, at tile index `at`, is an argument word that a call tile
+   * before it in the same group names: a sensor or actuator tile at a lower
+   * index, held by the same groups that close (see `closedGroupAt`), whose
+   * call spec has a parameter word or modifier of that tile id.
+   */
+  private leavesWord(tok: IBrainTileDef, at: number): boolean {
+    if (!isArgumentWord(tok)) return false;
+    const group = this.closedGroupAt(at);
+    for (let k = at - 1; k >= this.from; k--) {
+      const call = this.src.get(k);
+      if (call.kind !== "sensor" && call.kind !== "actuator") continue;
+      if (this.closedGroupAt(k) !== group) continue;
+      const spec = (call as BrainTileSensorDef | BrainTileActuatorDef).action.callDef.callSpec;
+      if (this.specWords(spec).has(tok.tileId)) return true;
+    }
+    return false;
+  }
 }
 
 //--------------------------------------------------
 // Helpers
 
 /**
- * Whether `expr` begins with a stray tile: its leftmost leaf, reached through
- * left operands, assignment targets, accessed objects and the expressions
- * error nodes hold, is an error node for a tile that begins no operand,
- * holding no expression, and no group holds that leaf or a node on the way.
+ * The diagnostic of `tok`, a stray tile over `span`: a tile that begins no
+ * operand, consumed where an operand or a further expression would stand. An
+ * infix operator reports `UnexpectedOperatorInExpression`, a control flow tile
+ * `UnexpectedControlFlowInExpression`, any other tile
+ * `UnexpectedTokenKindInExpression`.
  */
-function beginsWithStrayTile(expr: Expr): boolean {
-  let node = expr;
-  while (node.parenGroup === undefined) {
-    if (node.kind === "binaryOp") node = node.left;
-    else if (node.kind === "assignment") node = node.target;
-    else if (node.kind === "fieldAccess") node = node.object;
-    else if (node.kind === "errorExpr" && node.expr !== undefined) node = node.expr;
-    else return node.kind === "errorExpr";
+function strayTileDiag(tok: IBrainTileDef, span: Span): ErrorExprDiag {
+  if (tok.kind === "operator") {
+    const opTok = tok as BrainTileOperatorDef;
+    return {
+      code: ParseDiagCode.UnexpectedOperatorInExpression,
+      message: `Unexpected operator '${opTok.op.id}' in expression`,
+      span,
+      params: { tileId: opTok.tileId, operatorId: opTok.op.id },
+    };
   }
-  return false;
+  if (tok.kind === "controlFlow") {
+    const cfTok = tok as BrainTileControlFlowDef;
+    return {
+      code: ParseDiagCode.UnexpectedControlFlowInExpression,
+      message: `Unexpected control flow token '${cfTok.cfId}' in expression`,
+      span,
+      params: { tileId: cfTok.tileId, controlFlowId: cfTok.cfId },
+    };
+  }
+  return {
+    code: ParseDiagCode.UnexpectedTokenKindInExpression,
+    message: `Unexpected token of kind '${tok.kind}' in expression`,
+    span,
+    params: { tileId: tok.tileId, tileKind: tok.kind },
+  };
+}
+
+/**
+ * The diagnostic, over `span`, of what starts at `tok` after a complete
+ * expression that does not take it: a stray tile's (see `strayTileDiag`) when
+ * `tok` begins no operand and no call, `UnexpectedActionCallAfterExpression`
+ * when it heads a statement-level call, else
+ * `UnexpectedExpressionAfterExpression`.
+ */
+function followingTileDiag(tok: IBrainTileDef, span: Span): ErrorExprDiag {
+  const call = statementCallTile(tok);
+  if (call !== undefined) {
+    return {
+      code: ParseDiagCode.UnexpectedActionCallAfterExpression,
+      message: `Unexpected action call '${call.tileId}' after expression`,
+      span,
+      params: { tileId: call.tileId },
+    };
+  }
+  if (!beginsOperand(tok)) return strayTileDiag(tok, span);
+  return {
+    code: ParseDiagCode.UnexpectedExpressionAfterExpression,
+    message: `Unexpected expression after previous expression`,
+    span,
+  };
+}
+
+/** Whether `tok` is an argument word: a parameter word or a modifier. */
+function isArgumentWord(tok: IBrainTileDef): boolean {
+  return tok.kind === "parameter" || tok.kind === "modifier";
 }
 
 /** Whether `target` takes an assignment: a variable, or a field access that is an l-value (see `isLValue`). */

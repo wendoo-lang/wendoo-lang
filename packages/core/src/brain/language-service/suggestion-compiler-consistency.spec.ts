@@ -1775,13 +1775,30 @@ function deriveContext(pos: Position): InsertionContext {
 
 type Verdict = "complete" | "incomplete" | "invalid";
 
-/** Parse diagnostics that mean "the expression is unfinished", not "wrong". */
+/**
+ * Parse diagnostics that mean "the expression is unfinished", not "wrong". A
+ * missing operand, value or closing parenthesis counts only where an appended
+ * tile can supply it: at the end of the side (see `isIncompleteness`).
+ */
 const INCOMPLETENESS_CODES = new Set<number>([
-  ParseDiagCode.ExpectedExpressionFoundEOF,
   ParseDiagCode.ExpectedExpressionInSubExpr,
   ParseDiagCode.ActionCallParseFailure,
   ParseDiagCode.ExpectedClosingParen,
 ]);
+
+/**
+ * Whether `diag`, a parse diagnostic of a side of `length` tiles, means the side
+ * is unfinished. `ExpectedExpressionInSubExpr` and `ExpectedClosingParen` do
+ * only when their span ends at the end of the side: a missing operand before an
+ * argument word, a lone word that does not end the side, and a group that ends
+ * at a tile it does not take are mended by no appended tile.
+ */
+function isIncompleteness(diag: { code: number; span: { to: number } }, length: number): boolean {
+  if (!INCOMPLETENESS_CODES.has(diag.code)) return false;
+  const byPosition =
+    diag.code === ParseDiagCode.ExpectedExpressionInSubExpr || diag.code === ParseDiagCode.ExpectedClosingParen;
+  return !byPosition || diag.span.to === length;
+}
 
 function catalogList(): List<ITileCatalog> {
   return List.from([services.edit.tiles]);
@@ -1947,8 +1964,7 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
         );
   let verdict: Verdict = "complete";
   for (let i = 0; i < result.parseResult.diags.size(); i++) {
-    const code = result.parseResult.diags.get(i).code as number;
-    if (INCOMPLETENESS_CODES.has(code)) {
+    if (isIncompleteness(result.parseResult.diags.get(i), tiles.size())) {
       if (verdict === "complete") verdict = "incomplete";
     } else {
       verdict = "invalid";
@@ -4010,6 +4026,30 @@ describe("suggestion-compiler consistency", () => {
       "a close paren with no group fails to parse, and every completion follows it"
     );
     assert.equal(insertionAcceptance(atEnd, close).status, "rejected");
+  });
+
+  test("a missing operand before an argument word is invalid, and at the end of the side incomplete", () => {
+    // The word after the dangling operator is drive's modifier: the operand is
+    // missing at the word, where no appended tile can supply it.
+    const t = probeTiles;
+    const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    const tiles = [t.driveActuator, t.numLit, add, t.driveMod];
+    const entry = sideEntry("missing-operand-before-word", RuleSide.Do, tiles);
+    const scope = positionScope(positionAt(entry, "do/append"));
+    assert.equal(sideVerdict(List.from<IBrainTileDef>(tiles), RuleSide.Do, scope).verdict, "invalid");
+    assert.equal(sideVerdict(List.from<IBrainTileDef>(tiles.slice(0, 3)), RuleSide.Do, scope).verdict, "incomplete");
+  });
+
+  test("a group with no closing parenthesis that ends before the end of the side is invalid, and at the end incomplete", () => {
+    // `steer ( 7 7`: the group ends at the second value, which is steer's;
+    // no appended tile closes the group there.
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const tiles = [t.steerActuator, open, t.numLit, t.numLit];
+    const entry = sideEntry("unclosed-group-before-value", RuleSide.Do, tiles);
+    const scope = positionScope(positionAt(entry, "do/append"));
+    assert.equal(sideVerdict(List.from<IBrainTileDef>(tiles), RuleSide.Do, scope).verdict, "invalid");
+    assert.equal(sideVerdict(List.from<IBrainTileDef>(tiles.slice(0, 3)), RuleSide.Do, scope).verdict, "incomplete");
   });
 
   test("the offered trigger modes agree with compiler acceptance across the corpus", () => {

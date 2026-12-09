@@ -53,13 +53,9 @@ export function applyBrokenTileBadges(
 }
 
 const parseDiagMessages: Record<number, string> = {
-  [ParseDiagCode.UnexpectedTokenAfterExpression]: "Unexpected token after expression",
-  [ParseDiagCode.ExpectedExpressionFoundEOF]: "Expected expression",
   [ParseDiagCode.UnexpectedActionCallAfterExpression]: "Unexpected action after expression",
   [ParseDiagCode.UnexpectedExpressionAfterExpression]: "Unexpected expression",
-  [ParseDiagCode.ExpectedSensorOrActuator]: "Expected sensor or actuator",
   [ParseDiagCode.ActionCallParseFailure]: "Missing or invalid action arguments",
-  [ParseDiagCode.UnexpectedActionCallKind]: "Unexpected action kind",
   [ParseDiagCode.ExpectedExpressionInSubExpr]: "Expected expression",
   [ParseDiagCode.UnexpectedTokenKindInExpression]: "Unexpected token",
   [ParseDiagCode.UnexpectedOperatorInExpression]: "Unexpected operator",
@@ -126,17 +122,13 @@ export function buildNodeMap(parseResult: ParseResult): Map<number, Expr> {
  * Computes a map of tile index -> badge type from a per-side parse result and
  * the rule's type diagnostics (resolved to tiles via `nodeMap`).
  *
- * Error badges: tiles covered by ErrorExpr nodes -- either the first expression
- * is itself an ErrorExpr, or additional expressions (position > 0) which are
- * always error-recovery artifacts.
- *
- * Warning badges: tiles in the main (first, non-error) expression that belong
- * to incomplete sub-expressions -- a parameter tile whose value the parser
- * could not read, the operator tile in a binary op with no RHS, a prefix
- * operator with no operand, or an assignment with no value -- and, for each
- * parse diagnostic, one tile of its span: the first tile no diagnostic of an
- * equal or narrower span has badged, or the tile before an empty span, such as
- * a lone parameter word whose parameter requires a value.
+ * Error badges: the tiles of each error node's own span in the side's first
+ * expression, and every tile of each further expression.
+ * Warning badges: in the first expression, for a missing operand or value (a
+ * zero-width error node no group holds), the operator before it, its parameter
+ * word, or the tile after its assignment target; and, for each parse
+ * diagnostic, one tile of its span: the first tile no diagnostic of an equal or
+ * narrower span has badged, or the tile before an empty span.
  */
 export function computeTileBadges(
   parseResult: ParseResult,
@@ -150,11 +142,7 @@ export function computeTileBadges(
 
   const firstExpr = exprs.get(0);
 
-  if (firstExpr.kind === "errorExpr") {
-    markSpanWithBadge(badges, firstExpr.span, "error", "Parse error");
-  } else {
-    acceptExprVisitor(firstExpr, new WarningCollector(badges));
-  }
+  acceptExprVisitor(firstExpr, new WarningCollector(badges));
 
   for (let i = 1; i < exprs.size(); i++) {
     const expr = exprs.get(i);
@@ -314,7 +302,7 @@ class WarningCollector implements ExprVisitor<void> {
 
   visitBinaryOp(expr: BinaryOpExpr): void {
     acceptExprVisitor(expr.left, this);
-    if (expr.right.kind === "errorExpr") {
+    if (isMissingOperand(expr.right)) {
       if (expr.left.kind !== "empty" && expr.left.span) {
         setBadge(this.badges, expr.left.span.to, "warning", "Missing right operand");
       } else if (expr.span) {
@@ -326,7 +314,7 @@ class WarningCollector implements ExprVisitor<void> {
   }
 
   visitUnaryOp(expr: UnaryOpExpr): void {
-    if (expr.operand.kind === "errorExpr") {
+    if (isMissingOperand(expr.operand)) {
       if (expr.span) {
         setBadge(this.badges, expr.span.from, "warning", "Missing operand");
       }
@@ -341,7 +329,7 @@ class WarningCollector implements ExprVisitor<void> {
 
   visitAssignment(expr: AssignmentExpr): void {
     acceptExprVisitor(expr.target, this);
-    if (expr.value.kind === "errorExpr") {
+    if (isMissingOperand(expr.value)) {
       if (expr.target.span) {
         setBadge(this.badges, expr.target.span.to, "warning", "Missing value");
       }
@@ -351,12 +339,12 @@ class WarningCollector implements ExprVisitor<void> {
   }
 
   /**
-   * A value the parser could not read badges the word as a missing value; a
-   * lone word, which has no value, adds no badge.
+   * A missing value badges the word as a missing value; a lone word, which has
+   * no value, adds no badge.
    */
   visitParameter(expr: ParameterExpr): void {
     if (expr.value === undefined) return;
-    if (expr.value.kind === "errorExpr") {
+    if (isMissingOperand(expr.value)) {
       if (expr.span) {
         setBadge(this.badges, expr.span.from, "warning", "Missing value");
       }
@@ -381,14 +369,14 @@ class WarningCollector implements ExprVisitor<void> {
 
   visitEmpty(_expr: EmptyExpr): void {}
 
+  /**
+   * An error node paints the tiles of its own span; the expressions it holds
+   * are visited as any expression is, for their own incomplete parts.
+   */
   visitError(expr: ErrorExpr): void {
     markSpanWithBadge(this.badges, expr.span, "error", "Parse error");
-    if (expr.expr) {
-      markAllTiles(expr.expr, this.badges, "error", "Parse error");
-    }
-    if (expr.trailing) {
-      markAllTiles(expr.trailing, this.badges, "error", "Parse error");
-    }
+    if (expr.expr) acceptExprVisitor(expr.expr, this);
+    if (expr.trailing) acceptExprVisitor(expr.trailing, this);
   }
 
   private visitSlots(expr: ActuatorExpr | SensorExpr): void {
@@ -398,6 +386,14 @@ class WarningCollector implements ExprVisitor<void> {
       });
     }
   }
+}
+
+/**
+ * Whether `expr` is a missing operand: a zero-width error node, which covers
+ * no tile, and that no group holds (an empty group is an operand of its own).
+ */
+function isMissingOperand(expr: Expr): boolean {
+  return expr.kind === "errorExpr" && expr.span.from === expr.span.to && expr.parenGroup === undefined;
 }
 
 class NodeMapCollector implements ExprVisitor<void> {

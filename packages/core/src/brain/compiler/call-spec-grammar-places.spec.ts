@@ -16,10 +16,10 @@
  * diagnostics up to the first tile it leaves equal those at the head of a DO
  * side, but for the differences the docs page states by place: an arithmetic
  * operator after the call's last argument value extends that value, so the
- * call takes the operator and its operand; and a group whose call leaves a
- * tile before the closing parenthesis reports `ExpectedClosingParen` from its
- * opening parenthesis to that tile. Nothing else differs, and no allowed place
- * has a placement diagnostic.
+ * call takes the operator and its operand; and inside a group that closes,
+ * the tiles the call leaves are the group's surplus, reported once with the
+ * code the first of them has at the head. Nothing else differs, and no
+ * allowed place has a placement diagnostic.
  *
  * The places the language does not allow are asserted with their
  * diagnostics: an actuator anywhere but at the head of a DO side, a
@@ -82,7 +82,6 @@ type Place = {
   before: (t: PlaceTiles) => IBrainTileDef[];
   after: (t: PlaceTiles) => IBrainTileDef[];
   extendsLastValue: boolean;
-  group: boolean;
 };
 
 const place = (
@@ -91,7 +90,7 @@ const place = (
   call: Place["call"],
   before: Place["before"],
   after: Place["after"],
-  options: { extendsLastValue?: boolean; group?: boolean } = {}
+  options: { extendsLastValue?: boolean } = {}
 ): Place => ({
   name,
   side,
@@ -99,7 +98,6 @@ const place = (
   before,
   after,
   extendsLastValue: options.extendsLastValue ?? false,
-  group: options.group ?? false,
 });
 
 const inline = (t: PlaceTiles) => t.sensor;
@@ -127,8 +125,7 @@ const PLACES: readonly Place[] = [
     RuleSide.When,
     inline,
     (t) => [t.open],
-    (t) => [t.close],
-    { group: true }
+    (t) => [t.close]
   ),
   place("a bare value of an actuator", RuleSide.Do, inline, (t) => [t.bareValueHost], none),
   place("a parameter's value of an actuator", RuleSide.Do, inline, (t) => [t.parameterHost, t.parameterWord], none),
@@ -345,9 +342,6 @@ describe("call-spec grammar conformance by place", () => {
           const limit = head.consumed < length ? head.consumed : Number.POSITIVE_INFINITY;
           const expected = comparable(head, limit);
           if (extended) expected.consumed = length + afterLength;
-          if (where.group && head.consumed < length) {
-            expected.diags = [...expected.diags, `${ParseDiagCode.ExpectedClosingParen}@-2`].sort();
-          }
           const actual = comparable(outcome, limit);
           if (JSON.stringify(actual) !== JSON.stringify(expected) || placement.length > 0) {
             const shown = JSON.stringify({ actual, expected, placement });

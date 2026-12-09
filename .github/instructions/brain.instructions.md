@@ -31,17 +31,28 @@ Tiles -> Parser (Pratt + grammar) -> AST (Expr) -> Type Inference -> Bytecode Co
 
 The parser and type checking never check what has been reported to decide
 whether to report a problem; they agree by construction. An error node is its
-parse diagnostic: build it with `mkErrorExpr` in `compiler/parser.ts` and
-report nothing beside it, since `parseBrainTiles` derives one diagnostic for
-each error node in the final tree, and keep every parsed expression in the
-tree (an expression after the one a problem is about is the node's
-`trailing`). A tile that ends an expression is never its operand: an operand
-missing at the end of the side or at the closing parenthesis of its group is
-a zero-width error node, and the tile is left to what it ends. Type checking
+parse diagnostic: build it with `mkErrorExpr` in `compiler/parser.ts` and report
+nothing beside it, since `parseBrainTiles` derives one diagnostic for each error
+node in the final tree, and keep every parsed expression in the tree (an
+expression after the one a problem is about is the node's `trailing`). A tile
+that ends an expression is never its operand: an operand missing at the end of
+the side or at the closing parenthesis of its group is a zero-width error node,
+and the tile is left to what it ends. In an argument value, outside every group
+that closes inside it, a parameter word or a modifier that a call tile before it
+in the same group names ends the value the same way and is left to the calls
+(`ParseOpts.leavesArgumentWords`). Any other tile that begins no operand where
+one would stand is a stray tile, its own report; when an operand other than a
+statement-level sensor follows it, its error node holds that operand and the
+expression goes on (`parseStrayTile`). In a group whose opening parenthesis has
+a matching closing parenthesis (`matchingCloseParen`), the tiles between its
+expression and that parenthesis are its surplus, one error node and not parsed;
+a group with none ends at the first tile it does not take. An assignment whose
+target is an error node is an assignment node over it, not judged. Type checking
 gives the failed type (`kFailedType` in `compiler/value-type.ts`) to an error
 node, and to an operator or an assignment whose check fails in the step that
-reports so; an operator, parameter word or assignment over a value of that
-type has it and reports nothing, and no slot judges it.
+reports so; an operator, parameter word or assignment over a value of that type,
+or an assignment to a target of it, has it and reports nothing, and no slot
+judges it.
 
 ## Adding New Sensors / Actuators
 

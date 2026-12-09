@@ -134,7 +134,12 @@ export type AssignmentExpr = {
   kind: "assignment";
   /** The assignment operator tile. */
   operator: BrainTileOperatorDef;
-  target: VariableExpr | FieldAccessExpr;
+  /**
+   * The variable or field assigned, or an error node where the target is
+   * itself a problem: such an assignment is not type-checked, has the failed
+   * type, and compiles to its target's error node alone; the value is dropped.
+   */
+  target: VariableExpr | FieldAccessExpr | ErrorExpr;
   value: Expr;
   span: Span;
 } & ParenGrouped;
@@ -196,7 +201,12 @@ export type EmptyExpr = { nodeId: number; kind: "empty" } & ParenGrouped;
 export type ErrorExpr = {
   nodeId: number;
   kind: "errorExpr";
-  /** The expression the problem is about, when the parser parsed one. */
+  /**
+   * The expression the problem is about, when the parser parsed one. A stray
+   * tile's node in operand position holds the operand that directly follows
+   * it, when one does, and the expression goes on over the node; the node of
+   * a group's surplus holds the group's expression.
+   */
   expr?: Expr;
   /**
    * An expression parsed after `expr` that belongs to the same problem: the

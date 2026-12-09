@@ -233,9 +233,9 @@ export function resolveAssignment(
 }
 
 /**
- * Type an assignment by the rule of `kFailedType`: `absorbed` when the value
- * has the failed type, `failed` when `resolveAssignment` finds a mismatch,
- * else the typing of `resolveAssignment`.
+ * Type an assignment by the rule of `kFailedType`: `absorbed` when the target
+ * or the value has the failed type, `failed` when `resolveAssignment` finds a
+ * mismatch, else the typing of `resolveAssignment`.
  */
 export function typeAssignment(
   targetType: TypeId,
@@ -243,7 +243,7 @@ export function typeAssignment(
   valueIsNil: boolean,
   conversions: IConversionRegistry
 ): TypingOutcome<AssignmentTyping> {
-  if (valueType === kFailedType) return "absorbed";
+  if (targetType === kFailedType || valueType === kFailedType) return "absorbed";
   const typing = resolveAssignment(targetType, valueType, valueIsNil, conversions);
   return typing.mismatch ? "failed" : typing;
 }

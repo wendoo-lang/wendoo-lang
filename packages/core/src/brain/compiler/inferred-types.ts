@@ -321,15 +321,15 @@ class InferredTypeVisitor implements ExprVisitor<void> {
 
   /**
    * Infers an assignment's type, the type of the value it stores, and gives its
-   * target that type. The nil literal is valid for any target and stores nil
-   * with the target's type. A value of the target's type, or of an unknown type
-   * or assigned to a target of an unknown type, is stored with its own type. A
-   * value whose type a registered conversion turns into the target's type has
-   * that conversion recorded on its TypeInfo, is stored with the target's type,
-   * and reports `DataTypeConverted`; any other value is stored with its own
-   * type, reports `DataTypeMismatch` and gives the assignment the failed type.
-   * A value of the failed type is not judged: it is stored with its inferred
-   * type, and the assignment has the failed type (see `kFailedType`).
+   * target that type. The nil literal stores nil with any target's type. A
+   * value of the target's type, or of an unknown type or assigned to a target
+   * of an unknown type, is stored with its own type. A value a registered
+   * conversion turns into the target's type records it on its TypeInfo, is
+   * stored with the target's type and reports `DataTypeConverted`; any other
+   * value keeps its type, reports `DataTypeMismatch` and gives the assignment
+   * the failed type. A value of the failed type, or any value assigned to an
+   * error node, is not judged: it is stored with its inferred type, and the
+   * assignment has the failed type (`kFailedType`).
    */
   visitAssignment(expr: AssignmentExpr): void {
     // Visit the target variable (l-value)
@@ -347,7 +347,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     // conversion; every other value, one of the nil type included, is
     // checked against the target's type.
     const typing = typeAssignment(
-      targetTypeInfo.inferred,
+      targetTypeInfo.failed ? kFailedType : targetTypeInfo.inferred,
       valueTypeInfo?.failed ? kFailedType : valueTypeInfo?.inferred,
       isNilLiteral(expr.value, this.typeRegistry),
       this.conversions
@@ -380,11 +380,11 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       });
     }
 
-    // The assignment expression produces the stored value, and the target's
-    // type tracks it.
+    // The assignment has the stored value's type, and so does its target
+    // unless the target is an error node, which keeps the failed type.
     const storedType = typing === "failed" || typing === "absorbed" ? valueType : typing.storedType;
     assignmentTypeInfo.inferred = storedType;
-    targetTypeInfo.inferred = storedType;
+    if (!targetTypeInfo.failed) targetTypeInfo.inferred = storedType;
   }
 
   /**

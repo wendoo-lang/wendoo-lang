@@ -306,12 +306,14 @@ describe("a problem below an argument or an operand", () => {
     };
   }
 
-  test("an argument whose value is an error node: the word and the group carry the parse badges alone", () => {
-    // `amount (`: the group holds no expression and does not close.
+  test("an argument whose value is an empty group: the group carries the parse badges alone", () => {
+    // `amount (`: the group holds no expression and does not close. The group
+    // is the word's value, so the word carries no badge of a missing value;
+    // both parse diagnostics badge the opening parenthesis.
     const { typeDiags, badges, parseOnly } = badgesOf([actuator, amount, openParen]);
     assert.deepEqual(typeDiags, []);
     assert.deepEqual([...badges.entries()], [...parseOnly.entries()]);
-    assert.deepEqual([...badges.keys()].sort(), [1, 2]);
+    assert.deepEqual([...badges.keys()].sort(), [2]);
   });
 
   test("an operand that is an error node: one badge, the parse diagnostic's, on the operator", () => {
@@ -358,5 +360,58 @@ describe("an empty group and a stray tile each carry one badge", () => {
     assert.deepEqual(codes, [ParseDiagCode.UnexpectedControlFlowInExpression]);
     assert.deepEqual([...badges.keys()], [1]);
     assert.equal(badges.get(1)?.type, "error");
+  });
+});
+
+describe("an error node that holds a healthy expression", () => {
+  // A stray tile holds the operand after it, and a group's surplus holds the
+  // group's expression: the error node badges its own span, and the healthy
+  // expression it holds is visited as any expression is, so only its own
+  // incomplete parts are badged. A missing operand is a zero-width error node;
+  // its badge goes on the tile before it.
+  const services = __test__createBrainServices();
+  const one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+  const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+  const openParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const fast = new BrainTileModifierDef("badges-healthy.fast");
+  services.edit.tiles.registerTileDef(fast);
+  const actuator = new BrainTileActuatorDef("badges-healthy.act", {
+    key: "badges-healthy.act",
+    kind: "actuator",
+    callDef: mkCallDef(bag(optional(param("anon.number", { anonymous: true })), optional(mod("badges-healthy.fast")))),
+    isAsync: false,
+  });
+
+  /** The badges of the DO side `tiles`, by tile index, with their type. */
+  function badgesOf(tiles: IBrainTileDef[]): [number, TileBadge["type"]][] {
+    const result = parseRule(
+      List.empty<IBrainTileDef>(),
+      List.from(tiles),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const side = result.doParseResult;
+    const badges = computeTileBadges(side, result.typeInfo.diags.toArray(), buildNodeMap(side));
+    return [...badges.entries()].map(([index, badge]): [number, TileBadge["type"]] => [index, badge.type]).sort();
+  }
+
+  test("1 + ) 1: the stray tile alone carries a badge; the operand it holds and the operator are clean", () => {
+    assert.deepEqual(badgesOf([one, add, closeParen, one]), [[2, "error"]]);
+  });
+
+  test("( 1 + 1 1 ): the group's surplus alone carries a badge; the sum it holds is clean", () => {
+    assert.deepEqual(badgesOf([openParen, one, add, one, one, closeParen]), [[4, "error"]]);
+    assert.deepEqual(badgesOf([actuator, openParen, one, add, one, one, closeParen]), [[5, "error"]]);
+  });
+
+  test("1 + ( ): an empty group is the operator's operand; its missing expression badges the opening parenthesis alone", () => {
+    assert.deepEqual(badgesOf([one, add, openParen, closeParen]), [[2, "warning"]]);
+  });
+
+  test("act 1 + fast: the missing operand's badge is on the operator, and the modifier is clean", () => {
+    assert.deepEqual(badgesOf([actuator, one, add, fast]), [[2, "warning"]]);
   });
 });

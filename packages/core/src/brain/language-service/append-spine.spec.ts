@@ -966,12 +966,17 @@ describe("the walk agrees with the parser", () => {
 
         // The barrier is the last group level. After a complete leaf, closing
         // parentheses appended up to the number of group levels close those
-        // groups, and one more starts a second expression.
+        // groups, and one more starts a second expression. That holds when
+        // every unclosed opening parenthesis of the prefix is a group level:
+        // one whose group ended at a tile it does not take is no level, and an
+        // appended closing parenthesis pairs with it, so the tiles up to it
+        // become that group's surplus.
         const groupIndexes = levels.flatMap((level, i) => (level.kind === "group" ? [i] : []));
         assert.equal(spine.groupBarrier, groupIndexes.length === 0 ? -1 : groupIndexes[groupIndexes.length - 1], label);
         const opensOperand = leaf.kind === "hole" || leaf.kind === "emptyGroup";
-        if (!opensOperand && entry.rootGroupsUnknown !== true) {
-          assert.ok(groupIndexes.length <= countUnclosedParens(List.from(prefix)), label);
+        const unclosed = countUnclosedParens(List.from(prefix));
+        assert.ok(opensOperand || entry.rootGroupsUnknown === true || groupIndexes.length <= unclosed, label);
+        if (!opensOperand && entry.rootGroupsUnknown !== true && groupIndexes.length === unclosed) {
           const closers = (count: number) => Array.from({ length: count }, () => closeParen);
           const exprCount = (count: number) =>
             parseBrainTiles(
@@ -984,10 +989,16 @@ describe("the walk agrees with the parser", () => {
           assert.equal(exprCount(groupIndexes.length + 1), 2, `${label}: closing one more`);
         }
 
-        // An appended argument word binds to the innermost open call that takes it,
-        // and to no call after a hole or an empty group.
+        // An appended argument word binds to the innermost open call that takes
+        // it. At a hole or an empty group outside every argument value it binds
+        // to no call: there it is a stray tile. At one in an argument value the
+        // operand stays missing and the word is left to the calls, as after a
+        // complete value; every group level of a prefix is a group with no
+        // closing parenthesis, which lets the word through.
+        const leftToCalls = opensOperand && inArgumentValue(levels);
         for (const word of words) {
-          const owner = opensOperand ? undefined : [...calls].reverse().find((call) => takesWord(call.call, word));
+          const owner =
+            opensOperand && !leftToCalls ? undefined : [...calls].reverse().find((call) => takesWord(call.call, word));
           const reparsed = parseBrainTiles(
             List.from([...prefix, word]),
             services.shared.conversions,
@@ -1008,6 +1019,11 @@ describe("the walk agrees with the parser", () => {
     }
   });
 });
+
+/** Whether the innermost of `levels` lies in an argument value. */
+function inArgumentValue(levels: readonly SpineLevel[]): boolean {
+  return levels.some((level) => level.kind === "argumentValue");
+}
 
 type InfixExpr = BinaryOpExpr | Extract<Expr, { kind: "assignment" }>;
 

@@ -7565,29 +7565,32 @@ describe("An argument of the any type", () => {
  * node may lie inside a closed group (`( )` holds the error node of its missing
  * expression, `( 1 + )` that of its missing right operand), under an operator,
  * an accessor, a call's argument or a parameter's value, with tiles after it;
- * it may be a stray tile (`)` where no group is open), an assignment to a
- * target that takes none, or the side's first expression itself. An assignment
- * to a variable inside an argument value is an assignment node, not an error
- * node: the parser keeps it and reports `AssignmentInArgumentValue` beside the
- * tree, at any depth below a bare value or a parameter's value, inside a group
- * or under an operator; outside every argument value the assignment is valid.
- * No value, operator, accessor, word of a call, nil literal or closing
- * parenthesis is offered where the tiles hold either problem. An unclosed group
- * that a further argument of its call follows is a problem no appended tile
- * mends that the tree does not show; the consistency oracle lists what is
- * offered there. Where the tiles are empty, end at a missing operand, or hold
- * no such problem, the picker offers what fits; those offers are pinned by
- * their size and a member of each kind they hold.
+ * it may be a stray tile (`)` where no group is open), the surplus of a group
+ * that closes, an assignment whose target takes none or is itself an error
+ * node, a missing operand before a call's word, or the side's first expression
+ * itself. An assignment to a variable inside an argument value is an assignment
+ * node, not an error node: the parser keeps it and reports
+ * `AssignmentInArgumentValue` beside the tree, at any depth below a bare value
+ * or a parameter's value, inside a group or under an operator; outside every
+ * argument value the assignment is valid. No value, operator, accessor, word of
+ * a call, nil literal or closing parenthesis is offered where the tiles hold
+ * either problem. An unclosed group that a further argument of its call follows
+ * is a problem no appended tile mends that the tree does not show; the
+ * consistency oracle lists what is offered there. Where the tiles are empty,
+ * end at a missing operand, or hold no such problem, the picker offers what
+ * fits; those offers are pinned by their size and a member of each kind they
+ * hold.
  *
- * Side notation, as in `one-problem-one-diagnostic.spec.ts`: `1` and
- * `$number` are the usage corpus's number literal and variable, `!nudge` its
- * actuator taking an optional bare number, `!plot` its actuator whose word
- * `across` takes a number, `!chant` its actuator needing the modifier
- * `loudly`, whose word `times` takes a number, `!collect` its actuator taking
- * any number of bare values of any type; `@within` is its statement-level
- * sensor taking an optional bare number, `@nearest` its sensor taking a bare
- * struct value and the word `above`; `.x` reads the field `x` of its struct
- * `Spot`. The operators and parentheses are core's.
+ * Side notation, as in `one-problem-one-diagnostic.spec.ts`: `1` and `$number`
+ * are the usage corpus's number literal and variable, `!nudge` its actuator
+ * taking an optional bare number, `!plot` its actuator whose word `across`
+ * takes a number, `!chant` its actuator needing the modifier `loudly`, whose
+ * word `times` takes a number, `!beep` its actuator taking an optional bare
+ * number and the modifier `immediately`, `!collect` its actuator taking any
+ * number of bare values of any type; `@within` is its statement-level sensor
+ * taking an optional bare number, `@nearest` its sensor taking a bare struct
+ * value and the word `above`; `.x` reads the field `x` of its struct `Spot`.
+ * The operators and parentheses are core's.
  */
 describe("Nothing is offered where the tiles hold a problem their parse tree shows and no appended tile mends", () => {
   let world: BrainServices;
@@ -7610,7 +7613,8 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
     if (token === "1") tile = corpus.valueTile(catalog, "number", "literal");
     else if (token === "$number") tile = corpus.valueTile(catalog, "number", "variable");
     else if (token === "across" || token === "times") tile = catalog.get(mkParameterTileId(`${corpus.prefix}${token}`));
-    else if (token === "above") tile = catalog.get(mkModifierTileId(`${corpus.prefix}${token}`));
+    else if (token === "above" || token === "immediately")
+      tile = catalog.get(mkModifierTileId(`${corpus.prefix}${token}`));
     else if (token.startsWith("!")) tile = catalog.get(mkActuatorTileId(`${corpus.prefix}${token.slice(1)}`));
     else if (token.startsWith("@")) tile = catalog.get(mkSensorTileId(`${corpus.prefix}${token.slice(1)}`));
     else if (token === ".x") tile = catalog.get(mkAccessorTileId(corpus.typeIdOf("Spot"), "x"));
@@ -7660,6 +7664,18 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
       "@nearest ( ) above",
     ]) {
       assert.deepEqual(offeredIds(RuleSide.When, side), [], `WHEN ${side}`);
+    }
+  });
+
+  test("a group that closes over a surplus, a missing operand before a call's word, and an assignment over an error node leave nothing to offer", () => {
+    // The group's surplus is an error node over its tiles; the missing operand
+    // stands at the word, not at the append position; the assignment's target is the
+    // error node of the empty group.
+    for (const side of ["( 1 1 )", "( 1 1 ) + 1", "( ) = 1"]) {
+      assert.deepEqual(offeredIds(RuleSide.When, side), [], `WHEN ${side}`);
+    }
+    for (const side of ["!beep ( 1 immediately )", "!beep 1 + immediately"]) {
+      assert.deepEqual(offeredIds(RuleSide.Do, side), [], `DO ${side}`);
     }
   });
 

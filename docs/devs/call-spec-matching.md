@@ -123,7 +123,11 @@ declares `optionalValue`, the lone word completes the argument. When it does
 not, the argument is incomplete: the call reports the missing value with
 `ExpectedExpressionInSubExpr` on the word, and the tile after the word is left
 to the rules as any other tile is. A bare value cannot follow a lone word,
-since that value would be the word's own.
+since that value would be the word's own. A word left to its call after an
+operator whose operand is missing (N8) takes its value as any word does; with
+none after it, it is lone: `move 1 + speed`, with `speed` a parameter of
+`move` without `optionalValue`, reports the missing operand and the word's
+missing value, two problems each mended by a tile of its own.
 
 ## Assignments in Argument Values
 
@@ -137,7 +141,11 @@ without the diagnostic. An assignment there whose target takes no assignment
 is one error node of that code over the whole assignment, holding the target
 and the value, and reports nothing else. An assignment outside every argument
 value -- at the root of a side, in a group at the root, or on a call's
-result -- reports nothing.
+result -- reports nothing. An assignment whose target is itself an error node
+(a stray tile, a missing operand) is an assignment node over that target
+wherever it stands, and the target is not judged. Outside an argument value
+the target's problem is its one report; inside one, the operator tile also
+reports `AssignmentInArgumentValue`, as for any assignment node there.
 
 ## Typed Bare Values
 
@@ -297,39 +305,78 @@ one call; these rules divide the tiles of a side among the calls open there.
   type, for the rule of typed bare values, is the sensor's output type. An
   incomplete nested call is one operand as a complete one is, and it reports
   as any incomplete call does.
-- **N6. Groups.** A group holds one expression and ends at its closing
-  parenthesis, which it consumes. A call opened inside the group closes there
-  at the latest. The group is one operand to the call around it, of its
-  expression's type, and the tiles after its closing parenthesis belong to
-  the calls open outside it.
-- **N7. A group that does not close.** A tile inside a group that no call
-  opened in the group takes, and that does not continue the group's
-  expression, ends the group without its closing parenthesis: the group
-  reports `ExpectedClosingParen` from its opening parenthesis to that tile,
-  and the tile is offered to the calls open outside the group. A word
-  directly after an opening parenthesis is reported as no expression
-  (`UnexpectedTokenKindInExpression`) and stands as the group's expression,
-  of no known type. At the group's closing parenthesis or the end of the
-  side, an operand -- the group's expression, or the operand of an operator
-  inside it -- is missing: nothing is consumed, the missing operand reports
-  `ExpectedExpressionInSubExpr` at that position, and a closing parenthesis
-  closes the group (`( )` and `( 1 + )` are closed groups).
+- **N6. Groups.** The parentheses of a side pair as brackets pair: a closing
+  parenthesis matches the nearest opening one before it that no earlier
+  closing one matches. A group whose opening parenthesis has a match ends
+  there and consumes it. The tiles between its expression and that
+  parenthesis are its surplus: one problem whatever they hold, reported over
+  the surplus with the code N8 gives its first tile at the side's top level
+  (`( 1 1 1 )` reports `UnexpectedExpressionAfterExpression` once, over the
+  second and third `1`), and not parsed: no call, group or problem inside the
+  surplus counts, and no tile in it reaches a call outside the group. A call
+  opened inside the group closes there at the latest. The group is one
+  operand to the call around it, of its expression's type (of no known type
+  when it has a surplus), and the tiles after its closing parenthesis belong
+  to the calls open outside it.
+- **N7. A group with no matching closing parenthesis.** A tile inside such a
+  group that no call opened in the group takes, and that does not continue the
+  group's expression, ends the group: the group reports `ExpectedClosingParen`
+  from its opening parenthesis to that tile, and the tile is offered to the
+  calls open outside the group (in `collect ( 1 1` the second `1` is
+  `collect`'s). A word directly after the opening parenthesis is a stray tile
+  (`UnexpectedTokenKindInExpression`); an operand right after it is the
+  group's expression, held by the stray tile, and the group has no known type.
+  In a group with no match standing in an argument value, a word there that a
+  call tile before it names is left as N8 says instead: the group's expression
+  is missing, and the word ends the group and reaches the calls outside (`move
+  ( fast`, `fast` being `move`'s). At the group's closing parenthesis or the
+  end of the side, an operand -- the group's expression, or the operand of an
+  operator inside it -- is missing: nothing is consumed, the missing operand
+  reports `ExpectedExpressionInSubExpr` at that position, and a closing
+  parenthesis closes the group (`( )` and `( 1 + )` are closed groups).
 - **N8. A tile no call takes.** A tile that no open call takes at the side's
-  top level ends the side's expression. It is reported as B7 says: a word
-  with `UnexpectedTokenKindInExpression`, an infix operator with
+  top level ends the side's expression. It is reported as B7 says: a word with
+  `UnexpectedTokenKindInExpression`, an infix operator with
   `UnexpectedOperatorInExpression` and a closing parenthesis with
   `UnexpectedControlFlowInExpression`, each a stray tile and its own one
   report; an actuator or statement-level sensor with
   `UnexpectedActionCallAfterExpression`; a tile that begins an expression, a
   group included, with `UnexpectedExpressionAfterExpression`, beside any
-  problem inside that expression (`1 ( )` reports the unexpected group and
-  its missing expression); and the rules place no tile after it. A stray tile
+  problem inside that expression (`1 ( )` reports the unexpected group and its
+  missing expression); and the rules place no tile after it. A stray tile
   directly before an infix operator or an accessor starts an expression over
   the stray tile's error node, and that expression stands alone as well: the
   stray tile is its one report (`1 ) + 1` reports
-  `UnexpectedControlFlowInExpression` alone).
-- **N9. Value mode.** A call's argument values are arithmetic when the call
-  is a sensor and ordinary expressions when it is an actuator, whichever call
+  `UnexpectedControlFlowInExpression` alone), and an assignment over it is not
+  judged as a target (`1 ) = 1` reports the stray tile alone). Where an
+  operand would stand, a tile that begins no operand is a stray tile reported
+  by the same codes; when the tile after it begins an operand other than a
+  statement-level sensor, its error node holds that operand and the expression
+  goes on as if the stray tile were absent (`1 + ) 1` reports
+  `UnexpectedControlFlowInExpression` alone). A stray tile after the side's
+  expression holds nothing (`1 ) 1` reports the stray tile and the unexpected
+  `1`). In an argument value, outside every group that closes inside it (a
+  group with no matching closing parenthesis lets a word end it, N7), a
+  parameter word or a modifier where an operand would stand is not consumed
+  when a call tile before it in the same group -- held by the same groups that
+  close -- has a spec that names it: the operand is missing there, reported by
+  `ExpectedExpressionInSubExpr` zero-width, at the word, and the word is
+  offered to the open calls as N3 says (`move 1 + fast`, `fast` being
+  `move`'s, reports the missing operand alone). Any other word there is a
+  stray tile as above (`move 1 + loud`, `loud` named by no call on the side,
+  reports the stray word alone; so does a word named only by a call inside a
+  group that closed before it). The test reads the side's tiles and their
+  pairing, not what the calls have taken: a word left this way that no open
+  call takes there is reported where it falls, both when the call that names
+  it has taken it already (`beep immediately 1 + immediately`, `beep` taking
+  `immediately` once, reports the missing operand and the second word as a
+  stray tile) and when that call is closed already (`collect first 1 + also`,
+  `first` naming `also` and giving its value back to `collect`, reports the
+  missing operand and `also` as a stray tile). A word of a parameter without
+  `optionalValue` that no operand follows is a lone word that reports its
+  missing value as well (Lone Parameter Words).
+- **N9. Value mode.** A call's argument values are arithmetic when the call is
+  a sensor and ordinary expressions when it is an actuator, whichever call
   encloses it; a group's expression is an ordinary expression.
 
 Nesting adds no case where ordered matching stops short: where the parser
@@ -350,7 +397,9 @@ Calls). Only these differ by place:
 - **W1. What ends the call.** At the head of a side, the end of the side;
   inside a group, its closing parenthesis; as an operand or an argument
   value, whatever ends the enclosing expression or call as well; in every
-  place, the first tile its spec turns away.
+  place, the first tile its spec turns away. In an argument value, an
+  argument word that a call tile before it in the same group names, where an
+  operand would stand, ends the value, the operand missing (N8).
 - **W2. An operator or accessor after the call.** After a call's last
   argument value, an operator that the value's mode (N9) takes extends that
   value, so the call takes the operator and its right operand: an arithmetic
@@ -373,9 +422,12 @@ Calls). Only these differ by place:
 - **W3. A tile the call turns away.** The tile is offered to the calls and
   the expression around the call (N3). Where nothing takes it, at the head of
   a side, as an operand, and as an argument value of a call that takes no
-  further tile, it is reported where it stands as N8 says. Inside a group,
-  the group first reports `ExpectedClosingParen` from its opening parenthesis
-  to that tile (N7), and the tile is then reported as at the head.
+  further tile, it is reported where it stands as N8 says. Inside a group
+  with a matching closing parenthesis, the tile starts the group's surplus,
+  reported once with the code it has at the head (N6). Inside a group with
+  none, the group first reports `ExpectedClosingParen` from its opening
+  parenthesis to that tile (N7), and the tile is then reported as at the
+  head.
 - **W4. Places the language refuses.** An actuator stands only at the head of
   a DO side. At the head of a WHEN side it reports
   `TilePlacementSideMismatch`; as the operand of an operator or inside a
@@ -442,13 +494,14 @@ An attempt that is undone takes the argument values it parsed with it, and the
 next attempt meets the same tiles. Within one side, the parser parses an
 argument value, a bare value or a parameter's value, once per tile it starts
 at, stop condition and value mode (`parseArgValue`), and replays that parse
-when it meets the same three again: the same value with its node ids, the tile
-where it ended, and the diagnostics with no error node it reported. The
-diagnostic of an error node is not reported while parsing: the parse result
-derives one for each error node in the final tree, so an undone attempt and a
-replay carry it with the node. A value's type is
-computed once, when a choice first consults it, and its tier among the
-anonymous arguments of a choice once per call. Nothing else a
+when it meets the same three again (the side's tiles, and the pairing of its
+parentheses, which the test for an argument word reads, are fixed for the
+parser): the same value with its node ids, the tile where it ended, and the
+diagnostics with no error node it reported. The diagnostic of an error node is
+not reported while parsing: the parse result derives one for each error node
+in the final tree, so an undone attempt and a replay carry it with the node. A
+value's type is computed once, when a choice first consults it, and its tier
+among the anonymous arguments of a choice once per call. Nothing else a
 value's parse reads can differ between the two, so parse time grows linearly
 with the depth of nested values, however many alternatives fail after one.
 

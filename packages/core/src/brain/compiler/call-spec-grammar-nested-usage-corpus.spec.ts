@@ -67,8 +67,8 @@ const kSample = { seed: 20261207, count: 300, minLength: 4, maxLength: 12, depth
  * rules give each value an argument and leave the types to type checking.
  */
 const KNOWN_INCOMPLETENESS: Readonly<Record<string, { count: number; hash: string }>> = {
-  score: { count: 97, hash: "ba6b47d9db3e8922" },
-  finish: { count: 200, hash: "ec5b8c96af1b97f4" },
+  score: { count: 93, hash: "2f98ac26cd8f9313" },
+  finish: { count: 197, hash: "fbc329ebaf45cef1" },
 };
 
 /** The types the anonymous arguments of a corpus spec name, from their tile ids. */
@@ -194,9 +194,9 @@ describe("nested calls on the usage corpus", () => {
 
 /** The sides, legal sides and sides with a call two levels down, per head. */
 const EXPECTED_COUNTS = {
-  send: { sides: 2680, legal: 59, deep: 0 },
-  aim: { sides: 1764, legal: 49, deep: 0 },
-  score: { sides: 1764, legal: 314, deep: 0 },
-  finish: { sides: 2680, legal: 1191, deep: 0 },
-  glide: { sides: 763, legal: 477, deep: 0 },
+  send: { sides: 2680, legal: 82, deep: 0 },
+  aim: { sides: 1764, legal: 68, deep: 0 },
+  score: { sides: 1764, legal: 319, deep: 0 },
+  finish: { sides: 2680, legal: 1186, deep: 0 },
+  glide: { sides: 763, legal: 479, deep: 0 },
 };

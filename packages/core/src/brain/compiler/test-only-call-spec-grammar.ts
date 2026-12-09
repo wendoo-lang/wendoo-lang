@@ -1909,7 +1909,11 @@ function unitSymbols(unit: SideUnit): [GrammarSymbol, number][] {
  * The reference for a side whose head call has `headSpec` and whose sensor
  * symbols open calls of `sensors` (the section "Nested Calls" of the docs
  * page). An operand is a value, a sensor call with every tile it takes, or a
- * group; each call takes, from the tiles after its own up to a closing
+ * group: a group with a matching closing parenthesis ends after that
+ * parenthesis, the tiles between its expression and the parenthesis being one
+ * problem (N6); a group with none ends as N7 says. The alphabet holds no
+ * actuator or statement-level sensor inside a group, so the surplus code for a
+ * call tile is pinned by the parser's own tests. Each call takes, from the tiles after its own up to a closing
  * parenthesis or the side's end, the units its spec consumes as one call
  * matched alone (the single-call reference), each operand one value; the first
  * unit it turns away closes it and is offered to the call around it.
@@ -1924,6 +1928,33 @@ function nestedVerdict(
   const calls: NestedCall[] = [];
   const groupDiags: [number, string][] = [];
   const operands = new Map<number, Operand>();
+  // The opening parentheses with a matching closing one, paired as brackets pair.
+  const closes = new Map<number, number>();
+  // The parser does not parse a surplus, so calls and diagnostics found
+  // inside one are dropped from the verdict.
+  const surpluses: { from: number; to: number; diag: [number, string] }[] = [];
+  const pending: number[] = [];
+  side.forEach((symbol, k) => {
+    if (symbol.kind === "open") pending.push(k);
+    else if (symbol.kind === "close" && pending.length > 0) closes.set(pending.pop() as number, k);
+  });
+  // Whether a call tile before the word at `k`, right after the opening
+  // parenthesis of a group with no match, names it: such a group lies in no
+  // group that closes, so the calls in its group are the head and the sensor
+  // symbols before the word that no group that closes holds.
+  const wordsOf = (spec: BrainActionCallSpec): string[] =>
+    spec.type === "arg" ? (spec.anonymous ? [] : [spec.tileId]) : children(spec).flatMap(wordsOf);
+  const inClosedGroup = (k: number): boolean => [...closes].some(([open, close]) => open < k && k < close);
+  const namedBefore = (k: number): boolean => {
+    const word = side[k].tileId;
+    if (wordsOf(headSpec).includes(word)) return true;
+    for (let c = 0; c < k; c++) {
+      const symbol = side[c];
+      if (symbol.kind !== "sensor" || inClosedGroup(c)) continue;
+      if (wordsOf(sensors[symbol.sensor ?? 0].spec).includes(word)) return true;
+    }
+    return false;
+  };
   const operand = (j: number): Operand => {
     let known = operands.get(j);
     if (known === undefined) {
@@ -1945,12 +1976,36 @@ function nestedVerdict(
     else if (first === undefined || first.kind === "close") {
       groupDiags.push([j + 1, `${ParseDiagCode.ExpectedExpressionInSubExpr}@${j + 1}`]);
       inner = { end: j + 1, valueType: undefined };
+    } else if (!closes.has(j) && namedBefore(j + 1)) {
+      // In a group with no match the word ends the group's missing expression
+      // and goes to the calls outside, which a call tile before it names.
+      groupDiags.push([j + 1, `${ParseDiagCode.ExpectedExpressionInSubExpr}@${j + 1}`]);
+      groupDiags.push([j, `${ParseDiagCode.ExpectedClosingParen}@${j}`]);
+      return { end: j + 1, valueType: undefined };
     } else {
+      // A word is a stray tile; an operand right after it is the group's expression, of no type.
       groupDiags.push([j + 1, `${ParseDiagCode.UnexpectedTokenKindInExpression}@${j + 1}`]);
+      if (beginsSideOperand(side[j + 2])) inner = { end: operand(j + 2).end, valueType: undefined };
     }
-    if (side[inner.end]?.kind === "close") return { end: inner.end + 1, valueType: inner.valueType };
-    groupDiags.push([j, `${ParseDiagCode.ExpectedClosingParen}@${j}`]);
-    return inner;
+    const match = closes.get(j);
+    if (match === undefined) {
+      // N7: with no matching closing parenthesis, the first tile the group's
+      // expression does not take ends the group and goes to the calls outside.
+      groupDiags.push([j, `${ParseDiagCode.ExpectedClosingParen}@${j}`]);
+      return inner;
+    }
+    if (inner.end === match) return { end: match + 1, valueType: inner.valueType };
+    // The tiles up to the matching closing parenthesis are the group's
+    // surplus, not parsed: one problem at its first tile, and no type.
+    const surplus = side[inner.end];
+    const code =
+      surplus.kind === "mod" || surplus.kind === "param"
+        ? ParseDiagCode.UnexpectedTokenKindInExpression
+        : ParseDiagCode.UnexpectedExpressionAfterExpression;
+    const diag: [number, string] = [inner.end, `${code}@${inner.end}`];
+    groupDiags.push(diag);
+    surpluses.push({ from: inner.end, to: match, diag });
+    return { end: match + 1, valueType: undefined };
   };
   const callAt = (at: number, spec: BrainActionCallSpec, sensor: number): number => {
     const units: SideUnit[] = [];
@@ -1991,10 +2046,13 @@ function nestedVerdict(
   const headEnd = callAt(-1, headSpec, -1);
   const cut = headEnd < side.length ? headEnd : undefined;
   const before = (tile: number): boolean => cut === undefined || tile < cut;
+  // A tile lies in a surplus other than the one whose own diagnostic `own` is.
+  const inSurplus = (tile: number, own?: [number, string]): boolean =>
+    surpluses.some((r) => r.diag !== own && tile >= r.from && tile < r.to);
   return {
-    calls: calls.filter((call) => before(call.at)).sort((a, b) => a.at - b.at),
+    calls: calls.filter((call) => before(call.at) && !inSurplus(call.at)).sort((a, b) => a.at - b.at),
     cut,
-    groupDiags: groupDiags.filter(([tile]) => before(tile)).map(([, diag]) => diag),
+    groupDiags: groupDiags.filter((entry) => before(entry[0]) && !inSurplus(entry[0], entry)).map(([, diag]) => diag),
   };
 }
 
@@ -2062,7 +2120,7 @@ function classifyNested(
     const diags = outcome.diags.filter(
       (d) =>
         (d.code === ParseDiagCode.ActionCallParseFailure && d.from === call.at) ||
-        (d.code === ParseDiagCode.ExpectedExpressionInSubExpr && words.has(d.from))
+        (d.code === ParseDiagCode.ExpectedExpressionInSubExpr && words.has(d.from) && d.to > d.from)
     );
     for (const d of diags) owned.add(d);
     const local: ParserOutcome = {

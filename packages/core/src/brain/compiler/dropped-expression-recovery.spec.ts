@@ -309,6 +309,28 @@ describe("a dropped expression leaves a program the VM runs", () => {
     assert.ok(fixture.markCalls() > 0, "the sibling rule still acts");
   });
 
+  test("an assignment over an error-node target drops with its target and keeps the sibling rule", () => {
+    // `( ) = 1`: the target is the empty group's error node, reported once;
+    // the assignment is not judged, and code generation drops it with the
+    // error node.
+    const fixture = createFixture();
+    const { environment, brainDef, page, rule } = newBrain(fixture);
+    const services = environment.brainServices;
+
+    __test__appendTile(rule.do(), services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!);
+    __test__appendTile(rule.do(), services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!);
+    __test__appendTile(rule.do(), services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!);
+    __test__appendTile(rule.do(), new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services));
+    __test__appendTile(page.appendNewRule()!.do(), fixture.markTile);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRecovered(outcome);
+    assertReportedAt(outcome, ParseDiagCode.ExpectedExpressionInSubExpr, "0/0");
+    assert.equal(droppedDiags(outcome).length, 1, "the error node drops once");
+    assert.ok(fixture.markCalls() > 0, "the sibling rule acts");
+  });
+
   test("an expression after the side's first expression drops without disturbing the first", () => {
     const fixture = createFixture();
     const { environment, brainDef, rule } = newBrain(fixture);

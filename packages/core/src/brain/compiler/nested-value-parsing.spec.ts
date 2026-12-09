@@ -24,6 +24,10 @@
  *   number, bare string)))`, reading a string: with no `N` the `else` branch,
  *   a choice failing as `ch` does.
  * - group: `ch ( ch ( ... ) )`, nested through a parenthesized group.
+ * - `rs gb rs gb ...`: `rs` is `bag(repeated(bare number))`, `gb` is
+ *   `bag(optional(seq(bare number, M)))`. `gb`'s seq takes the value and fails
+ *   at the missing `M`, so `gb` takes nothing and gives the value back; the
+ *   `rs` around it then takes that value as its next one, at the same tile.
  */
 
 import assert from "node:assert/strict";
@@ -102,6 +106,8 @@ let bg: BrainTileSensorDef;
 let pv: BrainTileSensorDef;
 let rp: BrainTileSensorDef;
 let cd: BrainTileSensorDef;
+let rs: BrainTileSensorDef;
+let gb: BrainTileSensorDef;
 /** Inline sensor whose spec is `bag(optional(P))`: P without a value is a lone word. */
 let lw: BrainTileSensorDef;
 /** Inline sensor whose spec is `bag(P)`: with no P the call is incomplete. */
@@ -147,6 +153,8 @@ before(() => {
     seq(optional({ ...mod(kN), name: "n" }), conditional("n", bareNumber(), choice(bareNumber(), bareString()))),
     CoreTypeIds.String
   );
+  rs = inlineSensor("rs", bag(repeated(bareNumber(), { min: 0 })), CoreTypeIds.Number);
+  gb = inlineSensor("gb", bag(optional(seq(bareNumber(), mod(kM)))), CoreTypeIds.Number);
   lw = inlineSensor("lw", bag(optional(param(kP))), CoreTypeIds.Number);
   cr = inlineSensor("cr", bag(param(kP)), CoreTypeIds.Number);
   ss = inlineSensor("ss", choice(bareString(), seq(mod(kQ), bareNumber())), CoreTypeIds.Number);
@@ -180,6 +188,7 @@ const shapes: { name: string; side: (depth: number) => IBrainTileDef[] }[] = [
   },
   { name: "a repetition failing after the bare value", side: (d) => [...repeat(d, [rp]), lit5] },
   { name: "a conditional's branch refusing a bare value by its type", side: (d) => [...repeat(d, [cd]), lit5] },
+  { name: "a call giving its value back to the call around it", side: (d) => [...repeat(d, [rs, gb]), lit5] },
 ];
 
 /** The fastest of `runs` parses of `tiles`, in milliseconds. */

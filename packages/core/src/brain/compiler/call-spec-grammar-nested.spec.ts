@@ -652,7 +652,7 @@ const EXPECTED_RUN = {
     "drawn triples apart": 36,
   },
   sides: 354572,
-  legal: 16075,
-  deep: 3910,
-  fixtureEntries: 1832,
+  legal: 16839,
+  deep: 3905,
+  fixtureEntries: 1792,
 };

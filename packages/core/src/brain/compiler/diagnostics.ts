@@ -23,11 +23,11 @@ import type { RuleSide } from "../interfaces";
  * Parser diagnostic codes (1000-1999)
  */
 export enum ParseDiagCode {
-  /** Unexpected token found after when expression. No parse reports it. */
-  UnexpectedTokenAfterExpression = 1000,
+  /** Unassigned: no diagnostic has this value, which is free for reuse. */
+  Unused_1000 = 1000,
 
-  /** Expected expression but found end of input. No parse reports it. */
-  ExpectedExpressionFoundEOF = 1001,
+  /** Unassigned: no diagnostic has this value, which is free for reuse. */
+  Unused_1001 = 1001,
 
   /** Unexpected action call after expression */
   UnexpectedActionCallAfterExpression = 1002,
@@ -35,19 +35,21 @@ export enum ParseDiagCode {
   /** Unexpected expression after previous expression */
   UnexpectedExpressionAfterExpression = 1003,
 
-  /** Expected sensor or actuator but found different token kind. No parse reports it. */
-  ExpectedSensorOrActuator = 1004,
+  /** Unassigned: no diagnostic has this value, which is free for reuse. */
+  Unused_1004 = 1004,
 
   /** Failed to parse action call - required arguments missing or invalid */
   ActionCallParseFailure = 1005,
 
-  /** Unexpected action call kind. No parse reports it. */
-  UnexpectedActionCallKind = 1006,
+  /** Unassigned: no diagnostic has this value, which is free for reuse. */
+  Unused_1006 = 1006,
 
   /**
    * Expected an expression where none stands: an operand at the end of the
-   * side or at the closing parenthesis of its group, or the value after a
-   * parameter word whose parameter declares no `optionalValue`.
+   * side, at the closing parenthesis of its group, or at a parameter word or
+   * modifier in an argument value that a call tile before it in the same group
+   * names, which is left to the calls; or the value after a parameter word
+   * whose parameter declares no `optionalValue`.
    */
   ExpectedExpressionInSubExpr = 1007,
 
@@ -274,13 +276,9 @@ export function diagnosticSeverity(code: DiagCode): DiagnosticSeverity {
     case TypeDiagCode.DataTypeConverted:
       return "info";
 
-    case ParseDiagCode.UnexpectedTokenAfterExpression:
-    case ParseDiagCode.ExpectedExpressionFoundEOF:
     case ParseDiagCode.UnexpectedActionCallAfterExpression:
     case ParseDiagCode.UnexpectedExpressionAfterExpression:
-    case ParseDiagCode.ExpectedSensorOrActuator:
     case ParseDiagCode.ActionCallParseFailure:
-    case ParseDiagCode.UnexpectedActionCallKind:
     case ParseDiagCode.ExpectedExpressionInSubExpr:
     case ParseDiagCode.UnexpectedTokenKindInExpression:
     case ParseDiagCode.UnexpectedOperatorInExpression:

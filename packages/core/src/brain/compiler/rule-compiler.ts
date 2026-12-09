@@ -666,7 +666,11 @@ export class ExprCompiler implements ExprVisitor<void> {
     // Assignment: target = value
     // Strategy depends on whether target is a variable or field access.
 
-    if (expr.target.kind === "fieldAccess") {
+    if (expr.target.kind === "errorExpr") {
+      // A target that is an error node drops the assignment: the node reports
+      // the drop and leaves its placeholder as the assignment's value.
+      acceptExprVisitor(expr.target, this);
+    } else if (expr.target.kind === "fieldAccess") {
       // Field assignment: object.field = value
       const fieldId = this.context.typeEnv.get(expr.target.nodeId)?.fieldId;
       if (fieldId !== undefined) {

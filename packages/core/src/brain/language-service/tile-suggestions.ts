@@ -29,7 +29,15 @@ import {
   parseBrainTiles,
   whenResultConsumerEligible,
 } from "../compiler/parser";
-import type { ActuatorExpr, BinaryOpExpr, Expr, ParameterExpr, SensorExpr, SlotExpr } from "../compiler/types";
+import type {
+  ActuatorExpr,
+  AssignmentExpr,
+  BinaryOpExpr,
+  Expr,
+  ParameterExpr,
+  SensorExpr,
+  SlotExpr,
+} from "../compiler/types";
 import {
   CoreControlFlowId,
   type IBrainRuleDef,
@@ -978,6 +986,16 @@ function isCompleteValueExpr(expr: Expr): boolean {
 }
 
 /**
+ * The type an assignment stores into `target`: the field's type for a field
+ * access, the variable's type for a variable, undefined for an error node.
+ */
+function assignmentTargetType(target: AssignmentExpr["target"]): TypeId | undefined {
+  if (target.kind === "fieldAccess") return target.accessor.fieldTypeId;
+  if (target.kind === "variable") return target.tileDef.varType;
+  return undefined;
+}
+
+/**
  * For an incomplete expression, determines the expected type of the missing
  * sub-expression if it can be statically inferred. For example:
  * - `[$vec].[x] = _` -> the field type of x (Number)
@@ -991,10 +1009,7 @@ function incompleteExprExpectedType(
 ): TypeId | undefined {
   switch (expr.kind) {
     case "assignment":
-      if (expr.target.kind === "fieldAccess") {
-        return expr.target.accessor.fieldTypeId;
-      }
-      return expr.target.tileDef.varType;
+      return assignmentTargetType(expr.target);
     case "binaryOp":
       // Walk to the incomplete tail
       if (!isCompleteValueExpr(expr.right)) {
@@ -1121,10 +1136,7 @@ function getExprOutputType(
     case "actuator":
       return CoreTypeIds.Void;
     case "assignment":
-      if (expr.target.kind === "fieldAccess") {
-        return expr.target.accessor.fieldTypeId;
-      }
-      return expr.target.tileDef.varType;
+      return assignmentTargetType(expr.target);
     case "fieldAccess":
       return expr.accessor.fieldTypeId;
     case "binaryOp": {
@@ -1523,9 +1535,8 @@ function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): Read
     return rhsType !== undefined ? List.from([rhsType]) : undefined;
   }
   if (standing.kind === "assignedValue" && parent?.kind === "assignment") {
-    return List.from([
-      parent.target.kind === "fieldAccess" ? parent.target.accessor.fieldTypeId : parent.target.tileDef.varType,
-    ]);
+    const targetType = assignmentTargetType(parent.target);
+    return targetType !== undefined ? List.from([targetType]) : undefined;
   }
   return undefined;
 }
