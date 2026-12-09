@@ -42,7 +42,7 @@ import {
   useArmedTargetActions,
   useArmedTargetController,
 } from "./ArmedTargetContext";
-import { BrainBadge } from "./BrainBadge";
+import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import {
   kCandidateDragMimeType,
   type StripComposerBinding,
@@ -166,12 +166,6 @@ const kTriggerSwitchBoxClasses =
  */
 const kTriggerSwitchClasses =
   "cursor-pointer transition-[background-color,border-color] duration-150 motion-reduce:transition-none";
-
-/**
- * The badge marking a capsule whose mode its rule's position rejects, wearing
- * the treatment a tile's error badge wears.
- */
-const kTriggerBadgeClasses = `absolute -top-1.5 -right-1.5 ${kRuleChromeLayer} flex items-center justify-center rounded-full w-6 h-6 shadow-md border pointer-events-auto bg-destructive border-destructive text-destructive-foreground`;
 
 /** The fill, edge and ink each trigger mode's capsule is painted in. */
 const triggerModeChrome: Record<RuleTriggerMode, string> = {
@@ -1223,7 +1217,7 @@ function BrainRuleEditorCard({
           ) : (
             <div className={`relative ml-2 self-center ${kTriggerSwitchBoxClasses}`}>
               {triggerBadge && (
-                <BrainBadge className={kTriggerBadgeClasses} message={triggerBadge.message}>
+                <BrainBadge className={problemBadgeClasses(triggerBadge.type)} message={triggerBadge.message}>
                   <CircleAlert className="w-4 h-4" />
                 </BrainBadge>
               )}

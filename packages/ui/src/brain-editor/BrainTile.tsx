@@ -4,7 +4,7 @@ import { CircleAlert, ClockFading } from "lucide-react";
 import { type ButtonHTMLAttributes, forwardRef, useLayoutEffect, useState } from "react";
 import { staticAssetUrl } from "../asset-url";
 import { adjustColor, readableInk } from "../lib/color";
-import { BrainBadge } from "./BrainBadge";
+import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import { useBrainEditorConfig } from "./BrainEditorContext";
 import { kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { kPageGridSelectionAttribute } from "./page-grid-selection";
@@ -162,14 +162,7 @@ export const BrainTile = forwardRef<HTMLButtonElement, BrainTileProps>(
           </BrainBadge>
         )}
         {badge && (
-          <BrainBadge
-            className={`absolute -top-1.5 -right-1.5 ${kRuleChromeLayer} flex items-center justify-center rounded-full w-6 h-6 shadow-md border pointer-events-auto ${
-              badge.type === "error"
-                ? "bg-destructive border-destructive text-destructive-foreground"
-                : "bg-brain-warn border-brain-warn-edge text-brain-warn-ink"
-            }`}
-            message={badge.message}
-          >
+          <BrainBadge className={problemBadgeClasses(badge.type)} message={badge.message}>
             <CircleAlert className="w-4 h-4" />
           </BrainBadge>
         )}

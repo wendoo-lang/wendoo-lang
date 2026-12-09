@@ -248,8 +248,8 @@ exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
 desk's inner-edge vignette and the offering panel's drop shadow);
 `tile-border` and `armed`, `accent` / `accent-ink` / `on-accent`, `ink` and `recess`, `inline-ink` (the label an
 inline chip carries in documentation prose), `amber` / `amber-ink` /
-`amber-wash`, `warn` / `warn-edge` / `warn-ink` (the badge on a tile whose
-reading is incomplete), `timed` / `timed-ink` (the badge on an action that may
+`amber-wash`, `warn` / `warn-edge` / `warn-ink` (the badge of a problem the
+brain still builds with), `timed` / `timed-ink` (the badge on an action that may
 take time; the ink draws both the chip's edge and its glyph), `capsule` /
 `capsule-edge` / `capsule-ink` with their `-otherwise` and `-then` triples
 (the trigger-mode switch at its two marked modes), and `pill` / `pill-hover` /
@@ -273,16 +273,20 @@ and a registered `inherits: false` property would not reach the surfaces
 below it.
 
 Roles the whole design system already names are taken from it, not re-minted
-under `--color-brain-*`: the editor's removal control and its badge for a tile
-that does not parse read in `--color-destructive` /
-`--color-destructive-foreground`.
+under `--color-brain-*`: the editor's removal control and its badge for a
+problem that stops the brain from building read in `--color-destructive` /
+`--color-destructive-foreground`. A diagnostic's badge is an error or a warning
+by the severity `diagnosticSeverity` gives its code (`diagBadgeKind` in
+`brain-editor/tile-badges.ts`); a tile whose own definition fails to compile
+carries an error badge. A tile's badge and the trigger-mode switch's badge take
+their look from one choice, `problemBadgeClasses` in `brain-editor/BrainBadge.tsx`.
 
 Rules a theme must hold to:
 
 - Amber is semantic. It marks a change -- a word whose tile just changed, text
   naming no tile that fits -- and is never used as an accent. Its three meanings
-  are separately named: `amber` marks a change, `warn` badges an incomplete
-  reading. Retuning one must not move the other.
+  are separately named: `amber` marks a change, `warn` badges a problem the
+  brain still builds with. Retuning one must not move the other.
 - The accent and the two side hues a tile is filled in must stay mutually
   distinguishable.
 

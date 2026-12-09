@@ -1,10 +1,24 @@
 import { type ReactNode, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { kDialogChromeLayer } from "./editor-layers";
+import { kDialogChromeLayer, kRuleChromeLayer } from "./editor-layers";
+import type { TileBadge } from "./tile-badges";
 
 /** How the summary is set, and how far above its badge it stands, in CSS pixels. */
 const kTipClasses = "fixed whitespace-nowrap rounded bg-gray-900 px-2 py-1 text-xs text-white shadow-lg";
 const kTipGap = 6;
+
+/**
+ * The classes of a problem badge at the top right corner of a tile or a
+ * capsule, by its kind: an "error" badge wears the destructive tokens and a
+ * "warning" badge the warn tokens.
+ */
+export function problemBadgeClasses(kind: TileBadge["type"]): string {
+  const look =
+    kind === "error"
+      ? "bg-destructive border-destructive text-destructive-foreground"
+      : "bg-brain-warn border-brain-warn-edge text-brain-warn-ink";
+  return `absolute -top-1.5 -right-1.5 ${kRuleChromeLayer} flex items-center justify-center rounded-full w-6 h-6 shadow-md border pointer-events-auto ${look}`;
+}
 
 interface BrainBadgeProps {
   /** The badge's own shape and colour, which the call site owns. */

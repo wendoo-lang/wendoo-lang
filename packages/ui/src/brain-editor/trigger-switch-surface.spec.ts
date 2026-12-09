@@ -14,14 +14,17 @@ import { before, describe, test } from "node:test";
 import type { BrainServices } from "@wendoo/core/brain";
 import { RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import type { TypecheckResult } from "@wendoo/core/brain/compiler";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
 import { BrainCommandHistory, BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { problemBadgeClasses } from "./BrainBadge";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainPageEditor } from "./BrainPageEditor";
 import { kPageGridCellAttribute, pageGridCellKey } from "./page-grid-model";
 import { makeActuator, makeSensor } from "./test-only-rule-fixtures";
+import { computeTriggerBadge } from "./tile-badges";
 import { nextTriggerMode, triggerSwitchState } from "./trigger-mode";
 
 let services: BrainServices;
@@ -185,6 +188,18 @@ describe("the trigger-mode switch a rule card stands", () => {
     rules[1].setTrigger(RuleTriggerMode.When);
     pageDef.typecheck();
     assert.deepEqual(badgeTags(renderPage(pageDef)), []);
+  });
+
+  test("the badge wears the look a tile's badge of the same kind wears", () => {
+    const { pageDef, rules } = makePage(3);
+    rules[1].setTrigger(RuleTriggerMode.Then);
+    assert.ok(rules[1].indent(), "the second rule indents under the first");
+    pageDef.typecheck();
+    const result = rules[1].when().typecheckResult() as TypecheckResult;
+    const kind = computeTriggerBadge(result.whenParseResult)?.type;
+    assert.ok(kind === "error", "a trigger mode with no rule above it stops the brain from building");
+    const badge = badgeTags(renderPage(pageDef))[0];
+    assert.ok(badge?.includes(`class="${problemBadgeClasses(kind)}"`), badge);
   });
 
   test("the badge names its summary and stands one that shows on hover, as a tile's does", () => {

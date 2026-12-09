@@ -18,6 +18,7 @@ import { BrainCommandHistory, type BrainPageDef, type BrainRuleDef } from "@wend
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type ArmedTargetController, ArmedTargetProvider, type ArmedTileTarget } from "./ArmedTargetContext";
+import { problemBadgeClasses } from "./BrainBadge";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainRuleEditor } from "./BrainRuleEditor";
 import { BrainRulesRegion, type BrainRulesRegionProps } from "./BrainRulesRegion";
@@ -232,7 +233,7 @@ describe("the editor's chrome reads the token contract", () => {
     assert.ok(!/-amber-\d/.test(found), found);
   });
 
-  test("the badge on a tile whose reading is incomplete takes the warn tokens", () => {
+  test("a warning badge takes the warn tokens", () => {
     const found = classes(renderTile(makeActuator(services, "token-warn"), { type: "warning", message: "incomplete" }));
     assert.ok(found.includes("bg-brain-warn"));
     assert.ok(found.includes("border-brain-warn-edge"));
@@ -250,13 +251,24 @@ describe("the editor's chrome reads the token contract", () => {
 });
 
 describe("the shared destructive role", () => {
-  test("the badge on a tile that does not parse takes the destructive tokens", () => {
+  test("an error badge takes the destructive tokens", () => {
     const found = classes(
       renderTile(makeActuator(services, "token-destructive"), { type: "error", message: "broken" })
     );
     assert.ok(found.includes("bg-destructive"));
     assert.ok(found.includes("text-destructive-foreground"));
     assert.ok(!/-red-\d/.test(found), found);
+  });
+
+  test("problemBadgeClasses gives an error the destructive tokens and a warning the warn tokens", () => {
+    // `problemBadgeClasses` is the one choice the tile badge and the
+    // trigger-mode switch's badge both draw from.
+    const error = problemBadgeClasses("error");
+    const warning = problemBadgeClasses("warning");
+    assert.ok(error.includes("bg-destructive") && error.includes("text-destructive-foreground"), error);
+    assert.ok(!error.includes("brain-warn"), error);
+    assert.ok(warning.includes("bg-brain-warn") && warning.includes("border-brain-warn-edge"), warning);
+    assert.ok(warning.includes("text-brain-warn-ink") && !warning.includes("destructive"), warning);
   });
 
   test("the offering's removal control takes the destructive tokens", () => {

@@ -20,13 +20,29 @@ import type {
   VariableExpr,
 } from "@wendoo/core/brain";
 import { acceptExprVisitor, isActionTileDef } from "@wendoo/core/brain";
-import type { TypeInfoDiag } from "@wendoo/core/brain/compiler";
-import { ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import type { DiagCode, TypeInfoDiag } from "@wendoo/core/brain/compiler";
+import { diagnosticSeverity, ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
 
 /** Badge attached to a tile in the editor to surface a parser or type-checker diagnostic. */
 export interface TileBadge {
+  /**
+   * The badge's kind, drawn red for "error" and yellow for "warning": the
+   * severity the build gives the diagnostic's code (see `diagBadgeKind`). A
+   * broken-tile badge is an error.
+   */
   type: "error" | "warning";
   message: string;
+}
+
+/**
+ * The kind of badge a diagnostic of `code` takes: the severity
+ * `diagnosticSeverity` gives the code, "error" for a problem that stops the
+ * brain from building and "warning" for a problem the brain still builds with;
+ * undefined for an "info" code, which takes no badge.
+ */
+export function diagBadgeKind(code: DiagCode): TileBadge["type"] | undefined {
+  const severity = diagnosticSeverity(code);
+  return severity === "info" ? undefined : severity;
 }
 
 /** Fixed, generic message shown on a rule tile whose underlying user-authored definition failed to compile. */
@@ -67,6 +83,11 @@ const parseDiagMessages: Record<number, string> = {
   [ParseDiagCode.UnknownOperator]: "Unknown operator",
   [ParseDiagCode.InvalidAssignmentTarget]: "Invalid assignment target",
   [ParseDiagCode.ReadOnlyFieldAssignment]: "Cannot assign to read-only field",
+  [ParseDiagCode.ReadOnlyResultFieldAssignment]: "Cannot assign to a field of this value",
+  [ParseDiagCode.TilePlacementSideMismatch]: "Cannot be used on this side",
+  [ParseDiagCode.OutputTileMissingProvider]: "Needs the tile that gives this value",
+  [ParseDiagCode.TileRequirementsNotProvided]: "Needs another tile in this rule or a rule around it",
+  [ParseDiagCode.TileWhenResultUnavailable]: "Needs a WHEN that gives the right kind of result",
   [ParseDiagCode.AssignmentInArgumentValue]: "An assignment cannot be an argument value",
 };
 
@@ -77,6 +98,7 @@ const typeDiagMessages: Record<number, string> = {
   [TypeDiagCode.TileTypeMismatch]: "Type mismatch",
   [TypeDiagCode.TileNotFound]: "Tile not found",
   [TypeDiagCode.DataTypeConverted]: "Type conversion applied",
+  [TypeDiagCode.AccessorBaseTypeMismatch]: "This field does not belong to this value",
 };
 
 function diagMessage(code: number): string {
@@ -91,15 +113,17 @@ const triggerDiagCodes: readonly number[] = [
 
 /**
  * The badge a rule's trigger-mode switch carries, read from the WHEN-side parse
- * result the rule typechecked to: an error badge summarising the trigger-mode
- * diagnostic that result holds, and undefined where it holds none.
+ * result the rule typechecked to: a badge summarising the trigger-mode
+ * diagnostic that result holds, of that diagnostic's kind (`diagBadgeKind`),
+ * and undefined where it holds none.
  */
 export function computeTriggerBadge(parseResult: ParseResult): TileBadge | undefined {
   const diags = parseResult.diags;
   for (let i = 0; i < diags.size(); i++) {
     const code = diags.get(i).code;
-    if (triggerDiagCodes.includes(code)) {
-      return { type: "error", message: diagMessage(code) };
+    const kind = diagBadgeKind(code);
+    if (triggerDiagCodes.includes(code) && kind !== undefined) {
+      return { type: kind, message: diagMessage(code) };
     }
   }
   return undefined;
@@ -119,16 +143,15 @@ export function buildNodeMap(parseResult: ParseResult): Map<number, Expr> {
 }
 
 /**
- * Computes a map of tile index -> badge type from a per-side parse result and
- * the rule's type diagnostics (resolved to tiles via `nodeMap`).
- *
- * Error badges: the tiles of each error node's own span in the side's first
- * expression, and every tile of the side's surplus, its second entry.
- * Warning badges: in the first expression, for a missing operand or value (a
- * zero-width error node no group holds), the operator before it, its parameter
- * word, or the tile after its assignment target; and, for each parse
- * diagnostic, one tile of its span: the first tile no diagnostic of an equal or
- * narrower span has badged, or the tile before an empty span.
+ * Computes a map of tile index -> badge from a per-side parse result and the
+ * rule's type diagnostics (resolved to tiles via `nodeMap`). Each badge takes
+ * the kind of the diagnostic it reports (`diagBadgeKind`); an "info" one adds
+ * none. Every error node paints the tiles of its span, the side's surplus (its
+ * second entry) included. Each diagnostic then takes one tile of its span, the
+ * first no diagnostic of an equal or narrower span has reached (the tile before
+ * an empty span), and badges it; a warning leaves an error's badge there
+ * standing. An error left with no tile takes the first tile of its span showing
+ * a warning; a warning left with none adds nothing.
  */
 export function computeTileBadges(
   parseResult: ParseResult,
@@ -140,260 +163,74 @@ export function computeTileBadges(
 
   if (exprs.size() === 0) return badges;
 
-  const firstExpr = exprs.get(0);
-
-  acceptExprVisitor(firstExpr, new WarningCollector(badges));
-
-  for (let i = 1; i < exprs.size(); i++) {
-    const expr = exprs.get(i);
-    markAllTiles(expr, badges, "error", "Unexpected expression");
+  const firstExprNodes = new Map<number, Expr>();
+  acceptExprVisitor(exprs.get(0), new NodeMapCollector(firstExprNodes));
+  for (const node of firstExprNodes.values()) {
+    if (node.kind === "errorExpr") markSpanWithBadge(badges, node.span, node.code, "Parse error");
   }
 
-  const diagSpanWidth = new Map<number, number>();
-  const applyDiag = (tileIndex: number, width: number, msg: string): boolean => {
-    const prevWidth = diagSpanWidth.get(tileIndex);
-    if (prevWidth !== undefined && width >= prevWidth) return false;
-    diagSpanWidth.set(tileIndex, width);
-    const existing = badges.get(tileIndex);
-    if (existing) {
-      badges.set(tileIndex, { type: existing.type, message: msg });
-    } else {
-      badges.set(tileIndex, { type: "warning", message: msg });
+  for (let i = 1; i < exprs.size(); i++) {
+    const surplus = exprs.get(i);
+    if (surplus.kind === "errorExpr") {
+      markSpanWithBadge(badges, surplus.span, surplus.code, "Unexpected expression");
     }
-    return true;
-  };
-  parseResult.diags.forEach((diag) => {
-    const msg = diagMessage(diag.code);
-    const width = diag.span.to - diag.span.from;
-    if (width === 0 && diag.span.from > 0) {
-      applyDiag(diag.span.from - 1, width, msg);
-    } else {
-      for (let i = diag.span.from; i < diag.span.to; i++) {
-        if (applyDiag(i, width, msg)) break;
+  }
+
+  // The width of the narrowest diagnostic that has reached each tile.
+  const diagSpanWidth = new Map<number, number>();
+  const placeDiag = (code: DiagCode, span: Span): void => {
+    const kind = diagBadgeKind(code);
+    if (kind === undefined) return;
+    const msg = diagMessage(code);
+    const width = span.to - span.from;
+    const first = width === 0 && span.from > 0 ? span.from - 1 : span.from;
+    const last = width === 0 && span.from > 0 ? span.from : span.to;
+    for (let i = first; i < last; i++) {
+      const prevWidth = diagSpanWidth.get(i);
+      if (prevWidth !== undefined && width >= prevWidth) continue;
+      diagSpanWidth.set(i, width);
+      if (kind === "error" || badges.get(i)?.type !== "error") badges.set(i, { type: kind, message: msg });
+      return;
+    }
+    // Left with no tile: an error takes the first tile of its span that shows a warning.
+    if (kind !== "error") return;
+    for (let i = first; i < last; i++) {
+      if (badges.get(i)?.type === "warning") {
+        badges.set(i, { type: kind, message: msg });
+        return;
       }
     }
-  });
+  };
 
+  parseResult.diags.forEach((diag) => {
+    placeDiag(diag.code, diag.span);
+  });
   for (const diag of typeDiags) {
-    if (diag.code === TypeDiagCode.DataTypeConverted) continue;
     const node = nodeMap.get(diag.nodeId);
     if (!node || !("span" in node) || !node.span) continue;
-    const span = node.span as Span;
-    const msg = diagMessage(diag.code);
-    const width = span.to - span.from;
-    if (width === 0 && span.from > 0) {
-      applyDiag(span.from - 1, width, msg);
-    } else {
-      for (let i = span.from; i < span.to; i++) {
-        if (applyDiag(i, width, msg)) break;
-      }
-    }
+    placeDiag(diag.code, node.span as Span);
   }
 
   return badges;
 }
 
-/**
- * Marks all tile indices in a span with the given badge, without downgrading
- * an existing error to a warning.
- */
-function markSpanWithBadge(
-  badges: Map<number, TileBadge>,
-  span: Span | undefined,
-  type: "error" | "warning",
-  message: string
-): void {
-  if (!span) return;
+/** Marks every tile index in `span` with the badge of a diagnostic of `code` showing `message`. */
+function markSpanWithBadge(badges: Map<number, TileBadge>, span: Span, code: DiagCode, message: string): void {
   for (let i = span.from; i < span.to; i++) {
-    setBadge(badges, i, type, message);
+    setBadge(badges, i, code, message);
   }
 }
 
 /**
- * Sets a badge on a tile index, preferring error over warning (never downgrade).
+ * Sets the badge of a diagnostic of `code` showing `message` on a tile index,
+ * where an error badge already there is not replaced by a warning badge. An
+ * "info" code sets nothing.
  */
-function setBadge(badges: Map<number, TileBadge>, tileIndex: number, type: "error" | "warning", message: string): void {
-  const existing = badges.get(tileIndex);
-  if (existing?.type === "error") return;
-  badges.set(tileIndex, { type, message });
-}
-
-/**
- * Recursively marks all tiles covered by an expression and its children with
- * the given badge.
- */
-function markAllTiles(expr: Expr, badges: Map<number, TileBadge>, type: "error" | "warning", message: string): void {
-  acceptExprVisitor(expr, new MarkAllVisitor(badges, type, message));
-}
-
-class MarkAllVisitor implements ExprVisitor<void> {
-  constructor(
-    private readonly badges: Map<number, TileBadge>,
-    private readonly type: "error" | "warning",
-    private readonly message: string
-  ) {}
-
-  private markAndRecurse(expr: Expr): void {
-    if ("span" in expr && expr.span) {
-      markSpanWithBadge(this.badges, expr.span as Span, this.type, this.message);
-    }
-  }
-
-  visitBinaryOp(expr: BinaryOpExpr): void {
-    this.markAndRecurse(expr);
-    acceptExprVisitor(expr.left, this);
-    acceptExprVisitor(expr.right, this);
-  }
-  visitUnaryOp(expr: UnaryOpExpr): void {
-    this.markAndRecurse(expr);
-    acceptExprVisitor(expr.operand, this);
-  }
-  visitLiteral(expr: LiteralExpr): void {
-    this.markAndRecurse(expr);
-  }
-  visitVariable(expr: VariableExpr): void {
-    this.markAndRecurse(expr);
-  }
-  visitOutput(expr: OutputExpr): void {
-    this.markAndRecurse(expr);
-  }
-  visitAssignment(expr: AssignmentExpr): void {
-    this.markAndRecurse(expr);
-    acceptExprVisitor(expr.target, this);
-    acceptExprVisitor(expr.value, this);
-  }
-  visitParameter(expr: ParameterExpr): void {
-    this.markAndRecurse(expr);
-    if (expr.value !== undefined) acceptExprVisitor(expr.value, this);
-  }
-  visitModifier(expr: ModifierExpr): void {
-    this.markAndRecurse(expr);
-  }
-  visitActuator(expr: ActuatorExpr): void {
-    this.markAndRecurse(expr);
-    this.visitSlots(expr);
-  }
-  visitSensor(expr: SensorExpr): void {
-    this.markAndRecurse(expr);
-    this.visitSlots(expr);
-  }
-  visitFieldAccess(expr: FieldAccessExpr): void {
-    this.markAndRecurse(expr);
-    acceptExprVisitor(expr.object, this);
-  }
-  visitEmpty(_expr: EmptyExpr): void {}
-  visitError(expr: ErrorExpr): void {
-    markSpanWithBadge(this.badges, expr.span, this.type, this.message);
-    if (expr.expr) acceptExprVisitor(expr.expr, this);
-    if (expr.trailing) acceptExprVisitor(expr.trailing, this);
-  }
-
-  private visitSlots(expr: ActuatorExpr | SensorExpr): void {
-    for (const slotList of [expr.anons, expr.parameters, expr.modifiers]) {
-      slotList.forEach((slot) => {
-        acceptExprVisitor(slot.expr, this);
-      });
-    }
-  }
-}
-
-class WarningCollector implements ExprVisitor<void> {
-  constructor(private readonly badges: Map<number, TileBadge>) {}
-
-  visitBinaryOp(expr: BinaryOpExpr): void {
-    acceptExprVisitor(expr.left, this);
-    if (isMissingOperand(expr.right)) {
-      if (expr.left.kind !== "empty" && expr.left.span) {
-        setBadge(this.badges, expr.left.span.to, "warning", "Missing right operand");
-      } else if (expr.span) {
-        setBadge(this.badges, expr.span.from, "warning", "Missing right operand");
-      }
-    } else {
-      acceptExprVisitor(expr.right, this);
-    }
-  }
-
-  visitUnaryOp(expr: UnaryOpExpr): void {
-    if (isMissingOperand(expr.operand)) {
-      if (expr.span) {
-        setBadge(this.badges, expr.span.from, "warning", "Missing operand");
-      }
-    } else {
-      acceptExprVisitor(expr.operand, this);
-    }
-  }
-
-  visitLiteral(_expr: LiteralExpr): void {}
-  visitVariable(_expr: VariableExpr): void {}
-  visitOutput(_expr: OutputExpr): void {}
-
-  visitAssignment(expr: AssignmentExpr): void {
-    acceptExprVisitor(expr.target, this);
-    if (isMissingOperand(expr.value)) {
-      if (expr.target.span) {
-        setBadge(this.badges, expr.target.span.to, "warning", "Missing value");
-      }
-    } else {
-      acceptExprVisitor(expr.value, this);
-    }
-  }
-
-  /**
-   * A missing value badges the word as a missing value; a lone word, which has
-   * no value, adds no badge.
-   */
-  visitParameter(expr: ParameterExpr): void {
-    if (expr.value === undefined) return;
-    if (isMissingOperand(expr.value)) {
-      if (expr.span) {
-        setBadge(this.badges, expr.span.from, "warning", "Missing value");
-      }
-    } else {
-      acceptExprVisitor(expr.value, this);
-    }
-  }
-
-  visitModifier(_expr: ModifierExpr): void {}
-
-  visitActuator(expr: ActuatorExpr): void {
-    this.visitSlots(expr);
-  }
-
-  visitSensor(expr: SensorExpr): void {
-    this.visitSlots(expr);
-  }
-
-  visitFieldAccess(expr: FieldAccessExpr): void {
-    acceptExprVisitor(expr.object, this);
-  }
-
-  visitEmpty(_expr: EmptyExpr): void {}
-
-  /**
-   * An error node paints the tiles of its own span; the expressions it holds
-   * are visited as any expression is, for their own incomplete parts.
-   */
-  visitError(expr: ErrorExpr): void {
-    markSpanWithBadge(this.badges, expr.span, "error", "Parse error");
-    if (expr.expr) acceptExprVisitor(expr.expr, this);
-    if (expr.trailing) acceptExprVisitor(expr.trailing, this);
-  }
-
-  private visitSlots(expr: ActuatorExpr | SensorExpr): void {
-    for (const slotList of [expr.anons, expr.parameters, expr.modifiers]) {
-      slotList.forEach((slot) => {
-        acceptExprVisitor(slot.expr, this);
-      });
-    }
-  }
-}
-
-/**
- * Whether `expr` is a missing operand: a zero-width error node, which covers
- * no tile, and that no group holds (an empty group is an operand of its own).
- */
-function isMissingOperand(expr: Expr): boolean {
-  return expr.kind === "errorExpr" && expr.span.from === expr.span.to && expr.parenGroup === undefined;
+function setBadge(badges: Map<number, TileBadge>, tileIndex: number, code: DiagCode, message: string): void {
+  const kind = diagBadgeKind(code);
+  if (kind === undefined) return;
+  if (kind === "warning" && badges.get(tileIndex)?.type === "error") return;
+  badges.set(tileIndex, { type: kind, message });
 }
 
 class NodeMapCollector implements ExprVisitor<void> {

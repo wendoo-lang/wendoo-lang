@@ -102,10 +102,10 @@
   --color-brain-amber: oklch(82.8% 0.189 84.429);
   --color-brain-amber-ink: oklch(87.9% 0.169 91.605);
   --color-brain-amber-wash: oklch(92.4% 0.12 95.746);
-  /* The badge a tile carries when its reading is incomplete: a slot left with
-     no value, an operator left with no right-hand side. --color-brain-warn
-     fills the chip, --color-brain-warn-edge rims it, --color-brain-warn-ink
-     draws its glyph. */
+  /* The badge a tile carries for a problem the brain still builds with: a
+     slot left with no value, an operator left with no right-hand side, a stray
+     tile. --color-brain-warn fills the chip, --color-brain-warn-edge rims it,
+     --color-brain-warn-ink draws its glyph. */
   --color-brain-warn: oklch(82.8% 0.189 84.429);
   --color-brain-warn-edge: oklch(76.9% 0.188 70.08);
   --color-brain-warn-ink: oklch(41.4% 0.112 45.904);
