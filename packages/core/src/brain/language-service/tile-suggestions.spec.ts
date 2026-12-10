@@ -8746,3 +8746,421 @@ describe("the right operand of `and` and `or` after a value that is not a boolea
     }
   });
 });
+
+describe("Nothing is offered where the typing rule shows a problem no placed tile mends", () => {
+  // A call's struct result that waits for an accessor where it stands is read only by an accessor directly after
+  // the call's tile, a modifier or a lone word of a parameter that declares `optionalValue`, or after the closing
+  // parenthesis of a group holding exactly the call; an accessor after a bare value or a parameter's value reads
+  // that value. An infix operator that ends the call as its own left operand also reads the result, when the picker
+  // offers it after the result (an overload takes the result's type first) and it resolves over that type to a
+  // result accepted where the call stands: in `true AND mark 7 equal to mark` the parser makes `mark 7` the left
+  // operand of equal-to, which leaves the sensor's bare value and binds above it. After `7 equal to mark 7` an
+  // appended equal-to takes `7 equal to mark 7` instead, and the comparisons that bind tighter than equal-to and do
+  // take the call do not resolve over a `Mark`. After `true AND stamp 7` less-than takes the call but yields a
+  // `Tally`, which AND does not take; after `true OR dial 7` no operator the picker offers takes a `Dial`, though
+  // one resolves over it through its conversion. And an operator resolves only by `resolveBinaryOperator` or
+  // `resolveUnaryOperator`. A placed tile changes only the append spine: it gives an operator there its right
+  // operand or operand, an accessor or an argument, or makes the whole side a left operand; every other operator
+  // expression is closed. So an infix operator whose left operand has a type over which no right operand makes it
+  // resolve is never mended, wherever it stands; nor is a closed operator expression whose operands each have a
+  // type it does not resolve over. An operand with no type (`$unknown`) is not judged; the `any` type is judged
+  // like any other.
+  //
+  // `locate` takes an optional bare number; `gauge` that and an optional `soft`; `probe` that and an optional
+  // `pace` declaring `optionalValue`; `scope` that and an optional `reach`, which does not end the call: each
+  // returns the `Spot` struct, whose accessor `x` reads a number. `mark` takes an optional bare number and returns
+  // the `Mark` struct, which equal-to compares with a `Mark`; `pairUp` takes the same and returns the struct of
+  // `$pair`. `stamp` takes an optional bare number and returns the `Tag` struct, whose accessor `on` reads a
+  // boolean and which less-than compares with a `Tag`, yielding the `Tally` struct that no operator takes and
+  // nothing converts. `dial` takes the same and returns the `Dial` struct, whose accessor `lit` reads a boolean,
+  // which converts to a number and which no operator takes. `wiggle` returns a number from an optional bare
+  // number, and `hold` a boolean from an optional bare `Spot`. `$meter` is a struct converting to a number, `$pair`
+  // a struct whose only equal-to overload takes nil on the right. All the sensors are inline.
+  let world: BrainServices;
+  const t = {} as Record<
+    | "seven"
+    | "yes"
+    | "spot"
+    | "x"
+    | "locate"
+    | "gauge"
+    | "probe"
+    | "scope"
+    | "mark"
+    | "pairUp"
+    | "stamp"
+    | "dial"
+    | "on"
+    | "lit"
+    | "wiggle"
+    | "hold"
+    | "soft"
+    | "pace"
+    | "reach"
+    | "spotArg"
+    | "num"
+    | "anything"
+    | "unknown"
+    | "meter"
+    | "pair",
+    IBrainTileDef
+  >;
+  let ops: Record<"eq" | "plus" | "and" | "or" | "not" | "assign" | "open" | "close", IBrainTileDef>;
+
+  before(() => {
+    world = __test__createBrainServices();
+    const types = world.runtime.types;
+    const spotTypeId = types.addStructType("UnmendableSpot", {
+      atomId: 1195,
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const meterTypeId = types.addStructType("UnmendableMeter", { atomId: 1196, fields: List.empty() });
+    const pairTypeId = types.addStructType("UnmendablePair", { atomId: 1197, fields: List.empty() });
+    const markTypeId = types.addStructType("UnmendableMark", { atomId: 1198, fields: List.empty() });
+    const tagTypeId = types.addStructType("UnmendableTag", {
+      atomId: 1199,
+      fields: List.from([{ name: "on", typeId: CoreTypeIds.Boolean, fieldIndex: 0 }]),
+    });
+    const tallyTypeId = types.addStructType("UnmendableTally", { atomId: 1200, fields: List.empty() });
+    const dialTypeId = types.addStructType("UnmendableDial", {
+      atomId: 1201,
+      fields: List.from([{ name: "lit", typeId: CoreTypeIds.Boolean, fieldIndex: 0 }]),
+    });
+    world.shared.conversions.register({
+      id: 4878,
+      fromType: meterTypeId,
+      toType: CoreTypeIds.Number,
+      cost: 1,
+      fn: { exec: () => NIL_VALUE },
+    });
+    world.edit.operatorOverloads.binary(
+      CoreOpId.EqualTo,
+      pairTypeId,
+      CoreTypeIds.Nil,
+      CoreTypeIds.Boolean,
+      4879,
+      { exec: () => TRUE_VALUE },
+      false
+    );
+    world.edit.operatorOverloads.binary(
+      CoreOpId.EqualTo,
+      markTypeId,
+      markTypeId,
+      CoreTypeIds.Boolean,
+      4884,
+      { exec: () => TRUE_VALUE },
+      false
+    );
+    world.edit.operatorOverloads.binary(
+      CoreOpId.LessThan,
+      tagTypeId,
+      tagTypeId,
+      tallyTypeId,
+      4885,
+      { exec: () => NIL_VALUE },
+      false
+    );
+    world.shared.conversions.register({
+      id: 4886,
+      fromType: dialTypeId,
+      toType: CoreTypeIds.Number,
+      cost: 1,
+      fn: { exec: () => NIL_VALUE },
+    });
+    const bareNumber = () => optional(param(CoreParameterId.AnonymousNumber, { anonymous: true }));
+    const inline = (fnId: number, name: string, spec: BrainActionCallSpec, outType: string) =>
+      new BrainTileSensorDef(
+        name,
+        mkActionDescriptor(
+          "sensor",
+          world.runtime.functions.register(fnId, name, false, { exec: () => NIL_VALUE }, mkCallDef(spec)),
+          outType
+        ),
+        { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      );
+    t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    t.spot = new BrainTileVariableDef("unmendable.spot", "spot", spotTypeId, "unmendable-spot");
+    t.x = new BrainTileAccessorDef(spotTypeId, "x", CoreTypeIds.Number);
+    t.soft = new BrainTileModifierDef("unmendable.soft");
+    t.pace = new BrainTileParameterDef("unmendable.pace", CoreTypeIds.Number);
+    t.reach = new BrainTileParameterDef("unmendable.reach", CoreTypeIds.Number);
+    t.spotArg = new BrainTileParameterDef("unmendable.spotArg", spotTypeId, { hidden: true });
+    t.locate = inline(4870, "unmendable-locate", bag(bareNumber()), spotTypeId);
+    t.gauge = inline(4871, "unmendable-gauge", bag(bareNumber(), optional(mod("unmendable.soft"))), spotTypeId);
+    t.probe = inline(
+      4872,
+      "unmendable-probe",
+      bag(bareNumber(), optional(param("unmendable.pace", { optionalValue: true }))),
+      spotTypeId
+    );
+    t.scope = inline(4873, "unmendable-scope", bag(bareNumber(), optional(param("unmendable.reach"))), spotTypeId);
+    t.mark = inline(4876, "unmendable-mark", bag(bareNumber()), markTypeId);
+    t.pairUp = inline(4877, "unmendable-pair-up", bag(bareNumber()), pairTypeId);
+    t.stamp = inline(4887, "unmendable-stamp", bag(bareNumber()), tagTypeId);
+    t.dial = inline(4888, "unmendable-dial", bag(bareNumber()), dialTypeId);
+    t.on = new BrainTileAccessorDef(tagTypeId, "on", CoreTypeIds.Boolean);
+    t.lit = new BrainTileAccessorDef(dialTypeId, "lit", CoreTypeIds.Boolean);
+    t.wiggle = inline(4874, "unmendable-wiggle", bag(bareNumber()), CoreTypeIds.Number);
+    t.hold = inline(
+      4875,
+      "unmendable-hold",
+      bag(optional(param("unmendable.spotArg", { anonymous: true }))),
+      CoreTypeIds.Boolean
+    );
+    t.num = new BrainTileVariableDef("unmendable.num", "num", CoreTypeIds.Number, "unmendable-num");
+    t.anything = new BrainTileVariableDef("unmendable.anything", "anything", CoreTypeIds.Any, "unmendable-anything");
+    t.unknown = new BrainTileVariableDef("unmendable.unknown", "unknown", CoreTypeIds.Unknown, "unmendable-unknown");
+    t.meter = new BrainTileVariableDef("unmendable.meter", "meter", meterTypeId, "unmendable-meter");
+    t.pair = new BrainTileVariableDef("unmendable.pair", "pair", pairTypeId, "unmendable-pair");
+    for (const tile of Object.values(t)) world.edit.tiles.registerTileDef(tile);
+    const tile = (id: string) => world.edit.tiles.get(id)!;
+    ops = {
+      eq: tile(mkOperatorTileId(CoreOpId.EqualTo)),
+      plus: tile(mkOperatorTileId(CoreOpId.Add)),
+      and: tile(mkOperatorTileId(CoreOpId.And)),
+      or: tile(mkOperatorTileId(CoreOpId.Or)),
+      not: tile(mkOperatorTileId(CoreOpId.Not)),
+      assign: tile(mkOperatorTileId(CoreOpId.Assign)),
+      open: tile(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
+      close: tile(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
+    };
+  });
+
+  /** The tiles the picker offers at the end of `tiles` on `side`, in either list. */
+  function offers(tiles: IBrainTileDef[], side: RuleSide = RuleSide.When): IBrainTileDef[] {
+    const context = buildInsertionContext({
+      side,
+      conversions: world.shared.conversions,
+      typeRegistry: world.runtime.types,
+      existingTiles: List.from(tiles),
+    });
+    const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef);
+  }
+
+  /** The ids of `tiles`, in order. */
+  function ids(tiles: IBrainTileDef[]): string[] {
+    return tiles.map((tile) => tile.tileId);
+  }
+
+  /** Whether `offered` holds a tile of `tile`'s id: the `true` literal here shares its id with core's. */
+  function holds(offered: IBrainTileDef[], tile: IBrainTileDef): boolean {
+    return offered.some((candidate) => candidate.tileId === tile.tileId);
+  }
+
+  test("into a call whose struct result waits for an accessor and that nothing can end, nothing is offered", () => {
+    for (const [where, tiles, side] of [
+      ["7 equal to locate 7", [t.seven, ops.eq, t.locate, t.seven], RuleSide.When],
+      ["7 equal to locate 7 plus", [t.seven, ops.eq, t.locate, t.seven, ops.plus], RuleSide.When],
+      ["7 equal to locate wiggle", [t.seven, ops.eq, t.locate, t.wiggle], RuleSide.When],
+      ["$num gets locate 7", [t.num, ops.assign, t.locate, t.seven], RuleSide.Do],
+      ["NOT locate 7", [ops.not, t.locate, t.seven], RuleSide.When],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles], side)), [], `${where}: nothing`);
+    }
+  });
+
+  test("a parameter word without `optionalValue` does not make the call's result readable", () => {
+    assert.deepEqual(
+      ids(offers([t.seven, ops.eq, t.scope, t.seven])),
+      [],
+      "7 equal to scope 7: nothing, reach included"
+    );
+    assert.ok(!holds(offers([t.seven, ops.eq, t.scope]), t.seven), "7 equal to scope: no bare value");
+    assert.ok(holds(offers([t.seven, ops.eq, t.scope]), t.x), "7 equal to scope: its accessor reads the result");
+  });
+
+  test("a bare value and an operator extending it are offered while a word that can end the call stays available", () => {
+    for (const [where, call, word, wordName] of [
+      ["gauge", t.gauge, t.soft, "soft"],
+      ["probe", t.probe, t.pace, "pace"],
+    ] as const) {
+      const atCall = offers([t.seven, ops.eq, call]);
+      assert.ok(holds(atCall, t.seven), `7 equal to ${where}: a bare value`);
+      assert.ok(holds(atCall, t.x), `7 equal to ${where}: the accessor`);
+      const afterValue = offers([t.seven, ops.eq, call, t.seven]);
+      assert.ok(holds(afterValue, ops.plus), `7 equal to ${where} 7: an operator extending the value`);
+      assert.ok(holds(afterValue, word), `7 equal to ${where} 7: the word that ends the call`);
+      assert.ok(holds(offers([t.seven, ops.eq, call, t.seven, ops.plus]), t.seven), `7 equal to ${where} 7 plus: 7`);
+      assert.ok(holds(offers([t.seven, ops.eq, call, t.seven, word]), t.x), `7 equal to ${where} 7 ${wordName}: x`);
+    }
+    assert.ok(!holds(offers([t.seven, ops.eq, t.locate]), t.seven), "7 equal to locate: no bare value");
+    assert.ok(holds(offers([t.seven, ops.eq, t.locate]), t.x), "7 equal to locate: its accessor reads the result");
+  });
+
+  test("a call that is the whole content of an unclosed group stays readable through the closing parenthesis", () => {
+    const grouped = offers([t.seven, ops.eq, ops.open, t.locate, t.seven]);
+    assert.ok(holds(grouped, ops.plus), "7 equal to ( locate 7: an operator extending the value");
+    assert.ok(holds(grouped, ops.close), "7 equal to ( locate 7: the closing parenthesis");
+    assert.ok(holds(offers([t.seven, ops.eq, ops.open, t.locate]), t.seven), "7 equal to ( locate: a bare value");
+  });
+
+  test("an infix operator that takes the call as its own left operand and resolves over its result keeps the call's offers", () => {
+    for (const [where, tiles] of [
+      ["true AND mark 7", [t.yes, ops.and, t.mark, t.seven]],
+      ["true OR mark 7", [t.yes, ops.or, t.mark, t.seven]],
+      ["7 AND mark 7", [t.seven, ops.and, t.mark, t.seven]],
+      ["true AND pairUp 7, equal to with nil on the right", [t.yes, ops.and, t.pairUp, t.seven]],
+    ] as const) {
+      const offered = offers([...tiles]);
+      assert.ok(holds(offered, ops.plus), `${where}: an operator extending the value`);
+      assert.ok(holds(offered, ops.eq), `${where}: equal to, taking the call as its left operand`);
+    }
+    // The operator follows once the open operand or group is complete.
+    assert.ok(holds(offers([t.yes, ops.and, t.mark, t.seven, ops.plus]), t.seven), "true AND mark 7 plus: 7");
+    assert.ok(holds(offers([t.yes, ops.and, t.mark, ops.open]), t.seven), "true AND mark (: 7");
+  });
+
+  test("an infix operator whose result is not accepted where the call stands does not make its result readable", () => {
+    for (const [where, tiles] of [
+      ["true AND stamp", [t.yes, ops.and, t.stamp]],
+      ["7 equal to stamp", [t.seven, ops.eq, t.stamp]],
+    ] as const) {
+      const offered = offers([...tiles]);
+      assert.ok(!holds(offered, t.seven), `${where}: no bare value`);
+      assert.ok(holds(offered, t.on), `${where}: its accessor reads the result`);
+    }
+    assert.deepEqual(
+      ids(offers([t.yes, ops.and, t.stamp, t.seven])),
+      [],
+      "true AND stamp 7: nothing, less-than included"
+    );
+  });
+
+  test("an infix operator the picker does not offer over the call's result does not make it readable", () => {
+    const offered = offers([t.yes, ops.or, t.dial]);
+    assert.ok(!holds(offered, t.seven), "true OR dial: no bare value");
+    assert.ok(holds(offered, t.lit), "true OR dial: its accessor reads the result");
+    assert.deepEqual(ids(offers([t.yes, ops.or, t.dial, t.seven])), [], "true OR dial 7: nothing");
+  });
+
+  test("an infix operator that takes the call only inside a larger left operand does not make its result readable", () => {
+    for (const [where, tiles] of [
+      ["7 equal to mark 7", [t.seven, ops.eq, t.mark, t.seven]],
+      ["7 equal to mark 7 plus", [t.seven, ops.eq, t.mark, t.seven, ops.plus]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("a call whose result is accepted where it stands keeps its offers", () => {
+    for (const [where, tiles, side] of [
+      ["locate 7 at the WHEN root", [t.locate, t.seven], RuleSide.When],
+      ["hold locate 7, an argument of the struct type", [t.hold, t.locate, t.seven], RuleSide.When],
+      [
+        "$anything gets locate 7, a target that takes every value",
+        [t.anything, ops.assign, t.locate, t.seven],
+        RuleSide.Do,
+      ],
+    ] as const) {
+      assert.ok(holds(offers([...tiles], side), ops.plus), `${where}: an operator extending the value`);
+    }
+  });
+
+  test("at the open right operand of an operator no right operand makes resolve over its left operand, nothing is offered", () => {
+    for (const [where, tiles] of [
+      ["$spot AND", [t.spot, ops.and]],
+      ["$spot OR", [t.spot, ops.or]],
+      ["$spot plus", [t.spot, ops.plus]],
+      ["$spot equal to", [t.spot, ops.eq]],
+      ["$spot AND NOT", [t.spot, ops.and, ops.not]],
+      ["$spot AND (", [t.spot, ops.and, ops.open]],
+      ["$spot AND 7 plus", [t.spot, ops.and, t.seven, ops.plus]],
+      ["hold ( $spot AND", [t.hold, ops.open, t.spot, ops.and]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("a left operand that converts to a type an overload takes keeps the right operand's offers", () => {
+    assert.ok(holds(offers([t.seven, ops.and]), t.yes), "7 AND: a number converts to a boolean");
+    assert.ok(holds(offers([t.seven, ops.or]), t.seven), "7 OR: a number converts to a boolean");
+    assert.ok(holds(offers([t.meter, ops.plus]), t.seven), "$meter plus: the meter converts to a number");
+  });
+
+  test("an operator that resolves with nil on the right keeps what it offers", () => {
+    const isNil = (tile: IBrainTileDef) =>
+      tile.kind === "literal" && (tile as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
+    assert.ok(offers([t.pair, ops.eq]).some(isNil), "$pair equal to: the nil literal");
+    const afterNumber = offers([t.seven, ops.eq]);
+    assert.ok(holds(afterNumber, t.seven), "7 equal to: a number");
+  });
+
+  test("a left operand of the any type is judged like any other: no right operand makes an operator resolve over it", () => {
+    for (const [where, tiles] of [
+      ["$anything AND", [t.anything, ops.and]],
+      ["$anything plus", [t.anything, ops.plus]],
+      ["$anything equal to", [t.anything, ops.eq]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("an infix operator no right operand makes resolve over its left operand is not mended once its right operand is complete", () => {
+    for (const [where, tiles] of [
+      ["$spot AND 7", [t.spot, ops.and, t.seven]],
+      ["$spot plus 7", [t.spot, ops.plus, t.seven]],
+      ["$spot AND 7 plus 7", [t.spot, ops.and, t.seven, ops.plus, t.seven]],
+      ["$spot plus 7 AND, the sum a left operand", [t.spot, ops.plus, t.seven, ops.and]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("an infix operator no right operand makes resolve over its left operand is not mended inside a closed group", () => {
+    // The right operand has no type, so only the left operand's type shows the problem.
+    for (const [where, tiles] of [
+      ["( $spot AND $unknown )", [ops.open, t.spot, ops.and, t.unknown, ops.close]],
+      ["NOT ( $spot AND $unknown )", [ops.not, ops.open, t.spot, ops.and, t.unknown, ops.close]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("a closed infix operator expression whose operand types it does not resolve over is not mended", () => {
+    // `7 plus $spot` resolves over neither order of a number and a Spot; closed, no accessor reaches `$spot`.
+    for (const [where, tiles] of [
+      ["( 7 plus $spot )", [ops.open, t.seven, ops.plus, t.spot, ops.close]],
+      ["7 plus $spot AND, the sum a left operand", [t.seven, ops.plus, t.spot, ops.and]],
+      ["( 7 plus $spot ) AND", [ops.open, t.seven, ops.plus, t.spot, ops.close, ops.and]],
+      ["scope 7 plus $spot reach, a bare value the word ends", [t.scope, t.seven, ops.plus, t.spot, t.reach]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("a closed prefix operator expression whose operand type it does not resolve over is not mended", () => {
+    for (const [where, tiles] of [
+      ["NOT $spot AND, the negation a left operand", [ops.not, t.spot, ops.and]],
+      ["( NOT $spot )", [ops.open, ops.not, t.spot, ops.close]],
+      ["( NOT $spot ) OR", [ops.open, ops.not, t.spot, ops.close, ops.or]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("an operator expression a placed tile can change keeps its offers", () => {
+    // An accessor after `$spot` reads its field, so `7 plus $spot x` and `NOT $spot x` resolve.
+    assert.ok(holds(offers([t.seven, ops.plus, t.spot]), t.x), "7 plus $spot: the accessor");
+    assert.ok(holds(offers([ops.not, t.spot]), t.x), "NOT $spot: the accessor");
+    assert.ok(holds(offers([ops.open, t.seven, ops.plus, t.spot]), t.x), "( 7 plus $spot: the accessor");
+  });
+
+  test("operators that resolve, directly or through a conversion, leave the side's offers untouched", () => {
+    assert.ok(holds(offers([t.seven, ops.plus, t.seven]), ops.plus), "7 plus 7: an operator");
+    assert.ok(
+      holds(offers([ops.open, t.seven, ops.plus, t.seven, ops.close, ops.and]), t.yes),
+      "( 7 plus 7 ) AND: a value"
+    );
+    assert.ok(
+      holds(offers([ops.open, t.seven, ops.and, t.yes, ops.close, ops.or]), t.yes),
+      "( 7 AND true ) OR: a value"
+    );
+    assert.ok(
+      holds(offers([ops.open, t.meter, ops.plus, t.seven, ops.close, ops.plus]), t.seven),
+      "( $meter plus 7 ) plus: 7"
+    );
+    assert.ok(holds(offers([ops.not, t.seven, ops.or]), t.yes), "NOT 7 OR: a value");
+  });
+});

@@ -32,7 +32,7 @@
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { List, type ReadonlyBitSet, type ReadonlyList, UniqueSet } from "@wendoo/core";
+import { List, LogLevel, logger, type ReadonlyBitSet, type ReadonlyList, UniqueSet } from "@wendoo/core";
 import {
   type BrainServices,
   type BrainTileKind,
@@ -52,7 +52,7 @@ import {
   TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { Expr, ParseDiag } from "@wendoo/core/brain/compiler";
+import type { Expr, ParseDiag, TypeInfoDiag } from "@wendoo/core/brain/compiler";
 import {
   ancestorProviderScope,
   availableWhenResultType,
@@ -1130,8 +1130,169 @@ function corpus(): CorpusEntry[] {
     groupedArgumentValueCorpus(),
     openCallCorpus(),
     unmendableDiagCorpus(),
-    anyValueCorpus()
+    anyValueCorpus(),
+    openingParenthesisCorpus(),
+    unfinishedOtherSideCorpus(),
+    statementSensorWordCorpus(),
+    typingRuleProblemCorpus()
   );
+}
+
+/**
+ * Corpus brains whose tiles before a position are opening parentheses alone,
+ * besides WHEN `(` (in the open-call corpus) and an opening parenthesis at the
+ * start of a bare value (in the grouped-argument-value and open-call corpora):
+ * one on DO, and two on WHEN.
+ */
+function openingParenthesisCorpus(): CorpusEntry[] {
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  return [
+    sideEntry("opening-parenthesis-do", RuleSide.Do, [open]),
+    sideEntry("opening-parentheses-when", RuleSide.When, [open, open], [probeTiles.beepActuator]),
+  ];
+}
+
+/**
+ * Corpus brains whose WHEN side is unfinished while a DO side is judged: an
+ * unclosed group around `beacon`, which gives the DO side its output key and
+ * capability, and a Boolean statement-level sensor's parameter word awaiting
+ * its value, under a WHEN-result consumer. Judging a DO-side tile finishes the
+ * WHEN side, so it keeps what its tiles give the DO side (see
+ * `pipelineAccepts`).
+ */
+function unfinishedOtherSideCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  return [
+    sideEntry("unfinished-when-provider", RuleSide.When, [open, t.beaconSensor], [t.beepActuator]),
+    sideEntry("unfinished-when-boolean-result", RuleSide.When, [t.sweepSensor, t.reachParam], [t.replyActuator]),
+  ];
+}
+
+/**
+ * Corpus brains for a statement-level sensor's words inside a group and under
+ * operators, and an actuator's bare value after a parameter's value, audited at
+ * their end: `sweep` in an unclosed group after its modifier; `sweep` with a
+ * parameter's value as the right operand of `and`; `sees` alone and `sweep`
+ * with a parameter word awaiting its value, each under two prefix operators;
+ * `gauge` with a lone parameter word in an unclosed group, where an accessor or
+ * the closing parenthesis may follow; and `tow` with a parameter's value and a
+ * bare value holding an open operator. A WHEN side has `beep` on DO.
+ */
+function statementSensorWordCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const not = op(CoreOpId.Not);
+  const entries: CorpusEntry[] = [];
+  const add = (name: string, side: RuleSide, tiles: IBrainTileDef[]) => {
+    const other = side === RuleSide.When ? [t.beepActuator] : [];
+    entries.push({ ...sideEntry(`statement-sensor-word-${name}`, side, tiles, other), appendOnly: true });
+  };
+  add("group-after-modifier", RuleSide.When, [open, t.sweepSensor, t.softMod]);
+  add("right-operand-parameter-value", RuleSide.When, [
+    t.boolLit,
+    op(CoreOpId.And),
+    t.sweepSensor,
+    t.paceParam,
+    t.numLit,
+  ]);
+  add("under-two-prefix-operators-own-word", RuleSide.When, [not, not, t.seesSensor]);
+  add("under-two-prefix-operators-lone-word", RuleSide.When, [not, not, t.sweepSensor, t.reachParam]);
+  add("group-lone-word", RuleSide.When, [open, t.gaugeSensor, t.paceParam]);
+  add("actuator-parameter-value-then-bare-value-operator", RuleSide.Do, [
+    t.towActuator,
+    t.paceParam,
+    t.numLit,
+    t.numLit,
+    op(CoreOpId.Add),
+  ]);
+  return entries;
+}
+
+/**
+ * Corpus brains whose tiles hold a problem the typing rule shows, audited at
+ * every position. A call's struct result waits for an accessor where it
+ * stands, as the right operand of equal-to after a number and as the value
+ * assigned to a Number variable: `locate`, whose bare value leaves no word
+ * that can end the call, and `gauge`, whose `soft` and lone `pace` can end it.
+ * An infix operator's left operand has a type over which no right operand
+ * makes it resolve: a struct before `and`, `or`, `plus` and `equal to`, also
+ * inside a group as a bare value, with the right operand open, complete or
+ * under `not`, and as the left operand of a later operator; a value of the
+ * `any` type, a variable and a call, before `and`, `plus`, `equal to` and `or`.
+ * An operator expression off the append spine, which no placed tile changes,
+ * does not resolve over its operands' types: a sum of a number and a struct
+ * and the negation of a struct, in a closed group or as the left operand of
+ * `and` or `or`; a comparison of a number with a struct call's result before
+ * `and`; and on DO a sum as an actuator's bare value or parameter value that a
+ * later word ends. Beside them stands the same sum on the spine, which an
+ * accessor mends. A parameter value and a bare value that fit their argument
+ * by no conversion, followed by a later word, are listed in
+ * `KNOWN_DISCREPANCIES`. A WHEN side has `beep` on DO.
+ */
+function typingRuleProblemCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const [eq, and, plus, not] = [op(CoreOpId.EqualTo), op(CoreOpId.And), op(CoreOpId.Add), op(CoreOpId.Not)];
+  const onWhen = (name: string, tiles: IBrainTileDef[]) =>
+    sideEntry(`typing-rule-${name}`, RuleSide.When, tiles, [t.beepActuator]);
+  return [
+    onWhen("unreadable-call-result-right-operand", [t.numLit, eq, t.locateSensor, t.numLit]),
+    sideEntry("typing-rule-unreadable-call-result-assigned-value", RuleSide.Do, [
+      t.numVar,
+      op(CoreOpId.Assign),
+      t.locateSensor,
+      t.numLit,
+    ]),
+    onWhen("readable-call-result-bare-value", [t.numLit, eq, t.gaugeSensor, t.numLit]),
+    onWhen("readable-call-result-modifier", [t.numLit, eq, t.gaugeSensor, t.softMod]),
+    onWhen("unresolvable-and", [t.vecVar, and]),
+    onWhen("unresolvable-or", [t.vecVar, op(CoreOpId.Or)]),
+    onWhen("unresolvable-plus", [t.vecVar, plus]),
+    onWhen("unresolvable-equal-to", [t.vecVar, eq]),
+    onWhen("unresolvable-and-in-group-bare-value", [t.sweepSensor, open, t.vecVar, and]),
+    onWhen("failed-left-operand-and", [t.numLit, plus, t.vecVar, and]),
+    onWhen("unresolvable-and-right-operand-complete", [t.vecVar, and, t.numLit]),
+    onWhen("unresolvable-and-right-operand-under-prefix", [t.vecVar, and, not]),
+    onWhen("unresolvable-plus-right-operand-complete", [t.vecVar, plus, t.numLit]),
+    onWhen("unresolvable-sum-left-operand-and", [t.vecVar, plus, t.numLit, and]),
+    onWhen("unresolvable-sum-left-operand-plus", [t.vecVar, plus, t.numLit, plus]),
+    onWhen("any-left-operand-and", [t.anyVar, and]),
+    onWhen("any-left-operand-plus", [t.anyVar, plus]),
+    onWhen("any-left-operand-equal-to", [t.anyVar, eq]),
+    onWhen("any-call-left-operand-or", [t.anySensor, op(CoreOpId.Or)]),
+    onWhen("unresolved-sum-on-spine", [t.numLit, plus, t.vecVar]),
+    onWhen("unresolved-sum-closed-group", [open, t.numLit, plus, t.vecVar, close]),
+    onWhen("unresolved-sum-closed-group-left-operand-and", [open, t.numLit, plus, t.vecVar, close, and]),
+    onWhen("unresolved-negation-left-operand-and", [not, t.vecVar, and]),
+    onWhen("unresolved-negation-closed-group-left-operand-or", [open, not, t.vecVar, close, op(CoreOpId.Or)]),
+    onWhen("unresolved-comparison-left-operand-and", [t.numLit, eq, t.locateSensor, t.numLit, and]),
+    sideEntry("typing-rule-unresolved-sum-bare-value-then-word", RuleSide.Do, [
+      t.towActuator,
+      t.numLit,
+      plus,
+      t.vecVar,
+      t.reachParam,
+    ]),
+    sideEntry("typing-rule-unresolved-sum-parameter-value-then-word", RuleSide.Do, [
+      t.towActuator,
+      t.reachParam,
+      t.numLit,
+      plus,
+      t.vecVar,
+      t.softMod,
+    ]),
+    sideEntry("typing-rule-unfitting-parameter-value-then-word", RuleSide.Do, [
+      t.towActuator,
+      t.reachParam,
+      t.vecVar,
+      t.paceParam,
+    ]),
+    sideEntry("typing-rule-unfitting-bare-value-then-word", RuleSide.Do, [t.towActuator, t.vecVar, t.reachParam]),
+  ];
 }
 
 /**
@@ -2079,16 +2240,110 @@ function standInWhenSide(rule: IBrainRuleDef, resultType: TypeId): List<IBrainTi
 }
 
 /**
+ * The tiles that finish `side` of `rule`, which parses unfinished: its own
+ * tiles followed by up to two tiles drawn from the completion kit and the
+ * argument words of the calls on it (each one `completionStepAllowed` lets
+ * follow the tile before it), with its unclosed groups closed, such that the
+ * side parses complete under its scope and, for a WHEN side, gives the rule
+ * the WHEN result it gives as it stands. The shortest such list, in kit order,
+ * is returned; undefined when the side does not parse unfinished or no such
+ * list exists. The side is left as it was.
+ */
+function finishedSide(rule: IBrainRuleDef, side: RuleSide): List<IBrainTileDef> | undefined {
+  const set = rule.side(side);
+  const own = copyTiles(set.tiles());
+  const tiles = copyTiles(own);
+  const scope = sideScope(rule, side);
+  if (sideVerdict(tiles, side, scope).verdict !== "incomplete") return undefined;
+  const whenResultOf = () => getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types);
+  const whenResult = side === RuleSide.When ? whenResultOf() : undefined;
+  const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const finishing = (list: List<IBrainTileDef>): List<IBrainTileDef> | undefined => {
+    const closed = copyTiles(list);
+    for (let depth = countUnclosedParens(list); depth > 0; depth--) closed.push(closeParen);
+    if (sideVerdict(closed, side, scope).verdict !== "complete") return undefined;
+    if (side !== RuleSide.When) return closed;
+    setSideTiles(set, closed);
+    const sameWhenResult = whenResultOf() === whenResult;
+    setSideTiles(set, own);
+    return sameWhenResult ? closed : undefined;
+  };
+  const kit = completionKit().concat(argumentWordsOf(tiles));
+  const last = tiles.size() > 0 ? tiles.get(tiles.size() - 1) : undefined;
+  let finished = finishing(tiles);
+  for (let i = 0; finished === undefined && i < kit.length; i++) {
+    if (!completionStepAllowed(last, kit[i])) continue;
+    tiles.push(kit[i]);
+    finished = finishing(tiles);
+    tiles.pop();
+  }
+  for (let i = 0; finished === undefined && i < kit.length; i++) {
+    if (!completionStepAllowed(last, kit[i])) continue;
+    tiles.push(kit[i]);
+    for (let j = 0; finished === undefined && j < kit.length; j++) {
+      if (!completionStepAllowed(kit[i], kit[j])) continue;
+      tiles.push(kit[j]);
+      finished = finishing(tiles);
+      tiles.pop();
+    }
+    tiles.pop();
+  }
+  return finished;
+}
+
+/**
+ * What changed from the scope `before` to the scope `after` of one side: the
+ * output keys and capability bits one holds and the other does not, each named
+ * as lost (held by `before` only) or gained (held by `after` only), and the
+ * WHEN result when it differs. Undefined when the two scopes are equal.
+ */
+function scopeChange(before: SideScope, after: SideScope): string | undefined {
+  if (before.key === after.key) return undefined;
+  const changes: string[] = [];
+  const keysOnlyIn = (from: SideScope, other: SideScope) => {
+    const otherKeys = other.surroundings.outputKeys.toArray();
+    return from.surroundings.outputKeys.toArray().filter((outputKey) => !otherKeys.includes(outputKey));
+  };
+  const bitsOnlyIn = (from: SideScope, other: SideScope) => {
+    const only: number[] = [];
+    const bits = from.surroundings.capabilities;
+    for (let b = 0; !bits.isEmpty() && b <= bits.msb(); b++) {
+      if (bits.get(b) === 1 && other.surroundings.capabilities.get(b) !== 1) only.push(b);
+    }
+    return only;
+  };
+  for (const [change, keys, bits] of [
+    ["lost", keysOnlyIn(before, after), bitsOnlyIn(before, after)],
+    ["gained", keysOnlyIn(after, before), bitsOnlyIn(after, before)],
+  ] as const) {
+    if (keys.length > 0) changes.push(`output keys ${change}: ${keys.join(", ")}`);
+    if (bits.length > 0) changes.push(`capability bits ${change}: ${bits.join(", ")}`);
+  }
+  if (before.whenResult !== after.whenResult) {
+    changes.push(`WHEN result ${before.whenResult ?? "none"} became ${after.whenResult ?? "none"}`);
+  }
+  return changes.join("; ");
+}
+
+/**
  * Full compile + link + treeshake acceptance for the position's brain with
  * the mutated side applied, catching codegen- and link-level rejections.
  * Every other rule side that does not parse complete -- captured mid-edit, or
- * with its output provider removed by the probe -- is temporarily replaced:
- * its diagnostic belongs to that side, not to the inserted tile, so it must
- * not veto the probe. A WHEN side producing a WHEN result is replaced by a
- * complete side producing the same WHEN-result type (see `standInWhenSide`);
- * the stand-in provides none of the replaced side's output keys or
- * capabilities. Any other side is cleared. Replacing repeats until stable,
- * since a replaced side also stops providing output keys.
+ * with its output provider removed -- has a diagnostic that belongs to that
+ * side, not to the inserted tile, so it must not veto the probe. Such a side
+ * is finished where a completion exists (see `finishedSide`): it keeps its
+ * own tiles, and with them the output keys and capabilities they provide.
+ * Where none exists, a WHEN side producing a WHEN result is replaced by a
+ * complete side producing the same WHEN-result type (see `standInWhenSide`),
+ * and any other side is cleared. This repeats until stable, since a replaced
+ * side stops providing what its tiles provided. Every side is restored
+ * before the function returns or throws, whether the throw comes from a
+ * stand-in, the scope check or the build.
+ *
+ * The judgement keeps what the other sides give the judged side: when the
+ * scope of the judged side (`sideScope`, read with the mutated side applied)
+ * differs after the other sides are finished or replaced from what it was
+ * before, the test fails with a message naming the position and what changed.
  */
 function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): boolean {
   const key = `${pos.ruleKey}|${sideName(pos.side)}|${tileListKey(mutated)}`;
@@ -2097,50 +2352,64 @@ function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): b
 
   const tileSet = pos.rule.side(pos.side);
   const original = copyTiles(tileSet.tiles());
-  setSideTiles(tileSet, mutated);
-
   const replacedSides: Array<{ set: IBrainTileSet; original: List<IBrainTileDef> }> = [];
-  let changed = true;
-  while (changed) {
-    changed = false;
-    forEachRuleSide(pos.brain, (rule, side) => {
-      if (rule === pos.rule && side === pos.side) return;
-      const set = rule.side(side);
-      if (set.tiles().size() === 0) return;
-      if (sideVerdict(set.tiles(), side, sideScope(rule, side)).verdict !== "complete") {
+  let accepted: boolean;
+  setSideTiles(tileSet, mutated);
+  try {
+    const scopeBefore = sideScope(pos.rule, pos.side);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      forEachRuleSide(pos.brain, (rule, side) => {
+        if (rule === pos.rule && side === pos.side) return;
+        const set = rule.side(side);
+        if (set.tiles().size() === 0) return;
+        if (sideVerdict(set.tiles(), side, sideScope(rule, side)).verdict === "complete") return;
+        const finished = finishedSide(rule, side);
         replacedSides.push({ set, original: copyTiles(set.tiles()) });
-        const whenResult =
-          side === RuleSide.When
-            ? getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types)
-            : undefined;
-        setSideTiles(set, whenResult === undefined ? List.empty<IBrainTileDef>() : standInWhenSide(rule, whenResult));
+        if (finished !== undefined) {
+          setSideTiles(set, finished);
+        } else {
+          const whenResult =
+            side === RuleSide.When
+              ? getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types)
+              : undefined;
+          setSideTiles(set, whenResult === undefined ? List.empty<IBrainTileDef>() : standInWhenSide(rule, whenResult));
+        }
         changed = true;
-      }
-    });
-  }
+      });
+    }
 
-  const result = runBrainLinkPipeline(
-    pos.brain,
-    {
-      catalogs: catalogList(),
-      actionResolver: services.runtime.actions,
-      typeRegistry: services.runtime.types,
-    },
-    services.shared.conversions
-  );
-  let accepted = result.program !== undefined;
-  if (accepted) {
-    for (let i = 0; i < result.diagnostics.size(); i++) {
-      const diag: BrainBuildDiagnostic = result.diagnostics.get(i);
-      if (diag.severity === "error") {
-        accepted = false;
-        break;
+    const lost = scopeChange(scopeBefore, sideScope(pos.rule, pos.side));
+    if (lost !== undefined) {
+      assert.fail(
+        `${pos.key}: finishing or replacing the other rule sides changed the scope of the judged side: ${lost}`
+      );
+    }
+
+    const result = runBrainLinkPipeline(
+      pos.brain,
+      {
+        catalogs: catalogList(),
+        actionResolver: services.runtime.actions,
+        typeRegistry: services.runtime.types,
+      },
+      services.shared.conversions
+    );
+    accepted = result.program !== undefined;
+    if (accepted) {
+      for (let i = 0; i < result.diagnostics.size(); i++) {
+        const diag: BrainBuildDiagnostic = result.diagnostics.get(i);
+        if (diag.severity === "error") {
+          accepted = false;
+          break;
+        }
       }
     }
+  } finally {
+    setSideTiles(tileSet, original);
+    for (let i = replacedSides.length - 1; i >= 0; i--) setSideTiles(replacedSides[i].set, replacedSides[i].original);
   }
-
-  setSideTiles(tileSet, original);
-  for (let i = replacedSides.length - 1; i >= 0; i--) setSideTiles(replacedSides[i].set, replacedSides[i].original);
 
   pipelineMemo.set(key, accepted);
   return accepted;
@@ -2673,25 +2942,16 @@ function offeredTileIds(ctx: InsertionContext): UniqueSet<string> {
 /**
  * Audits every catalog tile at the position and appends a finding for each
  * disagreement between the offer set and compiler acceptance that no
- * normalization rule covers. The position after opening parentheses alone
- * yields no finding. The offer set is the picker's unless `offeredOverride`
- * supplies one.
+ * normalization rule covers. Every position is audited, the position after
+ * opening parentheses alone included; where the tiles before it hold a problem
+ * no placed tile mends, the picker offers nothing and the under-offer
+ * direction checks every tile and its completions against that. The offer set
+ * is the picker's unless `offeredOverride` supplies one.
  */
 function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverride?: UniqueSet<string>): void {
   const ctx = deriveContext(pos);
   const offered = offeredOverride ?? offeredTileIds(ctx);
   const allTiles = services.edit.tiles.getAll();
-
-  // A root error node covering no tile at the end of the tiles before the
-  // position is the missing operand after opening parentheses alone; that
-  // position is not audited (the picker withholds a statement-level sensor
-  // there, invariant 9, which the parser takes inside a group). Every other
-  // position is. Where the parse holds an error node other than the missing
-  // operand at the position, the picker offers nothing, and the under-offer
-  // direction checks every tile and its completions against that.
-  const expr = ctx.expr;
-  const before = tilesBefore(pos).size();
-  if (expr !== undefined && expr.kind === "errorExpr" && expr.span.from === before && expr.span.to === before) return;
 
   const report = (tile: IBrainTileDef, direction: "under-offer" | "over-offer", detail: string) => {
     discrepancies.push({
@@ -3037,11 +3297,67 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         "statement-sensor-bare-value-own-value/0-0/when/prefix@2|under-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
+      // when: [(] [sweep] [soft], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "statement-sensor-word-group-after-modifier/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [true] [AND] [sweep] [pace] [7], append
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "statement-sensor-word-right-operand-parameter-value/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [equal to] [gauge] [soft], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "typing-rule-readable-call-result-modifier/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "gauge"],
+      ],
+      // when: [7] [equal to] [gauge] [7], at index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "typing-rule-readable-call-result-bare-value/0-0/when/prefix@3|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "gauge", "tally"],
+      ],
     ],
   },
   {
-    why: "A statement-level sensor is not offered as the open right operand of an infix operator, or directly inside an opening parenthesis in a call's bare value; the parser accepts one there.",
+    why: "A statement-level sensor is not offered as the open right operand of an infix operator, directly inside an opening parenthesis, at the start of the side or of a call's bare value, or as the operand of a prefix operator inside a group; the parser accepts one there.",
     entries: [
+      // when: [(], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "open-call-when-open/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [(], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "opening-parentheses-when/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [7] [equal to] [locate] [7], at index 2
+      //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      [
+        "typing-rule-unreadable-call-result-right-operand/0-0/when/prefix@2|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [7] [plus] [probe.vecVar] [)], at index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "typing-rule-unresolved-sum-closed-group/0-0/when/prefix@3|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
+      // when: [(] [NOT] [probe.vecVar] [)] [OR], at index 2
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "typing-rule-unresolved-negation-closed-group-left-operand-or/0-0/when/prefix@2|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
       // when: [num reading] [equal to], append
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
@@ -3467,6 +3783,95 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ],
     ],
   },
+  {
+    why: "A closed argument value of a type its argument does not take, which no registered conversion reaches, is a problem no placed tile mends, and neither the parse tree nor the typing problems the picker judges show it. The picker offers what fits after the argument word that follows the value, and the compiler rejects every such tile.",
+    entries: [
+      // do: [tow] [reach] [probe.vecVar] [pace], append
+      //   offered tile is rejected by the compiler when inserted
+      ["typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|operator", ["negative"]],
+      // do: [tow] [reach] [probe.vecVar] [pace], append
+      //   offered tile is rejected by the compiler when inserted
+      ["typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|controlFlow", ["("]],
+      // do: [tow] [reach] [probe.vecVar] [pace], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // do: [tow] [reach] [probe.vecVar] [pace], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|sensor",
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+          "ring",
+        ],
+      ],
+      // do: [tow] [reach] [probe.vecVar] [pace], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+      // do: [tow] [probe.vecVar] [reach], append
+      //   offered tile is rejected by the compiler when inserted
+      ["typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|operator", ["negative"]],
+      // do: [tow] [probe.vecVar] [reach], append
+      //   offered tile is rejected by the compiler when inserted
+      ["typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|controlFlow", ["("]],
+      // do: [tow] [probe.vecVar] [reach], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|literal",
+        ["true", "false", "nil", "7", "probe"],
+      ],
+      // do: [tow] [probe.vecVar] [reach], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|sensor",
+        [
+          "random number",
+          "current page",
+          "previous page",
+          "vec reading",
+          "num reading",
+          "sig reading",
+          "wave",
+          "wave ov",
+          "jitter",
+          "crest",
+          "locate",
+          "relay",
+          "pick",
+          "chain",
+          "tick",
+          "cue",
+          "ring",
+        ],
+      ],
+      // do: [tow] [probe.vecVar] [reach], append
+      //   offered tile is rejected by the compiler when inserted
+      [
+        "typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|variable",
+        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
+      ],
+    ],
+  },
 ];
 
 /** The reproducing findings of one class. */
@@ -3619,13 +4024,17 @@ describe("suggestion-compiler consistency", () => {
 
     // Coverage floors: a corpus or catalog that silently shrinks would make
     // the audit pass vacuously.
-    assert.ok(entries.length >= 375, `corpus shrank to ${entries.length} brains`);
-    assert.ok(questionCount >= 433, `the distinct questions asked shrank to ${questionCount}`);
+    assert.ok(entries.length >= 523, `corpus shrank to ${entries.length} brains`);
+    assert.ok(questionCount >= 602, `the distinct questions asked shrank to ${questionCount}`);
     assert.ok(loneWordCorpus().length >= 34, "the lone parameter word corpus shrank");
-    assert.ok(openCallCorpus().length >= 259, "the open-call corpus shrank");
+    assert.ok(openCallCorpus().length >= 303, "the open-call corpus shrank");
     assert.ok(unmendableDiagCorpus().length >= 58, "the corpus of problems no appended tile mends shrank");
     assert.ok(anyValueCorpus().length >= 5, "the corpus of values of the any type shrank");
-    assert.ok(services.edit.tiles.getAll().size() >= 96, "tile catalog shrank");
+    assert.ok(openingParenthesisCorpus().length >= 2, "the corpus of opening parentheses alone shrank");
+    assert.ok(unfinishedOtherSideCorpus().length >= 2, "the corpus of unfinished other sides shrank");
+    assert.ok(statementSensorWordCorpus().length >= 6, "the corpus of statement-level sensor words shrank");
+    assert.ok(typingRuleProblemCorpus().length >= 29, "the corpus of problems the typing rule shows shrank");
+    assert.ok(services.edit.tiles.getAll().size() >= 102, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
     if (failure !== undefined) assert.fail(failure);
@@ -3913,6 +4322,65 @@ describe("suggestion-compiler consistency", () => {
     assert.equal(insertionAcceptance(pos, t.vecReplyActuator).status, "rejected");
   });
 
+  test("an unfinished WHEN side is finished, not replaced, so it keeps the providers its tiles give a DO-side tile", () => {
+    // `( beacon` closes to `( beacon )`, which keeps beacon's output key and
+    // capability and its Number WHEN result; a stand-in of the same WHEN-result
+    // type would provide neither, and the build would reject both DO-side tiles.
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+    const pos = positionAt(
+      sideEntry("finished-when-provider", RuleSide.When, [open, t.beaconSensor], [t.beepActuator]),
+      "do/prefix@0"
+    );
+    assert.deepEqual(finishedSide(pos.rule, RuleSide.When)?.toArray(), [open, t.beaconSensor, close]);
+    for (const tile of [t.beaconOutput, t.gatedLit]) {
+      assert.equal(insertionAcceptance(pos, tile).status, "complete", `[${tileName(tile)}] sees beacon on WHEN`);
+    }
+    assert.deepEqual(pos.rule.when().tiles().toArray(), [open, t.beaconSensor], "the WHEN side is restored");
+  });
+
+  test("a judgement whose replacement of another side would change the judged side's scope fails, naming what changed", () => {
+    // A statement-level sensor takes no infix operator, so `beacon plus` holds
+    // the side's surplus: no completion finishes it, and its stand-in drops
+    // beacon's output key and capability from the DO side's scope.
+    const t = probeTiles;
+    const plus = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    const pos = positionAt(
+      sideEntry("replaced-when-provider", RuleSide.When, [t.beaconSensor, plus], [t.beepActuator]),
+      "do/prefix@0"
+    );
+    assert.equal(finishedSide(pos.rule, RuleSide.When), undefined, "no completion finishes the WHEN side");
+    assert.throws(
+      () => pipelineAccepts(pos, List.from<IBrainTileDef>([t.gatedLit])),
+      (error: Error) =>
+        error instanceof assert.AssertionError &&
+        error.message.includes(pos.key) &&
+        error.message.includes(t.beaconOutput.outputKey)
+    );
+    assert.deepEqual(pos.rule.when().tiles().toArray(), [t.beaconSensor, plus], "the WHEN side is restored");
+  });
+
+  test("a scope change names the output keys and capabilities the judged side gained as well as those it lost", () => {
+    // `ping` and `beacon` both give a Number WHEN result; only `beacon` provides an output key and a capability.
+    const t = probeTiles;
+    const doScope = (name: string, when: IBrainTileDef) => {
+      const pos = positionAt(sideEntry(name, RuleSide.When, [when], [t.beepActuator]), "do/append");
+      return sideScope(pos.rule, RuleSide.Do);
+    };
+    const withBeacon = doScope("scope-with-beacon", t.beaconSensor);
+    const withPing = doScope("scope-with-ping", t.pingSensor);
+    for (const [what, change] of [
+      ["lost", scopeChange(withBeacon, withPing)],
+      ["gained", scopeChange(withPing, withBeacon)],
+    ] as const) {
+      assert.ok(
+        change?.includes(t.beaconOutput.outputKey) && change.includes(String(PROBE_CAPABILITY_BIT)),
+        `the ${what} output key and capability are named: ${change}`
+      );
+    }
+  });
+
   test("a list that fails to parse is rejected without a completion search", () => {
     const t = probeTiles;
     const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
@@ -3963,19 +4431,26 @@ describe("suggestion-compiler consistency", () => {
     let firstAtLevelCount = 0;
     let laterAtLevelCount = 0;
 
-    for (const entry of corpus()) {
-      const brain = entry.build();
-      forEachRule(brain, (rule, path) => {
-        ruleCount++;
-        const offered = availableTriggerModes(rule).toArray();
-        const accepted = allModes.filter((mode) => compilerAcceptsTriggerMode(brain, rule, mode));
-        assert.deepEqual(offered, accepted, `${entry.name}/${path}: offered modes disagree with compiler acceptance`);
-        if (offered.length === 1) firstAtLevelCount++;
-        else laterAtLevelCount++;
-      });
+    // The build logs a warning for every expression it drops; the corpus holds unfinished sides.
+    const logLevel = logger.level;
+    logger.level = LogLevel.ERROR;
+    try {
+      for (const entry of corpus()) {
+        const brain = entry.build();
+        forEachRule(brain, (rule, path) => {
+          ruleCount++;
+          const offered = availableTriggerModes(rule).toArray();
+          const accepted = allModes.filter((mode) => compilerAcceptsTriggerMode(brain, rule, mode));
+          assert.deepEqual(offered, accepted, `${entry.name}/${path}: offered modes disagree with compiler acceptance`);
+          if (offered.length === 1) firstAtLevelCount++;
+          else laterAtLevelCount++;
+        });
+      }
+    } finally {
+      logger.level = logLevel;
     }
 
-    assert.ok(ruleCount >= 373, `rule enumeration shrank to ${ruleCount}`);
+    assert.ok(ruleCount >= 538, `rule enumeration shrank to ${ruleCount}`);
     assert.ok(firstAtLevelCount > 0, "the corpus must hold rules that are first at their level");
     assert.ok(laterAtLevelCount > 0, "the corpus must hold rules with a preceding sibling");
   });
@@ -4196,8 +4671,8 @@ interface RuleBuildOutcome {
   parseDiags: ParseDiag[];
   /** Type diagnostic codes reported by parseRule. */
   typeCodes: number[];
-  /** Every diagnostic message from both surfaces. */
-  messages: string[];
+  /** Type diagnostics reported by parseRule, in report order. */
+  typeDiags: TypeInfoDiag[];
 }
 
 function buildRule(when: IBrainTileDef[], doTiles: IBrainTileDef[]): RuleBuildOutcome {
@@ -4214,11 +4689,10 @@ function buildRule(when: IBrainTileDef[], doTiles: IBrainTileDef[]): RuleBuildOu
     parseCodes: [],
     parseDiags: [],
     typeCodes: [],
-    messages: [],
+    typeDiags: [],
   };
   for (let i = 0; i < result.diagnostics.size(); i++) {
     const diag = result.diagnostics.get(i);
-    outcome.messages.push(diag.message);
     if (diag.severity === "error") {
       outcome.pipelineClean = false;
       outcome.pipelineErrorCodes.push(diag.code as number);
@@ -4236,12 +4710,11 @@ function buildRule(when: IBrainTileDef[], doTiles: IBrainTileDef[]): RuleBuildOu
     const diag = parsed.parseResult.diags.get(i);
     outcome.parseCodes.push(diag.code as number);
     outcome.parseDiags.push(diag);
-    outcome.messages.push(diag.message);
   }
   for (let i = 0; i < parsed.typeInfo.diags.size(); i++) {
     const diag = parsed.typeInfo.diags.get(i);
     outcome.typeCodes.push(diag.code as number);
-    outcome.messages.push(diag.message);
+    outcome.typeDiags.push(diag);
   }
   return outcome;
 }
@@ -4276,9 +4749,13 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       outcome.pipelineErrorCodes.includes(TypeDiagCode.AccessorBaseTypeMismatch),
       "pipeline rejects with AccessorBaseTypeMismatch"
     );
-    assert.ok(
-      outcome.messages.some((m) => m.includes(`Field "x"`) && m.includes("ProbeVec") && m.includes("number")),
-      "message names the field, its struct type, and the actual base type"
+    const mismatch = outcome.typeDiags.find((d) => d.code === TypeDiagCode.AccessorBaseTypeMismatch);
+    assert.equal(mismatch?.params?.fieldName, "x", "the diagnostic names the field");
+    assert.deepEqual(mismatch?.params?.expectedTypeIds?.toArray(), [vecTypeId], "the diagnostic names its struct type");
+    assert.deepEqual(
+      mismatch?.params?.actualTypeIds?.toArray(),
+      [CoreTypeIds.Number],
+      "the diagnostic names the actual base type"
     );
   });
 
@@ -4292,9 +4769,17 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       outcome.pipelineErrorCodes.includes(TypeDiagCode.AccessorBaseTypeMismatch),
       "pipeline rejects with AccessorBaseTypeMismatch"
     );
-    assert.ok(
-      outcome.messages.some((m) => m.includes("ProbeRaw") && m.includes("ProbeVec")),
-      "message names both struct types"
+    const mismatch = outcome.typeDiags.find((d) => d.code === TypeDiagCode.AccessorBaseTypeMismatch);
+    assert.equal(mismatch?.params?.fieldName, "x", "the diagnostic names the field");
+    assert.deepEqual(
+      mismatch?.params?.expectedTypeIds?.toArray(),
+      [rawTypeId],
+      "the diagnostic names the accessor's struct type"
+    );
+    assert.deepEqual(
+      mismatch?.params?.actualTypeIds?.toArray(),
+      [vecTypeId],
+      "the diagnostic names the base's struct type"
     );
   });
 
@@ -4308,10 +4793,9 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       doSideOnWhen.pipelineErrorCodes.includes(ParseDiagCode.TilePlacementSideMismatch),
       "pipeline rejects a DO-side actuator on WHEN"
     );
-    assert.ok(
-      doSideOnWhen.messages.some((m) => m.includes(`"beep"`) && m.includes("WHEN")),
-      "message names the tile and the side it appears on"
-    );
+    const misplaced = doSideOnWhen.parseDiags.find((d) => d.code === ParseDiagCode.TilePlacementSideMismatch);
+    assert.equal(misplaced?.params?.tileId, probeTiles.beepActuator.tileId, "the diagnostic names the tile");
+    assert.equal(misplaced?.params?.side, RuleSide.When, "the diagnostic names the side it appears on");
 
     const whenSideOnDo = buildRule([], [probeTiles.seesSensor]);
     assert.ok(
@@ -4645,10 +5129,18 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       outcome.pipelineErrorCodes.includes(ParseDiagCode.TileWhenResultUnavailable),
       "pipeline rejects with TileWhenResultUnavailable"
     );
-    assert.ok(
-      outcome.messages.some((m) => m.includes(`"reply"`) && m.includes("WHEN")),
-      "message names the consumer tile and the WHEN result it needs"
+    const unavailable = outcome.parseDiags.find((d) => d.code === ParseDiagCode.TileWhenResultUnavailable);
+    assert.equal(
+      unavailable?.params?.tileId,
+      probeTiles.replyActuator.tileId,
+      "the diagnostic names the consumer tile"
     );
+    assert.deepEqual(
+      unavailable?.params?.expectedTypeIds?.toArray(),
+      [CoreTypeIds.Number],
+      "the diagnostic names the WHEN result it needs"
+    );
+    assert.equal(unavailable?.params?.actualTypeIds, undefined, "the diagnostic names no WHEN result available");
   });
 
   test("WHEN-result consumer under an incompatible WHEN result is rejected", () => {
@@ -4661,9 +5153,21 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       outcome.pipelineErrorCodes.includes(ParseDiagCode.TileWhenResultUnavailable),
       "pipeline rejects with TileWhenResultUnavailable"
     );
-    assert.ok(
-      outcome.messages.some((m) => m.includes(`"vec reply"`) && m.includes("ProbeVec")),
-      "message names the consumer tile and the required result type"
+    const unavailable = outcome.parseDiags.find((d) => d.code === ParseDiagCode.TileWhenResultUnavailable);
+    assert.equal(
+      unavailable?.params?.tileId,
+      probeTiles.vecReplyActuator.tileId,
+      "the diagnostic names the consumer tile"
+    );
+    assert.deepEqual(
+      unavailable?.params?.expectedTypeIds?.toArray(),
+      [vecTypeId],
+      "the diagnostic names the required result type"
+    );
+    assert.deepEqual(
+      unavailable?.params?.actualTypeIds?.toArray(),
+      [CoreTypeIds.Number],
+      "the diagnostic names the WHEN result available"
     );
   });
 
@@ -4714,7 +5218,15 @@ describe("compiler validation of accessor pairing, placement, output providers, 
   test("placeholder degradation still compiles: missing tiles trip no validation", () => {
     const missing = new BrainTileMissingDef("probe.gone", "sensor", "gone");
     const missingOutput = new BrainTileMissingDef("tile.out->number:<number>.gone", "out", "gone output");
-    const outcome = buildRule([missing], [missing, probeTiles.accX, missingOutput]);
+    // The build logs a warning for every expression it drops, and it drops each placeholder.
+    const logLevel = logger.level;
+    logger.level = LogLevel.ERROR;
+    let outcome: RuleBuildOutcome;
+    try {
+      outcome = buildRule([missing], [missing, probeTiles.accX, missingOutput]);
+    } finally {
+      logger.level = logLevel;
+    }
     assert.ok(outcome.pipelineClean, "a degraded rule still links to a program");
     const validationCodes = [
       TypeDiagCode.AccessorBaseTypeMismatch as number,

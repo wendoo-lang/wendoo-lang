@@ -184,6 +184,28 @@ export function resolveBinaryOperator(
 }
 
 /**
+ * Whether some right operand type makes infix operator `op` resolve over a
+ * left operand of `leftType` by `resolveBinaryOperator`. The types tried are
+ * the right operand types of `op`'s overloads. These suffice: when any right
+ * operand resolves `op`, the right operand type of the overload it calls
+ * resolves it too.
+ */
+export function resolvesOverLeftOperand(
+  op: IReadOnlyRegisteredOperator,
+  leftType: TypeId,
+  conversions: IConversionRegistry
+): boolean {
+  const overloads = op.overloads();
+  for (let i = 0; i < overloads.size(); i++) {
+    const rightType = overloads.get(i).argTypes[1];
+    if (rightType !== undefined && resolveBinaryOperator(op, leftType, rightType, conversions) !== undefined) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * How an operator expression or an assignment types by the rule of
  * `kFailedType`: `absorbed` when an operand or the assigned value has the
  * failed type, `failed` when its own check fails, else its typing. Both

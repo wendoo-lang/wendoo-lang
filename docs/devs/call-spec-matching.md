@@ -776,7 +776,19 @@ the next tile goes, or an assignment inside an argument value, holds a
 problem no tile placed after it mends; no sequence extends it, and the picker
 offers no tile there. A prefix holding an unclosed group that a further
 argument of its call follows holds such a problem too, but its parse does not
-show it, and the picker offers tiles there. A
+show it, and the picker offers tiles there. The picker offers no tile either
+where the typing rule shows such a problem. It offers none inside a call whose
+struct result waits for an accessor where it stands, when the call is not the
+whole content of an unclosed group, no word that can end it (a modifier, or
+the word of a parameter that declares `optionalValue`) stays available, and no
+infix operator that the picker offers after the call's result can take the
+call as its own left operand and resolve over its result type to a result
+accepted where the call stands, since an accessor after a bare value or a
+parameter's value reads that value. It offers none where an infix operator anywhere in the prefix has
+a left operand of a type over which no right operand makes it resolve. And it
+offers none where an operator expression no placed tile changes, one not on
+the prefix's right edge such as a left operand, a closed group or an argument
+value a later word ends, does not resolve over its operands' types. A
 bare value counts only where such a sequence fills it into an argument that
 takes its type, itself or by a registered conversion; an argument of the
 `any` type, anonymous or named, takes every type, and a value of the `any`

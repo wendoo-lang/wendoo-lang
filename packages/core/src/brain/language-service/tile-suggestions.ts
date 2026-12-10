@@ -38,6 +38,7 @@ import {
   isUnknownType,
   registeredConversionPath,
   resolveBinaryOperator,
+  resolvesOverLeftOperand,
   resolveUnaryOperator,
   shortCircuitOperandType,
   takesEveryValue,
@@ -861,6 +862,83 @@ function holdsUnmendableProblem(expr: Expr, sideEnd: number | undefined, inArgum
 }
 
 /**
+ * The operator expressions of `spine` that a placed tile can change: each
+ * infix operator whose right operand, and each prefix operator whose operand,
+ * lies on the spine, and the operator whose operand is the missing operand at
+ * its leaf. Every other operator expression of the parse is closed: no placed
+ * tile changes it.
+ */
+function openOperationsOf(spine: AppendSpine): ReadonlyList<Expr> {
+  const open = List.empty<Expr>();
+  for (let i = 1; i < spine.levels.size(); i++) {
+    const kind = spine.levels.get(i).kind;
+    if (kind === "rightOperand" || kind === "prefixOperand") open.push(spine.levels.get(i - 1).node);
+  }
+  if (spine.leaf.kind === "hole" && spine.leaf.parent !== undefined) open.push(spine.leaf.parent);
+  return open.asReadonly();
+}
+
+/**
+ * Whether `expr`, read with `spine`, its append spine, holds a problem the
+ * typing rule shows and no placed tile mends: an infix operator whose left
+ * operand has a type (`valueTypeOf`) over which no right operand makes it
+ * resolve (`resolvesOverLeftOperand`), or a closed operator expression (see
+ * `openOperationsOf`) whose operands each have a type and over which its
+ * operator does not resolve (`resolveBinaryOperator`, `resolveUnaryOperator`).
+ * The walk visits what `holdsUnmendableProblem` visits.
+ */
+function holdsUnmendableTypingProblem(
+  expr: Expr,
+  spine: AppendSpine,
+  conversions: IConversionRegistry,
+  types: ITypeRegistry
+): boolean {
+  const open = openOperationsOf(spine);
+  const typeOf = (operand: Expr) => valueTypeOf(operand, conversions, types);
+  const holds = (node: Expr): boolean => {
+    switch (node.kind) {
+      case "binaryOp": {
+        const op = node.operator.op;
+        const leftType = typeOf(node.left);
+        if (leftType !== undefined && !resolvesOverLeftOperand(op, leftType, conversions)) return true;
+        const rightType = open.contains(node) ? undefined : typeOf(node.right);
+        if (leftType !== undefined && rightType !== undefined) {
+          if (resolveBinaryOperator(op, leftType, rightType, conversions) === undefined) return true;
+        }
+        return holds(node.left) || holds(node.right);
+      }
+      case "unaryOp": {
+        const operandType = open.contains(node) ? undefined : typeOf(node.operand);
+        if (
+          operandType !== undefined &&
+          resolveUnaryOperator(node.operator.op, operandType, conversions) === undefined
+        ) {
+          return true;
+        }
+        return holds(node.operand);
+      }
+      case "assignment":
+        return holds(node.target) || holds(node.value);
+      case "parameter":
+        return node.value !== undefined && holds(node.value);
+      case "fieldAccess":
+        return holds(node.object);
+      case "sensor":
+      case "actuator":
+        for (const args of [node.anons, node.parameters, node.modifiers]) {
+          for (let i = 0; i < args.size(); i++) {
+            if (holds(args.get(i).expr)) return true;
+          }
+        }
+        return false;
+      default:
+        return false;
+    }
+  };
+  return holds(expr);
+}
+
+/**
  * Checks whether any filled anonymous slot in the action expr has an
  * incomplete value expression (e.g., a binary op with missing right operand).
  * This is the anonymous-slot counterpart of hasParametersNeedingValues.
@@ -1294,19 +1372,16 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
 // ---- Main API ----
 
 /**
- * Suggests the tiles valid after the tiles `context` describes, split into
- * exact and conversion-based matches: the tiles that start an expression when
- * those tiles are empty or are opening parentheses alone, else the tiles
- * `suggestAppendTiles` finds. Nothing is offered while they hold a call no
- * placed tile can complete, the side's surplus, or a problem their
- * parse tree shows and no appended tile mends: an error node other than the
- * missing operand at the position, or an assignment inside an argument value.
- * An unclosed group that a further argument of its call follows is a problem
- * no appended tile mends that the tree does not show, and tiles are offered there.
- *
- * @param context - Describes the insertion point by the tiles before it
- * @param catalogs - Tile catalogs to enumerate (e.g., core + game-specific)
- * @returns Grouped suggestions: exact matches and conversion-based matches
+ * Suggests the tiles of `catalogs` valid after the tiles `context` describes,
+ * split into exact and conversion-based matches: every expression start after
+ * no tiles or opening parentheses alone, else what `suggestAppendTiles` finds.
+ * Nothing is offered where no placed tile mends those tiles: a call none can
+ * complete, the side's surplus, an error node other than the missing operand,
+ * an assignment in an argument value, an infix operator no right operand
+ * makes resolve or a closed operator expression that does not resolve
+ * (`holdsUnmendableTypingProblem`), or a call whose struct result no later
+ * tile can read. Tiles are offered after an unclosed group that a further
+ * argument of its call follows, a problem the parse tree does not show.
  */
 export function suggestTiles(
   context: InsertionContext,
@@ -1333,9 +1408,10 @@ export function suggestTiles(
     suggestExpressionTiles(context, providersSeen, catalogs, conversions, types, availableWhenResult, result);
     return result;
   }
-  // A problem the parse tree shows and no appended tile mends, a call that
-  // stays incomplete whatever tile is placed, and the side's surplus, which no
-  // tile that follows mends, leave nothing to offer.
+  // Nothing is offered past a problem the parse tree shows, a call no placed
+  // tile completes, or the side's surplus. Once the tree holds no error node
+  // but the missing operand, the spine is read, and a problem the typing rule
+  // shows also leaves nothing to offer.
   const sideEnd = expr.parenGroup === "closed" ? undefined : expr.span.to;
   if (
     context.holdsSecondExpr === true ||
@@ -1344,13 +1420,15 @@ export function suggestTiles(
   ) {
     return result;
   }
+  const spine = buildAppendSpine(expr);
+  if (holdsUnmendableTypingProblem(expr, spine, conversions, types)) return result;
   // An error node left standing is the missing operand of the innermost of
   // the opening parentheses that are the only tiles.
   if (expr.kind === "errorExpr") {
     suggestExpressionTiles(context, providersSeen, catalogs, conversions, types, availableWhenResult, result);
     return result;
   }
-  suggestAppendTiles(expr, {
+  suggestAppendTiles(expr, spine, {
     context,
     providersSeen,
     catalogs,
@@ -1580,21 +1658,44 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
 }
 
 /**
- * Suggests the tiles valid after the last tile of `expr`, the side's first
- * expression, not an error node and holding none but a missing operand at the
- * append position, read from its spine (see `buildAppendSpine`): the start of
- * a missing operand (see `suggestMissingOperand`); the value of a parameter
- * word lone at the end; only the accessors of a value or call result that
- * waits for one (see `awaitsAccessor`), with what may stand before them;
- * otherwise the argument words and bare value of the open calls inside the
- * innermost unclosed group up to the first call that is not complete (see
- * `callIsComplete`), the infix operators an enclosing expression takes (see
- * `infixBinding`), the accessors and the close paren. Each tile is kept once.
+ * Suggests the tiles valid after `expr`, the side's first expression, holding
+ * no error node but a missing operand at the append position, read from
+ * `spine`, its append spine: none while an open call's struct result waits for
+ * an accessor and no later tile can make it readable (`resultStaysReadable`);
+ * else the start of a missing operand (`suggestMissingOperand`); the value of a
+ * lone parameter word; only the accessors of a value or call result waiting
+ * for one (`awaitsAccessor`), with what may stand before them; otherwise the
+ * words and bare value of the open calls inside the innermost unclosed group up
+ * to the first incomplete one (`callIsComplete`), the infix operators an
+ * enclosing expression takes (`infixBinding`), accessors, close paren; each once.
  */
-function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
+function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): void {
   const { context, providersSeen, catalogs, conversions, types, availableWhenResult, result } = env;
-  const spine = buildAppendSpine(expr);
   const leaf = spine.leaf;
+
+  // The parameter word lone at the end of the innermost call, whose value an operand appended here starts.
+  const word = leaf.kind === "callEnd" ? leaf.word : undefined;
+  const awaitedWordOf = (call: ActuatorExpr | SensorExpr) =>
+    leaf.kind === "callEnd" && leaf.call.call === call ? word : undefined;
+  const isComplete = (call: ActuatorExpr | SensorExpr) => callIsComplete(call, awaitedWordOf(call), env);
+  const resultAwaitsAccessor = (open: OpenCall) =>
+    awaitsAccessor(
+      valueTypeOf(open.call, conversions, types),
+      acceptedTypesAt(spine, spine.levels.indexOf(open.enclosing), env),
+      types,
+      conversions
+    );
+
+  // An open call whose struct result waits for an accessor takes a tile into its
+  // arguments only while some later tile can make that result readable. Right
+  // after its own last tile, with the call complete, its accessors read the result.
+  for (let i = 0; i < spine.calls.size(); i++) {
+    const open = spine.calls.get(i);
+    const readsResultNext = leaf.kind === "callEnd" && leaf.call === open && isComplete(open.call);
+    if (readsResultNext || !resultAwaitsAccessor(open)) continue;
+    if (!resultStaysReadable(open, availableSlotsOf(open.call), spine, env)) return;
+  }
+
   if (leaf.kind !== "callEnd" && leaf.kind !== "value") {
     suggestMissingOperand(spine, env);
     return;
@@ -1616,12 +1717,6 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
       result,
       providersSeen
     );
-
-  // The parameter word lone at the end of the innermost call, whose value an operand appended here starts.
-  const word = leaf.kind === "callEnd" ? leaf.word : undefined;
-  const awaitedWordOf = (call: ActuatorExpr | SensorExpr) =>
-    leaf.kind === "callEnd" && leaf.call.call === call ? word : undefined;
-  const isComplete = (call: ActuatorExpr | SensorExpr) => callIsComplete(call, awaitedWordOf(call), env);
 
   // The expression an accessor appended here reads, and the level it stands at.
   let primary: Expr | undefined;
@@ -1650,7 +1745,7 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
           : leaf.call.enclosing.kind === "group";
       if (grouped) suggestCloseParenIfNeeded(context, catalogs, result);
       if (leaf.kind === "callEnd") {
-        suggestArgumentsBeforeAccessor(leaf.call, word, grouped, catalogs, providersSeen, result, operandStart);
+        suggestArgumentsBeforeAccessor(leaf.call, word, spine, env, operandStart);
       }
       dedupeSuggestions(result);
     }
@@ -1699,13 +1794,6 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   // left operand leaves a result waiting for an accessor where it stands (see
   // `awaitsAccessor`), which no accessor can then follow; the assignment
   // operator only where that expression stands outside every argument value.
-  const resultAwaitsAccessor = (open: OpenCall) =>
-    awaitsAccessor(
-      valueTypeOf(open.call, conversions, types),
-      acceptedTypesAt(spine, spine.levels.indexOf(open.enclosing), env),
-      types,
-      conversions
-    );
   suggestInfixOperators(context, providersSeen, catalogs, conversions, types, result, (op) => {
     const binding = infixBinding(spine, op);
     if (binding === undefined) return undefined;
@@ -1737,32 +1825,126 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
 }
 
 /**
- * Suggests the remaining argument tiles of `open`, the innermost open call,
- * whose result waits for an accessor at the append position, when the call
- * can end where an accessor reads its result: it is the whole content
- * of an unclosed group (`grouped`), which can close first, or a word it can
- * end with stays available (a modifier, or the word of a parameter that
- * declares `optionalValue`). The tiles are its words and a value: that of
- * `word`, the call's lone parameter word at the position, or else its bare
- * value (see `suggestOperand`).
+ * Whether a tile after `open`, an open call on `spine` whose result waits for
+ * an accessor, can make that result readable, given `slots`, the argument
+ * slots available to the call (see `availableSlotsOf`): the call is the whole
+ * content of an unclosed group, which can close before the accessor; one of
+ * `slots` is a word the call can end with, a modifier or the word of a
+ * parameter that declares `optionalValue`, after which an accessor reads the
+ * call's result; or an infix operator the picker offers there takes the call
+ * as its own left operand, with a result accepted where the call stands (see
+ * `infixReadsCallResult`).
+ */
+function resultStaysReadable(
+  open: OpenCall,
+  slots: ReadonlyList<BrainActionDeclaredArgSlot>,
+  spine: AppendSpine,
+  env: AppendEnv
+): boolean {
+  if (open.enclosing.kind === "group") return true;
+  for (let i = 0; i < slots.size(); i++) {
+    const slot = slots.get(i);
+    if (slot.argSpec.optionalValue === true) return true;
+    if (findTileInCatalogs(slot.argSpec.tileId, env.catalogs)?.kind === "modifier") return true;
+  }
+  return infixReadsCallResult(open, spine, env);
+}
+
+/** An argument value with no tile placed: the one a call's next tiles start. */
+const kUnplacedValue: Expr = { nodeId: 0, kind: "empty" };
+
+/**
+ * Whether a placement-valid infix operator of the catalogs, appended once the
+ * last argument value of `open`, an open call on `spine`, is complete, takes
+ * the call as its own left operand (`infixBinding` from that value), is one
+ * the picker offers over the call's result type (the test of
+ * `suggestInfixOperators`, `operatorHasFirstOperandOverload`), and resolves
+ * over it to a result accepted where the call stands (see
+ * `resolvesToResultAccepted`). That value stands at the argument value level
+ * the call owns on `spine`, or at the one its next value opens.
+ */
+function infixReadsCallResult(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
+  const resultType = valueTypeOf(open.call, env.conversions, env.types);
+  if (resultType === undefined) return false;
+  const enclosingAt = spine.levels.indexOf(open.enclosing);
+  const accepted = acceptedTypesAt(spine, enclosingAt, env);
+  const levels = List.empty<SpineLevel>();
+  let groupBarrier = -1;
+  for (let i = 0; i <= enclosingAt; i++) {
+    levels.push(spine.levels.get(i));
+    if (spine.levels.get(i).kind === "group") groupBarrier = i;
+  }
+  const owned = enclosingAt + 1 < spine.levels.size() ? spine.levels.get(enclosingAt + 1) : undefined;
+  const valueLevel: SpineLevel =
+    owned !== undefined && owned.owner === open
+      ? owned
+      : { kind: "argumentValue", node: kUnplacedValue, mode: open.argValueMode, minPrecedence: 0, owner: open };
+  levels.push(valueLevel);
+  const calls = List.empty<OpenCall>();
+  for (let i = 0; i <= spine.calls.indexOf(open); i++) calls.push(spine.calls.get(i));
+  const afterValue: AppendSpine = {
+    levels,
+    calls,
+    leaf: { kind: "value", level: valueLevel, expr: valueLevel.node },
+    groupBarrier,
+  };
+  for (let ci = 0; ci < env.catalogs.size(); ci++) {
+    const allTiles = env.catalogs.get(ci).getAll();
+    for (let ti = 0; ti < allTiles.size(); ti++) {
+      const tileDef = allTiles.get(ti);
+      if (tileDef.hidden || tileDef.deprecated || tileDef.kind !== "operator") continue;
+      const opDef = tileDef as BrainTileOperatorDef;
+      if (opDef.op.parse.fixity !== "infix" || !isPlacementValid(tileDef, env.context.ruleSide)) continue;
+      if (infixBinding(afterValue, opDef)?.level.node !== open.call) continue;
+      if (!operatorHasFirstOperandOverload(opDef, resultType)) continue;
+      if (resolvesToResultAccepted(opDef.op, resultType, accepted, env)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether some right operand makes infix operator `op` resolve over a left
+ * operand of `leftType` (`resolveBinaryOperator`, trying the right operand
+ * types of its overloads, as `resolvesOverLeftOperand` does) to an overload
+ * whose result, standing where `accepted` says, does not wait for an accessor
+ * (see `awaitsAccessor`).
+ */
+function resolvesToResultAccepted(
+  op: IReadOnlyRegisteredOperator,
+  leftType: TypeId,
+  accepted: AcceptedTypes,
+  env: AppendEnv
+): boolean {
+  const overloads = op.overloads();
+  for (let i = 0; i < overloads.size(); i++) {
+    const rightType = overloads.get(i).argTypes[1];
+    if (rightType === undefined) continue;
+    const typing = resolveBinaryOperator(op, leftType, rightType, env.conversions);
+    if (typing !== undefined && !awaitsAccessor(typing.overload.resultType, accepted, env.types, env.conversions)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Suggests the remaining argument tiles of `open`, the innermost open call on
+ * `spine`, whose result waits for an accessor at the append position, when a
+ * later tile can make that result readable (see `resultStaysReadable`). The
+ * tiles are its words and a value: that of `word`, the call's lone parameter
+ * word at the position, or else its bare value (see `suggestOperand`).
  */
 function suggestArgumentsBeforeAccessor(
   open: OpenCall,
   word: ParameterSlotExpr | undefined,
-  grouped: boolean,
-  catalogs: ReadonlyList<ITileCatalog>,
-  providersSeen: ProviderGate,
-  result: TileSuggestionResult,
+  spine: AppendSpine,
+  env: AppendEnv,
   suggestOperand: (argTypes: ReadonlyList<TypeId>, everyValue: boolean) => void
 ): void {
+  const { catalogs, providersSeen, result } = env;
   const slots = availableSlotsOf(open.call);
-  let endingWordAvailable = false;
-  for (let i = 0; i < slots.size(); i++) {
-    const slot = slots.get(i);
-    const isModifier = findTileInCatalogs(slot.argSpec.tileId, catalogs)?.kind === "modifier";
-    if (isModifier || slot.argSpec.optionalValue === true) endingWordAvailable = true;
-  }
-  if (!grouped && !endingWordAvailable) return;
+  if (!resultStaysReadable(open, slots, spine, env)) return;
   suggestCallWords(slots, true, catalogs, providersSeen, result);
   const bareTypes = anonymousSlotTypes(slots, catalogs);
   if (word !== undefined) {

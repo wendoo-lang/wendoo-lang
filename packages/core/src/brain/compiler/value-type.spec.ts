@@ -27,6 +27,12 @@
  * type takes the argument of its type in either order, and a second value of
  * a type an argument already holds is turned away.
  *
+ * "Whether some right operand makes an infix operator resolve over a left
+ * operand" checks `resolvesOverLeftOperand` against `resolveBinaryOperator`'s
+ * ways of resolving: an overload of the left type, a conversion of the left
+ * operand, `and` and `or` converting to a boolean, and an overload taking nil
+ * on the right.
+ *
  * Side notation, as in `call-spec-usage-corpus.spec.ts`: `1`, `"s"` and
  * `yes` are the corpus literals of number, string and boolean; `nil` is core's
  * nil literal; `#T` is the corpus literal of type `T` and `$T` its variable;
@@ -51,10 +57,19 @@ import {
   mkControlFlowTileId,
   mkOperatorTileId,
 } from "@wendoo/core/brain";
-import { ParseDiagCode, parseRule, valueTypeOf } from "@wendoo/core/brain/compiler";
+import { ParseDiagCode, parseRule, resolvesOverLeftOperand, valueTypeOf } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
-import type { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
-import { CoreOpId, CoreTypeIds, CoreTypeNames, isDeclaredArgSlot, mkOutputTileId } from "@wendoo/core/runtime";
+import type { BrainTileLiteralDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
+import {
+  CoreOpId,
+  CoreTypeIds,
+  CoreTypeNames,
+  isDeclaredArgSlot,
+  mkOutputTileId,
+  NIL_VALUE,
+  TRUE_VALUE,
+  type TypeId,
+} from "@wendoo/core/runtime";
 
 describe("the typing rule of a value expression", () => {
   let services: BrainServices;
@@ -258,4 +273,66 @@ describe("the typing rule of a value expression", () => {
       });
     });
   });
+});
+
+describe("whether some right operand makes an infix operator resolve over a left operand", () => {
+  // `resolvesOverLeftOperand` asks whether `resolveBinaryOperator` resolves the operator over the left operand's
+  // type with some right operand. `Spot` is a struct with no conversion and no overload, `Meter` a struct
+  // converting to a number, and `Pair` a struct whose only equal-to overload takes nil on the right.
+  let services: BrainServices;
+  const types = {} as Record<"spot" | "meter" | "pair", TypeId>;
+
+  before(() => {
+    services = createWendooEnvironment({ modules: [coreModule()] }).brainServices;
+    const registry = services.runtime.types;
+    types.spot = registry.addStructType("ResolvesSpot", { atomId: 1201, fields: List.empty() });
+    types.meter = registry.addStructType("ResolvesMeter", { atomId: 1202, fields: List.empty() });
+    types.pair = registry.addStructType("ResolvesPair", { atomId: 1203, fields: List.empty() });
+    services.shared.conversions.register({
+      id: 4976,
+      fromType: types.meter,
+      toType: CoreTypeIds.Number,
+      cost: 1,
+      fn: { exec: () => NIL_VALUE },
+    });
+    services.edit.operatorOverloads.binary(
+      CoreOpId.EqualTo,
+      types.pair,
+      CoreTypeIds.Nil,
+      CoreTypeIds.Boolean,
+      4977,
+      { exec: () => TRUE_VALUE },
+      false
+    );
+  });
+
+  const ROWS: readonly { op: string; left: () => TypeId; resolves: boolean; why: string }[] = [
+    { op: CoreOpId.Add, left: () => CoreTypeIds.Number, resolves: true, why: "an overload takes a number on the left" },
+    {
+      op: CoreOpId.Add,
+      left: () => CoreTypeIds.Boolean,
+      resolves: true,
+      why: "a boolean converts to a type an overload takes on both sides",
+    },
+    { op: CoreOpId.Add, left: () => types.meter, resolves: true, why: "the meter converts to a number" },
+    {
+      op: CoreOpId.Add,
+      left: () => types.spot,
+      resolves: false,
+      why: "no overload takes a spot, and a spot has no conversion",
+    },
+    { op: CoreOpId.And, left: () => CoreTypeIds.Number, resolves: true, why: "`and` converts a number to a boolean" },
+    { op: CoreOpId.Or, left: () => CoreTypeIds.String, resolves: true, why: "`or` converts a string to a boolean" },
+    { op: CoreOpId.And, left: () => types.spot, resolves: false, why: "a spot has no conversion to a boolean" },
+    { op: CoreOpId.Or, left: () => types.spot, resolves: false, why: "a spot has no conversion to a boolean" },
+    { op: CoreOpId.EqualTo, left: () => types.pair, resolves: true, why: "an overload takes nil on the right" },
+    { op: CoreOpId.EqualTo, left: () => types.spot, resolves: false, why: "no overload takes a spot" },
+  ];
+
+  for (const row of ROWS) {
+    test(`${row.op}: ${row.why}`, () => {
+      const op = (services.edit.tiles.get(mkOperatorTileId(row.op)) as BrainTileOperatorDef).op;
+      assert.equal(resolvesOverLeftOperand(op, row.left(), services.shared.conversions), row.resolves);
+    });
+  }
 });

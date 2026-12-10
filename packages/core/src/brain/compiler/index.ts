@@ -61,6 +61,7 @@ export { acceptExprVisitor } from "./types";
 export {
   fitValueToTarget,
   isUnknownType,
+  resolvesOverLeftOperand,
   takesEveryValue,
   type ValueFit,
   valueTypeOf,
