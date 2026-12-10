@@ -268,10 +268,9 @@ export class BrainRuleDef implements IBrainRuleDef {
         // What the ancestor rules provide is visible to this rule's tiles, as
         // is the nearest enclosing rule's WHEN result.
         const ancestors = ancestorProviderScope(this);
-        const operatorOverloads = brain?.servicesOperatorOverloads();
         const enclosing = this.ancestor();
         const inheritedWhenResultType = enclosing
-          ? getRuleWhenResultType(enclosing, conversions, typeRegistry, operatorOverloads)
+          ? getRuleWhenResultType(enclosing, conversions, typeRegistry)
           : undefined;
         const typecheckResult = parseRule(
           whenTiles,
@@ -283,7 +282,6 @@ export class BrainRuleDef implements IBrainRuleDef {
           ancestors.outputKeys,
           ancestors.capabilities,
           inheritedWhenResultType,
-          operatorOverloads,
           hasPrecedingSibling,
           this.trigger_
         );

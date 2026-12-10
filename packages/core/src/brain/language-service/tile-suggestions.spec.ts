@@ -38,9 +38,11 @@ import type {
 } from "@wendoo/core/brain/compiler";
 import {
   beginsOperand,
+  diagnosticSeverity,
   ParseDiagCode,
   parseRule,
   ruleSideSurroundings,
+  runBrainLinkPipeline,
   TypeDiagCode,
 } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
@@ -2313,7 +2315,9 @@ describe("Accessor suggestions after value sensors", () => {
     assert.ok(!hasAccessor, "[plain reading] should NOT offer accessors -- the parser cannot continue the sensor");
   });
 
-  test("[not] [value sensor] -> its struct accessors are offered (unary-wrapped parity)", () => {
+  test("[not] [value sensor] -> the struct accessors whose field `not` resolves over are offered", () => {
+    // The struct stands as the operand of `not`, which takes no struct: it waits for an accessor whose field type
+    // `not` resolves over, a Number through its conversion to Boolean, and no Buffer, which nothing converts.
     const expr = parseTilesForSuggestions(
       List.from<IBrainTileDef>([notOpDef, readingSensorDef]),
       services.shared.conversions,
@@ -2323,7 +2327,7 @@ describe("Accessor suggestions after value sensors", () => {
     const result = suggestTiles({ ruleSide: RuleSide.Do, expr }, catalogList(), services);
 
     assert.ok(resultContains(result, accValueDef.tileId), "[not] [reading] should offer the 'value' accessor");
-    assert.ok(resultContains(result, accDataDef.tileId), "[not] [reading] should offer the 'data' accessor");
+    assert.ok(!resultContains(result, accDataDef.tileId), "[not] [reading] should not offer the 'data' accessor");
   });
 
   test("struct value in an actuator Number slot -> only accessors the slot accepts", () => {
@@ -4300,28 +4304,19 @@ describe("WHEN-result consumption", () => {
   test("getRuleWhenResultType types a value-bearing WHEN sensor", () => {
     const rule = firstRule();
     __test__appendTile(rule.when(), bufferProducerDef);
-    assert.equal(
-      getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types, services.edit.operatorOverloads),
-      CoreTypeIds.Buffer
-    );
+    assert.equal(getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types), CoreTypeIds.Buffer);
   });
 
   test("getRuleWhenResultType types a boolean WHEN as Boolean", () => {
     const rule = firstRule();
     __test__appendTile(rule.when(), booleanProducerDef);
-    assert.equal(
-      getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types, services.edit.operatorOverloads),
-      CoreTypeIds.Boolean
-    );
+    assert.equal(getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types), CoreTypeIds.Boolean);
   });
 
   test("getRuleWhenResultType returns undefined for a lone empty WHEN", () => {
     const rule = firstRule();
     assert.equal(rule.when().tiles().size(), 0);
-    assert.equal(
-      getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types, services.edit.operatorOverloads),
-      undefined
-    );
+    assert.equal(getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types), undefined);
   });
 
   test("getRuleWhenResultType falls through an empty child WHEN to the ancestor's result type", () => {
@@ -4330,12 +4325,7 @@ describe("WHEN-result consumption", () => {
     const child = parent.appendNewRule();
     assert.equal(child.when().tiles().size(), 0, "child WHEN is empty");
     assert.equal(
-      getRuleWhenResultType(
-        child,
-        services.shared.conversions,
-        services.runtime.types,
-        services.edit.operatorOverloads
-      ),
+      getRuleWhenResultType(child, services.shared.conversions, services.runtime.types),
       CoreTypeIds.Buffer,
       "child sees the parent's WHEN-result type"
     );
@@ -4349,12 +4339,7 @@ describe("WHEN-result consumption", () => {
     child.setTrigger(RuleTriggerMode.Then);
     assert.equal(child.when().tiles().size(), 0, "child WHEN is empty");
     assert.equal(
-      getRuleWhenResultType(
-        child,
-        services.shared.conversions,
-        services.runtime.types,
-        services.edit.operatorOverloads
-      ),
+      getRuleWhenResultType(child, services.shared.conversions, services.runtime.types),
       CoreTypeIds.Boolean,
       "the mode's arming read is the rule's own captured WHEN result"
     );
@@ -7338,11 +7323,7 @@ describe("An argument of the any type", () => {
       List.from<ITileCatalog>([catalog]),
       world.shared.conversions,
       world.runtime.types,
-      world.app.localizer,
-      undefined,
-      undefined,
-      undefined,
-      world.edit.operatorOverloads
+      world.app.localizer
     );
     const clean =
       result.parseResult.diags.size() === 0 &&
@@ -7544,11 +7525,9 @@ describe("An argument of the any type", () => {
   });
 
   test("what is offered behind a prefix operator inside an argument of the any type is what the root offers there", () => {
-    // The argument takes every value, so it adds no constraint: the operand of `not` is offered as it is under
-    // `not` at the root of a side, which types it by no overload and offers every value tile but those of the
-    // `any` type and the unknown type, unchecked. Some of them, such as a buffer, no overload of `not` takes
-    // through a conversion: the root offers them too, the gap of typing a prefix operator's operand by its
-    // overloads.
+    // The argument takes every value, so it adds no constraint: the operand of `not` is typed by `not` alone, as
+    // under `not` at the root of a side, which offers the value tiles `not` resolves over, through a conversion
+    // too, unchecked. A buffer, which no conversion turns into a type `not` takes, is offered at neither.
     assert.ok(compiles(RuleSide.Do, [hold, not, literal("boolean")]), "hold not boolean");
     const valueIds = (result: TileSuggestionResult) =>
       [...result.exact.toArray(), ...result.withConversion.toArray()]
@@ -7563,7 +7542,9 @@ describe("An argument of the any type", () => {
       assert.deepEqual(valueIds(offer(side, [...tiles])), underNotAtRoot, where);
     }
     assert.ok(suggestionOf(offer(RuleSide.Do, [hold, not]), literal("boolean")), "hold not: a boolean is offered");
-    // A struct under `negative` there waits for an accessor, and every accessor is offered.
+    assert.equal(suggestionOf(offer(RuleSide.Do, [hold, not]), literal("buffer")), undefined, "hold not: no buffer");
+    // A struct under `negative` there waits for an accessor, and the accessors whose field `negative` takes are
+    // offered.
     for (const [where, side, tiles] of [
       ["hold negative $Spot", RuleSide.Do, [hold, negate, variable("Spot")]],
       ["hold ( negative $Spot", RuleSide.Do, [hold, openParen, negate, variable("Spot")]],
@@ -8004,8 +7985,8 @@ describe("Values of the any type and targets that take every value", () => {
   });
 
   test("under a prefix operator inside a target that takes every value the operand is offered as at the side's root", () => {
-    // The target adds no constraint; `negative` alone types its operand, as at the root, where every value tile
-    // but those of the `any` type and the unknown type is offered unchecked.
+    // The target adds no constraint; `negative` alone types its operand, as at the root, where the value tiles
+    // `negative` resolves over, through a conversion too, are offered unchecked.
     const atRoot = offer(RuleSide.Do, [negate]);
     for (const [where, tiles] of [
       ["take negative", [t.take, negate]],
@@ -8090,6 +8071,624 @@ describe("Values of the any type and targets that take every value", () => {
       const result = offer(RuleSide.Do, [...tiles]);
       for (const tile of [t.unkName, t.unkId]) {
         assert.equal(suggestionOf(result, tile)?.compatibility, TileCompatibility.Exact, `${where}: ${tile.tileId}`);
+      }
+    }
+  });
+});
+
+/**
+ * Invariants 19 to 21 of `.github/instructions/tile-suggestions.instructions.md`: the picker types an
+ * expression by the typing rule of `compiler/value-type.ts`, an expression standing as the operand of prefix
+ * operators is typed by those operators (`resolveUnaryOperator`, through a conversion too) and then by where
+ * the outermost of them stands, an infix operator does not end a call other than its own left operand
+ * whose result waits for an accessor, and every prefix operator starts a value that a target taking every
+ * value takes.
+ *
+ * Side notation: `7`, `"s"` and `yes` are literals of number, string and boolean; `$bytes` a buffer variable,
+ * which no registered conversion turns into a number, a boolean or a string; `$spot` a variable of the struct
+ * `PrefixSpot` whose accessor `x` reads a number; `$opaque` a variable of the struct `PrefixOpaque`, which no
+ * accessor reads; `gauge` an inline sensor returning a `PrefixSpot`, with an optional bare number and the
+ * optional modifier `soft`; `level` an inline sensor returning a number, with an optional bare number; `!act`
+ * an actuator with an optional bare number and an optional number word `power`; `!take` an actuator with an
+ * optional bare value of the `any` type; `$count` a number variable and `$anything` one of the `any` type.
+ * `not`, `negative`, `plus`, `greater than`, `and`, `or`, `gets` are core's operators.
+ */
+describe("Typing by the shared rule and the operands of prefix operators", () => {
+  let world: BrainServices;
+  const t = {} as Record<
+    | "seven"
+    | "str"
+    | "yes"
+    | "bytes"
+    | "spot"
+    | "opaque"
+    | "x"
+    | "gauge"
+    | "soft"
+    | "level"
+    | "act"
+    | "power"
+    | "take"
+    | "count"
+    | "anything",
+    IBrainTileDef
+  >;
+  let not: IBrainTileDef;
+  let negate: IBrainTileDef;
+  let plus: IBrainTileDef;
+  let greaterThan: IBrainTileDef;
+  let and: IBrainTileDef;
+  let or: IBrainTileDef;
+  let gets: IBrainTileDef;
+
+  before(() => {
+    world = __test__createBrainServices();
+    const catalog = world.edit.tiles;
+    const fns = world.runtime.functions;
+    const spotType = world.runtime.types.addStructType("PrefixSpot", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const opaqueType = world.runtime.types.addStructType("PrefixOpaque", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "inner", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const anonNumber = param(CoreParameterId.AnonymousNumber, { anonymous: true });
+    const inline = { placement: TilePlacement.EitherSide | TilePlacement.Inline };
+    t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    t.str = new BrainTileLiteralDef(CoreTypeIds.String, "s", {}, world);
+    t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    t.bytes = new BrainTileVariableDef("prefix-op.bytes", "bytes", CoreTypeIds.Buffer, "prefix-op-bytes");
+    t.spot = new BrainTileVariableDef("prefix-op.spot", "spot", spotType, "prefix-op-spot");
+    t.opaque = new BrainTileVariableDef("prefix-op.opaque", "opaque", opaqueType, "prefix-op-opaque");
+    t.x = new BrainTileAccessorDef(spotType, "x", CoreTypeIds.Number);
+    t.soft = new BrainTileModifierDef("prefix-op.soft");
+    t.gauge = new BrainTileSensorDef(
+      "prefix-op-gauge",
+      mkActionDescriptor(
+        "sensor",
+        fns.register(
+          4880,
+          "prefix-op-gauge",
+          false,
+          { exec: () => NIL_VALUE },
+          mkCallDef(bag(optional(anonNumber), optional(mod("prefix-op.soft"))))
+        ),
+        spotType
+      ),
+      inline
+    );
+    t.level = new BrainTileSensorDef(
+      "prefix-op-level",
+      mkActionDescriptor(
+        "sensor",
+        fns.register(4881, "prefix-op-level", false, { exec: () => NIL_VALUE }, mkCallDef(bag(optional(anonNumber)))),
+        CoreTypeIds.Number
+      ),
+      inline
+    );
+    t.power = new BrainTileParameterDef("prefix-op.power", CoreTypeIds.Number);
+    t.act = new BrainTileActuatorDef(
+      "prefix-op-act",
+      mkActionDescriptor(
+        "actuator",
+        fns.register(
+          4882,
+          "prefix-op-act",
+          false,
+          { exec: () => VOID_VALUE },
+          mkCallDef(bag(optional(anonNumber), optional(param("prefix-op.power"))))
+        )
+      )
+    );
+    catalog.registerTileDef(new BrainTileParameterDef("prefix-op.anon-any", CoreTypeIds.Any, { hidden: true }));
+    t.take = new BrainTileActuatorDef(
+      "prefix-op-take",
+      mkActionDescriptor(
+        "actuator",
+        fns.register(
+          4883,
+          "prefix-op-take",
+          false,
+          { exec: () => VOID_VALUE },
+          mkCallDef(bag(optional(param("prefix-op.anon-any", { anonymous: true }))))
+        )
+      )
+    );
+    t.count = new BrainTileVariableDef("prefix-op.count", "count", CoreTypeIds.Number, "prefix-op-count");
+    t.anything = new BrainTileVariableDef("prefix-op.anything", "anything", CoreTypeIds.Any, "prefix-op-anything");
+    for (const tile of Object.values(t)) catalog.registerTileDef(tile);
+    const op = (id: string) => catalog.get(mkOperatorTileId(id))!;
+    not = op(CoreOpId.Not);
+    negate = op(CoreOpId.Negate);
+    plus = op(CoreOpId.Add);
+    greaterThan = op(CoreOpId.GreaterThan);
+    and = op(CoreOpId.And);
+    or = op(CoreOpId.Or);
+    gets = op(CoreOpId.Assign);
+  });
+
+  /** The picker's offer on `side` after `tiles`. */
+  function offer(side: RuleSide, tiles: IBrainTileDef[]): TileSuggestionResult {
+    const context = buildInsertionContext({
+      conversions: world.shared.conversions,
+      typeRegistry: world.runtime.types,
+      side,
+      existingTiles: List.from(tiles),
+    });
+    return suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+  }
+
+  /** The suggestion of `tile` in `result`, from either list, or undefined. */
+  function suggestionOf(result: TileSuggestionResult, tile: IBrainTileDef) {
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].find(
+      (s) => s.tileDef.tileId === tile.tileId
+    );
+  }
+
+  /** Asserts which of `tiles` `result` offers (`offered`) and which it does not. */
+  function assertOffers(
+    result: TileSuggestionResult,
+    where: string,
+    offered: IBrainTileDef[],
+    withheld: IBrainTileDef[]
+  ) {
+    for (const tile of offered) assert.ok(suggestionOf(result, tile), `${where}: ${tile.tileId} is offered`);
+    for (const tile of withheld) assert.equal(suggestionOf(result, tile), undefined, `${where}: ${tile.tileId} is not`);
+  }
+
+  /**
+   * The tiles before each position where an expression stands under `operator`: at the side's root, in a
+   * typed bare value, as the value assigned to a number, and under a second prefix operator.
+   */
+  const underOperator = (operator: IBrainTileDef) =>
+    [
+      ["at the root", RuleSide.When, [operator]],
+      ["in a typed bare value", RuleSide.Do, [t.act, operator]],
+      ["in a value assigned to a number", RuleSide.Do, [t.count, gets, operator]],
+      ["under not", RuleSide.When, [not, operator]],
+      ["under negative", RuleSide.When, [negate, operator]],
+    ] as const;
+
+  test("after an operator typed through a conversion the offer follows the operator's result type", () => {
+    // `not 7` is a boolean: `not` takes a number through its conversion to a boolean. `7 plus "s"` is a number:
+    // the string converts to a number. An infix operator after each is offered by its overloads over that type.
+    assertOffers(offer(RuleSide.When, [not, t.seven]), "not 7", [and, or], [plus, greaterThan]);
+    assertOffers(offer(RuleSide.When, [t.seven, plus, t.str]), '7 plus "s"', [plus, greaterThan], [and, or]);
+  });
+
+  test("a value is offered under a prefix operator when the operator resolves over its type, directly or through a conversion", () => {
+    for (const [operator, direct, converted] of [
+      [not, t.yes, t.seven],
+      [negate, t.seven, t.str],
+    ] as const) {
+      for (const [where, side, tiles] of underOperator(operator)) {
+        const at = `${where}, ${operator.tileId}`;
+        assertOffers(offer(side, [...tiles]), at, [direct, converted], [t.bytes]);
+      }
+    }
+  });
+
+  test("a struct is offered under a prefix operator only when an accessor reaches a type the operator resolves over", () => {
+    for (const operator of [not, negate]) {
+      for (const [where, side, tiles] of underOperator(operator)) {
+        assertOffers(offer(side, [...tiles]), `${where}, ${operator.tileId}`, [t.spot], [t.opaque]);
+      }
+    }
+  });
+
+  test("after a struct-valued call under a prefix operator only its accessors and its own argument tiles are offered", () => {
+    // `negative` and `not` take no `PrefixSpot`: the call's result waits for `x`, which they resolve over. The
+    // modifier `soft` can end the call, so its words and bare value may stand before the accessor; no infix
+    // operator is offered, since once one follows, no accessor can read the result.
+    for (const operator of [not, negate]) {
+      for (const [where, side, tiles] of underOperator(operator)) {
+        const at = `${where}, ${operator.tileId} gauge`;
+        const result = offer(side, [...tiles, t.gauge]);
+        assertOffers(result, at, [t.x, t.soft, t.seven], [plus, greaterThan, and, or, t.power]);
+      }
+    }
+  });
+
+  test("an infix operator that ends a call whose result waits for an accessor where it stands is not offered", () => {
+    // `gauge 7` stands as the right operand of `and`, which takes a boolean, or of `plus`, which takes a
+    // number: a `PrefixSpot` fits neither, so it waits for `x`. `and`, `or` and `greater than` end the call;
+    // `plus` and the other arithmetic operators extend its bare value instead.
+    assertOffers(offer(RuleSide.When, [t.yes, and, t.gauge, t.seven]), "yes and gauge 7", [plus], [and, or]);
+    assertOffers(offer(RuleSide.When, [t.seven, plus, t.gauge, t.seven]), "7 plus gauge 7", [plus], [greaterThan, and]);
+  });
+
+  test("an infix operator that ends a call whose result fits where it stands is offered", () => {
+    // `level 7` is a number: the right operand of `plus` takes it as it is, that of `and` through a conversion.
+    assertOffers(offer(RuleSide.When, [t.seven, plus, t.level, t.seven]), "7 plus level 7", [greaterThan], []);
+    assertOffers(offer(RuleSide.When, [t.yes, and, t.level, t.seven]), "yes and level 7", [or], []);
+  });
+
+  test("every prefix operator starts the value of a target that takes every value, and types the operand after it", () => {
+    for (const [where, tiles] of [
+      ["anything gets", [t.anything, gets]],
+      ["take", [t.take]],
+    ] as const) {
+      assertOffers(offer(RuleSide.Do, [...tiles]), where, [not, negate], []);
+      assertOffers(offer(RuleSide.Do, [...tiles, not]), `${where} not`, [t.yes, t.seven, t.spot], [t.bytes, t.opaque]);
+      assertOffers(offer(RuleSide.Do, [...tiles, negate]), `${where} negative`, [t.seven, t.str], [t.bytes, t.opaque]);
+    }
+  });
+});
+
+/**
+ * The WHEN result a rule's DO side reads is the type of the value its WHEN side's first expression evaluates
+ * to (`whenExprResultType`, by `evaluatedTypeOf` of `compiler/value-type.ts`): `parseRule` and the build
+ * pipeline read it alike. A WHEN that types only through a conversion produces its result, since an operator
+ * other than `and` and `or` calls its overload over the converted operands; an `and` or `or` evaluates to the
+ * operand that decides it, unconverted, so one over an operand that reaches the overload only through a
+ * conversion produces none. A WHEN of the void type, in either spelling, or of the unknown type, in either
+ * spelling, produces none. An empty WHEN side gives `Boolean` under an `otherwise` or `then` trigger and the
+ * enclosing rule's result under `when` (`ruleWhenResultType`).
+ *
+ * Tiles: `7`, `0`, `"s"`, `"5"`, `true` and `false` literals; `!needsNumber`, `!needsBool`, `!needsVec` and
+ * `!needsAny` actuators consuming a WHEN result of a number, a boolean, the struct type `Vec` and the `any`
+ * type, which every result fits; `@void` an inline sensor whose output is the void type id; `!act` an
+ * actuator, which types as the void type name; `$unkId` and `$unkName` variables of the two unknown
+ * spellings; `$vec` a variable of `Vec`, whose accessor `x` reads a number. `not`, `plus`, `and`, `or` and
+ * `equal to` are core's operators.
+ */
+describe("The WHEN result follows the shared typing rule", () => {
+  let world: BrainServices;
+  const t = {} as Record<
+    | "seven"
+    | "zero"
+    | "str"
+    | "five"
+    | "yes"
+    | "no"
+    | "needsNumber"
+    | "needsBool"
+    | "needsVec"
+    | "needsAny"
+    | "voidSensor"
+    | "act"
+    | "unkId"
+    | "unkName"
+    | "vec"
+    | "x",
+    IBrainTileDef
+  >;
+  let not: IBrainTileDef;
+  let plus: IBrainTileDef;
+  let and: IBrainTileDef;
+  let or: IBrainTileDef;
+  let eq: IBrainTileDef;
+  let open: IBrainTileDef;
+  let close: IBrainTileDef;
+
+  before(() => {
+    world = __test__createBrainServices();
+    const fns = world.runtime.functions;
+    const actuator = (fnId: number, key: string, consumesWhenResult?: string) =>
+      new BrainTileActuatorDef(
+        key,
+        mkActionDescriptor("actuator", fns.register(fnId, key, false, { exec: () => VOID_VALUE }, mkCallDef(bag()))),
+        { consumesWhenResult }
+      );
+    const vecTypeId = world.runtime.types.addStructType("WhenTypingVec", {
+      atomId: 1180,
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    t.zero = new BrainTileLiteralDef(CoreTypeIds.Number, 0, {}, world);
+    t.str = new BrainTileLiteralDef(CoreTypeIds.String, "s", {}, world);
+    t.five = new BrainTileLiteralDef(CoreTypeIds.String, "5", {}, world);
+    t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    t.no = new BrainTileLiteralDef(CoreTypeIds.Boolean, false, {}, world);
+    t.needsNumber = actuator(4890, "when-typing-needs-number", CoreTypeIds.Number);
+    t.needsAny = actuator(4891, "when-typing-needs-any", CoreTypeIds.Any);
+    t.act = actuator(4892, "when-typing-act");
+    t.needsBool = actuator(4894, "when-typing-needs-bool", CoreTypeIds.Boolean);
+    t.needsVec = actuator(4895, "when-typing-needs-vec", vecTypeId);
+    t.voidSensor = new BrainTileSensorDef(
+      "when-typing-void",
+      mkActionDescriptor(
+        "sensor",
+        fns.register(4893, "when-typing-void", false, { exec: () => VOID_VALUE }, mkCallDef(bag())),
+        CoreTypeIds.Void
+      ),
+      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+    );
+    t.unkId = new BrainTileVariableDef("when-typing.unkId", "unk id", CoreTypeIds.Unknown, "when-typing-unk-id");
+    t.unkName = new BrainTileVariableDef("when-typing.unkName", "unk name", CoreTypeNames.Unknown, "when-typing-unk");
+    t.vec = new BrainTileVariableDef("when-typing.vec", "vec", vecTypeId, "when-typing-vec");
+    t.x = new BrainTileAccessorDef(vecTypeId, "x", CoreTypeIds.Number);
+    for (const tile of Object.values(t)) world.edit.tiles.registerTileDef(tile);
+    not = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!;
+    plus = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    and = world.edit.tiles.get(mkOperatorTileId(CoreOpId.And))!;
+    or = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Or))!;
+    eq = world.edit.tiles.get(mkOperatorTileId(CoreOpId.EqualTo))!;
+    open = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    close = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  });
+
+  /**
+   * Whether a rule with `when` and `doTiles` reports `TileWhenResultUnavailable` for its DO side, by
+   * `parseRule` and by the build pipeline over a brain holding the rule alone.
+   */
+  function whenResultUnavailable(when: IBrainTileDef[], doTiles: IBrainTileDef[]) {
+    const catalogs = List.from<ITileCatalog>([world.edit.tiles]);
+    const parsed = parseRule(
+      List.from(when),
+      List.from(doTiles),
+      catalogs,
+      world.shared.conversions,
+      world.runtime.types,
+      world.app.localizer
+    );
+    const byParseRule = parsed.doParseResult.diags
+      .toArray()
+      .some((diag) => diag.code === ParseDiagCode.TileWhenResultUnavailable);
+    const brain = BrainDef.emptyBrainDef(world, "when-typing");
+    const rule = brain.pages().get(0).children().get(0)!;
+    for (const tile of when) __test__appendTile(rule.when(), tile);
+    for (const tile of doTiles) __test__appendTile(rule.do(), tile);
+    const built = runBrainLinkPipeline(
+      brain,
+      { catalogs, actionResolver: world.runtime.actions, typeRegistry: world.runtime.types },
+      world.shared.conversions
+    );
+    const byPipeline = built.diagnostics
+      .toArray()
+      .some((diag) => diag.severity === "error" && diag.code === ParseDiagCode.TileWhenResultUnavailable);
+    return { byParseRule, byPipeline };
+  }
+
+  test("a WHEN that types only through a conversion gives its DO side its result", () => {
+    // `not 7` is a boolean through the conversion of the number to a boolean; `7 plus "s"` a number through the
+    // conversion of the string. A boolean converts to a number, so a number consumer takes either.
+    for (const [where, when] of [
+      ["not 7", [not, t.seven]],
+      ['7 plus "s"', [t.seven, plus, t.str]],
+    ] as const) {
+      for (const consumer of [t.needsNumber, t.needsAny]) {
+        const verdict = whenResultUnavailable([...when], [consumer]);
+        assert.deepEqual(verdict, { byParseRule: false, byPipeline: false }, `${where} DO ${consumer.tileId}`);
+      }
+    }
+  });
+
+  test("a WHEN of the void type or the unknown type, in either spelling, gives its DO side no result", () => {
+    // A consumer of the `any` type takes every result, so only the absence of a result turns it away.
+    for (const [where, when] of [
+      ["the void type id", [t.voidSensor]],
+      ["the void type name", [t.act]],
+      ["the unknown type id", [t.unkId]],
+      ["the unknown type name", [t.unkName]],
+    ] as const) {
+      const verdict = whenResultUnavailable([...when], [t.needsAny]);
+      assert.deepEqual(verdict, { byParseRule: true, byPipeline: true }, where);
+    }
+  });
+
+  test("an `and` or `or` over an operand that reaches its overload only through a conversion gives no result", () => {
+    // `and` and `or` evaluate to the operand that decides them, unconverted: `7 or true` evaluates to the number
+    // 7, `true and "5"` to the string "5", `$vec x or true` to the field's number, although the overload's
+    // result is a boolean. A group is its expression.
+    for (const [where, when] of [
+      ["7 or true", [t.seven, or, t.yes]],
+      ["true and 7", [t.yes, and, t.seven]],
+      ['"5" or true', [t.five, or, t.yes]],
+      ['true and "5"', [t.yes, and, t.five]],
+      ["( 7 or true )", [open, t.seven, or, t.yes, close]],
+      ["vec x or true", [t.vec, t.x, or, t.yes]],
+    ] as const) {
+      const verdict = whenResultUnavailable([...when], [t.needsBool]);
+      assert.deepEqual(verdict, { byParseRule: true, byPipeline: true }, where);
+    }
+  });
+
+  test("a WHEN whose value has the type it is given keeps its result", () => {
+    // `true and false` evaluates to a boolean operand; a comparison calls its overload, which returns a boolean
+    // whatever its operands evaluate to; `7 plus "5"` and `not 0` call their overloads over the converted
+    // operands.
+    for (const [where, when, consumer] of [
+      ["true and false", [t.yes, and, t.no], t.needsBool],
+      ["( true and 7 ) equal to true", [open, t.yes, and, t.seven, close, eq, t.yes], t.needsBool],
+      ['7 plus "5"', [t.seven, plus, t.five], t.needsNumber],
+      ["not 0", [not, t.zero], t.needsBool],
+    ] as const) {
+      const verdict = whenResultUnavailable([...when], [consumer]);
+      assert.deepEqual(verdict, { byParseRule: false, byPipeline: false }, where);
+    }
+  });
+
+  /**
+   * Whether the second rule at its level, with an empty WHEN side, trigger `trigger` and `consumer` on its DO
+   * side, reports `TileWhenResultUnavailable`, by `parseRule` (handed the enclosing rule's result as the editor
+   * hands it) and by the build pipeline. With `nested`, the two rules are children of a rule whose WHEN is
+   * `$vec`; else they stand at the page's root. The first rule's WHEN is `true`.
+   */
+  function emptyWhenVerdict(nested: boolean, trigger: RuleTriggerMode, consumer: IBrainTileDef) {
+    const catalogs = List.from<ITileCatalog>([world.edit.tiles]);
+    const brain = BrainDef.emptyBrainDef(world, "when-typing-trigger");
+    const page = brain.pages().get(0);
+    const top = page.children().get(0) as BrainRuleDef;
+    let first = top;
+    let rule: BrainRuleDef;
+    if (nested) {
+      __test__appendTile(top.when(), t.vec);
+      first = top.appendNewRule();
+      rule = top.appendNewRule();
+    } else {
+      rule = page.appendNewRule() as BrainRuleDef;
+    }
+    __test__appendTile(first.when(), t.yes);
+    rule.setTrigger(trigger);
+    __test__appendTile(rule.do(), consumer);
+    const enclosing = rule.ancestor();
+    const parsed = parseRule(
+      List.empty(),
+      List.from([consumer]),
+      catalogs,
+      world.shared.conversions,
+      world.runtime.types,
+      world.app.localizer,
+      undefined,
+      undefined,
+      enclosing ? getRuleWhenResultType(enclosing, world.shared.conversions, world.runtime.types) : undefined,
+      true,
+      trigger
+    );
+    const byParseRule = parsed.doParseResult.diags
+      .toArray()
+      .some((diag) => diag.code === ParseDiagCode.TileWhenResultUnavailable);
+    const built = runBrainLinkPipeline(
+      brain,
+      { catalogs, actionResolver: world.runtime.actions, typeRegistry: world.runtime.types },
+      world.shared.conversions
+    );
+    const byPipeline = built.diagnostics
+      .toArray()
+      .some((diag) => diag.severity === "error" && diag.code === ParseDiagCode.TileWhenResultUnavailable);
+    return { byParseRule, byPipeline };
+  }
+
+  test("an empty WHEN under an `otherwise` or `then` trigger gives its DO side a boolean, in the editor and the build", () => {
+    // The arming read of `otherwise` and `then` produces a boolean whatever the enclosing rule's result: a
+    // boolean consumer is satisfied and a `Vec` consumer is not, at the root and under a rule whose WHEN is `$vec`.
+    for (const nested of [false, true]) {
+      for (const trigger of [RuleTriggerMode.Otherwise, RuleTriggerMode.Then]) {
+        for (const [consumer, unavailable] of [
+          [t.needsBool, false],
+          [t.needsVec, true],
+        ] as const) {
+          const verdict = emptyWhenVerdict(nested, trigger, consumer);
+          const where = `${nested ? "nested" : "root"} ${trigger} DO ${consumer.tileId}`;
+          assert.deepEqual(verdict, { byParseRule: unavailable, byPipeline: unavailable }, where);
+        }
+      }
+    }
+  });
+});
+
+/**
+ * A complete value standing as the right operand of equal-to is judged against the overloads that take the
+ * left operand's type and do not take nil on the right: the nil overload a type such as number has does not
+ * leave the right operand unconstrained. A struct that no such overload takes waits for an accessor, so after
+ * it only an accessor whose field type one takes is offered, as the compiler accepts nothing else there.
+ *
+ * Tiles: `7` and `true` literals; `$vec`, a variable of the struct `Vec`, whose accessor `x` reads a number;
+ * `gauge`, a statement-level sensor taking an optional bare number and an optional modifier `soft`, whose
+ * result is a `Vec`; `$pair`, a variable of
+ * the struct `Pair`, with equal-to overloads `(Pair, Pair)` and `(Pair, nil)`, whose accessor `p` reads a
+ * number. `equal to`, `plus`, `and`, `or` and `greater than` are core's operators.
+ */
+describe("A struct standing as the right operand of equal-to", () => {
+  let world: BrainServices;
+  const t = {} as Record<"seven" | "yes" | "vec" | "x" | "gauge" | "soft" | "pair" | "p", IBrainTileDef>;
+  let ops: Record<"eq" | "plus" | "and" | "or" | "gt", IBrainTileDef>;
+
+  before(() => {
+    world = __test__createBrainServices();
+    const types = world.runtime.types;
+    const vecTypeId = types.addStructType("RightOperandVec", {
+      atomId: 1181,
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const pairTypeId = types.addStructType("RightOperandPair", {
+      atomId: 1182,
+      fields: List.from([{ name: "p", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const overloads = world.edit.operatorOverloads;
+    overloads.binary(
+      CoreOpId.EqualTo,
+      pairTypeId,
+      pairTypeId,
+      CoreTypeIds.Boolean,
+      4897,
+      { exec: () => TRUE_VALUE },
+      false
+    );
+    overloads.binary(
+      CoreOpId.EqualTo,
+      pairTypeId,
+      CoreTypeIds.Nil,
+      CoreTypeIds.Boolean,
+      4898,
+      { exec: () => TRUE_VALUE },
+      false
+    );
+    const gaugeFn = world.runtime.functions.register(
+      4896,
+      "right-operand-gauge",
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(
+        bag(optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })), optional(mod("right-operand.soft")))
+      )
+    );
+    t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
+    t.vec = new BrainTileVariableDef("right-operand.vec", "vec", vecTypeId, "right-operand-vec");
+    t.x = new BrainTileAccessorDef(vecTypeId, "x", CoreTypeIds.Number);
+    t.gauge = new BrainTileSensorDef("right-operand-gauge", mkActionDescriptor("sensor", gaugeFn, vecTypeId), {
+      placement: TilePlacement.WhenSide,
+    });
+    t.soft = new BrainTileModifierDef("right-operand.soft");
+    t.pair = new BrainTileVariableDef("right-operand.pair", "pair", pairTypeId, "right-operand-pair");
+    t.p = new BrainTileAccessorDef(pairTypeId, "p", CoreTypeIds.Number);
+    for (const tile of Object.values(t)) world.edit.tiles.registerTileDef(tile);
+    const op = (id: string) => world.edit.tiles.get(mkOperatorTileId(id))!;
+    ops = {
+      eq: op(CoreOpId.EqualTo),
+      plus: op(CoreOpId.Add),
+      and: op(CoreOpId.And),
+      or: op(CoreOpId.Or),
+      gt: op(CoreOpId.GreaterThan),
+    };
+  });
+
+  /** Whether the picker offers `tile` after `tiles` on the WHEN side, in either list. */
+  function offered(tiles: IBrainTileDef[], tile: IBrainTileDef): boolean {
+    const context = buildInsertionContext({
+      conversions: world.shared.conversions,
+      typeRegistry: world.runtime.types,
+      side: RuleSide.When,
+      existingTiles: List.from(tiles),
+    });
+    const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].some((s) => s.tileDef === tile);
+  }
+
+  /** Whether `parseRule` reports no problem for the WHEN side `tiles`: no diagnostic other than an info. */
+  function accepted(tiles: IBrainTileDef[]): boolean {
+    const parsed = parseRule(
+      List.from(tiles),
+      List.empty(),
+      List.from<ITileCatalog>([world.edit.tiles]),
+      world.shared.conversions,
+      world.runtime.types,
+      world.app.localizer
+    );
+    const codes = [...parsed.whenParseResult.diags.toArray(), ...parsed.typeInfo.diags.toArray()].map((d) => d.code);
+    return codes.every((code) => diagnosticSeverity(code) === "info");
+  }
+
+  test("after a struct the right operand's overloads do not take, the picker offers what the compiler accepts", () => {
+    // A candidate is accepted when the compiler accepts it followed by one of a few completions: nothing, a
+    // number or a boolean operand, an accessor, or an operand and an accessor, with `soft` before the accessor
+    // too (an accessor after a call's modifier reads the call's result; one after its bare value reads that). `$pair` is the control: equal-to takes it as
+    // it is on the right of a `$pair`, so `and` and `or` follow it, and its accessor's number does not fit.
+    const completions: IBrainTileDef[][] = [[], [t.seven], [t.yes]];
+    for (const accessor of [t.x, t.p]) {
+      completions.push([accessor], [t.seven, accessor], [t.soft, accessor], [t.seven, t.soft, accessor]);
+    }
+    for (const [where, tiles] of [
+      ["7 equal to $vec", [t.seven, ops.eq, t.vec]],
+      ["7 equal to gauge 7", [t.seven, ops.eq, t.gauge, t.seven]],
+      ["$pair equal to $pair", [t.pair, ops.eq, t.pair]],
+    ] as const) {
+      for (const candidate of [t.x, t.p, ops.plus, ops.gt, ops.and, ops.or]) {
+        const byCompiler = completions.some((completion) => accepted([...tiles, candidate, ...completion]));
+        assert.equal(offered([...tiles], candidate), byCompiler, `${where} then ${candidate.tileId}`);
       }
     }
   });

@@ -27,7 +27,11 @@
  * `@key` is the corpus sensor `corpus.<key>` and `!key` the corpus actuator;
  * `^gap` is the output tile `gap` of `scan`; `.T.field` is the accessor of
  * `field` on struct `T`; `+`, `<`, `not`, `neg` (negation), `=` (assignment),
- * `(` and `)` are core's operators and parentheses.
+ * `and`, `or`, `(` and `)` are core's operators and parentheses.
+ *
+ * "The type of the value each form evaluates to" checks `evaluatedTypeOf`
+ * against the lowering: an `and` or `or` evaluates to the operand that decides
+ * it, unconverted, and an assignment to a field to the object written.
  */
 
 import assert from "node:assert/strict";
@@ -44,7 +48,7 @@ import {
   mkControlFlowTileId,
   mkOperatorTileId,
 } from "@wendoo/core/brain";
-import { ParseDiagCode, parseRule, valueTypeOf } from "@wendoo/core/brain/compiler";
+import { evaluatedTypeOf, ParseDiagCode, parseRule, valueTypeOf } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
 import type { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreOpId, CoreTypeIds, CoreTypeNames, isDeclaredArgSlot, mkOutputTileId } from "@wendoo/core/runtime";
@@ -85,6 +89,8 @@ describe("the typing rule of a value expression", () => {
         not: CoreOpId.Not,
         neg: CoreOpId.Negate,
         "=": CoreOpId.Assign,
+        and: CoreOpId.And,
+        or: CoreOpId.Or,
       };
       if (operators[token]) return catalog.get(mkOperatorTileId(operators[token]));
       if (token === "(") return catalog.get(mkControlFlowTileId(CoreControlFlowId.OpenParen));
@@ -188,6 +194,30 @@ describe("the typing rule of a value expression", () => {
         const expected = form.type === undefined ? undefined : corpus.typeIdOf(form.type);
         assert.equal(atParse, expected, "the type the rule gives the value");
         assert.equal(atParse ?? CoreTypeNames.Unknown, inferred, "type inference records the same type");
+      });
+    }
+  });
+
+  describe("the type of the value each form evaluates to", () => {
+    /** One value standing alone on a side, and the type of the value it evaluates to (undefined for none). */
+    const FORMS: readonly { side: string; type: string | undefined; why: string }[] = [
+      { side: "yes and yes", type: "boolean", why: "both operands of `and` evaluate to its boolean, unconverted" },
+      { side: "1 or yes", type: undefined, why: "`or` may evaluate to the number, which no conversion touches" },
+      { side: '"s" and yes', type: undefined, why: "`and` may evaluate to the string, which no conversion touches" },
+      { side: "( 1 or yes )", type: undefined, why: "a group evaluates to its expression" },
+      { side: "yes and ( 1 or yes )", type: undefined, why: "an operand that evaluates to no type gives none" },
+      { side: "not ( 1 or yes )", type: "boolean", why: "a prefix operator returns its overload's result" },
+      { side: '1 + "s"', type: "number", why: "an operator other than `and` and `or` returns its overload's result" },
+      { side: "$Spot = #Spot", type: "Spot", why: "an assignment to a variable evaluates to its value" },
+      { side: "$number = yes", type: "number", why: "a value a conversion turns into the target's type is converted" },
+      { side: "$Spot .Spot.x = 1", type: undefined, why: "an assignment to a field evaluates to the object written" },
+    ];
+
+    for (const form of FORMS) {
+      test(`${form.side}: ${form.why}`, () => {
+        const { expr } = compile(form.side);
+        const expected = form.type === undefined ? undefined : corpus.typeIdOf(form.type);
+        assert.equal(evaluatedTypeOf(expr, services.shared.conversions, services.runtime.types), expected);
       });
     }
   });

@@ -9,7 +9,6 @@ import type {
   ActionRef,
   BrainActionResolver,
   IConversionRegistry,
-  IOperatorOverloads,
   ITypeRegistry,
   PageMetadata,
   TypeId,
@@ -127,8 +126,6 @@ export class BrainCompiler {
   private typeRegistry: ITypeRegistry;
   /** Locale the build's diagnostics name tiles in */
   private localizer: Localizer;
-  /** Operator overload table of the brain under compilation, used to type WHEN expressions. */
-  private operatorOverloads?: IOperatorOverloads;
   /** Global variable name pool for LOAD_VAR_SLOT/STORE_VAR_SLOT instructions */
   private variableNames: List<string>;
   /** Maps variable names to their index in variableNames */
@@ -211,7 +208,6 @@ export class BrainCompiler {
     this.nextCallSiteIdCounter = { value: 0 };
     this.pinnedTypeIndices = new UniqueSet<number>();
     this.compileDiags = List.empty();
-    this.operatorOverloads = brainDef.servicesOperatorOverloads();
 
     // First pass: assign function IDs to all rules (depth-first)
     const pageList = brainDef.pages();
@@ -476,20 +472,8 @@ export class BrainCompiler {
     // A tile declaring `consumesWhenResult(T)` with no compatible WHEN result
     // available on its side (the enclosing rule's result for the WHEN side,
     // this rule's own for the DO side) blocks the build.
-    const whenSideWhenResult = availableWhenResultType(
-      ruleDef,
-      RuleSide.When,
-      this.conversions,
-      this.typeRegistry,
-      this.operatorOverloads
-    );
-    const doSideWhenResult = availableWhenResultType(
-      ruleDef,
-      RuleSide.Do,
-      this.conversions,
-      this.typeRegistry,
-      this.operatorOverloads
-    );
+    const whenSideWhenResult = availableWhenResultType(ruleDef, RuleSide.When, this.conversions, this.typeRegistry);
+    const doSideWhenResult = availableWhenResultType(ruleDef, RuleSide.Do, this.conversions, this.typeRegistry);
     this.pushParseDiags(
       validateWhenResultConsumers(whenTiles, whenSideWhenResult, this.conversions, this.typeRegistry, this.localizer),
       rulePath

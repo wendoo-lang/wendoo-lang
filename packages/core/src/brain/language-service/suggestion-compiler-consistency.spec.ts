@@ -1293,7 +1293,11 @@ function argumentValueCorpus(): CorpusEntry[] {
  * side, after a Number operand: equal-to, not-equal-to, a comparison and an
  * arithmetic operator; and for the assignment operator on the DO side, after a
  * Number variable with its value open, and after a String variable with its
- * value in place.
+ * value in place. Two more stand a struct as the right operand of equal-to
+ * after a Number operand, a variable and a statement-level sensor's result
+ * with its bare value, where the overloads taking a Number on the left include
+ * one taking nil on the right; they are audited at their end
+ * (`CorpusEntry.appendOnly`).
  */
 function openRightOperandCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -1310,6 +1314,16 @@ function openRightOperandCorpus(): CorpusEntry[] {
   const assign = op(CoreOpId.Assign);
   entries.push(sideEntry("open-right-operand-assignment", RuleSide.Do, [t.numVar, assign]));
   entries.push(sideEntry("assigned-value-in-place", RuleSide.Do, [t.strVar, assign, t.strLit]));
+  const equalTo = op(CoreOpId.EqualTo);
+  for (const [name, tiles] of [
+    ["struct-variable", [t.numSensor, equalTo, t.vecVar]],
+    ["struct-call", [t.numSensor, equalTo, t.gaugeSensor, t.numLit]],
+  ] as const) {
+    entries.push({
+      ...sideEntry(`right-operand-equal-to-${name}`, RuleSide.When, [...tiles], [t.beepActuator]),
+      appendOnly: true,
+    });
+  }
   return entries;
 }
 
@@ -1863,13 +1877,7 @@ function tileListKey(tiles: ReadonlyList<IBrainTileDef>): string {
  * the live rule tree the same way the picker and the compiler derive it.
  */
 function whenResultAvailableFor(rule: IBrainRuleDef, side: RuleSide): TypeId | undefined {
-  return availableWhenResultType(
-    rule,
-    side,
-    services.shared.conversions,
-    services.runtime.types,
-    services.edit.operatorOverloads
-  );
+  return availableWhenResultType(rule, side, services.shared.conversions, services.runtime.types);
 }
 
 /** Stable memo-key text for a capability set: its set bit indices. */
@@ -1947,8 +1955,7 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
           services.app.localizer,
           surroundings.outputKeys,
           surroundings.capabilities,
-          whenResult,
-          services.edit.operatorOverloads
+          whenResult
         )
       : parseRule(
           empty,
@@ -1959,8 +1966,7 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
           services.app.localizer,
           surroundings.outputKeys,
           surroundings.capabilities,
-          whenResult,
-          services.edit.operatorOverloads
+          whenResult
         );
   let verdict: Verdict = "complete";
   for (let i = 0; i < result.parseResult.diags.size(); i++) {
@@ -2105,12 +2111,7 @@ function pipelineAccepts(pos: Position, mutated: ReadonlyList<IBrainTileDef>): b
         replacedSides.push({ set, original: copyTiles(set.tiles()) });
         const whenResult =
           side === RuleSide.When
-            ? getRuleWhenResultType(
-                rule,
-                services.shared.conversions,
-                services.runtime.types,
-                services.edit.operatorOverloads
-              )
+            ? getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types)
             : undefined;
         setSideTiles(set, whenResult === undefined ? List.empty<IBrainTileDef>() : standInWhenSide(rule, whenResult));
         changed = true;
@@ -3312,104 +3313,6 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "On a side whose logical operator already has an operand of a type it does not take, a further logical operator after the operand call's value is offered; it ends the call, and the compiler rejects the side.",
-    entries: [
-      // when: [true] [AND] [gauge] [7], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-when-true-and-gauge-7/0-0/when/append|over-offer|operator", ["AND", "OR"]],
-    ],
-  },
-  {
-    why: "Directly under one or two prefix operators at the start of the side, a struct variable of a type no accessor reads is offered as the operand; no overload of the operator takes it, and no accessor can follow it.",
-    entries: [
-      // when: [NOT], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-when-not/0-0/when/append|over-offer|variable", ["probe.opaqueVar"]],
-      // when: [NOT] [NOT], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-when-not-not/0-0/when/append|over-offer|variable", ["probe.opaqueVar"]],
-      // when: [negative] [ping] [reach] [7] [greater than] [7], at index 1
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "argument-value-under-prefix-parameter-value-comparison/0-0/when/prefix@1|over-offer|variable",
-        ["probe.opaqueVar"],
-      ],
-    ],
-  },
-  {
-    why: "After a prefix operator whose operand is a struct-valued call that no accessor has read, every infix operator but assignment is offered; no overload of the prefix operator takes the struct, and once an infix operator follows, no accessor can read it, so the compiler rejects the side.",
-    entries: [
-      // when: [negative] [gauge] [x], at index 2
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-call-tile-accessor/0-0/when/prefix@2|over-offer|operator",
-        [
-          "AND",
-          "OR",
-          "plus",
-          "minus",
-          "multiplied by",
-          "divided by",
-          "modulo",
-          "equal to",
-          "not equal to",
-          "less than",
-          "less than or equal to",
-          "greater than",
-          "greater than or equal to",
-        ],
-      ],
-      // when: [negative] [gauge] [soft] [x], at index 3
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-modifier-accessor/0-0/when/prefix@3|over-offer|operator",
-        [
-          "AND",
-          "OR",
-          "plus",
-          "minus",
-          "multiplied by",
-          "divided by",
-          "modulo",
-          "equal to",
-          "not equal to",
-          "less than",
-          "less than or equal to",
-          "greater than",
-          "greater than or equal to",
-        ],
-      ],
-      // when: [negative] [gauge] [pace] [x], at index 3
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "no-value-open-under-prefix-lone-word-accessor/0-0/when/prefix@3|over-offer|operator",
-        [
-          "AND",
-          "OR",
-          "plus",
-          "minus",
-          "multiplied by",
-          "divided by",
-          "modulo",
-          "equal to",
-          "not equal to",
-          "less than",
-          "less than or equal to",
-          "greater than",
-          "greater than or equal to",
-        ],
-      ],
-    ],
-  },
-  {
-    why: "Where the value of an assignment whose target has the `any` type starts, no prefix operator is offered: the picker offers a prefix operator by an overload whose result type is one of the expected types, and none yields the `any` type, though the target takes every result. The compiler accepts the operator with an operand of its own type after it.",
-    entries: [
-      // do: [probe.anyVar] [gets] [7], at index 2
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      ["any-value-assigned-to-any-number/0-0/do/prefix@2|under-offer|operator", ["NOT", "negative"]],
-    ],
-  },
-  {
     why: "After a later item of a call's sequence, the word of an earlier item that may be left out (an `optional`, or an argument declared `required: false`) is offered; the parser reads a sequence in order, so the word finds no slot behind the later item, and the compiler rejects it.",
     entries: [
       // when: [7] [plus] [chain] [7] [left], append
@@ -4327,11 +4230,7 @@ function buildRule(when: IBrainTileDef[], doTiles: IBrainTileDef[]): RuleBuildOu
     catalogList(),
     services.shared.conversions,
     services.runtime.types,
-    services.app.localizer,
-    undefined,
-    undefined,
-    undefined,
-    services.edit.operatorOverloads
+    services.app.localizer
   );
   for (let i = 0; i < parsed.parseResult.diags.size(); i++) {
     const diag = parsed.parseResult.diags.get(i);
@@ -4706,9 +4605,7 @@ describe("compiler validation of accessor pairing, placement, output providers, 
           services.runtime.types,
           services.app.localizer,
           ancestors.outputKeys,
-          ancestors.capabilities,
-          undefined,
-          services.edit.operatorOverloads
+          ancestors.capabilities
         );
         for (const [side, sideResult] of [
           ["when", parsed.whenParseResult],

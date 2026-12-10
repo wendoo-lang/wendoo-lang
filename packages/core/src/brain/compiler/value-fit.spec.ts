@@ -314,11 +314,7 @@ describe("type checking decides by the fit function", () => {
       List.from<ITileCatalog>([world.edit.tiles]),
       world.shared.conversions,
       world.runtime.types,
-      world.app.localizer,
-      undefined,
-      undefined,
-      undefined,
-      world.edit.operatorOverloads
+      world.app.localizer
     );
     let converted = false;
     result.typeInfo.typeEnv.forEach((info) => {

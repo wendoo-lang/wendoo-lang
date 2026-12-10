@@ -59,6 +59,7 @@ export type {
 } from "./types";
 export { acceptExprVisitor } from "./types";
 export {
+  evaluatedTypeOf,
   fitValueToTarget,
   isUnknownType,
   takesEveryValue,
@@ -70,12 +71,12 @@ import type { Localizer } from "../../localization/localizer";
 import { Dict } from "../../platform/dict";
 import { List, type ReadonlyList } from "../../platform/list";
 import { UniqueSet } from "../../platform/uniqueset";
-import type { IConversionRegistry, IOperatorOverloads, ITypeRegistry, TypeId } from "../../runtime";
+import type { IConversionRegistry, ITypeRegistry, TypeId } from "../../runtime";
 import type { Instr } from "../../runtime/bytecode";
 import type { Value } from "../../runtime/value";
 import { BitSet, type ReadonlyBitSet } from "../../util/bitset";
 import { type IBrainTileDef, type ITileCatalog, RuleSide, RuleTriggerMode } from "../interfaces";
-import { whenExprResultType } from "../language-service/tile-suggestions";
+import { ruleWhenResultType } from "../language-service/tile-suggestions";
 import { computeExpectedTypes } from "./expected-types";
 import { mapExprs } from "./expr-mapper";
 import { computeInferredTypes } from "./inferred-types";
@@ -133,9 +134,8 @@ function appendParseDiags(result: ParseResult, extra: ReadonlyList<ParseDiag>): 
  * @param inheritedOutputKeys - Output keys the ancestor rules provide (see `ancestorProviderScope`).
  * @param inheritedCapabilities - Capability bits the ancestor rules provide; gated tiles follow `providersSeenAt`.
  * @param inheritedWhenResultType - The nearest enclosing rule's WHEN-result type (see `getRuleWhenResultType`).
- * @param operatorOverloads - Types this rule's WHEN expression, the WHEN result its DO side reads.
  * @param hasPrecedingSiblingRule - Whether a rule stands above this one at its nesting level; defaults to `true`.
- * @param trigger - The rule's trigger mode (see `validateTriggerMode`); defaults to `when`.
+ * @param trigger - The rule's trigger mode (see `validateTriggerMode`, `ruleWhenResultType`); defaults to `when`.
  */
 export function parseRule(
   whenSrc: ReadonlyList<IBrainTileDef>,
@@ -147,7 +147,6 @@ export function parseRule(
   inheritedOutputKeys?: UniqueSet<string>,
   inheritedCapabilities?: ReadonlyBitSet,
   inheritedWhenResultType?: TypeId,
-  operatorOverloads?: IOperatorOverloads,
   hasPrecedingSiblingRule: boolean = true,
   trigger: RuleTriggerMode = RuleTriggerMode.When
 ): TypecheckResult {
@@ -163,13 +162,15 @@ export function parseRule(
   const doSurroundings = sideSurroundings(RuleSide.Do, whenSrc, ancestors);
 
   // The WHEN result available per side: WHEN-side tiles read the enclosing
-  // rule's result; DO-side tiles read this rule's own (its WHEN expression's
-  // type), falling through to the enclosing rule's when the WHEN is empty.
+  // rule's result; DO-side tiles read the one this rule's WHEN side gives.
   const whenSideWhenResult = inheritedWhenResultType;
-  const doSideWhenResult =
-    whenSrc.size() > 0
-      ? whenExprResultType(whenParsed.exprs.get(0), operatorOverloads, conversions)
-      : inheritedWhenResultType;
+  const doSideWhenResult = ruleWhenResultType(
+    whenSrc.size() > 0 ? whenParsed.exprs.get(0) : undefined,
+    trigger,
+    () => inheritedWhenResultType,
+    conversions,
+    typeRegistry
+  );
 
   // Each side also carries the placement, output-provider,
   // capability-requirement, WHEN-result, and preceding-sibling diagnostics for

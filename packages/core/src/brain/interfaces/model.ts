@@ -2,7 +2,6 @@ import type { Localizer } from "../../localization/localizer";
 import type { List, ReadonlyList } from "../../platform/list";
 import type { IConversionRegistry } from "../../runtime/conversion-defs";
 import type { IBrain } from "../../runtime/host-bindings";
-import type { IOperatorOverloads } from "../../runtime/operator-defs";
 import type { IRngServices } from "../../runtime/services";
 import type { ITypeRegistry } from "../../runtime/type-defs";
 import type { EventEmitterConsumer } from "../../util/event-emitter";
@@ -33,7 +32,6 @@ export interface IBrainDef {
   deserializationCatalogs(): List<ITileCatalog>;
   servicesConversions(): IConversionRegistry;
   servicesTypeRegistry(): ITypeRegistry;
-  servicesOperatorOverloads(): IOperatorOverloads;
   /** The display-time localizer edit-time code renders user-visible text through. */
   servicesLocalizer(): Localizer;
   /** The environment's random stream, which this document's brain, page, and rule ids are minted from. */

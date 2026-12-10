@@ -3,7 +3,7 @@ import { Dict } from "../../platform/dict";
 import { Error } from "../../platform/error";
 import { List, type ReadonlyList } from "../../platform/list";
 import { StringUtils as SU } from "../../platform/string";
-import type { IBrain, IConversionRegistry, IOperatorOverloads, IRngServices, ITypeRegistry } from "../../runtime";
+import type { IBrain, IConversionRegistry, IRngServices, ITypeRegistry } from "../../runtime";
 import { EventEmitter, type EventEmitterConsumer } from "../../util/event-emitter";
 import { type OpResult, opFailure, opSuccess } from "../../util/op-result";
 import { Brain } from "../brain";
@@ -175,10 +175,6 @@ export class BrainDef implements IBrainDef {
 
   servicesTypeRegistry(): ITypeRegistry {
     return this.services_.runtime.types;
-  }
-
-  servicesOperatorOverloads(): IOperatorOverloads {
-    return this.services_.edit.operatorOverloads;
   }
 
   servicesLocalizer(): Localizer {

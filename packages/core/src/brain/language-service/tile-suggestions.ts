@@ -10,9 +10,10 @@ import {
   type BrainActionDeclaredArgSlot,
   CoreOpId,
   CoreTypeIds,
+  CoreTypeNames,
   findPresenceSlotId,
   type IConversionRegistry,
-  type IOperatorOverloads,
+  type IReadOnlyRegisteredOperator,
   type ITypeRegistry,
   isDeclaredArgSlot,
   NativeType,
@@ -20,7 +21,7 @@ import {
   type TypeId,
 } from "../../runtime";
 import { isLValue } from "../compiler/lvalue";
-import { beginsOperand, isArithmeticOperator, parseBrainTiles, whenResultConsumerEligible } from "../compiler/parser";
+import { beginsOperand, parseBrainTiles, whenResultConsumerEligible } from "../compiler/parser";
 import { needsProvider, providersMet, providersSeenAt, ruleSideSurroundings } from "../compiler/provider-scope";
 import type {
   ActuatorExpr,
@@ -32,11 +33,16 @@ import type {
   SlotExpr,
 } from "../compiler/types";
 import {
+  evaluatedTypeOf,
   fitValueToTarget,
+  isNilLiteral as isNilLiteralExpr,
   isUnknownType,
+  isVoidType,
   registeredConversionPath,
+  resolveUnaryOperator,
   takesEveryValue,
   type ValueFit,
+  valueTypeOf,
 } from "../compiler/value-type";
 import {
   CoreControlFlowId,
@@ -300,45 +306,101 @@ function fitWhereStanding(
   return path !== undefined ? { kind: "converted", path } : undefined;
 }
 
+/** How a value matches where it stands: its compatibility and the total cost of the conversions it takes. */
+interface TypeClassification {
+  readonly compatibility: TileCompatibility;
+  readonly cost: number;
+}
+
+const kUnchecked: TypeClassification = { compatibility: TileCompatibility.Unchecked, cost: 0 };
+
+/** No prefix operator: what a value standing under none stands under. */
+const kNoPrefixOperators: ReadonlyList<IReadOnlyRegisteredOperator> = List.empty<IReadOnlyRegisteredOperator>();
+
+/** The classification of a value that fits by `fit`: exact as it is, else a conversion at the path's cost. */
+function classifyFit(fit: ValueFit): TypeClassification {
+  return fit.kind === "asIs"
+    ? { compatibility: TileCompatibility.Exact, cost: 0 }
+    : { compatibility: TileCompatibility.Conversion, cost: conversionCost(fit.path) };
+}
+
 /**
  * Classifies a tile's type compatibility against an expected type, standing
  * as a value filling a target or as an operator's operand (`asOperand`; see
- * `fitWhereStanding`). Returns undefined if the tile is not compatible at all.
+ * `fitWhereStanding`). Under prefix operators (`underPrefix`, innermost first)
+ * the tile is their operand and the outermost prefix expression stands there
+ * (see `classifyUnderPrefix`). Returns undefined if the tile is not compatible.
  *
  * A struct output is also compatible when an accessor tile in `catalogs` reads
- * a field of that struct which reaches the expected type; such a tile is
- * classified as Conversion, at the cost `accessorRefinementCost` reports.
+ * a field of that struct that fits; see `accessorRefinement`.
  */
 function classifyTypeCompatibility(
   outputType: TypeId | undefined,
   expectedType: TypeId | undefined,
   conversions: IConversionRegistry,
   catalogs: ReadonlyList<ITileCatalog>,
-  asOperand: boolean
-): { compatibility: TileCompatibility; cost: number } | undefined {
+  asOperand: boolean,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator> = kNoPrefixOperators
+): TypeClassification | undefined {
   // An operand of the `any` type or the unknown type with no type to convert it to fits no operator.
   const untyped = outputType === CoreTypeIds.Any || (outputType !== undefined && isUnknownType(outputType));
+  if (underPrefix.size() > 0) {
+    if (outputType === undefined) return kUnchecked;
+    if (untyped) return undefined;
+    const classifyField = (fieldType: TypeId) =>
+      classifyUnderPrefix(fieldType, underPrefix, expectedType, conversions, asOperand);
+    return classifyField(outputType) ?? accessorRefinement(outputType, catalogs, classifyField);
+  }
   if (asOperand && untyped && !hasTypeConstraint(expectedType)) return undefined;
   // If no constraint or no output type, compatibility is unchecked
-  if (!hasTypeConstraint(expectedType) || !outputType) {
-    return { compatibility: TileCompatibility.Unchecked, cost: 0 };
-  }
+  if (!hasTypeConstraint(expectedType) || !outputType) return kUnchecked;
 
-  const fit = fitWhereStanding(outputType, expectedType!, conversions, asOperand);
-  if (fit?.kind === "asIs") {
-    return { compatibility: TileCompatibility.Exact, cost: 0 };
-  }
-  if (fit !== undefined) {
-    return { compatibility: TileCompatibility.Conversion, cost: conversionCost(fit.path) };
-  }
+  const classifyField = (fieldType: TypeId) => {
+    const fit = fitWhereStanding(fieldType, expectedType!, conversions, asOperand);
+    return fit !== undefined ? classifyFit(fit) : undefined;
+  };
+  return classifyField(outputType) ?? accessorRefinement(outputType, catalogs, classifyField);
+}
 
-  const refinementCost = accessorRefinementCost(outputType, expectedType!, conversions, catalogs, asOperand);
-  if (refinementCost !== undefined) {
-    return { compatibility: TileCompatibility.Conversion, cost: refinementCost };
+/**
+ * Classifies a value of `valueType` standing as the operand of `underPrefix`,
+ * prefix operators innermost first, whose outermost expression stands where
+ * `expectedType` is expected (as an operator's operand when `asOperand`). Each
+ * operator must resolve over the type it gets (`resolveUnaryOperator`), and the
+ * outermost result must fit `expectedType` (`fitWhereStanding`). `Unchecked`
+ * when no expected type, or one taking every value, constrains that result;
+ * else `Exact` when nothing converts, or a conversion at the summed cost.
+ * Undefined when an operator does not resolve or the result does not fit.
+ */
+function classifyUnderPrefix(
+  valueType: TypeId,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
+  expectedType: TypeId | undefined,
+  conversions: IConversionRegistry,
+  asOperand: boolean
+): TypeClassification | undefined {
+  let typeId = valueType;
+  let converted = false;
+  let cost = 0;
+  for (let i = 0; i < underPrefix.size(); i++) {
+    const typing = resolveUnaryOperator(underPrefix.get(i), typeId, conversions);
+    if (typing === undefined) return undefined;
+    if (typing.converted !== undefined) {
+      converted = true;
+      cost += conversionCost(registeredConversionPath(typing.converted.from, typing.converted.to, conversions)!);
+    }
+    typeId = typing.overload.resultType;
   }
-
-  // Not compatible
-  return undefined;
+  if (!hasTypeConstraint(expectedType) || takesEveryValue(expectedType!)) return kUnchecked;
+  const fit = fitWhereStanding(typeId, expectedType!, conversions, asOperand);
+  if (fit === undefined) return undefined;
+  if (fit.kind === "converted") {
+    converted = true;
+    cost += conversionCost(fit.path);
+  }
+  return converted
+    ? { compatibility: TileCompatibility.Conversion, cost }
+    : { compatibility: TileCompatibility.Exact, cost: 0 };
 }
 
 /** The total cost of the conversions of `path`. */
@@ -351,19 +413,18 @@ function conversionCost(path: ReadonlyList<{ cost: number }>): number {
 }
 
 /**
- * The cost of refining a value of `structTypeId` into `expectedType` with one
- * accessor tile from `catalogs`: 1 for the accessor step plus any conversion
- * of the accessor's field type, which fits the expected type where the value
- * stands (see `fitWhereStanding`). Returns undefined when no accessor tile
- * reads a field of that struct which reaches the expected type.
+ * How a value of `structTypeId` matches through one accessor tile from
+ * `catalogs`, whose field type `classifyField` classifies where the value
+ * stands: `Unchecked` when a field is unchecked there, else a conversion
+ * costing 1 for the accessor step plus the field's cost, the cheapest one.
+ * Returns undefined when no accessor tile reads a field of that struct that
+ * `classifyField` accepts.
  */
-function accessorRefinementCost(
+function accessorRefinement(
   structTypeId: TypeId,
-  expectedType: TypeId,
-  conversions: IConversionRegistry,
   catalogs: ReadonlyList<ITileCatalog>,
-  asOperand: boolean
-): number | undefined {
+  classifyField: (fieldType: TypeId) => TypeClassification | undefined
+): TypeClassification | undefined {
   let bestCost: number | undefined;
 
   for (let ci = 0; ci < catalogs.size(); ci++) {
@@ -375,15 +436,15 @@ function accessorRefinementCost(
 
       const accessorDef = tileDef as BrainTileAccessorDef;
       if (accessorDef.structTypeId !== structTypeId) continue;
-      const fit = fitWhereStanding(accessorDef.fieldTypeId, expectedType, conversions, asOperand);
-      if (fit === undefined) continue;
-      if (fit.kind === "asIs") return 1; // Can't do better
-      const cost = 1 + conversionCost(fit.path); // accessor step plus the conversion
+      const field = classifyField(accessorDef.fieldTypeId);
+      if (field === undefined) continue;
+      if (field.compatibility === TileCompatibility.Unchecked) return kUnchecked;
+      const cost = 1 + field.cost; // accessor step plus the field's cost
       if (bestCost === undefined || cost < bestCost) bestCost = cost;
     }
   }
 
-  return bestCost;
+  return bestCost !== undefined ? { compatibility: TileCompatibility.Conversion, cost: bestCost } : undefined;
 }
 
 /** Collects the slot IDs that have already been filled in an action expr. */
@@ -818,9 +879,11 @@ function hasIncompleteAnonValues(actionExpr: ActuatorExpr | SensorExpr): boolean
 }
 
 /**
- * Whether a value of `valueType` standing where `accepted` types are accepted
- * waits for an accessor: it is a struct, at least one type is accepted, and
- * the struct fits none of them where it stands (see `fitWhereStanding`).
+ * Whether a value of `valueType` standing where `accepted` says waits for an
+ * accessor: it is a struct, and either it stands under prefix operators that
+ * do not take it or whose outermost result fits none of the accepted types
+ * (see `classifyUnderPrefix`), or at least one type is accepted and it fits
+ * none as it is (see `fitWhereStanding`).
  */
 function awaitsAccessor(
   valueType: TypeId | undefined,
@@ -829,8 +892,18 @@ function awaitsAccessor(
   conversions: IConversionRegistry
 ): boolean {
   const acceptedTypes = accepted.types;
-  if (valueType === undefined || acceptedTypes === undefined || acceptedTypes.size() === 0) return false;
-  if (types.get(valueType)?.coreType !== NativeType.Struct) return false;
+  const underPrefix = accepted.underPrefix;
+  if (valueType === undefined || types.get(valueType)?.coreType !== NativeType.Struct) return false;
+  if (underPrefix.size() > 0) {
+    const fits = (expectedType: TypeId | undefined) =>
+      classifyUnderPrefix(valueType, underPrefix, expectedType, conversions, accepted.asOperand) !== undefined;
+    if (acceptedTypes === undefined) return !fits(undefined);
+    for (let i = 0; i < acceptedTypes.size(); i++) {
+      if (fits(acceptedTypes.get(i))) return false;
+    }
+    return true;
+  }
+  if (acceptedTypes === undefined || acceptedTypes.size() === 0) return false;
   for (let i = 0; i < acceptedTypes.size(); i++) {
     if (fitWhereStanding(valueType, acceptedTypes.get(i), conversions, accepted.asOperand) !== undefined) return false;
   }
@@ -854,8 +927,8 @@ function hasStructValuePendingAccessor(
     value !== undefined &&
     isCompleteValueExpr(value) &&
     awaitsAccessor(
-      getExprOutputType(value),
-      { types: argumentSlotTypes(actionExpr, value, catalogs), asOperand: false },
+      valueTypeOf(value, conversions, types),
+      { types: argumentSlotTypes(actionExpr, value, catalogs), asOperand: false, underPrefix: kNoPrefixOperators },
       types,
       conversions
     );
@@ -1017,27 +1090,26 @@ function assignmentTargetType(target: AssignmentExpr["target"]): TypeId | undefi
 }
 
 /**
- * For an incomplete expression, determines the expected type of the missing
- * sub-expression if it can be statically inferred. For example:
- * - `[$vec].[x] = _` -> the field type of x (Number)
- * - `[$numVar] = _` -> the variable type (Number)
- * - `[1] [+] _` -> undefined (operator result depends on overload resolution)
- *
- * In the value of an assignment whose target takes every value (see
- * `takesEveryValue`), an operand under an operator is typed by the operator
- * alone, as at the side's root: undefined under a prefix operator.
+ * The expected type of the missing operand of the incomplete expression
+ * `expr`, found by walking to its incomplete tail through right operands,
+ * prefix operands and assignment values: the target's type for an
+ * assignment's value (`[$numVar] [=] _` -> Number), the right-operand type of
+ * an infix operator (see `rightOperandType`). Under prefix operators it is
+ * what it is for their outermost expression: undefined at the start of a
+ * value. In the value of an assignment whose target takes every value (see
+ * `takesEveryValue`), an operand under an operator is typed by the operator.
  */
 function incompleteExprExpectedType(
   expr: Expr,
-  operatorOverloads?: IOperatorOverloads,
-  conversions?: IConversionRegistry
+  conversions: IConversionRegistry,
+  types: ITypeRegistry
 ): TypeId | undefined {
   switch (expr.kind) {
     case "assignment": {
       const targetType = assignmentTargetType(expr.target);
       const valueMissing = expr.value.kind === "empty" || expr.value.kind === "errorExpr";
       if (targetType !== undefined && takesEveryValue(targetType) && !valueMissing) {
-        return incompleteExprExpectedType(expr.value, operatorOverloads, conversions);
+        return incompleteExprExpectedType(expr.value, conversions, types);
       }
       return targetType;
     }
@@ -1045,7 +1117,7 @@ function incompleteExprExpectedType(
       // Walk to the incomplete tail
       if (!isCompleteValueExpr(expr.right)) {
         // First try to determine the expected type from the nested incomplete expression
-        const nestedType = incompleteExprExpectedType(expr.right, operatorOverloads, conversions);
+        const nestedType = incompleteExprExpectedType(expr.right, conversions, types);
         if (nestedType !== undefined) return nestedType;
 
         // If the nested expression couldn't determine a type (e.g., it's an errorExpr),
@@ -1053,12 +1125,12 @@ function incompleteExprExpectedType(
         // ["hello"] [!=] _ -> LHS is String, != has overload (String, String) ->
         // Boolean, so the expected RHS type is String. Nil is not a
         // tile-selectable type, so an overload taking it does not count.
-        if (operatorOverloads) return rightOperandType(expr, operatorOverloads, conversions, true);
+        return rightOperandType(expr, conversions, types, true);
       }
       return undefined;
     case "unaryOp":
       if (!isCompleteValueExpr(expr.operand)) {
-        return incompleteExprExpectedType(expr.operand, operatorOverloads, conversions);
+        return incompleteExprExpectedType(expr.operand, conversions, types);
       }
       return undefined;
     default:
@@ -1071,44 +1143,35 @@ function incompleteExprExpectedType(
  * `leftType` exactly as its left operand and nil as its right. False when
  * `leftType` is undefined.
  */
-function equalityTakesNilOnRight(
-  operator: BrainTileOperatorDef,
-  leftType: TypeId | undefined,
-  operatorOverloads: IOperatorOverloads
-): boolean {
+function equalityTakesNilOnRight(operator: BrainTileOperatorDef, leftType: TypeId | undefined): boolean {
   const opId = operator.op.id;
   if (opId !== CoreOpId.EqualTo && opId !== CoreOpId.NotEqualTo) return false;
-  return leftType !== undefined && operatorOverloads.resolve(opId, [leftType, CoreTypeIds.Nil]) !== undefined;
+  return leftType !== undefined && operator.op.get([leftType, CoreTypeIds.Nil]) !== undefined;
 }
 
 /**
  * Whether the missing operand of the incomplete expression `expr` takes the
  * nil literal: it is the value of an assignment, whatever the target, or the
  * right operand of an equal-to or not-equal-to operation whose operator has
- * an overload taking the left operand's type with nil on the right. Walks to
- * the incomplete tail through right operands, prefix operands and assignment
- * values.
+ * an overload taking the left operand's type (see `valueTypeOf`) with nil on
+ * the right. Walks to the incomplete tail through right operands, prefix
+ * operands and assignment values.
  */
-function missingOperandTakesNil(
-  expr: Expr,
-  operatorOverloads: IOperatorOverloads,
-  conversions: IConversionRegistry
-): boolean {
+function missingOperandTakesNil(expr: Expr, conversions: IConversionRegistry, types: ITypeRegistry): boolean {
   switch (expr.kind) {
     case "binaryOp": {
       if (isCompleteValueExpr(expr.right)) return false;
       if (expr.right.kind !== "empty" && expr.right.kind !== "errorExpr") {
-        return missingOperandTakesNil(expr.right, operatorOverloads, conversions);
+        return missingOperandTakesNil(expr.right, conversions, types);
       }
-      const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
-      return equalityTakesNilOnRight(expr.operator, leftType, operatorOverloads);
+      return equalityTakesNilOnRight(expr.operator, valueTypeOf(expr.left, conversions, types));
     }
     case "unaryOp":
-      return !isCompleteValueExpr(expr.operand) && missingOperandTakesNil(expr.operand, operatorOverloads, conversions);
+      return !isCompleteValueExpr(expr.operand) && missingOperandTakesNil(expr.operand, conversions, types);
     case "assignment":
       if (isCompleteValueExpr(expr.value)) return false;
       if (expr.value.kind === "empty" || expr.value.kind === "errorExpr") return true;
-      return missingOperandTakesNil(expr.value, operatorOverloads, conversions);
+      return missingOperandTakesNil(expr.value, conversions, types);
     default:
       return false;
   }
@@ -1116,18 +1179,18 @@ function missingOperandTakesNil(
 
 /**
  * The type the right operand of `expr` must have, read from the overloads of
- * its operator that take the left operand's type exactly as their first
- * operand: the one right-operand type they share. Undefined when the left
- * operand's type is unknown, when no overload takes it, or when they disagree.
- * With `skipNil`, an overload taking nil on the right does not count.
+ * its operator that take the left operand's type (see `valueTypeOf`) exactly
+ * as their first operand: the one right-operand type they share. Undefined
+ * when the left operand has no type, when no overload takes it, or when they
+ * disagree. With `skipNil`, an overload taking nil on the right does not count.
  */
 function rightOperandType(
   expr: BinaryOpExpr,
-  operatorOverloads: IOperatorOverloads,
-  conversions: IConversionRegistry | undefined,
+  conversions: IConversionRegistry,
+  types: ITypeRegistry,
   skipNil: boolean
 ): TypeId | undefined {
-  const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
+  const leftType = valueTypeOf(expr.left, conversions, types);
   if (!leftType) return undefined;
   const allOverloads = expr.operator.op.overloads();
   let rhsType: TypeId | undefined;
@@ -1142,52 +1205,6 @@ function rightOperandType(
     }
   }
   return rhsType;
-}
-
-/**
- * Determines the output type of an expression, if it can be statically
- * determined from the AST and operator overload table. Returns undefined
- * for expressions whose type cannot be resolved (e.g., unknown operators,
- * error expressions).
- */
-function getExprOutputType(
-  expr: Expr,
-  operatorOverloads?: IOperatorOverloads,
-  conversions?: IConversionRegistry
-): TypeId | undefined {
-  switch (expr.kind) {
-    case "literal":
-      return expr.tileDef.valueType;
-    case "variable":
-      return expr.tileDef.varType;
-    case "sensor":
-      return expr.tileDef.outputType;
-    case "output":
-      return expr.tileDef.outputType;
-    case "actuator":
-      return CoreTypeIds.Void;
-    case "assignment":
-      return assignmentTargetType(expr.target);
-    case "fieldAccess":
-      return expr.accessor.fieldTypeId;
-    case "binaryOp": {
-      if (!operatorOverloads) return undefined;
-      const leftType = getExprOutputType(expr.left, operatorOverloads, conversions);
-      const rightType = getExprOutputType(expr.right, operatorOverloads, conversions);
-      if (!leftType || !rightType) return undefined;
-      const resolved = operatorOverloads.resolve(expr.operator.op.id, [leftType, rightType]);
-      return resolved?.overload.resultType;
-    }
-    case "unaryOp": {
-      if (!operatorOverloads) return undefined;
-      const operandType = getExprOutputType(expr.operand, operatorOverloads, conversions);
-      if (!operandType) return undefined;
-      const resolved = operatorOverloads.resolve(expr.operator.op.id, [operandType]);
-      return resolved?.overload.resultType;
-    }
-    default:
-      return undefined;
-  }
 }
 
 /**
@@ -1209,36 +1226,6 @@ function operatorHasFirstOperandOverload(opDef: BrainTileOperatorDef, operandTyp
     if (firstArgType === operandType) return true;
   }
   return false;
-}
-
-/**
- * Computes the effective left operand type for a candidate infix operator,
- * accounting for precedence-based rebinding in the Pratt parser.
- *
- * When the current expression is a completed binaryOp (e.g., `[a] [>] [b]`)
- * and the candidate operator has higher precedence than the outermost operator,
- * the parser would rebind the candidate with the right operand rather than the
- * whole expression. For example, placing `[*]` after `[a] [>] [b]` produces
- * `[a] [>] ([b] [*] ...)` because `*` (precedence 20) binds tighter than `>`
- * (precedence 5). In this case the effective LHS for `*` is `[b]` (Number),
- * not the whole `[a] [>] [b]` (Boolean).
- *
- * Walks nested binaryOp right operands recursively to handle chains like
- * `[a] [>] [b] [+] [c]` where `*` (prec 20 > `+` prec 10) rebinds with `[c]`.
- */
-function effectiveLhsType(
-  expr: Expr,
-  candidatePrecedence: number,
-  operatorOverloads: IOperatorOverloads,
-  conversions: IConversionRegistry
-): TypeId | undefined {
-  if (expr.kind === "binaryOp") {
-    const outerPrec = expr.operator.op.parse.precedence;
-    if (candidatePrecedence > outerPrec) {
-      return effectiveLhsType(expr.right, candidatePrecedence, operatorOverloads, conversions);
-    }
-  }
-  return getExprOutputType(expr, operatorOverloads, conversions);
 }
 
 /**
@@ -1268,52 +1255,65 @@ function isNilLiteral(tileDef: IBrainTileDef): boolean {
 // ---- WHEN Result ----
 
 /**
- * The WHEN-result type a parsed WHEN expression produces: the value the
- * runtime captures at WHEN_END for the DO side to consume. A value-bearing
+ * The WHEN-result type a parsed WHEN expression produces: the type of the
+ * value the runtime captures at WHEN_END for the DO side to consume, by
+ * `evaluatedTypeOf` with `conversions` and `typeRegistry`. A value-bearing
  * event sensor (e.g. `radio receive buffer`) yields its `outputType` and a
- * boolean or composed condition yields `Boolean`. Returns undefined when the
- * expression's type cannot be determined or is not a value (Unknown/Void).
+ * comparison yields `Boolean`. Returns undefined when the value has no such
+ * type or has the void type, in either spelling (see `isVoidType`).
  */
 export function whenExprResultType(
   expr: Expr,
-  operatorOverloads?: IOperatorOverloads,
-  conversions?: IConversionRegistry
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry
 ): TypeId | undefined {
-  const outputType = getExprOutputType(expr, operatorOverloads, conversions);
-  if (outputType === undefined || isUnknownType(outputType) || outputType === CoreTypeIds.Void) {
-    return undefined;
-  }
-  return outputType;
+  const typeId = evaluatedTypeOf(expr, conversions, typeRegistry);
+  return typeId === undefined || isVoidType(typeId) ? undefined : typeId;
+}
+
+/**
+ * The WHEN result a rule's own WHEN side gives its DO side. A WHEN side with
+ * an expression (`whenExpr`, its first parsed expression) gives
+ * `whenExprResultType` of it. An empty WHEN side (`whenExpr` undefined) gives
+ * `Boolean` under an `otherwise` or `then` trigger, whose arming read
+ * produces it, and under `when` the enclosing rule's result, which
+ * `enclosingWhenResult` returns (undefined for a rule with none).
+ */
+export function ruleWhenResultType(
+  whenExpr: Expr | undefined,
+  trigger: RuleTriggerMode,
+  enclosingWhenResult: () => TypeId | undefined,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry
+): TypeId | undefined {
+  if (whenExpr !== undefined) return whenExprResultType(whenExpr, conversions, typeRegistry);
+  return trigger !== RuleTriggerMode.When ? CoreTypeIds.Boolean : enclosingWhenResult();
 }
 
 /**
  * Derives the type of a rule's WHEN result: the value the rule's WHEN side
- * produces and the runtime captures for the DO side to consume. Reads only the
- * WHEN side, parsed with `conversions` and `typeRegistry` and typed with
- * `whenExprResultType`. An empty WHEN walks the `ancestor()` chain to the
- * nearest rule that produces a result, except under an `otherwise` or `then`
- * trigger mode, whose arming read makes it produce `Boolean`. Returns undefined
- * when no enclosing rule produces a typable WHEN result.
+ * produces and the runtime captures for the DO side to consume, by
+ * `ruleWhenResultType` over the WHEN side parsed with `conversions` and
+ * `typeRegistry`, the enclosing rules read the same way. Returns undefined
+ * when no typable WHEN result is produced.
  */
 export function getRuleWhenResultType(
   ruleDef: IBrainRuleDef,
   conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry,
-  operatorOverloads?: IOperatorOverloads
+  typeRegistry: ITypeRegistry
 ): TypeId | undefined {
-  let current: IBrainRuleDef | undefined = ruleDef;
-  while (current) {
-    const whenTiles = current.when().tiles();
-    if (whenTiles.size() > 0) {
-      const expr = parseTilesForSuggestions(whenTiles, conversions, typeRegistry);
-      return whenExprResultType(expr, operatorOverloads, conversions);
-    }
-    if (current.trigger() !== RuleTriggerMode.When) {
-      return CoreTypeIds.Boolean;
-    }
-    current = current.ancestor();
-  }
-  return undefined;
+  const whenTiles = ruleDef.when().tiles();
+  const whenExpr = whenTiles.size() > 0 ? parseTilesForSuggestions(whenTiles, conversions, typeRegistry) : undefined;
+  return ruleWhenResultType(
+    whenExpr,
+    ruleDef.trigger(),
+    () => {
+      const enclosing = ruleDef.ancestor();
+      return enclosing !== undefined ? getRuleWhenResultType(enclosing, conversions, typeRegistry) : undefined;
+    },
+    conversions,
+    typeRegistry
+  );
 }
 
 /**
@@ -1330,15 +1330,14 @@ export function availableWhenResultType(
   ruleDef: IBrainRuleDef | undefined,
   ruleSide: RuleSide,
   conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry,
-  operatorOverloads?: IOperatorOverloads
+  typeRegistry: ITypeRegistry
 ): TypeId | undefined {
   if (ruleDef === undefined) return undefined;
   if (ruleSide === RuleSide.When) {
     const ancestor = ruleDef.ancestor();
-    return ancestor ? getRuleWhenResultType(ancestor, conversions, typeRegistry, operatorOverloads) : undefined;
+    return ancestor ? getRuleWhenResultType(ancestor, conversions, typeRegistry) : undefined;
   }
-  return getRuleWhenResultType(ruleDef, conversions, typeRegistry, operatorOverloads);
+  return getRuleWhenResultType(ruleDef, conversions, typeRegistry);
 }
 
 /**
@@ -1393,7 +1392,6 @@ export function suggestTiles(
   services: BrainServices
 ): TileSuggestionResult {
   const { conversions } = services.shared;
-  const { operatorOverloads } = services.edit;
   const { types } = services.runtime;
   const result: TileSuggestionResult = {
     exact: List.empty(),
@@ -1403,13 +1401,7 @@ export function suggestTiles(
   // The WHEN-result type available at this insertion point gates tiles that
   // declare `consumesWhenResult()`; a tile requiring an unavailable type is not
   // offered.
-  const availableWhenResult = availableWhenResultType(
-    context.ruleDef,
-    context.ruleSide,
-    conversions,
-    types,
-    operatorOverloads
-  );
+  const availableWhenResult = availableWhenResultType(context.ruleDef, context.ruleSide, conversions, types);
 
   // The providers a tile placed here sees gate the tiles that need one.
   const providersSeen = providerGateAt(context, conversions, types);
@@ -1442,7 +1434,6 @@ export function suggestTiles(
     catalogs,
     conversions,
     types,
-    operatorOverloads,
     availableWhenResult,
     result,
   });
@@ -1458,7 +1449,6 @@ interface AppendEnv {
   readonly catalogs: ReadonlyList<ITileCatalog>;
   readonly conversions: IConversionRegistry;
   readonly types: ITypeRegistry;
-  readonly operatorOverloads: IOperatorOverloads;
   readonly availableWhenResult: TypeId | undefined;
   readonly result: TileSuggestionResult;
 }
@@ -1521,70 +1511,103 @@ function availableSlotsOf(call: ActuatorExpr | SensorExpr): ReadonlyList<BrainAc
 }
 
 /**
- * The value types accepted where an expression stands (see `acceptedTypesAt`):
- * `types` is undefined when nothing restricts it. `asOperand` tells whether it stands as
- * an operator's operand rather than as the whole value of an argument or of
- * an assignment, or of a group that is (see `fitWhereStanding`).
+ * The value types accepted where an expression stands (see `acceptedTypesAt`).
+ * `underPrefix` lists the prefix operators the expression is the operand of,
+ * innermost first, with nothing but groups between them; `types` and
+ * `asOperand` describe where the outermost of them stands, or the expression
+ * itself when it stands under none. `types` is undefined when nothing
+ * restricts it. `asOperand` tells whether it stands as an operator's operand
+ * rather than as the whole value of an argument or of an assignment, or of a
+ * group that is (see `fitWhereStanding`).
  */
 interface AcceptedTypes {
   readonly types: ReadonlyList<TypeId> | undefined;
   readonly asOperand: boolean;
+  readonly underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>;
 }
 
+/** What is accepted where nothing restricts an expression. */
+const kNothingRestricts: AcceptedTypes = { types: undefined, asOperand: false, underPrefix: kNoPrefixOperators };
+
 /**
- * The value types accepted where an expression ending at the append position
- * stands, when it is the node of the level at index `from` of `spine` or
- * stands inside that node behind prefix operators or opening parentheses: the
- * types of the argument slot holding it, the right-operand type of the infix
- * operator whose right operand it is (see `rightOperandType`), or the type of
- * the assignment target it is the value of, standing as the whole value of
- * that argument or assignment (see `isWholeValueOf`) or as an operand.
- * Undefined types when nothing restricts it: at the side's expression, or
- * after an operator whose overloads leave the right-operand type open.
+ * What is accepted where an expression ending at the append position stands,
+ * when it is the node of the level at index `from` of `spine`, or the operand
+ * of the prefix operators `inner` (innermost first) there: the prefix
+ * operators it stands under, `inner` and then those of the prefix operand
+ * levels out to the first standing level; and there, where the outermost of
+ * them stands, the types of the argument slot holding it, the right-operand
+ * type of the infix operator whose right operand it is (see
+ * `rightOperandType`; an overload taking nil on the right counts for the nil
+ * literal alone), or the type of the assignment target it is the value of.
+ * Undefined types at the side's expression, or for an open right operand.
  */
-function acceptedTypesAt(spine: AppendSpine, from: number, env: AppendEnv): AcceptedTypes {
+function acceptedTypesAt(
+  spine: AppendSpine,
+  from: number,
+  env: AppendEnv,
+  inner: ReadonlyList<IReadOnlyRegisteredOperator> = kNoPrefixOperators
+): AcceptedTypes {
   const standing = enclosingLevel(spine, from, kStandingLevelKinds);
-  if (standing === undefined) return { types: undefined, asOperand: false };
-  const standingAt = spine.levels.indexOf(standing);
-  const asOperand = !isWholeValueOf(spine, standingAt, from);
+  const standingAt = standing !== undefined ? spine.levels.indexOf(standing) : -1;
+  // A prefix operand level's node is the operand of the prefix operator its outer level holds.
+  const underPrefix = List.from(inner.toArray());
+  let outerAt = from;
+  for (let i = from; i > standingAt && i > 0; i--) {
+    const operation = spine.levels.get(i - 1).node;
+    if (spine.levels.get(i).kind === "prefixOperand" && operation.kind === "unaryOp") {
+      underPrefix.push(operation.operator.op);
+      outerAt = i - 1;
+    }
+  }
+  if (standing === undefined) return { types: undefined, asOperand: false, underPrefix };
+  const asOperand = !isWholeValueOf(spine, standingAt, outerAt);
   if (standing.kind === "argumentValue" && standing.owner !== undefined) {
     const argTypes = argumentSlotTypes(standing.owner.call, standing.node, env.catalogs);
-    return { types: argTypes, asOperand };
+    return { types: argTypes, asOperand, underPrefix };
   }
   const parent = standingAt > 0 ? spine.levels.get(standingAt - 1).node : undefined;
   if (standing.kind === "rightOperand" && parent?.kind === "binaryOp") {
-    const rhsType = rightOperandType(parent, env.operatorOverloads, env.conversions, false);
-    return { types: rhsType !== undefined ? List.from([rhsType]) : undefined, asOperand: true };
+    const takesNil = isNilLiteralExpr(standing.node, env.types);
+    const rhsType = rightOperandType(parent, env.conversions, env.types, !takesNil);
+    return { types: rhsType !== undefined ? List.from([rhsType]) : undefined, asOperand: true, underPrefix };
   }
   if (standing.kind === "assignedValue" && parent?.kind === "assignment") {
     const targetType = assignmentTargetType(parent.target);
-    return { types: targetType !== undefined ? List.from([targetType]) : undefined, asOperand };
+    return { types: targetType !== undefined ? List.from([targetType]) : undefined, asOperand, underPrefix };
   }
-  return { types: undefined, asOperand: false };
+  return { types: undefined, asOperand: false, underPrefix };
 }
 
 /**
  * Suggests the tiles that start the operand missing at the append position,
- * where the leaf of `spine` is a hole or an empty open group, typed
- * by the operator expecting it (see `incompleteExprExpectedType`). In an
- * argument value they are an argument's operand starts (see
- * `suggestOperandStart`); elsewhere the value-producing expression tiles (see
- * `suggestExpressionTiles`), statement-level sensors among them under a prefix
- * operator. The missing operand stands as an operator's operand (see
- * `fitWhereStanding`) unless it is the whole value of an argument or of an
- * assignment, or of a group that is. The nil literal joins where
- * `missingOperandTakesNil` holds, and in an empty group that is an argument's
- * whole value.
+ * where the leaf of `spine` is a hole or an empty open group, typed by the
+ * operator expecting it (see `incompleteExprExpectedType`); under prefix
+ * operators, by those operators, whose outermost expression stands where that
+ * type is expected (see `acceptedTypesAt`). In an argument value they are an
+ * argument's operand starts (see `suggestOperandStart`); elsewhere the
+ * value-producing expression tiles (see `suggestExpressionTiles`),
+ * statement-level sensors among them directly under a prefix operator. The
+ * nil literal joins where `missingOperandTakesNil` holds, and in an empty
+ * group that is an argument's whole value.
  */
 function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const leaf = spine.leaf;
   if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup") return;
-  const { context, providersSeen, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
+  const { context, providersSeen, catalogs, conversions, types, availableWhenResult, result } = env;
   const leafAt = spine.levels.indexOf(leaf.level);
   const region = enclosingLevel(spine, leafAt, kValueRegionKinds);
   if (region === undefined) return;
-  const expectedType = incompleteExprExpectedType(region.node, operatorOverloads, conversions);
-  const takesNil = missingOperandTakesNil(region.node, operatorOverloads, conversions);
+  const expectedType = incompleteExprExpectedType(region.node, conversions, types);
+  const takesNil = missingOperandTakesNil(region.node, conversions, types);
+  // The prefix operators the operand stands under, with nothing but groups
+  // between them, and where the outermost of them stands; an infix operator's
+  // right operand and an assignment's value stand under none.
+  const parent = leaf.kind === "hole" ? leaf.parent : undefined;
+  const prefixed =
+    parent === undefined || parent.kind === "unaryOp"
+      ? acceptedTypesAt(spine, leafAt, env, parent !== undefined ? List.from([parent.operator.op]) : undefined)
+      : kNothingRestricts;
+  const underPrefix = prefixed.underPrefix;
   // In an argument value the operand takes the operator's type, or else the
   // argument slot's types; an argument that takes every value constrains
   // nothing, and an operand inside it is offered as at the side's root.
@@ -1596,7 +1619,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     suggestOperandStart(
       expectedType !== undefined ? List.from([expectedType]) : argTypes,
       expectedType === undefined && oneTakesEveryValue(argTypes),
-      !wholeValue,
+      underPrefix.size() > 0 ? prefixed.asOperand : !wholeValue,
       true,
       takesNil || (leaf.kind === "emptyGroup" && region.node === leaf.level.node),
       context.ruleSide,
@@ -1606,12 +1629,12 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
       availableWhenResult,
       hasPrecedingSiblingRule(context.ruleDef),
       result,
-      providersSeen
+      providersSeen,
+      underPrefix
     );
     return;
   }
   // Elsewhere it takes the operator's type, or else `context.expectedType`.
-  const underPrefix = leaf.kind === "hole" && leaf.parent?.kind === "unaryOp";
   const assignedValue = enclosingLevel(spine, leafAt, kAssignedValueKinds);
   const wholeAssignedValue =
     leaf.kind === "hole"
@@ -1627,8 +1650,9 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     availableWhenResult,
     result,
     true,
-    underPrefix,
-    !wholeAssignedValue
+    parent?.kind === "unaryOp",
+    underPrefix.size() > 0 ? prefixed.asOperand : !wholeAssignedValue,
+    underPrefix
   );
   if (takesNil) suggestNilLiteral(context.ruleSide, catalogs, result);
 }
@@ -1646,7 +1670,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
  * `infixBinding`), the accessors and the close paren. Each tile is kept once.
  */
 function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
-  const { context, providersSeen, catalogs, conversions, types, operatorOverloads, availableWhenResult, result } = env;
+  const { context, providersSeen, catalogs, conversions, types, availableWhenResult, result } = env;
   const spine = buildAppendSpine(expr);
   const leaf = spine.leaf;
   if (leaf.kind !== "callEnd" && leaf.kind !== "value") {
@@ -1687,9 +1711,8 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
     primary = leaf.call.call;
     primaryAt = spine.levels.indexOf(leaf.call.enclosing);
   }
-  const primaryType = primary !== undefined ? getExprOutputType(primary, operatorOverloads, conversions) : undefined;
-  const accepted: AcceptedTypes =
-    primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : { types: undefined, asOperand: false };
+  const primaryType = primary !== undefined ? valueTypeOf(primary, conversions, types) : undefined;
+  const accepted = primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : kNothingRestricts;
   // A value or call result that waits for an accessor where it stands takes its
   // accessors, restricted to the accepted types, and only the tiles that may
   // stand before them: the close paren, and the innermost call's own argument tiles.
@@ -1750,28 +1773,28 @@ function suggestAppendTiles(expr: Expr, env: AppendEnv): void {
   }
 
   // Each infix operator an enclosing expression takes, typed by the expression
-  // it binds to, when every call it ends is complete; the assignment operator
-  // only where that expression stands outside every argument value.
-  suggestInfixOperators(
-    context,
-    providersSeen,
-    catalogs,
-    conversions,
-    result,
-    undefined,
-    operatorOverloads,
-    undefined,
-    "all",
-    (op) => {
-      const binding = infixBinding(spine, op);
-      if (binding === undefined) return undefined;
-      for (let i = 0; i < binding.closes.size(); i++) {
-        if (!isComplete(binding.closes.get(i).call)) return undefined;
-      }
-      if (op.op.id === CoreOpId.Assign && insideArgumentValue(spine, binding.level)) return undefined;
-      return binding.level.node;
+  // it binds to, when every call it ends is complete and none it ends but its
+  // left operand leaves a result waiting for an accessor where it stands (see
+  // `awaitsAccessor`), which no accessor can then follow; the assignment
+  // operator only where that expression stands outside every argument value.
+  const resultAwaitsAccessor = (open: OpenCall) =>
+    awaitsAccessor(
+      valueTypeOf(open.call, conversions, types),
+      acceptedTypesAt(spine, spine.levels.indexOf(open.enclosing), env),
+      types,
+      conversions
+    );
+  suggestInfixOperators(context, providersSeen, catalogs, conversions, types, result, (op) => {
+    const binding = infixBinding(spine, op);
+    if (binding === undefined) return undefined;
+    for (let i = 0; i < binding.closes.size(); i++) {
+      const closed = binding.closes.get(i);
+      if (!isComplete(closed.call)) return undefined;
+      if (closed.call !== binding.level.node && resultAwaitsAccessor(closed)) return undefined;
     }
-  );
+    if (op.op.id === CoreOpId.Assign && insideArgumentValue(spine, binding.level)) return undefined;
+    return binding.level.node;
+  });
 
   // The accessors of the value, or of the innermost call's result when that call
   // is complete and an enclosing expression takes it, restricted to the accepted types.
@@ -1921,22 +1944,15 @@ function suggestNilLiteral(
 // ---- Expression Position ----
 
 /**
- * Suggests tiles for a normal expression position (not inside an action call).
- *
- * When `valueOnly` is true, only value-producing tiles are suggested
- * (actuators are excluded because they return Void), and the nil literal is
- * left out. This is used for sub-expression positions like the right operand
- * of a binary op or assignment where a value is required.
- *
- * When `allowNonInlineSensors` is true (only meaningful with `valueOnly`),
- * non-inline sensors are included in suggestions. This is used when the
- * insertion point is the operand of a prefix operator (e.g., [not] _),
- * where non-inline sensors can appear because the parser supports them
- * in expression NUD position.
- *
- * When `asOperand` is true, the tiles stand as an operator's operand (see
- * `fitWhereStanding`). A tile needing a provider is offered when
- * `providersSeen` passes it.
+ * Suggests tiles for an expression position outside an action call's argument,
+ * classified against `context.expectedType` (see `classifyTypeCompatibility`).
+ * With `valueOnly`, only value-producing tiles, no actuator and no nil literal;
+ * with `allowNonInlineSensors` too, non-inline sensors join, as the parser
+ * reads them as a prefix operator's operand. The tiles stand as an operator's
+ * operand when `asOperand` is true; under the prefix operators `underPrefix`
+ * (innermost first) they are their operand, and `asOperand` and the expected
+ * type tell where the outermost of them stands (see `prefixOperatorOffered`).
+ * A tile needing a provider is offered when `providersSeen` passes it.
  */
 function suggestExpressionTiles(
   context: InsertionContext,
@@ -1948,10 +1964,14 @@ function suggestExpressionTiles(
   result: TileSuggestionResult,
   valueOnly = false,
   allowNonInlineSensors = false,
-  asOperand = false
+  asOperand = false,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator> = kNoPrefixOperators
 ): void {
   const seen = new UniqueSet<string>();
   const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
+  const expectedType = context.expectedType;
+  const prefixExpectedTypes =
+    hasTypeConstraint(expectedType) && !takesEveryValue(expectedType!) ? List.from([expectedType!]) : undefined;
 
   for (let ci = 0; ci < catalogs.size(); ci++) {
     const catalog = catalogs.get(ci);
@@ -1976,23 +1996,7 @@ function suggestExpressionTiles(
       if (tileDef.kind === "operator") {
         const opDef = tileDef as BrainTileOperatorDef;
         if (opDef.op.parse.fixity === "infix") continue;
-
-        // When there's a type constraint, filter prefix operators by result type.
-        // Only include prefix operators that have at least one overload whose
-        // result type exactly matches the expected type. Like infix operators,
-        // conversion-based matching is not used -- suggesting [negate] when
-        // expecting String would be confusing.
-        if (opDef.op.parse.fixity === "prefix" && hasTypeConstraint(context.expectedType)) {
-          const allOverloads = opDef.op.overloads();
-          let anyMatch = false;
-          for (let oi = 0; oi < allOverloads.size(); oi++) {
-            if (allOverloads.get(oi).resultType === context.expectedType) {
-              anyMatch = true;
-              break;
-            }
-          }
-          if (!anyMatch) continue;
-        }
+        if (!prefixOperatorOffered(opDef, prefixExpectedTypes, underPrefix, asOperand, conversions)) continue;
       }
 
       // In value-only mode (sub-expression position), skip non-inline sensors
@@ -2033,7 +2037,14 @@ function suggestExpressionTiles(
 
       // Determine type compatibility
       const outputType = getTileOutputType(tileDef);
-      const typeResult = classifyTypeCompatibility(outputType, context.expectedType, conversions, catalogs, asOperand);
+      const typeResult = classifyTypeCompatibility(
+        outputType,
+        expectedType,
+        conversions,
+        catalogs,
+        asOperand,
+        underPrefix
+      );
 
       // Not compatible at all -- skip
       if (!typeResult) continue;
@@ -2057,27 +2068,21 @@ function suggestExpressionTiles(
 
 /**
  * Suggests the placement-valid infix operator tiles that can extend a complete
- * value, each in `exact` as `Unchecked`. `operators` narrows the candidates:
- * `arithmetic` keeps those that extend a sensor's argument value (see
- * `isArithmeticOperator`), `resultTaking` the others. A candidate's left
- * operand is `bindingFor(candidate)` when `bindingFor` is given (undefined
- * drops the candidate), else `leftExpr` of type `leftOperandType`. With
- * `operatorOverloads` and a left type, a candidate needs an overload taking
- * that type as its first operand (see `operatorHasFirstOperandOverload`). The
- * assignment operator is offered only after an l-value, whatever its type. A
- * tile needing a provider is offered when `providersSeen` passes it.
+ * value, each in `exact` as `Unchecked`. A candidate's left operand is
+ * `bindingFor(candidate)`; undefined drops the candidate. When that operand
+ * has a type (see `valueTypeOf`), a candidate needs an overload taking it as
+ * its first operand (see `operatorHasFirstOperandOverload`). The assignment
+ * operator is offered only after an l-value, whatever its type. A tile
+ * needing a provider is offered when `providersSeen` passes it.
  */
 function suggestInfixOperators(
   context: InsertionContext,
   providersSeen: ProviderGate,
   catalogs: ReadonlyList<ITileCatalog>,
   conversions: IConversionRegistry,
+  types: ITypeRegistry,
   result: TileSuggestionResult,
-  leftOperandType?: TypeId,
-  operatorOverloads?: IOperatorOverloads,
-  leftExpr?: Expr,
-  operators: "all" | "arithmetic" | "resultTaking" = "all",
-  bindingFor?: (operator: BrainTileOperatorDef) => Expr | undefined
+  bindingFor: (operator: BrainTileOperatorDef) => Expr | undefined
 ): void {
   const seen = new UniqueSet<string>();
 
@@ -2092,21 +2097,16 @@ function suggestInfixOperators(
 
       const opDef = tileDef as BrainTileOperatorDef;
       if (opDef.op.parse.fixity !== "infix") continue;
-      if (operators !== "all" && isArithmeticOperator(opDef.op.id) !== (operators === "arithmetic")) continue;
 
-      const left = bindingFor !== undefined ? bindingFor(opDef) : leftExpr;
-      if (bindingFor !== undefined && left === undefined) continue;
-      const leftType =
-        bindingFor !== undefined && left !== undefined && operatorOverloads !== undefined
-          ? getExprOutputType(left, operatorOverloads, conversions)
-          : leftOperandType;
+      const left = bindingFor(opDef);
+      if (left === undefined) continue;
 
       // Assignment is gated by the l-value check alone; it never consults
       // operator overloads (the compiler lowers assignment to store
       // instructions for any type).
       if (
         opDef.op.id === CoreOpId.Assign &&
-        !(left !== undefined && (left.kind === "variable" || left.kind === "fieldAccess") && isLValue(left))
+        !((left.kind === "variable" || left.kind === "fieldAccess") && isLValue(left))
       ) {
         continue;
       }
@@ -2118,19 +2118,13 @@ function suggestInfixOperators(
       if (seen.has(tileDef.tileId)) continue;
       seen.add(tileDef.tileId);
 
-      if (leftType !== undefined && operatorOverloads !== undefined && opDef.op.id !== CoreOpId.Assign) {
-        // Check the overall expression type first (covers same/lower precedence operators).
-        // For higher-precedence operators that would rebind with the right operand of a
-        // binaryOp, also check the effective LHS type at the rebinding point; a
-        // `bindingFor` operand is already the one the operator binds to.
-        let matched = operatorHasFirstOperandOverload(opDef, leftType);
-        if (!matched && bindingFor === undefined && left !== undefined && left.kind === "binaryOp") {
-          const reboundLhsType = effectiveLhsType(left, opDef.op.parse.precedence, operatorOverloads, conversions);
-          if (reboundLhsType !== undefined && reboundLhsType !== leftType) {
-            matched = operatorHasFirstOperandOverload(opDef, reboundLhsType);
-          }
-        }
-        if (!matched) continue;
+      const leftType = valueTypeOf(left, conversions, types);
+      if (
+        leftType !== undefined &&
+        opDef.op.id !== CoreOpId.Assign &&
+        !operatorHasFirstOperandOverload(opDef, leftType)
+      ) {
+        continue;
       }
 
       result.exact.push({
@@ -2145,41 +2139,33 @@ function suggestInfixOperators(
 // ---- Accessor Tile Position ----
 
 /**
- * Suggests accessor tiles that can follow a complete value expression
- * producing a struct type. Only includes accessor tiles whose `structTypeId`
- * matches the output type of the left expression.
- *
- * Accessor tiles bind at maximum precedence (like postfix operators),
- * selecting a named field from the struct value. For example, if the
- * expression [$my_position] produces a struct with field "x" of type
- * Number, this function suggests the accessor tile for "x".
- *
- * `accepted` restricts the field types to those that fit its types where the
- * value stands (see `AcceptedTypes`); omitted, or for an operand standing in
- * a target that takes every value, every accessor is offered. A tile needing
- * a provider is offered when `providersSeen` passes it.
+ * Suggests the accessor tiles that can follow a complete value expression of
+ * the struct type `leftExprType`, those whose `structTypeId` it is: an
+ * accessor binds at maximum precedence, like a postfix operator, and reads
+ * the named field. `accepted` restricts the field types to those that fit
+ * where the value stands (see `AcceptedTypes`, `classifyTypeCompatibility`):
+ * through the prefix operators it stands under, and then one of its types
+ * when `types` is given (an empty list admits none). A tile needing a provider
+ * is offered when `providersSeen` passes it.
  */
 function suggestAccessorTiles(
   context: InsertionContext,
   providersSeen: ProviderGate,
   catalogs: ReadonlyList<ITileCatalog>,
   types: ITypeRegistry,
-  serviceConversions: IConversionRegistry,
+  conversions: IConversionRegistry,
   result: TileSuggestionResult,
   leftExprType: TypeId | undefined,
-  accepted?: AcceptedTypes
+  accepted: AcceptedTypes
 ): void {
   if (leftExprType === undefined) return;
 
   const typeDef = types.get(leftExprType);
   if (!typeDef || typeDef.coreType !== NativeType.Struct) return;
 
-  // An operand standing in a target that takes every value is typed by its operator alone.
-  const acceptedFieldTypes =
-    accepted?.types !== undefined && accepted.asOperand && oneTakesEveryValue(accepted.types)
-      ? undefined
-      : accepted?.types;
-  const conversions = acceptedFieldTypes ? serviceConversions : undefined;
+  const { types: acceptedTypes, asOperand, underPrefix } = accepted;
+  const fits = (fieldType: TypeId, expectedType: TypeId | undefined) =>
+    classifyTypeCompatibility(fieldType, expectedType, conversions, catalogs, asOperand, underPrefix) !== undefined;
   const seen = new UniqueSet<string>();
 
   for (let ci = 0; ci < catalogs.size(); ci++) {
@@ -2194,25 +2180,16 @@ function suggestAccessorTiles(
       const accessorDef = tileDef as BrainTileAccessorDef;
       if (accessorDef.structTypeId !== leftExprType) continue;
 
-      // When acceptedFieldTypes is provided, only suggest accessors whose
-      // output type is compatible with at least one accepted type. This
-      // prevents suggesting accessors inside action calls when the resulting
-      // type would not be accepted by any remaining slot. An empty list
-      // means no value types are needed, so all accessors are filtered out.
-      if (acceptedFieldTypes !== undefined && conversions) {
+      // Only an accessor whose field fits where the value stands is offered:
+      // through its prefix operators, and then one accepted type when any are
+      // given. An empty list means no value types are needed, so all accessors
+      // are filtered out.
+      if (acceptedTypes === undefined) {
+        if (underPrefix.size() > 0 && !fits(accessorDef.fieldTypeId, undefined)) continue;
+      } else {
         let fieldAccepted = false;
-        for (let ai = 0; ai < acceptedFieldTypes.size(); ai++) {
-          const compat = classifyTypeCompatibility(
-            accessorDef.fieldTypeId,
-            acceptedFieldTypes.get(ai),
-            conversions,
-            catalogs,
-            accepted?.asOperand ?? false
-          );
-          if (compat) {
-            fieldAccepted = true;
-            break;
-          }
+        for (let ai = 0; ai < acceptedTypes.size() && !fieldAccepted; ai++) {
+          fieldAccepted = fits(accessorDef.fieldTypeId, acceptedTypes.get(ai));
         }
         if (!fieldAccepted) continue;
       }
@@ -2236,22 +2213,56 @@ function suggestAccessorTiles(
 // ---- Prefix Operator Position ----
 
 /**
- * Suggests prefix operator tiles in a value position, where they can start
- * a sub-expression (e.g., [negative] [1]). Only includes operators with
- * `fixity === "prefix"` that pass placement checks and, unless `anyResult` is
- * true, have at least one overload whose result type exactly matches one of
- * the expected types.
- *
- * Like infix operators, conversion-based matching is not used -- suggesting
- * `not` when the context expects String (via Boolean->String conversion)
- * would be confusing. A tile needing a provider is offered when
- * `providersSeen` passes it.
+ * Whether prefix operator `opDef` is offered where its expression stands as
+ * the operand of `underPrefix` (innermost first), whose outermost expression
+ * stands where one of `expectedTypes` is expected (as an operator's operand
+ * when `asOperand`), undefined for no constraint. Under no prefix operator: an
+ * overload's result type is one of `expectedTypes` exactly; a conversion is
+ * not used. Under prefix operators: an overload's result type fits as their
+ * operand (see `classifyUnderPrefix`).
+ */
+function prefixOperatorOffered(
+  opDef: BrainTileOperatorDef,
+  expectedTypes: ReadonlyList<TypeId> | undefined,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
+  asOperand: boolean,
+  conversions: IConversionRegistry
+): boolean {
+  if (expectedTypes === undefined && underPrefix.size() === 0) return true;
+  const allOverloads = opDef.op.overloads();
+  for (let oi = 0; oi < allOverloads.size(); oi++) {
+    const resultType = allOverloads.get(oi).resultType;
+    if (underPrefix.size() === 0) {
+      if (expectedTypes!.contains(resultType)) return true;
+      continue;
+    }
+    if (expectedTypes === undefined) {
+      if (classifyUnderPrefix(resultType, underPrefix, undefined, conversions, asOperand)) return true;
+      continue;
+    }
+    for (let ei = 0; ei < expectedTypes.size(); ei++) {
+      if (classifyUnderPrefix(resultType, underPrefix, expectedTypes.get(ei), conversions, asOperand)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Suggests the prefix operator tiles that pass placement checks and
+ * `prefixOperatorOffered` (e.g., [negative] [1]), judged against
+ * `expectedTypes`, or against no type when `anyResult` is true, as the operand
+ * of `underPrefix` (innermost first), whose outermost expression stands as an
+ * operator's operand when `asOperand` is true. A tile needing a provider is
+ * offered when `providersSeen` passes it.
  */
 function suggestPrefixOperatorsForValue(
   ruleSide: RuleSide,
   catalogs: ReadonlyList<ITileCatalog>,
   expectedTypes: ReadonlyList<TypeId>,
   anyResult: boolean,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
+  asOperand: boolean,
+  conversions: IConversionRegistry,
   result: TileSuggestionResult,
   providersSeen: ProviderGate
 ): void {
@@ -2275,21 +2286,9 @@ function suggestPrefixOperatorsForValue(
 
       if (seen.has(tileDef.tileId)) continue;
 
-      // Check if any overload's result type exactly matches any expected type
-      const allOverloads = opDef.op.overloads();
-      let matched = anyResult;
-
-      for (let oi = 0; oi < allOverloads.size() && !matched; oi++) {
-        const overload = allOverloads.get(oi);
-        for (let ei = 0; ei < expectedTypes.size(); ei++) {
-          if (overload.resultType === expectedTypes.get(ei)) {
-            matched = true;
-            break;
-          }
-        }
+      if (!prefixOperatorOffered(opDef, anyResult ? undefined : expectedTypes, underPrefix, asOperand, conversions)) {
+        continue;
       }
-
-      if (!matched) continue;
 
       seen.add(tileDef.tileId);
 
@@ -2332,20 +2331,15 @@ function suggestCallWords(
 }
 
 /**
- * Suggests the tiles that start an argument value fitting one of
- * `expectedTypes`: value tiles of those types, or of every type when
- * `everyValue` is true (see `suggestExpressionsForAnonymousSlots`), standing
- * as an operator's operand when `asOperand` is true (see `fitWhereStanding`),
- * when `offerValues` is true, with the nil literal when `offerNil` is true too;
- * prefix operators yielding one of `expectedTypes`, or every one for an
- * operand that takes every value, as at the side's root (see
- * `suggestPrefixOperatorsForValue`); and the open paren. When `everyValue` is
- * false, a type among `expectedTypes` that takes every value (see
- * `takesEveryValue`) is not one the value fills, and is left out.
- *
- * `hasPrecedingSibling` states whether the edited rule has a rule above it at
- * its own nesting level; when false, tiles that read that rule are not offered.
- * A tile needing a provider is offered when `providersSeen` passes it.
+ * Suggests the tiles that start an argument value: of every type when
+ * `everyValue` is true, else fitting one of `expectedTypes` other than a type
+ * that takes every value (see `takesEveryValue`): value tiles (see
+ * `suggestExpressionsForAnonymousSlots`) when `offerValues` is true, with the
+ * nil literal when `offerNil` is true too; prefix operators (see
+ * `suggestPrefixOperatorsForValue`); and the open paren. `asOperand` and
+ * `underPrefix` (innermost first) tell where they stand, as for
+ * `classifyTypeCompatibility`. Tiles reading the rule above are offered only
+ * with `hasPrecedingSibling`, a tile needing a provider when `providersSeen` passes it.
  */
 function suggestOperandStart(
   expectedTypes: ReadonlyList<TypeId>,
@@ -2360,13 +2354,15 @@ function suggestOperandStart(
   availableWhenResult: TypeId | undefined,
   hasPrecedingSibling: boolean,
   result: TileSuggestionResult,
-  providersSeen: ProviderGate
+  providersSeen: ProviderGate,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator> = kNoPrefixOperators
 ): void {
   const filled = everyValue ? expectedTypes : typesNotTakingEveryValue(expectedTypes);
   if (offerValues) {
     suggestExpressionsForAnonymousSlots(
       everyValue ? undefined : filled,
       asOperand,
+      underPrefix,
       ruleSide,
       catalogs,
       conversions,
@@ -2378,7 +2374,17 @@ function suggestOperandStart(
     );
     if (offerNil) suggestNilLiteral(ruleSide, catalogs, result);
   }
-  suggestPrefixOperatorsForValue(ruleSide, catalogs, filled, everyValue && asOperand, result, providersSeen);
+  suggestPrefixOperatorsForValue(
+    ruleSide,
+    catalogs,
+    filled,
+    everyValue,
+    underPrefix,
+    asOperand,
+    conversions,
+    result,
+    providersSeen
+  );
   suggestOpenParen(ruleSide, catalogs, result);
 }
 
@@ -2393,20 +2399,18 @@ function typesNotTakingEveryValue(types: ReadonlyList<TypeId>): ReadonlyList<Typ
 
 /**
  * Suggests the value-producing expression tiles (never the nil literal) that
- * match one of `expectedTypes`, each at its best match, exact or by
- * conversion, standing as an operator's operand when `asOperand` is true (see
- * `fitWhereStanding`). With `expectedTypes` undefined: every one, exact at
- * cost 0, as a target's whole value; every one but those of the `any` type
- * and the unknown type, unchecked, as an operand. Non-inline sensors join
- * when `allowNonInlineSensors` is true, at an operator operand (invariant 9
- * of `.github/instructions/tile-suggestions.instructions.md`). When
- * `hasPrecedingSibling` (the edited rule has a rule above it at its own
- * nesting level) is false, tiles that read that rule are not offered. A tile
- * needing a provider is offered when `providersSeen` passes it.
+ * begin an operand, or factory tiles, matching one of `expectedTypes`, each at
+ * its best match, standing as an operator's operand when `asOperand` is true,
+ * under the prefix operators `underPrefix` (see `classifyTypeCompatibility`).
+ * With `expectedTypes` undefined: every one, exact at cost 0, as a target's
+ * whole value; as an operand, or under a prefix operator, every one that fits
+ * there, unchecked. Tiles reading the rule above are offered only with
+ * `hasPrecedingSibling`; a tile needing a provider when `providersSeen` passes it.
  */
 function suggestExpressionsForAnonymousSlots(
   expectedTypes: ReadonlyList<TypeId> | undefined,
   asOperand: boolean,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
   ruleSide: RuleSide,
   catalogs: ReadonlyList<ITileCatalog>,
   conversions: IConversionRegistry,
@@ -2414,8 +2418,7 @@ function suggestExpressionsForAnonymousSlots(
   availableWhenResult: TypeId | undefined,
   hasPrecedingSibling: boolean,
   result: TileSuggestionResult,
-  providersSeen: ProviderGate,
-  allowNonInlineSensors = false
+  providersSeen: ProviderGate
 ): void {
   const seen = new UniqueSet<string>();
 
@@ -2432,9 +2435,8 @@ function suggestExpressionsForAnonymousSlots(
       if (!isValueProducingTile(tileDef) || isNilLiteral(tileDef)) continue;
 
       // An argument value starts at a tile that begins an operand, or at a
-      // factory tile, which places one. Operator operand positions also accept
-      // non-inline sensors.
-      if (!allowNonInlineSensors && tileDef.kind !== "factory" && !beginsOperand(tileDef)) continue;
+      // factory tile, which places one.
+      if (tileDef.kind !== "factory" && !beginsOperand(tileDef)) continue;
 
       // Check placement
       if (!isPlacementValid(tileDef, ruleSide)) continue;
@@ -2455,14 +2457,16 @@ function suggestExpressionsForAnonymousSlots(
       if (!outputType) continue;
 
       // Undefined `expectedTypes` take every type: exactly as a target's whole
-      // value, unchecked as an operand, where no tile of the `any` type or the
-      // unknown type stands (see `classifyTypeCompatibility`); else find the
-      // best match among them.
+      // value, unchecked as an operand or under a prefix operator, where no tile
+      // of the `any` type or the unknown type stands and the prefix operators
+      // take the tile (see `classifyTypeCompatibility`); else find the best
+      // match among them.
       let bestCompatibility: TileCompatibility | undefined =
         expectedTypes !== undefined
           ? undefined
-          : asOperand
-            ? classifyTypeCompatibility(outputType, undefined, conversions, catalogs, true)?.compatibility
+          : asOperand || underPrefix.size() > 0
+            ? classifyTypeCompatibility(outputType, undefined, conversions, catalogs, asOperand, underPrefix)
+                ?.compatibility
             : TileCompatibility.Exact;
       let bestCost = 0;
 
@@ -2472,7 +2476,8 @@ function suggestExpressionsForAnonymousSlots(
           expectedTypes.get(ei),
           conversions,
           catalogs,
-          asOperand
+          asOperand,
+          underPrefix
         );
         if (!typeResult) continue;
 

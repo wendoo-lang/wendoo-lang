@@ -623,7 +623,6 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       opts.hasPrecedingSibling ?? true,
       opts.trigger ?? RuleTriggerMode.When
     );

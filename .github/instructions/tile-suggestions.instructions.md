@@ -2,7 +2,7 @@
 applyTo: "packages/core/src/brain/language-service/**"
 ---
 
-<!-- Last reviewed: 2026-12-08 -->
+<!-- Last reviewed: 2026-12-09 -->
 
 # Tile Suggestion Language Service
 
@@ -67,15 +67,15 @@ expression tile is offered.
 
 1. A modifier or parameter tile is offered only as an argument of a call open at the position, by that call's spec; never at an expression start, at an operator's open operand, or for a closed call.
 2. Infix operators are always excluded from `suggestExpressionTiles` -- only via `suggestInfixOperators` after a complete value
-3. Prefix operators are filtered by result type when an expected type constraint exists (no conversion-based matching)
+3. Where a value with expected types starts (a typed argument, an assignment's target, an infix operator's right operand), a prefix operator is offered by an overload whose result type is one of them exactly (no conversion-based matching); where nothing constrains the value -- the side's root, an open right operand, the value of a target that takes every value (see "Type Compatibility") -- every prefix operator is offered; as the operand of prefix operators, by an overload whose result type those operators resolve over, through a conversion too, with the outermost result fitting where it stands (invariant 19).
 4. An infix operator or accessor after a call is offered where an enclosing expression takes the call's result: an argument value, an operator operand, a group, or the side's expression when its root is not a statement-level call. A statement-level call at the root of the side takes none, and an actuator's result is never taken. Each call an operator closes on its way out must be complete.
 5. Infix operators are filtered by their overloads against the operand they take, the expression `infixBinding` finds.
 6. A call's named words are suppressed while that call awaits a required parameter value, holds an unfinished value or an unclosed group, or holds a struct value pending its accessor; an enclosing call's words are suppressed while any call inside it is incomplete.
 7. Nothing is offered at a position whose tiles before it hold a problem their parse tree shows and no placed tile mends (`holdsUnmendableProblem`), a call no placed tile can complete (`holdsStrandedIncompleteCall`: a lone word of a parameter without `optionalValue` that is not their last tile, or a call ending before their end with a required argument unplaced) or the side's surplus, the tiles their first expression leaves (`holdsSecondExpr`: the parse's second entry). The tree shows two such problems. One is an error node anywhere in their parse but the missing operand at the position, the zero-width error node where the next tile goes after an infix, prefix or assignment operator or an opening parenthesis; it may stand inside a closed group, under an operator, an accessor, a call's argument or a parameter's value, as an assignment's target, as a stray tile, as an assignment to a target that takes none, or as the first expression itself. The other is an assignment node inside an argument value, at any depth below a call's bare value or a parameter's value, inside a group or under an operator: the parser keeps it in the tree and reports `AssignmentInArgumentValue`. No value, operator, accessor, argument word, nil literal or closing parenthesis is offered there, whatever another invariant offers at such a position. One problem no placed tile mends is not covered, because the tree does not show it: an unclosed group that a further argument of its call follows (a bare value, an opening parenthesis or a word), whose group marker keeps the innermost group's state and whose diagnostic has no node. Tiles are offered there, and the oracle lists them in `KNOWN_DISCREPANCIES`.
-8. An accessor is typed by the primary that ends at the position (a value, or the result of the innermost open call), and is restricted to field types accepted where that primary stands.
+8. An accessor is typed by the primary that ends at the position (a value, or the result of the innermost open call), and is restricted to field types accepted where that primary stands. As an infix operator's right operand, a value is accepted by the right-operand type of the overloads taking the left operand's type; an overload taking nil on the right counts for the nil literal alone, so a struct that no other overload takes waits for an accessor (`acceptedTypesAt`, `rightOperandType`).
 9. A statement-level sensor is offered at the start of the side and as the operand of a prefix operator outside every group and argument value. It is not offered at an infix operator's open operand, as an assigned value, inside a group, as a parameter's value, or at a bare-value start of any call, nested calls included, although the parser starts a bare value at one.
 10. Incomplete binary ops infer RHS type from operator overloads via `incompleteExprExpectedType`
-11. Accessor refinement is a type compatibility fallback -- struct-typed tiles go to `withConversion` when an accessor tile in the catalogs reads a field of that struct reaching the expected type
+11. Accessor refinement is a type compatibility fallback -- struct-typed tiles go to `withConversion` when an accessor tile in the catalogs reads a field of that struct reaching the expected type. Under prefix operators whose outermost result nothing constrains, such a tile is `Unchecked` (invariant 19).
 12. An appended infix operator is typed against the expression it binds to, found by its precedence and by the value mode (arithmetic inside a sensor's argument value) of each enclosing level.
 13. Operator-derived type overrides slot type for incomplete anon values (exact match on operand type, not conversion via outer slot type)
 14. Every call open at the position offers its remaining argument tiles, wherever it stands: at the root, as an operand, under any number of prefix operators, inside a group, or in another call's argument value. A tile two open calls accept is offered once.
@@ -83,6 +83,9 @@ expression tile is offered.
 16. The nil literal is offered where an argument value can start: after a parameter word that awaits its value, at an open bare value slot, and in an empty group that is an argument's whole value. It is also offered as the right operand of equal-to and not-equal-to when an overload takes the left operand's type with nil on the right, as the value of an assignment, and where every expression tile is offered (no tiles before the position, or opening parentheses alone). It is not offered as the operand of a prefix operator or as the open right operand of any other operator.
 17. A tile gated on a provider (with `requirements()` bits, or an output tile; argument words included) is offered only where it sees the providers it needs by the provider order of `brain.instructions.md` ("Provider Order"). The gates follow the position: the candidate is judged placed there, the tiles before the position (`tilesBefore`) and it parsed together, by `providersSeenAt` over the surroundings of the side (`ruleSideSurroundings` of `ruleDef` and `ruleSide`; none without a rule). The trial parse is skipped where the surroundings already give the candidate what it needs, or where even every tile before the position, counted together, does not give the rest.
 18. The assignment operator is offered only after an l-value, and only where the expression it would extend stands outside every argument value: not in a bare value or a parameter's value, a group inside one, or a nested call's argument value, where the parser reports `AssignmentInArgumentValue`. At the side's root and in a group there it is offered.
+19. An expression standing as the operand of prefix operators, with nothing but groups between them, is typed by those operators: a type is acceptable when each operator resolves over the type it gets (`resolveUnaryOperator`, through a conversion too) and the outermost result fits where the outermost prefix expression stands -- an argument's types, an assignment's target, an infix operator's right operand, or nothing at the side's root, in an open right operand and in a target that takes every value (`classifyUnderPrefix`). A value tile is offered there when its type is acceptable, or when it is a struct with an accessor whose field type is (`accessorRefinement`); where nothing constrains the outermost result it is `Unchecked`. A struct value or call result whose own type is not acceptable waits for an accessor (`awaitsAccessor`): only the accessors whose field type is acceptable, and what may stand before them, are offered.
+20. An infix operator that ends an open call other than its own left operand (`infixBinding(...).closes`) is not offered when that call's result waits for an accessor where it stands (`awaitsAccessor`, with what `acceptedTypesAt` accepts there): once the operator follows, no accessor can read the result.
+21. The picker types an expression by the one typing rule of `compiler/value-type.ts`: `valueTypeOf` for a primary an accessor would read, the left operand of an infix operator and the left operand that types a right operand, and `resolveUnaryOperator` for a prefix operator's operand. A WHEN side gives a WHEN result of a type only when the value it evaluates to has that type (`evaluatedTypeOf`, beside the typing rule): an `and` or `or` evaluates to the operand that decides it, unconverted, so it has a type only when both operands evaluate to the overload's boolean with no conversion; every other operator returns its overload's result, and an assignment to a field evaluates to the object written, which gives none. `whenExprResultType` is that type of the WHEN side's first expression, none for the void type (either spelling, `isVoidType`) or no type. One function, `ruleWhenResultType`, decides the WHEN result a rule's own WHEN side gives its DO side: a WHEN side with an expression gives `whenExprResultType`; an empty one gives `Boolean` under an `otherwise` or `then` trigger and the enclosing rule's result under `when`. `parseRule` reads it, and so does `getRuleWhenResultType`, which `BrainCompiler.compileRuleBody` and the picker read through `availableWhenResultType`, so the editor's check, the picker and the build agree by construction.
 
 ## Call Spec Grammar Enforcement
 
@@ -101,11 +104,12 @@ first, up to the first call that is not complete. Each contributes the named par
 and modifier tiles of its available slots through `suggestCallWords`, unless a value of
 that call is pending (invariant 6). The innermost call with an available anonymous slot
 takes an operand, typed by its own anonymous slots, and a parameter word lone at the end
-takes its value; `suggestOperandStart` offers the start of either: the value tiles of the
-expected types, the nil literal, the prefix operators yielding one of the types, and the
-open paren. A lone word of a parameter declaring `optionalValue` also takes what follows
-a complete call, except a bare value. Prefix operators are offered wherever an operand
-is, after any complete value.
+takes its value; `suggestOperandStart` offers the start of either: the value tiles of
+the expected types, the nil literal, the prefix operators yielding one of the types
+(every one where the value takes every value, invariant 3), and the open paren. A lone
+word of a parameter declaring `optionalValue` also takes what follows a complete call,
+except a bare value. Prefix operators are offered wherever an operand is, after any
+complete value.
 
 ## Type Compatibility
 
@@ -119,7 +123,7 @@ no operator overload takes it (`fitWhereStanding`).
 2. No constraint (none, or the unknown type in either spelling, `isUnknownType`) -> `Unchecked`
 3. Fits as it is -> `Exact`, cost 0
 4. Conversion available -> `Conversion`, cost = sum of steps
-5. Struct field match fallback -> `Conversion`, cost = 1 + the field's conversion cost
+5. Struct field match fallback -> `Conversion`, cost = 1 + the field's cost; `Unchecked` under prefix operators that nothing constrains
 6. No match -> excluded
 
 A target of the `any` type or the unknown type takes every value as it is. The picker reads an
@@ -134,14 +138,14 @@ outside a choice the parser fills anonymous arguments in declaration order, and 
 type every value tile is `Exact`, cost 0, as well. A value standing as such a whole value
 neither waits for an accessor nor restricts the accessors after it.
 
-Inside such an argument or assigned value, an operand under an operator is typed by the
-operator: a right operand by the operator's overloads, as anywhere else. Under a prefix
-operator the target adds no constraint, and the operand is offered as under that operator at
-the side's root: every value tile but those of the `any` type and the unknown type, unchecked;
-a struct there waits for an accessor, and every accessor is offered. No prefix operator is
-offered where such a whole value starts: none yields the `any` type (the consistency oracle
-lists it). Anywhere else `any` is matched as any other type is, as at the start of a bare value
-that fills an anonymous argument of another type first.
+Every prefix operator is offered where such a whole value starts. Inside such an argument or
+assigned value, an operand under an operator is typed by the operator: a right operand by the
+operator's overloads, as anywhere else. Under a prefix operator the target adds no constraint,
+and the operand is typed by the operator alone, as at the side's root (invariant 19): the value
+tiles whose type the operator resolves over, unchecked; a struct it does not take waits for an
+accessor, and the accessors whose field type it resolves over are offered. Anywhere else `any`
+is matched as any other type is, as at the start of a bare value that fills an anonymous argument
+of another type first.
 
 A value tile of the `any` type or the unknown type fits a typed target only by a registered
 conversion: at a typed argument's or assigned value's start it is offered as a `Conversion`
