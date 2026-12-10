@@ -59,13 +59,18 @@ export type {
 } from "./types";
 export { acceptExprVisitor } from "./types";
 export {
-  evaluatedTypeOf,
   fitValueToTarget,
   isUnknownType,
   takesEveryValue,
   type ValueFit,
   valueTypeOf,
 } from "./value-type";
+export {
+  availableWhenResultType,
+  getRuleWhenResultType,
+  ruleWhenResultType,
+  whenExprResultType,
+} from "./when-result";
 
 import type { Localizer } from "../../localization/localizer";
 import { Dict } from "../../platform/dict";
@@ -76,7 +81,6 @@ import type { Instr } from "../../runtime/bytecode";
 import type { Value } from "../../runtime/value";
 import { BitSet, type ReadonlyBitSet } from "../../util/bitset";
 import { type IBrainTileDef, type ITileCatalog, RuleSide, RuleTriggerMode } from "../interfaces";
-import { ruleWhenResultType } from "../language-service/tile-suggestions";
 import { computeExpectedTypes } from "./expected-types";
 import { mapExprs } from "./expr-mapper";
 import { computeInferredTypes } from "./inferred-types";
@@ -91,6 +95,7 @@ import {
 } from "./parser";
 import { type ProviderScope, sideSurroundings } from "./provider-scope";
 import type { Expr, ParseDiag, ParseResult, TypeEnv, TypeInfo, TypeInfoDiag } from "./types";
+import { ruleWhenResultType } from "./when-result";
 
 /** Combined parse + type-check result for a single rule's `when` and `do` sides. */
 export interface TypecheckResult {

@@ -55,7 +55,9 @@ import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/br
 import type { Expr, ParseDiag } from "@wendoo/core/brain/compiler";
 import {
   ancestorProviderScope,
+  availableWhenResultType,
   type BrainBuildDiagnostic,
+  getRuleWhenResultType,
   ParseDiagCode,
   type ProviderScope,
   parseRule,
@@ -65,10 +67,8 @@ import {
 } from "@wendoo/core/brain/compiler";
 import {
   availableTriggerModes,
-  availableWhenResultType,
   buildInsertionContext,
   countUnclosedParens,
-  getRuleWhenResultType,
   getTileOutputType,
   type InsertionContext,
   suggestTiles,

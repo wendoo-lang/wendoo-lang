@@ -5,7 +5,7 @@ import { StringUtils as SU } from "../../platform/string";
 import { task, type thread } from "../../platform/task";
 import type { IConversionRegistry, IRngServices } from "../../runtime";
 import { EventEmitter, type EventEmitterConsumer } from "../../util";
-import { ancestorProviderScope, parseRule } from "../compiler";
+import { ancestorProviderScope, getRuleWhenResultType, parseRule } from "../compiler";
 import {
   type BrainRuleDefEvents,
   type IBrainDef,
@@ -16,7 +16,6 @@ import {
   RuleSide,
   RuleTriggerMode,
 } from "../interfaces";
-import { getRuleWhenResultType } from "../language-service/tile-suggestions";
 import { mintDocumentId } from "./document-id";
 import type { BrainPageDef } from "./pagedef";
 import { BrainTileSet } from "./tileset";

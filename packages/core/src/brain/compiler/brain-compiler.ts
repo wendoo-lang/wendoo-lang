@@ -19,7 +19,6 @@ import { BYTECODE_VERSION, type FunctionBytecode, type Instr, Op } from "../../r
 import { NIL_VALUE, TRUE_VALUE, type Value } from "../../runtime/value";
 import type { IBrainDef, IBrainPageDef, IBrainRuleDef, IBrainTileDef, ITileCatalog } from "../interfaces";
 import { CoreCapabilityBits, RuleSide, RuleTriggerMode } from "../interfaces";
-import { availableWhenResultType } from "../language-service/tile-suggestions";
 import { childRulePath, rootRulePath } from "../rule-path";
 import { ConstantPool } from "./constant-pool";
 import { type BrainBuildDiagnostic, type BrainBuildResult, type DiagParams, diagnosticSeverity } from "./diagnostics";
@@ -38,6 +37,7 @@ import {
 import { ancestorProviderScope, sideSurroundings } from "./provider-scope";
 import { type CompilationDiag, ExprCompiler } from "./rule-compiler";
 import { acceptExprVisitor, type Expr, type ParseDiag, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
+import { availableWhenResultType } from "./when-result";
 
 // Manual character-by-character iteration instead of String.replace() for
 // Roblox-TS compatibility -- Roblox-TS doesn't support regex or string.replace.
@@ -687,6 +687,7 @@ export class BrainCompiler {
       nextCallSiteId: this.nextCallSiteIdCounter,
       rulePath,
       ruleSide,
+      sideRootNodeId: exprs.get(0).nodeId,
       sideTiles,
       diags: List.empty<CompilationDiag>(),
     };

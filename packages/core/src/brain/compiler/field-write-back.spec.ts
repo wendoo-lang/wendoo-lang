@@ -5,8 +5,11 @@
  * behind the snapshot's parent. A falsy link anywhere in the chain skips the
  * store and every write-back while the assigned value still evaluates. A
  * literal may root such a chain only when the assigned field is routed
- * through its type's field setter. These tests compile brains, run them on
- * the VM, and observe host state, recorded values, and the compiled code.
+ * through its type's field setter. Where its value is read, the assignment
+ * leaves the state it leaves where its value is discarded and evaluates to
+ * the stored value, or to nothing when a link is falsy. These tests compile
+ * brains, run them on the VM, and observe host state, recorded values, and
+ * the compiled code.
  */
 
 import assert from "node:assert/strict";
@@ -21,8 +24,15 @@ import {
   type WendooEnvironment,
   type WendooModule,
 } from "@wendoo/core";
+import { buildDescriptorOutputTiles, setSensorOutput } from "@wendoo/core/app";
 import type { IBrainDef, IBrainTileDef } from "@wendoo/core/brain";
-import { mkAccessorTileId, mkLiteralTileId, mkOperatorTileId } from "@wendoo/core/brain";
+import {
+  CoreControlFlowId,
+  mkAccessorTileId,
+  mkControlFlowTileId,
+  mkLiteralTileId,
+  mkOperatorTileId,
+} from "@wendoo/core/brain";
 import { __test__appendTile } from "@wendoo/core/brain/__test__";
 import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
@@ -48,6 +58,7 @@ import {
   type StructValue,
   TARGET_ACTION_ID_BASE,
   TARGET_FUNC_ID_BASE,
+  TRUE_VALUE,
   type TypeId,
   type Value,
   VOID_VALUE,
@@ -73,6 +84,10 @@ const kDialLevel = 1;
 const kDialOneKey = "dial one";
 /** Key of the `Pos` literal at the origin. */
 const kOriginKey = "origin";
+/** Key of the number literal 7.25. */
+const kNumberKey = "seven and a quarter";
+/** Key of the string literal "7". */
+const kTextKey = "text seven";
 
 /** The host object behind every `Body` value of one fixture. */
 interface HostBody {
@@ -99,6 +114,12 @@ interface Fixture {
   readonly nestTile: IBrainTileDef;
   /** Inline sensor reading 5, counting its dispatches. */
   readonly fiveTile: IBrainTileDef;
+  /** Inline sensor of the string type reading nothing. */
+  readonly nothingTile: IBrainTileDef;
+  /** Sensor reading true and providing `spot`, a writable output holding the `Pos` `{1, 2}`. */
+  readonly locateTile: IBrainTileDef;
+  /** The output tile `spot` of `locate`. */
+  readonly spotTile: IBrainTileDef;
   /** The host body every `Body` value designates. */
   readonly host: HostBody;
   /** The host level of each dial, keyed by its index. */
@@ -223,6 +244,30 @@ function createFixture(): Fixture {
       },
     },
   });
+  const nothing = createHostSensor({
+    key: "writeback.nothing",
+    actionId: TARGET_ACTION_ID_BASE + 6,
+    fnId: TARGET_FUNC_ID_BASE + 6,
+    callDef: mkCallDef(bag()),
+    outputType: CoreTypeIds.String,
+    inline: true,
+    fn: { exec: (): Value => NIL_VALUE },
+  });
+  const locate = createHostSensor({
+    key: "writeback.locate",
+    actionId: TARGET_ACTION_ID_BASE + 7,
+    fnId: TARGET_FUNC_ID_BASE + 7,
+    callDef: mkCallDef(bag()),
+    outputType: CoreTypeIds.Boolean,
+    outputs: [{ name: "spot", type: kPosTypeId, writableResult: true }],
+    fn: {
+      exec: (ctx): Value => {
+        setSensorOutput(ctx, kPosTypeId, "spot", mkPos(1, 2));
+        return TRUE_VALUE;
+      },
+    },
+  });
+  const [spot] = buildDescriptorOutputTiles(locate.descriptor.outputs!);
 
   const module: WendooModule = {
     id: "field-write-back-spec-host",
@@ -294,12 +339,21 @@ function createFixture(): Fixture {
       api.registerTile(
         new BrainTileLiteralDef(kPosTypeId, mkPos(0, 0), { valueLabel: kOriginKey, persist: false }, api.brainServices)
       );
+      api.registerTile(
+        new BrainTileLiteralDef(CoreTypeIds.Number, 7.25, { valueLabel: kNumberKey, persist: false }, api.brainServices)
+      );
+      api.registerTile(
+        new BrainTileLiteralDef(CoreTypeIds.String, "7", { valueLabel: kTextKey, persist: false }, api.brainServices)
+      );
       api.registerHostActuator(record);
       api.registerHostSensor(body);
       api.registerHostSensor(rig);
       api.registerHostSensor(bareRig);
       api.registerHostSensor(nest);
       api.registerHostSensor(five);
+      api.registerHostSensor(nothing);
+      api.registerHostSensor(locate);
+      api.registerTile(spot);
     },
   };
 
@@ -311,6 +365,9 @@ function createFixture(): Fixture {
     bareRigTile: bareRig.tile,
     nestTile: nest.tile,
     fiveTile: five.tile,
+    nothingTile: nothing.tile,
+    locateTile: locate.tile,
+    spotTile: spot,
     host,
     dialLevels,
     recorded,
@@ -330,7 +387,15 @@ interface Tiles {
   readonly dialLevel: IBrainTileDef;
   readonly dialOne: IBrainTileDef;
   readonly origin: IBrainTileDef;
+  /** The number literal 7.25. */
+  readonly number: IBrainTileDef;
+  /** The string literal "7", which converts to the number 7. */
+  readonly text: IBrainTileDef;
+  /** Core's nil literal. */
+  readonly nil: IBrainTileDef;
   readonly assign: IBrainTileDef;
+  readonly open: IBrainTileDef;
+  readonly close: IBrainTileDef;
 }
 
 /** What a test authors against: the environment, an empty single-rule brain, and the fixture's tiles. */
@@ -370,7 +435,15 @@ function newBrain(): Authoring {
       dialLevel: tile(mkAccessorTileId(kDialTypeId, "level")),
       dialOne: tile(mkLiteralTileId(kDialTypeId, kDialOneKey)),
       origin: tile(mkLiteralTileId(kPosTypeId, kOriginKey)),
+      number: tile(mkLiteralTileId(CoreTypeIds.Number, kNumberKey)),
+      text: tile(mkLiteralTileId(CoreTypeIds.String, kTextKey)),
+      nil: catalog
+        .getAll()
+        .toArray()
+        .find((t) => t.kind === "literal" && (t as BrainTileLiteralDef).valueType === CoreTypeIds.Nil)!,
       assign: tile(mkOperatorTileId(CoreOpId.Assign)),
+      open: tile(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
+      close: tile(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
     },
   };
 }
@@ -581,5 +654,491 @@ describe("a literal roots an assignment only through a routed terminal field", (
       `diagnostics: ${outcome.codes.join(", ")}`
     );
     assert.equal(fixture.fiveCalls(), 0, "the refused assignment compiles to nothing");
+  });
+});
+
+/** The instructions between `DO_START` and `DO_END` of the one rule of `def`, each as its op name and operands. */
+function doSection(environment: WendooEnvironment, def: IBrainDef): string[] {
+  const program = environment.linkBrain(def).program;
+  assert.ok(program, "the brain must link");
+  const functions = program.program.functions;
+  for (let i = 0; i < functions.size(); i++) {
+    const code = functions.get(i)!.code.toArray();
+    const start = code.findIndex((ins) => ins.op === Op.DO_START);
+    if (start < 0) continue;
+    const end = code.findIndex((ins, at) => at > start && ins.op === Op.DO_END);
+    return code
+      .slice(start + 1, end)
+      .map((ins) => [Op[ins.op], ins.a, ins.b, ins.c].filter((part) => part !== undefined).join(" "));
+  }
+  assert.fail("the brain has a rule function");
+}
+
+/**
+ * A field assignment whose value is discarded -- the root expression of a DO side, a group around it
+ * included -- lowers to exactly the instructions recorded here, one shape for each root, link and value
+ * form the conformance corpus compiles: a variable, a literal, a writable-result sensor and an output tile
+ * as the root; a chain of one to three links, routed and plain; a literal, a sensor reading, a converted
+ * literal and a struct as the value.
+ */
+describe("a field assignment whose value is discarded lowers to its recorded instructions", () => {
+  const kShapes: {
+    name: string;
+    when?: (a: Authoring) => IBrainTileDef[];
+    do: (a: Authoring) => IBrainTileDef[];
+    expected: string[];
+  }[] = [
+    {
+      name: "$pos x = 7.25",
+      do: ({ brainDef, tiles }) => [variable(brainDef, "pos", kPosTypeId), tiles.posX, tiles.assign, tiles.number],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_NUM 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 4",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "JMP 2",
+        "POP",
+      ],
+    },
+    {
+      name: "$pos x = five",
+      do: ({ brainDef, fixture, tiles }) => [
+        variable(brainDef, "pos", kPosTypeId),
+        tiles.posX,
+        tiles.assign,
+        fixture.fiveTile,
+      ],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "DUP",
+        "HOST_ACTION_CALL 1029 0 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 4",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "JMP 2",
+        "POP",
+      ],
+    },
+    {
+      name: '$pos x = "7"',
+      do: ({ brainDef, tiles }) => [variable(brainDef, "pos", kPosTypeId), tiles.posX, tiles.assign, tiles.text],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_STR 0",
+        "HOST_CALL 43 1 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 4",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "JMP 2",
+        "POP",
+      ],
+    },
+    {
+      name: "$rig spot = $pos",
+      do: ({ brainDef, tiles }) => [
+        variable(brainDef, "rig", kRigTypeId),
+        tiles.rigSpot,
+        tiles.assign,
+        variable(brainDef, "pos", kPosTypeId),
+      ],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "DUP",
+        "LOAD_VAR_SLOT 1",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 4",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 1",
+        "JMP 2",
+        "POP",
+      ],
+    },
+    {
+      name: "$body pos x = 7.25",
+      do: ({ brainDef, tiles }) => [
+        variable(brainDef, "body", kBodyTypeId),
+        tiles.bodyPos,
+        tiles.posX,
+        tiles.assign,
+        tiles.number,
+      ],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "JMP_IF_FALSE 4",
+        "DUP",
+        "STRUCT_GET_FIELD 0",
+        "JMP 2",
+        "PUSH_CONST_VAL 0",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_NUM 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 5",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "STRUCT_SET_FIELD 0",
+        "JMP 3",
+        "POP",
+        "POP",
+      ],
+    },
+    {
+      name: "$rig body pos y = five",
+      do: ({ brainDef, fixture, tiles }) => [
+        variable(brainDef, "rig", kRigTypeId),
+        tiles.rigBody,
+        tiles.bodyPos,
+        tiles.posY,
+        tiles.assign,
+        fixture.fiveTile,
+      ],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "JMP_IF_FALSE 8",
+        "DUP",
+        "STRUCT_GET_FIELD 0",
+        "DUP",
+        "JMP_IF_FALSE 5",
+        "DUP",
+        "STRUCT_GET_FIELD 0",
+        "JMP 3",
+        "PUSH_CONST_VAL 0",
+        "PUSH_CONST_VAL 0",
+        "DUP",
+        "DUP",
+        "HOST_ACTION_CALL 1029 0 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 6",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 1",
+        "STRUCT_SET_FIELD 0",
+        "STRUCT_SET_FIELD 0",
+        "JMP 4",
+        "POP",
+        "POP",
+        "POP",
+      ],
+    },
+    {
+      name: "$nest rig spot x = 7.25",
+      do: ({ brainDef, tiles }) => [
+        variable(brainDef, "nest", kNestTypeId),
+        tiles.nestRig,
+        tiles.rigSpot,
+        tiles.posX,
+        tiles.assign,
+        tiles.number,
+      ],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "JMP_IF_FALSE 8",
+        "DUP",
+        "STRUCT_GET_FIELD 0",
+        "DUP",
+        "JMP_IF_FALSE 5",
+        "DUP",
+        "STRUCT_GET_FIELD 1",
+        "JMP 3",
+        "PUSH_CONST_VAL 0",
+        "PUSH_CONST_VAL 0",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_NUM 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 6",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "STRUCT_SET_FIELD 1",
+        "STRUCT_SET_FIELD 0",
+        "JMP 4",
+        "POP",
+        "POP",
+        "POP",
+      ],
+    },
+    {
+      name: "dial one level = 7.25",
+      do: ({ tiles }) => [tiles.dialOne, tiles.dialLevel, tiles.assign, tiles.number],
+      expected: [
+        "PUSH_CONST_VAL 0",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_NUM 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 4",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 1",
+        "JMP 2",
+        "POP",
+      ],
+    },
+    {
+      name: "body pos x = 7.25",
+      do: ({ fixture, tiles }) => [fixture.bodyTile, tiles.bodyPos, tiles.posX, tiles.assign, tiles.number],
+      expected: [
+        "HOST_ACTION_CALL 1025 0 0",
+        "DUP",
+        "JMP_IF_FALSE 4",
+        "DUP",
+        "STRUCT_GET_FIELD 0",
+        "JMP 2",
+        "PUSH_CONST_VAL 0",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_NUM 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 5",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "STRUCT_SET_FIELD 0",
+        "JMP 3",
+        "POP",
+        "POP",
+      ],
+    },
+    {
+      name: "WHEN locate DO spot x = 7.25",
+      when: ({ fixture }) => [fixture.locateTile],
+      do: ({ fixture, tiles }) => [fixture.spotTile, tiles.posX, tiles.assign, tiles.number],
+      expected: [
+        "PUSH_CONST_VAL 0",
+        "PUSH_CONST_STR 0",
+        "HOST_CALL 50 2 1",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_NUM 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 4",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "JMP 2",
+        "POP",
+      ],
+    },
+    {
+      name: "( $pos x = 7.25 )",
+      do: ({ brainDef, tiles }) => [
+        tiles.open,
+        variable(brainDef, "pos", kPosTypeId),
+        tiles.posX,
+        tiles.assign,
+        tiles.number,
+        tiles.close,
+      ],
+      expected: [
+        "LOAD_VAR_SLOT 0",
+        "DUP",
+        "DUP",
+        "PUSH_CONST_NUM 0",
+        "STACK_SET_REL 1",
+        "JMP_IF_FALSE 4",
+        "STRUCT_DEEP_COPY",
+        "STRUCT_SET_FIELD 0",
+        "JMP 2",
+        "POP",
+      ],
+    },
+  ];
+
+  for (const shape of kShapes) {
+    test(shape.name, () => {
+      const authoring = newBrain();
+      append(authoring.rule.when(), ...(shape.when?.(authoring) ?? []));
+      append(authoring.rule.do(), ...shape.do(authoring));
+      const outcome = buildAndRun(authoring.environment, authoring.brainDef);
+      assertRanClean(outcome);
+      const actual = doSection(authoring.environment, authoring.brainDef);
+      assert.deepEqual(actual, shape.expected);
+    });
+  }
+});
+
+/** A JSON form of `value` for comparing states: a struct's fields in order, a native struct by its type alone. */
+function snapshot(value: Value | undefined): unknown {
+  if (value === undefined || value.t === NativeType.Nil) return null;
+  if (isStructValue(value)) {
+    return value.v === undefined
+      ? { native: value.typeId }
+      : { type: value.typeId, fields: value.v.toArray().map(snapshot) };
+  }
+  if (isNumberValue(value) && Number.isNaN(value.v)) return "NaN";
+  return (value as { v?: unknown }).v ?? value.t;
+}
+
+/**
+ * The write-back cascade's guard: a field assignment whose value is read leaves the same state as the same
+ * assignment whose value is discarded, and evaluates to the stored value, or to nothing when a link is falsy.
+ *
+ * Chains: `$root x` over a `Pos`; `$root spot x` over a `Rig`; `$root rig spot x` over a `Nest`; and
+ * `$root body pos x` over a `Rig`, whose middle link `pos` is routed through `Body`'s field setter to the host
+ * body. For each chain, the root and each link in turn is falsy (nil, or for the routed link a host body that is
+ * gone), or every link is present. Values: the number 7.25; the string "7", converted to the number 7; the nil
+ * literal; and a string sensor reading nothing, which stays nothing through its conversion. The discarded form
+ * is the DO side `<chain> = <value>`; the read form is `$out = ( <chain> = <value> )`, `$out` a number variable
+ * set to 99 before the rule runs. A state is the root variable, link for link, the host body, and the faults
+ * the run raised.
+ */
+describe("a field assignment whose value is read stores what the discarded one stores", () => {
+  const P = (x: number, y: number) => mkPos(x, y);
+  const rig = (body: Value, spot: Value) => mkClosedStructValue(kRigTypeId, List.from<Value>([body, spot]));
+  const nest = (inner: Value) => mkClosedStructValue(kNestTypeId, List.from<Value>([inner]));
+  const chains: {
+    name: string;
+    rootType: TypeId;
+    links: (tiles: Tiles) => IBrainTileDef[];
+    /** Each falsy pattern's root value, with whether every link is present; `gone` marks the host body gone. */
+    patterns: (host: HostBody) => { name: string; root: Value; present: boolean; gone?: boolean }[];
+  }[] = [
+    {
+      name: "$root x",
+      rootType: kPosTypeId,
+      links: (t) => [t.posX],
+      patterns: () => [
+        { name: "nil root", root: NIL_VALUE, present: false },
+        { name: "present", root: P(1, 2), present: true },
+      ],
+    },
+    {
+      name: "$root spot x",
+      rootType: kRigTypeId,
+      links: (t) => [t.rigSpot, t.posX],
+      patterns: () => [
+        { name: "nil root", root: NIL_VALUE, present: false },
+        { name: "nil spot", root: rig(NIL_VALUE, NIL_VALUE), present: false },
+        { name: "present", root: rig(NIL_VALUE, P(1, 2)), present: true },
+      ],
+    },
+    {
+      name: "$root rig spot x",
+      rootType: kNestTypeId,
+      links: (t) => [t.nestRig, t.rigSpot, t.posX],
+      patterns: () => [
+        { name: "nil root", root: NIL_VALUE, present: false },
+        { name: "nil rig", root: nest(NIL_VALUE), present: false },
+        { name: "nil spot", root: nest(rig(NIL_VALUE, NIL_VALUE)), present: false },
+        { name: "present", root: nest(rig(NIL_VALUE, P(1, 2))), present: true },
+      ],
+    },
+    {
+      name: "$root body pos x",
+      rootType: kRigTypeId,
+      links: (t) => [t.rigBody, t.bodyPos, t.posX],
+      patterns: (host) => [
+        { name: "nil root", root: NIL_VALUE, present: false },
+        { name: "nil body", root: rig(NIL_VALUE, NIL_VALUE), present: false },
+        {
+          name: "gone pos",
+          root: rig(mkNativeStructValue(kBodyTypeId, host), NIL_VALUE),
+          present: false,
+          gone: true,
+        },
+        { name: "present", root: rig(mkNativeStructValue(kBodyTypeId, host), NIL_VALUE), present: true },
+      ],
+    },
+  ];
+  const values: { name: string; tile: (a: Authoring) => IBrainTileDef; stored: Value }[] = [
+    { name: "7.25", tile: (a) => a.tiles.number, stored: mkNumberValue(7.25) },
+    { name: '"7"', tile: (a) => a.tiles.text, stored: mkNumberValue(7) },
+    { name: "nil", tile: (a) => a.tiles.nil, stored: NIL_VALUE },
+    { name: "nothing", tile: (a) => a.fixture.nothingTile, stored: NIL_VALUE },
+  ];
+
+  /** Runs one form of one case in a fresh brain: the state after it with the faults raised, and `$out`. */
+  function runCase(
+    chainIndex: number,
+    patternIndex: number,
+    value: (typeof values)[number],
+    read: boolean
+  ): { state: unknown; out: Value | undefined; changed: boolean; faulted: boolean } {
+    const authoring = newBrain();
+    const { environment, brainDef, rule, fixture, tiles } = authoring;
+    const chain = chains[chainIndex];
+    const pattern = chain.patterns(fixture.host)[patternIndex];
+    const root = variable(brainDef, "root", chain.rootType);
+    const out = variable(brainDef, "out", CoreTypeIds.Number);
+    const store = [root, ...chain.links(tiles), tiles.assign, value.tile(authoring)];
+    append(rule.do(), ...(read ? [out, tiles.assign, tiles.open, ...store, tiles.close] : store));
+
+    const build = environment.linkBrain(brainDef);
+    assert.deepEqual(
+      build.diagnostics
+        .toArray()
+        .filter((d) => d.severity === "error")
+        .map((d) => d.code),
+      [],
+      "the brain must build"
+    );
+    const faults: ErrorValue[] = [];
+    const brain = environment.createBrain(brainDef, {
+      vmEvents: {
+        onFiberFault: ({ err }) => {
+          faults.push(err);
+        },
+      },
+    });
+    brain.startup();
+    fixture.host.gone = pattern.gone === true;
+    brain.setVariable("root", pattern.root);
+    brain.setVariable("out", mkNumberValue(99));
+    const stateOf = () => ({ root: snapshot(brain.getVariable("root")), host: { ...fixture.host } });
+    const before = JSON.stringify(stateOf());
+    brain.think(16);
+    const after = stateOf();
+    return {
+      state: { ...after, faults: faults.map((f) => f.message) },
+      out: brain.getVariable("out"),
+      changed: JSON.stringify(after) !== before,
+      faulted: faults.length > 0,
+    };
+  }
+
+  test("for every chain, falsy link and value, link for link", (ctx) => {
+    const mismatches: string[] = [];
+    let cases = 0;
+    let stores = 0;
+    let faulted = 0;
+    for (let c = 0; c < chains.length; c++) {
+      const patterns = chains[c].patterns({ x: 0, y: 0, writes: 0, gone: false });
+      for (let p = 0; p < patterns.length; p++) {
+        for (const value of values) {
+          const where = `${chains[c].name} = ${value.name} (${patterns[p].name})`;
+          const discarded = runCase(c, p, value, false);
+          const read = runCase(c, p, value, true);
+          cases++;
+          if (discarded.changed) stores++;
+          // A host setter that rejects the stored value faults the rule where the write-back reaches it, in
+          // both forms alike, before the read form's `$out` is stored.
+          if (discarded.faulted) {
+            faulted++;
+          }
+          if (JSON.stringify(read.state) !== JSON.stringify(discarded.state)) {
+            mismatches.push(
+              `${where}: read ${JSON.stringify(read.state)}, discarded ${JSON.stringify(discarded.state)}`
+            );
+          }
+          const expected = patterns[p].present ? value.stored : NIL_VALUE;
+          if (!read.faulted && JSON.stringify(snapshot(read.out)) !== JSON.stringify(snapshot(expected))) {
+            mismatches.push(`${where}: evaluated to ${JSON.stringify(snapshot(read.out))}`);
+          }
+        }
+      }
+    }
+    ctx.diagnostic(`cases: ${cases}; discarded forms that changed the state: ${stores}; faulted: ${faulted}`);
+    assert.equal(cases, 52);
+    assert.ok(stores > 0, "some assignments store");
+    assert.deepEqual(mismatches, []);
   });
 });

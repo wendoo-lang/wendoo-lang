@@ -500,19 +500,33 @@ describe("not-a-number is falsy", () => {
     assert.equal(gate.fired, false);
   });
 
-  test("$n and $b is $n, and $n or $b is $b, when $n is not-a-number", () => {
+  test("$n and $b is false, and $n or $b is $b, when $n is not-a-number and $b a boolean", () => {
+    // The number converts to a boolean before `and` or `or` decides, and not-a-number converts to `false`.
     const authoring = newBrain();
     const { fixture } = authoring;
+    const yes = () => authoring.literal(CoreTypeIds.Boolean, true);
 
-    const [andGate, orGate] = runWhens(authoring, [
-      [fixture.notANumber, authoring.op(CoreOpId.And), authoring.literal(CoreTypeIds.Boolean, true)],
-      [fixture.notANumber, authoring.op(CoreOpId.Or), authoring.literal(CoreTypeIds.Number, 7)],
+    const gates = runWhens(authoring, [
+      [fixture.notANumber, authoring.op(CoreOpId.And), yes()],
+      [fixture.notANumber, authoring.op(CoreOpId.Or), yes()],
+      [fixture.notANumber, authoring.op(CoreOpId.Or), authoring.literal(CoreTypeIds.Boolean, false)],
     ]);
 
-    assert.equal(andGate.result.t, NativeType.Number);
-    assert.ok(Number.isNaN((andGate.result as NumberValue).v), "`and` evaluated to its not-a-number left operand");
-    assert.equal(andGate.fired, false);
-    assert.deepEqual(orGate, { result: mkNumberValue(7), fired: true });
+    assert.deepEqual(gates, [
+      { result: FALSE_VALUE, fired: false },
+      { result: TRUE_VALUE, fired: true },
+      { result: FALSE_VALUE, fired: false },
+    ]);
+  });
+
+  test("$n or 7 is nothing whatever number $n reads: no overload takes two numbers", () => {
+    const authoring = newBrain();
+
+    const gates = runWhens(authoring, [
+      [authoring.fixture.notANumber, authoring.op(CoreOpId.Or), authoring.literal(CoreTypeIds.Number, 7)],
+    ]);
+
+    assertGates(gates, NIL_VALUE, false);
   });
 });
 

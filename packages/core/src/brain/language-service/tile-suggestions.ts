@@ -33,17 +33,16 @@ import type {
   SlotExpr,
 } from "../compiler/types";
 import {
-  evaluatedTypeOf,
   fitValueToTarget,
   isNilLiteral as isNilLiteralExpr,
   isUnknownType,
-  isVoidType,
   registeredConversionPath,
   resolveUnaryOperator,
   takesEveryValue,
   type ValueFit,
   valueTypeOf,
 } from "../compiler/value-type";
+import { availableWhenResultType } from "../compiler/when-result";
 import {
   CoreControlFlowId,
   type IBrainRuleDef,
@@ -53,7 +52,7 @@ import {
   mkControlFlowTileId,
   mkLiteralTileId,
   precedingSiblingConsumerEligible,
-  RuleSide,
+  type RuleSide,
   RuleTriggerMode,
   type TileId,
 } from "../interfaces";
@@ -1252,93 +1251,7 @@ function isNilLiteral(tileDef: IBrainTileDef): boolean {
   return tileDef.kind === "literal" && (tileDef as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
 }
 
-// ---- WHEN Result ----
-
-/**
- * The WHEN-result type a parsed WHEN expression produces: the type of the
- * value the runtime captures at WHEN_END for the DO side to consume, by
- * `evaluatedTypeOf` with `conversions` and `typeRegistry`. A value-bearing
- * event sensor (e.g. `radio receive buffer`) yields its `outputType` and a
- * comparison yields `Boolean`. Returns undefined when the value has no such
- * type or has the void type, in either spelling (see `isVoidType`).
- */
-export function whenExprResultType(
-  expr: Expr,
-  conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry
-): TypeId | undefined {
-  const typeId = evaluatedTypeOf(expr, conversions, typeRegistry);
-  return typeId === undefined || isVoidType(typeId) ? undefined : typeId;
-}
-
-/**
- * The WHEN result a rule's own WHEN side gives its DO side. A WHEN side with
- * an expression (`whenExpr`, its first parsed expression) gives
- * `whenExprResultType` of it. An empty WHEN side (`whenExpr` undefined) gives
- * `Boolean` under an `otherwise` or `then` trigger, whose arming read
- * produces it, and under `when` the enclosing rule's result, which
- * `enclosingWhenResult` returns (undefined for a rule with none).
- */
-export function ruleWhenResultType(
-  whenExpr: Expr | undefined,
-  trigger: RuleTriggerMode,
-  enclosingWhenResult: () => TypeId | undefined,
-  conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry
-): TypeId | undefined {
-  if (whenExpr !== undefined) return whenExprResultType(whenExpr, conversions, typeRegistry);
-  return trigger !== RuleTriggerMode.When ? CoreTypeIds.Boolean : enclosingWhenResult();
-}
-
-/**
- * Derives the type of a rule's WHEN result: the value the rule's WHEN side
- * produces and the runtime captures for the DO side to consume, by
- * `ruleWhenResultType` over the WHEN side parsed with `conversions` and
- * `typeRegistry`, the enclosing rules read the same way. Returns undefined
- * when no typable WHEN result is produced.
- */
-export function getRuleWhenResultType(
-  ruleDef: IBrainRuleDef,
-  conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry
-): TypeId | undefined {
-  const whenTiles = ruleDef.when().tiles();
-  const whenExpr = whenTiles.size() > 0 ? parseTilesForSuggestions(whenTiles, conversions, typeRegistry) : undefined;
-  return ruleWhenResultType(
-    whenExpr,
-    ruleDef.trigger(),
-    () => {
-      const enclosing = ruleDef.ancestor();
-      return enclosing !== undefined ? getRuleWhenResultType(enclosing, conversions, typeRegistry) : undefined;
-    },
-    conversions,
-    typeRegistry
-  );
-}
-
-/**
- * The WHEN-result type available to a tile placed on `ruleSide` of `ruleDef`.
- *
- * A DO-side tile reads this rule's own WHEN result (with the empty-WHEN ancestor
- * fall-through of `getRuleWhenResultType`). A WHEN-side tile reads the ancestor's
- * WHEN result -- the rule's own result is not captured while its WHEN is still
- * being evaluated -- so a root rule's WHEN side has none. Each WHEN side is
- * read as `getRuleWhenResultType` reads it. Returns undefined when no rule is
- * supplied or no enclosing rule produces a typable WHEN result.
- */
-export function availableWhenResultType(
-  ruleDef: IBrainRuleDef | undefined,
-  ruleSide: RuleSide,
-  conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry
-): TypeId | undefined {
-  if (ruleDef === undefined) return undefined;
-  if (ruleSide === RuleSide.When) {
-    const ancestor = ruleDef.ancestor();
-    return ancestor ? getRuleWhenResultType(ancestor, conversions, typeRegistry) : undefined;
-  }
-  return getRuleWhenResultType(ruleDef, conversions, typeRegistry);
-}
+// ---- Rule Context ----
 
 /**
  * Whether `ruleDef` has a rule above it at its own nesting level. Gates tiles

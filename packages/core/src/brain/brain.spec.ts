@@ -461,8 +461,7 @@ describe("Brain behavioral -- boolean logic", () => {
 
     const val = brain.getVariable(v.varName);
     assert.ok(val !== undefined);
-    // Short-circuit AND: result is the falsy value or the last truthy value
-    // In the VM, AND uses short-circuit: if left is falsy, result is left; otherwise result is right
+    // `and` evaluates to its converted left operand when that is false, else to its converted right operand.
     assert.equal(val!.t, NativeType.Boolean);
     assert.equal(val!.v, false);
   });

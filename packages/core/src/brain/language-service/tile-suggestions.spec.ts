@@ -39,6 +39,7 @@ import type {
 import {
   beginsOperand,
   diagnosticSeverity,
+  getRuleWhenResultType,
   ParseDiagCode,
   parseRule,
   ruleSideSurroundings,
@@ -50,7 +51,6 @@ import {
   availableTriggerModes,
   buildInsertionContext,
   countUnclosedParens,
-  getRuleWhenResultType,
   getTileOutputType,
   type InsertionContext,
   parseTilesForSuggestions,
@@ -4299,7 +4299,7 @@ describe("WHEN-result consumption", () => {
     assert.ok(!offered(withoutRule, bufferConsumerDef.tileId));
   });
 
-  // -- getRuleWhenResultType (model helper + ancestor fall-through) --
+  // -- getRuleWhenResultType (`compiler/when-result.ts`, ancestor fall-through) --
 
   test("getRuleWhenResultType types a value-bearing WHEN sensor", () => {
     const rule = firstRule();
@@ -8318,11 +8318,11 @@ describe("Typing by the shared rule and the operands of prefix operators", () =>
 
 /**
  * The WHEN result a rule's DO side reads is the type of the value its WHEN side's first expression evaluates
- * to (`whenExprResultType`, by `evaluatedTypeOf` of `compiler/value-type.ts`): `parseRule` and the build
- * pipeline read it alike. A WHEN that types only through a conversion produces its result, since an operator
- * other than `and` and `or` calls its overload over the converted operands; an `and` or `or` evaluates to the
- * operand that decides it, unconverted, so one over an operand that reaches the overload only through a
- * conversion produces none. A WHEN of the void type, in either spelling, or of the unknown type, in either
+ * to (`whenExprResultType` of `compiler/when-result.ts`, by `valueTypeOf` of `compiler/value-type.ts`):
+ * `parseRule` and the build pipeline read it alike. A WHEN that types only through a conversion produces its
+ * result: an operator calls its overload over the converted operands, and an `and` or `or` converts each
+ * operand as type inference says before it decides and evaluates to the converted operand that decides it,
+ * its overload's boolean. A WHEN of the void type, in either spelling, or of the unknown type, in either
  * spelling, produces none. An empty WHEN side gives `Boolean` under an `otherwise` or `then` trigger and the
  * enclosing rule's result under `when` (`ruleWhenResultType`).
  *
@@ -8468,10 +8468,10 @@ describe("The WHEN result follows the shared typing rule", () => {
     }
   });
 
-  test("an `and` or `or` over an operand that reaches its overload only through a conversion gives no result", () => {
-    // `and` and `or` evaluate to the operand that decides them, unconverted: `7 or true` evaluates to the number
-    // 7, `true and "5"` to the string "5", `$vec x or true` to the field's number, although the overload's
-    // result is a boolean. A group is its expression.
+  test("an `and` or `or` over an operand that reaches its overload only through a conversion gives a boolean", () => {
+    // The operand converts before `and` or `or` decides: `7 or true` evaluates to `true`, the 7 converted, and
+    // `true and "5"` to `true`, the "5" converted. A group is its expression. `when-result-type.spec.ts` runs
+    // these sides on the VM and reads the boolean the DO side receives.
     for (const [where, when] of [
       ["7 or true", [t.seven, or, t.yes]],
       ["true and 7", [t.yes, and, t.seven]],
@@ -8481,14 +8481,20 @@ describe("The WHEN result follows the shared typing rule", () => {
       ["vec x or true", [t.vec, t.x, or, t.yes]],
     ] as const) {
       const verdict = whenResultUnavailable([...when], [t.needsBool]);
-      assert.deepEqual(verdict, { byParseRule: true, byPipeline: true }, where);
+      assert.deepEqual(verdict, { byParseRule: false, byPipeline: false }, where);
     }
   });
 
+  test("an `and` or `or` no overload takes gives no result", () => {
+    // `7 and 0` has no overload: it is a type problem and evaluates to nothing, as every operator with no overload
+    // does. A consumer of the `any` type takes every result, so only the absence of a result turns it away.
+    const verdict = whenResultUnavailable([t.seven, and, t.zero], [t.needsAny]);
+    assert.deepEqual(verdict, { byParseRule: true, byPipeline: true }, "7 and 0");
+  });
+
   test("a WHEN whose value has the type it is given keeps its result", () => {
-    // `true and false` evaluates to a boolean operand; a comparison calls its overload, which returns a boolean
-    // whatever its operands evaluate to; `7 plus "5"` and `not 0` call their overloads over the converted
-    // operands.
+    // `true and false` evaluates to a boolean operand; a comparison calls its overload, which returns a boolean;
+    // `7 plus "5"` and `not 0` call their overloads over the converted operands.
     for (const [where, when, consumer] of [
       ["true and false", [t.yes, and, t.no], t.needsBool],
       ["( true and 7 ) equal to true", [open, t.yes, and, t.seven, close, eq, t.yes], t.needsBool],

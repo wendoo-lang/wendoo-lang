@@ -110,6 +110,8 @@ interface CompilationContext {
   rulePath: string;
   /** Rule side being compiled. */
   ruleSide: RuleSide;
+  /** Node id of the side's root expression, the one expression of the side code generation emits. */
+  sideRootNodeId: number;
   /** Tiles of the rule side being compiled, indexed by expression span position. */
   sideTiles: ReadonlyList<IBrainTileDef>;
   /** Diagnostics collected during compilation */
@@ -216,16 +218,11 @@ export class ExprCompiler implements ExprVisitor<void> {
       return;
     }
 
+    // An `and` or `or` with an overload short-circuits; one with none lowers
+    // as every other operator with none does, to NIL.
     const opId = expr.operator.op.id;
-    if (opId === CoreOpId.And) {
-      // Special case: logical AND uses short-circuit evaluation with conditional jumps
-      this.emitShortCircuitAnd(expr);
-      return;
-    }
-
-    if (opId === CoreOpId.Or) {
-      // Special case: logical OR uses short-circuit evaluation with conditional jumps
-      this.emitShortCircuitOr(expr);
+    if (typeInfo.overload !== undefined && (opId === CoreOpId.And || opId === CoreOpId.Or)) {
+      this.emitShortCircuit(expr, opId === CoreOpId.And);
       return;
     }
 
@@ -332,42 +329,31 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.emitter.pushConst(idx);
   }
 
-  private emitShortCircuitAnd(expr: BinaryOpExpr): void {
-    // Short-circuit AND: if left is false, skip right and return left's value
-    // Semantics: left && right returns left if falsy, otherwise right Note: No
-    // type conversions applied - boolean operators work on any truthy/falsy
-    // value
+  /**
+   * Lowers an `and` (`isAnd`) or an `or` that has an overload as a branch over
+   * its operands, each converted by {@link emitGuardedConversion} as inference
+   * annotated it: the converted left operand decides when it is falsy (`and`)
+   * or truthy (`or`), and the right operand is then not evaluated; otherwise
+   * the converted right operand is the result. Calls no host function for the
+   * operator itself.
+   *
+   * Stack effect: `[] -> [converted deciding operand]`.
+   */
+  private emitShortCircuit(expr: BinaryOpExpr, isAnd: boolean): void {
     acceptExprVisitor(expr.left, this);
-    this.emitter.dup(); // Keep a copy for the result
-
+    this.emitGuardedConversion(expr.left);
+    // The copy is the result when the left operand decides.
+    this.emitter.dup();
     const endLabel = this.emitter.label();
-    this.emitter.jmpIfFalse(endLabel); // If left is false, skip right
-
-    // Left was true, evaluate right
-    this.emitter.pop(); // Pop the duplicate
+    if (isAnd) {
+      this.emitter.jmpIfFalse(endLabel);
+    } else {
+      this.emitter.jmpIfTrue(endLabel);
+    }
+    this.emitter.pop();
     acceptExprVisitor(expr.right, this);
-
+    this.emitGuardedConversion(expr.right);
     this.emitter.mark(endLabel);
-    // Stack now contains the result (either false from left, or right's value)
-  }
-
-  private emitShortCircuitOr(expr: BinaryOpExpr): void {
-    // Short-circuit OR: if left is true, skip right and return left's value
-    // Semantics: left || right returns left if truthy, otherwise right Note: No
-    // type conversions applied - boolean operators work on any truthy/falsy
-    // value
-    acceptExprVisitor(expr.left, this);
-    this.emitter.dup(); // Keep a copy for the result
-
-    const endLabel = this.emitter.label();
-    this.emitter.jmpIfTrue(endLabel); // If left is true, skip right
-
-    // Left was false, evaluate right
-    this.emitter.pop(); // Pop the duplicate
-    acceptExprVisitor(expr.right, this);
-
-    this.emitter.mark(endLabel);
-    // Stack now contains the result (either true from left, or right's value)
   }
 
   private emitBinaryOp(typeInfo: TypeInfo): void {
@@ -647,19 +633,8 @@ export class ExprCompiler implements ExprVisitor<void> {
       // the drop and leaves its placeholder as the assignment's value.
       acceptExprVisitor(expr.target, this);
     } else if (expr.target.kind === "fieldAccess") {
-      // Field assignment: object.field = value
       const fieldId = this.context.typeEnv.get(expr.target.nodeId)?.fieldId;
-      if (fieldId !== undefined) {
-        this.emitGuardedFieldStore(expr.target, expr.value, fieldId);
-      } else {
-        // Fallback: name-keyed store. SET_FIELD deep-copies the value internally, so
-        // no explicit STRUCT_DEEP_COPY here.
-        acceptExprVisitor(expr.target.object, this);
-        this.pushStringConstant(expr.target.accessor.fieldName);
-        acceptExprVisitor(expr.value, this);
-        this.emitGuardedConversion(expr.value);
-        this.emitter.setField();
-      }
+      this.emitGuardedFieldStore(expr.target, expr.value, fieldId, this.valueIsDiscarded(expr));
     } else {
       // Variable assignment: var = value
       // 1. Emit the value expression (pushes result to stack)
@@ -688,53 +663,41 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Lowers an assignment of `value` to the field `fieldId` of `target`'s object,
-   * whose static type is a concrete struct, as a write-back cascade over the
-   * chain of id-keyed field reads the object is.
-   *
-   * The chain's root is the first object down `target` that is not itself an
-   * id-keyed field read; a target with no such link above its own field is a
-   * chain of length one. Lowering runs in three phases:
-   *
-   * 1. Down: the root evaluates, then each link reads its field from the
-   *    intermediate below it, every intermediate staying on the stack. A falsy
-   *    intermediate (nil, void, unknown, or a struct whose type's existence
-   *    hook reports it gone) reads no further link: NIL stands for every
-   *    intermediate still unread.
-   * 2. Store: the value evaluates unconditionally and converts into the
-   *    field's type by {@link emitGuardedConversion} if inference annotated a
-   *    conversion. When the last intermediate -- the terminal object -- is
-   *    truthy, every intermediate is, and the value is deep-copied (preserving
-   *    the brain's struct value-semantics) and stored into it by numeric id.
-   * 3. Write-back: each intermediate is stored back into the field of its
-   *    parent it was read from, innermost first, by `STRUCT_SET_FIELD` with no
-   *    copy. Every write-back runs whatever its link is: a routed link's field
-   *    setter takes the updated intermediate to the host state behind the
-   *    parent, and a plain link re-stores the reference it read, which changes
-   *    nothing.
-   *
-   * A falsy terminal object skips the store and every write-back, and the
-   * value and the intermediates are discarded. Either way the root is left as
-   * the assignment's result.
-   *
-   * Each intermediate is treated as a copy whose one route back to its parent
-   * is its write-back, as a field getter returning a fresh snapshot makes it.
-   * A link whose getter returns a live reference into host state would make
-   * its own write-back and every write-back outside it a redundant identity
-   * store; lowering such a link differently takes a per-link signal this
-   * emission does not read.
-   *
-   * Stack effect: `[] -> [root]`. Down the chain the stack holds
-   * `[root, i1, ..., iN]`, one entry per intermediate.
+   * Whether the value `expr` evaluates to is discarded: `expr` is the root
+   * expression of a DO side, with or without groups around it, and nothing
+   * reads the value a DO side leaves. Every other value is read: an operand,
+   * an assigned value, an argument value, the value of a WHEN side.
    */
-  private emitGuardedFieldStore(target: FieldAccessExpr, value: Expr, fieldId: number): void {
+  private valueIsDiscarded(expr: Expr): boolean {
+    return this.context.ruleSide === RuleSide.Do && expr.nodeId === this.context.sideRootNodeId;
+  }
+
+  /**
+   * Lowers an assignment of `value` to the field of `target`'s object, by its
+   * numeric `fieldId` through a write-back cascade over the chain of id-keyed
+   * field reads the object is, or by name through `SET_FIELD` when the field
+   * has no id. The value evaluates unconditionally; a falsy terminal object
+   * stores nothing. Where the value is read (`discarded` false) the assignment
+   * evaluates to the stored value, or to NIL when nothing is stored; where it
+   * is discarded the chain's root is left in its place.
+   *
+   * Stack effect: `[] -> [stored value or NIL]`, or `[] -> [root]` when discarded.
+   */
+  private emitGuardedFieldStore(
+    target: FieldAccessExpr,
+    value: Expr,
+    fieldId: number | undefined,
+    discarded: boolean
+  ): void {
     const skipLabel = this.emitter.label();
     const endLabel = this.emitter.label();
 
-    // The id-keyed links between the root and the terminal object, innermost first.
+    // The id-keyed links between the root and the terminal object, innermost
+    // first. The root is the first object down the target that is not itself
+    // an id-keyed field read; a field stored by name has no links.
     const links = List.empty<number>();
     let root: Expr = target.object;
-    while (root.kind === "fieldAccess") {
+    while (fieldId !== undefined && root.kind === "fieldAccess") {
       const linkFieldId = this.context.typeEnv.get(root.nodeId)?.fieldId;
       if (linkFieldId === undefined) {
         break;
@@ -743,6 +706,16 @@ export class ExprCompiler implements ExprVisitor<void> {
       root = root.object;
     }
 
+    // A read assignment's result slot, below the root, NIL until the store fills it.
+    if (!discarded) {
+      this.pushNil();
+    }
+
+    // Down: the root evaluates, then each link reads its field from the
+    // intermediate below it, every intermediate staying on the stack:
+    // `[root, i1, ..., iN]`. A falsy intermediate (nil, void, unknown, or a
+    // struct whose type's existence hook reports it gone) reads no further
+    // link: NIL stands for every intermediate still unread.
     acceptExprVisitor(root, this);
     if (links.size() > 0) {
       // Each link tests the intermediate it reads from; a falsy one jumps to the
@@ -765,7 +738,9 @@ export class ExprCompiler implements ExprVisitor<void> {
       this.emitter.mark(chainEndLabel);
     }
 
-    // Two spare copies of the terminal object: one tests the guard, one stays as the store target.
+    // Store: two spare copies of the terminal object, one testing the guard and
+    // one staying as the store target; the value converts into the field's type
+    // as inference annotated. A truthy terminal object means every intermediate is.
     this.emitter.dup();
     this.emitter.dup();
     acceptExprVisitor(value, this);
@@ -773,15 +748,38 @@ export class ExprCompiler implements ExprVisitor<void> {
     // [..., object, object, object, value] -> [..., object, value, object]
     this.emitter.stackSetRel(1);
     this.emitter.jmpIfFalse(skipLabel);
-    this.emitter.structDeepCopy();
-    this.emitter.structSetField(fieldId);
+    if (!discarded) {
+      // [result, root, i1, ..., iN, value]: the value becomes the result.
+      this.emitter.dup();
+      this.emitter.stackSetRel(links.size() + 2);
+    }
+    if (fieldId !== undefined) {
+      // The deep copy keeps the brain's struct value-semantics.
+      this.emitter.structDeepCopy();
+      this.emitter.structSetField(fieldId);
+    } else {
+      // SET_FIELD deep-copies the value itself.
+      this.pushStringConstant(target.accessor.fieldName);
+      this.emitter.swap();
+      this.emitter.setField();
+    }
+    // Write-back: each intermediate is stored into the field of its parent it
+    // was read from, innermost first, with no copy. A routed link's field
+    // setter takes the updated intermediate to the host state behind the
+    // parent; a plain link re-stores the reference it read. Each intermediate
+    // is treated as a copy whose one route back to its parent is its
+    // write-back, as a field getter returning a fresh snapshot makes it.
     for (let i = 0; i < links.size(); i++) {
       this.emitter.structSetField(links.get(i));
     }
+    if (!discarded) {
+      this.emitter.pop();
+    }
     this.emitter.jmp(endLabel);
     this.emitter.mark(skipLabel);
-    // Drops the value and every intermediate above the root.
-    for (let i = 0; i <= links.size(); i++) {
+    // Drops the value and every intermediate above the root, and the root above a read assignment's NIL result.
+    const drops = discarded ? links.size() + 1 : links.size() + 2;
+    for (let i = 0; i < drops; i++) {
       this.emitter.pop();
     }
     this.emitter.mark(endLabel);

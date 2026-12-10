@@ -13,7 +13,11 @@
  * reports as no expression has no type, and so have an operator expression no
  * overload takes and an assignment whose value neither is nor converts to its
  * target's type: each has the failed type, which inference marks with
- * `TypeInfo.failed` and this suite reads as the unknown type.
+ * `TypeInfo.failed` and this suite reads as the unknown type. An `and` or `or`
+ * has its overload's boolean: the lowering converts each operand as type
+ * inference says and evaluates to the converted operand that decides it. An
+ * assignment to a field has the type it stores, the value it evaluates to
+ * where that value is read.
  *
  * "The parser places a value by its type" checks that a computed value is
  * matched by its type among the options of a choice: in the usage corpus's
@@ -28,10 +32,7 @@
  * `^gap` is the output tile `gap` of `scan`; `.T.field` is the accessor of
  * `field` on struct `T`; `+`, `<`, `not`, `neg` (negation), `=` (assignment),
  * `and`, `or`, `(` and `)` are core's operators and parentheses.
- *
- * "The type of the value each form evaluates to" checks `evaluatedTypeOf`
- * against the lowering: an `and` or `or` evaluates to the operand that decides
- * it, unconverted, and an assignment to a field to the object written.
+
  */
 
 import assert from "node:assert/strict";
@@ -48,7 +49,7 @@ import {
   mkControlFlowTileId,
   mkOperatorTileId,
 } from "@wendoo/core/brain";
-import { evaluatedTypeOf, ParseDiagCode, parseRule, valueTypeOf } from "@wendoo/core/brain/compiler";
+import { ParseDiagCode, parseRule, valueTypeOf } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
 import type { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreOpId, CoreTypeIds, CoreTypeNames, isDeclaredArgSlot, mkOutputTileId } from "@wendoo/core/runtime";
@@ -153,6 +154,11 @@ describe("the typing rule of a value expression", () => {
         type: undefined,
         why: "no overload takes the operands and no conversion reaches one that does",
       },
+      { side: "yes and yes", type: "boolean", why: "an `and` has the result type of its overload" },
+      { side: "1 or yes", type: "boolean", why: "`or` converts the number to its boolean for its overload" },
+      { side: '"s" and yes', type: "boolean", why: "`and` converts the string to its boolean for its overload" },
+      { side: "yes and ( 1 or yes )", type: "boolean", why: "an operand that is itself an `or` is a boolean" },
+      { side: "1 and 1", type: undefined, why: "no overload of `and` takes two numbers" },
       { side: "neg 1", type: "number", why: "a prefix operator has the result type of its overload" },
       {
         side: "not 1",
@@ -182,6 +188,12 @@ describe("the typing rule of a value expression", () => {
         why: "a value that neither is nor converts to the target's type gives the assignment the failed type",
       },
       { side: "$Spot = nil", type: "Spot", why: "the nil literal stores the target's type" },
+      { side: "$Spot .Spot.x = 1", type: "number", why: "an assignment to a field has the type it stores" },
+      {
+        side: '$Spot .Spot.x = "s"',
+        type: "number",
+        why: "a value a conversion turns into the field's type stores that type",
+      },
       { side: "( 1 + 1 )", type: "number", why: "a group has its expression's type" },
       { side: "( ( #Spot .Spot.x ) )", type: "number", why: "a nested group has its expression's type" },
       { side: "( )", type: undefined, why: "a group that holds no expression has no type" },
@@ -194,30 +206,6 @@ describe("the typing rule of a value expression", () => {
         const expected = form.type === undefined ? undefined : corpus.typeIdOf(form.type);
         assert.equal(atParse, expected, "the type the rule gives the value");
         assert.equal(atParse ?? CoreTypeNames.Unknown, inferred, "type inference records the same type");
-      });
-    }
-  });
-
-  describe("the type of the value each form evaluates to", () => {
-    /** One value standing alone on a side, and the type of the value it evaluates to (undefined for none). */
-    const FORMS: readonly { side: string; type: string | undefined; why: string }[] = [
-      { side: "yes and yes", type: "boolean", why: "both operands of `and` evaluate to its boolean, unconverted" },
-      { side: "1 or yes", type: undefined, why: "`or` may evaluate to the number, which no conversion touches" },
-      { side: '"s" and yes', type: undefined, why: "`and` may evaluate to the string, which no conversion touches" },
-      { side: "( 1 or yes )", type: undefined, why: "a group evaluates to its expression" },
-      { side: "yes and ( 1 or yes )", type: undefined, why: "an operand that evaluates to no type gives none" },
-      { side: "not ( 1 or yes )", type: "boolean", why: "a prefix operator returns its overload's result" },
-      { side: '1 + "s"', type: "number", why: "an operator other than `and` and `or` returns its overload's result" },
-      { side: "$Spot = #Spot", type: "Spot", why: "an assignment to a variable evaluates to its value" },
-      { side: "$number = yes", type: "number", why: "a value a conversion turns into the target's type is converted" },
-      { side: "$Spot .Spot.x = 1", type: undefined, why: "an assignment to a field evaluates to the object written" },
-    ];
-
-    for (const form of FORMS) {
-      test(`${form.side}: ${form.why}`, () => {
-        const { expr } = compile(form.side);
-        const expected = form.type === undefined ? undefined : corpus.typeIdOf(form.type);
-        assert.equal(evaluatedTypeOf(expr, services.shared.conversions, services.runtime.types), expected);
       });
     }
   });

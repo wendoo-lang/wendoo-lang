@@ -22,7 +22,7 @@ Tiles -> Parser (Pratt + grammar) -> AST (Expr) -> Type Inference -> Bytecode Co
 - Call spec grammar helpers: `mod()`, `param()`, `bag()`, `choice()`, `seq()`, `optional()`, `repeated()`, `conditional()` from `interfaces/call-spec.ts`
 - `mkCallDef(callSpec)` (`packages/core/src/runtime/function-defs.ts`) flattens specs into `BrainActionArgSlot[]` keyed by `slotId`: a declared slot per argument spec, in call-spec order, then a presence slot (`kind: "presence"`, `presenceOf` naming the value slot) per parameter declaring `optionalValue`, which holds `true` when the word is placed and nil when it is not; `findPresenceSlotId` looks it up
 - **Inline sensors** take the full call-spec grammar; inside a value expression the innermost open call claims an argument word or a bare value (`docs/specs/inline-action-arguments.md`)
-- All operators are implemented as HOST_CALLs
+- All operators are implemented as HOST_CALLs, except `and` and `or` with an overload, which the compiler lowers as a branch over their operands, each converted as type inference says (`emitShortCircuit` in `compiler/rule-compiler.ts`), and an operator no overload takes, which lowers to NIL
 - Runtime values are tagged unions with `.t: NativeType`; use singletons (`NIL_VALUE`, `TRUE_VALUE`, etc.) and builders (`mkNumberValue`, etc.)
 - Runtime registration happens before tile registration: `registerCoreRuntimeComponents()` runs first; tile defs then look up `fnEntry` from the function registry
 - VM runtime details are in `vm.instructions.md` (loaded only for `runtime/` files)

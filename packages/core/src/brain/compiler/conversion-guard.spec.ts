@@ -852,12 +852,14 @@ describe("the emitted conversion guard", () => {
 
     const shape = doSectionShape(authoring);
 
-    const nil = shape[5][1];
+    // The object is tested after the value converts: a falsy one skips `SET_FIELD`.
+    const nil = shape[6][1];
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
       [Op.LOAD_VAR_SLOT, shape[1][1], undefined],
-      [Op.PUSH_CONST_STR, shape[2][1], undefined],
-      [Op.HOST_ACTION_CALL, shape[3][1], 0],
+      [Op.DUP, undefined, undefined],
+      [Op.DUP, undefined, undefined],
+      [Op.HOST_ACTION_CALL, shape[4][1], 0],
       [Op.DUP, undefined, undefined],
       [Op.PUSH_CONST_VAL, nil, undefined],
       [Op.HOST_CALL, CoreFuncId.OpNotEqualToBooleanNil, 2],
@@ -866,7 +868,13 @@ describe("the emitted conversion guard", () => {
       [Op.JMP, 3, undefined],
       [Op.POP, undefined, undefined],
       [Op.PUSH_CONST_VAL, nil, undefined],
+      [Op.STACK_SET_REL, 1, undefined],
+      [Op.JMP_IF_FALSE, 5, undefined],
+      [Op.PUSH_CONST_STR, shape[15][1], undefined],
+      [Op.SWAP, undefined, undefined],
       [Op.SET_FIELD, undefined, undefined],
+      [Op.JMP, 2, undefined],
+      [Op.POP, undefined, undefined],
       [Op.DO_END, undefined, undefined],
     ]);
   });

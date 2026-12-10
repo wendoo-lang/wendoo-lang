@@ -1,15 +1,15 @@
 /**
  * The typing rule of a value expression: the type of a literal, a variable, an
  * output tile, a sensor call, an operator expression, a field access and an
- * assignment, given the conversion registry and the type registry, and the
- * type of the value an expression evaluates to (`evaluatedTypeOf`). The rule
- * is stated in "Typed Bare Values" of `docs/devs/call-spec-matching.md`.
+ * assignment, given the conversion registry and the type registry. Where its
+ * value is read, an expression evaluates to a value of that type or to
+ * nothing. The rule is stated in "Typed Bare Values" of
+ * `docs/devs/call-spec-matching.md`.
  */
 
 import type { List } from "../../platform/list";
 import {
   type Conversion,
-  CoreOpId,
   CoreTypeIds,
   CoreTypeNames,
   type IConversionRegistry,
@@ -328,43 +328,6 @@ export function valueTypeOf(
 ): TypeId | undefined {
   const typeId = inferredTypeOf(expr, conversions, typeRegistry);
   return isUnknownType(typeId) || typeId === kFailedType ? undefined : typeId;
-}
-
-/**
- * The type of the value `expr` evaluates to, or undefined when the type
- * `valueTypeOf` gives it does not describe that value. An `and` or `or`
- * evaluates to the operand that decides it, unconverted, so it has a type only
- * when both operands evaluate to the overload's result type and neither is
- * converted (`resolveBinaryOperator`). An assignment to a field evaluates to
- * the object written, so it has none; an assignment to a variable evaluates to
- * its value, converted to the target's type or, taken as it is, by this rule.
- * Every other expression evaluates to the type `valueTypeOf` gives it.
- */
-export function evaluatedTypeOf(
-  expr: Expr,
-  conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry
-): TypeId | undefined {
-  const typeId = valueTypeOf(expr, conversions, typeRegistry);
-  if (typeId === undefined) return undefined;
-  if (expr.kind === "binaryOp" && (expr.operator.op.id === CoreOpId.And || expr.operator.op.id === CoreOpId.Or)) {
-    const leftType = evaluatedTypeOf(expr.left, conversions, typeRegistry);
-    const rightType = evaluatedTypeOf(expr.right, conversions, typeRegistry);
-    if (leftType !== typeId || rightType !== typeId) return undefined;
-    const typing = resolveBinaryOperator(expr.operator.op, leftType, rightType, conversions);
-    return typing !== undefined && typing.converted === undefined ? typeId : undefined;
-  }
-  if (expr.kind === "assignment") {
-    if (expr.target.kind === "fieldAccess") return undefined;
-    const typing = resolveAssignment(
-      inferredTypeOf(expr.target, conversions, typeRegistry),
-      valueTypeOf(expr.value, conversions, typeRegistry),
-      isNilLiteral(expr.value, typeRegistry),
-      conversions
-    );
-    return typing.conversion !== undefined ? typeId : evaluatedTypeOf(expr.value, conversions, typeRegistry);
-  }
-  return typeId;
 }
 
 /** The type type inference gives `expr`, the unknown type and `kFailedType` included. */

@@ -12,19 +12,28 @@
  * DO [emit flag b or true]                           -- bool 1
  * WHEN [(false or b) == nil] DO [emit 4]             -- fires
  * WHEN [not a number] DO [emit 5]                    -- skips
- * DO [emit all ([not a number] and true)]            -- the not-a-number
- * DO [emit all ([not a number] or 7)]                -- 7
+ * DO [emit all ([not a number] and true)]            -- bool 0
+ * DO [emit all ([not a number] or true)]             -- bool 1
+ * DO [emit all ([not a number] or 7)]                -- not dispatched
  * ```
  *
  * `pos` is a `Point` variable no rule assigns, so `pos.x` reads nil, and `held`
  * is a Number variable starting at `0`, which holds the nothing it is assigned
  * from then on. `b` is a Boolean variable.
+ *
+ * `and` and `or` convert an operand that is not a boolean to a boolean before
+ * they decide (`ConvNumberToBoolean`, which converts not-a-number to `false`)
+ * and evaluate to the converted operand that decides them: `and` evaluates to
+ * its converted left operand, `false`, and `or` to its right operand, `true`.
+ * No `and` or `or` overload takes two numbers, so `[not a number] or 7` is a
+ * type problem that evaluates to nothing, after both operands evaluate, and
+ * `emit all` is not dispatched with a value that is nothing.
  */
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { IBrainDef, IBrainTileDef, WendooEnvironment } from "@wendoo/core/app";
-import { CoreOpId, Op } from "@wendoo/core/runtime";
+import { CoreFuncId, CoreOpId, Op } from "@wendoo/core/runtime";
 import {
   appendDo,
   appendWhen,
@@ -92,6 +101,7 @@ function build(environment: WendooEnvironment): IBrainDef {
     tiles.emitAll,
     ...grouped(environment, tiles.notANumber, operator(CoreOpId.And), yes)
   );
+  appendDo(page.appendNewRule()!, tiles.emitAll, ...grouped(environment, tiles.notANumber, operator(CoreOpId.Or), yes));
   appendDo(
     page.appendNewRule()!,
     tiles.emitAll,
@@ -111,6 +121,7 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.JMP_IF_TRUE },
     { op: Op.STORE_VAR_SLOT },
     { op: Op.WHEN_END },
+    { op: Op.HOST_CALL, a: CoreFuncId.ConvNumberToBoolean },
   ]);
 
   const emit = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;
@@ -140,6 +151,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
         all,
         notANumber,
         all,
+        // `[not a number] or 7`: the sensor dispatches, and `emit all` is not dispatched with nothing.
+        notANumber,
       ]);
     }
 
@@ -157,8 +170,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
       assert.ok(line.endsWith("args 1 bool 1 result bool 1"), `unexpected emit flag line: ${line}`);
     }
 
-    // `and` evaluates to its not-a-number left operand and `or` to its right operand, 7.
-    const lists = [numberToken(Number.NaN, variant.precision), numberToken(7, variant.precision)];
+    // `and` evaluates to its left operand converted, `false`, and `or` to its right operand, `true`.
+    const lists = ["bool 0", "bool 1"];
     const allLines = traceLines(variant.trace, `${all} `);
     assert.equal(allLines.length, lists.length * ticks);
     for (const [index, line] of allLines.entries()) {
