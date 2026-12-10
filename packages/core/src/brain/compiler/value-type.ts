@@ -382,6 +382,28 @@ export function valueTypeOf(
   return isUnknownType(typeId) || typeId === kFailedType ? undefined : typeId;
 }
 
+/**
+ * The type the type checker gives `expr` as an operator's operand or an
+ * argument's value: its `valueTypeOf` type, or the unknown type, in the
+ * spelling it declares, for a literal, variable, output tile or sensor call
+ * whose own type is the unknown type. Operators and slots judge that type like
+ * any other (see `isUnknownType`). Undefined for every other untyped
+ * expression, including one of the failed type (see `kFailedType`) and an
+ * empty node.
+ */
+export function checkedTypeOf(
+  expr: Expr,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry
+): TypeId | undefined {
+  const typeId = inferredTypeOf(expr, conversions, typeRegistry);
+  if (typeId === kFailedType) return undefined;
+  if (!isUnknownType(typeId)) return typeId;
+  const ownType =
+    expr.kind === "literal" || expr.kind === "variable" || expr.kind === "output" || expr.kind === "sensor";
+  return ownType ? typeId : undefined;
+}
+
 /** The type type inference gives `expr`, the unknown type and `kFailedType` included. */
 function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegistry: ITypeRegistry): TypeId {
   switch (expr.kind) {

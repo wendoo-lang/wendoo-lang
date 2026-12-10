@@ -8758,13 +8758,20 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
   // appended equal-to takes `7 equal to mark 7` instead, and the comparisons that bind tighter than equal-to and do
   // take the call do not resolve over a `Mark`. After `true AND stamp 7` less-than takes the call but yields a
   // `Tally`, which AND does not take; after `true OR dial 7` no operator the picker offers takes a `Dial`, though
-  // one resolves over it through its conversion. And an operator resolves only by `resolveBinaryOperator` or
-  // `resolveUnaryOperator`. A placed tile changes only the append spine: it gives an operator there its right
-  // operand or operand, an accessor or an argument, or makes the whole side a left operand; every other operator
-  // expression is closed. So an infix operator whose left operand has a type over which no right operand makes it
-  // resolve is never mended, wherever it stands; nor is a closed operator expression whose operands each have a
-  // type it does not resolve over. An operand with no type (`$unknown`) is not judged; the `any` type is judged
-  // like any other.
+  // one resolves over it through its conversion. The same operators read a complete value or call result that
+  // waits for an accessor, and are offered beside its accessors: after `true AND mark` and `true AND $pair`,
+  // equal-to; after `7 equal to mark`, `true AND stamp` and `true OR dial`, none. And an operator resolves only
+  // by `resolveBinaryOperator` or `resolveUnaryOperator`. A placed tile changes only the append spine: it gives an
+  // operator there its right operand or operand, an accessor or an argument, or makes the whole side a left
+  // operand; every other operator expression is closed. So an infix operator whose left operand has a type over
+  // which no right operand makes it resolve is never mended, wherever it stands; nor is a closed operator
+  // expression whose operands each have a type it does not resolve over; nor is a closed argument value whose type
+  // its argument takes neither as it is nor by a registered conversion (`fitValueToTarget`), since a later tile of
+  // its call ends it and the slot check never moves it. The last value of an open call is on the spine and not
+  // judged so. A primary that declares the unknown type (`$unknown`) is judged by that type, as type checking
+  // judges it: no operator resolves over it except through a registered conversion, and a typed argument does not
+  // take it. An operand with no type is not judged; an operator expression that fails is judged at its own node.
+  // The `any` type is judged like any other.
   //
   // `locate` takes an optional bare number; `gauge` that and an optional `soft`; `probe` that and an optional
   // `pace` declaring `optionalValue`; `scope` that and an optional `reach`, which does not end the call: each
@@ -8775,7 +8782,10 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
   // nothing converts. `dial` takes the same and returns the `Dial` struct, whose accessor `lit` reads a boolean,
   // which converts to a number and which no operator takes. `wiggle` returns a number from an optional bare
   // number, and `hold` a boolean from an optional bare `Spot`. `$meter` is a struct converting to a number, `$pair`
-  // a struct whose only equal-to overload takes nil on the right. All the sensors are inline.
+  // a struct whose only equal-to overload takes nil on the right. All the sensors are inline. On DO, `tow` takes an
+  // optional bare number, `reach` and `soft`; `carry` an optional bare value and an optional `cargo`, both of the
+  // `any` type, and `soft`. `$unkName` declares the unknown type by its type name, from which a registered
+  // conversion reaches a number; `$unknown` declares it by its type id, from which none does.
   let world: BrainServices;
   const t = {} as Record<
     | "seven"
@@ -8802,7 +8812,12 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
     | "anything"
     | "unknown"
     | "meter"
-    | "pair",
+    | "pair"
+    | "tow"
+    | "carry"
+    | "anyArg"
+    | "cargo"
+    | "unkName",
     IBrainTileDef
   >;
   let ops: Record<"eq" | "plus" | "and" | "or" | "not" | "assign" | "open" | "close", IBrainTileDef>;
@@ -8913,6 +8928,43 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
     t.unknown = new BrainTileVariableDef("unmendable.unknown", "unknown", CoreTypeIds.Unknown, "unmendable-unknown");
     t.meter = new BrainTileVariableDef("unmendable.meter", "meter", meterTypeId, "unmendable-meter");
     t.pair = new BrainTileVariableDef("unmendable.pair", "pair", pairTypeId, "unmendable-pair");
+    const actuator = (fnId: number, name: string, spec: BrainActionCallSpec) =>
+      new BrainTileActuatorDef(
+        name,
+        mkActionDescriptor(
+          "actuator",
+          world.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec))
+        )
+      );
+    t.tow = actuator(
+      4889,
+      "unmendable-tow",
+      bag(bareNumber(), optional(param("unmendable.reach")), optional(mod("unmendable.soft")))
+    );
+    t.anyArg = new BrainTileParameterDef("unmendable.anyArg", CoreTypeIds.Any, { hidden: true });
+    t.cargo = new BrainTileParameterDef("unmendable.cargo", CoreTypeIds.Any);
+    t.carry = actuator(
+      4890,
+      "unmendable-carry",
+      bag(
+        optional(param("unmendable.anyArg", { anonymous: true })),
+        optional(param("unmendable.cargo")),
+        optional(mod("unmendable.soft"))
+      )
+    );
+    t.unkName = new BrainTileVariableDef(
+      "unmendable.unkName",
+      "unk name",
+      CoreTypeNames.Unknown,
+      "unmendable-unk-name"
+    );
+    world.shared.conversions.register({
+      id: 4891,
+      fromType: CoreTypeNames.Unknown,
+      toType: CoreTypeIds.Number,
+      cost: 1,
+      fn: { exec: () => NIL_VALUE },
+    });
     for (const tile of Object.values(t)) world.edit.tiles.registerTileDef(tile);
     const tile = (id: string) => world.edit.tiles.get(id)!;
     ops = {
@@ -9044,6 +9096,33 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
     }
   });
 
+  test("a complete value or call result waiting for an accessor offers each infix operator that reads it", () => {
+    // Neither `Mark` nor the struct of `$pair` has a field, so no accessor reads them: equal-to alone does.
+    const afterMark = offers([t.yes, ops.and, t.mark]);
+    assert.ok(holds(afterMark, ops.eq), "true AND mark: equal to, taking the call as its left operand");
+    assert.ok(holds(afterMark, t.seven), "true AND mark: its bare value, after which equal-to reads the result");
+    assert.ok(holds(offers([t.yes, ops.or, t.mark]), ops.eq), "true OR mark: equal to");
+    assert.ok(holds(offers([t.yes, ops.and, t.pair]), ops.eq), "true AND $pair: equal to, nil on the right");
+    const grouped = offers([t.yes, ops.and, ops.open, t.pair]);
+    assert.ok(holds(grouped, ops.eq), "true AND ( $pair: equal to");
+    assert.ok(holds(grouped, ops.close), "true AND ( $pair: the closing parenthesis, before equal to");
+  });
+
+  test("an infix operator that does not read the waiting expression with an accepted result is not offered after it", () => {
+    // After `7 equal to mark` an appended equal-to takes `7 equal to mark` as its left operand, and the operators
+    // that bind tighter do not resolve over a `Mark`; less-than yields a `Tally` AND does not take; and every
+    // operator that resolves over a `Dial` does so only through its conversion, which the picker does not offer over.
+    assert.deepEqual(ids(offers([t.seven, ops.eq, t.mark])), [], "7 equal to mark: nothing");
+    assert.ok(
+      offers([t.yes, ops.and, t.stamp]).every((tile) => tile.kind !== "operator"),
+      "true AND stamp: no operator, less-than included"
+    );
+    assert.ok(
+      offers([t.yes, ops.or, t.dial]).every((tile) => tile.kind !== "operator"),
+      "true OR dial: no operator, plus and the comparisons included"
+    );
+  });
+
   test("a call whose result is accepted where it stands keeps its offers", () => {
     for (const [where, tiles, side] of [
       ["locate 7 at the WHEN root", [t.locate, t.seven], RuleSide.When],
@@ -9109,7 +9188,7 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
   });
 
   test("an infix operator no right operand makes resolve over its left operand is not mended inside a closed group", () => {
-    // The right operand has no type, so only the left operand's type shows the problem.
+    // The left operand's type shows the problem whatever the right operand is, here one of the unknown type.
     for (const [where, tiles] of [
       ["( $spot AND $unknown )", [ops.open, t.spot, ops.and, t.unknown, ops.close]],
       ["NOT ( $spot AND $unknown )", [ops.not, ops.open, t.spot, ops.and, t.unknown, ops.close]],
@@ -9162,5 +9241,98 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
       "( $meter plus 7 ) plus: 7"
     );
     assert.ok(holds(offers([ops.not, t.seven, ops.or]), t.yes), "NOT 7 OR: a value");
+  });
+
+  test("a closed parameter value whose type its argument does not take is not mended", () => {
+    for (const [where, tiles] of [
+      ["tow reach $spot soft", [t.tow, t.reach, t.spot, t.soft]],
+      ["tow reach $spot 7, the bare value ending it", [t.tow, t.reach, t.spot, t.seven]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles], RuleSide.Do)), [], `${where}: nothing`);
+    }
+    assert.deepEqual(ids(offers([t.scope, t.reach, t.spot, t.seven])), [], "scope reach $spot 7: nothing");
+  });
+
+  test("a closed bare value whose type its argument does not take is not mended", () => {
+    for (const [where, tiles] of [
+      ["tow $spot reach", [t.tow, t.spot, t.reach]],
+      ["tow $spot soft", [t.tow, t.spot, t.soft]],
+      ["tow $spot reach 7", [t.tow, t.spot, t.reach, t.seven]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles], RuleSide.Do)), [], `${where}: nothing`);
+    }
+    assert.deepEqual(ids(offers([t.gauge, t.spot, t.soft])), [], "gauge $spot soft: nothing");
+  });
+
+  test("a closed value inside a nested call's arguments whose type its argument does not take is not mended", () => {
+    // `wiggle` claims `$spot` as its bare value; `reach` and `soft` are not wiggle's, so they end it and stand in tow.
+    for (const [where, tiles] of [
+      ["tow wiggle $spot reach", [t.tow, t.wiggle, t.spot, t.reach]],
+      ["tow wiggle $spot soft", [t.tow, t.wiggle, t.spot, t.soft]],
+      ["tow reach wiggle $spot soft", [t.tow, t.reach, t.wiggle, t.spot, t.soft]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles], RuleSide.Do)), [], `${where}: nothing`);
+    }
+  });
+
+  test("a closed value its argument takes through a registered conversion keeps the side's offers", () => {
+    assert.ok(holds(offers([t.tow, t.meter, t.soft], RuleSide.Do), t.reach), "tow $meter soft: reach");
+    const afterWord = offers([t.tow, t.meter, t.reach], RuleSide.Do);
+    assert.ok(holds(afterWord, t.seven), "tow $meter reach: a number for reach");
+    assert.ok(holds(offers([t.tow, t.reach, t.meter, t.soft], RuleSide.Do), t.seven), "tow reach $meter soft: 7");
+  });
+
+  test("the last value of an open call stands on the spine and keeps its accessor offers", () => {
+    for (const [where, tiles] of [
+      ["tow $spot", [t.tow, t.spot]],
+      ["tow reach $spot", [t.tow, t.reach, t.spot]],
+      ["tow wiggle $spot", [t.tow, t.wiggle, t.spot]],
+    ] as const) {
+      assert.ok(holds(offers([...tiles], RuleSide.Do), t.x), `${where}: the accessor`);
+    }
+    assert.ok(holds(offers([t.tow, t.spot, t.x, t.soft], RuleSide.Do), t.reach), "tow $spot x soft: reach");
+  });
+
+  test("an argument of the any type takes every value, so a closed value there keeps the side's offers", () => {
+    for (const [where, tiles] of [
+      ["carry cargo $spot soft", [t.carry, t.cargo, t.spot, t.soft]],
+      ["carry $spot cargo", [t.carry, t.spot, t.cargo]],
+      ["carry cargo $unknown soft", [t.carry, t.cargo, t.unknown, t.soft]],
+      ["carry $anything cargo", [t.carry, t.anything, t.cargo]],
+    ] as const) {
+      assert.ok(holds(offers([...tiles], RuleSide.Do), t.seven), `${where}: a value`);
+    }
+  });
+
+  test("a left operand that declares the unknown type is judged by it: no right operand makes an operator resolve", () => {
+    for (const [where, tiles] of [
+      ["$unknown plus", [t.unknown, ops.plus]],
+      ["$unknown AND", [t.unknown, ops.and]],
+      ["$unknown equal to", [t.unknown, ops.eq]],
+      ["$unknown plus 7", [t.unknown, ops.plus, t.seven]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+    // The resolvers decide: a registered conversion from the type name reaches a number, so plus resolves.
+    assert.ok(holds(offers([t.unkName, ops.plus]), t.seven), "$unkName plus: 7");
+  });
+
+  test("a right operand that declares the unknown type in a closed operator expression is judged by it", () => {
+    for (const [where, tiles] of [
+      ["( 7 plus $unknown )", [ops.open, t.seven, ops.plus, t.unknown, ops.close]],
+      ["7 plus $unknown AND, the sum a left operand", [t.seven, ops.plus, t.unknown, ops.and]],
+      ["( NOT $unknown )", [ops.open, ops.not, t.unknown, ops.close]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles])), [], `${where}: nothing`);
+    }
+  });
+
+  test("a closed argument value that declares the unknown type is judged by it: a typed argument does not take it", () => {
+    for (const [where, tiles] of [
+      ["tow $unknown soft", [t.tow, t.unknown, t.soft]],
+      ["tow reach $unknown soft", [t.tow, t.reach, t.unknown, t.soft]],
+    ] as const) {
+      assert.deepEqual(ids(offers([...tiles], RuleSide.Do)), [], `${where}: nothing`);
+    }
   });
 });

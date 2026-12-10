@@ -80,6 +80,7 @@ import {
   BrainTileLiteralDef,
   BrainTileMissingDef,
   BrainTileModifierDef,
+  type BrainTileOperatorDef,
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
@@ -100,12 +101,14 @@ import {
   mkCallDef,
   mkSensorTileId,
   mod,
+  NativeType,
   NIL_VALUE,
   optional,
   param,
   repeated,
   seq,
   TARGET_ACTION_ID_BASE,
+  TRUE_VALUE,
   type TypeId,
   VOID_VALUE,
 } from "@wendoo/core/runtime";
@@ -123,6 +126,8 @@ let rawTypeId: TypeId;
 let sigTypeId: TypeId;
 /** Struct type whose only field is a struct: no primitive option reaches it. */
 let opaqueTypeId: TypeId;
+/** Struct type with no fields, which equal-to compares with itself and with nil. */
+let markTypeId: TypeId;
 
 const probeTiles = {} as {
   numVar: BrainTileVariableDef;
@@ -254,6 +259,10 @@ const probeTiles = {} as {
   anyVar: BrainTileVariableDef;
   /** Inline no-arg value sensor whose output type is the `any` type. */
   anySensor: BrainTileSensorDef;
+  /** Variable of the struct type with no fields, which equal-to compares with itself and with nil. */
+  markVar: BrainTileVariableDef;
+  /** Inline sensor taking an optional bare Number; its result is the struct type equal-to compares. */
+  markSensor: BrainTileSensorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -751,6 +760,26 @@ function registerProbeTiles(): void {
   probeTiles.anyVar = new BrainTileVariableDef("probe.anyVar", "anything", CoreTypeIds.Any, "probe-var-any");
   probeTiles.anySensor = inlineSensor(4138, "probe-any-read", "any reading", bag(), CoreTypeIds.Any);
 
+  // Struct type with no fields, which equal-to compares with itself and with
+  // nil: equal-to takes it on the left, so only that operator reads it.
+  markTypeId = types.addStructType("ProbeMark", { atomId: 20005, fields: List.empty() });
+  for (const [fnId, rightType] of [
+    [4139, markTypeId],
+    [4140, CoreTypeIds.Nil],
+  ] as const) {
+    services.edit.operatorOverloads.binary(
+      CoreOpId.EqualTo,
+      markTypeId,
+      rightType,
+      CoreTypeIds.Boolean,
+      fnId,
+      { exec: () => TRUE_VALUE },
+      false
+    );
+  }
+  probeTiles.markVar = new BrainTileVariableDef("probe.markVar", "mark", markTypeId, "probe-var-mark");
+  probeTiles.markSensor = inlineSensor(4141, "probe-mark-read", "mark reading", bag(bareNumber()), markTypeId);
+
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
   // host binding, so its action resolves and links through the real pipeline.
@@ -1227,9 +1256,15 @@ function statementSensorWordCorpus(): CorpusEntry[] {
  * `and` or `or`; a comparison of a number with a struct call's result before
  * `and`; and on DO a sum as an actuator's bare value or parameter value that a
  * later word ends. Beside them stands the same sum on the spine, which an
- * accessor mends. A parameter value and a bare value that fit their argument
- * by no conversion, followed by a later word, are listed in
- * `KNOWN_DISCREPANCIES`. A WHEN side has `beep` on DO.
+ * accessor mends. A closed argument value that fits its argument by no
+ * conversion: a struct as an actuator's parameter value and bare value, a
+ * later parameter word or modifier ending it, and as a statement-level
+ * sensor's parameter value a modifier ends. A struct no accessor reads but
+ * that equal-to compares, as the right operand of `and`, where only equal-to
+ * reads it: the `mark` variable, and the `mark reading` sensor's result before
+ * and after its bare value; and that sensor's result as the right operand of
+ * equal-to after a number, where an appended equal-to takes the comparison
+ * instead. A WHEN side has `beep` on DO.
  */
 function typingRuleProblemCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -1292,6 +1327,18 @@ function typingRuleProblemCorpus(): CorpusEntry[] {
       t.paceParam,
     ]),
     sideEntry("typing-rule-unfitting-bare-value-then-word", RuleSide.Do, [t.towActuator, t.vecVar, t.reachParam]),
+    sideEntry("typing-rule-unfitting-parameter-value-then-modifier", RuleSide.Do, [
+      t.towActuator,
+      t.reachParam,
+      t.vecVar,
+      t.softMod,
+    ]),
+    sideEntry("typing-rule-unfitting-bare-value-then-modifier", RuleSide.Do, [t.towActuator, t.vecVar, t.softMod]),
+    onWhen("unfitting-sensor-parameter-value-then-modifier", [t.sweepSensor, t.reachParam, t.vecVar, t.softMod]),
+    onWhen("operator-reads-call-result", [t.boolLit, and, t.markSensor]),
+    onWhen("operator-reads-variable", [t.boolLit, and, t.markVar]),
+    onWhen("operator-reads-call-result-bare-value", [t.boolLit, and, t.markSensor, t.numLit]),
+    onWhen("operator-takes-larger-left-operand", [t.numLit, eq, t.markSensor]),
   ];
 }
 
@@ -2508,6 +2555,51 @@ function producesAccessorStruct(list: ReadonlyList<IBrainTileDef>): boolean {
 }
 
 /**
+ * The right operands an operator witness draws from (see `operatorReadings`):
+ * the value tiles of the completion kit, the nil literal among them, and the
+ * variable of the probe struct type equal-to compares, which the kit lacks.
+ */
+function operatorOperands(): IBrainTileDef[] {
+  const values = completionKit().filter((tile) => tile.kind !== "accessor" && tile.kind !== "controlFlow");
+  return [...values, probeTiles.markVar];
+}
+
+/**
+ * The operator witnesses for `list`, each an infix operator that reads a
+ * struct followed by its right operand: for every struct type a tile of `list`
+ * produces, and every overload of an infix operator of the catalog other than
+ * assignment that takes that type as its first operand, the operator and the
+ * first tile of `operatorOperands` whose output type is the overload's right
+ * operand type. Empty where no tile of `list` produces such a struct, so the
+ * search pays for them only on a side where one stands.
+ */
+function operatorReadings(list: ReadonlyList<IBrainTileDef>): IBrainTileDef[][] {
+  const types = services.runtime.types;
+  const structs = new Set<TypeId>();
+  for (let i = 0; i < list.size(); i++) {
+    const type = getTileOutputType(list.get(i));
+    if (type !== undefined && types.get(type)?.coreType === NativeType.Struct) structs.add(type);
+  }
+  if (structs.size === 0) return [];
+  const readings = new Map<string, IBrainTileDef[]>();
+  const all = services.edit.tiles.getAll();
+  for (let i = 0; i < all.size(); i++) {
+    const tile = all.get(i);
+    if (tile.kind !== "operator") continue;
+    const op = (tile as BrainTileOperatorDef).op;
+    if (op.parse.fixity !== "infix" || op.id === CoreOpId.Assign) continue;
+    const overloads = op.overloads();
+    for (let k = 0; k < overloads.size(); k++) {
+      const [left, right] = overloads.get(k).argTypes;
+      if (left === undefined || right === undefined || !structs.has(left)) continue;
+      const operand = operatorOperands().find((candidate) => getTileOutputType(candidate) === right);
+      if (operand !== undefined) readings.set(`${tile.tileId} ${operand.tileId}`, [tile, operand]);
+    }
+  }
+  return [...readings.values()];
+}
+
+/**
  * The named parameter and modifier tiles declared by the action calls standing
  * in `tiles`, each once.
  */
@@ -2646,7 +2738,10 @@ function sharedTilesParseInvalid(direct: SideVerdict): boolean {
  * argument words of the calls on the side (see `withCompletions` for which
  * second tiles and accessors are tried). End tiles follow where the list so
  * far parses unfinished, or fails type checking alone while a tile of it
- * produces a struct a kit accessor reads; they are also tried alone.
+ * produces a struct a kit accessor reads; they are also tried alone. Every
+ * list the search judges that fails type checking alone is also judged with
+ * each operator witness behind it, an infix operator that reads a struct a
+ * tile of the list produces and then its right operand (`operatorReadings`).
  */
 function listAcceptance(pos: Position, mutated: List<IBrainTileDef>): Acceptance {
   const direct = sideVerdict(mutated, pos.side, positionScope(pos));
@@ -2658,11 +2753,23 @@ function listAcceptance(pos: Position, mutated: List<IBrainTileDef>): Acceptance
   if (sharedTilesParseInvalid(direct)) return { status: "rejected", conversionFree: false };
 
   const search: CompletionSearch = { accepted: false, conversionFree: false };
+  const record = (judged: ListJudgement): void => {
+    if (!judged.ok) return;
+    search.accepted = true;
+    search.conversionFree = search.conversionFree || judged.conversionFree;
+  };
+  // A list that fails type checking alone is also tried with each operator
+  // witness behind it (see `operatorReadings`); the search goes on from the list.
   const judgement = (list: List<IBrainTileDef>): ListJudgement => {
     const judged = listAccepted(pos, list);
-    if (judged.ok) {
-      search.accepted = true;
-      search.conversionFree = search.conversionFree || judged.conversionFree;
+    record(judged);
+    if (!judged.ok && judged.typeRejected) {
+      for (const reading of operatorReadings(list)) {
+        if (search.accepted && search.conversionFree) break;
+        for (const tile of reading) list.push(tile);
+        record(listAccepted(pos, list));
+        for (let i = 0; i < reading.length; i++) list.pop();
+      }
     }
     return judged;
   };
@@ -3031,6 +3138,12 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
   {
     why: "A statement-level sensor is not offered where a call's bare value starts; the parser starts a bare value at a statement-level sensor tile, although the tile begins no operand, unless it stands directly after a parameter word.",
     entries: [
+      // when: [true] [AND] [mark reading], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      [
+        "typing-rule-operator-reads-call-result/0-0/when/append|under-offer|sensor",
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+      ],
       // when: [NOT] [sweep] [pace] [7] [soft], append
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
@@ -3325,7 +3438,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
     ],
   },
   {
-    why: "A statement-level sensor is not offered as the open right operand of an infix operator, directly inside an opening parenthesis, at the start of the side or of a call's bare value, or as the operand of a prefix operator inside a group; the parser accepts one there.",
+    why: "A statement-level sensor is not offered as the open right operand of an infix operator, directly inside an opening parenthesis, at the start of the side or of a call's bare value, or as the operand of a prefix operator inside a group; the parser accepts one there. Some classes also hold `mark reading`; see the struct-accessor group.",
     entries: [
       // when: [(], append
       //   compiler accepts insertion (incomplete) but tile is not offered
@@ -3457,10 +3570,10 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ],
       // when: [NOT] [sweep] [wave ov] [period] [OR], append
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
-      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge] [mark reading]
       [
         "open-call-when-not-sweep-wave-ov-period-or/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally", "mark reading"],
       ],
       // when: [(] [tally] [pace] [greater than], append
       //   compiler accepts insertion (incomplete) but tile is not offered
@@ -3504,10 +3617,10 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ],
       // when: [true] [AND], append
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
-      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge] [mark reading]
       [
         "open-call-when-true-and/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally", "mark reading"],
       ],
       // when: [7] [plus] [relay] [probe.sigVar] [greater than], append
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
@@ -3565,31 +3678,31 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ],
       // when: [true] [AND] [sweep] [7] [OR] [true], at index 5
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
-      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge] [mark reading]
       [
         "argument-value-under-infix-bare-value-logical/0-0/when/prefix@5|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally", "mark reading"],
       ],
       // when: [NOT] [sweep] [OR] [true], at index 3
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
-      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge] [mark reading]
       [
         "no-value-open-under-prefix-call-tile-infix-operator/0-0/when/prefix@3|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally", "mark reading"],
       ],
       // when: [NOT] [sweep] [soft] [OR] [true], at index 4
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
-      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge] [mark reading]
       [
         "no-value-open-under-prefix-modifier-infix-operator/0-0/when/prefix@4|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally", "mark reading"],
       ],
       // when: [NOT] [sweep] [pace] [OR] [true], at index 4
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
-      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
+      //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge] [mark reading]
       [
         "no-value-open-under-prefix-lone-word-infix-operator/0-0/when/prefix@4|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally", "mark reading"],
       ],
       // when: [timer] [timer] [7] [plus] [7], at index 4
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
@@ -3626,6 +3739,29 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         "open-call-when-ring-left-reach-7-greater-than/0-0/when/append|under-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
+    ],
+  },
+  {
+    why: "A struct value or a struct-valued call is offered where a value starts only by its accessors (invariant 11), not by an infix operator that could read it; the compiler accepts it there once that operator follows, as in `true and $mark equal to nil`. `mark reading`, a struct-valued inline sensor of the same cause, is listed in the statement-level sensor group, since a class (position, direction, tile kind) is listed once.",
+    entries: [
+      // when: [NOT] [sweep] [wave ov] [period] [OR], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["open-call-when-not-sweep-wave-ov-period-or/0-0/when/append|under-offer|variable", ["probe.markVar"]],
+      // when: [true] [AND], append
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["open-call-when-true-and/0-0/when/append|under-offer|variable", ["probe.markVar"]],
+      // when: [true] [AND] [sweep] [7] [OR] [true], at index 5
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["argument-value-under-infix-bare-value-logical/0-0/when/prefix@5|under-offer|variable", ["probe.markVar"]],
+      // when: [NOT] [sweep] [OR] [true], at index 3
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-call-tile-infix-operator/0-0/when/prefix@3|under-offer|variable", ["probe.markVar"]],
+      // when: [NOT] [sweep] [soft] [OR] [true], at index 4
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-modifier-infix-operator/0-0/when/prefix@4|under-offer|variable", ["probe.markVar"]],
+      // when: [NOT] [sweep] [pace] [OR] [true], at index 4
+      //   compiler accepts insertion (incomplete) but tile is not offered
+      ["no-value-open-under-prefix-lone-word-infix-operator/0-0/when/prefix@4|under-offer|variable", ["probe.markVar"]],
     ],
   },
   {
@@ -3783,95 +3919,6 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ],
     ],
   },
-  {
-    why: "A closed argument value of a type its argument does not take, which no registered conversion reaches, is a problem no placed tile mends, and neither the parse tree nor the typing problems the picker judges show it. The picker offers what fits after the argument word that follows the value, and the compiler rejects every such tile.",
-    entries: [
-      // do: [tow] [reach] [probe.vecVar] [pace], append
-      //   offered tile is rejected by the compiler when inserted
-      ["typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|operator", ["negative"]],
-      // do: [tow] [reach] [probe.vecVar] [pace], append
-      //   offered tile is rejected by the compiler when inserted
-      ["typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|controlFlow", ["("]],
-      // do: [tow] [reach] [probe.vecVar] [pace], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|literal",
-        ["true", "false", "nil", "7", "probe"],
-      ],
-      // do: [tow] [reach] [probe.vecVar] [pace], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|sensor",
-        [
-          "random number",
-          "current page",
-          "previous page",
-          "vec reading",
-          "num reading",
-          "sig reading",
-          "wave",
-          "wave ov",
-          "jitter",
-          "crest",
-          "locate",
-          "relay",
-          "pick",
-          "chain",
-          "tick",
-          "cue",
-          "ring",
-        ],
-      ],
-      // do: [tow] [reach] [probe.vecVar] [pace], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "typing-rule-unfitting-parameter-value-then-word/0-0/do/append|over-offer|variable",
-        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
-      ],
-      // do: [tow] [probe.vecVar] [reach], append
-      //   offered tile is rejected by the compiler when inserted
-      ["typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|operator", ["negative"]],
-      // do: [tow] [probe.vecVar] [reach], append
-      //   offered tile is rejected by the compiler when inserted
-      ["typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|controlFlow", ["("]],
-      // do: [tow] [probe.vecVar] [reach], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|literal",
-        ["true", "false", "nil", "7", "probe"],
-      ],
-      // do: [tow] [probe.vecVar] [reach], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|sensor",
-        [
-          "random number",
-          "current page",
-          "previous page",
-          "vec reading",
-          "num reading",
-          "sig reading",
-          "wave",
-          "wave ov",
-          "jitter",
-          "crest",
-          "locate",
-          "relay",
-          "pick",
-          "chain",
-          "tick",
-          "cue",
-          "ring",
-        ],
-      ],
-      // do: [tow] [probe.vecVar] [reach], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "typing-rule-unfitting-bare-value-then-word/0-0/do/append|over-offer|variable",
-        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
-      ],
-    ],
-  },
 ];
 
 /** The reproducing findings of one class. */
@@ -4024,8 +4071,8 @@ describe("suggestion-compiler consistency", () => {
 
     // Coverage floors: a corpus or catalog that silently shrinks would make
     // the audit pass vacuously.
-    assert.ok(entries.length >= 523, `corpus shrank to ${entries.length} brains`);
-    assert.ok(questionCount >= 602, `the distinct questions asked shrank to ${questionCount}`);
+    assert.ok(entries.length >= 530, `corpus shrank to ${entries.length} brains`);
+    assert.ok(questionCount >= 610, `the distinct questions asked shrank to ${questionCount}`);
     assert.ok(loneWordCorpus().length >= 34, "the lone parameter word corpus shrank");
     assert.ok(openCallCorpus().length >= 303, "the open-call corpus shrank");
     assert.ok(unmendableDiagCorpus().length >= 58, "the corpus of problems no appended tile mends shrank");
@@ -4033,8 +4080,8 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(openingParenthesisCorpus().length >= 2, "the corpus of opening parentheses alone shrank");
     assert.ok(unfinishedOtherSideCorpus().length >= 2, "the corpus of unfinished other sides shrank");
     assert.ok(statementSensorWordCorpus().length >= 6, "the corpus of statement-level sensor words shrank");
-    assert.ok(typingRuleProblemCorpus().length >= 29, "the corpus of problems the typing rule shows shrank");
-    assert.ok(services.edit.tiles.getAll().size() >= 102, "tile catalog shrank");
+    assert.ok(typingRuleProblemCorpus().length >= 36, "the corpus of problems the typing rule shows shrank");
+    assert.ok(services.edit.tiles.getAll().size() >= 104, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
     if (failure !== undefined) assert.fail(failure);
@@ -4309,6 +4356,43 @@ describe("suggestion-compiler consistency", () => {
     const unreadable = appendAt("accessor-after-group-unreadable", [t.sweepSensor, open, t.opaqueVar]);
     assert.equal(insertionAcceptance(unreadable, close).status, "rejected", "no accessor reads the opaque struct");
     assert.deepEqual(overOffered(unreadable, close), [")"]);
+  });
+
+  test("a completion reads a struct no accessor reads with an infix operator and its right operand", () => {
+    // `mark` has no field; equal-to compares it with itself and with nil, so only equal-to followed by a right
+    // operand reads it: `true AND mark reading 7 equal to nil`. No operator takes the opaque struct first, and
+    // after `7 equal to mark reading` an appended equal-to takes the comparison, not the call, as its left operand.
+    const t = probeTiles;
+    const [and, eq] = [CoreOpId.And, CoreOpId.EqualTo].map((id) => services.edit.tiles.get(mkOperatorTileId(id))!);
+    const appendAt = (name: string, tiles: IBrainTileDef[]) =>
+      positionAt(sideEntry(name, RuleSide.When, tiles, [t.beepActuator]), "when/append");
+
+    const afterCall = appendAt("operator-after-call", [t.boolLit, and, t.markSensor]);
+    assert.equal(
+      insertionAcceptance(afterCall, t.numLit).status,
+      "incomplete",
+      "the call's bare value, then equal to nil"
+    );
+    const afterAnd = appendAt("operator-after-and", [t.boolLit, and]);
+    assert.equal(insertionAcceptance(afterAnd, t.markVar).status, "incomplete", "$mark, then equal to nil");
+    assert.deepEqual(
+      operatorReadings(List.from<IBrainTileDef>([t.boolLit, and, t.markVar])).map((reading) =>
+        reading.map((tile) => tile.tileId)
+      ),
+      [
+        [eq.tileId, t.markVar.tileId],
+        [eq.tileId, mkLiteralTileId(CoreTypeIds.Nil, "nil")],
+      ]
+    );
+
+    assert.deepEqual(operatorReadings(List.from<IBrainTileDef>([t.boolLit, and, t.opaqueVar])), []);
+    assert.equal(insertionAcceptance(afterAnd, t.opaqueVar).status, "rejected", "no operator reads the opaque struct");
+    const insideComparison = appendAt("operator-inside-comparison", [t.numLit, eq, t.markSensor]);
+    assert.equal(
+      insertionAcceptance(insideComparison, t.numLit).status,
+      "rejected",
+      "equal to after the bare value reads the comparison, not the call"
+    );
   });
 
   test("a DO-side insertion is judged under the WHEN result of an unfinished WHEN side", () => {

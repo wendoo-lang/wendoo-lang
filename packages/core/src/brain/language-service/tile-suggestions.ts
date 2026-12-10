@@ -33,6 +33,7 @@ import type {
   SlotExpr,
 } from "../compiler/types";
 import {
+  checkedTypeOf,
   fitValueToTarget,
   isNilLiteral as isNilLiteralExpr,
   isUnknownType,
@@ -879,22 +880,66 @@ function openOperationsOf(spine: AppendSpine): ReadonlyList<Expr> {
 }
 
 /**
+ * The argument values of `spine` a placed tile can change: the value each
+ * `argumentValue` level holds, the last value of its open call, which an
+ * accessor or an operator can extend. Every other argument value of the parse
+ * is closed: a later tile of its call ends it.
+ */
+function openArgumentValuesOf(spine: AppendSpine): ReadonlyList<Expr> {
+  const open = List.empty<Expr>();
+  for (let i = 0; i < spine.levels.size(); i++) {
+    const level = spine.levels.get(i);
+    if (level.kind === "argumentValue") open.push(level.node);
+  }
+  return open.asReadonly();
+}
+
+/**
+ * The type the argument filling slot `slotId` of `call` declares: the data
+ * type of the slot's parameter tile in `catalogs`, as the slot check reads it,
+ * or undefined when the slot is not a declared argument or its tile is not a
+ * registered parameter.
+ */
+function declaredArgumentType(
+  call: ActuatorExpr | SensorExpr,
+  slotId: number,
+  catalogs: ReadonlyList<ITileCatalog>
+): TypeId | undefined {
+  const slotDef = call.tileDef.action.callDef.argSlots.get(slotId);
+  if (slotDef === undefined || !isDeclaredArgSlot(slotDef)) return undefined;
+  const tileDef = findTileInCatalogs(slotDef.argSpec.tileId, catalogs);
+  return tileDef?.kind === "parameter" ? (tileDef as BrainTileParameterDef).dataType : undefined;
+}
+
+/**
  * Whether `expr`, read with `spine`, its append spine, holds a problem the
- * typing rule shows and no placed tile mends: an infix operator whose left
- * operand has a type (`valueTypeOf`) over which no right operand makes it
- * resolve (`resolvesOverLeftOperand`), or a closed operator expression (see
- * `openOperationsOf`) whose operands each have a type and over which its
- * operator does not resolve (`resolveBinaryOperator`, `resolveUnaryOperator`).
- * The walk visits what `holdsUnmendableProblem` visits.
+ * typing rule shows and no placed tile mends, each operand and value typed by
+ * `checkedTypeOf`: an infix operator whose left operand has a type over which
+ * no right operand makes it resolve (`resolvesOverLeftOperand`); a closed
+ * operator expression (see `openOperationsOf`) whose operands each have a type
+ * and over which its operator does not resolve (`resolveBinaryOperator`,
+ * `resolveUnaryOperator`); or a closed argument value (see
+ * `openArgumentValuesOf`) other than the nil literal whose type the argument's
+ * declared type in `catalogs` does not fit (`fitValueToTarget`). The walk
+ * visits what `holdsUnmendableProblem` visits.
  */
 function holdsUnmendableTypingProblem(
   expr: Expr,
   spine: AppendSpine,
+  catalogs: ReadonlyList<ITileCatalog>,
   conversions: IConversionRegistry,
   types: ITypeRegistry
 ): boolean {
   const open = openOperationsOf(spine);
-  const typeOf = (operand: Expr) => valueTypeOf(operand, conversions, types);
+  const openValues = openArgumentValuesOf(spine);
+  const typeOf = (operand: Expr) => checkedTypeOf(operand, conversions, types);
+  const unfitting = (call: ActuatorExpr | SensorExpr, slotId: number, value: Expr): boolean => {
+    if (openValues.contains(value) || isNilLiteralExpr(value, types)) return false;
+    const valueType = typeOf(value);
+    const argumentType = declaredArgumentType(call, slotId, catalogs);
+    if (valueType === undefined || argumentType === undefined) return false;
+    return fitValueToTarget(valueType, argumentType, conversions) === undefined;
+  };
   const holds = (node: Expr): boolean => {
     switch (node.kind) {
       case "binaryOp": {
@@ -925,6 +970,16 @@ function holdsUnmendableTypingProblem(
         return holds(node.object);
       case "sensor":
       case "actuator":
+        for (let i = 0; i < node.anons.size(); i++) {
+          const anon = node.anons.get(i);
+          if (unfitting(node, anon.slotId, anon.expr)) return true;
+        }
+        for (let i = 0; i < node.parameters.size(); i++) {
+          const word = node.parameters.get(i);
+          if (word.expr.kind === "parameter" && word.expr.value !== undefined) {
+            if (unfitting(node, word.slotId, word.expr.value)) return true;
+          }
+        }
         for (const args of [node.anons, node.parameters, node.modifiers]) {
           for (let i = 0; i < args.size(); i++) {
             if (holds(args.get(i).expr)) return true;
@@ -990,20 +1045,22 @@ function awaitsAccessor(
 }
 
 /**
- * Whether a complete value placed in an argument of `actionExpr` waits for
- * an accessor where it stands (see `awaitsAccessor`, with the types
- * `argumentSlotTypes` gives), such as `[me] [position]` in a Number slot,
- * which awaits `[x]`. A value in an argument that takes every value never
- * waits.
+ * Whether the complete value of `actionExpr` that stands on the append spine
+ * (one of `openValues`, see `openArgumentValuesOf`) waits for an accessor
+ * where it stands (see `awaitsAccessor`, with the types `argumentSlotTypes`
+ * gives), such as `[me] [position]` in a Number slot, which awaits `[x]`. A
+ * value in an argument that takes every value never waits.
  */
 function hasStructValuePendingAccessor(
   actionExpr: ActuatorExpr | SensorExpr,
+  openValues: ReadonlyList<Expr>,
   catalogs: ReadonlyList<ITileCatalog>,
   types: ITypeRegistry,
   conversions: IConversionRegistry
 ): boolean {
   const pending = (value: Expr | undefined) =>
     value !== undefined &&
+    openValues.contains(value) &&
     isCompleteValueExpr(value) &&
     awaitsAccessor(
       valueTypeOf(value, conversions, types),
@@ -1377,8 +1434,7 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  * no tiles or opening parentheses alone, else what `suggestAppendTiles` finds.
  * Nothing is offered where no placed tile mends those tiles: a call none can
  * complete, the side's surplus, an error node other than the missing operand,
- * an assignment in an argument value, an infix operator no right operand
- * makes resolve or a closed operator expression that does not resolve
+ * an assignment in an argument value, a problem the typing rule shows
  * (`holdsUnmendableTypingProblem`), or a call whose struct result no later
  * tile can read. Tiles are offered after an unclosed group that a further
  * argument of its call follows, a problem the parse tree does not show.
@@ -1421,7 +1477,7 @@ export function suggestTiles(
     return result;
   }
   const spine = buildAppendSpine(expr);
-  if (holdsUnmendableTypingProblem(expr, spine, conversions, types)) return result;
+  if (holdsUnmendableTypingProblem(expr, spine, catalogs, conversions, types)) return result;
   // An error node left standing is the missing operand of the innermost of
   // the opening parentheses that are the only tiles.
   if (expr.kind === "errorExpr") {
@@ -1478,12 +1534,13 @@ function insideArgumentValue(spine: AppendSpine, level: SpineLevel): boolean {
  * Whether the open call `call` can be closed: it has every required argument,
  * no parameter word must get a value first (`awaitedWord` is the word lone at
  * the append position, if any; see `hasParametersNeedingValues`), no placed
- * value is unfinished, and no placed value is a struct pending its
- * accessor (see `hasStructValuePendingAccessor`).
+ * value is unfinished, and no value of it in `openValues` is a struct pending
+ * its accessor (see `hasStructValuePendingAccessor`).
  */
 function callIsComplete(
   call: ActuatorExpr | SensorExpr,
   awaitedWord: ParameterSlotExpr | undefined,
+  openValues: ReadonlyList<Expr>,
   env: AppendEnv
 ): boolean {
   const callDef = call.tileDef.action.callDef;
@@ -1491,7 +1548,7 @@ function callIsComplete(
     !hasUnfilledRequiredArg(callDef.callSpec, callDef.argSlots, collectFilledSlotIds(call), callDef.callSpec) &&
     !hasParametersNeedingValues(call, awaitedWord) &&
     !hasIncompleteAnonValues(call) &&
-    !hasStructValuePendingAccessor(call, env.catalogs, env.types, env.conversions)
+    !hasStructValuePendingAccessor(call, openValues, env.catalogs, env.types, env.conversions)
   );
 }
 
@@ -1658,16 +1715,15 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
 }
 
 /**
- * Suggests the tiles valid after `expr`, the side's first expression, holding
- * no error node but a missing operand at the append position, read from
- * `spine`, its append spine: none while an open call's struct result waits for
- * an accessor and no later tile can make it readable (`resultStaysReadable`);
- * else the start of a missing operand (`suggestMissingOperand`); the value of a
- * lone parameter word; only the accessors of a value or call result waiting
- * for one (`awaitsAccessor`), with what may stand before them; otherwise the
- * words and bare value of the open calls inside the innermost unclosed group up
- * to the first incomplete one (`callIsComplete`), the infix operators an
- * enclosing expression takes (`infixBinding`), accessors, close paren; each once.
+ * Suggests the tiles valid after `expr`, the side's first expression with no
+ * error node but the missing operand, read from `spine`, its append spine: none
+ * while an open call's struct result waits for an accessor no later tile can
+ * make readable (`resultStaysReadable`); else a missing operand's start; a lone
+ * parameter word's value; for a value or call result waiting for an accessor
+ * (`awaitsAccessor`), only its accessors, the infix operators that read it
+ * (`infixOperatorsReading`) and what may stand before them; otherwise the open
+ * calls' words and bare value up to the first incomplete one (`callIsComplete`),
+ * the infix operators an enclosing expression takes, accessors, close paren.
  */
 function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): void {
   const { context, providersSeen, catalogs, conversions, types, availableWhenResult, result } = env;
@@ -1677,7 +1733,8 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   const word = leaf.kind === "callEnd" ? leaf.word : undefined;
   const awaitedWordOf = (call: ActuatorExpr | SensorExpr) =>
     leaf.kind === "callEnd" && leaf.call.call === call ? word : undefined;
-  const isComplete = (call: ActuatorExpr | SensorExpr) => callIsComplete(call, awaitedWordOf(call), env);
+  const openValues = openArgumentValuesOf(spine);
+  const isComplete = (call: ActuatorExpr | SensorExpr) => callIsComplete(call, awaitedWordOf(call), openValues, env);
   const resultAwaitsAccessor = (open: OpenCall) =>
     awaitsAccessor(
       valueTypeOf(open.call, conversions, types),
@@ -1731,12 +1788,18 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   const primaryType = primary !== undefined ? valueTypeOf(primary, conversions, types) : undefined;
   const accepted = primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : kNothingRestricts;
   // A value or call result that waits for an accessor where it stands takes its
-  // accessors, restricted to the accepted types, and only the tiles that may
-  // stand before them: the close paren, and the innermost call's own argument tiles.
-  if (awaitsAccessor(primaryType, accepted, types, conversions)) {
+  // accessors, restricted to the accepted types, and the infix operators that
+  // read it as their own left operand with an accepted result, and only the
+  // tiles that may stand before them: the close paren, and the innermost call's
+  // own argument tiles.
+  if (primary !== undefined && primaryType !== undefined && awaitsAccessor(primaryType, accepted, types, conversions)) {
     const offeredBefore = result.exact.size() + result.withConversion.size();
     suggestAccessorTiles(context, providersSeen, catalogs, types, conversions, result, primaryType, accepted);
-    // No accessor reaching an accepted type leaves nothing to offer.
+    const reading = infixOperatorsReading(spine, primary, primaryType, accepted, env);
+    suggestInfixOperators(context, providersSeen, catalogs, conversions, types, result, (op) =>
+      reading.contains(op) ? primary : undefined
+    );
+    // With no accessor or infix operator reading the expression, nothing is offered.
     if (result.exact.size() + result.withConversion.size() > offeredBefore) {
       // An unclosed group holding exactly the waiting expression can close before the accessor.
       const grouped =
@@ -1769,7 +1832,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     const wordsPending =
       hasParametersNeedingValues(call, awaitedWordOf(call)) ||
       hasIncompleteAnonValues(call) ||
-      hasStructValuePendingAccessor(call, catalogs, types, conversions);
+      hasStructValuePendingAccessor(call, openValues, catalogs, types, conversions);
     if (!wordsPending) suggestCallWords(availableSlotsOf(call), true, catalogs, providersSeen, result);
     if (!isComplete(call)) break;
   }
@@ -1854,14 +1917,10 @@ function resultStaysReadable(
 const kUnplacedValue: Expr = { nodeId: 0, kind: "empty" };
 
 /**
- * Whether a placement-valid infix operator of the catalogs, appended once the
- * last argument value of `open`, an open call on `spine`, is complete, takes
- * the call as its own left operand (`infixBinding` from that value), is one
- * the picker offers over the call's result type (the test of
- * `suggestInfixOperators`, `operatorHasFirstOperandOverload`), and resolves
- * over it to a result accepted where the call stands (see
- * `resolvesToResultAccepted`). That value stands at the argument value level
- * the call owns on `spine`, or at the one its next value opens.
+ * Whether some infix operator reads the result of `open`, an open call on
+ * `spine`, where the call stands (see `infixOperatorsReading`), once the call's
+ * last argument value is complete. That value stands at the argument value
+ * level the call owns on `spine`, or at the one its next value opens.
  */
 function infixReadsCallResult(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
   const resultType = valueTypeOf(open.call, env.conversions, env.types);
@@ -1888,6 +1947,26 @@ function infixReadsCallResult(open: OpenCall, spine: AppendSpine, env: AppendEnv
     leaf: { kind: "value", level: valueLevel, expr: valueLevel.node },
     groupBarrier,
   };
+  return infixOperatorsReading(afterValue, open.call, resultType, accepted, env).size() > 0;
+}
+
+/**
+ * The placement-valid infix operators of the catalogs that read `primary`, a
+ * complete value or call result of `primaryType` standing where `accepted`
+ * says, appended at the position of `spine`: each takes `primary` as its own
+ * left operand (`infixBinding`), is one the picker offers over `primaryType`
+ * (`operatorHasFirstOperandOverload`, the test of `suggestInfixOperators`),
+ * and resolves over it to a result accepted there (see
+ * `resolvesToResultAccepted`).
+ */
+function infixOperatorsReading(
+  spine: AppendSpine,
+  primary: Expr,
+  primaryType: TypeId,
+  accepted: AcceptedTypes,
+  env: AppendEnv
+): ReadonlyList<BrainTileOperatorDef> {
+  const reading = List.empty<BrainTileOperatorDef>();
   for (let ci = 0; ci < env.catalogs.size(); ci++) {
     const allTiles = env.catalogs.get(ci).getAll();
     for (let ti = 0; ti < allTiles.size(); ti++) {
@@ -1895,12 +1974,12 @@ function infixReadsCallResult(open: OpenCall, spine: AppendSpine, env: AppendEnv
       if (tileDef.hidden || tileDef.deprecated || tileDef.kind !== "operator") continue;
       const opDef = tileDef as BrainTileOperatorDef;
       if (opDef.op.parse.fixity !== "infix" || !isPlacementValid(tileDef, env.context.ruleSide)) continue;
-      if (infixBinding(afterValue, opDef)?.level.node !== open.call) continue;
-      if (!operatorHasFirstOperandOverload(opDef, resultType)) continue;
-      if (resolvesToResultAccepted(opDef.op, resultType, accepted, env)) return true;
+      if (infixBinding(spine, opDef)?.level.node !== primary) continue;
+      if (!operatorHasFirstOperandOverload(opDef, primaryType)) continue;
+      if (resolvesToResultAccepted(opDef.op, primaryType, accepted, env)) reading.push(opDef);
     }
   }
-  return false;
+  return reading.asReadonly();
 }
 
 /**

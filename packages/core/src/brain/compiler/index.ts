@@ -59,6 +59,7 @@ export type {
 } from "./types";
 export { acceptExprVisitor } from "./types";
 export {
+  checkedTypeOf,
   fitValueToTarget,
   isUnknownType,
   resolvesOverLeftOperand,

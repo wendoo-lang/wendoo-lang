@@ -33,6 +33,11 @@
  * operand, `and` and `or` converting to a boolean, and an overload taking nil
  * on the right.
  *
+ * "The checked type of an operand or argument value (`checkedTypeOf`)" checks
+ * the type `valueTypeOf` gives, and for a primary that declares the unknown
+ * type, in either spelling, that type as type inference records it; an
+ * expression of the failed type has none.
+ *
  * Side notation, as in `call-spec-usage-corpus.spec.ts`: `1`, `"s"` and
  * `yes` are the corpus literals of number, string and boolean; `nil` is core's
  * nil literal; `#T` is the corpus literal of type `T` and `$T` its variable;
@@ -56,15 +61,32 @@ import {
   mkAccessorTileId,
   mkControlFlowTileId,
   mkOperatorTileId,
+  TilePlacement,
 } from "@wendoo/core/brain";
-import { ParseDiagCode, parseRule, resolvesOverLeftOperand, valueTypeOf } from "@wendoo/core/brain/compiler";
-import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
-import type { BrainTileLiteralDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
+import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
+  checkedTypeOf,
+  ParseDiagCode,
+  parseRule,
+  resolvesOverLeftOperand,
+  valueTypeOf,
+} from "@wendoo/core/brain/compiler";
+import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
+import {
+  BrainTileLiteralDef,
+  type BrainTileOperatorDef,
+  BrainTileOutputDef,
+  BrainTileSensorDef,
+  BrainTileVariableDef,
+} from "@wendoo/core/brain/tiles";
+import {
+  bag,
   CoreOpId,
   CoreTypeIds,
   CoreTypeNames,
   isDeclaredArgSlot,
+  mkActionDescriptor,
+  mkCallDef,
   mkOutputTileId,
   NIL_VALUE,
   TRUE_VALUE,
@@ -335,4 +357,90 @@ describe("whether some right operand makes an infix operator resolve over a left
       assert.equal(resolvesOverLeftOperand(op, row.left(), services.shared.conversions), row.resolves);
     });
   }
+});
+
+describe("the checked type of an operand or argument value (`checkedTypeOf`)", () => {
+  // `$unkId` and `$unkName` are variables declaring the unknown type by its type id and its type name, `unk
+  // reading` an inline sensor whose output type is the unknown type, and `^unk` an output tile of the unknown
+  // type. Type inference gives each its declared type, which operators and slots judge like any other;
+  // `valueTypeOf` gives none of them a type.
+  let services: BrainServices;
+  const t = {} as Record<"seven" | "num" | "unkId" | "unkName" | "unkReading" | "unkOutput", IBrainTileDef>;
+
+  before(() => {
+    services = __test__createBrainServices();
+    const inline = (fnId: number, name: string, outType: TypeId) =>
+      new BrainTileSensorDef(
+        name,
+        mkActionDescriptor(
+          "sensor",
+          services.runtime.functions.register(fnId, name, false, { exec: () => NIL_VALUE }, mkCallDef(bag())),
+          outType
+        ),
+        { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      );
+    t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, services);
+    t.num = new BrainTileVariableDef("checked.num", "num", CoreTypeIds.Number, "checked-num");
+    t.unkId = new BrainTileVariableDef("checked.unkId", "unk id", CoreTypeIds.Unknown, "checked-unk-id");
+    t.unkName = new BrainTileVariableDef("checked.unkName", "unk name", CoreTypeNames.Unknown, "checked-unk-name");
+    t.unkReading = inline(4978, "checked-unk-reading", CoreTypeIds.Unknown);
+    t.unkOutput = new BrainTileOutputDef(CoreTypeIds.Unknown, "unk");
+    for (const tile of Object.values(t)) services.edit.tiles.registerTileDef(tile);
+  });
+
+  /** The first expression of `tiles` as the WHEN side of a rule with an empty DO side, and its type inference record. */
+  function compile(tiles: IBrainTileDef[]) {
+    const result = parseRule(
+      List.from(tiles),
+      List.empty<IBrainTileDef>(),
+      List.from<ITileCatalog>([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const expr = result.whenParseResult.exprs.get(0);
+    return { expr, typeInfo: result.typeInfo.typeEnv.get(expr.nodeId) };
+  }
+
+  test("a value with a type is judged by the type `valueTypeOf` gives it", () => {
+    const plus = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    for (const [where, tiles] of [
+      ["7", [t.seven]],
+      ["$num", [t.num]],
+      ["7 plus $num", [t.seven, plus, t.num]],
+    ] as const) {
+      const { expr } = compile([...tiles]);
+      const checked = checkedTypeOf(expr, services.shared.conversions, services.runtime.types);
+      assert.equal(checked, CoreTypeIds.Number, where);
+      assert.equal(checked, valueTypeOf(expr, services.shared.conversions, services.runtime.types), where);
+    }
+  });
+
+  test("a primary that declares the unknown type is judged by it, in the spelling type inference records", () => {
+    for (const [where, tile, declared] of [
+      ["$unkId", t.unkId, CoreTypeIds.Unknown],
+      ["$unkName", t.unkName, CoreTypeNames.Unknown],
+      ["unk reading", t.unkReading, CoreTypeIds.Unknown],
+      ["^unk", t.unkOutput, CoreTypeIds.Unknown],
+    ] as const) {
+      const { expr, typeInfo } = compile([tile]);
+      assert.equal(checkedTypeOf(expr, services.shared.conversions, services.runtime.types), declared, where);
+      assert.equal(typeInfo?.inferred, declared, `${where}: type inference records it`);
+      assert.equal(valueTypeOf(expr, services.shared.conversions, services.runtime.types), undefined, where);
+    }
+  });
+
+  test("an expression of the failed type has no type to judge", () => {
+    const plus = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+    for (const [where, tiles] of [
+      ["$unkId plus 7, an operator no overload takes", [t.unkId, plus, t.seven]],
+      ["( ), a group that holds no expression", [open, close]],
+    ] as const) {
+      const { expr, typeInfo } = compile([...tiles]);
+      assert.equal(checkedTypeOf(expr, services.shared.conversions, services.runtime.types), undefined, where);
+      assert.equal(typeInfo?.failed, true, `${where}: type inference gives it the failed type`);
+    }
+  });
 });

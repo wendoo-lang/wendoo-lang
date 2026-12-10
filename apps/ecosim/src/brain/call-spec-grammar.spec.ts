@@ -23,6 +23,14 @@
  * than the rules allow on any compared sequence. Every action is in the exact
  * class, where the rules alone promise agreement: `OUTSIDE_EXACT_CLASS`, the
  * actions carrying a feature of `grammar.specFeatures`, is empty.
+ *
+ * The tile picker agrees with the rules and the parser on every action, except
+ * where it follows a typing rule the comparison does not model: after a value
+ * that fills an argument it fits by no conversion and that a later tile of the
+ * call follows, it offers nothing, since no tile placed at the end mends that
+ * value (`grammar.closedValuesExcusing`). Those entries are listed exactly in
+ * `CLOSED_VALUE_ENTRIES`, and at each of their prefixes the picker offers no
+ * tile and type checking reports the mismatch.
  */
 
 import assert from "node:assert/strict";
@@ -52,6 +60,22 @@ const KNOWN_INCOMPLETENESS: readonly string[] = [];
 
 /** The actions outside the exact class, with their features. */
 const OUTSIDE_EXACT_CLASS: readonly string[] = [];
+
+/**
+ * Every entry of the tile picker comparison that `grammar.closedValuesExcusing`
+ * explains, as `grammar.comparePicker` writes it. `shoot` takes an optional
+ * bare actor reference and an optional `rate`: a number fills the actor
+ * reference, which no conversion reaches from a number, and `rate` ends that
+ * value, so type checking reports a mismatch no later tile mends and the
+ * picker offers nothing, where the comparison reads `rate`'s value open and
+ * the call complete.
+ */
+const CLOSED_VALUE_ENTRIES: readonly string[] = [
+  "tile.actuator->actuator.shoot | picker-alone | withholds | [1 parameter.rate] | 1",
+  "tile.actuator->actuator.shoot | picker-alone | withholds | [1 parameter.rate] | <ActorRef>",
+  "tile.actuator->actuator.shoot | picker-alone | incomplete | [1 parameter.rate 1]",
+  "tile.actuator->actuator.shoot | picker-alone | incomplete | [1 parameter.rate <ActorRef>]",
+];
 
 /**
  * What fails the comparison: every soundness entry, every completeness entry
@@ -139,14 +163,35 @@ describe("call-spec grammar conformance on the production call specs of the ecos
     assert.deepEqual(failures(entries, KNOWN_INCOMPLETENESS), { soundness: [], unlisted: [], stale: [] });
   });
 
-  test("the tile picker agrees with the rules and the parser on every action", () => {
+  test("the tile picker agrees with the rules and the parser on every action, except after a closed value its argument does not take", () => {
     // `grammar.comparePicker`: at every viable prefix asked, the picker offers
     // exactly the words and values the rules allow next, and reads the call
     // complete exactly where the rules read it legal; the parser agrees too.
-    const entries = actions.flatMap(
-      (action) => grammar.comparePickerOnCatalogAction(harness, services, action, catalogs, kPickerPlan).entries
-    );
-    assert.deepEqual(entries, []);
+    // An entry `grammar.closedValuesExcusing` explains is no disagreement: at
+    // its prefix the picker offers no tile at all, inside an unclosed group or
+    // not, and type checking reports the closed value as a mismatch.
+    const disagreements: string[] = [];
+    const excused: string[] = [];
+    for (const action of actions) {
+      const subject = grammar.catalogPickerSubject(harness, services, action, catalogs);
+      for (const entry of grammar.comparePicker(harness, services, subject, kPickerPlan).entries) {
+        const read = grammar.pickerEntry(subject, entry);
+        const closed = grammar.closedValuesExcusing(harness, services, subject, read);
+        if (closed.length === 0) {
+          disagreements.push(entry);
+          continue;
+        }
+        excused.push(entry);
+        assert.deepEqual(
+          grammar.pickerOfferCounts(harness, services, subject, read.prefix),
+          { alone: 0, grouped: 0 },
+          entry
+        );
+        assert.ok(grammar.closedValueMismatch(harness, services, subject, read.prefix, closed), entry);
+      }
+    }
+    assert.deepEqual(disagreements, []);
+    assert.deepEqual(grammar.diffAllowlist(excused, CLOSED_VALUE_ENTRIES), { unlisted: [], stale: [] });
   });
 
   test("the actions outside the exact class are exactly the listed ones", () => {

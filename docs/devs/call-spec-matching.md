@@ -690,7 +690,11 @@ the actions it adds, discovered from the catalog:
 `packages/conformance/src/call-spec-grammar.spec.ts` for the conformance host
 profile, and `packages/assistant-bridge/src/testing/call-spec-grammar.spec.ts`
 for the fake target module and the user tile bundle it applies
-(`userTileBundle`).
+(`userTileBundle`). Each also compares the tile picker on those actions ("The
+Tile Picker Against the Rules"), where the test-only grammar module's
+`closedValuesExcusing` decides which entries the picker's typing rule
+explains: those where it offers nothing after a closed value that fits its
+argument by no conversion.
 `packages/ts-compiler/src/compiler/call-spec-grammar.spec.ts` checks that a
 call spec authored in TypeScript compiles to the tree its author wrote and
 that the compiled action, registered as a project compile registers it,
@@ -784,11 +788,22 @@ the word of a parameter that declares `optionalValue`) stays available, and no
 infix operator that the picker offers after the call's result can take the
 call as its own left operand and resolve over its result type to a result
 accepted where the call stands, since an accessor after a bare value or a
-parameter's value reads that value. It offers none where an infix operator anywhere in the prefix has
-a left operand of a type over which no right operand makes it resolve. And it
-offers none where an operator expression no placed tile changes, one not on
-the prefix's right edge such as a left operand, a closed group or an argument
-value a later word ends, does not resolve over its operands' types. A
+parameter's value reads that value. Where a complete struct value or call
+result waits for an accessor, the picker offers beside its accessors each such
+infix operator that takes it as its own left operand, and, once an accessor or
+such an operator reads it, the closing parenthesis of a group holding exactly
+it and the remaining arguments of the call whose result it is. It offers none
+where an infix operator anywhere in the prefix has a left operand of a type
+over which no right operand makes it resolve. It offers none where an operator
+expression no placed tile changes, one not on the prefix's right edge such as
+a left operand, a closed group or an argument value a later word ends, does
+not resolve over its operands' types. And it offers none where an argument
+value no placed tile changes, a bare value or a parameter's value that a later
+tile of its call follows, has a type its argument takes neither as it is nor
+by a registered conversion, as the slot check decides in the slot the parser
+gave the value. A value that declares the unknown type is judged there by that
+type, as type checking judges it: no operator resolves over it except through
+a registered conversion, and a typed argument does not take it. A
 bare value counts only where such a sequence fills it into an argument that
 takes its type, itself or by a registered conversion; an argument of the
 `any` type, anonymous or named, takes every type, and a value of the `any`
@@ -840,8 +855,16 @@ bare value only by its own type or one a registered conversion reaches, while
 the picker also refines a struct value by the accessors that read its fields
 (invariants 6 and 11 of `.github/instructions/tile-suggestions.instructions.md`):
 it offers a struct one of whose fields an argument takes there, and holds a
-struct that fills an argument of a type that does not take every value
-(`takesEveryValue`) and that the struct
-neither is nor converts to pending an accessor. Those differences lie
-outside the comparison's model and are
-listed exactly apart from the picker's defects.
+struct that ends the prefix and fills an argument of a type that does not
+take every value (`takesEveryValue`) and that the struct neither is nor
+converts to pending an accessor. After a value, struct or not, that fills
+such an argument and that a later tile of the call follows, the picker offers
+nothing at all (invariant 23), where the comparison leaves the value's type to
+type checking and reads the call's other arguments open. Those differences
+lie outside the comparison's model and are listed exactly apart from the
+picker's defects. The test-only grammar module's `closedValuesExcusing`
+decides the last of them once, by the parser's fills and `valueFits`, for the
+usage corpus's suite and for any package whose actions show it, ecosim's among
+them. A suite that excuses an entry this way checks, at its prefix, that the
+picker offers no tile (`pickerOfferCounts`) and that type checking reports the
+closed value as a mismatch (`closedValueMismatch`).

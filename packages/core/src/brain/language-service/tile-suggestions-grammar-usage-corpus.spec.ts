@@ -21,13 +21,17 @@
  * pinned per action under the action's features, and only an action with a
  * feature has one. A `picker-alone` or `against-parser` entry falls in one of
  * two classes. It lies outside the comparison's model when a refinement of
- * `OUTSIDE_MODEL` holds: the picker refines a struct value by its accessors,
- * as its own rules say, where the comparison counts a value only by its own
- * type or a registered conversion. Otherwise it is a picker defect, classed by
- * the first of the shared `CAUSES`
- * (`__fixtures__/tile-suggestions-grammar-causes.ts`) whose test holds.
- * `SMALLEST` holds the smallest entry of each cause and refinement with what a
- * user sees. Every entry is in
+ * `OUTSIDE_MODEL` holds: the picker refines a struct value by its accessors. It
+ * also offers nothing after a value that fills an argument it fits by no
+ * conversion once a later tile of the call follows. The comparison instead
+ * counts a value only by its own type or a registered conversion and leaves the
+ * type of a value it fills to type checking. Two mechanics tests hold
+ * `closed-value` to its claim: at each prefix it explains the picker offers
+ * nothing, and type checking reports a closed value it names as a mismatch.
+ * Otherwise it is a picker defect, classed by the first of the shared
+ * `CAUSES` (`__fixtures__/tile-suggestions-grammar-causes.ts`) whose test
+ * holds. `SMALLEST` holds the smallest entry of each cause and refinement with
+ * what a user sees. Every entry is in
  * `__fixtures__/tile-suggestions-grammar-usage-corpus.txt`, which holds per
  * cause or refinement and action, and per action for the inherited ones, the
  * count of its entries by kind and a hash of its sorted entries
@@ -135,26 +139,51 @@ function fieldTypes(type: string): string[] {
 }
 
 /**
+ * The index in the prefix of `q` of each value the parser fills into an
+ * argument that takes neither its type nor one a registered conversion reaches
+ * (`grammar.unfittingValues`), in fill order.
+ */
+const unfittingValues = (q: Question): number[] =>
+  grammar.unfittingValues(q.harness, causeServices, q.subject.call, q.prefix);
+
+/**
+ * The index in the prefix of `q` of each closed value that fits its argument
+ * by no conversion and so explains `q` (`grammar.closedValuesExcusing`).
+ */
+const closedUnfittingValues = (q: Question): number[] =>
+  grammar.closedValuesExcusing(q.harness, causeServices, q.subject, q);
+
+/** Whether the picker withholds a tile or reads the call incomplete on `q`, the parser agreeing with the rules. */
+const withholdsAlone = (q: Question): boolean =>
+  q.cls === "picker-alone" && (q.doing === "incomplete" || q.doing === "withholds");
+
+/**
  * The refinements outside the comparison's model: the picker refines a struct
- * value by the accessors that read its fields, as its own rules say
+ * value by the accessors that read its fields, and offers nothing after a
+ * closed value its argument does not take, as its own rules say
  * (`tile-suggestions.instructions.md`), where the comparison counts a value
- * only by its own type or a registered conversion. An entry one of them
- * explains is no picker defect; tried before every cause.
+ * only by its own type or a registered conversion and leaves the type of a
+ * value it fills to type checking. An entry one of them explains is no picker
+ * defect; tried before every cause. No entry holds both: `pending-accessor`
+ * holds where the prefix's only unfitting value is its last tile,
+ * `closed-value` where a later tile follows one.
  */
 const OUTSIDE_MODEL: readonly Cause[] = [
   {
     id: "pending-accessor",
-    why: "A struct value that fills an argument of another type is held pending an accessor (invariant 6 of `tile-suggestions.instructions.md`): the picker withholds the call's words and values and reads the call incomplete until an accessor reads a field of the argument's type. The comparison fills the value into the argument and leaves its type to type checking, so it reads the call complete and its other arguments open.",
+    why: "A struct value that ends the prefix and fills an argument of another type is held pending an accessor (invariant 6 of `tile-suggestions.instructions.md`): the picker withholds the call's words and values and reads the call incomplete until an accessor reads a field of the argument's type. The comparison fills the value into the argument and leaves its type to type checking, so it reads the call complete and its other arguments open.",
     holds: (q) => {
-      if (q.cls !== "picker-alone" || (q.doing !== "incomplete" && q.doing !== "withholds")) return false;
-      const { fills } = q.harness.outcome(q.subject.call, q.prefix);
-      return fills.some(([at, slot]) => {
-        // A parameter's fill stands at its word; its value is the tile after it.
-        const value = q.prefix[at]?.kind === "param" ? q.prefix[at + 1] : q.prefix[at];
-        const arg = grammar.slotSpec(q.subject.call, slot);
-        return isStructValue(value) && arg !== undefined && !grammar.valueFits(q.harness, causeServices, arg, value);
-      });
+      if (!withholdsAlone(q)) return false;
+      const last = q.prefix.length - 1;
+      const unfitting = unfittingValues(q);
+      return unfitting.includes(last) && unfitting.every((at) => at === last) && isStructValue(q.prefix[last]);
     },
+    listed: [],
+  },
+  {
+    id: "closed-value",
+    why: "A value, struct or not, that fills an argument taking neither its type nor one a registered conversion reaches, and that a later tile of the call follows, is a problem the typing rule shows and no placed tile mends (invariant 23 of `tile-suggestions.instructions.md`): the picker offers nothing there, so it withholds every tile and reads the call incomplete. The comparison fills the value into the argument and leaves its type to type checking, so it reads the call's other arguments open and the call complete.",
+    holds: (q) => closedUnfittingValues(q).length > 0,
     listed: [],
   },
   {
@@ -196,6 +225,11 @@ const SMALLEST: readonly { cause: string; entry: string; sees: string }[] = [
     sees: "After `place` and an enum value the picker offers a Plan value; placed, the parser turns it away, since the enum, which no argument takes and no conversion brings to one, filled the first argument, the Glyph option of the inner choice, where the rules give the enum to the number argument and the Plan to its option.",
   },
   {
+    cause: "closed-value",
+    entry: "tile.actuator->corpus.show | picker-alone | incomplete | [1 1]",
+    sees: "After `show 1 1` the picker offers nothing, no closing parenthesis inside a group included: the first number fills a Glyph argument, which takes no number and which no conversion from a number reaches, and the second ends that value, so type checking reports a mismatch no tile placed at the end mends.",
+  },
+  {
     cause: "pending-accessor",
     entry: "tile.actuator->corpus.aim | picker-alone | incomplete | [<Plan>]",
     sees: "After `aim` and a Plan value the picker offers no closing parenthesis inside a group, only accessors of the Plan; the call parses complete and type checking reports the mismatch.",
@@ -219,6 +253,8 @@ type ActionRun = {
   defects: { entry: string; cause: string }[];
   outsideModel: { entry: string; cause: string }[];
   inherited: string[];
+  /** Each prefix of an entry `closed-value` explains, once per pass, with its subject and the closed unfitting values. */
+  closedValuePrefixes: { subject: __test__PickerSubject; prefix: GrammarSymbol[]; closed: number[] }[];
 };
 
 /** The header of the fixture and of its listing. */
@@ -451,6 +487,7 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
         defects: [],
         outsideModel: [],
         inherited: [],
+        closedValuePrefixes: [],
       };
       const passes = [
         [action.alphabet, kOwnPlan],
@@ -459,6 +496,7 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
       for (const [k, [alphabet, plan]] of passes.entries()) {
         const subject = subjectOf(action, alphabet);
         const result = grammar.comparePicker(harness, services, subject, plan);
+        const closedValueSeen = new Set<string>();
         run.prefixLengths[k] = result.prefixLength;
         run.prefixes += result.prefixes;
         for (const entry of result.entries) {
@@ -472,6 +510,11 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
           const refinement = refinementOf(question);
           if (refinement !== undefined) run.outsideModel.push({ entry, cause: refinement });
           else run.defects.push({ entry, cause: corpusCauseOf(question) });
+          const key = grammar.show(question.prefix);
+          if (refinement === "closed-value" && !closedValueSeen.has(key)) {
+            closedValueSeen.add(key);
+            run.closedValuePrefixes.push({ subject, prefix: question.prefix, closed: closedUnfittingValues(question) });
+          }
         }
       }
       return run;
@@ -566,6 +609,32 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
       assert.ok(failures[0].startsWith(`group ${groups[0].header} | ${groups[0].key}:`), failures[0]);
       assert.equal(grammar.renderGroupFixture(kFixtureHeader, fixtureGroups(runs), kFixtureOptions.kindOf), text);
     });
+
+    // `closed-value` is judged from the parser's fills and `grammar.valueFits`, never from the picker. These two
+    // tests hold it to what it claims: at each prefix it explains, the picker offers no tile at all, and type
+    // checking rejects a closed value the refinement names, so no tile placed at the end makes the call valid.
+    test("at every prefix `closed-value` explains, the picker offers nothing, inside an unclosed group or not", () => {
+      let asked = 0;
+      for (const { subject, prefix } of runs.flatMap((run) => run.closedValuePrefixes)) {
+        const where = `${subject.label} [${grammar.show(prefix)}]`;
+        assert.deepEqual(
+          grammar.pickerOfferCounts(harness, services, subject, prefix),
+          { alone: 0, grouped: 0 },
+          where
+        );
+        asked++;
+      }
+      assert.equal(asked, kClosedValuePrefixes);
+    });
+
+    test("at every prefix `closed-value` explains, type checking reports a closed value it names as a mismatch", () => {
+      for (const { subject, prefix, closed } of runs.flatMap((run) => run.closedValuePrefixes)) {
+        assert.ok(
+          grammar.closedValueMismatch(harness, services, subject, prefix, closed),
+          `${subject.label} [${grammar.show(prefix)}]: a closed value it names is a mismatch`
+        );
+      }
+    });
   });
 
   describe("hand-worked offers", () => {
@@ -632,17 +701,21 @@ const UNASKED: readonly string[] = [
 /** The actions whose full bound fits `kOwnPlan`'s budget, where the mechanics test compares the two horizons. */
 const kTightHorizonCompared = 37;
 
+/** The prefixes `closed-value` explains, once per pass, which the mechanics tests ask the picker and type checking about. */
+const kClosedValuePrefixes = 722;
+
 /** The counts `the budget` test pins. */
 const EXPECTED_RUN = {
   actions: 44,
   prefixes: 3468,
   perCause: {
-    "against-parser": 133,
+    "against-parser": 37,
     "prefix-parse": 1,
   },
   outsideModel: {
-    "accessor-offer": 1405,
-    "pending-accessor": 2904,
+    "accessor-offer": 1191,
+    "closed-value": 2357,
+    "pending-accessor": 1547,
   },
-  inherited: 788,
+  inherited: 884,
 };
