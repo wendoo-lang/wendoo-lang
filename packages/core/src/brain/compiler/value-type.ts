@@ -10,6 +10,7 @@
 import type { List } from "../../platform/list";
 import {
   type Conversion,
+  CoreOpId,
   CoreTypeIds,
   CoreTypeNames,
   type IConversionRegistry,
@@ -107,20 +108,33 @@ export function fitValueToTarget(
 
 /**
  * How an infix operator applies to two operand types: the overload it calls,
- * and the conversion of one operand that lets that overload take it, with the
- * operand it applies to, or undefined when the overload takes both as they are.
+ * and the conversion of each operand that lets that overload take it,
+ * undefined for an operand the overload takes as it is.
  */
 export type BinaryOperatorTyping = {
   overload: OpOverload;
-  converted: (ValueConversion & { operand: "left" | "right" }) | undefined;
+  leftConverted: ValueConversion | undefined;
+  rightConverted: ValueConversion | undefined;
 };
 
 /**
+ * The type each operand of `op` converts to on its own when no overload takes
+ * the operands as they are: the boolean type for `and` and `or`, undefined for
+ * every other operator (see `resolveBinaryOperator`).
+ */
+export function shortCircuitOperandType(op: IReadOnlyRegisteredOperator): TypeId | undefined {
+  return op.id === CoreOpId.And || op.id === CoreOpId.Or ? CoreTypeIds.Boolean : undefined;
+}
+
+/**
  * Resolve infix operator `op` over `leftType` and `rightType`: the overload of
- * both types as they are; else, when a registered conversion turns the right
- * operand into the left's type, the overload of two of the left's type; else,
- * when one turns the left into the right's type, the overload of two of the
- * right's type. Returns undefined when none applies.
+ * both types as they are. Else, for `and` and `or`, each operand not of the
+ * boolean type converts to it by a registered conversion and the overload of
+ * two booleans applies, or none does when an operand has no such conversion.
+ * Else, for every other operator, when a registered conversion turns the
+ * right operand into the left's type, the overload of two of the left's type;
+ * else, when one turns the left into the right's type, the overload of two of
+ * the right's type. Returns undefined when none applies.
  */
 export function resolveBinaryOperator(
   op: IReadOnlyRegisteredOperator,
@@ -129,24 +143,40 @@ export function resolveBinaryOperator(
   conversions: IConversionRegistry
 ): BinaryOperatorTyping | undefined {
   const direct = op.get([leftType, rightType]);
-  if (direct) return { overload: direct, converted: undefined };
-  const rightToLeft = conversions.findBestPath(rightType, leftType, MAX_COERCION_PATH_LENGTH);
-  if (rightToLeft !== undefined && rightToLeft.size() > 0) {
+  if (direct) return { overload: direct, leftConverted: undefined, rightConverted: undefined };
+  const operandType = shortCircuitOperandType(op);
+  if (operandType !== undefined) {
+    const overload = op.get([operandType, operandType]);
+    const leftPath = registeredConversionPath(leftType, operandType, conversions);
+    const rightPath = registeredConversionPath(rightType, operandType, conversions);
+    const leftFits = leftType === operandType || leftPath !== undefined;
+    const rightFits = rightType === operandType || rightPath !== undefined;
+    if (overload === undefined || !leftFits || !rightFits) return undefined;
+    return {
+      overload,
+      leftConverted: leftPath ? { conversion: leftPath.get(0), from: leftType, to: operandType } : undefined,
+      rightConverted: rightPath ? { conversion: rightPath.get(0), from: rightType, to: operandType } : undefined,
+    };
+  }
+  const rightToLeft = registeredConversionPath(rightType, leftType, conversions);
+  if (rightToLeft !== undefined) {
     const overload = op.get([leftType, leftType]);
     if (overload) {
       return {
         overload,
-        converted: { operand: "right", conversion: rightToLeft.get(0), from: rightType, to: leftType },
+        leftConverted: undefined,
+        rightConverted: { conversion: rightToLeft.get(0), from: rightType, to: leftType },
       };
     }
   }
-  const leftToRight = conversions.findBestPath(leftType, rightType, MAX_COERCION_PATH_LENGTH);
-  if (leftToRight !== undefined && leftToRight.size() > 0) {
+  const leftToRight = registeredConversionPath(leftType, rightType, conversions);
+  if (leftToRight !== undefined) {
     const overload = op.get([rightType, rightType]);
     if (overload) {
       return {
         overload,
-        converted: { operand: "left", conversion: leftToRight.get(0), from: leftType, to: rightType },
+        leftConverted: { conversion: leftToRight.get(0), from: leftType, to: rightType },
+        rightConverted: undefined,
       };
     }
   }

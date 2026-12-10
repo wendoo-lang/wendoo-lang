@@ -6,7 +6,7 @@
     {
       "id": "absent-and-not-a-number-truthiness",
       "source": "packages/conformance/src/cases/absent-and-not-a-number-truthiness.spec.ts",
-      "summary": "Nothing and not-a-number read as falsy by `and`, `or`, and the WHEN gate: `and` and `or` convert a not-a-number operand to `false` before they decide and evaluate to the converted operand that decided them, an `and` or `or` that no overload takes evaluates to nothing, and a variable assigned nothing holds nothing on later thinks.",
+      "summary": "Nothing and not-a-number read as falsy by `and`, `or`, and the WHEN gate: `and` and `or` convert each operand that is not a boolean to a boolean on its own, a not-a-number operand to `false`, before they decide and evaluate to the converted operand that decided them, so `[not a number] or 7` is `true`, an `and` over a value of the `any` type, which has no conversion to a boolean, evaluates both operands to nothing, and a variable assigned nothing holds nothing on later thinks.",
       "behaviors": [
         "conversion-boolean-truthiness",
         "host-sync-action-call",

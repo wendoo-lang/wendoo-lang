@@ -191,12 +191,17 @@ applies (`valueTypeOf` in `compiler/value-type.ts`): a literal, a variable or
 an output tile has its own type, a sensor call its output type, an operator
 expression the result type of the overload it resolves to, through a
 registered conversion of one operand when no overload takes the operands as
-they are (`1 + "s"` is a number, its string converted), a value an accessor
-reads the type of the field (`$Spot .Spot.x` is a number), an assignment the
-type it stores, and a group its expression's type. A value the parser reports
-as no expression, such as a group that holds none, has no type, and neither
-has an operator expression no overload takes, through a conversion or
-without, nor an assignment whose value does not fit its target
+they are (`1 + "s"` is a number, its string converted), except `and` and
+`or`, which read each side as true or false: each operand that is not a
+boolean converts to a boolean on its own and the boolean overload applies
+(`1 and "s"` is a boolean, both operands converted), and an operand of a type
+with no conversion to a boolean, such as a struct with none registered, a
+value of the `any` type or the nil literal, leaves them unresolved; a value an
+accessor reads the type of the field (`$Spot .Spot.x` is a number), an
+assignment the type it stores, and a group its expression's type. A value the
+parser reports as no expression, such as a group that holds none, has no type,
+and neither has an operator expression no overload takes, through a conversion
+or without, nor an assignment whose value does not fit its target
 (`fitValueToTarget`), nor a sensor call with no output type. The parser knows an
 anonymous argument by the type the name its tile id spells resolves to in
 the type registry (`number` for `anon.number`; `anonymousArgTypeAtParse` in

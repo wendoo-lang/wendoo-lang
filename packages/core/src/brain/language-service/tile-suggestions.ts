@@ -37,7 +37,9 @@ import {
   isNilLiteral as isNilLiteralExpr,
   isUnknownType,
   registeredConversionPath,
+  resolveBinaryOperator,
   resolveUnaryOperator,
+  shortCircuitOperandType,
   takesEveryValue,
   type ValueFit,
   valueTypeOf,
@@ -1177,11 +1179,14 @@ function missingOperandTakesNil(expr: Expr, conversions: IConversionRegistry, ty
 }
 
 /**
- * The type the right operand of `expr` must have, read from the overloads of
- * its operator that take the left operand's type (see `valueTypeOf`) exactly
- * as their first operand: the one right-operand type they share. Undefined
- * when the left operand has no type, when no overload takes it, or when they
- * disagree. With `skipNil`, an overload taking nil on the right does not count.
+ * The type the right operand of `expr` must have. For `and` and `or` whose
+ * left operand's type (see `valueTypeOf`) resolves with a right operand of the
+ * type each operand converts to (`shortCircuitOperandType`,
+ * `resolveBinaryOperator`), that type. Else read from the overloads of its
+ * operator that take the left operand's type exactly as their first operand:
+ * the one right-operand type they share. Undefined when the left operand has
+ * no type, when no overload takes it, or when they disagree. With `skipNil`,
+ * an overload taking nil on the right does not count.
  */
 function rightOperandType(
   expr: BinaryOpExpr,
@@ -1191,6 +1196,10 @@ function rightOperandType(
 ): TypeId | undefined {
   const leftType = valueTypeOf(expr.left, conversions, types);
   if (!leftType) return undefined;
+  const operandType = shortCircuitOperandType(expr.operator.op);
+  if (operandType !== undefined && resolveBinaryOperator(expr.operator.op, leftType, operandType, conversions)) {
+    return operandType;
+  }
   const allOverloads = expr.operator.op.overloads();
   let rhsType: TypeId | undefined;
   for (let i = 0; i < allOverloads.size(); i++) {

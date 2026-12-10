@@ -519,14 +519,15 @@ describe("not-a-number is falsy", () => {
     ]);
   });
 
-  test("$n or 7 is nothing whatever number $n reads: no overload takes two numbers", () => {
+  test("$n or 7 is true when $n is not-a-number: each number converts to a boolean on its own", () => {
+    // Not-a-number converts to `false`, which does not decide the `or`; 7 converts to `true`.
     const authoring = newBrain();
 
     const gates = runWhens(authoring, [
       [authoring.fixture.notANumber, authoring.op(CoreOpId.Or), authoring.literal(CoreTypeIds.Number, 7)],
     ]);
 
-    assertGates(gates, NIL_VALUE, false);
+    assertGates(gates, TRUE_VALUE, true);
   });
 });
 

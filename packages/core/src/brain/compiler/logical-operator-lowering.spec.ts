@@ -1,25 +1,29 @@
 /**
- * `and` and `or` convert each operand that is not a boolean to a boolean, by
- * the implicit conversion type inference chose for it, before they decide,
- * and evaluate to the converted operand that decides them, so their value is
- * the boolean their type says. The right operand is not evaluated when the
- * left decides. An operand that is nothing is not converted and stays
- * nothing: the conversion runs behind the nothing test
- * (`emitGuardedConversion` of `rule-compiler.ts`), and nothing is falsy. An
- * `and` or `or` that no overload takes is a type problem and lowers as every
- * operator with no overload does: both operands evaluate into the operator's
- * argument buffer, the buffer is dropped, and the expression evaluates to
- * nothing.
+ * `and` and `or` convert each operand that is not a boolean to a boolean on
+ * its own, by the implicit conversion type inference chose for it, before they
+ * decide, and evaluate to the converted operand that decides them, so their
+ * value is the boolean their type says: two numbers, two strings, or a number
+ * and a string each read as true or false. The right operand, and with it its
+ * conversion, is not evaluated when the left decides. An operand that is
+ * nothing is not converted and stays nothing: the conversion runs behind the
+ * nothing test (`emitGuardedConversion` of `rule-compiler.ts`), and nothing is
+ * falsy. An `and` or `or` with an operand of a type that has no conversion to a
+ * boolean (a struct with none registered, the `any` type, the nil literal) is
+ * a type problem and lowers as every operator with no overload does: both
+ * operands evaluate into the operator's argument buffer, the buffer is
+ * dropped, and the expression evaluates to nothing.
  *
  * Each rule under test is a WHEN side; the value it evaluated to and whether
  * its rule fired are read off the VM's WHEN gate events. The `log*` operands
  * are inline sensors that append their name to a shared log when they
- * evaluate. These tests run compiled brains on the VM.
+ * evaluate. `LogicThing` is a struct type with no conversion to a boolean;
+ * `LogicLamp` one whose conversion to a boolean counts its calls and returns
+ * `true`. These tests run compiled brains on the VM.
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { coreModule, createHostSensor, createWendooEnvironment, type WendooModule } from "@wendoo/core";
+import { coreModule, createHostSensor, createWendooEnvironment, List, type WendooModule } from "@wendoo/core";
 import { CoreControlFlowId, type IBrainTileDef, mkControlFlowTileId } from "@wendoo/core/brain";
 import { __test__appendTile } from "@wendoo/core/brain/__test__";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
@@ -34,7 +38,10 @@ import {
   FALSE_VALUE,
   type Instr,
   mkCallDef,
+  mkClosedStructValue,
   mkNumberValue,
+  mkTypeId,
+  NativeType,
   NIL_VALUE,
   Op,
   TARGET_ACTION_ID_BASE,
@@ -43,6 +50,11 @@ import {
   type TypeId,
   type Value,
 } from "@wendoo/core/runtime";
+
+/** The struct type `LogicThing`, with no conversion to a boolean. */
+const kThingTypeId = mkTypeId(NativeType.Struct, "LogicThing");
+/** The struct type `LogicLamp`, with a counting conversion to a boolean. */
+const kLampTypeId = mkTypeId(NativeType.Struct, "LogicLamp");
 
 /** What a test authors against: a one-page brain whose first rule is empty, its tiles, and the shared log. */
 interface Authoring {
@@ -61,6 +73,14 @@ interface Authoring {
   readonly logSeven: IBrainTileDef;
   /** Inline sensor reading `true`; logs `yes`. */
   readonly logYes: IBrainTileDef;
+  /** Inline sensor reading a `LogicThing`, a struct with no conversion to a boolean; logs `thing`. */
+  readonly logThing: IBrainTileDef;
+  /** Inline sensor reading a `LogicLamp`, a struct whose conversion to a boolean counts its calls; logs `lamp`. */
+  readonly logLamp: IBrainTileDef;
+  /** Inline sensor of the `any` type reading `true`. */
+  readonly anyYes: IBrainTileDef;
+  /** Number of calls of the conversion of a `LogicLamp` to a boolean. */
+  lampConversions(): number;
   /** Operator tile of `opId`. */
   op(opId: string): IBrainTileDef;
   /** Literal tile carrying `value` of `typeId`, registered in the brain's catalog. */
@@ -91,15 +111,37 @@ function newBrain(): Authoring {
     });
   };
   const sensors = {
+    logThing: reader("logic.thing", kThingTypeId, mkClosedStructValue(kThingTypeId, List.empty()), "thing"),
+    logLamp: reader("logic.lamp", kLampTypeId, mkClosedStructValue(kLampTypeId, List.empty()), "lamp"),
+    anyYes: reader("logic.any-yes", CoreTypeIds.Any, TRUE_VALUE),
     noNumber: reader("logic.no-number", CoreTypeIds.Number, NIL_VALUE),
     notANumber: reader("logic.not-a-number", CoreTypeIds.Number, mkNumberValue(Number.NaN)),
     logZero: reader("logic.zero", CoreTypeIds.Number, mkNumberValue(0), "zero"),
     logSeven: reader("logic.seven", CoreTypeIds.Number, mkNumberValue(7), "seven"),
     logYes: reader("logic.yes", CoreTypeIds.Boolean, TRUE_VALUE, "yes"),
   };
+  let lampConversions = 0;
   const module: WendooModule = {
     id: "logical-operator-lowering-spec-host",
     install(api): void {
+      for (const [typeId, name, atomId] of [
+        [kThingTypeId, "LogicThing", 1301],
+        [kLampTypeId, "LogicLamp", 1302],
+      ] as const) {
+        api.defineType({ coreType: NativeType.Struct, typeId, name, atomId, fields: List.empty() });
+      }
+      api.registerConversion({
+        id: TARGET_FUNC_ID_BASE + nextId++,
+        fromType: kLampTypeId,
+        toType: CoreTypeIds.Boolean,
+        cost: 1,
+        fn: {
+          exec: (): Value => {
+            lampConversions++;
+            return TRUE_VALUE;
+          },
+        },
+      });
       for (const sensor of Object.values(sensors)) api.registerHostSensor(sensor);
     },
   };
@@ -116,6 +158,10 @@ function newBrain(): Authoring {
     logZero: sensors.logZero.tile,
     logSeven: sensors.logSeven.tile,
     logYes: sensors.logYes.tile,
+    logThing: sensors.logThing.tile,
+    logLamp: sensors.logLamp.tile,
+    anyYes: sensors.anyYes.tile,
+    lampConversions: () => lampConversions,
     op: (opId) => new BrainTileOperatorDef(opId, {}, services),
     literal: (typeId, value) => {
       const tile = new BrainTileLiteralDef(typeId, value, {}, services);
@@ -252,6 +298,54 @@ describe("an operand that is not a boolean converts before `and` or `or` decides
     ]);
   });
 
+  test("two operands that are not booleans each convert, not-a-number to false", () => {
+    const authoring = newBrain();
+    const num = (value: number) => authoring.literal(CoreTypeIds.Number, value);
+    const text = (value: string) => authoring.literal(CoreTypeIds.String, value);
+    const and = () => authoring.op(CoreOpId.And);
+    const or = () => authoring.op(CoreOpId.Or);
+
+    const gates = runWhens(authoring, [
+      [num(7), and(), num(0)],
+      [num(7), and(), num(3)],
+      [num(0), or(), num(0)],
+      [text(""), or(), text("x")],
+      [num(7), or(), text("x")],
+      [authoring.notANumber, or(), num(7)],
+    ]);
+
+    assert.deepEqual(gates, [
+      { result: FALSE_VALUE, fired: false },
+      { result: TRUE_VALUE, fired: true },
+      { result: FALSE_VALUE, fired: false },
+      { result: TRUE_VALUE, fired: true },
+      { result: TRUE_VALUE, fired: true },
+      { result: TRUE_VALUE, fired: true },
+    ]);
+  });
+
+  test("( 7 and 3 ) equal to true is true", () => {
+    // The boolean `equal to` receives the boolean `7 and 3` evaluates to, each number converted.
+    const authoring = newBrain();
+    const tiles = authoring.environment.brainServices.edit.tiles;
+    const open = tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const close = tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+
+    const gates = runWhens(authoring, [
+      [
+        open,
+        authoring.literal(CoreTypeIds.Number, 7),
+        authoring.op(CoreOpId.And),
+        authoring.literal(CoreTypeIds.Number, 3),
+        close,
+        authoring.op(CoreOpId.EqualTo),
+        authoring.literal(CoreTypeIds.Boolean, true),
+      ],
+    ]);
+
+    assertGates(gates, TRUE_VALUE, true);
+  });
+
   test("( true and 7 ) equal to true is true", () => {
     // The boolean `equal to` receives the boolean `true and 7` evaluates to.
     const authoring = newBrain();
@@ -336,6 +430,43 @@ describe("the right operand is not evaluated when the left decides", () => {
       [TRUE_VALUE, FALSE_VALUE, TRUE_VALUE, TRUE_VALUE, TRUE_VALUE]
     );
   });
+
+  test("with both operands converted, a left operand that decides skips the right operand and its conversion", () => {
+    const authoring = newBrain();
+    const { logZero, logSeven, logLamp } = authoring;
+    const and = () => authoring.op(CoreOpId.And);
+    const or = () => authoring.op(CoreOpId.Or);
+
+    const decided = runWhens(authoring, [
+      [logZero, and(), logLamp],
+      [logSeven, or(), logLamp],
+      [logZero, and(), logSeven],
+      [logSeven, or(), logZero],
+    ]);
+
+    // Each left number converts and decides: no right operand is read and no lamp converts.
+    assert.deepEqual(authoring.log, ["zero", "seven", "zero", "seven"]);
+    assert.equal(authoring.lampConversions(), 0, "no right operand converts");
+    assert.deepEqual(
+      decided.map((gate) => gate.result),
+      [FALSE_VALUE, TRUE_VALUE, FALSE_VALUE, TRUE_VALUE]
+    );
+
+    const read = newBrain();
+    const gates = runWhens(read, [
+      [read.logSeven, read.op(CoreOpId.And), read.logLamp],
+      [read.logZero, read.op(CoreOpId.Or), read.logLamp],
+      [read.logSeven, read.op(CoreOpId.And), read.logZero],
+    ]);
+
+    // Each left number converts and does not decide: the right operand is read and converted.
+    assert.deepEqual(read.log, ["seven", "lamp", "zero", "lamp", "seven", "zero"]);
+    assert.equal(read.lampConversions(), 2, "each lamp on the right converts once");
+    assert.deepEqual(
+      gates.map((gate) => gate.result),
+      [TRUE_VALUE, TRUE_VALUE, FALSE_VALUE]
+    );
+  });
 });
 
 describe("`and` and `or` with an overload lower to a branch over the duplicated left operand", () => {
@@ -373,32 +504,34 @@ describe("`and` and `or` with an overload lower to a branch over the duplicated 
   });
 });
 
-describe("an `and` or `or` no overload takes evaluates to nothing", () => {
-  test("7 and 0, nil or true, and $n or 7 with $n not-a-number are nothing and do not fire", () => {
+describe("an `and` or `or` over an operand with no conversion to a boolean evaluates to nothing", () => {
+  test("$thing and true, [any] or true, and nil or true are nothing and do not fire", () => {
     const authoring = newBrain();
-    const num = (value: number) => authoring.literal(CoreTypeIds.Number, value);
+    const yes = () => authoring.literal(CoreTypeIds.Boolean, true);
+    const thing = variable(authoring.brainDef, "thing", kThingTypeId);
 
     const gates = runWhens(authoring, [
-      [num(7), authoring.op(CoreOpId.And), num(0)],
-      [authoring.nil, authoring.op(CoreOpId.Or), authoring.literal(CoreTypeIds.Boolean, true)],
-      [authoring.notANumber, authoring.op(CoreOpId.Or), num(7)],
+      [thing, authoring.op(CoreOpId.And), yes()],
+      [authoring.anyYes, authoring.op(CoreOpId.Or), yes()],
+      [authoring.nil, authoring.op(CoreOpId.Or), yes()],
     ]);
 
     assertGates(gates, NIL_VALUE, false);
   });
 
   test("both operands evaluate and no branch skips the right one", () => {
-    // Two numbers have no `and` or `or` overload: each operand evaluates into the operator's argument buffer, as
-    // for every operator with no overload, and no branch skips the right one.
+    // A `LogicThing` has no conversion to a boolean, so no overload applies: each operand evaluates into the
+    // operator's argument buffer, as for every operator with no overload, and no branch skips the right one,
+    // although the number on the left of the second rule reads as true, which decides an `or` that resolves.
     const authoring = newBrain();
-    const { logZero, logSeven } = authoring;
+    const { logThing, logSeven } = authoring;
 
     const gates = runWhens(authoring, [
-      [logZero, authoring.op(CoreOpId.And), logSeven],
-      [logSeven, authoring.op(CoreOpId.Or), logZero],
+      [logThing, authoring.op(CoreOpId.And), logSeven],
+      [logSeven, authoring.op(CoreOpId.Or), logThing],
     ]);
 
-    assert.deepEqual(authoring.log, ["zero", "seven", "seven", "zero"]);
+    assert.deepEqual(authoring.log, ["thing", "seven", "seven", "thing"]);
     assertGates(gates, NIL_VALUE, false);
   });
 });

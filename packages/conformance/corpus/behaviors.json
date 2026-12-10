@@ -191,7 +191,7 @@
     },
     {
       "id": "operator-logical-short-circuit",
-      "description": "Logical `and` and `or` that an overload takes evaluate as a branch over a duplicated left operand rather than a host call for the operator. Each operand that is not a boolean is first converted to a boolean by its implicit conversion, an operand that is nothing staying nil, and the converted operand that decided the result is left on the stack. An `and` or `or` no overload takes evaluates both operands and leaves nil."
+      "description": "Logical `and` and `or` that an overload takes evaluate as a branch over a duplicated left operand rather than a host call for the operator. Each operand that is not a boolean is first converted to a boolean on its own by its implicit conversion, an operand that is nothing staying nil, and the converted operand that decided the result is left on the stack. An `and` or `or` with an operand of a type that has no conversion to a boolean evaluates both operands and leaves nil."
     },
     {
       "id": "operator-overload-extension",
@@ -383,7 +383,7 @@
     },
     {
       "id": "truthiness-not-a-number",
-      "description": "Not-a-number is falsy at every truthiness test: a WHEN section evaluating not-a-number does not fire under the truthiness gate, and `and` and `or` convert a not-a-number operand to `false`, so `and` with a not-a-number left operand evaluates to `false` and `or` to its right operand."
+      "description": "Not-a-number is falsy at every truthiness test: a WHEN section evaluating not-a-number does not fire under the truthiness gate, and `and` and `or` convert a not-a-number operand to `false`, so `and` with a not-a-number left operand evaluates to `false` and `or` to its right operand, converted to a boolean when it is not one."
     },
     {
       "id": "try-catch-handler",

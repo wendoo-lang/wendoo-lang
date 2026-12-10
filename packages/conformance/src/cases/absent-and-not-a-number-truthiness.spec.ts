@@ -14,20 +14,27 @@
  * WHEN [not a number] DO [emit 5]                    -- skips
  * DO [emit all ([not a number] and true)]            -- bool 0
  * DO [emit all ([not a number] or true)]             -- bool 1
- * DO [emit all ([not a number] or 7)]                -- not dispatched
+ * DO [emit all ([not a number] or 7)]                -- bool 1
+ * DO [emit all ([any false] and [not a number])]     -- not dispatched
  * ```
  *
  * `pos` is a `Point` variable no rule assigns, so `pos.x` reads nil, and `held`
  * is a Number variable starting at `0`, which holds the nothing it is assigned
  * from then on. `b` is a Boolean variable.
  *
- * `and` and `or` convert an operand that is not a boolean to a boolean before
- * they decide (`ConvNumberToBoolean`, which converts not-a-number to `false`)
- * and evaluate to the converted operand that decides them: `and` evaluates to
- * its converted left operand, `false`, and `or` to its right operand, `true`.
- * No `and` or `or` overload takes two numbers, so `[not a number] or 7` is a
- * type problem that evaluates to nothing, after both operands evaluate, and
- * `emit all` is not dispatched with a value that is nothing.
+ * `and` and `or` convert each operand that is not a boolean to a boolean on
+ * its own before they decide (`ConvNumberToBoolean`, which converts
+ * not-a-number to `false`) and evaluate to the converted operand that decides
+ * them: `and` evaluates to its converted left operand, `false`, and `or` to
+ * its right operand, `true`. In `[not a number] or 7` both numbers convert:
+ * the left to `false`, which does not decide, and the right to `true`, the
+ * value `emit all` receives.
+ *
+ * `[any false]` is a sensor of the `any` type, which has no conversion to a
+ * boolean, so `[any false] and [not a number]` is a type problem that
+ * evaluates to nothing: both sensors dispatch, the right one although the left
+ * reads false, which would decide an `and` that resolves, and `emit all` is
+ * not dispatched with a value that is nothing.
  */
 
 import assert from "node:assert/strict";
@@ -107,6 +114,11 @@ function build(environment: WendooEnvironment): IBrainDef {
     tiles.emitAll,
     ...grouped(environment, tiles.notANumber, operator(CoreOpId.Or), literal(7))
   );
+  appendDo(
+    page.appendNewRule()!,
+    tiles.emitAll,
+    ...grouped(environment, tiles.anyFalse, operator(CoreOpId.And), tiles.notANumber)
+  );
 
   return brainDef;
 }
@@ -129,6 +141,7 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const all = `action ${ConformanceHostActions.EmitAll.actionId.toString(16)}`;
   const counter = `action ${ConformanceHostActions.Counter.actionId.toString(16)}`;
   const notANumber = `action ${ConformanceHostActions.NotANumber.actionId.toString(16)}`;
+  const anyFalse = `action ${ConformanceHostActions.AnyFalse.actionId.toString(16)}`;
   const ticks = minted.entry.schedule.length;
   // `held` reads its starting value on the first think and the nothing assigned to it on every later one.
   const emittedPerThink = (index: number): number[] => (index === 0 ? [2, 3, 4] : [1, 2, 3, 4]);
@@ -151,7 +164,10 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
         all,
         notANumber,
         all,
-        // `[not a number] or 7`: the sensor dispatches, and `emit all` is not dispatched with nothing.
+        notANumber,
+        all,
+        // `[any false] and [not a number]`: both sensors dispatch, and `emit all` is not dispatched with nothing.
+        anyFalse,
         notANumber,
       ]);
     }
@@ -170,13 +186,21 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
       assert.ok(line.endsWith("args 1 bool 1 result bool 1"), `unexpected emit flag line: ${line}`);
     }
 
-    // `and` evaluates to its left operand converted, `false`, and `or` to its right operand, `true`.
-    const lists = ["bool 0", "bool 1"];
+    // `and` evaluates to its left operand converted, `false`, and `or` to its right operand, `true` as it is and
+    // `7` converted to `true`.
+    const lists = ["bool 0", "bool 1", "bool 1"];
     const allLines = traceLines(variant.trace, `${all} `);
     assert.equal(allLines.length, lists.length * ticks);
     for (const [index, line] of allLines.entries()) {
       const token = lists[index % lists.length];
       assert.ok(line.endsWith(`args 1 list 1 ${token} result void`), `unexpected emit all line: ${line}`);
+    }
+
+    // The left operand of `[any false] and [not a number]` reads false, which would decide an `and` that resolves.
+    const anyFalseLines = traceLines(variant.trace, `${anyFalse} `);
+    assert.equal(anyFalseLines.length, ticks);
+    for (const line of anyFalseLines) {
+      assert.ok(line.endsWith("args 0 result bool 0"), `unexpected any false line: ${line}`);
     }
   }
 });

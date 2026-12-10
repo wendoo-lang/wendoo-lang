@@ -8469,9 +8469,10 @@ describe("The WHEN result follows the shared typing rule", () => {
   });
 
   test("an `and` or `or` over an operand that reaches its overload only through a conversion gives a boolean", () => {
-    // The operand converts before `and` or `or` decides: `7 or true` evaluates to `true`, the 7 converted, and
-    // `true and "5"` to `true`, the "5" converted. A group is its expression. `when-result-type.spec.ts` runs
-    // these sides on the VM and reads the boolean the DO side receives.
+    // Each operand that is not a boolean converts on its own before `and` or `or` decides: `7 or true` evaluates to
+    // `true`, the 7 converted, `true and "5"` to `true`, the "5" converted, and `7 and 0` to `false`, both numbers
+    // converted. A group is its expression. `when-result-type.spec.ts` runs these sides on the VM and reads the
+    // boolean the DO side receives.
     for (const [where, when] of [
       ["7 or true", [t.seven, or, t.yes]],
       ["true and 7", [t.yes, and, t.seven]],
@@ -8479,6 +8480,8 @@ describe("The WHEN result follows the shared typing rule", () => {
       ['true and "5"', [t.yes, and, t.five]],
       ["( 7 or true )", [open, t.seven, or, t.yes, close]],
       ["vec x or true", [t.vec, t.x, or, t.yes]],
+      ["7 and 0", [t.seven, and, t.zero]],
+      ['7 or "5"', [t.seven, or, t.five]],
     ] as const) {
       const verdict = whenResultUnavailable([...when], [t.needsBool]);
       assert.deepEqual(verdict, { byParseRule: false, byPipeline: false }, where);
@@ -8486,10 +8489,16 @@ describe("The WHEN result follows the shared typing rule", () => {
   });
 
   test("an `and` or `or` no overload takes gives no result", () => {
-    // `7 and 0` has no overload: it is a type problem and evaluates to nothing, as every operator with no overload
-    // does. A consumer of the `any` type takes every result, so only the absence of a result turns it away.
-    const verdict = whenResultUnavailable([t.seven, and, t.zero], [t.needsAny]);
-    assert.deepEqual(verdict, { byParseRule: true, byPipeline: true }, "7 and 0");
+    // A struct with no conversion to a boolean leaves `vec and true` with no overload: it is a type problem and
+    // evaluates to nothing, as every operator with no overload does. A consumer of the `any` type takes every
+    // result, so only the absence of a result turns it away.
+    for (const [where, when] of [
+      ["vec and true", [t.vec, and, t.yes]],
+      ["7 or vec", [t.seven, or, t.vec]],
+    ] as const) {
+      const verdict = whenResultUnavailable([...when], [t.needsAny]);
+      assert.deepEqual(verdict, { byParseRule: true, byPipeline: true }, where);
+    }
   });
 
   test("a WHEN whose value has the type it is given keeps its result", () => {
@@ -8696,6 +8705,44 @@ describe("A struct standing as the right operand of equal-to", () => {
         const byCompiler = completions.some((completion) => accepted([...tiles, candidate, ...completion]));
         assert.equal(offered([...tiles], candidate), byCompiler, `${where} then ${candidate.tileId}`);
       }
+    }
+  });
+});
+
+describe("the right operand of `and` and `or` after a value that is not a boolean", () => {
+  // `and` and `or` convert each operand that is not a boolean to a boolean on its own: after a number on the left, a
+  // right operand is accepted when it is a boolean or converts to one, so a number is offered and a struct with no
+  // conversion to a boolean is not. `and` and `or` themselves are not offered after a number (no overload takes a
+  // number as its first operand); the side here holds the operator already.
+  let world: BrainServices;
+  const t: Record<string, IBrainTileDef> = {};
+
+  before(() => {
+    world = __test__createBrainServices();
+    const crateTypeId = world.runtime.types.addStructType("RightOperandCrate", { atomId: 1190, fields: List.empty() });
+    t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
+    t.count = new BrainTileVariableDef("right-operand.count", "count", CoreTypeIds.Number, "right-operand-count");
+    t.crate = new BrainTileVariableDef("right-operand.crate", "crate", crateTypeId, "right-operand-crate");
+    for (const tile of Object.values(t)) world.edit.tiles.registerTileDef(tile);
+  });
+
+  /** Whether the picker offers `tile` at the end of the WHEN side `tiles`, in either list. */
+  function offered(tiles: IBrainTileDef[], tile: IBrainTileDef): boolean {
+    const context = buildInsertionContext({
+      side: RuleSide.When,
+      conversions: world.shared.conversions,
+      typeRegistry: world.runtime.types,
+      existingTiles: List.from(tiles),
+    });
+    const result = suggestTiles(context, List.from<ITileCatalog>([world.edit.tiles]), world);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].some((s) => s.tileDef === tile);
+  }
+
+  test("after a number, a number is offered and a struct with no conversion to a boolean is not", () => {
+    for (const opId of [CoreOpId.And, CoreOpId.Or]) {
+      const operator = world.edit.tiles.get(mkOperatorTileId(opId))!;
+      assert.ok(offered([t.seven, operator], t.count), `7 ${opId}: a number variable`);
+      assert.ok(!offered([t.seven, operator], t.crate), `7 ${opId}: a struct variable`);
     }
   });
 });

@@ -42,6 +42,7 @@ import {
   typeAssignment,
   typeBinaryOperator,
   typeUnaryOperator,
+  type ValueConversion,
 } from "./value-type";
 
 class InferredTypeVisitor implements ExprVisitor<void> {
@@ -89,6 +90,33 @@ class InferredTypeVisitor implements ExprVisitor<void> {
   private absorbFailure(typeInfo: TypeInfo): void {
     typeInfo.failed = true;
     typeInfo.overload = undefined;
+  }
+
+  /**
+   * Store the conversion of `converted`, the conversion operator `operatorId`
+   * applies to `operand`, on the operand's node (`operandTypeInfo`), and report
+   * it as a `DataTypeConverted` diagnostic on that node. Does nothing when
+   * `converted` is undefined: the operator takes the operand as it is.
+   */
+  private recordOperandConversion(
+    operatorId: string,
+    operand: Expr,
+    operandTypeInfo: TypeInfo,
+    converted: ValueConversion | undefined
+  ): void {
+    if (converted === undefined) return;
+    operandTypeInfo.conversion = converted.conversion;
+    this.diags.push({
+      code: TypeDiagCode.DataTypeConverted,
+      nodeId: operand.nodeId,
+      message: `Applied conversion from ${converted.from} to ${converted.to} for operator ${operatorId} (cost: ${converted.conversion.cost})`,
+      params: {
+        operatorId,
+        actualTypeIds: List.from([converted.from]),
+        expectedTypeIds: List.from([converted.to]),
+        conversionCost: converted.conversion.cost,
+      },
+    });
   }
 
   private findTileDefById(tileId: string): IBrainTileDef | undefined {
@@ -227,24 +255,8 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       if (typing !== "failed") {
         typeInfo.overload = typing.overload;
         typeInfo.inferred = typing.overload.resultType;
-        const converted = typing.converted;
-        if (converted) {
-          // The conversion is stored on the converted operand's node.
-          const operand = converted.operand === "right" ? expr.right : expr.left;
-          const operandTypeInfo = converted.operand === "right" ? rightTypeInfo : leftTypeInfo;
-          operandTypeInfo.conversion = converted.conversion;
-          this.diags.push({
-            code: TypeDiagCode.DataTypeConverted,
-            nodeId: operand.nodeId,
-            message: `Applied conversion from ${converted.from} to ${converted.to} for operator ${expr.operator.op.id} (cost: ${converted.conversion.cost})`,
-            params: {
-              operatorId: expr.operator.op.id,
-              actualTypeIds: List.from([converted.from]),
-              expectedTypeIds: List.from([converted.to]),
-              conversionCost: converted.conversion.cost,
-            },
-          });
-        }
+        this.recordOperandConversion(expr.operator.op.id, expr.left, leftTypeInfo, typing.leftConverted);
+        this.recordOperandConversion(expr.operator.op.id, expr.right, rightTypeInfo, typing.rightConverted);
         return;
       }
 
@@ -274,22 +286,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       if (typing !== "failed") {
         typeInfo.overload = typing.overload;
         typeInfo.inferred = typing.overload.resultType;
-        const converted = typing.converted;
-        if (converted) {
-          // The conversion is stored on the operand node.
-          operandTypeInfo.conversion = converted.conversion;
-          this.diags.push({
-            code: TypeDiagCode.DataTypeConverted,
-            nodeId: expr.operand.nodeId,
-            message: `Applied conversion from ${converted.from} to ${converted.to} for operator ${expr.operator.op.id} (cost: ${converted.conversion.cost})`,
-            params: {
-              operatorId: expr.operator.op.id,
-              actualTypeIds: List.from([converted.from]),
-              expectedTypeIds: List.from([converted.to]),
-              conversionCost: converted.conversion.cost,
-            },
-          });
-        }
+        this.recordOperandConversion(expr.operator.op.id, expr.operand, operandTypeInfo, typing.converted);
         return;
       }
 

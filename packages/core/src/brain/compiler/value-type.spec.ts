@@ -7,7 +7,9 @@
  * type for the same node: the parser and type checking read one rule. The
  * forms are those of "Typed Bare Values" in `docs/devs/call-spec-matching.md`:
  * a literal, a variable, an output tile, a sensor call, an operator
- * expression (an overload of the operand types as they are, else one reached
+ * expression (an overload of the operand types as they are; else, for `and`
+ * and `or`, the boolean overload with each operand that is not a boolean
+ * converted to a boolean on its own, and for every other operator one reached
  * through a conversion of the right operand, else of the left), a prefix
  * operator, a field access, an assignment and a group; a value the parser
  * reports as no expression has no type, and so have an operator expression no
@@ -158,7 +160,13 @@ describe("the typing rule of a value expression", () => {
       { side: "1 or yes", type: "boolean", why: "`or` converts the number to its boolean for its overload" },
       { side: '"s" and yes', type: "boolean", why: "`and` converts the string to its boolean for its overload" },
       { side: "yes and ( 1 or yes )", type: "boolean", why: "an operand that is itself an `or` is a boolean" },
-      { side: "1 and 1", type: undefined, why: "no overload of `and` takes two numbers" },
+      { side: "1 and 1", type: "boolean", why: "`and` converts each number to its boolean for its overload" },
+      { side: '"s" or 1', type: "boolean", why: "`or` converts each operand that is not a boolean on its own" },
+      {
+        side: "$Spot and yes",
+        type: undefined,
+        why: "a struct with no conversion to a boolean leaves `and` unresolved",
+      },
       { side: "neg 1", type: "number", why: "a prefix operator has the result type of its overload" },
       {
         side: "not 1",

@@ -5,20 +5,22 @@
  * returns a program), runs the brain on the VM and checks the runtime kind of the captured value against the
  * reported type: the value a DO-side reader receives when the rule fires, and every present value the WHEN
  * gate reads. Nothing (nil) never fires the gate, so it reaches no reader: a side whose expression the build
- * drops, and an operator no overload takes, `and` and `or` included, each carrying its problem as a warning,
- * evaluate to nothing whatever type the side reports.
+ * drops, and an operator no overload takes, each carrying its problem as a warning, evaluate to nothing whatever
+ * type the side reports.
  *
  * Alphabet: the literals `7`, `"5"` and `true`; `$vec`, a variable of the struct type `Vec` whose starting
  * value has `x` = 3, `s` = "" and `f` = false, and its accessor `x`; core's operators `and`, `or`, `not`, `negative`, `plus` and
  * `equal to`; and the two parentheses. The assignment is left out: its placement keeps it off the WHEN side.
- * `and` and `or` convert each operand as type inference says before they decide and evaluate to the converted
- * operand that decides them, so a side such as `7 or true` reports and captures a boolean.
+ * `and` and `or` convert each operand that is not a boolean on its own, as type inference says, before they
+ * decide and evaluate to the converted operand that decides them, so a side such as `7 or true` or `7 and 7`
+ * reports and captures a boolean.
  *
  * The reader is a bytecode-backed actuator whose body is one `HOST_CALL` to `Context.getWhenResult`
  * (`CoreFuncId.ContextGetWhenResult`), so the read goes through the VM's host-call dispatch.
  *
  * "An `and`, `or` or assignment used as a value on a DO side" checks the same agreement for values that never
- * stand as a WHEN result. Each value `V` is an `and` or `or` over two of `7`, `"5"`, `true` and `$vec x`; an
+ * stand as a WHEN result. Each value `V` is an `and` or `or` over two of `7`, `0`, `"5"`, `true` and `$vec x`,
+ * each of which is or converts to a boolean, so every such `V` has a type; an
  * assignment `A` of one of `7`, `"5"` and `true` to the field `x`, `s` or `f` of `$vec`, converted to the
  * field's type where it is not of it; an `and` or `or` over `true` or `false` and `A` in a group, on either
  * side; or an assignment of any of these to `$flag`, a boolean variable. `V` stands as an argument value of
@@ -302,7 +304,17 @@ describe("the reported WHEN-result type describes the value the DO side receives
   });
 
   test("an `and` or `or` over an operand that reaches its overload through a conversion hands the DO side a boolean", () => {
-    for (const where of ["7 or true", "true and 7", '"5" or true', 'true and "5"', "( 7 or true )", "$vec x or true"]) {
+    for (const where of [
+      "7 or true",
+      "true and 7",
+      '"5" or true',
+      'true and "5"',
+      "( 7 or true )",
+      "$vec x or true",
+      "7 and 7",
+      '"5" or 7',
+      "$vec x and 7",
+    ]) {
       const { brain, rule } = readerBrain(where.split(" ").map(tileNamed));
       const typeId = getRuleWhenResultType(rule, services.shared.conversions, services.runtime.types);
       assert.equal(typeId, CoreTypeIds.Boolean, `${where} reports a boolean`);
@@ -329,6 +341,8 @@ describe("an `and`, `or` or assignment used as a value on a DO side evaluates to
     const assign = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!;
     const no = new BrainTileLiteralDef(CoreTypeIds.Boolean, false, {}, services);
     services.edit.tiles.registerTileDef(no);
+    const zero = new BrainTileLiteralDef(CoreTypeIds.Number, 0, {}, services);
+    services.edit.tiles.registerTileDef(zero);
     const fields: Record<string, IBrainTileDef> = {
       x: tileNamed("x"),
       s: new BrainTileAccessorDef(kVecTypeId, "s", CoreTypeIds.String),
@@ -336,21 +350,23 @@ describe("an `and`, `or` or assignment used as a value on a DO side evaluates to
     };
     services.edit.tiles.registerTileDef(fields.s);
     services.edit.tiles.registerTileDef(fields.f);
-    /** The tiles of `where`, the side notation of this describe: alphabet names, `=`, `false` and the fields. */
+    /** The tiles of `where`, the side notation of this describe: alphabet names, `=`, `false`, `0` and the fields. */
     const tilesOf = (where: string): IBrainTileDef[] =>
       where.split(" ").map((name) => {
         if (name === "=") return assign;
         if (name === "false") return no;
+        if (name === "0") return zero;
         if (name === "s" || name === "f") return fields[name];
         return tileNamed(name);
       });
-    const operands = ["7", '"5"', "true", "$vec x"];
+    const operands = ["7", "0", '"5"', "true", "$vec x"];
     const forms: string[] = [];
     for (const op of ["and", "or"]) {
       for (const left of operands) {
         for (const right of operands) forms.push(`${left} ${op} ${right}`);
       }
     }
+    const logicForms = [...forms];
     for (const field of Object.keys(fields)) {
       for (const assigned of ["7", '"5"', "true"]) {
         const store = `$vec ${field} = ${assigned}`;
@@ -419,6 +435,12 @@ describe("an `and`, `or` or assignment used as a value on a DO side evaluates to
       untypedStores.map(({ where }) => where),
       [],
       "every assignment to a field has a type"
+    );
+    // Each operand is or converts to a boolean on its own, so every `and` and `or` over two of them has a type.
+    assert.deepEqual(
+      logicForms.filter((where) => !checkedValues.has(where)),
+      [],
+      "every `and` and `or` over two operands has a type"
     );
     assert.deepEqual(mismatches, []);
   });
