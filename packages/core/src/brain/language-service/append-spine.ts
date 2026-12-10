@@ -131,6 +131,33 @@ export interface AppendSpine {
   readonly groupBarrier: number;
 }
 
+/**
+ * The level `operand` opens as the right operand of the infix operator, the
+ * value of the assignment, or the operand of the prefix operator `parent`,
+ * inside a level of mode `mode`. Its floor is the operator's precedence plus
+ * one for a right operand, and the operator's precedence otherwise.
+ */
+export function operandLevel(
+  parent: BinaryOpExpr | AssignmentExpr | UnaryOpExpr,
+  operand: Expr,
+  mode: ValueMode
+): SpineLevel {
+  const precedence = parent.operator.op.parse.precedence;
+  if (parent.kind === "binaryOp") return { kind: "rightOperand", node: operand, mode, minPrecedence: precedence + 1 };
+  if (parent.kind === "assignment") return { kind: "assignedValue", node: operand, mode, minPrecedence: precedence };
+  return { kind: "prefixOperand", node: operand, mode, minPrecedence: precedence };
+}
+
+/** The open call `call` ending the node of the level `enclosing`. */
+export function openCallAt(call: SensorExpr | ActuatorExpr, enclosing: SpineLevel): OpenCall {
+  return { call, enclosing, argValueMode: call.kind === "sensor" ? "arithmetic" : "expression" };
+}
+
+/** The level `value`, a bare value or a parameter's value of the open call `call`, opens. */
+export function argumentValueLevel(call: OpenCall, value: Expr): SpineLevel {
+  return { kind: "argumentValue", node: value, mode: call.argValueMode, minPrecedence: 0, owner: call };
+}
+
 /** The tiles `expr` covers: its span, or no tile at `at` for an empty expression. */
 function extentOf(expr: Expr, at: number): Span {
   if (expr.kind === "empty") return { from: at, to: at };
@@ -241,33 +268,21 @@ export function buildAppendSpine(root: Expr): AppendSpine {
         return finish(opens > 0 ? { kind: "emptyGroup", level } : { kind: "hole", level, parent: undefined });
       case "binaryOp":
       case "assignment": {
-        // A missing right operand is a hole. A right operand's floor is the
-        // operator's precedence plus one, an assigned value's the assignment
-        // operator's precedence; operand levels keep the enclosing level's mode.
+        // A missing right operand is a hole; operand levels keep the enclosing
+        // level's mode (see `operandLevel`).
         const right = node.kind === "binaryOp" ? node.right : node.value;
         const rightAt = infixOperatorAt(node, node.kind === "binaryOp" ? node.left : node.target) + 1;
         if (isMissingOperand(right, rightAt)) return finish({ kind: "hole", level, parent: node });
-        const precedence = node.operator.op.parse.precedence;
-        enter(
-          node.kind === "binaryOp"
-            ? { kind: "rightOperand", node: right, mode: level.mode, minPrecedence: precedence + 1 }
-            : { kind: "assignedValue", node: right, mode: level.mode, minPrecedence: precedence }
-        );
+        enter(operandLevel(node, right, level.mode));
         node = right;
         operandAt = rightAt;
         break;
       }
       case "unaryOp": {
-        // A missing operand is a hole; an operand's floor is the operator's
-        // precedence, and prefix operators nest to any depth.
+        // A missing operand is a hole; prefix operators nest to any depth.
         const operandStart = span.from + 1;
         if (isMissingOperand(node.operand, operandStart)) return finish({ kind: "hole", level, parent: node });
-        enter({
-          kind: "prefixOperand",
-          node: node.operand,
-          mode: level.mode,
-          minPrecedence: node.operator.op.parse.precedence,
-        });
+        enter(operandLevel(node, node.operand, level.mode));
         node = node.operand;
         operandAt = operandStart;
         break;
@@ -277,11 +292,7 @@ export function buildAppendSpine(root: Expr): AppendSpine {
         // The call is open. With no argument, a modifier, or a parameter word
         // without a value last, the call ends the spine; a bare value or a
         // parameter's value last adds an argument value level the call owns.
-        const call: OpenCall = {
-          call: node,
-          enclosing: level,
-          argValueMode: node.kind === "sensor" ? "arithmetic" : "expression",
-        };
+        const call = openCallAt(node, level);
         calls.push(call);
         const last = lastArgument(node);
         if (last === undefined || last.expr.kind === "modifier")
@@ -295,7 +306,7 @@ export function buildAppendSpine(root: Expr): AppendSpine {
           value = last.expr.value;
           operandAt = last.at + 1;
         }
-        enter({ kind: "argumentValue", node: value, mode: call.argValueMode, minPrecedence: 0, owner: call });
+        enter(argumentValueLevel(call, value));
         node = value;
         break;
       }

@@ -6340,7 +6340,7 @@ describe("The nil literal", () => {
     }
   });
 
-  test("no other operator operand offers the nil literal", () => {
+  test("the operand of an operator with no overload taking nil there does not offer the nil literal", () => {
     for (const [name, side, tiles, index] of [
       ["the right operand of an arithmetic operator", RuleSide.When, [seven, add], undefined],
       ["the right operand of less than", RuleSide.When, [seven, lessThan], undefined],
@@ -8785,7 +8785,14 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
   // a struct whose only equal-to overload takes nil on the right. All the sensors are inline. On DO, `tow` takes an
   // optional bare number, `reach` and `soft`; `carry` an optional bare value and an optional `cargo`, both of the
   // `any` type, and `soft`. `$unkName` declares the unknown type by its type name, from which a registered
-  // conversion reaches a number; `$unknown` declares it by its type id, from which none does.
+  // conversion reaches a number; `$unknown` declares it by its type id, from which none does. `markOf` requires a
+  // bare number and returns the `Mark` struct. `$code` and `code` (an optional bare number) give the `Code` struct,
+  // which equal-to compares with a `Code`, yielding a buffer, a type nothing converts to a boolean; `$knot` is a
+  // `Knot` struct, which less-than compares with a `Knot`, yielding a `Knot`; `$wrap` is a `Wrap` struct, which
+  // converts to a `Mark` and which no operator takes first. None of `Code`, `Knot` and `Wrap` has a field. `qb` takes
+  // an optional bare number and returns the `Qb` struct, which has no field and which AND and OR alone take, with a
+  // boolean on the right. `$pn` is a `Pn` struct, which has no field and whose only overload is less-than with nil on
+  // the right.
   let world: BrainServices;
   const t = {} as Record<
     | "seven"
@@ -8817,10 +8824,17 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
     | "carry"
     | "anyArg"
     | "cargo"
-    | "unkName",
+    | "unkName"
+    | "markOf"
+    | "code"
+    | "codeVar"
+    | "knot"
+    | "wrap"
+    | "qb"
+    | "pn",
     IBrainTileDef
   >;
-  let ops: Record<"eq" | "plus" | "and" | "or" | "not" | "assign" | "open" | "close", IBrainTileDef>;
+  let ops: Record<"eq" | "lt" | "plus" | "and" | "or" | "not" | "assign" | "open" | "close", IBrainTileDef>;
 
   before(() => {
     world = __test__createBrainServices();
@@ -8965,10 +8979,76 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
       cost: 1,
       fn: { exec: () => NIL_VALUE },
     });
+    const codeTypeId = types.addStructType("UnmendableCode", { atomId: 1202, fields: List.empty() });
+    const knotTypeId = types.addStructType("UnmendableKnot", { atomId: 1203, fields: List.empty() });
+    const wrapTypeId = types.addStructType("UnmendableWrap", { atomId: 1204, fields: List.empty() });
+    world.edit.operatorOverloads.binary(
+      CoreOpId.EqualTo,
+      codeTypeId,
+      codeTypeId,
+      CoreTypeIds.Buffer,
+      4900,
+      { exec: () => NIL_VALUE },
+      false
+    );
+    world.edit.operatorOverloads.binary(
+      CoreOpId.LessThan,
+      knotTypeId,
+      knotTypeId,
+      knotTypeId,
+      4901,
+      { exec: () => NIL_VALUE },
+      false
+    );
+    world.shared.conversions.register({
+      id: 4902,
+      fromType: wrapTypeId,
+      toType: markTypeId,
+      cost: 1,
+      fn: { exec: () => NIL_VALUE },
+    });
+    t.markOf = inline(
+      4903,
+      "unmendable-mark-of",
+      bag(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+      markTypeId
+    );
+    t.code = inline(4904, "unmendable-code", bag(bareNumber()), codeTypeId);
+    t.codeVar = new BrainTileVariableDef("unmendable.code", "code", codeTypeId, "unmendable-code-var");
+    t.knot = new BrainTileVariableDef("unmendable.knot", "knot", knotTypeId, "unmendable-knot");
+    t.wrap = new BrainTileVariableDef("unmendable.wrap", "wrap", wrapTypeId, "unmendable-wrap");
+    const qbTypeId = types.addStructType("UnmendableQb", { atomId: 1205, fields: List.empty() });
+    for (const [opId, fnId] of [
+      [CoreOpId.And, 4905],
+      [CoreOpId.Or, 4906],
+    ] as const) {
+      world.edit.operatorOverloads.binary(
+        opId,
+        qbTypeId,
+        CoreTypeIds.Boolean,
+        CoreTypeIds.Boolean,
+        fnId,
+        { exec: () => TRUE_VALUE },
+        false
+      );
+    }
+    t.qb = inline(4907, "unmendable-qb", bag(bareNumber()), qbTypeId);
+    const pnTypeId = types.addStructType("UnmendablePn", { atomId: 1206, fields: List.empty() });
+    world.edit.operatorOverloads.binary(
+      CoreOpId.LessThan,
+      pnTypeId,
+      CoreTypeIds.Nil,
+      CoreTypeIds.Boolean,
+      4908,
+      { exec: () => TRUE_VALUE },
+      false
+    );
+    t.pn = new BrainTileVariableDef("unmendable.pn", "pn", pnTypeId, "unmendable-pn");
     for (const tile of Object.values(t)) world.edit.tiles.registerTileDef(tile);
     const tile = (id: string) => world.edit.tiles.get(id)!;
     ops = {
       eq: tile(mkOperatorTileId(CoreOpId.EqualTo)),
+      lt: tile(mkOperatorTileId(CoreOpId.LessThan)),
       plus: tile(mkOperatorTileId(CoreOpId.Add)),
       and: tile(mkOperatorTileId(CoreOpId.And)),
       or: tile(mkOperatorTileId(CoreOpId.Or)),
@@ -9327,12 +9407,161 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
     }
   });
 
+  test("a struct value or call an infix operator reads where it stands is offered where a value starts", () => {
+    // Placed there, `$pair` is read by equal-to with nil on the right, and `mark` and `markOf` by equal-to with a
+    // `Mark`: the operator binds to the value as its own left operand and yields a boolean, which AND, OR and NOT
+    // take. `markOf` is read once its required bare value is complete. No accessor reads any of them.
+    for (const [where, tiles] of [
+      ["true AND", [t.yes, ops.and]],
+      ["true OR", [t.yes, ops.or]],
+      ["true AND (", [t.yes, ops.and, ops.open]],
+      ["NOT (", [ops.not, ops.open]],
+    ] as const) {
+      const offered = offers([...tiles]);
+      for (const tile of [t.pair, t.mark, t.markOf]) {
+        assert.ok(holds(offered, tile), `${where}: ${tile.tileId}`);
+      }
+    }
+  });
+
+  test("a struct is not offered where an operator appended after it takes a larger left operand", () => {
+    // After `7 equal to $pair` an appended equal-to takes the comparison as its left operand; after `NOT $pair`
+    // the prefix operator binds tighter than equal-to, which takes the negation.
+    for (const [where, tiles] of [
+      ["7 equal to", [t.seven, ops.eq]],
+      ["NOT", [ops.not]],
+    ] as const) {
+      const offered = offers([...tiles]);
+      assert.deepEqual(ids([t.pair, t.mark, t.markOf].filter((tile) => holds(offered, tile))), [], `${where}: none`);
+    }
+  });
+
+  test("a struct whose reading operator yields a result not accepted there, or that an operator takes only through a conversion, is not offered", () => {
+    // Equal-to yields a buffer from a `Code`, which AND does not take; less-than yields a `Knot`, which AND does
+    // not take; and equal-to resolves over a `Wrap` only through its conversion to a `Mark`.
+    const offered = offers([t.yes, ops.and]);
+    const struct = [t.codeVar, t.code, t.knot, t.wrap];
+    assert.deepEqual(ids(struct.filter((tile) => holds(offered, tile))), [], "true AND: none");
+  });
+
+  test("an infix operator whose result neither fits nor converts where the struct stands does not read it", () => {
+    assert.deepEqual(ids(offers([t.yes, ops.and, t.codeVar])), [], "true AND $code: nothing, equal to included");
+    assert.deepEqual(ids(offers([t.yes, ops.and, t.code])), [], "true AND code: nothing, its bare value included");
+    assert.deepEqual(ids(offers([t.yes, ops.and, t.code, t.seven])), [], "true AND code 7: nothing");
+  });
+
+  test("a struct an accessor reads to a value accepted where a value starts is offered", () => {
+    const offered = offers([t.yes, ops.and]);
+    assert.ok(holds(offered, t.stamp), "true AND: stamp, whose accessor reads a boolean");
+    assert.ok(holds(offers([t.seven, ops.plus]), t.spot), "7 plus: $spot, whose accessor reads a number");
+  });
+
   test("a closed argument value that declares the unknown type is judged by it: a typed argument does not take it", () => {
     for (const [where, tiles] of [
       ["tow $unknown soft", [t.tow, t.unknown, t.soft]],
       ["tow reach $unknown soft", [t.tow, t.reach, t.unknown, t.soft]],
     ] as const) {
       assert.deepEqual(ids(offers([...tiles], RuleSide.Do)), [], `${where}: nothing`);
+    }
+  });
+
+  test("no tile of an enclosing call is offered while a call inside it leaves a result waiting for an accessor", () => {
+    // `qb 7` as tow's `reach` value is a `Qb` where a number is taken, read only by AND or OR after it; `gauge 7`
+    // there is a `Spot` its `soft` can end before `x` reads it. A bare value or word of tow, or of scope, would end
+    // the call unread, so none is offered; the inner call's own word and the operators reading or extending its
+    // last value are.
+    for (const [where, tiles, side, kept] of [
+      ["tow reach qb 7", [t.tow, t.reach, t.qb, t.seven], RuleSide.Do, [ops.and, ops.plus]],
+      ["tow reach gauge 7", [t.tow, t.reach, t.gauge, t.seven], RuleSide.Do, [t.soft, ops.plus]],
+      ["scope reach gauge 7", [t.scope, t.reach, t.gauge, t.seven], RuleSide.When, [t.soft, ops.plus]],
+    ] as const) {
+      const offered = offers([...tiles], side);
+      for (const tile of [t.seven, t.num, ops.open]) assert.ok(!holds(offered, tile), `${where}: no ${tile.tileId}`);
+      for (const tile of kept) assert.ok(holds(offered, tile), `${where}: ${tile.tileId}`);
+    }
+    assert.ok(!holds(offers([t.tow, t.reach, t.qb, t.seven], RuleSide.Do), t.soft), "tow reach qb 7: no soft");
+    assert.ok(!holds(offers([t.tow, t.gauge, t.seven], RuleSide.Do), t.reach), "tow gauge 7: no reach");
+  });
+
+  test("a closing parenthesis is not offered around more than a call whose result waits for an accessor", () => {
+    // Closed, `( true AND mark 7 )` holds a `Mark` AND does not take, and `( 7 plus gauge 7 )` a `Spot` plus does
+    // not take; a group holding exactly the call closes before the operator or accessor that reads it.
+    assert.ok(!holds(offers([ops.open, t.yes, ops.and, t.mark, t.seven]), ops.close), "( true AND mark 7: no )");
+    assert.ok(
+      !holds(offers([t.tow, ops.open, t.seven, ops.plus, t.gauge, t.seven], RuleSide.Do), ops.close),
+      "tow ( 7 plus gauge 7: no )"
+    );
+    assert.ok(holds(offers([t.yes, ops.and, ops.open, t.mark, t.seven]), ops.close), "true AND ( mark 7: )");
+    assert.ok(holds(offers([t.tow, t.reach, ops.open, t.qb, t.seven], RuleSide.Do), ops.close), "tow reach ( qb 7: )");
+  });
+
+  test("an enclosing call's tiles stay offered after a call whose result is accepted where it stands", () => {
+    // `cargo` takes every value, a `Spot` included.
+    for (const [where, tiles] of [
+      ["tow reach wiggle 7", [t.tow, t.reach, t.wiggle, t.seven]],
+      ["carry cargo locate 7", [t.carry, t.cargo, t.locate, t.seven]],
+    ] as const) {
+      const offered = offers([...tiles], RuleSide.Do);
+      assert.ok(holds(offered, t.soft), `${where}: soft`);
+      assert.ok(holds(offered, t.seven), `${where}: a bare value`);
+    }
+    assert.ok(holds(offers([ops.open, t.yes, ops.and, t.wiggle, t.seven]), ops.close), "( true AND wiggle 7: )");
+  });
+
+  test("where only an overload taking nil on the right takes the left operand, the nil literal and a group start", () => {
+    // `$pair` is compared with nil alone: `$pair equal to ( nil )` and `$pair equal to ( ( nil ) )` build, and no
+    // other right operand does, inside a group or not.
+    const isNil = (tile: IBrainTileDef) =>
+      tile.kind === "literal" && (tile as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
+    for (const [where, tiles] of [
+      ["$pair equal to", [t.pair, ops.eq]],
+      ["true AND $pair equal to", [t.yes, ops.and, t.pair, ops.eq]],
+      ["true AND $pair equal to (", [t.yes, ops.and, t.pair, ops.eq, ops.open]],
+      ["true AND $pair equal to ( (", [t.yes, ops.and, t.pair, ops.eq, ops.open, ops.open]],
+    ] as const) {
+      const offered = offers([...tiles]);
+      assert.ok(offered.some(isNil), `${where}: the nil literal`);
+      assert.deepEqual(ids(offered.filter((tile) => !isNil(tile))), [ops.open.tileId], `${where}: and ( alone`);
+    }
+  });
+
+  test("a group where an overload takes more than nil on the right keeps the values it takes", () => {
+    assert.ok(holds(offers([t.seven, ops.eq, ops.open]), t.seven), "7 equal to (: 7");
+    assert.ok(holds(offers([t.yes, ops.and, t.mark, ops.eq, ops.open]), t.mark), "true AND mark equal to (: mark");
+  });
+
+  test("any infix operator whose only overload for the left operand takes nil on the right offers the nil literal", () => {
+    // `$pn less than nil` and `$pn less than ( nil )` build, and no other right operand does: the nil literal is
+    // offered by the same test as after equal-to, inside groups or not and under an enclosing operator.
+    const isNil = (tile: IBrainTileDef) =>
+      tile.kind === "literal" && (tile as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
+    for (const [where, tiles] of [
+      ["$pn less than", [t.pn, ops.lt]],
+      ["$pn less than (", [t.pn, ops.lt, ops.open]],
+      ["$pn less than ( (", [t.pn, ops.lt, ops.open, ops.open]],
+      ["true AND $pn less than", [t.yes, ops.and, t.pn, ops.lt]],
+      ["NOT ( $pn less than", [ops.not, ops.open, t.pn, ops.lt]],
+    ] as const) {
+      const offered = offers([...tiles]);
+      assert.ok(offered.some(isNil), `${where}: the nil literal`);
+      assert.deepEqual(ids(offered.filter((tile) => !isNil(tile))), [ops.open.tileId], `${where}: and ( alone`);
+    }
+  });
+
+  test("the nil literal is not offered after an infix operator with no overload taking the left operand and nil", () => {
+    // Number has no less-than or plus overload with nil on the right, and AND none after a boolean, so
+    // `7 less than nil`, `7 plus nil` and `true AND nil` do not build.
+    const isNil = (tile: IBrainTileDef) =>
+      tile.kind === "literal" && (tile as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
+    for (const [where, tiles] of [
+      ["7 less than", [t.seven, ops.lt]],
+      ["7 less than (", [t.seven, ops.lt, ops.open]],
+      ["7 plus", [t.seven, ops.plus]],
+      ["true AND", [t.yes, ops.and]],
+    ] as const) {
+      const offered = offers([...tiles]);
+      assert.ok(holds(offered, t.seven), `${where}: 7`);
+      assert.ok(!offered.some(isNil), `${where}: no nil literal`);
     }
   });
 });

@@ -826,8 +826,9 @@ bare value of each type it takes, with three answers per tile: what the
 picker offers, what the rules allow, and what the parser takes (some
 accepted extension parses clean). It is also
 compared on completeness: inside an unclosed group the picker offers the
-closing parenthesis exactly when every call there is complete, and the rules
-read the call complete when the prefix is accepted.
+closing parenthesis exactly when every call there is complete and none but the
+group's whole content leaves a struct result waiting for an accessor, and the
+rules read the call complete when the prefix is accepted.
 
 A legal sequence that extends a viable prefix is longer by at most a bound
 read from the spec: every argument's tiles once (two for a parameter that
@@ -852,9 +853,11 @@ listed under "Where Ordered Matching Stops Short"; or the picker follows the
 rules where the parser stops short. Every difference is listed exactly, the
 picker's own grouped by the rule the picker breaks. The comparison counts a
 bare value only by its own type or one a registered conversion reaches, while
-the picker also refines a struct value by the accessors that read its fields
-(invariants 6 and 11 of `.github/instructions/tile-suggestions.instructions.md`):
-it offers a struct one of whose fields an argument takes there, and holds a
+the picker also refines a struct value by the accessors that read its fields,
+and by the infix operators that read it (invariants 6, 11 and 19 of
+`.github/instructions/tile-suggestions.instructions.md`): it offers a struct
+one of whose fields an argument takes there, or that an infix operator taking
+it as its own left operand reads to a result the argument accepts, and holds a
 struct that ends the prefix and fills an argument of a type that does not
 take every value (`takesEveryValue`) and that the struct neither is nor
 converts to pending an accessor. After a value, struct or not, that fills
