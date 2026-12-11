@@ -11,7 +11,6 @@ import {
   CoreOpId,
   CoreTypeIds,
   CoreTypeNames,
-  findPresenceSlotId,
   type IConversionRegistry,
   type IReadOnlyRegisteredOperator,
   type ITypeRegistry,
@@ -85,6 +84,7 @@ import {
   type SpineLevelKind,
   segmentCalls,
 } from "./append-spine";
+import { declaresOptionalValue, holdsStrandedLoneWord, holdsUnmendableProblem } from "./placement-trial";
 
 // ---- Public Types ----
 
@@ -781,16 +781,6 @@ function hasUnfinishedValue(expr: Expr): expr is ParameterExpr {
   return expr.kind === "parameter" && expr.value !== undefined && isUnfinishedValue(expr.value);
 }
 
-/** Whether `expr` is a lone parameter word: a parameter node with no value. */
-function isLoneWord(expr: Expr): expr is ParameterExpr {
-  return expr.kind === "parameter" && expr.value === undefined;
-}
-
-/** Whether the parameter filling slot `slotId` of `actionExpr`'s call declares `optionalValue`. */
-function declaresOptionalValue(actionExpr: ActuatorExpr | SensorExpr, slotId: number): boolean {
-  return findPresenceSlotId(actionExpr.tileDef.action.callDef.argSlots, slotId) !== undefined;
-}
-
 /** A filled parameter slot of an action call, with its parameter node. */
 type ParameterSlotExpr = SlotExpr & { expr: ParameterExpr };
 
@@ -815,15 +805,29 @@ function hasParametersNeedingValues(
  * Whether `expr` holds, among its operands, assignment values, accessed objects
  * and argument values to any depth, a call that stays incomplete whatever tile
  * is appended: a call with a lone word of a parameter that does not declare
- * `optionalValue`, when the word does not end the tiles before the position;
- * or a call ending before `sideEnd` with a required argument unplaced as the
- * parser reads it (see `hasUnfilledRequiredArg`).
+ * `optionalValue`, when the word does not end the tiles before the position
+ * (see `holdsStrandedLoneWord`); or a call ending before `sideEnd` with a
+ * required argument unplaced as the parser reads it (see
+ * `hasUnfilledRequiredArg`).
  *
  * @param sideEnd Index after the last tile before the position; undefined
  *   when a tile outside `expr` ends those tiles.
  */
 function holdsStrandedIncompleteCall(expr: Expr, sideEnd: number | undefined): boolean {
-  const holds = (inner: Expr) => holdsStrandedIncompleteCall(inner, sideEnd);
+  return holdsStrandedLoneWord(expr, sideEnd) || holdsUnfilledCallBefore(expr, sideEnd);
+}
+
+/**
+ * Whether `expr` holds, among its operands, assignment values, accessed objects
+ * and argument values to any depth, a call ending before `sideEnd` with a
+ * required argument unplaced as the parser reads it (see
+ * `hasUnfilledRequiredArg`).
+ *
+ * @param sideEnd Index after the last tile before the position; undefined
+ *   when a tile outside `expr` ends those tiles.
+ */
+function holdsUnfilledCallBefore(expr: Expr, sideEnd: number | undefined): boolean {
+  const holds = (inner: Expr) => holdsUnfilledCallBefore(inner, sideEnd);
   switch (expr.kind) {
     case "binaryOp":
       return holds(expr.left) || holds(expr.right);
@@ -836,11 +840,8 @@ function holdsStrandedIncompleteCall(expr: Expr, sideEnd: number | undefined): b
     case "sensor":
     case "actuator": {
       for (let i = 0; i < expr.parameters.size(); i++) {
-        const slot = expr.parameters.get(i);
-        const word = slot.expr;
+        const word = expr.parameters.get(i).expr;
         if (word.kind === "parameter" && word.value !== undefined && holds(word.value)) return true;
-        if (!isLoneWord(word) || declaresOptionalValue(expr, slot.slotId)) continue;
-        if (word.span.to !== sideEnd) return true;
       }
       for (let i = 0; i < expr.anons.size(); i++) {
         if (holds(expr.anons.get(i).expr)) return true;
@@ -852,54 +853,6 @@ function holdsStrandedIncompleteCall(expr: Expr, sideEnd: number | undefined): b
     }
     default:
       return false;
-  }
-}
-
-/**
- * Whether `expr` holds a problem its parse tree shows and no appended tile
- * mends: an error node other than the missing operand at the append position
- * (the zero-width node at `sideEnd` where the next tile goes), or an
- * assignment node inside an argument value, at any depth below a call's bare
- * value or parameter's value. The walk visits operands, an assignment's target
- * and value, an accessed object, a parameter's value and every argument of a call.
- *
- * @param sideEnd Index after the last tile before the position; undefined
- *   when a tile outside `expr` ends those tiles.
- * @param inArgumentValue Whether `expr` lies inside an argument value.
- */
-function holdsUnmendableProblem(expr: Expr, sideEnd: number | undefined, inArgumentValue: boolean): boolean {
-  const holds = (inner: Expr) => holdsUnmendableProblem(inner, sideEnd, inArgumentValue);
-  switch (expr.kind) {
-    case "errorExpr":
-      return expr.span.from !== sideEnd || expr.span.to !== sideEnd;
-    case "binaryOp":
-      return holds(expr.left) || holds(expr.right);
-    case "unaryOp":
-      return holds(expr.operand);
-    case "assignment":
-      return inArgumentValue || holds(expr.target) || holds(expr.value);
-    case "parameter":
-      return expr.value !== undefined && holds(expr.value);
-    case "fieldAccess":
-      return holds(expr.object);
-    case "sensor":
-    case "actuator":
-      for (const args of [expr.anons, expr.parameters, expr.modifiers]) {
-        for (let i = 0; i < args.size(); i++) {
-          if (holdsUnmendableProblem(args.get(i).expr, sideEnd, true)) return true;
-        }
-      }
-      return false;
-    case "literal":
-    case "variable":
-    case "output":
-    case "modifier":
-    case "empty":
-      return false;
-    default: {
-      const _exhaustive: never = expr;
-      return false;
-    }
   }
 }
 

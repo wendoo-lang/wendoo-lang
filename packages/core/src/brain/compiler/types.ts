@@ -50,9 +50,10 @@ export interface ParseResult {
   exprs: ReadonlyList<Expr>;
   /**
    * The parse diagnostics. One stands for each error node in `exprs` (see
-   * `ErrorExpr`); the others report problems that have no error node. From
-   * `parseBrainTiles` they are in tile order: by span start, then span end,
-   * then code.
+   * `ErrorExpr`) and one for each incomplete call node (see
+   * `SensorExpr.incomplete`); the others report problems no node stands for.
+   * From `parseBrainTiles` they are in tile order: by span start, then span
+   * end, then code.
    */
   diags: ReadonlyList<ParseDiag>;
   /** Next available node ID after parsing (for chaining multiple parse passes with unique IDs). */
@@ -79,12 +80,17 @@ export type Span = {
 export type ParenGroupState = "closed" | "unclosed";
 
 /**
- * The parenthesized-group marker every AST node carries: how the group holding
- * the node ended. Absent when no group holds the node. The innermost group wins
- * when groups nest directly around the same node.
+ * The parenthesized-group markers every AST node carries. `parenGroup` is how
+ * the group holding the node ended, absent when no group holds it; the
+ * innermost group wins when groups nest directly around the same node.
+ * `unclosedAtTile` is set when a group holding the node, alone or among groups
+ * nested directly around it, has no closing parenthesis and ended at a tile
+ * its expression does not take, before the end of the tiles: no tile placed
+ * after them closes that group.
  */
 export type ParenGrouped = {
   parenGroup?: ParenGroupState;
+  unclosedAtTile?: true;
 };
 
 /** A single arg slot bound to an expression, used by sensors/actuators/parameters. */
@@ -176,6 +182,8 @@ export type ActuatorExpr = {
   parameters: List<SlotExpr>;
   modifiers: List<SlotExpr>;
   span: Span;
+  /** Set when the call is incomplete; absent when it is complete (see `SensorExpr.incomplete`). */
+  incomplete?: true;
 } & ParenGrouped;
 /** AST node for a sensor call: anonymous args, named parameters, and modifier flags. */
 export type SensorExpr = {
@@ -186,6 +194,16 @@ export type SensorExpr = {
   parameters: List<SlotExpr>;
   modifiers: List<SlotExpr>;
   span: Span;
+  /**
+   * Set when the call's arguments do not all match its spec: a required
+   * argument unplaced, a repeat below its `min`, or, in an open-end parse, a
+   * match kept at the end of the tiles (see `parseBrainTilesOpenEnd`); absent
+   * when the call is complete. The parse result (`parseBrainTiles` and
+   * `parseBrainTilesOpenEnd`) reports `ActionCallParseFailure` over the call's
+   * span for each such node. A lone parameter word is a problem of its own and
+   * does not set it.
+   */
+  incomplete?: true;
 } & ParenGrouped;
 /** AST node for a field access on a struct expression (e.g. `obj.field`). */
 export type FieldAccessExpr = {

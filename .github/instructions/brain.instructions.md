@@ -34,7 +34,10 @@ whether to report a problem; they agree by construction. An error node is its
 parse diagnostic: build it with `mkErrorExpr` in `compiler/parser.ts` and report
 nothing beside it, since `parseBrainTiles` derives one diagnostic for each error
 node in the final tree, and keep every parsed expression in the tree (an
-expression after the one a problem is about is the node's `trailing`). A tile
+expression after the one a problem is about is the node's `trailing`). An
+incomplete call is its diagnostic the same way: `parseActionCall` marks the
+call node `incomplete` and reports nothing, and the parse result derives
+`ActionCallParseFailure` over the node's span. A tile
 that ends an expression is never its operand: an operand missing at the end of
 the side or at the closing parenthesis of its group is a zero-width error node,
 and the tile is left to what it ends. In an argument value, outside every group

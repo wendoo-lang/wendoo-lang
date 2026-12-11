@@ -53,12 +53,14 @@ import { type DiagParams, ParseDiagCode } from "./diagnostics";
 import { isLValue } from "./lvalue";
 import { missingCapabilities, missingOutput, type ProviderScope, providersSeenAt } from "./provider-scope";
 import type {
+  ActuatorExpr,
   ErrorExpr,
   Expr,
   FieldAccessExpr,
   ParenGroupState,
   ParseDiag,
   ParseResult,
+  SensorExpr,
   SlotExpr,
   Span,
   VariableExpr,
@@ -110,9 +112,20 @@ function insertInTileOrder(diags: List<ParseDiag>, diag: ParseDiag): void {
   diags.insert(at, diag);
 }
 
+/** The diagnostic an incomplete call node stands for (see `SensorExpr.incomplete`). */
+function incompleteCallDiag(call: SensorExpr | ActuatorExpr): ParseDiag {
+  return {
+    code: ParseDiagCode.ActionCallParseFailure,
+    message: "Failed to parse action call - required arguments missing or invalid",
+    span: call.span,
+    params: { tileId: call.tileDef.tileId, tileKind: call.tileDef.kind },
+  };
+}
+
 /**
  * Insert into `diags`, a list in tile order, the diagnostic of each error node
- * in `expr`, in tree order: a node before the nodes inside it.
+ * and each incomplete call node in `expr`, in tree order: a node before the
+ * nodes inside it.
  */
 function addErrorNodeDiags(expr: Expr, diags: List<ParseDiag>): void {
   switch (expr.kind) {
@@ -143,6 +156,7 @@ function addErrorNodeDiags(expr: Expr, diags: List<ParseDiag>): void {
       return;
     case "sensor":
     case "actuator":
+      if (expr.incomplete) insertInTileOrder(diags, incompleteCallDiag(expr));
       for (const slots of [expr.anons, expr.parameters, expr.modifiers]) {
         for (let s = 0; s < slots.size(); s++) addErrorNodeDiags(slots.get(s).expr, diags);
       }
@@ -291,11 +305,11 @@ type ParseOpts = {
 /**
  * One parse of an argument value that a side remembers (see `parseArgValue`):
  * the `stop` and `valueMode` it was parsed under, the value, the tile index
- * where it ended, the diagnostics with no error node it reported, in order
- * (undefined when it reported none; the diagnostics of the value's error
- * nodes are not among them), the parse remembered at the same tile under
- * another `stop` or `valueMode`, if any, and the value's type once `typed`
- * (see `typeArgValue`).
+ * where it ended, the diagnostics it reported that no node stands for, in
+ * order (undefined when it reported none; the diagnostics of the value's
+ * error nodes and incomplete call nodes are not among them), the parse
+ * remembered at the same tile under another `stop` or `valueMode`, if any,
+ * and the value's type once `typed` (see `typeArgValue`).
  */
 type ArgValueParse = {
   stop: ParseOpts["stop"];
@@ -399,8 +413,9 @@ const kAnyTier: ChoiceTier = { kind: "any", converted: [] };
  * tree, the root being 0 (see `childId`). Per occurrence it holds the value
  * the match recorded, whether a bag item had its first match, and where a bag
  * item's last match ended, and the name of a named spec occurrence that
- * consumed a tile. Every write is journaled: `undo(mark())` restores the
- * record as it was at the mark. The rules it serves are in
+ * consumed a tile; per call, the lone words it took that no tile can give a
+ * value (`addStrandedWord`). Every write is journaled: `undo(mark())`
+ * restores the record as it was at the mark. The rules it serves are in
  * `docs/devs/call-spec-matching.md`.
  */
 class SpecMatchState {
@@ -408,8 +423,17 @@ class SpecMatchState {
   private readonly firstMatches = new Dict<number, number>();
   private readonly ends = new Dict<number, number>();
   private readonly names = new Dict<number, string>();
+  private readonly stranded = new Dict<number, number>();
   private readonly journal = List.empty<SpecMatchJournalEntry>();
   private readonly layouts = new Dict<BrainActionCallSpec, SpecLayout>();
+  /**
+   * Whether an attempt of the call was kept at the open end (see
+   * `tryParseWithBacktrack`). Not journaled: a kept attempt leaves the parser
+   * at the end of the tiles with no stranded word in the call, so every
+   * attempt of the call around it ends there too, past its start, with none
+   * added, and counts or is kept; no step of the call undoes it.
+   */
+  keptAtEnd = false;
 
   /** The value recorded for occurrence `id`, or undefined when it has none. */
   get(id: number): number | undefined {
@@ -439,6 +463,20 @@ class SpecMatchState {
   /** Record that the last match of bag item occurrence `id` ended at tile index `pos`. */
   setEnd(id: number, pos: number): void {
     this.write(this.ends, id, pos);
+  }
+
+  /**
+   * Record that the call took, at tile index `at`, a lone word of a parameter
+   * without `optionalValue` that a tile follows: no tile placed later gives it
+   * its value.
+   */
+  addStrandedWord(at: number): void {
+    this.write(this.stranded, at, 1);
+  }
+
+  /** Whether the call holds a lone word `addStrandedWord` recorded. */
+  holdsStrandedWord(): boolean {
+    return !this.stranded.isEmpty();
   }
 
   /** Whether the record holds the name `name` at some occurrence. */
@@ -555,9 +593,9 @@ class SpecMatchState {
 class BrainParser {
   private i = 0;
   /**
-   * The diagnostics reported so far for problems that have no error node. An
-   * error node is its own diagnostic, so none is reported here for it (see
-   * `result`).
+   * The diagnostics reported so far for problems no node stands for. An error
+   * node and an incomplete call node are each their own diagnostic, so none is
+   * reported here for them (see `result`).
    */
   private readonly diags: List<ParseDiag> = List.from([]);
   private readonly nudHandlers: Dict<BrainTileKind, NudHandler>;
@@ -585,6 +623,10 @@ class BrainParser {
   /** The words each call spec names (see `specWords`), computed on first use per spec. */
   private readonly wordsBySpec = new Dict<BrainActionCallSpec, UniqueSet<string>>();
 
+  /**
+   * @param openEnd Whether the end of the range is open: the tiles are the
+   *   start of a side and more may follow (see `tryParseWithBacktrack`).
+   */
   constructor(
     private readonly src: ReadonlyList<IBrainTileDef>,
     private readonly conversions: IConversionRegistry,
@@ -592,7 +634,8 @@ class BrainParser {
     private readonly localizer: Localizer,
     to: number = -1,
     from: number = 0,
-    startNodeId: number = 0
+    startNodeId: number = 0,
+    private readonly openEnd: boolean = false
   ) {
     this.nodeIdCounter = startNodeId;
     // Normalize negative 'to' to mean "end of stream" for convenience
@@ -646,9 +689,9 @@ class BrainParser {
   }
 
   /**
-   * The parse result of `exprs`: the diagnostics reported for problems with no
-   * error node, and one diagnostic for each error node in `exprs`, in the
-   * order `ParseResult.diags` states.
+   * The parse result of `exprs`: the diagnostics reported for problems no node
+   * stands for, and one diagnostic for each error node and each incomplete call
+   * node in `exprs`, in the order `ParseResult.diags` states.
    */
   private result(exprs: ReadonlyList<Expr>): ParseResult {
     const diags = List.empty<ParseDiag>();
@@ -680,8 +723,9 @@ class BrainParser {
    * their order and multiplicity, and anonymous values vs parameters vs
    * modifiers. A statement-level call of the side and a sensor call in operand
    * position both parse here. The call ends at the first tile its spec does not
-   * accept, or at `opts.stop`, and leaves that tile unconsumed. Unplaced required
-   * arguments report `ActionCallParseFailure` over the call's span.
+   * accept, or at `opts.stop`, and leaves that tile unconsumed. A call whose
+   * arguments do not all match, or that kept a match at the open end (see
+   * `tryParseWithBacktrack`), is marked `incomplete` (see `result`).
    */
   private parseActionCall(actionTok: BrainTileSensorDef | BrainTileActuatorDef, opts: ParseOpts): Expr {
     const startPos = this.i;
@@ -706,38 +750,31 @@ class BrainParser {
       state: new SpecMatchState(),
     };
 
-    const parseSuccess = this.parseCallSpec(callSpec, 0, opts, ctx) && this.boundsHold(callSpec, 0, ctx.state);
-
-    // If parsing the call spec failed (e.g., required arguments missing), report an error
-    if (!parseSuccess) {
-      this.diags.push({
-        code: ParseDiagCode.ActionCallParseFailure,
-        message: "Failed to parse action call - required arguments missing or invalid",
-        span: { from: startPos, to: this.i },
-        params: { tileId: actionTok.tileId, tileKind: actionTok.kind },
-      });
-    }
-
-    if (actionTok.kind === "actuator") {
-      return {
-        nodeId: this.nextNodeId(),
-        kind: "actuator",
-        tileDef: actionTok,
-        anons: ctx.anons,
-        parameters: ctx.parameters,
-        modifiers: ctx.modifiers,
-        span: { from: startPos, to: this.i },
-      };
-    }
-    return {
-      nodeId: this.nextNodeId(),
-      kind: "sensor",
-      tileDef: actionTok,
-      anons: ctx.anons,
-      parameters: ctx.parameters,
-      modifiers: ctx.modifiers,
-      span: { from: startPos, to: this.i },
-    };
+    const complete =
+      this.parseCallSpec(callSpec, 0, opts, ctx) && this.boundsHold(callSpec, 0, ctx.state) && !ctx.state.keptAtEnd;
+    const span = { from: startPos, to: this.i };
+    const call: SensorExpr | ActuatorExpr =
+      actionTok.kind === "actuator"
+        ? {
+            nodeId: this.nextNodeId(),
+            kind: "actuator",
+            tileDef: actionTok,
+            anons: ctx.anons,
+            parameters: ctx.parameters,
+            modifiers: ctx.modifiers,
+            span,
+          }
+        : {
+            nodeId: this.nextNodeId(),
+            kind: "sensor",
+            tileDef: actionTok,
+            anons: ctx.anons,
+            parameters: ctx.parameters,
+            modifiers: ctx.modifiers,
+            span,
+          };
+    if (!complete) call.incomplete = true;
+    return call;
   }
 
   /**
@@ -969,9 +1006,15 @@ class BrainParser {
   /**
    * Try to parse `spec`, at occurrence `id`, as `kind` directs (see
    * `AttemptKind`). An attempt that counts commits the arguments it parsed to
-   * `ctx` and returns true. Any other attempt restores the parser position,
-   * drops the diagnostics it reported, undoes what it recorded in
-   * `ctx.state`, and returns false.
+   * `ctx` and returns true. With the end open, an attempt that does not count
+   * but consumed a tile and stands at the end of the tiles found the end at a
+   * required item or holds a repeat below its `min` (a spec that fails at a
+   * tile leaves the parser at or before it); it is kept, committed as one that
+   * counts and `keptAtEnd` set, unless the call holds a lone word of a
+   * parameter without `optionalValue` that a tile follows
+   * (`SpecMatchState.holdsStrandedWord`). Any other attempt restores the
+   * parser position, the diagnostics and what it recorded in `ctx.state`, and
+   * returns false.
    */
   private tryParseWithBacktrack(
     spec: BrainActionCallSpec,
@@ -1002,7 +1045,9 @@ class BrainParser {
       parsed &&
       (this.i > savePos || kind === "matchOrEmpty") &&
       (!checksBounds || this.boundsHold(spec, id, ctx.state));
-    if (counts) {
+    const kept = !counts && this.openEnd && this.i > savePos && this.i === this.to && !ctx.state.holdsStrandedWord();
+    if (kept) ctx.state.keptAtEnd = true;
+    if (counts || kept) {
       ctx.anons.push(...tempCtx.anons.toArray());
       ctx.parameters.push(...tempCtx.parameters.toArray());
       ctx.modifiers.push(...tempCtx.modifiers.toArray());
@@ -1045,10 +1090,10 @@ class BrainParser {
    * after it when the next tile begins an operand; otherwise the word is lone
    * and reports `ExpectedExpressionInSubExpr` unless its parameter declares
    * `optionalValue`. Values are parsed as argument values (`inArgumentValue`)
-   * in the call's `argValueMode` under `opts.stop`, so a sensor call nested in
-   * a value takes its own arguments by its own spec. Every recorded argument
-   * carries `at`, the index of its first tile. Returns false if the argument
-   * does not match.
+   * in the call's `argValueMode` under `opts.stop`. Every recorded argument
+   * carries `at`, the index of its first tile. Returns false, with the parser
+   * and its diagnostics as they were, when the argument does not match: a bare
+   * value outside its tier is turned away at its first tile.
    */
   private parseArgSpec(spec: BrainActionCallSpec & { type: "arg" }, opts: ParseOpts, ctx: ActionCallContext): boolean {
     const nextTok = this.peek();
@@ -1057,11 +1102,15 @@ class BrainParser {
     if (spec.anonymous) {
       if (!this.startsBareValue(nextTok)) return false;
       const anonPos = this.i;
+      const diagCount = this.diags.size();
       const anonValue = this.parseArgValue(opts.stop, ctx.argValueMode);
       if (opts.tierChoice !== undefined) {
         this.typeArgValue(anonValue);
         const tier = this.choiceTier(opts.tierChoice, anonValue.typeId);
-        if (!tierTakes(tier, anonymousArgTypeAtParse(spec, this.typeRegistry), anonValue.typeId)) return false;
+        if (!tierTakes(tier, anonymousArgTypeAtParse(spec, this.typeRegistry), anonValue.typeId)) {
+          this.rollback(anonPos, diagCount);
+          return false;
+        }
       }
       const slotId = ctx.argSpecToSlotId.get(spec)!;
       ctx.anons.push({ slotId, expr: anonValue.expr, at: anonPos });
@@ -1094,6 +1143,7 @@ class BrainParser {
         this.consume();
         const value = beginsOperand(this.peek()) ? this.parseArgValue(opts.stop, ctx.argValueMode).expr : undefined;
         if (value === undefined && spec.optionalValue !== true) {
+          if (this.i < this.to) ctx.state.addStrandedWord(paramPos);
           this.diags.push({
             code: ParseDiagCode.ExpectedExpressionInSubExpr,
             message: `Expected a value after the parameter`,
@@ -1145,12 +1195,17 @@ class BrainParser {
     // `valueMode`. The other options are fixed here (the
     // enclosing choice's and bag's options do not reach a value), and a nested
     // call keeps its match record in a context of its own, so nothing of the
-    // enclosing call is read. Nothing changes the value or its diagnostics
-    // after the parse, and the value's type depends only on the value and on
-    // the registries, which are fixed for the parser. The node id counter is
-    // not replayed: the value keeps its first ids, and a value reaches a
-    // side's tree at most once, since the tree consumes each tile once, so ids
-    // in the tree stay unique.
+    // enclosing call is read. Whether the end is open is fixed for the parser,
+    // as is the end itself, so it is no part of the key: a value whose nested
+    // calls kept a match at the end of the tiles keeps those matches in every
+    // replay (see `tryParseWithBacktrack`). Nothing changes the value or
+    // its diagnostics after the parse, and the value's type depends only on the
+    // value and on the registries, which are fixed for the parser. The node id
+    // counter is not replayed: the value keeps its first ids, and a value
+    // reaches a side's tree at most once, since the tree consumes each tile
+    // once, so ids in the tree stay unique. The diagnostics of the value's
+    // error nodes and incomplete call nodes travel with the nodes (see
+    // `result`).
     const replayed = this.replayArgValue(stop, valueMode);
     if (replayed !== undefined) return replayed;
     const startPos = this.i;
@@ -1739,16 +1794,16 @@ class BrainParser {
   }
 
   /**
-   * Handle control flow tokens in prefix position. An opening parenthesis
-   * starts a group: an ordinary expression, comparisons and logic included.
-   * In a group with a matching closing parenthesis (see `matchingCloseParen`),
-   * the tiles between the expression and that parenthesis are its surplus,
-   * not parsed: one error node over them, of the first surplus tile's code
-   * (`followingTileDiag`), holding the expression. The group consumes the
-   * parenthesis. A group with none ends at the first tile its expression does
-   * not take, reports `ExpectedClosingParen`, and leaves that tile. A group
-   * with no expression holds the zero-width error node of the missing one.
-   * Any other control flow tile is a stray tile (see `parseStrayTile`).
+   * Handle a control flow tile in prefix position. An opening parenthesis
+   * starts a group, an ordinary expression. In a group with a matching closing
+   * parenthesis (see `matchingCloseParen`), the tiles between the expression
+   * and it are its surplus, not parsed: one error node over them, of the first
+   * surplus tile's code (`followingTileDiag`), holding the expression; the
+   * group consumes the parenthesis. A group with none ends at the first tile
+   * its expression does not take, reports `ExpectedClosingParen`, and marks its
+   * expression `unclosedAtTile` when that tile is before the end of the tiles.
+   * A group with no expression holds the zero-width error node of the missing
+   * one. Any other control flow tile is a stray tile (see `parseStrayTile`).
    */
   private parseNudControlFlow(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
     const cfTok = tok as BrainTileControlFlowDef;
@@ -1796,6 +1851,7 @@ class BrainParser {
           span: { from: startPos, to: this.i },
         });
         markParenGroup(expr, "unclosed");
+        if (closeParen !== undefined) expr.unclosedAtTile = true;
         return expr;
       }
     }
@@ -2120,6 +2176,23 @@ export function parseBrainTiles(
 ): ParseResult {
   const parser = new BrainParser(src, conversions, typeRegistry, localizer, to, from, startNodeId);
   return parser.parse();
+}
+
+/**
+ * Parse `src`, the start of a side that more tiles may follow, with its end
+ * open: in a call's spec matching, an attempt that consumed a tile and falls
+ * short only for want of a further tile is kept, its arguments in the call,
+ * and the call is marked `incomplete`; everything else parses as
+ * `parseBrainTiles` parses it. The rule is in `docs/devs/call-spec-matching.md`
+ * ("Open-End Parsing").
+ */
+export function parseBrainTilesOpenEnd(
+  src: ReadonlyList<IBrainTileDef>,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry,
+  localizer: Localizer
+): ParseResult {
+  return new BrainParser(src, conversions, typeRegistry, localizer, -1, 0, 0, true).parse();
 }
 
 /**

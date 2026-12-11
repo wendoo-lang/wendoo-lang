@@ -454,6 +454,131 @@ Calls). Only these differ by place:
   no infix operator: the operator starts the side's surplus and reports
   `UnexpectedOperatorInExpression`.
 
+## Open-End Parsing
+
+A side may be parsed with its end open: its tiles are the start of a side,
+and more tiles may follow them (`parseBrainTilesOpenEnd` in
+`compiler/parser.ts`). The open end is asked for explicitly and holds for the
+whole parse; every other parse has its end closed, as the rules above state.
+
+- **E1. What is kept.** In a call's spec matching, an attempt -- an option of
+  a choice, a bag item's first match, a repetition, the item of an
+  `optional`, a continuation -- that consumed at least one tile, does not
+  count, and stands at the end of the tiles is kept. Such an attempt either
+  found the end of the tiles at a required item, or holds a repeat below its
+  `min`; in the second case a later tile may raise the repeat or may not.
+  Its arguments stay in the call, the call is incomplete, and the call ends
+  at the end of the tiles. In `choice(seq(m("A"), m("B")), m("C"))` after
+  `A`, the first option is kept and `A` is the call's, where with the end
+  closed no option matches and `A` is the side's surplus.
+- **E2. What is not kept.** An attempt that consumed no tile is not kept. An
+  attempt that fails at a tile fails as with the end closed; a bare value
+  outside its tier ("Typed Bare Values") fails at its own first tile. No
+  attempt is kept while the call holds a lone word of a parameter without
+  `optionalValue` that a tile follows -- in the attempt, in an attempt around
+  it, or among the arguments the call took: no tile placed later gives that
+  word its value, so each attempt counts or fails as with the end closed. A
+  lone word that is the last tile does not stop a keep, since a value placed
+  after it mends it. In `choice(seq(p("P"), choice(seq(m("A"), m("B")))),
+  seq(pv("P"), m("A")))` after `P A`, the inner option is not kept and the
+  second option takes `P A`, as with the end closed. The closing
+  parenthesis of a group is not the end of the tiles. The checks at the end
+  of a call that fail for want of a tile -- a repeat below its `min`, a bag
+  item with no first match that cannot match with no tile -- leave the call
+  incomplete, as with the end closed.
+- **E3. Nesting.** A call in an argument value keeps an attempt by E1 as any
+  call does, and the call around it does not take the tiles that attempt
+  holds: in `O I A`, with `I` of the spec above and `O` taking a bare value
+  and an optional `A`, the open end gives `A` to `I`, which waits for `B`,
+  where with the end closed `I` takes nothing and `A` is `O`'s (N3). A kept
+  attempt leaves the parser at the end of the tiles with no stranded word in
+  its call, so every attempt of that call around it ends there too and counts
+  or is kept: no step of the call moves the parser back. A call in an
+  argument value loses its kept match only with the whole value, when an
+  attempt of the call around it fails, as with the end closed.
+- **E4. Readings.** Where the tiles placed allow a reading that waits for a
+  tile and one that is complete, the open end takes the first attempt E1
+  keeps, in the order of "Which Reading the Grammar Takes": in
+  `choice(seq(m("A"), m("B")), m("A"))` after `A` it keeps the first option,
+  waiting for `B`, where with the end closed the second option completes the
+  call.
+
+The parse tree carries two facts a reader takes from it, not from the
+diagnostics:
+
+- A call node is marked `incomplete` when its arguments do not all match its
+  spec, or when it kept an attempt by E1. The parse result reports
+  `ActionCallParseFailure` over the call's span for each such node, as it
+  reports the diagnostic of an error node. A lone word of a parameter without
+  `optionalValue` is its own problem and does not mark the call.
+- The expression of a group with no matching closing parenthesis that ended
+  at a tile its expression does not take, before the end of the tiles, is
+  marked `unclosedAtTile`, whatever group marker the expression holds: no
+  tile placed after the side closes that group. A group that ended at the end
+  of the tiles is not marked.
+
+The open end answers for the tiles placed. Its tree shows a problem no tile
+placed after them mends (`showsUnmendableProblem` in
+`language-service/placement-trial.ts`) when it holds the side's surplus, an
+error node other than the missing operand at the end of the tiles, an
+assignment inside an argument value, a lone word of a parameter without
+`optionalValue` that is not the last tile, a call marked `incomplete` that
+ends before the end of the tiles, or a node marked `unclosedAtTile`.
+
+A trial (`trialPlacement`) parses the tiles before a position with a candidate
+tile appended, the end open, and reads the tree: the candidate is an argument
+of the call whose argument starts at it -- a word there, a bare value whose
+first tile it is, or the value of the parameter word right before it -- in
+that argument's slot, and the tree shows a problem or none. A value of a type
+for which no tile is at hand is a variable tile of that type
+(`trialValueTile`), which the parser reads as one operand of the type, placed
+by its tier as "Typed Bare Values" states.
+
+What the open end guarantees:
+
+- **Sound, with no exception.** Where the tree shows a problem, no sequence
+  that extends the tiles parses clean with the end closed. Where a trial says
+  a tile is not taken, no sequence that extends the tiles and that tile parses
+  clean with the tile in an argument of the call the trial names (of any call
+  where it names none).
+- **Complete, except where ordered matching stops short.** Where the tree
+  shows no problem, some sequence that extends the tiles parses clean, and
+  where a trial says a tile is taken, some such sequence has it in the call
+  and slot the trial names; but for three cases, where the open end reads
+  the tiles placed and does not search what ordered matching can still do:
+  - a spec the ordered matcher completes for no sequence ("Where Ordered
+    Matching Stops Short"): `repeated(repeated(m("A")), { min: 2 })`, whose
+    call alone shows no problem;
+  - a repeat below its `min` inside a bag item whose match went on past it,
+    when no other item can match in between:
+    `bag(seq(repeated(m("A"), { min: 2 }), m("B")))` after `B` shows no
+    problem, and no later tile raises the repeat, where
+    `bag(seq(repeated(m("A"), { min: 2 }), m("B")), m("C"))` after `B`
+    completes with `C A A`;
+  - a nested call whose repeat takes every tile the call around it still
+    needs: with `O` and `I` both of the spec
+    `repeated(seq(m("A"), anon()), { min: 2 })`, `O A I` shows no problem,
+    and `I` takes every `A 1` that follows, so `O` never gets its second
+    repetition (a group opened before `I` ends it).
+
+  In these cases a trial may name the slot of a reading no tile completes:
+  with `choice(bag(seq(repeated(m("A"), { min: 2 }), m("B"))), seq(m("A"),
+  m("B")))`, the trial of `B` after `A` names the first option's `B`, where
+  the side `A B` parses clean through the second option.
+
+`packages/core/src/brain/compiler/open-end-parse.spec.ts` checks E1 to E3 and
+the two facts of the tree case by case, and
+`packages/core/src/brain/language-service/placement-trial.spec.ts` the three
+limits as they are. `packages/core/src/brain/language-service/placement-trial-grammar.spec.ts`
+holds the open end to the parser with its end closed, on the subjects and
+prefixes of the picker comparisons ("The Tile Picker Against the Rules") and
+on nested sides: soundness over the extensions those comparisons try (up to
+three symbols on nested sides), with no exception, and completeness over the
+parser's own reach, a spec the parser completes for no sequence found by
+that search and counted, and every question left open on a spec it does
+complete counted in a column of its own, which only the specs of the limits
+above fill.
+
 ## How the Parser Carries Them Out
 
 ### The per-occurrence record
@@ -480,8 +605,16 @@ match has not gone through has no record.
 ### Attempts and what they undo
 
 Every alternative is parsed as an attempt (`tryParseWithBacktrack`). An
-attempt that counts commits the arguments it parsed to the call. An attempt
-that fails or does not count restores the parser position, drops the
+attempt that counts commits the arguments it parsed to the call, and so does
+one the open end keeps (E1 and E2 of "Open-End Parsing"): with the end open,
+an attempt that does not count but consumed a tile and stands at the end of
+the tiles found the end at a required item or holds a repeat below its `min`
+(a spec that fails at a tile leaves the parser at or before that tile, never
+at the end of the tiles), and it is kept unless the call holds a lone word of
+a parameter without `optionalValue` that a tile follows, which the record
+notes where the word is parsed, journaled like every other write; the call
+notes that it kept one (`keptAtEnd`). Any other
+attempt that fails or does not count restores the parser position, drops the
 diagnostics it reported, and undoes every write it made to the record, the
 names it recorded included: the record journals each write, and an attempt
 reverts the journal to its starting mark.
@@ -510,10 +643,11 @@ argument value, a bare value or a parameter's value, once per tile it starts
 at, stop condition and value mode (`parseArgValue`), and replays that parse
 when it meets the same three again (the side's tiles, and the pairing of its
 parentheses, which the test for an argument word reads, are fixed for the
-parser): the same value with its node ids, the tile where it ended, and the
-diagnostics with no error node it reported. The diagnostic of an error node is
-not reported while parsing: the parse result derives one for each error node
-in the final tree, so an undone attempt and a replay carry it with the node. A
+parser, and so is whether its end is open): the same value with its node ids,
+the tile where it ended, and the diagnostics it reported that no node stands
+for. The diagnostic of an error node or of an incomplete call node is not
+reported while parsing: the parse result derives one for each such node in
+the final tree, so an undone attempt and a replay carry it with the node. A
 value's type is computed once, when a choice first consults it, and its tier
 among the anonymous arguments of a choice once per call. Nothing else a
 value's parse reads can differ between the two, so parse time grows linearly
@@ -779,8 +913,9 @@ prefix whose parse holds an error node other than the missing operand where
 the next tile goes, or an assignment inside an argument value, holds a
 problem no tile placed after it mends; no sequence extends it, and the picker
 offers no tile there. A prefix holding an unclosed group that a further
-argument of its call follows holds such a problem too, but its parse does not
-show it, and the picker offers tiles there. The picker offers no tile either
+argument of its call follows holds such a problem too; its parse marks the
+group's expression `unclosedAtTile` ("Open-End Parsing"), which the picker does
+not read, and the picker offers tiles there. The picker offers no tile either
 where the typing rule shows such a problem. It offers none inside a call whose
 struct result waits for an accessor where it stands, when the call is not the
 whole content of an unclosed group, no word that can end it (a modifier, or

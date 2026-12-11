@@ -3608,6 +3608,85 @@ function valueFits(
 }
 
 /**
+ * TEST-ONLY. The index, in a sequence that holds `prefix` and then `symbol`, of
+ * the fill `symbol` belongs to: the word before it for a value after a
+ * parameter word, whose value it is, else its own.
+ */
+function fillIndexOf(prefix: readonly GrammarSymbol[], symbol: GrammarSymbol): number {
+  return symbol.kind === "value" && prefix[prefix.length - 1]?.kind === "param" ? prefix.length - 1 : prefix.length;
+}
+
+/**
+ * TEST-ONLY. Whether `symbol` may fill `arg`, the argument a sequence fills
+ * with it: a word always, whether or not an argument is given; a value only
+ * when an argument is given and `valueFits` says it fits.
+ */
+function fitsArgument(
+  harness: __test__GrammarHarness,
+  services: BrainServices,
+  symbol: GrammarSymbol,
+  arg: BrainActionCallArgSpec | undefined
+): boolean {
+  return symbol.kind !== "value" || (arg !== undefined && valueFits(harness, services, arg, symbol));
+}
+
+/**
+ * TEST-ONLY. Whether the parser accepts a legal sequence that extends
+ * `sequence` by at most `horizon` tiles (`viability.extensions`, shortest
+ * first), on the side `[call, ...that sequence]`: it parses clean and
+ * `accepts` holds of its outcome. Returns the answer and the parses made,
+ * stopping at the first such sequence.
+ */
+function parsesSomeExtension(
+  harness: __test__GrammarHarness,
+  call: IBrainActionTileDef,
+  viability: __test__Viability,
+  sequence: readonly GrammarSymbol[],
+  horizon: number,
+  accepts: (outcome: ParserOutcome) => boolean = () => true
+): { found: boolean; parses: number } {
+  let parses = 0;
+  for (const extension of viability.extensions(sequence, horizon)) {
+    parses++;
+    const outcome = harness.outcome(call, extension);
+    if (outcome.clean && accepts(outcome)) return { found: true, parses };
+  }
+  return { found: false, parses };
+}
+
+/**
+ * TEST-ONLY. Whether the parser takes `symbol` after `prefix` on `subject`, as
+ * `comparePicker` asks it: when the rules allow it (`allowed`, see
+ * `allowedNext`), some legal sequence that extends the prefix and the symbol
+ * within `horizon` parses clean, a value filling an argument that takes its
+ * type (`fitsArgument`); when they do not, never, and a clean parse of the
+ * prefix and the symbol throws. Returns the answer and the parses made.
+ */
+function parserTakesNext(
+  harness: __test__GrammarHarness,
+  services: BrainServices,
+  subject: __test__PickerSubject,
+  viability: __test__Viability,
+  horizon: number,
+  prefix: readonly GrammarSymbol[],
+  symbol: GrammarSymbol,
+  allowed: ReadonlySet<string>
+): { takes: boolean; parses: number } {
+  const next = [...prefix, symbol];
+  if (!allowed.has(symbol.name)) {
+    if (harness.outcome(subject.call, next).clean) {
+      throw new Error(`${subject.label}: the parser accepts [${show(next)}], which the rules reject`);
+    }
+    return { takes: false, parses: 1 };
+  }
+  const at = fillIndexOf(prefix, symbol);
+  const fits = (outcome: ParserOutcome): boolean =>
+    fitsArgument(harness, services, symbol, slotSpec(subject.call, outcome.fills.find(([index]) => index === at)?.[1]));
+  const found = parsesSomeExtension(harness, subject.call, viability, next, horizon, fits);
+  return { takes: found.found, parses: found.parses };
+}
+
+/**
  * TEST-ONLY. Compare the tile picker with the reference and the parser on one
  * call, at each prefix `allowedNext` asks about. For each symbol t of the
  * alphabet: the rules allow t when the prefix followed by t is viable, a value
@@ -3648,34 +3727,19 @@ function comparePicker(
     for (const symbol of subject.alphabet) {
       const next = [...prefix, symbol];
       // A value counts where the argument it fills takes its type (see `valueFits`).
-      const at =
-        symbol.kind === "value" && prefix[prefix.length - 1]?.kind === "param" ? prefix.length - 1 : prefix.length;
-      const fits = (arg: BrainActionCallArgSpec | undefined): boolean =>
-        symbol.kind !== "value" || (arg !== undefined && valueFits(harness, services, arg, symbol));
+      const at = fillIndexOf(prefix, symbol);
+      const fits = (arg: BrainActionCallArgSpec | undefined): boolean => fitsArgument(harness, services, symbol, arg);
       let rules = false;
-      let takes = false;
-      if (allowed.has(symbol.name)) {
-        for (const sequence of viability.extensions(next, horizon)) {
-          if (!rules) {
-            const verdict = referenceVerdict(subject.spec, sequence, harness.types);
-            // A call that consumes every tile, complete: legal, or with lone words missing their values.
-            const whole = verdict.legal || (verdict.firstUnconsumed === sequence.length && !verdict.incomplete);
-            rules = whole && verdict.bindings.some((b) => fits(b.fills.find(([index]) => index === at)?.[2]));
-          }
-          if (!takes) {
-            parses++;
-            const outcome = harness.outcome(subject.call, sequence);
-            const slot = outcome.fills.find(([index]) => index === at)?.[1];
-            takes = outcome.clean && fits(slotSpec(subject.call, slot));
-          }
-          if (rules && takes) break;
-        }
-      } else {
-        parses++;
-        if (harness.outcome(subject.call, next).clean) {
-          throw new Error(`${subject.label}: the parser accepts [${show(next)}], which the rules reject`);
-        }
+      for (const sequence of allowed.has(symbol.name) ? viability.extensions(next, horizon) : []) {
+        const verdict = referenceVerdict(subject.spec, sequence, harness.types);
+        // A call that consumes every tile, complete: legal, or with lone words missing their values.
+        const whole = verdict.legal || (verdict.firstUnconsumed === sequence.length && !verdict.incomplete);
+        rules = whole && verdict.bindings.some((b) => fits(b.fills.find(([index]) => index === at)?.[2]));
+        if (rules) break;
       }
+      const parsed = parserTakesNext(harness, services, subject, viability, horizon, prefix, symbol, allowed);
+      parses += parsed.parses;
+      const takes = parsed.takes;
       const picker = reading.offered.has(symbol.name);
       const cls = pickerClass(picker, rules, takes);
       if (cls) {
@@ -4041,6 +4105,10 @@ export const __test__grammar = {
   pickerClass,
   comparePicker,
   comparePickerOnCatalogAction,
+  fillIndexOf,
+  fitsArgument,
+  parsesSomeExtension,
+  parserTakesNext,
   pickerEntry,
   unfittingValues,
   closedValuesExcusing,

@@ -22,6 +22,7 @@ export { linkBrainProgram } from "./linker";
 export {
   beginsOperand,
   parseBrainTiles,
+  parseBrainTilesOpenEnd,
   validateCapabilityRequirements,
   validateOutputProviders,
   validatePrecedingSiblingConsumers,
