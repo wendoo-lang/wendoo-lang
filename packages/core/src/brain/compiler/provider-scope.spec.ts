@@ -342,8 +342,6 @@ describe("side surroundings: the rule's own WHEN side and the ancestors (clauses
 /** The ids of the tiles the picker offers at `positionIndex` of `side` of `rule`, exact or by conversion. */
 function offered(rule: BrainRuleDef, side: RuleSide, positionIndex?: number): string[] {
   const context = buildInsertionContext({
-    conversions: world.shared.conversions,
-    typeRegistry: world.runtime.types,
     side,
     ruleDef: rule,
     positionIndex,

@@ -163,18 +163,23 @@ describe("call-spec grammar conformance on the production call specs of the ecos
     assert.deepEqual(failures(entries, KNOWN_INCOMPLETENESS), { soundness: [], unlisted: [], stale: [] });
   });
 
-  test("the tile picker agrees with the rules and the parser on every action, except after a closed value its argument does not take", () => {
+  test("the tile picker agrees with the rules and the parser on every action, except after a closed value its argument does not take; the open end hides no clean completion", () => {
     // `grammar.comparePicker`: at every viable prefix asked, the picker offers
     // exactly the words and values the rules allow next, and reads the call
     // complete exactly where the rules read it legal; the parser agrees too.
     // An entry `grammar.closedValuesExcusing` explains is no disagreement: at
     // its prefix the picker offers no tile at all, inside an unclosed group or
-    // not, and type checking reports the closed value as a mismatch.
+    // not, and type checking reports the closed value as a mismatch. Where the
+    // open end refuses a tile, the parser's wider reach finds no clean
+    // completion past it (`beyondOpenEnd`).
     const disagreements: string[] = [];
     const excused: string[] = [];
+    const beyondOpenEnd: string[] = [];
     for (const action of actions) {
       const subject = grammar.catalogPickerSubject(harness, services, action, catalogs);
-      for (const entry of grammar.comparePicker(harness, services, subject, kPickerPlan).entries) {
+      const compared = grammar.comparePicker(harness, services, subject, kPickerPlan, true);
+      beyondOpenEnd.push(...compared.beyondOpenEnd);
+      for (const entry of compared.entries) {
         const read = grammar.pickerEntry(subject, entry);
         const closed = grammar.closedValuesExcusing(harness, services, subject, read);
         if (closed.length === 0) {
@@ -192,6 +197,7 @@ describe("call-spec grammar conformance on the production call specs of the ecos
     }
     assert.deepEqual(disagreements, []);
     assert.deepEqual(grammar.diffAllowlist(excused, CLOSED_VALUE_ENTRIES), { unlisted: [], stale: [] });
+    assert.deepEqual(beyondOpenEnd, []);
   });
 
   test("the actions outside the exact class are exactly the listed ones", () => {

@@ -78,8 +78,6 @@ function offers(env: WendooEnvironment, rule: BrainRuleDef, side: RuleSide, posi
   const services = env.brainServices;
   const catalogs = List.from<ITileCatalog>([services.edit.tiles, rule.brain()!.catalog()]);
   const context = buildInsertionContext({
-    conversions: services.shared.conversions,
-    typeRegistry: services.runtime.types,
     side,
     ruleDef: rule,
     positionIndex,

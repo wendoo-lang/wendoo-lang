@@ -32,21 +32,26 @@
  *   exactly when every call in the group is complete (invariant 15 of
  *   `tile-suggestions.instructions.md`).
  * - The parser takes t after P when some legal sequence that extends P and t
- *   within the same horizon parses clean, and reads P complete when P parses
- *   clean.
+ *   within the same horizon parses clean, or, where none does and the rules
+ *   allow t, when the parser's own reach finds a clean sequence a few tiles
+ *   past the horizon (`grammar.comparePicker`); it reads P complete when P
+ *   parses clean.
  *
  * Where the three answers differ the question is an entry `<spec> | <class> |
  * <what the picker does> | [<P>] | <t>`: `picker-alone` (the parser agrees
- * with the rules: a picker defect), `inherited` (the picker agrees with the
- * parser and both differ from the rules: the parser's ordered matching stops
- * short, and the spec has a feature `grammar.specFeatures` reports), or
- * `against-parser` (the picker agrees with the rules where the parser stops
- * short: a picker defect, since the placed tile is refused). In the exact
- * class, where the parser accepts exactly what the rules allow, only
- * `picker-alone` entries can arise.
+ * with the rules), `inherited` (the picker agrees with the parser and both
+ * differ from the rules: the parser's ordered matching stops short, and the
+ * spec has a feature `grammar.specFeatures` reports), or `against-parser` (the
+ * picker agrees with the rules where the parser stops short, so the placed
+ * tile is refused). In the exact class, where the parser accepts exactly what
+ * the rules allow, only `picker-alone` entries can arise. The picker reads a
+ * call's arguments off the open-end parse, so an entry that is not inherited
+ * lies on a limit of the open end ("Open-End Parsing" of
+ * `docs/devs/call-spec-matching.md`); `LIMIT_CASES` holds specs that reach
+ * the limits the generated trees do not.
  *
- * Every picker defect is listed exactly under its cause: the smallest
- * `kListedPerCause` of each cause in that cause's `listed` (`CAUSES`,
+ * Every such entry is listed exactly under the cause naming its limit: the
+ * smallest `kListedPerCause` of each cause in that cause's `listed` (`CAUSES`,
  * `__fixtures__/tile-suggestions-grammar-causes.ts`), the rest in the
  * fixture `__fixtures__/tile-suggestions-grammar-defects.txt`, which holds per
  * cause and spec the count of the entries by kind and a hash of the sorted
@@ -128,6 +133,22 @@ const kListedPerCause = 10;
 
 const { m, p, anon, named } = grammar;
 
+/** A repeat with a `min` of 2 inside a bag item that goes on past it. */
+const shortRepeatItem = (): Spec => seq(repeated(m("A"), { min: 2 }), m("B"));
+
+/**
+ * The specs that reach a limit of the open end the generated trees do not
+ * reach: a repeat below its `min` in a bag item whose match went on past it,
+ * alone in its bag and beside another item, in a repetition, and in an option
+ * beside a complete one ("Open-End Parsing").
+ */
+const LIMIT_CASES: readonly { name: string; spec: Spec }[] = [
+  { name: "short repeat in a bag item, alone", spec: bag(shortRepeatItem()) },
+  { name: "short repeat in a bag item, beside another item", spec: bag(shortRepeatItem(), m("C")) },
+  { name: "short repeat in a bag item, in a repetition", spec: repeated(bag(shortRepeatItem())) },
+  { name: "short repeat in a bag item, in an option", spec: choice(bag(shortRepeatItem()), seq(m("A"), m("B"))) },
+];
+
 // ---- The run ----
 
 /** One compared call: its label, origin group, features, and entries with their causes. */
@@ -147,6 +168,8 @@ type PickerRun = {
   parses: number;
   verdicts: number;
   prefixLengths: Record<string, number>;
+  /** The questions where the open end's bound on the parser's reach hides a clean completion. */
+  beyondOpenEnd: string[];
 };
 
 /** The order entries are listed in: shortest first, then by text. */
@@ -172,9 +195,9 @@ function splitDefects(found: readonly { entry: string; cause: string }[]): {
 
 /** The header of the defects fixture and of its listing. */
 const kDefectsHeader = [
-  "Picker defects past the smallest of each cause, which",
-  "`__fixtures__/tile-suggestions-grammar-causes.ts` lists with the cause's",
-  "sentence, one line per cause and spec as `cause: <cause> | <spec> | <count",
+  "Picker entries on the limits of the open end past the smallest of each",
+  "cause, which `__fixtures__/tile-suggestions-grammar-causes.ts` lists with",
+  "the cause's sentence, one line per cause and spec as `cause: <cause> | <spec> | <count",
   "by kind> | <hash of the sorted entries>`, a kind being the class and what the",
   "picker does; an entry reads `<spec> | <class> | <what the picker does> |",
   "[<prefix>] | <tile>`. `tile-suggestions-grammar.spec.ts` compares this file",
@@ -237,7 +260,7 @@ describe("the tile picker held to the call-spec grammar", () => {
 
   const pickerRun = (): PickerRun => {
     if (run) return run;
-    const result: PickerRun = { calls: [], prefixes: 0, parses: 0, verdicts: 0, prefixLengths: {} };
+    const result: PickerRun = { calls: [], prefixes: 0, parses: 0, verdicts: 0, prefixLengths: {}, beyondOpenEnd: [] };
     const compare = (
       subject: __test__PickerSubject,
       on: __test__GrammarHarness,
@@ -245,7 +268,8 @@ describe("the tile picker held to the call-spec grammar", () => {
       group: string,
       plan: __test__PickerPlan
     ): void => {
-      const compared = grammar.comparePicker(on, onServices, subject, plan);
+      const compared = grammar.comparePicker(on, onServices, subject, plan, true);
+      result.beyondOpenEnd.push(...compared.beyondOpenEnd);
       result.prefixes += compared.prefixes;
       result.parses += compared.parses;
       result.verdicts += compared.verdicts;
@@ -266,12 +290,19 @@ describe("the tile picker held to the call-spec grammar", () => {
       result.calls.push(call);
     };
     const exactness = (spec: Spec): string => (grammar.specFeatures(spec).length === 0 ? "exact" : "outside");
-    for (const tree of grammar.enumerateTrees(kTreeMinSize, kTreeMaxSize, grammar.typedLeafKinds)) {
+    for (const tree of grammar.enumerateTrees(kTreeMinSize, kTreeMaxSize, grammar.allLeafKinds)) {
       const label = grammar.printSpec(tree.spec);
       const group = `exhaustive ${tree.size} ${exactness(tree.spec)}`;
       compare(grammar.pickerSubject(harness, services, tree.spec, label), harness, services, group, kTreePlan);
     }
-    const sampled = grammar.sampleTrees(kSampleSeed, kSampledTrees, kSampledMinSize, kSampledMaxSize, kSampledShare);
+    const sampled = grammar.sampleTrees(
+      kSampleSeed,
+      kSampledTrees,
+      kSampledMinSize,
+      kSampledMaxSize,
+      kSampledShare,
+      grammar.allLeafKinds
+    );
     for (const [k, tree] of sampled.entries()) {
       const label = grammar.printSpec(tree.spec);
       const group = `sampled ${tree.size} ${exactness(tree.spec)}`;
@@ -289,6 +320,10 @@ describe("the tile picker held to the call-spec grammar", () => {
         plan
       );
     }
+    for (const [k, { name, spec }] of LIMIT_CASES.entries()) {
+      const plan = { ...kCallPlan, seed: kSampleSeed + k };
+      compare(grammar.pickerSubject(harness, services, spec, name), harness, services, "limits", plan);
+    }
     for (const [k, action] of grammar.catalogActions(core.edit.tiles).entries()) {
       const subject = grammar.catalogPickerSubject(coreHarness, core, action, [core.edit.tiles]);
       const plan = { ...kCallPlan, seed: kSampleSeed + k };
@@ -298,7 +333,7 @@ describe("the tile picker held to the call-spec grammar", () => {
     return result;
   };
 
-  /** The picker defect entries of the run, each with its cause. */
+  /** The entries of the run that are not inherited, each with its cause. */
   const defects = () => pickerRun().calls.flatMap((call) => call.defects);
 
   test("in the exact class only the picker departs from the rules", () => {
@@ -315,17 +350,17 @@ describe("the tile picker held to the call-spec grammar", () => {
     assert.deepEqual(entries, []);
   });
 
-  test("every picker defect has a cause", () => {
+  test("every entry that is not inherited lies on a limit of the open end", () => {
     assert.deepEqual(
       defects()
         .filter((d) => d.cause === "unexplained")
         .map((d) => d.entry),
       [],
-      "a defect no cause's test explains: find its cause and add it to CAUSES"
+      "an entry no limit's test explains: a picker defect"
     );
   });
 
-  test("the picker defects are exactly the listed ones, the smallest of each cause in `CAUSES`", () => {
+  test("the entries on the limits are exactly the listed ones, the smallest of each cause in `CAUSES`", () => {
     const { listed, fixture } = splitDefects(defects());
     if (process.env[kRegenerateVariable] === "1") regenerate(kDefectsPath, kDefectsHeader, defectGroups(fixture));
     for (const cause of CAUSES) {
@@ -365,6 +400,14 @@ describe("the tile picker held to the call-spec grammar", () => {
       }
     }
     assert.deepEqual({ all, agreeing }, EXPECTED_AGREEMENT);
+  });
+
+  test("the open end only bounds the parser's reach: it hides no clean completion", () => {
+    // Where the reach fits, every question the rules allow and the horizon
+    // finds no clean extension for is asked again past the horizon, the open
+    // end refusing the tile or not: a clean completion it refuses would turn a
+    // picker defect into an inherited entry unseen.
+    assert.deepEqual(pickerRun().beyondOpenEnd, []);
   });
 
   test("the budget: sizes, plans and seeds give the stated counts", () => {
@@ -449,7 +492,7 @@ describe("the tile picker held to the call-spec grammar", () => {
       assert.equal(grammar.pickerClass(true, true, false), "against-parser");
       // One example of each class the run finds.
       const entries = pickerRun().calls.flatMap((call) => [...call.defects.map((d) => d.entry), ...call.inherited]);
-      assert.ok(entries.includes('seq(m("A"), m("B")) | picker-alone | offers | [] | B'));
+      assert.ok(entries.includes("short repeat in a bag item, alone | picker-alone | offers | [] | B"));
       assert.ok(entries.includes('bag(mf("A"), m("A")) | inherited | incomplete | [A]'));
       assert.ok(entries.includes('repeated(repeated(m("A")), { min: 2 }) | against-parser | offers | [] | A'));
     });
@@ -494,70 +537,61 @@ describe("the tile picker held to the call-spec grammar", () => {
 /** The calls by group, and those with no entry, that `the calls with no entry` test pins. */
 const EXPECTED_AGREEMENT = {
   all: {
-    "exhaustive 1 exact": 9,
-    "exhaustive 2 exact": 59,
-    "exhaustive 3 exact": 565,
-    "exhaustive 3 outside": 240,
-    "sampled 4 exact": 33,
+    "exhaustive 1 exact": 10,
+    "exhaustive 2 exact": 66,
+    "exhaustive 3 exact": 651,
+    "exhaustive 3 outside": 279,
+    "sampled 4 exact": 36,
     "sampled 4 outside": 9,
-    "sampled 5 exact": 26,
-    "sampled 5 outside": 14,
-    "sampled 6 exact": 16,
-    "sampled 6 outside": 22,
+    "sampled 5 exact": 20,
+    "sampled 5 outside": 19,
+    "sampled 6 exact": 18,
+    "sampled 6 outside": 18,
+    "named exact": 74,
+    "named outside": 25,
+    limits: 4,
+    "production exact": 7,
+  },
+  agreeing: {
+    "exhaustive 1 exact": 10,
+    "exhaustive 2 exact": 66,
+    "exhaustive 3 exact": 651,
+    "exhaustive 3 outside": 227,
+    "sampled 4 exact": 36,
+    "sampled 4 outside": 7,
+    "sampled 5 exact": 20,
+    "sampled 5 outside": 15,
+    "sampled 6 exact": 18,
+    "sampled 6 outside": 16,
     "named exact": 74,
     "named outside": 19,
     "production exact": 7,
   },
-  agreeing: {
-    "exhaustive 1 exact": 9,
-    "exhaustive 2 exact": 51,
-    "exhaustive 3 exact": 423,
-    "exhaustive 3 outside": 120,
-    "sampled 4 exact": 14,
-    "sampled 4 outside": 5,
-    "sampled 5 exact": 10,
-    "sampled 5 outside": 4,
-    "sampled 6 exact": 7,
-    "sampled 6 outside": 12,
-    "named exact": 22,
-    "named outside": 1,
-    "production exact": 7,
-  },
 };
 
-/** The counts `the budget` test pins: prefixes asked, parses, verdicts, prefix lengths, defects by cause, inherited entries. */
+/** The counts `the budget` test pins: prefixes asked, parses, verdicts, prefix lengths, entries by cause, inherited entries. */
 const EXPECTED_RUN = {
-  prefixes: 5109,
-  parses: 19476,
-  verdicts: 120981,
+  prefixes: 5522,
+  parses: 48546,
+  verdicts: 95966,
   prefixLengths: {
     "exhaustive 2": 21,
-    "exhaustive 3": 852,
-    "sampled 0": 5,
-    "sampled 1": 10,
-    "sampled 2": 17,
-    "sampled 3": 88,
+    "exhaustive 3": 985,
+    "sampled 0": 4,
+    "sampled 1": 11,
+    "sampled 2": 13,
+    "sampled 3": 92,
     "named -1": 1,
     "named 0": 7,
-    "named 1": 13,
-    "named 2": 19,
-    "named 3": 53,
+    "named 1": 14,
+    "named 2": 20,
+    "named 3": 57,
+    "limits 3": 4,
     "production 3": 7,
   },
   perCause: {
-    "repeat-min": 87,
-    "against-parser": 174,
-    "slot-count": 138,
-    "prefix-parse": 188,
-    "seq-order": 286,
-    "choice-fill": 89,
-    "bag-units": 17,
-    "conditional-fill": 56,
-    "choice-option": 24,
-    "repeat-choice": 42,
-    "shared-occurrence": 1,
-    "optional-entered": 2,
-    "typed-value": 14,
+    "dead-spec": 91,
+    "short-repeat-in-bag-item": 10,
   },
-  inherited: 101,
+  inherited: 107,
 };

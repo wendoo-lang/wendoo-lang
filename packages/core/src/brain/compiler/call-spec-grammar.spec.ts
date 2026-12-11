@@ -129,7 +129,7 @@ const fixtureGroups = (entries: readonly string[]) =>
   }));
 
 /** The sequences the table enumerates under `kSequenceBudget` and `kMaxLength`. */
-const EXPECTED_EXHAUSTIVE = 402908;
+const EXPECTED_EXHAUSTIVE = 424551;
 
 /**
  * The shortest form of every completeness mismatch the exhaustive comparison

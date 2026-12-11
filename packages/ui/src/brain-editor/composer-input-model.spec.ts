@@ -3125,8 +3125,6 @@ describe("typing a formula", () => {
     const tileSet = caret.side === RuleSide.When ? trace.ruleDef.when() : trace.ruleDef.do();
     const intent = caretEditIntent(caret, tileSet.tiles().size());
     const context = buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: caret.side,
       positionIndex:
         intent.mode === "insert" ? (intent.tileIndex ?? 0) : intent.mode === "replace" ? intent.tileIndex : undefined,

@@ -1,0 +1,213 @@
+/**
+ * The tile picker held to the parse -- every argument tile `suggestTiles`
+ * offers is one the parse takes where it is placed, and the parses one
+ * question makes match the pinned counts.
+ *
+ * The positions are those the picker suites ask (`grammar.allowedNext` with
+ * their plans): the generated trees of one to three nodes, the sampled trees,
+ * the named call specs, the hand-worked cases and core's production actions,
+ * as `tile-suggestions-grammar.spec.ts` asks them (its limit cases aside), and
+ * every usage corpus action over its own alphabet and over a value of every
+ * corpus type, as `tile-suggestions-grammar-usage-corpus.spec.ts` asks it. At
+ * every prefix P two sides are asked: `[call, ...P]` on the call's side, and
+ * `[(, sensor, ...P]` on a WHEN side, the sensor an inline sensor of the same
+ * spec.
+ *
+ * Sound by the parse: an argument tile the picker offers there, a modifier or
+ * parameter word or a tile that starts a value, is one the parse takes
+ * (`grammar.judgeArgumentOffers`): a word's own trial (`trialPlacement`)
+ * names a call and shows no problem; a value's trial shows no problem, or,
+ * for a struct offered through an accessor that reads it, the trial of that
+ * accessor placed after it shows none. The count of tiles that fail is zero;
+ * the count that pass only through an accessor is pinned.
+ *
+ * The cost: each question's parses and trials are counted (`ParseMeter`) over
+ * the usage corpus positions, and their median and maximum are pinned with the
+ * counts of questions and offers.
+ */
+
+import assert from "node:assert/strict";
+import { before, describe, test } from "node:test";
+
+import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
+import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
+import { CoreControlFlowId, RuleSide } from "@wendoo/core/brain";
+import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import {
+  type __test__CatalogAction,
+  type __test__GrammarHarness,
+  type __test__GrammarSymbol,
+  type __test__PickerPlan,
+  type __test__PickerSubject,
+  __test__usageCorpus as corpus,
+  __test__grammar as grammar,
+} from "@wendoo/core/brain/compiler/__test__";
+import { buildInsertionContext, type ParseMeter, suggestTiles } from "@wendoo/core/brain/language-service";
+import { BrainTileControlFlowDef } from "@wendoo/core/brain/tiles";
+
+import { NAMED_CALL_SPECS } from "../compiler/__fixtures__/call-spec-grammar-cases";
+import { HAND_WORKED_CASES } from "./__fixtures__/tile-suggestions-grammar-hand-worked";
+
+type GrammarSymbol = __test__GrammarSymbol;
+
+/** The plans of `tile-suggestions-grammar.spec.ts`: trees, sampled trees (the seed moves per tree), and calls. */
+const kSampleSeed = 20261207;
+const kTreePlan: __test__PickerPlan = { budget: 6000, maxPrefix: 3, seed: 0, samples: 0, sampleMin: 0, sampleMax: 0 };
+const kSampledPlan: __test__PickerPlan = {
+  budget: 6000,
+  maxPrefix: 3,
+  seed: kSampleSeed,
+  samples: 4,
+  sampleMin: 4,
+  sampleMax: 7,
+};
+const kCallPlan: __test__PickerPlan = {
+  budget: 40000,
+  maxPrefix: 3,
+  seed: kSampleSeed,
+  samples: 4,
+  sampleMin: 5,
+  sampleMax: 8,
+};
+/** The plans of `tile-suggestions-grammar-usage-corpus.spec.ts`: the own alphabet, and every corpus type. */
+const kOwnPlan: __test__PickerPlan = { ...kCallPlan, seed: 20261207, tightHorizon: true };
+const kWidePlan: __test__PickerPlan = { ...kOwnPlan, maxPrefix: 2, samples: 0 };
+
+const kOpenParen = new BrainTileControlFlowDef(CoreControlFlowId.OpenParen);
+
+/**
+ * What a run gives: the tiles offered, the argument tiles the parse does not
+ * take, the count of those it takes only through an accessor, and the parses
+ * per corpus question.
+ */
+type SoundnessRun = {
+  offered: number;
+  untaken: string[];
+  readByAccessor: number;
+  corpusQuestions: { parses: number; trials: number }[];
+};
+
+describe("the tile picker held to the parse", () => {
+  let run: SoundnessRun | undefined;
+
+  const soundnessRun = (): SoundnessRun => {
+    if (run) return run;
+    const result: SoundnessRun = { offered: 0, untaken: [], readByAccessor: 0, corpusQuestions: [] };
+    /** Ask every position of `subject` under `plan`; `metered` counts each question's parses. */
+    const ask = (
+      harness: __test__GrammarHarness,
+      services: BrainServices,
+      subject: __test__PickerSubject,
+      plan: __test__PickerPlan,
+      metered: boolean
+    ): void => {
+      const { questions } = grammar.allowedNext(subject.spec, subject.alphabet, plan, harness.types);
+      const check = (tiles: IBrainTileDef[], side: RuleSide, where: string): void => {
+        const meter: ParseMeter = { parses: 0, trials: 0 };
+        const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
+        const offer = suggestTiles(context, subject.catalogs, services, meter);
+        if (metered) result.corpusQuestions.push({ ...meter });
+        const offered = [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef);
+        result.offered += offered.length;
+        const judged = grammar.judgeArgumentOffers(tiles, offered, subject.catalogs, services);
+        for (const tile of judged.untaken) result.untaken.push(`${where} | ${tile.tileId}`);
+        result.readByAccessor += judged.readByAccessor.length;
+      };
+      for (const { prefix } of questions) {
+        const tiles = prefix.map(harness.tileOf);
+        const at = `${subject.label} | [${grammar.show(prefix)}]`;
+        check([subject.call, ...tiles], subject.side, `${at} | alone`);
+        check([kOpenParen, subject.grouped, ...tiles], RuleSide.When, `${at} | grouped`);
+      }
+    };
+
+    const services = __test__createBrainServices();
+    const harness = grammar.createHarness(services, { firstFnId: 31000 });
+    const core = createWendooEnvironment({ modules: [coreModule()] }).brainServices;
+    const coreCatalog = core.edit.tiles;
+    const coreHarness = grammar.createHarness(core, {
+      firstFnId: 31000,
+      tileOf: (symbol) => (symbol.kind === "value" ? undefined : coreCatalog.get(symbol.tileId)),
+    });
+    for (const tree of grammar.enumerateTrees(1, 3, grammar.allLeafKinds)) {
+      const subject = grammar.pickerSubject(harness, services, tree.spec, grammar.printSpec(tree.spec));
+      ask(harness, services, subject, kTreePlan, false);
+    }
+    for (const [k, tree] of grammar.sampleTrees(kSampleSeed, 120, 4, 6, 0.35, grammar.allLeafKinds).entries()) {
+      const subject = grammar.pickerSubject(harness, services, tree.spec, grammar.printSpec(tree.spec));
+      ask(harness, services, subject, { ...kSampledPlan, seed: kSampleSeed + k }, false);
+    }
+    for (const [k, { name, spec }] of [...NAMED_CALL_SPECS, ...HAND_WORKED_CASES].entries()) {
+      const subject = grammar.pickerSubject(harness, services, spec, name);
+      ask(harness, services, subject, { ...kCallPlan, seed: kSampleSeed + k }, false);
+    }
+    for (const [k, action] of grammar.catalogActions(coreCatalog).entries()) {
+      const subject = grammar.catalogPickerSubject(coreHarness, core, action, [coreCatalog]);
+      ask(coreHarness, core, subject, { ...kCallPlan, seed: kSampleSeed + k }, false);
+    }
+
+    const coreIds = new Set(grammar.catalogActions(coreCatalog).map((action) => action.tile.tileId));
+    const corpusServices = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    const corpusCatalog: ITileCatalog = corpusServices.edit.tiles;
+    const corpusHarness = grammar.createHarness(corpusServices, {
+      tileOf: (symbol) => (symbol.kind === "value" ? undefined : corpusCatalog.get(symbol.tileId)),
+    });
+    const subjectOf = (action: __test__CatalogAction, alphabet: readonly GrammarSymbol[]) =>
+      grammar.catalogPickerSubject(corpusHarness, corpusServices, { ...action, alphabet: [...alphabet] }, [
+        corpusCatalog,
+      ]);
+    for (const action of grammar.catalogActions(corpusCatalog).filter((a) => !coreIds.has(a.tile.tileId))) {
+      ask(corpusHarness, corpusServices, subjectOf(action, action.alphabet), kOwnPlan, true);
+      const wide = [
+        ...action.alphabet.filter((symbol) => symbol.kind !== "value"),
+        ...corpus.valueTypes.map(grammar.valueSymbol),
+      ];
+      ask(corpusHarness, corpusServices, subjectOf(action, wide), kWidePlan, true);
+    }
+    run = result;
+    return result;
+  };
+
+  before(() => {
+    soundnessRun();
+  });
+
+  test("every argument tile the picker offers is one the parse takes where it is placed", () => {
+    assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
+    assert.equal(soundnessRun().untaken.length, 0);
+  });
+
+  test("the value tiles the parse takes only as the struct an accessor reads match the pinned count", () => {
+    assert.equal(soundnessRun().readByAccessor, EXPECTED_READ_BY_ACCESSOR);
+  });
+
+  test("the parses and trials of one question over the usage corpus positions match the pinned counts", (t) => {
+    const { corpusQuestions, offered } = soundnessRun();
+    const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
+    const parses = sorted(corpusQuestions.map((q) => q.parses));
+    const trials = sorted(corpusQuestions.map((q) => q.trials));
+    const median = (values: number[]) => values[Math.floor(values.length / 2)];
+    const measured = {
+      questions: corpusQuestions.length,
+      offered,
+      parses: { median: median(parses), max: parses[parses.length - 1] },
+      trials: { median: median(trials), max: trials[trials.length - 1] },
+    };
+    t.diagnostic(JSON.stringify(measured));
+    assert.deepEqual(measured, EXPECTED_COST);
+  });
+});
+
+/** The counts the cost test pins, measured on these plans; a change to the plans or the picker moves them. */
+const EXPECTED_COST = {
+  questions: 6936,
+  offered: 114203,
+  parses: { median: 7, max: 35 },
+  trials: { median: 5, max: 31 },
+};
+
+/**
+ * The value tiles offered at the positions above that pass only because an
+ * accessor placed after them gives a trial with no problem; it can only fall.
+ */
+const EXPECTED_READ_BY_ACCESSOR = 2732;

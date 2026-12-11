@@ -1,5 +1,6 @@
 export * from "./insertion-context";
 export {
+  type ParseMeter,
   type PlacementTrial,
   showsUnmendableProblem,
   trialPlacement,

@@ -7,10 +7,11 @@
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
+import { List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreControlFlowId, mkControlFlowTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { buildInsertionContext } from "@wendoo/core/brain/language-service";
+import { buildInsertionContext, countUnclosedParens, type InsertionContext } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds } from "@wendoo/core/runtime";
@@ -102,13 +103,16 @@ describe("editPointPositionOf", () => {
 });
 
 describe("the offering each position asks for", () => {
+  /** The unclosed paren depth of the tiles before the position `context` describes. */
+  function depthOf(context: InsertionContext): number {
+    return countUnclosedParens(context.tilesBefore ?? List.empty<IBrainTileDef>());
+  }
+
   /** The insertion context the strip builds for `position` on the anchor tile of a WHEN side. */
   function contextFor(rule: BrainRuleDef, position: EditPointPosition, anchorTileIndex: number) {
     const tiles = rule.when().tiles();
     const arming = armEditPoint(position, anchorTileIndex, tiles.size());
     return buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       positionIndex: arming.mode === "append" ? undefined : arming.tileIndex,
       existingTiles: tiles,
@@ -123,11 +127,11 @@ describe("the offering each position asks for", () => {
     rule.typecheck();
 
     // Inserting before the second paren sees only the first: one paren open.
-    assert.equal(contextFor(rule, "before", 1).unclosedParenDepth, 1);
+    assert.equal(depthOf(contextFor(rule, "before", 1)), 1);
     // Replacing it sees the same tiles: one paren open.
-    assert.equal(contextFor(rule, "replace", 1).unclosedParenDepth, 1);
+    assert.equal(depthOf(contextFor(rule, "replace", 1)), 1);
     // Inserting after it sees both parens.
-    assert.equal(contextFor(rule, "after", 1).unclosedParenDepth, 2);
+    assert.equal(depthOf(contextFor(rule, "after", 1)), 2);
   });
 
   test("replace and before build the same context at one anchor, and after reads the anchor tile", () => {
@@ -137,9 +141,9 @@ describe("the offering each position asks for", () => {
 
     const replacing = contextFor(rule, "replace", 0);
     const before = contextFor(rule, "before", 0);
-    assert.equal(replacing.expr?.kind, "empty");
+    assert.equal(replacing.tilesBefore?.size(), 0);
     assert.deepEqual(replacing, before);
-    assert.equal(contextFor(rule, "after", 0).expr?.kind, "literal");
+    assert.equal(contextFor(rule, "after", 0).tilesBefore?.get(0).kind, "literal");
   });
 
   test("after the last tile asks the question the side's end asks", () => {
@@ -148,14 +152,12 @@ describe("the offering each position asks for", () => {
     rule.typecheck();
     const atEnd = contextFor(rule, "after", 0);
     const appended = buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       existingTiles: rule.when().tiles(),
       ruleDef: rule,
     });
 
-    assert.deepEqual(atEnd.expr, appended.expr);
-    assert.equal(atEnd.unclosedParenDepth, appended.unclosedParenDepth);
+    assert.deepEqual(atEnd.tilesBefore?.toArray(), appended.tilesBefore?.toArray());
+    assert.equal(depthOf(atEnd), depthOf(appended));
   });
 });

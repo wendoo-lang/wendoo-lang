@@ -1,5 +1,5 @@
 import type { List } from "@wendoo/core";
-import type { BrainServices, RuleSide } from "@wendoo/core/brain";
+import type { RuleSide } from "@wendoo/core/brain";
 import type { InsertionContext, TileSuggestion } from "@wendoo/core/brain/language-service";
 import {
   buildInsertionContext,
@@ -51,18 +51,11 @@ function toSuggestedTiles(suggestions: List<TileSuggestion>, localizer: Localize
 /**
  * The insertion context for `position` on `side` of `rule`, the index of the
  * tile a placed tile is inserted before or replaces: what fits after the tiles
- * before the position, parsed with the registries of `services`, in `rule`.
+ * before the position, in `rule`.
  */
-function insertionContext(
-  rule: BrainRuleDef,
-  side: RuleSide,
-  position: number,
-  services: BrainServices
-): InsertionContext {
+function insertionContext(rule: BrainRuleDef, side: RuleSide, position: number): InsertionContext {
   return buildInsertionContext({
     side,
-    conversions: services.shared.conversions,
-    typeRegistry: services.runtime.types,
     positionIndex: position,
     ruleDef: rule,
     existingTiles: rule.side(side).tiles(),
@@ -91,7 +84,7 @@ export function suggestTiles(
 
   const services = workspace.environment.brainServices;
   const result = coreSuggestTiles(
-    insertionContext(located.rule, side, position, services),
+    insertionContext(located.rule, side, position),
     tileCatalogsOf(workspace.catalogs),
     services
   );

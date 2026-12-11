@@ -1,4 +1,5 @@
 import { createDefaultLocalizer } from "../../localization/localizer";
+import { Dict } from "../../platform/dict";
 import { List, type ReadonlyList } from "../../platform/list";
 import { findPresenceSlotId, type IConversionRegistry, type ITypeRegistry, type TypeId } from "../../runtime";
 import { parseBrainTilesOpenEnd } from "../compiler/parser";
@@ -198,14 +199,27 @@ export function trialPlacement(
   conversions: IConversionRegistry,
   typeRegistry: ITypeRegistry
 ): PlacementTrial {
+  return readTrial(parsePlaced(tilesBefore, candidate, conversions, typeRegistry), tilesBefore.size());
+}
+
+/** The open-end parse of `tilesBefore` with `candidate` appended. */
+function parsePlaced(
+  tilesBefore: ReadonlyList<IBrainTileDef>,
+  candidate: IBrainTileDef,
+  conversions: IConversionRegistry,
+  typeRegistry: ITypeRegistry
+): ReadonlyList<Expr> {
   const tiles = List.from(tilesBefore.toArray());
   tiles.push(candidate);
-  const at = tilesBefore.size();
-  const exprs = parseBrainTilesOpenEnd(tiles, conversions, typeRegistry, kTrialParseLocalizer).exprs;
+  return parseBrainTilesOpenEnd(tiles, conversions, typeRegistry, kTrialParseLocalizer).exprs;
+}
+
+/** What `exprs`, the open-end parse of tiles whose last, at index `at`, is a candidate, says of it (see `trialPlacement`). */
+function readTrial(exprs: ReadonlyList<Expr>, at: number): PlacementTrial {
   const trial: PlacementTrial = {
     call: undefined,
     slotId: undefined,
-    holdsProblem: showsUnmendableProblem(exprs, tiles.size()),
+    holdsProblem: showsUnmendableProblem(exprs, at + 1),
   };
   const startsAtCandidate = (node: Expr): boolean => {
     if (node.kind !== "sensor" && node.kind !== "actuator") return false;
@@ -229,11 +243,106 @@ export function trialPlacement(
 }
 
 /**
- * A value tile of type `typeId` for `trialPlacement` to place where no catalog
- * tile of that type is at hand: a variable of that type, which the parser
- * reads as one operand of the type, as it reads any value tile of the type.
+ * A value tile of type `typeId` for a trial (`trialPlacement`,
+ * `PlacementTrials.ofValue`) to place where no catalog tile of that type is at
+ * hand: a variable of that type, which the parser reads as one operand of the
+ * type, as it reads any value tile of the type.
  */
 export function trialValueTile(typeId: TypeId): IBrainTileDef {
   const id = `trial.${typeId}`;
   return new BrainTileVariableDef(mkVariableTileId(id), id, typeId, id);
+}
+
+/**
+ * Counts the parses of tiles a tile-picker question makes (see `suggestTiles`):
+ * `parses` every parse made, `trials` every trial read (a trial reuses a parse
+ * made for the same tiles).
+ */
+export interface ParseMeter {
+  parses: number;
+  trials: number;
+}
+
+/**
+ * The trials of one position, each parse made once: over `tiles`, the tiles
+ * before the position, a candidate tile placed after them (`of`), a value of
+ * a type placed after the first `start` of them (`ofValue`, see
+ * `trialValueTile`), a candidate placed after the first `start` of them and a
+ * value (`ofAfterValue`) or after all of them and further tiles (`ofAfter`), and
+ * whether a call tile is complete with no argument (`placedCallComplete`).
+ * Live for one question only; `meter`, when given, counts each parse.
+ */
+export class PlacementTrials {
+  private readonly parsed = new Dict<string, ReadonlyList<Expr>>();
+  private readonly trials = new Dict<string, PlacementTrial>();
+
+  constructor(
+    private readonly tiles: ReadonlyList<IBrainTileDef>,
+    private readonly conversions: IConversionRegistry,
+    private readonly typeRegistry: ITypeRegistry,
+    private readonly meter: ParseMeter | undefined
+  ) {}
+
+  /** The trial of `candidate` placed after every tile (see `trialPlacement`). */
+  of(candidate: IBrainTileDef): PlacementTrial {
+    return this.trialAt(this.tiles.size(), candidate);
+  }
+
+  /** The trial of a value of type `typeId` placed after the first `start` tiles. */
+  ofValue(start: number, typeId: TypeId): PlacementTrial {
+    return this.trialAt(start, trialValueTile(typeId));
+  }
+
+  /** The trial of `candidate` placed after the first `start` tiles and a value of type `typeId`. */
+  ofAfterValue(start: number, typeId: TypeId, candidate: IBrainTileDef): PlacementTrial {
+    return this.trialAt(start, candidate, [trialValueTile(typeId)]);
+  }
+
+  /** The trial of `candidate` placed after every tile and the tiles `placed`. */
+  ofAfter(placed: readonly IBrainTileDef[], candidate: IBrainTileDef): PlacementTrial {
+    return this.trialAt(this.tiles.size(), candidate, placed);
+  }
+
+  /**
+   * Whether the sensor or actuator tile `candidate` heads a call the parse of
+   * it alone reads complete, with no argument; false when no call node starts
+   * at it.
+   */
+  placedCallComplete(candidate: IBrainTileDef): boolean {
+    const at = 0;
+    const exprs = this.parse(at, [], candidate);
+    let complete = false;
+    exprs.forEach((expr) => {
+      someNode(expr, (node) => {
+        if ((node.kind !== "sensor" && node.kind !== "actuator") || node.span.from !== at) return false;
+        complete = node.incomplete !== true;
+        return true;
+      });
+    });
+    return complete;
+  }
+
+  private trialAt(start: number, candidate: IBrainTileDef, placed: readonly IBrainTileDef[] = []): PlacementTrial {
+    const key = `${start}|${placed.map((tile) => tile.tileId).join(",")}|${candidate.tileId}`;
+    const known = this.trials.get(key);
+    if (known !== undefined) return known;
+    let at = start;
+    for (const _tile of placed) at++;
+    const trial = readTrial(this.parse(start, placed, candidate), at);
+    if (this.meter !== undefined) this.meter.trials++;
+    this.trials.set(key, trial);
+    return trial;
+  }
+
+  private parse(start: number, placed: readonly IBrainTileDef[], candidate: IBrainTileDef): ReadonlyList<Expr> {
+    const key = `${start}|${placed.map((tile) => tile.tileId).join(",")}|${candidate.tileId}`;
+    const known = this.parsed.get(key);
+    if (known !== undefined) return known;
+    const before = List.from((start >= this.tiles.size() ? this.tiles : this.tiles.slice(0, start)).toArray());
+    for (const tile of placed) before.push(tile);
+    const exprs = parsePlaced(before, candidate, this.conversions, this.typeRegistry);
+    if (this.meter !== undefined) this.meter.parses++;
+    this.parsed.set(key, exprs);
+    return exprs;
+  }
 }

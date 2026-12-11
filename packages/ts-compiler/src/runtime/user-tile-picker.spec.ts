@@ -11,13 +11,8 @@ import { before, describe, test } from "node:test";
 import { type CompiledActionBundle, List } from "@wendoo/core";
 import { type BrainServices, type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { Expr, SensorExpr } from "@wendoo/core/brain/compiler";
-import {
-  type InsertionContext,
-  parseTilesForSuggestions,
-  suggestTiles,
-  type TileSuggestionResult,
-} from "@wendoo/core/brain/language-service";
+import { type Expr, parseBrainTiles, type SensorExpr } from "@wendoo/core/brain/compiler";
+import { type InsertionContext, suggestTiles, type TileSuggestionResult } from "@wendoo/core/brain/language-service";
 import { TileCatalog } from "@wendoo/core/brain/tiles";
 import { mkModifierTileId, mkParameterTileId } from "@wendoo/core/runtime";
 import { buildAmbientDeclarations } from "../compiler/ambient.js";
@@ -67,8 +62,7 @@ function bundleTileCount(bundle: CompiledActionBundle, tileId: string): number {
 
 /** Tile ids the picker offers when `placed` is the current tile sequence on the WHEN side. */
 function suggestedTileIds(bundle: CompiledActionBundle, placed: readonly IBrainTileDef[]): Set<string> {
-  const expr: Expr = parseTilesForSuggestions(List.from(placed), services.shared.conversions, services.runtime.types);
-  const ctx: InsertionContext = { ruleSide: RuleSide.When, expr };
+  const ctx: InsertionContext = { ruleSide: RuleSide.When, tilesBefore: List.from(placed) };
   const result: TileSuggestionResult = suggestTiles(ctx, catalogsFor(bundle), services);
   const ids = new Set<string>();
   for (let i = 0; i < result.exact.size(); i++) ids.add(result.exact.get(i).tileDef.tileId);
@@ -78,11 +72,12 @@ function suggestedTileIds(bundle: CompiledActionBundle, placed: readonly IBrainT
 
 /** The modifier tile ids the parser bound into `sensor`'s slots when `modifier` is placed after it. */
 function boundModifierIds(sensor: IBrainTileDef, modifier: IBrainTileDef): string[] {
-  const expr: Expr = parseTilesForSuggestions(
+  const expr: Expr = parseBrainTiles(
     List.from([sensor, modifier]),
     services.shared.conversions,
-    services.runtime.types
-  );
+    services.runtime.types,
+    services.app.localizer
+  ).exprs.get(0);
   if (expr.kind !== "sensor") return [];
   const mods = (expr as SensorExpr).modifiers;
   const ids: string[] = [];

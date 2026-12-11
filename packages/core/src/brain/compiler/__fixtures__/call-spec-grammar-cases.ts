@@ -285,6 +285,19 @@ export const NAMED_CALL_SPECS: readonly NamedCallSpec[] = [
   namedSpec("lone words of parameters with and without optionalValue", bag(optional(pv("V")), optional(p("P")))),
   namedSpec("required parameter declaring optionalValue in a seq", seq(pv("V"), optional(m("A")))),
   namedSpec("parameter declared required", bag(pr("P"), optional(m("A")))),
+  // One parameter word declared with and without `optionalValue`: a later word rebinds the lone word.
+  namedSpec(
+    "choice of a word needing its value and the same word declaring optionalValue",
+    choice(seq(p("P"), m("A")), seq(pv("P"), m("B")))
+  ),
+  namedSpec(
+    "choice of a word needing its value and the same word declaring optionalValue, sharing a later word",
+    choice(seq(p("P"), choice(seq(m("A"), m("B")))), seq(pv("P"), m("A")))
+  ),
+  namedSpec(
+    "optional choice of a word with and without optionalValue in a bag",
+    bag(optional(choice(seq(p("P"), m("B")), seq(pv("P"), m("A")))), optional(m("C")))
+  ),
   // A bare value goes to the option of its type, and to any option when none takes its type.
   namedSpec("choice of bare values of two types", choice(anon(), astr())),
   namedSpec("choice of bare values of two types in a bag", bag(optional(choice(anon(), astr())), optional(m("A")))),
@@ -309,6 +322,13 @@ export const NAMED_CALL_SPECS: readonly NamedCallSpec[] = [
     "choice of typed arguments and an untyped one in a bag",
     bag(optional(choice(anon(), astr(), aany())), optional(m("A")))
   ),
+  // A value of an undeclared type goes to the untyped argument, a number to the repeat of its type.
+  namedSpec("choice of a repeated number argument and an untyped one", choice(repeated(anon()), aany())),
+  namedSpec(
+    "choice of a repeated number argument and an untyped one in a bag",
+    bag(choice(repeated(anon()), aany()), optional(m("X")))
+  ),
+  namedSpec("untyped argument in a seq before a repeated number option", choice(seq(aany(), m("A")), repeated(anon()))),
   // A conditional keeps the branch it took where the match around it took tiles, with or without a tile of its own.
   namedSpec(
     "conditional keeps an else branch matched with no tile",

@@ -121,8 +121,6 @@ function spotRuleBrain(
 function offersOperator(environment: WendooEnvironment, brainDef: BrainDef, rule: BrainRuleDef, opId: string): boolean {
   brainDef.typecheck();
   const context = buildInsertionContext({
-    conversions: servicesOf(environment).shared.conversions,
-    typeRegistry: servicesOf(environment).runtime.types,
     side: RuleSide.When,
     ruleDef: rule,
     existingTiles: rule.when().tiles(),

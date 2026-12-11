@@ -12,7 +12,7 @@ import {
   TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { parseTilesForSuggestions, suggestTiles } from "@wendoo/core/brain/language-service";
+import { suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import {
@@ -311,13 +311,13 @@ describe("inline sensor picker offering", () => {
     // excluded there; an inline sensor is offered as an operand.
     const oneLit = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
     const addOp = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
-    const expr = parseTilesForSuggestions(
-      List.from<IBrainTileDef>([oneLit, addOp]),
-      services.shared.conversions,
-      services.runtime.types
-    );
+    const tiles = List.from<IBrainTileDef>([oneLit, addOp]);
 
-    const suggestions = suggestTiles({ ruleSide: RuleSide.When, expr }, List.from([services.edit.tiles]), services);
+    const suggestions = suggestTiles(
+      { ruleSide: RuleSide.When, tilesBefore: tiles },
+      List.from([services.edit.tiles]),
+      services
+    );
 
     const inlineTileId = mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snstick`);
     const plainTileId = mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snplain`);

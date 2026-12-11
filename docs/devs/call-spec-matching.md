@@ -908,28 +908,45 @@ corpus action's spec.
 The tile picker (`suggestTiles`) is held to the same rules as the parser.
 At the end of a prefix of argument tiles after a call's tile, the rules
 allow a tile next when the prefix followed by that tile is viable: some
-sequence the rules accept, complete and with no diagnostic, extends it. A
-prefix whose parse holds an error node other than the missing operand where
-the next tile goes, or an assignment inside an argument value, holds a
-problem no tile placed after it mends; no sequence extends it, and the picker
-offers no tile there. A prefix holding an unclosed group that a further
-argument of its call follows holds such a problem too; its parse marks the
-group's expression `unclosedAtTile` ("Open-End Parsing"), which the picker does
-not read, and the picker offers tiles there. The picker offers no tile either
+sequence the rules accept, complete and with no diagnostic, extends it. The
+picker reads every fact of matching off a parse of the prefix, and what a
+call declares (its words, its arguments' types, `optionalValue`) off its
+definition:
+it offers no tile where the open-end parse of the prefix shows a problem no
+tile placed after it mends (`showsUnmendableProblem`, "Open-End Parsing"),
+an unclosed group that a further argument of its call follows included; it
+reads a call complete where the parse of a live reading does not mark it
+`incomplete`, the open-end parse and the default parse where that one shows
+no problem and is another tree, and offers a tile that is not an argument
+only in one of those two readings (a limit: an infix operator that reads an
+inner call complete by a shorter option while the open end keeps it waiting
+and the outer call's match waits is withheld, since neither parse gives that
+reading); and it offers a word, or a value of a type,
+where the trial of that tile, or of a value of that type (`PlacementTrials`,
+which reads a trial as `trialPlacement` does), places it in a call open at
+the position with no problem shown, the value into an argument its type
+fits, each type by its own trial. The picker offers no tile either
 where the typing rule shows such a problem. It offers none inside a call whose
 struct result waits for an accessor where it stands, when the call is not the
-whole content of an unclosed group, no word that can end it (a modifier, or
-the word of a parameter that declares `optionalValue`) stays available, and no
+whole content of an unclosed group, the call takes no word that can end it (a
+modifier, or the word of a parameter that declares `optionalValue`), and no
 infix operator that the picker offers after the call's result can take the
 call as its own left operand and resolve over its result type to a result
 accepted where the call stands, since an accessor after a bare value or a
-parameter's value reads that value. Where a complete struct value or call
+parameter's value reads that value; and, where neither the group nor such an
+operator reads the result, it offers an argument of the call only where it
+is itself a word that can end the call, or the call still takes such a word
+once that argument is placed. A
+struct-valued sensor is offered for an accessor that reads it only where its
+result stays readable once placed. Where a complete struct value or call
 result waits for an accessor, the picker offers beside its accessors each such
 infix operator that takes it as its own left operand, and, once an accessor or
 such an operator reads it, the closing parenthesis of a group holding exactly
 it and the remaining arguments of the call whose result it is. It offers none
 where an infix operator anywhere in the prefix has a left operand of a type
-over which no right operand makes it resolve. It offers none where an operator
+over which no right operand makes it resolve, nor where one that resolves over
+its left operand's type with nil alone on the right has a right operand other
+than the nil literal. It offers none where an operator
 expression no placed tile changes, one not on the prefix's right edge such as
 a left operand, a closed group or an argument value a later word ends, does
 not resolve over its operands' types. And it offers none where an argument
@@ -947,9 +964,8 @@ decides ("Typed Bare Values").
 The picker reads such an argument the same way for
 its whole value, or the whole value of a group that is the argument's value:
 it offers every value as an exact match after the word of a parameter of the
-`any` type, and at the start of a bare value when the first available
-anonymous argument in declaration order has the `any` type or lies in an
-outermost choice that holds an available one of that type; a value standing
+`any` type, and at the start of a bare value when the argument a value of a
+type no argument declares goes to there takes every value; a value standing
 as such a whole value is complete as placed. It offers a value of the `any`
 type where a typed argument's whole value starts only by a registered
 conversion. An operand of an operator inside an argument is matched by type
@@ -959,7 +975,9 @@ every value, the operand is offered as under that operator at the root of a
 side. The picker is compared on the call's own words and a
 bare value of each type it takes, with three answers per tile: what the
 picker offers, what the rules allow, and what the parser takes (some
-accepted extension parses clean). It is also
+accepted extension parses clean, or, where the open end takes the tile and
+none within the bound below does, a sequence over the call's alphabet a few
+tiles longer parses clean). It is also
 compared on completeness: inside an unclosed group the picker offers the
 closing parenthesis exactly when every call there is complete and none but the
 group's whole content leaves a struct result waiting for an accessor, and the
@@ -981,12 +999,21 @@ compares the picker on the generated trees, the named call specs and core's
 actions, `tile-suggestions-grammar-usage-corpus.spec.ts` on every usage
 corpus action over its own values and over a value of every corpus type, and
 each package that adds actions runs the same comparison on them beside its
-parser comparison. A difference is classed by which answers
+parser comparison. `tile-suggestions-sound-by-parse.spec.ts` asks, at the
+positions of both suites but the grammar suite's limit cases, that every
+argument tile the picker offers is one
+the parse takes where it is placed: its own trial shows no problem (a word's
+names a call), or, for a struct offered through an accessor that reads it,
+the trial of that accessor placed after it does, and it pins how many pass
+only so; it also pins the parses one question makes. A difference is classed by which answers
 agree: the picker alone departs from the rules and the parser; the picker
 shares the parser's departure, which happens only on a spec with a feature
 listed under "Where Ordered Matching Stops Short"; or the picker follows the
-rules where the parser stops short. Every difference is listed exactly, the
-picker's own grouped by the rule the picker breaks. The comparison counts a
+rules where the parser stops short. Every difference is listed exactly; one
+that the parser does not share lies on a limit of the open end ("Open-End
+Parsing": a spec the parser completes for no sequence, found by search with
+the parser, or a repeat below its `min` in a bag item whose match went on),
+grouped by that limit. The comparison counts a
 bare value only by its own type or one a registered conversion reaches, while
 the picker also refines a struct value by the accessors that read its fields,
 and by the infix operators that read it (invariants 6, 11 and 19 of

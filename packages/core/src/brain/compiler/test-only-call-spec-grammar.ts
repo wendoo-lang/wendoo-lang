@@ -124,7 +124,7 @@
  */
 
 import { Dict } from "../../platform/dict";
-import { List } from "../../platform/list";
+import { List, type ReadonlyList } from "../../platform/list";
 import { mod, param } from "../../runtime/call-spec";
 import { MAX_COERCION_PATH_LENGTH } from "../../runtime/conversion-defs";
 import { CoreTypeIds, CoreTypeNames } from "../../runtime/core-types";
@@ -149,8 +149,10 @@ import {
   TilePlacement,
 } from "../interfaces";
 import { buildInsertionContext } from "../language-service/insertion-context";
-import { suggestTiles } from "../language-service/tile-suggestions";
+import { trialPlacement, trialValueTile } from "../language-service/placement-trial";
+import { getTileOutputType, suggestTiles } from "../language-service/tile-suggestions";
 import type { BrainServices } from "../services";
+import type { BrainTileAccessorDef } from "../tiles/accessors";
 import { BrainTileActuatorDef } from "../tiles/actuators";
 import { TileCatalog } from "../tiles/catalog";
 import { BrainTileControlFlowDef } from "../tiles/controlflow";
@@ -163,7 +165,7 @@ import { ParseDiagCode, TypeDiagCode } from "./diagnostics";
 import { computeExpectedTypes } from "./expected-types";
 import { parseRule } from "./index";
 import { computeInferredTypes } from "./inferred-types";
-import { anonymousArgTypeAtParse, parseBrainTiles, validateTilePlacement } from "./parser";
+import { anonymousArgTypeAtParse, beginsOperand, parseBrainTiles, validateTilePlacement } from "./parser";
 import type { AssignmentExpr, Expr, ParameterExpr, ParseResult, Span, TypeEnv, TypeInfo } from "./types";
 import { valueTypeOf } from "./value-type";
 
@@ -3519,8 +3521,6 @@ function pickerReading(
   const offerOf = (tiles: IBrainTileDef[], side: RuleSide): Set<string> => {
     const context = buildInsertionContext({
       side,
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       existingTiles: List.from(tiles),
     });
     const result = suggestTiles(context, subject.catalogs, services);
@@ -3687,6 +3687,54 @@ function parserTakesNext(
 }
 
 /**
+ * TEST-ONLY. The parser's own reach on `subject`: whether some sequence over
+ * the subject's alphabet that extends `start` by at most `depth` tiles parses
+ * clean on the side `[call, ...sequence]` and `accepts` holds of its outcome.
+ * Every sequence is tried, legal or not, so the answer reads the parser alone;
+ * each sequence is parsed once per reach, and `parses` counts those parses.
+ */
+function parserReach(
+  harness: __test__GrammarHarness,
+  subject: __test__PickerSubject
+): {
+  reaches: (start: readonly GrammarSymbol[], depth: number, accepts?: (outcome: ParserOutcome) => boolean) => boolean;
+  parses: () => number;
+} {
+  const outcomes = new Map<string, ParserOutcome>();
+  const outcomeOf = (sequence: readonly GrammarSymbol[]): ParserOutcome => {
+    const key = show(sequence);
+    let known = outcomes.get(key);
+    if (known === undefined) {
+      known = harness.outcome(subject.call, sequence);
+      outcomes.set(key, known);
+    }
+    return known;
+  };
+  const reaches = (
+    start: readonly GrammarSymbol[],
+    depth: number,
+    accepts: (outcome: ParserOutcome) => boolean = () => true
+  ): boolean => {
+    const outcome = outcomeOf(start);
+    if (outcome.clean && accepts(outcome)) return true;
+    return depth > 0 && subject.alphabet.some((symbol) => reaches([...start, symbol], depth - 1, accepts));
+  };
+  return { reaches, parses: () => outcomes.size };
+}
+
+/**
+ * TEST-ONLY. How many tiles past the horizon `comparePicker` asks the parser's
+ * own reach (`parserReach`) where no legal extension within the horizon parses
+ * clean: the parser's shortest clean completion can be longer than the rules'
+ * where ordered matching stops short. The reach is asked only where every
+ * sequence of that many tiles over the alphabet fits the plan's budget, and
+ * only where the open end takes the tile (`trialPlacement`); where it does
+ * not, `beyondOpenEnd` lists each question the reach still completes cleanly,
+ * which the comparison would otherwise read as not taken.
+ */
+const kParserReach = 3;
+
+/**
  * TEST-ONLY. Compare the tile picker with the reference and the parser on one
  * call, at each prefix `allowedNext` asks about. For each symbol t of the
  * alphabet: the rules allow t when the prefix followed by t is viable, a value
@@ -3694,18 +3742,26 @@ function parserTakesNext(
  * the horizon of `allowedNext` binds it to an argument that takes its type
  * (see `valueFits`); the picker offers t as `pickerReading` reads it; the
  * parser takes t when some such legal sequence parses clean, a value filling a
- * slot that takes its type (a sequence the rules reject is never taken; a
- * clean parse of the prefix and t, the rules rejecting it, throws). At each prefix the rules read the call complete when the prefix is
+ * slot that takes its type, or else, the rules allowing t and the open end
+ * taking it into the call (`trialPlacement`, a value into an argument that
+ * takes its type), when the parser's own reach (`parserReach`) finds such a
+ * clean sequence of up to `kParserReach` tiles past the horizon, where those
+ * sequences fit the plan's budget (a sequence the rules reject is never
+ * taken; a clean parse of the prefix and t, the rules rejecting it, throws). At each prefix the rules read the call complete when the prefix is
  * legal, the parser when it parses clean. Where the three differ (see
  * `pickerClass`) the entry reads `<label> | <class> | <what the picker does> |
  * [<prefix>] | <t>`, the picker doing `offers` or `withholds`, or for
- * completeness `<label> | <class> | complete|incomplete | [<prefix>]`.
+ * completeness `<label> | <class> | complete|incomplete | [<prefix>]`. With
+ * `askBeyondOpenEnd`, `beyondOpenEnd` lists each question `<label> |
+ * [<prefix>] | <t>` the open end's bound hides: the open end does not take t
+ * where the reach finds a clean sequence (`kParserReach`).
  */
 function comparePicker(
   harness: __test__GrammarHarness,
   services: BrainServices,
   subject: __test__PickerSubject,
-  plan: __test__PickerPlan
+  plan: __test__PickerPlan,
+  askBeyondOpenEnd = false
 ): {
   entries: string[];
   prefixLength: number;
@@ -3713,6 +3769,7 @@ function comparePicker(
   prefixes: number;
   parses: number;
   verdicts: number;
+  beyondOpenEnd: string[];
 } {
   const { prefixLength, horizon, questions, viability } = allowedNext(
     subject.spec,
@@ -3722,6 +3779,11 @@ function comparePicker(
   );
   const entries: string[] = [];
   let parses = 0;
+  const reach = parserReach(harness, subject);
+  const beyondReach = parserReach(harness, subject);
+  const beyondOpenEnd: string[] = [];
+  const reachDepth = horizon + kParserReach;
+  const reachFits = lengthWithin(subject.alphabet, plan.budget, reachDepth) === reachDepth;
   for (const { prefix, allowed, legal } of questions) {
     const reading = pickerReading(harness, services, subject, prefix);
     for (const symbol of subject.alphabet) {
@@ -3739,7 +3801,23 @@ function comparePicker(
       }
       const parsed = parserTakesNext(harness, services, subject, viability, horizon, prefix, symbol, allowed);
       parses += parsed.parses;
-      const takes = parsed.takes;
+      const fitsFill = (outcome: ParserOutcome): boolean =>
+        fits(slotSpec(subject.call, outcome.fills.find(([index]) => index === at)?.[1]));
+      const openEndTakes = (): boolean => {
+        const tiles = List.from<IBrainTileDef>([subject.call, ...prefix.map(harness.tileOf)]);
+        const trial = trialPlacement(
+          tiles,
+          harness.tileOf(symbol),
+          services.shared.conversions,
+          services.runtime.types
+        );
+        return trial.call === 0 && !trial.holdsProblem && fits(slotSpec(subject.call, trial.slotId));
+      };
+      const asked = !parsed.takes && reachFits && allowed.has(symbol.name);
+      const takes = parsed.takes || (asked && openEndTakes() && reach.reaches(next, reachDepth, fitsFill));
+      if (askBeyondOpenEnd && asked && !openEndTakes() && beyondReach.reaches(next, reachDepth, fitsFill)) {
+        beyondOpenEnd.push(`${subject.label} | [${show(prefix)}] | ${symbol.name}`);
+      }
       const picker = reading.offered.has(symbol.name);
       const cls = pickerClass(picker, rules, takes);
       if (cls) {
@@ -3754,22 +3832,74 @@ function comparePicker(
       entries.push(`${subject.label} | ${cls} | ${reading.complete ? "complete" : "incomplete"} | [${show(prefix)}]`);
     }
   }
-  return { entries, prefixLength, horizon, prefixes: questions.length, parses, verdicts: viability.verdicts() };
+  parses += reach.parses();
+  const verdicts = viability.verdicts();
+  return { entries, prefixLength, horizon, prefixes: questions.length, parses, verdicts, beyondOpenEnd };
 }
 
 /**
  * TEST-ONLY. Compare the tile picker with the reference and the parser on one
  * catalog action (see `comparePicker` and `catalogPickerSubject`), offered
- * from `catalogs`.
+ * from `catalogs`, listing what the open end hides with `askBeyondOpenEnd`.
  */
 function comparePickerOnCatalogAction(
   harness: __test__GrammarHarness,
   services: BrainServices,
   action: CatalogAction,
   catalogs: readonly ITileCatalog[],
-  plan: __test__PickerPlan
+  plan: __test__PickerPlan,
+  askBeyondOpenEnd = false
 ): ReturnType<typeof comparePicker> {
-  return comparePicker(harness, services, catalogPickerSubject(harness, services, action, catalogs), plan);
+  const subject = catalogPickerSubject(harness, services, action, catalogs);
+  return comparePicker(harness, services, subject, plan, askBeyondOpenEnd);
+}
+
+// ---- Soundness of the picker's argument offers ----
+
+/**
+ * TEST-ONLY. The argument tiles among `offered`, tiles the picker offers after
+ * `tilesBefore`, that the parse does not take there (`untaken`): a modifier or
+ * parameter word whose own trial (`trialPlacement`) names no call or shows a
+ * problem; a tile that starts a value (an operand start, a sensor, or a
+ * factory, tried as a value of the type it places, `trialValueTile`) whose
+ * trial shows a problem, unless an accessor of `catalogs` reading its type,
+ * placed after it, gives a trial that shows none: the value it starts is then
+ * that field. Those value tiles are `readByAccessor`.
+ */
+function judgeArgumentOffers(
+  tilesBefore: readonly IBrainTileDef[],
+  offered: readonly IBrainTileDef[],
+  catalogs: ReadonlyList<ITileCatalog>,
+  services: BrainServices
+): { untaken: IBrainTileDef[]; readByAccessor: IBrainTileDef[] } {
+  const { conversions } = services.shared;
+  const types = services.runtime.types;
+  const before = List.from(tilesBefore);
+  const accessors: BrainTileAccessorDef[] = [];
+  for (const catalog of catalogs.toArray()) {
+    for (const tile of catalog.getAll().toArray())
+      if (tile.kind === "accessor") accessors.push(tile as BrainTileAccessorDef);
+  }
+  const untaken: IBrainTileDef[] = [];
+  const readByAccessor: IBrainTileDef[] = [];
+  for (const tile of offered) {
+    if (tile.kind === "modifier" || tile.kind === "parameter") {
+      const trial = trialPlacement(before, tile, conversions, types);
+      if (trial.call === undefined || trial.holdsProblem) untaken.push(tile);
+      continue;
+    }
+    if (!beginsOperand(tile) && tile.kind !== "sensor" && tile.kind !== "factory") continue;
+    const placed = tile.kind === "factory" ? trialValueTile(getTileOutputType(tile)!) : tile;
+    if (!trialPlacement(before, placed, conversions, types).holdsProblem) continue;
+    const after = List.from([...tilesBefore, placed]);
+    const valueType = getTileOutputType(tile);
+    const readable = accessors.some(
+      (accessor) =>
+        accessor.structTypeId === valueType && !trialPlacement(after, accessor, conversions, types).holdsProblem
+    );
+    (readable ? readByAccessor : untaken).push(tile);
+  }
+  return { untaken, readByAccessor };
 }
 
 // ---- Entries the picker's typing rule explains ----
@@ -3852,8 +3982,6 @@ function pickerOfferCounts(
   const count = (tiles: IBrainTileDef[], side: RuleSide): number => {
     const context = buildInsertionContext({
       side,
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       existingTiles: List.from(tiles),
     });
     const result = suggestTiles(context, subject.catalogs, services);
@@ -4109,10 +4237,12 @@ export const __test__grammar = {
   fitsArgument,
   parsesSomeExtension,
   parserTakesNext,
+  parserReach,
   pickerEntry,
   unfittingValues,
   closedValuesExcusing,
   pickerOfferCounts,
+  judgeArgumentOffers,
   closedValueMismatch,
   valueFits,
   slotSpec,

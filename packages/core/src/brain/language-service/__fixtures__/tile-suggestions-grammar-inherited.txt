@@ -6,16 +6,30 @@
 # exactly; run it with WENDOO_REGENERATE_GOLDENS=1 to rewrite it and the full
 # listing beside it.
 
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(af(), { min: 2 }), { min: 2 }) | inherited withholds 1 | 38d7c777814b0a11
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(anon(), { min: 2 }), { min: 2 }) | inherited withholds 1 | c3c78016ffdd64f3
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(astr(), { min: 2 }), { min: 2 }) | inherited withholds 1 | acc4c1ea6add1359
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(m("A"), { min: 2 }), { min: 2 }) | inherited withholds 1 | 6b4d53b6d920124a
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(mf("A"), { min: 2 }), { min: 2 }) | inherited withholds 1 | 261bc3d474c14b60
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(p("P"), { min: 2 }), { min: 2 }) | inherited withholds 2 | 6f8661770a8ff807
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(pf("P"), { min: 2 }), { min: 2 }) | inherited withholds 2 | c04351c7dd383353
-features: repeat-in-repeat, min-over-varying-item | repeated(repeated(pr("P"), { min: 2 }), { min: 2 }) | inherited withholds 2 | 6977a91f467eb1b8
+features: min-over-varying-item, shared-tile | repeated(seq(anon(), af(), astr()), { min: 2 }) | inherited incomplete 6 | 49e76f53ce92dffb
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(aany()), { min: 2 }) | inherited incomplete 2 | afe15fa8721d67cf
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(aany(), { max: 2 }), { min: 2 }) | inherited incomplete 1 | 985045cf391dd622
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(aany(), { min: 1, max: 2 }), { min: 2 }) | inherited incomplete 1 | e641c1f0f6bbf4df
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(af()), { min: 2 }) | inherited incomplete 2 | b4a4af94a6829923
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(af(), { max: 2 }), { min: 2 }) | inherited incomplete 1 | 3d901d67bf9cea2d
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(af(), { min: 1, max: 2 }), { min: 2 }) | inherited incomplete 1 | 97b19618e89d18e8
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(anon()), { min: 2 }) | inherited incomplete 2 | 94f4069cfeae9679
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(anon(), { max: 2 }), { min: 2 }) | inherited incomplete 1 | 1a207ba4e481453e
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(anon(), { min: 1, max: 2 }), { min: 2 }) | inherited incomplete 1 | 03997e1f03deeee7
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(astr()), { min: 2 }) | inherited incomplete 2 | 6048c1ec51f2d3b4
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(astr(), { max: 2 }), { min: 2 }) | inherited incomplete 1 | 9de04d7876ed2d34
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(astr(), { min: 1, max: 2 }), { min: 2 }) | inherited incomplete 1 | d07ddfab41d9f894
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(m("A")), { min: 2 }) | inherited incomplete 2 | 6a9685b0ec181289
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(m("A"), { max: 2 }), { min: 2 }) | inherited incomplete 1 | a43dd1e462f4a28e
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(m("A"), { min: 1, max: 2 }), { min: 2 }) | inherited incomplete 1 | 86f7297fe466a2ee
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(mf("A")), { min: 2 }) | inherited incomplete 2 | 6407bb4056d9b30a
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(mf("A"), { max: 2 }), { min: 2 }) | inherited incomplete 1 | f86ab3b23352ade9
+features: repeat-in-repeat, min-over-varying-item | repeated(repeated(mf("A"), { min: 1, max: 2 }), { min: 2 }) | inherited incomplete 1 | 47b5645575d4f6f8
+features: shared-tile | bag(af(), aany()) | inherited incomplete 1 | 0066740b450f7f24
 features: shared-tile | bag(af(), anon()) | inherited incomplete 1 | 80ca88e6680a5eaa
 features: shared-tile | bag(af(), astr()) | inherited incomplete 2 | c6dd4307bbd33de2
+features: shared-tile | bag(bag(af()), astr()) | inherited incomplete 2 | efc4bdadfb7e43ab
+features: shared-tile | bag(conditional("none", pf("P")), af(), aany()) | inherited incomplete 1 | cd1ba21df180b167
 features: shared-tile | bag(mf("A"), m("A")) | inherited incomplete 1 | fad5f539d4386f0e
 features: shared-tile | bag(p("P"), pv("P")) | inherited incomplete 1, inherited withholds 2 | 8764d10ef40a3615
 features: shared-tile | bag(pf("P"), p("P")) | inherited incomplete 1 | 3249ec2786dbcf66
@@ -25,22 +39,23 @@ features: shared-tile | bag(pr("P"), pv("P")) | inherited incomplete 1, inherite
 features: shared-tile | bag(pv("P"), p("P")) | inherited incomplete 1 | 34f05c872a82884d
 features: shared-tile | bag(pv("P"), pf("P")) | inherited incomplete 1 | cdd069150f95450d
 features: shared-tile | bag(pv("P"), pr("P")) | inherited incomplete 1 | 5befc8e1f8b9d483
-features: shared-tile | bag(repeated(anon()), m("A"), astr()) | inherited incomplete 21 | 0c6bef36a03926b9
-features: shared-tile | bag(seq(m("A"), af()), astr()) | inherited incomplete 2 | 1cfcb085c5fede85
-features: shared-tile | bag(seq(mf("A"), af()), astr()) | inherited incomplete 10, inherited withholds 4 | 240287e7dec44160
+features: shared-tile | bag(repeated(af()), m("A"), aany()) | inherited incomplete 11 | eab99692b3e41a6b
+features: shared-tile | choice(anon(), pf("P"), pv("P")) | inherited incomplete 1 | 0030f19459b68f93
 features: shared-tile | choice(p("P"), pv("P")) | inherited incomplete 1 | 14a4b11b2c380015
 features: shared-tile | choice(pf("P"), pv("P")) | inherited incomplete 1 | a484e8c13e2a5739
-features: shared-tile | choice(pf("P"), pv("P"), pv("Q")) | inherited incomplete 1 | 38c67cdf46773678
 features: shared-tile | choice(pr("P"), pv("P")) | inherited incomplete 1 | 60fcf82d51b81acb
+features: shared-tile | min-2 repeat beside a max-1 repeat of its word | inherited incomplete 1 | 671f1eeab6423557
+features: shared-tile | min-2 repeat beside an optional of its word | inherited incomplete 1 | c977c955efe35498
 features: shared-tile | optional choice of a min-2 repeat or its word | inherited incomplete 1, inherited withholds 2 | bca5a7c21410de3b
-features: shared-tile | optional min-2 repeat beside an optional seq | inherited incomplete 2, inherited withholds 2 | 21d46e2da9102253
-features: shared-tile | optional(bag(pv("P"), mf("A"), m("A"))) | inherited incomplete 4 | f19d759531d955c5
-features: shared-tile | repeat beside a seq sharing its first word | inherited incomplete 3, inherited withholds 3 | fe8177d4499d8255
+features: shared-tile | optional min-2 repeat beside an optional seq | inherited incomplete 2, inherited withholds 4 | d1dfd0862e5b2465
+features: shared-tile | optional(bag(pf("P"), mf("A"), m("A"))) | inherited incomplete 3 | e8e8cb3178577ce0
+features: shared-tile | repeat beside a seq sharing its first word | inherited incomplete 3, inherited withholds 5 | 2a1177e9323d9e9f
+features: shared-tile | seq(af(), aany()) | inherited incomplete 1 | 025d92a02ff73dee
 features: shared-tile | seq(af(), anon()) | inherited incomplete 1 | ee4501c53fad9050
 features: shared-tile | seq(af(), astr()) | inherited incomplete 2 | c6ecae5dc346edd0
-features: shared-tile | seq(bag(repeated(m("A"), { min: 1, max: 2 }), m("A")), astr()) | inherited incomplete 1 | cc445a02d9f8ed30
+features: shared-tile | seq(bag(astr(), m("A"), pf("P")), pv("P")) | inherited incomplete 4 | e918846567739e70
+features: shared-tile | seq(conditional("n1", astr()), named("n1", bag(af(), anon()))) | inherited incomplete 2 | 8ca6a50575086521
 features: shared-tile | seq(mf("A"), m("A")) | inherited incomplete 1 | f93ca22807da9160
-features: shared-tile | seq(pf("P"), choice(bag(pr("Q")), pv("P"))) | inherited incomplete 2 | 87946a8002924ab9
 features: shared-tile | seq(pf("P"), p("P")) | inherited incomplete 1 | dd2746f2007f1b05
 features: shared-tile | seq(pf("P"), pr("P")) | inherited incomplete 1 | ef61b09246c3e021
 features: shared-tile | seq(pf("P"), pv("P")) | inherited incomplete 2 | 9d8e47161472c7ac

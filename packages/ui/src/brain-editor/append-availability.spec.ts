@@ -55,8 +55,6 @@ function offers(ruleDef: BrainRuleDef, side: RuleSide): boolean {
 function candidateCount(ruleDef: BrainRuleDef, side: RuleSide): number {
   const tileSet = side === RuleSide.When ? ruleDef.when() : ruleDef.do();
   const context = buildInsertionContext({
-    conversions: services.shared.conversions,
-    typeRegistry: services.runtime.types,
     side,
     ruleDef,
     existingTiles: tileSet.tiles(),

@@ -12,7 +12,7 @@ import { List } from "@wendoo/core";
 import { coreModule, createWendooEnvironment, mkActuatorTileId, type WendooEnvironment } from "@wendoo/core/app";
 import { type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/brain";
 import { CompilationDiagCode } from "@wendoo/core/brain/compiler";
-import { type InsertionContext, parseTilesForSuggestions, suggestTiles } from "@wendoo/core/brain/language-service";
+import { type InsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { mkModifierTileId, mkParameterTileId } from "@wendoo/core/runtime";
 import { buildCompiledActionBundle, UserTileProject, type WorkspaceCompileResult } from "@wendoo/ts-compiler";
@@ -72,14 +72,7 @@ function applyCompile(env: WendooEnvironment, project: UserTileProject): void {
 
 /** Tile ids the oracle offers on the DO side after `placed`, over the environment's live catalog chain. */
 function offeredTileIds(env: WendooEnvironment, placed: readonly IBrainTileDef[] = []): Set<string> {
-  const context: InsertionContext = {
-    ruleSide: RuleSide.Do,
-    expr: parseTilesForSuggestions(
-      List.from(placed),
-      env.brainServices.shared.conversions,
-      env.brainServices.runtime.types
-    ),
-  };
+  const context: InsertionContext = { ruleSide: RuleSide.Do, tilesBefore: List.from(placed) };
   const catalogs = List.from<ITileCatalog>([...env.tileCatalogs()]);
   const result = suggestTiles(context, catalogs, env.brainServices);
   const ids = new Set<string>();

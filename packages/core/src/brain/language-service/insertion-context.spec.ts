@@ -1,8 +1,10 @@
 /**
  * Characterization suite for buildInsertionContext, over the side's full tile
- * list and an optional position index: at the end of the side the expression
- * is parsed from the full list; at an index inside the side the context equals
- * the context for appending to the tiles before that index.
+ * list and an optional position index: at the end of the side the context
+ * holds the full list; at an index inside the side the context equals the
+ * context for appending to the tiles before that index. The parse and paren
+ * depth asserted are computed here from the tiles the context holds
+ * (`contextFields`).
  */
 
 import assert from "node:assert/strict";
@@ -11,8 +13,9 @@ import type { ReadonlyList } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { CoreControlFlowId, mkControlFlowTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { parseBrainTiles } from "@wendoo/core/brain/compiler";
 import type { InsertionContext } from "@wendoo/core/brain/language-service";
-import { buildInsertionContext, parseTilesForSuggestions } from "@wendoo/core/brain/language-service";
+import { buildInsertionContext, countUnclosedParens } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds } from "@wendoo/core/runtime";
@@ -55,55 +58,46 @@ function numberLiteralTile(brain: BrainDef, value: number): IBrainTileDef {
 }
 
 describe("buildInsertionContext -- appending to the whole side", () => {
-  test("parses the expression from the full existing tile list", () => {
+  test("keeps the full existing tile list", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, [numberLiteralTile(brain, 5)]);
     const tiles = rule.when().tiles();
 
     const context = buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       existingTiles: tiles,
     });
 
     assert.equal(context.ruleSide, RuleSide.When);
-    assert.equal(
-      context.expr?.kind,
-      parseTilesForSuggestions(tiles, services.shared.conversions, services.runtime.types).kind
-    );
-    assert.equal(context.expr?.kind, "literal");
-    assert.equal(context.unclosedParenDepth, 0);
+    assert.deepEqual(context.tilesBefore?.toArray(), tiles.toArray());
+    assert.equal(contextFields(context).expr?.kind, "literal");
+    assert.equal(contextFields(context).unclosedParenDepth, 0);
   });
 
-  test("an empty tile list parses to an empty expression with zero paren depth", () => {
+  test("an empty side gives no tiles before the position", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, []);
 
     const context = buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: RuleSide.Do,
       existingTiles: rule.do().tiles(),
     });
 
     assert.equal(context.ruleSide, RuleSide.Do);
-    assert.equal(context.expr?.kind, "empty");
-    assert.equal(context.unclosedParenDepth, 0);
+    assert.equal(contextFields(context).expr?.kind, "empty");
+    assert.equal(contextFields(context).unclosedParenDepth, 0);
   });
 
-  test("counts unclosed parens across the existing tiles", () => {
+  test("keeps every unclosed paren of the existing tiles", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, [openParenTile(), openParenTile(), numberLiteralTile(brain, 1)]);
 
     const context = buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       existingTiles: rule.when().tiles(),
     });
 
-    assert.equal(context.unclosedParenDepth, 2);
+    assert.equal(contextFields(context).unclosedParenDepth, 2);
   });
 
   test("passes the rule and expected-type inputs through unchanged", () => {
@@ -111,8 +105,6 @@ describe("buildInsertionContext -- appending to the whole side", () => {
     const rule = ruleWithWhenTiles(brain, []);
 
     const context = buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       expectedType: CoreTypeIds.Number,
       ruleDef: rule,
@@ -137,8 +129,6 @@ describe("buildInsertionContext -- the position index", () => {
   function at(tiles: ReadonlyList<IBrainTileDef>, positionIndex: number | undefined) {
     return contextFields(
       buildInsertionContext({
-        conversions: services.shared.conversions,
-        typeRegistry: services.runtime.types,
         side: RuleSide.When,
         positionIndex,
         existingTiles: tiles,
@@ -156,8 +146,6 @@ describe("buildInsertionContext -- the position index", () => {
   test("an index inside the side reads the tiles before it", () => {
     const tiles = threeTiles();
     const appended = buildInsertionContext({
-      conversions: services.shared.conversions,
-      typeRegistry: services.runtime.types,
       side: RuleSide.When,
       existingTiles: tiles.slice(0, 2),
     });
@@ -183,13 +171,27 @@ describe("buildInsertionContext -- the position index", () => {
   });
 });
 
-/** The fields of `context` that describe the tiles before the position. */
+/**
+ * What `context` says of the tiles before the position: the tiles, their
+ * first parsed expression (`empty` for none), whether the parse holds the
+ * side's surplus after it, and their unclosed paren depth.
+ */
 function contextFields(context: InsertionContext) {
+  const tiles = context.tilesBefore?.toArray() ?? [];
+  const exprs =
+    tiles.length === 0
+      ? undefined
+      : parseBrainTiles(
+          context.tilesBefore!,
+          services.shared.conversions,
+          services.runtime.types,
+          services.app.localizer
+        ).exprs;
   return {
-    tilesBefore: context.tilesBefore?.toArray(),
-    expr: context.expr,
-    holdsSecondExpr: context.holdsSecondExpr,
-    unclosedParenDepth: context.unclosedParenDepth,
+    tilesBefore: tiles,
+    expr: exprs === undefined ? { nodeId: 0, kind: "empty" as const } : exprs.get(0),
+    holdsSecondExpr: exprs !== undefined && exprs.size() > 1,
+    unclosedParenDepth: context.tilesBefore === undefined ? 0 : countUnclosedParens(context.tilesBefore),
   };
 }
 
@@ -199,8 +201,6 @@ describe("buildInsertionContext -- a position inside the side", () => {
     return {
       at: contextFields(
         buildInsertionContext({
-          conversions: services.shared.conversions,
-          typeRegistry: services.runtime.types,
           side: RuleSide.When,
           positionIndex,
           existingTiles: tiles,
@@ -208,8 +208,6 @@ describe("buildInsertionContext -- a position inside the side", () => {
       ),
       appended: contextFields(
         buildInsertionContext({
-          conversions: services.shared.conversions,
-          typeRegistry: services.runtime.types,
           side: RuleSide.When,
           existingTiles: tiles.slice(0, positionIndex),
         })
@@ -247,7 +245,7 @@ describe("buildInsertionContext -- a position inside the side", () => {
     assert.equal(at.unclosedParenDepth, 0);
   });
 
-  test("a second expression among the tiles before the position is carried", () => {
+  test("the tiles before the position keep a second expression", () => {
     const brain = BrainDef.emptyBrainDef(services);
     const rule = ruleWithWhenTiles(brain, [
       numberLiteralTile(brain, 5),

@@ -1,19 +1,14 @@
 import type { ReadonlyList } from "../../platform/list";
-import type { IConversionRegistry, ITypeRegistry, TypeId } from "../../runtime";
+import type { TypeId } from "../../runtime";
 import type { IBrainRuleDef, IBrainTileDef, RuleSide } from "../interfaces";
-import { countUnclosedParens, type InsertionContext, parseSideForSuggestions } from "./tile-suggestions";
+import type { InsertionContext } from "./tile-suggestions";
 
 /**
  * Inputs resolved into an {@link InsertionContext}: the whole tile list of the
- * target side, the position in it (`positionIndex`), the registries the tiles
- * are parsed with, and the rule being edited.
+ * target side, the position in it (`positionIndex`), and the rule being edited.
  */
 export interface InsertionContextInputs {
   side: RuleSide;
-  /** The conversion registry the tiles before the position are parsed with (see `parseBrainTiles`). */
-  conversions: IConversionRegistry;
-  /** The type registry the tiles before the position are parsed with (see `parseBrainTiles`). */
-  typeRegistry: ITypeRegistry;
   expectedType?: TypeId;
   /** The whole tile list of the target side. */
   existingTiles: ReadonlyList<IBrainTileDef>;
@@ -34,28 +29,17 @@ export interface InsertionContextInputs {
 }
 
 /**
- * Build the {@link InsertionContext} passed to `suggestTiles`. The tiles
- * before `positionIndex` (`tilesBefore`: the whole side at its end), their
- * parse (`expr`, `holdsSecondExpr`, see `parseSideForSuggestions`) and their
- * unclosed-paren depth are what it reads. Nothing at or behind the position is
- * read, so the context at index `i` equals the context for appending to the
- * first `i` tiles.
+ * Build the {@link InsertionContext} passed to `suggestTiles`: the tiles before
+ * `positionIndex` (`tilesBefore`: the whole side at its end). Nothing at or
+ * behind the position is read, so the context at index `i` equals the context
+ * for appending to the first `i` tiles.
  */
 export function buildInsertionContext(inputs: InsertionContextInputs): InsertionContext {
-  const { side, conversions, typeRegistry, expectedType, existingTiles, positionIndex, ruleDef } = inputs;
+  const { side, expectedType, existingTiles, positionIndex, ruleDef } = inputs;
   const count = existingTiles.size();
   const before =
     positionIndex === undefined || positionIndex >= count
       ? existingTiles
       : existingTiles.slice(0, positionIndex < 0 ? 0 : positionIndex);
-  const parsed = parseSideForSuggestions(before, conversions, typeRegistry);
-  return {
-    ruleSide: side,
-    expectedType,
-    expr: parsed.expr,
-    holdsSecondExpr: parsed.holdsSecondExpr,
-    tilesBefore: before,
-    ruleDef,
-    unclosedParenDepth: countUnclosedParens(before),
-  };
+  return { ruleSide: side, expectedType, tilesBefore: before, ruleDef };
 }

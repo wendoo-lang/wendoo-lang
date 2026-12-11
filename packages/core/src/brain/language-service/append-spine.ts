@@ -211,16 +211,16 @@ function lastArgument(call: SensorExpr | ActuatorExpr): SlotExpr | undefined {
 }
 
 /**
- * Walks the right spine of `root`, a side's first expression as `parseBrainTiles`
- * returns it for tiles starting at index 0, down to the end of the tiles it
- * covers, the closing parentheses of the groups holding it included. Each node
- * the walk passes adds the levels it opens and records each sensor or actuator
- * call as open; the walk ends at a {@link SpineLeaf}. The root level is
- * `statementRoot` for a statement-level sensor or actuator call outside any
- * group, else `expressionRoot`. The innermost `group` level is the group
- * barrier. Every group directly around a closed `root` counts as closed. An
- * error node the walk reaches is read as a missing operand: call it for a
- * `root` whose right spine holds no error node covering a tile outside a closed group.
+ * Walks the right spine of `root`, a side's first expression as
+ * `parseBrainTiles` or `parseBrainTilesOpenEnd` returns it for tiles from index
+ * 0, to the end of the tiles it covers and the closing parentheses of the
+ * groups holding it. Each node passed adds the levels it opens and records each
+ * sensor or actuator call as open; the walk ends at a {@link SpineLeaf}. The
+ * root level is `statementRoot` for a statement-level call outside any group,
+ * else `expressionRoot`; the innermost `group` level is the group barrier.
+ * Every group directly around a closed `root` counts as closed. An error node
+ * reached is read as a missing operand: call it for a `root` whose right spine
+ * holds no error node covering a tile outside a closed group.
  */
 export function buildAppendSpine(root: Expr): AppendSpine {
   const levels = List.empty<SpineLevel>();

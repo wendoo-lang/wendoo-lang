@@ -62,8 +62,6 @@ function editorReplacementOffering(ws: AuthoringWorkspace, side: RuleSideName, t
   const tileSet = ruleSide === RuleSide.When ? rule.when() : rule.do();
   const result = coreSuggestTiles(
     buildInsertionContext({
-      conversions: ws.environment.brainServices.shared.conversions,
-      typeRegistry: ws.environment.brainServices.runtime.types,
       side: ruleSide,
       positionIndex: tileIndex,
       ruleDef: rule,

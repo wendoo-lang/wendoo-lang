@@ -143,14 +143,23 @@ describe("call-spec grammar conformance on the call specs of the fake module and
     assert.deepEqual(failures(entries, KNOWN_INCOMPLETENESS), { soundness: [], unlisted: [], stale: [] });
   });
 
-  test("the tile picker agrees with the rules and the parser on every action", () => {
+  test("the tile picker agrees with the rules and the parser on every action; the open end hides no clean completion", () => {
     // `grammar.comparePicker`: at every viable prefix asked, the picker offers
     // exactly the words and values the rules allow next, and reads the call
     // complete exactly where the rules read it legal; the parser agrees too.
-    const entries = actions.flatMap(
-      (action) => grammar.comparePickerOnCatalogAction(harness, services, action, catalogs, kPickerPlan).entries
+    // Where the open end refuses a tile, the parser's wider reach finds no
+    // clean completion past it (`beyondOpenEnd`).
+    const compared = actions.map((action) =>
+      grammar.comparePickerOnCatalogAction(harness, services, action, catalogs, kPickerPlan, true)
     );
-    assert.deepEqual(entries, []);
+    assert.deepEqual(
+      compared.flatMap((result) => result.entries),
+      []
+    );
+    assert.deepEqual(
+      compared.flatMap((result) => result.beyondOpenEnd),
+      []
+    );
   });
 
   test("every action is in the exact class", () => {

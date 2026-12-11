@@ -46,7 +46,7 @@
  *   The kit's horizon bounds the completions the rules allow, and where
  *   ordered matching stops short the parser's shortest clean completion is
  *   longer; so a question that disagrees within the horizon, and only such a
- *   question, is asked again over the parser's own reach (`parserReach`):
+ *   question, is asked again over the parser's own reach (`grammar.parserReach`):
  *   every sequence over the alphabet, legal or not, up to `kWider` tiles past
  *   the horizon. The bound is far enough: every such question gets the same
  *   answer at `kWiderCheck` tiles past it, which a test asserts. A question
@@ -178,36 +178,6 @@ function holdsLoneWordWithoutValue(call: Expr): boolean {
     );
 }
 
-/**
- * The parser's own reach on `subject`: whether some sequence over the
- * subject's alphabet that extends `start` by at most `depth` tiles parses
- * clean on the side `[call, ...sequence]` in the default mode and `accepts`
- * holds of its outcome. Every sequence is tried, legal or not, so the answer
- * reads the parser alone; each sequence is parsed once per subject.
- */
-function parserReach(harness: __test__GrammarHarness, subject: __test__PickerSubject) {
-  const outcomes = new Map<string, __test__ParserOutcome>();
-  const outcomeOf = (sequence: readonly GrammarSymbol[]): __test__ParserOutcome => {
-    const key = grammar.show(sequence);
-    let known = outcomes.get(key);
-    if (known === undefined) {
-      known = harness.outcome(subject.call, sequence);
-      outcomes.set(key, known);
-    }
-    return known;
-  };
-  const reaches = (
-    start: readonly GrammarSymbol[],
-    depth: number,
-    accepts: (outcome: __test__ParserOutcome) => boolean = () => true
-  ): boolean => {
-    const outcome = outcomeOf(start);
-    if (outcome.clean && accepts(outcome)) return true;
-    return depth > 0 && subject.alphabet.some((symbol) => reaches([...start, symbol], depth - 1, accepts));
-  };
-  return reaches;
-}
-
 const { m, p, pv, anon, astr } = grammar;
 
 /** A repeat with a `min` of 2 inside a bag item that goes on past it. */
@@ -267,7 +237,7 @@ describe("the open-end parse held to the parser", () => {
       );
       const { conversions } = services.shared;
       const types = services.runtime.types;
-      const reaches = parserReach(harness, subject);
+      const { reaches } = grammar.parserReach(harness, subject);
       // Decided on the first question the wider search leaves open.
       let dead: boolean | undefined;
       /**
@@ -361,11 +331,11 @@ describe("the open-end parse held to the parser", () => {
       firstFnId: 31000,
       tileOf: (symbol) => (symbol.kind === "value" ? undefined : coreCatalog.get(symbol.tileId)),
     });
-    for (const tree of grammar.enumerateTrees(1, 3, grammar.typedLeafKinds)) {
+    for (const tree of grammar.enumerateTrees(1, 3, grammar.allLeafKinds)) {
       const subject = grammar.pickerSubject(harness, services, tree.spec, grammar.printSpec(tree.spec));
       ask(harness, services, subject, "exhaustive", kTreePlan);
     }
-    for (const [k, tree] of grammar.sampleTrees(kSampleSeed, 120, 4, 6, 0.35).entries()) {
+    for (const [k, tree] of grammar.sampleTrees(kSampleSeed, 120, 4, 6, 0.35, grammar.allLeafKinds).entries()) {
       const subject = grammar.pickerSubject(harness, services, tree.spec, grammar.printSpec(tree.spec));
       ask(harness, services, subject, "sampled", { ...kSampledPlan, seed: kSampleSeed + k });
     }
@@ -418,7 +388,7 @@ describe("the open-end parse held to the parser", () => {
     const reachOf = (spec: BrainActionCallSpec) => {
       const subject = grammar.pickerSubject(harness, services, spec, grammar.printSpec(spec));
       const { horizon, viability } = grammar.allowedNext(spec, subject.alphabet, kTreePlan, harness.types);
-      return { subject, horizon, viability, reaches: parserReach(harness, subject) };
+      return { subject, horizon, viability, reaches: grammar.parserReach(harness, subject).reaches };
     };
 
     test("a spec the parser completes for no sequence is found dead", () => {
@@ -694,7 +664,7 @@ describe("the open-end parse held to the parser on nested sides", () => {
       }
     };
     const seen = new Set<string>();
-    const single = grammar.enumerateTrees(1, 1, grammar.typedLeafKinds).map((tree) => tree.spec);
+    const single = grammar.enumerateTrees(1, 1, grammar.allLeafKinds).map((tree) => tree.spec);
     for (const head of single) for (const inner of single) askPair("one-node", head, inner, false);
     for (const [head, inner] of KEEPING_PAIRS) askPair("keeping", head, inner, true);
     run = result;
@@ -718,10 +688,10 @@ describe("the open-end parse held to the parser on nested sides", () => {
 
 /** The counts the nested `budget` test pins. */
 const EXPECTED_NESTED_RUN = {
-  groups: { "one-node, argument value": 135, "keeping, argument value": 16, "keeping, under an operator": 16 },
-  prefixes: 6030,
-  takes: { asked: 35448, taken: 1055, widened: 76, onDeadGroups: 0 },
-  viable: { asked: 6030, viable: 990, widened: 94, onDeadGroups: 0 },
+  groups: { "one-node, argument value": 160, "keeping, argument value": 16, "keeping, under an operator": 16 },
+  prefixes: 6755,
+  takes: { asked: 38968, taken: 1261, widened: 83, onDeadGroups: 0 },
+  viable: { asked: 6755, viable: 1186, widened: 117, onDeadGroups: 0 },
   deadGroups: 0,
   openOnLive: { keeping: 4 },
 };
@@ -729,19 +699,19 @@ const EXPECTED_NESTED_RUN = {
 /** The counts `the budget` test pins: measured on these plans; a change to either moves them. */
 const EXPECTED_RUN = {
   subjects: {
-    exhaustive: 873,
+    exhaustive: 1006,
     sampled: 120,
-    named: 89,
+    named: 95,
     "hand-worked": 4,
     production: 7,
     limits: 7,
     "usage corpus own": 44,
     "usage corpus wide": 44,
   },
-  prefixes: 8643,
-  takes: { asked: 56131, taken: 16662, widened: 6, onDeadSpecs: 150 },
-  viable: { asked: 8643, viable: 8440, widened: 23, onDeadSpecs: 98 },
-  complete: { asked: 8643, complete: 6296 },
-  deadSpecs: { exhaustive: 16, sampled: 1 },
+  prefixes: 9002,
+  takes: { asked: 56481, taken: 16917, widened: 6, onDeadSpecs: 91 },
+  viable: { asked: 9002, viable: 8818, widened: 24, onDeadSpecs: 86 },
+  complete: { asked: 9002, complete: 6495 },
+  deadSpecs: { exhaustive: 18, sampled: 1 },
   openOnLive: { limits: 10 },
 };

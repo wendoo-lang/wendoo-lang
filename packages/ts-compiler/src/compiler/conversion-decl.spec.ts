@@ -20,13 +20,7 @@ import {
   TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { Expr } from "@wendoo/core/brain/compiler";
-import {
-  type InsertionContext,
-  parseTilesForSuggestions,
-  suggestTiles,
-  type TileSuggestionResult,
-} from "@wendoo/core/brain/language-service";
+import { type InsertionContext, suggestTiles, type TileSuggestionResult } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import {
   BrainTileAccessorDef,
@@ -260,8 +254,7 @@ function suggestFor(
   for (const tile of extraTiles) {
     extraCatalog.registerTileDef(tile);
   }
-  const expr: Expr = parseTilesForSuggestions(List.from(placed), services.shared.conversions, services.runtime.types);
-  const ctx: InsertionContext = { ruleSide: RuleSide.When, expr };
+  const ctx: InsertionContext = { ruleSide: RuleSide.When, tilesBefore: List.from(placed) };
   return suggestTiles(ctx, List.from<ITileCatalog>([services.edit.tiles, extraCatalog]), services);
 }
 

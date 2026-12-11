@@ -60,17 +60,21 @@ import {
   getRuleWhenResultType,
   ParseDiagCode,
   type ProviderScope,
+  parseBrainTiles,
+  parseBrainTilesOpenEnd,
   parseRule,
   ruleSideSurroundings,
   runBrainLinkPipeline,
   TypeDiagCode,
 } from "@wendoo/core/brain/compiler";
+import { __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
 import {
   availableTriggerModes,
   buildInsertionContext,
   countUnclosedParens,
   getTileOutputType,
   type InsertionContext,
+  showsUnmendableProblem,
   suggestTiles,
 } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -263,6 +267,21 @@ const probeTiles = {} as {
   markVar: BrainTileVariableDef;
   /** Inline sensor taking an optional bare Number; its result is the struct type equal-to compares. */
   markSensor: BrainTileSensorDef;
+  keepA: BrainTileModifierDef;
+  keepB: BrainTileModifierDef;
+  keepC: BrainTileModifierDef;
+  keepD: BrainTileModifierDef;
+  optSeqSensor: BrainTileSensorDef;
+  longShortSensor: BrainTileSensorDef;
+  minRepeatSensor: BrainTileSensorDef;
+  bagSeqSensor: BrainTileSensorDef;
+  optSeqActuator: BrainTileActuatorDef;
+  longShortActuator: BrainTileActuatorDef;
+  sharedOuterActuator: BrainTileActuatorDef;
+  apartOuterActuator: BrainTileActuatorDef;
+  chsSensor: BrainTileSensorDef;
+  reqSensor: BrainTileSensorDef;
+  pairVar: BrainTileVariableDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -780,6 +799,97 @@ function registerProbeTiles(): void {
   probeTiles.markVar = new BrainTileVariableDef("probe.markVar", "mark", markTypeId, "probe-var-mark");
   probeTiles.markSensor = inlineSensor(4141, "probe-mark-read", "mark reading", bag(bareNumber()), markTypeId);
 
+  // The keeping shapes: calls whose match the open end keeps waiting for a
+  // word, each complete with no argument, as inline sensors and actuators, and
+  // two actuators around them: one
+  // whose optional sequence starts with the inner calls' first word, one whose
+  // word no inner call declares.
+  probeTiles.keepA = new BrainTileModifierDef("probe.keepA", { metadata: { label: "keep a" } });
+  probeTiles.keepB = new BrainTileModifierDef("probe.keepB", { metadata: { label: "keep b" } });
+  probeTiles.keepC = new BrainTileModifierDef("probe.keepC", { metadata: { label: "keep c" } });
+  probeTiles.keepD = new BrainTileModifierDef("probe.keepD", { metadata: { label: "keep d" } });
+  const keepA = () => mod("probe.keepA");
+  const keepB = () => mod("probe.keepB");
+  const keepC = () => mod("probe.keepC");
+  const keepD = () => mod("probe.keepD");
+  const keepNumber = () => param(CoreParameterId.AnonymousNumber, { anonymous: true });
+  const keepActuator = (fnId: number, name: string, label: string, spec: BrainActionCallSpec) =>
+    new BrainTileActuatorDef(
+      name,
+      mkActionDescriptor("actuator", fns.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec))),
+      { metadata: { label } }
+    );
+  probeTiles.optSeqSensor = inlineSensor(
+    4142,
+    "probe-opt-seq",
+    "opt seq",
+    optional(seq(keepA(), keepB())),
+    CoreTypeIds.Number
+  );
+  probeTiles.longShortSensor = inlineSensor(
+    4143,
+    "probe-long-short",
+    "long short",
+    choice(seq(keepA(), keepB()), keepA()),
+    CoreTypeIds.Number
+  );
+  probeTiles.minRepeatSensor = inlineSensor(
+    4144,
+    "probe-min-repeat",
+    "min repeat",
+    optional(repeated(keepA(), { min: 2 })),
+    CoreTypeIds.Number
+  );
+  probeTiles.bagSeqSensor = inlineSensor(
+    4145,
+    "probe-bag-seq",
+    "bag seq",
+    optional(bag(seq(keepA(), keepB()))),
+    CoreTypeIds.Number
+  );
+  probeTiles.optSeqActuator = keepActuator(4146, "probe-opt-seq-do", "opt seq do", optional(seq(keepA(), keepB())));
+  probeTiles.longShortActuator = keepActuator(
+    4147,
+    "probe-long-short-do",
+    "long short do",
+    choice(seq(keepA(), keepB()), keepA())
+  );
+  probeTiles.sharedOuterActuator = keepActuator(
+    4148,
+    "probe-shared-outer",
+    "shared outer",
+    seq(keepNumber(), optional(seq(keepA(), keepD())))
+  );
+  probeTiles.apartOuterActuator = keepActuator(
+    4149,
+    "probe-apart-outer",
+    "apart outer",
+    seq(keepNumber(), optional(keepC()))
+  );
+  // Struct-valued calls whose result an accessor reads only where a later
+  // tile ends them: one taking a modifier or a bare number in one choice, one
+  // taking a parameter that requires its value.
+  probeTiles.chsSensor = inlineSensor(
+    4150,
+    "probe-chs",
+    "chs",
+    bag(optional(choice(mod("probe.soft"), keepNumber()))),
+    vecTypeId
+  );
+  probeTiles.reqSensor = inlineSensor(4151, "probe-req", "req", bag(param("probe.reach")), vecTypeId);
+  // A struct whose only equal-to overload takes nil on the right.
+  const pairTypeId = types.addStructType("ProbePair", { atomId: 20006, fields: List.empty() });
+  services.edit.operatorOverloads.binary(
+    CoreOpId.EqualTo,
+    pairTypeId,
+    CoreTypeIds.Nil,
+    CoreTypeIds.Boolean,
+    4152,
+    { exec: () => TRUE_VALUE },
+    false
+  );
+  probeTiles.pairVar = new BrainTileVariableDef("probe.pairVar", "pair", pairTypeId, "probe-var-pair");
+
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
   // host binding, so its action resolves and links through the real pipeline.
@@ -1163,8 +1273,75 @@ function corpus(): CorpusEntry[] {
     openingParenthesisCorpus(),
     unfinishedOtherSideCorpus(),
     statementSensorWordCorpus(),
-    typingRuleProblemCorpus()
+    typingRuleProblemCorpus(),
+    keepingCorpus()
   );
+}
+
+/**
+ * The sides where the open end keeps a match waiting for a word, audited at
+ * the end of every prefix from the probed call on: an optional of a sequence, a choice of a longer
+ * and a shorter option, a repeat with a `min`, and a bag item that is a
+ * sequence, alone, under an operator, in a group and as an argument value of
+ * an actuator around them; an actuator around a waiting call that continues
+ * with the inner call's first word, and one whose word the inner call does not
+ * declare (a call takes no word of its own while a call inside it waits for
+ * a word); struct-valued calls whose result only a later tile can make readable
+ * (`7 equal to chs`, `7 equal to req`); and the right operand after a struct
+ * whose only equal-to overload takes nil, and a complete number there.
+ */
+function keepingCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const plus = op(CoreOpId.Add);
+  const eq = op(CoreOpId.EqualTo);
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const W = RuleSide.When;
+  const D = RuleSide.Do;
+  const [a, b, c, d, seven] = [t.keepA, t.keepB, t.keepC, t.keepD, t.numLit];
+  // Each side with the length of its first prefix audited: the prefixes
+  // before the probed call or value are asked by the other corpora.
+  const sides: [RuleSide, IBrainTileDef[], number][] = [
+    [W, [t.optSeqSensor, a, b], 1],
+    [W, [t.longShortSensor, a, b], 1],
+    [W, [t.minRepeatSensor, a, a, a], 1],
+    [W, [t.bagSeqSensor, a, b], 1],
+    [D, [t.optSeqActuator, a, b], 1],
+    [D, [t.longShortActuator, a, b], 1],
+    [W, [seven, plus, t.optSeqSensor, a, b], 3],
+    [W, [seven, plus, t.longShortSensor, a, b], 3],
+    [W, [open, t.longShortSensor, a, close], 2],
+    [W, [open, t.minRepeatSensor, a, a], 2],
+    [D, [t.sharedOuterActuator, t.optSeqSensor, a, d], 1],
+    [D, [t.sharedOuterActuator, t.longShortSensor, a, d], 2],
+    [D, [t.sharedOuterActuator, t.minRepeatSensor, a, a, d], 2],
+    [D, [t.apartOuterActuator, t.optSeqSensor, a, b, c], 1],
+    [D, [t.apartOuterActuator, t.bagSeqSensor, a, b, c], 2],
+    [W, [seven, eq, t.chsSensor, seven], 3],
+    [W, [seven, eq, t.reqSensor, t.reachParam, seven], 3],
+    [W, [t.pairVar, eq, seven], 1],
+  ];
+  const slug = (tile: IBrainTileDef) =>
+    tile === open
+      ? "open"
+      : tile === close
+        ? "close"
+        : tileName(tile)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-");
+  const entries: CorpusEntry[] = [];
+  const named = new Set<string>();
+  for (const [side, tiles, from] of sides) {
+    for (let k = from; k <= tiles.length; k++) {
+      const prefix = tiles.slice(0, k);
+      const name = `keeping-${sideName(side)}-${prefix.map(slug).join("-")}`;
+      if (named.has(name)) continue;
+      named.add(name);
+      entries.push({ ...sideEntry(name, side, prefix, side === W ? [t.beepActuator] : []), appendOnly: true });
+    }
+  }
+  return entries;
 }
 
 /**
@@ -1590,8 +1767,8 @@ function groupedArgumentValueCorpus(): CorpusEntry[] {
  * parameter's value, a group as a bare value on DO and on WHEN, a later bare
  * value, and a group under an operator. An unclosed group that a further
  * argument of its call follows (a bare value, an opening parenthesis, a word)
- * is a problem the tree does not show: its offers are listed in
- * `KNOWN_DISCREPANCIES`. A WHEN side has `beep` on DO.
+ * is such a problem too: the open-end parse marks the group's expression
+ * `unclosedAtTile`. A WHEN side has `beep` on DO.
  */
 function unmendableDiagCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -1685,8 +1862,7 @@ function unmendableDiagCorpus(): CorpusEntry[] {
     close,
   ]);
   add("assignment-when-bare-value-group", RuleSide.When, [t.sweepSensor, open, t.numVar, assign, t.numLit, close]);
-  // An unclosed group that a further argument of its call follows: offers are
-  // made there, and listed in `KNOWN_DISCREPANCIES`.
+  // An unclosed group that a further argument of its call follows.
   add("unclosed-group-then-bare-value", RuleSide.Do, [t.steerActuator, open, t.numLit, t.numLit]);
   add("unclosed-group-then-open-group", RuleSide.Do, [t.steerActuator, open, t.numLit, open]);
   add("unclosed-group-around-closed-group-then-bare-value", RuleSide.Do, [
@@ -2026,8 +2202,6 @@ function positionAt(entry: CorpusEntry, slot: string): Position {
  */
 function deriveContext(pos: Position): InsertionContext {
   return buildInsertionContext({
-    conversions: services.shared.conversions,
-    typeRegistry: services.runtime.types,
     side: pos.side,
     ruleDef: pos.rule,
     positionIndex: pos.prefixLength,
@@ -2146,9 +2320,10 @@ function positionScope(pos: Position): SideScope {
  * to `parseRule` as what the ancestors provide, the other side left empty, so
  * `parseRule` judges the side by exactly those surroundings.
  * "complete" means no diagnostics beyond informational conversions;
- * "incomplete" means only unfinished-expression diagnostics were produced
- * (type diagnostics are ignored: the unfinished tail cannot type-check, so
- * acceptance is decided by the completion search instead);
+ * "incomplete" means only unfinished-expression diagnostics were produced, or
+ * the open-end parse shows no problem a later tile cannot mend (a match kept
+ * waiting for a tile) (type diagnostics are ignored: the unfinished tail cannot
+ * type-check, so acceptance is decided by the completion search instead);
  * "invalid" means a structural or type error was reported.
  */
 function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: SideScope): SideVerdict {
@@ -2190,6 +2365,13 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
       verdict = "invalid";
       break;
     }
+  }
+  // A match the open end keeps waiting for a tile leaves the list unfinished,
+  // where the parse with its end closed turns the waiting tiles away.
+  if (verdict === "invalid") {
+    const { conversions } = services.shared;
+    const opened = parseBrainTilesOpenEnd(tiles, conversions, services.runtime.types, services.app.localizer);
+    if (!showsUnmendableProblem(opened.exprs, tiles.size())) verdict = "incomplete";
   }
   let conversionFree = true;
   const parseClean = verdict === "complete";
@@ -2902,83 +3084,6 @@ function parsedExprs(side: RuleSide, tiles: ReadonlyList<IBrainTileDef>): Readon
   return result.parseResult.nodes.values();
 }
 
-/**
- * Whether `spec` holds the argument whose tile id is `tileId` under a `seq`.
- * `underSeq` is true when `spec` itself stands under a `seq` of an enclosing
- * spec, and false for a call's top spec.
- */
-function specPlacesUnderSeq(spec: BrainActionCallSpec, tileId: string, underSeq: boolean): boolean {
-  switch (spec.type) {
-    case "arg":
-      return underSeq && spec.tileId === tileId;
-    case "seq":
-      return spec.items.some((item) => specPlacesUnderSeq(item, tileId, true));
-    case "bag":
-      return spec.items.some((item) => specPlacesUnderSeq(item, tileId, underSeq));
-    case "choice":
-      return spec.options.some((option) => specPlacesUnderSeq(option, tileId, underSeq));
-    case "optional":
-    case "repeat":
-      return specPlacesUnderSeq(spec.item, tileId, underSeq);
-    case "conditional":
-      return (
-        specPlacesUnderSeq(spec.then, tileId, underSeq) ||
-        (spec.else !== undefined && specPlacesUnderSeq(spec.else, tileId, underSeq))
-      );
-  }
-}
-
-/** Whether a call in the parse of `tiles` on `side` records a bare argument whose first tile stands at `index`. */
-function bareArgumentStartsAt(side: RuleSide, tiles: ReadonlyList<IBrainTileDef>, index: number): boolean {
-  const exprs = parsedExprs(side, tiles);
-  for (let i = 0; i < exprs.size(); i++) {
-    const expr = exprs.get(i);
-    if (expr.kind !== "actuator" && expr.kind !== "sensor") continue;
-    for (let a = 0; a < expr.anons.size(); a++) {
-      if (expr.anons.get(a).at === index) return true;
-    }
-  }
-  return false;
-}
-
-/**
- * Named call-spec arg tiles under a `seq` are all offered whatever the
- * sequence's order (documented picker leniency); the parser enforces the
- * order. True when a call before the position places the named arg `tile`
- * under a `seq` and the compiler accepts the insertion once a bare argument
- * stands before the tile: one completion-kit tile placed directly before it
- * that the parser reads as a new bare argument.
- *
- * The rule covers order between a bare argument and a named word only. It
- * does not cover order between two named words of a sequence, or a word
- * offered on a side whose named words already stand out of order; such an
- * offer is reported.
- */
-function offeredOutOfSequenceOrder(tile: IBrainTileDef, pos: Position): boolean {
-  if (tile.kind !== "modifier" && tile.kind !== "parameter") return false;
-  const sideTiles = tilesBefore(pos);
-  let underSeq = false;
-  for (let i = 0; i < sideTiles.size(); i++) {
-    const sideTile = sideTiles.get(i);
-    if (isActionTileDef(sideTile) && specPlacesUnderSeq(sideTile.action.callDef.callSpec, tile.tileId, false)) {
-      underSeq = true;
-    }
-  }
-  if (!underSeq) return false;
-
-  const mutated = mutatedSide(pos, tile);
-  const at = mutated.size() - 1;
-  const preceding = at > 0 ? mutated.get(at - 1) : undefined;
-  for (const earlier of completionKit()) {
-    if (!completionStepAllowed(preceding, earlier)) continue;
-    const led = copyTiles(mutated);
-    led.insert(at, earlier);
-    if (!bareArgumentStartsAt(pos.side, led, at)) continue;
-    if (listAcceptance(pos, led).status !== "rejected") return true;
-  }
-  return false;
-}
-
 /** Operators are offered only with a direct (conversion-free) operand overload by design; the compiler converts operands. */
 function operatorNeedsConversion(tile: IBrainTileDef, acceptance: Acceptance): boolean {
   return tile.kind === "operator" && !acceptance.conversionFree;
@@ -3094,7 +3199,6 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
         continue;
       }
       if (insertionAcceptance(pos, tile).status !== "rejected") continue;
-      if (offeredOutOfSequenceOrder(tile, pos)) continue;
       report(tile, "over-offer", "offered tile is rejected by the compiler when inserted");
     } else {
       if (hiddenFiltered(tile)) continue;
@@ -3743,161 +3847,6 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       ],
     ],
   },
-  {
-    why: "After a later item of a call's sequence, the word of an earlier item that may be left out (an `optional`, or an argument declared `required: false`) is offered; the parser reads a sequence in order, so the word finds no slot behind the later item, and the compiler rejects it.",
-    entries: [
-      // when: [7] [plus] [chain] [7] [left], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-when-7-plus-chain-7-left/0-0/when/append|over-offer|parameter", ["period"]],
-      // do: [nudge] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-do-nudge-soft/0-0/do/append|over-offer|modifier", ["forward"]],
-    ],
-  },
-  {
-    why: "After a `conditional` item of a call's bag has matched its `else` branch with a tile, placing the word its condition names makes the picker offer the `then` branch's word among the call's available words. The parser keeps the branch a conditional matched with a tile, so it turns the word away.",
-    entries: [
-      // when: [ring] [left] [reach] [7], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-when-ring-left-reach-7/0-0/when/append|over-offer|modifier", ["soft"]],
-      // when: [ring] [left] [reach] [7] [plus] [7], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-when-ring-left-reach-7-plus-7/0-0/when/append|over-offer|modifier", ["soft"]],
-    ],
-  },
-  {
-    why: "The picker holds a `choice` inside a `repeat` to the first option, in declaration order, that has a fill, and counts the repeat's `max` over that option's words only, where the parser chooses anew at every repetition and bounds the repeat's total repetitions: the other option's word, which the parser takes as a further repetition, is not offered, and once the other option's word stands among the repetitions a word past `max`, which the parser turns away, is offered.",
-    entries: [
-      // do: [hop] [forward], append
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["open-call-do-hop-forward/0-0/do/append|under-offer|modifier", ["left"]],
-      // do: [hop] [forward] [period] [7], append
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["open-call-do-hop-forward-period-7/0-0/do/append|under-offer|modifier", ["left"]],
-      // do: [hop] [forward] [period] [7] [left], append
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["open-call-do-hop-forward-period-7-left/0-0/do/append|under-offer|modifier", ["left"]],
-      // do: [hop] [forward] [period] [7] [left] [forward], append
-      //   offered tile is rejected by the compiler when inserted
-      ["open-call-do-hop-forward-period-7-left-forward/0-0/do/append|over-offer|modifier", ["forward"]],
-      // do: [hop] [left], append
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["open-call-do-hop-left/0-0/do/append|under-offer|modifier", ["forward"]],
-      // do: [hop] [left] [left], append
-      //   compiler accepts insertion (complete) but tile is not offered
-      ["open-call-do-hop-left-left/0-0/do/append|under-offer|modifier", ["forward"]],
-    ],
-  },
-  {
-    why: "An unclosed group that a further argument of its call follows is a problem no appended tile mends, and the parse tree does not show it: the group marker keeps the innermost group's state, and its diagnostic has no node. The picker offers what fits after that further argument, and the compiler rejects every such tile.",
-    entries: [
-      // do: [steer] [(] [7] [7], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-then-bare-value/0-0/do/append|over-offer|operator",
-        ["plus", "minus", "multiplied by", "divided by", "modulo"],
-      ],
-      // do: [steer] [(] [7] [(], append
-      //   offered tile is rejected by the compiler when inserted
-      ["unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|operator", ["negative"]],
-      // do: [steer] [(] [7] [(], append
-      //   offered tile is rejected by the compiler when inserted
-      ["unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|controlFlow", ["("]],
-      // do: [steer] [(] [7] [(], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|literal",
-        ["true", "false", "nil", "7", "probe"],
-      ],
-      // do: [steer] [(] [7] [(], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|sensor",
-        [
-          "random number",
-          "current page",
-          "previous page",
-          "vec reading",
-          "num reading",
-          "sig reading",
-          "wave",
-          "wave ov",
-          "jitter",
-          "crest",
-          "locate",
-          "relay",
-          "pick",
-          "chain",
-          "tick",
-          "cue",
-          "ring",
-        ],
-      ],
-      // do: [steer] [(] [7] [(], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-then-open-group/0-0/do/append|over-offer|variable",
-        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
-      ],
-      // do: [steer] [(] [(] [7] [)] [7], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-around-closed-group-then-bare-value/0-0/do/append|over-offer|operator",
-        ["plus", "minus", "multiplied by", "divided by", "modulo"],
-      ],
-      // do: [tow] [reach] [(] [7] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      ["unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|operator", ["negative"]],
-      // do: [tow] [reach] [(] [7] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      ["unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|controlFlow", ["("]],
-      // do: [tow] [reach] [(] [7] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|literal",
-        ["true", "false", "nil", "7", "probe"],
-      ],
-      // do: [tow] [reach] [(] [7] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|sensor",
-        [
-          "random number",
-          "current page",
-          "previous page",
-          "vec reading",
-          "num reading",
-          "sig reading",
-          "wave",
-          "wave ov",
-          "jitter",
-          "crest",
-          "locate",
-          "relay",
-          "pick",
-          "chain",
-          "tick",
-          "cue",
-          "ring",
-        ],
-      ],
-      // do: [tow] [reach] [(] [7] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|variable",
-        ["probe.numVar", "probe.strVar", "probe.vecVar", "probe.rawVar", "probe.sigVar"],
-      ],
-      // do: [tow] [reach] [(] [7] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      ["unmendable-diag-unclosed-group-parameter-value-then-word/0-0/do/append|over-offer|parameter", ["pace"]],
-      // when: [sweep] [(] [7] [soft], append
-      //   offered tile is rejected by the compiler when inserted
-      [
-        "unmendable-diag-unclosed-group-when-bare-value-then-word/0-0/when/append|over-offer|parameter",
-        ["pace", "reach"],
-      ],
-    ],
-  },
 ];
 
 /** The reproducing findings of one class. */
@@ -4060,6 +4009,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(unfinishedOtherSideCorpus().length >= 2, "the corpus of unfinished other sides shrank");
     assert.ok(statementSensorWordCorpus().length >= 6, "the corpus of statement-level sensor words shrank");
     assert.ok(typingRuleProblemCorpus().length >= 38, "the corpus of problems the typing rule shows shrank");
+    assert.ok(keepingCorpus().length >= 50, "the corpus of matches the open end keeps shrank");
     assert.ok(services.edit.tiles.getAll().size() >= 104, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
@@ -4136,21 +4086,51 @@ describe("suggestion-compiler consistency", () => {
     );
   });
 
+  test("every argument tile the picker offers at an audited position is one the parse takes where it is placed", () => {
+    // `grammar.judgeArgumentOffers`: a word's own trial names a call and
+    // shows no problem; a value's trial shows none, or that of an accessor
+    // reading it placed after it does. No value tile here passes only
+    // through such an accessor.
+    const untaken: string[] = [];
+    let offered = 0;
+    let readByAccessor = 0;
+    forEachAuditedPosition(corpus(), (pos) => {
+      const context = deriveContext(pos);
+      const offer = suggestTiles(context, catalogList(), services);
+      const tiles = [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef);
+      offered += tiles.length;
+      const before = (context.tilesBefore ?? List.empty<IBrainTileDef>()).toArray();
+      const judged = grammar.judgeArgumentOffers(before, tiles, catalogList(), services);
+      for (const tile of judged.untaken) untaken.push(`${pos.key} | ${tileName(tile)}`);
+      readByAccessor += judged.readByAccessor.length;
+    });
+    assert.deepEqual(untaken.slice(0, 40), []);
+    assert.equal(untaken.length, 0);
+    assert.equal(readByAccessor, 0);
+    assert.ok(offered >= 20000, `the offers checked shrank to ${offered}`);
+  });
+
   test("the picker's context at a position inside a side reads the tiles before it; a provider at the position is not seen, one on the rule's WHEN side is seen from DO", () => {
     const t = probeTiles;
     const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
     const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
     const balanced = sideEntry("context-balanced", RuleSide.Do, [t.driveActuator, open, t.numLit, close]);
+    const depthOf = (context: InsertionContext): number => countUnclosedParens(context.tilesBefore ?? List.empty());
     const beforeClose = deriveContext(positionAt(balanced, "do/prefix@3"));
-    assert.equal(beforeClose.unclosedParenDepth, 1, "the close paren at the position is not read");
-    assert.equal(beforeClose.expr?.kind === "actuator" ? beforeClose.expr.span.to : undefined, 3);
+    assert.equal(depthOf(beforeClose), 1, "the close paren at the position is not read");
+    const parsedBefore = parseBrainTiles(
+      beforeClose.tilesBefore!,
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    ).exprs.get(0);
+    assert.equal(parsedBefore.kind === "actuator" ? parsedBefore.span.to : undefined, 3);
     assert.deepEqual(beforeClose.tilesBefore?.toArray(), [t.driveActuator, open, t.numLit]);
-    assert.equal(deriveContext(positionAt(balanced, "do/prefix@1")).unclosedParenDepth, 0);
-    assert.equal(deriveContext(positionAt(balanced, "do/append")).unclosedParenDepth, 0);
+    assert.equal(depthOf(deriveContext(positionAt(balanced, "do/prefix@1"))), 0);
+    assert.equal(depthOf(deriveContext(positionAt(balanced, "do/append"))), 0);
 
     const provider = positionAt(sideEntry("context-provider", RuleSide.When, [t.beaconSensor]), "when/prefix@0");
     const ctx = deriveContext(provider);
-    assert.equal(ctx.expr?.kind, "empty");
     assert.deepEqual(ctx.tilesBefore?.toArray(), []);
     const atProvider = offeredTileIds(ctx);
     assert.ok(!atProvider.has(t.beaconOutput.tileId), "the provider standing at the position gives no output key");
@@ -4165,76 +4145,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(afterWhen.has(t.gatedLit.tileId), "the rule's WHEN-side provider gives its capability to DO");
   });
 
-  test("an offered argument word is excused only where it parses once a bare argument stands before it", () => {
-    const t = probeTiles;
-    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
-    const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
-    const negate = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Negate))!;
-
-    const beforeFirstItem = positionAt(sideEntry("order-open", RuleSide.Do, [t.driveActuator]), "do/append");
-    assert.ok(
-      offeredOutOfSequenceOrder(t.driveMod, beforeFirstItem),
-      "a modifier placed before the sequence's first item parses once that item stands before it"
-    );
-    const insideSide = positionAt(
-      sideEntry("order-inside-side", RuleSide.Do, [t.driveActuator, open, t.numLit, add, t.numLit]),
-      "do/prefix@1"
-    );
-    assert.ok(
-      offeredOutOfSequenceOrder(t.driveMod, insideSide),
-      "inside a side, a modifier placed after the call parses once the first item stands before it"
-    );
-
-    const notExcused: [reason: string, name: string, tiles: IBrainTileDef[], slot: string][] = [
-      ["a group stands unclosed before it", "order-unclosed-group", [t.driveActuator, open, t.numLit], "do/append"],
-      [
-        "a parameter before it lacks its value",
-        "order-lone-word",
-        [t.driveActuator, t.numLit, t.drivePower],
-        "do/append",
-      ],
-      [
-        "an operator before it lacks its operand",
-        "order-dangling-operator",
-        [t.driveActuator, t.numLit, add],
-        "do/append",
-      ],
-      ["a struct before it lacks its accessor", "order-pending-accessor", [t.driveActuator, t.vecVar], "do/append"],
-      [
-        "a parameter before the position lacks its value",
-        "order-inside-parameter-value",
-        [t.driveActuator, t.numLit, t.drivePower, negate, t.numLit],
-        "do/prefix@3",
-      ],
-    ];
-    for (const [reason, name, tiles, slot] of notExcused) {
-      const pos = positionAt(sideEntry(name, RuleSide.Do, tiles), slot);
-      assert.equal(
-        insertionAcceptance(pos, t.driveMod).status,
-        "rejected",
-        `the modifier does not parse where ${reason}`
-      );
-      assert.ok(
-        !offeredOutOfSequenceOrder(t.driveMod, pos),
-        `a modifier in sequence order, rejected because ${reason}, is not excused`
-      );
-    }
-
-    const noSequence = positionAt(
-      sideEntry("order-no-sequence", RuleSide.Do, [t.glideActuator, t.paceParam, t.numLit]),
-      "do/prefix@1"
-    );
-    assert.ok(
-      !offeredOutOfSequenceOrder(t.softMod, noSequence),
-      "a modifier of a call whose spec holds no sequence is not excused"
-    );
-    assert.ok(
-      !offeredOutOfSequenceOrder(t.softMod, beforeFirstItem),
-      "a modifier the sequence does not hold is not excused"
-    );
-  });
-
-  test("an offered argument word the compiler rejects is reported unless sequence order excuses it", () => {
+  test("an offered argument word the compiler rejects is reported", () => {
     const t = probeTiles;
     const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
     const overOffered = (pos: Position, offered: IBrainTileDef[]) => {
@@ -4256,8 +4167,8 @@ describe("suggestion-compiler consistency", () => {
     const outOfOrder = positionAt(sideEntry("word-out-of-order", RuleSide.Do, [t.driveActuator]), "do/append");
     assert.deepEqual(
       overOffered(outOfOrder, [t.driveMod, t.softMod]),
-      [tileName(t.softMod)],
-      "the sequence's own word is excused before the first item; a word the call does not declare is reported"
+      [tileName(t.driveMod), tileName(t.softMod)],
+      "a word of the sequence before its first item, and a word the call does not declare, are reported"
     );
   });
 

@@ -164,8 +164,6 @@ export function useCandidateStrip({
       ? suggestTiles(
           buildInsertionContext({
             side: target.side,
-            conversions: brainServices.shared.conversions,
-            typeRegistry: brainServices.runtime.types,
             positionIndex,
             ruleDef,
             existingTiles,

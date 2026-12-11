@@ -160,8 +160,6 @@ function candidateCountAt(target: ArmedTileTarget): number {
   const tileSet = target.side === RuleSide.When ? target.ruleDef.when() : target.ruleDef.do();
   const tiles = tileSet.tiles();
   const context = buildInsertionContext({
-    conversions: services.shared.conversions,
-    typeRegistry: services.runtime.types,
     side: target.side,
     positionIndex:
       target.mode === "insert" ? (target.tileIndex ?? 0) : target.mode === "replace" ? target.tileIndex : undefined,

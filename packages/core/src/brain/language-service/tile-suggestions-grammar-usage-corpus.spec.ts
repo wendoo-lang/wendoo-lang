@@ -28,9 +28,9 @@
  * type of a value it fills to type checking. Two mechanics tests hold
  * `closed-value` to its claim: at each prefix it explains the picker offers
  * nothing, and type checking reports a closed value it names as a mismatch.
- * Otherwise it is a picker defect, classed by the first of the shared
- * `CAUSES` (`__fixtures__/tile-suggestions-grammar-causes.ts`) whose test
- * holds. `SMALLEST` holds the smallest entry of each cause and refinement with
+ * Otherwise it lies on a limit of the open end the picker reads, classed by the
+ * first of the shared `CAUSES` (`__fixtures__/tile-suggestions-grammar-causes.ts`)
+ * whose test holds; an entry no cause explains is a picker defect. `SMALLEST` holds the smallest entry of each cause and refinement with
  * what a user sees. Every entry is in
  * `__fixtures__/tile-suggestions-grammar-usage-corpus.txt`, which holds per
  * cause or refinement and action, and per action for the inherited ones, the
@@ -188,9 +188,9 @@ const OUTSIDE_MODEL: readonly Cause[] = [
   },
   {
     id: "accessor-offer",
-    why: "The picker offers a struct value where no available argument takes its type, because an accessor reads a field of the struct whose type an argument the call accepts there takes (invariant 11 of `tile-suggestions.instructions.md`); the comparison allows a value only where an argument takes its own type or one a registered conversion reaches.",
+    why: "The picker offers a struct value that no argument the call takes there fits by its own type, because an accessor reads a field of the struct whose type such an argument fits (invariant 11 of `tile-suggestions.instructions.md`); the comparison counts a value only by its own type or one a registered conversion reaches, so it reads the offer against the rules alone (`picker-alone`), or against the rules where the parser turns the struct away by its own type (`against-parser`).",
     holds: (q) =>
-      q.cls === "picker-alone" &&
+      (q.cls === "picker-alone" || q.cls === "against-parser") &&
       q.doing === "offers" &&
       isStructValue(q.next) &&
       fieldTypes(q.next?.valueType ?? "").some((type) => acceptsTypeAt(q, type)),
@@ -220,11 +220,6 @@ const SMALLEST: readonly { cause: string; entry: string; sees: string }[] = [
     sees: "After `beep` the picker offers a Plan value, which no argument takes; placed, it is a type mismatch unless an accessor follows.",
   },
   {
-    cause: "against-parser",
-    entry: "tile.actuator->corpus.place | against-parser | offers | [<Phase>] | <Plan>",
-    sees: "After `place` and an enum value the picker offers a Plan value; placed, the parser turns it away, since the enum, which no argument takes and no conversion brings to one, filled the first argument, the Glyph option of the inner choice, where the rules give the enum to the number argument and the Plan to its option.",
-  },
-  {
     cause: "closed-value",
     entry: "tile.actuator->corpus.show | picker-alone | incomplete | [1 1]",
     sees: "After `show 1 1` the picker offers nothing, no closing parenthesis inside a group included: the first number fills a Glyph argument, which takes no number and which no conversion from a number reaches, and the second ends that value, so type checking reports a mismatch no tile placed at the end mends.",
@@ -233,11 +228,6 @@ const SMALLEST: readonly { cause: string; entry: string; sees: string }[] = [
     cause: "pending-accessor",
     entry: "tile.actuator->corpus.aim | picker-alone | incomplete | [<Plan>]",
     sees: "After `aim` and a Plan value the picker offers no closing parenthesis inside a group, only accessors of the Plan; the call parses complete and type checking reports the mismatch.",
-  },
-  {
-    cause: "prefix-parse",
-    entry: "tile.actuator->corpus.travel | picker-alone | withholds | [corpus.place 1] | corpus.place",
-    sees: "After `travel place 1` the picker does not offer the second `place` word, which the call needs to be complete.",
   },
 ];
 
@@ -495,6 +485,10 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
       ] as const;
       for (const [k, [alphabet, plan]] of passes.entries()) {
         const subject = subjectOf(action, alphabet);
+        // The open end's bound is not asked here (`askBeyondOpenEnd`): the
+        // parser's wider reach over a corpus alphabet takes minutes and gigabytes
+        // per pass, past this suite's budget. `tile-suggestions-grammar.spec.ts`
+        // and each package's comparison pin it at zero.
         const result = grammar.comparePicker(harness, services, subject, plan);
         const closedValueSeen = new Set<string>();
         run.prefixLengths[k] = result.prefixLength;
@@ -534,9 +528,9 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
     assert.deepEqual(unasked, UNASKED);
   });
 
-  test("every picker defect has a cause", () => {
+  test("every entry outside the model's refinements lies on a limit of the open end", () => {
     const unexplained = runs.flatMap((run) => run.defects.filter((d) => d.cause === "unexplained").map((d) => d.entry));
-    assert.deepEqual(unexplained.sort(bySize).slice(0, 20), [], "a defect no cause explains");
+    assert.deepEqual(unexplained.sort(bySize).slice(0, 20), [], "an entry no limit's test explains: a picker defect");
   });
 
   test("the smallest entry of each cause is listed with what a user sees", () => {
@@ -708,12 +702,9 @@ const kClosedValuePrefixes = 722;
 const EXPECTED_RUN = {
   actions: 44,
   prefixes: 3468,
-  perCause: {
-    "against-parser": 37,
-    "prefix-parse": 1,
-  },
+  perCause: {},
   outsideModel: {
-    "accessor-offer": 1191,
+    "accessor-offer": 1228,
     "closed-value": 2357,
     "pending-accessor": 1547,
   },
