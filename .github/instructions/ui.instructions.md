@@ -208,6 +208,35 @@ minimum width (`min-w-24`) the value box is 52px wide. So a node has 50px of
 height, beyond which the value box clips it rather than let it push the label
 out, and 30px of width before the tile widens toward `max-w-72` to carry it.
 
+### When the candidate strip's panel stands
+
+`CandidateStripState` carries two facts, and neither is read in place of the
+other: `positionOffersTile`, whether the armed position offers at least one tile
+(true throughout for a host that supplies no brain services), and `panelStands`,
+whether the offering panel stands.
+
+- At an edit point opened on a placed tile from the tile row (`isTrayEditPoint`
+  in `brain-editor/ArmedTargetContext.tsx`), the panel stands at every position
+  of the pivot for as long as the edit point is armed, offering or not. Its
+  position row holds the controls on that tile -- the pivot, the tile's menu,
+  and at the tile's own place the removal -- so where the position offers
+  nothing the panel keeps that row and shows one line saying no tile fits there
+  (`data-strip-empty`). The pivot binding the rule card hands the strip is built
+  for exactly these targets, from the same predicate.
+- At every other armed position -- an append from the add-tile button, a caret
+  of the rule's sentence -- the panel stands exactly while the position offers a
+  tile.
+- What reads which: the panel's rendering, the reveal of the filter box, the
+  ending of a tray arming whose panel closed, the filter box's `aria-expanded`,
+  `aria-controls`, `aria-activedescendant` and `aria-describedby`, and the
+  add-tile button's `aria-expanded` and `aria-controls`, read `panelStands`; the
+  composer's `positionOffersTile` fact, which decides where a placement leaves
+  composition, and the empty line with its announcement read
+  `positionOffersTile`.
+
+The strip's commits, filter text, keys, cursor and sentence composing are
+described in `docs/devs/candidate-strip.md`.
+
 ### The candidate strip's command chips
 
 The offering leads with chips that act on the literal the armed position stands

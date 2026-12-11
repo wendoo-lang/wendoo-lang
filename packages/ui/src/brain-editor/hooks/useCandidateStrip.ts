@@ -4,7 +4,7 @@ import { buildInsertionContext, suggestTiles, type TileSuggestion } from "@wendo
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
 import { manufactureLiteralTile, manufactureVariableTile } from "@wendoo/core/brain/tiles";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type ArmedTileTarget, useArmedTargetActions } from "../ArmedTargetContext";
+import { type ArmedTileTarget, isTrayEditPoint, useArmedTargetActions } from "../ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "../BrainEditorContext";
 import {
   arrangeCandidateSubcategories,
@@ -76,11 +76,20 @@ export interface CandidateStripState {
   /** The current filter text; every keystroke narrows the offering. */
   readonly filter: string;
   /**
-   * True while the armed position offers at least one tile, filter text aside;
-   * the strip's panel stands only while it is. False while nothing is armed,
-   * and at a position the oracle offers nothing at.
+   * True while the strip's panel stands. It stands at every position of an edit
+   * point opened on a placed tile from the tile row, offering or not, and at
+   * every other armed position exactly while
+   * {@link CandidateStripState.positionOffersTile} holds.
+   * False while nothing is armed.
    */
-  readonly offeringOpen: boolean;
+  readonly panelStands: boolean;
+  /**
+   * True while the armed position offers at least one tile, filter text aside.
+   * False while nothing is armed and at a position the oracle offers nothing
+   * at; true throughout for a host that supplies no brain services, which
+   * cannot be asked.
+   */
+  readonly positionOffersTile: boolean;
   /** True when the filter text names nothing the strip can place, as opposed to naming nothing yet. */
   readonly isUnknown: boolean;
   /**
@@ -108,17 +117,13 @@ export interface CandidateStripState {
 
 /**
  * Query the suggestion oracle for the armed position and expose the filter and
- * commit surface the inline candidate strip renders. Committing routes through
- * the armed target's selection callback, so the placement runs the same command
- * and factory-deferral path the caller armed with. A minted candidate is
- * manufactured and registered first, so what reaches that callback is always a
- * catalog tile. In append mode the target is re-armed after each placement so
- * composition continues at the next position.
- *
- * {@link CandidateStripState.offeringOpen} is read off that same query rather
- * than held: the offering stands exactly where the armed position offers a tile,
- * so a position the oracle offers nothing at never opens one, and a placement or
- * a move that leaves the position offering nothing closes the one standing.
+ * commit surface the strip renders. A commit routes through the target's
+ * selection callback, so it runs the command and factory deferral the caller
+ * armed with; a minted candidate is manufactured and registered first, and an
+ * append re-arms its target so composition continues at the next position.
+ * `positionOffersTile` is read off that same query; `panelStands` follows it,
+ * save at an edit point opened on a placed tile from the tile row, whose panel
+ * stands for as long as that edit point is armed, offering or not.
  */
 export function useCandidateStrip({
   ruleDef,
@@ -178,10 +183,11 @@ export function useCandidateStrip({
     };
   }, [ruleDef, target, catalogs, brainServices, labelOf, revision, commitCounter]);
 
-  // The offering stands exactly where the armed position offers a tile, read off
-  // the same query the chips are built from. A host that supplies no brain
-  // services cannot be asked, so its offering stands open.
-  const offeringOpen = target !== null && (brainServices === undefined || candidates.length > 0);
+  // Whether the armed position offers a tile is read off the same query the
+  // chips are built from. A host that supplies no brain services cannot be
+  // asked, so every position offers a tile there.
+  const positionOffersTile = target !== null && (brainServices === undefined || candidates.length > 0);
+  const panelStands = positionOffersTile || isTrayEditPoint(target);
 
   const ranked = useMemo(
     () => categoryPriorityCandidateRanker(candidates, target, { projectNamespace: editorConfig.projectNamespace }),
@@ -323,7 +329,8 @@ export function useCandidateStrip({
     commands,
     runCommand,
     filter,
-    offeringOpen,
+    panelStands,
+    positionOffersTile,
     isUnknown: offering.isUnknown,
     acceptsTextLiteral,
     textLiteralCandidate,

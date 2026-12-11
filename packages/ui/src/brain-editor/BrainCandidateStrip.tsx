@@ -94,6 +94,9 @@ export const kStripPopupAttribute = "data-strip-popup";
 /** Attribute marking the offering panel itself, valued empty. */
 const kStripPanelAttribute = "data-strip-panel";
 
+/** Attribute marking the panel's line saying the armed position offers no tile, valued empty. */
+const kStripEmptyAttribute = "data-strip-empty";
+
 /**
  * Attribute marking the filter box, valued by where it is read from: `sentence`
  * for the box a rule's sentence line hosts, `tray` for the one the panel stands.
@@ -151,8 +154,9 @@ const kPositionNameClasses =
 
 /**
  * Context tag the offering's own prose is looked up under, which reads the
- * caret's announcements, the removal control's name, and the filter box's name
- * as the one surface they stand on.
+ * caret's announcements, the removal control's name, the filter box's name, and
+ * the line saying the armed position offers no tile as the one surface they
+ * stand on.
  */
 const kOfferingPhraseContext = "tile-offering";
 
@@ -668,7 +672,7 @@ export interface CandidateStripSurface {
    * place for; the count itself carries no meaning.
    */
   readonly landingCount: number;
-  /** The offering panel, or null while the offering is closed. */
+  /** The offering panel, or null while `state.panelStands` is false. */
   readonly panel: ReactNode;
   /**
    * The context this arming stands the keyboard in. Undefined while nothing is
@@ -678,93 +682,13 @@ export interface CandidateStripSurface {
 }
 
 /**
- * The candidate strip: the tiles valid at the armed position, offered as
- * word-chips that commit on tap, with a filter box that commits the top match on
- * Enter and an exact or unique-prefix match on Space. Filter text that
- * matches no candidate is shown as unknown and cannot commit; where the position
- * accepts a variable, that text also offers a chip per accepted type that mints
- * the variable, placed by tap or by highlighting it. Text opening with `$` names
- * a variable outright: the offering scopes to the variables matching the rest of
- * the text plus the mint, which the commit keys then place.
- *
- * Returns the two pieces the rule card places: the filter input its sentence line
- * hosts, and the offering panel, which stands while `state.offeringOpen` and is
- * null otherwise. A null `target` arms nothing and yields neither.
- *
- * A position the armed side offers no tile at stands no panel: none opens there,
- * and one standing closes as soon as a placement or a move of the caret leaves
- * the position offering nothing. A position armed from the tray is disarmed with
- * it, since the panel is all the tray stands; one armed from the sentence keeps
- * its box and its caret, which still deletes and still takes typed text.
- *
- * Where the position accepts a text literal, a double quote opens a text value:
- * the filter box holds the value between rendered quotes, the offering narrows to
- * the one chip that places it, and the closing quote, Enter, or a tap on that
- * chip places it. While the value is open every typed character is content,
- * Backspace edits it and leaves the value once it is empty, and Escape abandons
- * it.
- *
- * Where the position pivot stands, the panel also offers the removal of the tile
- * the armed position stands on, which takes that tile out in one undoable step
- * and leaves editing in the gap it vacated, as deleting it from the keyboard
- * does, and the control opening that tile's own menu. A position armed at a
- * caret in the rule's sentence offers no removal, and neither does one standing
- * on no placed tile. Delete takes the same tile out from the keyboard, for as
- * long as the tray's filter box stands closed.
- *
- * In the tray the panel opens on its chips: the filter box holds the keyboard
- * but is not shown until the position row's search control shows it, or until
- * something is typed into it, which shows it in narrowing the offering. A box
- * out of sight asks for no on-screen keyboard, so arming by touch offers chips
- * to tap with nothing laid over them, while a physical keyboard types into it
- * either way.
- *
- * The filter box is an ARIA combobox over the rendered chips: the arrow keys
- * walk one cursor across the offering, Enter commits the chip it stands on, and
- * Escape clears typed text before closing the strip. Before any arrow key the
- * highlight rests on the first chip a commit key may place, which is the
- * offering's leading chip while nothing is typed and the best match once text
- * narrows it, so what Enter places is always the chip drawn as selected. The
- * offering is one grid of
- * rows -- the chips as they wrap, and a group heading between one section and
- * the next. Up and down step between those rows, taking the cell nearest the
- * cursor's own center, and neither end wraps: up from the first row leaves the
- * offering for the sentence, flashing the caret's place there, and down from the
- * last stands where it is. Left and
- * right step along the chips once the cursor stands on one, stopping at the last
- * chip and at the first. Until then they belong to the caret, save in the tray,
- * which stands at none: there they step from the chip already highlighted, so
- * one press moves that highlight along its row. On a group heading
- * they open and close that group instead: right opens it, left closes it, and a
- * closed group draws no chip, so the row below its heading is the next heading.
- *
- * The cursor is anchored on whichever element holds the keyboard: the filter
- * box while typing narrows the offering, the band's own listbox while its chips
- * are browsed, and a heading itself. Typing or committing hands the keyboard
- * back to the filter box. The cursor lasts as long as the keyboard stays on the
- * element it is anchored on: the keyboard leaving the offering, and the offering
- * closing, both release it, and left and right are the caret's again. The chips
- * are reached by the arrow keys rather than by Tab, which moves on past them;
- * the keyboard leaving the strip altogether closes the offering behind it.
- *
- * With a {@link StripComposerBinding} the same input renders inside the rule's
- * sentence line, where the caret the binding carries is what the keyboard edits
- * at. Left and Right step it one position along the rule's run and Home and End
- * take that run's ends; a text cursor standing inside typed text keeps the key
- * for itself. Left off the start of typed text abandons it and steps back, while
- * Right off its end places it exactly as Space would and comes to rest past the
- * tile placed, refusing the key where that text names nothing to place. Four
- * more keys apply as well. A comma places the word in progress as Space would
- * and then moves composition to the DO side, from any point the WHEN expression
- * may end at; where it may not, or where the word in progress resolves to
- * nothing, the comma does nothing. A period places the word in progress the same
- * way and then ends composition on the rule, from any point the armed side may
- * end at, closing the strip and leaving the sentence to read itself; it places
- * no tile of its own, and Enter ends composition on those same terms wherever
- * the offering leaves no chip highlighted for it to place. Backspace with no
- * word in progress takes back the comma, and then
- * deletes the tile the caret rests on or stands behind, as Delete deletes the
- * one it stands in front of.
+ * The candidate strip's surface for the armed `target`: its filter box and its
+ * offering panel, drawn from the offering `state` that `useCandidateStrip`
+ * builds, which also decides when the panel stands. Returns the filter input the
+ * rule's sentence line hosts (undefined without a `composer`, which leaves the
+ * box in the panel's tray row) and the panel, null while no panel stands; a null
+ * `target` yields neither. The keys, commits, cursor and composing it serves are
+ * described in `docs/devs/candidate-strip.md`.
  */
 export function useCandidateStripSurface({
   state,
@@ -813,6 +737,9 @@ export function useCandidateStripSurface({
   const candidatesId = `${stripId}-candidates`;
   const statusId = `${stripId}-status`;
   const unknownId = `${stripId}-unknown`;
+  const emptyId = `${stripId}-empty`;
+  // The line the panel shows, and the strip announces, where the armed position offers no tile.
+  const emptyLine = localizer.tr("No tile fits at this position.", undefined, kOfferingPhraseContext);
   const hintId = `${stripId}-hint`;
   const filterId = `${stripId}-filter`;
   const [openSectionKey, setOpenSectionKey] = useState<string | null>(null);
@@ -831,7 +758,7 @@ export function useCandidateStripSurface({
   // everything asked for before it.
   const reaskRef = useRef<ComposerInputToken | undefined>(undefined);
   const isFiltering = state.filter.trim().length > 0;
-  const offeringOpen = state.offeringOpen;
+  const panelStands = state.panelStands;
   // Whether the filter box stands shown: the sentence hosts its box at the
   // caret, and the tray shows its own once the search control or typing opens
   // it.
@@ -938,14 +865,14 @@ export function useCandidateStripSurface({
     };
   }, [isArmed]);
 
-  // The offering appearing brings the filter box into view, which the panel can
+  // The panel appearing brings the filter box into view, which the panel can
   // open below the fold of. Its appearance is the whole trigger: nothing the box
   // goes on to show -- text typed into it, the caret moving, the panel changing
   // height as candidates are filtered -- brings the box into view again.
   useEffect(() => {
-    if (!offeringOpen) return;
+    if (!panelStands) return;
     revealFilterInput(inputRef.current);
-  }, [offeringOpen]);
+  }, [panelStands]);
 
   // Every placement lays the rule out again, after which the position now armed
   // is brought back into view.
@@ -1051,8 +978,12 @@ export function useCandidateStripSurface({
       setStatus(`${placed} placed`);
       return;
     }
+    if (!state.positionOffersTile) {
+      setStatus(emptyLine);
+      return;
+    }
     setStatus(state.isUnknown ? "no tiles fit" : `${matchCount} ${matchCount === 1 ? "tile" : "tiles"}`);
-  }, [isArmed, state.filter, state.isUnknown, matchCount, commitTick]);
+  }, [isArmed, state.filter, state.isUnknown, state.positionOffersTile, emptyLine, matchCount, commitTick]);
 
   /**
    * Where every cell of the offering's grid sits right now, in viewport
@@ -1113,7 +1044,7 @@ export function useCandidateStripSurface({
     get armedSideCanEnd() {
       return composer?.canEndArmedSide() ?? false;
     },
-    positionOffersTile: offeringOpen,
+    positionOffersTile: state.positionOffersTile,
     get ruleIsEmpty() {
       return composer?.isRuleEmpty() ?? true;
     },
@@ -1233,15 +1164,15 @@ export function useCandidateStripSurface({
     dispatchInput(token);
   });
 
-  // The offering closing releases the cursor. The tray stands nothing but the
-  // offering, so a tray-armed position whose offering closed holds no element of
-  // the strip at all and the keyboard has left it, which ends the arming; a
-  // position armed from the sentence keeps the box the sentence hosts, and the
-  // caret standing at it.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: offeringOpen is an intentional trigger signal
+  // The panel closing releases the cursor. The tray stands nothing but the
+  // panel, so a tray-armed position whose panel closed holds no element of the
+  // strip at all and the keyboard has left it, which ends the arming; a position
+  // armed from the sentence keeps the box the sentence hosts, and the caret
+  // standing at it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: panelStands is an intentional trigger signal
   useEffect(() => {
-    if (!offeringOpen) dispatchInput({ kind: "focus-lost", leftStrip: isArmed && composer === undefined });
-  }, [offeringOpen]);
+    if (!panelStands) dispatchInput({ kind: "focus-lost", leftStrip: isArmed && composer === undefined });
+  }, [panelStands]);
 
   const commitCandidate = (candidate: StripCandidate) => {
     dispatchInput({ kind: "candidate-tapped", candidate });
@@ -1420,9 +1351,14 @@ export function useCandidateStripSurface({
     );
   };
 
-  // The ids the filter box describes itself by. The browsing hint and the
-  // unknown-text explanation are elements the panel renders.
-  const describedBy = offeringOpen ? (state.isUnknown ? `${unknownId} ${hintId}` : hintId) : undefined;
+  // The ids the filter box describes itself by, all elements the panel renders:
+  // the unknown-text explanation, the line saying the position offers no tile,
+  // and the browsing hint.
+  const describedBy = panelStands
+    ? [state.isUnknown ? unknownId : undefined, state.positionOffersTile ? undefined : emptyId, hintId]
+        .filter((describing) => describing !== undefined)
+        .join(" ")
+    : undefined;
 
   // How the filter box reads, which names the control that shows it as well.
   const filterName = localizer.tr("Filter tile candidates", undefined, kOfferingPhraseContext);
@@ -1438,9 +1374,9 @@ export function useCandidateStripSurface({
       id={filterId}
       type="text"
       role="combobox"
-      aria-expanded={offeringOpen && options.length > 0}
-      aria-controls={offeringOpen ? candidatesId : undefined}
-      aria-activedescendant={offeringOpen && focusTarget.kind === "input" ? activeOption?.optionId : undefined}
+      aria-expanded={panelStands && options.length > 0}
+      aria-controls={panelStands ? candidatesId : undefined}
+      aria-activedescendant={panelStands && focusTarget.kind === "input" ? activeOption?.optionId : undefined}
       aria-autocomplete="list"
       // An on-screen keyboard rises over the box only once the box is shown.
       // A hidden box still holds the keyboard and still takes what a physical
@@ -1510,7 +1446,7 @@ export function useCandidateStripSurface({
 
   // The panel fills whatever box it is rendered into, which is what stands it
   // across the rules list and under the armed rule.
-  const panel = offeringOpen ? (
+  const panel = panelStands ? (
     <section
       ref={containerRef}
       id={stripId}
@@ -1638,6 +1574,12 @@ export function useCandidateStripSurface({
       {state.isUnknown && (
         <p id={unknownId} className="text-xs font-semibold text-brain-amber-ink">
           No tile fits here by that name.
+        </p>
+      )}
+
+      {!state.positionOffersTile && (
+        <p id={emptyId} {...{ [kStripEmptyAttribute]: "" }} className="text-sm text-brain-ink/70">
+          {emptyLine}
         </p>
       )}
 

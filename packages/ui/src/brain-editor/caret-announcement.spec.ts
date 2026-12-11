@@ -78,15 +78,19 @@ function markerLocalizer(calls: TrCall[]): Localizer {
   };
 }
 
-/** An open offering holding no candidates, which is all these renders need. */
-function stripState(): CandidateStripState {
+/**
+ * An open offering holding no candidates, which is all these renders need, with
+ * `overrides` laid over it.
+ */
+function stripState(overrides: Partial<CandidateStripState> = {}): CandidateStripState {
   return {
     commands: [],
     runCommand: () => {},
     bestNext: [],
     sections: [],
     filter: "",
-    offeringOpen: true,
+    panelStands: true,
+    positionOffersTile: true,
     isUnknown: false,
     acceptsTextLiteral: false,
     textLiteralCandidate: () => undefined,
@@ -94,6 +98,7 @@ function stripState(): CandidateStripState {
     commit: () => {},
     commitByKey: () => {},
     candidateFromKey: () => undefined,
+    ...overrides,
   };
 }
 
@@ -128,11 +133,16 @@ function tileTarget(ruleDef: BrainRuleDef, tileIndex: number): ArmedTileTarget {
 const tileRowPivot: StripEditPointBinding = { position: "replace", arm: () => {}, menu: undefined };
 
 /**
- * The offering panel rendered for `target`, with every lookup appended to
- * `calls`. `editPoint` stands the position pivot, which a target armed in the
- * tile row carries.
+ * The offering panel rendered for `target` from `state`, with every lookup
+ * appended to `calls`. `editPoint` stands the position pivot, which a target
+ * armed in the tile row carries.
  */
-function renderStrip(target: ArmedTileTarget, calls: TrCall[], editPoint?: StripEditPointBinding): string {
+function renderStrip(
+  target: ArmedTileTarget,
+  calls: TrCall[],
+  editPoint?: StripEditPointBinding,
+  state: CandidateStripState = stripState()
+): string {
   const config: BrainEditorConfig = {
     dataTypeIcons: new Map(),
     dataTypeNames: new Map(),
@@ -143,7 +153,7 @@ function renderStrip(target: ArmedTileTarget, calls: TrCall[], editPoint?: Strip
     createElement(
       BrainEditorProvider,
       { config },
-      createElement(StripSurface, { state: stripState(), target, onDismiss: () => {}, editPoint })
+      createElement(StripSurface, { state, target, onDismiss: () => {}, editPoint })
     )
   );
 }
@@ -239,6 +249,22 @@ describe("the offering's other prose", () => {
     const call = lookupBehind(calls, name);
     assert.equal(call.context, kOfferingContext, "the name is filed under the offering's context");
     assert.deepEqual(Object.keys(call.params ?? {}), ["word"], "and names the tile it addresses by parameter");
+  });
+
+  test("the line saying the position offers no tile is read from the offering's context", () => {
+    const { ruleDef } = makeBrain(services, [makeSensor(services, "caret-name-empty")], []);
+    const calls: TrCall[] = [];
+    const markup = renderStrip(
+      tileTarget(ruleDef, 0),
+      calls,
+      tileRowPivot,
+      stripState({ panelStands: true, positionOffersTile: false })
+    );
+    const line = /<p[^>]*data-strip-empty=""[^>]*>([\s\S]*?)<\/p>/.exec(markup);
+    assert.ok(line, "the panel shows the line");
+    const call = lookupBehind(calls, line[1]);
+    assert.equal(call.context, kOfferingContext, "the line is filed under the offering's context");
+    assert.equal(call.params, undefined, "and names nothing by parameter");
   });
 
   test("a strip armed from the tray names its filter box through the localizer", () => {

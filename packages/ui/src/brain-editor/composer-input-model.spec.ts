@@ -72,6 +72,7 @@ import {
   composerEntryCharacter,
   composerHeadingToken,
   composerTokenForKey,
+  composerTrayToken,
   consumesKey,
   decideSentenceCellEntry,
   reduceComposerInput,
@@ -1275,6 +1276,39 @@ describe("deleting at the caret", () => {
       { kind: "move-caret", position: trace.gap(RuleSide.When, 0) },
     ]);
     assert.equal(trace.tileCount(RuleSide.When), 0);
+  });
+
+  test("a tray position offering no tile takes its tile out on Delete, as one offering tiles does", () => {
+    for (const offers of [true, false]) {
+      const trace = new ComposerTrace({ whenTiles: 1, inSentence: false });
+      trace.positionOffersTile = offers;
+      const token = composerTrayToken("Delete", "tray-armed", trace.element(RuleSide.When, 0));
+      assert.ok(token, "Delete in the tray names the tile the position was opened on");
+
+      assert.deepEqual(
+        trace.press(token),
+        [
+          consumeKey,
+          { kind: "delete-tile", position: trace.element(RuleSide.When, 0) },
+          { kind: "move-caret", position: trace.gap(RuleSide.When, 0) },
+        ],
+        `offers a tile: ${offers}`
+      );
+      assert.equal(trace.tileCount(RuleSide.When), 0);
+    }
+  });
+
+  test("Backspace and Escape read the same at a tray position offering no tile as at one offering tiles", () => {
+    const outcomes = [true, false].map((offers) => {
+      const trace = new ComposerTrace({ whenTiles: 1, inSentence: false });
+      trace.positionOffersTile = offers;
+      const backspace = trace.press({ kind: "backspace", from: "filter" });
+      const escaped = trace.press({ kind: "escape" });
+      return { backspace, escaped, closedAs: trace.closedAs, tileCount: trace.tileCount(RuleSide.When) };
+    });
+    assert.deepEqual(outcomes[1], outcomes[0]);
+    assert.deepEqual(outcomes[1].escaped, [consumeKey, { kind: "close-strip", reason: "dismissed" }]);
+    assert.equal(outcomes[1].closedAs, "dismissed", "Escape dismisses the strip");
   });
 
   test("a named element the composition placed last is taken back rather than removed", () => {

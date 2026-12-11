@@ -164,6 +164,17 @@ export function isAppendTargetForRule(target: ArmedTileTarget | null, ruleDef: B
 }
 
 /**
+ * True when `target` is an edit point opened on a placed tile from the tile row:
+ * it carries the `anchorTileIndex` of that tile and was armed from the tray. It
+ * holds at every position of the edit point's pivot.
+ */
+export function isTrayEditPoint(
+  target: ArmedTileTarget | null
+): target is ArmedTileTarget & { readonly anchorTileIndex: number } {
+  return target !== null && target.anchorTileIndex !== undefined && target.entry !== "sentence";
+}
+
+/**
  * True when `target` arms an edit point on the tile at `tileIndex` on `side` of
  * `ruleDef`. The tile addressed is the target's `anchorTileIndex` when it has
  * one, so an edit point matches the tile it was opened on through every

@@ -38,6 +38,7 @@ import {
   type ArmedTileTarget,
   armedTargetForRule,
   isAppendTargetForRule,
+  isTrayEditPoint,
   type LiteralCreationSeed,
   useArmedTargetActions,
   useArmedTargetController,
@@ -425,7 +426,7 @@ function BrainRuleEditorCard({
   });
 
   // The side whose add-tile button has the strip's panel standing under it.
-  const offeredAppendSide = candidateStrip.offeringOpen ? appendTarget?.side : undefined;
+  const offeredAppendSide = candidateStrip.panelStands ? appendTarget?.side : undefined;
 
   // Composition reaches the DO side only through the typed pivot, so an armed
   // DO side on the sentence line is the pivot the user typed. The comma stays
@@ -822,22 +823,22 @@ function BrainRuleEditorCard({
     stripTarget !== null && editPointAnchor !== undefined
       ? ruleDef.side(stripTarget.side).tiles().at(editPointAnchor)
       : undefined;
-  const editPoint: StripEditPointBinding | undefined =
-    stripTarget !== null && editPointAnchor !== undefined && !isComposing
-      ? {
-          position: editPointPositionOf(stripTarget, editPointAnchor),
-          arm: (position: EditPointPosition) => armTileEditPoint(stripTarget.side, editPointAnchor, position, "tray"),
-          menu: anchorTileDef && (
-            <BrainTileMenuButton
-              tileDef={anchorTileDef}
-              side={stripTarget.side}
-              tileIndex={editPointAnchor}
-              ruleDef={ruleDef}
-              commandHistory={commandHistory}
-            />
-          ),
-        }
-      : undefined;
+  const editPoint: StripEditPointBinding | undefined = isTrayEditPoint(stripTarget)
+    ? {
+        position: editPointPositionOf(stripTarget, stripTarget.anchorTileIndex),
+        arm: (position: EditPointPosition) =>
+          armTileEditPoint(stripTarget.side, stripTarget.anchorTileIndex, position, "tray"),
+        menu: anchorTileDef && (
+          <BrainTileMenuButton
+            tileDef={anchorTileDef}
+            side={stripTarget.side}
+            tileIndex={stripTarget.anchorTileIndex}
+            ruleDef={ruleDef}
+            commandHistory={commandHistory}
+          />
+        ),
+      }
+    : undefined;
 
   const undoOwnLastCommit = useCallback((): void => {
     commandHistory.undo();

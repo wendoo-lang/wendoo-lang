@@ -207,8 +207,8 @@ export interface ComposerInputFacts {
   /** True when the tiles of the armed side may end where composition stands. */
   readonly armedSideCanEnd: boolean;
   /**
-   * True when the caret's position offers at least one tile, filter text aside,
-   * which is the same reading the offering panel stands on.
+   * True when the armed position offers at least one tile, filter text aside:
+   * the candidate strip state's `positionOffersTile`.
    */
   readonly positionOffersTile: boolean;
   /** True when the rule holds no tiles on either side. */
@@ -467,13 +467,10 @@ const landedEffect: ComposerInputEffect = {
  * past the tile just placed, the word in progress and the highlight begin again
  * in the filter box, and `then` carries whatever gesture the placement was made
  * on the way to, which defaults to re-asking where the placement leaves
- * composition.
- *
- * A candidate that opens a create dialog places no tile here: the word in
- * progress and the highlight end, and everything a placement leaves behind --
- * the caret's move, the announcement, the keyboard's return to the box, and the
- * gesture in `then` -- waits for the dialog. The caret stands where it stood, so
- * a dialog abandoned leaves the rule and the caret exactly as they were.
+ * composition. A candidate that opens a create dialog places no tile here: the
+ * word in progress and the highlight end, and the caret's move, the
+ * announcement, the keyboard's return to the box and `then` wait for the dialog,
+ * the caret standing where it stood.
  */
 function placeCandidate(
   state: ComposerInputState,
@@ -1023,72 +1020,12 @@ function reduceHeadingArrow(
 }
 
 /**
- * What the composer does with one input. The token says what arrived and where
- * from; `facts` says what the offering and the rule around it read at that
- * moment; the outcome says where the composer stands and what its driver must
- * do, in the order it must do it.
- *
- * The sentence-only gestures -- the comma pivot, the period settle, the
- * insertion chord, and the ladder Backspace walks -- apply only while
- * `state.armedEntry` is `sentence`; a strip armed from the tray leaves those
- * keys to the filter box.
- *
- * Every placement is re-asked once it has landed, which carries composition on
- * from where it left it. A word placed on the WHEN side that leaves that side
- * with nothing more to offer hands over to the DO side, on the same terms and
- * through the same move as the comma; a word that leaves nothing to offer and
- * nowhere to hand over to ends the rule, on the same terms as the period. Moving
- * the caret onto such a position does neither: the caret rests there, where
- * Backspace still deletes the tile behind it.
- *
- * A `move-rule` token steps the rule the strip is armed on. Nothing else of the
- * composer moves: the word in progress, the caret, the offering, and the
- * keyboard all stand where they were, so composition carries straight on.
- *
- * A candidate that opens a create dialog is the one commit that lands nothing:
- * the word in progress ends and the dialog is asked for, and the caret, the
- * announcement, and any gesture the commit was made on the way to all wait for
- * the tile that dialog names. A dialog abandoned therefore leaves the rule and
- * the caret exactly as the commit found them.
- *
- * `state.caret` is where editing stands, and the position armed is projected
- * from it rather than the other way about. Left and Right step it one position
- * along `facts.caretRun`, Home and End take that run's ends, a placement leaves
- * it in the gap past the tile placed, and the pivot takes the end of the side it
- * moves to. Backspace deletes the tile the caret rests on or stands behind and
- * Delete the one it stands in front of, each leaving the caret in the gap that
- * tile vacated. A strip standing at no caret leaves all of those keys alone; a
- * `delete-element` token names the tile that goes itself, so it reaches the same
- * deletion from a strip standing at no caret and with text in the box.
- *
- * `state.cursor` is the one place the offering is being steered at, over a grid
- * whose rows are the chips as they wrap and the group headings between them. Up
- * and Down step it between those rows and Left and Right along a row of chips,
- * and neither end wraps. While it stands on no cell the vertical arrows step
- * from the chip the offering already draws highlighted, so the first press moves
- * that highlight one row; in a tray mode, which stands at no caret, the
- * horizontal arrows step from that same chip, so one press moves the highlight
- * along its row. On a heading Right and Left open and close the section
- * that heading names. It stands only while the keyboard is on the element it is
- * anchored on -- the filter box for a chip being narrowed toward by typing, the
- * band's listbox for a chip being browsed, the heading itself for a heading --
- * so a `focus-lost` token releases it, and the horizontal arrows are the
- * caret's again wherever a caret stands. The offering stands as long as the
- * keyboard is somewhere in the strip: a `focus-lost` token carrying `leftStrip`
- * closes it as a dismissal, ending composition.
- *
- * A typed character that belongs to another word than the one in progress ends
- * that word: the word is placed exactly as Space places it, and the character
- * starts the next one. Operator symbols and grouping brackets are the characters
- * this reaches, so `1+3` and `((foo+3)*energy)` are typeable without spaces;
- * Space keeps placing a word wherever it is pressed. The order tiles are placed
- * in is the order they are typed in, and how they group is the language's own.
- *
- * While `state.textLiteral` holds an open text value, every typed character
- * edits that value and the punctuation keys reach it as content; nothing is
- * placed by a character there. The keys that act are the closing quote, Enter,
- * which places the value exactly as the closing quote does, Backspace, and
- * Escape.
+ * What the composer does with one input. `state` is where the composer stands,
+ * the token says what arrived and where from, and `facts` says what the offering
+ * and the rule around it read at that moment. Returns the outcome: the state the
+ * composer stands in next, and the effects its driver carries out, in the order
+ * they are listed. The keys, gestures and cursor this serves are described in
+ * `docs/devs/candidate-strip.md`.
  */
 export function reduceComposerInput(
   state: ComposerInputState,
