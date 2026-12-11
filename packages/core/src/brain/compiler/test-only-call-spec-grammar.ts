@@ -138,6 +138,7 @@ import {
   mkCallDef,
 } from "../../runtime/function-defs";
 import { mkModifierTileId, mkParameterTileId, parseTileId } from "../../runtime/tile-ids";
+import type { TypeId } from "../../runtime/type-defs";
 import { VOID_VALUE } from "../../runtime/value";
 import {
   CoreControlFlowId,
@@ -150,6 +151,7 @@ import {
 } from "../interfaces";
 import { buildInsertionContext } from "../language-service/insertion-context";
 import { trialPlacement, trialValueTile } from "../language-service/placement-trial";
+import type { InsertionContext } from "../language-service/tile-suggestions";
 import { getTileOutputType, suggestTiles } from "../language-service/tile-suggestions";
 import type { BrainServices } from "../services";
 import type { BrainTileAccessorDef } from "../tiles/accessors";
@@ -158,6 +160,7 @@ import { TileCatalog } from "../tiles/catalog";
 import { BrainTileControlFlowDef } from "../tiles/controlflow";
 import { BrainTileLiteralDef } from "../tiles/literals";
 import { BrainTileModifierDef } from "../tiles/modifiers";
+import type { BrainTileOperatorDef } from "../tiles/operators";
 import { BrainTileParameterDef } from "../tiles/parameters";
 import { BrainTileSensorDef } from "../tiles/sensors";
 import { BrainTileVariableDef } from "../tiles/variables";
@@ -165,7 +168,13 @@ import { ParseDiagCode, TypeDiagCode } from "./diagnostics";
 import { computeExpectedTypes } from "./expected-types";
 import { parseRule } from "./index";
 import { computeInferredTypes } from "./inferred-types";
-import { anonymousArgTypeAtParse, beginsOperand, parseBrainTiles, validateTilePlacement } from "./parser";
+import {
+  anonymousArgTypeAtParse,
+  beginsOperand,
+  parseBrainTiles,
+  parseBrainTilesOpenEnd,
+  validateTilePlacement,
+} from "./parser";
 import type { AssignmentExpr, Expr, ParameterExpr, ParseResult, Span, TypeEnv, TypeInfo } from "./types";
 import { valueTypeOf } from "./value-type";
 
@@ -3857,49 +3866,120 @@ function comparePickerOnCatalogAction(
 // ---- Soundness of the picker's argument offers ----
 
 /**
- * TEST-ONLY. The argument tiles among `offered`, tiles the picker offers after
- * `tilesBefore`, that the parse does not take there (`untaken`): a modifier or
- * parameter word whose own trial (`trialPlacement`) names no call or shows a
- * problem; a tile that starts a value (an operand start, a sensor, or a
- * factory, tried as a value of the type it places, `trialValueTile`) whose
- * trial shows a problem, unless an accessor of `catalogs` reading its type,
- * placed after it, gives a trial that shows none: the value it starts is then
- * that field. Those value tiles are `readByAccessor`.
+ * TEST-ONLY. Whether `placed`, a side on `side` whose last tile was just
+ * placed, holds a type problem (`DataTypeConverted` is not one) on a node that
+ * ends where that tile starts (its `span.to` is the tile's index), the node the
+ * diagnostic's `nodeId` names in the parse result of `parseRule`: the placed
+ * tile closed a value that is rejected where it stands, so no later tile mends
+ * the side.
+ */
+function closesRejectedValue(
+  placed: readonly IBrainTileDef[],
+  side: RuleSide,
+  catalogs: ReadonlyList<ITileCatalog>,
+  services: BrainServices
+): boolean {
+  const list = List.from(placed);
+  const none = List.empty<IBrainTileDef>();
+  const { conversions } = services.shared;
+  const types = services.runtime.types;
+  const localizer = services.app.localizer;
+  const rule =
+    side === RuleSide.When
+      ? parseRule(list, none, catalogs, conversions, types, localizer)
+      : parseRule(none, list, catalogs, conversions, types, localizer);
+  const at = placed.length - 1;
+  return rule.typeInfo.diags.toArray().some((diag) => {
+    if (diag.code === TypeDiagCode.DataTypeConverted) return false;
+    const node = rule.parseResult.nodes.get(diag.nodeId);
+    return node !== undefined && node.kind !== "empty" && node.span.to === at;
+  });
+}
+
+/**
+ * TEST-ONLY. The tiles among `offered`, the tiles the picker offers at the
+ * position `context` describes, that the parse does not take where they are
+ * placed (`untaken`). A modifier or parameter word is taken when its own trial
+ * (`trialPlacement`) names a call and shows no problem. A tile that starts a
+ * value (an operand start, a sensor, or a factory, tried as a value of the
+ * type it places, `trialValueTile`), an accessor and an infix operator are
+ * taken when their trial shows no problem, or when the open-end parse of the
+ * side with the tile placed ends in a surplus holding a value its tier turned
+ * away (`ErrorExpr.turnedAway`), the picker offers a tile after it there, and,
+ * apart from the picker, an accessor or infix operator of `catalogs` over the
+ * held value's type placed after it gives a trial that shows no problem: those
+ * tiles are `turnedAway`. A tile none of these takes is not judged when the
+ * side with it placed closes a value rejected where it stands
+ * (`closesRejectedValue`): those tiles are `closing`.
  */
 function judgeArgumentOffers(
-  tilesBefore: readonly IBrainTileDef[],
+  context: InsertionContext,
   offered: readonly IBrainTileDef[],
   catalogs: ReadonlyList<ITileCatalog>,
   services: BrainServices
-): { untaken: IBrainTileDef[]; readByAccessor: IBrainTileDef[] } {
+): { untaken: IBrainTileDef[]; turnedAway: IBrainTileDef[]; closing: IBrainTileDef[] } {
   const { conversions } = services.shared;
   const types = services.runtime.types;
-  const before = List.from(tilesBefore);
-  const accessors: BrainTileAccessorDef[] = [];
-  for (const catalog of catalogs.toArray()) {
-    for (const tile of catalog.getAll().toArray())
-      if (tile.kind === "accessor") accessors.push(tile as BrainTileAccessorDef);
-  }
+  const before = context.tilesBefore ?? List.empty<IBrainTileDef>();
   const untaken: IBrainTileDef[] = [];
-  const readByAccessor: IBrainTileDef[] = [];
+  const turnedAway: IBrainTileDef[] = [];
+  const closing: IBrainTileDef[] = [];
+  const readers: IBrainTileDef[] = [];
+  for (const catalog of catalogs.toArray()) {
+    for (const tile of catalog.getAll().toArray()) {
+      const infix = tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
+      if (tile.kind === "accessor" || infix) readers.push(tile);
+    }
+  }
+  /** Whether `reader` reads a value of `valueType`: an accessor of that struct, or an infix operator taking it first. */
+  const readsType = (reader: IBrainTileDef, valueType: TypeId): boolean => {
+    if (reader.kind === "accessor") return (reader as BrainTileAccessorDef).structTypeId === valueType;
+    const overloads = (reader as BrainTileOperatorDef).op.overloads();
+    for (let i = 0; i < overloads.size(); i++) {
+      if (overloads.get(i).argTypes[0] === valueType) return true;
+    }
+    return false;
+  };
+  /**
+   * Whether the side with `placed` after the tiles holds a turned-away value
+   * the picker offers a tile after; `untaken` when it does but no reader of
+   * the held value's type gives a trial with no problem placed after it.
+   */
+  const readAfterTurnedAway = (placed: IBrainTileDef): "turnedAway" | "untaken" | undefined => {
+    const tiles = List.from([...before.toArray(), placed]);
+    const exprs = parseBrainTilesOpenEnd(tiles, conversions, types, services.app.localizer).exprs;
+    const surplus = exprs.size() > 1 ? exprs.get(1) : undefined;
+    if (surplus?.kind !== "errorExpr" || surplus.turnedAway !== true || surplus.expr === undefined) return undefined;
+    const after = buildInsertionContext({ side: context.ruleSide, existingTiles: tiles, ruleDef: context.ruleDef });
+    const offer = suggestTiles(after, catalogs, services);
+    if (offer.exact.size() + offer.withConversion.size() === 0) return undefined;
+    const heldType = valueTypeOf(surplus.expr, conversions, types);
+    const vouched =
+      heldType !== undefined &&
+      readers.some(
+        (reader) => readsType(reader, heldType) && !trialPlacement(tiles, reader, conversions, types).holdsProblem
+      );
+    return vouched ? "turnedAway" : "untaken";
+  };
   for (const tile of offered) {
     if (tile.kind === "modifier" || tile.kind === "parameter") {
       const trial = trialPlacement(before, tile, conversions, types);
       if (trial.call === undefined || trial.holdsProblem) untaken.push(tile);
       continue;
     }
-    if (!beginsOperand(tile) && tile.kind !== "sensor" && tile.kind !== "factory") continue;
+    const infix = tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
+    if (!beginsOperand(tile) && tile.kind !== "sensor" && tile.kind !== "factory" && tile.kind !== "accessor" && !infix)
+      continue;
     const placed = tile.kind === "factory" ? trialValueTile(getTileOutputType(tile)!) : tile;
     if (!trialPlacement(before, placed, conversions, types).holdsProblem) continue;
-    const after = List.from([...tilesBefore, placed]);
-    const valueType = getTileOutputType(tile);
-    const readable = accessors.some(
-      (accessor) =>
-        accessor.structTypeId === valueType && !trialPlacement(after, accessor, conversions, types).holdsProblem
-    );
-    (readable ? readByAccessor : untaken).push(tile);
+    const read = readAfterTurnedAway(placed);
+    if (read === "turnedAway") turnedAway.push(tile);
+    else if (read === "untaken") untaken.push(tile);
+    else if (closesRejectedValue([...before.toArray(), placed], context.ruleSide, catalogs, services))
+      closing.push(tile);
+    else untaken.push(tile);
   }
-  return { untaken, readByAccessor };
+  return { untaken, turnedAway, closing };
 }
 
 // ---- Entries the picker's typing rule explains ----
@@ -4243,6 +4323,7 @@ export const __test__grammar = {
   closedValuesExcusing,
   pickerOfferCounts,
   judgeArgumentOffers,
+  closesRejectedValue,
   closedValueMismatch,
   valueFits,
   slotSpec,

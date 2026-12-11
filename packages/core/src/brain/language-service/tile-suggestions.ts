@@ -20,6 +20,7 @@ import type {
   ActuatorExpr,
   AssignmentExpr,
   BinaryOpExpr,
+  ErrorExpr,
   Expr,
   ParameterExpr,
   SensorExpr,
@@ -1169,10 +1170,15 @@ export function suggestTiles(
     suggestExpressionTiles(env, context.expectedType);
     return result;
   }
-  for (const expr of liveReadings(tiles, conversions, types, meter).toArray()) {
-    // A problem the typing rule shows leaves nothing to offer in the reading.
-    const spine = buildAppendSpine(expr);
+  for (const { expr, turnedAway } of liveReadings(tiles, conversions, types, meter).toArray()) {
+    // A problem the typing rule shows, in the reading or in the value it
+    // holds, leaves nothing to offer in the reading.
+    const spine = buildAppendSpine(expr, turnedAway);
+    // A value its tier turned away that no open call can hold leaves nothing to offer.
+    if (turnedAway !== undefined && !holdsTurnedAwayValue(spine)) continue;
     if (holdsUnmendableTypingProblem(expr, spine, catalogs, conversions, types)) continue;
+    const held = turnedAway?.expr;
+    if (held !== undefined && holdsUnmendableTypingProblem(held, spine, catalogs, conversions, types)) continue;
     // An error node left standing is the missing operand of the innermost of
     // the opening parentheses that are the only tiles.
     if (expr.kind === "errorExpr") {
@@ -1186,27 +1192,45 @@ export function suggestTiles(
 }
 
 /**
+ * A reading of the tiles before a position: a parse's first expression, and
+ * the side's surplus when it holds a value its tier turned away
+ * (`ErrorExpr.turnedAway`), which the reading offers readers of.
+ */
+interface Reading {
+  readonly expr: Expr;
+  readonly turnedAway: ErrorExpr | undefined;
+}
+
+/**
  * The readings of `tiles`, a side's tiles before a position, that the picker
- * offers after: none where their open-end parse (`parseBrainTilesOpenEnd`)
- * shows a problem no placed tile mends (`showsUnmendableProblem`); else that
- * parse's expression, and the default parse's (`parseBrainTiles`) too where it
- * shows no such problem and is another tree. The open end keeps a match
- * waiting for a tile where the default parse completes the call another way.
+ * offers after. Where their open-end parse (`parseBrainTilesOpenEnd`) shows a
+ * problem (`showsUnmendableProblem`): that parse's expression with its surplus
+ * when the surplus holds a value its tier turned away, whatever else the
+ * expression shows (each reader is then offered by a trial, which shows such
+ * a problem), else none. Otherwise that parse's expression, and the default
+ * parse's (`parseBrainTiles`) too where it shows no problem and is another
+ * tree, which completes a call the open end keeps waiting another way.
  */
 function liveReadings(
   tiles: ReadonlyList<IBrainTileDef>,
   conversions: IConversionRegistry,
   types: ITypeRegistry,
   meter: ParseMeter | undefined
-): ReadonlyList<Expr> {
-  const readings = List.empty<Expr>();
+): ReadonlyList<Reading> {
+  const readings = List.empty<Reading>();
   const opened = parseBrainTilesOpenEnd(tiles, conversions, types, kSuggestionParseLocalizer).exprs;
   const closed = parseBrainTiles(tiles, conversions, types, kSuggestionParseLocalizer).exprs;
   if (meter !== undefined) meter.parses += 2;
-  if (showsUnmendableProblem(opened, tiles.size())) return readings;
-  readings.push(opened.get(0));
+  if (showsUnmendableProblem(opened, tiles.size())) {
+    const surplus = opened.size() > 1 ? opened.get(1) : undefined;
+    if (surplus?.kind === "errorExpr" && surplus.turnedAway === true) {
+      readings.push({ expr: opened.get(0), turnedAway: surplus });
+    }
+    return readings;
+  }
+  readings.push({ expr: opened.get(0), turnedAway: undefined });
   if (!showsUnmendableProblem(closed, tiles.size()) && !sameTree(opened.get(0), closed.get(0))) {
-    readings.push(closed.get(0));
+    readings.push({ expr: closed.get(0), turnedAway: undefined });
   }
   return readings;
 }
@@ -1314,6 +1338,26 @@ function insideArgumentValue(spine: AppendSpine, level: SpineLevel): boolean {
   return enclosingLevel(spine, spine.levels.indexOf(level), kArgumentValueKinds) !== undefined;
 }
 
+/** Whether a level of `spine` holds a value its tier turned away (`SpineLevel.turnedAwayAt`). */
+function holdsTurnedAwayValue(spine: AppendSpine): boolean {
+  for (let i = 0; i < spine.levels.size(); i++) {
+    if (spine.levels.get(i).turnedAwayAt !== undefined) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the expression of the level at index `at` of `spine` is the whole
+ * value of a level holding a value its tier turned away (`turnedAwayAt`), or
+ * the whole inside of groups that are.
+ */
+function standsTurnedAway(spine: AppendSpine, at: number): boolean {
+  if (at < 0) return false;
+  const standing = enclosingLevel(spine, at, kStandingLevelKinds);
+  if (standing === undefined || standing.turnedAwayAt === undefined) return false;
+  return isWholeValueOf(spine, spine.levels.indexOf(standing), at);
+}
+
 /**
  * Whether the open call `call` can be closed: the parse of its reading does
  * not mark it `incomplete`, no parameter word must get a value first or holds
@@ -1386,6 +1430,10 @@ function acceptedTypesAt(
   }
   if (standing === undefined) return { targets: undefined, asOperand: false, underPrefix };
   const asOperand = !isWholeValueOf(spine, standingAt, outerAt);
+  if (standing.kind === "argumentValue" && standing.turnedAwayAt !== undefined) {
+    // A value its tier turned away stands where a bare value starts, for any open call.
+    return { targets: List.from([bareValueTarget(standing.turnedAwayAt, undefined, env)]), asOperand, underPrefix };
+  }
   if (standing.kind === "argumentValue" && standing.owner !== undefined) {
     return { targets: openValueTargets(standing.owner.call, standing.node, env), asOperand, underPrefix };
   }
@@ -1558,8 +1606,11 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     if (!resultStaysReadable(open, spine, env)) return;
   }
 
+  // A reading that holds a value its tier turned away offers only the readers
+  // of that whole value and what may stand before them, below.
+  const heldValue = holdsTurnedAwayValue(spine);
   if (leaf.kind !== "callEnd" && leaf.kind !== "value") {
-    suggestMissingOperand(spine, env);
+    if (!heldValue) suggestMissingOperand(spine, env);
     return;
   }
   // The expression an accessor appended here reads, and the level it stands at.
@@ -1574,12 +1625,16 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   }
   const primaryType = primary !== undefined ? valueTypeOf(primary, conversions, types) : undefined;
   const accepted = primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : kNothingRestricts;
-  // A value or call result that waits for an accessor where it stands takes its
-  // accessors, restricted to the accepted types, and the infix operators that
-  // read it as their own left operand with an accepted result, and only the
-  // tiles that may stand before them: the close paren, and the innermost call's
-  // own argument tiles.
-  if (primary !== undefined && primaryType !== undefined && awaitsAccessor(primaryType, accepted, types, conversions)) {
+  // A value or call result that waits for an accessor where it stands, or, in a
+  // reading that holds one, the whole value its tier turned away, whatever its
+  // type, takes its accessors, restricted to the accepted types, and the infix
+  // operators that read it as their own left operand with an accepted result,
+  // and only the tiles that may stand before them: the close paren, and the
+  // innermost call's own argument tiles.
+  const waitsForReader =
+    primaryType !== undefined &&
+    (heldValue ? standsTurnedAway(spine, primaryAt) : awaitsAccessor(primaryType, accepted, types, conversions));
+  if (primary !== undefined && primaryType !== undefined && waitsForReader) {
     const offeredBefore = result.exact.size() + result.withConversion.size();
     suggestAccessorTiles(context, providersSeen, catalogs, types, conversions, result, primaryType, accepted);
     const reading = infixOperatorsReading(spine, primary, primaryType, accepted, env);
@@ -1600,6 +1655,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     }
     return;
   }
+  if (heldValue) return;
 
   // A parameter word lone at the end takes its value: a value placed right
   // after it is the word's value, never a bare value.

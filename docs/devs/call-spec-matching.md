@@ -503,7 +503,7 @@ whole parse; every other parse has its end closed, as the rules above state.
   waiting for `B`, where with the end closed the second option completes the
   call.
 
-The parse tree carries two facts a reader takes from it, not from the
+The parse tree carries three facts a reader takes from it, not from the
 diagnostics:
 
 - A call node is marked `incomplete` when its arguments do not all match its
@@ -516,14 +516,34 @@ diagnostics:
   marked `unclosedAtTile`, whatever group marker the expression holds: no
   tile placed after the side closes that group. A group that ended at the end
   of the tiles is not marked.
+- The side's surplus holds a value its tier turned away: where the surplus
+  starts with a bare value an anonymous argument's tier turned away in the
+  parse ("Typed Bare Values") and that value runs to the end of the tiles,
+  the surplus node holds the value (its `expr`) and is marked `turnedAway`;
+  its span starts where the value's tiles start, its groups' opening
+  parentheses included. A value that does not run to the end is closed and
+  the node holds nothing, as the parse with its end closed never holds one.
+  Where more than one call turned the value away at that tile, under another
+  stop or value mode, the parses that reach the end are the same tree, and
+  the node holds the one remembered last. The node is one problem, which a
+  trial of the value reports (the trial says the value is not taken); the
+  parse reports for it exactly what the parse with its end closed reports for
+  that surplus, its own diagnostic, and nothing from inside the value. Tiles
+  placed after it can leave the side clean: a tile that reads the value
+  (an accessor of its type, or an infix operator that takes it, through a
+  registered conversion too) and makes of it a value an argument takes,
+  after the closing parentheses of groups that hold exactly the value or the
+  arguments of a call that is the value.
 
-The open end answers for the tiles placed. Its tree shows a problem no tile
-placed after them mends (`showsUnmendableProblem` in
-`language-service/placement-trial.ts`) when it holds the side's surplus, an
-error node other than the missing operand at the end of the tiles, an
-assignment inside an argument value, a lone word of a parameter without
-`optionalValue` that is not the last tile, a call marked `incomplete` that
-ends before the end of the tiles, or a node marked `unclosedAtTile`.
+The open end answers for the tiles placed. Its tree shows a problem
+(`showsUnmendableProblem` in `language-service/placement-trial.ts`) when it
+holds the side's surplus, an error node other than the missing operand at
+the end of the tiles, an assignment inside an argument value, a lone word of
+a parameter without `optionalValue` that is not the last tile, a call marked
+`incomplete` that ends before the end of the tiles, or a node marked
+`unclosedAtTile`. Of these only a surplus that holds a value its tier turned
+away can be followed by tiles that leave the side clean, as the third fact
+states; the tile picker reads that value off the node.
 
 A trial (`trialPlacement`) parses the tiles before a position with a candidate
 tile appended, the end open, and reads the tree: the candidate is an argument
@@ -536,11 +556,13 @@ by its tier as "Typed Bare Values" states.
 
 What the open end guarantees:
 
-- **Sound, with no exception.** Where the tree shows a problem, no sequence
-  that extends the tiles parses clean with the end closed. Where a trial says
-  a tile is not taken, no sequence that extends the tiles and that tile parses
+- **Sound, for the tiles as they stand.** Where the tree shows a problem
+  other than a surplus holding a value its tier turned away, no sequence that
+  extends the tiles parses clean with the end closed. Where a trial says a
+  tile is not taken, no sequence that extends the tiles and that tile parses
   clean with the tile in an argument of the call the trial names (of any call
-  where it names none).
+  where it names none), but where a later tile reads the value the tile
+  starts into another value.
 - **Complete, except where ordered matching stops short.** Where the tree
   shows no problem, some sequence that extends the tiles parses clean, and
   where a trial says a tile is taken, some such sequence has it in the call
@@ -567,7 +589,9 @@ What the open end guarantees:
   the side `A B` parses clean through the second option.
 
 `packages/core/src/brain/compiler/open-end-parse.spec.ts` checks E1 to E3 and
-the two facts of the tree case by case, and
+the call and group facts of the tree case by case,
+`packages/core/src/brain/compiler/open-end-turned-away-value.spec.ts` the value
+the surplus holds, and
 `packages/core/src/brain/language-service/placement-trial.spec.ts` the three
 limits as they are. `packages/core/src/brain/language-service/placement-trial-grammar.spec.ts`
 holds the open end to the parser with its end closed, on the subjects and
@@ -914,7 +938,17 @@ call declares (its words, its arguments' types, `optionalValue`) off its
 definition:
 it offers no tile where the open-end parse of the prefix shows a problem no
 tile placed after it mends (`showsUnmendableProblem`, "Open-End Parsing"),
-an unclosed group that a further argument of its call follows included; it
+an unclosed group that a further argument of its call follows included, but
+where that parse's surplus holds a value its tier turned away, it reads that
+value as an open value waiting for a reader: where the position ends the
+whole value, it offers the accessors of its type and the infix operators it
+offers over its type, each when a value of the type it gives (for an
+accessor, or of a type a further accessor gives), starting where the held
+value starts, is taken by an open call into an argument that takes it (the
+trial of a value of that type there); the closing parenthesis of a group
+that holds exactly the value; and the argument tiles of a call that is the
+value, as `suggestArgumentsBeforeAccessor` gives them; nothing else, and
+nothing where the position ends inside the value; it
 reads a call complete where the parse of a live reading does not mark it
 `incomplete`, the open-end parse and the default parse where that one shows
 no problem and is another tree, and offers a tile that is not an argument
@@ -1001,11 +1035,20 @@ corpus action over its own values and over a value of every corpus type, and
 each package that adds actions runs the same comparison on them beside its
 parser comparison. `tile-suggestions-sound-by-parse.spec.ts` asks, at the
 positions of both suites but the grammar suite's limit cases, that every
-argument tile the picker offers is one
-the parse takes where it is placed: its own trial shows no problem (a word's
-names a call), or, for a struct offered through an accessor that reads it,
-the trial of that accessor placed after it does, and it pins how many pass
-only so; it also pins the parses one question makes. A difference is classed by which answers
+argument tile, accessor and infix operator the picker offers is one the
+parse takes where it is placed: its own trial shows no problem (a word's
+names a call), or the open-end parse with it placed holds the value it makes
+as a value its tier turned away, the picker offers a tile after it, and an
+accessor or infix operator over the held value's type placed after it gives
+a trial that shows no problem; a tile none of these takes is not judged
+where the side with it placed closes a value its argument rejects, and their
+count is pinned; it also pins the parses one question makes.
+`tile-suggestions-no-silence.spec.ts` asks, at the same positions and on
+both sides, that after every tile the picker offers the compiler accepts the
+side or the picker offers a tile, walking on past a value its tier turned
+away up to four tiles (a walk that places its fourth tile on a side that
+holds such a value fails); the one cause it does not judge is a placed tile that
+closes a value rejected where it stands, whose count is pinned. A difference is classed by which answers
 agree: the picker alone departs from the rules and the parser; the picker
 shares the parser's departure, which happens only on a spec with a feature
 listed under "Where Ordered Matching Stops Short"; or the picker follows the

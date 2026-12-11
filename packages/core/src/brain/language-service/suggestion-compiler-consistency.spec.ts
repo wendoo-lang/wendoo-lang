@@ -282,6 +282,36 @@ const probeTiles = {} as {
   chsSensor: BrainTileSensorDef;
   reqSensor: BrainTileSensorDef;
   pairVar: BrainTileVariableDef;
+  /**
+   * Variable of the struct type whose field `vec` is the struct type with
+   * accessors, beside a Number and a String field: every type one of `vec`'s
+   * fields has, it has itself.
+   */
+  nestVar: BrainTileVariableDef;
+  /** Accessor for that struct's `vec` field. */
+  accNestVec: BrainTileAccessorDef;
+  /** Accessor for that struct's Number field. */
+  accNestX: BrainTileAccessorDef;
+  /** Accessor for that struct's String field. */
+  accNestLabel: BrainTileAccessorDef;
+  /** Actuator taking the struct with accessors or the single-field struct in one choice, and a number. */
+  tierActuator: BrainTileActuatorDef;
+  /** Inline sensor of the same spec as `tierActuator`; its result is a Number. */
+  tierSensor: BrainTileSensorDef;
+  /** Actuator taking a number and the struct with accessors, told apart by type. */
+  tallyActuator: BrainTileActuatorDef;
+  /** Inline sensor taking a number, the struct with accessors and the single-field struct, told apart by type. */
+  outerSensor: BrainTileSensorDef;
+  /**
+   * Inline sensor taking a number, the struct with accessors and the
+   * Buffer-convertible struct, told apart by type; its result is the
+   * single-field struct.
+   */
+  innerSensor: BrainTileSensorDef;
+  /** Inline sensor of the same spec as `tallyActuator`; its result is a Number. */
+  holderSensor: BrainTileSensorDef;
+  /** Inline sensor taking `reach` and the struct with accessors or the single-field struct in one choice. */
+  readerSensor: BrainTileSensorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -889,6 +919,57 @@ function registerProbeTiles(): void {
     false
   );
   probeTiles.pairVar = new BrainTileVariableDef("probe.pairVar", "pair", pairTypeId, "probe-var-pair");
+  // Calls whose bare values are told apart by type, among the options of a
+  // one-option choice, so a value whose argument is filled is turned away
+  // ("Typed Bare Values"), and a struct holding a struct.
+  const nestTypeId = types.addStructType("ProbeNest", {
+    atomId: 20007,
+    fields: List.from([
+      { name: "vec", typeId: vecTypeId, fieldIndex: 0 },
+      { name: "x", typeId: CoreTypeIds.Number, fieldIndex: 1 },
+      { name: "label", typeId: CoreTypeIds.String, fieldIndex: 2 },
+    ]),
+  });
+  probeTiles.nestVar = new BrainTileVariableDef("probe.nestVar", "nest", nestTypeId, "probe-var-nest");
+  probeTiles.accNestVec = new BrainTileAccessorDef(nestTypeId, "vec", vecTypeId, { metadata: { label: "nest vec" } });
+  probeTiles.accNestX = new BrainTileAccessorDef(nestTypeId, "x", CoreTypeIds.Number, {
+    metadata: { label: "nest x" },
+  });
+  probeTiles.accNestLabel = new BrainTileAccessorDef(nestTypeId, "label", CoreTypeIds.String, {
+    metadata: { label: "nest label" },
+  });
+  tiles.registerTileDef(new BrainTileParameterDef("anon.ProbeVec", vecTypeId, { hidden: true }));
+  tiles.registerTileDef(new BrainTileParameterDef("anon.ProbeRaw", rawTypeId, { hidden: true }));
+  tiles.registerTileDef(new BrainTileParameterDef("anon.ProbeSig", sigTypeId, { hidden: true }));
+  const typed = (name: string) => param(`anon.${name}`, { anonymous: true });
+  const tierSpec = () =>
+    bag(optional(choice(bag(optional(choice(typed("ProbeVec"), typed("ProbeRaw"))), optional(keepNumber())))));
+  const tallySpec = () => bag(optional(choice(bag(optional(keepNumber()), optional(typed("ProbeVec"))))));
+  probeTiles.tierActuator = keepActuator(4153, "probe-tier", "tier", tierSpec());
+  probeTiles.tierSensor = inlineSensor(4154, "probe-tier-read", "tier reading", tierSpec(), CoreTypeIds.Number);
+  probeTiles.tallyActuator = keepActuator(4155, "probe-tally-up", "tally up", tallySpec());
+  probeTiles.outerSensor = inlineSensor(
+    4156,
+    "probe-outer",
+    "outer",
+    choice(bag(optional(keepNumber()), optional(typed("ProbeVec")), optional(typed("ProbeRaw")))),
+    CoreTypeIds.Number
+  );
+  probeTiles.innerSensor = inlineSensor(
+    4157,
+    "probe-inner",
+    "inner",
+    choice(bag(optional(keepNumber()), optional(typed("ProbeVec")), optional(typed("ProbeSig")))),
+    rawTypeId
+  );
+  probeTiles.holderSensor = inlineSensor(4158, "probe-holder", "holder", tallySpec(), CoreTypeIds.Number);
+  probeTiles.readerSensor = inlineSensor(
+    4159,
+    "probe-reader",
+    "reader",
+    bag(optional(param("probe.reach")), optional(choice(typed("ProbeVec"), typed("ProbeRaw")))),
+    CoreTypeIds.Number
+  );
 
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
@@ -1274,8 +1355,54 @@ function corpus(): CorpusEntry[] {
     unfinishedOtherSideCorpus(),
     statementSensorWordCorpus(),
     typingRuleProblemCorpus(),
-    keepingCorpus()
+    keepingCorpus(),
+    turnedAwayValueCorpus()
   );
+}
+
+/**
+ * Corpus brains where a bare value is turned away by its tier, audited at
+ * append positions only, one entry for each prefix of each side from the
+ * prefix given (the positions before are asked by the other corpora): on DO,
+ * a struct whose argument is filled and a reader of it, and a value after a
+ * closed value its argument rejects; on WHEN in a group, a struct whose
+ * argument is filled; on DO, a value two readers deep; on WHEN, a value two
+ * calls turn away whose reader the outer call takes, and a struct standing in
+ * an inner call's argument whose reader the outer call takes. A WHEN side has
+ * `beep` on DO.
+ */
+function turnedAwayValueCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const W = RuleSide.When;
+  const D = RuleSide.Do;
+  const sides: [RuleSide, IBrainTileDef[], number][] = [
+    [D, [t.tierActuator, t.rawVar, t.vecVar, t.accX], 2],
+    [D, [t.tierActuator, t.strVar, t.vecVar, t.accX], 2],
+    [W, [open, t.tierSensor, t.rawVar, t.vecVar, t.accX], 4],
+    [D, [t.tallyActuator, t.vecVar, t.nestVar, t.accNestVec, t.accX], 2],
+    [W, [open, t.outerSensor, t.vecVar, t.innerSensor, t.numLit, t.vecVar, t.vecVar, t.accX], 7],
+    [W, [open, t.readerSensor, t.reachParam, t.holderSensor, t.vecVar, t.nestVar, t.accNestVec], 6],
+  ];
+  const entries: CorpusEntry[] = [];
+  const named = new Set<string>();
+  for (const [side, tiles, from] of sides) {
+    for (let k = from; k <= tiles.length; k++) {
+      const prefix = tiles.slice(0, k);
+      const slug = prefix.map((tile) =>
+        tile === open
+          ? "open"
+          : tileName(tile)
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+      );
+      const name = `turned-away-${sideName(side)}-${slug.join("-")}`;
+      if (named.has(name)) continue;
+      named.add(name);
+      entries.push({ ...sideEntry(name, side, prefix, side === W ? [t.beepActuator] : []), appendOnly: true });
+    }
+  }
+  return entries;
 }
 
 /**
@@ -2367,11 +2494,15 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
     }
   }
   // A match the open end keeps waiting for a tile leaves the list unfinished,
-  // where the parse with its end closed turns the waiting tiles away.
+  // where the parse with its end closed turns the waiting tiles away; so does
+  // a value its tier turned away (the open end's surplus holds it), which a
+  // reader placed after it can make a value an argument takes.
   if (verdict === "invalid") {
     const { conversions } = services.shared;
     const opened = parseBrainTilesOpenEnd(tiles, conversions, services.runtime.types, services.app.localizer);
-    if (!showsUnmendableProblem(opened.exprs, tiles.size())) verdict = "incomplete";
+    const surplus = opened.exprs.size() > 1 ? opened.exprs.get(1) : undefined;
+    const heldTurnedAway = surplus?.kind === "errorExpr" && surplus.turnedAway === true;
+    if (!showsUnmendableProblem(opened.exprs, tiles.size()) || heldTurnedAway) verdict = "incomplete";
   }
   let conversionFree = true;
   const parseClean = verdict === "complete";
@@ -2398,8 +2529,9 @@ function sideVerdict(tiles: ReadonlyList<IBrainTileDef>, side: RuleSide, scope: 
 /**
  * Terminal tiles used to extend an unfinished insertion: one value of each
  * primitive type, the nil literal, the struct variables, the probe accessors
- * (a struct value may await its accessor), and the close paren. An accessor is
- * tried only where `completionStepAllowed` lets it follow.
+ * (a struct value may await its accessor, or a struct field its own), and the
+ * close paren. An accessor is tried only where `completionStepAllowed` lets it
+ * follow.
  */
 function completionKit(): IBrainTileDef[] {
   const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
@@ -2416,6 +2548,9 @@ function completionKit(): IBrainTileDef[] {
     probeTiles.accLabel,
     probeTiles.accRawX,
     probeTiles.accSigX,
+    probeTiles.accNestVec,
+    probeTiles.accNestX,
+    probeTiles.accNestLabel,
     closeParen,
   ];
 }
@@ -4010,6 +4145,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(statementSensorWordCorpus().length >= 6, "the corpus of statement-level sensor words shrank");
     assert.ok(typingRuleProblemCorpus().length >= 38, "the corpus of problems the typing rule shows shrank");
     assert.ok(keepingCorpus().length >= 50, "the corpus of matches the open end keeps shrank");
+    assert.ok(turnedAwayValueCorpus().length >= 16, "the corpus of values turned away by their tier shrank");
     assert.ok(services.edit.tiles.getAll().size() >= 104, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
@@ -4086,27 +4222,30 @@ describe("suggestion-compiler consistency", () => {
     );
   });
 
-  test("every argument tile the picker offers at an audited position is one the parse takes where it is placed", () => {
+  test("every argument tile the picker offers at an audited position is one the parse takes where it is placed", (t) => {
     // `grammar.judgeArgumentOffers`: a word's own trial names a call and
-    // shows no problem; a value's trial shows none, or that of an accessor
-    // reading it placed after it does. No value tile here passes only
-    // through such an accessor.
+    // shows no problem; any other tile's trial shows none, or the side with
+    // it placed holds the value it makes as turned away by its tier and the
+    // picker offers a tile after it. No tile here closes a value rejected
+    // where it stands, so none goes unjudged.
     const untaken: string[] = [];
     let offered = 0;
-    let readByAccessor = 0;
+    let turnedAway = 0;
+    let closing = 0;
     forEachAuditedPosition(corpus(), (pos) => {
       const context = deriveContext(pos);
       const offer = suggestTiles(context, catalogList(), services);
       const tiles = [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef);
       offered += tiles.length;
-      const before = (context.tilesBefore ?? List.empty<IBrainTileDef>()).toArray();
-      const judged = grammar.judgeArgumentOffers(before, tiles, catalogList(), services);
+      const judged = grammar.judgeArgumentOffers(context, tiles, catalogList(), services);
       for (const tile of judged.untaken) untaken.push(`${pos.key} | ${tileName(tile)}`);
-      readByAccessor += judged.readByAccessor.length;
+      turnedAway += judged.turnedAway.length;
+      closing += judged.closing.length;
     });
+    t.diagnostic(JSON.stringify({ offered, turnedAway, closing }));
     assert.deepEqual(untaken.slice(0, 40), []);
     assert.equal(untaken.length, 0);
-    assert.equal(readByAccessor, 0);
+    assert.equal(closing, 0);
     assert.ok(offered >= 20000, `the offers checked shrank to ${offered}`);
   });
 

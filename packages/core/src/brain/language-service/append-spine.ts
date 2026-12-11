@@ -4,6 +4,7 @@ import type {
   ActuatorExpr,
   AssignmentExpr,
   BinaryOpExpr,
+  ErrorExpr,
   Expr,
   ParameterExpr,
   SensorExpr,
@@ -60,6 +61,15 @@ export interface SpineLevel {
   readonly minPrecedence: number;
   /** The call whose argument value this level is; set on `argumentValue` levels only. */
   readonly owner?: OpenCall;
+  /**
+   * The index where the tiles of `node` start, its groups' opening
+   * parentheses included, when it is a bare value an anonymous argument's
+   * tier turned away, held by the side's surplus (see `ErrorExpr.turnedAway`):
+   * it stands where a bare value starts there, in no argument of `owner`, the
+   * innermost open call of the reading, which need not be a call whose tier
+   * turned the value away. Undefined on every other level.
+   */
+  readonly turnedAwayAt?: number;
 }
 
 /**
@@ -153,9 +163,21 @@ export function openCallAt(call: SensorExpr | ActuatorExpr, enclosing: SpineLeve
   return { call, enclosing, argValueMode: call.kind === "sensor" ? "arithmetic" : "expression" };
 }
 
-/** The level `value`, a bare value or a parameter's value of the open call `call`, opens. */
-export function argumentValueLevel(call: OpenCall, value: Expr): SpineLevel {
-  return { kind: "argumentValue", node: value, mode: call.argValueMode, minPrecedence: 0, owner: call };
+/**
+ * The level `value`, a bare value or a parameter's value of the open call
+ * `call`, opens; with `turnedAwayAt`, a bare value whose tiles start at that
+ * index that an anonymous argument's tier turned away, held in no argument of
+ * `call` (see `SpineLevel.turnedAwayAt`).
+ */
+export function argumentValueLevel(call: OpenCall, value: Expr, turnedAwayAt?: number): SpineLevel {
+  const level: SpineLevel = {
+    kind: "argumentValue",
+    node: value,
+    mode: call.argValueMode,
+    minPrecedence: 0,
+    owner: call,
+  };
+  return turnedAwayAt !== undefined ? { ...level, turnedAwayAt } : level;
 }
 
 /** The tiles `expr` covers: its span, or no tile at `at` for an empty expression. */
@@ -211,18 +233,18 @@ function lastArgument(call: SensorExpr | ActuatorExpr): SlotExpr | undefined {
 }
 
 /**
- * Walks the right spine of `root`, a side's first expression as
- * `parseBrainTiles` or `parseBrainTilesOpenEnd` returns it for tiles from index
- * 0, to the end of the tiles it covers and the closing parentheses of the
- * groups holding it. Each node passed adds the levels it opens and records each
- * sensor or actuator call as open; the walk ends at a {@link SpineLeaf}. The
- * root level is `statementRoot` for a statement-level call outside any group,
- * else `expressionRoot`; the innermost `group` level is the group barrier.
- * Every group directly around a closed `root` counts as closed. An error node
- * reached is read as a missing operand: call it for a `root` whose right spine
- * holds no error node covering a tile outside a closed group.
+ * Walks the right spine of `root`, a side's first expression parsed from tile
+ * 0, to the end of its tiles and the closing parentheses of the groups holding
+ * it: each node passed adds the levels it opens and records each call as open;
+ * the walk ends at a {@link SpineLeaf}. The root level is `statementRoot` for a
+ * statement-level call outside any group, else `expressionRoot`; the innermost
+ * `group` level is the group barrier; groups directly around a closed `root`
+ * count as closed. An error node reached is a missing operand: call it for a
+ * `root` whose right spine holds none covering a tile outside a closed group.
+ * With `turnedAway`, the walk goes on from the innermost open call into the
+ * value that surplus holds (`SpineLevel.turnedAwayAt`).
  */
-export function buildAppendSpine(root: Expr): AppendSpine {
+export function buildAppendSpine(root: Expr, turnedAway?: ErrorExpr): AppendSpine {
   const levels = List.empty<SpineLevel>();
   const calls = List.empty<OpenCall>();
   let groupBarrier = -1;
@@ -240,81 +262,97 @@ export function buildAppendSpine(root: Expr): AppendSpine {
   };
   const finish = (leaf: SpineLeaf): AppendSpine => ({ levels, calls, leaf, groupBarrier });
 
-  if (root.parenGroup === "closed") return finish({ kind: "value", level, expr: root });
-  const appendAt = extentOf(root, 0).to;
-
-  let node = root;
-  // Index where the tiles of `node`'s operand position start, its groups' opening parentheses included.
-  let operandAt = 0;
-  while (true) {
-    const span = extentOf(node, operandAt);
-    // The groups opened between `operandAt` and the node's first tile hold the
-    // node: the innermost `closes` of them are closed, one per closing
-    // parenthesis after the node; each other one adds a group level, outermost first.
-    const opens = span.from - operandAt;
-    const closes = appendAt - span.to;
-    for (let i = closes; i < opens; i++) {
-      enter({ kind: "group", node, mode: "expression", minPrecedence: 0 });
-    }
-    // A node held by a closed group is a value; no call inside it is open.
-    if (closes > 0) return finish({ kind: "value", level, expr: node });
-
-    switch (node.kind) {
-      case "empty":
-        return finish({ kind: "hole", level, parent: undefined });
-      case "errorExpr":
-        // The missing operand: an empty group directly inside an unclosed
-        // group, and a parentless hole elsewhere.
-        return finish(opens > 0 ? { kind: "emptyGroup", level } : { kind: "hole", level, parent: undefined });
-      case "binaryOp":
-      case "assignment": {
-        // A missing right operand is a hole; operand levels keep the enclosing
-        // level's mode (see `operandLevel`).
-        const right = node.kind === "binaryOp" ? node.right : node.value;
-        const rightAt = infixOperatorAt(node, node.kind === "binaryOp" ? node.left : node.target) + 1;
-        if (isMissingOperand(right, rightAt)) return finish({ kind: "hole", level, parent: node });
-        enter(operandLevel(node, right, level.mode));
-        node = right;
-        operandAt = rightAt;
-        break;
+  // Walk from `start`, the node of the current level whose tiles, its groups'
+  // opening parentheses included, start at `startAt`, to the leaf before `appendAt`.
+  const walk = (start: Expr, startAt: number, appendAt: number): AppendSpine => {
+    let node = start;
+    // Index where the tiles of `node`'s operand position start, its groups' opening parentheses included.
+    let operandAt = startAt;
+    while (true) {
+      const span = extentOf(node, operandAt);
+      // The groups opened between `operandAt` and the node's first tile hold the
+      // node: the innermost `closes` of them are closed, one per closing
+      // parenthesis after the node; each other one adds a group level, outermost first.
+      const opens = span.from - operandAt;
+      const closes = appendAt - span.to;
+      for (let i = closes; i < opens; i++) {
+        enter({ kind: "group", node, mode: "expression", minPrecedence: 0 });
       }
-      case "unaryOp": {
-        // A missing operand is a hole; prefix operators nest to any depth.
-        const operandStart = span.from + 1;
-        if (isMissingOperand(node.operand, operandStart)) return finish({ kind: "hole", level, parent: node });
-        enter(operandLevel(node, node.operand, level.mode));
-        node = node.operand;
-        operandAt = operandStart;
-        break;
-      }
-      case "sensor":
-      case "actuator": {
-        // The call is open. With no argument, a modifier, or a parameter word
-        // without a value last, the call ends the spine; a bare value or a
-        // parameter's value last adds an argument value level the call owns.
-        const call = openCallAt(node, level);
-        calls.push(call);
-        const last = lastArgument(node);
-        if (last === undefined || last.expr.kind === "modifier")
-          return finish({ kind: "callEnd", call, word: undefined });
-        let value: Expr = last.expr;
-        operandAt = last.at;
-        if (last.expr.kind === "parameter") {
-          if (last.expr.value === undefined) {
-            return finish({ kind: "callEnd", call, word: { slotId: last.slotId, at: last.at, expr: last.expr } });
-          }
-          value = last.expr.value;
-          operandAt = last.at + 1;
+      // A node held by a closed group is a value; no call inside it is open.
+      if (closes > 0) return finish({ kind: "value", level, expr: node });
+
+      switch (node.kind) {
+        case "empty":
+          return finish({ kind: "hole", level, parent: undefined });
+        case "errorExpr":
+          // The missing operand: an empty group directly inside an unclosed
+          // group, and a parentless hole elsewhere.
+          return finish(opens > 0 ? { kind: "emptyGroup", level } : { kind: "hole", level, parent: undefined });
+        case "binaryOp":
+        case "assignment": {
+          // A missing right operand is a hole; operand levels keep the enclosing
+          // level's mode (see `operandLevel`).
+          const right = node.kind === "binaryOp" ? node.right : node.value;
+          const rightAt = infixOperatorAt(node, node.kind === "binaryOp" ? node.left : node.target) + 1;
+          if (isMissingOperand(right, rightAt)) return finish({ kind: "hole", level, parent: node });
+          enter(operandLevel(node, right, level.mode));
+          node = right;
+          operandAt = rightAt;
+          break;
         }
-        enter(argumentValueLevel(call, value));
-        node = value;
-        break;
+        case "unaryOp": {
+          // A missing operand is a hole; prefix operators nest to any depth.
+          const operandStart = span.from + 1;
+          if (isMissingOperand(node.operand, operandStart)) return finish({ kind: "hole", level, parent: node });
+          enter(operandLevel(node, node.operand, level.mode));
+          node = node.operand;
+          operandAt = operandStart;
+          break;
+        }
+        case "sensor":
+        case "actuator": {
+          // The call is open. With no argument, a modifier, or a parameter word
+          // without a value last, the call ends the spine; a bare value or a
+          // parameter's value last adds an argument value level the call owns.
+          const call = openCallAt(node, level);
+          calls.push(call);
+          const last = lastArgument(node);
+          if (last === undefined || last.expr.kind === "modifier")
+            return finish({ kind: "callEnd", call, word: undefined });
+          let value: Expr = last.expr;
+          operandAt = last.at;
+          if (last.expr.kind === "parameter") {
+            if (last.expr.value === undefined) {
+              return finish({ kind: "callEnd", call, word: { slotId: last.slotId, at: last.at, expr: last.expr } });
+            }
+            value = last.expr.value;
+            operandAt = last.at + 1;
+          }
+          enter(argumentValueLevel(call, value));
+          node = value;
+          break;
+        }
+        default:
+          // A field access, literal, variable, output or page tile.
+          return finish({ kind: "value", level, expr: node });
       }
-      default:
-        // A field access, literal, variable, output or page tile.
-        return finish({ kind: "value", level, expr: node });
     }
+  };
+
+  const rootSpine =
+    root.parenGroup === "closed" ? finish({ kind: "value", level, expr: root }) : walk(root, 0, extentOf(root, 0).to);
+  const held = turnedAway?.expr;
+  const owner = calls.size() > 0 ? calls.get(calls.size() - 1) : undefined;
+  if (turnedAway === undefined || held === undefined || owner === undefined) return rootSpine;
+  // The levels inside the owner's last value give way to the held value.
+  while (levels.get(levels.size() - 1) !== owner.enclosing) levels.pop();
+  groupBarrier = -1;
+  for (let i = 0; i < levels.size(); i++) {
+    if (levels.get(i).kind === "group") groupBarrier = i;
   }
+  level = owner.enclosing;
+  enter(argumentValueLevel(owner, held, turnedAway.span.from));
+  return walk(held, turnedAway.span.from, turnedAway.span.to);
 }
 
 /**

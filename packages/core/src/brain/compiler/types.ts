@@ -228,9 +228,19 @@ export type ErrorExpr = {
    * The expression the problem is about, when the parser parsed one. A stray
    * tile's node in operand position holds the operand that directly follows
    * it, when one does, and the expression goes on over the node; the node of
-   * a group's surplus holds the group's expression.
+   * a group's surplus holds the group's expression; the node of a side's
+   * surplus marked `turnedAway` holds the value its tier turned away.
    */
   expr?: Expr;
+  /**
+   * Set on the side's surplus node of an open-end parse (see
+   * `parseBrainTilesOpenEnd`) when the surplus starts with a bare value an
+   * anonymous argument's tier turned away and that value runs to the end of
+   * the tiles: `expr` holds it, and `span.from` is where its tiles start, its
+   * groups' opening parentheses included. The node reports its own diagnostic
+   * alone, as with the end closed. Absent otherwise.
+   */
+  turnedAway?: true;
   /**
    * An expression parsed after `expr` that belongs to the same problem: the
    * value of an assignment whose target takes no assignment.

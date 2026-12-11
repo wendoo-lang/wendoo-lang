@@ -133,7 +133,8 @@ function addErrorNodeDiags(expr: Expr, diags: List<ParseDiag>): void {
       const diag: ParseDiag = { code: expr.code, message: expr.message, span: expr.span };
       if (expr.params !== undefined) diag.params = expr.params;
       insertInTileOrder(diags, diag);
-      if (expr.expr !== undefined) addErrorNodeDiags(expr.expr, diags);
+      // A surplus holding a turned-away value is one problem, the node's own.
+      if (expr.expr !== undefined && expr.turnedAway !== true) addErrorNodeDiags(expr.expr, diags);
       if (expr.trailing !== undefined) addErrorNodeDiags(expr.trailing, diags);
       return;
     }
@@ -309,7 +310,9 @@ type ParseOpts = {
  * order (undefined when it reported none; the diagnostics of the value's
  * error nodes and incomplete call nodes are not among them), the parse
  * remembered at the same tile under another `stop` or `valueMode`, if any,
- * and the value's type once `typed` (see `typeArgValue`).
+ * the value's type once `typed` (see `typeArgValue`), and whether an
+ * anonymous argument's tier turned the value away at least once in the parse
+ * (`turnedAway`, see `parseArgSpec`).
  */
 type ArgValueParse = {
   stop: ParseOpts["stop"];
@@ -320,6 +323,7 @@ type ArgValueParse = {
   other: ArgValueParse | undefined;
   typed: boolean;
   typeId: TypeId | undefined;
+  turnedAway: boolean;
 };
 
 /**
@@ -704,8 +708,11 @@ class BrainParser {
    * Parse the side from its first tile, `first`, to its end into `exprs`: an
    * expression or a statement-level call, then, when a tile remains, the side's
    * surplus. The surplus runs from that tile to the end of the range and is not
-   * parsed: it is one error node holding nothing, with the diagnostic
-   * `followingTileDiag` gives its first tile, over the whole surplus.
+   * parsed: it is one error node, with the diagnostic `followingTileDiag` gives
+   * its first tile, over the whole surplus. It holds nothing, except with the
+   * end open where a bare value an anonymous argument's tier turned away starts
+   * there and runs to the end (`turnedAwayValueAt`): the node holds that value
+   * and is marked `turnedAway`.
    */
   private parseTop(first: IBrainTileDef, exprs: List<Expr>): void {
     const opts: ParseOpts = { stop: (nextTok) => !nextTok, minOperatorPrecedence: 0, valueMode: "expression" };
@@ -713,8 +720,26 @@ class BrainParser {
     exprs.push(call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts));
     const surplus = this.peek();
     if (surplus === undefined) return;
-    exprs.push(mkErrorExpr(this.nextNodeId(), followingTileDiag(surplus, { from: this.i, to: this.to })));
+    const held = this.openEnd ? this.turnedAwayValueAt(this.i) : undefined;
+    const node = mkErrorExpr(this.nextNodeId(), followingTileDiag(surplus, { from: this.i, to: this.to }), held);
+    if (held !== undefined) node.turnedAway = true;
+    exprs.push(node);
     this.i = this.to;
+  }
+
+  /**
+   * The bare value starting at tile `at` that an anonymous argument's tier
+   * turned away in this parse and that runs to the end of the range, or
+   * undefined when there is none: the newest remembered parse at `at` that
+   * does (see `parseArgValue`). Two such parses under another `stop` or
+   * `valueMode` are the same tree: a value that reaches the end met no
+   * operator its mode leaves and no closing parenthesis its stop ends at.
+   */
+  private turnedAwayValueAt(at: number): Expr | undefined {
+    for (let parsed = this.argValues?.get(at); parsed !== undefined; parsed = parsed.other) {
+      if (parsed.turnedAway && parsed.end === this.to) return parsed.expr;
+    }
+    return undefined;
   }
 
   /**
@@ -1108,6 +1133,7 @@ class BrainParser {
         this.typeArgValue(anonValue);
         const tier = this.choiceTier(opts.tierChoice, anonValue.typeId);
         if (!tierTakes(tier, anonymousArgTypeAtParse(spec, this.typeRegistry), anonValue.typeId)) {
+          anonValue.turnedAway = true;
           this.rollback(anonPos, diagCount);
           return false;
         }
@@ -1263,6 +1289,7 @@ class BrainParser {
       other,
       typed: false,
       typeId: undefined,
+      turnedAway: false,
     };
     this.argValues.set(startPos, parsed);
     return parsed;
