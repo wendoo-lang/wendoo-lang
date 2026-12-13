@@ -946,8 +946,9 @@ offers over its type, each when a value of the type it gives (for an
 accessor, or of a type a further accessor gives), starting where the held
 value starts, is taken by an open call into an argument that takes it (the
 trial of a value of that type there); the closing parenthesis of a group
-that holds exactly the value; and the argument tiles of a call that is the
-value, as `suggestArgumentsBeforeAccessor` gives them; nothing else, and
+that holds exactly the value, where a reader reads the closed group; and the
+argument tiles of a call that is the value, as `suggestArgumentsBeforeReader`
+gives them; nothing else, and
 nothing where the position ends inside the value; it
 reads a call complete where the parse of a live reading does not mark it
 `incomplete`, the open-end parse and the default parse where that one shows
@@ -960,23 +961,41 @@ where the trial of that tile, or of a value of that type (`PlacementTrials`,
 which reads a trial as `trialPlacement` does), places it in a call open at
 the position with no problem shown, the value into an argument its type
 fits, each type by its own trial. The picker offers no tile either
-where the typing rule shows such a problem. It offers none inside a call whose
-struct result waits for an accessor where it stands, when the call is not the
-whole content of an unclosed group, the call takes no word that can end it (a
-modifier, or the word of a parameter that declares `optionalValue`), and no
-infix operator that the picker offers after the call's result can take the
-call as its own left operand and resolve over its result type to a result
-accepted where the call stands, since an accessor after a bare value or a
-parameter's value reads that value; and, where neither the group nor such an
-operator reads the result, it offers an argument of the call only where it
-is itself a word that can end the call, or the call still takes such a word
-once that argument is placed. A
+where the typing rule shows such a problem. A complete value or call result
+of a known type that its place does not take (the argument it fills, as it
+is or by a registered conversion, the operator whose operand it is, or the
+assignment's target) waits for a reader: the picker offers after it only its
+readers -- the accessors of its type whose field the place takes, each infix
+operator the picker offers over the type of what it takes as its own left
+operand, the value or the prefix operator expression over it with no group
+between them, that resolves over that type to a result the place takes where
+that expression stands, and the assignment operator where the value is an
+l-value outside every argument value whose target stores a type the place
+takes (a target that takes every value always does) -- and what may stand
+before them, and nothing where no reader exists: every other argument tile,
+and a closing parenthesis around more than the value, ends the value where it
+stands, and an infix operator is a reader by its own result alone. The nil
+literal filling a target waits for nothing, since type
+checking takes it in any slot. It offers none inside a call whose
+result waits for a reader where it stands, when no reader reads the closed
+group of which the call is the whole content, the call takes no word that
+can end it (a modifier, or the word of a parameter that declares
+`optionalValue`), and no infix operator that the picker offers after the
+call's result can take the call as its own left operand and resolve over its
+result type to a result accepted where the call stands, since an accessor
+after a bare value or a parameter's value reads that value; and, where
+neither the closed group nor such an operator reads the result, it offers an
+argument of the call only where it is itself a word that can end the call,
+or the call still takes such a word once that argument is placed. A
 struct-valued sensor is offered for an accessor that reads it only where its
-result stays readable once placed. Where a complete struct value or call
-result waits for an accessor, the picker offers beside its accessors each such
-infix operator that takes it as its own left operand, and, once an accessor or
-such an operator reads it, the closing parenthesis of a group holding exactly
-it and the remaining arguments of the call whose result it is. It offers none
+result stays readable once placed. What may stand before the readers is
+offered only where, with it placed, a reader reads the value: the
+closing parenthesis of a group holding exactly it, or the prefix operator
+expression over it, where an accessor or an infix operator reads the closed
+group (inside a sensor's argument value,
+which only arithmetic extends, a comparison reads the value inside its group
+and not after the group closes), and, once a reader reads it, the remaining
+arguments of the call whose result it is. It offers none
 where an infix operator anywhere in the prefix has a left operand of a type
 over which no right operand makes it resolve, nor where one that resolves over
 its left operand's type with nil alone on the right has a right operand other
@@ -1013,9 +1032,10 @@ accepted extension parses clean, or, where the open end takes the tile and
 none within the bound below does, a sequence over the call's alphabet a few
 tiles longer parses clean). It is also
 compared on completeness: inside an unclosed group the picker offers the
-closing parenthesis exactly when every call there is complete and none but the
-group's whole content leaves a struct result waiting for an accessor, and the
-rules read the call complete when the prefix is accepted.
+closing parenthesis exactly when every call there is complete and none leaves
+a result waiting for a reader, except the group's whole content where a reader
+reads the closed group, and the rules read the call complete when the prefix
+is accepted.
 
 A legal sequence that extends a viable prefix is longer by at most a bound
 read from the spec: every argument's tiles once (two for a parameter that
@@ -1040,15 +1060,13 @@ parse takes where it is placed: its own trial shows no problem (a word's
 names a call), or the open-end parse with it placed holds the value it makes
 as a value its tier turned away, the picker offers a tile after it, and an
 accessor or infix operator over the held value's type placed after it gives
-a trial that shows no problem; a tile none of these takes is not judged
-where the side with it placed closes a value its argument rejects, and their
-count is pinned; it also pins the parses one question makes.
+a trial that shows no problem; the count of tiles none of these takes is
+zero; it also pins the parses one question makes.
 `tile-suggestions-no-silence.spec.ts` asks, at the same positions and on
 both sides, that after every tile the picker offers the compiler accepts the
 side or the picker offers a tile, walking on past a value its tier turned
 away up to four tiles (a walk that places its fourth tile on a side that
-holds such a value fails); the one cause it does not judge is a placed tile that
-closes a value rejected where it stands, whose count is pinned. A difference is classed by which answers
+holds such a value fails). A difference is classed by which answers
 agree: the picker alone departs from the rules and the parser; the picker
 shares the parser's departure, which happens only on a spec with a feature
 listed under "Where Ordered Matching Stops Short"; or the picker follows the
@@ -1062,17 +1080,24 @@ the picker also refines a struct value by the accessors that read its fields,
 and by the infix operators that read it (invariants 6, 11 and 19 of
 `.github/instructions/tile-suggestions.instructions.md`): it offers a struct
 one of whose fields an argument takes there, or that an infix operator taking
-it as its own left operand reads to a result the argument accepts, and holds a
-struct that ends the prefix and fills an argument of a type that does not
-take every value (`takesEveryValue`) and that the struct neither is nor
-converts to pending an accessor. After a value, struct or not, that fills
-such an argument and that a later tile of the call follows, the picker offers
-nothing at all (invariant 23), where the comparison leaves the value's type to
-type checking and reads the call's other arguments open. Those differences
-lie outside the comparison's model and are listed exactly apart from the
-picker's defects. The test-only grammar module's `closedValuesExcusing`
-decides the last of them once, by the parser's fills and `valueFits`, for the
-usage corpus's suite and for any package whose actions show it, ecosim's among
-them. A suite that excuses an entry this way checks, at its prefix, that the
-picker offers no tile (`pickerOfferCounts`) and that type checking reports the
-closed value as a mismatch (`closedValueMismatch`).
+it as its own left operand reads to a result the argument accepts. After a
+value, struct or not, that ends the prefix and fills an argument of a type
+that does not take every value (`takesEveryValue`) and that the value neither
+is nor converts to, the picker offers only the value's readers, or nothing,
+and reads the call incomplete (invariant 19); after such a value that a later
+tile of the call follows, it offers nothing at all (invariant 23). In both the
+comparison leaves the value's type to type checking and reads the call's
+other arguments open. Those differences lie outside the comparison's model
+and are listed exactly apart from the picker's defects. The test-only grammar
+module decides each once, by the parser's fills and `valueFits`, for the usage
+corpus's suite and for any package whose actions show it, ecosim's among them:
+`waitingValueExcusing` decides the open value from the fills of the open-end
+parse, the only parse that places a value ending the tiles of a call that
+waits for a required argument (a number as the first of two `Spot` parameter
+values, `travel place 1`), and `closedValuesExcusing` decides the closed one.
+A suite that excuses an entry this way checks, at its prefix,
+that the picker offers no tile but an accessor or an infix operator
+(`pickerOffers`) and that type checking of the open-end parse reports the last
+value as a mismatch (`waitingValueMismatch`), or that the picker offers no
+tile (`pickerOfferCounts`) and that type checking reports the closed value as
+a mismatch (`closedValueMismatch`).

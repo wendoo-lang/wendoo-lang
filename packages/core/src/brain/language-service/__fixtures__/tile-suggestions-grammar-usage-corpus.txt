@@ -12,7 +12,8 @@
 
 inherited, features: shared-tile | tile.actuator->corpus.burst | inherited incomplete 1, inherited withholds 20 | 3cff4f9a99496f8e
 inherited, features: shared-tile | tile.actuator->corpus.finish | inherited incomplete 27, inherited withholds 470 | 33afe74dda23d7fd
-inherited, features: shared-tile | tile.actuator->corpus.place | inherited incomplete 24, inherited withholds 282 | b563b7a87bc032a9
+inherited, features: shared-tile | tile.actuator->corpus.glide | inherited withholds 2 | 2b8e80ea25515ffd
+inherited, features: shared-tile | tile.actuator->corpus.place | inherited incomplete 24, inherited withholds 312 | 4bb7519dce77375c
 inherited, features: shared-tile | tile.actuator->corpus.score | inherited incomplete 30, inherited withholds 30 | 7bc0046d3168555a
 outside the model: accessor-offer | tile.actuator->corpus.banner | picker-alone offers 36 | 8e9605d85a230b14
 outside the model: accessor-offer | tile.actuator->corpus.beep | picker-alone offers 81 | eea81de5596cedfb
@@ -20,11 +21,11 @@ outside the model: accessor-offer | tile.actuator->corpus.burst | picker-alone o
 outside the model: accessor-offer | tile.actuator->corpus.caption | picker-alone offers 18 | ca0f9ba3d20150b4
 outside the model: accessor-offer | tile.actuator->corpus.configure | picker-alone offers 27 | 5a2afe64f68169f3
 outside the model: accessor-offer | tile.actuator->corpus.finish | picker-alone offers 15 | 2c8fa89c38b81e40
-outside the model: accessor-offer | tile.actuator->corpus.glide | against-parser offers 7, picker-alone offers 82 | 87ddb67f624bd68e
+outside the model: accessor-offer | tile.actuator->corpus.glide | against-parser offers 5, picker-alone offers 82 | 7b8b10ce9b7367eb
 outside the model: accessor-offer | tile.actuator->corpus.nudge | picker-alone offers 9 | 58706c02f6c97459
-outside the model: accessor-offer | tile.actuator->corpus.place | against-parser offers 30, picker-alone offers 597 | e086a84af27a68be
+outside the model: accessor-offer | tile.actuator->corpus.place | picker-alone offers 537 | 3a173df3563139ce
 outside the model: accessor-offer | tile.actuator->corpus.plot | picker-alone offers 27 | 3402a564a02d610a
-outside the model: accessor-offer | tile.actuator->corpus.score | picker-alone offers 22 | d8b54447ca971119
+outside the model: accessor-offer | tile.actuator->corpus.score | picker-alone offers 20 | dc139f52f9de8ec1
 outside the model: accessor-offer | tile.actuator->corpus.send | picker-alone offers 8 | b15b8d0212568868
 outside the model: accessor-offer | tile.actuator->corpus.show | picker-alone offers 19 | 3dc91a3e0faf7523
 outside the model: accessor-offer | tile.actuator->corpus.sweep | picker-alone offers 126 | 920447097f7a121b
@@ -47,25 +48,27 @@ outside the model: closed-value | tile.actuator->corpus.show | picker-alone inco
 outside the model: closed-value | tile.actuator->corpus.write | picker-alone incomplete 20, picker-alone withholds 20 | 1ed0a531dcdc4e98
 outside the model: closed-value | tile.sensor->corpus.nearest | picker-alone incomplete 60, picker-alone withholds 88 | c46ba114c97b7cfc
 outside the model: closed-value | tile.sensor->corpus.steer | picker-alone incomplete 76, picker-alone withholds 204 | 38397b43010db877
-outside the model: pending-accessor | tile.actuator->corpus.aim | picker-alone incomplete 8 | a78794a81f7d31dd
-outside the model: pending-accessor | tile.actuator->corpus.banner | picker-alone incomplete 36, picker-alone withholds 27 | 91a01776e08a2d89
-outside the model: pending-accessor | tile.actuator->corpus.beep | picker-alone incomplete 9, picker-alone withholds 72 | 6c058d1ee332d224
-outside the model: pending-accessor | tile.actuator->corpus.burst | picker-alone incomplete 13, picker-alone withholds 22 | 1fd409c430e54dcc
-outside the model: pending-accessor | tile.actuator->corpus.caption | picker-alone incomplete 9, picker-alone withholds 9 | 4fa0157d1cd86fc4
-outside the model: pending-accessor | tile.actuator->corpus.finish | picker-alone incomplete 36, picker-alone withholds 102 | 8ba702475828af1a
-outside the model: pending-accessor | tile.actuator->corpus.glide | picker-alone incomplete 17, picker-alone withholds 157 | 70dd02a4b98b25dd
-outside the model: pending-accessor | tile.actuator->corpus.nudge | picker-alone incomplete 9 | 479e984d4b0b9622
-outside the model: pending-accessor | tile.actuator->corpus.place | picker-alone incomplete 66, picker-alone withholds 306 | afe78383c9585328
-outside the model: pending-accessor | tile.actuator->corpus.play | picker-alone incomplete 21, picker-alone withholds 14 | 25031994ec213754
-outside the model: pending-accessor | tile.actuator->corpus.score | picker-alone incomplete 40, picker-alone withholds 8 | fc28f1a1368a72e4
-outside the model: pending-accessor | tile.actuator->corpus.send | picker-alone incomplete 8 | bf9341549e16614d
-outside the model: pending-accessor | tile.actuator->corpus.show | picker-alone incomplete 12, picker-alone withholds 42 | 5f016f5ee985bc57
-outside the model: pending-accessor | tile.actuator->corpus.sweep | picker-alone incomplete 9, picker-alone withholds 117 | 95e2366d157849e9
-outside the model: pending-accessor | tile.actuator->corpus.take-flag | picker-alone incomplete 9 | ab2358881ae07f47
-outside the model: pending-accessor | tile.actuator->corpus.take-number | picker-alone incomplete 9 | 986b2eb9604baefb
-outside the model: pending-accessor | tile.actuator->corpus.take-text | picker-alone incomplete 9 | 203fa537cbd2537f
-outside the model: pending-accessor | tile.actuator->corpus.title | picker-alone incomplete 9 | b29b526eb3497f47
-outside the model: pending-accessor | tile.actuator->corpus.write | picker-alone incomplete 27, picker-alone withholds 36 | 47b404bb43c2ecc3
-outside the model: pending-accessor | tile.sensor->corpus.nearest | picker-alone incomplete 30, picker-alone withholds 72 | 1342fe71f90ffb49
-outside the model: pending-accessor | tile.sensor->corpus.steer | picker-alone incomplete 40, picker-alone withholds 128 | 3c976075e46ba00c
-outside the model: pending-accessor | tile.sensor->corpus.within | picker-alone incomplete 9 | bb05b100bcb37553
+outside the model: waiting-value | tile.actuator->corpus.aim | picker-alone incomplete 13 | 9e0d3edd1ad32c98
+outside the model: waiting-value | tile.actuator->corpus.banner | picker-alone incomplete 40, picker-alone withholds 30 | b536167c3bcb0518
+outside the model: waiting-value | tile.actuator->corpus.beep | picker-alone incomplete 11, picker-alone withholds 88 | 343a8549bc00fe36
+outside the model: waiting-value | tile.actuator->corpus.burst | picker-alone incomplete 21, picker-alone withholds 35 | 6f2f294e63a72941
+outside the model: waiting-value | tile.actuator->corpus.caption | picker-alone incomplete 10, picker-alone withholds 10 | 8f3b7a0d55d65cb1
+outside the model: waiting-value | tile.actuator->corpus.configure | picker-alone incomplete 6, picker-alone withholds 38 | 86943ecda0e3a7f8
+outside the model: waiting-value | tile.actuator->corpus.finish | picker-alone incomplete 84, picker-alone withholds 211 | 1a5c4d973c72f10c
+outside the model: waiting-value | tile.actuator->corpus.glide | picker-alone incomplete 31, picker-alone withholds 288 | 702169488f711b8b
+outside the model: waiting-value | tile.actuator->corpus.nudge | picker-alone incomplete 11 | 33c1df92bb48523d
+outside the model: waiting-value | tile.actuator->corpus.place | picker-alone incomplete 88, picker-alone withholds 408 | d78b6abdc6a10775
+outside the model: waiting-value | tile.actuator->corpus.play | picker-alone incomplete 36, picker-alone withholds 24 | 737237ca65148d99
+outside the model: waiting-value | tile.actuator->corpus.score | picker-alone incomplete 50, picker-alone withholds 10 | 3152d5d3d223492c
+outside the model: waiting-value | tile.actuator->corpus.send | picker-alone incomplete 8 | bf9341549e16614d
+outside the model: waiting-value | tile.actuator->corpus.show | picker-alone incomplete 28, picker-alone withholds 95 | e0f556357bbc9ca1
+outside the model: waiting-value | tile.actuator->corpus.sweep | picker-alone incomplete 11, picker-alone withholds 143 | 004726dd999e2205
+outside the model: waiting-value | tile.actuator->corpus.take-flag | picker-alone incomplete 11 | fd8e631fc521ee5e
+outside the model: waiting-value | tile.actuator->corpus.take-number | picker-alone incomplete 11 | 2819161e42f16bb6
+outside the model: waiting-value | tile.actuator->corpus.take-text | picker-alone incomplete 10 | 8db0598c2b4b09b3
+outside the model: waiting-value | tile.actuator->corpus.title | picker-alone incomplete 10 | 99f8f3cec8542404
+outside the model: waiting-value | tile.actuator->corpus.travel | picker-alone withholds 1 | 4b30088231f5f89b
+outside the model: waiting-value | tile.actuator->corpus.write | picker-alone incomplete 30, picker-alone withholds 40 | 477191bc4005496e
+outside the model: waiting-value | tile.sensor->corpus.nearest | picker-alone incomplete 63, picker-alone withholds 132 | 7491d2a01228558e
+outside the model: waiting-value | tile.sensor->corpus.steer | picker-alone incomplete 77, picker-alone withholds 232 | c3e78f931fcf955c
+outside the model: waiting-value | tile.sensor->corpus.within | picker-alone incomplete 11 | b4c7f0a1005b47cd

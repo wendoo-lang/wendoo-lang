@@ -8,9 +8,9 @@
  * the infix operators it offers over that type, each when a value of the type
  * it gives (for an accessor, or of a type a further accessor gives), starting
  * where the held value starts, is taken by an open call into an argument that
- * takes it; the closing parenthesis of a group that holds exactly the value;
- * and the argument tiles of a call that is the value, as
- * `suggestArgumentsBeforeAccessor` gives them. Nothing else; nothing at all
+ * takes it; the closing parenthesis of a group that holds exactly the value,
+ * where a reader reads the closed group; and the argument tiles of a call that
+ * is the value, as `suggestArgumentsBeforeReader` gives them. Nothing else; nothing at all
  * where the position ends inside the held value, where no reader exists, or
  * where the tiles hold a problem the typing rule shows.
  *
@@ -224,7 +224,7 @@ describe("the tile picker after a value its tier turned away", () => {
   });
 
   test("a value that is a call is followed by the accessors of its result", () => {
-    // `suggestArgumentsBeforeAccessor` asks `nearest`'s words by their trials;
+    // `suggestArgumentsBeforeReader` asks `nearest`'s words by their trials;
     // each trial holds the surplus the turned-away `Piece` makes, so no
     // word is offered.
     assert.deepEqual(offers(["place", "$Glyph", "nearest"]), pieceReaders);

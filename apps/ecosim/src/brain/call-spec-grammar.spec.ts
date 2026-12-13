@@ -25,24 +25,29 @@
  * actions carrying a feature of `grammar.specFeatures`, is empty.
  *
  * The tile picker agrees with the rules and the parser on every action, except
- * where it follows a typing rule the comparison does not model: after a value
- * that fills an argument it fits by no conversion and that a later tile of the
- * call follows, it offers nothing, since no tile placed at the end mends that
- * value (`grammar.closedValuesExcusing`). Those entries are listed exactly in
- * `CLOSED_VALUE_ENTRIES`, and at each of their prefixes the picker offers no
- * tile and type checking reports the mismatch.
+ * where it follows a typing rule the comparison does not model. After a value
+ * that ends the prefix and fills an argument it fits by no conversion, the
+ * value waits for a reader, and the picker offers only accessors and infix
+ * operators that read it to a type the argument takes, or nothing
+ * (`grammar.waitingValueExcusing`). After such a value that a later tile of
+ * the call follows, it offers nothing, since no tile placed at the end mends
+ * that value (`grammar.closedValuesExcusing`). Those entries are listed
+ * exactly in `WAITING_VALUE_ENTRIES` and `CLOSED_VALUE_ENTRIES`; at each of
+ * their prefixes type checking reports the mismatch, and the picker offers no
+ * tile but a reader, or no tile at all.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { coreModule, createWendooEnvironment } from "@wendoo/core";
-import type { BrainServices, ITileCatalog } from "@wendoo/core/brain";
+import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import {
   type __test__CatalogAction,
   type __test__GrammarHarness,
   __test__grammar as grammar,
 } from "@wendoo/core/brain/compiler/__test__";
+import type { BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
 import { type BrainActionCallSpec, bag, optional, seq } from "@wendoo/core/runtime";
 import { createEcosimModule } from "./index";
 
@@ -75,6 +80,23 @@ const CLOSED_VALUE_ENTRIES: readonly string[] = [
   "tile.actuator->actuator.shoot | picker-alone | withholds | [1 parameter.rate] | <ActorRef>",
   "tile.actuator->actuator.shoot | picker-alone | incomplete | [1 parameter.rate 1]",
   "tile.actuator->actuator.shoot | picker-alone | incomplete | [1 parameter.rate <ActorRef>]",
+];
+
+/**
+ * Every entry of the tile picker comparison that `grammar.waitingValueExcusing`
+ * explains, as `grammar.comparePicker` writes it. `eat` takes an optional bare
+ * actor reference, and `shoot` one beside an optional `rate`: a number that
+ * ends the prefix fills the actor reference, which no conversion reaches from
+ * a number and no operator reads a number to, so the picker offers nothing
+ * after it, where the comparison reads the call complete and, where the prefix
+ * has not filled it, `rate` open.
+ */
+const WAITING_VALUE_ENTRIES: readonly string[] = [
+  "tile.actuator->actuator.eat | picker-alone | incomplete | [1]",
+  "tile.actuator->actuator.shoot | picker-alone | incomplete | [1]",
+  "tile.actuator->actuator.shoot | picker-alone | withholds | [1] | parameter.rate",
+  "tile.actuator->actuator.shoot | picker-alone | incomplete | [parameter.rate 1 1]",
+  "tile.actuator->actuator.shoot | picker-alone | incomplete | [parameter.rate <ActorRef> 1]",
 ];
 
 /**
@@ -163,24 +185,39 @@ describe("call-spec grammar conformance on the production call specs of the ecos
     assert.deepEqual(failures(entries, KNOWN_INCOMPLETENESS), { soundness: [], unlisted: [], stale: [] });
   });
 
-  test("the tile picker agrees with the rules and the parser on every action, except after a closed value its argument does not take; the open end hides no clean completion", () => {
+  test("the tile picker agrees with the rules and the parser on every action, except after a value its argument does not take; the open end hides no clean completion", () => {
     // `grammar.comparePicker`: at every viable prefix asked, the picker offers
     // exactly the words and values the rules allow next, and reads the call
     // complete exactly where the rules read it legal; the parser agrees too.
-    // An entry `grammar.closedValuesExcusing` explains is no disagreement: at
-    // its prefix the picker offers no tile at all, inside an unclosed group or
-    // not, and type checking reports the closed value as a mismatch. Where the
-    // open end refuses a tile, the parser's wider reach finds no clean
-    // completion past it (`beyondOpenEnd`).
+    // An entry `grammar.waitingValueExcusing` explains is no disagreement: at
+    // its prefix the picker offers no tile but an accessor or an infix
+    // operator, inside an unclosed group or not, and type checking reports
+    // the last value as a mismatch. An entry `grammar.closedValuesExcusing`
+    // explains is none either: at its prefix the picker offers no tile at
+    // all, inside an unclosed group or not, and type checking reports the
+    // closed value as a mismatch. Where the open end refuses a tile, the
+    // parser's wider reach finds no clean completion past it (`beyondOpenEnd`).
     const disagreements: string[] = [];
+    const waiting: string[] = [];
     const excused: string[] = [];
     const beyondOpenEnd: string[] = [];
+    const isReader = (tile: IBrainTileDef): boolean =>
+      tile.kind === "accessor" ||
+      (tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix");
     for (const action of actions) {
       const subject = grammar.catalogPickerSubject(harness, services, action, catalogs);
       const compared = grammar.comparePicker(harness, services, subject, kPickerPlan, true);
       beyondOpenEnd.push(...compared.beyondOpenEnd);
       for (const entry of compared.entries) {
         const read = grammar.pickerEntry(subject, entry);
+        if (grammar.waitingValueExcusing(harness, services, subject, read) !== undefined) {
+          waiting.push(entry);
+          const { alone, grouped } = grammar.pickerOffers(harness, services, subject, read.prefix);
+          const others = [...alone, ...grouped].filter((tile) => !isReader(tile)).map((tile) => tile.tileId);
+          assert.deepEqual(others, [], entry);
+          assert.ok(grammar.waitingValueMismatch(harness, services, subject, read.prefix), entry);
+          continue;
+        }
         const closed = grammar.closedValuesExcusing(harness, services, subject, read);
         if (closed.length === 0) {
           disagreements.push(entry);
@@ -196,6 +233,7 @@ describe("call-spec grammar conformance on the production call specs of the ecos
       }
     }
     assert.deepEqual(disagreements, []);
+    assert.deepEqual(grammar.diffAllowlist(waiting, WAITING_VALUE_ENTRIES), { unlisted: [], stale: [] });
     assert.deepEqual(grammar.diffAllowlist(excused, CLOSED_VALUE_ENTRIES), { unlisted: [], stale: [] });
     assert.deepEqual(beyondOpenEnd, []);
   });

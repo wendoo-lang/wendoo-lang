@@ -20,13 +20,10 @@
  * shows no problem, or the open-end parse of the side with it placed holds the
  * value it makes as a value its tier turned away, the picker offers a tile
  * after it, and, apart from the picker, an accessor or infix operator over the
- * held value's type placed after it gives a trial that shows no problem. A
- * tile none of these takes is not judged where the side with it placed closes
- * a value that is rejected where it stands (`grammar.closesRejectedValue`: a
- * type problem on a node that ends where the tile starts, which no later tile
- * mends). The count of tiles that fail is zero; the count of those not judged
- * is pinned; the count that pass as a turned-away value is reported
- * (`tile-suggestions-no-silence.spec.ts` walks on past each).
+ * held value's type placed after it gives a trial that shows no problem. The
+ * count of tiles none of these takes is zero; the count that pass as a
+ * turned-away value is reported (`tile-suggestions-no-silence.spec.ts` walks
+ * on past each).
  *
  * The cost: each question's parses and trials are counted (`ParseMeter`) over
  * the usage corpus positions, and their median and maximum are pinned with the
@@ -84,15 +81,13 @@ const kOpenParen = new BrainTileControlFlowDef(CoreControlFlowId.OpenParen);
 
 /**
  * What a run gives: the tiles offered, the tiles the parse does not take, the
- * count of those it takes as a turned-away value a tile is offered after, the
- * count of those not judged because they close a rejected value, and the
- * parses per corpus question.
+ * count of those it takes as a turned-away value a tile is offered after, and
+ * the parses per corpus question.
  */
 type SoundnessRun = {
   offered: number;
   untaken: string[];
   turnedAway: number;
-  closing: number;
   corpusQuestions: { parses: number; trials: number }[];
 };
 
@@ -101,7 +96,7 @@ describe("the tile picker held to the parse", () => {
 
   const soundnessRun = (): SoundnessRun => {
     if (run) return run;
-    const result: SoundnessRun = { offered: 0, untaken: [], turnedAway: 0, closing: 0, corpusQuestions: [] };
+    const result: SoundnessRun = { offered: 0, untaken: [], turnedAway: 0, corpusQuestions: [] };
     /** Ask every position of `subject` under `plan`; `metered` counts each question's parses. */
     const ask = (
       harness: __test__GrammarHarness,
@@ -121,7 +116,6 @@ describe("the tile picker held to the parse", () => {
         const judged = grammar.judgeArgumentOffers(context, offered, subject.catalogs, services);
         for (const tile of judged.untaken) result.untaken.push(`${where} | ${tile.tileId}`);
         result.turnedAway += judged.turnedAway.length;
-        result.closing += judged.closing.length;
       };
       for (const { prefix } of questions) {
         const tiles = prefix.map(harness.tileOf);
@@ -182,14 +176,10 @@ describe("the tile picker held to the parse", () => {
     soundnessRun();
   });
 
-  test("every argument tile, accessor and infix operator the picker offers is one the parse takes where it is placed, but for those that close a rejected value", (t) => {
+  test("every argument tile, accessor and infix operator the picker offers is one the parse takes where it is placed", (t) => {
     t.diagnostic(JSON.stringify({ turnedAway: soundnessRun().turnedAway }));
     assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
     assert.equal(soundnessRun().untaken.length, 0);
-  });
-
-  test("the tiles not judged because the side with them placed closes a rejected value match the pinned count", () => {
-    assert.equal(soundnessRun().closing, EXPECTED_CLOSING);
   });
 
   test("the parses and trials of one question over the usage corpus positions match the pinned counts", (t) => {
@@ -212,13 +202,7 @@ describe("the tile picker held to the parse", () => {
 /** The counts the cost test pins, measured on these plans; a change to the plans or the picker moves them. */
 const EXPECTED_COST = {
   questions: 6936,
-  offered: 114203,
-  parses: { median: 7, max: 35 },
-  trials: { median: 5, max: 31 },
+  offered: 108054,
+  parses: { median: 6, max: 35 },
+  trials: { median: 4, max: 31 },
 };
-
-/**
- * The tiles offered at the positions above that the parse does not take and
- * that close a value rejected where it stands: not judged, counted exactly.
- */
-const EXPECTED_CLOSING = 200;

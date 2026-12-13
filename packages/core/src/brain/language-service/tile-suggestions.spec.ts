@@ -9515,12 +9515,14 @@ describe("Argument offers read off the parse", () => {
       );
     });
 
-    test("after `travel place 1` the second `place` word that completes the call is offered", () => {
+    test("after `travel place $Spot` the second `place` word that completes the call is offered", () => {
+      // `travel` takes the `Spot` parameter `place` twice in a seq; a `Spot`
+      // is accepted as the first one's value, so the second word may end it.
       const travel = worldCatalog.get(`tile.actuator->${corpus.prefix}travel`)!;
       const placeWord = worldCatalog.get(`tile.parameter->${corpus.prefix}place`)!;
-      const one = corpus.valueTile(worldCatalog, "number", "literal");
+      const spot = corpus.valueTile(worldCatalog, "Spot", "variable");
       const result = suggestTiles(
-        { ruleSide: RuleSide.Do, tilesBefore: List.from([travel, placeWord, one]) },
+        { ruleSide: RuleSide.Do, tilesBefore: List.from([travel, placeWord, spot]) },
         List.from<ITileCatalog>([worldCatalog]),
         world
       );
@@ -9563,7 +9565,10 @@ describe("Argument offers read off the parse", () => {
       const [A, B] = ["A", "B"].map((name) => symbolTile(inner, name));
       const one = symbolTile(outer, "1");
       const add = kitServices.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
-      const offered = offeredAfter([head, one, sensor, A], [A, B, one, add]);
+      // The parameter tile of O's untyped argument, which holds the inner call:
+      // the picker reads the argument's type off it.
+      const anyArgument = grammar.pickerSubject(harness, kitServices, outer, "O").catalogs.get(0).get(aany().tileId)!;
+      const offered = offeredAfter([head, one, sensor, A], [A, B, one, add, anyArgument]);
       assert.ok(offered.includes(A.tileId) && offered.includes(B.tileId), "the words of either call");
       assert.ok(!offered.includes(add.tileId), "add is withheld");
       const clean = [head, one, sensor, A, add, one, A];

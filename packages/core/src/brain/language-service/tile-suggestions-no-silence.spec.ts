@@ -1,23 +1,13 @@
 /**
  * The tile picker held to no silence at the positions the picker suites ask:
  * after every tile `suggestTiles` offers there, the compiler accepts the side
- * with that tile placed, or the picker offers at least one tile there, but for
- * one cause this suite does not judge.
+ * with that tile placed, or the picker offers at least one tile there.
  *
  * The compiler accepts a side when `parseRule` gives it no parse diagnostic
  * and its type diagnostics hold no problem (`DataTypeConverted` reports a
  * conversion applied and is not one). A factory tile is placed as a value of
  * the type it makes (`trialValueTile`), as `grammar.judgeArgumentOffers`
  * places it.
- *
- * The cause, tested on the side with the tile placed: the placed tile closes
- * a value that is rejected where it stands (`grammar.closesRejectedValue`).
- * The type diagnostics `parseRule` gives that side hold a problem on a node
- * that ends where the placed tile starts (its `span.to` is the tile's index),
- * found by the diagnostic's `nodeId` in the parse result's `nodes`: a value in
- * an argument that does not take it, which the placed tile ends, so no later
- * tile mends the side. The failures under that cause are counted and pinned
- * exactly; the failures under no cause are zero.
  *
  * A tile whose side's open-end parse holds a value its tier turned away (the
  * side's surplus node, marked `turnedAway`, "Open-End Parsing" of
@@ -143,15 +133,13 @@ function holdsTurnedAwayValue(tiles: readonly IBrainTileDef[], services: BrainSe
 /**
  * What a run gives: the positions asked, the offered tiles judged on the
  * walks from them, each tile after which the side is not accepted and the
- * picker offers nothing (`silent`), and of those the ones the placed tile's
- * closed value explains (`closing`), and each walk that places its last tile
+ * picker offers nothing (`silent`), and each walk that places its last tile
  * on a side that holds a value its tier turned away (`capped`).
  */
 type SilenceRun = {
   positions: number;
   judged: number;
   silent: string[];
-  closing: string[];
   capped: string[];
 };
 
@@ -163,7 +151,7 @@ describe("after every tile the picker offers at the positions asked, the side is
 
   const silenceRun = (): SilenceRun => {
     if (run) return run;
-    const result: SilenceRun = { positions: 0, judged: 0, silent: [], closing: [], capped: [] };
+    const result: SilenceRun = { positions: 0, judged: 0, silent: [], capped: [] };
     const asked = new Set<string>();
 
     /** Ask every position of `subject` under `plan`, each distinct side once. */
@@ -195,8 +183,7 @@ describe("after every tile the picker offers at the positions asked, the side is
           if (accepts(placed, side, catalogs, services)) continue;
           const next = offersAt(placed, side);
           if (next.length === 0) {
-            const line = `${subject.label} | ${side} | ${placed.map(nameOf).join(" ")}`;
-            (grammar.closesRejectedValue(placed, side, catalogs, services) ? result.closing : result.silent).push(line);
+            result.silent.push(`${subject.label} | ${side} | ${placed.map(nameOf).join(" ")}`);
             continue;
           }
           if (!holdsTurnedAwayValue(placed, services)) continue;
@@ -280,53 +267,13 @@ describe("after every tile the picker offers at the positions asked, the side is
     assert.equal(silenceRun().capped.length, 0);
   });
 
-  test("the positions asked, the offered tiles judged and the silences a closed value explains match the pinned counts", (t) => {
-    const { positions, judged, closing } = silenceRun();
-    const measured = { positions, judged, closing: closing.length };
+  test("the positions asked and the offered tiles judged match the pinned counts", (t) => {
+    const { positions, judged } = silenceRun();
+    const measured = { positions, judged };
     t.diagnostic(JSON.stringify(measured));
     assert.deepEqual(measured, EXPECTED_POPULATION);
-  });
-
-  describe("the placed tile closes a value that is rejected where it stands", () => {
-    const services = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
-    const catalog = services.edit.tiles;
-    const catalogs = List.from([catalog]);
-    const tile = (tileId: string): IBrainTileDef => {
-      const found = catalog.get(tileId);
-      assert.ok(found, tileId);
-      return found;
-    };
-    const variable = (name: string) => corpus.valueTile(catalog, name, "variable");
-    const number = () => corpus.valueTile(catalog, "number", "literal");
-
-    test("a word that ends a number standing as the value of a Spot parameter closes a rejected value", () => {
-      // `travel` takes `place` (a Spot) twice; the second word ends the first
-      // value, a number type checking rejects in the Spot slot.
-      const travel = tile("tile.actuator->corpus.travel");
-      const place = tile("tile.parameter->corpus.place");
-      assert.equal(
-        grammar.closesRejectedValue([travel, place, number(), place], RuleSide.Do, catalogs, services),
-        true
-      );
-    });
-
-    test("a value its tier turns away closes no rejected value", () => {
-      // The surplus is a parse problem; the side holds no type problem.
-      const placeCall = tile("tile.actuator->corpus.place");
-      const placed = [placeCall, variable("Glyph"), variable("Piece")];
-      assert.equal(grammar.closesRejectedValue(placed, RuleSide.Do, catalogs, services), false);
-    });
-
-    test("a type problem on the placed tile itself closes no rejected value", () => {
-      // `score` places a Piece in its number argument: the mismatch is on
-      // the placed value, which an accessor after it can mend.
-      const score = tile("tile.actuator->corpus.score");
-      const placed = [score, variable("Seat"), variable("Piece")];
-      assert.equal(accepts(placed, RuleSide.Do, catalogs, services), false);
-      assert.equal(grammar.closesRejectedValue(placed, RuleSide.Do, catalogs, services), false);
-    });
   });
 });
 
 /** The counts the population test pins, measured on these plans; a change to the plans or the picker moves them. */
-const EXPECTED_POPULATION = { positions: 17427, judged: 111205, closing: 4836 };
+const EXPECTED_POPULATION = { positions: 17427, judged: 105272 };

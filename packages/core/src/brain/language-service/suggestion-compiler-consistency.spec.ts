@@ -312,6 +312,12 @@ const probeTiles = {} as {
   holderSensor: BrainTileSensorDef;
   /** Inline sensor taking `reach` and the struct with accessors or the single-field struct in one choice. */
   readerSensor: BrainTileSensorDef;
+  /**
+   * Inline Boolean sensor taking an optional bare value of a struct no
+   * accessor reads, which a registered conversion reaches from a Boolean and
+   * from nothing else.
+   */
+  stampSensor: BrainTileSensorDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -971,6 +977,26 @@ function registerProbeTiles(): void {
     CoreTypeIds.Number
   );
 
+  // A struct no accessor reads, reached by a conversion from a Boolean alone,
+  // and a sensor taking it: a number there waits for a reader, and only a
+  // comparison inside a group around the number reads it to a Boolean.
+  const tokenTypeId = types.addStructType("ProbeToken", { atomId: 20008, fields: List.empty() });
+  services.shared.conversions.register({
+    id: 4211,
+    fromType: CoreTypeIds.Boolean,
+    toType: tokenTypeId,
+    cost: 1,
+    fn: { exec: () => NIL_VALUE },
+  });
+  tiles.registerTileDef(new BrainTileParameterDef("anon.ProbeToken", tokenTypeId, { hidden: true }));
+  probeTiles.stampSensor = inlineSensor(
+    4160,
+    "probe-stamp",
+    "stamp",
+    bag(optional(typed("ProbeToken"))),
+    CoreTypeIds.Boolean
+  );
+
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
   // host binding, so its action resolves and links through the real pipeline.
@@ -1356,8 +1382,55 @@ function corpus(): CorpusEntry[] {
     statementSensorWordCorpus(),
     typingRuleProblemCorpus(),
     keepingCorpus(),
-    turnedAwayValueCorpus()
+    turnedAwayValueCorpus(),
+    waitingValueCorpus()
   );
+}
+
+/**
+ * Corpus brains where an open value its argument does not take waits for a
+ * reader, audited at append positions only, one entry for each prefix length
+ * given, from the one that ends the waiting value (the positions before, and
+ * the operand after a comparison, are asked by the other corpora): on WHEN, a
+ * number in `relay`'s Buffer argument, bare, in a group of its own, and with
+ * the call in a group, which no reader reads; on DO, a value of the `any` type as
+ * `reach`'s value, and one in `tier`'s struct argument before a struct its
+ * tier then turns away; on WHEN, a number in `stamp`'s argument read by a
+ * comparison inside a group of its own, which gets no closing parenthesis
+ * before the comparison; and a struct in a group in
+ * `sweep`'s Number argument whose only reader, equal-to, reads it inside the
+ * group and not after it. A WHEN side has `beep` on DO.
+ */
+function waitingValueCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const eq = services.edit.tiles.get(mkOperatorTileId(CoreOpId.EqualTo))!;
+  const nil = services.edit.tiles.get(mkLiteralTileId(CoreTypeIds.Nil, "nil"))!;
+  const W = RuleSide.When;
+  const D = RuleSide.Do;
+  const sides: [string, RuleSide, IBrainTileDef[], number[]][] = [
+    ["bare-number-in-buffer", W, [t.relaySensor, t.numLit], [2]],
+    ["grouped-number-in-buffer", W, [t.relaySensor, open, t.numLit], [3]],
+    ["side-group-number-in-buffer", W, [open, t.relaySensor, t.numLit], [3]],
+    ["any-as-parameter-value", D, [t.towActuator, t.reachParam, t.anyVar], [3]],
+    ["any-before-turned-away-struct", D, [t.tierActuator, t.anyVar, t.vecVar], [2, 3]],
+    ["number-read-in-group", W, [t.stampSensor, open, t.numLit, eq, t.numLit, close], [3, 5, 6]],
+    ["struct-read-in-group", W, [t.sweepSensor, open, t.markVar, eq, nil, close], [3, 5, 6]],
+  ];
+  const entries: CorpusEntry[] = [];
+  for (const [name, side, tiles, lengths] of sides) {
+    for (const k of lengths) {
+      const entry = sideEntry(
+        `waiting-value-${name}-${k}`,
+        side,
+        tiles.slice(0, k),
+        side === W ? [t.beepActuator] : []
+      );
+      entries.push({ ...entry, appendOnly: true });
+    }
+  }
+  return entries;
 }
 
 /**
@@ -4146,6 +4219,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(typingRuleProblemCorpus().length >= 38, "the corpus of problems the typing rule shows shrank");
     assert.ok(keepingCorpus().length >= 50, "the corpus of matches the open end keeps shrank");
     assert.ok(turnedAwayValueCorpus().length >= 16, "the corpus of values turned away by their tier shrank");
+    assert.ok(waitingValueCorpus().length >= 12, "the corpus of values waiting for a reader shrank");
     assert.ok(services.edit.tiles.getAll().size() >= 104, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
@@ -4226,12 +4300,10 @@ describe("suggestion-compiler consistency", () => {
     // `grammar.judgeArgumentOffers`: a word's own trial names a call and
     // shows no problem; any other tile's trial shows none, or the side with
     // it placed holds the value it makes as turned away by its tier and the
-    // picker offers a tile after it. No tile here closes a value rejected
-    // where it stands, so none goes unjudged.
+    // picker offers a tile after it.
     const untaken: string[] = [];
     let offered = 0;
     let turnedAway = 0;
-    let closing = 0;
     forEachAuditedPosition(corpus(), (pos) => {
       const context = deriveContext(pos);
       const offer = suggestTiles(context, catalogList(), services);
@@ -4240,12 +4312,10 @@ describe("suggestion-compiler consistency", () => {
       const judged = grammar.judgeArgumentOffers(context, tiles, catalogList(), services);
       for (const tile of judged.untaken) untaken.push(`${pos.key} | ${tileName(tile)}`);
       turnedAway += judged.turnedAway.length;
-      closing += judged.closing.length;
     });
-    t.diagnostic(JSON.stringify({ offered, turnedAway, closing }));
+    t.diagnostic(JSON.stringify({ offered, turnedAway }));
     assert.deepEqual(untaken.slice(0, 40), []);
     assert.equal(untaken.length, 0);
-    assert.equal(closing, 0);
     assert.ok(offered >= 20000, `the offers checked shrank to ${offered}`);
   });
 

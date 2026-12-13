@@ -3866,37 +3866,6 @@ function comparePickerOnCatalogAction(
 // ---- Soundness of the picker's argument offers ----
 
 /**
- * TEST-ONLY. Whether `placed`, a side on `side` whose last tile was just
- * placed, holds a type problem (`DataTypeConverted` is not one) on a node that
- * ends where that tile starts (its `span.to` is the tile's index), the node the
- * diagnostic's `nodeId` names in the parse result of `parseRule`: the placed
- * tile closed a value that is rejected where it stands, so no later tile mends
- * the side.
- */
-function closesRejectedValue(
-  placed: readonly IBrainTileDef[],
-  side: RuleSide,
-  catalogs: ReadonlyList<ITileCatalog>,
-  services: BrainServices
-): boolean {
-  const list = List.from(placed);
-  const none = List.empty<IBrainTileDef>();
-  const { conversions } = services.shared;
-  const types = services.runtime.types;
-  const localizer = services.app.localizer;
-  const rule =
-    side === RuleSide.When
-      ? parseRule(list, none, catalogs, conversions, types, localizer)
-      : parseRule(none, list, catalogs, conversions, types, localizer);
-  const at = placed.length - 1;
-  return rule.typeInfo.diags.toArray().some((diag) => {
-    if (diag.code === TypeDiagCode.DataTypeConverted) return false;
-    const node = rule.parseResult.nodes.get(diag.nodeId);
-    return node !== undefined && node.kind !== "empty" && node.span.to === at;
-  });
-}
-
-/**
  * TEST-ONLY. The tiles among `offered`, the tiles the picker offers at the
  * position `context` describes, that the parse does not take where they are
  * placed (`untaken`). A modifier or parameter word is taken when its own trial
@@ -3908,22 +3877,19 @@ function closesRejectedValue(
  * away (`ErrorExpr.turnedAway`), the picker offers a tile after it there, and,
  * apart from the picker, an accessor or infix operator of `catalogs` over the
  * held value's type placed after it gives a trial that shows no problem: those
- * tiles are `turnedAway`. A tile none of these takes is not judged when the
- * side with it placed closes a value rejected where it stands
- * (`closesRejectedValue`): those tiles are `closing`.
+ * tiles are `turnedAway`. Every other tile is `untaken`.
  */
 function judgeArgumentOffers(
   context: InsertionContext,
   offered: readonly IBrainTileDef[],
   catalogs: ReadonlyList<ITileCatalog>,
   services: BrainServices
-): { untaken: IBrainTileDef[]; turnedAway: IBrainTileDef[]; closing: IBrainTileDef[] } {
+): { untaken: IBrainTileDef[]; turnedAway: IBrainTileDef[] } {
   const { conversions } = services.shared;
   const types = services.runtime.types;
   const before = context.tilesBefore ?? List.empty<IBrainTileDef>();
   const untaken: IBrainTileDef[] = [];
   const turnedAway: IBrainTileDef[] = [];
-  const closing: IBrainTileDef[] = [];
   const readers: IBrainTileDef[] = [];
   for (const catalog of catalogs.toArray()) {
     for (const tile of catalog.getAll().toArray()) {
@@ -3972,14 +3938,10 @@ function judgeArgumentOffers(
       continue;
     const placed = tile.kind === "factory" ? trialValueTile(getTileOutputType(tile)!) : tile;
     if (!trialPlacement(before, placed, conversions, types).holdsProblem) continue;
-    const read = readAfterTurnedAway(placed);
-    if (read === "turnedAway") turnedAway.push(tile);
-    else if (read === "untaken") untaken.push(tile);
-    else if (closesRejectedValue([...before.toArray(), placed], context.ruleSide, catalogs, services))
-      closing.push(tile);
+    if (readAfterTurnedAway(placed) === "turnedAway") turnedAway.push(tile);
     else untaken.push(tile);
   }
-  return { untaken, turnedAway, closing };
+  return { untaken, turnedAway };
 }
 
 // ---- Entries the picker's typing rule explains ----
@@ -4007,16 +3969,18 @@ function pickerEntry(subject: __test__PickerSubject, entry: string): __test__Pic
  * TEST-ONLY. The index in `prefix`, a sequence of the arguments of `call`, of
  * each value the parser fills into an argument that takes neither its type
  * nor one a registered conversion reaches (see `valueFits`), in fill order. A
- * parameter's value stands right after its word.
+ * parameter's value stands right after its word. The fills are those of the
+ * parse with its end closed (`harness.outcome`) unless `fills` gives others.
  */
 function unfittingValues(
   harness: __test__GrammarHarness,
   services: BrainServices,
   call: IBrainActionTileDef,
-  prefix: readonly GrammarSymbol[]
+  prefix: readonly GrammarSymbol[],
+  fills: readonly (readonly [number, number])[] = harness.outcome(call, prefix).fills
 ): number[] {
   const out: number[] = [];
-  for (const [at, slot] of harness.outcome(call, prefix).fills) {
+  for (const [at, slot] of fills) {
     const valueAt = prefix[at]?.kind === "param" ? at + 1 : at;
     const value = prefix[valueAt];
     const arg = slotSpec(call, slot);
@@ -4048,30 +4012,98 @@ function closedValuesExcusing(
 }
 
 /**
- * TEST-ONLY. How many tiles `suggestTiles` offers at the end of `prefix` on
+ * TEST-ONLY. The index of the last tile of the prefix of `entry`, a picker
+ * comparison entry on `subject`, when that tile is a value `unfittingValues`
+ * gives over the fills of the open-end parse (`openEndCall`), and the only one
+ * it gives, and the entry is `picker-alone` and the picker withholds a tile or
+ * reads the call incomplete; undefined otherwise. It reads the open-end parse
+ * because only that parse places a value that ends the tiles of a call that
+ * waits for a required argument (`travel place 1`). Such a value is open and
+ * waits for a reader, so the picker offers after it only accessors and infix
+ * operators other than the assignment operator, which stands in no argument
+ * value, or nothing (invariants 6 and 19 of `tile-suggestions.instructions.md`),
+ * while the comparison leaves its type to type checking. The excuse holds for
+ * whichever tile `entry.next` names: the comparisons' alphabets hold argument
+ * tiles alone, each of which ends the value where it stands. An entry it
+ * explains is no picker defect; `pickerOffers` and `waitingValueMismatch` show
+ * that it holds.
+ */
+function waitingValueExcusing(
+  harness: __test__GrammarHarness,
+  services: BrainServices,
+  subject: __test__PickerSubject,
+  entry: __test__PickerEntry
+): number | undefined {
+  if (entry.cls !== "picker-alone" || (entry.doing !== "withholds" && entry.doing !== "incomplete")) return undefined;
+  const last = entry.prefix.length - 1;
+  const fills = openEndCall(harness, services, subject, entry.prefix).fills;
+  const unfitting = unfittingValues(harness, services, subject.call, entry.prefix, fills);
+  return unfitting.length > 0 && unfitting.every((at) => at === last) ? last : undefined;
+}
+
+/**
+ * The open-end parse (`parseBrainTilesOpenEnd`) of `[call, ...prefix]` alone,
+ * the call of `subject`: its expressions, the call's node, and the call's fills
+ * as `harness.outcome` gives them (the prefix index of each argument's first
+ * tile and the slot it fills).
+ */
+function openEndCall(
+  harness: __test__GrammarHarness,
+  services: BrainServices,
+  subject: __test__PickerSubject,
+  prefix: readonly GrammarSymbol[]
+): { exprs: ReadonlyList<Expr>; call: Expr | undefined; fills: (readonly [number, number])[] } {
+  const tiles = List.from<IBrainTileDef>([subject.call, ...prefix.map(harness.tileOf)]);
+  const exprs = parseBrainTilesOpenEnd(
+    tiles,
+    services.shared.conversions,
+    services.runtime.types,
+    services.app.localizer
+  ).exprs;
+  const call = exprs.size() > 0 ? exprs.get(0) : undefined;
+  if (call === undefined || (call.kind !== "actuator" && call.kind !== "sensor")) return { exprs, call, fills: [] };
+  const fills = [...call.anons.toArray(), ...call.parameters.toArray(), ...call.modifiers.toArray()].map(
+    (slot) => [slot.at - 1, slot.slotId] as const
+  );
+  return { exprs, call, fills };
+}
+
+/**
+ * TEST-ONLY. The tiles `suggestTiles` offers at the end of `prefix` on
  * `subject`, from its catalogs, in both readings of `pickerReading`: `alone`
  * at the end of `[call, ...prefix]` on the subject's side, and `grouped` at
  * the end of `[(, grouped, ...prefix]` on a WHEN side.
  */
+function pickerOffers(
+  harness: __test__GrammarHarness,
+  services: BrainServices,
+  subject: __test__PickerSubject,
+  prefix: readonly GrammarSymbol[]
+): { alone: IBrainTileDef[]; grouped: IBrainTileDef[] } {
+  const offered = (tiles: IBrainTileDef[], side: RuleSide): IBrainTileDef[] => {
+    const context = buildInsertionContext({
+      side,
+      existingTiles: List.from(tiles),
+    });
+    const result = suggestTiles(context, subject.catalogs, services);
+    return [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef);
+  };
+  const tiles = prefix.map(harness.tileOf);
+  return {
+    alone: offered([subject.call, ...tiles], subject.side),
+    grouped: offered([kOpenParen, subject.grouped, ...tiles], RuleSide.When),
+  };
+}
+
+/** TEST-ONLY. How many tiles `pickerOffers` gives in each of its readings. */
 function pickerOfferCounts(
   harness: __test__GrammarHarness,
   services: BrainServices,
   subject: __test__PickerSubject,
   prefix: readonly GrammarSymbol[]
 ): { alone: number; grouped: number } {
-  const count = (tiles: IBrainTileDef[], side: RuleSide): number => {
-    const context = buildInsertionContext({
-      side,
-      existingTiles: List.from(tiles),
-    });
-    const result = suggestTiles(context, subject.catalogs, services);
-    return result.exact.size() + result.withConversion.size();
-  };
-  const tiles = prefix.map(harness.tileOf);
-  return {
-    alone: count([subject.call, ...tiles], subject.side),
-    grouped: count([kOpenParen, subject.grouped, ...tiles], RuleSide.When),
-  };
+  const { alone, grouped } = pickerOffers(harness, services, subject, prefix);
+  return { alone: alone.length, grouped: grouped.length };
 }
 
 /**
@@ -4088,6 +4120,82 @@ function closedValueMismatch(
   prefix: readonly GrammarSymbol[],
   closed: readonly number[]
 ): boolean {
+  // The call's tile stands at side index 0, so the prefix's value at `at` stands at `at + 1`.
+  const end = prefix.length + 1;
+  return mismatchedArgumentSpans(harness, services, subject, prefix).some(
+    (span) => span.to < end && closed.some((at) => span.from <= at + 1 && at + 1 < span.to)
+  );
+}
+
+/**
+ * TEST-ONLY. Whether type checking (`computeExpectedTypes` and
+ * `computeInferredTypes` over the subject's catalogs) of the open-end parse of
+ * `[call, ...prefix]` alone, the reading the picker reads (`openEndCall`),
+ * reports `DataTypeMismatch` on an argument of the call, a bare value or a
+ * parameter word with its value, that ends at the end of the side, where the
+ * last tile of `prefix` stands.
+ */
+function waitingValueMismatch(
+  harness: __test__GrammarHarness,
+  services: BrainServices,
+  subject: __test__PickerSubject,
+  prefix: readonly GrammarSymbol[]
+): boolean {
+  const { exprs, call } = openEndCall(harness, services, subject, prefix);
+  if (call === undefined) return false;
+  const env: TypeEnv = new Dict<number, TypeInfo>();
+  for (const expr of exprs.toArray()) computeExpectedTypes(expr, env);
+  const diags = exprs
+    .toArray()
+    .flatMap((expr) =>
+      computeInferredTypes(
+        expr,
+        subject.catalogs,
+        env,
+        services.shared.conversions,
+        services.runtime.types,
+        services.app.localizer
+      ).toArray()
+    );
+  // The call's tile stands at side index 0, so the side ends after the prefix's last tile.
+  const end = prefix.length + 1;
+  return argumentSpansWith(call, diags).some((span) => span.to === end);
+}
+
+/**
+ * The spans, in side indexes, of the arguments of `call`, a bare value or a
+ * parameter word with its value, on which one of `diags` reports
+ * `DataTypeMismatch`.
+ */
+function argumentSpansWith(call: Expr, diags: readonly { code: number; nodeId: number }[]): Span[] {
+  if (call.kind !== "actuator" && call.kind !== "sensor") return [];
+  const spans = new Map<number, Span>();
+  for (const args of [call.anons, call.parameters]) {
+    for (let i = 0; i < args.size(); i++) {
+      const arg = args.get(i).expr;
+      if (arg.kind !== "empty") spans.set(arg.nodeId, arg.span);
+    }
+  }
+  const mismatched: Span[] = [];
+  for (const diag of diags) {
+    const span = diag.code === TypeDiagCode.DataTypeMismatch ? spans.get(diag.nodeId) : undefined;
+    if (span !== undefined) mismatched.push(span);
+  }
+  return mismatched;
+}
+
+/**
+ * The spans, in side indexes, of the arguments of the call of `[call,
+ * ...prefix]` alone on the subject's side, a bare value or a parameter word
+ * with its value, on which type checking (`parseRule` over the subject's
+ * catalogs) reports `DataTypeMismatch`.
+ */
+function mismatchedArgumentSpans(
+  harness: __test__GrammarHarness,
+  services: BrainServices,
+  subject: __test__PickerSubject,
+  prefix: readonly GrammarSymbol[]
+): Span[] {
   const tiles = List.from<IBrainTileDef>([subject.call, ...prefix.map(harness.tileOf)]);
   const none = List.empty<IBrainTileDef>();
   const onWhen = subject.side === RuleSide.When;
@@ -4100,24 +4208,7 @@ function closedValueMismatch(
     services.app.localizer
   );
   const call = (onWhen ? parsed.whenParseResult : parsed.doParseResult).exprs.get(0);
-  if (call.kind !== "actuator" && call.kind !== "sensor") return false;
-  // The span of each argument of the call by node id.
-  const spans = new Map<number, Span>();
-  for (const args of [call.anons, call.parameters]) {
-    for (let i = 0; i < args.size(); i++) {
-      const arg = args.get(i).expr;
-      if (arg.kind !== "empty") spans.set(arg.nodeId, arg.span);
-    }
-  }
-  // The call's tile stands at side index 0, so the prefix's value at `at` stands at `at + 1`.
-  return parsed.typeInfo.diags
-    .toArray()
-    .filter((diag) => diag.code === TypeDiagCode.DataTypeMismatch)
-    .map((diag) => spans.get(diag.nodeId))
-    .some(
-      (span) =>
-        span !== undefined && span.to < tiles.size() && closed.some((at) => span.from <= at + 1 && at + 1 < span.to)
-    );
+  return argumentSpansWith(call, parsed.typeInfo.diags.toArray());
 }
 
 // ---- Fixtures by group ----
@@ -4321,10 +4412,12 @@ export const __test__grammar = {
   pickerEntry,
   unfittingValues,
   closedValuesExcusing,
+  waitingValueExcusing,
+  pickerOffers,
   pickerOfferCounts,
   judgeArgumentOffers,
-  closesRejectedValue,
   closedValueMismatch,
+  waitingValueMismatch,
   valueFits,
   slotSpec,
   entryKind,
