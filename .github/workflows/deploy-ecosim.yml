@@ -73,6 +73,11 @@ jobs:
           path: ${{ env.PACKAGE_DIR }}
           persist-credentials: false
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
       # Rejects a fetched tree whose manifest declares an identity or a version
       # other than the ones this deploy resolved, then exports HOST_APP as the
       # host app subtree to sync.
@@ -112,7 +117,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Configure AWS credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
