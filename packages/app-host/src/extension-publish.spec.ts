@@ -11,6 +11,7 @@ import {
   deriveCoordinateFromRemoteUrl,
   ExtensionPublishErrorCode,
   githubRemoteUrlForCoordinate,
+  highestPublishedVersion,
   publishExtensionVersion,
   serializeProjectContentManifest,
   validateProjectContentManifest,
@@ -611,6 +612,23 @@ describe("bumpVersion", () => {
     assert.equal(bumpVersion("1.2.3", "patch"), "1.2.4");
     assert.equal(bumpVersion("1.2.3", "minor"), "1.3.0");
     assert.equal(bumpVersion("1.2.3", "major"), "2.0.0");
+  });
+});
+
+describe("highestPublishedVersion", () => {
+  it("returns the highest v<x>.<y>.<z> tag's version, comparing components numerically", () => {
+    assert.equal(highestPublishedVersion(["v0.1.9", "v0.1.10", "v0.1.2"]), "0.1.10");
+    assert.equal(highestPublishedVersion(["v1.0.0", "v0.10.0", "v0.9.99"]), "1.0.0");
+  });
+
+  it("ignores every tag that is not exactly v<x>.<y>.<z>", () => {
+    const others = ["latest", "v1.2", "v1.2.3-beta", "v1.2.3+build", "ecosim-v1.2.20", "1.2.30", "vv1.2.40", "V1.2.50"];
+    assert.equal(highestPublishedVersion([...others, "v0.1.4"]), "0.1.4");
+    assert.equal(highestPublishedVersion(others), undefined);
+  });
+
+  it("returns undefined for a repository with no tags", () => {
+    assert.equal(highestPublishedVersion([]), undefined);
   });
 });
 

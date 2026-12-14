@@ -38,3 +38,19 @@ export async function tryGit(cwd: string, ...args: string[]): Promise<string | u
     throw error;
   }
 }
+
+/**
+ * List the tag names on `remote` (a remote name or URL) with
+ * `git ls-remote --tags --refs`, running git in `cwd`. Names are returned
+ * without the `refs/tags/` prefix. Throws {@link GitCommandError} when the
+ * remote cannot be read.
+ */
+export async function listRemoteTags(cwd: string, remote: string): Promise<string[]> {
+  const output = await git(cwd, "ls-remote", "--tags", "--refs", remote);
+  const tagRefPrefix = "refs/tags/";
+  return output
+    .split("\n")
+    .map((line) => line.slice(line.indexOf("\t") + 1).trim())
+    .filter((ref) => ref.startsWith(tagRefPrefix))
+    .map((ref) => ref.slice(tagRefPrefix.length));
+}

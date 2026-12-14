@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { PublishVersionBump } from "@wendoo/app-host";
+import type { ProjectContentManifest, PublishVersionBump } from "@wendoo/app-host";
 import {
   bumpVersion,
   parseProjectContentManifest,
@@ -72,6 +72,58 @@ function isFileNotFound(error: unknown): boolean {
   return error instanceof Error && "code" in error && (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
+/** A project's parsed `wendoo.json`, as {@link readVersionedManifest} reads it. */
+export interface VersionedManifest {
+  /** Absolute path of the project's `wendoo.json`. */
+  readonly path: string;
+  /** The manifest as parsed. */
+  readonly manifest: ProjectContentManifest;
+}
+
+/** A read {@link VersionedManifest}, or the failure's stable code and one-line detail. */
+export type VersionedManifestRead =
+  | { readonly ok: true; readonly read: VersionedManifest }
+  | { readonly ok: false; readonly code: VersionCommandErrorCode; readonly detail: string };
+
+/**
+ * Read and parse the `wendoo.json` of the project in `dir`. Returns
+ * {@link VersionCommandErrorCode.MANIFEST_MISSING} when the file does not
+ * exist and {@link VersionCommandErrorCode.MANIFEST_INVALID} when it is not a
+ * valid content manifest; rethrows any other read error.
+ */
+export async function readVersionedManifest(dir: string): Promise<VersionedManifestRead> {
+  const manifestPath = path.join(dir, WENDOO_JSON_PATH);
+  let manifestText: string;
+  try {
+    manifestText = await readFile(manifestPath, "utf8");
+  } catch (error) {
+    if (isFileNotFound(error)) {
+      return { ok: false, code: VersionCommandErrorCode.MANIFEST_MISSING, detail: `${manifestPath} does not exist.` };
+    }
+    throw error;
+  }
+
+  const parseResult = parseProjectContentManifest(manifestText);
+  if (!parseResult.ok) {
+    const details = parseResult.errors.map((error) => `${error.code} at ${error.path}: ${error.message}`).join(" ");
+    return {
+      ok: false,
+      code: VersionCommandErrorCode.MANIFEST_INVALID,
+      detail: `${manifestPath} is not a valid content manifest. ${details}`,
+    };
+  }
+  return { ok: true, read: { path: manifestPath, manifest: parseResult.manifest } };
+}
+
+/**
+ * Write `version` into the manifest `read` came from, leaving every other
+ * field as parsed, and print the new version.
+ */
+export async function writeManifestVersion(read: VersionedManifest, version: string): Promise<void> {
+  await writeFile(read.path, serializeProjectContentManifest({ ...read.manifest, version }));
+  process.stdout.write(`version ${version}\n`);
+}
+
 /**
  * Run `wendoo version` with the arguments following the subcommand name:
  * read the project's `wendoo.json`, increment its version by the named
@@ -85,32 +137,11 @@ export async function runVersionCommand(args: readonly string[]): Promise<number
     return 1;
   }
 
-  const manifestPath = path.join(parsed.dir, WENDOO_JSON_PATH);
-  let manifestText: string;
-  try {
-    manifestText = await readFile(manifestPath, "utf8");
-  } catch (error) {
-    if (isFileNotFound(error)) {
-      process.stderr.write(
-        `wendoo version: ${VersionCommandErrorCode.MANIFEST_MISSING}: ${manifestPath} does not exist.\n`
-      );
-      return 1;
-    }
-    throw error;
-  }
-
-  const parseResult = parseProjectContentManifest(manifestText);
-  if (!parseResult.ok) {
-    const details = parseResult.errors.map((error) => `${error.code} at ${error.path}: ${error.message}`).join(" ");
-    process.stderr.write(
-      `wendoo version: ${VersionCommandErrorCode.MANIFEST_INVALID}: ${manifestPath} is not a valid ` +
-        `content manifest. ${details}\n`
-    );
+  const manifest = await readVersionedManifest(parsed.dir);
+  if (!manifest.ok) {
+    process.stderr.write(`wendoo version: ${manifest.code}: ${manifest.detail}\n`);
     return 1;
   }
-
-  const next = bumpVersion(parseResult.manifest.version, parsed.bump);
-  await writeFile(manifestPath, serializeProjectContentManifest({ ...parseResult.manifest, version: next }));
-  process.stdout.write(`version ${next}\n`);
+  await writeManifestVersion(manifest.read, bumpVersion(manifest.read.manifest.version, parsed.bump));
   return 0;
 }
