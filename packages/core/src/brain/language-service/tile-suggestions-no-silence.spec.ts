@@ -38,10 +38,12 @@
  * an inner call, an incomplete inner call or an unclosed group open in its
  * argument, struct sensors that a word ends right after their tile (among
  * them some whose bare value of one type leaves that word reachable and of
- * another does not), only after a value or another word, or not at all, and
- * conversions from a core type to a host struct and from one struct to the
- * other. The walk runs once per family of struct sensors, each in an
- * environment of the probe's base calls and that family alone. From every
+ * another does not), only after a value or another word, or not at all,
+ * struct values that reach the base calls' types through one to three
+ * accessors or reach none of them, and conversions from a core type to a host
+ * struct and from one struct to the other. The walk runs once per family of
+ * struct sensors or struct values, each in an environment of the probe's base
+ * calls and that family alone. From every
  * probe actuator on a DO side and every probe sensor on a WHEN side, each
  * followed tile offered is placed and walked on, up to three tiles after the
  * head; every side reached is asked: the compiler accepts it, or the picker
@@ -298,7 +300,7 @@ describe("after every tile the picker offers at the positions asked, the side is
 const EXPECTED_POPULATION = { positions: 17427, judged: 105272 };
 
 for (const family of nestedCallProbe.families) {
-  describe(`along the picker's own offers over nested calls with the \`${family}\` sensors, every side is accepted or a tile is offered`, () => {
+  describe(`along the picker's own offers over nested calls with the \`${family}\` family, every side is accepted or a tile is offered`, () => {
     /**
      * What the walk gives: the count of sides visited, and each side the
      * compiler does not accept and after which the picker offers nothing.
@@ -349,4 +351,5 @@ for (const family of nestedCallProbe.families) {
 const EXPECTED_NESTED_POPULATION: Record<ProbeFamily, { positions: number; silent: number }> = {
   endingWord: { positions: 50539, silent: 0 },
   valueTypeChoice: { positions: 142978, silent: 0 },
+  deepStruct: { positions: 34211, silent: 0 },
 };

@@ -3,17 +3,21 @@
  * in one another's argument values, for the specs that hold the tile
  * picker to no silence and to the parse there, and for the direct specs of a
  * call whose result waits for a reader while a value inside its argument is
- * open. Spec files import this module by relative path; no build compiles it.
+ * open, and of struct values whose accessors reach an accepted type one to
+ * three deep. Spec files import this module by relative path; no build
+ * compiles it.
  *
- * The module holds the base calls below and one family of special struct
- * sensors (`nestedCallProbe.families`), so a walk over a family's environment
- * costs what that family's sensors add: install it beside core's module as
- * `nestedCallProbe.module(family)`, or create both as
- * `nestedCallProbe.createEnvironment(family)`. It defines two host structs,
- * `Outer` (fields `n` a number, `flag` a boolean, `inner` an `Inner`) and
- * `Inner` (fields `m` a number, `s` a string), each with an accessor tile per
- * field, so an accessor chain is two deep; and the conversions boolean ->
- * `Inner` and `Inner` -> `Outer`, so a core type reaches a host type.
+ * The module holds the base calls below and the families it is given, among
+ * those `nestedCallProbe.families` lists: special struct sensors, or struct
+ * values that reach the base calls' types through accessors. A walk takes one
+ * family, so it costs what that family adds; a direct spec may take two.
+ * Install the module beside core's module as
+ * `nestedCallProbe.module(...families)`, or create both as
+ * `nestedCallProbe.createEnvironment(...families)`. The base defines two host
+ * structs, `Outer` (fields `n` a number, `flag` a boolean, `inner` an
+ * `Inner`) and `Inner` (fields `m` a number, `s` a string), each with an
+ * accessor tile per field; and the conversions boolean -> `Inner` and
+ * `Inner` -> `Outer`, so a core type reaches a host type.
  * Notation: `anon(T)` an anonymous bare value of type `T`, `p(word)` a
  * parameter with a value, `m(word)` a modifier.
  *
@@ -118,6 +122,18 @@
  * only the accessor whose field keeps the word reachable (`inner`, `n`); the
  * test withholds no type the arguments of the other two take.
  *
+ * Family `deepStruct`, struct values, each a literal tile, whose accessors
+ * (one tile per field) reach the base calls' types one to three deep:
+ *   Shell  fields `outer` an `Outer`, `note` a `Note`: an `Outer` is one
+ *          accessor away, an `Inner` two (`outer`, `inner`)
+ *   Husk   field `shell` a `Shell`: an `Outer` is two accessors away, an
+ *          `Inner` three
+ *   Note   field `text` a string: a string is one accessor away
+ *   Crate  field `note` a `Note`: a string is two accessors away, and no
+ *          other type is
+ *   Tag    no field: it reaches no type a base call takes, and stands only
+ *          where a value of every type does
+ *
  * Value tiles: a literal and a variable of `Outer` and of `Inner`, a variable
  * of the `any` type, a number literal, a string literal and a number variable.
  * Every action key, word and value label starts with `nest.`.
@@ -172,7 +188,18 @@ const kStructs: Record<string, readonly (readonly [string, string])[]> = {
     ["flag", "boolean"],
     ["inner", "Inner"],
   ],
+  Tag: [],
+  Note: [["text", "string"]],
+  Crate: [["note", "Note"]],
+  Shell: [
+    ["outer", "Outer"],
+    ["note", "Note"],
+  ],
+  Husk: [["shell", "Shell"]],
 };
+
+/** The structs the base defines, each after the types of its fields. */
+const kBaseStructs: readonly string[] = ["Inner", "Outer"];
 
 /** The type id of `name`: a core type (`number`, `string`, `boolean`, `any`) or a probe struct. */
 function typeIdOf(name: string): TypeId {
@@ -370,22 +397,31 @@ const kValueTypeChoiceActions: readonly ProbeAction[] = [
 ];
 
 /**
- * A family of special struct sensors an environment holds beside the base
- * calls: `endingWord`, sensors a word ends right after their tile, only after
- * a value or another word, or not at all; `valueTypeChoice`, sensors a word
- * ends right after their tile whose bare value of one type leaves that word
- * reachable and of another does not.
+ * A family an environment holds beside the base calls: `endingWord`, struct
+ * sensors a word ends right after their tile, only after a value or another
+ * word, or not at all; `valueTypeChoice`, struct sensors a word ends right
+ * after their tile whose bare value of one type leaves that word reachable and
+ * of another does not; `deepStruct`, struct values whose accessors reach the
+ * base calls' types one to three deep, or reach none of them.
  */
-export type ProbeFamily = "endingWord" | "valueTypeChoice";
+export type ProbeFamily = "endingWord" | "valueTypeChoice" | "deepStruct";
 
 /** The special struct sensors of each family. */
 const kFamilyActions: Record<ProbeFamily, readonly ProbeAction[]> = {
   endingWord: kEndingWordActions,
   valueTypeChoice: kValueTypeChoiceActions,
+  deepStruct: [],
+};
+
+/** The structs each family defines beside the base's, each after the types of its fields, with a literal tile each. */
+const kFamilyStructs: Record<ProbeFamily, readonly string[]> = {
+  endingWord: [],
+  valueTypeChoice: [],
+  deepStruct: ["Tag", "Note", "Crate", "Shell", "Husk"],
 };
 
 /** Every family, each walked in an environment of its own. */
-const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice"];
+const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice", "deepStruct"];
 
 /** A value of type `name`: a struct holds a value in each field, nil for a struct field. */
 function valueOf(api: WendooModuleApi, name: string): Value {
@@ -410,14 +446,15 @@ function valueOf(api: WendooModuleApi, name: string): Value {
 /** The tile id of the probe variable of type `name`. */
 const variableTileId = (name: string): string => mkVariableTileId(`${kPrefix}var.${name}`);
 
-/** The nested-call probe module of the base calls and `family`; see the file header for what it registers. */
-function nestedCallProbeModule(family: ProbeFamily): WendooModule {
-  const actions = [...kBaseActions, ...kFamilyActions[family]];
+/** The nested-call probe module of the base calls and `families`; see the file header for what it registers. */
+function nestedCallProbeModule(...families: ProbeFamily[]): WendooModule {
+  const actions = [...kBaseActions, ...families.flatMap((family) => kFamilyActions[family])];
+  const familyStructs = families.flatMap((family) => kFamilyStructs[family]);
   return {
     id: kModuleId,
     install(api: WendooModuleApi): void {
       let atom = TARGET_TYPE_ATOM_BASE + 600;
-      for (const name of ["Inner", "Outer"]) {
+      for (const name of [...kBaseStructs, ...familyStructs]) {
         api.defineType({
           coreType: NativeType.Struct,
           typeId: typeIdOf(name),
@@ -449,6 +486,7 @@ function nestedCallProbeModule(family: ProbeFamily): WendooModule {
         ["Inner", valueOf(api, "Inner")],
         ["number", 1],
         ["string", "s"],
+        ...familyStructs.map((name) => [name, valueOf(api, name)] as const),
       ];
       for (const [name, payload] of literals) {
         api.registerTile(
@@ -528,7 +566,7 @@ function isFollowed(tile: IBrainTileDef): boolean {
   if (tile.kind === "factory") return false;
   if (tile.kind === "operator") return true;
   if (tile.kind === "controlFlow") return tile.tileId === kOpenParenId || tile.tileId === kCloseParenId;
-  if (tile.kind === "accessor") return tile.tileId.includes("<Outer>") || tile.tileId.includes("<Inner>");
+  if (tile.kind === "accessor") return Object.keys(kStructs).some((name) => tile.tileId.includes(`<${name}>`));
   if (tile.kind === "literal") {
     return tile.tileId.includes(kPrefix) || tile.tileId === kTrueId || tile.tileId === kNilId;
   }
@@ -542,9 +580,11 @@ interface ProbeEnvironment {
   readonly catalogs: List<ITileCatalog>;
 }
 
-/** Creates an environment of core's module and the probe module of `family`. */
-function createProbeEnvironment(family: ProbeFamily): ProbeEnvironment {
-  const services = createWendooEnvironment({ modules: [coreModule(), nestedCallProbeModule(family)] }).brainServices;
+/** Creates an environment of core's module and the probe module of `families`. */
+function createProbeEnvironment(...families: ProbeFamily[]): ProbeEnvironment {
+  const services = createWendooEnvironment({
+    modules: [coreModule(), nestedCallProbeModule(...families)],
+  }).brainServices;
   const catalog = services.edit.tiles;
   return { services, catalog, catalogs: List.from([catalog]) };
 }
@@ -600,7 +640,9 @@ export const nestedCallProbe = {
   parameterId: (word: string): string => `tile.parameter->${kPrefix}${word}`,
   /** The tile id of the accessor of field `field` of the probe struct `struct`. */
   accessorId: (struct: string, field: string): string => `tile.accessor->struct:<${struct}>->${field}`,
-  /** The tile id of the probe literal of type `name` (`Outer`, `Inner`, `number`, `string`). */
+  /** The tile id of the probe variable of type `name` (`Outer`, `Inner`, `any`, `number`). */
+  variableId: variableTileId,
+  /** The tile id of the probe literal of type `name`: a probe struct, `number` or `string`. */
   literalId: (name: string): string =>
     `tile.literal->${name === "number" || name === "string" ? name : "struct"}:<${name}>->${kPrefix}${name.toLowerCase()}`,
   openParenId: kOpenParenId,

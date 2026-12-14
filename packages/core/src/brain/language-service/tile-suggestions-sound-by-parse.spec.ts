@@ -16,7 +16,8 @@
  * `tile-suggestions-no-silence.spec.ts` asks too): every side reached along
  * the picker's own offers, up to three tiles from each probe call, the
  * probe's calls standing in one another's arguments, once per family of
- * struct sensors in an environment of the base calls and that family alone.
+ * struct sensors or struct values in an environment of the base calls and
+ * that family alone.
  *
  * Sound by the parse: a tile the picker offers there, a modifier or parameter
  * word, a tile that starts a value, an accessor or an infix operator, is one
@@ -214,7 +215,7 @@ const EXPECTED_COST = {
 };
 
 for (const family of nestedCallProbe.families) {
-  describe(`the tile picker held to the parse along its own offers over nested calls with the \`${family}\` sensors`, () => {
+  describe(`the tile picker held to the parse along its own offers over nested calls with the \`${family}\` family`, () => {
     let run: SoundnessRun | undefined;
 
     const soundnessRun = (): SoundnessRun => {
@@ -275,6 +276,7 @@ const EXPECTED_NESTED_COST: Record<ProbeFamily, NestedCost> = {
     parses: { median: 31, max: 50 },
     trials: { median: 19, max: 38 },
   },
+  deepStruct: { questions: 34211, offered: 457838, parses: { median: 7, max: 45 }, trials: { median: 4, max: 40 } },
 };
 
 /** The counts a nested-call cost test measures: questions, offered tiles, and the median and maximum per question. */

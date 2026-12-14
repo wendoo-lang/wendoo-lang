@@ -285,7 +285,8 @@ const probeTiles = {} as {
   /**
    * Variable of the struct type whose field `vec` is the struct type with
    * accessors, beside a Number and a String field: every type one of `vec`'s
-   * fields has, it has itself.
+   * fields has, it has itself. Its field `hold` reaches the struct no accessor
+   * reads, which `stamp` takes, only through a second accessor, `token`.
    */
   nestVar: BrainTileVariableDef;
   /** Accessor for that struct's `vec` field. */
@@ -294,6 +295,10 @@ const probeTiles = {} as {
   accNestX: BrainTileAccessorDef;
   /** Accessor for that struct's String field. */
   accNestLabel: BrainTileAccessorDef;
+  /** Accessor for that struct's `hold` field, a struct whose one field `token` is the struct no accessor reads. */
+  accNestHold: BrainTileAccessorDef;
+  /** Accessor for the `token` field of the struct `hold` gives. */
+  accHoldToken: BrainTileAccessorDef;
   /** Actuator taking the struct with accessors or the single-field struct in one choice, and a number. */
   tierActuator: BrainTileActuatorDef;
   /** Inline sensor of the same spec as `tierActuator`; its result is a Number. */
@@ -925,6 +930,13 @@ function registerProbeTiles(): void {
     false
   );
   probeTiles.pairVar = new BrainTileVariableDef("probe.pairVar", "pair", pairTypeId, "probe-var-pair");
+  // A struct no accessor reads, reached by a conversion from a Boolean alone.
+  const tokenTypeId = types.addStructType("ProbeToken", { atomId: 20008, fields: List.empty() });
+  // A struct holding it, which `ProbeNest` below holds as its field `hold`.
+  const holdTypeId = types.addStructType("ProbeHold", {
+    atomId: 20009,
+    fields: List.from([{ name: "token", typeId: tokenTypeId, fieldIndex: 0 }]),
+  });
   // Calls whose bare values are told apart by type, among the options of a
   // one-option choice, so a value whose argument is filled is turned away
   // ("Typed Bare Values"), and a struct holding a struct.
@@ -934,6 +946,7 @@ function registerProbeTiles(): void {
       { name: "vec", typeId: vecTypeId, fieldIndex: 0 },
       { name: "x", typeId: CoreTypeIds.Number, fieldIndex: 1 },
       { name: "label", typeId: CoreTypeIds.String, fieldIndex: 2 },
+      { name: "hold", typeId: holdTypeId, fieldIndex: 3 },
     ]),
   });
   probeTiles.nestVar = new BrainTileVariableDef("probe.nestVar", "nest", nestTypeId, "probe-var-nest");
@@ -943,6 +956,12 @@ function registerProbeTiles(): void {
   });
   probeTiles.accNestLabel = new BrainTileAccessorDef(nestTypeId, "label", CoreTypeIds.String, {
     metadata: { label: "nest label" },
+  });
+  probeTiles.accNestHold = new BrainTileAccessorDef(nestTypeId, "hold", holdTypeId, {
+    metadata: { label: "nest hold" },
+  });
+  probeTiles.accHoldToken = new BrainTileAccessorDef(holdTypeId, "token", tokenTypeId, {
+    metadata: { label: "hold token" },
   });
   tiles.registerTileDef(new BrainTileParameterDef("anon.ProbeVec", vecTypeId, { hidden: true }));
   tiles.registerTileDef(new BrainTileParameterDef("anon.ProbeRaw", rawTypeId, { hidden: true }));
@@ -977,10 +996,9 @@ function registerProbeTiles(): void {
     CoreTypeIds.Number
   );
 
-  // A struct no accessor reads, reached by a conversion from a Boolean alone,
-  // and a sensor taking it: a number there waits for a reader, and only a
+  // The conversion from a Boolean to the struct no accessor reads, and a
+  // sensor taking it: a number there waits for a reader, and only a
   // comparison inside a group around the number reads it to a Boolean.
-  const tokenTypeId = types.addStructType("ProbeToken", { atomId: 20008, fields: List.empty() });
   services.shared.conversions.register({
     id: 4211,
     fromType: CoreTypeIds.Boolean,
@@ -1342,6 +1360,16 @@ function corpus(): CorpusEntry[] {
       },
     },
     sideEntry("bare-slot-struct-pending-accessor", RuleSide.Do, [t.towActuator, t.vecVar]),
+    // A struct whose field reaches the type `stamp` takes only through a
+    // second accessor, at the start of `stamp`'s bare value inside `send`'s
+    // and after each accessor of the path.
+    sideEntry("bare-slot-struct-two-accessors-deep", RuleSide.Do, [
+      t.sendActuator,
+      t.stampSensor,
+      t.nestVar,
+      t.accNestHold,
+      t.accHoldToken,
+    ]),
     // A call missing its required named parameter, which a completion supplies
     // at the end of the side as the parameter word and its value.
     sideEntry("required-parameter-open", RuleSide.Do, [t.haulActuator]),
@@ -2624,6 +2652,8 @@ function completionKit(): IBrainTileDef[] {
     probeTiles.accNestVec,
     probeTiles.accNestX,
     probeTiles.accNestLabel,
+    probeTiles.accNestHold,
+    probeTiles.accHoldToken,
     closeParen,
   ];
 }

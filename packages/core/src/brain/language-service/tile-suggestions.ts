@@ -320,48 +320,91 @@ function classifyFit(fit: ValueFit): TypeClassification {
 }
 
 /**
- * Classifies a tile's type compatibility against `target`, standing as a value
- * filling a target or as an operator's operand (`asOperand`; see
- * `fitWhereStanding`): each type the value may have there, its own, a field's
- * an accessor reads (`accessorRefinement`), or under prefix operators
- * (`underPrefix`, innermost first) their outermost result (`classifyUnderPrefix`),
- * is held to the type `target` gives it; else a struct `readByOperator` says an
- * infix operator reads there (`operatorRefinement`). Undefined `target`, or a
- * type that constrains nothing (`hasTypeConstraint`), constrains nothing.
- * Returns undefined if the tile is not compatible.
+ * Classifies a tile's type compatibility where `fitting` says it stands: how
+ * its type reaches a type accepted there, through the accessors offered after
+ * it when `readable` (`fitting.reaches`), else as it is (`fitting.fits`); else
+ * a struct `readByOperator` says an infix operator reads there
+ * (`operatorRefinement`). An undefined target, or a type that constrains
+ * nothing (`hasTypeConstraint`), constrains nothing. Returns undefined if the
+ * tile is not compatible.
  */
 function classifyTypeCompatibility(
   outputType: TypeId | undefined,
-  target: ValueTarget | undefined,
-  conversions: IConversionRegistry,
-  catalogs: ReadonlyList<ITileCatalog>,
-  asOperand: boolean,
-  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator> = kNoPrefixOperators,
+  fitting: Fitting,
+  readable: boolean,
   readByOperator?: OperatorReadingAt
 ): TypeClassification | undefined {
+  const { target, asOperand, underPrefix } = fitting;
   // An operand of the `any` type or the unknown type with no type to convert it to fits no operator.
   const untyped = outputType === CoreTypeIds.Any || (outputType !== undefined && isUnknownType(outputType));
   const byOperator = () => operatorRefinement(outputType, target, asOperand, underPrefix, readByOperator);
+  const reach = readable ? fitting.reaches : fitting.fits;
   if (underPrefix.size() > 0) {
     if (outputType === undefined) return kUnchecked;
     if (untyped) return undefined;
-    const classifyField = (fieldType: TypeId) =>
-      classifyUnderPrefix(fieldType, underPrefix, target, conversions, asOperand);
-    return classifyField(outputType) ?? accessorRefinement(outputType, catalogs, classifyField) ?? byOperator();
+    return reach(outputType) ?? byOperator();
   }
   const direct = target !== undefined && outputType !== undefined ? target(outputType) : undefined;
   const constrained = target !== undefined && (direct === undefined || hasTypeConstraint(direct));
   if (asOperand && untyped && !constrained) return undefined;
   // If no constraint or no output type, compatibility is unchecked
   if (!constrained || !outputType) return kUnchecked;
+  return reach(outputType) ?? byOperator();
+}
 
-  const classifyField = (fieldType: TypeId) => {
-    const expectedType = target!(fieldType);
+/** How a value of a type fits where it stands, or undefined where it does not; build it with `fitWhere`. */
+type TypeFit = (valueType: TypeId) => TypeClassification | undefined;
+
+/**
+ * One way a value fits where it stands: held to `target`, as an operator's
+ * operand when `asOperand`, under the prefix operators `underPrefix`
+ * (innermost first). `fits` classifies a value of each type as it is
+ * (`fitWhere`), `reaches` as it is or through the accessors offered after it
+ * (`reachThroughAccessors`). Build it with `fittingAt` once for each way of
+ * fitting an offer asks, before the tiles it classifies.
+ */
+interface Fitting {
+  readonly target: ValueTarget | undefined;
+  readonly asOperand: boolean;
+  readonly underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>;
+  readonly fits: TypeFit;
+  readonly reaches: TypeFit;
+}
+
+/** The fitting of a value held to `target`, as an operand when `asOperand`, under `underPrefix`, in `env`. */
+function fittingAt(
+  target: ValueTarget | undefined,
+  asOperand: boolean,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
+  env: AppendEnv
+): Fitting {
+  const fits = fitWhere(target, env.conversions, asOperand, underPrefix);
+  return { target, asOperand, underPrefix, fits, reaches: reachThroughAccessors(fits, env.accessorsOf) };
+}
+
+/**
+ * How a value fits standing where `target` holds it, as an operator's operand
+ * when `asOperand`: under the prefix operators `underPrefix` (innermost first)
+ * by `classifyUnderPrefix`; with no target, `Unchecked`; else by
+ * `fitWhereStanding` against the type `target` gives it, undefined where it
+ * gives none.
+ */
+function fitWhere(
+  target: ValueTarget | undefined,
+  conversions: IConversionRegistry,
+  asOperand: boolean,
+  underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>
+): TypeFit {
+  if (underPrefix.size() > 0) {
+    return (valueType) => classifyUnderPrefix(valueType, underPrefix, target, conversions, asOperand);
+  }
+  if (target === undefined) return () => kUnchecked;
+  return (valueType) => {
+    const expectedType = target(valueType);
     if (expectedType === undefined) return undefined;
-    const fit = fitWhereStanding(fieldType, expectedType, conversions, asOperand);
+    const fit = fitWhereStanding(valueType, expectedType, conversions, asOperand);
     return fit !== undefined ? classifyFit(fit) : undefined;
   };
-  return classifyField(outputType) ?? accessorRefinement(outputType, catalogs, classifyField) ?? byOperator();
 }
 
 /**
@@ -378,8 +421,8 @@ const kRefinedStep: TypeClassification = { compatibility: TileCompatibility.Conv
  * infix operator reads where `target` holds it: `Unchecked` under prefix
  * operators whose outermost result nothing constrains (see
  * `constrainsNothing`), else a conversion costing 1, the class
- * `accessorRefinement` gives a struct whose field fits as it is. Undefined
- * without `readByOperator` or when no operator reads it.
+ * `reachThroughAccessors` gives a struct one of whose fields fits as it is.
+ * Undefined without `readByOperator` or when no operator reads it.
  */
 function operatorRefinement(
   structType: TypeId | undefined,
@@ -455,39 +498,133 @@ function conversionCost(path: ReadonlyList<{ cost: number }>): number {
   return totalCost;
 }
 
-/**
- * How a value of `structTypeId` matches through one accessor tile from
- * `catalogs`, whose field type `classifyField` classifies where the value
- * stands: `Unchecked` when a field is unchecked there, else a conversion
- * costing 1 for the accessor step plus the field's cost, the cheapest one.
- * Returns undefined when no accessor tile reads a field of that struct that
- * `classifyField` accepts.
- */
-function accessorRefinement(
-  structTypeId: TypeId,
-  catalogs: ReadonlyList<ITileCatalog>,
-  classifyField: (fieldType: TypeId) => TypeClassification | undefined
-): TypeClassification | undefined {
-  let bestCost: number | undefined;
+/** A remembered answer of a `TypeFit`, undefined where the type does not fit. */
+interface KnownFit {
+  readonly fit: TypeClassification | undefined;
+}
 
+/**
+ * `fits` refined through the accessors `accessorsOf` offers: a value of a
+ * type fits as `fits` says, else through a path of accessors, each reading
+ * the value the one before it gives, to a field type that fits -- `Unchecked`
+ * when a field so reached is unchecked, else a conversion costing one per
+ * accessor plus the field's cost on the cheapest path (`cheapestReach`).
+ * Each type's answer, and each type's own fit, is computed once and
+ * remembered. Undefined when no path reaches one; invariant 11 of
+ * `tile-suggestions.instructions.md` states the rule.
+ */
+function reachThroughAccessors(fits: TypeFit, accessorsOf: OfferedAccessors): TypeFit {
+  const ownFits = new Dict<TypeId, KnownFit>();
+  const answers = new Dict<TypeId, KnownFit>();
+  const own: TypeFit = (valueType) => {
+    let known = ownFits.get(valueType);
+    if (known === undefined) {
+      known = { fit: fits(valueType) };
+      ownFits.set(valueType, known);
+    }
+    return known.fit;
+  };
+  return (valueType) => {
+    let known = answers.get(valueType);
+    if (known === undefined) {
+      known = { fit: own(valueType) ?? cheapestReach(valueType, own, accessorsOf) };
+      answers.set(valueType, known);
+    }
+    return known.fit;
+  };
+}
+
+/**
+ * How a value of `start`, whose own type does not fit (`own`), reaches a type
+ * that does through the accessors `accessorsOf` offers: a breadth-first walk
+ * over types, each visited once, that goes on only from a type that does not
+ * fit. `Unchecked` when it reaches an unchecked type; else a conversion at the
+ * least accessor count plus that type's cost, or undefined when it reaches none.
+ */
+function cheapestReach(start: TypeId, own: TypeFit, accessorsOf: OfferedAccessors): TypeClassification | undefined {
+  const steps = new Dict<TypeId, number>();
+  steps.set(start, 0);
+  const queue = List.from<TypeId>([start]);
+  let bestCost: number | undefined;
+  for (let qi = 0; qi < queue.size(); qi++) {
+    const typeId = queue.get(qi);
+    const step = steps.get(typeId)! + 1;
+    const accessors = accessorsOf(typeId);
+    for (let ai = 0; ai < accessors.size(); ai++) {
+      const fieldType = accessors.get(ai).fieldTypeId;
+      if (steps.has(fieldType)) continue;
+      steps.set(fieldType, step);
+      const field = own(fieldType);
+      if (field === undefined) {
+        queue.push(fieldType);
+        continue;
+      }
+      if (field.compatibility === TileCompatibility.Unchecked) return kUnchecked;
+      const cost = step + field.cost; // one per accessor plus the field's cost
+      if (bestCost === undefined || cost < bestCost) bestCost = cost;
+    }
+  }
+  return bestCost !== undefined ? { compatibility: TileCompatibility.Conversion, cost: bestCost } : undefined;
+}
+
+/** The accessor tiles offered after a value of a struct type, each reading a field of it; see `offeredAccessorsAt`. */
+type OfferedAccessors = (structType: TypeId) => ReadonlyList<BrainTileAccessorDef>;
+
+const kNoAccessorTiles: ReadonlyList<BrainTileAccessorDef> = List.empty<BrainTileAccessorDef>();
+
+/**
+ * The accessors offered at the position `context` describes: for a struct
+ * type, the accessor tiles of `catalogs` reading a field of it that are not
+ * hidden or deprecated, whose placement allows `context.ruleSide` and that
+ * `providersSeen` passes placed at the position, each tile once, in catalog
+ * order. The tiles are read once, and each type's answer is memoized.
+ */
+function offeredAccessorsAt(
+  context: InsertionContext,
+  catalogs: ReadonlyList<ITileCatalog>,
+  providersSeen: ProviderGate
+): OfferedAccessors {
+  let byStruct: Dict<TypeId, List<BrainTileAccessorDef>> | undefined;
+  const offered = new Dict<TypeId, ReadonlyList<BrainTileAccessorDef>>();
+  return (structType) => {
+    const known = offered.get(structType);
+    if (known !== undefined) return known;
+    if (byStruct === undefined) byStruct = accessorsByStruct(context.ruleSide, catalogs);
+    const candidates = byStruct.get(structType);
+    const passed = candidates !== undefined ? candidates.filter((tileDef) => providersSeen(tileDef)) : kNoAccessorTiles;
+    offered.set(structType, passed);
+    return passed;
+  };
+}
+
+/**
+ * The accessor tiles of `catalogs` by the struct type they read, each tile
+ * once, in catalog order: those not hidden or deprecated whose placement
+ * allows `ruleSide`.
+ */
+function accessorsByStruct(
+  ruleSide: RuleSide,
+  catalogs: ReadonlyList<ITileCatalog>
+): Dict<TypeId, List<BrainTileAccessorDef>> {
+  const byStruct = new Dict<TypeId, List<BrainTileAccessorDef>>();
+  const seen = new UniqueSet<string>();
   for (let ci = 0; ci < catalogs.size(); ci++) {
     const allTiles = catalogs.get(ci).getAll();
     for (let ti = 0; ti < allTiles.size(); ti++) {
       const tileDef = allTiles.get(ti);
-      if (tileDef.hidden || tileDef.deprecated) continue;
-      if (tileDef.kind !== "accessor") continue;
-
+      if (tileDef.hidden || tileDef.deprecated || tileDef.kind !== "accessor") continue;
+      if (!isPlacementValid(tileDef, ruleSide) || seen.has(tileDef.tileId)) continue;
+      seen.add(tileDef.tileId);
       const accessorDef = tileDef as BrainTileAccessorDef;
-      if (accessorDef.structTypeId !== structTypeId) continue;
-      const field = classifyField(accessorDef.fieldTypeId);
-      if (field === undefined) continue;
-      if (field.compatibility === TileCompatibility.Unchecked) return kUnchecked;
-      const cost = 1 + field.cost; // accessor step plus the field's cost
-      if (bestCost === undefined || cost < bestCost) bestCost = cost;
+      let list = byStruct.get(accessorDef.structTypeId);
+      if (list === undefined) {
+        list = List.empty<BrainTileAccessorDef>();
+        byStruct.set(accessorDef.structTypeId, list);
+      }
+      list.push(accessorDef);
     }
   }
-
-  return bestCost !== undefined ? { compatibility: TileCompatibility.Conversion, cost: bestCost } : undefined;
+  return byStruct;
 }
 
 /**
@@ -1176,10 +1313,11 @@ export function suggestTiles(
     withConversion: List.empty(),
   };
   const tiles = context.tilesBefore ?? List.empty<IBrainTileDef>();
+  // The providers a tile placed here sees gate the tiles that need one.
+  const providersSeen = providerGateAt(context, conversions, types, meter);
   const env: AppendEnv = {
     context,
-    // The providers a tile placed here sees gate the tiles that need one.
-    providersSeen: providerGateAt(context, conversions, types, meter),
+    providersSeen,
     catalogs,
     conversions,
     types,
@@ -1191,6 +1329,7 @@ export function suggestTiles(
     tiles,
     unclosedParenDepth: countUnclosedParens(tiles),
     trials: new PlacementTrials(tiles, conversions, types, meter),
+    accessorsOf: offeredAccessorsAt(context, catalogs, providersSeen),
   };
 
   if (tiles.size() === 0) {
@@ -1342,6 +1481,8 @@ interface AppendEnv {
   readonly unclosedParenDepth: number;
   /** The trials over `tiles`, each made once (see `PlacementTrials`). */
   readonly trials: PlacementTrials;
+  /** The accessor tiles offered after a value of each struct type (see `offeredAccessorsAt`). */
+  readonly accessorsOf: OfferedAccessors;
 }
 
 /** The level kinds whose context types an expression standing in them; see `acceptedTypesAt`. */
@@ -1663,7 +1804,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     (heldValue ? standsTurnedAway(spine, primaryAt) : waitsForReader(primary, accepted, env));
   if (primary !== undefined && primaryType !== undefined && waiting) {
     const offeredBefore = result.exact.size() + result.withConversion.size();
-    suggestAccessorTiles(context, providersSeen, catalogs, types, conversions, result, primaryType, accepted);
+    suggestAccessorTiles(env, result, primaryType, accepted);
     const reading = infixOperatorsReading(spine, primary, primaryType, accepted, env);
     suggestInfixOperators(context, providersSeen, catalogs, conversions, types, result, (op) =>
       reading.contains(op) ? infixBinding(spine, op)?.level.node : undefined
@@ -1758,7 +1899,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   // The accessors of the value, or of the innermost call's result when that call
   // is complete and an enclosing expression takes it, restricted to the accepted types.
   if (primary !== undefined) {
-    suggestAccessorTiles(context, providersSeen, catalogs, types, conversions, result, primaryType, accepted);
+    suggestAccessorTiles(env, result, primaryType, accepted);
   }
 
   // The close paren when the walk goes past every call inside the open group, or
@@ -2012,8 +2153,7 @@ function readsClosedGroup(
   const closed = spineWithValueAt(spine, groupAt - 2, spine.levels.get(groupAt - 1), calls);
   const accepted = acceptedTypesAt(closed, groupAt - 1, env);
   const accessors: TileSuggestionResult = { exact: List.empty(), withConversion: List.empty() };
-  const { context, providersSeen, catalogs, types, conversions } = env;
-  suggestAccessorTiles(context, providersSeen, catalogs, types, conversions, accessors, valueType, accepted);
+  suggestAccessorTiles(env, accessors, valueType, accepted);
   if (accessors.exact.size() + accessors.withConversion.size() > 0) return true;
   return infixOperatorsReading(closed, value, valueType, accepted, env).size() > 0;
 }
@@ -2109,27 +2249,24 @@ function takesEndingWord(call: CallAt, trialOf: (word: IBrainTileDef) => Placeme
   return false;
 }
 
-/** No catalog: where no accessor may refine a value. */
-const kNoCatalogs: ReadonlyList<ITileCatalog> = List.empty<ITileCatalog>();
-
 /**
- * The catalogs whose accessors may refine `tileDef` placed where a value
- * starts (see `accessorRefinement`): none for a struct-valued sensor whose
- * result does not stay readable once placed, else `env.catalogs`. It stays
- * readable when the value is the whole content of an unclosed group
- * (`wholeGroup`), which can close before the accessor; when the parse reads
- * the call complete alone (`PlacementTrials.placedCallComplete`); or when one
- * word placed right after its tile ends it (`takesEndingWord`). A sensor whose
- * ending word another tile must precede is the limit of invariant 22 of
+ * Whether accessors may read `tileDef` placed where a value starts (see
+ * `reachThroughAccessors`): not for a struct-valued sensor whose result does
+ * not stay readable once placed. It stays readable when the value is the
+ * whole content of an unclosed group (`wholeGroup`), which can close before
+ * the accessor; when the parse reads the call complete alone
+ * (`PlacementTrials.placedCallComplete`); or when one word placed right after
+ * its tile ends it (`takesEndingWord`). A sensor whose ending word another
+ * tile must precede is the limit of invariant 22 of
  * `tile-suggestions.instructions.md`.
  */
-function accessorCatalogsFor(tileDef: IBrainTileDef, env: AppendEnv, wholeGroup: boolean): ReadonlyList<ITileCatalog> {
-  if (wholeGroup || tileDef.kind !== "sensor") return env.catalogs;
+function accessorsMayRead(tileDef: IBrainTileDef, env: AppendEnv, wholeGroup: boolean): boolean {
+  if (wholeGroup || tileDef.kind !== "sensor") return true;
   const outputType = getTileOutputType(tileDef);
-  if (outputType === undefined || env.types.get(outputType)?.coreType !== NativeType.Struct) return env.catalogs;
-  if (env.trials.placedCallComplete(tileDef)) return env.catalogs;
+  if (outputType === undefined || env.types.get(outputType)?.coreType !== NativeType.Struct) return true;
+  if (env.trials.placedCallComplete(tileDef)) return true;
   const placed: CallAt = { tileDef: tileDef as BrainTileSensorDef, at: env.tiles.size() };
-  return takesEndingWord(placed, (word) => env.trials.ofAfter([tileDef], word), env) ? env.catalogs : kNoCatalogs;
+  return takesEndingWord(placed, (word) => env.trials.ofAfter([tileDef], word), env);
 }
 
 /** An argument value with no tile placed: the one a call's next tiles start. */
@@ -2627,7 +2764,7 @@ function suggestNilLiteral(
  * true; under the prefix operators `underPrefix` (innermost first) they are
  * their operand (see `prefixOperatorOffered`). With `readsPlaced`, a struct
  * tile an infix operator reads there is offered too; `wholeGroup` tells the
- * value is the whole content of an unclosed group (see `accessorCatalogsFor`).
+ * value is the whole content of an unclosed group (see `accessorsMayRead`).
  */
 function suggestExpressionTiles(
   env: AppendEnv,
@@ -2643,7 +2780,12 @@ function suggestExpressionTiles(
   const { context, providersSeen, catalogs, conversions, availableWhenResult, result } = env;
   const seen = new UniqueSet<string>();
   const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
-  const fixed = expectedType !== undefined ? fixedTarget(expectedType) : undefined;
+  const fitting = fittingAt(
+    target ?? (expectedType !== undefined ? fixedTarget(expectedType) : undefined),
+    asOperand,
+    underPrefix,
+    env
+  );
   const prefixTargets =
     target !== undefined
       ? List.from([target])
@@ -2717,11 +2859,8 @@ function suggestExpressionTiles(
       const outputType = getTileOutputType(tileDef);
       const typeResult = classifyTypeCompatibility(
         outputType,
-        target ?? fixed,
-        conversions,
-        accessorCatalogsFor(tileDef, env, wholeGroup),
-        asOperand,
-        underPrefix,
+        fitting,
+        accessorsMayRead(tileDef, env, wholeGroup),
         readsPlaced?.(tileDef)
       );
 
@@ -2819,73 +2958,42 @@ function suggestInfixOperators(
 
 /**
  * Suggests the accessor tiles that can follow a complete value expression of
- * the struct type `leftExprType`, those whose `structTypeId` it is: an
+ * the struct type `leftExprType`, those `env.accessorsOf` offers after it: an
  * accessor binds at maximum precedence, like a postfix operator, and reads
- * the named field. `accepted` restricts the field types to those that fit
- * where the value stands (see `AcceptedTypes`, `classifyTypeCompatibility`):
- * through the prefix operators it stands under, and then one of its targets
- * when `targets` is given (an empty list admits none). A tile needing a provider
- * is offered when `providersSeen` passes it.
+ * the named field. `accepted` restricts them to those whose field type
+ * reaches a type accepted where the value stands (`Fitting.reaches`): through
+ * the prefix operators it stands under, and then one of its targets when
+ * `targets` is given (an empty list admits none).
  */
 function suggestAccessorTiles(
-  context: InsertionContext,
-  providersSeen: ProviderGate,
-  catalogs: ReadonlyList<ITileCatalog>,
-  types: ITypeRegistry,
-  conversions: IConversionRegistry,
+  env: AppendEnv,
   result: TileSuggestionResult,
   leftExprType: TypeId | undefined,
   accepted: AcceptedTypes
 ): void {
   if (leftExprType === undefined) return;
 
-  const typeDef = types.get(leftExprType);
+  const typeDef = env.types.get(leftExprType);
   if (!typeDef || typeDef.coreType !== NativeType.Struct) return;
 
   const { targets, asOperand, underPrefix } = accepted;
-  const fits = (fieldType: TypeId, target: ValueTarget | undefined) =>
-    classifyTypeCompatibility(fieldType, target, conversions, catalogs, asOperand, underPrefix) !== undefined;
-  const seen = new UniqueSet<string>();
-
-  for (let ci = 0; ci < catalogs.size(); ci++) {
-    const catalog = catalogs.get(ci);
-    const allTiles = catalog.getAll();
-    for (let ti = 0; ti < allTiles.size(); ti++) {
-      const tileDef = allTiles.get(ti);
-
-      if (tileDef.hidden || tileDef.deprecated) continue;
-      if (tileDef.kind !== "accessor") continue;
-
-      const accessorDef = tileDef as BrainTileAccessorDef;
-      if (accessorDef.structTypeId !== leftExprType) continue;
-
-      // Only an accessor whose field fits where the value stands is offered:
-      // through its prefix operators, and then one accepted type when any are
-      // given. An empty list means no value types are needed, so all accessors
-      // are filtered out.
-      if (targets === undefined) {
-        if (underPrefix.size() > 0 && !fits(accessorDef.fieldTypeId, undefined)) continue;
-      } else {
-        let fieldAccepted = false;
-        for (let ai = 0; ai < targets.size() && !fieldAccepted; ai++) {
-          fieldAccepted = fits(accessorDef.fieldTypeId, targets.get(ai));
-        }
-        if (!fieldAccepted) continue;
-      }
-
-      if (!isPlacementValid(tileDef, context.ruleSide)) continue;
-
-      if (!providersSeen(tileDef)) continue;
-
-      if (seen.has(tileDef.tileId)) continue;
-      seen.add(tileDef.tileId);
-
-      result.exact.push({
-        tileDef,
-        compatibility: TileCompatibility.Exact,
-        conversionCost: 0,
-      });
+  const fittings =
+    targets !== undefined
+      ? targets.map((target) => fittingAt(target, asOperand, underPrefix, env))
+      : List.from([fittingAt(undefined, asOperand, underPrefix, env)]);
+  const accessors = env.accessorsOf(leftExprType);
+  for (let i = 0; i < accessors.size(); i++) {
+    const tileDef = accessors.get(i);
+    let reaches = false;
+    for (let fi = 0; fi < fittings.size() && !reaches; fi++) {
+      reaches = fittings.get(fi).reaches(tileDef.fieldTypeId) !== undefined;
     }
+    if (!reaches) continue;
+    result.exact.push({
+      tileDef,
+      compatibility: TileCompatibility.Exact,
+      conversionCost: 0,
+    });
   }
 }
 
@@ -3045,6 +3153,8 @@ function suggestExpressionsForAnonymousSlots(
   const ruleSide = context.ruleSide;
   const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
   const seen = new UniqueSet<string>();
+  const unconstrained = fittingAt(undefined, asOperand, underPrefix, env);
+  const fittings = targets?.map((target) => fittingAt(target, asOperand, underPrefix, env));
 
   for (let ci = 0; ci < catalogs.size(); ci++) {
     const catalog = catalogs.get(ci);
@@ -3091,24 +3201,18 @@ function suggestExpressionsForAnonymousSlots(
           : asOperand || underPrefix.size() > 0
             ? classifyTypeCompatibility(
                 outputType,
-                undefined,
-                conversions,
-                accessorCatalogsFor(tileDef, env, wholeGroup),
-                asOperand,
-                underPrefix,
+                unconstrained,
+                accessorsMayRead(tileDef, env, wholeGroup),
                 readsPlaced?.(tileDef)
               )?.compatibility
             : TileCompatibility.Exact;
       let bestCost = 0;
 
-      for (let ei = 0; targets !== undefined && ei < targets.size(); ei++) {
+      for (let ei = 0; fittings !== undefined && ei < fittings.size(); ei++) {
         const typeResult = classifyTypeCompatibility(
           outputType,
-          targets.get(ei),
-          conversions,
-          accessorCatalogsFor(tileDef, env, wholeGroup),
-          asOperand,
-          underPrefix,
+          fittings.get(ei),
+          accessorsMayRead(tileDef, env, wholeGroup),
           readsPlaced?.(tileDef)
         );
         if (!typeResult) continue;

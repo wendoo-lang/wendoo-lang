@@ -943,7 +943,7 @@ where that parse's surplus holds a value its tier turned away, it reads that
 value as an open value waiting for a reader: where the position ends the
 whole value, it offers the accessors of its type and the infix operators it
 offers over its type, each when a value of the type it gives (for an
-accessor, or of a type a further accessor gives), starting where the held
+accessor, or of a type further accessors give), starting where the held
 value starts, is taken by an open call into an argument that takes it (the
 trial of a value of that type there); the closing parenthesis of a group
 that holds exactly the value, where a reader reads the closed group; and the
@@ -965,7 +965,8 @@ where the typing rule shows such a problem. A complete value or call result
 of a known type that its place does not take (the argument it fills, as it
 is or by a registered conversion, the operator whose operand it is, or the
 assignment's target) waits for a reader: the picker offers after it only its
-readers -- the accessors of its type whose field the place takes, each infix
+readers -- the accessors of its type whose field's type, as it is or through
+further accessors, reaches a type the place takes, each infix
 operator the picker offers over the type of what it takes as its own left
 operand, the value or the prefix operator expression over it with no group
 between them, that resolves over that type to a result the place takes where
@@ -1107,9 +1108,10 @@ three tiles from each call of a probe whose calls stand in one another's
 arguments, with a conversion from a core type to a host type and struct
 sensors that a word ends right after their tile, only after a value or
 another word, or not at all, among them sensors whose bare value of one type
-leaves that word reachable and of another does not, walked once per family
-of these sensors beside the probe's other calls, and asks the same of every
-side reached;
+leaves that word reachable and of another does not, and struct values one
+to three accessors from a type one of its calls takes and one that reaches
+none, walked once per family of these sensors or values beside the probe's
+other calls, and asks the same of every side reached;
 `tile-suggestions-sound-by-parse.spec.ts` judges the offers along that walk
 as it judges those at the suites' positions. A difference is classed by which answers
 agree: the picker alone departs from the rules and the parser; the picker
@@ -1121,11 +1123,13 @@ Parsing": a spec the parser completes for no sequence, found by search with
 the parser, or a repeat below its `min` in a bag item whose match went on),
 grouped by that limit. The comparison counts a
 bare value only by its own type or one a registered conversion reaches, while
-the picker also refines a struct value by the accessors that read its fields,
-and by the infix operators that read it (invariants 6, 11 and 19 of
+the picker also refines a struct value by a path of accessors, each reading
+the field the one before it gives, to a type taken there, and by the infix
+operators that read it (invariants 6, 11 and 19 of
 `.github/instructions/tile-suggestions.instructions.md`): it offers a struct
-one of whose fields an argument takes there, or that an infix operator taking
-it as its own left operand reads to a result the argument accepts. After a
+from which a path of accessors reaches a field an argument takes there, or
+that an infix operator taking it as its own left operand reads to a result the
+argument accepts. After a
 value, struct or not, that ends the prefix and fills an argument of a type
 that does not take every value (`takesEveryValue`) and that the value neither
 is nor converts to, the picker offers only the value's readers, or nothing,
