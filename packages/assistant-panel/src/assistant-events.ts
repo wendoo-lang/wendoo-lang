@@ -1,19 +1,16 @@
-import type { ConversationTurnFailureCode, RelayRefusalCode, RelayTurnEndCode } from "@wendoo/assistant-relay";
+import type { ConversationTurnFailureCode, RelayRefusalCode } from "@wendoo/assistant-relay";
 import { createTelemetryTracker } from "@wendoo/core/telemetry";
 
 /** How the person sent an ask: typed in the intent box, asked again, or given as an answer to the assistant. */
 export type AssistantAskVia = "typed" | "again" | "answer";
 
 /**
- * What a brain's session failing carries as its code: the code the turn it
- * failed in ended with, the code the service refused the session with, or
+ * What a brain's session failing carries as its code: the failure the turn it
+ * failed in was cut short by (`disconnected` for a turn that ended normally
+ * with its session gone), the code the service refused the session with, or
  * `unavailable` for an open that reached no service or heard no answer in time.
  */
-export type AssistantSessionFailCode =
-  | ConversationTurnFailureCode
-  | RelayTurnEndCode
-  | RelayRefusalCode
-  | "unavailable";
+export type AssistantSessionFailCode = ConversationTurnFailureCode | RelayRefusalCode | "unavailable";
 
 /**
  * The usage events this package reports through the provider its host hands

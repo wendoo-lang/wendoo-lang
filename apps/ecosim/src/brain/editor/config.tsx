@@ -129,5 +129,6 @@ export function buildBrainEditorConfig(options: BuildBrainEditorConfigOptions): 
     docsIntegration,
     sidePanel,
     isBrokenTile,
+    telemetry: environment.telemetry,
   };
 }

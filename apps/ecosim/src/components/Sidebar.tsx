@@ -668,6 +668,7 @@ export function Sidebar({
                     onCheckedChange={(checked) => {
                       setBridgeEnabled(checked);
                       store.updateUiPreferences({ bridgeEnabled: checked });
+                      store.track(checked ? "vscode-bridge.enabled" : "vscode-bridge.disabled");
                       if (!checked) {
                         store.endBridge();
                         clearBindingToken();

@@ -34,6 +34,8 @@ export interface EcosimEventProps {
   "brain.edit": { archetype: Archetype };
   "brain.submit": { archetype: Archetype };
   "assistant.open": undefined;
+  "vscode-bridge.enabled": undefined;
+  "vscode-bridge.disabled": undefined;
 }
 
 /** The name of an event in the {@link EcosimEventProps} catalog. */

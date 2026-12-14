@@ -19,6 +19,7 @@ import {
   RelayDeclineCode,
   RelayRefusalCode,
   RelayTakeoverCode,
+  RelayTurnEndCode,
   thinkingWritingName,
 } from "@wendoo/assistant-relay";
 import type { RelayLoopback } from "@wendoo/assistant-relay/testing";
@@ -131,6 +132,8 @@ interface HarnessOptions {
   readonly random?: AssistantMachineOptions["random"];
   /** Where the machine reports its usage events; nowhere when absent. */
   readonly telemetry?: AssistantMachineOptions["telemetry"];
+  /** Closes each session as its turn's end arrives, so the machine reads that end with the session gone. */
+  readonly closesBeforeEnd?: boolean;
 }
 
 /**
@@ -178,7 +181,14 @@ function harness(script: ScriptedService | ((at: number) => ScriptedService), op
         if (message.type === "session:connect") handshakes.push(message);
         loopback.toolServer.send(message);
       },
-      next: () => loopback.toolServer.next(),
+      next: async () => {
+        const message = await loopback.toolServer.next();
+        if (options.closesBeforeEnd && message.type === "turn:end") {
+          loopback.service.close();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        return message;
+      },
       close: () => {
         closes.push(channel);
         loopback.toolServer.close();
@@ -2193,7 +2203,24 @@ describe("reporting a session that fails", () => {
     await stand.served;
   });
 
-  test("reports each refusal of an open with the service's code, and the turn it failed with its own", async () => {
+  test("reports a turn that ended normally with its session gone with the disconnected code", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const stand = harness(oneQuietTurn, { closesBeforeEnd: true, telemetry });
+    stand.machine.setActiveBrain("brain-a");
+
+    stand.machine.send("make it hide");
+    await settled(stand.machine);
+    stand.machine.close();
+
+    assert.deepEqual(endingOf(conversation(stand.machine, "brain-a").entries[1]!), {
+      kind: "end",
+      code: RelayTurnEndCode.Complete,
+    });
+    assert.deepEqual(codes, [ConversationTurnFailureCode.Disconnected]);
+    await stand.served;
+  });
+
+  test("reports a refused eager open, then the turn whose own open was refused, each with the service's code", async () => {
     const { telemetry, codes } = recordingFailures();
     const stand = harness({ refusal: RelayRefusalCode.TargetUnavailable }, { telemetry });
 
@@ -2202,6 +2229,42 @@ describe("reporting a session that fails", () => {
     await standsAt(stand.machine, "brain-a", AssistantStatus.Failed);
     stand.machine.send("make it hide");
     await settledFor(stand.machine, "brain-a");
+
+    assert.equal(stand.connects(), 2, "the send asked for a session of its own");
+    assert.deepEqual(codes, [RelayRefusalCode.TargetUnavailable, RelayRefusalCode.TargetUnavailable]);
+    await stand.served;
+  });
+
+  test("reports a send whose open the service refused once, with the service's code", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const stand = harness({ refusal: RelayRefusalCode.TargetUnavailable }, { telemetry });
+
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.send("make it hide");
+    await settledFor(stand.machine, "brain-a");
+
+    assert.equal(stand.connects(), 1);
+    assert.deepEqual(endingOf(conversation(stand.machine, "brain-a").entries[1]!), {
+      kind: "failure",
+      code: ConversationTurnFailureCode.NotConnected,
+    });
+    assert.deepEqual(codes, [RelayRefusalCode.TargetUnavailable]);
+    await stand.served;
+  });
+
+  test("reports a later turn that reached no service with its own code, not an earlier turn's refusal", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const scripts: ScriptedService[] = [{ refusal: RelayRefusalCode.TargetUnavailable }, { closesWhenIdle: true }];
+    const stand = harness((at) => scripts[at]!, { unreachableFrom: 2, telemetry });
+
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.send("make it hide");
+    await settledFor(stand.machine, "brain-a");
+    stand.machine.openSession("brain-a");
+    await standsAt(stand.machine, "brain-a", AssistantStatus.Idle);
+    stand.machine.send("make it hide again");
+    await settledFor(stand.machine, "brain-a");
+    stand.machine.close();
 
     assert.deepEqual(codes, [RelayRefusalCode.TargetUnavailable, ConversationTurnFailureCode.NotConnected]);
     await stand.served;

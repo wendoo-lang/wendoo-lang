@@ -2,6 +2,7 @@ import type { BrainServices, IBrainActionTileDef, IBrainTileDef, ITileCatalog } 
 import type { BrainDef } from "@wendoo/core/brain/model";
 import type { LocalizedValue, Localizer } from "@wendoo/core/localization";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
+import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import type { PrintTransport } from "../print/standalone-print-document";
 import type { EditorMode } from "./editor-mode";
@@ -161,6 +162,12 @@ export interface BrainEditorConfig {
    * printing calls `window.print()` directly.
    */
   printTransport?: PrintTransport;
+  /**
+   * Where the editor reports its usage events, among them a `brain.edits`
+   * count of each burst of edits made while it stands open. Absent, it reports
+   * none.
+   */
+  telemetry?: TelemetryProvider;
 }
 
 const BrainEditorContext = createContext<BrainEditorConfig | null>(null);

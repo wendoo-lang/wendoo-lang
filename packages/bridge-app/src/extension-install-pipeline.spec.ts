@@ -22,6 +22,7 @@ import {
 } from "@wendoo/app-host";
 import type { PersistedBrainJson } from "@wendoo/core/app";
 import { BrainDef, coreModule } from "@wendoo/core/app";
+import type { TelemetryProps, TelemetryProvider } from "@wendoo/core/telemetry";
 import { declarationMount } from "@wendoo/ts-compiler";
 import { AppEnvironmentHost } from "./app-environment-host.js";
 import type { EmbeddedExtension } from "./embedded-extensions.js";
@@ -116,20 +117,33 @@ function createProjectCollectionFixture(): ProjectCollection {
   return { projectCollectionId: "collection-1", name: "Collection", createdAt: 1, updatedAt: 1 };
 }
 
-function createManager(world: ProjectWorld, filesystem: ProjectFileSystem): ProjectManager {
-  let activeProject: ActiveProject = {
-    manifest: {
-      id: PROJECT_ID,
-      projectCollectionId: "collection-1",
-      name: PROJECT_ID,
-      version: "0.1.0",
-      description: "",
-      createdAt: 1,
-      updatedAt: 1,
-      extensions: world.extensions,
-    },
-    filesystem,
-  } as ActiveProject;
+/**
+ * A project manager over `world` as project `PROJECT_ID`, plus `otherProjects`
+ * keyed by project id; `open` makes another of them the active project, which
+ * all project-manager reads and writes then address.
+ */
+function createManager(
+  world: ProjectWorld,
+  filesystem: ProjectFileSystem,
+  otherProjects: Readonly<Record<string, ProjectWorld>> = {}
+): ProjectManager {
+  const worlds = new Map<string, ProjectWorld>([[PROJECT_ID, world], ...Object.entries(otherProjects)]);
+  let activeWorld = world;
+  const activate = (id: string): ActiveProject =>
+    ({
+      manifest: {
+        id,
+        projectCollectionId: "collection-1",
+        name: id,
+        version: "0.1.0",
+        description: "",
+        createdAt: 1,
+        updatedAt: 1,
+        extensions: activeWorld.extensions,
+      },
+      filesystem,
+    }) as ActiveProject;
+  let activeProject = activate(PROJECT_ID);
   return {
     get activeProject(): ActiveProject {
       return activeProject;
@@ -140,9 +154,15 @@ function createManager(world: ProjectWorld, filesystem: ProjectFileSystem): Proj
       return { access: "ready" };
     },
     async ensureDefaultProject(): Promise<void> {},
+    async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
+      options?.beforeActiveProjectChange?.();
+      activeWorld = worlds.get(id)!;
+      activeProject = activate(id);
+      return activeProject;
+    },
     async updateActive(updates: { extensions?: Record<string, string> }): Promise<void> {
       if (updates.extensions !== undefined) {
-        world.extensions = updates.extensions;
+        activeWorld.extensions = updates.extensions;
       }
       activeProject = {
         manifest: { ...activeProject.manifest, ...updates },
@@ -150,16 +170,16 @@ function createManager(world: ProjectWorld, filesystem: ProjectFileSystem): Proj
       } as ActiveProject;
     },
     async saveAppData(key: string, data: string): Promise<void> {
-      world.appData.set(key, data);
+      activeWorld.appData.set(key, data);
     },
     async loadAppData(key: string): Promise<string | undefined> {
-      if (world.unreadableKeys?.has(key)) {
+      if (activeWorld.unreadableKeys?.has(key)) {
         throw new Error(`app data "${key}" is unreadable`);
       }
-      return world.appData.get(key);
+      return activeWorld.appData.get(key);
     },
     async deleteAppData(key: string): Promise<void> {
-      world.appData.delete(key);
+      activeWorld.appData.delete(key);
     },
     dispose(): void {},
   } as unknown as ProjectManager;
@@ -197,6 +217,8 @@ function createHost(
     embeddedExtensions?: readonly EmbeddedExtension[];
     catalogMoves?: ExtensionCatalogMoves;
     approvedCatalogEntry?: ApprovedCatalogEntryLookup;
+    telemetry?: TelemetryProvider;
+    otherProjects?: Readonly<Record<string, ProjectWorld>>;
   }
 ): AppEnvironmentHost {
   const filesystem = createInMemoryProjectFileSystem();
@@ -204,14 +226,41 @@ function createHost(
     filesystem.applyLocalChange({ action: "write", path, content, newEtag: `seed-${path}` });
   }
   return new AppEnvironmentHost({
-    projectManager: createManager(world, filesystem),
+    projectManager: createManager(world, filesystem, options?.otherProjects),
     modules: [coreModule()],
     mounts: [declarationMount([{ path: "wendoo.core.d.ts", content: CORE_AMBIENT }])],
     extensionFetchTransport: options?.transport,
     ...(options?.embeddedExtensions ? { embeddedExtensions: options.embeddedExtensions } : {}),
     ...(options?.catalogMoves ? { catalogMoves: options.catalogMoves } : {}),
     ...(options?.approvedCatalogEntry ? { approvedCatalogEntry: options.approvedCatalogEntry } : {}),
+    ...(options?.telemetry ? { telemetry: options.telemetry } : {}),
   });
+}
+
+/** One event a {@link RecordingTelemetry} received. */
+interface RecordedEvent {
+  readonly event: string;
+  readonly props?: TelemetryProps;
+}
+
+/** A telemetry provider that records every event it receives, in order. */
+interface RecordingTelemetry extends TelemetryProvider {
+  readonly events: RecordedEvent[];
+}
+
+function createRecordingTelemetry(): RecordingTelemetry {
+  const events: RecordedEvent[] = [];
+  return {
+    events,
+    track(event, props) {
+      events.push(props === undefined ? { event } : { event, props });
+    },
+  };
+}
+
+/** The extension events among `events`, in order. */
+function extensionEvents(events: readonly RecordedEvent[]): RecordedEvent[] {
+  return events.filter((entry) => entry.event.startsWith("extension."));
 }
 
 /** The workspace paths of the host's served snapshot (project files plus compiler-controlled files). */
@@ -2085,6 +2134,490 @@ describe("catalog moves -- coordinate rename", () => {
         id: "aaa111",
         ns: SOURCE_COORDINATE,
       });
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+});
+
+describe("extension usage events", () => {
+  const UPDATED_REFERENCE = `gh:${POSITION_COORDINATE}@0.2.0`;
+  const MOVE_SHA = "1111111111111111111111111111111111111111";
+  const MOVE_REF = `gh:${POSITION_COORDINATE}@${MOVE_SHA}`;
+  const UPDATED_CONTENT: Record<string, string> = {
+    "wendoo.json": JSON.stringify({ name: "Position", version: "0.2.0", files: ["index.ts"] }),
+    "index.ts": "export const position = 43;\n",
+  };
+
+  it("reports install, update, and uninstall of a direct entry with its coordinate, source, and trigger user", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const transport = createTestTransport({
+      content: {
+        [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT,
+        [`${POSITION_COORDINATE}@0.2.0`]: UPDATED_CONTENT,
+      },
+    });
+    const host = createHost(world, { transport, hostFiles: { "main.ts": HOST_IMPORTS_POSITION }, telemetry });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      const props = { id: POSITION_COORDINATE, source: "reference", trigger: "user" };
+
+      assert.ok((await host.updateProjectExtensions({ [POSITION_COORDINATE]: POSITION_REFERENCE })).committed);
+      assert.deepStrictEqual(telemetry.events, [{ event: "extension.install", props }]);
+
+      telemetry.events.length = 0;
+      const update = await host.applyExtensionUpdates([
+        { coordinate: POSITION_COORDINATE, reference: UPDATED_REFERENCE, latestVersion: "0.2.0" },
+      ]);
+      assert.ok(update.committed);
+      assert.deepStrictEqual(telemetry.events, [{ event: "extension.update", props }]);
+
+      telemetry.events.length = 0;
+      assert.ok((await host.updateProjectExtensions({})).committed);
+      assert.deepStrictEqual(telemetry.events, [{ event: "extension.uninstall", props }]);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports only the direct entry of an install that pulls in dependencies, and of its removal", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const motorReference = "gh:example-org/motor-ext@v1";
+    const robotReference = "gh:example-org/robot-ext@v1";
+    const transport = createTestTransport({
+      content: {
+        "example-org/robot-ext@v1": {
+          "wendoo.json": manifestText("Robot", { "example-org/motor-ext": motorReference }),
+          "index.ts": `export { motor } from "@lib/example-org/motor-ext";\n`,
+        },
+        "example-org/motor-ext@v1": {
+          "wendoo.json": manifestText("Motor"),
+          "index.ts": "export const motor = 1;\n",
+        },
+      },
+    });
+    const host = createHost(world, { transport, hostFiles: { "main.ts": "export const ok = 1;\n" }, telemetry });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      const props = { id: "example-org/robot-ext", source: "reference", trigger: "user" };
+
+      assert.ok((await host.updateProjectExtensions({ "example-org/robot-ext": robotReference })).committed);
+      assert.ok(Object.keys(parseInstalledExtensionSnapshots(world.appData.get("installed-extensions"))).length === 2);
+      assert.deepStrictEqual(telemetry.events, [{ event: "extension.install", props }]);
+
+      telemetry.events.length = 0;
+      assert.ok((await host.updateProjectExtensions({})).committed);
+      assert.deepStrictEqual(telemetry.events, [{ event: "extension.uninstall", props }]);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports an install once when two overlapping transactions commit the same new map", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const inner = createTestTransport({ content: { [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT } });
+    let releaseFetches!: () => void;
+    const fetchesHeld = new Promise<void>((resolve) => {
+      releaseFetches = resolve;
+    });
+    const transport: ExtensionFetchTransport = {
+      ...inner,
+      async fetchFile(owner, repo, pin, path) {
+        await fetchesHeld;
+        return inner.fetchFile(owner, repo, pin, path);
+      },
+    };
+    const host = createHost(world, { transport, hostFiles: { "main.ts": HOST_IMPORTS_POSITION }, telemetry });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      const extensions = { [POSITION_COORDINATE]: POSITION_REFERENCE };
+      const first = host.updateProjectExtensions(extensions);
+      const second = host.updateProjectExtensions({ ...extensions });
+      releaseFetches();
+      const reports = await Promise.all([first, second]);
+
+      assert.ok(reports.every((report) => report.committed));
+      assert.deepStrictEqual(telemetry.events, [
+        { event: "extension.install", props: { id: POSITION_COORDINATE, source: "reference", trigger: "user" } },
+      ]);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports an install once when both overlapping transactions pass their commit point before the active manifest settles", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const transport = createTestTransport({ content: { [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT } });
+    const host = createHost(world, { transport, hostFiles: { "main.ts": HOST_IMPORTS_POSITION }, telemetry });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      // Each commit waits until both transactions have called updateActive,
+      // so the active manifest still holds the old map at both commit points.
+      const manager = host.projectManager;
+      const settleActive = manager.updateActive.bind(manager);
+      let arrived = 0;
+      let releaseCommits!: () => void;
+      const commitsHeld = new Promise<void>((resolve) => {
+        releaseCommits = resolve;
+      });
+      manager.updateActive = async (updates) => {
+        arrived += 1;
+        if (arrived === 2) {
+          releaseCommits();
+        }
+        await commitsHeld;
+        await settleActive(updates);
+      };
+      const extensions = { [POSITION_COORDINATE]: POSITION_REFERENCE };
+      const reports = await Promise.all([
+        host.updateProjectExtensions(extensions),
+        host.updateProjectExtensions({ ...extensions }),
+      ]);
+
+      assert.equal(arrived, 2);
+      assert.ok(reports.every((report) => report.committed));
+      assert.deepStrictEqual(telemetry.events, [
+        { event: "extension.install", props: { id: POSITION_COORDINATE, source: "reference", trigger: "user" } },
+      ]);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports nothing for entries a project already lists when the host switches back to it", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const bundledCoordinate = "example-org/bundled-ext";
+    const bundledReference = `embedded:${bundledCoordinate}`;
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const other: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const host = createHost(world, {
+      transport: createTestTransport({ content: { [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT } }),
+      hostFiles: { "main.ts": "export const ok = 1;\n" },
+      embeddedExtensions: [
+        {
+          canonicalOrigin: bundledCoordinate,
+          files: [
+            { path: "wendoo.json", content: manifestText("Bundled") },
+            { path: "index.ts", content: "export const bundled = 1;\n" },
+          ],
+        },
+      ],
+      telemetry,
+      otherProjects: { "other-project": other },
+    });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      assert.ok((await host.updateProjectExtensions({ [POSITION_COORDINATE]: POSITION_REFERENCE })).committed);
+      telemetry.events.length = 0;
+
+      await host.switchProject("other-project");
+      // The project gains an entry while another project is active.
+      world.extensions = { ...world.extensions, [bundledCoordinate]: bundledReference };
+      await host.switchProject(PROJECT_ID);
+      const recommit = await host.updateProjectExtensions({ ...world.extensions });
+
+      assert.ok(recommit.committed);
+      assert.deepStrictEqual(telemetry.events, []);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports only the newly active project's changes when the project manager swaps projects without the host", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const bundledCoordinate = "example-org/bundled-ext";
+    const world: ProjectWorld = {
+      appData: new Map(),
+      extensions: { [bundledCoordinate]: `embedded:${bundledCoordinate}` },
+    };
+    const other: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const host = createHost(world, {
+      transport: createTestTransport({ content: { [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT } }),
+      hostFiles: { "main.ts": "export const ok = 1;\n" },
+      embeddedExtensions: [
+        {
+          canonicalOrigin: bundledCoordinate,
+          files: [
+            { path: "wendoo.json", content: manifestText("Bundled") },
+            { path: "index.ts", content: "export const bundled = 1;\n" },
+          ],
+        },
+      ],
+      telemetry,
+      otherProjects: { "other-project": other },
+    });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      await host.projectManager.open("other-project");
+      const installed = await host.updateProjectExtensions({ [POSITION_COORDINATE]: POSITION_REFERENCE });
+
+      assert.ok(installed.committed);
+      assert.deepStrictEqual(telemetry.events, [
+        { event: "extension.install", props: { id: POSITION_COORDINATE, source: "reference", trigger: "user" } },
+      ]);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports nothing for a refused change", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const host = createHost(world, { hostFiles: { "main.ts": "export const ok = 1;\n" }, telemetry });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      const report = await host.updateProjectExtensions({ [POSITION_COORDINATE]: POSITION_REFERENCE });
+
+      assert.ok(!report.committed);
+      assert.deepStrictEqual(telemetry.events, []);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports nothing for a commit that leaves the extensions map unchanged", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const transport = createTestTransport({ content: { [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT } });
+    const host = createHost(world, { transport, hostFiles: { "main.ts": HOST_IMPORTS_POSITION }, telemetry });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      const extensions = { [POSITION_COORDINATE]: POSITION_REFERENCE };
+      assert.ok((await host.updateProjectExtensions(extensions)).committed);
+      telemetry.events.length = 0;
+
+      const refetch = await host.updateProjectExtensions(
+        { ...extensions },
+        { refetchReferences: new Set([POSITION_REFERENCE]) }
+      );
+
+      assert.ok(refetch.committed);
+      assert.ok(transport.requests.filter((request) => request.startsWith("file ")).length > 2);
+      assert.deepStrictEqual(telemetry.events, []);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("derives each entry's source from its reference: embedded, catalog-listed, or plain reference", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const embeddedCoordinate = "example-org/bundled-ext";
+    const catalogCoordinate = "example-org/listed-ext";
+    const catalogReference = `gh:${catalogCoordinate}@v1`;
+    const transport = createTestTransport({
+      content: {
+        [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT,
+        [`${catalogCoordinate}@v1`]: {
+          "wendoo.json": manifestText("Listed"),
+          "index.ts": "export const listed = 1;\n",
+        },
+      },
+    });
+    const host = createHost(world, {
+      transport,
+      hostFiles: { "main.ts": "export const ok = 1;\n" },
+      embeddedExtensions: [
+        {
+          canonicalOrigin: embeddedCoordinate,
+          files: [
+            { path: "wendoo.json", content: manifestText("Bundled") },
+            { path: "index.ts", content: "export const bundled = 1;\n" },
+          ],
+        },
+      ],
+      approvedCatalogEntry: (coordinate) =>
+        coordinate === catalogCoordinate ? { ref: catalogReference, version: "1.0.0" } : undefined,
+      telemetry,
+    });
+    const bySource = (events: readonly RecordedEvent[]): Record<string, unknown> =>
+      Object.fromEntries(events.map((entry) => [entry.props?.id, entry.props?.source]));
+
+    try {
+      await host.initialize(PROJECT_ID);
+      const installed = await host.updateProjectExtensions({
+        [embeddedCoordinate]: `embedded:${embeddedCoordinate}`,
+        [catalogCoordinate]: catalogReference,
+        [POSITION_COORDINATE]: POSITION_REFERENCE,
+      });
+
+      assert.ok(installed.committed);
+      assert.ok(telemetry.events.every((entry) => entry.event === "extension.install"));
+      assert.deepStrictEqual(bySource(telemetry.events), {
+        [embeddedCoordinate]: "embedded",
+        [catalogCoordinate]: "catalog",
+        [POSITION_COORDINATE]: "reference",
+      });
+
+      telemetry.events.length = 0;
+      assert.ok((await host.updateProjectExtensions({})).committed);
+      assert.ok(telemetry.events.every((entry) => entry.event === "extension.uninstall"));
+      assert.deepStrictEqual(bySource(telemetry.events), {
+        [embeddedCoordinate]: "embedded",
+        [catalogCoordinate]: "catalog",
+        [POSITION_COORDINATE]: "reference",
+      });
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports a peer's hand-edited extensions change with trigger sync", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const originalWebSocket = globalThis.WebSocket;
+    MockWebSocket.instances = [];
+    (globalThis as Record<string, unknown>).WebSocket = MockWebSocket;
+
+    const world: ProjectWorld = { appData: new Map(), extensions: {} };
+    const telemetry = createRecordingTelemetry();
+    const filesystem = createInMemoryProjectFileSystem();
+    filesystem.applyLocalChange({ action: "write", path: "main.ts", content: "export const ok = 1;\n", newEtag: "e1" });
+    const host = new AppEnvironmentHost({
+      projectManager: createManager(world, filesystem),
+      modules: [coreModule()],
+      mounts: [declarationMount([{ path: "wendoo.core.d.ts", content: CORE_AMBIENT }])],
+      extensionFetchTransport: createTestTransport({
+        content: { [`${POSITION_COORDINATE}@v0.1.0`]: POSITION_CONTENT },
+      }),
+      bridgeUrl: "http://localhost:3000",
+      telemetry,
+    });
+
+    try {
+      await host.initialize(PROJECT_ID);
+      host.connectBridge();
+      const socket = MockWebSocket.instances.at(-1)!;
+      socket.simulateOpen();
+      socket.simulateMessage({ type: "session:welcome", payload: { protocolVersion: 1, sessionId: "s" } });
+      socket.simulateMessage({
+        type: "filesystem:change",
+        payload: {
+          action: "write",
+          path: "wendoo.json",
+          content: JSON.stringify({
+            name: PROJECT_ID,
+            version: "0.1.0",
+            description: "",
+            extensions: { [POSITION_COORDINATE]: POSITION_REFERENCE },
+          }),
+          newEtag: "peer-1",
+        },
+        seq: 1,
+      });
+
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && extensionEvents(telemetry.events).length === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.deepStrictEqual(extensionEvents(telemetry.events), [
+        { event: "extension.install", props: { id: POSITION_COORDINATE, source: "reference", trigger: "sync" } },
+      ]);
+    } finally {
+      host.dispose();
+      (globalThis as Record<string, unknown>).WebSocket = originalWebSocket;
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports nothing for a catalog move the host applies on load", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const embeddedReference = `embedded:${POSITION_COORDINATE}`;
+    const world: ProjectWorld = { appData: new Map(), extensions: { [POSITION_COORDINATE]: embeddedReference } };
+    const telemetry = createRecordingTelemetry();
+    const host = createHost(world, {
+      transport: createTestTransport({
+        content: { [`${POSITION_COORDINATE}@${MOVE_SHA}`]: POSITION_CONTENT },
+      }),
+      hostFiles: { "main.ts": HOST_IMPORTS_POSITION },
+      embeddedExtensions: [
+        {
+          canonicalOrigin: POSITION_COORDINATE,
+          files: [
+            { path: "wendoo.json", content: manifestText("Position") },
+            { path: "index.ts", content: "export const position = 42;\n" },
+          ],
+        },
+      ],
+      catalogMoves: { [POSITION_COORDINATE]: [{ ref: MOVE_REF }] },
+      telemetry,
+    });
+
+    try {
+      await host.initialize(PROJECT_ID);
+
+      assert.equal(world.extensions[POSITION_COORDINATE], MOVE_REF);
+      assert.deepStrictEqual(telemetry.events, []);
+    } finally {
+      host.dispose();
+      restoreLocalStorage();
+    }
+  });
+
+  it("reports nothing for the fetch that heals a moved transitive dependency on load", async () => {
+    const restoreLocalStorage = installEmptyLocalStorage();
+    const dependentCoordinate = "example-org/dependent-ext";
+    const world: ProjectWorld = {
+      appData: new Map(),
+      extensions: { [dependentCoordinate]: `embedded:${dependentCoordinate}` },
+    };
+    const telemetry = createRecordingTelemetry();
+    const host = createHost(world, {
+      transport: createTestTransport({
+        content: { [`${POSITION_COORDINATE}@${MOVE_SHA}`]: POSITION_CONTENT },
+      }),
+      embeddedExtensions: [
+        {
+          canonicalOrigin: dependentCoordinate,
+          files: [
+            {
+              path: "wendoo.json",
+              content: manifestText("Dependent", { [POSITION_COORDINATE]: `embedded:${POSITION_COORDINATE}` }),
+            },
+            { path: "index.ts", content: "export const dependent = 1;\n" },
+          ],
+        },
+      ],
+      catalogMoves: { [POSITION_COORDINATE]: [{ ref: MOVE_REF }] },
+      telemetry,
+    });
+
+    try {
+      await host.initialize(PROJECT_ID);
+
+      const stored = parseInstalledExtensionSnapshots(world.appData.get("installed-extensions"));
+      assert.equal(stored[POSITION_COORDINATE]?.reference, MOVE_REF);
+      assert.deepStrictEqual(telemetry.events, []);
     } finally {
       host.dispose();
       restoreLocalStorage();

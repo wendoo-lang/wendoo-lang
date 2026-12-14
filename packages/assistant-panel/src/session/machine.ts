@@ -203,6 +203,8 @@ export class AssistantMachine {
   private readonly refused = new Set<string>();
   /** Brains whose running turn was asked to stop while it was still waiting for a session. */
   private readonly stopRequested = new Set<string>();
+  /** The code the service refused each brain's handshake with while its turn was running, until that turn ends. */
+  private readonly refusedInTurn = new Map<string, RelayRefusalCode>();
   /** What the person had changed of a brain's document when its running turn started. */
   private readonly changesAtTurnStart = new Map<string, number>();
   /**
@@ -454,6 +456,7 @@ export class AssistantMachine {
     for (const brainId of [...this.reopening.keys()]) this.standDownReopen(brainId);
     this.refused.clear();
     this.stopRequested.clear();
+    this.refusedInTurn.clear();
     this.changesAtTurnStart.clear();
     this.queued.clear();
     this.commit({ sessions: emptySessions(), doing: new Map(), pending: new Map() });
@@ -538,10 +541,13 @@ export class AssistantMachine {
 
   /**
    * Close `brainId`'s running turn with `ending` and stand its session back up.
-   * A turn that ends holding no session leaves the brain failed, reported with
-   * the ending's code, and dialed for quietly.
+   * A turn that ends holding no session leaves the brain failed and dialed for
+   * quietly, reported with the code the service refused its handshake with
+   * during the turn, else a failure ending's code, else `disconnected`.
    */
   private finish(brainId: string, ending: ConversationTurnEnding): void {
+    const refusal = this.refusedInTurn.get(brainId);
+    this.refusedInTurn.delete(brainId);
     this.stopRequested.delete(brainId);
     this.changesAtTurnStart.delete(brainId);
     this.endDoing(brainId);
@@ -555,7 +561,9 @@ export class AssistantMachine {
       ),
     });
     if (!held) {
-      this.reportFailed(ending.code);
+      this.reportFailed(
+        refusal ?? (ending.kind === "failure" ? ending.code : ConversationTurnFailureCode.Disconnected)
+      );
       void this.reopen(brainId);
     }
     this.drainPending(brainId);
@@ -599,14 +607,18 @@ export class AssistantMachine {
   /**
    * Stand `brainId` at failed for a handshake that came to `failure`, and dial
    * on quietly for it. A brain that comes to stand failed here is reported with
-   * the refusal's code, or `unavailable`. A refusal is marked instead of dialed
-   * on: nothing dials for the brain again until the person asks for a session.
+   * the refusal's code, or `unavailable`; a refusal while the brain's turn is
+   * running is kept for that turn's failure instead. A refusal is marked
+   * instead of dialed on: nothing dials for the brain again until the person
+   * asks for a session.
    */
   private giveUp(brainId: string, failure: HandshakeFailure): void {
     if (failure.kind === "refused") this.refused.add(brainId);
     const was = sessionStatus(this.current.sessions, brainId);
     this.settle(brainId, AssistantStatus.Failed);
-    if (was !== AssistantStatus.Failed && was !== AssistantStatus.TurnActive) {
+    if (was === AssistantStatus.TurnActive) {
+      if (failure.kind === "refused") this.refusedInTurn.set(brainId, failure.code);
+    } else if (was !== AssistantStatus.Failed) {
       this.reportFailed(failure.kind === "refused" ? failure.code : failure.kind);
     }
     void this.reopen(brainId);

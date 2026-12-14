@@ -28,6 +28,7 @@ import {
   type ProjectManager,
   parseCatalogMoveReference,
   parseExtensionAddInput,
+  parseExtensionReference,
   parseProjectContentManifest,
   resolveExtensionAddInput,
   syncManifestToWendooJson,
@@ -86,6 +87,8 @@ import {
   parseInstalledExtensionSnapshots,
   serializeInstalledExtensionSnapshots,
 } from "./fetched-extension-snapshots.js";
+import type { ExtensionEventSource, ExtensionEventTrigger } from "./host-events.js";
+import { trackHostEvent } from "./host-events.js";
 import type { TileCompileDiagnostics, UserTileApplyResult, UserTileMetadata } from "./user-tile-registration.js";
 import { applyCompiledUserTiles, collectTileSourceCompileErrors } from "./user-tile-registration.js";
 
@@ -136,6 +139,14 @@ export type WorkspaceCompileDiagnostic = WorkspaceDiagnosticEntry & {
 };
 
 const NO_COMPILE_DIAGNOSTICS: readonly WorkspaceCompileDiagnostic[] = [];
+
+/**
+ * Who started a change to a project's extensions map: `user` for the person
+ * in the app, `sync` for a `wendoo.json` edit arriving from outside the app,
+ * and `host` for a change the host makes on its own while loading a project
+ * (catalog moves and the fetches that heal them).
+ */
+export type ExtensionChangeOrigin = "user" | "sync" | "host";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -255,6 +266,9 @@ export class AppEnvironmentHost {
   // -- Last recorded fetch failure per reference (seeded from the install log) --
   private _fetchFailures = new Map<string, { code: string; message: string }>();
 
+  // -- Extensions map the extension usage events have accounted for, and the project it belongs to --
+  private _accountedExtensions: { projectId: string; extensions: Readonly<Record<string, string>> } | undefined;
+
   // -- Latest workspace compile result --
   private _lastCompileResult: WorkspaceCompileResult | undefined;
 
@@ -296,6 +310,7 @@ export class AppEnvironmentHost {
   private _bridgeJoinCode: string | undefined;
   private _bridgeErrorCode: BridgeSessionErrorCode | undefined;
   private _bridgePaired = false;
+  private _bridgePairingReported = false;
   private readonly _bridgeStatusListeners = new Set<() => void>();
   private readonly _bridgeJoinCodeListeners = new Set<() => void>();
   private readonly _bridgeErrorCodeListeners = new Set<() => void>();
@@ -467,6 +482,7 @@ export class AppEnvironmentHost {
     // The installed-extensions tree regenerates from the stored snapshots;
     // loading a project never reaches the network.
     const stored = await this.readStoredExtensionRecordsForLoad();
+    this.accountActiveProjectExtensions();
     this._installedSnapshots = stored?.snapshots ?? {};
     this._installedContent = fetchedContentFromSnapshots(this._installedSnapshots);
     this._fetchFailures = new Map();
@@ -972,25 +988,18 @@ export class AppEnvironmentHost {
 
   /**
    * Apply an extensions-map change to the active project as one transaction:
-   * fetch content for every newly reachable `gh:` reference, resolve the
-   * transitive dependency graph, then commit -- persist the manifest entries
-   * and the fetched snapshots, re-materialize the installed-extensions tree,
-   * recompile the workspace, and re-typecheck the project's brains -- and
-   * report the diagnostic difference against the pre-change baseline.
-   *
-   * Improved, unchanged, and worsened outcomes all commit. The transaction
-   * refuses outright only on mechanics failures -- an unreachable source, a
-   * missing or unparseable manifest, a missing listed file, a dependency
-   * cycle, or stored extension records the store could not serve -- leaving
-   * the project unchanged. Every commit appends its install, remove, and
-   * resolution-warning events to the project's install log.
+   * fetch, resolve, commit, recompile, log, report an extension event per changed
+   * entry, and return the diagnostic difference.
+   * Refuses, leaving the project unchanged, on an unreachable source, a bad
+   * manifest or listed file, a cycle, or unreadable stored extension records.
    *
    * @param extensions - The active project's next extensions map, keyed by coordinate.
    * @param options.refetchReferences - References fetched fresh even when a stored snapshot matches.
+   * @param options.origin - Who started the change, the events' trigger (`user` when omitted); `host` reports none.
    */
   async updateProjectExtensions(
     extensions: Readonly<Record<string, string>>,
-    options?: { refetchReferences?: ReadonlySet<string> }
+    options?: { refetchReferences?: ReadonlySet<string>; origin?: ExtensionChangeOrigin }
   ): Promise<ExtensionInstallReport> {
     if (this.extensionRecordUnreadable) {
       const failure = this._projectRecordFailure!;
@@ -1068,11 +1077,25 @@ export class AppEnvironmentHost {
       }
     }
     await this.persistInstalledSnapshots(nextSnapshots);
+    const projectId = this.projectManager.activeProject!.manifest.id;
+    if (this._accountedExtensions?.projectId !== projectId) {
+      this.accountActiveProjectExtensions();
+    }
     try {
       await this.projectManager.updateActive({ extensions });
     } catch (err) {
       await this.persistInstalledSnapshots(previousSnapshots);
       throw err;
+    }
+    // Diff, report, and record in one synchronous step, so of overlapping
+    // commits of the same map only the first to resolve finds a change.
+    const accounted = this._accountedExtensions;
+    if (accounted?.projectId === projectId) {
+      const origin = options?.origin ?? "user";
+      if (origin !== "host") {
+        this.reportExtensionChanges(accounted.extensions, extensions, origin);
+      }
+      this._accountedExtensions = { projectId, extensions };
     }
     for (const reference of closure.snapshotsByReference.keys()) {
       this._fetchFailures.delete(reference);
@@ -1093,6 +1116,58 @@ export class AppEnvironmentHost {
     }
     const warnings = [...resolution.warnings, ...closure.warnings];
     return { committed: true, outcome, warnings };
+  }
+
+  /** Record the active project's manifest extensions map as accounted for, reporting nothing. */
+  private accountActiveProjectExtensions(): void {
+    const manifest = this.projectManager.activeProject!.manifest;
+    this._accountedExtensions = { projectId: manifest.id, extensions: manifest.extensions ?? {} };
+  }
+
+  /**
+   * Report an extension event for each entry `next` adds to, removes from, or
+   * re-references in `previous`, both maps keyed by coordinate.
+   */
+  private reportExtensionChanges(
+    previous: Readonly<Record<string, string>>,
+    next: Readonly<Record<string, string>>,
+    trigger: ExtensionEventTrigger
+  ): void {
+    const before = new Map(Object.entries(previous));
+    const after = new Map(Object.entries(next));
+    for (const [id, reference] of after) {
+      const previousReference = before.get(id);
+      if (previousReference === reference) {
+        continue;
+      }
+      const event = previousReference === undefined ? "extension.install" : "extension.update";
+      trackHostEvent(this.env.telemetry, event, { id, source: this.extensionEventSource(reference), trigger });
+    }
+    for (const [id, reference] of before) {
+      if (!after.has(id)) {
+        trackHostEvent(this.env.telemetry, "extension.uninstall", {
+          id,
+          source: this.extensionEventSource(reference),
+          trigger,
+        });
+      }
+    }
+  }
+
+  /**
+   * The source of an extensions-map entry's `reference`: `embedded` for an
+   * `embedded:` reference, `catalog` for a `gh:` reference whose coordinate
+   * the host's approved catalog lists, `reference` otherwise.
+   */
+  private extensionEventSource(reference: string): ExtensionEventSource {
+    const parsed = parseExtensionReference(reference);
+    if (parsed?.transport === "embedded") {
+      return "embedded";
+    }
+    if (parsed?.transport === "gh" && this.approvedCatalogEntry?.(`${parsed.owner}/${parsed.repo}`) !== undefined) {
+      return "catalog";
+    }
+    return "reference";
   }
 
   /** Version lookup over the embed record and the project's persisted snapshot content. */
@@ -1241,7 +1316,7 @@ export class AppEnvironmentHost {
             { from: coordinate, to: finalCoordinate },
           ]);
         }
-        const report = await this.updateProjectExtensions(next);
+        const report = await this.updateProjectExtensions(next, { origin: "host" });
         reports.push(report);
         if (!report.committed) {
           if (brainsRewritten) {
@@ -1281,7 +1356,7 @@ export class AppEnvironmentHost {
       });
       if (needsHeal) {
         const before = new Set(Object.values(this._installedSnapshots).map((record) => record.reference));
-        const report = await this.updateProjectExtensions(extensions);
+        const report = await this.updateProjectExtensions(extensions, { origin: "host" });
         reports.push(report);
         if (report.committed) {
           if (Object.values(this._installedSnapshots).some((record) => !before.has(record.reference))) {
@@ -1947,7 +2022,7 @@ export class AppEnvironmentHost {
         // fields patch the manifest directly.
         const { extensions, ...rest } = patch;
         if (extensions !== undefined) {
-          void this.updateProjectExtensions(extensions);
+          void this.updateProjectExtensions(extensions, { origin: "sync" });
         }
         if (Object.keys(rest).length > 0) {
           void this.projectManager.updateActive(rest);
@@ -1965,6 +2040,10 @@ export class AppEnvironmentHost {
     });
     this._bridgeWelcomeUnsub = bridge.onWelcome(() => {
       this.setBridgePaired(true);
+      if (!this._bridgePairingReported) {
+        this._bridgePairingReported = true;
+        trackHostEvent(this.env.telemetry, "bridge.paired");
+      }
     });
     this._remoteChangeUnsub = bridge.onRemoteChange((change: ProjectFileChange) => {
       this.handleRemoteProjectFileChange(change);
@@ -2000,6 +2079,9 @@ export class AppEnvironmentHost {
       return;
     }
     this._bridgeErrorCode = errorCode;
+    if (errorCode !== undefined) {
+      trackHostEvent(this.env.telemetry, "bridge.fail", { code: errorCode });
+    }
     for (const listener of this._bridgeErrorCodeListeners) {
       listener();
     }

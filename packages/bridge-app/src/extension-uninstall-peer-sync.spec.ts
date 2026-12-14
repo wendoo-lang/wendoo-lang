@@ -57,7 +57,7 @@ const TELEPORT_MOUNT: DependencyMount = {
 
 /**
  * Drive a peer `filesystem:sync` request against the app socket and return the
- * paths the app answered with, mirroring what the vscode peer imports on a
+ * paths the app answered with, mirroring what the remote peer imports on a
  * refresh.
  */
 function peerSyncPaths(socket: MockWebSocket, syncId: string): string[] {

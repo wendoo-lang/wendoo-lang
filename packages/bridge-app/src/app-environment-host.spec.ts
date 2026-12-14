@@ -18,6 +18,7 @@ import { BridgeSessionErrorCode } from "@wendoo/bridge-protocol";
 import type { IBrainDef, WendooBrain } from "@wendoo/core/app";
 import { BrainDef, CoreTypeIds, coreModule, List, mkSensorTileId } from "@wendoo/core/app";
 import type { IBrainActionTileDef, IBrainTileDef } from "@wendoo/core/brain";
+import type { TelemetryProps } from "@wendoo/core/telemetry";
 import { type CompileDiagnostic, declarationMount, type WorkspaceCompileResult } from "@wendoo/ts-compiler";
 import { AppEnvironmentHost } from "./app-environment-host.js";
 import { collectBrainTileCompileDiagnostics } from "./brain-diagnostics.js";
@@ -1909,12 +1910,13 @@ describe("AppEnvironmentHost bridge", () => {
 
   /**
    * Runs `body` with an initialized host whose bridge connects to a mock
-   * relay and keeps its binding token in `tokens`, restoring the globals
-   * afterwards.
+   * relay, keeps its binding token in `tokens`, and reports usage events into
+   * `events`, restoring the globals afterwards.
    */
   async function withBridgeHost(
     tokens: Map<string, string>,
-    body: (host: AppEnvironmentHost) => void | Promise<void>
+    body: (host: AppEnvironmentHost) => void | Promise<void>,
+    events: { event: string; props?: TelemetryProps }[] = []
   ): Promise<void> {
     const restoreLocalStorage = installEmptyLocalStorage();
     const originalWebSocket = globalThis.WebSocket;
@@ -1928,6 +1930,11 @@ describe("AppEnvironmentHost bridge", () => {
       loadBindingToken: () => tokens.get("token"),
       saveBindingToken: (token) => {
         tokens.set("token", token);
+      },
+      telemetry: {
+        track: (event, props) => {
+          events.push(props === undefined ? { event } : { event, props });
+        },
       },
     });
     try {
@@ -1999,5 +2006,66 @@ describe("AppEnvironmentHost bridge", () => {
       assert.notEqual(fresh, socket);
       assert.deepEqual(fresh.sentMessages()[0], { type: "session:hello", payload: { protocolVersion: 1 } });
     });
+  });
+
+  it("reports the first pairing once per host, across later welcomes and a new bridge", async () => {
+    const events: { event: string; props?: TelemetryProps }[] = [];
+    await withBridgeHost(
+      new Map(),
+      (host) => {
+        host.connectBridge();
+        const socket = openLatest();
+        assert.deepEqual(events, []);
+
+        socket.simulateMessage(welcome("token-1"));
+        assert.deepEqual(events, [{ event: "bridge.paired" }]);
+
+        socket.simulateMessage({ type: "session:counterpartAway" });
+        socket.simulateMessage(welcome("token-1"));
+        host.endBridge();
+        host.connectBridge();
+        openLatest().simulateMessage(welcome("token-2"));
+
+        assert.equal(host.getBridgePairedSnapshot(), true);
+        assert.deepEqual(events, [{ event: "bridge.paired" }]);
+      },
+      events
+    );
+  });
+
+  it("reports each failure that holds the bridge down once, with its stable code", async () => {
+    const events: { event: string; props?: TelemetryProps }[] = [];
+    await withBridgeHost(
+      new Map(),
+      (host) => {
+        const failures = (): { event: string; props?: TelemetryProps }[] =>
+          events.filter((entry) => entry.event === "bridge.fail");
+        host.connectBridge();
+        const socket = openLatest();
+        socket.simulateMessage(welcome("token-1"));
+        socket.simulateMessage({
+          type: "session:error",
+          payload: { message: "ended", code: BridgeSessionErrorCode.SESSION_ENDED },
+        });
+        socket.onclose?.({});
+
+        assert.equal(host.getBridgeErrorCodeSnapshot(), BridgeSessionErrorCode.SESSION_ENDED);
+        assert.deepEqual(failures(), [{ event: "bridge.fail", props: { code: BridgeSessionErrorCode.SESSION_ENDED } }]);
+
+        host.connectBridge();
+        const next = openLatest();
+        next.simulateMessage(welcome("token-1"));
+        next.simulateMessage({
+          type: "session:error",
+          payload: { message: "replaced", code: BridgeSessionErrorCode.SESSION_REPLACED },
+        });
+
+        assert.deepEqual(failures(), [
+          { event: "bridge.fail", props: { code: BridgeSessionErrorCode.SESSION_ENDED } },
+          { event: "bridge.fail", props: { code: BridgeSessionErrorCode.SESSION_REPLACED } },
+        ]);
+      },
+      events
+    );
   });
 });
