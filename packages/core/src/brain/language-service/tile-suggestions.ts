@@ -840,14 +840,16 @@ function holdsUnmendableTypingProblem(
 /**
  * Whether `value`, a complete value or call result standing where `accepted`
  * says, waits for a reader: it has a type (`valueTypeOf`) that is not accepted
- * there (see `acceptedWhereStanding`). The nil literal filling a target (as a
- * whole value, under no prefix operator) fills it as placed and does not wait.
+ * there (see `acceptedWhereStanding`). The nil literal under no prefix
+ * operator does not wait where it fills a target, which it fills as placed,
+ * or stands as an infix operator's right operand that takes it
+ * (`AcceptedTypes.takesNilLiteral`).
  */
 function waitsForReader(value: Expr, accepted: AcceptedTypes, env: AppendEnv): boolean {
   const valueType = valueTypeOf(value, env.conversions, env.types);
   if (valueType === undefined) return false;
-  const fillsTarget = !accepted.asOperand && accepted.underPrefix.size() === 0;
-  if (fillsTarget && isNilLiteralExpr(value, env.types)) return false;
+  const nilTaken = !accepted.asOperand || accepted.takesNilLiteral === true;
+  if (nilTaken && accepted.underPrefix.size() === 0 && isNilLiteralExpr(value, env.types)) return false;
   return !acceptedWhereStanding(valueType, accepted, env.conversions);
 }
 
@@ -1088,127 +1090,115 @@ function assignmentTargetType(target: AssignmentExpr["target"]): TypeId | undefi
 
 /**
  * The expected type of the missing operand of the incomplete expression
- * `expr`, found by walking to its incomplete tail through right operands,
- * prefix operands and assignment values: the target's type for an
- * assignment's value (`[$numVar] [=] _` -> Number), the right-operand type of
- * an infix operator (see `rightOperandType`), nil when only an overload taking
- * nil on the right takes the left operand's type. Under prefix operators it is
- * what it is for their outermost expression: undefined at the start of a
- * value. In the value of an assignment whose target takes every value (see
- * `takesEveryValue`), an operand under an operator is typed by the operator.
+ * `expr` outside every infix operator's right operand, found by walking to
+ * its incomplete tail through prefix operands and assignment values: the
+ * target's type for an assignment's value (`[$numVar] [=] _` -> Number).
+ * Under prefix operators it is what it is for their outermost expression:
+ * undefined at the start of a value. In the value of an assignment whose
+ * target takes every value (see `takesEveryValue`) the walk goes on.
  */
-function incompleteExprExpectedType(
-  expr: Expr,
-  conversions: IConversionRegistry,
-  types: ITypeRegistry
-): TypeId | undefined {
+function incompleteExprExpectedType(expr: Expr): TypeId | undefined {
   switch (expr.kind) {
     case "assignment": {
       const targetType = assignmentTargetType(expr.target);
       const valueMissing = expr.value.kind === "empty" || expr.value.kind === "errorExpr";
       if (targetType !== undefined && takesEveryValue(targetType) && !valueMissing) {
-        return incompleteExprExpectedType(expr.value, conversions, types);
+        return incompleteExprExpectedType(expr.value);
       }
       return targetType;
     }
-    case "binaryOp":
-      // Walk to the incomplete tail
-      if (!isCompleteValueExpr(expr.right)) {
-        // First try to determine the expected type from the nested incomplete expression
-        const nestedType = incompleteExprExpectedType(expr.right, conversions, types);
-        if (nestedType !== undefined) return nestedType;
-
-        // If the nested expression couldn't determine a type (e.g., it's an errorExpr),
-        // infer it from this operator's overloads and the LHS type. For example,
-        // ["hello"] [!=] _ -> LHS is String, != has overload (String, String) ->
-        // Boolean, so the expected RHS type is String. An overload taking nil
-        // on the right counts only where no other overload takes the LHS type:
-        // the type is then nil, which the nil literal alone has.
-        return rightOperandType(expr, conversions, types, true) ?? rightOperandType(expr, conversions, types, false);
-      }
-      return undefined;
     case "unaryOp":
-      if (!isCompleteValueExpr(expr.operand)) {
-        return incompleteExprExpectedType(expr.operand, conversions, types);
-      }
-      return undefined;
+      return isCompleteValueExpr(expr.operand) ? undefined : incompleteExprExpectedType(expr.operand);
     default:
       return undefined;
   }
 }
 
 /**
- * Whether the infix operator `operator` has an overload taking `leftType`
- * exactly as its left operand and nil as its right. False when `leftType` is
- * undefined.
+ * Whether the missing operand of the incomplete expression `expr`, outside
+ * every infix operator's right operand, takes the nil literal: it is the whole
+ * value of an assignment, whatever the target. Walks to the incomplete tail
+ * through prefix operands and assignment values.
  */
-function operatorTakesNilOnRight(operator: BrainTileOperatorDef, leftType: TypeId | undefined): boolean {
-  return leftType !== undefined && operator.op.get([leftType, CoreTypeIds.Nil]) !== undefined;
-}
-
-/**
- * Whether the missing operand of the incomplete expression `expr` takes the
- * nil literal: it is the value of an assignment, whatever the target, or the
- * right operand of an infix operator with an overload taking the left
- * operand's type (see `valueTypeOf`) with nil on the right, as equal-to has
- * after a number. Walks to the incomplete tail through right operands, prefix
- * operands and assignment values.
- */
-function missingOperandTakesNil(expr: Expr, conversions: IConversionRegistry, types: ITypeRegistry): boolean {
+function missingOperandTakesNil(expr: Expr): boolean {
   switch (expr.kind) {
-    case "binaryOp": {
-      if (isCompleteValueExpr(expr.right)) return false;
-      if (expr.right.kind !== "empty" && expr.right.kind !== "errorExpr") {
-        return missingOperandTakesNil(expr.right, conversions, types);
-      }
-      return operatorTakesNilOnRight(expr.operator, valueTypeOf(expr.left, conversions, types));
-    }
     case "unaryOp":
-      return !isCompleteValueExpr(expr.operand) && missingOperandTakesNil(expr.operand, conversions, types);
+      return !isCompleteValueExpr(expr.operand) && missingOperandTakesNil(expr.operand);
     case "assignment":
       if (isCompleteValueExpr(expr.value)) return false;
       if (expr.value.kind === "empty" || expr.value.kind === "errorExpr") return true;
-      return missingOperandTakesNil(expr.value, conversions, types);
+      return missingOperandTakesNil(expr.value);
     default:
       return false;
   }
 }
 
 /**
- * The type the right operand of `expr` must have. For `and` and `or` whose
- * left operand's type (see `valueTypeOf`) resolves with a right operand of the
- * type each operand converts to (`shortCircuitOperandType`,
- * `resolveBinaryOperator`), that type. Else read from the overloads of its
- * operator that take the left operand's type exactly as their first operand:
- * the one right-operand type they share. Undefined when the left operand has
- * no type, when no overload takes it, or when they disagree. With `skipNil`,
- * an overload taking nil on the right does not count.
+ * What the right operand of an infix operator is held to (see
+ * `rightOperandTarget`): `holds`, the target of a value of each type, and
+ * `takesNilLiteral`, whether the nil literal standing as the whole operand is
+ * taken there, whatever `holds` gives the nil type.
  */
-function rightOperandType(
-  expr: BinaryOpExpr,
-  conversions: IConversionRegistry,
-  types: ITypeRegistry,
-  skipNil: boolean
+interface RightOperandTarget {
+  readonly holds: ValueTarget;
+  readonly takesNilLiteral: boolean;
+}
+
+/**
+ * What the right operand of `operation`, an infix operator, is held to, read
+ * off the operator's overloads over its left operand's type (`valueTypeOf`):
+ * where they share one right type (`sharedRightOperandType`), every value is
+ * held to it; where they share none, or none takes the left operand's type
+ * exactly, a value of each type the operator resolves over with that type
+ * (`resolveBinaryOperator`) is held to its own type, and every other value to
+ * none. The nil literal is taken where an overload takes the left operand's
+ * type with nil on the right. Undefined where the left operand has no type.
+ * Invariant 8 of `tile-suggestions.instructions.md` states the rule.
+ */
+function rightOperandTarget(operation: BinaryOpExpr, env: AppendEnv): RightOperandTarget | undefined {
+  const leftType = valueTypeOf(operation.left, env.conversions, env.types);
+  if (leftType === undefined) return undefined;
+  const op = operation.operator.op;
+  const takesNilLiteral = op.get([leftType, CoreTypeIds.Nil]) !== undefined;
+  const shared = sharedRightOperandType(op, leftType, env.conversions);
+  if (shared !== undefined) return { holds: fixedTarget(shared), takesNilLiteral };
+  const holds: ValueTarget = (valueType) =>
+    resolveBinaryOperator(op, leftType, valueType, env.conversions) !== undefined ? valueType : undefined;
+  return { holds, takesNilLiteral };
+}
+
+/**
+ * The one right-operand type the overloads of `op` taking `leftType` exactly
+ * as their left operand share, an overload taking nil on the right counting
+ * only where no other takes `leftType`; for `and` and `or`, the type each
+ * operand converts to (`shortCircuitOperandType`) where `leftType` resolves
+ * with it. Undefined where no overload takes `leftType` or they disagree.
+ */
+function sharedRightOperandType(
+  op: IReadOnlyRegisteredOperator,
+  leftType: TypeId,
+  conversions: IConversionRegistry
 ): TypeId | undefined {
-  const leftType = valueTypeOf(expr.left, conversions, types);
-  if (!leftType) return undefined;
-  const operandType = shortCircuitOperandType(expr.operator.op);
-  if (operandType !== undefined && resolveBinaryOperator(expr.operator.op, leftType, operandType, conversions)) {
+  const operandType = shortCircuitOperandType(op);
+  if (operandType !== undefined && resolveBinaryOperator(op, leftType, operandType, conversions)) {
     return operandType;
   }
-  const allOverloads = expr.operator.op.overloads();
-  let rhsType: TypeId | undefined;
-  for (let i = 0; i < allOverloads.size(); i++) {
-    const overload = allOverloads.get(i);
-    const rhs = overload.argTypes[1];
-    if (overload.argTypes[0] !== leftType || rhs === undefined || (skipNil && rhs === CoreTypeIds.Nil)) continue;
-    if (rhsType === undefined) {
-      rhsType = rhs;
-    } else if (rhsType !== rhs) {
+  const overloads = op.overloads();
+  let shared: TypeId | undefined;
+  let nilTaken = false;
+  for (let i = 0; i < overloads.size(); i++) {
+    const overload = overloads.get(i);
+    const rightType = overload.argTypes[1];
+    if (overload.argTypes[0] !== leftType || rightType === undefined) continue;
+    if (rightType === CoreTypeIds.Nil) {
+      nilTaken = true;
+    } else if (shared === undefined) {
+      shared = rightType;
+    } else if (shared !== rightType) {
       return undefined;
     }
   }
-  return rhsType;
+  return shared ?? (nilTaken ? CoreTypeIds.Nil : undefined);
 }
 
 /**
@@ -1562,6 +1552,12 @@ interface AcceptedTypes {
   readonly targets: ReadonlyList<ValueTarget> | undefined;
   readonly asOperand: boolean;
   readonly underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>;
+  /**
+   * Whether the nil literal standing as an infix operator's whole right operand
+   * is taken (see `rightOperandTarget`); absent where the expression stands as
+   * no right operand, or as one with no target.
+   */
+  readonly takesNilLiteral?: boolean;
 }
 
 /** What is accepted where nothing restricts an expression. */
@@ -1574,10 +1570,9 @@ const kNothingRestricts: AcceptedTypes = { targets: undefined, asOperand: false,
  * operators it stands under, `inner` and then those of the prefix operand
  * levels out to the first standing level; and there, where the outermost of
  * them stands, the targets of the argument holding it (`openValueTargets`),
- * the right-operand type of the infix operator whose right operand it is
- * (`rightOperandType`; an overload taking nil on the right counts for the nil
- * literal alone), or the assignment target's type. Undefined targets at the
- * side's expression, or for an open right operand.
+ * the target of the infix operator whose right operand it is
+ * (`rightOperandTarget`), or the assignment target's type. Undefined targets
+ * at the side's expression, or where the right operand's target is undefined.
  */
 function acceptedTypesAt(
   spine: AppendSpine,
@@ -1608,12 +1603,13 @@ function acceptedTypesAt(
   }
   const parent = standingAt > 0 ? spine.levels.get(standingAt - 1).node : undefined;
   if (standing.kind === "rightOperand" && parent?.kind === "binaryOp") {
-    const takesNil = isNilLiteralExpr(standing.node, env.types);
-    const rhsType = rightOperandType(parent, env.conversions, env.types, !takesNil);
+    const target = rightOperandTarget(parent, env);
+    if (target === undefined) return { targets: undefined, asOperand: true, underPrefix };
     return {
-      targets: rhsType !== undefined ? List.from([fixedTarget(rhsType)]) : undefined,
+      targets: List.from([target.holds]),
       asOperand: true,
       underPrefix,
+      takesNilLiteral: target.takesNilLiteral,
     };
   }
   if (standing.kind === "assignedValue" && parent?.kind === "assignment") {
@@ -1626,25 +1622,23 @@ function acceptedTypesAt(
 
 /**
  * Suggests the tiles that start the operand missing at the append position,
- * where the leaf of `spine` is a hole or an empty open group, typed by the
- * operator expecting it (`incompleteExprExpectedType`), or, where its overloads
- * share no right-operand type, by the types it resolves over
- * (`resolvingTarget`); under prefix operators, by them (`acceptedTypesAt`). In
- * an argument value: an argument's operand starts (`suggestOperandStart`);
- * elsewhere the value-producing expression tiles (`suggestExpressionTiles`),
- * statement-level sensors among them under a prefix operator. The nil literal
- * joins where `missingOperandTakesNil` holds, and in an empty group that is an
- * argument's whole value.
+ * where the leaf of `spine` is a hole or an empty open group: an operand start
+ * in an argument value (`suggestOperandStart`), else the expression tiles. In
+ * an infix operator's right operand -- right after it, or under prefix
+ * operators and in groups there (`rightOperandStandingAt`) -- it is held to the
+ * operator's target (`rightOperandTarget`), the nil literal joining where it is
+ * the whole operand and that target takes it. Elsewhere the assignment
+ * holding it types it (`incompleteExprExpectedType`, `missingOperandTakesNil`);
+ * failing both, the argument holding it or the context's expected type. Under
+ * prefix operators the outermost of them is so held (`acceptedTypesAt`).
  */
 function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const leaf = spine.leaf;
   if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup") return;
-  const { context, catalogs, conversions, types, result } = env;
+  const { context, catalogs, result } = env;
   const leafAt = spine.levels.indexOf(leaf.level);
   const region = enclosingLevel(spine, leafAt, kValueRegionKinds);
   if (region === undefined) return;
-  const expectedType = incompleteExprExpectedType(region.node, conversions, types);
-  const takesNil = missingOperandTakesNil(region.node, conversions, types);
   // The prefix operators the operand stands under, with nothing but groups
   // between them, and where the outermost of them stands; an infix operator's
   // right operand and an assignment's value stand under none.
@@ -1655,24 +1649,34 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
       : kNothingRestricts;
   const underPrefix = prefixed.underPrefix;
   const readsPlaced = placedValueReading(missingOperandStart(spine, leaf), spine, env);
-  // A right operand whose type the overloads do not agree on holds a value of
-  // each type to that type where the operator resolves over it.
-  const resolving =
-    parent?.kind === "binaryOp" && expectedType === undefined ? resolvingTarget(parent, env) : undefined;
-  // In an argument value the operand takes the operator's type, the types the
-  // operator resolves over, or else the argument's targets; an argument that
-  // takes every value constrains nothing, and an operand inside it is offered
-  // as at the side's root.
+  // The infix operator whose right operand starts here, and what it holds that operand to.
+  const operation =
+    parent?.kind === "binaryOp"
+      ? parent
+      : parent?.kind === "assignment"
+        ? undefined
+        : rightOperandStandingAt(spine, leafAt);
+  const rightTarget = operation !== undefined ? rightOperandTarget(operation, env) : undefined;
+  const target = rightTarget?.holds;
+  const expectedType = operation === undefined ? incompleteExprExpectedType(region.node) : undefined;
+  const takesNil =
+    operation !== undefined
+      ? underPrefix.size() === 0 && rightTarget?.takesNilLiteral === true
+      : missingOperandTakesNil(region.node);
+  // In an argument value the operand takes the right operand's target, the
+  // assignment's type, or else the argument's targets; an argument that takes
+  // every value constrains nothing, and an operand inside it is offered as at
+  // the side's root.
   if (region.kind === "argumentValue" && region.owner !== undefined) {
     const owner = region.owner;
     const wholeValue =
       !(leaf.kind === "hole" && leaf.parent !== undefined) &&
       isWholeValueOf(spine, spine.levels.indexOf(region), leafAt);
     const targets =
-      expectedType !== undefined
-        ? List.from([fixedTarget(expectedType)])
-        : resolving !== undefined
-          ? List.from([resolving])
+      target !== undefined
+        ? List.from([target])
+        : expectedType !== undefined
+          ? List.from([fixedTarget(expectedType)])
           : openValueTargets(owner, region.node, spine, env);
     // In an empty group that is the argument's whole value, the nil literal is
     // held to its own type as every value there is: for a bare value, by the
@@ -1680,12 +1684,10 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     const groupTakesNil =
       leaf.kind === "emptyGroup" &&
       region.node === leaf.level.node &&
-      targets.toArray().some((target) => target(CoreTypeIds.Nil) !== undefined);
+      targets.toArray().some((held) => held(CoreTypeIds.Nil) !== undefined);
     suggestOperandStart(targets, env, {
       everyValue:
-        expectedType === undefined &&
-        resolving === undefined &&
-        openValueTakesEveryValue(owner, region.node, spine, env),
+        target === undefined && expectedType === undefined && openValueTakesEveryValue(owner, region.node, spine, env),
       offerNil: takesNil || groupTakesNil,
       asOperand: underPrefix.size() > 0 ? prefixed.asOperand : !wholeValue,
       underPrefix,
@@ -1694,8 +1696,8 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     });
     return;
   }
-  // Elsewhere it takes the operator's type, the types the operator resolves
-  // over, or else `context.expectedType`.
+  // Elsewhere it takes the right operand's target, the assignment's type, or
+  // else `context.expectedType`.
   const assignedValue = enclosingLevel(spine, leafAt, kAssignedValueKinds);
   const wholeAssignedValue =
     leaf.kind === "hole"
@@ -1710,24 +1712,23 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     underPrefix,
     readsPlaced,
     leaf.kind === "emptyGroup",
-    resolving
+    target
   );
   if (takesNil) suggestNilLiteral(context.ruleSide, catalogs, result);
 }
 
 /**
- * The target of the missing right operand of `operation`, an infix operator
- * whose overloads share no right-operand type over its left operand's type: a
- * value of each type is held to its own type where the operator resolves over
- * the two (`resolveBinaryOperator`), and to none elsewhere. Undefined where the
- * left operand has no type.
+ * The infix operator whose right operand is the standing level (see
+ * `acceptedTypesAt`) of the level at index `from` of `spine`, out through
+ * prefix operand levels and groups; undefined where that level is no right
+ * operand.
  */
-function resolvingTarget(operation: BinaryOpExpr, env: AppendEnv): ValueTarget | undefined {
-  const leftType = valueTypeOf(operation.left, env.conversions, env.types);
-  if (leftType === undefined) return undefined;
-  const op = operation.operator.op;
-  return (valueType) =>
-    resolveBinaryOperator(op, leftType, valueType, env.conversions) !== undefined ? valueType : undefined;
+function rightOperandStandingAt(spine: AppendSpine, from: number): BinaryOpExpr | undefined {
+  const standing = enclosingLevel(spine, from, kStandingLevelKinds);
+  if (standing === undefined || standing.kind !== "rightOperand") return undefined;
+  const standingAt = spine.levels.indexOf(standing);
+  const parent = standingAt > 0 ? spine.levels.get(standingAt - 1).node : undefined;
+  return parent?.kind === "binaryOp" ? parent : undefined;
 }
 
 /**

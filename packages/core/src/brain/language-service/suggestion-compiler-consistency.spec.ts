@@ -1401,6 +1401,7 @@ function corpus(): CorpusEntry[] {
     loneWordCorpus(),
     argumentValueCorpus(),
     openRightOperandCorpus(),
+    unsharedRightOperandCorpus(),
     groupedArgumentValueCorpus(),
     openCallCorpus(),
     unmendableDiagCorpus(),
@@ -1942,6 +1943,52 @@ function openRightOperandCorpus(): CorpusEntry[] {
       ...sideEntry(`right-operand-equal-to-${name}`, RuleSide.When, [...tiles], [t.beepActuator]),
       appendOnly: true,
     });
+  }
+  return entries;
+}
+
+/**
+ * Corpus brains, on the WHEN side with `beep` on DO, for the right operand of
+ * an infix operator whose overloads share no right type over its left
+ * operand's type: equal-to and not-equal-to after the nil literal, whose
+ * overloads take nil, a Number, a Boolean and a String on the right and no
+ * probe struct. Each is audited at append positions only, one entry for each
+ * prefix length given, from the one that ends a struct standing as the right
+ * operand: the struct before and after its accessor, in a group (open, closed,
+ * read after it closes), under a prefix operator, two accessors from a Number
+ * (`nest`'s `vec`, then `x`), and the same inside the group of `stamp`'s
+ * argument, which takes a struct a Boolean converts to. The operand's start
+ * is audited under `negative` outside a group alone: right after the operator
+ * and inside a group, a statement-level sensor the parser accepts is not
+ * offered, the limit `KNOWN_DISCREPANCIES` lists for the open right operands
+ * of the corpus above.
+ */
+function unsharedRightOperandCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const nil = services.edit.tiles.get(mkLiteralTileId(CoreTypeIds.Nil, "nil"))!;
+  const eq = op(CoreOpId.EqualTo);
+  const neg = op(CoreOpId.Negate);
+  const sides: [string, IBrainTileDef[], number[]][] = [
+    ["equal-to-struct", [nil, eq, t.vecVar, t.accX], [3, 4]],
+    ["not-equal-to-struct", [nil, op(CoreOpId.NotEqualTo), t.vecVar, t.accLabel], [3, 4]],
+    ["equal-to-struct-in-group", [nil, eq, open, t.vecVar, t.accX, close], [4, 5, 6]],
+    ["equal-to-closed-group", [nil, eq, open, t.vecVar, close, t.accX], [5, 6]],
+    ["equal-to-struct-under-prefix", [nil, eq, neg, t.vecVar, t.accX], [3, 4, 5]],
+    ["equal-to-struct-two-accessors", [nil, eq, t.nestVar, t.accNestVec, t.accX], [3, 4, 5]],
+    ["argument-group-equal-to-struct", [t.stampSensor, open, nil, eq, t.vecVar, t.accX, close], [5, 6, 7]],
+    ["argument-group-under-prefix", [t.stampSensor, open, nil, eq, neg, t.vecVar, t.accX, close], [6, 7, 8]],
+  ];
+  const entries: CorpusEntry[] = [];
+  for (const [name, tiles, lengths] of sides) {
+    for (const k of lengths) {
+      const entry = sideEntry(`unshared-right-operand-${name}-${k}`, RuleSide.When, tiles.slice(0, k), [
+        t.beepActuator,
+      ]);
+      entries.push({ ...entry, appendOnly: true });
+    }
   }
   return entries;
 }
@@ -4250,6 +4297,10 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(keepingCorpus().length >= 50, "the corpus of matches the open end keeps shrank");
     assert.ok(turnedAwayValueCorpus().length >= 16, "the corpus of values turned away by their tier shrank");
     assert.ok(waitingValueCorpus().length >= 12, "the corpus of values waiting for a reader shrank");
+    assert.ok(
+      unsharedRightOperandCorpus().length >= 21,
+      "the corpus of right operands whose operator's overloads share no type shrank"
+    );
     assert.ok(services.edit.tiles.getAll().size() >= 104, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));

@@ -964,11 +964,28 @@ fits, each type by its own trial. The picker offers no tile either
 where the typing rule shows such a problem. A complete value or call result
 of a known type that its place does not take (the argument it fills, as it
 is or by a registered conversion, the operator whose operand it is, or the
-assignment's target) waits for a reader: the picker offers after it only its
-readers -- the accessors of its type whose field's type, as it is or through
-further accessors, reaches a type the place takes, each infix
-operator the picker offers over the type of what it takes as its own left
-operand, the value or the prefix operator expression over it with no group
+assignment's target) waits for a reader. An infix operator's right operand
+is held to one target, read off the operator's overloads over its left
+operand's type: the right type they share, or, where they share none, a
+value of each type the operator resolves over held to its own type; in
+either case the nil literal is taken where an overload takes the left
+operand's type with nil on the right, and a value of the nil type is held
+like any other value. A left operand with no type gives no target: where
+the operand starts the picker types it by the argument holding it or by the
+context's expected type, and after a value there nothing restricts that
+value. The picker reads the target alike where the operand starts (right
+after the operator, under prefix operators there, and in an empty group
+there) and after a value standing there. Where the operand starts it offers
+a value by its own type, by the accessors that reach a type the target
+takes, or, a struct, by an infix operator that reads it once placed; a value
+of another type that only an operator placed after it makes fit is not
+offered there (after `nil equal to (`, a value of an enum type, though
+`equal to` over two values of that enum gives a boolean), and after such a
+value, placed by editing, that operator is offered as its reader. After a
+waiting value the picker offers only its readers -- the accessors of its
+type whose field's type, as it is or through further accessors, reaches a
+type the place takes, each infix operator the picker offers over the type
+of what it takes as its own left operand, the value or the prefix operator expression over it with no group
 between them, that resolves over that type to a result the place takes where
 that expression stands, and the assignment operator where the value is an
 l-value outside every argument value whose target stores a type the place
@@ -976,8 +993,9 @@ takes (a target that takes every value always does) -- and what may stand
 before them, and nothing where no reader exists: every other argument tile,
 and a closing parenthesis around more than the value, ends the value where it
 stands, and an infix operator is a reader by its own result alone. The nil
-literal filling a target waits for nothing, since type
-checking takes it in any slot. It offers none inside a call whose
+literal filling a target waits for nothing, since type checking takes it in
+any slot, nor does it standing as the whole right operand of an infix
+operator whose target takes it. It offers none inside a call whose
 result waits for a reader where it stands, when no reader reads the closed
 group of which the call is the whole content, the call takes no word that
 ends it once its open argument value is finished (a modifier, or the word of
