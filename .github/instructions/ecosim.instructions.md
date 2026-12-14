@@ -43,6 +43,11 @@ npm test            # build:deps + build:headless, then tsx --test over src/**/*
 builds each in dependency order. Changes to `packages/core` require rebuilding it; the `predev`
 and `prebuild` scripts handle that.
 
+`npm run release` dispatches the "Release ecosim" workflow on the current branch as pushed to
+GitHub, and stops before dispatch when HEAD is detached or the branch on GitHub is missing or at
+a different commit than the local HEAD. Passing `--ref <ref>` (`npm run release -- --ref main`)
+releases that ref instead, without those checks.
+
 ## Adding New Sensors/Actuators
 
 1. Add the action's stable ids to `brain/abi-ids.ts`: a member of `EcosimFuncId` and a record in

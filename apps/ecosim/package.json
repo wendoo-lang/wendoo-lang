@@ -45,7 +45,7 @@
     "lint": "biome lint ./src ./vite --write",
     "check": "biome check ./src ./vite --write",
     "pretest": "npm run build:deps && npm run build:headless",
-    "test": "npm run check:partition && tsx --tsconfig tsconfig.spec.json --test $(find src -name '*.spec.ts')",
+    "test": "npm run check:partition && tsx --tsconfig tsconfig.spec.json --test $(find src -name '*.spec.ts') scripts/release-dispatch.spec.mjs",
     "check:partition": "node ../../scripts/tsconfig-partition.js .",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p src/rehearsal/tsconfig.json && tsc --noEmit -p tsconfig.spec.json && tsc --noEmit -p lib/tsconfig.ambient.json && tsc --noEmit -p scripts/tsconfig.json && tsc --noEmit -p lib/tsconfig.json && tsc --noEmit -p extensions/tsconfig.json",
     "format": "biome format ./src ./vite --write",
