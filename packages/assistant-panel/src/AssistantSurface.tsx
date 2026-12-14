@@ -1,5 +1,5 @@
 import type { ConversationRecord } from "@wendoo/assistant-relay";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useAssistant } from "./assistant-context";
 import { ConversationView } from "./ConversationView";
 import type { BrainPlaces } from "./conversation/brain-places";
@@ -43,6 +43,11 @@ export interface AssistantSurfaceProps {
    * Absent leaves every offer inert.
    */
   libraryOffers?: LibraryOffers | undefined;
+  /**
+   * Called after each ask the person sends: typed in the intent box, asked
+   * again, or given as an answer to the assistant's question.
+   */
+  onAsk?: (() => void) | undefined;
 }
 
 /** The last thing the person asked for, or `undefined` when they have asked for nothing yet. */
@@ -79,6 +84,7 @@ export function AssistantSurface({
   brainSurface,
   brainPlaces,
   libraryOffers,
+  onAsk,
 }: AssistantSurfaceProps) {
   const { status, record, doing, pending, send, cancelAsk, sendNow, stop, openSession, libraryAdded } = useAssistant();
   const [intent, setIntent] = useState("");
@@ -91,11 +97,19 @@ export function AssistantSurface({
     [libraryOffers, libraryAdded, brainId]
   );
 
+  const ask = useCallback(
+    (text: string): void => {
+      send(text);
+      onAsk?.();
+    },
+    [send, onAsk]
+  );
+
   const submit = (): void => {
     const text = intent.trim();
     if (text.length === 0) return;
     setIntent("");
-    send(text);
+    ask(text);
   };
 
   const takeBack = (id: string): void => {
@@ -105,7 +119,7 @@ export function AssistantSurface({
 
   const retry = status === AssistantStatus.Failed && brainId !== undefined ? () => openSession(brainId) : undefined;
   const asked = lastAsked(record);
-  const askAgain = asked === undefined ? undefined : () => send(asked);
+  const askAgain = asked === undefined ? undefined : () => ask(asked);
 
   return (
     <ConversationView
@@ -126,7 +140,7 @@ export function AssistantSurface({
       brainSurface={brainSurface}
       brainPlaces={brainPlaces}
       libraryOffers={offers}
-      onAnswer={send}
+      onAnswer={ask}
       doing={doing}
     />
   );

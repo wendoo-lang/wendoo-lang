@@ -45,6 +45,7 @@ import {
 import type { PersistedBrainJson } from "@wendoo/core/brain/model";
 import type { Localizer } from "@wendoo/core/localization";
 import type { ActionKey, IRngServices, ProfileNumerics } from "@wendoo/core/runtime";
+import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import type { Mount, WorkspaceCompileResult, WorkspaceDiagnosticEntry } from "@wendoo/ts-compiler";
 import type { AppBridge, AppBridgeState, ProjectFileChange } from "./app-bridge.js";
 import type { BridgeProjectHandle, ProjectCompilerHandle } from "./compilation.js";
@@ -202,6 +203,13 @@ export interface AppEnvironmentHostOptions {
    */
   localizer?: Localizer;
 
+  /**
+   * Host-supplied usage-event sink, forwarded to
+   * {@link createWendooEnvironment} and reachable as `env.telemetry`. When
+   * omitted, the environment falls back to a provider that reports nothing.
+   */
+  telemetry?: TelemetryProvider;
+
   /** When set, enables the optional bridge connection to a remote peer. */
   bridgeUrl?: string;
   /** Loads a previously persisted bridge binding token. */
@@ -328,6 +336,7 @@ export class AppEnvironmentHost {
       rng: options.rng,
       numerics: options.numerics,
       localizer: options.localizer,
+      telemetry: options.telemetry,
     });
 
     this.env.onBrainsInvalidated((event) => {

@@ -36,9 +36,11 @@ import {
   type WendooEnvironment,
 } from "@wendoo/core/app";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
+import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import type { DocsTileEntry } from "@wendoo/docs";
 import { isCompilerControlledPath, type Mount } from "@wendoo/ts-compiler";
 import type { PrintTransport } from "@wendoo/ui";
+import { type EcosimEventArgs, type EcosimEventName, trackEcosimEvent } from "@/analytics";
 import { createEcosimModule } from "@/brain";
 import type { Archetype } from "@/brain/actor";
 import { ARCHETYPES } from "@/brain/archetypes";
@@ -163,6 +165,12 @@ export interface ExternalProjectDataChange {
   readonly obstaclesChanged: boolean;
 }
 
+/** Options for {@link EcosimEnvironmentStore.create}. */
+export interface EcosimEnvironmentStoreOptions {
+  /** The provider the environment reports usage events through; omitted, events go nowhere. */
+  readonly telemetry?: TelemetryProvider;
+}
+
 function sameObstacles(a: readonly Obstacle[] | undefined, b: readonly Obstacle[] | undefined): boolean {
   return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }
@@ -269,10 +277,12 @@ export class EcosimEnvironmentStore {
   /**
    * Creates the store. In folder host mode it first opens the folder session
    * and backs the project with the host's workspace folder; otherwise the
-   * project lives in IndexedDB. Rejects with `FolderSessionError` when the
-   * folder host refuses the session.
+   * project lives in IndexedDB. `options.telemetry` becomes the environment's
+   * telemetry provider; omitted, the environment's do-nothing provider
+   * applies. Rejects with `FolderSessionError` when the folder host refuses
+   * the session.
    */
-  static async create(): Promise<EcosimEnvironmentStore> {
+  static async create(options: EcosimEnvironmentStoreOptions = {}): Promise<EcosimEnvironmentStore> {
     const appSettings = loadAppSettings();
     const folderSession = isFolderHostMode() ? await connectEcosimFolderSession() : undefined;
     const publishFolderDiagnostics = folderSession ? createFolderCompileDiagnosticsPublisher(folderSession) : undefined;
@@ -288,6 +298,7 @@ export class EcosimEnvironmentStore {
       }),
       modules: [coreModule(), createEcosimModule()],
       localizer: createDefaultLocalizer(),
+      telemetry: options.telemetry,
       mounts: ecosimMounts,
       embeddedExtensions: ecosimEmbeddedExtensions,
       extensionFetchTransport: createJsDelivrExtensionTransport(),
@@ -312,6 +323,11 @@ export class EcosimEnvironmentStore {
 
   get env(): WendooEnvironment {
     return this.host.env;
+  }
+
+  /** Report the analytics event `name` with its catalog properties through the environment's telemetry. */
+  track<N extends EcosimEventName>(name: N, ...props: EcosimEventArgs<N>): void {
+    trackEcosimEvent(this.env.telemetry, name, ...props);
   }
 
   get projectManager(): ProjectManager {

@@ -123,6 +123,9 @@ protocol's folder types and constants, so an app needs only `@wendoo/bridge-app`
 - The app detects folder host mode itself, from the `FOLDER_HOST_MODE_URL_PARAM` URL
   parameter or the `FOLDER_HOST_MODE_GLOBAL` global carrying `FOLDER_HOST_MODE_FOLDER`.
   Nothing in this package reads the flag.
+- A host sets the `TELEMETRY_DISABLED_GLOBAL` global to `true` when the person has turned
+  telemetry off; an app that finds it set reports no usage events. Nothing in this
+  package reads it.
 - `connectFolderHostSession({ port, appName, appDataCodec? })` in
   `folder-host-session.ts` sends `folder:hello` declaring this build's
   `FOLDER_SESSION_PROTOCOL_VERSION`, requires a `folder:welcome` carrying that same

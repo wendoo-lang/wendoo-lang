@@ -2,8 +2,8 @@
  * Pins what the bound surface stands: the entity the host named, an intent box
  * that takes the keyboard from nobody it was not handed to, where a waiting ask
  * the person takes back lands and how it stands against what was already typed,
- * that a waiting ask can be hurried to the front, and a mount that costs the
- * session nothing.
+ * that a waiting ask can be hurried to the front, that the host hears of each
+ * ask the person sends, and a mount that costs the session nothing.
  */
 
 import assert from "node:assert/strict";
@@ -14,9 +14,11 @@ import type { AuthoringWorkspace } from "@wendoo/assistant-bridge";
 import { FAKE_TARGET_IDENTITY } from "@wendoo/assistant-bridge/testing";
 import type { RelayToolManifest } from "@wendoo/assistant-relay";
 import { __test__clientBuild } from "@wendoo/core/__test__";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantProvider } from "./AssistantProvider";
 import { AssistantSurface, draftWithTakenBack } from "./AssistantSurface";
+import type { ConversationViewProps } from "./ConversationView";
 import type { AssistantChannel } from "./session/channel";
 
 /** What the client declares it serves. */
@@ -103,6 +105,76 @@ describe("the bound conversation surface", () => {
 
   test("opens no session by standing under a provider", () => {
     assert.equal(renderBound().connects, 0);
+  });
+});
+
+/**
+ * Render the surface under a provider with `onAsk` and drive the view it hands
+ * down, counting the asks the host hears of. The surface is called from inside
+ * a driver component, so its hooks are the driver's and the props it gives the
+ * view are real handlers over its real intent state. `drive` runs on each
+ * render pass with the pass number; a handler it calls that sets state during
+ * the render makes React render the driver again at once, which is how a typed
+ * intent reaches the next pass before it is sent. The provider names no
+ * active brain, so a send reaches no session.
+ */
+function countAsks(drive: (view: ConversationViewProps, pass: number) => void): number {
+  let asks = 0;
+  let pass = 0;
+  const onAsk = (): void => {
+    asks++;
+  };
+  function Driver(): null {
+    const surface = AssistantSurface({ name: entityName, onAsk }) as ReactElement<ConversationViewProps>;
+    drive(surface.props, pass++);
+    return null;
+  }
+  renderToStaticMarkup(
+    <AssistantProvider
+      connect={() => Promise.reject(new Error("no route to the service"))}
+      manifest={manifest}
+      clientBuild={__test__clientBuild}
+      workspace={unreachedWorkspace}
+    >
+      <Driver />
+    </AssistantProvider>
+  );
+  return asks;
+}
+
+describe("the asks the surface tells the host of", () => {
+  test("tells the host once of an ask typed into the intent box and sent", () => {
+    let intentBeforeSend: string | undefined;
+    let intentAfterSend: string | undefined;
+
+    const asks = countAsks((view, pass) => {
+      if (pass === 0) view.onIntentChange("make it jump");
+      if (pass === 1) {
+        intentBeforeSend = view.intent;
+        view.onSend();
+      }
+      if (pass === 2) intentAfterSend = view.intent;
+    });
+
+    assert.equal(intentBeforeSend, "make it jump", "the typed intent stands in the view before the send");
+    assert.equal(intentAfterSend, "", "the send empties the intent box");
+    assert.equal(asks, 1);
+  });
+
+  test("tells the host of nothing when the intent box is empty", () => {
+    const asks = countAsks((view, pass) => {
+      if (pass === 0) view.onSend();
+    });
+
+    assert.equal(asks, 0);
+  });
+
+  test("tells the host once of an answer to the assistant's question", () => {
+    const asks = countAsks((view, pass) => {
+      if (pass === 0) view.onAnswer?.("the red one");
+    });
+
+    assert.equal(asks, 1);
   });
 });
 

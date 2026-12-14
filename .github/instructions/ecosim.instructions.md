@@ -145,3 +145,48 @@ session contract is in `bridge-app.instructions.md` and the host end in
   workspace menus, the Settings button and dialog, the Dev Panel (VS Code bridge and
   build-issues console), and the docs panel's links to standalone docs pages. The Libraries
   button, the project rename, and the simulation panels stay.
+
+## Analytics Events
+
+Usage events go through the environment's telemetry provider. `main.tsx` creates it once per page
+with `createUmamiTelemetryProvider()` from `analytics.ts`, hands it to `trackFirstInteraction`, and
+passes it to `EcosimEnvironmentStore.create({ telemetry })`, which forwards it as
+`AppEnvironmentHost`'s `telemetry` option; the host forwards that to core's
+`createWendooEnvironment` (`TelemetryProvider` from `@wendoo/core/telemetry`, a do-nothing provider
+when omitted), which exposes it as `env.telemetry`. Call sites report with
+`store.track(name, props?)` (the store from `useEcosimEnvironment()`), typed by the closed catalog
+`EcosimEventProps`, so a name outside it does not compile.
+
+On every host except a local one -- localhost, a name ending in `.localhost`, 127.0.0.1, [::1],
+0.0.0.0, and an empty host -- the Umami provider injects the Umami Cloud script and reports each
+event with exactly the properties it was given; on those local hosts it injects nothing and reports
+nothing. It also injects nothing and reports nothing when the host set the `TELEMETRY_DISABLED_GLOBAL`
+global (from `@wendoo/bridge-app`) to `true`, as the VS Code extension does when the person has
+turned VS Code telemetry off. It never throws. While the Umami tracker is absent it holds up to 50
+events (later ones are dropped) and delivers them in order when the script's `load` event fires or
+at the next event that finds the tracker present; a blocked script never loads, so the held events
+stay held. While events are held, a new event joins the end of the queue, and a held event leaves
+it only once the tracker accepts it, so a tracker that throws keeps the unsent events held. An
+event sent with nothing held that the tracker throws on is dropped. Properties hold machine values only -- archetype
+ids, numbers, booleans -- never project or workspace names, brain contents, file paths, join codes,
+or PINs. Events fire on success paths, never on a cancel or a failure.
+
+| Event | Fires when | Properties |
+| --- | --- | --- |
+| `session.interact` | the first pointer press or key press on the page, once per page load | -- |
+| `sim.play` / `sim.pause` | the Play/Pause switch turns the simulation on or off; the autoplay at load emits no `sim.play` | -- |
+| `sim.speed` | the Time Scale slider settles on a value | `speed` |
+| `actor.count.change` | an archetype's Population slider settles on a value | `archetype`, `count` |
+| `debug.toggle` | the Debug Draw switch flips | `enabled` |
+| `brain.edit` | Edit Brain opens the brain editor | `archetype` |
+| `brain.submit` | a brain the editor saved is stored in the project | `archetype` |
+| `assistant.open` | the person opens the assistant panel in the brain editor | -- |
+| `assistant.send` | the person sends an ask: typed, asked again, or an answer to the assistant | -- |
+| `project.select` | a project picked in the project picker opens | -- |
+| `project.delete` | a project is deleted from the project picker | -- |
+| `project.new` | a new project is created | -- |
+| `project.import` | an imported project opens | -- |
+| `project.export` | a project export downloads | -- |
+| `workspace.new` | a new workspace is committed by opening or creating its first project; closing the picker instead discards it and emits nothing | -- |
+| `workspace.unlock` | a workspace unlocks with its PIN, from the lock screen or the workspace menu | -- |
+| `workspace.lock` | a workspace locks from the workspace menu | -- |

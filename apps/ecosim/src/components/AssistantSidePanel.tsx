@@ -1,7 +1,8 @@
 import type { EditedBrainWorkspaces } from "@wendoo/assistant-panel";
 import { AssistantSurface, brainPlacesOf, brainSurfaceOf, useAssistant } from "@wendoo/assistant-panel";
 import { useEditedBrain, useOptionalBrainEditorConfig } from "@wendoo/ui";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { useEcosimEnvironment } from "@/contexts/ecosim-environment";
 
 /** What the side region's tenant is given by the app that put it there. */
 export interface AssistantSidePanelProps {
@@ -29,6 +30,8 @@ export function AssistantSidePanel({ isOpen, fallbackName, workspaces, opensByPe
   const edited = useEditedBrain();
   const editorConfig = useOptionalBrainEditorConfig();
   const { setActiveBrain, openSession } = useAssistant();
+  const store = useEcosimEnvironment();
+  const trackAsk = useCallback(() => store.track("assistant.send"), [store]);
   const brainId = edited?.brainDef.id();
   const brainSurface = useMemo(() => brainSurfaceOf(editorConfig, edited?.brainDef.catalog()), [editorConfig, edited]);
   const brainPlaces = useMemo(() => brainPlacesOf(edited, workspaces), [edited, workspaces]);
@@ -54,6 +57,7 @@ export function AssistantSidePanel({ isOpen, fallbackName, workspaces, opensByPe
       brainSurface={brainSurface}
       brainPlaces={brainPlaces}
       libraryOffers={workspaces.libraryOffers}
+      onAsk={trackAsk}
     />
   );
 }

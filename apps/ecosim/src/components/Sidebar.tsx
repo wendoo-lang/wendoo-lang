@@ -332,7 +332,6 @@ export function Sidebar({
 
   const updateDesiredCount = (archetype: Archetype, count: number) => {
     setDesiredCounts((prev) => ({ ...prev, [archetype]: count }));
-    store.setDesiredCount(archetype, count);
     onDesiredCountChange(archetype, count);
   };
 
@@ -463,6 +462,7 @@ export function Sidebar({
             <Slider
               value={[timeSpeed]}
               onValueChange={([value]) => onTimeSpeedChange(value)}
+              onValueCommit={([value]) => store.track("sim.speed", { speed: value })}
               min={0}
               max={2}
               step={0.1}
@@ -583,6 +583,7 @@ export function Sidebar({
                   <Slider
                     value={[desiredCounts[arch]]}
                     onValueChange={([value]) => updateDesiredCount(arch, value)}
+                    onValueCommit={([value]) => store.track("actor.count.change", { archetype: arch, count: value })}
                     min={0}
                     max={100}
                     step={1}

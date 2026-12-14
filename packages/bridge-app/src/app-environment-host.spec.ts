@@ -175,6 +175,24 @@ describe("AppEnvironmentHost user-action id write-back", () => {
   });
 });
 
+describe("AppEnvironmentHost telemetry", () => {
+  it("hands the telemetry provider it was given to the environment", () => {
+    const telemetry = { track: () => undefined };
+    const host = new AppEnvironmentHost({
+      projectManager: stubProjectManager(createInMemoryProjectFileSystem()),
+      modules: [coreModule()],
+      mounts: [],
+      telemetry,
+    });
+
+    try {
+      assert.equal(host.env.telemetry, telemetry);
+    } finally {
+      host.dispose();
+    }
+  });
+});
+
 describe("AppEnvironmentHost project transitions", () => {
   it("does not emit project unloading when switching fails before the active project changes", async () => {
     const activeProject = createActiveProject("active");
