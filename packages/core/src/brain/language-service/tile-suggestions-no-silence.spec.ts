@@ -31,6 +31,21 @@
  * closing parenthesis is placed; until then the property asks for an offer.
  * The counts of positions asked and of offered tiles judged are pinned so the
  * population cannot shrink unseen.
+ *
+ * A second population follows the picker's own offers over the nested-call
+ * probe (`__fixtures__/nested-call-probe.ts`, `walkOffers`): calls standing in
+ * one another's argument values, a call whose result waits for a reader with
+ * an inner call, an incomplete inner call or an unclosed group open in its
+ * argument, struct sensors that a word ends right after their tile, only
+ * after a value or another word, or not at all, and conversions from a core
+ * type to a host struct and from one struct to the other. From every probe
+ * actuator on a DO side and every probe sensor on a WHEN side, each followed
+ * tile offered is placed and walked on, up to three tiles after the head;
+ * every side reached is asked: the compiler accepts it, or the picker offers
+ * a tile. The followed tiles are the probe's tiles, every operator, both
+ * parentheses, the probe structs' accessors, the literal `true` and the nil
+ * literal; no side is excused. The counts of sides reached and of silent
+ * sides are pinned.
  */
 
 import assert from "node:assert/strict";
@@ -59,6 +74,7 @@ import {
 import { BrainTileControlFlowDef } from "@wendoo/core/brain/tiles";
 
 import { NAMED_CALL_SPECS } from "../compiler/__fixtures__/call-spec-grammar-cases";
+import { nestedCallProbe } from "./__fixtures__/nested-call-probe";
 import { HAND_WORKED_CASES } from "./__fixtures__/tile-suggestions-grammar-hand-worked";
 
 type GrammarSymbol = __test__GrammarSymbol;
@@ -277,3 +293,52 @@ describe("after every tile the picker offers at the positions asked, the side is
 
 /** The counts the population test pins, measured on these plans; a change to the plans or the picker moves them. */
 const EXPECTED_POPULATION = { positions: 17427, judged: 105272 };
+
+describe("along the picker's own offers over nested calls, every side is accepted or a tile is offered", () => {
+  /**
+   * What the walk gives: the count of sides visited, and each side the
+   * compiler does not accept and after which the picker offers nothing.
+   */
+  type NestedRun = { positions: number; silent: string[] };
+  let run: NestedRun | undefined;
+
+  const nestedRun = (): NestedRun => {
+    if (run) return run;
+    const result: NestedRun = { positions: 0, silent: [] };
+    const probe = nestedCallProbe.createEnvironment();
+    nestedCallProbe.walkOffers(probe, (tiles, side) => {
+      result.positions++;
+      const offer = suggestTiles(
+        buildInsertionContext({ side, existingTiles: List.from(tiles) }),
+        probe.catalogs,
+        probe.services
+      );
+      const offered = [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef);
+      if (offered.length === 0 && !accepts(tiles, side, probe.catalogs, probe.services)) {
+        result.silent.push(`${side} | ${tiles.map(nameOf).join(" ")}`);
+      }
+      return offered;
+    });
+    run = result;
+    return result;
+  };
+
+  before(() => {
+    nestedRun();
+  });
+
+  test("every side a walk visits is accepted by the compiler or offered a tile", () => {
+    assert.deepEqual(nestedRun().silent.slice(0, 40), []);
+    assert.equal(nestedRun().silent.length, 0);
+  });
+
+  test("the sides visited and the silent sides match the pinned counts", (t) => {
+    const { positions, silent } = nestedRun();
+    const measured = { positions, silent: silent.length };
+    t.diagnostic(JSON.stringify(measured));
+    assert.deepEqual(measured, EXPECTED_NESTED_POPULATION);
+  });
+});
+
+/** The counts the nested-call walk pins; a change to the probe, the followed tiles or the picker moves them. */
+const EXPECTED_NESTED_POPULATION = { positions: 50539, silent: 0 };

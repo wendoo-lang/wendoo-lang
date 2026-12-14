@@ -1132,7 +1132,7 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  * is offered where their open-end parse shows a problem no placed tile mends
  * (`showsUnmendableProblem`); a reading offers nothing where the typing rule
  * shows one (`holdsUnmendableTypingProblem`) or a call's result waits for a
- * reader and no later tile can make it readable (`resultStaysReadable`).
+ * reader and does not stay readable at the position (`resultStaysReadable`).
  * `meter`, when given, counts the parses made.
  */
 export function suggestTiles(
@@ -1561,7 +1561,7 @@ function resolvingTarget(operation: BinaryOpExpr, env: AppendEnv): ValueTarget |
 /**
  * Suggests the tiles valid after `expr`, a reading of the tiles before the
  * position, read from `spine`, its append spine: none while an open call's
- * result waits for a reader no later tile can make readable
+ * result waits for a reader and does not stay readable there
  * (`resultStaysReadable`); else a missing operand's start; for a value or call
  * result waiting for a reader, only its readers and what may stand before
  * them; otherwise a lone parameter word's value, the arguments the open calls
@@ -1590,8 +1590,9 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     isComplete(open.call) && (!resultWaitsForReader(open) || callReadAsClosedGroup(open, spine, env));
 
   // An open call whose result waits for a reader takes a tile into its
-  // arguments only while some later tile can make that result readable. Right
-  // after its own last tile, with the call complete, its readers read the result.
+  // arguments only where that result stays readable at the position (see
+  // `resultStaysReadable`). Right after its own last tile, with the call
+  // complete, its readers read the result.
   for (let i = 0; i < spine.calls.size(); i++) {
     const open = spine.calls.get(i);
     const readsResultNext = leaf.kind === "callEnd" && leaf.call === open && isComplete(open.call);
@@ -1650,15 +1651,27 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   }
   if (heldValue) return;
 
+  // An argument tile goes into a call whose result waits for a reader only
+  // where the call stays readable with it placed (see `readableWith`); the
+  // call is the one the tile's trial names, or for the value of a lone
+  // parameter word, that word's call.
+  const keepsOf = new Dict<number, ArgumentKeeps>();
+  const keepsFor = (callAt: number | undefined): ArgumentKeeps | undefined => {
+    if (callAt === undefined) return undefined;
+    const known = keepsOf.get(callAt);
+    if (known !== undefined) return known;
+    const open = spine.calls.find((call) => call.call.span.from === callAt);
+    if (open === undefined || !resultWaitsForReader(open)) return undefined;
+    const keeps = readableWith(open, spine, env);
+    keepsOf.set(callAt, keeps);
+    return keeps;
+  };
+
   // A parameter word lone at the end takes its value: a value placed right
   // after it is the word's value, never a bare value.
   if (leaf.kind === "callEnd" && word !== undefined) {
-    const wordType = word.expr.tileDef.dataType;
-    suggestOperandStart(List.from([fixedTarget(wordType)]), env, {
-      everyValue: takesEveryValue(wordType),
-      offerNil: true,
-      readsPlaced: placedValueReading(argumentValueStart(spine, leaf.call), spine, env),
-    });
+    const keeps = keepsFor(leaf.call.call.span.from);
+    suggestValueStart(wordValueStart(word, leaf.call, spine, env), (valueType) => keeps?.value(valueType) ?? true, env);
   }
 
   // The open calls inside the innermost unclosed group, innermost first, up to
@@ -1681,8 +1694,13 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     if (valuePending || (open.enclosing.kind !== "group" && resultWaitsForReader(open))) break;
   }
   const valueCalls = argumentCalls;
-  suggestArgumentWords(wordCalls, env);
-  if (word === undefined) suggestBareValueStart(valueCalls, spine, env);
+  suggestArgumentWords(wordCalls, env, (tileDef, trial) => keepsFor(trial.call)?.word(tileDef, trial) ?? true);
+  if (word === undefined) {
+    suggestBareValueStart(valueCalls, spine, env, (valueType) => {
+      const trial = env.trials.ofValue(env.tiles.size(), valueType);
+      return keepsFor(trial.call)?.value(valueType) ?? true;
+    });
+  }
 
   // Each infix operator an enclosing expression takes, typed by the expression
   // it binds to, when every call it ends is complete and none it ends but its
@@ -1777,21 +1795,21 @@ function suggestArgumentWords(
 
 /**
  * Suggests the tiles that start a bare value at the position for one of the
- * calls of `calls` on `spine` (see `bareValueStartAt`): a value tile and a
- * prefix operator by the trial of a value of its own type, every value where
- * the argument a value of a type no argument declares goes to takes every
- * value, the nil literal by its own trial, and the open paren where a value of
- * a type some anonymous argument declares, or of none, starts.
+ * calls of `calls` on `spine` (see `bareValueStartAt`), a value of each type
+ * where `keeps` holds of it: a value tile and a prefix operator by the trial
+ * of a value of its own type, every value where the argument a value of a
+ * type no argument declares goes to takes every value, the nil literal by its
+ * own trial, and the open paren where a value of a type some anonymous
+ * argument declares, or of none, starts.
  */
-function suggestBareValueStart(calls: ReadonlyList<OpenCall>, spine: AppendSpine, env: AppendEnv): void {
+function suggestBareValueStart(
+  calls: ReadonlyList<OpenCall>,
+  spine: AppendSpine,
+  env: AppendEnv,
+  keeps: (valueType: TypeId) => boolean
+): void {
   const start = bareValueStartAt(calls, spine, env);
-  if (start === undefined) return;
-  suggestOperandStart(List.from([start.target]), env, {
-    everyValue: start.everyValue,
-    offerNil: start.target(CoreTypeIds.Nil) !== undefined,
-    readsPlaced: start.readsPlaced,
-    offerOpenParen: someTypeTaken(start.groupTypes, start.target),
-  });
+  if (start !== undefined) suggestValueStart(start, keeps, env);
 }
 
 /** Whether `target` holds a value of one of `types` to some type. */
@@ -1877,9 +1895,11 @@ function declaredAnonymousTypes(calls: ReadonlyList<OpenCall>, catalogs: Readonl
 /**
  * Where the value `open`, an open call on `spine`, waits for at the position
  * starts, and the type of the argument it fills: the value of its parameter
- * word lone at the position, or its last value on the spine while that value
- * is unfinished (see `isCompleteValueExpr`). Undefined when the call waits for
- * no value, or the argument's type is not at hand.
+ * word lone at the position, or its last value on the spine where a tile
+ * placed at the position goes inside that value, which is unfinished (see
+ * `isCompleteValueExpr`) or holds an open group or call (`opensInsideValue`).
+ * Undefined when the call waits for no such value, or the argument's type is
+ * not at hand.
  */
 function pendingValueOf(
   open: OpenCall,
@@ -1892,7 +1912,8 @@ function pendingValueOf(
   }
   const at = spine.levels.indexOf(open.enclosing) + 1;
   const level = at < spine.levels.size() ? spine.levels.get(at) : undefined;
-  if (level === undefined || level.owner !== open || isCompleteValueExpr(level.node)) return undefined;
+  if (level === undefined || level.owner !== open) return undefined;
+  if (isCompleteValueExpr(level.node) && !opensInsideValue(spine, at)) return undefined;
   const call = open.call;
   for (let i = 0; i < call.parameters.size(); i++) {
     const slot = call.parameters.get(i);
@@ -1907,6 +1928,19 @@ function pendingValueOf(
     return typeId !== undefined ? { start: slot.at, typeId } : undefined;
   }
   return undefined;
+}
+
+/**
+ * Whether a group or a call stands open inside the argument value whose level
+ * is at index `at` of `spine`: an unclosed group level after it, or an open
+ * call whose enclosing level is it or one after it.
+ */
+function opensInsideValue(spine: AppendSpine, at: number): boolean {
+  if (spine.groupBarrier > at) return true;
+  for (let i = 0; i < spine.calls.size(); i++) {
+    if (spine.levels.indexOf(spine.calls.get(i).enclosing) >= at) return true;
+  }
+  return false;
 }
 
 /**
@@ -1968,15 +2002,14 @@ function callReadAsClosedGroup(open: OpenCall, spine: AppendSpine, env: AppendEn
 }
 
 /**
- * Whether a tile after `open`, an open call on `spine` whose result waits for
- * a reader, can make that result readable: the call is the whole content of an
+ * Whether `open`, an open call on `spine` whose result waits for a reader,
+ * stays readable at the position: the call is the whole content of an
  * unclosed group whose closed form a reader reads (`callReadAsClosedGroup`);
- * the call takes a word it can end with, a modifier or the word of a parameter
- * that declares `optionalValue`, after which a reader reads the call's result:
- * the word's trial, at the position or after a value of the argument the call
- * waits for (`pendingValueOf`), names the call and shows no problem; or an
- * infix operator the picker offers there takes the call as its own left
- * operand with a result accepted where the call stands (`infixReadsCallResult`).
+ * the call takes a word that ends it (`takesEndingWord`), tried at the
+ * position or after a finished value standing for the value open there, of
+ * the type of the argument that value fills (`pendingValueOf`); or an infix
+ * operator the picker offers there takes the call as its own left operand
+ * with a result accepted where the call stands (`infixReadsCallResult`).
  */
 function resultStaysReadable(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
   if (callReadAsClosedGroup(open, spine, env)) return true;
@@ -2000,17 +2033,22 @@ function callAtOf(open: OpenCall): CallAt {
 
 /**
  * Whether `trial`, the trial of the word tile `word`, places it in `call` with
- * no problem as a word the call can end with: a modifier, or the word of a
- * parameter that declares `optionalValue`.
+ * no problem as a word the call ends with: a modifier, or the word of a
+ * parameter that declares `optionalValue`, with which as its last tile the
+ * call is complete (`PlacementTrial.callComplete`).
  */
 function endsCall(call: CallAt, word: IBrainTileDef, trial: PlacementTrial): boolean {
-  if (trial.call !== call.at || trial.holdsProblem || trial.slotId === undefined) return false;
+  if (trial.call !== call.at || trial.holdsProblem || trial.slotId === undefined || !trial.callComplete) return false;
   if (word.kind === "modifier") return true;
   const slot = call.tileDef.action.callDef.argSlots.get(trial.slotId);
   return slot !== undefined && isDeclaredArgSlot(slot) && slot.argSpec.optionalValue === true;
 }
 
-/** Whether `call` takes a word it can end with (see `endsCall`), each word tried by `trialOf`. */
+/**
+ * Whether `call` takes a word that ends it (see `endsCall`): one of its
+ * declared words, each tried once by `trialOf`, which places it where the
+ * question stands.
+ */
 function takesEndingWord(call: CallAt, trialOf: (word: IBrainTileDef) => PlacementTrial, env: AppendEnv): boolean {
   const words = declaredWords(call.tileDef, env.catalogs);
   for (let i = 0; i < words.size(); i++) {
@@ -2024,13 +2062,14 @@ const kNoCatalogs: ReadonlyList<ITileCatalog> = List.empty<ITileCatalog>();
 
 /**
  * The catalogs whose accessors may refine `tileDef` placed where a value
- * starts (see `accessorRefinement`): none for a sensor whose struct result no
- * later tile can read, else `env.catalogs`. A placed sensor's result is
+ * starts (see `accessorRefinement`): none for a struct-valued sensor whose
+ * result does not stay readable once placed, else `env.catalogs`. It stays
  * readable when the value is the whole content of an unclosed group
  * (`wholeGroup`), which can close before the accessor; when the parse reads
- * the call complete alone (`PlacementTrials.placedCallComplete`); or when it
- * takes a word it can end with right after its tile, a modifier or the word of
- * a parameter that declares `optionalValue` (`PlacementTrials.ofAfter`).
+ * the call complete alone (`PlacementTrials.placedCallComplete`); or when one
+ * word placed right after its tile ends it (`takesEndingWord`). A sensor whose
+ * ending word another tile must precede is the limit of invariant 22 of
+ * `tile-suggestions.instructions.md`.
  */
 function accessorCatalogsFor(tileDef: IBrainTileDef, env: AppendEnv, wholeGroup: boolean): ReadonlyList<ITileCatalog> {
   if (wholeGroup || tileDef.kind !== "sensor") return env.catalogs;
@@ -2316,14 +2355,11 @@ function resolvesToResultAccepted(
 
 /**
  * Suggests the remaining argument tiles of `open`, the innermost open call on
- * `spine`, whose result waits for a reader at the append position, when a
- * later tile can make that result readable (see `resultStaysReadable`): the
+ * `spine`, whose result waits for a reader at the append position, when that
+ * result stays readable there (see `resultStaysReadable`): the
  * words it takes there (see `suggestArgumentWords`) and a value, that of
- * `word`, its lone parameter word, or else its bare value (`bareValueStartAt`).
- * Unless a reader reads the closed group holding exactly the call or an infix
- * operator reads its result, each tile is offered only where it is itself a
- * word the call can end with, or the call still takes such a word once the
- * tile is placed (a word's value too, a value by a value of its type).
+ * `word`, its lone parameter word, or else its bare value (`bareValueStartAt`),
+ * each where the call stays readable with it placed (`readableWith`).
  */
 function suggestArgumentsBeforeReader(
   open: OpenCall,
@@ -2332,31 +2368,70 @@ function suggestArgumentsBeforeReader(
   env: AppendEnv
 ): void {
   if (!resultStaysReadable(open, spine, env)) return;
+  const keeps = readableWith(open, spine, env);
+  const calls = List.from([open]);
+  suggestArgumentWords(calls, env, keeps.word);
+  const start = word !== undefined ? wordValueStart(word, open, spine, env) : bareValueStartAt(calls, spine, env);
+  if (start !== undefined) suggestValueStart(start, keeps.value, env);
+}
+
+/**
+ * What keeps `open`, an open call on `spine` whose result waits for a reader,
+ * readable with one of its argument tiles placed at the position: `word`, a
+ * word tile with its trial, and `value`, a value of a type. Each holds where a
+ * reader reads the closed group of which the call is the whole content or an
+ * infix operator reads its result (`callReadAsClosedGroup`,
+ * `infixReadsCallResult`); else where the word ends the call (`endsCall`), or
+ * the call takes a word that ends it right after the tile, or for a parameter
+ * word right after a value of its type (`takesEndingWord`).
+ */
+function readableWith(open: OpenCall, spine: AppendSpine, env: AppendEnv): ArgumentKeeps {
   const readable =
     callReadAsClosedGroup(open, spine, env) ||
     infixReadsCallResult(open, spine, acceptedTypesAt(spine, spine.levels.indexOf(open.enclosing), env), env);
+  const call = callAtOf(open);
   const endsAfter = (placed: readonly IBrainTileDef[]) =>
-    readable || takesEndingWord(callAtOf(open), (ending) => env.trials.ofAfter(placed, ending), env);
-  const endsAfterValue = (valueType: TypeId) => endsAfter([trialValueTile(valueType)]);
-  const calls = List.from([open]);
-  suggestArgumentWords(calls, env, (tileDef, trial) => {
-    if (endsCall(callAtOf(open), tileDef, trial)) return true;
-    const valueOf = tileDef.kind === "parameter" ? (tileDef as BrainTileParameterDef).dataType : undefined;
-    return endsAfter(valueOf !== undefined ? [tileDef, trialValueTile(valueOf)] : [tileDef]);
-  });
-  const start: BareValueStart | undefined =
-    word !== undefined
-      ? {
-          target: fixedTarget(word.expr.tileDef.dataType),
-          everyValue: takesEveryValue(word.expr.tileDef.dataType),
-          readsPlaced: placedValueReading(argumentValueStart(spine, open), spine, env),
-          groupTypes: List.from([kUndeclaredType]),
-        }
-      : bareValueStartAt(calls, spine, env);
-  if (start === undefined) return;
-  const target: ValueTarget = (valueType) => (endsAfterValue(valueType) ? start.target(valueType) : undefined);
+    readable || takesEndingWord(call, (ending) => env.trials.ofAfter(placed, ending), env);
+  return {
+    word: (tileDef, trial) => {
+      if (readable || endsCall(call, tileDef, trial)) return true;
+      const valueOf = tileDef.kind === "parameter" ? (tileDef as BrainTileParameterDef).dataType : undefined;
+      return endsAfter(valueOf !== undefined ? [tileDef, trialValueTile(valueOf)] : [tileDef]);
+    },
+    value: (valueType) => endsAfter([trialValueTile(valueType)]),
+  };
+}
+
+/** Whether a word tile with its trial, and a value of a type, may be placed as an argument (see `readableWith`). */
+interface ArgumentKeeps {
+  readonly word: (tileDef: IBrainTileDef, trial: PlacementTrial) => boolean;
+  readonly value: (valueType: TypeId) => boolean;
+}
+
+/** The start of the value of `word`, the parameter word of `open` lone at the end of `spine`: a value of its type. */
+function wordValueStart(word: ParameterSlotExpr, open: OpenCall, spine: AppendSpine, env: AppendEnv): BareValueStart {
+  const wordType = word.expr.tileDef.dataType;
+  return {
+    target: fixedTarget(wordType),
+    everyValue: takesEveryValue(wordType),
+    readsPlaced: placedValueReading(argumentValueStart(spine, open), spine, env),
+    groupTypes: List.from([kUndeclaredType]),
+  };
+}
+
+/**
+ * Suggests the tiles that start the value `start` describes, each value of a
+ * type where `keeps` holds of the type: value tiles and prefix operators of
+ * its target, every value where it takes every value, the nil literal by its
+ * target, and the open paren where a value of one of its group types starts.
+ */
+function suggestValueStart(start: BareValueStart, keeps: (valueType: TypeId) => boolean, env: AppendEnv): void {
+  const target: ValueTarget = (valueType) => {
+    const held = start.target(valueType);
+    return held !== undefined && keeps(valueType) ? held : undefined;
+  };
   suggestOperandStart(List.from([target]), env, {
-    everyValue: start.everyValue && endsAfterValue(kUndeclaredType),
+    everyValue: start.everyValue && keeps(kUndeclaredType),
     offerNil: target(CoreTypeIds.Nil) !== undefined,
     readsPlaced: start.readsPlaced,
     offerOpenParen: someTypeTaken(start.groupTypes, target),

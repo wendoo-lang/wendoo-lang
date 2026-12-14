@@ -176,12 +176,15 @@ export function showsUnmendableProblem(exprs: ReadonlyList<Expr>, tileCount: num
  * appended says of the candidate (see `trialPlacement`): `call`, the index of
  * the tile of the call whose argument starts at the candidate, and `slotId`,
  * that argument's declared slot, both undefined when no argument starts there;
- * and `holdsProblem`, whether the parse shows a problem no tile placed after
- * it mends (see `showsUnmendableProblem`).
+ * `callComplete`, whether that call is complete with the candidate as its last
+ * tile (its node is not marked `incomplete`), false when no argument starts
+ * there; and `holdsProblem`, whether the parse shows a problem no tile placed
+ * after it mends (see `showsUnmendableProblem`).
  */
 export type PlacementTrial = {
   call: number | undefined;
   slotId: number | undefined;
+  callComplete: boolean;
   holdsProblem: boolean;
 };
 
@@ -219,6 +222,7 @@ function readTrial(exprs: ReadonlyList<Expr>, at: number): PlacementTrial {
   const trial: PlacementTrial = {
     call: undefined,
     slotId: undefined,
+    callComplete: false,
     holdsProblem: showsUnmendableProblem(exprs, at + 1),
   };
   const startsAtCandidate = (node: Expr): boolean => {
@@ -230,6 +234,7 @@ function readTrial(exprs: ReadonlyList<Expr>, at: number): PlacementTrial {
         if (slot.at === at || valueOfWordBefore) {
           trial.call = node.span.from;
           trial.slotId = slot.slotId;
+          trial.callComplete = node.incomplete !== true;
           return true;
         }
       }

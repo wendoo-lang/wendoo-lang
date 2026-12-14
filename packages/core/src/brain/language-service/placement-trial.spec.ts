@@ -7,7 +7,9 @@
  *   tile placed at the end mends.
  * - `trialPlacement`: the call and slot of the argument that starts at the
  *   candidate, for a word, a bare value, a parameter's value and a nested
- *   call; none for an operator's operand. Where a reading would keep a lone
+ *   call, and whether that call is complete with the candidate as its last
+ *   tile (the parse does not mark its node `incomplete`); none for an
+ *   operator's operand. Where a reading would keep a lone
  *   word that a tile follows, the trial names what the parse with the end
  *   closed gives.
  * - `trialValueTile`, the stand-in for a value of a type no tile is at hand
@@ -149,11 +151,22 @@ describe("the trial and its problem predicate", () => {
     test("a word, a bare value, and a parameter's value", () => {
       const [a, n, pSpec] = [m("A"), anon(), p("P")];
       const call = harness.mkCall(bag(optional(a), optional(n), optional(pSpec)));
-      assert.deepEqual(trial([call], w("A")), { call: 0, slotId: slotsOf(call, a)[0], holdsProblem: false });
-      assert.deepEqual(trial([call], one()), { call: 0, slotId: slotsOf(call, n)[0], holdsProblem: false });
+      assert.deepEqual(trial([call], w("A")), {
+        call: 0,
+        slotId: slotsOf(call, a)[0],
+        callComplete: true,
+        holdsProblem: false,
+      });
+      assert.deepEqual(trial([call], one()), {
+        call: 0,
+        slotId: slotsOf(call, n)[0],
+        callComplete: true,
+        holdsProblem: false,
+      });
       assert.deepEqual(trial([call, word(pSpec)], one()), {
         call: 0,
         slotId: slotsOf(call, pSpec)[0],
+        callComplete: true,
         holdsProblem: false,
       });
     });
@@ -165,6 +178,7 @@ describe("the trial and its problem predicate", () => {
       assert.deepEqual(trial([call, sensor], w("A")), {
         call: 1,
         slotId: slotsOf(sensor, inner)[0],
+        callComplete: false,
         holdsProblem: false,
       });
     });
@@ -174,13 +188,56 @@ describe("the trial and its problem predicate", () => {
       assert.deepEqual(trial([call, one(), op("add")], one()), {
         call: undefined,
         slotId: undefined,
+        callComplete: false,
         holdsProblem: false,
       });
     });
 
     test("a word no call takes is no argument, and the surplus it starts is a problem", () => {
       const call = harness.mkCall(seq(m("A")));
-      assert.deepEqual(trial([call, w("A")], w("A")), { call: undefined, slotId: undefined, holdsProblem: true });
+      assert.deepEqual(trial([call, w("A")], w("A")), {
+        call: undefined,
+        slotId: undefined,
+        callComplete: false,
+        holdsProblem: true,
+      });
+    });
+  });
+
+  describe("the trial says whether the call it names is complete with the candidate as its last tile", () => {
+    test("a word before a required value leaves the call incomplete; the value after it completes the call", () => {
+      const [a, n] = [m("A"), anon()];
+      const call = harness.mkCall(seq(optional(a), n));
+      assert.deepEqual(trial([call], w("A")), {
+        call: 0,
+        slotId: slotsOf(call, a)[0],
+        callComplete: false,
+        holdsProblem: false,
+      });
+      assert.deepEqual(trial([call, w("A")], one()), {
+        call: 0,
+        slotId: slotsOf(call, n)[0],
+        callComplete: true,
+        holdsProblem: false,
+      });
+    });
+
+    test("an optional word beside a required value completes the call only after the value", () => {
+      // The bag takes the word first, and the call then waits for its number.
+      const [n, a] = [anon(), m("A")];
+      const call = harness.mkCall(bag(n, optional(a)));
+      assert.equal(trial([call], w("A")).callComplete, false);
+      assert.equal(trial([call, one()], w("A")).callComplete, true);
+    });
+
+    test("a word an inline sensor takes reports that sensor's completeness, not the outer call's", () => {
+      const inner = m("A");
+      const sensor = harness.mkSensor(seq(optional(inner), anon()), true);
+      const call = harness.mkCall(bag(anon(), optional(m("B"))));
+      const result = trial([call, sensor], w("A"));
+      assert.equal(result.call, 1);
+      assert.equal(result.callComplete, false);
+      assert.equal(trial([call, sensor, w("A")], one()).callComplete, true);
     });
   });
 
@@ -190,14 +247,24 @@ describe("the trial and its problem predicate", () => {
       const call = harness.mkCall(choice(seq(p1, a1, b), seq(p2, a2)));
       const pWord = word(p1);
       assert.equal(shows([call, pWord, w("A")]), false);
-      assert.deepEqual(trial([call, pWord], w("A")), { call: 0, slotId: slotsOf(call, a2)[0], holdsProblem: false });
+      assert.deepEqual(trial([call, pWord], w("A")), {
+        call: 0,
+        slotId: slotsOf(call, a2)[0],
+        callComplete: true,
+        holdsProblem: false,
+      });
     });
 
     test("a match inside an option holding P lone is not kept: no problem shown, and the companion shows one", () => {
       const [p1, a2] = [p("P"), m("A")];
       const call = harness.mkCall(choice(seq(p1, choice(seq(m("A"), m("B")))), seq(grammar.pv("P"), a2)));
       assert.equal(shows([call, word(p1), w("A")]), false);
-      assert.deepEqual(trial([call, word(p1)], w("A")), { call: 0, slotId: slotsOf(call, a2)[0], holdsProblem: false });
+      assert.deepEqual(trial([call, word(p1)], w("A")), {
+        call: 0,
+        slotId: slotsOf(call, a2)[0],
+        callComplete: true,
+        holdsProblem: false,
+      });
       // The first option counts with P alone; A is the side's surplus, as
       // with the end closed.
       const companion = harness.mkCall(choice(seq(p1, optional(seq(m("A"), m("B")))), seq(grammar.pv("P"), m("A"))));
@@ -213,6 +280,7 @@ describe("the trial and its problem predicate", () => {
       assert.deepEqual(trial([host, sensor, pWord], w("A")), {
         call: 0,
         slotId: slotsOf(host, aO)[0],
+        callComplete: true,
         holdsProblem: false,
       });
     });
@@ -299,6 +367,7 @@ describe("the trial and its problem predicate", () => {
       assert.deepEqual(trial([call, w("A")], w("B")), {
         call: 0,
         slotId: slotsOf(call, firstB)[0],
+        callComplete: false,
         holdsProblem: false,
       });
       const closed = parseBrainTiles(

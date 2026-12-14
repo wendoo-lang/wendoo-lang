@@ -979,17 +979,36 @@ literal filling a target waits for nothing, since type
 checking takes it in any slot. It offers none inside a call whose
 result waits for a reader where it stands, when no reader reads the closed
 group of which the call is the whole content, the call takes no word that
-can end it (a modifier, or the word of a parameter that declares
-`optionalValue`), and no infix operator that the picker offers after the
-call's result can take the call as its own left operand and resolve over its
-result type to a result accepted where the call stands, since an accessor
-after a bare value or a parameter's value reads that value; and, where
-neither the closed group nor such an operator reads the result, it offers an
-argument of the call only where it is itself a word that can end the call,
-or the call still takes such a word once that argument is placed. A
-struct-valued sensor is offered for an accessor that reads it only where its
-result stays readable once placed. What may stand before the readers is
-offered only where, with it placed, a reader reads the value: the
+ends it once its open argument value is finished (a modifier, or the word of
+a parameter that declares `optionalValue`, with which as its last tile the
+parse reads the call complete; a single word is tried, never a run of tiles
+ending in one: at the end of the prefix, or, where a tile placed there goes
+inside that value (unfinished, or holding an unclosed group or an open
+call), after a finished value standing for the whole value, of the type of
+the argument the value fills as the tiles stand), and no infix operator that
+the picker offers after the call's result can take the call as its own left
+operand and resolve over its result type to a result accepted where the call
+stands, since an accessor after a bare value or a parameter's value reads
+that value; and, where neither the closed group nor such an operator reads
+the result, it offers an argument of the call only where it is itself a word
+that ends the call, or the call takes such a word right after that argument,
+on every path that offers the call's arguments, an incomplete call included.
+A struct-valued sensor is offered for an accessor that reads it only where
+its result stays readable once placed. A limit: where its result waits for a
+reader, such a sensor is offered outside a group only where it is complete
+with no argument, or one word placed right after its tile ends it; where
+another tile must come before the word that ends it, a value (a required
+value beside an optional word, a word after a value in a `seq`, a choice of
+which only an option holding a value reaches a word) or another word (two
+required words in a bag, a `seq` of two words), it is offered only as the
+whole content of a group, whose closed form an accessor reads. An argument
+word is held to the same test: a word that starts a `seq` of a word and a
+parameter requiring a value is not offered into a waiting call, though a
+longer run of tiles ends the call; in a group it is offered. On a side that
+holds such a sensor bare, the rule above decides what goes into it: right
+after its tile, where another tile must come before its word, nothing does.
+What may stand before the readers is offered only where, with it placed, a
+reader reads the value: the
 closing parenthesis of a group holding exactly it, or the prefix operator
 expression over it, where an accessor or an infix operator reads the closed
 group (inside a sensor's argument value,
@@ -1066,7 +1085,13 @@ zero; it also pins the parses one question makes.
 both sides, that after every tile the picker offers the compiler accepts the
 side or the picker offers a tile, walking on past a value its tier turned
 away up to four tiles (a walk that places its fourth tile on a side that
-holds such a value fails). A difference is classed by which answers
+holds such a value fails); it also follows the picker's own offers up to
+three tiles from each call of a probe whose calls stand in one another's
+arguments, with a conversion from a core type to a host type and struct
+sensors that a word ends right after their tile, only after a value or
+another word, or not at all, and asks the same of every side reached;
+`tile-suggestions-sound-by-parse.spec.ts` judges the offers along that walk
+as it judges those at the suites' positions. A difference is classed by which answers
 agree: the picker alone departs from the rules and the parser; the picker
 shares the parser's departure, which happens only on a spec with a feature
 listed under "Where Ordered Matching Stops Short"; or the picker follows the
