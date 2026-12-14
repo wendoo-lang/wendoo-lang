@@ -1,4 +1,5 @@
 import type { ConversationRecord } from "@wendoo/assistant-relay";
+import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import { createContext, useContext } from "react";
 import type { AssistantStatus, PendingAsk, TurnDoing } from "./session/machine";
 
@@ -55,6 +56,8 @@ export interface AssistantContextValue {
   readonly setActiveBrain: (brainId: string) => void;
   /** Open a brain's session now, so its first send finds one standing. */
   readonly openSession: (brainId: string) => void;
+  /** Where the assistant's usage events are reported: the provider the host handed the `AssistantProvider`. */
+  readonly telemetry: TelemetryProvider;
 }
 
 /** The session a provider stands, `null` where none does. */

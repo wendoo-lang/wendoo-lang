@@ -254,6 +254,7 @@ function App() {
           ),
       }),
       connect: () => createWebSocketConnect(assistantSessionUrl(store.getAppSettings().assistantServiceUrl))(),
+      telemetry: store.env.telemetry,
     };
   }, [store]);
   const [isBrainEditorOpen, setIsBrainEditorOpen] = useState(false);
@@ -859,6 +860,7 @@ function App() {
       clientBuild={assistant.clientBuild}
       workspace={assistant.workspaces.workspaceFor}
       activity={assistant.activity}
+      telemetry={assistant.telemetry}
     >
       <DocsSidebarProvider
         registry={docsRegistry}

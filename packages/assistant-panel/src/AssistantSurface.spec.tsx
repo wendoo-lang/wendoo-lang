@@ -2,8 +2,9 @@
  * Pins what the bound surface stands: the entity the host named, an intent box
  * that takes the keyboard from nobody it was not handed to, where a waiting ask
  * the person takes back lands and how it stands against what was already typed,
- * that a waiting ask can be hurried to the front, that the host hears of each
- * ask the person sends, and a mount that costs the session nothing.
+ * that a waiting ask can be hurried to the front, that each ask the person
+ * sends is reported through the provider's telemetry, and a mount that costs
+ * the session nothing.
  */
 
 import assert from "node:assert/strict";
@@ -12,12 +13,15 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { AuthoringWorkspace } from "@wendoo/assistant-bridge";
 import { FAKE_TARGET_IDENTITY } from "@wendoo/assistant-bridge/testing";
-import type { RelayToolManifest } from "@wendoo/assistant-relay";
+import type { ConversationRecord, RelayToolManifest } from "@wendoo/assistant-relay";
+import { CONVERSATION_RECORD_VERSION } from "@wendoo/assistant-relay";
 import { __test__clientBuild } from "@wendoo/core/__test__";
-import type { ReactElement } from "react";
+import type { TelemetryProps, TelemetryProvider } from "@wendoo/core/telemetry";
+import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantProvider } from "./AssistantProvider";
 import { AssistantSurface, draftWithTakenBack } from "./AssistantSurface";
+import { AssistantContext, useAssistant } from "./assistant-context";
 import type { ConversationViewProps } from "./ConversationView";
 import type { AssistantChannel } from "./session/channel";
 
@@ -108,24 +112,38 @@ describe("the bound conversation surface", () => {
   });
 });
 
+/** One event the recording provider was handed. */
+interface TrackedEvent {
+  event: string;
+  props: TelemetryProps | undefined;
+}
+
+/** Re-provide the session above with `record` standing as the active brain's conversation. */
+function StandingRecord({ record, children }: { record: ConversationRecord; children: ReactNode }) {
+  const session = useAssistant();
+  return <AssistantContext.Provider value={{ ...session, record }}>{children}</AssistantContext.Provider>;
+}
+
 /**
- * Render the surface under a provider with `onAsk` and drive the view it hands
- * down, counting the asks the host hears of. The surface is called from inside
- * a driver component, so its hooks are the driver's and the props it gives the
- * view are real handlers over its real intent state. `drive` runs on each
- * render pass with the pass number; a handler it calls that sets state during
- * the render makes React render the driver again at once, which is how a typed
- * intent reaches the next pass before it is sent. The provider names no
- * active brain, so a send reaches no session.
+ * Render the surface under a provider handed a recording telemetry provider,
+ * drive the view it hands down, and answer with the events reported. The
+ * surface is called from inside a driver component, so its hooks are the
+ * driver's and the props it gives the view are real handlers over its real
+ * intent state. `drive` runs on each render pass with the pass number; a
+ * handler it calls that sets state during the render makes React render the
+ * driver again at once, which is how a typed intent reaches the next pass
+ * before it is sent. The provider names no active brain, so a send reaches no
+ * session; `record`, when given, stands as the conversation the surface reads.
  */
-function countAsks(drive: (view: ConversationViewProps, pass: number) => void): number {
-  let asks = 0;
+function recordAsks(
+  drive: (view: ConversationViewProps, pass: number) => void,
+  record?: ConversationRecord
+): TrackedEvent[] {
+  const events: TrackedEvent[] = [];
+  const telemetry: TelemetryProvider = { track: (event, props) => events.push({ event, props }) };
   let pass = 0;
-  const onAsk = (): void => {
-    asks++;
-  };
   function Driver(): null {
-    const surface = AssistantSurface({ name: entityName, onAsk }) as ReactElement<ConversationViewProps>;
+    const surface = AssistantSurface({ name: entityName }) as ReactElement<ConversationViewProps>;
     drive(surface.props, pass++);
     return null;
   }
@@ -135,19 +153,26 @@ function countAsks(drive: (view: ConversationViewProps, pass: number) => void): 
       manifest={manifest}
       clientBuild={__test__clientBuild}
       workspace={unreachedWorkspace}
+      telemetry={telemetry}
     >
-      <Driver />
+      {record === undefined ? (
+        <Driver />
+      ) : (
+        <StandingRecord record={record}>
+          <Driver />
+        </StandingRecord>
+      )}
     </AssistantProvider>
   );
-  return asks;
+  return events;
 }
 
-describe("the asks the surface tells the host of", () => {
-  test("tells the host once of an ask typed into the intent box and sent", () => {
+describe("the asks the surface reports", () => {
+  test("reports once an ask typed into the intent box and sent", () => {
     let intentBeforeSend: string | undefined;
     let intentAfterSend: string | undefined;
 
-    const asks = countAsks((view, pass) => {
+    const events = recordAsks((view, pass) => {
       if (pass === 0) view.onIntentChange("make it jump");
       if (pass === 1) {
         intentBeforeSend = view.intent;
@@ -158,23 +183,41 @@ describe("the asks the surface tells the host of", () => {
 
     assert.equal(intentBeforeSend, "make it jump", "the typed intent stands in the view before the send");
     assert.equal(intentAfterSend, "", "the send empties the intent box");
-    assert.equal(asks, 1);
+    assert.deepEqual(events, [{ event: "assistant.send", props: { via: "typed" } }]);
   });
 
-  test("tells the host of nothing when the intent box is empty", () => {
-    const asks = countAsks((view, pass) => {
+  test("reports nothing when the intent box is empty", () => {
+    const events = recordAsks((view, pass) => {
       if (pass === 0) view.onSend();
     });
 
-    assert.equal(asks, 0);
+    assert.deepEqual(events, []);
   });
 
-  test("tells the host once of an answer to the assistant's question", () => {
-    const asks = countAsks((view, pass) => {
+  test("reports once an answer to the assistant's question", () => {
+    const events = recordAsks((view, pass) => {
       if (pass === 0) view.onAnswer?.("the red one");
     });
 
-    assert.equal(asks, 1);
+    assert.deepEqual(events, [{ event: "assistant.send", props: { via: "answer" } }]);
+  });
+
+  test("reports once the last ask asked again", () => {
+    const asked: ConversationRecord = {
+      version: CONVERSATION_RECORD_VERSION,
+      brainId: "brain-a",
+      entries: [{ kind: "user", text: "make it jump" }],
+    };
+    let offered = false;
+
+    const events = recordAsks((view, pass) => {
+      if (pass !== 0) return;
+      offered = view.onAskAgain !== undefined;
+      view.onAskAgain?.();
+    }, asked);
+
+    assert.equal(offered, true, "the conversation holding an ask offers asking it again");
+    assert.deepEqual(events, [{ event: "assistant.send", props: { via: "again" } }]);
   });
 });
 

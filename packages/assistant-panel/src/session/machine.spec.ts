@@ -24,6 +24,7 @@ import {
 import type { RelayLoopback } from "@wendoo/assistant-relay/testing";
 import { createRelayLoopback } from "@wendoo/assistant-relay/testing";
 import { __test__clientBuild } from "@wendoo/core/__test__";
+import type { TelemetryProps, TelemetryProvider } from "@wendoo/core/telemetry";
 import { createPersonActivity } from "../app/person-activity";
 import { recordFor } from "../conversation/store";
 import type { ScriptedCall, ScriptedService, ScriptedTurn } from "../testing/scripted-service";
@@ -128,6 +129,8 @@ interface HarnessOptions {
   readonly presence?: AssistantMachineOptions["presence"];
   /** The entropy the machine draws each steady reopen delay's spread from. */
   readonly random?: AssistantMachineOptions["random"];
+  /** Where the machine reports its usage events; nowhere when absent. */
+  readonly telemetry?: AssistantMachineOptions["telemetry"];
 }
 
 /**
@@ -196,6 +199,7 @@ function harness(script: ScriptedService | ((at: number) => ScriptedService), op
       ...(options.activity ? { activity: options.activity } : {}),
       ...(options.presence ? { presence: options.presence } : {}),
       ...(options.random ? { random: options.random } : {}),
+      ...(options.telemetry ? { telemetry: options.telemetry } : {}),
     }),
     connects: () => connects,
     closed: () => closes.length,
@@ -2137,6 +2141,98 @@ describe("a session the service refuses", () => {
     } finally {
       mock.timers.reset();
     }
+  });
+});
+
+/** A telemetry provider that records the code of every `assistant.session.fail` it is handed, in order. */
+function recordingFailures(): { telemetry: TelemetryProvider; codes: (TelemetryProps[string] | undefined)[] } {
+  const codes: (TelemetryProps[string] | undefined)[] = [];
+  return {
+    telemetry: {
+      track: (event, props) => {
+        if (event === "assistant.session.fail") codes.push(props?.code);
+      },
+    },
+    codes,
+  };
+}
+
+describe("reporting a session that fails", () => {
+  test("reports a turn that reached no service once, with its ending's code, however often it is dialed for after", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const stand = harness(oneQuietTurn, { unreachable: true, telemetry });
+
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      stand.machine.setActiveBrain("brain-a");
+      stand.machine.send("make it hide");
+      await settledFor(stand.machine, "brain-a");
+      for (let attempt = 0; attempt < 4; attempt++) await advance(sessionReopenIntervalMs + sessionReopenJitterMs);
+
+      assert.ok(stand.connects() > 2, "the brain was dialed for after the turn failed");
+      assert.deepEqual(codes, [ConversationTurnFailureCode.NotConnected]);
+    } finally {
+      stand.machine.close();
+      mock.timers.reset();
+    }
+  });
+
+  test("reports a turn whose session closed under it with the disconnected code", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const stand = harness(
+      { turns: [{ steps: [{ kind: "narration", text: "looking at it" }, { kind: "close" }] }] },
+      { telemetry }
+    );
+    stand.machine.setActiveBrain("brain-a");
+
+    stand.machine.send("make it hide");
+    await settled(stand.machine);
+    stand.machine.close();
+
+    assert.deepEqual(codes, [ConversationTurnFailureCode.Disconnected]);
+    await stand.served;
+  });
+
+  test("reports each refusal of an open with the service's code, and the turn it failed with its own", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const stand = harness({ refusal: RelayRefusalCode.TargetUnavailable }, { telemetry });
+
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.openSession("brain-a");
+    await standsAt(stand.machine, "brain-a", AssistantStatus.Failed);
+    stand.machine.send("make it hide");
+    await settledFor(stand.machine, "brain-a");
+
+    assert.deepEqual(codes, [RelayRefusalCode.TargetUnavailable, ConversationTurnFailureCode.NotConnected]);
+    await stand.served;
+  });
+
+  test("reports an eager open that reached no service as unavailable, and nothing once a session lands", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const stand = harness(oneQuietTurn, { unreachableFrom: 0, unreachableUntil: 1, telemetry });
+
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.openSession("brain-a");
+    await standsAt(stand.machine, "brain-a", AssistantStatus.Failed);
+    await standsAt(stand.machine, "brain-a", AssistantStatus.Ready);
+
+    assert.deepEqual(codes, ["unavailable"]);
+    stand.machine.close();
+    await stand.served;
+  });
+
+  test("reports nothing for a session the service closes while no turn runs", async () => {
+    const { telemetry, codes } = recordingFailures();
+    const scripts: ScriptedService[] = [{ closesWhenIdle: true }, oneQuietTurn];
+    const stand = harness((at) => scripts[at]!, { telemetry });
+    stand.machine.setActiveBrain("brain-a");
+
+    stand.machine.openSession("brain-a");
+    await until(stand.machine, (state) => state.status === AssistantStatus.Ready && stand.connects() === 2);
+    stand.machine.close();
+
+    assert.deepEqual(codes, []);
+    await stand.served;
   });
 });
 

@@ -153,9 +153,16 @@ with `createUmamiTelemetryProvider()` from `analytics.ts`, hands it to `trackFir
 passes it to `EcosimEnvironmentStore.create({ telemetry })`, which forwards it as
 `AppEnvironmentHost`'s `telemetry` option; the host forwards that to core's
 `createWendooEnvironment` (`TelemetryProvider` from `@wendoo/core/telemetry`, a do-nothing provider
-when omitted), which exposes it as `env.telemetry`. Call sites report with
-`store.track(name, props?)` (the store from `useEcosimEnvironment()`), typed by the closed catalog
-`EcosimEventProps`, so a name outside it does not compile.
+when omitted), which exposes it as `env.telemetry`.
+
+Each package owns the catalog of the events it reports and reports them through the provider the app
+hands it. A catalog is an interface mapping each event name to its properties (`undefined` for
+none), and the package reports through a tracker that core's `createTelemetryTracker<Catalog>()`
+builds, so a name outside the catalog, or properties that do not match the event, do not compile.
+The app's own catalog is `EcosimEventProps` in `analytics.ts`; its call sites report with
+`store.track(name, props?)` (the store from `useEcosimEnvironment()`). The assistant panel's catalog is
+`AssistantEventProps` in `@wendoo/assistant-panel`'s `src/assistant-events.ts`; `App.tsx` hands the
+panel `env.telemetry` as `AssistantProvider`'s `telemetry` prop.
 
 On every host except a local one -- localhost, a name ending in `.localhost`, 127.0.0.1, [::1],
 0.0.0.0, and an empty host -- the Umami provider injects the Umami Cloud script and reports each
@@ -168,25 +175,27 @@ at the next event that finds the tracker present; a blocked script never loads, 
 stay held. While events are held, a new event joins the end of the queue, and a held event leaves
 it only once the tracker accepts it, so a tracker that throws keeps the unsent events held. An
 event sent with nothing held that the tracker throws on is dropped. Properties hold machine values only -- archetype
-ids, numbers, booleans -- never project or workspace names, brain contents, file paths, join codes,
-or PINs. Events fire on success paths, never on a cancel or a failure.
+ids, numbers, booleans, stable codes -- never project or workspace names, brain contents, what the
+person or the assistant said, file paths, join codes, or PINs. Events fire on success paths, never on
+a cancel or a failure, except `assistant.session.fail`, which reports a failure.
 
-| Event | Fires when | Properties |
-| --- | --- | --- |
-| `session.interact` | the first pointer press or key press on the page, once per page load | -- |
-| `sim.play` / `sim.pause` | the Play/Pause switch turns the simulation on or off; the autoplay at load emits no `sim.play` | -- |
-| `sim.speed` | the Time Scale slider settles on a value | `speed` |
-| `actor.count.change` | an archetype's Population slider settles on a value | `archetype`, `count` |
-| `debug.toggle` | the Debug Draw switch flips | `enabled` |
-| `brain.edit` | Edit Brain opens the brain editor | `archetype` |
-| `brain.submit` | a brain the editor saved is stored in the project | `archetype` |
-| `assistant.open` | the person opens the assistant panel in the brain editor | -- |
-| `assistant.send` | the person sends an ask: typed, asked again, or an answer to the assistant | -- |
-| `project.select` | a project picked in the project picker opens | -- |
-| `project.delete` | a project is deleted from the project picker | -- |
-| `project.new` | a new project is created | -- |
-| `project.import` | an imported project opens | -- |
-| `project.export` | a project export downloads | -- |
-| `workspace.new` | a new workspace is committed by opening or creating its first project; closing the picker instead discards it and emits nothing | -- |
-| `workspace.unlock` | a workspace unlocks with its PIN, from the lock screen or the workspace menu | -- |
-| `workspace.lock` | a workspace locks from the workspace menu | -- |
+| Event | Owner | Fires when | Properties |
+| --- | --- | --- | --- |
+| `session.interact` | ecosim | the first pointer press or key press on the page, once per page load | -- |
+| `sim.play` / `sim.pause` | ecosim | the Play/Pause switch turns the simulation on or off; the autoplay at load emits no `sim.play` | -- |
+| `sim.speed` | ecosim | the Time Scale slider settles on a value | `speed` |
+| `actor.count.change` | ecosim | an archetype's Population slider settles on a value | `archetype`, `count` |
+| `debug.toggle` | ecosim | the Debug Draw switch flips | `enabled` |
+| `brain.edit` | ecosim | Edit Brain opens the brain editor | `archetype` |
+| `brain.submit` | ecosim | a brain the editor saved is stored in the project | `archetype` |
+| `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
+| `assistant.send` | assistant-panel | the person sends an ask, once per ask; an empty intent box sends nothing | `via`: `typed`, `again` (asked again), or `answer` (an answer to the assistant) |
+| `assistant.session.fail` | assistant-panel | a brain's assistant session comes to stand failed, once each time | `code`: the failed turn's ending code (`not_connected`, `disconnected`, `tool_serving_failed`, or a turn end code), the service's refusal code for a refused open, or `unavailable` for an open that reached no service |
+| `project.select` | ecosim | a project picked in the project picker opens | -- |
+| `project.delete` | ecosim | a project is deleted from the project picker | -- |
+| `project.new` | ecosim | a new project is created | -- |
+| `project.import` | ecosim | an imported project opens | -- |
+| `project.export` | ecosim | a project export downloads | -- |
+| `workspace.new` | ecosim | a new workspace is committed by opening or creating its first project; closing the picker instead discards it and emits nothing | -- |
+| `workspace.unlock` | ecosim | a workspace unlocks with its PIN, from the lock screen or the workspace menu | -- |
+| `workspace.lock` | ecosim | a workspace locks from the workspace menu | -- |

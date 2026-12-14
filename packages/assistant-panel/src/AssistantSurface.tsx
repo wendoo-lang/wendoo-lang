@@ -1,6 +1,8 @@
 import type { ConversationRecord } from "@wendoo/assistant-relay";
 import { useCallback, useMemo, useState } from "react";
 import { useAssistant } from "./assistant-context";
+import type { AssistantAskVia } from "./assistant-events";
+import { trackAssistantEvent } from "./assistant-events";
 import { ConversationView } from "./ConversationView";
 import type { BrainPlaces } from "./conversation/brain-places";
 import type { LibraryOffers } from "./conversation/library-offers";
@@ -43,11 +45,6 @@ export interface AssistantSurfaceProps {
    * Absent leaves every offer inert.
    */
   libraryOffers?: LibraryOffers | undefined;
-  /**
-   * Called after each ask the person sends: typed in the intent box, asked
-   * again, or given as an answer to the assistant's question.
-   */
-  onAsk?: (() => void) | undefined;
 }
 
 /** The last thing the person asked for, or `undefined` when they have asked for nothing yet. */
@@ -74,8 +71,9 @@ export function draftWithTakenBack(taken: string, draft: string): string {
  * brain's conversation and the asks waiting their turn in it, sends what is
  * typed, puts a waiting ask the person takes back into the intent box, hurries a
  * waiting ask to the front of the queue, stops a running turn, and tells the
- * session of each library an offer's install added. Mounting it starts no
- * session, and it never takes the keyboard on its own.
+ * session of each library an offer's install added. Each ask the person sends
+ * is reported as `assistant.send` through the session's telemetry. Mounting it
+ * starts no session, and it never takes the keyboard on its own.
  */
 export function AssistantSurface({
   name,
@@ -84,9 +82,9 @@ export function AssistantSurface({
   brainSurface,
   brainPlaces,
   libraryOffers,
-  onAsk,
 }: AssistantSurfaceProps) {
-  const { status, record, doing, pending, send, cancelAsk, sendNow, stop, openSession, libraryAdded } = useAssistant();
+  const { status, record, doing, pending, send, cancelAsk, sendNow, stop, openSession, libraryAdded, telemetry } =
+    useAssistant();
   const [intent, setIntent] = useState("");
   const brainId = record?.brainId;
   const offers = useMemo(
@@ -98,18 +96,19 @@ export function AssistantSurface({
   );
 
   const ask = useCallback(
-    (text: string): void => {
+    (text: string, via: AssistantAskVia): void => {
       send(text);
-      onAsk?.();
+      trackAssistantEvent(telemetry, "assistant.send", { via });
     },
-    [send, onAsk]
+    [send, telemetry]
   );
+  const answer = useCallback((text: string): void => ask(text, "answer"), [ask]);
 
   const submit = (): void => {
     const text = intent.trim();
     if (text.length === 0) return;
     setIntent("");
-    ask(text);
+    ask(text, "typed");
   };
 
   const takeBack = (id: string): void => {
@@ -119,7 +118,7 @@ export function AssistantSurface({
 
   const retry = status === AssistantStatus.Failed && brainId !== undefined ? () => openSession(brainId) : undefined;
   const asked = lastAsked(record);
-  const askAgain = asked === undefined ? undefined : () => ask(asked);
+  const askAgain = asked === undefined ? undefined : () => ask(asked, "again");
 
   return (
     <ConversationView
@@ -140,7 +139,7 @@ export function AssistantSurface({
       brainSurface={brainSurface}
       brainPlaces={brainPlaces}
       libraryOffers={offers}
-      onAnswer={ask}
+      onAnswer={answer}
       doing={doing}
     />
   );

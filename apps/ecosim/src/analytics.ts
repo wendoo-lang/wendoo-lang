@@ -1,5 +1,11 @@
 import { TELEMETRY_DISABLED_GLOBAL } from "@wendoo/bridge-app";
-import { createDefaultTelemetryProvider, type TelemetryProps, type TelemetryProvider } from "@wendoo/core/telemetry";
+import {
+  createDefaultTelemetryProvider,
+  createTelemetryTracker,
+  type TelemetryEventArgs,
+  type TelemetryProps,
+  type TelemetryProvider,
+} from "@wendoo/core/telemetry";
 import type { Archetype } from "./brain/actor";
 
 /**
@@ -28,25 +34,16 @@ export interface EcosimEventProps {
   "brain.edit": { archetype: Archetype };
   "brain.submit": { archetype: Archetype };
   "assistant.open": undefined;
-  "assistant.send": undefined;
 }
 
 /** The name of an event in the {@link EcosimEventProps} catalog. */
 export type EcosimEventName = keyof EcosimEventProps;
 
 /** The arguments after the name that reporting the event `N` takes: its properties, or none. */
-export type EcosimEventArgs<N extends EcosimEventName> = EcosimEventProps[N] extends undefined
-  ? []
-  : [EcosimEventProps[N]];
+export type EcosimEventArgs<N extends EcosimEventName> = TelemetryEventArgs<EcosimEventProps, N>;
 
-/** Report the catalog event `name` with its properties through `telemetry`. */
-export function trackEcosimEvent<N extends EcosimEventName>(
-  telemetry: TelemetryProvider,
-  name: N,
-  ...props: EcosimEventArgs<N>
-): void {
-  telemetry.track(name, props[0] as TelemetryProps | undefined);
-}
+/** Report the catalog event `name` with its properties through `provider`. */
+export const trackEcosimEvent = createTelemetryTracker<EcosimEventProps>();
 
 /** The tracker the Umami script installs on `window` once it has loaded. */
 interface UmamiTracker {

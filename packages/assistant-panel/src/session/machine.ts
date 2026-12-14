@@ -4,6 +4,7 @@ import { serveToolCalls, unservedToolResults } from "@wendoo/assistant-bridge/re
 import type {
   ConversationTurnEnding,
   RelayLibraryAdded,
+  RelayRefusalCode,
   RelayToolCallBatch,
   RelayToolManifest,
   RelayToolResultBatch,
@@ -17,7 +18,11 @@ import {
 } from "@wendoo/assistant-relay";
 import type { ClientBuild } from "@wendoo/core";
 import { assertUnreachable } from "@wendoo/core";
+import type { TelemetryProvider } from "@wendoo/core/telemetry";
+import { createDefaultTelemetryProvider } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
+import type { AssistantSessionFailCode } from "../assistant-events";
+import { trackAssistantEvent } from "../assistant-events";
 import type { ConversationStore, ConversationUpdate } from "../conversation/store";
 import { emptyConversationStore, recordFor, withActiveBrain, withUpdate } from "../conversation/store";
 import type { AssistantChannel, AssistantConnect } from "./channel";
@@ -151,6 +156,8 @@ export interface AssistantMachineOptions {
   readonly presence?: SessionPresence;
   /** Entropy in [0, 1), drawn once per steady reopen delay for its spread; `Math.random` when absent. */
   readonly random?: () => number;
+  /** Where the assistant's usage events are reported; nowhere when absent. */
+  readonly telemetry?: TelemetryProvider;
 }
 
 /** A quiet reopen loop the machine still expects for one brain. */
@@ -161,15 +168,13 @@ interface ReopenLoop {
 
 /** Why one handshake stood no session up. */
 type HandshakeFailure =
-  /** The service answered the handshake with a refusal. */
-  | "refused"
+  /** The service answered the handshake with a refusal, for the reason `code` names. */
+  | { readonly kind: "refused"; readonly code: RelayRefusalCode }
   /** The service could not be reached, answered nothing in time, or answered something other than an acceptance. */
-  | "unavailable";
+  | { readonly kind: "unavailable" };
 
 /** What one handshake came to. */
-type HandshakeOutcome =
-  | { readonly kind: "opened"; readonly channel: AssistantChannel }
-  | { readonly kind: HandshakeFailure };
+type HandshakeOutcome = { readonly kind: "opened"; readonly channel: AssistantChannel } | HandshakeFailure;
 
 /**
  * One assistant session per brain, and the conversations they fill.
@@ -210,10 +215,13 @@ export class AssistantMachine {
   private readonly listeners = new Set<() => void>();
   private readonly presence: SessionPresence;
   private readonly random: () => number;
+  /** Where the assistant's usage events are reported: the provider the options gave, or one reporting nothing. */
+  readonly telemetry: TelemetryProvider;
 
   constructor(private readonly options: AssistantMachineOptions) {
     this.presence = options.presence ?? documentPresence();
     this.random = options.random ?? Math.random;
+    this.telemetry = options.telemetry ?? createDefaultTelemetryProvider();
   }
 
   /** The machine's state; a new object exactly when something observable changed. */
@@ -530,8 +538,8 @@ export class AssistantMachine {
 
   /**
    * Close `brainId`'s running turn with `ending` and stand its session back up.
-   * A turn that ends holding no session leaves the brain failed and dialed for
-   * quietly.
+   * A turn that ends holding no session leaves the brain failed, reported with
+   * the ending's code, and dialed for quietly.
    */
   private finish(brainId: string, ending: ConversationTurnEnding): void {
     this.stopRequested.delete(brainId);
@@ -546,7 +554,10 @@ export class AssistantMachine {
         held ? AssistantStatus.Ready : AssistantStatus.Failed
       ),
     });
-    if (!held) void this.reopen(brainId);
+    if (!held) {
+      this.reportFailed(ending.code);
+      void this.reopen(brainId);
+    }
     this.drainPending(brainId);
   }
 
@@ -574,7 +585,7 @@ export class AssistantMachine {
       }
       this.opening.delete(brainId);
       if (outcome.kind !== "opened") {
-        this.giveUp(brainId, outcome.kind);
+        this.giveUp(brainId, outcome);
         return undefined;
       }
       this.hold(brainId, outcome.channel);
@@ -587,13 +598,23 @@ export class AssistantMachine {
 
   /**
    * Stand `brainId` at failed for a handshake that came to `failure`, and dial
-   * on quietly for it. A refusal is marked instead of dialed on: nothing dials
-   * for the brain again until the person asks for a session.
+   * on quietly for it. A brain that comes to stand failed here is reported with
+   * the refusal's code, or `unavailable`. A refusal is marked instead of dialed
+   * on: nothing dials for the brain again until the person asks for a session.
    */
   private giveUp(brainId: string, failure: HandshakeFailure): void {
-    if (failure === "refused") this.refused.add(brainId);
+    if (failure.kind === "refused") this.refused.add(brainId);
+    const was = sessionStatus(this.current.sessions, brainId);
     this.settle(brainId, AssistantStatus.Failed);
+    if (was !== AssistantStatus.Failed && was !== AssistantStatus.TurnActive) {
+      this.reportFailed(failure.kind === "refused" ? failure.code : failure.kind);
+    }
     void this.reopen(brainId);
+  }
+
+  /** Report a brain's session coming to stand failed for the reason `code` names. */
+  private reportFailed(code: AssistantSessionFailCode): void {
+    trackAssistantEvent(this.telemetry, "assistant.session.fail", { code });
   }
 
   /**
@@ -654,7 +675,7 @@ export class AssistantMachine {
           return;
         }
         if (outcome.kind === "refused") {
-          this.giveUp(brainId, outcome.kind);
+          this.giveUp(brainId, outcome);
           return;
         }
       }
@@ -741,7 +762,9 @@ export class AssistantMachine {
       const opening = await Promise.race([connected.next(), runsOut]);
       if (opening === runOut || opening.type !== "session:accepted") {
         connected.close();
-        return { kind: opening !== runOut && opening.type === "session:refused" ? "refused" : "unavailable" };
+        return opening !== runOut && opening.type === "session:refused"
+          ? { kind: "refused", code: opening.code }
+          : { kind: "unavailable" };
       }
       return { kind: "opened", channel: connected };
     } catch {
