@@ -6,16 +6,22 @@
  * operator reading its result, or a word that ends it: a modifier, or the
  * word of a parameter that declares `optionalValue`, with which as its last
  * tile the call is complete. The picker asks this of a single word, tried
- * where the question stands. Where a tile placed at the position goes inside
- * the call's open argument value -- the value is unfinished, or a group or a
- * call inside it is open -- the word is tried after a finished value standing
- * in for the whole value, from the tile where the value starts, of the type of
- * the argument that value fills as the tiles stand; a word placed at the
- * position itself would go into the inner call or the unclosed group, never
- * to the waiting call. Unless a reader reads the closed group holding exactly
+ * where the question stands. Where the call's open argument value is not
+ * settled -- it is unfinished, a group or a call inside it is open, or a bare
+ * value waits for a reader -- the word is tried after a finished value
+ * standing in for the whole value, from the tile where the value starts: of
+ * the parameter's type for a parameter's value, and for a bare value of each
+ * type the call's anonymous arguments declare and of a type none declares,
+ * any one of which keeps the call readable; a word placed at the position
+ * itself would go into the inner call or the unclosed group, never to the
+ * waiting call. Unless a reader reads the closed group holding exactly
  * the call or an infix operator reads its result, an argument tile goes into
  * the waiting call only where it is itself such a word, or the call takes one
- * right after it.
+ * right after it; and the call's bare value takes a type only where the call
+ * takes such a word after a finished value of that type standing for the
+ * whole value, from the tile where the value starts, so a value inside a group
+ * opened there, and an accessor after a struct there, is offered by the type
+ * it gives that whole value.
  *
  * The stated limit: a struct sensor whose ending word another tile -- a value
  * or another word -- must precede is offered where its result waits only as
@@ -26,8 +32,9 @@
  * word stand, the word is offered and the side walks to an accepted side.
  *
  * The sides are on the nested-call probe (`__fixtures__/nested-call-probe.ts`,
- * its header lists every call and its spec), except the last suite's, which
- * are on the usage corpus (`__test__usageCorpus`). `takeNumber` takes a
+ * its header lists every call and its spec), in the environment of the family
+ * that holds the sensors a suite names, except the last suite's, which are on
+ * the usage corpus (`__test__usageCorpus`). `takeNumber` takes a
  * number, so the struct `Outer` every `outer...` sensor gives waits there for
  * a reader; the accessor `n` reads it to a number. Every walk to an accepted
  * side places each tile where the picker offers it and ends on a side
@@ -45,7 +52,7 @@ import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__tes
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { CoreOpId } from "@wendoo/core/runtime";
 
-import { nestedCallProbe as probe } from "./__fixtures__/nested-call-probe";
+import { type ProbeFamily, nestedCallProbe as probe } from "./__fixtures__/nested-call-probe";
 
 /** The tile id of a core operator. */
 const opId = (op: string): string => `tile.op->${op}`;
@@ -93,20 +100,34 @@ function questions(services: BrainServices, catalog: ITileCatalog, tileOf: (name
     }
     assert.ok(acceptsTiles(placed.map(tileOf), side), `${placed.join(" ")} accepted`);
   };
-  return { offers, walksToAccepted };
+  /** Asserts that each of `offered` is offered after `names` on the DO side and none of `withheld` is. */
+  const offersAndWithholds = (names: readonly string[], offered: readonly string[], withheld: readonly string[]) => {
+    const ids = offers(names, RuleSide.Do);
+    for (const name of offered) {
+      assert.ok(ids.includes(tileOf(name).tileId), `${name} offered after ${names.join(" ")}`);
+    }
+    for (const name of withheld) {
+      assert.ok(!ids.includes(tileOf(name).tileId), `${name} withheld after ${names.join(" ")}`);
+    }
+  };
+  return { offers, walksToAccepted, offersAndWithholds };
 }
 
-/** The questions of `questions` over core's module and the probe module, with the short names the tests use. */
-function probeQuestions() {
-  const services = createWendooEnvironment({ modules: [coreModule(), probe.module()] }).brainServices;
+/** The questions of `questions` over core's module and the probe module of `family`, with the tests' short names. */
+function probeQuestions(family: ProbeFamily) {
+  const services = createWendooEnvironment({ modules: [coreModule(), probe.module(family)] }).brainServices;
   const catalog = services.edit.tiles;
   /** The tile id of a short name: a parenthesis, a probe value or word, an `Outer` accessor, or a probe call. */
   const idOf = (name: string): string => {
     if (name === "(") return probe.openParenId;
     if (name === ")") return probe.closeParenId;
     if (name === "1") return probe.literalId("number");
+    if (name === "text") return probe.literalId("string");
     if (name === "true") return probe.trueId;
     if (name === "$Inner") return probe.literalId("Inner");
+    if (name === "$Outer") return probe.literalId("Outer");
+    if (name === "neg") return opId(CoreOpId.Negate);
+    if (name === ".m" || name === ".s") return probe.accessorId("Inner", name.slice(1));
     if (name.startsWith(".")) return probe.accessorId("Outer", name.slice(1));
     if (name === "fast" || name === "slow") return probe.modifierId(name);
     if (name === "amount" || name === "toggle") return probe.parameterId(name);
@@ -126,7 +147,7 @@ describe("a call whose result waits for a reader while a value inside its argume
   let ask: ReturnType<typeof questions>;
 
   before(() => {
-    ({ tileOf, ask } = probeQuestions());
+    ({ tileOf, ask } = probeQuestions("endingWord"));
   });
 
   test("after a struct sensor with arguments and the same sensor inside its number, the inner call's accessors, modifier and number are offered", () => {
@@ -229,11 +250,147 @@ describe("a call whose result waits for a reader while a value inside its argume
   });
 });
 
+describe("the bare value of a waiting call takes a type only where the call stays readable with a value of that type", () => {
+  // Each sensor here gives an `Outer`, which waits in `takeNumber` for a
+  // reader, and a word placed right after its tile ends it, so it is offered
+  // bare. A value of a type goes into its bare argument only where the call
+  // takes a word that ends it after a finished value of that type standing for
+  // the whole value: the operands inside a group opened there, the accessors
+  // after a struct value there, and the value at the argument's start are all
+  // held to it. A string selects a choice option with no word, after which
+  // nothing reads the result; the same tile standing as the whole content of a
+  // group of its own is read once that group closes. A value standing in the
+  // argument that selects an option with no word as it stands leaves the call
+  // readable where a value of another type keeps the word reachable, and the
+  // accessors that give such a type are offered after it.
+  let ask: ReturnType<typeof questions>;
+
+  before(() => {
+    ({ ask } = probeQuestions("valueTypeChoice"));
+  });
+
+  test("`outerMaybeNumberFastOrText`: a number goes into a group in its argument and a string does not; after an `Inner` there `m` is offered and `s` is not", () => {
+    // choice(seq(optional number, fast), string): the string option has no word.
+    const sensor = "outerMaybeNumberFastOrText";
+    ask.offersAndWithholds(["takeNumber", sensor], ["1", "fast"], ["text"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "("], ["1"], ["text"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "$Inner"], [".m"], [".s"]);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "1", ")", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["$Inner", ".m", "fast", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeNumberFastOrText` as the whole content of a group of its own takes a string, since an accessor reads the closed group", () => {
+    const sensor = "outerMaybeNumberFastOrText";
+    ask.offersAndWithholds(["takeNumber", "(", sensor], ["text"], []);
+    ask.offersAndWithholds(["takeNumber", "(", sensor, "("], ["text"], []);
+    ask.offersAndWithholds(["takeNumber", "(", sensor, "$Inner"], [".s"], []);
+    ask.walksToAccepted(["takeNumber", "(", sensor], ["text", ")", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", "(", sensor], ["$Inner", ".s", ")", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeNumberMaybeTextMaybeFast`: both bare types leave its word reachable, so nothing is withheld", () => {
+    // bag(optional number, optional string, optional fast).
+    const sensor = "outerMaybeNumberMaybeTextMaybeFast";
+    ask.offersAndWithholds(["takeNumber", sensor], ["1", "text", "fast", ".n"], []);
+    ask.offersAndWithholds(["takeNumber", sensor, "("], ["1", "text"], []);
+    ask.offersAndWithholds(["takeNumber", sensor, "$Inner"], [".m", ".s"], []);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "text", ")", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["$Inner", ".s", "fast", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeAnythingFastOrText`: a string goes where its trial says, to the `any` option, so it is offered with every other value and the prefix operators", () => {
+    // choice(seq(optional any, fast), string): every value, a string
+    // included, takes the `any` option, whose word stays reachable; each type
+    // is asked by its own trial.
+    const sensor = "outerMaybeAnythingFastOrText";
+    ask.offersAndWithholds(["takeNumber", sensor], ["1", "text", "$Outer", "neg", "fast"], []);
+    ask.offersAndWithholds(["takeNumber", sensor, "("], ["1", "text", "$Outer", "neg"], []);
+    ask.offersAndWithholds(["takeNumber", sensor, "neg"], ["1"], []);
+    ask.offersAndWithholds(["takeNumber", sensor, "$Inner"], [".m", ".s"], []);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "text", ")", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "neg", "1", ")", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["$Inner", ".s", "fast", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeInnerFastOrNumber`: after an `Outer` in its argument `inner` is offered and `n` is not; in a group an `Inner` is and a number is not", () => {
+    // choice(seq(optional Inner, fast), number): the number option has no word.
+    const sensor = "outerMaybeInnerFastOrNumber";
+    ask.offersAndWithholds(["takeNumber", sensor], ["$Inner", "$Outer", "fast"], ["1"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "$Outer"], [".inner"], [".n"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "("], ["$Inner"], ["1"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "$Inner"], ["fast"], [".m"]);
+    ask.walksToAccepted(["takeNumber", sensor], ["$Outer", ".inner", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "$Inner", ")", "fast", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeNumberFastOrTextSlowOrFlag`: a number and a string go into a group in its argument and a boolean does not", () => {
+    // choice(seq(optional number, fast), seq(string, slow), boolean): the
+    // boolean option has no word.
+    const sensor = "outerMaybeNumberFastOrTextSlowOrFlag";
+    ask.offersAndWithholds(["takeNumber", sensor], ["1", "text", "fast"], ["true"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "("], ["1", "text"], ["true"]);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "1", ")", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "text", ")", "slow", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeInnerFastOrOuter`: an `Outer` in its argument, bare or in a group, takes the option with no word as it stands, and `inner` is offered after it and `n` is not", () => {
+    // choice(seq(optional Inner, fast), Outer): after an `Inner` standing for
+    // the whole value `fast` ends the call, and the `Outer` field `inner`
+    // gives one.
+    const sensor = "outerMaybeInnerFastOrOuter";
+    ask.offersAndWithholds(["takeNumber", sensor], ["$Outer", "fast"], []);
+    ask.offersAndWithholds(["takeNumber", sensor, "$Outer"], [".inner"], [".n"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "(", "$Outer"], [".inner"], [".n"]);
+    ask.walksToAccepted(["takeNumber", sensor], ["$Outer", ".inner", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "$Outer", ".inner", ")", "fast", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeInnerFastOrOuter` with a struct sensor in its argument whose `Outer` takes the option with no word offers that sensor's arguments, and the walk reads it through `inner`", () => {
+    // The inner sensor's result is an `Outer`, which the outer call's option
+    // with no word declares; once `fast` ends the inner call, its accessor
+    // `inner` gives the `Inner` after which `fast` ends the outer call.
+    const side = ["takeNumber", "outerMaybeInnerFastOrOuter", "outerMaybeNumberFastOrTextSlowOrFlag"];
+    ask.offersAndWithholds(side, ["fast", "1"], []);
+    ask.walksToAccepted(side, ["fast", ".inner", "fast", ".n"], RuleSide.Do);
+  });
+
+  test("`outerMaybeNumberFastOrAnything`: an `Outer` in its argument takes the `any` option, which has no word, as it stands, and `n` is offered after it and `flag` is not", () => {
+    // choice(seq(optional number, fast), any): after a number standing for
+    // the whole value `fast` ends the call; a boolean takes the `any` option.
+    const sensor = "outerMaybeNumberFastOrAnything";
+    ask.offersAndWithholds(["takeNumber", sensor], ["$Outer", "1", "fast"], []);
+    ask.offersAndWithholds(["takeNumber", sensor, "$Outer"], [".n"], [".flag"]);
+    ask.offersAndWithholds(["takeNumber", sensor, "(", "$Outer"], [".n"], [".flag"]);
+    ask.walksToAccepted(["takeNumber", sensor], ["$Outer", ".n", "fast", ".n"], RuleSide.Do);
+    ask.walksToAccepted(["takeNumber", sensor], ["(", "$Outer", ".n", ")", "fast", ".n"], RuleSide.Do);
+  });
+});
+
+describe("a parameter's value in a waiting call is offered by the parameter's one type", () => {
+  let ask: ReturnType<typeof questions>;
+
+  before(() => {
+    ({ ask } = probeQuestions("endingWord"));
+  });
+
+  test("a value of the parameter's type and one that converts to it are offered, bare and in a group, and walk to an accepted side", () => {
+    // `outerAmountToggleSlow` is seq(amount, toggle, slow), placed bare here
+    // by editing: no word ends it right after its tile. After `toggle`'s
+    // value, whatever its type, `slow` ends the call; a number reaches the
+    // boolean `toggle` takes by core's conversion.
+    const side = ["takeNumber", "outerAmountToggleSlow", "amount", "1", "toggle"];
+    ask.offersAndWithholds(side, ["true", "1"], []);
+    ask.offersAndWithholds([...side, "("], ["true", "1"], []);
+    ask.walksToAccepted(side, ["(", "true", ")", "slow", ".n"], RuleSide.Do);
+    ask.walksToAccepted(side, ["(", "1", ")", "slow", ".n"], RuleSide.Do);
+  });
+});
+
 describe("the stated limit: a struct sensor whose ending word another tile must precede is read in a group, and bare once that tile stands", () => {
   let ask: ReturnType<typeof questions>;
 
   before(() => {
-    ({ ask } = probeQuestions());
+    ({ ask } = probeQuestions("endingWord"));
   });
 
   /**

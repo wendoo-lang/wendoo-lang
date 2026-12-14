@@ -15,7 +15,8 @@
  * (`__fixtures__/nested-call-probe.ts`, `walkOffers`, which
  * `tile-suggestions-no-silence.spec.ts` asks too): every side reached along
  * the picker's own offers, up to three tiles from each probe call, the
- * probe's calls standing in one another's arguments.
+ * probe's calls standing in one another's arguments, once per family of
+ * struct sensors in an environment of the base calls and that family alone.
  *
  * Sound by the parse: a tile the picker offers there, a modifier or parameter
  * word, a tile that starts a value, an accessor or an infix operator, is one
@@ -30,7 +31,7 @@
  * on past each).
  *
  * The cost: each question's parses and trials are counted (`ParseMeter`) over
- * the usage corpus positions, and over the walk's positions on their own, and
+ * the usage corpus positions, and over each family's walk on its own, and
  * their median and maximum are pinned with the counts of questions and offers.
  */
 
@@ -54,7 +55,7 @@ import { buildInsertionContext, type ParseMeter, suggestTiles } from "@wendoo/co
 import { BrainTileControlFlowDef } from "@wendoo/core/brain/tiles";
 
 import { NAMED_CALL_SPECS } from "../compiler/__fixtures__/call-spec-grammar-cases";
-import { nestedCallProbe } from "./__fixtures__/nested-call-probe";
+import { nestedCallProbe, type ProbeFamily } from "./__fixtures__/nested-call-probe";
 import { HAND_WORKED_CASES } from "./__fixtures__/tile-suggestions-grammar-hand-worked";
 
 type GrammarSymbol = __test__GrammarSymbol;
@@ -212,61 +213,74 @@ const EXPECTED_COST = {
   trials: { median: 4, max: 31 },
 };
 
-describe("the tile picker held to the parse along its own offers over nested calls", () => {
-  let run: SoundnessRun | undefined;
+for (const family of nestedCallProbe.families) {
+  describe(`the tile picker held to the parse along its own offers over nested calls with the \`${family}\` sensors`, () => {
+    let run: SoundnessRun | undefined;
 
-  const soundnessRun = (): SoundnessRun => {
-    if (run) return run;
-    const result: SoundnessRun = { offered: 0, untaken: [], turnedAway: 0, meteredQuestions: [] };
-    const probe = nestedCallProbe.createEnvironment();
-    nestedCallProbe.walkOffers(probe, (tiles, side) => {
-      const meter: ParseMeter = { parses: 0, trials: 0 };
-      const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
-      const offer = suggestTiles(context, probe.catalogs, probe.services, meter);
-      result.meteredQuestions.push({ ...meter });
-      const offered = [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef);
-      result.offered += offered.length;
-      const judged = grammar.judgeArgumentOffers(context, offered, probe.catalogs, probe.services);
-      const where = `${side} | ${tiles.map((tile) => tile.tileId).join(" ")}`;
-      for (const tile of judged.untaken) result.untaken.push(`${where} | ${tile.tileId}`);
-      result.turnedAway += judged.turnedAway.length;
-      return offered;
-    });
-    run = result;
-    return result;
-  };
-
-  before(() => {
-    soundnessRun();
-  });
-
-  test("every argument tile, accessor and infix operator the picker offers is one the parse takes where it is placed", (t) => {
-    t.diagnostic(JSON.stringify({ turnedAway: soundnessRun().turnedAway }));
-    assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
-    assert.equal(soundnessRun().untaken.length, 0);
-  });
-
-  test("the parses and trials of one question along the walk match the pinned counts", (t) => {
-    const { meteredQuestions, offered } = soundnessRun();
-    const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
-    const parses = sorted(meteredQuestions.map((q) => q.parses));
-    const trials = sorted(meteredQuestions.map((q) => q.trials));
-    const median = (values: number[]) => values[Math.floor(values.length / 2)];
-    const measured = {
-      questions: meteredQuestions.length,
-      offered,
-      parses: { median: median(parses), max: parses[parses.length - 1] },
-      trials: { median: median(trials), max: trials[trials.length - 1] },
+    const soundnessRun = (): SoundnessRun => {
+      if (run) return run;
+      const result: SoundnessRun = { offered: 0, untaken: [], turnedAway: 0, meteredQuestions: [] };
+      const probe = nestedCallProbe.createEnvironment(family);
+      nestedCallProbe.walkOffers(probe, (tiles, side) => {
+        const meter: ParseMeter = { parses: 0, trials: 0 };
+        const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
+        const offer = suggestTiles(context, probe.catalogs, probe.services, meter);
+        result.meteredQuestions.push({ ...meter });
+        const offered = [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef);
+        result.offered += offered.length;
+        const judged = grammar.judgeArgumentOffers(context, offered, probe.catalogs, probe.services);
+        const where = `${side} | ${tiles.map((tile) => tile.tileId).join(" ")}`;
+        for (const tile of judged.untaken) result.untaken.push(`${where} | ${tile.tileId}`);
+        result.turnedAway += judged.turnedAway.length;
+        return offered;
+      });
+      run = result;
+      return result;
     };
-    t.diagnostic(JSON.stringify(measured));
-    assert.deepEqual(measured, EXPECTED_NESTED_COST);
-  });
-});
 
-/** The counts the nested-call cost test pins; a change to the probe, the followed tiles or the picker moves them. */
-const EXPECTED_NESTED_COST = {
-  questions: 50539,
-  offered: 704747,
-  parses: { median: 31, max: 57 },
-  trials: { median: 15, max: 41 },
+    before(() => {
+      soundnessRun();
+    });
+
+    test("every argument tile, accessor and infix operator the picker offers is one the parse takes where it is placed", (t) => {
+      t.diagnostic(JSON.stringify({ turnedAway: soundnessRun().turnedAway }));
+      assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
+      assert.equal(soundnessRun().untaken.length, 0);
+    });
+
+    test("the parses and trials of one question along the walk match the pinned counts", (t) => {
+      const { meteredQuestions, offered } = soundnessRun();
+      const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
+      const parses = sorted(meteredQuestions.map((q) => q.parses));
+      const trials = sorted(meteredQuestions.map((q) => q.trials));
+      const median = (values: number[]) => values[Math.floor(values.length / 2)];
+      const measured = {
+        questions: meteredQuestions.length,
+        offered,
+        parses: { median: median(parses), max: parses[parses.length - 1] },
+        trials: { median: median(trials), max: trials[trials.length - 1] },
+      };
+      t.diagnostic(JSON.stringify(measured));
+      assert.deepEqual(measured, EXPECTED_NESTED_COST[family]);
+    });
+  });
+}
+
+/** Each family's nested-call cost pins; a change to the probe, the followed tiles or the picker moves them. */
+const EXPECTED_NESTED_COST: Record<ProbeFamily, NestedCost> = {
+  endingWord: { questions: 50539, offered: 704747, parses: { median: 31, max: 61 }, trials: { median: 15, max: 45 } },
+  valueTypeChoice: {
+    questions: 142978,
+    offered: 2717553,
+    parses: { median: 31, max: 50 },
+    trials: { median: 19, max: 38 },
+  },
+};
+
+/** The counts a nested-call cost test measures: questions, offered tiles, and the median and maximum per question. */
+type NestedCost = {
+  questions: number;
+  offered: number;
+  parses: { median: number; max: number };
+  trials: { median: number; max: number };
 };

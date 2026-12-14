@@ -5,15 +5,19 @@
  * call whose result waits for a reader while a value inside its argument is
  * open. Spec files import this module by relative path; no build compiles it.
  *
- * Install it beside core's module: `nestedCallProbe.module()`. It defines two
- * host structs, `Outer` (fields `n` a number, `flag` a boolean, `inner` an
- * `Inner`) and `Inner` (fields `m` a number, `s` a string), each with an
- * accessor tile per field, so an accessor chain is two deep; and the
- * conversions boolean -> `Inner` and `Inner` -> `Outer`, so a core type
- * reaches a host type. Notation: `anon(T)` an anonymous bare value of type
- * `T`, `p(word)` a parameter with a value, `m(word)` a modifier.
+ * The module holds the base calls below and one family of special struct
+ * sensors (`nestedCallProbe.families`), so a walk over a family's environment
+ * costs what that family's sensors add: install it beside core's module as
+ * `nestedCallProbe.module(family)`, or create both as
+ * `nestedCallProbe.createEnvironment(family)`. It defines two host structs,
+ * `Outer` (fields `n` a number, `flag` a boolean, `inner` an `Inner`) and
+ * `Inner` (fields `m` a number, `s` a string), each with an accessor tile per
+ * field, so an accessor chain is two deep; and the conversions boolean ->
+ * `Inner` and `Inner` -> `Outer`, so a core type reaches a host type.
+ * Notation: `anon(T)` an anonymous bare value of type `T`, `p(word)` a
+ * parameter with a value, `m(word)` a modifier.
  *
- * Actuators (DO side):
+ * Base calls. Actuators (DO side):
  *   takeOuter     anon(Outer)
  *   takeNumber    anon(number), optional p(amount)       amount: number
  *   takeInner     anon(Inner), optional m(fast)
@@ -34,6 +38,13 @@
  *   numberOf      -> number, optional anon(Outer), optional m(slow)
  *   sizeOfInner   -> number, anon(Inner) required; a boolean reaches it by conversion
  *   flagOf        -> boolean, optional anon(number)
+ * Statement sensors (WHEN side, at its head):
+ *   checkInner    -> boolean, anon(Inner)
+ *   watch         -> boolean, optional anon(number), optional p(outer)
+ *   find          -> Outer, optional anon(number)
+ *
+ * Family `endingWord`, struct sensors that a word ends right after their
+ * tile, only after a value or another word, or not at all (inline):
  *   outerWordFirst       -> Outer, seq(optional m(fast), anon(number)): after
  *                           its number no word ends it
  *   outerMaybeWordFirst  -> Outer, optional seq(m(slow), anon(number)): `slow`
@@ -58,21 +69,54 @@
  *   outerMaybeFastSlowAmount -> Outer, optional m(fast), optional
  *                           seq(m(slow), p(amount)): complete alone; `slow`
  *                           starts a sequence that ends on a value
- * Of the sensors from `outerWordFirst` on, `outerMaybeWordFirst` and
- * `outerMaybeFastSlowAmount` are complete with no argument, and no word is the
- * last tile of `outerWordFirst` or `outerMaybeFastAmount`. A word ends
- * `outerWordLast`, `outerNumberMaybeFast`, `outerAmountNumberSlow`,
- * `outerNumberFastOrText` and `outerAmountToggleSlow` only after a value, and
- * `outerFastAndSlow` and `outerFastThenSlow` only after another word. Where
- * its result waits for a reader, the tile picker offers `outerWordFirst`,
- * `outerMaybeFastAmount` and each of the seven a word ends only after another
- * tile only as the whole content of a group, whose closed form an accessor
- * reads, and the word `slow` of `outerMaybeFastSlowAmount` only in a group
- * (the limit of invariant 22 of `tile-suggestions.instructions.md`).
- * Statement sensors (WHEN side, at its head):
- *   checkInner    -> boolean, anon(Inner)
- *   watch         -> boolean, optional anon(number), optional p(outer)
- *   find          -> Outer, optional anon(number)
+ * Of these, `outerMaybeWordFirst` and `outerMaybeFastSlowAmount` are complete
+ * with no argument, and no word is the last tile of `outerWordFirst` or
+ * `outerMaybeFastAmount`. A word ends `outerWordLast`, `outerNumberMaybeFast`,
+ * `outerAmountNumberSlow`, `outerNumberFastOrText` and
+ * `outerAmountToggleSlow` only after a value, and `outerFastAndSlow` and
+ * `outerFastThenSlow` only after another word. Where its result waits for a
+ * reader, the tile picker offers `outerWordFirst`, `outerMaybeFastAmount` and
+ * each of the seven a word ends only after another tile only as the whole
+ * content of a group, whose closed form an accessor reads, and the word `slow`
+ * of `outerMaybeFastSlowAmount` only in a group (the limit of invariant 22 of
+ * `tile-suggestions.instructions.md`).
+ *
+ * Family `valueTypeChoice`, struct sensors a word ends right after their tile
+ * whose bare value of one type leaves that word reachable and of another does
+ * not (inline):
+ *   outerMaybeNumberFastOrText -> Outer, choice(seq(optional anon(number),
+ *                           m(fast)), anon(string)): a string selects the
+ *                           option with no word
+ *   outerMaybeNumberMaybeTextMaybeFast -> Outer, optional anon(number),
+ *                           optional anon(string), optional m(fast): complete
+ *                           alone; `fast` follows a value of either type
+ *   outerMaybeAnythingFastOrText -> Outer, choice(seq(optional anon(any),
+ *                           m(fast)), anon(string)): every value, a string
+ *                           included, takes the `any` option
+ *   outerMaybeInnerFastOrNumber -> Outer, choice(seq(optional anon(Inner),
+ *                           m(fast)), anon(number)): a number selects the
+ *                           option with no word
+ *   outerMaybeNumberFastOrTextSlowOrFlag -> Outer, choice(seq(optional
+ *                           anon(number), m(fast)), seq(anon(string),
+ *                           m(slow)), anon(boolean)): three options; a
+ *                           boolean selects the one with no word
+ *   outerMaybeInnerFastOrOuter -> Outer, choice(seq(optional anon(Inner),
+ *                           m(fast)), anon(Outer)): an `Outer` selects the
+ *                           option with no word, and its field `inner`
+ *                           reaches the other option
+ *   outerMaybeNumberFastOrAnything -> Outer, choice(seq(optional
+ *                           anon(number), m(fast)), anon(any)): a value of
+ *                           a type no argument declares takes the `any`
+ *                           option, which has no word
+ * A word placed right after its tile ends each of them, so the picker offers
+ * each bare where its result waits; inside its bare argument there it offers
+ * a value of a type only where that word stays reachable after a value of
+ * that type (invariant 22): no string in `outerMaybeNumberFastOrText`'s, no
+ * number in `outerMaybeInnerFastOrNumber`'s, no boolean in
+ * `outerMaybeNumberFastOrTextSlowOrFlag`'s, and after an `Outer` value in
+ * `outerMaybeInnerFastOrOuter`'s and in `outerMaybeNumberFastOrAnything`'s
+ * only the accessor whose field keeps the word reachable (`inner`, `n`); the
+ * test withholds no type the arguments of the other two take.
  *
  * Value tiles: a literal and a variable of `Outer` and of `Inner`, a variable
  * of the `any` type, a number literal, a string literal and a number variable.
@@ -157,8 +201,8 @@ type ProbeAction =
   | { key: string; kind: "actuator"; spec: BrainActionCallSpec }
   | { key: string; kind: "sensor"; spec: BrainActionCallSpec; result: string; inline: boolean };
 
-/** The probe actions, as the header lists them. */
-const kActions: readonly ProbeAction[] = [
+/** The base calls every environment holds, as the header lists them. */
+const kBaseActions: readonly ProbeAction[] = [
   { key: "takeOuter", kind: "actuator", spec: bag(anon("Outer")) },
   { key: "takeNumber", kind: "actuator", spec: bag(anon("number"), optional(p("amount"))) },
   { key: "takeInner", kind: "actuator", spec: bag(anon("Inner"), optional(m("fast"))) },
@@ -198,6 +242,19 @@ const kActions: readonly ProbeAction[] = [
   },
   { key: "sizeOfInner", kind: "sensor", spec: bag(anon("Inner")), result: "number", inline: true },
   { key: "flagOf", kind: "sensor", spec: bag(optional(anon("number"))), result: "boolean", inline: true },
+  { key: "checkInner", kind: "sensor", spec: bag(anon("Inner")), result: "boolean", inline: false },
+  {
+    key: "watch",
+    kind: "sensor",
+    spec: bag(optional(anon("number")), optional(p("outer"))),
+    result: "boolean",
+    inline: false,
+  },
+  { key: "find", kind: "sensor", spec: bag(optional(anon("number"))), result: "Outer", inline: false },
+];
+
+/** The struct sensors of the family `endingWord`, as the header lists them. */
+const kEndingWordActions: readonly ProbeAction[] = [
   {
     key: "outerWordFirst",
     kind: "sensor",
@@ -257,16 +314,78 @@ const kActions: readonly ProbeAction[] = [
     result: "Outer",
     inline: true,
   },
-  { key: "checkInner", kind: "sensor", spec: bag(anon("Inner")), result: "boolean", inline: false },
-  {
-    key: "watch",
-    kind: "sensor",
-    spec: bag(optional(anon("number")), optional(p("outer"))),
-    result: "boolean",
-    inline: false,
-  },
-  { key: "find", kind: "sensor", spec: bag(optional(anon("number"))), result: "Outer", inline: false },
 ];
+
+/** The struct sensors of the family `valueTypeChoice`, as the header lists them. */
+const kValueTypeChoiceActions: readonly ProbeAction[] = [
+  {
+    key: "outerMaybeNumberFastOrText",
+    kind: "sensor",
+    spec: bag(choice(seq(optional(anon("number")), m("fast")), anon("string"))),
+    result: "Outer",
+    inline: true,
+  },
+  {
+    key: "outerMaybeNumberMaybeTextMaybeFast",
+    kind: "sensor",
+    spec: bag(optional(anon("number")), optional(anon("string")), optional(m("fast"))),
+    result: "Outer",
+    inline: true,
+  },
+  {
+    key: "outerMaybeAnythingFastOrText",
+    kind: "sensor",
+    spec: bag(choice(seq(optional(anon("any")), m("fast")), anon("string"))),
+    result: "Outer",
+    inline: true,
+  },
+  {
+    key: "outerMaybeInnerFastOrNumber",
+    kind: "sensor",
+    spec: bag(choice(seq(optional(anon("Inner")), m("fast")), anon("number"))),
+    result: "Outer",
+    inline: true,
+  },
+  {
+    key: "outerMaybeNumberFastOrTextSlowOrFlag",
+    kind: "sensor",
+    spec: bag(choice(seq(optional(anon("number")), m("fast")), seq(anon("string"), m("slow")), anon("boolean"))),
+    result: "Outer",
+    inline: true,
+  },
+  {
+    key: "outerMaybeInnerFastOrOuter",
+    kind: "sensor",
+    spec: bag(choice(seq(optional(anon("Inner")), m("fast")), anon("Outer"))),
+    result: "Outer",
+    inline: true,
+  },
+  {
+    key: "outerMaybeNumberFastOrAnything",
+    kind: "sensor",
+    spec: bag(choice(seq(optional(anon("number")), m("fast")), anon("any"))),
+    result: "Outer",
+    inline: true,
+  },
+];
+
+/**
+ * A family of special struct sensors an environment holds beside the base
+ * calls: `endingWord`, sensors a word ends right after their tile, only after
+ * a value or another word, or not at all; `valueTypeChoice`, sensors a word
+ * ends right after their tile whose bare value of one type leaves that word
+ * reachable and of another does not.
+ */
+export type ProbeFamily = "endingWord" | "valueTypeChoice";
+
+/** The special struct sensors of each family. */
+const kFamilyActions: Record<ProbeFamily, readonly ProbeAction[]> = {
+  endingWord: kEndingWordActions,
+  valueTypeChoice: kValueTypeChoiceActions,
+};
+
+/** Every family, each walked in an environment of its own. */
+const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice"];
 
 /** A value of type `name`: a struct holds a value in each field, nil for a struct field. */
 function valueOf(api: WendooModuleApi, name: string): Value {
@@ -291,8 +410,9 @@ function valueOf(api: WendooModuleApi, name: string): Value {
 /** The tile id of the probe variable of type `name`. */
 const variableTileId = (name: string): string => mkVariableTileId(`${kPrefix}var.${name}`);
 
-/** The nested-call probe module; see the file header for what it registers. */
-function nestedCallProbeModule(): WendooModule {
+/** The nested-call probe module of the base calls and `family`; see the file header for what it registers. */
+function nestedCallProbeModule(family: ProbeFamily): WendooModule {
+  const actions = [...kBaseActions, ...kFamilyActions[family]];
   return {
     id: kModuleId,
     install(api: WendooModuleApi): void {
@@ -362,7 +482,7 @@ function nestedCallProbeModule(): WendooModule {
       });
 
       let offset = 0;
-      for (const action of kActions) {
+      for (const action of actions) {
         const key = `${kPrefix}${action.key}`;
         const callDef = mkCallDef(action.spec);
         const ids = { actionId: TARGET_ACTION_ID_BASE + 1200 + offset, fnId: TARGET_FUNC_ID_BASE + 1202 + offset };
@@ -422,9 +542,9 @@ interface ProbeEnvironment {
   readonly catalogs: List<ITileCatalog>;
 }
 
-/** Creates an environment of core's module and the probe module. */
-function createProbeEnvironment(): ProbeEnvironment {
-  const services = createWendooEnvironment({ modules: [coreModule(), nestedCallProbeModule()] }).brainServices;
+/** Creates an environment of core's module and the probe module of `family`. */
+function createProbeEnvironment(family: ProbeFamily): ProbeEnvironment {
+  const services = createWendooEnvironment({ modules: [coreModule(), nestedCallProbeModule(family)] }).brainServices;
   const catalog = services.edit.tiles;
   return { services, catalog, catalogs: List.from([catalog]) };
 }
@@ -462,8 +582,9 @@ function walkOffers(
   }
 }
 
-/** The nested-call probe: the module, its environment, the walk over it, and the tile ids its specs name. */
+/** The nested-call probe: its families, the module and environment of each, the walk, and the tile ids its specs name. */
 export const nestedCallProbe = {
+  families: kFamilies,
   module: nestedCallProbeModule,
   prefix: kPrefix,
   typeIdOf,

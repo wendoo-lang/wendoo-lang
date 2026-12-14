@@ -982,10 +982,12 @@ group of which the call is the whole content, the call takes no word that
 ends it once its open argument value is finished (a modifier, or the word of
 a parameter that declares `optionalValue`, with which as its last tile the
 parse reads the call complete; a single word is tried, never a run of tiles
-ending in one: at the end of the prefix, or, where a tile placed there goes
-inside that value (unfinished, or holding an unclosed group or an open
-call), after a finished value standing for the whole value, of the type of
-the argument the value fills as the tiles stand), and no infix operator that
+ending in one: at the end of the prefix, or, where that value is not
+settled (unfinished, holding an unclosed group or an open call, or a bare
+value that waits for a reader), after a finished value standing for the
+whole value: of the parameter's type for a parameter's value, and for a bare
+value of some type the call's anonymous arguments declare or of a type none
+declares, each type by its own trial), and no infix operator that
 the picker offers after the call's result can take the call as its own left
 operand and resolve over its result type to a result accepted where the call
 stands, since an accessor after a bare value or a parameter's value reads
@@ -993,6 +995,20 @@ that value; and, where neither the closed group nor such an operator reads
 the result, it offers an argument of the call only where it is itself a word
 that ends the call, or the call takes such a word right after that argument,
 on every path that offers the call's arguments, an incomplete call included.
+There the value of the call's bare argument takes a type only where the call
+takes such a word after a finished value of that type standing for the whole
+value, from the tile where the value starts, each type by its own trial, a
+value its trial places in an argument that takes every value included. The
+value at the argument's start, the operands inside a group opened there and
+the accessors and infix operators after a value there are held to that test,
+and a complete value of a type the test withholds waits for a reader: with
+`pick`, a call whose result waits, taking
+`choice(seq(optional number, fast), string)`, a string goes into neither its
+bare value nor a group there. A value is offered by its own type: one whose
+own type the test withholds is not offered there, though an operator could
+make of it a type the test keeps (with a boolean option that has no word,
+`true` is withheld in a group there, though `( true + 1 )` followed by the
+word is accepted).
 A struct-valued sensor is offered for an accessor that reads it only where
 its result stays readable once placed. A limit: where its result waits for a
 reader, such a sensor is offered outside a group only where it is complete
@@ -1037,9 +1053,10 @@ The picker reads such an argument the same way for
 its whole value, or the whole value of a group that is the argument's value:
 it offers every value as an exact match after the word of a parameter of the
 `any` type, and at the start of a bare value when the argument a value of a
-type no argument declares goes to there takes every value; a value standing
-as such a whole value is complete as placed. It offers a value of the `any`
-type where a typed argument's whole value starts only by a registered
+type no argument declares goes to there takes every value, outside the bare
+argument of a call whose result waits for a reader (above); a value standing
+as such a whole value is complete as placed there. It offers a value of the
+`any` type where a typed argument's whole value starts only by a registered
 conversion. An operand of an operator inside an argument is matched by type
 as it is anywhere else, and a value of the `any` type is no operand: no
 overload takes it. Under a prefix operator inside an argument that takes
@@ -1089,7 +1106,10 @@ holds such a value fails); it also follows the picker's own offers up to
 three tiles from each call of a probe whose calls stand in one another's
 arguments, with a conversion from a core type to a host type and struct
 sensors that a word ends right after their tile, only after a value or
-another word, or not at all, and asks the same of every side reached;
+another word, or not at all, among them sensors whose bare value of one type
+leaves that word reachable and of another does not, walked once per family
+of these sensors beside the probe's other calls, and asks the same of every
+side reached;
 `tile-suggestions-sound-by-parse.spec.ts` judges the offers along that walk
 as it judges those at the suites' positions. A difference is classed by which answers
 agree: the picker alone departs from the rules and the parser; the picker
