@@ -23,6 +23,11 @@ on:
         type: boolean
         default: true
 
+env:
+  # Installs in this workflow skip Playwright's browser download; no step
+  # runs a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
 concurrency:
   group: release-ecosim
 

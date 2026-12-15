@@ -7,7 +7,7 @@ export {
   SetRuleTriggerCommand,
 } from "./AttributeCommands";
 export type { BrainCommand } from "./BrainCommand";
-export { BrainCommandHistory, BrainEditOrigin } from "./BrainCommand";
+export { BrainChangeKind, BrainCommandHistory, BrainEditOrigin } from "./BrainCommand";
 export { ReplaceBrainCommand } from "./BrainCommands";
 export {
   AddPageCommand,

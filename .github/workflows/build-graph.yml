@@ -7,6 +7,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Installs in this workflow skip Playwright's browser download; no step
+  # runs a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
 jobs:
   build:
     name: Build, check and test every package and app
@@ -31,12 +36,22 @@ jobs:
       - name: Install every package and app
         run: npm install
 
-      - name: Repository scripts
-        run: npm run check:only && npm test
+      - name: "Repository scripts: check"
+        run: npm run check:only
 
       # The runner sets CI, which makes each loop run a package's check:only.
       - name: Packages
         run: npm run build --prefix packages
+
+      # The apps are installed again so that each command whose file the
+      # package build produced is linked into the app's node_modules/.bin.
+      - name: Link the commands the packages built
+        run: npm run install:apps
+
+      # The repository tests read the packages' built output, so they run once
+      # the packages are built.
+      - name: "Repository scripts: test"
+        run: npm test
 
       - name: Apps
         run: npm run build --prefix apps

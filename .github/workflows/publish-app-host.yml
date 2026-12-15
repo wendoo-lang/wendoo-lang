@@ -8,6 +8,11 @@ on:
 permissions:
   contents: write
 
+env:
+  # Installs in this workflow skip Playwright's browser download; no step
+  # runs a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
 jobs:
   publish:
     name: Lint, Build, Publish & Release

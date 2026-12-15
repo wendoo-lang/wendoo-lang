@@ -44,9 +44,10 @@ export function AssistantProvider({ children, ...options }: AssistantProviderPro
       record: activeRecord(state.store),
       doing: doingFor(state.doing, state.store.activeBrainId),
       pending: pendingFor(state.pending, state.store.activeBrainId),
+      telemetry: machine.telemetry,
       ...actions,
     }),
-    [actions, state]
+    [actions, machine, state]
   );
 
   return <AssistantContext.Provider value={value}>{children}</AssistantContext.Provider>;

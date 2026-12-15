@@ -411,6 +411,7 @@ export function ProjectHeader({
       }
       store.lockProjectCollection(summary.collection.projectCollectionId).then(
         () => {
+          store.track("workspace.lock");
           toast.success("Workspace locked");
         },
         (error: unknown) => {

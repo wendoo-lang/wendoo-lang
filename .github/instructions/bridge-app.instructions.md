@@ -70,6 +70,7 @@ src/
   peer-session.ts                    # peer-session mechanism: port, session, errors (subpath export)
   workspace-folder-project-store.ts  # ProjectStore persisted through a folder session
   app-environment-host.ts            # AppEnvironmentHost: project, environment, compiler, bridge
+  host-events.ts                     # usage-event catalog the host reports (internal)
   extension-catalog.ts               # catalog, offers, shelf, compatibility, install actions
   extension-install.ts               # install closure, outcomes, diagnostics diffing
   extension-install-log.ts           # install log app-data record
@@ -113,6 +114,39 @@ wraps one for the apps built on it.
   `endBridge()`, which ends the session and discards the bridge so the next connect loads
   the binding token afresh.
 
+## Usage Events
+
+`AppEnvironmentHost` reports its own usage events through the provider its `telemetry` option
+names (`env.telemetry`). The catalog is `HostEventProps` in `host-events.ts`, reported with
+`trackHostEvent`; the app's table of events with their owners is in `ecosim.instructions.md`
+("Analytics Events").
+
+| Event | Fires when | Properties |
+| --- | --- | --- |
+| `extension.install` | a committed change adds a coordinate to the project's extensions map | `id`, `source`, `trigger` |
+| `extension.uninstall` | a committed change removes a coordinate from the map | `id`, `source`, `trigger` |
+| `extension.update` | a committed change gives a coordinate in the map a different reference | `id`, `source`, `trigger` |
+| `bridge.paired` | the host's bridge is welcomed for the first time, once per host instance | -- |
+| `bridge.fail` | a failure comes to hold the bridge down, once per failure | `code`: the failure's `BridgeSessionErrorCode` |
+
+- The extension events compare the map a committed `updateProjectExtensions` writes against
+  the map the host last accounted for: the active project's map when the host loads the
+  project or a commit finds another project active, then each commit's map, a `host`
+  commit's included. They compare the entries the project lists directly, never the resolved
+  dependency closure. A refusal, and a commit that leaves the map as it was, report nothing;
+  of overlapping commits of the same map, the first to resolve reports.
+- `id` is the entry's coordinate. `source` is read from the entry's reference (for an uninstall,
+  the removed one): `embedded` for an `embedded:` reference, `catalog` for a `gh:` reference whose
+  coordinate the `approvedCatalogEntry` lookup lists, `reference` for any other.
+- `updateProjectExtensions` takes the change's origin (`ExtensionChangeOrigin`) as
+  `options.origin`:
+  - `user` (the default) -- a change the person makes in the app, `applyExtensionUpdates`
+    included; reports with `trigger` `user`.
+  - `sync` -- an extensions change in a `wendoo.json` write arriving from outside the app (a
+    bridge peer or the folder host); reports with `trigger` `sync`.
+  - `host` -- a change the host makes on its own while loading a project: catalog moves and the
+    fetches that heal them; reports nothing.
+
 ## The Folder-Host Session
 
 The app end of the folder-host session: an app embedded in a host that owns the project
@@ -123,6 +157,9 @@ protocol's folder types and constants, so an app needs only `@wendoo/bridge-app`
 - The app detects folder host mode itself, from the `FOLDER_HOST_MODE_URL_PARAM` URL
   parameter or the `FOLDER_HOST_MODE_GLOBAL` global carrying `FOLDER_HOST_MODE_FOLDER`.
   Nothing in this package reads the flag.
+- A host sets the `TELEMETRY_DISABLED_GLOBAL` global to `true` when the person has turned
+  telemetry off; an app that finds it set reports no usage events. Nothing in this
+  package reads it.
 - `connectFolderHostSession({ port, appName, appDataCodec? })` in
   `folder-host-session.ts` sends `folder:hello` declaring this build's
   `FOLDER_SESSION_PROTOCOL_VERSION`, requires a `folder:welcome` carrying that same

@@ -64,6 +64,7 @@ import type {
 import { NativeType } from "./runtime";
 import type { ExecutionContext, HostActionBinding } from "./runtime/context";
 import type { AsyncHandle, Value } from "./runtime/value";
+import { createDefaultTelemetryProvider, type TelemetryProvider } from "./telemetry/telemetry-provider";
 
 /** Tile definition value. Alias for {@link IBrainTileDef}. */
 export type TileDefinitionInput = IBrainTileDef;
@@ -425,6 +426,8 @@ export interface WendooEnvironment {
    * in this environment. Identical to `brainServices.app`.
    */
   readonly appServices: AppServices;
+  /** Host-supplied sink for usage events; the do-nothing provider when the host gave none. */
+  readonly telemetry: TelemetryProvider;
   withServices<T>(callback: (services: BrainServices) => T): T;
   createCatalog(): WendooCatalog;
   /**
@@ -486,6 +489,12 @@ type CreateWendooEnvironmentOptions = {
    * {@link createDefaultLocalizer} when omitted.
    */
   readonly localizer?: Localizer;
+  /**
+   * Usage-event sink the host reports through, exposed as
+   * {@link WendooEnvironment.telemetry}. Defaults to
+   * {@link createDefaultTelemetryProvider} when omitted.
+   */
+  readonly telemetry?: TelemetryProvider;
 };
 
 function buildHostActionBinding(
@@ -918,6 +927,7 @@ class EnvironmentActionResolver implements BrainActionResolver {
 class WendooEnvironmentImpl implements WendooEnvironment {
   readonly brainServices: BrainServices;
   readonly appServices: AppServices;
+  readonly telemetry: TelemetryProvider;
   private readonly bundleCatalog = new TileCatalog();
   private readonly bundleResolver = new Dict<string, CompiledActionArtifact>();
   /** Revision of the bundle last applied, or undefined while none has been. */
@@ -932,8 +942,15 @@ class WendooEnvironmentImpl implements WendooEnvironment {
   private readonly actionResolver: BrainActionResolver;
   private readonly brainJsonMigrations_ = List.empty<BrainJsonMigration>();
 
-  constructor(modules: readonly WendooModule[], rng?: IRngServices, numerics?: ProfileNumerics, localizer?: Localizer) {
+  constructor(
+    modules: readonly WendooModule[],
+    rng?: IRngServices,
+    numerics?: ProfileNumerics,
+    localizer?: Localizer,
+    telemetry?: TelemetryProvider
+  ) {
     this.appServices = createAppServices(rng, numerics, localizer);
+    this.telemetry = telemetry ?? createDefaultTelemetryProvider();
     this.brainServices = createBrainServices(this.appServices);
     this.actionResolver = new EnvironmentActionResolver(this);
     this.installModules(modules);
@@ -1426,7 +1443,13 @@ class ManagedWendooBrain extends Brain implements WendooBrain {
 
 /** Construct a {@link WendooEnvironment}, installing each module in `options.modules`. */
 export function createWendooEnvironment(options: CreateWendooEnvironmentOptions = {}): WendooEnvironment {
-  return new WendooEnvironmentImpl(options.modules ?? [], options.rng, options.numerics, options.localizer);
+  return new WendooEnvironmentImpl(
+    options.modules ?? [],
+    options.rng,
+    options.numerics,
+    options.localizer,
+    options.telemetry
+  );
 }
 
 /** The built-in `wendoo.core` module: registers the core types, operators, and tile components every brain needs. */

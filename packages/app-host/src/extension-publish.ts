@@ -1,5 +1,6 @@
 import type { DependencyPinProbe } from "./dependency-stability.js";
 import { collectUnstableDependencies } from "./dependency-stability.js";
+import { highestListedRelease } from "./extension-update.js";
 import {
   isExtensionCoordinate,
   type ProjectContentManifest,
@@ -8,6 +9,9 @@ import {
   serializeProjectContentManifest,
 } from "./project-content-manifest.js";
 import { WENDOO_JSON_PATH } from "./wendoo-json.js";
+
+/** Prefix of the tag a publish records a version under: version `1.2.3` is tagged `v1.2.3`. */
+const PUBLISH_TAG_PREFIX = "v";
 
 /** Project-relative path of the README furniture a publish writes into a repository. */
 const README_PATH = "README.md";
@@ -266,6 +270,20 @@ export function bumpVersion(version: string, bump: PublishVersionBump): string {
 }
 
 /**
+ * The highest version a repository records as published, read from its tag
+ * names: only tags of exactly the form `v<x>.<y>.<z>` count, compared by
+ * numeric component. Returns the version without its `v`, or `undefined` when
+ * no tag has that form.
+ *
+ * @param tags - The repository's tag names, without the `refs/tags/` prefix.
+ */
+export function highestPublishedVersion(tags: readonly string[]): string | undefined {
+  return highestListedRelease(
+    tags.filter((tag) => tag.startsWith(PUBLISH_TAG_PREFIX)).map((tag) => tag.slice(PUBLISH_TAG_PREFIX.length))
+  );
+}
+
+/**
  * Publish a version of a project: reads the project's manifest, bumps its
  * `version` by `bump` (or keeps it as-is when `bump` is absent), stamps the
  * manifest's `identity` with `coordinate`, and records the published tree --
@@ -349,7 +367,7 @@ export async function publishExtensionVersion(options: ExtensionPublishOptions):
   }
 
   const version = options.bump === undefined ? manifest.version : bumpVersion(manifest.version, options.bump);
-  const tag = `v${version}`;
+  const tag = `${PUBLISH_TAG_PREFIX}${version}`;
 
   if (!(await backend.isClean())) {
     return refusal(ExtensionPublishErrorCode.UNCOMMITTED_CHANGES, "The repository has uncommitted changes.");

@@ -21,3 +21,10 @@ describe("the app commits pending project writes before the page goes away", () 
     assert.doesNotMatch(listener[1], /dispose/);
   });
 });
+
+describe("the app reports usage through the telemetry provider it creates", () => {
+  test("the provider main creates is handed to the environment store", () => {
+    assert.match(mainSource, /const telemetry = createUmamiTelemetryProvider\(\);/);
+    assert.match(mainSource, /EcosimEnvironmentStore\.create\(\{ telemetry \}\)/);
+  });
+});

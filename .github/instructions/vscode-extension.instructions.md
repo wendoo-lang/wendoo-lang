@@ -244,15 +244,25 @@ writes).
 ### Hosting the App
 
 `buildAppHostHtml` in `services/app-host-html.ts` makes the app's built `index.html` the
-webview's own document (no nested frame) and injects three elements at the start of
-`<head>`:
+webview's own main document, with no nested frame: the app's subresource fetches resolve on
+the webview-resource origin, which serves only fetches attributed to the webview's own
+client. It injects three elements at the start of `<head>`:
 
 - a content-security policy admitting the webview-resource origin, a nonce'd bootstrap,
-  runtime-injected styles, `blob:`/`data:` images, the umami script, and `https:` fetches;
+  runtime-injected styles, `blob:`/`data:` images, the Umami script (`https://cloud.umami.is`)
+  when telemetry is enabled, and `https:` fetches (`connect-src https:`), which admit the
+  app's extension-install fetches and its analytics posts to `gateway.umami.is`;
 - a `<base>` resolving the app's relative asset URLs against the app root;
-- the bootstrap, which redefines `window.parent` as a shim forwarding `postMessage` to
-  `acquireVsCodeApi()`, and sets `globalThis.__wendooHostMode = "folder"`
-  (`FOLDER_HOST_MODE_GLOBAL` / `FOLDER_HOST_MODE_FOLDER` from `bridge-protocol`).
+- the bootstrap, which redefines `window.parent` (a Replaceable window attribute, so the
+  redefinition takes) as a shim forwarding `postMessage` to `acquireVsCodeApi()`, sets `globalThis.__wendooHostMode = "folder"`
+  (`FOLDER_HOST_MODE_GLOBAL` / `FOLDER_HOST_MODE_FOLDER` from `bridge-protocol`), and,
+  when `vscode.env.isTelemetryEnabled` is false at the time the document is built, sets
+  `globalThis.__wendooTelemetryDisabled = true` (`TELEMETRY_DISABLED_GLOBAL`), telling
+  the app to report no usage events. A telemetry setting changed while a tab is open
+  takes effect the next time its document is built.
+
+Only the app-to-host direction needs the shim: host-to-app messages already arrive as
+`message` events on the app's window.
 
 Tabs the extension creates carry `localResourceRoots: [appRoot]` and
 `retainContextWhenHidden`; a restored tab is given `localResourceRoots` when adopted.

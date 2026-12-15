@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { FOLDER_HOST_MODE_FOLDER, FOLDER_HOST_MODE_GLOBAL } from "@wendoo/bridge-protocol";
+import { FOLDER_HOST_MODE_FOLDER, FOLDER_HOST_MODE_GLOBAL, TELEMETRY_DISABLED_GLOBAL } from "@wendoo/bridge-protocol";
 import { buildAppHostHtml, buildAppLoadFailureHtml } from "./app-host-html";
 
 const FAVICON_DATA_URI =
@@ -29,7 +29,22 @@ const options = {
   appBaseUri: BASE_URI,
   cspSource: "https://*.vscode-cdn.net",
   nonce: NONCE,
+  telemetryEnabled: true,
 };
+
+/** The sources the content-security policy in `html` lists for `script-src`. */
+function scriptSourcesOf(html: string): string[] {
+  const csp = html.match(/Content-Security-Policy" content="([^"]*)"/);
+  assert.ok(csp);
+  const directive = csp[1].split("; ").find((entry) => entry.startsWith("script-src "));
+  assert.ok(directive);
+  return directive.split(" ").slice(1);
+}
+
+/** The text of the nonce'd bootstrap script in `html`. */
+function bootstrapOf(html: string): string {
+  return html.slice(html.indexOf(`<script nonce="${NONCE}">`), html.indexOf("</script>"));
+}
 
 describe("buildAppHostHtml", () => {
   it("injects csp, trailing-slash base, and bootstrap at the start of head, ahead of the first asset reference", () => {
@@ -64,8 +79,7 @@ describe("buildAppHostHtml", () => {
   });
 
   it("defines the folder host-mode global in the nonce'd bootstrap", () => {
-    const html = buildAppHostHtml(options);
-    const bootstrap = html.slice(html.indexOf(`<script nonce="${NONCE}">`), html.indexOf("</script>"));
+    const bootstrap = bootstrapOf(buildAppHostHtml(options));
     assert.notStrictEqual(
       bootstrap.indexOf(
         `globalThis[${JSON.stringify(FOLDER_HOST_MODE_GLOBAL)}] = ${JSON.stringify(FOLDER_HOST_MODE_FOLDER)}`
@@ -73,6 +87,16 @@ describe("buildAppHostHtml", () => {
       -1
     );
     assert.notStrictEqual(bootstrap.indexOf("acquireVsCodeApi()"), -1);
+  });
+
+  it("sets the telemetry-disabled global in the bootstrap when telemetry is off", () => {
+    const bootstrap = bootstrapOf(buildAppHostHtml({ ...options, telemetryEnabled: false }));
+    assert.notStrictEqual(bootstrap.indexOf(`globalThis[${JSON.stringify(TELEMETRY_DISABLED_GLOBAL)}] = true`), -1);
+  });
+
+  it("leaves the telemetry-disabled global out of the bootstrap when telemetry is on", () => {
+    const bootstrap = bootstrapOf(buildAppHostHtml(options));
+    assert.strictEqual(bootstrap.indexOf(TELEMETRY_DISABLED_GLOBAL), -1);
   });
 
   it("leaves the app document's content untouched, including the data-uri favicon", () => {
@@ -100,6 +124,15 @@ describe("buildAppHostHtml", () => {
     assert.ok(directives.includes(`img-src ${options.cspSource} blob: data:`));
     assert.ok(directives.includes(`font-src ${options.cspSource}`));
     assert.ok(directives.includes(`connect-src ${options.cspSource} https:`));
+  });
+
+  it("admits the Umami script when telemetry is on", () => {
+    assert.ok(scriptSourcesOf(buildAppHostHtml(options)).includes("https://cloud.umami.is"));
+  });
+
+  it("leaves the Umami script out of the policy when telemetry is off", () => {
+    const sources = scriptSourcesOf(buildAppHostHtml({ ...options, telemetryEnabled: false }));
+    assert.deepStrictEqual(sources, [`'nonce-${NONCE}'`, options.cspSource]);
   });
 
   it("hosts the app without a nested frame or document navigation", () => {
