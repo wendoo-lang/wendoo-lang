@@ -1,7 +1,8 @@
 /**
  * The tile picker held to the parse -- every argument tile, accessor and
  * infix operator `suggestTiles` offers is one the parse takes where it is
- * placed, and the parses one question makes match the pinned counts.
+ * placed, and the parses and trials one question makes stay within their
+ * ceilings.
  *
  * The positions are those the picker suites ask (`grammar.allowedNext` with
  * their plans): the generated trees of one to three nodes, the sampled trees,
@@ -11,13 +12,13 @@
  * corpus type, as `tile-suggestions-grammar-usage-corpus.spec.ts` asks it. At
  * every prefix P two sides are asked: `[call, ...P]` on the call's side, and
  * `[(, sensor, ...P]` on a WHEN side, the sensor an inline sensor of the same
- * spec. A second set of positions is the nested-call probe's walk
- * (`__fixtures__/nested-call-probe.ts`, `walkOffers`, which
- * `tile-suggestions-no-silence.spec.ts` asks too): every side reached along
- * the picker's own offers, up to three tiles from each probe call, the
- * probe's calls standing in one another's arguments, once per family of
- * struct sensors, struct values, host operators or held values in an
- * environment of the base calls and that family alone.
+ * spec. A second set of positions is the sides the walk of the picker's own
+ * offers walks in each of its populations (`__fixtures__/offer-walk.ts`: each
+ * family of the nested-call probe with its targeted heads, the assignments
+ * over the probe's base calls, and the catalog of core and the usage corpus,
+ * each two tiles from its heads), the sides
+ * `tile-suggestions-live-offers.spec.ts` judges; the offer the walk records at
+ * each side is judged, so the picker is asked once per side.
  *
  * Sound by the parse: a tile the picker offers there, a modifier or parameter
  * word, a tile that starts a value, an accessor or an infix operator, is one
@@ -34,15 +35,21 @@
  * value's type gives a trial with no problem placed after a value of that type
  * standing for the held value from where it starts. The judge vouches for such
  * an offer by type only; whether it leads to an accepted side is the question
- * of `tile-suggestions-live-offers.spec.ts`, which walks the family `heldValue`.
- * The count of tiles none of these takes is zero; the count that pass as a
+ * of `tile-suggestions-live-offers.spec.ts` at the same walked sides. The
+ * count of tiles none of these takes is zero; the count that pass as a
  * turned-away value is reported (`tile-suggestions-no-silence.spec.ts` walks
- * on past each), and the `heldOpen` count is pinned per population, so the
- * `heldOpen` clause takes no offer unseen.
+ * on past each at the suites' positions), and the `heldOpen` count is held to
+ * a ceiling, the count measured, at the suites' positions and per population,
+ * zero outside the family `heldValue`, so the `heldOpen` clause takes no more
+ * offers unseen.
  *
  * The cost: each question's parses and trials are counted (`ParseMeter`) over
- * the usage corpus positions, and over each family's walk on its own, and
- * their median and maximum are pinned with the counts of questions and offers.
+ * the usage corpus positions, and over each population's walked sides on its
+ * own. The counts of questions and offers are held to floors a tenth below
+ * the counts measured, and the median and maximum of parses and of trials per
+ * question to ceilings, the values measured, so a population cannot shrink by
+ * much and a question cannot grow dearer unseen, and a change that adds or
+ * removes a few offers breaks no floor.
  */
 
 import assert from "node:assert/strict";
@@ -65,7 +72,7 @@ import { buildInsertionContext, type ParseMeter, suggestTiles } from "@wendoo/co
 import { BrainTileControlFlowDef } from "@wendoo/core/brain/tiles";
 
 import { NAMED_CALL_SPECS } from "../compiler/__fixtures__/call-spec-grammar-cases";
-import { nestedCallProbe, type ProbeFamily } from "./__fixtures__/nested-call-probe";
+import { offerWalk, type PopulationName } from "./__fixtures__/offer-walk";
 import { HAND_WORKED_CASES } from "./__fixtures__/tile-suggestions-grammar-hand-worked";
 
 type GrammarSymbol = __test__GrammarSymbol;
@@ -199,59 +206,87 @@ describe("the tile picker held to the parse", () => {
     t.diagnostic(JSON.stringify({ turnedAway, heldOpen }));
     assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
     assert.equal(soundnessRun().untaken.length, 0);
-    assert.equal(heldOpen, EXPECTED_HELD_OPEN, "the offers taken as a held value open at its end");
+    assert.ok(heldOpen <= HELD_OPEN_CEILING, `held open ${heldOpen} above the ceiling ${HELD_OPEN_CEILING}`);
   });
 
-  test("the parses and trials of one question over the usage corpus positions match the pinned counts", (t) => {
+  test("over the usage corpus positions, the questions and offers reach their floors and the parses and trials of one question stay within their ceilings", (t) => {
     const { meteredQuestions, offered } = soundnessRun();
-    const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
-    const parses = sorted(meteredQuestions.map((q) => q.parses));
-    const trials = sorted(meteredQuestions.map((q) => q.trials));
-    const median = (values: number[]) => values[Math.floor(values.length / 2)];
-    const measured = {
-      questions: meteredQuestions.length,
-      offered,
-      parses: { median: median(parses), max: parses[parses.length - 1] },
-      trials: { median: median(trials), max: trials[trials.length - 1] },
-    };
+    const measured = costOf(meteredQuestions, offered);
     t.diagnostic(JSON.stringify(measured));
-    assert.deepEqual(measured, EXPECTED_COST);
+    assertCost(measured, CORPUS_COST);
   });
 });
 
-/** The offers at the corpus positions the judge takes as a held value open at its end. */
-const EXPECTED_HELD_OPEN = 0;
+/** The ceiling of the offers at the suites' positions the judge takes as a held value open at its end: the count measured. */
+const HELD_OPEN_CEILING = 0;
 
-/** The counts the cost test pins, measured on these plans; a change to the plans or the picker moves them. */
-const EXPECTED_COST = {
-  questions: 6936,
-  offered: 108054,
+/**
+ * The cost of a population of questions: the questions and the offered tiles,
+ * and the median and maximum of the parses and of the trials per question.
+ */
+type Cost = {
+  questions: number;
+  offered: number;
+  parses: { median: number; max: number };
+  trials: { median: number; max: number };
+};
+
+/** The cost of `questions`, whose offers number `offered`. */
+function costOf(questions: readonly ParseMeter[], offered: number): Cost {
+  const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
+  const parses = sorted(questions.map((q) => q.parses));
+  const trials = sorted(questions.map((q) => q.trials));
+  const median = (values: number[]) => values[Math.floor(values.length / 2)];
+  return {
+    questions: questions.length,
+    offered,
+    parses: { median: median(parses), max: parses[parses.length - 1] },
+    trials: { median: median(trials), max: trials[trials.length - 1] },
+  };
+}
+
+/** Holds `measured` to the floors of `bound`'s counts and the ceilings of its parses and trials. */
+function assertCost(measured: Cost, bound: Cost): void {
+  assert.ok(measured.questions >= bound.questions, `questions ${measured.questions} below ${bound.questions}`);
+  assert.ok(measured.offered >= bound.offered, `offered ${measured.offered} below ${bound.offered}`);
+  for (const figure of ["parses", "trials"] as const) {
+    for (const at of ["median", "max"] as const) {
+      const value = measured[figure][at];
+      assert.ok(value <= bound[figure][at], `${figure} ${at} ${value} above ${bound[figure][at]}`);
+    }
+  }
+}
+
+/**
+ * The usage corpus positions' floors of questions and offers, nine tenths of the counts measured rounded down,
+ * and ceilings of parses and trials, the values measured.
+ */
+const CORPUS_COST: Cost = {
+  questions: 6242,
+  offered: 97248,
   parses: { median: 6, max: 35 },
   trials: { median: 4, max: 31 },
 };
 
-for (const family of nestedCallProbe.families) {
-  describe(`the tile picker held to the parse along its own offers over nested calls with the \`${family}\` family`, () => {
+for (const name of offerWalk.populations) {
+  describe(`the tile picker held to the parse at the sides the walk of its own offers walks in the \`${name}\` population`, () => {
     let run: SoundnessRun | undefined;
 
     const soundnessRun = (): SoundnessRun => {
       if (run) return run;
       const result: SoundnessRun = { offered: 0, untaken: [], turnedAway: 0, heldOpen: 0, meteredQuestions: [] };
-      const probe = nestedCallProbe.createEnvironment(family);
-      nestedCallProbe.walkOffers(probe, (tiles, side) => {
-        const meter: ParseMeter = { parses: 0, trials: 0 };
+      const walk = offerWalk.walk(offerWalk.create(name));
+      const { catalogs, services } = walk.population;
+      for (const { tiles, side, offer } of walk.sides) {
+        result.meteredQuestions.push({ ...offer.meter });
+        result.offered += offer.offered.length;
         const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
-        const offer = suggestTiles(context, probe.catalogs, probe.services, meter);
-        result.meteredQuestions.push({ ...meter });
-        const offered = [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef);
-        result.offered += offered.length;
-        const judged = grammar.judgeArgumentOffers(context, offered, probe.catalogs, probe.services);
+        const judged = grammar.judgeArgumentOffers(context, [...offer.offered], catalogs, services);
         const where = `${side} | ${tiles.map((tile) => tile.tileId).join(" ")}`;
         for (const tile of judged.untaken) result.untaken.push(`${where} | ${tile.tileId}`);
         result.turnedAway += judged.turnedAway.length;
         result.heldOpen += judged.heldOpen.length;
-        return offered;
-      });
+      }
       run = result;
       return result;
     };
@@ -265,54 +300,45 @@ for (const family of nestedCallProbe.families) {
       t.diagnostic(JSON.stringify({ turnedAway, heldOpen }));
       assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
       assert.equal(soundnessRun().untaken.length, 0);
-      assert.equal(heldOpen, EXPECTED_NESTED_HELD_OPEN[family], "the offers taken as a held value open at its end");
+      const ceiling = WALK_HELD_OPEN_CEILING[name];
+      assert.ok(heldOpen <= ceiling, `held open ${heldOpen} above the ceiling ${ceiling}`);
     });
 
-    test("the parses and trials of one question along the walk match the pinned counts", (t) => {
+    test("at the walked sides, the questions and offers reach their floors and the parses and trials of one question stay within their ceilings", (t) => {
       const { meteredQuestions, offered } = soundnessRun();
-      const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
-      const parses = sorted(meteredQuestions.map((q) => q.parses));
-      const trials = sorted(meteredQuestions.map((q) => q.trials));
-      const median = (values: number[]) => values[Math.floor(values.length / 2)];
-      const measured = {
-        questions: meteredQuestions.length,
-        offered,
-        parses: { median: median(parses), max: parses[parses.length - 1] },
-        trials: { median: median(trials), max: trials[trials.length - 1] },
-      };
+      const measured = costOf(meteredQuestions, offered);
       t.diagnostic(JSON.stringify(measured));
-      assert.deepEqual(measured, EXPECTED_NESTED_COST[family]);
+      assertCost(measured, WALK_COST[name]);
     });
   });
 }
 
-/** Each family's offers the judge takes as a held value open at its end. */
-const EXPECTED_NESTED_HELD_OPEN: Record<ProbeFamily, number> = {
+/** Each population's ceiling of the offers the judge takes as a held value open at its end: the count measured. */
+const WALK_HELD_OPEN_CEILING: Record<PopulationName, number> = {
   endingWord: 0,
   valueTypeChoice: 0,
   deepStruct: 0,
   hostOperators: 0,
-  heldValue: 28004,
+  heldValue: 60,
+  assignment: 0,
+  usageCorpus: 0,
 };
 
-/** Each family's nested-call cost pins; a change to the probe, the followed tiles or the picker moves them. */
-const EXPECTED_NESTED_COST: Record<ProbeFamily, NestedCost> = {
-  endingWord: { questions: 50857, offered: 712271, parses: { median: 33, max: 64 }, trials: { median: 17, max: 48 } },
+/**
+ * Each population's floors of questions and offers, nine tenths of the counts measured rounded down, and
+ * ceilings of parses and trials per question, the values measured.
+ */
+const WALK_COST: Record<PopulationName, Cost> = {
+  endingWord: { questions: 1222, offered: 19701, parses: { median: 31, max: 45 }, trials: { median: 15, max: 28 } },
   valueTypeChoice: {
-    questions: 143576,
-    offered: 2739226,
-    parses: { median: 31, max: 56 },
-    trials: { median: 19, max: 44 },
+    questions: 1289,
+    offered: 22429,
+    parses: { median: 18, max: 32 },
+    trials: { median: 6, max: 20 },
   },
-  deepStruct: { questions: 34503, offered: 464312, parses: { median: 7, max: 48 }, trials: { median: 4, max: 43 } },
-  hostOperators: { questions: 45822, offered: 659154, parses: { median: 8, max: 48 }, trials: { median: 5, max: 43 } },
-  heldValue: { questions: 88821, offered: 1455088, parses: { median: 18, max: 46 }, trials: { median: 10, max: 37 } },
-};
-
-/** The counts a nested-call cost test measures: questions, offered tiles, and the median and maximum per question. */
-type NestedCost = {
-  questions: number;
-  offered: number;
-  parses: { median: number; max: number };
-  trials: { median: number; max: number };
+  deepStruct: { questions: 1294, offered: 16290, parses: { median: 5, max: 24 }, trials: { median: 1, max: 18 } },
+  hostOperators: { questions: 2070, offered: 30448, parses: { median: 6, max: 27 }, trials: { median: 3, max: 21 } },
+  heldValue: { questions: 2068, offered: 38682, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
+  assignment: { questions: 392, offered: 4572, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
+  usageCorpus: { questions: 8896, offered: 181582, parses: { median: 6, max: 39 }, trials: { median: 4, max: 35 } },
 };

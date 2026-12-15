@@ -1304,77 +1304,102 @@ compares the picker on the generated trees, the named call specs and core's
 actions, `tile-suggestions-grammar-usage-corpus.spec.ts` on every usage
 corpus action over its own values and over a value of every corpus type, and
 each package that adds actions runs the same comparison on them beside its
-parser comparison. `tile-suggestions-sound-by-parse.spec.ts` asks, at the
-positions of both suites but the grammar suite's limit cases, that every
-argument tile, accessor and infix operator the picker offers is one the
-parse takes where it is placed: its own trial shows no problem (a word's
-names a call), or the open-end parse with it placed holds the value it makes
-as a value its tier turned away, the picker offers a tile after it, and an
-accessor or infix operator over the held value's type placed after it gives
-a trial that shows no problem; or the side with it placed holds a value open
-at its end (a tile placed into a held value, a call a value must follow): its
-trial holds that value with no problem in the value's own tree, the picker
-offers a tile after it, and such a reader gives a trial with no problem
-placed after a value of the held value's type standing for it from where it
-starts, a class whose count is pinned per population; the count of tiles
-none of these takes is zero; it also pins the parses one question makes.
+parser comparison.
+
+A difference is classed by which answers agree: the picker alone departs
+from the rules and the parser; the picker shares the parser's departure,
+which happens only on a spec with a feature listed under "Where Ordered
+Matching Stops Short"; or the picker follows the rules where the parser
+stops short. Every difference is listed exactly; one that the parser does
+not share lies on a limit of the open end ("Open-End Parsing": a spec the
+parser completes for no sequence, found by search with the parser, or a
+repeat below its `min` in a bag item whose match went on), grouped by that
+limit.
+
+The comparison counts a bare value only by its own type or one a registered
+conversion reaches, while the picker also refines a struct value by a path of
+accessors, each reading the field the one before it gives, to a type taken
+there, and by the infix operators that read it (invariants 6, 11 and 19 of
+`.github/instructions/tile-suggestions.instructions.md`): it offers a struct
+from which a path of accessors reaches a field an argument takes there, and a
+value of a type, or a struct with a field on such a path, that an infix
+operator carries on to a type the argument takes (the reach). After a value,
+struct or not, that ends the prefix and fills an argument of a type that does
+not take every value (`takesEveryValue`) and that the value neither is nor
+converts to, the picker offers only the value's readers, or nothing, and
+reads the call incomplete (invariant 19); after such a value that a later
+tile of the call follows, it offers nothing at all (invariant 23). In both
+the comparison leaves the value's type to type checking and reads the call's
+other arguments open. Those differences lie outside the comparison's model
+and are listed exactly apart from the picker's defects.
+
+The test-only grammar module decides each such difference once, by the
+parser's fills and `valueFits`, for the usage corpus's suite and for any
+package whose actions show it, ecosim's among them: `waitingValueExcusing`
+decides the open value from the fills of the open-end parse, the only parse
+that places a value ending the tiles of a call that waits for a required
+argument (a number as the first of two `Spot` parameter values, `travel
+place 1`), and `closedValuesExcusing` decides the closed one. A suite that
+excuses an entry this way checks, at its prefix, that the picker offers no
+tile but an accessor or an infix operator (`pickerOffers`) and that type
+checking of the open-end parse reports the last value as a mismatch
+(`waitingValueMismatch`), or that the picker offers no tile
+(`pickerOfferCounts`) and that type checking reports the closed value as a
+mismatch (`closedValueMismatch`).
+
+`tile-suggestions-sound-by-parse.spec.ts` asks, at the positions of the two
+suites above but the grammar suite's limit cases, that every argument tile,
+accessor and infix operator the picker offers is one the parse takes where
+it is placed. The parse takes a tile whose own trial shows no problem (a
+word's trial names a call); a tile where the open-end parse with it placed
+holds the value it makes as a value its tier turned away, the picker offers
+a tile after it, and an accessor or infix operator over the held value's
+type placed after it gives a trial that shows no problem; and a tile where
+the side with it placed holds a value open at its end (a tile placed into a
+held value, a call a value must follow), its trial holds that value with no
+problem in the value's own tree, the picker offers a tile after it, and such
+a reader gives a trial with no problem placed after a value of the held
+value's type standing for it from where it starts. The count of that last
+class is held to a ceiling, the count measured, at the suites' positions and
+per population of the offer walk (below); the count of tiles none of these
+takes is zero. The spec also holds the parses and trials one question makes
+to ceilings.
+
 `tile-suggestions-no-silence.spec.ts` asks, at the same positions and on
 both sides, that after every tile the picker offers the compiler accepts the
 side or the picker offers a tile, walking on past a value its tier turned
 away up to four tiles (a walk that places its fourth tile on a side that
-holds such a value fails); it also follows the picker's own offers up to
-three tiles from each call of a probe whose calls stand in one another's
-arguments, with a conversion from a core type to a host type and struct
-sensors that a word ends right after their tile, only after a value or
-another word, or not at all, among them sensors whose bare value of one type
-leaves that word reachable and of another does not, struct values one to
-three accessors from a type one of its calls takes and one that reaches
-none, and a host's types, overloads of core operators and operators of its
-own, with number sensors that a word ends right after their tile or only
-after a value, walked once per family of these beside the probe's other
-calls, and asks the same of every side reached;
-`tile-suggestions-sound-by-parse.spec.ts` judges the offers along that walk
-as it judges those at the suites' positions.
-`tile-suggestions-live-offers.spec.ts` walks the picker's own offers over the
-same probe, once per family, from the empty WHEN side and each probe call,
-and asks of every offer of an alphabet of the probe's values, the nil
-literal, every operator, both parentheses, the probe structs' accessors, the
-probe's words and the probe calls a family adds that a side the compiler
-accepts is found along the picker's offers within a bound. A difference is
-classed by which answers
-agree: the picker alone departs from the rules and the parser; the picker
-shares the parser's departure, which happens only on a spec with a feature
-listed under "Where Ordered Matching Stops Short"; or the picker follows the
-rules where the parser stops short. Every difference is listed exactly; one
-that the parser does not share lies on a limit of the open end ("Open-End
-Parsing": a spec the parser completes for no sequence, found by search with
-the parser, or a repeat below its `min` in a bag item whose match went on),
-grouped by that limit. The comparison counts a
-bare value only by its own type or one a registered conversion reaches, while
-the picker also refines a struct value by a path of accessors, each reading
-the field the one before it gives, to a type taken there, and by the infix
-operators that read it (invariants 6, 11 and 19 of
-`.github/instructions/tile-suggestions.instructions.md`): it offers a struct
-from which a path of accessors reaches a field an argument takes there, and a
-value of a type, or a struct with a field on such a path, that an infix
-operator carries on to a type the argument takes (the reach). After a
-value, struct or not, that ends the prefix and fills an argument of a type
-that does not take every value (`takesEveryValue`) and that the value neither
-is nor converts to, the picker offers only the value's readers, or nothing,
-and reads the call incomplete (invariant 19); after such a value that a later
-tile of the call follows, it offers nothing at all (invariant 23). In both the
-comparison leaves the value's type to type checking and reads the call's
-other arguments open. Those differences lie outside the comparison's model
-and are listed exactly apart from the picker's defects. The test-only grammar
-module decides each once, by the parser's fills and `valueFits`, for the usage
-corpus's suite and for any package whose actions show it, ecosim's among them:
-`waitingValueExcusing` decides the open value from the fills of the open-end
-parse, the only parse that places a value ending the tiles of a call that
-waits for a required argument (a number as the first of two `Spot` parameter
-values, `travel place 1`), and `closedValuesExcusing` decides the closed one.
-A suite that excuses an entry this way checks, at its prefix,
-that the picker offers no tile but an accessor or an infix operator
-(`pickerOffers`) and that type checking of the open-end parse reports the last
-value as a mismatch (`waitingValueMismatch`), or that the picker offers no
-tile (`pickerOfferCounts`) and that type checking reports the closed value as
-a mismatch (`closedValueMismatch`).
+holds such a value fails).
+
+### The Offer Walk
+
+`tile-suggestions-live-offers.spec.ts` walks the picker's own offers breadth
+first, two tiles from its heads, over populations
+(`packages/core/src/brain/language-service/__fixtures__/offer-walk.ts`):
+
+- Once per family of the nested-call probe, a probe whose calls stand in one
+  another's arguments, with a conversion from a core type to a host type;
+  struct sensors that a word ends right after their tile, only after a value
+  or another word, or not at all, among them sensors whose bare value of one
+  type leaves that word reachable and of another does not; struct values one
+  to three accessors from a type one of its calls takes and one that reaches
+  none; a host's types, overloads of core operators and operators of its
+  own, with number sensors that a word ends right after their tile or only
+  after a value; and holders that turn a second value of a filled type away.
+  Each family is walked beside the probe's base calls, from the empty WHEN
+  side, each probe call and heads that open a defect class deeper than two
+  tiles.
+- The assignments over the probe's base calls.
+- Core's and the usage corpus's catalog, from both empty sides and each
+  action the usage corpus adds alone; core's own actions are reached from
+  the empty sides.
+
+The spec asks of every offer of a population's alphabet that a side the
+compiler accepts is found along the picker's offers within a bound, which
+also holds every side reached after such an offer to no silence, and that
+every walked side the compiler does not accept is offered a tile.
+`tile-suggestions-sound-by-parse.spec.ts` judges the offers at the same
+walked sides as it judges those at the suites' positions. Each population's
+counts of sides and offers are held to floors a tenth below the counts
+measured, so a population cannot shrink by much unseen and a change that
+adds or removes a few offers breaks no floor.
