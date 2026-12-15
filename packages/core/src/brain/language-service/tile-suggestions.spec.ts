@@ -5905,7 +5905,6 @@ describe("The nil literal", () => {
       ["the right operand of an arithmetic operator", RuleSide.When, [seven, add], undefined],
       ["the right operand of less than", RuleSide.When, [seven, lessThan], undefined],
       ["the right operand of greater than", RuleSide.When, [seven, greaterThan], undefined],
-      ["the right operand of a logical operator", RuleSide.When, [yes, and], undefined],
       ["the right operand of an arithmetic operator after the nil literal", RuleSide.When, [nil, add], undefined],
       [
         "in place of the right operand of an arithmetic operator after a nil variable",
@@ -5935,6 +5934,34 @@ describe("The nil literal", () => {
     ] as const) {
       assert.ok(!offered(side, [...tiles], index).includes(nil), name);
     }
+  });
+
+  test("the right operand of a logical operator offers the nil literal, which equal-to with nil makes a Boolean", () => {
+    // AND takes no nil on the right, but `nil equal to nil` binds tighter than AND and gives the Boolean it takes.
+    assert.ok(offered(RuleSide.When, [yes, and]).includes(nil), "true AND: the nil literal");
+    assert.ok(offered(RuleSide.When, [yes, and]).includes(seven), "true AND: 7 beside it");
+    const placed = [yes, and, nil];
+    assert.deepEqual(
+      offered(RuleSide.When, placed)
+        .filter((tile) => tile.kind === "operator")
+        .map((tile) => tile.tileId)
+        .sort(),
+      [equalTo.tileId, notEqualTo.tileId].sort(),
+      "true AND nil: equal-to and not-equal-to"
+    );
+    assert.ok(offered(RuleSide.When, [...placed, equalTo]).includes(nil), "true AND nil equal to: the nil literal");
+    const result = parseRule(
+      List.from([...placed, equalTo, nil]),
+      List.empty<IBrainTileDef>(),
+      List.from<ITileCatalog>([world.edit.tiles]),
+      world.shared.conversions,
+      world.runtime.types,
+      world.app.localizer
+    );
+    const clean =
+      result.whenParseResult.diags.size() === 0 &&
+      result.typeInfo.diags.toArray().every((diag) => diag.code === TypeDiagCode.DataTypeConverted);
+    assert.ok(clean, "true AND nil equal to nil accepted");
   });
 
   test("the operand of a prefix operator does not offer the nil literal, at append and in place of the operand, through a group or a second prefix operator too", () => {
@@ -5978,6 +6005,30 @@ describe("The nil literal", () => {
         );
       }
     }
+  });
+
+  test("in a group after less-than, the nil literal is offered and equal-to with nil makes the Boolean less-than compares", () => {
+    // Number has no less-than overload with nil on the right, but inside the group `nil equal to nil` binds before the
+    // group closes and gives a Boolean, which converts to the Number less-than compares.
+    const placed: IBrainTileDef[] = [seven, lessThan, openParen];
+    assert.ok(offered(RuleSide.When, placed).includes(seven), "7 less than (: 7");
+    for (const step of [nil, equalTo, nil, closeParen]) {
+      const ids = placed.map((tile) => tile.tileId).join(" ");
+      assert.ok(offered(RuleSide.When, placed).includes(step), `${step.tileId} offered after ${ids}`);
+      placed.push(step);
+    }
+    const result = parseRule(
+      List.from(placed),
+      List.empty<IBrainTileDef>(),
+      List.from<ITileCatalog>([world.edit.tiles]),
+      world.shared.conversions,
+      world.runtime.types,
+      world.app.localizer
+    );
+    const clean =
+      result.whenParseResult.diags.size() === 0 &&
+      result.typeInfo.diags.toArray().every((diag) => diag.code === TypeDiagCode.DataTypeConverted);
+    assert.ok(clean, "7 less than ( nil equal to nil ) accepted");
   });
 
   test("an empty side offers the nil literal", () => {
@@ -9091,15 +9142,13 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
   });
 
   test("the nil literal is not offered after an infix operator with no overload taking the left operand and nil", () => {
-    // Number has no less-than or plus overload with nil on the right, and AND none after a boolean, so
-    // `7 less than nil`, `7 plus nil` and `true AND nil` do not build.
+    // Number has no less-than or plus overload with nil on the right, so `7 less than nil` and `7 plus nil` do not
+    // build; and an equal-to after the nil literal there would bind to the whole comparison or sum, not to nil.
     const isNil = (tile: IBrainTileDef) =>
       tile.kind === "literal" && (tile as BrainTileLiteralDef).valueType === CoreTypeIds.Nil;
     for (const [where, tiles] of [
       ["7 less than", [t.seven, ops.lt]],
-      ["7 less than (", [t.seven, ops.lt, ops.open]],
       ["7 plus", [t.seven, ops.plus]],
-      ["true AND", [t.yes, ops.and]],
     ] as const) {
       const offered = offers([...tiles]);
       assert.ok(holds(offered, t.seven), `${where}: 7`);

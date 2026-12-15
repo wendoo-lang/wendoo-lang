@@ -966,33 +966,36 @@ of a known type that its place does not take (the argument it fills, as it
 is or by a registered conversion, the operator whose operand it is, or the
 assignment's target) waits for a reader. An infix operator's right operand
 is held to one target, read off the operator's overloads over its left
-operand's type: the right type they share, or, where they share none, a
-value of each type the operator resolves over held to its own type; in
-either case the nil literal is taken where an overload takes the left
-operand's type with nil on the right, and a value of the nil type is held
-like any other value. A left operand with no type gives no target: where
+operand's type: a value of a type over which, with the left operand's type,
+the operator resolves to a result that reaches where the operator's
+expression stands (the reach, below) is held to the right type the
+overloads share where it fits that type, and else to its own type, and every
+other value to none, so a value that fits the shared right type only by a
+conversion the operator does not apply is not taken; the nil literal is
+taken where an overload takes the left operand's type with nil on the right
+to a result that reaches, and a value of the nil type is held like any
+other value. An operator none of whose results reaches offers nothing for
+its right operand. A left operand with no type gives no target: where
 the operand starts the picker types it by the argument holding it or by the
 context's expected type, and after a value there nothing restricts that
 value. The picker reads the target alike where the operand starts (right
 after the operator, under prefix operators there, and in an empty group
 there) and after a value standing there. Where the operand starts it offers
-a value by its own type, by the accessors that reach a type the target
-takes, or, a struct, by an infix operator that reads it once placed; a value
-of another type that only an operator placed after it makes fit is not
-offered there (after `nil equal to (`, a value of an enum type, though
-`equal to` over two values of that enum gives a boolean), and after such a
-value, placed by editing, that operator is offered as its reader. After a
-waiting value the picker offers only its readers -- the accessors of its
+a value whose type reaches a type the target takes: as it is, through
+accessors, or carried on by an operator (after `nil equal to (`, a value of
+an enum type, which `equal to` over two values of that enum makes a
+boolean). After a waiting value the picker offers only its readers -- the
+accessors of its
 type whose field's type, as it is or through further accessors, reaches a
 type the place takes, each infix operator the picker offers over the type
 of what it takes as its own left operand, the value or the prefix operator expression over it with no group
-between them, that resolves over that type to a result the place takes where
-that expression stands, and the assignment operator where the value is an
+between them, that over some right operand gives a result that reaches
+where it binds, and the assignment operator where the value is an
 l-value outside every argument value whose target stores a type the place
 takes (a target that takes every value always does) -- and what may stand
 before them, and nothing where no reader exists: every other argument tile,
 and a closing parenthesis around more than the value, ends the value where it
-stands, and an infix operator is a reader by its own result alone. The nil
+stands, and an infix operator is a reader by what its result reaches. The nil
 literal filling a target waits for nothing, since type checking takes it in
 any slot, nor does it standing as the whole right operand of an infix
 operator whose target takes it. It offers none inside a call whose
@@ -1008,7 +1011,7 @@ whole value: of the parameter's type for a parameter's value, and for a bare
 value of some type the call's anonymous arguments declare or of a type none
 declares, each type by its own trial), and no infix operator that
 the picker offers after the call's result can take the call as its own left
-operand and resolve over its result type to a result accepted where the call
+operand and give over its result type a result that reaches where the call
 stands, since an accessor after a bare value or a parameter's value reads
 that value; and, where neither the closed group nor such an operator reads
 the result, it offers an argument of the call only where it is itself a word
@@ -1023,11 +1026,11 @@ the accessors and infix operators after a value there are held to that test,
 and a complete value of a type the test withholds waits for a reader: with
 `pick`, a call whose result waits, taking
 `choice(seq(optional number, fast), string)`, a string goes into neither its
-bare value nor a group there. A value is offered by its own type: one whose
-own type the test withholds is not offered there, though an operator could
-make of it a type the test keeps (with a boolean option that has no word,
-`true` is withheld in a group there, though `( true + 1 )` followed by the
-word is accepted).
+bare value nor a group there. A value is offered by its own type or by what
+the operators the picker offers make of it there: with a boolean option
+that has no word, `true` is withheld in a group there, though `( true + 1 )`
+followed by the word is accepted, since the picker offers no operator that
+takes a boolean as it is to a number.
 A struct-valued sensor is offered for an accessor that reads it only where
 its result stays readable once placed. A limit: where its result waits for a
 reader, such a sensor is offered outside a group only where it is complete
@@ -1042,6 +1045,12 @@ parameter requiring a value is not offered into a waiting call, though a
 longer run of tiles ends the call; in a group it is offered. On a side that
 holds such a sensor bare, the rule above decides what goes into it: right
 after its tile, where another tile must come before its word, nothing does.
+The same limit holds for a sensor of any type whose result only an operator
+carries on that its argument value would take (after a sensor's argument
+value, an arithmetic operator): where a value must come before the word that
+ends it, the sensor is judged where a value starts as ending in that value
+(below), and is offered there only as the content of a group, though a side
+that places the value and then the word bare is accepted.
 What may stand before the readers is offered only where, with it placed, a
 reader reads the value: the
 closing parenthesis of a group holding exactly it, or the prefix operator
@@ -1089,8 +1098,88 @@ tiles longer parses clean). It is also
 compared on completeness: inside an unclosed group the picker offers the
 closing parenthesis exactly when every call there is complete and none leaves
 a result waiting for a reader, except the group's whole content where a reader
-reads the closed group, and the rules read the call complete when the prefix
-is accepted.
+reads the closed group, and the group's content, closed, reaches where the
+group stands, and the rules read the call complete when the prefix is
+accepted.
+
+The reach through operators. A value or expression fits a place when it
+reaches a type the place takes, and every tile the picker offers is judged
+by what it leaves reaching. A complete expression of a type `T`, standing
+whole at a level of the append spine, reaches a taken type there when it
+settles there or an operator carries it on. It settles as an argument's
+value, an assigned value or the side's expression where a value of `T` is
+taken there, as it is or by a registered conversion; as an infix operator's
+right operand where the operator resolves over its left operand's type and
+`T` to a result that reaches where the operator's expression stands, through
+operators that bind no tighter than that operator; as a prefix operator's
+operand, the same through that operator, the operators after it binding
+looser than it; inside an unclosed group where the
+closed group, a primary, reaches where it stands, or, a struct, an accessor
+the picker offers after it reads a field whose type reaches there, through
+further accessors too (`( $Mood add 1 ) . txt`, where `add` makes a struct of
+the enum and the number). Only a closed group or a primary takes an
+accessor, never an operator expression outside a group. An infix operator
+other than assignment carries it on when the picker offers it there -- not
+hidden or deprecated, allowed on the side, passed by the provider gate, with
+an overload that takes
+`T` exactly as its first operand -- and it binds at that level to the whole
+expression (its precedence reaches the level's floor, the level's value mode
+takes it, it binds no tighter than the expression's last operator, and no
+call open at the expression's end takes it into its last argument value),
+and over the right type of one of its overloads gives a type that reaches
+there in turn. So the precedences along a chain never rise: `1 add 1 lt 1`
+reads as `(1 add 1) lt 1`, and in a sensor's argument, outside a group, no
+comparison carries a value on. A call that holds the end of an expression
+-- its last argument is a value, or it is incomplete -- keeps every
+operator that argument value's level takes: after a sensor's argument value
+an arithmetic operator binds inside that argument, never to the expression
+the sensor ends. The reach holds that level with a state until the first
+operator it carries the value on by, which ends the call, and passes it
+outward through a right operand and a prefix operator's operand, the outer
+expression ending in the same call; a closing parenthesis ends the call, so
+a closed group holds none. The types and precedences are finite: the reach
+walks the states of one level, a type, a bound on the next operator's
+precedence and the held level, breadth first, each once, and settling goes
+outward only. It reads overloads and precedences off the operator table
+alone, so a host's operators and its overloads of core operators count as
+core's do.
+Where a value starts, the level the value will stand at exists only as a
+stand-in, and the reach reads the place's targets there from what the
+picker holds for the start.
+
+One function, the reach, answers every question about where an infix
+operator's result reaches; the outermost result of prefix operators over a
+value is judged where it stands by those operators (`classifyUnderPrefix`),
+and their expression over a waiting value is typed by them
+(`prefixedValues`). Where the expression an infix operator binds to has a
+type, the operator is offered only where, over some right operand, its
+result reaches at the level it binds to; after an expression of no type its
+overloads alone decide. A value type is taken as an infix operator's right
+operand where the operator resolves over the left operand's type and it to a
+result that reaches. The closing parenthesis of a group is offered where the
+group's content, closed, reaches where the group stands, an accessor reading
+the closed group included; the nil literal filling a target closes it. Where
+a value starts, a value is offered where its type fits as it is or an
+operator carries it on from the level it stands at, its accessors composing
+over the same test, so a struct is offered for a path of accessors ending in
+a type an operator carries on, and each accessor on the path is offered
+after it. A sensor the parse does not read complete alone fits only where
+its type reaches as its call ends: where one word placed right after its
+tile ends the call, the call ends in that word and holds no level; else the
+argument value it opens is held. Either way it fits as it is, as an operand
+whose operator's result is carried on, or carried on itself. A limit: a
+sensor whose ending word a value must precede is judged as ending in that
+value, so it is withheld where only an operator that value would take
+carries its result on. On the side, a call whose end is an argument value it
+owns, or that is incomplete, is taken where it stands only where its result
+reaches with that value held, and else its result waits for a reader;
+whether a value goes into an open call is asked with the value it ends at
+held, so after a sensor complete alone whose result only an arithmetic
+operator carries on, that operator is offered and a value for the sensor's
+argument only where a word after the value ends the call. The nil literal is
+offered where a value starts under no prefix operator and an operator
+carries the nil type on from there: after `true and`, `nil equal to nil`
+makes a boolean.
 
 A legal sequence that extends a viable prefix is longer by at most a bound
 read from the spec: every argument's tiles once (two for a parameter that
@@ -1126,12 +1215,21 @@ three tiles from each call of a probe whose calls stand in one another's
 arguments, with a conversion from a core type to a host type and struct
 sensors that a word ends right after their tile, only after a value or
 another word, or not at all, among them sensors whose bare value of one type
-leaves that word reachable and of another does not, and struct values one
-to three accessors from a type one of its calls takes and one that reaches
-none, walked once per family of these sensors or values beside the probe's
-other calls, and asks the same of every side reached;
+leaves that word reachable and of another does not, struct values one to
+three accessors from a type one of its calls takes and one that reaches
+none, and a host's types, overloads of core operators and operators of its
+own, with number sensors that a word ends right after their tile or only
+after a value, walked once per family of these beside the probe's other
+calls, and asks the same of every side reached;
 `tile-suggestions-sound-by-parse.spec.ts` judges the offers along that walk
-as it judges those at the suites' positions. A difference is classed by which answers
+as it judges those at the suites' positions.
+`tile-suggestions-live-offers.spec.ts` walks the picker's own offers over the
+same probe, once per family, from the empty WHEN side and each probe call,
+and asks of every offer of an alphabet of the probe's values, the nil
+literal, every operator, both parentheses, the probe structs' accessors, the
+probe's words and the probe calls a family adds that a side the compiler
+accepts is found along the picker's offers within a bound. A difference is
+classed by which answers
 agree: the picker alone departs from the rules and the parser; the picker
 shares the parser's departure, which happens only on a spec with a feature
 listed under "Where Ordered Matching Stops Short"; or the picker follows the
@@ -1145,9 +1243,9 @@ the picker also refines a struct value by a path of accessors, each reading
 the field the one before it gives, to a type taken there, and by the infix
 operators that read it (invariants 6, 11 and 19 of
 `.github/instructions/tile-suggestions.instructions.md`): it offers a struct
-from which a path of accessors reaches a field an argument takes there, or
-that an infix operator taking it as its own left operand reads to a result the
-argument accepts. After a
+from which a path of accessors reaches a field an argument takes there, and a
+value of a type, or a struct with a field on such a path, that an infix
+operator carries on to a type the argument takes (the reach). After a
 value, struct or not, that ends the prefix and fills an argument of a type
 that does not take every value (`takesEveryValue`) and that the value neither
 is nor converts to, the picker offers only the value's readers, or nothing,

@@ -1,16 +1,18 @@
 /**
  * The nested-call probe module: host types, conversions and calls that stand
  * in one another's argument values, for the specs that hold the tile
- * picker to no silence and to the parse there, and for the direct specs of a
- * call whose result waits for a reader while a value inside its argument is
- * open, and of struct values whose accessors reach an accepted type one to
- * three deep. Spec files import this module by relative path; no build
- * compiles it.
+ * picker to no silence, to the parse and to offers that lead to an accepted
+ * side there, and for the direct specs of a call whose result waits for a
+ * reader while a value inside its argument is open, of struct values whose
+ * accessors reach an accepted type one to three deep, and of the reach
+ * through operators. Spec files import this module by relative path; no
+ * build compiles it.
  *
  * The module holds the base calls below and the families it is given, among
- * those `nestedCallProbe.families` lists: special struct sensors, or struct
- * values that reach the base calls' types through accessors. A walk takes one
- * family, so it costs what that family adds; a direct spec may take two.
+ * those `nestedCallProbe.families` lists: special struct sensors, struct
+ * values that reach the base calls' types through accessors, or what a host
+ * registers on the operator table. A walk takes one family, so it costs what
+ * that family adds; a direct spec may take two.
  * Install the module beside core's module as
  * `nestedCallProbe.module(...families)`, or create both as
  * `nestedCallProbe.createEnvironment(...families)`. The base defines two host
@@ -134,19 +136,57 @@
  *   Tag    no field: it reaches no type a base call takes, and stands only
  *          where a value of every type does
  *
+ * Family `hostOperators`, what a host registers on the operator table: host
+ * types, each with a literal tile, overloads of core operators over them, and
+ * operators of its own, each with a tile (`registerOperator`,
+ * `operatorOverloads.binary`); and two number sensors:
+ *   Dial   field `level` a number; `add` takes it with a number to a number
+ *          and with a string to an `Outer`, so its right operand decides the
+ *          result; `sub` takes it with an `Inner` to an `Outer`, and a
+ *          boolean converts to an `Inner`, a conversion the compiler does not
+ *          apply to `sub`'s right operand
+ *   Seal   a struct with no field; `mul` takes two to a `Seal`: no accessor or
+ *          operator reaches a type a base call takes
+ *   Mood   an enum (`calm`, `bold`), which equal-to and not-equal-to compare
+ *   loosely, tightly  operators of the host, both taking two booleans to an
+ *          `Inner`; `loosely` binds looser than every comparison (85),
+ *          `tightly` tighter than less-than (105)
+ *   Gauge  a struct with no field, which no conversion takes to another
+ *          type; `over`, an operator of the host binding tighter than
+ *          multiply (135), takes a `Mood` with a number or a boolean to a
+ *          `Gauge`, and `sub` takes a `Gauge` with a number to a number: only
+ *          an arithmetic operator carries the result of `over` on, and after
+ *          a sensor's argument value every arithmetic operator binds inside
+ *          that argument, so `sizeOfInner` (complete only with its argument)
+ *          is a right operand of `over` only in a group, and `numberOf` and
+ *          `flagOf` (complete alone) take an argument there only where a word
+ *          after it ends them
+ *   Leaf   field `txt` a string; `add` takes a `Mood` with a number to a
+ *          `Leaf`, which only the accessor of the closed group reads to a
+ *          type a base call takes (`( $Mood add 1 ) . txt`), and `mul` takes
+ *          two to a `Leaf`
+ *   numberFast     -> number, m(fast) required (inline): the word right after
+ *          its tile ends it, so `sub` binds to `$Mood over numberFast fast`
+ *          whole, and `numberFast` is a right operand of `over` bare
+ *   numberThenSlow -> number, seq(anon(number), m(slow)) (inline): its word
+ *          comes only after its number, so it is a right operand of `over`
+ *          only in a group
+ *
  * Value tiles: a literal and a variable of `Outer` and of `Inner`, a variable
- * of the `any` type, a number literal, a string literal and a number variable.
+ * of the `any` type, a number literal, a string literal and a number variable;
+ * a literal of each struct and enum a family defines.
  * Every action key, word and value label starts with `nest.`.
  */
 
 import type { WendooModule, WendooModuleApi } from "@wendoo/core";
 import { coreModule, createHostActuator, createHostSensor, createWendooEnvironment, Dict, List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
-import { mkVariableTileId, RuleSide } from "@wendoo/core/brain";
-import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import { mkVariableTileId, RuleSide, TilePlacement } from "@wendoo/core/brain";
+import { BrainTileLiteralDef, BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import {
   type BrainActionCallSpec,
   bag,
+  CoreOpId,
   CoreTypeIds,
   choice,
   FALSE_VALUE,
@@ -196,6 +236,10 @@ const kStructs: Record<string, readonly (readonly [string, string])[]> = {
     ["note", "Note"],
   ],
   Husk: [["shell", "Shell"]],
+  Dial: [["level", "number"]],
+  Seal: [],
+  Gauge: [],
+  Leaf: [["txt", "string"]],
 };
 
 /** The structs the base defines, each after the types of its fields. */
@@ -402,15 +446,24 @@ const kValueTypeChoiceActions: readonly ProbeAction[] = [
  * word, or not at all; `valueTypeChoice`, struct sensors a word ends right
  * after their tile whose bare value of one type leaves that word reachable and
  * of another does not; `deepStruct`, struct values whose accessors reach the
- * base calls' types one to three deep, or reach none of them.
+ * base calls' types one to three deep, or reach none of them; `hostOperators`,
+ * host types, operator overloads and operators of a host's own, and number
+ * sensors a word ends right after their tile or only after a value.
  */
-export type ProbeFamily = "endingWord" | "valueTypeChoice" | "deepStruct";
+export type ProbeFamily = "endingWord" | "valueTypeChoice" | "deepStruct" | "hostOperators";
 
-/** The special struct sensors of each family. */
+/** The number sensors of the family `hostOperators`, as the header lists them. */
+const kHostOperatorActions: readonly ProbeAction[] = [
+  { key: "numberFast", kind: "sensor", spec: bag(m("fast")), result: "number", inline: true },
+  { key: "numberThenSlow", kind: "sensor", spec: bag(seq(anon("number"), m("slow"))), result: "number", inline: true },
+];
+
+/** The sensors each family adds to the base calls. */
 const kFamilyActions: Record<ProbeFamily, readonly ProbeAction[]> = {
   endingWord: kEndingWordActions,
   valueTypeChoice: kValueTypeChoiceActions,
   deepStruct: [],
+  hostOperators: kHostOperatorActions,
 };
 
 /** The structs each family defines beside the base's, each after the types of its fields, with a literal tile each. */
@@ -418,10 +471,25 @@ const kFamilyStructs: Record<ProbeFamily, readonly string[]> = {
   endingWord: [],
   valueTypeChoice: [],
   deepStruct: ["Tag", "Note", "Crate", "Shell", "Husk"],
+  hostOperators: ["Dial", "Seal", "Gauge", "Leaf"],
+};
+
+/**
+ * The calls a family adds to the alphabet of the walk that asks every offer
+ * for an accepted side (`tile-suggestions-live-offers.spec.ts`), so it places
+ * them where a value stands: in the family `hostOperators`, as the right
+ * operand of `over`, a base sensor complete only with its argument, one
+ * complete alone that declares no word, and the family's two number sensors.
+ */
+const kFamilyAlphabetCalls: Record<ProbeFamily, readonly string[]> = {
+  endingWord: [],
+  valueTypeChoice: [],
+  deepStruct: [],
+  hostOperators: ["sizeOfInner", "flagOf", "numberFast", "numberThenSlow"],
 };
 
 /** Every family, each walked in an environment of its own. */
-const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice", "deepStruct"];
+const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice", "deepStruct", "hostOperators"];
 
 /** A value of type `name`: a struct holds a value in each field, nil for a struct field. */
 function valueOf(api: WendooModuleApi, name: string): Value {
@@ -440,6 +508,88 @@ function valueOf(api: WendooModuleApi, name: string): Value {
       }
       return mkClosedStructValueByName(def, fields);
     }
+  }
+}
+
+/** The type id of the enum of the family `hostOperators`, and its symbols. */
+const kMoodTypeId: TypeId = mkTypeId(NativeType.Enum, "Mood");
+const kMoodSymbols: readonly string[] = ["calm", "bold"];
+
+/** An overload: its left operand's, right operand's and result's type names. */
+type ProbeOverload = readonly [string, string, string];
+
+/** The operators of the family `hostOperators` a host registers as its own: id, precedence and overloads. */
+const kHostOperators: readonly (readonly [string, number, readonly ProbeOverload[]])[] = [
+  [`${kPrefix}loosely`, 85, [["boolean", "boolean", "Inner"]]],
+  [`${kPrefix}tightly`, 105, [["boolean", "boolean", "Inner"]]],
+  [
+    `${kPrefix}over`,
+    135,
+    [
+      ["Mood", "number", "Gauge"],
+      ["Mood", "boolean", "Gauge"],
+    ],
+  ],
+];
+
+/** The overloads of core operators the family `hostOperators` registers: the operator and its overload. */
+const kHostOverloads: readonly (readonly [string, ProbeOverload])[] = [
+  [CoreOpId.Add, ["Dial", "number", "number"]],
+  [CoreOpId.Add, ["Dial", "string", "Outer"]],
+  [CoreOpId.Subtract, ["Dial", "Inner", "Outer"]],
+  [CoreOpId.Multiply, ["Seal", "Seal", "Seal"]],
+  [CoreOpId.Subtract, ["Gauge", "number", "number"]],
+  [CoreOpId.Add, ["Mood", "number", "Leaf"]],
+  [CoreOpId.Multiply, ["Leaf", "Leaf", "Leaf"]],
+];
+
+/**
+ * Installs what the family `hostOperators` adds beside its structs (see the
+ * file header): the overloads of core operators over its types, the enum
+ * `Mood` with a literal tile, and the host's own operators with a tile each.
+ */
+function installHostOperators(api: WendooModuleApi, atomId: number): void {
+  const fn = { exec: () => NIL_VALUE };
+  const familyTypeId = (name: string): TypeId => (name === "Mood" ? kMoodTypeId : typeIdOf(name));
+  let fnId = TARGET_FUNC_ID_BASE + 1300;
+  api.defineType({
+    coreType: NativeType.Enum,
+    typeId: kMoodTypeId,
+    name: "Mood",
+    atomId,
+    symbols: List.from(kMoodSymbols.map((key) => ({ key, label: key, value: key }))),
+    defaultKey: kMoodSymbols[0],
+  });
+  api.registerTile(
+    new BrainTileLiteralDef(
+      kMoodTypeId,
+      { t: NativeType.Enum, typeId: kMoodTypeId, v: kMoodSymbols[0] } as Value,
+      { valueLabel: `${kPrefix}mood`, persist: false },
+      api.brainServices
+    )
+  );
+  for (const [opId, [left, right, result]] of kHostOverloads) {
+    api.brainServices.edit.operatorOverloads.binary(
+      opId,
+      familyTypeId(left),
+      familyTypeId(right),
+      familyTypeId(result),
+      fnId++,
+      fn,
+      false
+    );
+  }
+  for (const [opId, precedence, overloads] of kHostOperators) {
+    api.registerOperator({
+      spec: { id: opId, parse: { fixity: "infix", precedence, assoc: "left" } },
+      overloads: overloads.map(([left, right, result]) => ({
+        argTypes: [familyTypeId(left), familyTypeId(right)],
+        resultType: familyTypeId(result),
+        fnId: fnId++,
+        fn: { exec: () => valueOf(api, result) },
+      })),
+    });
+    api.registerTile(new BrainTileOperatorDef(opId, { placement: TilePlacement.EitherSide }, api.brainServices));
   }
 }
 
@@ -467,6 +617,7 @@ function nestedCallProbeModule(...families: ProbeFamily[]): WendooModule {
           accessors: true,
         });
       }
+      if (families.includes("hostOperators")) installHostOperators(api, atom++);
       api.registerModifiers([
         { id: `${kPrefix}fast`, label: "fast" },
         { id: `${kPrefix}slow`, label: "slow" },
@@ -627,6 +778,8 @@ export const nestedCallProbe = {
   families: kFamilies,
   module: nestedCallProbeModule,
   prefix: kPrefix,
+  /** The names of every probe struct, those of every family included. */
+  structNames: Object.keys(kStructs) as readonly string[],
   typeIdOf,
   createEnvironment: createProbeEnvironment,
   walkOffers,
@@ -634,6 +787,9 @@ export const nestedCallProbe = {
   actuatorId: (key: string): string => `tile.actuator->${kPrefix}${key}`,
   /** The tile id of the probe sensor `key`. */
   sensorId: (key: string): string => `tile.sensor->${kPrefix}${key}`,
+  /** The tile ids of the calls the family `family` adds to the alphabet of the walk of every offer. */
+  alphabetCallIds: (family: ProbeFamily): readonly string[] =>
+    kFamilyAlphabetCalls[family].map((key) => `tile.sensor->${kPrefix}${key}`),
   /** The tile id of the probe modifier `word`. */
   modifierId: (word: string): string => `tile.modifier->${kPrefix}${word}`,
   /** The tile id of the probe parameter `word`. */
@@ -642,9 +798,11 @@ export const nestedCallProbe = {
   accessorId: (struct: string, field: string): string => `tile.accessor->struct:<${struct}>->${field}`,
   /** The tile id of the probe variable of type `name` (`Outer`, `Inner`, `any`, `number`). */
   variableId: variableTileId,
-  /** The tile id of the probe literal of type `name`: a probe struct, `number` or `string`. */
+  /** The tile id of the probe literal of type `name`: a probe struct, the enum `Mood`, `number` or `string`. */
   literalId: (name: string): string =>
-    `tile.literal->${name === "number" || name === "string" ? name : "struct"}:<${name}>->${kPrefix}${name.toLowerCase()}`,
+    `tile.literal->${name === "number" || name === "string" ? name : name === "Mood" ? "enum" : "struct"}:<${name}>->${kPrefix}${name.toLowerCase()}`,
+  /** The tile id of the host operator `name` of the family `hostOperators` (`loosely`, `tightly`, `over`). */
+  hostOperatorId: (name: string): string => `tile.op->${kPrefix}${name}`,
   openParenId: kOpenParenId,
   closeParenId: kCloseParenId,
   trueId: kTrueId,

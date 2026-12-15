@@ -153,9 +153,32 @@ export function operandLevel(
   mode: ValueMode
 ): SpineLevel {
   const precedence = parent.operator.op.parse.precedence;
-  if (parent.kind === "binaryOp") return { kind: "rightOperand", node: operand, mode, minPrecedence: precedence + 1 };
+  if (parent.kind === "binaryOp") {
+    return { kind: "rightOperand", node: operand, mode, minPrecedence: rightOperandFloor(precedence) };
+  }
   if (parent.kind === "assignment") return { kind: "assignedValue", node: operand, mode, minPrecedence: precedence };
   return { kind: "prefixOperand", node: operand, mode, minPrecedence: precedence };
+}
+
+/**
+ * The floor of the right operand of an infix operator of `precedence` other
+ * than assignment: an operator of the same or a lower precedence appended
+ * after that operand binds outside it, to the whole operator expression.
+ */
+export function rightOperandFloor(precedence: number): number {
+  return precedence + 1;
+}
+
+/**
+ * Whether `operator`, an infix operator appended after the node of `level`,
+ * binds at that level: the level is no `statementRoot`, the operator's
+ * precedence reaches the level's floor, and the level's mode takes it (see
+ * `isArithmeticOperator`).
+ */
+export function levelTakesOperator(level: SpineLevel, operator: BrainTileOperatorDef): boolean {
+  if (level.kind === "statementRoot") return false;
+  if (operator.op.parse.precedence < level.minPrecedence) return false;
+  return level.mode === "expression" || isArithmeticOperator(operator.op.id);
 }
 
 /** The open call `call` ending the node of the level `enclosing`. */
@@ -418,14 +441,10 @@ export function infixBinding(spine: AppendSpine, operator: BrainTileOperatorDef)
   } else {
     return undefined;
   }
-  const precedence = operator.op.parse.precedence;
-  const arithmetic = isArithmeticOperator(operator.op.id);
   for (let i = from; i >= 0; i--) {
     const level = spine.levels.get(i);
     if (level.kind === "statementRoot") return undefined;
-    if (precedence >= level.minPrecedence && (level.mode === "expression" || arithmetic)) {
-      return { level, closes: closes.asReadonly() };
-    }
+    if (levelTakesOperator(level, operator)) return { level, closes: closes.asReadonly() };
     if (level.owner !== undefined) closes.push(level.owner);
   }
   return undefined;

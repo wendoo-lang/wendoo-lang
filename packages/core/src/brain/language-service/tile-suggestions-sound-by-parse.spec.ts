@@ -16,8 +16,8 @@
  * `tile-suggestions-no-silence.spec.ts` asks too): every side reached along
  * the picker's own offers, up to three tiles from each probe call, the
  * probe's calls standing in one another's arguments, once per family of
- * struct sensors or struct values in an environment of the base calls and
- * that family alone.
+ * struct sensors, struct values or host operators in an environment of the
+ * base calls and that family alone.
  *
  * Sound by the parse: a tile the picker offers there, a modifier or parameter
  * word, a tile that starts a value, an accessor or an infix operator, is one
@@ -269,14 +269,15 @@ for (const family of nestedCallProbe.families) {
 
 /** Each family's nested-call cost pins; a change to the probe, the followed tiles or the picker moves them. */
 const EXPECTED_NESTED_COST: Record<ProbeFamily, NestedCost> = {
-  endingWord: { questions: 50539, offered: 704747, parses: { median: 31, max: 61 }, trials: { median: 15, max: 45 } },
+  endingWord: { questions: 50857, offered: 712271, parses: { median: 33, max: 61 }, trials: { median: 17, max: 45 } },
   valueTypeChoice: {
-    questions: 142978,
-    offered: 2717553,
+    questions: 143576,
+    offered: 2739226,
     parses: { median: 31, max: 50 },
     trials: { median: 19, max: 38 },
   },
-  deepStruct: { questions: 34211, offered: 457838, parses: { median: 7, max: 45 }, trials: { median: 4, max: 40 } },
+  deepStruct: { questions: 34503, offered: 464312, parses: { median: 7, max: 45 }, trials: { median: 4, max: 40 } },
+  hostOperators: { questions: 45822, offered: 659154, parses: { median: 8, max: 45 }, trials: { median: 5, max: 40 } },
 };
 
 /** The counts a nested-call cost test measures: questions, offered tiles, and the median and maximum per question. */

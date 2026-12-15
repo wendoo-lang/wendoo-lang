@@ -40,17 +40,18 @@
  * them some whose bare value of one type leaves that word reachable and of
  * another does not), only after a value or another word, or not at all,
  * struct values that reach the base calls' types through one to three
- * accessors or reach none of them, and conversions from a core type to a host
- * struct and from one struct to the other. The walk runs once per family of
- * struct sensors or struct values, each in an environment of the probe's base
- * calls and that family alone. From every
- * probe actuator on a DO side and every probe sensor on a WHEN side, each
- * followed tile offered is placed and walked on, up to three tiles after the
- * head; every side reached is asked: the compiler accepts it, or the picker
- * offers a tile. The followed tiles are the probe's tiles, every operator,
- * both parentheses, the probe structs' accessors, the literal `true` and the
- * nil literal; no side is excused. Each family's counts of sides reached and
- * of silent sides are pinned.
+ * accessors or reach none of them, a host's types, overloads of core
+ * operators and operators of its own with number sensors that a word ends
+ * right after their tile or only after a value, and conversions from a core
+ * type to a host struct and from one struct to the other. The walk runs once
+ * per family of these, each in an environment of the probe's base calls and
+ * that family alone. From every probe actuator on a DO side and every probe
+ * sensor on a WHEN side, each followed tile offered is placed and walked on,
+ * up to three tiles after the head; every side reached is asked: the compiler
+ * accepts it, or the picker offers a tile. The followed tiles are the probe's
+ * tiles, every operator, both parentheses, the probe structs' accessors, the
+ * literal `true` and the nil literal; no side is excused. Each family's
+ * counts of sides reached and of silent sides are pinned.
  */
 
 import assert from "node:assert/strict";
@@ -349,7 +350,8 @@ for (const family of nestedCallProbe.families) {
 
 /** Each family's nested-call walk pins; a change to the probe, the followed tiles or the picker moves them. */
 const EXPECTED_NESTED_POPULATION: Record<ProbeFamily, { positions: number; silent: number }> = {
-  endingWord: { positions: 50539, silent: 0 },
-  valueTypeChoice: { positions: 142978, silent: 0 },
-  deepStruct: { positions: 34211, silent: 0 },
+  endingWord: { positions: 50857, silent: 0 },
+  valueTypeChoice: { positions: 143576, silent: 0 },
+  deepStruct: { positions: 34503, silent: 0 },
+  hostOperators: { positions: 45822, silent: 0 },
 };

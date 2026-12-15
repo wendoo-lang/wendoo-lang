@@ -1412,8 +1412,54 @@ function corpus(): CorpusEntry[] {
     typingRuleProblemCorpus(),
     keepingCorpus(),
     turnedAwayValueCorpus(),
-    waitingValueCorpus()
+    waitingValueCorpus(),
+    operatorReachCorpus()
   );
+}
+
+/**
+ * Corpus brains where an infix operator carries a value on to a type its
+ * place takes, audited at append positions only, one entry for each prefix
+ * length given. On WHEN, with `beep` on DO, in the group of `stamp`'s
+ * argument, which takes a struct a Boolean converts to: a sum, which the
+ * arithmetic and comparison operators carry on and the closing parenthesis
+ * does not end; the comparison of the sum, which the group closes; the struct
+ * with accessors, whose Number field a comparison carries on. After AND, the
+ * nil literal, which only a comparison with nil makes a Boolean. On DO, the
+ * nil literal filling the group of `tier`'s argument, which no Boolean
+ * reaches: no comparison follows it, and the group closes. The empty group of
+ * `stamp`'s argument is not audited here: directly inside an opening
+ * parenthesis, the statement-level sensors the parser accepts are the limit
+ * `KNOWN_DISCREPANCIES` lists for that position kind.
+ */
+function operatorReachCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const nil = services.edit.tiles.get(mkLiteralTileId(CoreTypeIds.Nil, "nil"))!;
+  const [plus, lt, eq, and] = [CoreOpId.Add, CoreOpId.LessThan, CoreOpId.EqualTo, CoreOpId.And].map(op);
+  const W = RuleSide.When;
+  const D = RuleSide.Do;
+  const sides: [string, RuleSide, IBrainTileDef[], number[]][] = [
+    ["stamp-group-sum", W, [t.stampSensor, open, t.numLit, plus, t.numLit, lt, t.numLit, close], [5, 7, 8]],
+    ["stamp-group-struct", W, [t.stampSensor, open, t.vecVar, t.accX, lt, t.numLit, close], [3, 4, 6, 7]],
+    ["and-nil", W, [t.boolLit, and, nil, eq, nil], [3, 5]],
+    ["tier-group-nil", D, [t.tierActuator, open, nil, close], [3, 4]],
+  ];
+  const entries: CorpusEntry[] = [];
+  for (const [name, side, tiles, lengths] of sides) {
+    for (const k of lengths) {
+      const entry = sideEntry(
+        `operator-reach-${name}-${k}`,
+        side,
+        tiles.slice(0, k),
+        side === W ? [t.beepActuator] : []
+      );
+      entries.push({ ...entry, appendOnly: true });
+    }
+  }
+  return entries;
 }
 
 /**
@@ -3038,23 +3084,35 @@ function operatorOperands(): IBrainTileDef[] {
 }
 
 /**
- * The operator witnesses for `list`, each an infix operator that reads a
- * struct followed by its right operand: for every struct type a tile of `list`
- * produces, and every overload of an infix operator of the catalog other than
- * assignment that takes that type as its first operand, the operator and the
- * first tile of `operatorOperands` whose output type is the overload's right
- * operand type. Empty where no tile of `list` produces such a struct, so the
- * search pays for them only on a side where one stands.
+ * The operator witnesses for `list`, each an infix operator that reads a value
+ * a tile of `list` produces, followed by its right operand (the first tile of
+ * `operatorOperands` whose output type is the overload's right operand type),
+ * over every overload of an infix operator of the catalog other than
+ * assignment that takes such a type exactly as its first operand:
+ *
+ * - for a struct type, one witness per operator and right operand;
+ * - for any other type, the nil type's included, one witness per pair of
+ *   that type and the overload's result type, where the result is of another
+ *   type. An operator that keeps the type cannot mend a type problem the
+ *   side holds.
+ *
+ * Empty where no tile of `list` produces a value of a type, so the search
+ * pays for them only on a side where one stands.
  */
 function operatorReadings(list: ReadonlyList<IBrainTileDef>): IBrainTileDef[][] {
   const types = services.runtime.types;
   const structs = new Set<TypeId>();
+  const values = new Set<TypeId>();
   for (let i = 0; i < list.size(); i++) {
     const type = getTileOutputType(list.get(i));
-    if (type !== undefined && types.get(type)?.coreType === NativeType.Struct) structs.add(type);
+    if (type === undefined) continue;
+    if (types.get(type)?.coreType === NativeType.Struct) structs.add(type);
+    else values.add(type);
   }
-  if (structs.size === 0) return [];
+  if (structs.size === 0 && values.size === 0) return [];
+  const operands = operatorOperands();
   const readings = new Map<string, IBrainTileDef[]>();
+  const valuePairs = new Map<string, IBrainTileDef[]>();
   const all = services.edit.tiles.getAll();
   for (let i = 0; i < all.size(); i++) {
     const tile = all.get(i);
@@ -3063,13 +3121,22 @@ function operatorReadings(list: ReadonlyList<IBrainTileDef>): IBrainTileDef[][] 
     if (op.parse.fixity !== "infix" || op.id === CoreOpId.Assign) continue;
     const overloads = op.overloads();
     for (let k = 0; k < overloads.size(); k++) {
-      const [left, right] = overloads.get(k).argTypes;
-      if (left === undefined || right === undefined || !structs.has(left)) continue;
-      const operand = operatorOperands().find((candidate) => getTileOutputType(candidate) === right);
-      if (operand !== undefined) readings.set(`${tile.tileId} ${operand.tileId}`, [tile, operand]);
+      const overload = overloads.get(k);
+      const [left, right] = overload.argTypes;
+      if (left === undefined || right === undefined) continue;
+      if (structs.has(left)) {
+        const operand = operands.find((candidate) => getTileOutputType(candidate) === right);
+        if (operand !== undefined) readings.set(`${tile.tileId} ${operand.tileId}`, [tile, operand]);
+        continue;
+      }
+      if (!values.has(left) || overload.resultType === left) continue;
+      const pair = `${left} ${overload.resultType}`;
+      if (valuePairs.has(pair)) continue;
+      const operand = operands.find((candidate) => getTileOutputType(candidate) === right);
+      if (operand !== undefined) valuePairs.set(pair, [tile, operand]);
     }
   }
-  return [...readings.values()];
+  return [...readings.values(), ...valuePairs.values()];
 }
 
 /**
@@ -3448,6 +3515,9 @@ function offeredTileIds(ctx: InsertionContext): UniqueSet<string> {
  * is the picker's unless `offeredOverride` supplies one.
  */
 function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverride?: UniqueSet<string>): void {
+  // The search's memos hold the sides of one position: the witnesses grow them past what memory holds across a run.
+  verdictMemo.clear();
+  pipelineMemo.clear();
   const ctx = deriveContext(pos);
   const offered = offeredOverride ?? offeredTileIds(ctx);
   const allTiles = services.edit.tiles.getAll();
@@ -4297,6 +4367,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(keepingCorpus().length >= 50, "the corpus of matches the open end keeps shrank");
     assert.ok(turnedAwayValueCorpus().length >= 16, "the corpus of values turned away by their tier shrank");
     assert.ok(waitingValueCorpus().length >= 12, "the corpus of values waiting for a reader shrank");
+    assert.ok(operatorReachCorpus().length >= 11, "the corpus of values an operator carries on shrank");
     assert.ok(
       unsharedRightOperandCorpus().length >= 21,
       "the corpus of right operands whose operator's overloads share no type shrank"

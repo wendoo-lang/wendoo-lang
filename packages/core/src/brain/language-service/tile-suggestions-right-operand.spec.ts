@@ -1,21 +1,23 @@
 /**
  * The tile picker holds the right operand of an infix operator to one target
  * (invariant 8 of `tile-suggestions.instructions.md`), read where the operand
- * starts and after a value standing there. The target is read off the
- * operator's overloads over the left operand's type: where they share one
- * right type, every value is held to it; where they share none, a value of
- * each type the operator resolves over with the left operand's type is held
- * to its own type and every other value to none; the nil literal is taken
- * where an overload takes the left operand's type with nil on the right.
+ * starts and after a value standing there (`rightOperandTarget`). The target
+ * is read off the operator's overloads over the left operand's type: a value
+ * of a type over which, with the left operand's type, the operator resolves
+ * to a result that reaches where the operator's expression stands (the reach,
+ * invariant 5) is held to the right type the overloads share where it fits
+ * that type, and else to its own type; every other value is held to none. The
+ * nil literal is taken where an overload takes the left operand's type with
+ * nil on the right to a result that reaches.
  *
  * Where the operand starts -- right after the operator, under prefix
  * operators there, and in an empty group that is the operand or the operand
- * of those prefix operators -- a value tile is offered when its type fits the
- * target, or when it is a struct whose accessors reach a type that does
- * (invariant 11). After a value standing as the right operand, a value the
- * target does not take waits for a reader (invariant 19): only the accessors
- * that reach a type the target takes are offered, an infix operator only where
- * it reads the value itself to a result the target takes, and a closing
+ * of those prefix operators -- a value tile is offered when its type reaches a
+ * type the target takes: as it is, through accessors, or carried on by an
+ * operator (invariant 11). After a value standing as the right operand, a
+ * value the target does not take waits for a reader (invariant 19): only the
+ * accessors that reach a type the target takes are offered, an infix operator
+ * only where its result reaches where it binds (invariant 5), and a closing
  * parenthesis only where a reader reads the closed group.
  *
  * The sides are on the nested-call probe (`__fixtures__/nested-call-probe.ts`,
@@ -268,10 +270,13 @@ describe("a struct-valued sensor as the right operand of `nil eq`", () => {
 
 /**
  * The offers at positions where the overloads over the left operand's type
- * share one right type, so the target holds every value to it (the nil
- * literal is taken where `equal to` takes it): where the operand starts, in a
- * group, under a prefix operator, in an argument's group, and after a struct
- * value there, which waits for its accessors. Each list holds every tile id
+ * share one right type, so the target holds to it each value the operator
+ * takes to a result that reaches and that fits that type (the nil literal is
+ * taken where `equal to` takes it, and where `nil equal to nil` carries it on
+ * to a type the operator takes, as after `someFlag and` and in a group after
+ * `someNumber add`): where the operand starts, in a group, under a prefix
+ * operator, in an argument's group, and after a struct value there, which
+ * waits for its accessors. Each list holds every tile id
  * offered there, less the leading `tile.`, whichever list of the offer holds
  * it, so a change to how the one-type target is read that adds or drops a tile
  * at one of these positions fails here.
@@ -354,7 +359,7 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
     names: ["someNumber", "add", "("],
     offered: `
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
-      literal->boolean:<boolean>->true literal->number:<number>->nest.number
+      literal->boolean:<boolean>->true literal->nil:<nil>->nil literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerFrom sensor->nest.outerOf sensor->nest.sizeOfInner
@@ -398,7 +403,7 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
     names: ["someFlag", "and"],
     offered: `
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
-      literal->boolean:<boolean>->true literal->number:<number>->nest.number
+      literal->boolean:<boolean>->true literal->nil:<nil>->nil literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
@@ -412,7 +417,7 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
     names: ["someFlag", "and", "("],
     offered: `
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
-      literal->boolean:<boolean>->true literal->number:<number>->nest.number
+      literal->boolean:<boolean>->true literal->nil:<nil>->nil literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerFrom sensor->nest.outerOf sensor->nest.sizeOfInner

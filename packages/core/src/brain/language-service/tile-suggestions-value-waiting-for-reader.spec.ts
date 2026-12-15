@@ -148,7 +148,10 @@ describe("the tile picker after an open value not accepted where it stands", () 
       if (name === "$anything") return kAnything;
       if (name === "1") return corpus.valueTile(catalog, "number", "literal");
       if (name === "nil") return catalog.get(mkLiteralTileId(CoreTypeIds.Nil, "nil"))!;
-      if (name === ".Seat.rank") return catalog.get(kRank)!;
+      if (name.startsWith(".")) {
+        const [, struct, field] = name.split(".");
+        return catalog.get(`tile.accessor->struct:<${struct}>->${field}`)!;
+      }
       if (name.startsWith("$")) return corpus.valueTile(catalog, name.slice(1), "variable");
       if (name.startsWith("#")) return catalog.get(`tile.parameter->corpus.${name.slice(1)}`)!;
       const found =
@@ -271,12 +274,21 @@ describe("the tile picker after an open value not accepted where it stands", () 
     assert.equal(accepts([...side, "equal-to", "1", ")"], RuleSide.When), true);
   });
 
-  test("a struct under a prefix operator in a group of its own is offered the comparisons that read the prefix expression", () => {
-    // `neg` takes a `Flash` by its conversion to a number; no accessor of
-    // `Flash` gives a type `neg` then gives the buffer `keeps` takes.
+  test("a struct under a prefix operator in a group of its own is offered the comparisons that read the prefix expression, and its accessor", () => {
+    // `neg` takes a `Flash` by its conversion to a number, and the number its
+    // field `strength` gives; a comparison makes a boolean of either, which
+    // converts to the buffer `keeps` takes.
     const side = ["keeps", "(", "neg", "$Flash"];
-    assertReadersOnly(offers(side, RuleSide.When), kComparisons);
+    const strength = "tile.accessor->struct:<Flash>->strength";
+    const found = offers(side, RuleSide.When);
+    assert.ok(found.includes(strength), found.join(" "));
+    assertReadersOnly(
+      found.filter((tileId) => tileId !== strength),
+      kComparisons
+    );
     assert.equal(accepts([...side, "equal-to", "1", ")"], RuleSide.When), true);
+    assert.ok(offers([...side, ".Flash.strength"], RuleSide.When).includes(mkOperatorTileId(CoreOpId.EqualTo)));
+    assert.equal(accepts([...side, ".Flash.strength", "equal-to", "1", ")"], RuleSide.When), true);
   });
 
   test("nothing is offered after a value under a prefix operator that no reader reads", () => {
