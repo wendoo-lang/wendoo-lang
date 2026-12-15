@@ -26,6 +26,9 @@ env:
   S3_BUCKET: sim.mindcraft-lang.org
   AWS_REGION: us-east-1
   CLOUDFRONT_DISTRIBUTION_ID: E26PTP5MZD6SJC
+  # Installs in this workflow skip Playwright's browser download; no step
+  # runs a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
 concurrency:
   group: deploy-ecosim

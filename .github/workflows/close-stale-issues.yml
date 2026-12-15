@@ -5,6 +5,11 @@ on:
     - cron: "0 9 * * 1" # Every Monday at 9:00 UTC
   workflow_dispatch:
 
+env:
+  # Installs in this workflow skip Playwright's browser download; no step
+  # runs a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
 jobs:
   close-stale:
     runs-on: ubuntu-latest
