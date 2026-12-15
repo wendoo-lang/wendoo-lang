@@ -25,6 +25,7 @@ import type {
   ParameterExpr,
   SensorExpr,
   SlotExpr,
+  UnaryOpExpr,
 } from "../compiler/types";
 import {
   checkedTypeOf,
@@ -32,6 +33,7 @@ import {
   isNilLiteral as isNilLiteralExpr,
   isUnknownType,
   registeredConversionPath,
+  resolveAssignment,
   resolveBinaryOperator,
   resolvesOverLeftOperand,
   resolveUnaryOperator,
@@ -353,7 +355,7 @@ function classifyTypeCompatibility(
     const fields = call.fieldCarried();
     const throughFields =
       fields !== undefined
-        ? fittingAt(target, asOperand, underPrefix, env, fields).throughAccessors(valueType)
+        ? fittingAt(target, asOperand, underPrefix, env, fields, fitting.stands).throughAccessors(valueType)
         : undefined;
     if (throughFields !== undefined) return throughFields;
     return call.carried(valueType) ? (own ?? carriedClass(valueType, target, underPrefix)) : undefined;
@@ -377,46 +379,56 @@ type TypeFit = (valueType: TypeId) => TypeClassification | undefined;
 /** Whether a value of a type reaches a taken type where it stands (see `reaches`). */
 type TypeCarried = (valueType: TypeId) => boolean;
 
+/** Whether a value of a type stands placed whole where a value starts (see `standsFrom`). */
+type TypeStands = (valueType: TypeId) => boolean;
+
 /**
  * One way a value fits where it stands: held to `target`, as an operator's
  * operand when `asOperand`, under the prefix operators `underPrefix`
- * (innermost first). `asIs` classifies a value of each type as it is
- * (`fitWhere`); `fits` as it is, else carried on by an operator where it
- * stands (`carriedClass`); `reaches` as `fits`, else through the accessors
- * offered after it to a type that `fits` (`throughAccessors`, see
- * `reachThroughAccessors`). Build it with `fittingAt` once for each way of
- * fitting an offer asks, before the tiles it classifies.
+ * (innermost first). `asIs` classifies a type as it is (`fitWhere`); `fits`
+ * as it is, else carried on by an operator (`carriedClass`); `reaches` as
+ * `fits`, else through the accessors offered after it (`throughAccessors`;
+ * `readThroughAccessors` only whether a path reaches). With `stands`, a type
+ * that does not fit as it is reaches only where `stands` passes it (it stands
+ * as placed), and so does each type an accessor path goes on from. Build it
+ * with `fittingAt` once per way of fitting, before the tiles it classifies.
  */
 interface Fitting {
   readonly target: ValueTarget | undefined;
   readonly asOperand: boolean;
   readonly underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>;
+  readonly stands: TypeStands | undefined;
   readonly asIs: TypeFit;
   readonly fits: TypeFit;
   readonly reaches: TypeFit;
   readonly throughAccessors: TypeFit;
+  readonly readThroughAccessors: TypeCarried;
 }
 
 /**
  * The fitting of a value held to `target`, as an operand when `asOperand`,
  * under `underPrefix`, in `env`; a value of a type `carried` passes that does
- * not fit as it is fits as carried on (see `Fitting`).
+ * not fit as it is fits as carried on, where `stands`, when given, passes it
+ * too (see `Fitting`).
  */
 function fittingAt(
   target: ValueTarget | undefined,
   asOperand: boolean,
   underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
   env: AppendEnv,
-  carried?: TypeCarried
+  carried?: TypeCarried,
+  stands?: TypeStands
 ): Fitting {
   const asIs = fitWhere(target, env.conversions, asOperand, underPrefix);
+  const standing = (valueType: TypeId) => stands === undefined || stands(valueType);
   const fits: TypeFit =
     carried === undefined
       ? asIs
       : (valueType) =>
-          asIs(valueType) ?? (carried(valueType) ? carriedClass(valueType, target, underPrefix) : undefined);
-  const { reaches, throughAccessors } = reachThroughAccessors(fits, env.accessorsOf);
-  return { target, asOperand, underPrefix, asIs, fits, reaches, throughAccessors };
+          asIs(valueType) ??
+          (carried(valueType) && standing(valueType) ? carriedClass(valueType, target, underPrefix) : undefined);
+  const { reaches, throughAccessors, readThroughAccessors } = reachThroughAccessors(fits, env.accessorsOf, stands);
+  return { target, asOperand, underPrefix, stands, asIs, fits, reaches, throughAccessors, readThroughAccessors };
 }
 
 /**
@@ -547,27 +559,44 @@ function remembered(fit: TypeFit): TypeFit {
  * path of accessors, each reading the value the one before it gives, to a
  * field type that fits -- `Unchecked` when a field so reached is unchecked,
  * else a conversion costing one per accessor plus the field's cost on the
- * cheapest path (`cheapestReach`). Each answer is computed once and
- * remembered; undefined where none fits. Invariant 11 of
- * `tile-suggestions.instructions.md` states the rule.
+ * cheapest path (`cheapestReach`, over types `stands` passes, when given);
+ * `readThroughAccessors` says only whether some path reaches, stopping at the
+ * first field type that fits. Each answer is computed once and remembered.
+ * Invariant 11 of `tile-suggestions.instructions.md` states the rule.
  */
 function reachThroughAccessors(
   fits: TypeFit,
-  accessorsOf: OfferedAccessors
-): { readonly reaches: TypeFit; readonly throughAccessors: TypeFit } {
+  accessorsOf: OfferedAccessors,
+  stands?: TypeStands
+): { readonly reaches: TypeFit; readonly throughAccessors: TypeFit; readonly readThroughAccessors: TypeCarried } {
   const own = remembered(fits);
-  const throughAccessors = remembered((valueType) => cheapestReach(valueType, own, accessorsOf));
-  return { reaches: (valueType) => own(valueType) ?? throughAccessors(valueType), throughAccessors };
+  const throughAccessors = remembered((valueType) => cheapestReach(valueType, own, accessorsOf, stands));
+  const firstFit = remembered((valueType) => cheapestReach(valueType, own, accessorsOf, stands, true));
+  return {
+    reaches: (valueType) => own(valueType) ?? throughAccessors(valueType),
+    throughAccessors,
+    readThroughAccessors: (valueType) => firstFit(valueType) !== undefined,
+  };
 }
 
 /**
  * How a value of `start`, whose own type does not fit (`own`), reaches a type
  * that does through the accessors `accessorsOf` offers: a breadth-first walk
  * over types, each visited once, that goes on only from a type that does not
- * fit. `Unchecked` when it reaches an unchecked type; else a conversion at the
- * least accessor count plus that type's cost, or undefined when it reaches none.
+ * fit and that `stands`, when given, passes. `Unchecked` when it reaches an
+ * unchecked type; else a conversion at the least accessor count plus that
+ * type's cost, or undefined when it reaches none. With `firstFit`, the walk
+ * ends at the first field type that fits: `Unchecked` or a conversion at its
+ * accessor count plus its cost.
  */
-function cheapestReach(start: TypeId, own: TypeFit, accessorsOf: OfferedAccessors): TypeClassification | undefined {
+function cheapestReach(
+  start: TypeId,
+  own: TypeFit,
+  accessorsOf: OfferedAccessors,
+  stands: TypeStands | undefined,
+  firstFit = false
+): TypeClassification | undefined {
+  if (stands !== undefined && !stands(start)) return undefined;
   const steps = new Dict<TypeId, number>();
   steps.set(start, 0);
   const queue = List.from<TypeId>([start]);
@@ -582,11 +611,12 @@ function cheapestReach(start: TypeId, own: TypeFit, accessorsOf: OfferedAccessor
       steps.set(fieldType, step);
       const field = own(fieldType);
       if (field === undefined) {
-        queue.push(fieldType);
+        if (stands === undefined || stands(fieldType)) queue.push(fieldType);
         continue;
       }
       if (field.compatibility === TileCompatibility.Unchecked) return kUnchecked;
       const cost = step + field.cost; // one per accessor plus the field's cost
+      if (firstFit) return { compatibility: TileCompatibility.Conversion, cost };
       if (bestCost === undefined || cost < bestCost) bestCost = cost;
     }
   }
@@ -1115,48 +1145,83 @@ function assignmentTargetType(target: AssignmentExpr["target"]): TypeId | undefi
 }
 
 /**
- * The expected type of the missing operand of the incomplete expression
- * `expr` outside every infix operator's right operand, found by walking to
- * its incomplete tail through prefix operands and assignment values: the
- * target's type for an assignment's value (`[$numVar] [=] _` -> Number).
- * Under prefix operators it is what it is for their outermost expression:
- * undefined at the start of a value. In the value of an assignment whose
- * target takes every value (see `takesEveryValue`) the walk goes on.
+ * What the value of an assignment is held to (see `assignedValueTarget`):
+ * `holds`, the target of a value of each type; `takesNilLiteral`, whether the
+ * nil literal standing as the whole value is taken; and `takesSome`, whether a
+ * value of some type is.
  */
-function incompleteExprExpectedType(expr: Expr): TypeId | undefined {
-  switch (expr.kind) {
-    case "assignment": {
-      const targetType = assignmentTargetType(expr.target);
-      const valueMissing = expr.value.kind === "empty" || expr.value.kind === "errorExpr";
-      if (targetType !== undefined && takesEveryValue(targetType) && !valueMissing) {
-        return incompleteExprExpectedType(expr.value);
-      }
-      return targetType;
-    }
-    case "unaryOp":
-      return isCompleteValueExpr(expr.operand) ? undefined : incompleteExprExpectedType(expr.operand);
-    default:
-      return undefined;
-  }
+interface AssignedValueTarget {
+  readonly holds: ValueTarget;
+  readonly takesNilLiteral: boolean;
+  readonly takesSome: () => boolean;
 }
 
 /**
- * Whether the missing operand of the incomplete expression `expr`, outside
- * every infix operator's right operand, takes the nil literal: it is the whole
- * value of an assignment, whatever the target. Walks to the incomplete tail
- * through prefix operands and assignment values.
+ * What the value of an assignment to a target of `targetType` is held to,
+ * where `settlesAs` says whether a result of a type settles where the
+ * assignment stands: the target's type for a value the target takes neither
+ * as it is nor by a conversion (for its reach to judge) and for one whose
+ * stored type (`resolveAssignment`) settles; none for any other. The nil
+ * literal stores the target's type; a target that takes every value takes
+ * some value where a value tile's type settles (`valueTileTypes`). Invariant
+ * 10 of `tile-suggestions.instructions.md` states the rule.
  */
-function missingOperandTakesNil(expr: Expr): boolean {
-  switch (expr.kind) {
-    case "unaryOp":
-      return !isCompleteValueExpr(expr.operand) && missingOperandTakesNil(expr.operand);
-    case "assignment":
-      if (isCompleteValueExpr(expr.value)) return false;
-      if (expr.value.kind === "empty" || expr.value.kind === "errorExpr") return true;
-      return missingOperandTakesNil(expr.value);
-    default:
-      return false;
+function assignedValueTarget(targetType: TypeId, settlesAs: TypeCarried, env: AppendEnv): AssignedValueTarget {
+  const settled = new Dict<TypeId, boolean>();
+  const settlesKnown = (storedType: TypeId): boolean => {
+    let known = settled.get(storedType);
+    if (known === undefined) {
+      known = settlesAs(storedType);
+      settled.set(storedType, known);
+    }
+    return known;
+  };
+  const holds: ValueTarget = (valueType) => {
+    const typing = resolveAssignment(targetType, valueType, false, env.conversions);
+    return typing.mismatch || settlesKnown(typing.storedType) ? targetType : undefined;
+  };
+  const takesNilLiteral = settlesKnown(targetType);
+  const takesSome = () =>
+    takesNilLiteral || (takesEveryValue(targetType) && valueTileTypes(env).toArray().some(settlesKnown));
+  return { holds, takesNilLiteral, takesSome };
+}
+
+/**
+ * What the value of `assignment`, the node of the level at index
+ * `assignmentAt` of `spine`, is held to (`assignedValueTarget`, its result
+ * settling as `settles` says there); undefined where the target has no type.
+ */
+function assignedValueTargetOf(
+  assignment: AssignmentExpr,
+  assignmentAt: number,
+  spine: AppendSpine,
+  env: AppendEnv
+): AssignedValueTarget | undefined {
+  const targetType = assignmentTargetType(assignment.target);
+  if (targetType === undefined) return undefined;
+  return assignedValueTarget(targetType, (storedType) => settles(spine, assignmentAt, storedType, undefined, env), env);
+}
+
+/**
+ * The types of the value tiles of the catalogs the side allows, not hidden
+ * or deprecated, each once, in catalog order; read once per question.
+ */
+function valueTileTypes(env: AppendEnv): ReadonlyList<TypeId> {
+  const known = env.reach.valueTypes;
+  if (known !== undefined) return known;
+  const valueTypes = List.empty<TypeId>();
+  for (let ci = 0; ci < env.catalogs.size(); ci++) {
+    const allTiles = env.catalogs.get(ci).getAll();
+    for (let ti = 0; ti < allTiles.size(); ti++) {
+      const tileDef = allTiles.get(ti);
+      if (tileDef.hidden || tileDef.deprecated || !isValueProducingTile(tileDef)) continue;
+      if (!isPlacementValid(tileDef, env.context.ruleSide)) continue;
+      const outputType = getTileOutputType(tileDef);
+      if (outputType !== undefined && !valueTypes.contains(outputType)) valueTypes.push(outputType);
+    }
   }
+  env.reach.valueTypes = valueTypes.asReadonly();
+  return env.reach.valueTypes;
 }
 
 /**
@@ -1346,6 +1411,9 @@ export function suggestTiles(
     withConversion: List.empty(),
   };
   const tiles = context.tilesBefore ?? List.empty<IBrainTileDef>();
+  const readings = tiles.size() > 0 ? liveReadings(tiles, conversions, types, meter) : List.empty<Reading>();
+  // A reading that holds a value its tier turned away is the only reading.
+  const heldFrom = readings.size() > 0 ? readings.get(0).turnedAway?.span.from : undefined;
   // The providers a tile placed here sees gate the tiles that need one.
   const providersSeen = providerGateAt(context, conversions, types, meter);
   const env: AppendEnv = {
@@ -1361,16 +1429,16 @@ export function suggestTiles(
     result,
     tiles,
     unclosedParenDepth: countUnclosedParens(tiles),
-    trials: new PlacementTrials(tiles, conversions, types, meter),
+    trials: new PlacementTrials(tiles, conversions, types, meter, heldFrom),
     accessorsOf: offeredAccessorsAt(context, catalogs, providersSeen),
-    reach: { operators: undefined, results: new Dict(), answers: new Dict() },
+    reach: { operators: undefined, valueTypes: undefined, results: new Dict(), answers: new Dict() },
   };
 
   if (tiles.size() === 0) {
     suggestExpressionTiles(env, context.expectedType);
     return result;
   }
-  for (const { expr, turnedAway } of liveReadings(tiles, conversions, types, meter).toArray()) {
+  for (const { expr, turnedAway } of readings.toArray()) {
     // A problem the typing rule shows, in the reading or in the value it
     // holds, leaves nothing to offer in the reading.
     const spine = buildAppendSpine(expr, turnedAway);
@@ -1542,6 +1610,19 @@ function insideArgumentValue(spine: AppendSpine, level: SpineLevel): boolean {
   return enclosingLevel(spine, spine.levels.indexOf(level), kArgumentValueKinds) !== undefined;
 }
 
+/**
+ * Whether the innermost unclosed group of `spine` may close in a reading that
+ * holds a value its tier turned away: its level stands after the level that
+ * holds the value. A group opened before the held value holds the call that
+ * turned it away. True in a reading that holds no such value.
+ */
+function groupOpensInsideHeldValue(spine: AppendSpine): boolean {
+  for (let i = 0; i < spine.levels.size(); i++) {
+    if (spine.levels.get(i).turnedAwayAt !== undefined) return spine.groupBarrier > i;
+  }
+  return true;
+}
+
 /** Whether a level of `spine` holds a value its tier turned away (`SpineLevel.turnedAwayAt`). */
 function holdsTurnedAwayValue(spine: AppendSpine): boolean {
   for (let i = 0; i < spine.levels.size(); i++) {
@@ -1604,6 +1685,12 @@ interface AcceptedTypes {
    * no right operand, or as one with no target.
    */
   readonly takesNilLiteral?: boolean;
+  /**
+   * Where the expression is the whole bare value of an argument under no
+   * prefix operator, whether a value of a type stands placed whole where that
+   * value starts (`standsFrom`); absent elsewhere.
+   */
+  readonly stands?: TypeStands;
 }
 
 /** What is accepted where nothing restricts an expression. */
@@ -1613,13 +1700,13 @@ const kNothingRestricts: AcceptedTypes = { targets: undefined, asOperand: false,
  * What is accepted where an expression ending at the append position stands,
  * when it is the node of the level at index `from` of `spine`, or the operand
  * of the prefix operators `inner` (innermost first) there: the prefix
- * operators it stands under, `inner` and then those of the prefix operand
- * levels out to the first standing level; and there, where the outermost of
- * them stands, the targets of the argument holding it (`openValueTargets`),
- * the target of the infix operator whose right operand it is
- * (`rightOperandTarget`, holding `held` where no group stands between), or
- * the assignment target's type. Undefined targets at the side's expression,
- * or where the right operand's target is undefined.
+ * operators it stands under, `inner` and then those of the levels out to the
+ * first standing level, and there the target of the infix operator whose
+ * right operand it is (`rightOperandTarget`, holding `held` where no group
+ * stands between) or the level's own (`standingTargets`); undefined targets
+ * at the side's expression or where the right operand's target is. For an
+ * argument's whole bare value, whether a type stands placed where it starts
+ * (`AcceptedTypes.stands`).
  */
 function acceptedTypesAt(
   spine: AppendSpine,
@@ -1656,15 +1743,52 @@ function acceptedTypesAt(
   }
   const holdsValue = standing.kind === "argumentValue" || standing.kind === "assignedValue";
   const asOperand = holdsValue && !isWholeValueOf(spine, standingAt, outerAt);
-  return { targets: standingTargets(spine, standingAt, env), asOperand, underPrefix };
+  const targets = standingTargets(spine, standingAt, env);
+  const bareStart =
+    standing.kind === "argumentValue" && !asOperand && underPrefix.size() === 0
+      ? bareValueStartOf(standing)
+      : undefined;
+  if (bareStart === undefined) return { targets, asOperand, underPrefix };
+  return { targets, asOperand, underPrefix, stands: standsFrom(bareStart, env) };
+}
+
+/**
+ * Where the value of `level`, an argument value level, starts when it is a
+ * bare value: where the value its tier turned away starts (`turnedAwayAt`),
+ * or at the anonymous argument of its owner that holds it; undefined for a
+ * parameter's value.
+ */
+function bareValueStartOf(level: SpineLevel): number | undefined {
+  if (level.turnedAwayAt !== undefined) return level.turnedAwayAt;
+  const anons = level.owner?.call.anons;
+  for (let i = 0; anons !== undefined && i < anons.size(); i++) {
+    if (anons.get(i).expr === level.node) return anons.get(i).at;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a value of a type stands placed whole after the first `start` tiles
+ * before the position, where a bare value starts: the trial of a value of that
+ * type there (`PlacementTrials.ofValue`, the trial `bareValueTarget` reads)
+ * shows no problem no tile mends, or its parse holds the value
+ * (`PlacementTrial.holdsValue`). Invariant 11 of
+ * `tile-suggestions.instructions.md` states where it is asked.
+ */
+function standsFrom(start: number, env: AppendEnv): TypeStands {
+  return (valueType) => {
+    const trial = env.trials.ofValue(start, valueType);
+    return !trial.holdsProblem || trial.holdsValue;
+  };
 }
 
 /**
  * The targets of the level at index `at` of `spine`, a standing level other
  * than a right operand: for an argument value, those of the argument holding
  * it (`openValueTargets`), or where a bare value starts for a value its tier
- * turned away; for an assigned value, the assignment target's type;
- * undefined, nothing restricting, at the side's expression.
+ * turned away; for an assigned value, what its assignment holds it to
+ * (`assignedValueTarget`); undefined, nothing restricting, at the side's
+ * expression.
  */
 function standingTargets(spine: AppendSpine, at: number, env: AppendEnv): ReadonlyList<ValueTarget> | undefined {
   const standing = spine.levels.get(at);
@@ -1677,10 +1801,32 @@ function standingTargets(spine: AppendSpine, at: number, env: AppendEnv): Readon
   }
   const parent = at > 0 ? spine.levels.get(at - 1).node : undefined;
   if (standing.kind === "assignedValue" && parent?.kind === "assignment") {
-    const targetType = assignmentTargetType(parent.target);
-    return targetType !== undefined ? List.from([fixedTarget(targetType)]) : undefined;
+    const assigned = assignedValueTargetOf(parent, at - 1, spine, env);
+    return assigned !== undefined ? List.from([assigned.holds]) : undefined;
   }
   return undefined;
+}
+
+/**
+ * Where a value starting at the missing operand of the leaf of `spine`, at
+ * index `leafAt` and whose operation is `parent`, stands as an assigned value
+ * (right after the assignment operator, or under prefix operators and in
+ * groups there): what its assignment holds it to (`assignedValueTarget`);
+ * undefined anywhere else.
+ */
+function assignedValueStartingAt(
+  spine: AppendSpine,
+  leafAt: number,
+  parent: BinaryOpExpr | AssignmentExpr | UnaryOpExpr | undefined,
+  env: AppendEnv
+): AssignedValueTarget | undefined {
+  if (parent?.kind === "assignment") return assignedValueTargetOf(parent, leafAt, spine, env);
+  if (parent?.kind === "binaryOp") return undefined;
+  const standing = enclosingLevel(spine, leafAt, kStandingLevelKinds);
+  const standingAt = standing !== undefined ? spine.levels.indexOf(standing) : -1;
+  const assignment = standingAt > 0 ? spine.levels.get(standingAt - 1).node : undefined;
+  if (standing?.kind !== "assignedValue" || assignment?.kind !== "assignment") return undefined;
+  return assignedValueTargetOf(assignment, standingAt - 1, spine, env);
 }
 
 // ---- Operator Reach ----
@@ -1696,10 +1842,12 @@ interface StandIn {
   readonly targets: ReadonlyList<ValueTarget> | undefined;
 }
 
-/** What the reach remembers within one question (see `reaches`). */
+/** What the reach and the assignments it reads remember within one question (see `reaches`). */
 interface ReachMemo {
   /** The infix operator tiles offered at the position, once read (see `offeredInfixOperators`). */
   operators: ReadonlyList<BrainTileOperatorDef> | undefined;
+  /** The types of the value tiles of the catalogs, once read (see `valueTileTypes`). */
+  valueTypes: ReadonlyList<TypeId> | undefined;
   /** The result types of an operator over a left operand's type, by operator tile and type (see `operatorResults`). */
   readonly results: Dict<string, ReadonlyList<TypeId>>;
   /** The answers of `reaches`, by the level asked at, then by the value type and bound. */
@@ -1934,16 +2082,15 @@ function closedGroupReaches(spine: AppendSpine, env: AppendEnv): boolean {
 }
 
 /**
- * Suggests the tiles that start the operand missing at the append position,
- * where the leaf of `spine` is a hole or an empty open group: an operand start
- * in an argument value (`suggestOperandStart`), else the expression tiles. In
- * an infix operator's right operand -- right after it, or under prefix
- * operators and in groups there (`rightOperandStandingAt`) -- it is held to the
- * operator's target (`rightOperandTarget`), the nil literal joining where it is
- * the whole operand and that target takes it. Elsewhere the assignment
- * holding it types it (`incompleteExprExpectedType`, `missingOperandTakesNil`);
- * failing both, the argument holding it or the context's expected type. Under
- * prefix operators the outermost of them is so held (`acceptedTypesAt`).
+ * Suggests the tiles that start the operand missing at the leaf of `spine`, a
+ * hole or an empty open group: an operand start in an argument value
+ * (`suggestOperandStart`), else the expression tiles. It is held to the
+ * target of the infix operator whose right operand it starts, right after it
+ * or under prefix operators and in groups there (`rightOperandTarget`), or of
+ * the assignment whose value it starts (`assignedValueTarget`; nothing where
+ * no value is taken), each with the nil literal where it takes it as the whole
+ * value; else to the argument holding it or the context's expected type.
+ * Under prefix operators the outermost of them is so held (`acceptedTypesAt`).
  */
 function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const leaf = spine.leaf;
@@ -1972,27 +2119,17 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     const leftType = valueTypeOf(operation.left, env.conversions, env.types)!;
     if (!operatorReaches(spine, opAt, operation.operator, leftType, env)) return;
   }
-  const target = rightTarget?.holds;
-  const expectedType = operation === undefined ? incompleteExprExpectedType(region.node) : undefined;
-  const takesNil =
-    operation !== undefined
-      ? underPrefix.size() === 0 && rightTarget?.takesNilLiteral === true
-      : missingOperandTakesNil(region.node);
-  // In an argument value the operand takes the right operand's target, the
-  // assignment's type, or else the argument's targets; an argument that takes
-  // every value constrains nothing, and an operand inside it is offered as at
-  // the side's root.
+  const operandTakesNil = underPrefix.size() === 0 && rightTarget?.takesNilLiteral === true;
+  // In an argument value the operand takes the right operand's target, or else
+  // the targets of the level holding it (`standingTargets`, the held value's
+  // own for a value its tier turned away); an argument that takes every value
+  // constrains nothing, and an operand inside it is offered as at the side's root.
   if (region.kind === "argumentValue" && region.owner !== undefined) {
-    const owner = region.owner;
-    const wholeValue =
-      !(leaf.kind === "hole" && leaf.parent !== undefined) &&
-      isWholeValueOf(spine, spine.levels.indexOf(region), leafAt);
+    const regionAt = spine.levels.indexOf(region);
+    const wholeValue = !(leaf.kind === "hole" && leaf.parent !== undefined) && isWholeValueOf(spine, regionAt, leafAt);
+    const target = rightTarget?.holds;
     const targets =
-      target !== undefined
-        ? List.from([target])
-        : expectedType !== undefined
-          ? List.from([fixedTarget(expectedType)])
-          : openValueTargets(owner, region.node, spine, env);
+      target !== undefined ? List.from([target]) : (standingTargets(spine, regionAt, env) ?? List.empty());
     // In an empty group that is the argument's whole value, the nil literal is
     // held to its own type as every value there is: for a bare value, by the
     // trial of a value of the nil type where the bare value starts.
@@ -2000,26 +2137,32 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
       leaf.kind === "emptyGroup" &&
       region.node === leaf.level.node &&
       targets.toArray().some((held) => held(CoreTypeIds.Nil) !== undefined);
+    const bareStart = wholeValue ? bareValueStartOf(region) : undefined;
     suggestOperandStart(targets, env, {
-      everyValue:
-        target === undefined && expectedType === undefined && openValueTakesEveryValue(owner, region.node, spine, env),
-      offerNil: takesNil || groupTakesNil,
+      everyValue: target === undefined && openValueTakesEveryValue(region.owner, region.node, spine, env),
+      offerNil: operandTakesNil || groupTakesNil,
       asOperand: underPrefix.size() > 0 ? prefixed.asOperand : !wholeValue,
       underPrefix,
       placed,
       wholeGroup: leaf.kind === "emptyGroup",
+      stands: bareStart !== undefined ? standsFrom(bareStart, env) : undefined,
     });
     return;
   }
-  // Elsewhere it takes the right operand's target, the assignment's type, or
-  // else `context.expectedType`.
+  // Elsewhere it takes the right operand's target, the assigned value's, or
+  // else `context.expectedType`; where the assignment takes no value (its
+  // target's type does not settle and, a target that takes every value, no
+  // value tile's type does), nothing is offered.
+  const assigned = operation === undefined ? assignedValueStartingAt(spine, leafAt, parent, env) : undefined;
+  if (assigned !== undefined && !assigned.takesSome()) return;
   const assignedValue = enclosingLevel(spine, leafAt, kAssignedValueKinds);
   const wholeAssignedValue =
     leaf.kind === "hole"
       ? leaf.parent?.kind === "assignment"
       : assignedValue !== undefined && isWholeValueOf(spine, spine.levels.indexOf(assignedValue), leafAt);
+  const target = rightTarget?.holds ?? assigned?.holds;
+  const standingType = assigned === undefined ? context.expectedType : undefined;
   // What the reach makes of a placed value, held to the target the value tiles are fitted to.
-  const standingType = expectedType ?? context.expectedType;
   const fittingTarget = target ?? (standingType !== undefined ? fixedTarget(standingType) : undefined);
   const placedHere = placed(fittingTarget !== undefined ? List.from([fittingTarget]) : undefined);
   suggestExpressionTiles(
@@ -2033,7 +2176,18 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     leaf.kind === "emptyGroup",
     target
   );
-  const nilCarried = fittingTarget !== undefined && underPrefix.size() === 0 && placedHere.carries(CoreTypeIds.Nil);
+  const takesNil = operandTakesNil || (wholeAssignedValue && assigned?.takesNilLiteral === true);
+  // The nil literal stores an assignment's target type, never the nil type: as the whole assigned value
+  // it settles by `takesNilLiteral` alone, and is otherwise taken only where an operator carries it on.
+  const nilPlaced =
+    wholeAssignedValue && assigned !== undefined
+      ? placed(
+          List.from<ValueTarget>([
+            (valueType) => (valueType === CoreTypeIds.Nil ? undefined : assigned.holds(valueType)),
+          ])
+        )
+      : placedHere;
+  const nilCarried = fittingTarget !== undefined && underPrefix.size() === 0 && nilPlaced.carries(CoreTypeIds.Nil);
   if (takesNil || nilCarried) suggestNilLiteral(context.ruleSide, catalogs, result);
 }
 
@@ -2094,11 +2248,8 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     if (!resultStaysReadable(open, spine, env)) return;
   }
 
-  // A reading that holds a value its tier turned away offers only the readers
-  // of that whole value and what may stand before them, below.
-  const heldValue = holdsTurnedAwayValue(spine);
   if (leaf.kind !== "callEnd" && leaf.kind !== "value") {
-    if (!heldValue) suggestMissingOperand(spine, env);
+    suggestMissingOperand(spine, env);
     return;
   }
   // The expression an accessor appended here reads, and the level it stands at.
@@ -2113,17 +2264,17 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   }
   const primaryType = primary !== undefined ? valueTypeOf(primary, conversions, types) : undefined;
   const accepted = primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : kNothingRestricts;
-  // A value or call result that waits for a reader where it stands, or, in a
-  // reading that holds one, the whole value its tier turned away, whatever its
-  // type, takes its accessors, restricted to the accepted types, and the infix
-  // operators that read it, or the prefix operator expression over it, as their
-  // own left operand with an accepted result, and only the tiles that may stand
-  // before them: the close paren where a reader reads the closed group, and the
-  // innermost call's own argument tiles.
+  // A value or call result that waits for a reader where it stands, or the
+  // whole value its tier turned away whatever its type, takes its accessors,
+  // restricted to the accepted types, and the infix operators that read it, or
+  // the prefix operator expression over it, as their own left operand with an
+  // accepted result, and only the tiles that may stand before them: the close
+  // paren where a reader reads the closed group, and the innermost call's own
+  // argument tiles.
   const waiting =
     primary !== undefined &&
     primaryType !== undefined &&
-    (heldValue ? standsTurnedAway(spine, primaryAt) : waitsForReader(primary, accepted, env));
+    (standsTurnedAway(spine, primaryAt) || waitsForReader(primary, accepted, env));
   if (primary !== undefined && primaryType !== undefined && waiting) {
     const offeredBefore = result.exact.size() + result.withConversion.size();
     suggestAccessorTiles(env, result, primaryType, accepted, carriedAt(spine, primaryAt, undefined, env));
@@ -2141,7 +2292,6 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     }
     return;
   }
-  if (heldValue) return;
 
   // An argument tile goes into a call whose result, with its argument value
   // held (`heldValueLevel`), waits for a reader only where the call stays
@@ -2230,14 +2380,15 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
 
   // The close paren when the walk goes past every call inside the open group
   // and the group's content, closed, reaches where the group stands, or when
-  // `expr` is a closed group with unclosed parentheses before it.
+  // `expr` is a closed group with unclosed parentheses before it; in a reading
+  // that holds a value its tier turned away, only for a group opened inside it.
   let walksPastSegment = true;
   for (let i = 0; i < segment.size(); i++) {
     if (!walksPast(segment.get(i))) walksPastSegment = false;
   }
-  if (spine.groupBarrier >= 0 ? walksPastSegment && closedGroupReaches(spine, env) : expr.parenGroup === "closed") {
-    suggestCloseParenIfNeeded(env);
-  }
+  const closes =
+    spine.groupBarrier >= 0 ? walksPastSegment && closedGroupReaches(spine, env) : expr.parenGroup === "closed";
+  if (closes && groupOpensInsideHeldValue(spine)) suggestCloseParenIfNeeded(env);
 }
 
 /** The tile indices of the calls of `calls`. */
@@ -2329,13 +2480,15 @@ function someTypeTaken(types: ReadonlyList<TypeId>, target: ValueTarget): boolea
  * A bare value starting at the position (see `bareValueStartAt`): the target
  * of a value of each type, whether a value of a type no argument declares goes
  * to an argument that takes every value, what the reach makes of a placed
- * tile, and the types a group's value may have there.
+ * tile, the types a group's value may have there, and whether a value of a
+ * type stands placed there (`standsFrom`).
  */
 interface BareValueStart {
   readonly target: ValueTarget;
   readonly everyValue: boolean;
   readonly placed: PlacedValueAt;
   readonly groupTypes: ReadonlyList<TypeId>;
+  readonly stands?: TypeStands;
 }
 
 /**
@@ -2374,6 +2527,8 @@ function bareValueStartAt(
     return {
       carries: (valueType) => from(ownerOf(valueType)).carries(valueType),
       readsCall: (tileDef) => from(ownerOf(getTileOutputType(tileDef))).readsCall(tileDef),
+      // No assignment reads a value standing in an argument value.
+      readByAssignment: () => false,
     };
   };
   return {
@@ -2381,6 +2536,7 @@ function bareValueStartAt(
     everyValue: bareValueTakesEveryValue(start, at, env),
     placed,
     groupTypes,
+    stands: standsFrom(start, env),
   };
 }
 
@@ -2536,30 +2692,53 @@ function callReadAsClosedGroup(open: OpenCall, spine: AppendSpine, env: AppendEn
 
 /**
  * Whether `open`, an open call on `spine` whose result waits for a reader,
- * stays readable at the position: the call is the whole content of an
- * unclosed group whose closed form a reader reads (`callReadAsClosedGroup`);
- * the call takes a word that ends it (`takesEndingWord`), tried at the
- * position where no value is pending (`pendingValueOf`), after a value of a
- * parameter's type standing for a pending parameter's value, and for a
- * pending bare value where some type of `bareValueTypes` keeps the call
- * readable (`readableValueTypes`); or its result reaches where it stands
- * once its last argument value is complete (`callResultReaches`).
+ * stays readable at the position: it is the whole content of a group whose
+ * closed form a reader reads (`callReadAsClosedGroup`); its result reaches
+ * where it stands once its last argument value is complete
+ * (`callResultReaches`); or, where a reader reads the result once a word has
+ * ended the call (`resultReadOnceEnded`), it takes a word that ends it
+ * (`takesEndingWord`): at the position where no value is pending
+ * (`pendingValueOf`), after a value of a pending parameter's type, or for a
+ * pending bare value after a value of some type `readableValueTypes` keeps.
  */
 function resultStaysReadable(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
   if (callReadAsClosedGroup(open, spine, env)) return true;
   const pending = pendingValueOf(open, spine, env);
   if (pending === undefined) {
-    if (takesEndingWord(callAtOf(open), (word) => env.trials.of(word), env)) return true;
+    const ends = takesEndingWord(callAtOf(open), (word) => env.trials.of(word), env);
+    if (ends && resultReadOnceEnded(open, spine, env)) return true;
   } else if (pending.typeId !== undefined) {
     const typeId = pending.typeId;
     const trialOf = (word: IBrainTileDef) => env.trials.ofAfterValue(pending.start, typeId, word);
-    if (takesEndingWord(callAtOf(open), trialOf, env)) return true;
+    if (takesEndingWord(callAtOf(open), trialOf, env) && resultReadOnceEnded(open, spine, env)) return true;
   } else {
     const types = readableValueTypes(open, pending.start, spine, env);
     const asked = bareValueTypes(List.from([open]), env.catalogs).toArray();
     if (types === undefined || asked.some((valueType) => types(valueType))) return true;
   }
   return callResultReaches(open, spine, env);
+}
+
+/**
+ * Whether a reader reads the result of `open`, an open call on `spine`, once a
+ * word has ended it: the result reaches where the call stands with no level
+ * held (`reaches`), or, a struct, an accessor offered after it reaches a type
+ * the place holds it to (`Fitting.readThroughAccessors`, with the place's
+ * `carried` and `stands`). A result of no type, or a place that restricts
+ * nothing, is read. Invariant 22 of `tile-suggestions.instructions.md` states
+ * the rule.
+ */
+function resultReadOnceEnded(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
+  const resultType = valueTypeOf(open.call, env.conversions, env.types);
+  if (resultType === undefined) return true;
+  const at = spine.levels.indexOf(open.enclosing);
+  if (reaches(spine, at, resultType, undefined, undefined, env)) return true;
+  const { targets, asOperand, underPrefix, stands } = acceptedTypesAt(spine, at, env);
+  if (targets === undefined) return true;
+  const carried = carriedAt(spine, at, undefined, env);
+  return targets
+    .toArray()
+    .some((target) => fittingAt(target, asOperand, underPrefix, env, carried, stands).readThroughAccessors(resultType));
 }
 
 /** A call a word may end: its tile, at index `at` of the tiles its trials parse. */
@@ -2745,11 +2924,14 @@ function argumentValueStart(spine: AppendSpine, call: OpenCall): ValueStart {
  * a type reaches a taken type from where it stands (`reaches`, asked at the
  * level standing in for it); `readsCall`, for a sensor tile, how its result
  * is read once its arguments end (see `CallReading`), undefined for any other
- * tile.
+ * tile; `readByAssignment`, whether the assignment operator the picker offers,
+ * placed after an l-value of a type standing there, reads it
+ * (`assignmentReadsAt`).
  */
 interface PlacedValue {
   readonly carries: TypeCarried;
   readonly readsCall: (tileDef: IBrainTileDef) => CallReading | undefined;
+  readonly readByAssignment: TypeCarried;
 }
 
 /**
@@ -2817,7 +2999,14 @@ function placedValueAt(start: ValueStart, spine: AppendSpine, env: AppendEnv): P
         (carries(valueType) && endsRightAfter());
       return { completeAlone: () => env.trials.placedCallComplete(tileDef), carried, fieldCarried };
     };
-    return { carries, readsCall };
+    let standing: AcceptedTypes | undefined;
+    const readByAssignment: TypeCarried = (targetType) => {
+      const assign = offeredInfixOperators(env).find((opDef) => opDef.op.id === CoreOpId.Assign);
+      if (assign === undefined) return false;
+      if (standing === undefined) standing = acceptedTypesAt(placedSpine, start.at + 1, env);
+      return assignmentReadsAt(placedSpine, assign, targetType, standing, env);
+    };
+    return { carries, readsCall, readByAssignment };
   };
 }
 
@@ -2850,7 +3039,7 @@ function infixOperatorsReading(
     if (opDef.op.id === CoreOpId.Assign) {
       // The prefix operators over the expression read stand over the assignment.
       const standing: AcceptedTypes = { ...accepted, underPrefix: accepted.underPrefix.slice(read.depth) };
-      if (assignmentReads(read.expr, binding.level, spine, standing, env)) reading.push(opDef);
+      if (assignmentReads(read.expr, opDef, spine, standing, env)) reading.push(opDef);
       continue;
     }
     if (!operatorHasFirstOperandOverload(opDef, read.type)) continue;
@@ -2913,25 +3102,44 @@ function prefixedValueAt(reads: ReadonlyList<PrefixedValue>, expr: Expr): Prefix
 }
 
 /**
- * Whether the assignment operator, binding at `level` of `spine`, reads
- * `primary` standing where `accepted` says: `primary` is an l-value (a
- * variable or a field access, `isLValue`), `level` stands outside every
- * argument value (`insideArgumentValue`), and the target's type
- * (`assignmentTargetType`) takes every value (`takesEveryValue`) or is
- * accepted where `primary` stands (`acceptedWhereStanding`).
+ * Whether the assignment operator `assign` reads `primary`, the value at the
+ * leaf of `spine`, standing where `accepted` says: `primary` is an l-value (a
+ * variable or a field access, `isLValue`) and `assignmentReadsAt` holds for
+ * its target's type (`assignmentTargetType`).
  */
 function assignmentReads(
   primary: Expr,
-  level: SpineLevel,
+  assign: BrainTileOperatorDef,
   spine: AppendSpine,
   accepted: AcceptedTypes,
   env: AppendEnv
 ): boolean {
   if ((primary.kind !== "variable" && primary.kind !== "fieldAccess") || !isLValue(primary)) return false;
-  if (insideArgumentValue(spine, level)) return false;
   const targetType = assignmentTargetType(primary);
-  if (targetType === undefined) return false;
-  return takesEveryValue(targetType) || acceptedWhereStanding(targetType, accepted, env.conversions);
+  return targetType !== undefined && assignmentReadsAt(spine, assign, targetType, accepted, env);
+}
+
+/**
+ * Whether the assignment operator `assign`, placed after the value at the
+ * leaf of `spine`, an l-value of `targetType` standing where `accepted` says,
+ * reads it: it binds to that value itself (`infixBinding`), outside every
+ * argument value, and the assignment takes some value there, its result
+ * settling where the value stands (`assignedValueTarget`). Read after a
+ * waiting value (`assignmentReads`) and where a value starts
+ * (`PlacedValue.readByAssignment`); invariant 10 states the rule.
+ */
+function assignmentReadsAt(
+  spine: AppendSpine,
+  assign: BrainTileOperatorDef,
+  targetType: TypeId,
+  accepted: AcceptedTypes,
+  env: AppendEnv
+): boolean {
+  const leaf = spine.leaf;
+  if (leaf.kind !== "value" || infixBinding(spine, assign)?.level !== leaf.level) return false;
+  if (insideArgumentValue(spine, leaf.level)) return false;
+  const settlesAs = (valueType: TypeId) => acceptedWhereStanding(valueType, accepted, env.conversions);
+  return assignedValueTarget(targetType, settlesAs, env).takesSome();
 }
 
 /**
@@ -2962,15 +3170,14 @@ type ReadableTypes = (valueType: TypeId) => boolean;
 
 /**
  * The types the value of `open`, an open call on `spine`, may take where it
- * starts after the first `start` tiles, standing for the whole bare value or
- * parameter's value (invariant 22 of `tile-suggestions.instructions.md`):
- * every type (undefined) where the call's result, that value's level held
- * (`heldValueLevel`), does not wait for a reader, or a closed group reads it
- * or it reaches where the call stands (`callReadAsClosedGroup`,
- * `callResultReaches`); else each type after a finished value of which the
- * call takes a word that ends it (`takesEndingWord`, tried by
- * `PlacementTrials.ofAfterValue`). `openValueTargets`,
- * `openValueTakesEveryValue`, `readableWith` and `resultStaysReadable` read it.
+ * starts after the first `start` tiles, standing for the whole value
+ * (invariant 22 of `tile-suggestions.instructions.md`): every type (undefined)
+ * where the call's result, that value's level held, does not wait for a
+ * reader, a closed group reads it or it reaches where the call stands
+ * (`callReadAsClosedGroup`, `callResultReaches`); else, where a reader reads
+ * the result once a word has ended the call (`resultReadOnceEnded`; none
+ * elsewhere), each type after a finished value of which the call takes a word
+ * that ends it (`takesEndingWord`, tried by `PlacementTrials.ofAfterValue`).
  */
 function readableValueTypes(
   open: OpenCall,
@@ -2983,7 +3190,12 @@ function readableValueTypes(
   if (!waitsForReader(open.call, accepted, env)) return undefined;
   if (callReadAsClosedGroup(open, spine, env) || callResultReaches(open, spine, env)) return undefined;
   const call = callAtOf(open);
-  return (valueType) => takesEndingWord(call, (word) => env.trials.ofAfterValue(start, valueType, word), env);
+  let readOnceEnded: boolean | undefined;
+  return (valueType) => {
+    if (!takesEndingWord(call, (word) => env.trials.ofAfterValue(start, valueType, word), env)) return false;
+    if (readOnceEnded === undefined) readOnceEnded = resultReadOnceEnded(open, spine, env);
+    return readOnceEnded;
+  };
 }
 
 /**
@@ -3056,6 +3268,7 @@ function suggestValueStart(
     offerNil: target(CoreTypeIds.Nil) !== undefined,
     placed: start.placed,
     offerOpenParen: someTypeTaken(start.groupTypes, target),
+    stands: start.stands,
   });
 }
 
@@ -3151,15 +3364,15 @@ function suggestNilLiteral(
 
 /**
  * Suggests tiles for an expression position outside an action call's argument,
- * classified against `target`, else `expectedType` (see
- * `classifyTypeCompatibility`). With `valueOnly`, only value-producing tiles,
- * no actuator and no nil literal; with `allowNonInlineSensors` too, non-inline
- * sensors join. The tiles stand as an operator's operand when `asOperand` is
- * true; under the prefix operators `underPrefix` (innermost first) they are
- * their operand (see `prefixOperatorOffered`). With `placed`, held to the
- * same target, a tile the reach carries on there is offered too; `wholeGroup`
- * tells the value is the whole content of an unclosed group (see
- * `accessorsMayRead`).
+ * classified against `target`, else `expectedType` (`classifyTypeCompatibility`).
+ * With `valueOnly`, only value-producing tiles, no actuator and no nil literal;
+ * with `allowNonInlineSensors` too, non-inline sensors join. The tiles stand
+ * as an operator's operand when `asOperand`, and as the operand of the prefix
+ * operators `underPrefix` (innermost first). With `placed`, held to the same
+ * target, a tile the reach carries on is offered too, and a variable whose
+ * type takes every value where the assignment operator placed after it reads
+ * it (`PlacedValue.readByAssignment`); `wholeGroup` tells the value is the
+ * whole content of an unclosed group (`accessorsMayRead`).
  */
 function suggestExpressionTiles(
   env: AppendEnv,
@@ -3251,15 +3464,23 @@ function suggestExpressionTiles(
       if (seen.has(tileDef.tileId)) continue;
       seen.add(tileDef.tileId);
 
-      // Determine type compatibility
+      // Determine type compatibility; a variable that takes every value is
+      // offered too where the assignment operator placed after it reads it.
       const outputType = getTileOutputType(tileDef);
-      const typeResult = classifyTypeCompatibility(
-        outputType,
-        fitting,
-        accessorsMayRead(tileDef, env, wholeGroup),
-        env,
-        placed !== undefined ? () => placed.readsCall(tileDef) : undefined
-      );
+      const typeResult =
+        classifyTypeCompatibility(
+          outputType,
+          fitting,
+          accessorsMayRead(tileDef, env, wholeGroup),
+          env,
+          placed !== undefined ? () => placed.readsCall(tileDef) : undefined
+        ) ??
+        (tileDef.kind === "variable" &&
+        outputType !== undefined &&
+        takesEveryValue(outputType) &&
+        placed?.readByAssignment(outputType) === true
+          ? carriedClass(outputType, fitting.target, underPrefix)
+          : undefined);
 
       // Not compatible at all -- skip
       if (!typeResult) continue;
@@ -3317,7 +3538,8 @@ function suggestInfixOperators(env: AppendEnv, bindingFor: (operator: BrainTileO
  * reaches a type accepted where the value stands (`Fitting.reaches`): through
  * the prefix operators it stands under, and then one of its targets when
  * `targets` is given (an empty list admits none), or that `carried` says the
- * reach carries on from where the value stands.
+ * reach carries on from where the value stands; with `accepted.stands`, a type
+ * on the way stands as placed (see `Fitting`).
  */
 function suggestAccessorTiles(
   env: AppendEnv,
@@ -3331,10 +3553,10 @@ function suggestAccessorTiles(
   const typeDef = env.types.get(leftExprType);
   if (!typeDef || typeDef.coreType !== NativeType.Struct) return;
 
-  const { targets, asOperand, underPrefix } = accepted;
+  const { targets, asOperand, underPrefix, stands } = accepted;
   const fittings =
     targets !== undefined
-      ? targets.map((target) => fittingAt(target, asOperand, underPrefix, env, carried))
+      ? targets.map((target) => fittingAt(target, asOperand, underPrefix, env, carried, stands))
       : List.from([fittingAt(undefined, asOperand, underPrefix, env, carried)]);
   const accessors = env.accessorsOf(leftExprType);
   for (let i = 0; i < accessors.size(); i++) {
@@ -3452,7 +3674,8 @@ function suggestPrefixOperatorsForValue(
  * unless `offerOpenParen` is false. They stand as an operator's operand when
  * `asOperand` is true, under the prefix operators `underPrefix` (innermost
  * first); `placed` (held to the targets) and `wholeGroup` are as for
- * `suggestExpressionTiles`.
+ * `suggestExpressionTiles`; `stands`, given where the value is an argument's
+ * whole bare value, as for `Fitting`.
  */
 interface OperandStartOptions {
   readonly everyValue: boolean;
@@ -3462,6 +3685,7 @@ interface OperandStartOptions {
   readonly placed?: PlacedValueAt;
   readonly wholeGroup?: boolean;
   readonly offerOpenParen?: boolean;
+  readonly stands?: TypeStands;
 }
 
 /**
@@ -3481,7 +3705,8 @@ function suggestOperandStart(targets: ReadonlyList<ValueTarget>, env: AppendEnv,
     underPrefix,
     env,
     placed,
-    options.wholeGroup ?? false
+    options.wholeGroup ?? false,
+    options.stands
   );
   const nilCarried = placed !== undefined && underPrefix.size() === 0 && placed.carries(CoreTypeIds.Nil);
   if (offerNil || nilCarried) suggestNilLiteral(env.context.ruleSide, env.catalogs, env.result);
@@ -3494,12 +3719,12 @@ function suggestOperandStart(targets: ReadonlyList<ValueTarget>, env: AppendEnv,
  * begin an operand, or factory tiles, matching one of `targets` at the best
  * match (exact, the cheapest conversion, unchecked), standing as an operator's
  * operand when `asOperand` is true, under the prefix operators `underPrefix`
- * (see `classifyTypeCompatibility`, which also classifies a tile `placed`
- * says the reach carries on). With `targets` undefined: every one, exact at
- * cost 0, as a target's whole value; as an operand, or under a prefix
- * operator, every one that fits there, unchecked. A tile reading the rule
- * above is offered only where there is one, and a tile needing a provider
- * only where the provider gate passes it.
+ * (`classifyTypeCompatibility`; a tile `placed` says the reach carries on
+ * too). With `targets` undefined: every one, exact at cost 0, as a target's
+ * whole value; as an operand, or under a prefix operator, every one that fits
+ * there, unchecked. With `stands`, a tile whose type does not fit as it is is
+ * offered only where a value of its type stands as placed (see `Fitting`).
+ * Rule-reading and provider-gated tiles are offered only where their gates pass.
  */
 function suggestExpressionsForAnonymousSlots(
   targets: ReadonlyList<ValueTarget> | undefined,
@@ -3507,14 +3732,15 @@ function suggestExpressionsForAnonymousSlots(
   underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
   env: AppendEnv,
   placed?: PlacedValue,
-  wholeGroup = false
+  wholeGroup = false,
+  stands?: TypeStands
 ): void {
   const { context, catalogs, conversions, availableWhenResult, result, providersSeen } = env;
   const ruleSide = context.ruleSide;
   const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
   const seen = new UniqueSet<string>();
   const unconstrained = fittingAt(undefined, asOperand, underPrefix, env);
-  const fittings = targets?.map((target) => fittingAt(target, asOperand, underPrefix, env, placed?.carries));
+  const fittings = targets?.map((target) => fittingAt(target, asOperand, underPrefix, env, placed?.carries, stands));
 
   for (let ci = 0; ci < catalogs.size(); ci++) {
     const catalog = catalogs.get(ci);

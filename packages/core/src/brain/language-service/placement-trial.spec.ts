@@ -11,7 +11,13 @@
  *   tile (the parse does not mark its node `incomplete`); none for an
  *   operator's operand. Where a reading would keep a lone
  *   word that a tile follows, the trial names what the parse with the end
- *   closed gives.
+ *   closed gives. `holdsValue` says whether the parse ends in a surplus
+ *   holding a value its tier turned away with no problem in its own tree.
+ * - `trialPlacement` where the reading of the side holds such a value: a trial
+ *   whose tiles all go after where the value starts, and whose parse holds a
+ *   value starting there, shows the problems of the held value's own tree
+ *   alone; the trial of a value placed where the held value starts (the
+ *   reader's trial) is read whole, so a value turned away again is a problem.
  * - `trialValueTile`, the stand-in for a value of a type no tile is at hand
  *   for, placed among the anonymous arguments of a choice by its tier
  *   ("Typed Bare Values"): a core type and a struct type in their exact tier,
@@ -156,18 +162,21 @@ describe("the trial and its problem predicate", () => {
         slotId: slotsOf(call, a)[0],
         callComplete: true,
         holdsProblem: false,
+        holdsValue: false,
       });
       assert.deepEqual(trial([call], one()), {
         call: 0,
         slotId: slotsOf(call, n)[0],
         callComplete: true,
         holdsProblem: false,
+        holdsValue: false,
       });
       assert.deepEqual(trial([call, word(pSpec)], one()), {
         call: 0,
         slotId: slotsOf(call, pSpec)[0],
         callComplete: true,
         holdsProblem: false,
+        holdsValue: false,
       });
     });
 
@@ -180,6 +189,7 @@ describe("the trial and its problem predicate", () => {
         slotId: slotsOf(sensor, inner)[0],
         callComplete: false,
         holdsProblem: false,
+        holdsValue: false,
       });
     });
 
@@ -190,6 +200,7 @@ describe("the trial and its problem predicate", () => {
         slotId: undefined,
         callComplete: false,
         holdsProblem: false,
+        holdsValue: false,
       });
     });
 
@@ -200,6 +211,7 @@ describe("the trial and its problem predicate", () => {
         slotId: undefined,
         callComplete: false,
         holdsProblem: true,
+        holdsValue: false,
       });
     });
   });
@@ -213,12 +225,14 @@ describe("the trial and its problem predicate", () => {
         slotId: slotsOf(call, a)[0],
         callComplete: false,
         holdsProblem: false,
+        holdsValue: false,
       });
       assert.deepEqual(trial([call, w("A")], one()), {
         call: 0,
         slotId: slotsOf(call, n)[0],
         callComplete: true,
         holdsProblem: false,
+        holdsValue: false,
       });
     });
 
@@ -252,6 +266,7 @@ describe("the trial and its problem predicate", () => {
         slotId: slotsOf(call, a2)[0],
         callComplete: true,
         holdsProblem: false,
+        holdsValue: false,
       });
     });
 
@@ -264,6 +279,7 @@ describe("the trial and its problem predicate", () => {
         slotId: slotsOf(call, a2)[0],
         callComplete: true,
         holdsProblem: false,
+        holdsValue: false,
       });
       // The first option counts with P alone; A is the side's surplus, as
       // with the end closed.
@@ -282,6 +298,62 @@ describe("the trial and its problem predicate", () => {
         slotId: slotsOf(host, aO)[0],
         callComplete: true,
         holdsProblem: false,
+        holdsValue: false,
+      });
+    });
+  });
+
+  describe("a trial into a value its tier turned away reads the held value's own tree", () => {
+    // `holder` tells a number from a string by type (a one-option choice), so
+    // after `holder 1`, the number sensor `sensor` lies in the tier of the
+    // filled number argument: it is turned away and held by the side's
+    // surplus, which starts at its tile (index 2).
+    const held = 2;
+    const text = astr();
+    let holder: IBrainActionTileDef;
+    let sensor: IBrainActionTileDef;
+    const close = new BrainTileControlFlowDef(CoreControlFlowId.CloseParen);
+
+    before(() => {
+      holder = harness.mkCall(choice(bag(optional(anon()), optional(text))));
+      sensor = harness.mkSensor(bag(optional(m("A")), optional(anon())), true);
+    });
+
+    /** The trial of `candidate` after `tiles`, where the reading of the whole side holds a value starting at `held`. */
+    const heldTrial = (tiles: IBrainTileDef[], candidate: IBrainTileDef) =>
+      trialPlacement(List.from(tiles), candidate, services.shared.conversions, services.runtime.types, held);
+
+    test("a word the held call takes shows no problem, and the parse holds the value", () => {
+      const tiles = [holder, one(), sensor];
+      const result = heldTrial(tiles, w("A"));
+      assert.equal(result.call, held);
+      assert.equal(result.holdsProblem, false);
+      assert.equal(result.holdsValue, true);
+      // Read whole, the same parse holds the side's surplus.
+      assert.equal(trial(tiles, w("A")).holdsProblem, true);
+      assert.equal(trial(tiles, w("A")).holdsValue, true);
+    });
+
+    test("a problem inside the held value shows, and the parse does not hold the value", () => {
+      // The group in the held call's argument closes over no expression.
+      const result = heldTrial([holder, one(), sensor, open], close);
+      assert.equal(result.holdsProblem, true);
+      assert.equal(result.holdsValue, false);
+    });
+
+    test("the reader's trial, a value placed where the held value starts, shows the value turned away again", () => {
+      const tiles = [holder, one(), sensor];
+      const again = heldTrial(tiles.slice(0, held), trialValueTile(CoreTypeIds.Number));
+      assert.equal(again.holdsProblem, true);
+      assert.equal(again.holdsValue, true);
+      // A string fills the free argument: no problem, and no value held.
+      const taken = heldTrial(tiles.slice(0, held), trialValueTile(CoreTypeIds.String));
+      assert.deepEqual(taken, {
+        call: 0,
+        slotId: slotsOf(holder, text)[0],
+        callComplete: true,
+        holdsProblem: false,
+        holdsValue: false,
       });
     });
   });
@@ -369,6 +441,7 @@ describe("the trial and its problem predicate", () => {
         slotId: slotsOf(call, firstB)[0],
         callComplete: false,
         holdsProblem: false,
+        holdsValue: false,
       });
       const closed = parseBrainTiles(
         List.from([call, w("A"), w("B")]),

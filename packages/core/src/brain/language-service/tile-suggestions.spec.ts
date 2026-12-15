@@ -7491,6 +7491,27 @@ describe("Values of the any type and targets that take every value", () => {
     );
   }
 
+  /**
+   * Whether the rule with `tiles` on `side` and nothing on the other side is accepted: `parseRule` reports no
+   * parse diagnostic and no type diagnostic but `DataTypeConverted`.
+   */
+  function accepts(side: RuleSide, tiles: IBrainTileDef[]): boolean {
+    const list = List.from(tiles);
+    const empty = List.empty<IBrainTileDef>();
+    const result = parseRule(
+      side === RuleSide.When ? list : empty,
+      side === RuleSide.When ? empty : list,
+      List.from<ITileCatalog>([world.edit.tiles]),
+      world.shared.conversions,
+      world.runtime.types,
+      world.app.localizer
+    );
+    return (
+      result.parseResult.diags.size() === 0 &&
+      result.typeInfo.diags.toArray().every((diag) => diag.code === TypeDiagCode.DataTypeConverted)
+    );
+  }
+
   /** The tiles before each DO-side position whose open value fills a number target. */
   const typedTargets = () =>
     [
@@ -7558,13 +7579,20 @@ describe("Values of the any type and targets that take every value", () => {
     assert.ok(suggestionOf(result, assign), "the assignment operator is offered after the variable");
   });
 
-  test("a value tile of the any type is not offered where a typed argument value or assigned value starts", () => {
-    // No conversion from the `any` type reaches a number, so type checking reports a mismatch there.
+  test("a value tile of the any type is not offered where a typed argument value or assigned value starts, but a variable an assignment reads", () => {
+    // No conversion from the `any` type reaches a number, so type checking reports a mismatch there. Where an
+    // assigned value starts, the assignment operator placed after `anything` binds to it and stores the number
+    // its own value gives, so `anything` is offered for that assignment (`count gets anything gets 7`).
     for (const [where, tiles] of typedTargets()) {
       const result = offer(RuleSide.Do, [...tiles]);
-      for (const tile of [t.anything, t.anySensor]) {
-        assert.equal(suggestionOf(result, tile), undefined, `${where}: ${tile.tileId}`);
-      }
+      const assigned = tiles[tiles.length - 1] === assign;
+      assert.equal(suggestionOf(result, t.anySensor), undefined, `${where}: ${t.anySensor.tileId}`);
+      assert.equal(suggestionOf(result, t.anything) !== undefined, assigned, `${where}: ${t.anything.tileId}`);
+      if (!assigned) continue;
+      const placed = [...tiles, t.anything];
+      assert.ok(suggestionOf(offer(RuleSide.Do, placed), assign), `${where}: gets after anything`);
+      assert.ok(suggestionOf(offer(RuleSide.Do, [...placed, assign]), t.seven), `${where}: 7 after anything gets`);
+      assert.ok(accepts(RuleSide.Do, [...placed, assign, t.seven]), `${where}: anything gets 7 is accepted`);
     }
   });
 
@@ -7652,13 +7680,19 @@ describe("Values of the any type and targets that take every value", () => {
     }
   });
 
-  test("a value tile of either unknown spelling is not offered where a typed argument value or assigned value starts", () => {
+  test("a value tile of either unknown spelling is not offered where a typed argument value starts, but a variable an assignment reads where a typed assigned value does", () => {
     // Type checking reports a mismatch for a value of the unknown type in a typed target, and no conversion
-    // from it is registered.
+    // from it is registered. A target of the unknown type takes every value, so where an assigned value starts
+    // each variable is offered for the assignment that reads it, as `anything` is.
     for (const [where, tiles] of typedTargets()) {
       const result = offer(RuleSide.Do, [...tiles]);
+      const assigned = tiles[tiles.length - 1] === assign;
       for (const tile of [t.unkName, t.unkId]) {
-        assert.equal(suggestionOf(result, tile), undefined, `${where}: ${tile.tileId}`);
+        assert.equal(suggestionOf(result, tile) !== undefined, assigned, `${where}: ${tile.tileId}`);
+        if (!assigned) continue;
+        assert.ok(suggestionOf(offer(RuleSide.Do, [...tiles, tile]), assign), `${where}: gets after ${tile.tileId}`);
+        assert.ok(suggestionOf(offer(RuleSide.Do, [...tiles, tile, assign]), t.seven), `${where}: 7 after gets`);
+        assert.ok(accepts(RuleSide.Do, [...tiles, tile, assign, t.seven]), `${where}: ${tile.tileId} gets 7`);
       }
     }
   });

@@ -23,6 +23,11 @@
  * opened there, and an accessor after a struct there, is offered by the type
  * it gives that whole value.
  *
+ * A word that ends the call keeps its result readable only where a reader
+ * reads the result once the call has ended: the result reaches where the call
+ * stands, or an accessor offered after it reaches a type taken there. Where
+ * none does, the call takes nothing, though a word ends it.
+ *
  * The stated limit: a struct sensor whose ending word another tile -- a value
  * or another word -- must precede is offered where its result waits only as
  * the whole content of a group, whose closed form an accessor reads; a word
@@ -465,5 +470,39 @@ describe("a corpus sensor whose result waits while an unclosed group in its argu
     const offered = ask.offers(side, RuleSide.When);
     assert.ok(offered.includes(probe.closeParenId), offered.join(" "));
     ask.walksToAccepted(side, [")", "up", ".dx"], RuleSide.When);
+  });
+});
+
+describe("a word that ends a call keeps its result readable only where a reader reads the result once the call has ended", () => {
+  test("by editing, a number sensor in an `Outer` argument takes nothing: no reader makes a number an `Outer`", () => {
+    // `slow` ends `numberOf`, but its number then waits for a reader no tile brings.
+    const sides = probe.sides();
+    assert.deepEqual(sides.offers(["takeOuter", "numberOf"]), []);
+    assert.deepEqual(sides.offers(["takeOuter", "numberOf", "$Outer"]), []);
+  });
+
+  test("a struct sensor whose accessor reaches the argument's type takes its word and its value", () => {
+    const sides = probe.sides();
+    for (const next of ["fast", "1"]) assert.equal(sides.offered(["takeNumber", "outerOf"], next), true, next);
+    sides.walks(["takeNumber"], ["outerOf", "fast", ".Outer.n"]);
+    sides.walks(["takeNumber"], ["outerOf", "1", "fast", ".Outer.n"]);
+  });
+
+  test("on the usage corpus, a struct sensor no accessor of which reaches the argument's type takes nothing inside it, and one whose accessor does takes its word", () => {
+    // `steer` gives an `Offset` (two numbers); `nearest` takes a `Glyph`,
+    // `Piece` or `Plan`, which no accessor of an `Offset` reaches. In
+    // `within`, a number argument, the accessor `dx` reads it.
+    const services = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    const catalog = services.edit.tiles;
+    const tileOf = (name: string): IBrainTileDef => {
+      if (name === ".dx") return catalog.get("tile.accessor->struct:<Offset>->dx")!;
+      const found = catalog.get(`tile.sensor->corpus.${name}`) ?? catalog.get(`tile.modifier->corpus.${name}`);
+      assert.ok(found, name);
+      return found;
+    };
+    const ask = questions(services, catalog, tileOf);
+    assert.deepEqual(ask.offers(["nearest", "steer"], RuleSide.When), []);
+    assert.ok(ask.offers(["within", "steer"], RuleSide.When).includes(tileOf("up").tileId));
+    ask.walksToAccepted(["within", "steer"], ["up", ".dx"], RuleSide.When);
   });
 });

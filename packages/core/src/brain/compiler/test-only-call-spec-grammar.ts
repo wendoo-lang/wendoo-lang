@@ -150,7 +150,7 @@ import {
   TilePlacement,
 } from "../interfaces";
 import { buildInsertionContext } from "../language-service/insertion-context";
-import { trialPlacement, trialValueTile } from "../language-service/placement-trial";
+import { type PlacementTrial, trialPlacement, trialValueTile } from "../language-service/placement-trial";
 import type { InsertionContext } from "../language-service/tile-suggestions";
 import { getTileOutputType, suggestTiles } from "../language-service/tile-suggestions";
 import type { BrainServices } from "../services";
@@ -3868,28 +3868,32 @@ function comparePickerOnCatalogAction(
 /**
  * TEST-ONLY. The tiles among `offered`, the tiles the picker offers at the
  * position `context` describes, that the parse does not take where they are
- * placed (`untaken`). A modifier or parameter word is taken when its own trial
- * (`trialPlacement`) names a call and shows no problem. A tile that starts a
- * value (an operand start, a sensor, or a factory, tried as a value of the
- * type it places, `trialValueTile`), an accessor and an infix operator are
- * taken when their trial shows no problem, or when the open-end parse of the
- * side with the tile placed ends in a surplus holding a value its tier turned
- * away (`ErrorExpr.turnedAway`), the picker offers a tile after it there, and,
- * apart from the picker, an accessor or infix operator of `catalogs` over the
- * held value's type placed after it gives a trial that shows no problem: those
- * tiles are `turnedAway`. Every other tile is `untaken`.
+ * placed (`untaken`). A word is taken when its trial (`trialPlacement`) names a
+ * call and shows no problem; a tile that starts a value (a factory tried as a
+ * value of the type it places, `trialValueTile`), an accessor or an infix
+ * operator when its trial shows no problem, or (`turnedAway`) when the side
+ * with it placed holds a value its tier turned away, the picker offers a tile
+ * after it, and a reader of `catalogs` over the held value's type placed after
+ * it gives a trial with no problem. Any of them not so taken is `heldOpen`
+ * when the side with it placed holds a value open at its end: its trial holds
+ * the value with no problem in its own tree (`PlacementTrial.holdsValue`; a
+ * word's names a call), the picker offers a tile after it, and a reader over
+ * the held value's type gives a trial with no problem placed after a value of
+ * that type standing for the held value from where it starts. Every other
+ * tile is `untaken`.
  */
 function judgeArgumentOffers(
   context: InsertionContext,
   offered: readonly IBrainTileDef[],
   catalogs: ReadonlyList<ITileCatalog>,
   services: BrainServices
-): { untaken: IBrainTileDef[]; turnedAway: IBrainTileDef[] } {
+): { untaken: IBrainTileDef[]; turnedAway: IBrainTileDef[]; heldOpen: IBrainTileDef[] } {
   const { conversions } = services.shared;
   const types = services.runtime.types;
   const before = context.tilesBefore ?? List.empty<IBrainTileDef>();
   const untaken: IBrainTileDef[] = [];
   const turnedAway: IBrainTileDef[] = [];
+  const heldOpen: IBrainTileDef[] = [];
   const readers: IBrainTileDef[] = [];
   for (const catalog of catalogs.toArray()) {
     for (const tile of catalog.getAll().toArray()) {
@@ -3907,11 +3911,11 @@ function judgeArgumentOffers(
     return false;
   };
   /**
-   * Whether the side with `placed` after the tiles holds a turned-away value
-   * the picker offers a tile after; `untaken` when it does but no reader of
-   * the held value's type gives a trial with no problem placed after it.
+   * The side with `placed` after the tiles, where the value its surplus holds
+   * starts and that value's type, when its tier turned the value away and the
+   * picker offers a tile after the side; undefined otherwise.
    */
-  const readAfterTurnedAway = (placed: IBrainTileDef): "turnedAway" | "untaken" | undefined => {
+  const heldAfter = (placed: IBrainTileDef) => {
     const tiles = List.from([...before.toArray(), placed]);
     const exprs = parseBrainTilesOpenEnd(tiles, conversions, types, services.app.localizer).exprs;
     const surplus = exprs.size() > 1 ? exprs.get(1) : undefined;
@@ -3919,29 +3923,48 @@ function judgeArgumentOffers(
     const after = buildInsertionContext({ side: context.ruleSide, existingTiles: tiles, ruleDef: context.ruleDef });
     const offer = suggestTiles(after, catalogs, services);
     if (offer.exact.size() + offer.withConversion.size() === 0) return undefined;
-    const heldType = valueTypeOf(surplus.expr, conversions, types);
-    const vouched =
-      heldType !== undefined &&
-      readers.some(
-        (reader) => readsType(reader, heldType) && !trialPlacement(tiles, reader, conversions, types).holdsProblem
-      );
-    return vouched ? "turnedAway" : "untaken";
+    return { tiles, from: surplus.span.from, heldType: valueTypeOf(surplus.expr, conversions, types) };
+  };
+  /** Whether a reader over `heldType` gives a trial with no problem placed after `tiles`. */
+  const readAfter = (tiles: ReadonlyList<IBrainTileDef>, heldType: TypeId | undefined): boolean =>
+    heldType !== undefined &&
+    readers.some(
+      (reader) => readsType(reader, heldType) && !trialPlacement(tiles, reader, conversions, types).holdsProblem
+    );
+  /** How `placed`, whose trial `trial` shows a problem (or a word's names no call), is taken: a class, or untaken. */
+  const takenHeld = (
+    placed: IBrainTileDef,
+    trial: PlacementTrial,
+    word: boolean
+  ): "turnedAway" | "heldOpen" | undefined => {
+    const held = heldAfter(placed);
+    if (held === undefined) return undefined;
+    if (!word && readAfter(held.tiles, held.heldType)) return "turnedAway";
+    if (!trial.holdsValue || (word && trial.call === undefined) || held.heldType === undefined) return undefined;
+    const standing = List.from([...held.tiles.toArray().slice(0, held.from), trialValueTile(held.heldType)]);
+    return readAfter(standing, held.heldType) ? "heldOpen" : undefined;
   };
   for (const tile of offered) {
-    if (tile.kind === "modifier" || tile.kind === "parameter") {
-      const trial = trialPlacement(before, tile, conversions, types);
-      if (trial.call === undefined || trial.holdsProblem) untaken.push(tile);
-      continue;
-    }
+    const word = tile.kind === "modifier" || tile.kind === "parameter";
     const infix = tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
-    if (!beginsOperand(tile) && tile.kind !== "sensor" && tile.kind !== "factory" && tile.kind !== "accessor" && !infix)
+    if (
+      !word &&
+      !beginsOperand(tile) &&
+      tile.kind !== "sensor" &&
+      tile.kind !== "factory" &&
+      tile.kind !== "accessor" &&
+      !infix
+    )
       continue;
     const placed = tile.kind === "factory" ? trialValueTile(getTileOutputType(tile)!) : tile;
-    if (!trialPlacement(before, placed, conversions, types).holdsProblem) continue;
-    if (readAfterTurnedAway(placed) === "turnedAway") turnedAway.push(tile);
+    const trial = trialPlacement(before, placed, conversions, types);
+    if (!trial.holdsProblem && (!word || trial.call !== undefined)) continue;
+    const taken = takenHeld(placed, trial, word);
+    if (taken === "turnedAway") turnedAway.push(tile);
+    else if (taken === "heldOpen") heldOpen.push(tile);
     else untaken.push(tile);
   }
-  return { untaken, turnedAway };
+  return { untaken, turnedAway, heldOpen };
 }
 
 // ---- Entries the picker's typing rule explains ----

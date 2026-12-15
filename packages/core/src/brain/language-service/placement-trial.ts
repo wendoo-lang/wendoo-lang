@@ -161,8 +161,17 @@ export function holdsUnmendableProblem(expr: Expr, sideEnd: number | undefined, 
 export function showsUnmendableProblem(exprs: ReadonlyList<Expr>, tileCount: number): boolean {
   if (exprs.size() > 1) return true;
   if (exprs.size() === 0) return false;
-  const expr = exprs.get(0);
-  if (holdsUnmendableProblem(expr, tileCount, false) || holdsStrandedLoneWord(expr, tileCount)) return true;
+  return treeShowsUnmendableProblem(exprs.get(0), tileCount, false);
+}
+
+/**
+ * Whether `expr`, an expression of the open-end parse of `tileCount` tiles,
+ * shows a problem no tile placed after them mends, by the predicates
+ * `showsUnmendableProblem` reads (the side's surplus aside); `inArgumentValue`
+ * as for `holdsUnmendableProblem`.
+ */
+function treeShowsUnmendableProblem(expr: Expr, tileCount: number, inArgumentValue: boolean): boolean {
+  if (holdsUnmendableProblem(expr, tileCount, inArgumentValue) || holdsStrandedLoneWord(expr, tileCount)) return true;
   return someNode(
     expr,
     (node) =>
@@ -172,20 +181,22 @@ export function showsUnmendableProblem(exprs: ReadonlyList<Expr>, tileCount: num
 }
 
 /**
- * What the open-end parse of the tiles before a position with a candidate tile
- * appended says of the candidate (see `trialPlacement`): `call`, the index of
- * the tile of the call whose argument starts at the candidate, and `slotId`,
- * that argument's declared slot, both undefined when no argument starts there;
- * `callComplete`, whether that call is complete with the candidate as its last
- * tile (its node is not marked `incomplete`), false when no argument starts
- * there; and `holdsProblem`, whether the parse shows a problem no tile placed
- * after it mends (see `showsUnmendableProblem`).
+ * What the open-end parse of the tiles before a position with a candidate
+ * appended says of it (see `trialPlacement`): `call` and `slotId`, the tile
+ * index of the call whose argument starts at the candidate and that argument's
+ * slot, undefined where none does; `callComplete`, whether that call is
+ * complete with the candidate last, false where none; `holdsProblem`, whether
+ * the parse shows a problem no later tile mends (`showsUnmendableProblem`; for
+ * a trial into a held value, see `PlacementTrials`); `holdsValue`, whether it
+ * ends in a surplus holding a value its tier turned away (`ErrorExpr.turnedAway`)
+ * whose own tree shows no such problem.
  */
 export type PlacementTrial = {
   call: number | undefined;
   slotId: number | undefined;
   callComplete: boolean;
   holdsProblem: boolean;
+  holdsValue: boolean;
 };
 
 /**
@@ -194,15 +205,19 @@ export type PlacementTrial = {
  * (see `PlacementTrial`). An argument starts at the candidate when it is a
  * modifier or parameter word there, a bare value whose first tile it is, or
  * the value of the parameter word right before it. Build a value of a type for
- * which no tile is at hand with `trialValueTile`.
+ * which no tile is at hand with `trialValueTile`. `heldFrom` is as for
+ * `PlacementTrials`: where the value the reading of the whole side holds starts.
  */
 export function trialPlacement(
   tilesBefore: ReadonlyList<IBrainTileDef>,
   candidate: IBrainTileDef,
   conversions: IConversionRegistry,
-  typeRegistry: ITypeRegistry
+  typeRegistry: ITypeRegistry,
+  heldFrom?: number
 ): PlacementTrial {
-  return readTrial(parsePlaced(tilesBefore, candidate, conversions, typeRegistry), tilesBefore.size());
+  const at = tilesBefore.size();
+  const intoHeldFrom = heldFrom !== undefined && at > heldFrom ? heldFrom : undefined;
+  return readTrial(parsePlaced(tilesBefore, candidate, conversions, typeRegistry), at, intoHeldFrom);
 }
 
 /** The open-end parse of `tilesBefore` with `candidate` appended. */
@@ -217,13 +232,24 @@ function parsePlaced(
   return parseBrainTilesOpenEnd(tiles, conversions, typeRegistry, kTrialParseLocalizer).exprs;
 }
 
-/** What `exprs`, the open-end parse of tiles whose last, at index `at`, is a candidate, says of it (see `trialPlacement`). */
-function readTrial(exprs: ReadonlyList<Expr>, at: number): PlacementTrial {
+/**
+ * What `exprs`, the open-end parse of tiles whose last, at index `at`, is a
+ * candidate, says of it (see `trialPlacement`). `intoHeldFrom` is the index
+ * where a held value starts when every tile placed stands after it (see
+ * `PlacementTrials`), else undefined.
+ */
+function readTrial(exprs: ReadonlyList<Expr>, at: number, intoHeldFrom: number | undefined): PlacementTrial {
+  const surplus = exprs.size() > 1 ? exprs.get(1) : undefined;
+  const turnedAway = surplus?.kind === "errorExpr" && surplus.turnedAway === true ? surplus : undefined;
+  const held = turnedAway?.expr;
+  const holdsValue = held !== undefined && !treeShowsUnmendableProblem(held, at + 1, true);
+  const intoHeld = held !== undefined && intoHeldFrom !== undefined && turnedAway!.span.from === intoHeldFrom;
   const trial: PlacementTrial = {
     call: undefined,
     slotId: undefined,
     callComplete: false,
-    holdsProblem: showsUnmendableProblem(exprs, at + 1),
+    holdsProblem: intoHeld ? !holdsValue : showsUnmendableProblem(exprs, at + 1),
+    holdsValue,
   };
   const startsAtCandidate = (node: Expr): boolean => {
     if (node.kind !== "sensor" && node.kind !== "actuator") return false;
@@ -269,13 +295,15 @@ export interface ParseMeter {
 }
 
 /**
- * The trials of one position, each parse made once: over `tiles`, the tiles
- * before the position, a candidate tile placed after them (`of`), a value of
- * a type placed after the first `start` of them (`ofValue`, see
- * `trialValueTile`), a candidate placed after the first `start` of them and a
- * value (`ofAfterValue`) or after all of them and further tiles (`ofAfter`), and
- * whether a call tile is complete with no argument (`placedCallComplete`).
- * Live for one question only; `meter`, when given, counts each parse.
+ * The trials of one position, each parse made once, over `tiles` (the tiles
+ * before it): a candidate after them (`of`), a value of a type after the first
+ * `start` (`ofValue`, see `trialValueTile`), a candidate after the first
+ * `start` and a value (`ofAfterValue`) or after all and further tiles
+ * (`ofAfter`); and whether a call tile is complete alone (`placedCallComplete`).
+ * `heldFrom` is where the value the reading of `tiles` holds starts, if any: a
+ * trial whose tiles all go after it and whose parse holds a value starting
+ * there shows the problems of that value's own tree alone. Live for one
+ * question; `meter`, when given, counts each parse.
  */
 export class PlacementTrials {
   private readonly parsed = new Dict<string, ReadonlyList<Expr>>();
@@ -285,7 +313,8 @@ export class PlacementTrials {
     private readonly tiles: ReadonlyList<IBrainTileDef>,
     private readonly conversions: IConversionRegistry,
     private readonly typeRegistry: ITypeRegistry,
-    private readonly meter: ParseMeter | undefined
+    private readonly meter: ParseMeter | undefined,
+    private readonly heldFrom?: number
   ) {}
 
   /** The trial of `candidate` placed after every tile (see `trialPlacement`). */
@@ -333,7 +362,8 @@ export class PlacementTrials {
     if (known !== undefined) return known;
     let at = start;
     for (const _tile of placed) at++;
-    const trial = readTrial(this.parse(start, placed, candidate), at);
+    const intoHeldFrom = this.heldFrom !== undefined && start > this.heldFrom ? this.heldFrom : undefined;
+    const trial = readTrial(this.parse(start, placed, candidate), at, intoHeldFrom);
     if (this.meter !== undefined) this.meter.trials++;
     this.trials.set(key, trial);
     return trial;

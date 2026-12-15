@@ -10,6 +10,11 @@
  * - Over-offer: every offered tile must, when placed at the position, be
  *   accepted by the compiler (or be a completable incomplete step).
  *
+ * A step is completable when a completion witness the search tries makes the
+ * side accepted (see `listAcceptance`): completion-kit tiles, a required
+ * argument run, an infix operator reading a value a tile of the side
+ * produces, or, after an l-value whose type takes every value, an assignment.
+ *
  * A position is the end of a side (`append`) or the index of a tile inside it
  * (`prefix@i`). A position inside a side is judged as an append after the
  * side's first `i` tiles: the picker's context is built over those tiles, and
@@ -66,6 +71,7 @@ import {
   ruleSideSurroundings,
   runBrainLinkPipeline,
   TypeDiagCode,
+  takesEveryValue,
 } from "@wendoo/core/brain/compiler";
 import { __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
 import {
@@ -1412,6 +1418,7 @@ function corpus(): CorpusEntry[] {
     typingRuleProblemCorpus(),
     keepingCorpus(),
     turnedAwayValueCorpus(),
+    heldAssignedPlacedCorpus(),
     waitingValueCorpus(),
     operatorReachCorpus()
   );
@@ -1551,6 +1558,59 @@ function turnedAwayValueCorpus(): CorpusEntry[] {
     }
   }
   return entries;
+}
+
+/**
+ * Corpus brains of the five rules that judge a value by everything that
+ * decides it ("Held, assigned and placed values" of
+ * `docs/devs/call-spec-matching.md`), each audited at its end and at every
+ * position inside it, but the chain whose stored type cannot settle, audited
+ * at its end only. A held call: after `tally up $vec`, `chs`, a `vec` sensor,
+ * there is a second `vec`, which the tier turns away and the surplus holds;
+ * its word `soft` ends it and `x` reads it to the number `tally up` takes;
+ * `locate`, whose required number no word follows, is read in a group;
+ * `drive` around a held value takes none of its words. A held number sensor
+ * no reader reaches, by editing (`tally up 1 ring reach 1`): a word ends it,
+ * and nothing reads its number once ended. Assigned values: a target of the
+ * `any` type inside an assignment to a number, an assignment in a group as an
+ * operand and as a struct an accessor reads, a field target, and, by editing,
+ * a chain whose stored type cannot settle. A value offered for a reader inside
+ * a group: `holder` (the spec of `tally up`, a number result) takes `vec` in
+ * `drive`, which takes no `vec`, so a second `vec` is held; in `tally up`,
+ * which takes it, the side written with the reader's value first; and the
+ * limit: after `tally up ( holder $vec`, a second `vec` is not offered. A
+ * variable of the `any` type offered for the assignment that reads it: after
+ * an assignment operator, in a group there and under `neg` there, and in a
+ * group that is an operand; its prefixes ask where it is not offered, after
+ * `add` and after `neg`.
+ */
+function heldAssignedPlacedCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const assign = op(CoreOpId.Assign);
+  const plus = op(CoreOpId.Add);
+  const neg = op(CoreOpId.Negate);
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const onDo = (name: string, tiles: IBrainTileDef[]) => sideEntry(`held-assigned-placed-${name}`, RuleSide.Do, tiles);
+  return [
+    onDo("read-by-assignment", [t.numVar, assign, t.anyVar, assign, t.numLit]),
+    onDo("read-by-assignment-in-group", [t.numVar, assign, open, t.anyVar, assign, t.numLit, close]),
+    onDo("read-by-assignment-in-operand-group", [t.numVar, plus, open, t.anyVar, assign, t.numLit, close]),
+    onDo("read-by-assignment-under-prefix", [t.numVar, assign, neg, open, t.anyVar, assign, t.numLit, close]),
+    onDo("held-call-word", [t.tallyActuator, t.vecVar, t.chsSensor, t.softMod, t.accX]),
+    onDo("held-call-in-group", [t.tallyActuator, t.vecVar, open, t.locateSensor, t.numLit, close, t.accX]),
+    onDo("held-around-call", [t.driveActuator, t.holderSensor, t.vecVar, t.vecVar, t.accX, t.driveMod]),
+    onDo("held-unread-once-ended", [t.tallyActuator, t.numLit, t.ringSensor, t.reachParam, t.numLit]),
+    onDo("assigned-through-any", [t.numVar, assign, t.anyVar, assign, t.vecVar, t.accX]),
+    onDo("assigned-in-operand-group", [t.numVar, plus, open, t.numVar, assign, t.numLit, close]),
+    onDo("assigned-group-read", [t.numVar, assign, open, t.anyVar, assign, t.vecVar, close, t.accX]),
+    onDo("assigned-field", [t.vecVar, t.accX, assign, t.numLit]),
+    { ...onDo("assigned-unsettled", [t.numVar, assign, t.vecVar, assign]), appendOnly: true },
+    onDo("placed-held-in-group", [t.driveActuator, open, t.holderSensor, t.vecVar, t.vecVar, t.accX, close]),
+    onDo("placed-reader-first", [t.tallyActuator, open, t.holderSensor, t.vecVar, t.accX, t.vecVar, close]),
+    onDo("placed-limit", [t.tallyActuator, open, t.holderSensor, t.vecVar]),
+  ];
 }
 
 /**
@@ -3140,6 +3200,42 @@ function operatorReadings(list: ReadonlyList<IBrainTileDef>): IBrainTileDef[][] 
 }
 
 /**
+ * The assignment witnesses for `list`: where its last tile ends an l-value
+ * whose type takes every value (`takesEveryValue`) -- a variable of such a
+ * type, or the closing parenthesis of groups holding only one -- the
+ * assignment operator followed by each right operand of `operatorOperands`
+ * whose type no earlier one has. Empty elsewhere: a typed target stores its
+ * own type, so an assignment to it mends no type problem the side holds.
+ */
+function assignmentReadings(list: ReadonlyList<IBrainTileDef>): IBrainTileDef[][] {
+  const closeId = mkControlFlowTileId(CoreControlFlowId.CloseParen);
+  const openId = mkControlFlowTileId(CoreControlFlowId.OpenParen);
+  let at = list.size() - 1;
+  let closes = 0;
+  while (at >= 0 && list.get(at).tileId === closeId) {
+    closes++;
+    at--;
+  }
+  const lvalue = at >= 0 ? list.get(at) : undefined;
+  if (lvalue === undefined || lvalue.kind !== "variable") return [];
+  const lvalueType = getTileOutputType(lvalue);
+  if (lvalueType === undefined || !takesEveryValue(lvalueType)) return [];
+  for (let i = 1; i <= closes; i++) {
+    if (at - i < 0 || list.get(at - i).tileId !== openId) return [];
+  }
+  const assign = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!;
+  const types = new Set<TypeId | undefined>();
+  const readings: IBrainTileDef[][] = [];
+  for (const operand of operatorOperands()) {
+    const type = getTileOutputType(operand);
+    if (types.has(type)) continue;
+    types.add(type);
+    readings.push([assign, operand]);
+  }
+  return readings;
+}
+
+/**
  * The named parameter and modifier tiles declared by the action calls standing
  * in `tiles`, each once.
  */
@@ -3281,8 +3377,10 @@ function sharedTilesParseInvalid(direct: SideVerdict): boolean {
  * produces a struct a kit accessor reads; they are also tried alone. Every
  * list the search judges that fails type checking alone, or parses unfinished,
  * is also judged with each operator witness behind it (`operatorReadings`): an
- * infix operator that reads a struct a tile of the list produces, then its
- * right operand. Unclosed groups are then closed as `listAccepted` closes them:
+ * infix operator that reads a value a tile of the list produces, then its
+ * right operand; and with each assignment witness (`assignmentReadings`): after
+ * an l-value whose type takes every value, the assignment operator and a right
+ * operand. Unclosed groups are then closed as `listAccepted` closes them:
  * `sweep ( $mark` is finished by `equal to nil )`.
  */
 function listAcceptance(pos: Position, mutated: List<IBrainTileDef>): Acceptance {
@@ -3301,13 +3399,13 @@ function listAcceptance(pos: Position, mutated: List<IBrainTileDef>): Acceptance
     search.conversionFree = search.conversionFree || judged.conversionFree;
   };
   // A list that fails type checking alone or parses unfinished is also tried
-  // with each operator witness behind it (see `operatorReadings`); the search
-  // goes on from the list.
+  // with each operator witness and each assignment witness behind it (see
+  // `operatorReadings`, `assignmentReadings`); the search goes on from the list.
   const judgement = (list: List<IBrainTileDef>): ListJudgement => {
     const judged = listAccepted(pos, list);
     record(judged);
     if (!judged.ok && (judged.typeRejected || judged.unfinished)) {
-      for (const reading of operatorReadings(list)) {
+      for (const reading of [...operatorReadings(list), ...assignmentReadings(list)]) {
         if (search.accepted && search.conversionFree) break;
         for (const tile of reading) list.push(tile);
         record(listAccepted(pos, list));
@@ -4452,10 +4550,14 @@ describe("suggestion-compiler consistency", () => {
     // `grammar.judgeArgumentOffers`: a word's own trial names a call and
     // shows no problem; any other tile's trial shows none, or the side with
     // it placed holds the value it makes as turned away by its tier and the
-    // picker offers a tile after it.
+    // picker offers a tile after it; or the side holds a value open at its
+    // end, vouched by a reader over its type after a value standing for it
+    // (`heldOpen`, counted and pinned: whether such an offer leads to an
+    // accepted side is the corpus audit's question).
     const untaken: string[] = [];
     let offered = 0;
     let turnedAway = 0;
+    let heldOpen = 0;
     forEachAuditedPosition(corpus(), (pos) => {
       const context = deriveContext(pos);
       const offer = suggestTiles(context, catalogList(), services);
@@ -4464,10 +4566,12 @@ describe("suggestion-compiler consistency", () => {
       const judged = grammar.judgeArgumentOffers(context, tiles, catalogList(), services);
       for (const tile of judged.untaken) untaken.push(`${pos.key} | ${tileName(tile)}`);
       turnedAway += judged.turnedAway.length;
+      heldOpen += judged.heldOpen.length;
     });
-    t.diagnostic(JSON.stringify({ offered, turnedAway }));
+    t.diagnostic(JSON.stringify({ offered, turnedAway, heldOpen }));
     assert.deepEqual(untaken.slice(0, 40), []);
     assert.equal(untaken.length, 0);
+    assert.equal(heldOpen, EXPECTED_HELD_OPEN_OFFERS, "the offers taken as a held value open at its end");
     assert.ok(offered >= 20000, `the offers checked shrank to ${offered}`);
   });
 
@@ -4656,6 +4760,35 @@ describe("suggestion-compiler consistency", () => {
       "rejected",
       "equal to after the bare value reads the comparison, not the call"
     );
+  });
+
+  test("a completion assigns to an l-value whose type takes every value, and to no typed one", () => {
+    // `$num = $any` and `$num = ( $any )` fail type checking alone; an assignment after the variable of the
+    // `any` type stores the number its value gives, so `$num = $any = 1` and `$num = ( $any ) = 1` are
+    // accepted. A typed target stores its own type, so no assignment witness follows `$num` or `$vec`.
+    const t = probeTiles;
+    const assign = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+    const appendAt = (name: string, tiles: IBrainTileDef[]) =>
+      positionAt(sideEntry(name, RuleSide.Do, tiles), "do/append");
+
+    const witnesses = assignmentReadings(List.from<IBrainTileDef>([t.numVar, assign, t.anyVar]));
+    assert.ok(witnesses.length > 0, "an assignment follows the variable of the any type");
+    assert.ok(witnesses.every((reading) => reading[0] === assign && reading.length === 2));
+    assert.ok(
+      witnesses.some((reading) => reading[1] === t.numLit),
+      "one right operand is a number"
+    );
+    assert.ok(assignmentReadings(List.from<IBrainTileDef>([t.numVar, assign, open, t.anyVar, close])).length > 0);
+    assert.deepEqual(assignmentReadings(List.from<IBrainTileDef>([t.numVar, assign, t.anyVar, close])), []);
+    assert.deepEqual(assignmentReadings(List.from<IBrainTileDef>([t.numVar, assign, t.numVar])), []);
+    assert.deepEqual(assignmentReadings(List.from<IBrainTileDef>([t.numVar, assign, t.vecVar])), []);
+
+    const afterAssign = appendAt("assignment-witness-after-assign", [t.numVar, assign]);
+    assert.equal(insertionAcceptance(afterAssign, t.anyVar).status, "incomplete", "$any, then = 1");
+    const inGroup = appendAt("assignment-witness-in-group", [t.numVar, assign, open, t.anyVar]);
+    assert.equal(insertionAcceptance(inGroup, close).status, "incomplete", "), then = 1");
   });
 
   test("a DO-side insertion is judged under the WHEN result of an unfinished WHEN side", () => {
@@ -5589,3 +5722,6 @@ describe("compiler validation of accessor pairing, placement, output providers, 
     }
   });
 });
+
+/** The audited offers the judge takes as a held value open at its end; a change to the corpus or the picker moves it. */
+const EXPECTED_HELD_OPEN_OFFERS = 53;

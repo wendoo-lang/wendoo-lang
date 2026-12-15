@@ -354,4 +354,5 @@ const EXPECTED_NESTED_POPULATION: Record<ProbeFamily, { positions: number; silen
   valueTypeChoice: { positions: 143576, silent: 0 },
   deepStruct: { positions: 34503, silent: 0 },
   hostOperators: { positions: 45822, silent: 0 },
+  heldValue: { positions: 88821, silent: 0 },
 };

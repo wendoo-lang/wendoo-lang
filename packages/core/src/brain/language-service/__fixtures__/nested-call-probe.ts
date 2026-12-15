@@ -10,15 +10,18 @@
  *
  * The module holds the base calls below and the families it is given, among
  * those `nestedCallProbe.families` lists: special struct sensors, struct
- * values that reach the base calls' types through accessors, or what a host
- * registers on the operator table. A walk takes one family, so it costs what
- * that family adds; a direct spec may take two.
- * Install the module beside core's module as
- * `nestedCallProbe.module(...families)`, or create both as
- * `nestedCallProbe.createEnvironment(...families)`. The base defines two host
- * structs, `Outer` (fields `n` a number, `flag` a boolean, `inner` an
- * `Inner`) and `Inner` (fields `m` a number, `s` a string), each with an
- * accessor tile per field; and the conversions boolean -> `Inner` and
+ * values that reach the base calls' types through accessors, what a host
+ * registers on the operator table, or holders that turn a value away by its
+ * type and the sensors that stand as that value. A walk takes one family, so
+ * it costs what that family adds; a direct spec may take two. Install the
+ * module beside core's module as `nestedCallProbe.module(...families)`, or
+ * create both as `nestedCallProbe.createEnvironment(...families)`;
+ * `nestedCallProbe.sides(...)` gives a spec the helpers that name an
+ * environment's tiles by short names, ask the picker and the compiler about a
+ * side, and walk a side tile by tile along the picker's offers. The base
+ * defines two host structs, `Outer` (fields `n` a number, `flag` a boolean,
+ * `inner` an `Inner`) and `Inner` (fields `m` a number, `s` a string), each
+ * with an accessor tile per field; and the conversions boolean -> `Inner` and
  * `Inner` -> `Outer`, so a core type reaches a host type.
  * Notation: `anon(T)` an anonymous bare value of type `T`, `p(word)` a
  * parameter with a value, `m(word)` a modifier.
@@ -172,16 +175,47 @@
  *          comes only after its number, so it is a right operand of `over`
  *          only in a group
  *
+ * Family `heldValue`, holders that tell their bare values apart by type, a
+ * one-option choice around a bag as the usage corpus's `place` and `score`
+ * are ("Typed Bare Values" of `docs/devs/call-spec-matching.md`), so a second
+ * value of a filled type is turned away and held (`ErrorExpr.turnedAway`),
+ * and `Outer` sensors that stand as such a held value (each sensor inline but
+ * the statement sensor `checkOuterNumber`):
+ *   holdOuterNumber      actuator, choice(bag(optional anon(Outer), optional
+ *                        anon(number)))
+ *   holdOuterInner       actuator, choice(bag(optional anon(Outer), optional
+ *                        anon(Inner)))
+ *   checkOuterNumber     -> boolean, statement sensor, the spec of
+ *                        `holdOuterNumber`
+ *   numberOfOuterNumber  -> number, the spec of `holdOuterNumber`: a holder
+ *                        standing in another call's argument and in a group
+ *   outerMaybeFast       -> Outer, optional m(fast): a word alone
+ *   outerFastOrAmount    -> Outer, optional m(fast), optional p(amount): a
+ *                        word and a parameter with a value
+ *   outerNumberSlow      -> Outer, seq(anon(number), m(slow)): a value before
+ *                        the word that ends it
+ *   outerOfInner         -> Outer, optional anon(Inner), optional m(fast): a
+ *                        call waiting for a reader inside a held call
+ * After `holdOuterNumber $Outer`, a second `Outer` value is held: its readers
+ * are the accessors that reach a number (`n`, and `m` through `inner`), and
+ * a held call takes its own words and values as any call whose result waits
+ * for a reader does (invariants 22 and 24 of
+ * `tile-suggestions.instructions.md`).
+ *
  * Value tiles: a literal and a variable of `Outer` and of `Inner`, a variable
  * of the `any` type, a number literal, a string literal and a number variable;
  * a literal of each struct and enum a family defines.
  * Every action key, word and value label starts with `nest.`.
  */
 
+import assert from "node:assert/strict";
+
 import type { WendooModule, WendooModuleApi } from "@wendoo/core";
 import { coreModule, createHostActuator, createHostSensor, createWendooEnvironment, Dict, List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { mkVariableTileId, RuleSide, TilePlacement } from "@wendoo/core/brain";
+import { parseBrainTilesOpenEnd, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainTileLiteralDef, BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import {
   type BrainActionCallSpec,
@@ -448,14 +482,43 @@ const kValueTypeChoiceActions: readonly ProbeAction[] = [
  * of another does not; `deepStruct`, struct values whose accessors reach the
  * base calls' types one to three deep, or reach none of them; `hostOperators`,
  * host types, operator overloads and operators of a host's own, and number
- * sensors a word ends right after their tile or only after a value.
+ * sensors a word ends right after their tile or only after a value;
+ * `heldValue`, holders that turn a second value of a filled type away and the
+ * `Outer` sensors that stand as that held value.
  */
-export type ProbeFamily = "endingWord" | "valueTypeChoice" | "deepStruct" | "hostOperators";
+export type ProbeFamily = "endingWord" | "valueTypeChoice" | "deepStruct" | "hostOperators" | "heldValue";
 
 /** The number sensors of the family `hostOperators`, as the header lists them. */
 const kHostOperatorActions: readonly ProbeAction[] = [
   { key: "numberFast", kind: "sensor", spec: bag(m("fast")), result: "number", inline: true },
   { key: "numberThenSlow", kind: "sensor", spec: bag(seq(anon("number"), m("slow"))), result: "number", inline: true },
+];
+
+/** The spec of the holders of the family `heldValue` that tell an `Outer` from a number. */
+const kOuterNumberHolder: BrainActionCallSpec = choice(bag(optional(anon("Outer")), optional(anon("number"))));
+
+/** The holders and `Outer` sensors of the family `heldValue`, as the header lists them. */
+const kHeldValueActions: readonly ProbeAction[] = [
+  { key: "holdOuterNumber", kind: "actuator", spec: kOuterNumberHolder },
+  { key: "holdOuterInner", kind: "actuator", spec: choice(bag(optional(anon("Outer")), optional(anon("Inner")))) },
+  { key: "checkOuterNumber", kind: "sensor", spec: kOuterNumberHolder, result: "boolean", inline: false },
+  { key: "numberOfOuterNumber", kind: "sensor", spec: kOuterNumberHolder, result: "number", inline: true },
+  { key: "outerMaybeFast", kind: "sensor", spec: bag(optional(m("fast"))), result: "Outer", inline: true },
+  {
+    key: "outerFastOrAmount",
+    kind: "sensor",
+    spec: bag(optional(m("fast")), optional(p("amount"))),
+    result: "Outer",
+    inline: true,
+  },
+  { key: "outerNumberSlow", kind: "sensor", spec: bag(seq(anon("number"), m("slow"))), result: "Outer", inline: true },
+  {
+    key: "outerOfInner",
+    kind: "sensor",
+    spec: bag(optional(anon("Inner")), optional(m("fast"))),
+    result: "Outer",
+    inline: true,
+  },
 ];
 
 /** The sensors each family adds to the base calls. */
@@ -464,6 +527,7 @@ const kFamilyActions: Record<ProbeFamily, readonly ProbeAction[]> = {
   valueTypeChoice: kValueTypeChoiceActions,
   deepStruct: [],
   hostOperators: kHostOperatorActions,
+  heldValue: kHeldValueActions,
 };
 
 /** The structs each family defines beside the base's, each after the types of its fields, with a literal tile each. */
@@ -472,6 +536,7 @@ const kFamilyStructs: Record<ProbeFamily, readonly string[]> = {
   valueTypeChoice: [],
   deepStruct: ["Tag", "Note", "Crate", "Shell", "Husk"],
   hostOperators: ["Dial", "Seal", "Gauge", "Leaf"],
+  heldValue: [],
 };
 
 /**
@@ -479,17 +544,23 @@ const kFamilyStructs: Record<ProbeFamily, readonly string[]> = {
  * for an accepted side (`tile-suggestions-live-offers.spec.ts`), so it places
  * them where a value stands: in the family `hostOperators`, as the right
  * operand of `over`, a base sensor complete only with its argument, one
- * complete alone that declares no word, and the family's two number sensors.
+ * complete alone that declares no word, and the family's two number sensors;
+ * in the family `heldValue`, as a held value or inside one, the inline holder,
+ * the `Outer` sensor that takes a word and a parameter, and the base's
+ * `outerFrom`, whose number is required and which declares no word (the
+ * family's other sensors are walked as heads only, which keeps the walk's
+ * cost near the other families').
  */
 const kFamilyAlphabetCalls: Record<ProbeFamily, readonly string[]> = {
   endingWord: [],
   valueTypeChoice: [],
   deepStruct: [],
   hostOperators: ["sizeOfInner", "flagOf", "numberFast", "numberThenSlow"],
+  heldValue: ["numberOfOuterNumber", "outerFastOrAmount", "outerFrom"],
 };
 
 /** Every family, each walked in an environment of its own. */
-const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice", "deepStruct", "hostOperators"];
+const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice", "deepStruct", "hostOperators", "heldValue"];
 
 /** A value of type `name`: a struct holds a value in each field, nil for a struct field. */
 function valueOf(api: WendooModuleApi, name: string): Value {
@@ -773,7 +844,133 @@ function walkOffers(
   }
 }
 
-/** The nested-call probe: its families, the module and environment of each, the walk, and the tile ids its specs name. */
+/** The tile id of the probe literal of type `name`: a probe struct, the enum `Mood`, `number` or `string`. */
+function literalTileId(name: string): string {
+  const kind = name === "number" || name === "string" ? name : name === "Mood" ? "enum" : "struct";
+  return `tile.literal->${kind}:<${name}>->${kPrefix}${name.toLowerCase()}`;
+}
+
+/**
+ * The tile and side helpers of one probe environment. A tile is named by a
+ * short name: `$T` the probe variable of type `T`, `outer`, `inner`, `1` and
+ * `text` the probe literals of `Outer`, `Inner`, a number and a string,
+ * `shell` and `dial` the `Shell` and `Dial` literals, `nil`, `(` and `)`,
+ * `.S.f` the accessor of field `f` of struct `S`, `fast`, `slow` and `amount`
+ * the probe's words, the `add`, `sub`, `neg`, `not` and `=` operators, and a
+ * probe call by its key; `services` are the environment's, for a spec that
+ * registers more on them.
+ */
+function createProbeSides(...families: ProbeFamily[]) {
+  const env = createProbeEnvironment(...families);
+  const tileId = (name: string): string => {
+    if (name.startsWith("$")) return variableTileId(name.slice(1));
+    if (name.startsWith(".")) {
+      const [, struct, field] = name.split(".");
+      return `tile.accessor->struct:<${struct}>->${field}`;
+    }
+    switch (name) {
+      case "(":
+        return kOpenParenId;
+      case ")":
+        return kCloseParenId;
+      case "nil":
+        return kNilId;
+      case "outer":
+        return literalTileId("Outer");
+      case "inner":
+        return literalTileId("Inner");
+      case "shell":
+        return literalTileId("Shell");
+      case "dial":
+        return literalTileId("Dial");
+      case "1":
+        return literalTileId("number");
+      case "text":
+        return literalTileId("string");
+      case "fast":
+      case "slow":
+        return `tile.modifier->${kPrefix}${name}`;
+      case "amount":
+        return `tile.parameter->${kPrefix}${name}`;
+      case "add":
+        return "tile.op->add";
+      case "sub":
+        return "tile.op->sub";
+      case "neg":
+        return "tile.op->neg";
+      case "not":
+        return "tile.op->not";
+      case "=":
+        return "tile.op->assign";
+      default:
+        return env.catalog.get(`tile.actuator->${kPrefix}${name}`) !== undefined
+          ? `tile.actuator->${kPrefix}${name}`
+          : `tile.sensor->${kPrefix}${name}`;
+    }
+  };
+  const tile = (name: string): IBrainTileDef => {
+    const found = env.catalog.get(tileId(name));
+    assert.ok(found, name);
+    return found;
+  };
+  const tiles = (names: readonly string[]) => names.map(tile);
+  /** The tile ids the picker offers after `names` on `side`. */
+  const offers = (names: readonly string[], side: RuleSide = RuleSide.Do): string[] => {
+    const context = buildInsertionContext({ side, existingTiles: List.from(tiles(names)) });
+    const offer = suggestTiles(context, env.catalogs, env.services);
+    return [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef.tileId);
+  };
+  /** Whether the picker offers the tile `next` after `names` on `side`. */
+  const offered = (names: readonly string[], next: string, side: RuleSide = RuleSide.Do): boolean =>
+    offers(names, side).includes(tileId(next));
+  /** Whether the compiler accepts `names` standing on `side` of a rule alone. */
+  const accepts = (names: readonly string[], side: RuleSide = RuleSide.Do): boolean => {
+    const placed = List.from(tiles(names));
+    const none = List.empty<IBrainTileDef>();
+    const onWhen = side === RuleSide.When;
+    const rule = parseRule(
+      onWhen ? placed : none,
+      onWhen ? none : placed,
+      env.catalogs,
+      env.services.shared.conversions,
+      env.services.runtime.types,
+      env.services.app.localizer
+    );
+    return (
+      (onWhen ? rule.whenParseResult : rule.doParseResult).diags.size() === 0 &&
+      rule.typeInfo.diags.toArray().every((diag) => diag.code === TypeDiagCode.DataTypeConverted)
+    );
+  };
+  /**
+   * Asserts that each tile of `steps` is offered after `start` and the steps
+   * before it, and that the compiler accepts the side they make.
+   */
+  const walks = (start: readonly string[], steps: readonly string[], side: RuleSide = RuleSide.Do): void => {
+    const placed = [...start];
+    for (const step of steps) {
+      assert.ok(offered(placed, step, side), `${step} after ${placed.join(" ")}`);
+      placed.push(step);
+    }
+    assert.equal(accepts(placed, side), true, placed.join(" "));
+  };
+  /** Whether the open-end parse of `names` ends in a surplus holding a value its tier turned away. */
+  const holdsTurnedAwayValue = (names: readonly string[]): boolean => {
+    const exprs = parseBrainTilesOpenEnd(
+      List.from(tiles(names)),
+      env.services.shared.conversions,
+      env.services.runtime.types,
+      env.services.app.localizer
+    ).exprs;
+    const surplus = exprs.size() > 1 ? exprs.get(1) : undefined;
+    return surplus?.kind === "errorExpr" && surplus.turnedAway === true;
+  };
+  return { tileId, offers, offered, accepts, walks, holdsTurnedAwayValue, services: env.services };
+}
+
+/**
+ * The nested-call probe: its families, the module and environment of each, the
+ * walk, the side helpers of an environment, and the tile ids its specs name.
+ */
 export const nestedCallProbe = {
   families: kFamilies,
   module: nestedCallProbeModule,
@@ -783,6 +980,7 @@ export const nestedCallProbe = {
   typeIdOf,
   createEnvironment: createProbeEnvironment,
   walkOffers,
+  sides: createProbeSides,
   /** The tile id of the probe actuator `key`. */
   actuatorId: (key: string): string => `tile.actuator->${kPrefix}${key}`,
   /** The tile id of the probe sensor `key`. */
@@ -799,8 +997,7 @@ export const nestedCallProbe = {
   /** The tile id of the probe variable of type `name` (`Outer`, `Inner`, `any`, `number`). */
   variableId: variableTileId,
   /** The tile id of the probe literal of type `name`: a probe struct, the enum `Mood`, `number` or `string`. */
-  literalId: (name: string): string =>
-    `tile.literal->${name === "number" || name === "string" ? name : name === "Mood" ? "enum" : "struct"}:<${name}>->${kPrefix}${name.toLowerCase()}`,
+  literalId: literalTileId,
   /** The tile id of the host operator `name` of the family `hostOperators` (`loosely`, `tightly`, `over`). */
   hostOperatorId: (name: string): string => `tile.op->${kPrefix}${name}`,
   openParenId: kOpenParenId,

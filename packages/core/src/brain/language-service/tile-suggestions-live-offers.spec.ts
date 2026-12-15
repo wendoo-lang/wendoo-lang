@@ -15,21 +15,27 @@
  * probe's variable of the `any` type), the nil literal, every operator tile,
  * both parentheses, the probe structs' accessors, the probe's words, and the
  * calls the family adds (in `hostOperators`, sensors that stand as the right
- * operand of an operator whose result another operator carries on). Every
- * offer of the alphabet at every side reached is judged: a depth-first search
- * along the picker's offers over the same alphabet but the family's calls,
- * tried in a fixed order (closing parenthesis, accessors, words, values,
- * operators loosest first, opening parenthesis), looks for a side the
- * compiler accepts within `kFirstBound` tiles after the offer, and for an
- * offer that search does not settle, within `kDeepBound` tiles and
+ * operand of an operator whose result another operator carries on; in
+ * `heldValue`, sensors that stand as a value a holder's tier turned away, or
+ * inside one). A second walk, over assignments, runs in the environment of the
+ * base calls alone, on the DO side, from the empty side and from heads that
+ * hold an open assignment or a group an assignment may open in, up to
+ * `kAssignmentWalkDepth` tiles, over the same alphabet with the probe's
+ * variables of a number, an `Outer` and an `Inner` added (see its
+ * `describe`). Every offer of the alphabet at every side reached is judged: a
+ * depth-first search along the picker's offers over the same alphabet but the
+ * family's calls, tried in a fixed order (closing parenthesis, accessors,
+ * words, values, operators loosest first, opening parenthesis), looks for a
+ * side the compiler accepts within `kFirstBound` tiles after the offer, and
+ * for an offer that search does not settle, within `kDeepBound` tiles and
  * `kDeepBudget` sides searched; the walk goes on only after an offer the
  * first search settles. An offer with no accepted side found within the bound
  * fails the spec and is listed by its side. A bound too small for an offer
  * the picker rightly makes shows as such a failure; the bound is raised,
  * never an offer excused.
  *
- * Each environment's counts of sides reached and of offers judged are pinned
- * so the population cannot shrink unseen.
+ * Each walk's counts of sides reached and of offers judged are pinned so the
+ * population cannot shrink unseen.
  */
 
 import assert from "node:assert/strict";
@@ -45,6 +51,8 @@ import { nestedCallProbe, type ProbeFamily } from "./__fixtures__/nested-call-pr
 
 /** The most tiles the walk places after its head. */
 const kWalkDepth = 3;
+/** The most tiles the walk over assignments places after its head. */
+const kAssignmentWalkDepth = 4;
 /** The most tiles the first search places after an offer it judges. */
 const kFirstBound = 4;
 /** The most tiles the second search places after an offer the first did not settle. */
@@ -58,15 +66,22 @@ const kNilId = "tile.literal->nil:<nil>->nil";
 /** A short name of `tile` for a failure line. */
 const nameOf = (tile: IBrainTileDef): string => tile.tileId.replace(/^tile\./, "");
 
+/** An environment of the nested-call probe. */
+type ProbeEnvironment = ReturnType<typeof nestedCallProbe.createEnvironment>;
+
 /**
- * The alphabet of the walk in `env`, the environment of `family`, in the order
- * the search tries it: the closing parenthesis, the probe structs' accessors,
- * the probe's words, one value tile per type (a probe literal where the probe
- * has one, `true`, the nil literal, the probe's variable of the `any` type),
- * the calls the family adds (`nestedCallProbe.alphabetCallIds`), every
- * operator tile, loosest first, and the opening parenthesis.
+ * The alphabet of a walk in `env`, in the order the search tries it: the
+ * closing parenthesis, the probe structs' accessors, the probe's words, one
+ * value tile per type (a probe literal where the probe has one, `true`, the
+ * nil literal, the probe's variable of the `any` type), the tiles of
+ * `variables`, the tiles of `calls`, every operator tile, loosest first, and
+ * the opening parenthesis.
  */
-function alphabetOf(env: ReturnType<typeof nestedCallProbe.createEnvironment>, family: ProbeFamily): IBrainTileDef[] {
+function alphabetOf(
+  env: ProbeEnvironment,
+  calls: readonly string[],
+  variables: readonly string[] = []
+): IBrainTileDef[] {
   const all = env.catalog.getAll().toArray();
   const probeTile = (tile: IBrainTileDef) => tile.tileId.includes(nestedCallProbe.prefix);
   const values = new Map<string, IBrainTileDef>();
@@ -90,8 +105,17 @@ function alphabetOf(env: ReturnType<typeof nestedCallProbe.createEnvironment>, f
   const operators = all
     .filter((tile) => tile.kind === "operator" && !tile.hidden && !tile.deprecated)
     .sort((a, b) => (a as BrainTileOperatorDef).op.parse.precedence - (b as BrainTileOperatorDef).op.parse.precedence);
-  const calls = nestedCallProbe.alphabetCallIds(family).map((id) => env.catalog.get(id)!);
-  return [close, ...accessors, ...words, ...values.values(), ...calls, ...operators, open];
+  const tilesOf = (ids: readonly string[]) => ids.map((id) => env.catalog.get(id)!);
+  return [
+    close,
+    ...accessors,
+    ...words,
+    ...values.values(),
+    ...tilesOf(variables),
+    ...tilesOf(calls),
+    ...operators,
+    open,
+  ];
 }
 
 /**
@@ -100,12 +124,36 @@ function alphabetOf(env: ReturnType<typeof nestedCallProbe.createEnvironment>, f
  */
 type LiveRun = { positions: number; judged: number; dead: string[] };
 
-/** Walks the picker's offers in the environment of `family` and judges every offer of the alphabet. */
-function liveRun(family: ProbeFamily): LiveRun {
-  const env = nestedCallProbe.createEnvironment(family);
-  const alphabet = alphabetOf(env, family);
+/** A side a walk starts from: its tiles and the rule side it stands on. */
+type WalkHead = { tiles: readonly IBrainTileDef[]; side: RuleSide };
+
+/**
+ * The heads of a family's walk in `env`: the empty WHEN side, every probe
+ * actuator on a DO side and every probe sensor on a WHEN side.
+ */
+function familyHeads(env: ProbeEnvironment): WalkHead[] {
+  const heads: WalkHead[] = [{ tiles: [], side: RuleSide.When }];
+  for (const head of env.catalog.getAll().toArray()) {
+    if (!head.tileId.includes(nestedCallProbe.prefix)) continue;
+    if (head.kind === "actuator") heads.push({ tiles: [head], side: RuleSide.Do });
+    else if (head.kind === "sensor") heads.push({ tiles: [head], side: RuleSide.When });
+  }
+  return heads;
+}
+
+/**
+ * Walks the picker's offers in `env` from `heads`, up to `walkDepth` tiles
+ * after each, and judges every offer of `alphabet`; the search places no tile
+ * of `calls`.
+ */
+function liveRun(
+  env: ProbeEnvironment,
+  alphabet: readonly IBrainTileDef[],
+  calls: ReadonlySet<string>,
+  heads: readonly WalkHead[],
+  walkDepth: number
+): LiveRun {
   const inAlphabet = new Set(alphabet.map((tile) => tile.tileId));
-  const calls = new Set(nestedCallProbe.alphabetCallIds(family));
   const order = new Map(alphabet.map((tile, index) => [tile.tileId, index]));
   // A side's key names each tile by a short number, so the memos of a run stay small.
   const numbers = new Map<string, number>();
@@ -202,12 +250,7 @@ function liveRun(family: ProbeFamily): LiveRun {
       else if (left > 0) visit(next, side, left - 1);
     }
   };
-  visit([], RuleSide.When, kWalkDepth);
-  for (const head of env.catalog.getAll().toArray()) {
-    if (!head.tileId.includes(nestedCallProbe.prefix)) continue;
-    if (head.kind === "actuator") visit([head], RuleSide.Do, kWalkDepth);
-    else if (head.kind === "sensor") visit([head], RuleSide.When, kWalkDepth);
-  }
+  for (const head of heads) visit(head.tiles, head.side, walkDepth);
   for (const { tiles, side } of unsettled) {
     budget = kDeepBudget;
     if (!live(tiles, side, kDeepBound)) result.dead.push(`${side} | ${tiles.map(nameOf).join(" ")}`);
@@ -215,11 +258,18 @@ function liveRun(family: ProbeFamily): LiveRun {
   return result;
 }
 
+/** Walks the picker's offers in the environment of `family` from its heads and judges every offer of the alphabet. */
+function familyRun(family: ProbeFamily): LiveRun {
+  const env = nestedCallProbe.createEnvironment(family);
+  const calls = nestedCallProbe.alphabetCallIds(family);
+  return liveRun(env, alphabetOf(env, calls), new Set(calls), familyHeads(env), kWalkDepth);
+}
+
 for (const family of nestedCallProbe.families) {
   describe(`along the picker's own offers over nested calls with the \`${family}\` family, every offer leads to an accepted side`, () => {
     let run: LiveRun | undefined;
     const runOnce = (): LiveRun => {
-      run ??= liveRun(family);
+      run ??= familyRun(family);
       return run;
     };
 
@@ -247,4 +297,62 @@ const EXPECTED_LIVE_POPULATION: Record<ProbeFamily, { positions: number; judged:
   valueTypeChoice: { positions: 7707, judged: 46584 },
   deepStruct: { positions: 8115, judged: 51386 },
   hostOperators: { positions: 14986, judged: 122586 },
+  heldValue: { positions: 14513, judged: 117433 },
 };
+
+/**
+ * The walk over assignments: the probe's base calls alone, on the DO side,
+ * from the empty side and from heads that hold an open assignment or a group
+ * an assignment may open in (`$number =`, `$any =`, `$Outer =`,
+ * `$number = $any =`, `$number add (`), over the family walks' alphabet with
+ * the probe's variables of a number, an `Outer` and an `Inner` added, so an
+ * assignment's target is placed among the offers. An assigned value is held
+ * by its target and by where the assignment's result settles, and the
+ * variable of the `any` type is offered where a value starts for the
+ * assignment that reads it (invariant 10 of
+ * `tile-suggestions.instructions.md`), so an offer there leads to a side the
+ * compiler accepts. Each head is walked to the full depth.
+ */
+describe("along the picker's own offers over assignments, every offer leads to an accepted side", () => {
+  let run: LiveRun | undefined;
+  const runOnce = (): LiveRun => {
+    if (run !== undefined) return run;
+    const env = nestedCallProbe.createEnvironment();
+    const tile = (id: string) => env.catalog.get(id)!;
+    const [number, anything, outer] = ["number", "any", "Outer"].map((name) => tile(nestedCallProbe.variableId(name)));
+    const [assign, add] = [tile("tile.op->assign"), tile("tile.op->add")];
+    const open = tile(nestedCallProbe.openParenId);
+    const variables = ["number", "Outer", "Inner"].map(nestedCallProbe.variableId);
+    // Longest first: a side is walked once, from where the walk first reaches it, so a head another head
+    // reaches with fewer tiles left is walked first, to the full depth.
+    const heads: WalkHead[] = [
+      [number, assign, anything, assign],
+      [number, add, open],
+      [number, assign],
+      [anything, assign],
+      [outer, assign],
+      [],
+    ].map((tiles) => ({ tiles, side: RuleSide.Do }));
+    run = liveRun(env, alphabetOf(env, [], variables), new Set(), heads, kAssignmentWalkDepth);
+    return run;
+  };
+
+  before(() => {
+    runOnce();
+  });
+
+  test("after every offer of the alphabet, a side the compiler accepts is found along the picker's offers", () => {
+    assert.deepEqual(runOnce().dead.slice(0, 40), []);
+    assert.equal(runOnce().dead.length, 0);
+  });
+
+  test("the sides reached and the offers judged match the pinned counts", (t) => {
+    const { positions, judged } = runOnce();
+    const measured = { positions, judged };
+    t.diagnostic(JSON.stringify(measured));
+    assert.deepEqual(measured, EXPECTED_ASSIGNMENT_POPULATION);
+  });
+});
+
+/** The pins of the walk over assignments; a change to the probe, the alphabet, the bounds or the picker moves them. */
+const EXPECTED_ASSIGNMENT_POPULATION = { positions: 12688, judged: 76470 };

@@ -3,16 +3,21 @@
  * parse of the tiles before the position ends in a surplus holding a bare
  * value an anonymous argument's tier turned away (`ErrorExpr.turnedAway`,
  * "Open-End Parsing" of `docs/devs/call-spec-matching.md`), `suggestTiles`
- * reads that value as an open value waiting for a reader. Where the position
- * ends the whole held value, it offers the accessors of the value's type and
- * the infix operators it offers over that type, each when a value of the type
- * it gives (for an accessor, or of a type a further accessor gives), starting
- * where the held value starts, is taken by an open call into an argument that
- * takes it; the closing parenthesis of a group that holds exactly the value,
- * where a reader reads the closed group; and the argument tiles of a call that
- * is the value, as `suggestArgumentsBeforeReader` gives them. Nothing else; nothing at all
- * where the position ends inside the held value, where no reader exists, or
- * where the tiles hold a problem the typing rule shows.
+ * reads that value as an open value like any other (invariant 24 of
+ * `tile-suggestions.instructions.md`). Its whole value waits for a reader
+ * whatever its type: where the position ends it, the picker offers the
+ * accessors of the value's type and the infix operators it offers over that
+ * type, each when a value of the type it gives (for an accessor, or of a type
+ * a further accessor gives), starting where the held value starts, is taken
+ * by an open call into an argument that takes it (the reader's trial); the
+ * closing parenthesis of a group that holds exactly the value, where a reader
+ * reads the closed group; and the argument tiles of a call that is the value,
+ * as for any call whose result waits for a reader. Inside the value, tiles are
+ * offered as anywhere, each by its own trial, which reads the held value's
+ * own tree; nothing is offered where no type the reader's trial takes is
+ * reached, or where the tiles hold a problem the typing rule shows.
+ * `tile-suggestions-held-value.spec.ts` holds the cases inside a held value on
+ * the nested-call probe.
  *
  * A struct is offered where a value starts because such a reader exists, by
  * the same trial at the same start, so after every struct offered for a
@@ -40,7 +45,7 @@ import {
   RuleSide,
   TilePlacement,
 } from "@wendoo/core/brain";
-import { parseBrainTiles, parseBrainTilesOpenEnd } from "@wendoo/core/brain/compiler";
+import { parseBrainTiles, parseBrainTilesOpenEnd, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainTileSensorDef } from "@wendoo/core/brain/tiles";
@@ -152,6 +157,7 @@ describe("the tile picker after a value its tier turned away", () => {
       if (name === "holder") return holder;
       if (name === "reader") return reader;
       if (name === "speed") return catalog.get("tile.parameter->corpus.speed")!;
+      if (name === "above") return catalog.get("tile.modifier->corpus.above")!;
       if (name === "1") return corpus.valueTile(catalog, "number", "literal");
       if (name.startsWith("$")) return corpus.valueTile(catalog, name.slice(1), "variable");
       if (name.startsWith(".")) {
@@ -171,6 +177,34 @@ describe("the tile picker after a value its tier turned away", () => {
     const context = buildInsertionContext({ side, existingTiles: List.from(names.map(tile)) });
     const offer = suggestTiles(context, List.from([services.edit.tiles]), services);
     return [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef.tileId).sort();
+  };
+
+  /**
+   * Asserts that each tile of `steps` is offered after `start` and the steps
+   * before it on `side`, and that the compiler accepts the side they make:
+   * `parseRule` gives it no parse diagnostic, and no type diagnostic but
+   * `DataTypeConverted`.
+   */
+  const walks = (start: string[], steps: string[], side: RuleSide): void => {
+    const placed = [...start];
+    for (const step of steps) {
+      assert.ok(offers(placed, side).includes(tile(step).tileId), `${step} after ${placed.join(" ")}`);
+      placed.push(step);
+    }
+    const tiles = List.from(placed.map(tile));
+    const none = List.empty<IBrainTileDef>();
+    const onWhen = side === RuleSide.When;
+    const { conversions } = services.shared;
+    const rule = parseRule(
+      onWhen ? tiles : none,
+      onWhen ? none : tiles,
+      List.from([services.edit.tiles]),
+      conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    assert.equal((onWhen ? rule.whenParseResult : rule.doParseResult).diags.size(), 0, placed.join(" "));
+    assert.ok(rule.typeInfo.diags.toArray().every((diag) => diag.code === TypeDiagCode.DataTypeConverted));
   };
 
   /** Whether the default parse of `names` shows no problem. */
@@ -223,11 +257,15 @@ describe("the tile picker after a value its tier turned away", () => {
     assert.deepEqual(offers(["place", "$Glyph", "(", "$Piece", ")"]), pieceReaders);
   });
 
-  test("a value that is a call is followed by the accessors of its result", () => {
-    // `suggestArgumentsBeforeReader` asks `nearest`'s words by their trials;
-    // each trial holds the surplus the turned-away `Piece` makes, so no
-    // word is offered.
-    assert.deepEqual(offers(["place", "$Glyph", "nearest"]), pieceReaders);
+  test("a value that is a call is followed by the accessors of its result and by its own words", () => {
+    // A word's trial goes into the held `nearest` and reads its own tree, so
+    // `nearest`'s words are offered as for any call whose result waits for a
+    // reader: each ends the call, after which an accessor reads its result.
+    const side = ["(", "place-sensor", "$Glyph", "nearest"];
+    const offered = offers(side, RuleSide.When);
+    for (const reader of pieceReaders) assert.ok(offered.includes(reader), reader);
+    assert.ok(offered.includes("tile.modifier->corpus.above"));
+    walks(side, ["above", ".Piece.size", ")"], RuleSide.When);
   });
 
   test("nothing is offered after a turned-away value no reader mends, or with a closed value rejected before it", () => {
@@ -238,21 +276,26 @@ describe("the tile picker after a value its tier turned away", () => {
     assert.deepEqual(offers(["place", "$Phase", "$Plan"]), []);
   });
 
-  // Where the append position ends inside the held value, not after the whole
-  // of it, no reader reads the held value there and nothing is offered.
+  // Where the append position ends inside the held value, the tiles there are
+  // offered as anywhere; in each case below none leads to a value the reader's
+  // trial takes, so nothing is offered.
   test("nothing is offered where the held value ends in a prefix operator's operand", () => {
     // The held value is `- $number`; `score`'s only free argument, a `Seat`,
-    // takes no value an operator over numbers gives.
+    // takes no value an operator over numbers gives, and no accessor reads a number.
     assert.equal(holdsTurnedAwayValue(["score", "$number", "-", "$number"]), true);
     assert.deepEqual(offers(["score", "$number", "-", "$number"]), []);
   });
 
   test("nothing is offered where the held value is a call that ends in a call standing in its argument", () => {
+    // `test`, a boolean, declares no word that ends it and no operator makes
+    // its boolean a type `place` takes, so its result waits for a reader that
+    // nothing placed inside it brings (invariant 22).
     assert.equal(holdsTurnedAwayValue(["place", "$number", "test", "bare"]), true);
     assert.deepEqual(offers(["place", "$number", "test", "bare"]), []);
   });
 
   test("nothing is offered where the held value is a call whose argument misses its operand", () => {
+    // The held `test` stays unreadable whatever completes its argument, as above.
     assert.equal(holdsTurnedAwayValue(["place", "$string", "test", "-"]), true);
     assert.deepEqual(offers(["place", "$string", "test", "-"]), []);
   });

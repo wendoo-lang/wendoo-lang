@@ -935,33 +935,23 @@ allow a tile next when the prefix followed by that tile is viable: some
 sequence the rules accept, complete and with no diagnostic, extends it. The
 picker reads every fact of matching off a parse of the prefix, and what a
 call declares (its words, its arguments' types, `optionalValue`) off its
-definition:
-it offers no tile where the open-end parse of the prefix shows a problem no
-tile placed after it mends (`showsUnmendableProblem`, "Open-End Parsing"),
-an unclosed group that a further argument of its call follows included, but
-where that parse's surplus holds a value its tier turned away, it reads that
-value as an open value waiting for a reader: where the position ends the
-whole value, it offers the accessors of its type and the infix operators it
-offers over its type, each when a value of the type it gives (for an
-accessor, or of a type further accessors give), starting where the held
-value starts, is taken by an open call into an argument that takes it (the
-trial of a value of that type there); the closing parenthesis of a group
-that holds exactly the value, where a reader reads the closed group; and the
-argument tiles of a call that is the value, as `suggestArgumentsBeforeReader`
-gives them; nothing else, and
-nothing where the position ends inside the value; it
-reads a call complete where the parse of a live reading does not mark it
-`incomplete`, the open-end parse and the default parse where that one shows
-no problem and is another tree, and offers a tile that is not an argument
-only in one of those two readings (a limit: an infix operator that reads an
-inner call complete by a shorter option while the open end keeps it waiting
-and the outer call's match waits is withheld, since neither parse gives that
-reading); and it offers a word, or a value of a type,
-where the trial of that tile, or of a value of that type (`PlacementTrials`,
-which reads a trial as `trialPlacement` does), places it in a call open at
-the position with no problem shown, the value into an argument its type
-fits, each type by its own trial. The picker offers no tile either
-where the typing rule shows such a problem. A complete value or call result
+definition: it offers no tile where the open-end parse of the prefix shows a
+problem no tile placed after it mends (`showsUnmendableProblem`, "Open-End
+Parsing"), an unclosed group that a further argument of its call follows
+included, but where that parse's surplus holds a value its tier turned away,
+it reads that value as an open value like any other ("Held, assigned and
+placed values" below); it reads a call complete where the parse of a live
+reading does not mark it `incomplete`, the open-end parse and the default
+parse where that one shows no problem and is another tree, and offers a tile
+that is not an argument only in one of those two readings (a limit: an infix
+operator that reads an inner call complete by a shorter option while the
+open end keeps it waiting and the outer call's match waits is withheld,
+since neither parse gives that reading); and it offers a word, or a value of
+a type, where the trial of that tile, or of a value of that type
+(`PlacementTrials`, which reads a trial as `trialPlacement` does), places it
+in a call open at the position with no problem shown, the value into an
+argument its type fits, each type by its own trial. The picker offers no
+tile either where the typing rule shows such a problem. A complete value or call result
 of a known type that its place does not take (the argument it fills, as it
 is or by a registered conversion, the operator whose operand it is, or the
 assignment's target) waits for a reader. An infix operator's right operand
@@ -985,14 +975,14 @@ a value whose type reaches a type the target takes: as it is, through
 accessors, or carried on by an operator (after `nil equal to (`, a value of
 an enum type, which `equal to` over two values of that enum makes a
 boolean). After a waiting value the picker offers only its readers -- the
-accessors of its
-type whose field's type, as it is or through further accessors, reaches a
-type the place takes, each infix operator the picker offers over the type
-of what it takes as its own left operand, the value or the prefix operator expression over it with no group
-between them, that over some right operand gives a result that reaches
-where it binds, and the assignment operator where the value is an
-l-value outside every argument value whose target stores a type the place
-takes (a target that takes every value always does) -- and what may stand
+accessors of its type whose field's type, as it is or through further
+accessors, reaches a type the place takes, each infix operator the picker
+offers over the type of what it takes as its own left operand, the value or
+the prefix operator expression over it with no group between them, that over
+some right operand gives a result that reaches where it binds, and the
+assignment operator where the value is an l-value outside every argument
+value and the assignment takes some value there ("Held, assigned and placed
+values" below) -- and what may stand
 before them, and nothing where no reader exists: every other argument tile,
 and a closing parenthesis around more than the value, ends the value where it
 stands, and an infix operator is a reader by what its result reaches. The nil
@@ -1181,6 +1171,123 @@ offered where a value starts under no prefix operator and an operator
 carries the nil type on from there: after `true and`, `nil equal to nil`
 makes a boolean.
 
+Held, assigned and placed values. Five rules judge a value by everything
+that decides it, and each reads every fact of matching off a parse.
+
+1. A value its tier turned away is an open value like any other. The append
+   spine holds the value the surplus holds as an argument value of the
+   innermost open call, and what takes a value of a type standing for the
+   whole of it is asked where a bare value starts there: the reader's trial,
+   a value of that type placed from the held value's first tile. Its whole
+   value waits for a reader whatever its type; inside it, a value or call
+   result waits by where it stands, a missing operand is offered its start,
+   and the arguments, operators, accessors and closing parenthesis of what
+   stands inside it are offered by the rules that offer them anywhere, each
+   word and value type by its own trial. A trial whose tiles all go after
+   where the held value starts, and whose parse holds a value starting
+   there, placed a tile into the held value: it shows the problems the held
+   value's own tree shows (an error node other than the missing operand at
+   the end, an assignment node, a stranded lone word, a call marked
+   `incomplete` that ends before the end, a group unclosed at a tile), never
+   what the first expression shows, which the reader's trial asks, every
+   offer inside a held value resting on a type that trial takes. Every other
+   trial is read whole, the reader's own included, so a value turned away
+   again is a problem there. A closing parenthesis is offered only for a
+   group that opens inside the held value: a group that opened before it
+   holds the call that turned the value away, and closing it ends that call
+   with the value still held, which no tile mends, though the trial of the
+   closing parenthesis, read into the held value, shows no problem. A held
+   call so takes its own words and values as
+   any call whose result waits for a reader does: with `holdOuterNumber` of
+   the nested-call probe telling an `Outer` from a number by type, after
+   `holdOuterNumber $Outer outerOf` the word `fast` and a number are offered,
+   and `holdOuterNumber $Outer outerOf 1 fast . n` is accepted; `outerFrom`,
+   which a required number must follow and no word ends, is offered in a
+   group only. The calls around the held value take nothing while it stands:
+   their tiles' trials show the side's surplus. Nothing is offered at the
+   held value's whole end where no reader makes of it a type the reader's
+   trial takes, and nothing inside a held call whose result nothing reads
+   once a word has ended it: after `holdOuterNumber 1 numberOf`, no reader
+   makes a number an `Outer`. A limit: inside a held call under a prefix
+   operator, where an infix operator a host registers reads the prefix
+   expression, values are offered inside the call that lead to no accepted
+   side (invariant 24 of `.github/instructions/tile-suggestions.instructions.md`).
+
+2. An assigned value is held by its assignment. One function gives what it
+   is held to, read off the spine by the level whose node is the assignment:
+   a value of a type is taken where the typing rule stores it in the target
+   (`resolveAssignment`, no mismatch) and the assignment's result, of the
+   type it stores, settles where the assignment stands: taken at the side's
+   root; as the value of an enclosing assignment, by this same rule; as the
+   content of a group, where the closed group reaches. A value the target
+   takes neither as it is nor by a conversion is held to the target's type,
+   for its reach to judge. No infix operator binds to an assignment whole, so
+   its result settles and is never carried on. A target that takes every
+   value stores the value's own type, so after `$number = $any =` a value is
+   held to what `$number` takes, and the nil literal, which stores the
+   target's type, is not taken there. The rule is read where the value starts
+   and after a value standing there; where no value is taken -- the target's
+   type does not settle, and for a target that takes every value no value
+   tile's type does (by editing, `$number = $Outer =`) -- nothing is offered,
+   no opening parenthesis either. An assignment in a group is read as the
+   closed group is: as an operand (`$number add ( $number = 1 )`), or, a
+   struct, by an accessor (`$number = ( $any = $Outer ) . n`). A field is a
+   target like a variable.
+
+3. A value offered for a reader stands as placed. Where a value is offered
+   because its type reaches a taken type and does not fit as it is --
+   through accessors, or carried on by an operator -- and it is the whole
+   bare value of an argument (through groups), the trial of a value of its
+   own type placed where that whole value starts, the trial the bare value's
+   target already makes, must show no problem no tile mends, or hold the
+   value its tier turned away with no problem inside it. So must every type
+   on an accessor path: the walk goes on only from a type that stands, so an
+   accessor whose field would leave a problem is not offered, and no struct
+   is offered for a path through it. An operand under an operator has no
+   type of its own to its call and is not asked. A limit: inside an unclosed
+   group, a struct is not offered for its reader where a call outside the
+   group takes the struct itself, since the group then stays unclosed at a
+   tile. After `holdOuterNumber ( numberOfOuterNumber $Outer`, a second
+   `$Outer` is not offered, though
+   `holdOuterNumber ( numberOfOuterNumber $Outer $Outer . n )` is accepted;
+   the same side written with the reader's value first,
+   `holdOuterNumber ( numberOfOuterNumber $Outer . n $Outer )`, is offered
+   tile by tile.
+
+4. A call a word ends is readable only where something reads it once ended.
+   A call whose result waits for a reader takes a tile into its arguments
+   where a word that ends it stays reachable (above), but a word keeps the
+   result readable only where a reader reads the result once the call has
+   ended: the result reaches where the call stands with no level held (a
+   word ended the call, so an operator binds to it whole), or, a struct, an
+   accessor offered after it reaches a type the place takes, through further
+   accessors too. One function says it, asked only where a word that ends
+   the call is found and neither a closed group around the call nor its
+   result reaching with its last value held reads it; where it fails, no
+   type keeps the call's bare value readable. By editing,
+   `takeOuter numberOf $Outer` on the nested-call probe takes nothing: `slow`
+   ends `numberOf`, but no reader makes its number an `Outer`; the same holds
+   inside a held value (`holdOuterNumber 1 numberOf $Outer`), and after
+   `takeNumber outerOf` the word `fast` and a number are offered, since `n`
+   reads the result once `fast` has ended it.
+
+5. A variable is offered for the assignment that reads it. Where a value
+   starts outside every argument value, a variable whose type takes every
+   value (`takesEveryValue`) is offered, beside what the start offers by
+   fit, where the assignment operator, offered there by tile, placed after
+   it would bind to the variable itself and that assignment takes some value
+   by the second rule, its result settling where the variable stands. One
+   function says whether the assignment reads a value of a target type
+   there, and it is asked both after a waiting value, for the assignment
+   operator, and where the value starts, for the variable. So `$number =`
+   and `$number = (` offer `$any`, since `$number = $any = 1` and
+   `$number = ( $any = 1 )` are accepted, and `$number add (` offers it on
+   a DO side; `$number add` and `neg` do not, since the assignment would
+   take the larger expression as its target, and no WHEN side does, where
+   the assignment operator is not placed. Only a variable is so offered: a
+   struct is not offered for an accessor to a field of the `any` type that an
+   assignment then reads.
+
 A legal sequence that extends a viable prefix is longer by at most a bound
 read from the spec: every argument's tiles once (two for a parameter that
 needs its value), a `choice` or a `conditional` as its largest option or
@@ -1204,8 +1311,13 @@ parse takes where it is placed: its own trial shows no problem (a word's
 names a call), or the open-end parse with it placed holds the value it makes
 as a value its tier turned away, the picker offers a tile after it, and an
 accessor or infix operator over the held value's type placed after it gives
-a trial that shows no problem; the count of tiles none of these takes is
-zero; it also pins the parses one question makes.
+a trial that shows no problem; or the side with it placed holds a value open
+at its end (a tile placed into a held value, a call a value must follow): its
+trial holds that value with no problem in the value's own tree, the picker
+offers a tile after it, and such a reader gives a trial with no problem
+placed after a value of the held value's type standing for it from where it
+starts, a class whose count is pinned per population; the count of tiles
+none of these takes is zero; it also pins the parses one question makes.
 `tile-suggestions-no-silence.spec.ts` asks, at the same positions and on
 both sides, that after every tile the picker offers the compiler accepts the
 side or the picker offers a tile, walking on past a value its tier turned
