@@ -8,6 +8,7 @@ export default Sensor({
   id: "qqCSFiDwg0oiEVAw",
   icon: "./detect.svg",
   docs: "./detect.md",
+  headOnly: true,
   args: [
     optional(
       choice(

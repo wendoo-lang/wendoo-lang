@@ -76,7 +76,7 @@ const STICK_SOURCE = `import { Sensor, type Context } from "wendoo";
 import { Position } from "./position";
 
 export default Sensor({
-  name: "stick position", inline: true,
+  name: "stick position",
   returnType: Position,
   onExecute(ctx: Context): Position {
     return Position({ x: 3, y: 4 });
@@ -400,7 +400,7 @@ describe("StructType declarations: execution", () => {
 import { Position } from "./position";
 
 export default Sensor({
-  name: "read x", inline: true,
+  name: "read x",
   args: [param("pos", { type: Position, anonymous: true })],
   onExecute(ctx: Context, args: { pos: Position }): number {
     return args.pos.x;
@@ -486,7 +486,7 @@ export default Conversion({
     const decoderSource = `import { type Context, param, Sensor } from "wendoo";
 
 export default Sensor({
-  name: "decode packet", inline: true,
+  name: "decode packet",
   args: [param("packet", { type: "buffer", anonymous: true })],
   onExecute(ctx: Context, args: { packet: Buffer }): number {
     const b = args.packet;
@@ -759,6 +759,31 @@ export type Position = StructOf<typeof Position>;
     manufactureVariable(services, typeId, "shorthand-check");
   });
 
+  test("config members under quoted names are read as under plain names", () => {
+    const services = __test__createBrainServices();
+    const positionSource = `import { StructType, type StructOf } from "wendoo";
+
+export const Position = StructType({
+  "name": "position",
+  "fields": { "x": "number", y: "number" },
+  "accessors": true,
+  "variables": true,
+});
+export type Position = StructOf<typeof Position>;
+`;
+    const result = compileProject(services, { "position.ts": positionSource, "stick.ts": STICK_SOURCE });
+    const program = compiledProgram(result, "stick.ts");
+
+    const info = program.structTypes![0];
+    assert.equal(info.name, "position");
+    assert.equal(info.accessors, true);
+    assert.equal(info.variables, true);
+    assert.deepEqual(info.fields, [
+      { name: "x", typeId: CoreTypeIds.Number },
+      { name: "y", typeId: CoreTypeIds.Number },
+    ]);
+  });
+
   test("a module-private binding works through the module's exported helper", () => {
     const services = __test__createBrainServices();
     const positionSource = `import { StructType, type StructOf } from "wendoo";
@@ -778,7 +803,7 @@ export type { Position };
 import { mkOrigin } from "./position";
 
 export default Sensor({
-  name: "origin x", inline: true,
+  name: "origin x",
   onExecute(ctx: Context): number {
     return mkOrigin().x;
   },
@@ -823,6 +848,93 @@ describe("StructType declarations: diagnostics", () => {
     const parts = extractStructTypeConfig(config, program.getTypeChecker(), TEST_PROJECT_NAMESPACE, diagnostics);
     assert.equal(parts, undefined);
     expectDiagnostic(diagnostics, LoweringDiagCode.StructTypeDuplicateField);
+  });
+
+  /** Run the extractor over the config of `source`'s first statement, `const X = StructType({...})`. */
+  function extractFrom(source: string): {
+    parts: ReturnType<typeof extractStructTypeConfig>;
+    diagnostics: CompileResult["diagnostics"];
+  } {
+    const host = createVirtualCompilerHost(new Map([["/probe.ts", source]]), { noLib: true, skipLibCheck: true });
+    const program = ts.createProgram(["/probe.ts"], { noLib: true, skipLibCheck: true }, host);
+    const sourceFile = program.getSourceFile("/probe.ts");
+    assert.ok(sourceFile);
+    const statement = sourceFile.statements[0];
+    assert.ok(ts.isVariableStatement(statement));
+    const config = structTypeConfigObject(statement.declarationList.declarations[0].initializer);
+    assert.ok(config, "expected the StructType config object");
+    const diagnostics: CompileResult["diagnostics"] = [];
+    const parts = extractStructTypeConfig(config, program.getTypeChecker(), TEST_PROJECT_NAMESPACE, diagnostics);
+    return { parts, diagnostics };
+  }
+
+  // The extractor reads a member written as `name: value` under a plain or
+  // quoted name, or as a shorthand. A member it cannot read -- an accessor, a
+  // method, or a computed name -- is reported where it stands, so no member the
+  // source declares is passed over; in `fields` each entry is held to the same
+  // forms.
+  const kUnreadableMembers: readonly { label: string; member: string }[] = [
+    { label: "an accessors accessor", member: "get accessors() { return true; }," },
+    { label: "a computed variables name", member: '["variables"]: true,' },
+    { label: "an accessors method", member: "accessors() { return true; }," },
+    { label: "a computed accessors name", member: '["accessors"]: true,' },
+  ];
+  for (const { label, member } of kUnreadableMembers) {
+    test(`${label} in a StructType config reports StructTypeMemberInvalid at the member`, () => {
+      const source = `const Position = StructType({
+  name: "position",
+  fields: { x: "number" },
+  ${member}
+});
+`;
+      const { parts, diagnostics } = extractFrom(source);
+      assert.equal(parts, undefined);
+      assert.deepEqual(
+        diagnostics.map((d) => `${d.code}@${d.line}`),
+        [`${LoweringDiagCode.StructTypeMemberInvalid}@4`]
+      );
+    });
+  }
+
+  const kUnreadableFields: readonly { label: string; entry: string }[] = [
+    { label: "a computed field name", entry: '["y"]: "number",' },
+    { label: "a field accessor", entry: 'get y() { return "number"; },' },
+    { label: "a field method", entry: 'y() { return "number"; },' },
+  ];
+  for (const { label, entry } of kUnreadableFields) {
+    test(`${label} in a StructType's fields reports StructTypeMemberInvalid at the entry`, () => {
+      const source = `const Position = StructType({
+  name: "position",
+  fields: {
+    x: "number",
+    ${entry}
+  },
+});
+`;
+      const { parts, diagnostics } = extractFrom(source);
+      assert.equal(parts, undefined);
+      assert.deepEqual(
+        diagnostics.map((d) => `${d.code}@${d.line}`),
+        [`${LoweringDiagCode.StructTypeMemberInvalid}@5`]
+      );
+    });
+  }
+
+  test("an accessor in a StructType config fails the compile that reads the type", () => {
+    const services = __test__createBrainServices();
+    const diags = structDiag(
+      services,
+      `import { StructType, type StructOf } from "wendoo";
+
+export const Position = StructType({
+  name: "position",
+  fields: { x: "number", y: "number" },
+  get accessors() { return true; },
+});
+export type Position = StructOf<typeof Position>;
+`
+    );
+    expectDiagnostic(diags, LoweringDiagCode.StructTypeMemberInvalid);
   });
 
   test("a non-literal name is reported", () => {
@@ -892,7 +1004,7 @@ export type Position = StructOf<typeof Position>;
 import { Position } from "./position";
 
 export default Sensor({
-  name: "stick position", inline: true,
+  name: "stick position",
   onExecute(ctx: Context): Position {
     return Position({ x: 3, y: 4 });
   },

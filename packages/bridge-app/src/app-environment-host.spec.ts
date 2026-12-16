@@ -371,7 +371,6 @@ import { Position } from "./position";
 export default Sensor({
   id: "stickSensor12345",
   name: "stick",
-  inline: true,
   returnType: Position,
   onExecute(ctx: Context): Position {
     return Position({ x: 1, y: 2 });
@@ -711,7 +710,6 @@ export type EPos = StructOf<typeof EPos>;
 export default Sensor({
   id: "extStick00000001",
   name: "ext stick",
-  inline: true,
   returnType: EPos,
   onExecute(ctx: Context): EPos {
     return EPos({ x: 1, y: 2 });

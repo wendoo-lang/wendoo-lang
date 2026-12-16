@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { EmbeddedExtension } from "@wendoo/bridge-app";
@@ -11,6 +13,7 @@ import {
 } from "@wendoo/bridge-app";
 import { buildEmbeddedExtensionFromDir } from "@wendoo/bridge-app/node";
 import { coreModule, createWendooEnvironment } from "@wendoo/core/app";
+import { isActionTileDef, isHeadOnlyTileDef } from "@wendoo/core/brain";
 import { createWorkspaceCompiler, type Mount, type WorkspaceSnapshot } from "@wendoo/ts-compiler";
 import { createEcosimModule } from "../brain";
 import { buildEcosimExtensionEntries } from "./ecosim-extension-browser";
@@ -224,5 +227,65 @@ export default Sensor({
       tiles.some((t) => t.namespace === ECOSIM_DETECT_EXT_COORDINATE),
       "the Detect tile is still offered"
     );
+  });
+});
+
+/**
+ * The class of every sensor the bundled add-on extensions declare, read off the
+ * compiled tile. A sensor is inline unless it declares `headOnly`
+ * (`docs/specs/sensor-composition.md`). Detect is head-only: it writes the
+ * rule's target actor and position, which other tiles of its rule read, so a
+ * second call or a skipped one would leave them reading an actor other than
+ * the one the rule tested. Every extension directory under `extensions/` is installed, and the table names
+ * every sensor they declare, so a sensor added without a class stated here
+ * fails it.
+ */
+describe("sim add-on extensions -- the class of every bundled sensor", () => {
+  /** Every sensor of the bundled extensions, by action key, and its class. */
+  const kExtensionSensorClasses: Record<string, "inline" | "head-only"> = {
+    [`${ECOSIM_DETECT_EXT_COORDINATE}:user.sensor.${DETECT_ID}`]: "head-only",
+  };
+
+  /** Each extension directory under `extensions/`, with the coordinate its manifest declares. */
+  function bundledExtensions(): EmbeddedExtension[] {
+    const root = extensionDir("../../extensions");
+    return readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(root, entry.name, "wendoo.json")))
+      .map((entry) => {
+        const dir = join(root, entry.name);
+        const manifest = JSON.parse(readFileSync(join(dir, "wendoo.json"), "utf8")) as { identity: string };
+        return buildEmbeddedExtensionFromDir(dir, manifest.identity);
+      });
+  }
+
+  test("each is the class the table states, and none is unnamed", () => {
+    const extensions = bundledExtensions();
+    const embedRecord = [
+      buildEmbeddedExtensionFromDir(extensionDir("../../lib"), ECOSIM_LIB_COORDINATE),
+      buildEmbeddedExtensionFromDir(extensionDir("../../../../packages/core/lib"), CORE_LIB_COORDINATE),
+      ...extensions,
+    ];
+    const installed: Record<string, string> = { [ECOSIM_LIB_COORDINATE]: ECOSIM_LIB_REFERENCE };
+    for (const extension of extensions) {
+      installed[extension.canonicalOrigin] = `embedded:${extension.canonicalOrigin}`;
+    }
+    const resolved = resolveProjectExtensions(installed, { embedded: embedRecord });
+    const compiler = createWorkspaceCompiler({
+      projectNamespace: "sim-class-probe",
+      mounts: [],
+      environment: createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] }),
+      dependencies: resolved.dependencies,
+      dependencyMounts: resolved.dependencyMounts,
+    });
+    compiler.replaceWorkspace(new Map());
+    const result = compiler.compile();
+    assert.ok(result.bundle, "a compiled bundle is produced");
+
+    const registered: Record<string, "inline" | "head-only"> = {};
+    for (const tile of result.bundle.tiles) {
+      if (tile.kind !== "sensor" || !isActionTileDef(tile)) continue;
+      registered[tile.action.key] = isHeadOnlyTileDef(tile) ? "head-only" : "inline";
+    }
+    assert.deepEqual(registered, kExtensionSensorClasses);
   });
 });

@@ -43,8 +43,8 @@ export interface UserTileMetadata {
   docsMarkdown?: string;
   /** Optional categorization tags. */
   tags?: string[];
-  /** For sensors, when true the tile is placement-inline; the picker offers it in value-slot positions. */
-  inline?: boolean;
+  /** For sensors, when true the tile is head-only: it stands only at the head of a WHEN side. */
+  headOnly?: boolean;
   /** For sensors, when true the tile carries the PresenceGated capability; a bare WHEN gates on value presence. */
   presenceGated?: boolean;
 }
@@ -77,7 +77,7 @@ function metadataFromProgram(program: UserAuthoredProgram | UserTileDefinition):
     iconUrl: program.iconUrl,
     docsMarkdown: program.docsMarkdown,
     tags: program.tags,
-    inline: program.inline,
+    headOnly: program.headOnly,
     presenceGated: program.presenceGated,
   };
 }

@@ -210,7 +210,7 @@ function numberSensor(body: string, above = ""): string {
   return `${SENSOR_IMPORT}
 ${above}
 export default Sensor({
-  name: "conformance probe", inline: true,
+  name: "conformance probe",
   onExecute(ctx: Context): number {
     ${body}
   },
@@ -251,7 +251,7 @@ const CORPUS_STICK_SOURCE = `import { Sensor, type Context } from "wendoo";
 import { Position } from "./position";
 
 export default Sensor({
-  name: "stick position", inline: true,
+  name: "stick position",
   returnType: Position,
   onExecute(ctx: Context): Position {
     return Position({ x: 3, y: 4 });
@@ -311,7 +311,7 @@ const OUTER_CLASS = `export class Outer {
 const OUTER_ENTRY = `${SENSOR_IMPORT}import { Outer } from "./defs";
 
 export default Sensor({
-  name: "outer probe", inline: true,
+  name: "outer probe",
   onExecute(ctx: Context): number {
     const o = new Outer();
     return o.inner.x + o.tag;
@@ -333,7 +333,7 @@ const WARM_REGISTRY_FILES: Record<string, string> = {
   "entry.ts": `${SENSOR_IMPORT}import { Position } from "./position";
 
 export default Sensor({
-  name: "stick position", inline: true,
+  name: "stick position",
   returnType: Position,
   onExecute(ctx: Context): Position {
     return Position({ x: 3, y: 4 });
@@ -377,7 +377,7 @@ class Outer {
 }
 
 export default Sensor({
-  name: "outer probe", inline: true,
+  name: "outer probe",
   onExecute(ctx: Context): number {
     const o = new Outer();
     return o.inner.x + o.tag;
@@ -483,7 +483,7 @@ enum Mode {
 }
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): Mode {
     return Mode.Go;
   },
@@ -510,7 +510,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): Mode {
     return Mode.Go;
   },
@@ -537,7 +537,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): number {
     const m = Mode.Go;
     return m === Mode.Go ? 1 : 0;
@@ -559,7 +559,7 @@ function differs(a: Mode, b: Mode): boolean {
 }
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): number {
     return differs(Mode.Go, Mode.Stop) ? 1 : 0;
   },
@@ -580,7 +580,7 @@ function pick(fast: boolean): Mode {
 }
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): Mode {
     return pick(true);
   },
@@ -604,7 +604,7 @@ function same(a: Mode, b: Mode): boolean {
 }
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): number {
     return same(Mode.Primary, Mode.Alias) ? 1 : 0;
   },
@@ -621,7 +621,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): number {
     return Mode.Go + 1;
   },
@@ -638,7 +638,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): number {
     const text = \`mode=\${Mode.Go}\`;
     return text === "mode=2" ? 1 : 0;
@@ -656,7 +656,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): number {
     let n: number = Mode.Stop;
     n = Mode.Go;
@@ -675,7 +675,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): string {
     return String(Mode.Go);
   },
@@ -695,7 +695,7 @@ function below(a: Mode, b: Mode): boolean {
 }
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): boolean {
     return below(Mode.Stop, Mode.Go);
   },
@@ -722,7 +722,7 @@ export enum Color {
       "entry.ts": `${SENSOR_IMPORT}import { Color, Flag } from "./defs";
 
 export default Sensor({
-  name: "flag probe", inline: true,
+  name: "flag probe",
   onExecute(ctx: Context): number {
     return new Flag().c === Color.Green ? 1 : 0;
   },
@@ -737,7 +737,7 @@ export default Sensor({
     files: {
       "entry.ts": `${SENSOR_IMPORT}
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): Mode {
     return Mode.Go;
   },
@@ -759,7 +759,7 @@ enum Mode {
       "entry.ts": `${SENSOR_IMPORT}import { Mode as M } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): M {
     return M.Go;
   },
@@ -779,7 +779,7 @@ enum Mode {
 }
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   returnType: Mode,
   onExecute(ctx: Context): Mode {
     return Mode.Go;
@@ -797,7 +797,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   returnType: Mode,
   onExecute(ctx: Context): Mode {
     return Mode.Go;
@@ -843,7 +843,7 @@ export default Sensor({
 import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   outputs: [{ name: "mode", type: Mode }],
   onExecute(ctx: Context): number {
     setOutput(ctx, "mode", Mode.Go);
@@ -866,7 +866,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "when consumer", inline: true,
+  name: "when consumer",
   consumesWhenResult: Mode,
   onExecute(ctx: Context): number {
     return 1;
@@ -897,7 +897,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Flag } from "./defs";
 
 export default Sensor({
-  name: "flag probe", inline: true,
+  name: "flag probe",
   onExecute(ctx: Context): Flag {
     return new Flag();
   },
@@ -917,7 +917,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import type { Shape } from "./defs";
 
 export default Sensor({
-  name: "shape probe", inline: true,
+  name: "shape probe",
   onExecute(ctx: Context): Shape {
     return { n: 4 };
   },
@@ -935,7 +935,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import type { Pair } from "./defs";
 
 export default Sensor({
-  name: "pair probe", inline: true,
+  name: "pair probe",
   onExecute(ctx: Context): Pair {
     return { a: 1, b: 2 };
   },
@@ -961,7 +961,7 @@ export const Motion = System({
 import { Mode } from "./defs";
 
 export default Sensor({
-  name: "sys probe", inline: true,
+  name: "sys probe",
   onExecute(ctx: Context): number {
     return Motion.mode === Mode.Go ? 1 : 0;
   },
@@ -1007,7 +1007,7 @@ export default Actuator({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): Mode | null {
     return Mode.Go;
   },
@@ -1023,7 +1023,7 @@ export default Sensor({
       "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
 
 export default Sensor({
-  name: "mode probe", inline: true,
+  name: "mode probe",
   onExecute(ctx: Context): Mode | undefined {
     return Mode.Go;
   },
@@ -1046,7 +1046,7 @@ export type PointValue = StructOf<typeof Point>;
       "entry.ts": `${SENSOR_IMPORT}import { Point, type PointValue } from "./point";
 
 export default Sensor({
-  name: "point probe", inline: true,
+  name: "point probe",
   onExecute(ctx: Context): PointValue {
     return Point({ x: 1, y: 2 });
   },
@@ -1088,7 +1088,7 @@ enum Mode {
 const Reading = StructType({ name: "reading", fields: { m: Mode, n: NumberType } });
 
 export default Sensor({
-  name: "probe", inline: true,
+  name: "probe",
   onExecute(ctx: Context): number {
     return 1;
   },
@@ -1110,7 +1110,7 @@ export const Position = StructType({
 export type Position = StructOf<typeof Position>;
 
 export default Sensor({
-  name: "pos sum", inline: true,
+  name: "pos sum",
   onExecute(ctx: Context): number {
     const p = Position({ x: 30, y: 12 });
     return p.x + p.y;
@@ -1142,7 +1142,7 @@ export type Sprite = StructOf<typeof Sprite>;
 import { Sprite } from "./sprite";
 
 export default Sensor({
-  name: "sprite probe", inline: true,
+  name: "sprite probe",
   onExecute(ctx: Context): number {
     const s = Sprite({ pos: Position({ x: 4, y: 5 }), tag: 6 });
     return s.pos.x * 100 + s.pos.y * 10 + s.tag;
@@ -1186,7 +1186,7 @@ export function makeB(): number {
 import { makeB } from "./b";
 
 export default Sensor({
-  name: "vec probe", inline: true,
+  name: "vec probe",
   onExecute(ctx: Context): number {
     return makeA() * 10 + makeB();
   },
@@ -1209,7 +1209,7 @@ export default Sensor({
 let count = 0;
 
 export default Sensor({
-  name: "counter", inline: true,
+  name: "counter",
   onExecute(ctx: Context): number {
     count = count + 1;
     return count;
@@ -1544,7 +1544,7 @@ const Track = System({
 });
 
 export default Sensor({
-  name: "track read", inline: true,
+  name: "track read",
   onExecute(ctx: Context): number {
     return Track.pt.x;
   },
@@ -1698,7 +1698,7 @@ function readAll(): number {
 }
 
 export default Sensor({
-  name: "conformance probe", inline: true,
+  name: "conformance probe",
   onExecute(ctx: Context): number {
     return readAll();
   },
@@ -1725,7 +1725,7 @@ export function makeBox(): Box {
       "entry.ts": `${SENSOR_IMPORT}import { makeBox } from "./defs";
 
 export default Sensor({
-  name: "box probe", inline: true,
+  name: "box probe",
   onExecute(ctx: Context): number {
     return makeBox().v * 2;
   },
@@ -1752,7 +1752,7 @@ class Local {
 }
 
 export default Sensor({
-  name: "boost probe", inline: true,
+  name: "boost probe",
   onExecute(ctx: Context): number {
     return boost(new Local().v);
   },
@@ -1802,7 +1802,7 @@ export { Greeter };
       "entry.ts": `${SENSOR_IMPORT}import { Greeter } from "./defs";
 
 export default Sensor({
-  name: "greeter probe", inline: true,
+  name: "greeter probe",
   onExecute(ctx: Context): number {
     return new Greeter().n;
   },
@@ -1829,7 +1829,7 @@ export { Greeter };
       "entry.ts": `${SENSOR_IMPORT}import { Greeter } from "./barrel";
 
 export default Sensor({
-  name: "barrel probe", inline: true,
+  name: "barrel probe",
   onExecute(ctx: Context): number {
     return new Greeter().n;
   },
@@ -2062,7 +2062,7 @@ export type Position = StructOf<typeof Position>;
       "entry.ts": `${SENSOR_IMPORT}import { Position } from "./position";
 
 export default Sensor({
-  name: "stick position", inline: true,
+  name: "stick position",
   onExecute(ctx: Context): Position {
     return Position({ x: 3, y: 4 });
   },
@@ -2091,7 +2091,7 @@ export function nodeDepth(): number {
       "entry.ts": `${SENSOR_IMPORT}import { nodeDepth } from "./node";
 
 export default Sensor({
-  name: "node depth", inline: true,
+  name: "node depth",
   onExecute(ctx: Context): number {
     return nodeDepth();
   },
@@ -2208,7 +2208,7 @@ export function fb(): number {
 import { fb } from "./b";
 
 export default Sensor({
-  name: "dup probe", inline: true,
+  name: "dup probe",
   onExecute(ctx: Context): number {
     return fa() + fb();
   },
@@ -2222,7 +2222,7 @@ export default Sensor({
     files: {
       "a.ts": `${SENSOR_IMPORT}
 export default Sensor({
-  name: "first claimant", inline: true,
+  name: "first claimant",
   id: "dupStableId00001",
   onExecute(ctx: Context): number {
     return 1;
@@ -2231,7 +2231,7 @@ export default Sensor({
 `,
       "b.ts": `${SENSOR_IMPORT}
 export default Sensor({
-  name: "second claimant", inline: true,
+  name: "second claimant",
   id: "dupStableId00001",
   onExecute(ctx: Context): number {
     return 2;
@@ -2344,7 +2344,7 @@ export const Outer = StructType({
 import { Position } from "@lib/corpus/deep-lib/position";
 
 export default Sensor({
-  name: "deep import probe", inline: true,
+  name: "deep import probe",
   returnType: Position,
   onExecute(ctx: Context): Position {
     return Position({ x: 1, y: 2 });

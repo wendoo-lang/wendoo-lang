@@ -264,7 +264,7 @@ export function buildUserTileMetadata(
         capabilities: userTileCaps,
         providedOutputs,
         consumesWhenResult: program.consumesWhenResult,
-        headOnly: program.inline !== true,
+        headOnly: program.headOnly === true,
         userIdentity,
       });
       break;

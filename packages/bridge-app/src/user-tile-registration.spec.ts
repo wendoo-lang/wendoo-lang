@@ -7,6 +7,7 @@ import {
   mkSensorTileId,
   type WendooEnvironment,
 } from "@wendoo/core/app";
+import { isHeadOnlyTileDef } from "@wendoo/core/brain";
 import { BrainDef } from "@wendoo/core/brain/model";
 import type { BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import {
@@ -48,13 +49,13 @@ function compile(env: WendooEnvironment, files: Record<string, string>): Workspa
   return { files: new Map(), projectResult, rootResults: [projectResult], bundle };
 }
 
-const INLINE_PRESENCE_SENSOR = `
+const HEAD_ONLY_PRESENCE_SENSOR = `
 import { Sensor, type Context } from "wendoo";
 
 export default Sensor({
   id: "snstick",
   name: "stick",
-  inline: true,
+  headOnly: true,
   presenceGated: true,
   onExecute(ctx: Context): number {
     return 0;
@@ -79,7 +80,7 @@ export default Conversion({
 describe("collectMetadataFromCompile", () => {
   test("a Conversion compiles to a program but contributes no tile metadata", () => {
     const env = createWendooEnvironment({ modules: [coreModule()] });
-    const result = compile(env, { "sensor.ts": INLINE_PRESENCE_SENSOR, "conv.ts": CONVERSION });
+    const result = compile(env, { "sensor.ts": HEAD_ONLY_PRESENCE_SENSOR, "conv.ts": CONVERSION });
     assert.equal(
       result.projectResult.tsErrors.size,
       0,
@@ -91,24 +92,45 @@ describe("collectMetadataFromCompile", () => {
     assert.equal(metadata[0].key, `${TEST_PROJECT_NAMESPACE}:user.sensor.snstick`);
   });
 
-  test("inline and presenceGated flow onto the tile metadata", () => {
+  test("headOnly and presenceGated flow onto the tile metadata", () => {
     const env = createWendooEnvironment({ modules: [coreModule()] });
-    const result = compile(env, { "sensor.ts": INLINE_PRESENCE_SENSOR });
+    const result = compile(env, { "sensor.ts": HEAD_ONLY_PRESENCE_SENSOR });
     const metadata = collectMetadataFromCompile(result);
 
     const sensor = metadata.find((m) => m.key === `${TEST_PROJECT_NAMESPACE}:user.sensor.snstick`);
     assert.ok(sensor, "expected the sensor metadata entry");
-    assert.equal(sensor.inline, true);
+    assert.equal(sensor.headOnly, true);
     assert.equal(sensor.presenceGated, true);
   });
 
-  // Re-anchored for definition presence: a failing file with a resolvable
-  // surface contributes definition metadata; only a surface-unresolvable
-  // definition is withheld.
+  test("a sensor that declares no class is inline on its tile metadata", () => {
+    const env = createWendooEnvironment({ modules: [coreModule()] });
+    const result = compile(env, {
+      "plain.ts": `
+import { Sensor, type Context } from "wendoo";
+
+export default Sensor({
+  id: "snplain",
+  name: "plain",
+  onExecute(ctx: Context): number {
+    return 0;
+  },
+});
+`,
+    });
+    const metadata = collectMetadataFromCompile(result);
+
+    const sensor = metadata.find((m) => m.key === `${TEST_PROJECT_NAMESPACE}:user.sensor.snplain`);
+    assert.ok(sensor, "expected the sensor metadata entry");
+    assert.notEqual(sensor.headOnly, true);
+  });
+
+  // A failing file with a resolvable surface contributes definition metadata;
+  // only a surface-unresolvable definition is withheld.
   test("metadata matches the bundle: definitions contribute, surface-unresolvable files do not", () => {
     const env = createWendooEnvironment({ modules: [coreModule()] });
     const result = compile(env, {
-      "sensor.ts": INLINE_PRESENCE_SENSOR,
+      "sensor.ts": HEAD_ONLY_PRESENCE_SENSOR,
       "broken.ts": `
 import { Sensor, type Context } from "wendoo";
 import { Position } from "@lib/acme/pos";
@@ -116,6 +138,7 @@ import { Position } from "@lib/acme/pos";
 export default Sensor({
   id: "snbroken00000001",
   name: "broken",
+  headOnly: true,
   onExecute(ctx: Context): number {
     const position: Position | undefined = undefined;
     return 1;
@@ -139,22 +162,20 @@ export default Actuator({
     const metadata = collectMetadataFromCompile(result);
     const keys = metadata.map((entry) => entry.key);
     assert.ok(keys.includes(`${TEST_PROJECT_NAMESPACE}:user.sensor.snstick`), "the clean file's metadata is collected");
-    assert.ok(
-      keys.includes(`${TEST_PROJECT_NAMESPACE}:user.sensor.snbroken00000001`),
-      "the failing file's definition metadata is collected"
-    );
+    const broken = metadata.find((entry) => entry.key === `${TEST_PROJECT_NAMESPACE}:user.sensor.snbroken00000001`);
+    assert.ok(broken, "the failing file's definition metadata is collected");
+    assert.equal(broken.headOnly, true, "the definition carries the class its source declares");
     assert.equal(
       keys.includes(`${TEST_PROJECT_NAMESPACE}:user.actuator.acsteer000000001`),
       false,
       "the surface-unresolvable file contributes no metadata"
     );
     assert.ok(result.bundle, "the partially-failing project still bundles");
-    assert.ok(
-      result.bundle.tiles.some(
-        (tile) => tile.tileId === mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snbroken00000001`)
-      ),
-      "the definition's tile is in the bundle"
+    const brokenTile = result.bundle.tiles.find(
+      (tile) => tile.tileId === mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snbroken00000001`)
     );
+    assert.ok(brokenTile, "the definition's tile is in the bundle");
+    assert.equal(isHeadOnlyTileDef(brokenTile), true, "the definition's tile is head-only");
     assert.equal(
       result.bundle.actions.get(`${TEST_PROJECT_NAMESPACE}:user.sensor.snbroken00000001`),
       undefined,
@@ -180,7 +201,7 @@ export default Sensor({
 describe("collectTileSourceCompileErrors", () => {
   test("a tile whose file fails to compile maps its key to the compiler's verbatim error diagnostics and source path", () => {
     const env = createWendooEnvironment({ modules: [coreModule()] });
-    const result = compile(env, { "sensor.ts": INLINE_PRESENCE_SENSOR, "broken.ts": BROKEN_SENSOR });
+    const result = compile(env, { "sensor.ts": HEAD_ONLY_PRESENCE_SENSOR, "broken.ts": BROKEN_SENSOR });
 
     const brokenResult = result.projectResult.results.get("broken.ts");
     assert.ok(brokenResult, "broken.ts produced a compile result");
@@ -208,7 +229,7 @@ describe("collectTileSourceCompileErrors", () => {
 
   test("a cleanly-compiling tile contributes no entry", () => {
     const env = createWendooEnvironment({ modules: [coreModule()] });
-    const result = compile(env, { "sensor.ts": INLINE_PRESENCE_SENSOR });
+    const result = compile(env, { "sensor.ts": HEAD_ONLY_PRESENCE_SENSOR });
 
     const byKey = collectTileSourceCompileErrors(result);
     assert.equal(byKey.size, 0, "a clean compile yields an empty map");

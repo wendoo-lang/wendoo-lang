@@ -150,18 +150,19 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
   let docs: string | undefined;
   let docsSpan: SourceSpan | undefined;
   let tags: string[] | undefined;
-  let inline = false;
+  let headOnly = false;
   let presenceGated = false;
   let outputs: ExtractedOutput[] | undefined;
 
   for (const prop of arg.properties) {
-    if (ts.isMethodDeclaration(prop) && ts.isIdentifier(prop.name)) {
-      if (prop.name.text === "onExecute") {
+    const methodName = ts.isMethodDeclaration(prop) ? memberNameText(prop.name) : undefined;
+    if (ts.isMethodDeclaration(prop) && methodName !== undefined) {
+      if (methodName === "onExecute") {
         onExecuteNode = prop;
         execIsAsync = prop.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ?? false;
-      } else if (prop.name.text === "onPageEntered") {
+      } else if (methodName === "onPageEntered") {
         onPageEnteredNode = prop;
-      } else if (prop.name.text === "onPageExited") {
+      } else if (methodName === "onPageExited") {
         onPageExitedNode = prop;
       }
       continue;
@@ -290,13 +291,13 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
         }
         break;
 
-      case "inline":
+      case "headOnly":
         if (value.kind === ts.SyntaxKind.TrueKeyword) {
-          inline = true;
+          headOnly = true;
         } else if (value.kind === ts.SyntaxKind.FalseKeyword) {
-          inline = false;
+          headOnly = false;
         } else {
-          addDiag(DescriptorDiagCode.InlineMustBeBoolean, value, "`inline` must be a boolean literal.");
+          addDiag(DescriptorDiagCode.HeadOnlyMustBeBoolean, value, "`headOnly` must be a boolean literal.");
         }
         break;
 
@@ -361,7 +362,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
       docs,
       docsSpan,
       tags,
-      inline: kind === "sensor" ? inline : undefined,
+      headOnly: kind === "sensor" ? headOnly : undefined,
       presenceGated: kind === "sensor" ? presenceGated : undefined,
       outputs,
     },
@@ -375,9 +376,10 @@ type AddDiag = (code: DescriptorDiagCode, node: ts.Node, message: string) => voi
 /**
  * Resolve one config object member to its name and value expression. A plain
  * `name: value` member yields its initializer; a shorthand member yields the
- * referenced declaration's initializer. A spread member or an unresolvable
- * shorthand yields undefined after pushing its diagnostic; other member kinds
- * yield undefined for the caller to handle.
+ * referenced declaration's initializer. A spread, an accessor, a member with a
+ * computed name, or an unresolvable shorthand yields undefined after pushing
+ * its diagnostic. A method yields undefined: a caller whose config takes a
+ * method reads it before calling here.
  */
 function configMember(
   prop: ts.ObjectLiteralElementLike,
@@ -388,12 +390,28 @@ function configMember(
     addDiag(
       DescriptorDiagCode.ConfigMemberNotInline,
       prop,
-      "Config members must be written inline; spread is not supported."
+      "Config members must be written as `name: value`; spread is not supported."
+    );
+    return undefined;
+  }
+  if (prop.name !== undefined && ts.isComputedPropertyName(prop.name)) {
+    addDiag(
+      DescriptorDiagCode.ConfigMemberNotInline,
+      prop.name,
+      "Config members must be written as `name: value`; a computed member name is not supported."
+    );
+    return undefined;
+  }
+  if (ts.isGetAccessorDeclaration(prop) || ts.isSetAccessorDeclaration(prop)) {
+    addDiag(
+      DescriptorDiagCode.ConfigMemberNotInline,
+      prop,
+      "Config members must be written as `name: value`; an accessor is not supported."
     );
     return undefined;
   }
   if (ts.isPropertyAssignment(prop)) {
-    const name = getPropertyName(prop);
+    const name = memberNameText(prop.name);
     if (name === undefined) return undefined;
     return { name, value: prop.initializer };
   }
@@ -453,7 +471,7 @@ function extractConversionDescriptor(
   };
 
   for (const prop of arg.properties) {
-    if (ts.isMethodDeclaration(prop) && ts.isIdentifier(prop.name) && prop.name.text === "convert") {
+    if (ts.isMethodDeclaration(prop) && memberNameText(prop.name) === "convert") {
       convertSeen = true;
       checkConvertNode(prop);
       continue;
@@ -1185,9 +1203,10 @@ function extractTypeNodeText(typeNode: ts.TypeNode): string | undefined {
   return undefined;
 }
 
-function getPropertyName(prop: ts.PropertyAssignment): string | undefined {
-  if (ts.isIdentifier(prop.name)) return prop.name.text;
-  if (ts.isStringLiteral(prop.name)) return prop.name.text;
+/** The text of a member name written as an identifier or a string literal; undefined for any other name. */
+function memberNameText(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name)) return name.text;
+  if (ts.isStringLiteral(name)) return name.text;
   return undefined;
 }
 

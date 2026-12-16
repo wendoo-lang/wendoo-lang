@@ -439,12 +439,8 @@ const AMBIENT_MODULE_END = `
     icon?: string;
     docs?: string;
     tags?: string[];
-    /**
-     * When true, this sensor reads as an inline value in a mid-rule value slot
-     * and the tile picker offers it in those positions. Operators and accessors
-     * can follow its result, and it takes the arguments its \`args\` declare.
-     */
-    inline?: boolean;
+    /** When true, this sensor can only start a WHEN side; otherwise it can go anywhere its value fits. */
+    headOnly?: boolean;
     /**
      * When true, a bare WHEN that is exactly this sensor gates on value
      * presence: it fires on a delivered falsy value (0, "", false) and skips

@@ -57,7 +57,7 @@ const GAMEPAD_STICK_SOURCE = `import { Sensor, type Context } from "wendoo";
 import { Position } from "@lib/acme/position";
 
 export default Sensor({
-  name: "stick position", inline: true,
+  name: "stick position",
   id: "stickPosition001",
   returnType: Position,
   onExecute(ctx: Context): Position {
@@ -95,7 +95,7 @@ const HOST_READ_SOURCE = `import { Sensor, type Context } from "wendoo";
 import { Seen } from "./seen";
 
 export default Sensor({
-  name: "read seen", inline: true,
+  name: "read seen",
   id: "readSeenCode0001",
   onExecute(ctx: Context): number {
     return Seen.code;
@@ -757,7 +757,7 @@ const Nav = System({
 });
 
 export default Sensor({
-  name: "home x", inline: true,
+  name: "home x",
   id: "homeX0000000001",
   onExecute(ctx: Context): number {
     return Nav.home.x;

@@ -28,8 +28,8 @@ export interface UserAuthoredProgram extends UserActionArtifact {
   iconUrl?: string;
   docsMarkdown?: string;
   tags?: string[];
-  /** When true (sensors only), the generated tile def is placement-inline; the picker offers it in value-slot positions. */
-  inline?: boolean;
+  /** When true (sensors only), the generated sensor tile is head-only: it stands only at the head of a WHEN side. */
+  headOnly?: boolean;
   /** When true (sensors only), sets the generated tile def's PresenceGated capability bit. */
   presenceGated?: boolean;
   /** Resolved {@link TypeId} of the WHEN result this tile consumes, forwarded to the generated tile def; undefined when not declared. */
@@ -66,7 +66,7 @@ export type UserTileDefinition = Pick<
   | "iconUrl"
   | "docsMarkdown"
   | "tags"
-  | "inline"
+  | "headOnly"
   | "presenceGated"
   | "revisionId"
 >;
@@ -193,8 +193,8 @@ export interface ExtractedDescriptor {
   docs?: string;
   docsSpan?: SourceSpan;
   tags?: string[];
-  /** When true, the sensor reads inline in value slots; the generated tile is placement-inline (sensors only). */
-  inline?: boolean;
+  /** When true, the sensor is head-only: its tile stands only at the head of a WHEN side (sensors only). */
+  headOnly?: boolean;
   /** When true, a bare WHEN of this sensor gates on value presence, via the PresenceGated capability (sensors only). */
   presenceGated?: boolean;
   /** Output declarations from the `outputs` config field (sensors only). */

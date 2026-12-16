@@ -870,7 +870,7 @@ export class UserTileProject {
       iconUrl,
       docsMarkdown,
       tags,
-      inline: descriptor.inline,
+      headOnly: descriptor.headOnly,
       presenceGated: descriptor.presenceGated,
       consumesWhenResult: consumesWhenResultType,
       outputs: descriptor.outputs,
@@ -1078,7 +1078,7 @@ export class UserTileProject {
       iconUrl: media.iconUrl,
       docsMarkdown: media.docsMarkdown,
       tags: descriptor.tags,
-      inline: descriptor.inline,
+      headOnly: descriptor.headOnly,
       presenceGated: descriptor.presenceGated,
       revisionId: generateRevisionId(),
     };

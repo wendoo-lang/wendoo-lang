@@ -1,6 +1,6 @@
 {
   "name": "Detect",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "identity": "wendoo-lang/lib-ecosim-detect",
   "description": "Detect sensor for the ecosystem simulation: find the nearest actor by kind and distance, exposing it as the rule target.",
   "files": [

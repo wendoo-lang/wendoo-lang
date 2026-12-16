@@ -105,7 +105,7 @@ export default Conversion({
 const DECODER_SOURCE = `import { type Context, param, Sensor } from "wendoo";
 
 export default Sensor({
-  name: "decode packet", inline: true,
+  name: "decode packet",
   args: [param("packet", { type: "buffer", anonymous: true })],
   onExecute(ctx: Context, args: { packet: Buffer }): number {
     const b = args.packet;
@@ -119,7 +119,7 @@ export default Sensor({
 const SEVEN_SOURCE = `import { type Context, Sensor } from "wendoo";
 
 export default Sensor({
-  name: "seven", inline: true,
+  name: "seven",
   onExecute(ctx: Context): number {
     return 7;
   },
@@ -880,7 +880,7 @@ export default Conversion({
   });
 });
 
-describe("config member forms: shorthand, spread, and stable ids", () => {
+describe("config member forms: shorthand, spread, quoted and computed names, and stable ids", () => {
   test("a conversion declared entirely through shorthand members compiles with its declared id", () => {
     const services = __test__createBrainServices();
     const source = `import { BufferType, Conversion, NumberType } from "wendoo";
@@ -928,6 +928,47 @@ export default Sensor({
     assert.equal(program.name, "seven up");
     assert.equal(program.outputType, CoreTypeIds.Number, "the shorthand returnType ref resolved");
     assert.equal(program.outputs?.[0]?.type, "string", "the shorthand output type ref resolved");
+  });
+
+  test("a convert method under a quoted name compiles", () => {
+    const services = __test__createBrainServices();
+    const source = `import { BufferType, Conversion, NumberType } from "wendoo";
+
+export default Conversion({
+  id: "convnumbuf000011",
+  from: NumberType,
+  to: BufferType,
+  cost: 2,
+  "convert"(value: number): Buffer {
+    return Buffer.from([value]);
+  },
+});
+`;
+    const result = compileProject(services, { "conv.ts": source });
+    const program = compiledProgram(result, "conv.ts");
+    assert.ok(program.conversion, "the quoted convert method is the conversion's function");
+  });
+
+  test("a computed config member name is rejected", () => {
+    const services = __test__createBrainServices();
+    const source = `import { BufferType, Conversion, NumberType } from "wendoo";
+
+export default Conversion({
+  id: "convnumbuf000012",
+  from: NumberType,
+  to: BufferType,
+  ["cost"]: 2,
+  convert(value: number): Buffer {
+    return Buffer.from([value]);
+  },
+});
+`;
+    const result = compileProject(services, { "conv.ts": source });
+    const diags = entryDiagnostics(result, "conv.ts");
+    assert.ok(
+      diags.some((d) => d.code === DescriptorDiagCode.ConfigMemberNotInline),
+      `expected ConfigMemberNotInline, got ${JSON.stringify(diags)}`
+    );
   });
 
   test("a spread config member is rejected", () => {

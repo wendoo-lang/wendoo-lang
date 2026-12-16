@@ -2173,7 +2173,7 @@ export function extractStructTypeConfig(
       diagnostics.push(
         makeDiag(
           LoweringDiagCode.StructTypeMemberInvalid,
-          "`StructType` config members must be written inline; spread is not supported.",
+          "`StructType` config members must be written as `name: value`; spread is not supported.",
           prop
         )
       );
@@ -2183,8 +2183,9 @@ export function extractStructTypeConfig(
 
     let memberName: string | undefined;
     let value: ts.Expression | undefined;
-    if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name)) {
-      memberName = prop.name.text;
+    const propertyName = ts.isPropertyAssignment(prop) ? propertyNameText(prop.name) : undefined;
+    if (ts.isPropertyAssignment(prop) && propertyName !== undefined) {
+      memberName = propertyName;
       value = prop.initializer;
     } else if (ts.isShorthandPropertyAssignment(prop)) {
       memberName = prop.name.text;
@@ -2204,6 +2205,14 @@ export function extractStructTypeConfig(
         continue;
       }
     } else {
+      diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.StructTypeMemberInvalid,
+          "`StructType` config members must be written as `name: value`; an accessor, a method, or a computed member name is not supported.",
+          prop
+        )
+      );
+      failed = true;
       continue;
     }
 

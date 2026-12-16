@@ -14,6 +14,10 @@ Fires at the specified time interval.
 Place `tile:tile.sensor->sensor.timeout` on the **WHEN** side of the rule to create time-based behavior.
 Set the time interval by providing an anonymous numeric parameter. Value is in seconds.
 
+The timer counts only while it is checked on every frame.
+If a frame passes without the timer being checked, it starts counting from zero again.
+That can happen, for example, when the timer comes after `tile:tile.op->and`, or sits in a child rule.
+
 ## Example
 
 ```brain

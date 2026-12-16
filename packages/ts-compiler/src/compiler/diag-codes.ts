@@ -167,8 +167,8 @@ export enum DescriptorDiagCode {
   OnPageExitedMustBeFunction = 2051,
   /** a config's `consumesWhenResult` is not a type name string literal or type reference identifier */
   ConsumesWhenResultMustBeNameOrRef = 2052,
-  /** Free slot -- available for reuse. */
-  Unused2053 = 2053,
+  /** a sensor config's `headOnly` value is not a boolean literal */
+  HeadOnlyMustBeBoolean = 2053,
   /** outputs property value is not an array literal */
   OutputsMustBeArrayLiteral = 2054,
   /** an outputs array element is not an object literal */
@@ -207,12 +207,12 @@ export enum DescriptorDiagCode {
   ConversionConvertMustBeSync = 2071,
   /** a sensor config's returnType is not a type name string literal or type reference identifier */
   ReturnTypeMustBeNameOrRef = 2072,
-  /** a config object uses spread; members must be written inline */
+  /** a config member is a spread, an accessor, or has a computed name; members must be written as `name: value` or shorthand */
   ConfigMemberNotInline = 2073,
   /** a shorthand config member does not resolve to a declared value */
   ShorthandMemberUnresolvable = 2074,
-  /** a sensor config's `inline` value is not a boolean literal */
-  InlineMustBeBoolean = 2075,
+  /** Free slot -- available for reuse. */
+  Unused2075 = 2075,
   /** a sensor config's `presenceGated` value is not a boolean literal */
   PresenceGatedMustBeBoolean = 2076,
   /** Free slot -- available for reuse. */
@@ -520,7 +520,7 @@ export enum LoweringDiagCode {
 
   /** A `StructType({...})` config `name` is missing or not a string literal */
   StructTypeNameNotStringLiteral = 3195,
-  /** A `StructType({...})` config member is malformed: `fields` missing, empty, or not `name: type` entries, or `accessors`/`variables` not boolean literals */
+  /** A `StructType({...})` config member is malformed: written other than as `name: value` or shorthand, `fields` missing, empty, or not `name: type` entries, or `accessors`/`variables` not boolean literals */
   StructTypeMemberInvalid = 3196,
   /** A `StructType({...})` field's type does not name a known type */
   StructTypeFieldTypeUnresolvable = 3197,
