@@ -822,10 +822,8 @@ describe("buildCallDef grammar shapes", () => {
     assert.equal(opt1.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.move.right`);
 
     assert.equal(callDef.argSlots.size(), 2);
-    const group0 = declaredArgSlot(callDef, 0).choiceGroup;
-    const group1 = declaredArgSlot(callDef, 1).choiceGroup;
-    assert.ok(group0 !== undefined, "choice items should have a choiceGroup");
-    assert.equal(group0, group1);
+    assert.equal(declaredArgSlot(callDef, 0).argSpec, opt0);
+    assert.equal(declaredArgSlot(callDef, 1).argSpec, opt1);
   });
 
   test("choice without name produces unnamed choice spec", () => {
@@ -996,13 +994,11 @@ describe("buildCallDef grammar shapes", () => {
     assert.equal(choiceSpec.options.length, 2);
 
     assert.equal(callDef.argSlots.size(), 2);
-    const cg0 = declaredArgSlot(callDef, 0).choiceGroup;
-    const cg1 = declaredArgSlot(callDef, 1).choiceGroup;
-    assert.ok(cg0 !== undefined);
-    assert.equal(cg0, cg1);
+    assert.equal(declaredArgSlot(callDef, 0).argSpec, choiceSpec.options[0]);
+    assert.equal(declaredArgSlot(callDef, 1).argSpec, choiceSpec.options[1]);
   });
 
-  test("optional(choice(anon_A, anon_B)) has correct argSlots with choiceGroup", () => {
+  test("optional(choice(anon_A, anon_B)) has correct argSlots", () => {
     const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "teleport", [
       {
         kind: "optional",
@@ -1034,10 +1030,6 @@ describe("buildCallDef grammar shapes", () => {
     assert.equal(declaredArgSlot(callDef, 0).argSpec.tileId, "tile.parameter->anon.Vector2");
     assert.equal(declaredArgSlot(callDef, 1).slotId, 1);
     assert.equal(declaredArgSlot(callDef, 1).argSpec.tileId, "tile.parameter->anon.ActorRef");
-    const cg0 = declaredArgSlot(callDef, 0).choiceGroup;
-    const cg1 = declaredArgSlot(callDef, 1).choiceGroup;
-    assert.ok(cg0 !== undefined, "anonymous choice items should have choiceGroup");
-    assert.equal(cg0, cg1);
   });
 
   test("seq containing repeated modifier and param", () => {
@@ -1124,18 +1116,14 @@ describe("buildCallDef grammar shapes", () => {
 
     const slot0 = declaredArgSlot(callDef, 0);
     assert.equal(slot0.argSpec.tileId, `tile.modifier->${TEST_PROJECT_NAMESPACE}:user.mega.sprint`);
-    assert.equal(slot0.choiceGroup, undefined);
 
     const slot1 = declaredArgSlot(callDef, 1);
     assert.equal(slot1.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.target`);
-    assert.equal(slot1.choiceGroup, undefined);
 
     const slot2 = declaredArgSlot(callDef, 2);
     assert.equal(slot2.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.aggressive`);
-    assert.ok(slot2.choiceGroup !== undefined);
     const slot3 = declaredArgSlot(callDef, 3);
     assert.equal(slot3.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.cautious`);
-    assert.equal(slot2.choiceGroup, slot3.choiceGroup);
 
     const slot4 = declaredArgSlot(callDef, 4);
     assert.equal(slot4.argSpec.tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.mega.duration`);

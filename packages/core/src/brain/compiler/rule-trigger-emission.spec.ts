@@ -10,13 +10,7 @@ import { before, describe, test } from "node:test";
 
 import { createHostActuator, createHostSensor, List, type ReadonlyList } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
-import {
-  CoreCapabilityBits,
-  type IBrainTileDef,
-  type ITileCatalog,
-  RuleTriggerMode,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { CoreCapabilityBits, type IBrainTileDef, type ITileCatalog, RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { compileBrain, ParseDiagCode } from "@wendoo/core/brain/compiler";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -82,7 +76,7 @@ function makeActuator(): BrainTileActuatorDef {
   return def.tile as BrainTileActuatorDef;
 }
 
-/** Registers an inline WHEN-side boolean sensor tile. */
+/** Registers an inline boolean sensor tile. */
 function makeSensor(): BrainTileSensorDef {
   hostIdCounter += 1;
   const def = createHostSensor({
@@ -94,14 +88,12 @@ function makeSensor(): BrainTileSensorDef {
     fn: { exec: () => TRUE_VALUE },
   });
   registerHost(def.function, def.descriptor, def.actionId, def.actionFn);
-  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(tile);
   return tile;
 }
 
-/** Registers an inline WHEN-side sensor tile declaring the presence-gated capability. */
+/** Registers an inline sensor tile declaring the presence-gated capability. */
 function makePresenceGatedSensor(): BrainTileSensorDef {
   hostIdCounter += 1;
   const def = createHostSensor({
@@ -115,14 +107,13 @@ function makePresenceGatedSensor(): BrainTileSensorDef {
   });
   registerHost(def.function, def.descriptor, def.actionId, def.actionFn);
   const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
     capabilities: new BitSet().set(CoreCapabilityBits.PresenceGated),
   });
   services.edit.tiles.registerTileDef(tile);
   return tile;
 }
 
-/** Registers an inline WHEN-side sensor tile declaring the preceding-sibling requirement. */
+/** Registers an inline sensor tile declaring the preceding-sibling requirement. */
 function makePrecedingSiblingRequirer(): BrainTileSensorDef {
   hostIdCounter += 1;
   const def = createHostSensor({
@@ -135,7 +126,6 @@ function makePrecedingSiblingRequirer(): BrainTileSensorDef {
   });
   registerHost(def.function, def.descriptor, def.actionId, def.actionFn);
   const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
     capabilities: new BitSet().set(CoreCapabilityBits.RequiresPrecedingSiblingRule),
   });
   services.edit.tiles.registerTileDef(tile);

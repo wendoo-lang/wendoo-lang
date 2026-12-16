@@ -1,11 +1,5 @@
 import { assertUnreachable, List } from "@wendoo/core";
-import {
-  type BrainServices,
-  CoreCapabilityBits,
-  type IBrainTileDef,
-  type ITileMetadata,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { type BrainServices, CoreCapabilityBits, type IBrainTileDef, type ITileMetadata } from "@wendoo/core/brain";
 import {
   BrainTileActuatorDef,
   BrainTileModifierDef,
@@ -270,7 +264,7 @@ export function buildUserTileMetadata(
         capabilities: userTileCaps,
         providedOutputs,
         consumesWhenResult: program.consumesWhenResult,
-        placement: program.inline ? TilePlacement.EitherSide | TilePlacement.Inline : undefined,
+        headOnly: program.inline !== true,
         userIdentity,
       });
       break;

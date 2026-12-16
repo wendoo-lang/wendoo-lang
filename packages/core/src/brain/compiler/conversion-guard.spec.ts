@@ -184,7 +184,6 @@ function createFixture(): Fixture {
       ...ids(),
       callDef: mkCallDef(bag()),
       outputType: kHeldTypeIds[kind],
-      inline: true,
       fn: { exec: (): Value => heldValues.get(kind) ?? NIL_VALUE },
     });
     heldTiles[kind] = held[kind].tile;

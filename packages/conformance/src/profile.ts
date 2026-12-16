@@ -1209,7 +1209,6 @@ const deferPointSensor = {
   fn: { exec: execDeferPoint },
   isAsync: true,
   outputType: CONFORMANCE_POINT_TYPE_ID,
-  inline: true,
   metadata: { label: "defer point" },
 } satisfies CreateHostSensorOptions;
 
@@ -1221,7 +1220,6 @@ const deferAnchorSensor = {
   fn: { exec: execDeferAnchor },
   isAsync: true,
   outputType: CONFORMANCE_ANCHOR_TYPE_ID,
-  inline: true,
   metadata: { label: "defer anchor" },
 } satisfies CreateHostSensorOptions;
 
@@ -1233,7 +1231,6 @@ const deferTargetSensor = {
   fn: { exec: execDeferTarget },
   isAsync: true,
   outputType: CONFORMANCE_TARGET_TYPE_ID,
-  inline: true,
   metadata: { label: "defer target" },
 } satisfies CreateHostSensorOptions;
 
@@ -1265,7 +1262,6 @@ const notANumberSensor = {
   fn: { exec: execNotANumber },
   isAsync: false,
   outputType: CoreTypeIds.Number,
-  inline: true,
   metadata: { label: "not a number" },
 } satisfies CreateHostSensorOptions;
 
@@ -1281,6 +1277,7 @@ const pointOutputsSensor = {
     { name: ConformancePointOutputName.Open, type: CONFORMANCE_POINT_TYPE_ID, writableResult: true },
     { name: ConformancePointOutputName.Sealed, type: CONFORMANCE_POINT_TYPE_ID },
   ],
+  headOnly: true,
   metadata: { label: "point outputs" },
 } satisfies CreateHostSensorOptions;
 
@@ -1292,7 +1289,6 @@ const markerSensor = {
   fn: { exec: execMarker },
   isAsync: false,
   outputType: CONFORMANCE_MARKER_TYPE_ID,
-  inline: true,
   metadata: { label: "marker" },
 } satisfies CreateHostSensorOptions;
 
@@ -1304,7 +1300,6 @@ const anyZeroSensor = {
   fn: { exec: execAnyZero },
   isAsync: false,
   outputType: CoreTypeIds.Any,
-  inline: true,
   metadata: { label: "any zero" },
 } satisfies CreateHostSensorOptions;
 
@@ -1316,7 +1311,6 @@ const anyNotANumberSensor = {
   fn: { exec: execNotANumber },
   isAsync: false,
   outputType: CoreTypeIds.Any,
-  inline: true,
   metadata: { label: "any not a number" },
 } satisfies CreateHostSensorOptions;
 
@@ -1328,7 +1322,6 @@ const anyFalseSensor = {
   fn: { exec: execAnyFalse },
   isAsync: false,
   outputType: CoreTypeIds.Any,
-  inline: true,
   metadata: { label: "any false" },
 } satisfies CreateHostSensorOptions;
 
@@ -1340,7 +1333,6 @@ const anyEmptyTextSensor = {
   fn: { exec: execAnyEmptyText },
   isAsync: false,
   outputType: CoreTypeIds.Any,
-  inline: true,
   metadata: { label: "any empty text" },
 } satisfies CreateHostSensorOptions;
 
@@ -1352,7 +1344,6 @@ const emptyListSensor = {
   fn: { exec: execEmptyList },
   isAsync: false,
   outputType: NUMBER_LIST_TYPE_ID,
-  inline: true,
   metadata: { label: "empty list" },
 } satisfies CreateHostSensorOptions;
 
@@ -1444,10 +1435,10 @@ const emitAllActuator = {
  *   passes the list in the dispatch's argument position.
  * - `not a number()` -- synchronous inline sensor returning the number
  *   not-a-number (NaN).
- * - `point outputs()` -- synchronous sensor returning `true`, which on every
- *   run first writes two fresh `Point` structs to its two declared `Point`
- *   outputs: `{x: 5.5, y: -1.5}` to `open`, declared `writableResult`, so a
- *   brain may write a field through its tile, and `{x: 6.25, y: 0.75}` to
+ * - `point outputs()` -- synchronous head-only sensor returning `true`, which
+ *   on every run first writes two fresh `Point` structs to its two declared
+ *   `Point` outputs: `{x: 5.5, y: -1.5}` to `open`, declared `writableResult`,
+ *   so a brain may write a field through its tile, and `{x: 6.25, y: 0.75}` to
  *   `sealed`, whose value is read-only. Each output's tile reads the struct in
  *   the sensor's rule and the rules below it.
  * - `marker()` -- synchronous inline sensor returning a fresh `Marker` value

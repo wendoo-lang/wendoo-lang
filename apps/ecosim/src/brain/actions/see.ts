@@ -175,6 +175,7 @@ export default {
   },
   isAsync: false,
   outputType: CoreTypeIds.Boolean,
+  headOnly: true,
   metadata: { label: "see", iconUrl: `${ICON_BASE}/see.svg` },
   capabilities: SeeSensorCapabilityBitSet,
 } satisfies CreateHostSensorOptions;

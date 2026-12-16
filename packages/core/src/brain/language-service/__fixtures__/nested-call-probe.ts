@@ -301,10 +301,13 @@ const p = (word: string) => param(`${kPrefix}${word}`);
 const anon = (type: string) =>
   type === "any" ? param(`${kPrefix}value`, { anonymous: true }) : param(`anon.${type}`, { anonymous: true });
 
-/** One probe action: its key after the prefix, its kind, its call spec and, for a sensor, its result. */
+/**
+ * One probe action: its key after the prefix, its kind, its call spec and, for
+ * a sensor, its result and whether it is head-only.
+ */
 type ProbeAction =
   | { key: string; kind: "actuator"; spec: BrainActionCallSpec }
-  | { key: string; kind: "sensor"; spec: BrainActionCallSpec; result: string; inline: boolean };
+  | { key: string; kind: "sensor"; spec: BrainActionCallSpec; result: string; headOnly?: true };
 
 /** The base calls every environment holds, as the header lists them. */
 const kBaseActions: readonly ProbeAction[] = [
@@ -326,36 +329,34 @@ const kBaseActions: readonly ProbeAction[] = [
     ),
   },
   { key: "pair", kind: "actuator", spec: bag(seq(p("outer"), p("amount"))) },
-  { key: "someOuter", kind: "sensor", spec: bag(), result: "Outer", inline: true },
-  { key: "someNumber", kind: "sensor", spec: bag(), result: "number", inline: true },
-  { key: "someFlag", kind: "sensor", spec: bag(), result: "boolean", inline: true },
-  { key: "someAnything", kind: "sensor", spec: bag(), result: "any", inline: true },
+  { key: "someOuter", kind: "sensor", spec: bag(), result: "Outer" },
+  { key: "someNumber", kind: "sensor", spec: bag(), result: "number" },
+  { key: "someFlag", kind: "sensor", spec: bag(), result: "boolean" },
+  { key: "someAnything", kind: "sensor", spec: bag(), result: "any" },
   {
     key: "outerOf",
     kind: "sensor",
     spec: bag(optional(anon("number")), optional(m("fast"))),
     result: "Outer",
-    inline: true,
   },
-  { key: "outerFrom", kind: "sensor", spec: bag(anon("number")), result: "Outer", inline: true },
+  { key: "outerFrom", kind: "sensor", spec: bag(anon("number")), result: "Outer" },
   {
     key: "numberOf",
     kind: "sensor",
     spec: bag(optional(anon("Outer")), optional(m("slow"))),
     result: "number",
-    inline: true,
   },
-  { key: "sizeOfInner", kind: "sensor", spec: bag(anon("Inner")), result: "number", inline: true },
-  { key: "flagOf", kind: "sensor", spec: bag(optional(anon("number"))), result: "boolean", inline: true },
-  { key: "checkInner", kind: "sensor", spec: bag(anon("Inner")), result: "boolean", inline: false },
+  { key: "sizeOfInner", kind: "sensor", spec: bag(anon("Inner")), result: "number" },
+  { key: "flagOf", kind: "sensor", spec: bag(optional(anon("number"))), result: "boolean" },
+  { key: "checkInner", kind: "sensor", spec: bag(anon("Inner")), result: "boolean", headOnly: true },
   {
     key: "watch",
     kind: "sensor",
     spec: bag(optional(anon("number")), optional(p("outer"))),
     result: "boolean",
-    inline: false,
+    headOnly: true,
   },
-  { key: "find", kind: "sensor", spec: bag(optional(anon("number"))), result: "Outer", inline: false },
+  { key: "find", kind: "sensor", spec: bag(optional(anon("number"))), result: "Outer", headOnly: true },
 ];
 
 /** The struct sensors of the family `endingWord`, as the header lists them. */
@@ -365,59 +366,51 @@ const kEndingWordActions: readonly ProbeAction[] = [
     kind: "sensor",
     spec: bag(seq(optional(m("fast")), anon("number"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeWordFirst",
     kind: "sensor",
     spec: bag(optional(seq(m("slow"), anon("number")))),
     result: "Outer",
-    inline: true,
   },
-  { key: "outerWordLast", kind: "sensor", spec: bag(seq(anon("number"), m("fast"))), result: "Outer", inline: true },
+  { key: "outerWordLast", kind: "sensor", spec: bag(seq(anon("number"), m("fast"))), result: "Outer" },
   {
     key: "outerNumberMaybeFast",
     kind: "sensor",
     spec: bag(anon("number"), optional(m("fast"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerAmountNumberSlow",
     kind: "sensor",
     spec: bag(seq(p("amount"), anon("number"), m("slow"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeFastAmount",
     kind: "sensor",
     spec: bag(seq(optional(m("fast")), p("amount"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerNumberFastOrText",
     kind: "sensor",
     spec: bag(choice(seq(anon("number"), m("fast")), seq(anon("string")))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerAmountToggleSlow",
     kind: "sensor",
     spec: bag(seq(p("amount"), p("toggle"), m("slow"))),
     result: "Outer",
-    inline: true,
   },
-  { key: "outerFastAndSlow", kind: "sensor", spec: bag(m("fast"), m("slow")), result: "Outer", inline: true },
-  { key: "outerFastThenSlow", kind: "sensor", spec: bag(seq(m("fast"), m("slow"))), result: "Outer", inline: true },
+  { key: "outerFastAndSlow", kind: "sensor", spec: bag(m("fast"), m("slow")), result: "Outer" },
+  { key: "outerFastThenSlow", kind: "sensor", spec: bag(seq(m("fast"), m("slow"))), result: "Outer" },
   {
     key: "outerMaybeFastSlowAmount",
     kind: "sensor",
     spec: bag(optional(m("fast")), optional(seq(m("slow"), p("amount")))),
     result: "Outer",
-    inline: true,
   },
 ];
 
@@ -428,49 +421,42 @@ const kValueTypeChoiceActions: readonly ProbeAction[] = [
     kind: "sensor",
     spec: bag(choice(seq(optional(anon("number")), m("fast")), anon("string"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeNumberMaybeTextMaybeFast",
     kind: "sensor",
     spec: bag(optional(anon("number")), optional(anon("string")), optional(m("fast"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeAnythingFastOrText",
     kind: "sensor",
     spec: bag(choice(seq(optional(anon("any")), m("fast")), anon("string"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeInnerFastOrNumber",
     kind: "sensor",
     spec: bag(choice(seq(optional(anon("Inner")), m("fast")), anon("number"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeNumberFastOrTextSlowOrFlag",
     kind: "sensor",
     spec: bag(choice(seq(optional(anon("number")), m("fast")), seq(anon("string"), m("slow")), anon("boolean"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeInnerFastOrOuter",
     kind: "sensor",
     spec: bag(choice(seq(optional(anon("Inner")), m("fast")), anon("Outer"))),
     result: "Outer",
-    inline: true,
   },
   {
     key: "outerMaybeNumberFastOrAnything",
     kind: "sensor",
     spec: bag(choice(seq(optional(anon("number")), m("fast")), anon("any"))),
     result: "Outer",
-    inline: true,
   },
 ];
 
@@ -490,8 +476,8 @@ export type ProbeFamily = "endingWord" | "valueTypeChoice" | "deepStruct" | "hos
 
 /** The number sensors of the family `hostOperators`, as the header lists them. */
 const kHostOperatorActions: readonly ProbeAction[] = [
-  { key: "numberFast", kind: "sensor", spec: bag(m("fast")), result: "number", inline: true },
-  { key: "numberThenSlow", kind: "sensor", spec: bag(seq(anon("number"), m("slow"))), result: "number", inline: true },
+  { key: "numberFast", kind: "sensor", spec: bag(m("fast")), result: "number" },
+  { key: "numberThenSlow", kind: "sensor", spec: bag(seq(anon("number"), m("slow"))), result: "number" },
 ];
 
 /** The spec of the holders of the family `heldValue` that tell an `Outer` from a number. */
@@ -501,23 +487,21 @@ const kOuterNumberHolder: BrainActionCallSpec = choice(bag(optional(anon("Outer"
 const kHeldValueActions: readonly ProbeAction[] = [
   { key: "holdOuterNumber", kind: "actuator", spec: kOuterNumberHolder },
   { key: "holdOuterInner", kind: "actuator", spec: choice(bag(optional(anon("Outer")), optional(anon("Inner")))) },
-  { key: "checkOuterNumber", kind: "sensor", spec: kOuterNumberHolder, result: "boolean", inline: false },
-  { key: "numberOfOuterNumber", kind: "sensor", spec: kOuterNumberHolder, result: "number", inline: true },
-  { key: "outerMaybeFast", kind: "sensor", spec: bag(optional(m("fast"))), result: "Outer", inline: true },
+  { key: "checkOuterNumber", kind: "sensor", spec: kOuterNumberHolder, result: "boolean", headOnly: true },
+  { key: "numberOfOuterNumber", kind: "sensor", spec: kOuterNumberHolder, result: "number" },
+  { key: "outerMaybeFast", kind: "sensor", spec: bag(optional(m("fast"))), result: "Outer" },
   {
     key: "outerFastOrAmount",
     kind: "sensor",
     spec: bag(optional(m("fast")), optional(p("amount"))),
     result: "Outer",
-    inline: true,
   },
-  { key: "outerNumberSlow", kind: "sensor", spec: bag(seq(anon("number"), m("slow"))), result: "Outer", inline: true },
+  { key: "outerNumberSlow", kind: "sensor", spec: bag(seq(anon("number"), m("slow"))), result: "Outer" },
   {
     key: "outerOfInner",
     kind: "sensor",
     spec: bag(optional(anon("Inner")), optional(m("fast"))),
     result: "Outer",
-    inline: true,
   },
 ];
 
@@ -763,7 +747,7 @@ function nestedCallProbeModule(...families: ProbeFamily[]): WendooModule {
             callDef,
             fn: { exec: () => result },
             outputType: typeIdOf(action.result),
-            inline: action.inline,
+            headOnly: action.headOnly,
           })
         );
       }

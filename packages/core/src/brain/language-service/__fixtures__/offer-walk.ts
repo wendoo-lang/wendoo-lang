@@ -23,9 +23,9 @@
  * class from it; `WalkHead.guards` names the class.
  */
 
-import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
+import { coreModule, createWendooEnvironment, List, type ReadonlyBitSet } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
-import { mkVariableTileId, RuleSide } from "@wendoo/core/brain";
+import { isActionTileDef, mkVariableTileId, RuleSide } from "@wendoo/core/brain";
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import {
   buildInsertionContext,
@@ -38,9 +38,11 @@ import {
   type BrainTileFactoryDef,
   BrainTileLiteralDef,
   type BrainTileOperatorDef,
+  type BrainTileSensorDef,
   BrainTileVariableDef,
   TileCatalog,
 } from "@wendoo/core/brain/tiles";
+import type { BrainActionCallSpec } from "@wendoo/core/runtime";
 
 import { nestedCallProbe, type ProbeFamily } from "./nested-call-probe";
 
@@ -296,6 +298,91 @@ function assignmentPopulation(): WalkPopulation {
   };
 }
 
+/** `bits` as the indices of its set bits. */
+function bitsKey(bits: ReadonlyBitSet): string {
+  if (bits.isEmpty()) return "";
+  const set: number[] = [];
+  for (let bit = 0; bit <= bits.msb(); bit++) if (bits.get(bit) !== 0) set.push(bit);
+  return set.join(",");
+}
+
+/**
+ * Adds to `places` each place `spec` names an argument tile at, under `path`:
+ * the path of its node in the call spec, every arg option of one choice at
+ * one place.
+ */
+function collectArgPlaces(spec: BrainActionCallSpec, path: string, places: Map<string, string[]>): void {
+  switch (spec.type) {
+    case "arg":
+      places.set(spec.tileId, [...(places.get(spec.tileId) ?? []), path]);
+      return;
+    case "choice":
+      spec.options.forEach((option, i) => {
+        collectArgPlaces(option, option.type === "arg" ? `${path}/c` : `${path}/c${i}`, places);
+      });
+      return;
+    case "seq":
+    case "bag":
+      spec.items.forEach((item, i) => {
+        collectArgPlaces(item, `${path}/${i}`, places);
+      });
+      return;
+    case "optional":
+    case "repeat":
+      collectArgPlaces(spec.item, `${path}/o`, places);
+      return;
+    case "conditional":
+      collectArgPlaces(spec.then, `${path}/t`, places);
+      if (spec.else !== undefined) collectArgPlaces(spec.else, `${path}/e`, places);
+      return;
+  }
+}
+
+/**
+ * The twin classes of `tiles`: tiles of one class are ones the picker cannot
+ * tell apart where it offers them. A value tile's class is its kind and type;
+ * a modifier's, the places the call specs of `tiles` name it at
+ * (`collectArgPlaces`); a sensor's, its result, placement, writable result,
+ * capabilities, requirements, outputs, WHEN-result use and call spec; an
+ * operator's, its parse, placement and overloads (core's arithmetic operators
+ * share a precedence no other operator has). Every other tile is a class of
+ * its own.
+ */
+function twinClasses(tiles: readonly IBrainTileDef[]): (tile: IBrainTileDef) => string {
+  const places = new Map<string, string[]>();
+  for (const tile of tiles) {
+    if (isActionTileDef(tile)) collectArgPlaces(tile.action.callDef.callSpec, tile.tileId, places);
+  }
+  return (tile) => {
+    if (tile.kind === "literal" || tile.kind === "variable") return `${tile.kind} ${getTileOutputType(tile)}`;
+    if (tile.kind === "modifier") return `modifier ${[...(places.get(tile.tileId) ?? [])].sort().join(" ")}`;
+    if (tile.kind === "sensor" && isActionTileDef(tile)) {
+      const sensor = tile as BrainTileSensorDef;
+      return [
+        "sensor",
+        sensor.outputType,
+        sensor.placement,
+        sensor.writableResult,
+        bitsKey(sensor.capabilities()),
+        bitsKey(sensor.requirements()),
+        sensor.providedOutputs().toArray().join(","),
+        sensor.consumesWhenResult(),
+        JSON.stringify(sensor.action.callDef.callSpec),
+      ].join(" ");
+    }
+    if (tile.kind === "operator") {
+      const op = (tile as BrainTileOperatorDef).op;
+      const overloads = op
+        .overloads()
+        .toArray()
+        .map((overload) => `${overload.argTypes.join(",")}>${overload.resultType}`)
+        .sort();
+      return `operator ${tile.placement} ${JSON.stringify(op.parse)} ${overloads.join(" ")}`;
+    }
+    return tile.tileId;
+  };
+}
+
 /** The rank of `tile` in the search order of the usage corpus alphabet. */
 function corpusRank(tile: IBrainTileDef): number {
   if (tile.tileId === nestedCallProbe.closeParenId) return 0;
@@ -311,7 +398,8 @@ function corpusRank(tile: IBrainTileDef): number {
 
 /**
  * The population `usageCorpus`, in an environment of core and the usage
- * corpus module, over the whole catalog in `corpusRank` order. A factory
+ * corpus module, over one tile of each twin class of the catalog
+ * (`twinClasses`), the first in `corpusRank` order. A factory
  * stands in the alphabet as what it makes: one variable per type a variable
  * factory makes and one literal per type a literal factory makes, held in a
  * catalog of their own. Its heads are both empty sides and each action the
@@ -337,9 +425,17 @@ function usageCorpusPopulation(): WalkPopulation {
     }
   }
   const usable = (tile: IBrainTileDef) => tile.kind !== "factory" && !tile.hidden && !tile.deprecated;
-  const alphabet = [...catalog.getAll().toArray(), ...made.getAll().toArray()]
+  const tiles = [...catalog.getAll().toArray(), ...made.getAll().toArray()]
     .filter(usable)
     .sort((a, b) => corpusRank(a) - corpusRank(b));
+  const twinClassOf = twinClasses(tiles);
+  const classes = new Set<string>();
+  const alphabet = tiles.filter((tile) => {
+    const twinClass = twinClassOf(tile);
+    if (classes.has(twinClass)) return false;
+    classes.add(twinClass);
+    return true;
+  });
   const heads: WalkHead[] = [
     { tiles: [], side: RuleSide.When },
     { tiles: [], side: RuleSide.Do },

@@ -39,41 +39,30 @@
  * The sides are on the nested-call probe (`__fixtures__/nested-call-probe.ts`,
  * its header lists every call and its spec), in the environment of the family
  * that holds the sensors a suite names, except two tests on the usage corpus
- * (`__test__usageCorpus`), which nest an inline twin of the corpus's head-only
- * `steer` in another call's argument (`corpusWithInlineSteer`). `takeNumber`
- * takes a number, so the struct `Outer` every `outer...` sensor gives waits there for
- * a reader; the accessor `n` reads it to a number. Every walk to an accepted
- * side places each tile where the picker offers it and ends on a side
- * `parseRule` gives no parse diagnostic and no type diagnostic but
- * `DataTypeConverted`.
+ * (`__test__usageCorpus`), which nest the corpus's inline `steer` in another
+ * call's argument (`corpusWithSteer`). `takeNumber` takes a number, so the
+ * struct `Outer` every `outer...` sensor gives waits there for a reader; the
+ * accessor `n` reads it to a number. Every walk to an accepted side places each
+ * tile where the picker offers it and ends on a side `parseRule` gives no parse
+ * diagnostic and no type diagnostic but `DataTypeConverted`.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
-import { type BrainServices, type IBrainTileDef, type ITileCatalog, RuleSide, TilePlacement } from "@wendoo/core/brain";
+import { type BrainServices, type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/brain";
 import { parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
-import { BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import { CoreOpId } from "@wendoo/core/runtime";
 
 import { type ProbeFamily, nestedCallProbe as probe } from "./__fixtures__/nested-call-probe";
 
-/**
- * The usage corpus's services, with an inline twin of its head-only `steer`
- * registered: the same action under an inline sensor tile, which stands in
- * another call's argument where the head-only one may not.
- */
-function corpusWithInlineSteer(): { services: BrainServices; steer: IBrainTileDef } {
+/** The usage corpus's services, and its inline sensor `steer`, which stands in another call's argument. */
+function corpusWithSteer(): { services: BrainServices; steer: IBrainTileDef } {
   const services = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
-  const headOnly = services.edit.tiles.get("tile.sensor->corpus.steer") as BrainTileSensorDef;
-  const steer = new BrainTileSensorDef("corpus.steer-inline", headOnly.action, {
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
-  });
-  services.edit.tiles.registerTileDef(steer);
-  return { services, steer };
+  return { services, steer: services.edit.tiles.get("tile.sensor->corpus.steer")! };
 }
 
 /** The tile id of a core operator. */
@@ -471,7 +460,7 @@ describe("a corpus sensor whose result waits while an unclosed group in its argu
   test("after `within steer ( <a Seat>` the closing parenthesis is offered", () => {
     // `steer` gives an `Offset`, which `within`'s number argument does not
     // take; once its `Seat` value is finished it takes a direction word.
-    const { services, steer } = corpusWithInlineSteer();
+    const { services, steer } = corpusWithSteer();
     const catalog = services.edit.tiles;
     const tileOf = (name: string): IBrainTileDef => {
       if (name === "steer") return steer;
@@ -510,7 +499,7 @@ describe("a word that ends a call keeps its result readable only where a reader 
     // `steer` gives an `Offset` (two numbers); `nearest` takes a `Glyph`,
     // `Piece` or `Plan`, which no accessor of an `Offset` reaches. In
     // `within`, a number argument, the accessor `dx` reads it.
-    const { services, steer } = corpusWithInlineSteer();
+    const { services, steer } = corpusWithSteer();
     const catalog = services.edit.tiles;
     const tileOf = (name: string): IBrainTileDef => {
       if (name === "steer") return steer;

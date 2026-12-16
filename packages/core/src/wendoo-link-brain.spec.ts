@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import type { ReadonlyList } from "@wendoo/core";
 import { coreModule, createWendooEnvironment, type WendooEnvironment, type WendooModule } from "@wendoo/core";
 import type { IBrainDef } from "@wendoo/core/brain";
-import { type BrainServices, LinkDiagCode, RuleSide, TilePlacement } from "@wendoo/core/brain";
+import { type BrainServices, LinkDiagCode, RuleSide } from "@wendoo/core/brain";
 import type { BrainBuildDiagnostic, BrainBuildResult } from "@wendoo/core/brain/compiler";
 import { CompilationDiagCode, ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainJson, BrainRuleDef } from "@wendoo/core/brain/model";
@@ -21,8 +21,8 @@ function getTrackedBrainCount(environment: WendooEnvironment): number {
 
 /** How a {@link createHostSensorModule} sensor differs from the default one. */
 interface HostSensorOptions {
-  /** Sides the tile may be placed on; defaults to either side, inline. */
-  readonly placement?: TilePlacement;
+  /** True for a head-only sensor; defaults to inline. */
+  readonly headOnly?: boolean;
   /** Host action id, unique within an environment; defaults to 3501. */
   readonly actionId?: number;
   /** Runtime function id, unique within an environment; defaults to 4501. */
@@ -42,9 +42,7 @@ function createHostSensorModule(
     isAsync: false,
     outputType: CoreTypeIds.Boolean,
   };
-  const tile = new BrainTileSensorDef(key, descriptor, {
-    placement: options?.placement ?? TilePlacement.EitherSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(key, descriptor, { headOnly: options?.headOnly });
 
   return {
     tile,
@@ -274,13 +272,13 @@ describe("linked program serialization determinism", () => {
 
 /**
  * A two-rule document over one environment: rule `0/0` senses on its WHEN side
- * and builds; rule `0/1` carries a WHEN-only sensor on its DO side, which is an
+ * and builds; rule `0/1` carries a head-only sensor on its DO side, which is an
  * error-severity placement mismatch.
  */
 function createPartlyBrokenBrain(): { environment: WendooEnvironment; def: BrainDef } {
   const good = createHostSensorModule("good-sensor", "host.good");
   const whenOnly = createHostSensorModule("when-only-sensor", "host.whenOnly", {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
+    headOnly: true,
     actionId: 3502,
     functionId: 4502,
   });

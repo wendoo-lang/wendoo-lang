@@ -128,24 +128,24 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     category: "Sensors",
     contentKey: "sensor-timeout",
   },
-
-  // -- Functions (inline sensors) --------------------------------------------
   {
     tileId: "tile.sensor->random",
-    tags: ["random", "numbers", "functions"],
-    category: "Functions",
+    tags: ["random", "numbers", "sensors"],
+    category: "Sensors",
     contentKey: "sensor-random",
   },
+
+  // -- Page sensors ----------------------------------------------------------
   {
     tileId: "tile.sensor->current-page",
-    tags: ["pages", "navigation", "functions"],
-    category: "Functions",
+    tags: ["pages", "navigation", "sensors"],
+    category: "Pages",
     contentKey: "sensor-current-page",
   },
   {
     tileId: "tile.sensor->previous-page",
-    tags: ["pages", "navigation", "functions"],
-    category: "Functions",
+    tags: ["pages", "navigation", "sensors"],
+    category: "Pages",
     contentKey: "sensor-previous-page",
   },
 

@@ -71,7 +71,6 @@ function createFixture(): Fixture {
       fnId: TARGET_FUNC_ID_BASE + offset,
       callDef: mkCallDef(bag()),
       outputType,
-      inline: true,
       fn: { exec: (): Value => value },
     });
   };

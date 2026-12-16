@@ -21,7 +21,7 @@ export function languageGrammarLegend(): string {
 - \`THEN when <sensor>\` filters at the completion moment rather than waiting: the sensor is read the moment the rule above completes, and a miss skips that completion. To wait for something after the completion, use a flag variable: the \`then\` sets it, and a separate \`when\` rule fires on the flag plus the awaited condition and clears it -- a child rule nested under the \`then\` does not wait, it is read once at that same moment.
 - A \`then\` that skips -- its subject never fired, or its own expression did not hold -- takes the rest of the chain with it, so every \`then\` below it skips too. An \`otherwise\` after a \`then\` is the while-waiting branch: it fires on the thinks the \`then\` did not, including the thinks it is still waiting on its subject.
 - An action's anonymous slot, which reads as \`<name>:<type>\` and as \`value:<type>\` when the slot names none, takes no tile of its own: an empty one takes the next value expression placed, whatever its type, so fill it before placing anything else.
-- A sensor with its modifiers and parameters stands alone as a rule's whole WHEN side; a further condition on it belongs in a child rule -- do not parenthesize a sensor to join it into an expression.
+- A sensor's call, with its modifiers and parameters, gives a value: operators and field accessors may read it, and it stands wherever a value of its type fits, on either side. A sensor the catalog marks \`headOnly\` only starts a WHEN side -- its first tile, or after nothing but prefix operators such as \`not\` and opening parentheses -- and its result is read there the same way. A further condition reads more clearly as a child rule than joined on with \`and\`, and parentheses are rarely needed.
 - A new variable already holds its type's empty value -- a number starts at 0, a yes/no at no, a text at "" -- so a rule may read one before anything has written to it.`;
 }
 
@@ -39,6 +39,7 @@ const CATALOG_TILE_FIELDS = [
   "outputType",
   "args",
   "placement",
+  "headOnly",
   "requires",
   "provides",
   "outputs",

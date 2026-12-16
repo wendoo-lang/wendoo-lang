@@ -22,7 +22,7 @@ import {
   type ReadonlyList,
 } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
-import { type IBrainTileDef, type ITileCatalog, RuleTriggerMode, TilePlacement } from "@wendoo/core/brain";
+import { type IBrainTileDef, type ITileCatalog, RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { runBrainLinkPipeline } from "@wendoo/core/brain/compiler";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -35,7 +35,6 @@ import {
 import {
   type AsyncHandle,
   BrainRuntime,
-  CoreHostActions,
   CoreOpId,
   CoreTypeIds,
   type ExecutionContext,
@@ -45,7 +44,6 @@ import {
   type HostActionBinding,
   type Instr,
   mkCallDef,
-  mkSensorTileId,
   Op,
   type PageMetadata,
   type Program,
@@ -113,9 +111,9 @@ function makeMarker(): Marker {
   return { tile: def.tile as BrainTileActuatorDef, ticks };
 }
 
-/** A registered asynchronous WHEN-side sensor and the handles its dispatches left pending. */
+/** A registered asynchronous inline sensor and the handles its dispatches left pending. */
 interface AsyncSensor {
-  /** Inline, WHEN-side tile backed by the asynchronous host action. */
+  /** Inline tile backed by the asynchronous host action. */
   tile: BrainTileSensorDef;
   /** Ticks the sensor's asynchronous body was dispatched on, one entry per dispatch. */
   dispatchTicks: number[];
@@ -147,9 +145,7 @@ function makeAsyncSensor(): AsyncSensor {
     },
   });
   registerHost(def);
-  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(tile);
   return {
     tile,
@@ -163,7 +159,7 @@ function makeAsyncSensor(): AsyncSensor {
   };
 }
 
-/** Registers a synchronous WHEN-side boolean sensor that always reads `value`. */
+/** Registers a synchronous inline boolean sensor that always reads `value`. */
 function makeSyncSensor(value: Value): BrainTileSensorDef {
   hostIdCounter += 1;
   const def = createHostSensor({
@@ -175,15 +171,13 @@ function makeSyncSensor(value: Value): BrainTileSensorDef {
     fn: { exec: () => value },
   });
   registerHost(def);
-  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(tile);
   return tile;
 }
 
 /**
- * Registers a WHEN-side boolean sensor that reads `true` and, on every
+ * Registers an inline boolean sensor that reads `true` and, on every
  * evaluation, records the firing record of the rule `watch` names.
  */
 function makeRecordProbe(): { tile: BrainTileSensorDef; seen: RuleFiringState[]; watch: (funcId: number) => void } {
@@ -204,9 +198,7 @@ function makeRecordProbe(): { tile: BrainTileSensorDef; seen: RuleFiringState[];
     },
   });
   registerHost(def);
-  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(tile);
   return {
     tile,

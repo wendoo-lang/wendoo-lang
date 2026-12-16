@@ -25,6 +25,10 @@
  * turns a `Spot` into a `buffer`, so the `Spot` that `stick` reads can be sent
  * through the four-type choice of `send`.
  *
+ * Every sensor is inline but `scan` and `nearest`, which are head-only:
+ * `scan` writes outputs other tiles of its rule read, and `nearest` gives the
+ * corpus a head-only sensor that takes arguments.
+ *
  * The specs that use the corpus write sides in one notation, which this file
  * reads (`tileOfToken`, `sideTiles`).
  */
@@ -154,13 +158,13 @@ const rateRepeats = (): BrainActionCallSpec[] => [
 
 // ---- The actions ----
 
-/** One corpus action: its key suffix, kind, call spec, and for a sensor its result. */
+/** One corpus action: its key suffix, kind, call spec, and for a sensor its result and class. */
 type CorpusAction = {
   readonly key: string;
   readonly kind: "sensor" | "actuator";
   readonly spec: BrainActionCallSpec;
   readonly outputType?: string;
-  readonly inline?: boolean;
+  readonly headOnly?: boolean;
   readonly writableResult?: boolean;
   readonly outputs?: readonly { name: string; type: string; writableResult?: boolean }[];
 };
@@ -278,12 +282,11 @@ function corpusActions(api: WendooModuleApi): CorpusAction[] {
     },
     // A required struct value.
     { key: "aim", kind: "actuator", spec: bag(anon("Spot")) },
-    // An inline sensor reading a struct, with optional modifiers of its own.
+    // A sensor reading a struct, with optional modifiers of its own.
     {
       key: "stick",
       kind: "sensor",
       outputType: "Spot",
-      inline: true,
       spec: bag(optional(m("raw")), optional(m("smoothed"))),
     },
     // Four direction words and a bare struct value, on a sensor reading a struct.
@@ -323,11 +326,13 @@ function corpusActions(api: WendooModuleApi): CorpusAction[] {
         optional(m("wander"))
       ),
     },
-    // A choice of three struct values and two choices of position words, on a sensor reading a struct.
+    // A choice of three struct values and two choices of position words, on a head-only
+    // sensor reading a struct.
     {
       key: "nearest",
       kind: "sensor",
       outputType: "Piece",
+      headOnly: true,
       spec: bag(
         optional(choice(anon("Glyph"), anon("Piece"), anon("Plan"))),
         optional(choice(m("above"), m("below"))),
@@ -442,15 +447,16 @@ function corpusActions(api: WendooModuleApi): CorpusAction[] {
         )
       ),
     },
-    // An inline sensor with no argument reading a struct with a writable result.
-    { key: "self", kind: "sensor", outputType: "Piece", inline: true, writableResult: true, spec: bag() },
+    // A sensor with no argument reading a struct with a writable result.
+    { key: "self", kind: "sensor", outputType: "Piece", writableResult: true, spec: bag() },
     // A sensor taking an optional bare number, read with a struct's accessor as its value.
     { key: "within", kind: "sensor", outputType: "boolean", spec: bag(optional(anon("number"))) },
-    // A sensor reading a struct with two struct outputs, one writable.
+    // A head-only sensor reading a struct with two struct outputs, one writable.
     {
       key: "scan",
       kind: "sensor",
       outputType: "Piece",
+      headOnly: true,
       spec: bag(),
       outputs: [
         { name: "found", type: "Piece" },
@@ -728,7 +734,7 @@ function usageCorpusModule(): WendooModule {
           fn: { exec: () => result },
           outputType: typeIdOf(outputType),
           outputs,
-          inline: action.inline,
+          headOnly: action.headOnly,
           writableResult: action.writableResult,
         });
         api.registerHostSensor(sensor);
@@ -783,16 +789,17 @@ const kOperatorTokens: Record<string, string> = {
 const kScanOutputs: Record<string, string> = { found: "Piece", gap: "Offset" };
 
 /**
- * The tile of one token of the side notation in `catalog`. A word is its
- * corpus word (`toward`); `1`, `"s"` and `yes` are the corpus literals of
- * number, string and boolean, and `nil` core's nil literal; `#T` is the corpus
- * literal of type `T` and `$T` its variable; `@key` is the sensor
- * `corpus.<key>` and `!key` the actuator; `^name` is the output tile `name` of
- * `scan`; `.T.field` is the accessor of `field` on struct `T`; `+ - * / < >
- * == != and or not neg =` are core's operators (`neg` negation, `=`
- * assignment), and `(` and `)` the parentheses. A module installed beside the
- * corpus that registers a word, a variable or an action under the corpus's ids
- * is read the same way. Throws for a token the catalog holds no tile for.
+ * The tile of one token of the side notation in `catalog`. A word is its corpus
+ * word (`toward`); `1`, `"s"` and `yes` are the corpus literals of number,
+ * string and boolean, and `nil` core's nil literal; `#T` is the corpus literal
+ * of type `T` and `$T` its variable; `@key` is the sensor `corpus.<key>` and
+ * `!key` the actuator; `&key` is core's sensor of action key `key`
+ * (`&sensor.timeout`, `&on-page-entered`); `^name` is the output tile `name` of
+ * `scan`; `.T.field` is the accessor of `field` on struct `T`; `+ - * / < > ==
+ * != and or not neg =` are core's operators (`neg` negation, `=` assignment),
+ * and `(` and `)` the parentheses. A module installed beside the corpus that
+ * registers a word, a variable or an action under the corpus's ids is read the
+ * same way. Throws for a token the catalog holds no tile for.
  */
 function tileOfToken(catalog: ITileCatalog, token: string): IBrainTileDef {
   const found = ((): IBrainTileDef | undefined => {
@@ -805,6 +812,7 @@ function tileOfToken(catalog: ITileCatalog, token: string): IBrainTileDef {
     if (token.startsWith("$")) return catalog.get(variableTileId(token.slice(1)));
     if (token.startsWith("@")) return catalog.get(`tile.sensor->${kPrefix}${token.slice(1)}`);
     if (token.startsWith("!")) return catalog.get(`tile.actuator->${kPrefix}${token.slice(1)}`);
+    if (token.startsWith("&")) return catalog.get(`tile.sensor->${token.slice(1)}`);
     if (token.startsWith("^")) {
       const type = kScanOutputs[token.slice(1)];
       return type !== undefined ? catalog.get(mkOutputTileId(typeIdOf(type), token.slice(1))) : undefined;

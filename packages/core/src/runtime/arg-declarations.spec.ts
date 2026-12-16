@@ -160,18 +160,16 @@ describe("the slots a call def lays out", () => {
     const callDef = mkCallDef(
       bag(fast, seq(speed, optional(period)), repeated(amount), choice(left, right), conditional("speed", near, far))
     );
-    const group = declaredSlot(callDef, 4).choiceGroup;
-    assert.notEqual(group, undefined);
 
     assert.deepEqual(callDef.argSlots.toArray(), [
-      { kind: "declared", slotId: 0, argSpec: fast, choiceGroup: undefined, repeated: undefined },
-      { kind: "declared", slotId: 1, argSpec: speed, choiceGroup: undefined, repeated: undefined },
-      { kind: "declared", slotId: 2, argSpec: period, choiceGroup: undefined, repeated: undefined },
-      { kind: "declared", slotId: 3, argSpec: amount, choiceGroup: undefined, repeated: true },
-      { kind: "declared", slotId: 4, argSpec: left, choiceGroup: group, repeated: undefined },
-      { kind: "declared", slotId: 5, argSpec: right, choiceGroup: group, repeated: undefined },
-      { kind: "declared", slotId: 6, argSpec: near, choiceGroup: undefined, repeated: undefined },
-      { kind: "declared", slotId: 7, argSpec: far, choiceGroup: undefined, repeated: undefined },
+      { kind: "declared", slotId: 0, argSpec: fast, repeated: undefined },
+      { kind: "declared", slotId: 1, argSpec: speed, repeated: undefined },
+      { kind: "declared", slotId: 2, argSpec: period, repeated: undefined },
+      { kind: "declared", slotId: 3, argSpec: amount, repeated: true },
+      { kind: "declared", slotId: 4, argSpec: left, repeated: undefined },
+      { kind: "declared", slotId: 5, argSpec: right, repeated: undefined },
+      { kind: "declared", slotId: 6, argSpec: near, repeated: undefined },
+      { kind: "declared", slotId: 7, argSpec: far, repeated: undefined },
     ]);
   });
 
@@ -205,10 +203,9 @@ describe("the slots a call def lays out", () => {
     ]);
   });
 
-  test("gives a presence slot no choice group, also for a parameter inside a choice", () => {
+  test("appends a presence slot for an optionalValue parameter inside a choice", () => {
     const callDef = mkCallDef(bag(choice(param("test.left", { optionalValue: true }), param("test.right"))));
 
-    assert.notEqual(declaredSlot(callDef, 0).choiceGroup, undefined);
     assert.deepEqual(callDef.argSlots.get(2), { kind: "presence", slotId: 2, presenceOf: 0 });
   });
 });

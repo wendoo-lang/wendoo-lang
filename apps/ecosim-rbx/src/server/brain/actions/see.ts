@@ -166,6 +166,7 @@ export default {
   },
   isAsync: false,
   outputType: CoreTypeIds.Boolean,
+  headOnly: true,
   metadata: { label: "see" },
   capabilities: SeeSensorCapabilityBitSet,
 } satisfies CreateHostSensorOptions;

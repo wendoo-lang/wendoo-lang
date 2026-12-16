@@ -173,7 +173,6 @@ function createFixture(): Fixture {
       ...ids(),
       callDef: mkCallDef(bag()),
       outputType: CoreTypeIds.Number,
-      inline: true,
       fn: {
         exec: (): Value => {
           log.push(name);
@@ -249,7 +248,6 @@ function createFixture(): Fixture {
     ...ids(),
     callDef: mkCallDef(bag(param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true }))),
     outputType: CoreTypeIds.Number,
-    inline: true,
     fn: {
       exec: (_ctx: unknown, args: ReadonlyList<Value>): Value => {
         note(Keys.echo, args);

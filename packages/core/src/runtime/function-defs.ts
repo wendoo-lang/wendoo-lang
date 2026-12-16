@@ -246,7 +246,6 @@ export interface BrainActionDeclaredArgSlot {
   readonly kind: "declared";
   readonly slotId: number;
   readonly argSpec: BrainActionCallArgSpec;
-  readonly choiceGroup?: number;
   /**
    * True when the slot comes from a `repeat` spec, so multiple tiles can fill
    * it. A repeated anonymous/parameter slot gathers its values into a
@@ -478,8 +477,6 @@ export function outermostChoiceHolding(
   return find(callSpec);
 }
 
-let nextChoiceGroupId = 0;
-
 /**
  * Flatten a {@link BrainActionCallSpec} into ordered, slot-indexed args: a
  * declared slot per arg spec, in call-spec order, then a presence slot per
@@ -488,7 +485,7 @@ let nextChoiceGroupId = 0;
  */
 export function callSpecToArgSlots(callSpec: BrainActionCallSpec): ReadonlyList<BrainActionArgSlot> {
   const argList = List.empty<BrainActionArgSlot>();
-  callSpecToArgSlotsImpl(callSpec, argList, undefined, undefined);
+  callSpecToArgSlotsImpl(callSpec, argList, undefined);
   const declaredCount = argList.size();
   for (let i = 0; i < declaredCount; i++) {
     const slot = argList.get(i);
@@ -502,7 +499,6 @@ export function callSpecToArgSlots(callSpec: BrainActionCallSpec): ReadonlyList<
 function callSpecToArgSlotsImpl(
   callSpec: BrainActionCallSpec,
   argList: List<BrainActionArgSlot>,
-  choiceGroup: number | undefined,
   repeated: true | undefined
 ) {
   switch (callSpec.type) {
@@ -512,37 +508,34 @@ function callSpecToArgSlotsImpl(
         kind: "declared",
         slotId: argList.size(),
         argSpec: callSpec,
-        choiceGroup,
         repeated,
       });
       break;
     case "seq":
       for (const item of callSpec.items) {
-        callSpecToArgSlotsImpl(item, argList, choiceGroup, repeated);
+        callSpecToArgSlotsImpl(item, argList, repeated);
       }
       break;
-    case "choice": {
-      const groupId = nextChoiceGroupId++;
+    case "choice":
       for (const option of callSpec.options) {
-        callSpecToArgSlotsImpl(option, argList, groupId, repeated);
+        callSpecToArgSlotsImpl(option, argList, repeated);
       }
       break;
-    }
     case "optional":
-      callSpecToArgSlotsImpl(callSpec.item, argList, choiceGroup, repeated);
+      callSpecToArgSlotsImpl(callSpec.item, argList, repeated);
       break;
     case "repeat":
-      callSpecToArgSlotsImpl(callSpec.item, argList, choiceGroup, true);
+      callSpecToArgSlotsImpl(callSpec.item, argList, true);
       break;
     case "bag":
       for (const item of callSpec.items) {
-        callSpecToArgSlotsImpl(item, argList, choiceGroup, repeated);
+        callSpecToArgSlotsImpl(item, argList, repeated);
       }
       break;
     case "conditional":
-      callSpecToArgSlotsImpl(callSpec.then, argList, choiceGroup, repeated);
+      callSpecToArgSlotsImpl(callSpec.then, argList, repeated);
       if (callSpec.else) {
-        callSpecToArgSlotsImpl(callSpec.else, argList, choiceGroup, repeated);
+        callSpecToArgSlotsImpl(callSpec.else, argList, repeated);
       }
       break;
     default: {

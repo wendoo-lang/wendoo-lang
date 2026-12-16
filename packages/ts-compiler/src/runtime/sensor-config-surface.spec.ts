@@ -99,14 +99,14 @@ describe("SensorConfig `inline`", () => {
       (tile) => tile.tileId === mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snstick`)
     );
     assert.ok(sensorTile, "expected the sensor tile in the bundle");
-    assert.notEqual(sensorTile.placement, undefined);
-    assert.ok(
-      (sensorTile.placement! & TilePlacement.Inline) !== 0,
-      "an inline sensor tile must carry the Inline placement bit"
+    assert.equal(
+      sensorTile.placement,
+      TilePlacement.EitherSide | TilePlacement.Inline,
+      "an inline sensor tile stands on either side, inline"
     );
   });
 
-  test("a sensor without inline is not placement-inline (defaults to WhenSide)", () => {
+  test("a sensor without inline is head-only: its tile stands on the WHEN side alone", () => {
     const { services, result } = compileOne("plain.ts", PLAIN_NUMBER_SENSOR);
     assert.equal(result.tsErrors.size, 0);
     const entry = result.results.get("plain.ts");
@@ -119,11 +119,7 @@ describe("SensorConfig `inline`", () => {
       (tile) => tile.tileId === mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snplain`)
     );
     assert.ok(sensorTile);
-    assert.equal(
-      sensorTile.placement === undefined || (sensorTile.placement & TilePlacement.Inline) === 0,
-      true,
-      "a head-only sensor must not carry the Inline placement bit"
-    );
+    assert.equal(sensorTile.placement, TilePlacement.WhenSide, "a head-only sensor tile stands on the WHEN side alone");
   });
 
   test("inline: true together with a non-empty args compiles to an inline tile whose call definition holds the argument", () => {

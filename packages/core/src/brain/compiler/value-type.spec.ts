@@ -61,7 +61,6 @@ import {
   mkAccessorTileId,
   mkControlFlowTileId,
   mkOperatorTileId,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
@@ -376,8 +375,7 @@ describe("the checked type of an operand or argument value (`checkedTypeOf`)", (
           "sensor",
           services.runtime.functions.register(fnId, name, false, { exec: () => NIL_VALUE }, mkCallDef(bag())),
           outType
-        ),
-        { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+        )
       );
     t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, services);
     t.num = new BrainTileVariableDef("checked.num", "num", CoreTypeIds.Number, "checked-num");

@@ -10,9 +10,10 @@
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { List } from "@wendoo/core";
+import { BitSet, List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import {
+  CoreCapabilityBits,
   CoreControlFlowId,
   CoreLiteralFactoryId,
   CoreVariableFactoryId,
@@ -25,7 +26,6 @@ import {
   mkVariableFactoryTileId,
   percentFormat,
   RuleSide,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
@@ -183,8 +183,8 @@ type ProvenanceProbe = "library" | "libraryAlt" | "project" | "platform";
 
 let provenanceSensorTileIds: Record<ProvenanceProbe, string>;
 
-/** Tile id of the platform-level inline sensor, which files under the function group. */
-let platformInlineSensorTileId: string;
+/** Tile id of the platform-level page sensor, which files under the page group. */
+let platformPageSensorTileId: string;
 
 /**
  * Register real sensors covering each provenance layer, in library-then-project-
@@ -220,26 +220,22 @@ function registerProvenanceSensors(): Record<ProvenanceProbe, string> {
 }
 
 /**
- * Register a platform-level inline sensor. Inline sensors file under the
- * function group, so this tile ranks in the content tier on the WHEN side while
+ * Register a platform-level page sensor. Page sensors file under the page
+ * group, so this tile ranks in the content tier on the WHEN side while
  * carrying application provenance. Returns its tile id.
  */
-function registerPlatformInlineSensor(): string {
+function registerPlatformPageSensor(): string {
   const fnEntry = services.runtime.functions.register(
     4913,
-    "strip-prov-inline",
+    "strip-prov-page",
     false,
     { exec: () => VOID_VALUE },
     mkCallDef(bag())
   );
-  const tileDef = new BrainTileSensorDef(
-    "strip-prov-inline",
-    mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Number),
-    {
-      metadata: { label: "distance" },
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    }
-  );
+  const tileDef = new BrainTileSensorDef("strip-prov-page", mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Number), {
+    metadata: { label: "distance" },
+    capabilities: new BitSet().set(CoreCapabilityBits.PageSensor),
+  });
   services.edit.tiles.registerTileDef(tileDef);
   return tileDef.tileId;
 }
@@ -353,7 +349,7 @@ before(() => {
   seeTileIds = registerSeeCollisionSensors();
   rankingActuatorTileIds = registerRankingActuators();
   provenanceSensorTileIds = registerProvenanceSensors();
-  platformInlineSensorTileId = registerPlatformInlineSensor();
+  platformPageSensorTileId = registerPlatformPageSensor();
   registerObjectModifiers();
   objectSensorTileId = registerObjectSensor();
   accentedSensorTileId = registerAccentedSensor();
@@ -867,9 +863,9 @@ describe("categoryPriorityCandidateRanker provenance", () => {
   test("a core built-in sensor still leads an application tile of a lower tier", () => {
     const rank = rankAt(provenanceContext);
 
-    assert.equal(candidateProvenanceBand(coreTile(platformInlineSensorTileId), provenanceContext), "application");
-    assert.ok(rank(onPageEnteredTileId) < rank(platformInlineSensorTileId));
-    assert.ok(rank(timeoutTileId) < rank(platformInlineSensorTileId));
+    assert.equal(candidateProvenanceBand(coreTile(platformPageSensorTileId), provenanceContext), "application");
+    assert.ok(rank(onPageEnteredTileId) < rank(platformPageSensorTileId));
+    assert.ok(rank(timeoutTileId) < rank(platformPageSensorTileId));
   });
 
   test("without a project namespace, compiled and platform tiles still lead core built-ins", () => {
@@ -888,6 +884,26 @@ describe("categoryPriorityCandidateRanker provenance", () => {
     assert.equal(candidateProvenanceBand(coreTile(seeTileIds.exact), provenanceContext), "application");
     assert.equal(candidateProvenanceBand(coreTile(provenanceSensorTileIds.project), provenanceContext), "application");
     assert.equal(candidateProvenanceBand(coreTile(provenanceSensorTileIds.library), provenanceContext), "library");
+  });
+});
+
+describe("tileCandidateGroup", () => {
+  /** A sensor tile with no argument, of `headOnly`'s class, carrying the `PageSensor` capability when `page`. */
+  const sensorTile = (key: string, headOnly: boolean, page: boolean) =>
+    new BrainTileSensorDef(
+      key,
+      { key, kind: "sensor", callDef: mkCallDef(bag()), isAsync: false, outputType: CoreTypeIds.Number },
+      { headOnly, capabilities: page ? new BitSet().set(CoreCapabilityBits.PageSensor) : undefined }
+    );
+
+  test("files a sensor under sensors whatever its class", () => {
+    assert.equal(tileCandidateGroup(sensorTile("group.inline", false, false)), "sensor");
+    assert.equal(tileCandidateGroup(sensorTile("group.head", true, false)), "sensor");
+  });
+
+  test("files a page sensor under pages whatever its class", () => {
+    assert.equal(tileCandidateGroup(sensorTile("group.page-inline", false, true)), "page");
+    assert.equal(tileCandidateGroup(sensorTile("group.page-head", true, true)), "page");
   });
 });
 

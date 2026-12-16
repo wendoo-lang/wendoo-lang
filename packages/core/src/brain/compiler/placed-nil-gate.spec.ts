@@ -166,7 +166,7 @@ interface Fixture {
   readonly tune: IBrainTileDef;
   /** Actuator taking a number behind the number word, declared `optionalValue`, so a presence slot follows its value slot. */
   readonly throttle: IBrainTileDef;
-  /** Actuator taking one anonymous value of a choice group whose options are a number, then a string. */
+  /** Actuator taking one anonymous value of a choice whose options are a number, then a string. */
   readonly pick: IBrainTileDef;
   /** Output tile reading `scan`'s `runs` output. */
   readonly runs: IBrainTileDef;
@@ -291,7 +291,7 @@ function createFixture(): Fixture {
       },
     });
   const reader = (key: string, outputType: TypeId, read: () => Value) =>
-    createHostSensor({ key, ...ids(), callDef: mkCallDef(bag()), outputType, inline: true, fn: { exec: read } });
+    createHostSensor({ key, ...ids(), callDef: mkCallDef(bag()), outputType, fn: { exec: read } });
   const deferrer = (key: string, callDef: ReturnType<typeof mkCallDef>) =>
     createHostActuator({
       key,
@@ -1254,7 +1254,7 @@ describe("the nil literal is a value for every argument slot", () => {
     assert.deepEqual(list.v.toArray(), [mkNumberValue(1), NIL_VALUE, mkNumberValue(2)]);
   });
 
-  testEachPlacement("the nil literal fills a slot of a choice group with no diagnostic", (placement) => {
+  testEachPlacement("the nil literal fills a slot of a choice with no diagnostic", (placement) => {
     const authoring = newBrain(placement);
     const { environment, brainDef, rule, fixture, call } = authoring;
 

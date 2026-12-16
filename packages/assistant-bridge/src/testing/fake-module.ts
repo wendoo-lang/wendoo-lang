@@ -194,6 +194,7 @@ const signalSensor = {
   fn: { exec: execSignal },
   isAsync: false,
   outputType: CoreTypeIds.Boolean,
+  headOnly: true,
   metadata: { label: "the signal is on" },
 } satisfies CreateHostSensorOptions;
 

@@ -13,13 +13,7 @@ import {
   type WendooEnvironment,
   type WendooModule,
 } from "@wendoo/core";
-import {
-  type BrainServices,
-  type ITileCatalog,
-  mkVariableFactoryTileId,
-  mkVariableTileId,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { type BrainServices, type ITileCatalog, mkVariableFactoryTileId, mkVariableTileId } from "@wendoo/core/brain";
 import { BrainDef } from "@wendoo/core/brain/model";
 import {
   BrainTileParameterDef,
@@ -140,9 +134,7 @@ function createAlphaModule(capture: {
         isAsync: false,
         outputType: CoreTypeIds.Boolean,
       };
-      capture.sensorTile = new BrainTileSensorDef("alpha.sensor", descriptor, {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      });
+      capture.sensorTile = new BrainTileSensorDef("alpha.sensor", descriptor);
       api.registerHostSensor({
         descriptor,
         actionId: 3401,
@@ -194,9 +186,7 @@ function createHostSensorModule(
     isAsync: false,
     outputType: CoreTypeIds.Boolean,
   };
-  const tile = new BrainTileSensorDef(sensorId, descriptor, {
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(sensorId, descriptor);
 
   return {
     tile,
@@ -263,7 +253,6 @@ function createBundleSensor(
       revisionId: `${key}.rev1`,
     },
     tile: new BrainTileSensorDef(sensorId, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
       metadata: visualLabel ? { label: visualLabel } : undefined,
     }),
   };

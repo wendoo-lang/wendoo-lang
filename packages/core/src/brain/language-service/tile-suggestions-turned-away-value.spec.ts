@@ -44,7 +44,6 @@ import {
   mkControlFlowTileId,
   mkOperatorTileId,
   RuleSide,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { parseBrainTiles, parseBrainTilesOpenEnd, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
@@ -88,7 +87,6 @@ function probeModule(): WendooModule {
           callDef: mkCallDef(bag(optional(choice(anonOf("number"), anonOf("Offset"))))),
           fn: { exec: () => FALSE_VALUE },
           outputType: CoreTypeIds.Boolean,
-          inline: true,
         })
       );
       api.registerHostSensor(
@@ -99,7 +97,6 @@ function probeModule(): WendooModule {
           callDef: mkCallDef(bag(optional(mod("probe.raw")))),
           fn: { exec: () => mkNumberValue(0) },
           outputType: CoreTypeIds.Number,
-          inline: true,
         })
       );
     },
@@ -140,8 +137,7 @@ describe("the tile picker after a value its tier turned away", () => {
     );
     inner = new BrainTileSensorDef(
       "turned-away-inner",
-      mkActionDescriptor("sensor", innerFn, corpus.typeIdOf("Glyph")),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      mkActionDescriptor("sensor", innerFn, corpus.typeIdOf("Glyph"))
     );
     // A call that holds a number and a `Seat`, told apart by type.
     holder = harness.mkSensor(choice(bag(optional(anon("number")), optional(anon("Seat")))), true);
@@ -151,9 +147,7 @@ describe("the tile picker after a value its tier turned away", () => {
       true
     );
     const headOnlyNearest = catalog.get("tile.sensor->corpus.nearest") as IBrainActionTileDef;
-    nearest = new BrainTileSensorDef("turned-away-nearest", headOnlyNearest.action, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    nearest = new BrainTileSensorDef("turned-away-nearest", headOnlyNearest.action);
     catalog.registerTileDef(nearest);
     tile = (name) => {
       if (name === "nearest") return nearest;

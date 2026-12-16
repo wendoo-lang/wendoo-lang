@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { TilePlacement } from "@wendoo/core/brain";
+import { isHeadOnlyTileDef, TilePlacement } from "@wendoo/core/brain";
 import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import { FakeActionKeys, FakeTileIds } from "../testing/fake-module.js";
 import { createTargetAdapter, ruleIdAt } from "../testing/index.js";
@@ -86,7 +86,27 @@ describe("what read_catalog says about placement", () => {
 
     const named = new Set(catalogTiles(readCatalog(session, {})).flatMap((entry) => entry.placement));
 
-    assert.deepEqual([...named].sort(), ["do", "inline", "when"]);
+    assert.deepEqual([...named].sort(), ["do", "when"]);
+  });
+
+  test("marks exactly the head-only sensors head-only, and writes the mark only when true", () => {
+    const session = workspace();
+    const tiles = catalogTiles(readCatalog(session, {}));
+
+    for (const entry of tiles) {
+      const tile = findTile(tileCatalogsOf(session.catalogs), entry.tileId);
+      assert.ok(tile, entry.tileId);
+      assert.equal(entry.headOnly, isHeadOnlyTileDef(tile) ? true : undefined, entry.tileId);
+      assert.equal("headOnly" in entry, entry.headOnly === true, entry.tileId);
+    }
+    assert.ok(
+      tiles.some((entry) => entry.headOnly === true),
+      "the fake target offers a head-only sensor"
+    );
+    assert.ok(
+      tiles.some((entry) => entry.kind === "sensor" && entry.headOnly === undefined),
+      "the world offers an inline sensor"
+    );
   });
 
   test("leaves a tile's unenforced placement bits unnamed", () => {

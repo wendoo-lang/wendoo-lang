@@ -93,7 +93,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 1,
     callDef: mkCallDef(bag()),
     outputType: kBodyTypeId,
-    inline: true,
     fn: { exec: (): Value => mkClosedStructValue(kBodyTypeId, List.from<Value>([NIL_VALUE, mkNumberValue(7)])) },
   });
 
@@ -103,7 +102,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 2,
     callDef: mkCallDef(bag()),
     outputType: kBodyTypeId,
-    inline: true,
     fn: { exec: (): Value => VOID_VALUE },
   });
 
@@ -113,7 +111,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 3,
     callDef: mkCallDef(bag()),
     outputType: CoreTypeIds.Number,
-    inline: true,
     fn: {
       exec: (): Value => {
         fiveCalls++;

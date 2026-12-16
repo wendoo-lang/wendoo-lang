@@ -292,9 +292,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
-      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
-      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered sensor->previous-page
+      sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
+      var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -306,9 +306,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerFrom sensor->nest.outerOf sensor->nest.sizeOfInner
-      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page
-      sensor->random var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered
+      sensor->previous-page sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer
+      var->nest.var.number var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -320,9 +320,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
-      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
-      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered sensor->previous-page
+      sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
+      var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -349,9 +349,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
-      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
-      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered sensor->previous-page
+      sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
+      var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -363,9 +363,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerFrom sensor->nest.outerOf sensor->nest.sizeOfInner
-      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page
-      sensor->random var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered
+      sensor->previous-page sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer
+      var->nest.var.number var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -377,9 +377,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
-      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
-      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered sensor->previous-page
+      sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
+      var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -406,9 +406,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
-      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
-      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered sensor->previous-page
+      sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
+      var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -420,9 +420,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerFrom sensor->nest.outerOf sensor->nest.sizeOfInner
-      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page
-      sensor->random var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered
+      sensor->previous-page sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer
+      var->nest.var.number var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -434,9 +434,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
-      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
-      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered sensor->previous-page
+      sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
+      var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -463,9 +463,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
-      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
-      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered sensor->previous-page
+      sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
+      var.factory->boolean var.factory->number var.factory->string
     `,
   },
   {
@@ -477,9 +477,9 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
       literal->struct:<Outer>->nest.outer op->neg sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerFrom sensor->nest.outerOf sensor->nest.sizeOfInner
-      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page
-      sensor->random var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
-      var.factory->number var.factory->string
+      sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->on-page-entered
+      sensor->previous-page sensor->random sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer
+      var->nest.var.number var.factory->boolean var.factory->number var.factory->string
     `,
   },
 ];

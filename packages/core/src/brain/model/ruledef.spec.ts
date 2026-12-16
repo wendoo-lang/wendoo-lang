@@ -458,7 +458,7 @@ describe("BrainRuleDef", () => {
       );
     });
 
-    /** A WHEN-side Boolean sensor declaring the preceding-sibling requirement. */
+    /** An inline Boolean sensor declaring the preceding-sibling requirement. */
     function precedingSiblingProbe(fnId: number): BrainTileSensorDef {
       const fnEntry = services.runtime.functions.register(
         fnId,
@@ -865,9 +865,9 @@ describe("BrainRuleDef", () => {
    * brain's typecheck pass, and reads the nested rule's STORED result, the one
    * the editor paints badges from.
    *
-   * Fixture tiles: `whenProvider` is a WHEN-side sensor and `doProvider` a
+   * Fixture tiles: `whenProvider` is an inline sensor and `doProvider` a
    * DO-side actuator, each providing the output key of `out` and the
-   * capability bit `gated` requires. `numberWhen` and `bufferWhen` are WHEN-side
+   * capability bit `gated` requires. `numberWhen` and `bufferWhen` are inline
    * sensors reading a Number and a Buffer; `consumer` is a DO actuator
    * consuming a Number WHEN result.
    */

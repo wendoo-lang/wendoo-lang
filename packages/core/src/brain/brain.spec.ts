@@ -341,7 +341,7 @@ describe("Brain behavioral -- presence gate", () => {
     });
     const capabilities = presenceGated ? new BitSet().set(CoreCapabilityBits.PresenceGated) : undefined;
     const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-      placement: headOnly ? TilePlacement.WhenSide : TilePlacement.EitherSide | TilePlacement.Inline,
+      headOnly,
       capabilities,
     });
     return {
@@ -616,9 +616,7 @@ describe("Brain behavioral -- sensors and actuators", () => {
       execSync: () => ({ t: NativeType.Number, v: 77 }),
     });
 
-    const sensor = new BrainTileSensorDef(sensorId, action, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(sensorId, action);
 
     const v = mkVar("sensor-v");
     const brainDef = buildBrain([], [v, opAssign, sensor]);
@@ -745,9 +743,7 @@ describe("Brain behavioral -- rule variables (regression)", () => {
       })
     );
 
-    const sensor = new BrainTileSensorDef(sensorDef.descriptor.key, sensorDef.descriptor, {
-      placement: TilePlacement.WhenSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(sensorDef.descriptor.key, sensorDef.descriptor);
     const actuator = actuatorDef.tile as BrainTileActuatorDef;
 
     const brainDef = buildBrain([sensor], [actuator]);
@@ -779,9 +775,7 @@ describe("Brain behavioral -- rule variables (regression)", () => {
       })
     );
 
-    const sensor = new BrainTileSensorDef(sensorDef.descriptor.key, sensorDef.descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(sensorDef.descriptor.key, sensorDef.descriptor);
 
     // Derive the output tiles from the descriptor exactly as registration does.
     const outputTiles = buildDescriptorOutputTiles(sensorDef.descriptor.outputs!);
@@ -1160,10 +1154,7 @@ describe("Brain behavioral -- page sensors", () => {
     assert.ok(fnEntry, "current-page function should be registered");
     const cpSensor = new BrainTileSensorDef(
       CoreHostActions.CurrentPage.key,
-      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String),
-      {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      }
+      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String)
     );
 
     const brainDef = buildBrain([], [v, opAssign, cpSensor]);
@@ -1185,10 +1176,7 @@ describe("Brain behavioral -- page sensors", () => {
     assert.ok(fnEntry, "previous-page function should be registered");
     const ppSensor = new BrainTileSensorDef(
       CoreHostActions.PreviousPage.key,
-      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String),
-      {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      }
+      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String)
     );
 
     const brainDef = buildBrain([], [v, opAssign, ppSensor]);
@@ -1210,10 +1198,7 @@ describe("Brain behavioral -- page sensors", () => {
     assert.ok(fnEntry);
     const ppSensor = new BrainTileSensorDef(
       CoreHostActions.PreviousPage.key,
-      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String),
-      {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      }
+      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String)
     );
 
     const brainDef = new BrainDef(services);
@@ -1257,10 +1242,7 @@ describe("Brain behavioral -- page sensors", () => {
     assert.ok(fnEntry);
     const ppSensor = new BrainTileSensorDef(
       CoreHostActions.PreviousPage.key,
-      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String),
-      {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      }
+      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String)
     );
 
     const brainDef = new BrainDef(services);
@@ -1327,10 +1309,7 @@ describe("Brain behavioral -- action state", () => {
 
     const sensor = new BrainTileSensorDef(
       CoreHostActions.OnPageEntered.key,
-      mkActionDescriptor("sensor", onPageEnteredFn!, CoreTypeIds.Boolean),
-      {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      }
+      mkActionDescriptor("sensor", onPageEnteredFn!, CoreTypeIds.Boolean)
     );
 
     const actuatorDescriptor: ActionDescriptor = {
@@ -1389,9 +1368,7 @@ describe("Brain behavioral -- action state", () => {
       isAsync: false,
       outputType: CoreTypeIds.Number,
     };
-    const sensor = new BrainTileSensorDef("test-phase5-bytecode-activation", descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef("test-phase5-bytecode-activation", descriptor);
     const v = mkVar("bytecode-activation");
     const brainDef = buildBrain([], [v, opAssign, sensor]);
 
@@ -1481,10 +1458,7 @@ describe("Brain behavioral -- action state", () => {
 
     const sensor = new BrainTileSensorDef(
       CoreHostActions.OnPageEntered.key,
-      mkActionDescriptor("sensor", onPageEnteredFn!, CoreTypeIds.Boolean),
-      {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      }
+      mkActionDescriptor("sensor", onPageEnteredFn!, CoreTypeIds.Boolean)
     );
 
     const actuatorDescriptor: ActionDescriptor = {
@@ -1568,9 +1542,7 @@ function buildBytecodeActionBrain(
     isAsync: false,
     outputType: CoreTypeIds.Number,
   };
-  const sensor = new BrainTileSensorDef(key, descriptor, {
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
-  });
+  const sensor = new BrainTileSensorDef(key, descriptor);
   const v = mkVar(`${key}-v`);
 
   const numConsts = spec.numConsts ?? 1;
@@ -1861,9 +1833,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
         return mkNumberValue(next);
       },
     });
-    const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
     const v = mkVar("page-host-state-survives-v");
     const brainDef = new BrainDef(services);
     const p0 = brainDef.appendNewPage();
@@ -1913,9 +1883,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
         return mkNumberValue(next);
       },
     });
-    const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
     const v = mkVar("page-host-clear-v");
     const brainDef = new BrainDef(services);
     const p0 = brainDef.appendNewPage();
@@ -1960,9 +1928,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       },
       execSync: () => mkNumberValue(0),
     });
-    const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
     const v = mkVar("l4-host-init-once-v");
     const brainDef = new BrainDef(services);
     const p0 = brainDef.appendNewPage();
@@ -2010,9 +1976,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       },
       execSync: () => mkNumberValue(0),
     });
-    const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
     const v = mkVar("l4-host-init-order-v");
     const brainDef = new BrainDef(services);
     const p0 = brainDef.appendNewPage();
@@ -2055,9 +2019,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       },
       execSync: () => mkNumberValue(0),
     });
-    const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
     const v = mkVar("l4-host-init-reset-v");
     const brainDef = new BrainDef(services);
     const p0 = brainDef.appendNewPage();
@@ -2100,9 +2062,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       },
       execSync: () => mkNumberValue(0),
     });
-    const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
     const v = mkVar("l4-host-init-shutdown-v");
     const brainDef = new BrainDef(services);
     const p0 = brainDef.appendNewPage();
@@ -2155,9 +2115,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
         return mkNumberValue(0);
       },
     });
-    const hostSensor = new BrainTileSensorDef(hostDescriptor.key, hostDescriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const hostSensor = new BrainTileSensorDef(hostDescriptor.key, hostDescriptor);
 
     const btKey = "test-l4-mate-bytecode";
     const btDescriptor: ActionDescriptor = {
@@ -2167,9 +2125,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       isAsync: false,
       outputType: CoreTypeIds.Number,
     };
-    const btSensor = new BrainTileSensorDef(btKey, btDescriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const btSensor = new BrainTileSensorDef(btKey, btDescriptor);
     const btArtifact: UserActionArtifact = {
       version: BYTECODE_VERSION,
       functions: List.from([
@@ -2267,9 +2223,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       },
       execSync: () => mkNumberValue(0),
     });
-    const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
     const v = mkVar("l4-host-init-restart-v");
     const brainDef = new BrainDef(services);
     const p0 = brainDef.appendNewPage();
@@ -2323,9 +2277,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       },
       execSync: () => mkNumberValue(0),
     });
-    const hostSensor = new BrainTileSensorDef(hostDescriptor.key, hostDescriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const hostSensor = new BrainTileSensorDef(hostDescriptor.key, hostDescriptor);
 
     const btKey = "test-l4-mixed-bytecode";
     const btDescriptor: ActionDescriptor = {
@@ -2335,9 +2287,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       isAsync: false,
       outputType: CoreTypeIds.Number,
     };
-    const btSensor = new BrainTileSensorDef(btKey, btDescriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const btSensor = new BrainTileSensorDef(btKey, btDescriptor);
     const btArtifact: UserActionArtifact = {
       version: BYTECODE_VERSION,
       functions: List.from([
@@ -2475,10 +2425,7 @@ describe("Brain behavioral -- compiled program structure", () => {
 
     const cpSensor = new BrainTileSensorDef(
       CoreHostActions.CurrentPage.key,
-      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String),
-      {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      }
+      mkActionDescriptor("sensor", fnEntry!, CoreTypeIds.String)
     );
 
     const brainDef = buildBrain([], [cpSensor]);

@@ -101,7 +101,6 @@ interface DeclaredArgSlotLike {
   kind: "declared";
   slotId: number;
   argSpec: ArgSpecLike;
-  choiceGroup?: number;
   repeated?: boolean;
 }
 
@@ -169,25 +168,6 @@ function bits(set: { toArray(): number[] } | undefined): JsonValue {
 
 function listOf<T>(list: ListLike | undefined): T[] {
   return list === undefined ? [] : (list.toArray() as T[]);
-}
-
-/**
- * Renumbers the choice-group ids of one call definition into their order of
- * first appearance. Raw group ids come from a process-wide counter, so two
- * modules registered in the same process never share them even when their
- * grammars are identical; the renumbering compares grouping, not the counter.
- */
-function normalizeChoiceGroups(slots: readonly ArgSlotLike[]): (number | null)[] {
-  const seen = new Map<number, number>();
-  return slots.map((slot) => {
-    if (slot.kind === "presence" || slot.choiceGroup === undefined) return null;
-    let normalized = seen.get(slot.choiceGroup);
-    if (normalized === undefined) {
-      normalized = seen.size;
-      seen.set(slot.choiceGroup, normalized);
-    }
-    return normalized;
-  });
 }
 
 /**
@@ -281,7 +261,6 @@ export function snapshotAction(env: WendooEnvironment, key: string): JsonValue {
 
   const descriptor = resolved.descriptor;
   const slots = listOf<ArgSlotLike>(descriptor.callDef.argSlots);
-  const choiceGroups = normalizeChoiceGroups(slots);
   const fnEntry = env.brainServices.runtime.functions.get(key);
 
   return {
@@ -296,7 +275,7 @@ export function snapshotAction(env: WendooEnvironment, key: string): JsonValue {
     fnIsAsync: fnEntry?.isAsync ?? null,
     callSpec: plainify(descriptor.callDef.callSpec),
     argSlots: slots.map(
-      (slot, index): JsonValue =>
+      (slot): JsonValue =>
         slot.kind === "presence"
           ? { slotId: slot.slotId, presenceOf: slot.presenceOf }
           : {
@@ -306,7 +285,6 @@ export function snapshotAction(env: WendooEnvironment, key: string): JsonValue {
               required: slot.argSpec.required === true,
               anonymous: slot.argSpec.anonymous === true,
               repeated: slot.repeated === true,
-              choiceGroup: choiceGroups[index],
             }
     ),
   };

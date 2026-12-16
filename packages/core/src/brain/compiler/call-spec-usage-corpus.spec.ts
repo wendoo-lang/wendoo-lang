@@ -1002,8 +1002,8 @@ describe("the usage corpus's hand-worked rules", () => {
         when: "@nearest @steer left left",
         side: "",
         anons: ["anon.Glyph"],
-        diags: ["DataTypeMismatch>Glyph|Piece|Plan", "HeadOnlySensorOutOfPosition"],
-        why: "the first shared word binds to the inner sensor, the second, which the inner sensor has filled, closes it and binds to the outer one; the Offset fits no option of the outer choice, and the head-only inner sensor, off the head, reports its position as well",
+        diags: ["DataTypeMismatch>Glyph|Piece|Plan"],
+        why: "the first shared word binds to the inner sensor, the second, which the inner sensor has filled, closes it and binds to the outer one; the Offset fits no option of the outer choice",
       },
     ];
 

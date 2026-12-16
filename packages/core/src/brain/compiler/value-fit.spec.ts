@@ -36,13 +36,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { List } from "@wendoo/core";
-import {
-  type BrainServices,
-  type IBrainTileDef,
-  type ITileCatalog,
-  mkOperatorTileId,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { type BrainServices, type IBrainTileDef, type ITileCatalog, mkOperatorTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
   fitValueToTarget,
@@ -241,8 +235,7 @@ describe("type checking decides by the fit function", () => {
         "sensor",
         fns.register(29110, "fit-any-read", false, { exec: () => NIL_VALUE }, mkCallDef(bag())),
         CoreTypeIds.Any
-      ),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      )
     );
     if (!catalog.has("tile.parameter->anon.any")) {
       catalog.registerTileDef(new BrainTileParameterDef("anon.any", CoreTypeIds.Any, { hidden: true }));

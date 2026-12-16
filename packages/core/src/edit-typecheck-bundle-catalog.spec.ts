@@ -12,7 +12,7 @@ import {
   type WendooEnvironment,
   type WendooModule,
 } from "@wendoo/core";
-import { type BrainServices, type IBrainRuleDef, TilePlacement } from "@wendoo/core/brain";
+import type { BrainServices, IBrainRuleDef } from "@wendoo/core/brain";
 import type { TypecheckResult } from "@wendoo/core/brain/compiler";
 import { TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { BrainDef } from "@wendoo/core/brain/model";
@@ -133,17 +133,13 @@ function sensorArtifact(key: string, outputType: TypeId): CompiledActionArtifact
 }
 
 function sensorTile(key: string, outputType: TypeId): BrainTileSensorDef {
-  return new BrainTileSensorDef(
+  return new BrainTileSensorDef(key, {
     key,
-    {
-      key,
-      kind: "sensor",
-      callDef: mkCallDef({ type: "bag", items: [] }),
-      isAsync: false,
-      outputType,
-    },
-    { placement: TilePlacement.EitherSide | TilePlacement.Inline }
-  );
+    kind: "sensor",
+    callDef: mkCallDef({ type: "bag", items: [] }),
+    isAsync: false,
+    outputType,
+  });
 }
 
 function actuatorTile(key: string, callDef: BrainActionCallDef): BrainTileActuatorDef {

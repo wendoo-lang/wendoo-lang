@@ -4,7 +4,7 @@
  * Each test builds a real BrainDef through the tile API, gives its rules trigger
  * modes, links it, and runs it on a `BrainRuntime` with VM event hooks attached.
  * Firing is observed through the ticks a marker actuator ran on, through the
- * WHEN-gate events the VM emits, and through the ticks a WHEN-side sensor was
+ * WHEN-gate events the VM emits, and through the ticks the probe sensor was
  * evaluated on.
  */
 
@@ -20,7 +20,7 @@ import {
   type ReadonlyList,
 } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
-import { type IBrainTileDef, type ITileCatalog, RuleTriggerMode, TilePlacement } from "@wendoo/core/brain";
+import { type IBrainTileDef, type ITileCatalog, RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { runBrainLinkPipeline } from "@wendoo/core/brain/compiler";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -224,7 +224,7 @@ function makeSettlingActuator(failing: boolean): SettlingActuator {
   };
 }
 
-/** A WHEN-side boolean sensor whose reading the test sets, recording every evaluation. */
+/** An inline boolean sensor whose reading the test sets, recording every evaluation. */
 interface Probe {
   tile: BrainTileSensorDef;
   /** Ticks the sensor's body ran on, one entry per evaluation. */
@@ -233,7 +233,7 @@ interface Probe {
   set: (value: boolean) => void;
 }
 
-/** Registers a settable WHEN-side boolean sensor that records each evaluation. */
+/** Registers a settable inline boolean sensor that records each evaluation. */
 function makeProbe(initial: boolean): Probe {
   hostIdCounter += 1;
   const readTicks: number[] = [];
@@ -252,9 +252,7 @@ function makeProbe(initial: boolean): Probe {
     },
   });
   registerHost(def);
-  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(tile);
   return {
     tile,

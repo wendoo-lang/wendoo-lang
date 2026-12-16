@@ -104,6 +104,7 @@ export default {
   },
   isAsync: false,
   outputType: CoreTypeIds.Boolean,
+  headOnly: true,
   metadata: { label: "bump", iconUrl: `${ICON_BASE}/bump.svg` },
   capabilities: TargetActorCapabilityBitSet,
 } satisfies CreateHostSensorOptions;

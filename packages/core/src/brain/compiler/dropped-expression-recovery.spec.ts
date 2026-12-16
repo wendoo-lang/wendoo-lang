@@ -138,7 +138,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 2,
     callDef: mkCallDef({ type: "bag", items: [] }),
     outputType: CoreTypeIds.Void,
-    inline: true,
     fn: { exec: (): Value => VOID_VALUE },
   });
 

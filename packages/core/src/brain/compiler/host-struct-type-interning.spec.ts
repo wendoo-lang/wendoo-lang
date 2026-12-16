@@ -23,8 +23,7 @@ import {
   List,
   type ReadonlyList,
 } from "@wendoo/core";
-import type { BrainServices } from "@wendoo/core/brain";
-import { type ITileCatalog, TilePlacement } from "@wendoo/core/brain";
+import type { BrainServices, ITileCatalog } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { runBrainLinkPipeline } from "@wendoo/core/brain/compiler";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -79,7 +78,7 @@ function registerHost(def: HostSensorDefinition | HostActuatorDefinition): void 
   services.runtime.actions.register(binding);
 }
 
-/** Registers a WHEN-side sensor returning `outputType`; no declared named outputs. */
+/** Registers an inline sensor returning `outputType`; no declared named outputs. */
 function makeSensor(outputType: TypeId): BrainTileSensorDef {
   hostIdCounter += 1;
   const def = createHostSensor({
@@ -91,14 +90,12 @@ function makeSensor(outputType: TypeId): BrainTileSensorDef {
     fn: { exec: () => NIL_VALUE },
   });
   registerHost(def);
-  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(tile);
   return tile;
 }
 
-/** Registers a boolean WHEN-side sensor declaring one named output of `outputType`, and that output's value-tile. */
+/** Registers a boolean inline sensor declaring one named output of `outputType`, and that output's value-tile. */
 function makeOutputProvider(outputType: TypeId): { sensor: BrainTileSensorDef; output: BrainTileOutputDef } {
   hostIdCounter += 1;
   const output = new BrainTileOutputDef(outputType, `pose-${hostIdCounter}`);
@@ -112,9 +109,7 @@ function makeOutputProvider(outputType: TypeId): { sensor: BrainTileSensorDef; o
     fn: { exec: () => NIL_VALUE },
   });
   registerHost(def);
-  const sensor = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const sensor = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(sensor);
   return { sensor, output };
 }

@@ -16,6 +16,7 @@ import {
   CoreControlFlowId,
   type IBrainTileDef,
   type ITileCatalog,
+  isHeadOnlyTileDef,
   mkAccessorTileId,
   mkControlFlowTileId,
   mkLiteralTileId,
@@ -1045,6 +1046,7 @@ describe("Head-only sensor operator suggestions", () => {
       mkActionDescriptor("sensor", sensorFnEntry, CoreTypeIds.Number),
       {
         metadata: { label: "sense" },
+        headOnly: true,
       }
     );
     services.edit.tiles.registerTileDef(testSensorDef);
@@ -1098,6 +1100,7 @@ describe("Head-only sensor operator suggestions", () => {
       mkActionDescriptor("sensor", senseFnEntry, CoreTypeIds.Boolean),
       {
         metadata: { label: "sense2" },
+        headOnly: true,
       }
     );
     services.edit.tiles.registerTileDef(senseDef);
@@ -1124,7 +1127,7 @@ describe("Head-only sensor operator suggestions", () => {
     const plainSensorDef = new BrainTileSensorDef(
       "test-sense-plain",
       mkActionDescriptor("sensor", plainFnEntry, CoreTypeIds.Number),
-      { metadata: { label: "sense plain" } }
+      { metadata: { label: "sense plain" }, headOnly: true }
     );
     services.edit.tiles.registerTileDef(plainSensorDef);
 
@@ -1148,7 +1151,7 @@ describe("Head-only sensor operator suggestions", () => {
     const offHeadDef = new BrainTileSensorDef(
       "test-sense-off-head",
       mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Number),
-      { metadata: { label: "sense off head" } }
+      { metadata: { label: "sense off head" }, headOnly: true }
     );
     services.edit.tiles.registerTileDef(offHeadDef);
     const one = services.edit.tiles
@@ -1181,7 +1184,7 @@ describe("Head-only sensor operator suggestions", () => {
     const inlineSensorDef = new BrainTileSensorDef(
       "test-sense-inline",
       mkActionDescriptor("sensor", inlineFnEntry, CoreTypeIds.Number),
-      { metadata: { label: "sense inline" }, placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      { metadata: { label: "sense inline" } }
     );
     services.edit.tiles.registerTileDef(inlineSensorDef);
 
@@ -1974,7 +1977,7 @@ describe("Accessor suggestions after value sensors", () => {
     readingSensorDef = new BrainTileSensorDef(
       "test-reading-sensor",
       mkActionDescriptor("sensor", readFn, readingStructTypeId),
-      { metadata: { label: "reading" }, placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      { metadata: { label: "reading" } }
     );
     services.edit.tiles.registerTileDef(readingSensorDef);
 
@@ -1992,7 +1995,6 @@ describe("Accessor suggestions after value sensors", () => {
       mkActionDescriptor("sensor", writableReadFn, readingStructTypeId),
       {
         metadata: { label: "writable reading" },
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
         writableResult: true,
       }
     );
@@ -2019,8 +2021,8 @@ describe("Accessor suggestions after value sensors", () => {
     });
     services.edit.tiles.registerTileDef(observeNumberDef);
 
-    // A sensor without the `Inline` flag, placed on either side, with one
-    // anonymous Number slot; a test below places a struct value in it.
+    // An inline sensor with one anonymous Number slot; a test below places a
+    // struct value in it.
     const senseFn = services.runtime.functions.register(
       4302,
       "test-sense-number",
@@ -2031,7 +2033,7 @@ describe("Accessor suggestions after value sensors", () => {
     senseNumberDef = new BrainTileSensorDef(
       "test-sense-number",
       mkActionDescriptor("sensor", senseFn, CoreTypeIds.Number),
-      { metadata: { label: "sense number" }, placement: TilePlacement.EitherSide }
+      { metadata: { label: "sense number" } }
     );
     services.edit.tiles.registerTileDef(senseNumberDef);
 
@@ -2059,7 +2061,7 @@ describe("Accessor suggestions after value sensors", () => {
     const plainReadingSensorDef = new BrainTileSensorDef(
       "test-reading-sensor-plain",
       mkActionDescriptor("sensor", plainReadFn, readingStructTypeId),
-      { metadata: { label: "plain reading" }, placement: TilePlacement.EitherSide }
+      { metadata: { label: "plain reading" }, headOnly: true }
     );
     services.edit.tiles.registerTileDef(plainReadingSensorDef);
 
@@ -2313,9 +2315,8 @@ describe("Sub-expression filtering", () => {
 
     const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: tiles }, catalogList(), services);
 
-    const sensorTileId = mkSensorTileId(CoreHostActions.OnPageEntered.key);
     assert.ok(
-      listFind(result.exact, (s) => s.tileDef.tileId === sensorTileId) !== undefined,
+      listFind(result.exact, (s) => isHeadOnlyTileDef(s.tileDef)) !== undefined,
       "[not] _ at the head should include head-only sensors"
     );
     assert.ok(
@@ -2370,7 +2371,7 @@ describe("Sub-expression filtering", () => {
       callDef54
     );
     const seeDef = new BrainTileSensorDef("test-see54", mkActionDescriptor("sensor", fnEntry54, CoreTypeIds.Boolean), {
-      placement: TilePlacement.WhenSide,
+      headOnly: true,
       metadata: { label: "see" },
     });
     services.edit.tiles.registerTileDef(seeDef);
@@ -2435,7 +2436,7 @@ describe("Sub-expression filtering", () => {
     const boolReadDef = new BrainTileSensorDef(
       "test-bool-read-56",
       mkActionDescriptor("sensor", boolReadFn, CoreTypeIds.Boolean),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline, metadata: { label: "bool reading" } }
+      { metadata: { label: "bool reading" } }
     );
     services.edit.tiles.registerTileDef(boolReadDef);
 
@@ -2511,12 +2512,25 @@ describe("Sub-expression filtering", () => {
 
     const tiles = List.from<IBrainTileDef>([numLitDef, addOpDef]);
 
+    const headOnlyFn = services.runtime.functions.register(
+      4017,
+      "test-head-only-number",
+      false,
+      { exec: () => VOID_VALUE },
+      mkCallDef(bag())
+    );
+    const headOnlyDef = new BrainTileSensorDef(
+      "test-head-only-number",
+      mkActionDescriptor("sensor", headOnlyFn, CoreTypeIds.Number),
+      { metadata: { label: "head-only number" }, headOnly: true }
+    );
+    services.edit.tiles.registerTileDef(headOnlyDef);
+
     const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: tiles }, catalogList(), services);
 
-    const sensorTileId = mkSensorTileId(CoreHostActions.OnPageEntered.key);
     const hasHeadOnlySensor =
-      listFind(result.exact, (s) => s.tileDef.tileId === sensorTileId) !== undefined ||
-      listFind(result.withConversion, (s) => s.tileDef.tileId === sensorTileId) !== undefined;
+      listFind(result.exact, (s) => s.tileDef.tileId === headOnlyDef.tileId) !== undefined ||
+      listFind(result.withConversion, (s) => s.tileDef.tileId === headOnlyDef.tileId) !== undefined;
     assert.ok(!hasHeadOnlySensor, "[1] [+] _ should NOT include head-only sensors");
   });
 });
@@ -2904,7 +2918,7 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
       "Actuators should NOT be suggested inside parens"
     );
     assert.ok(
-      resultContains(result, mkSensorTileId(CoreHostActions.OnPageEntered.key)),
+      listFind(result.exact, (s) => isHeadOnlyTileDef(s.tileDef)) !== undefined,
       "a head-only sensor is suggested inside a group at the head"
     );
   });
@@ -3362,6 +3376,7 @@ describe("Paren groups around and inside a call", () => {
     );
     pgSensor = new BrainTileSensorDef("pg-see", mkActionDescriptor("sensor", seeFn, CoreTypeIds.Boolean), {
       metadata: { label: "pg see" },
+      headOnly: true,
     });
 
     const pgReqNum = new BrainTileParameterDef("pg.reqNum", CoreTypeIds.Number, { metadata: { label: "pg req" } });
@@ -3374,6 +3389,7 @@ describe("Paren groups around and inside a call", () => {
     );
     pgReqSensor = new BrainTileSensorDef("pg-req-see", mkActionDescriptor("sensor", reqFn, CoreTypeIds.Boolean), {
       metadata: { label: "pg req see" },
+      headOnly: true,
     });
 
     pgPower = new BrainTileParameterDef("pg.power", CoreTypeIds.Number, { metadata: { label: "pg power" } });
@@ -3763,7 +3779,6 @@ describe("WHEN-result consumption", () => {
       mkActionDescriptor("sensor", bufFn, CoreTypeIds.Buffer),
       {
         metadata: { label: "decoded value" },
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
         consumesWhenResult: CoreTypeIds.Buffer,
       }
     );
@@ -3781,7 +3796,7 @@ describe("WHEN-result consumption", () => {
     plainSensorDef = new BrainTileSensorDef(
       "test-when-plain-sensor",
       mkActionDescriptor("sensor", plainFn, CoreTypeIds.Number),
-      { metadata: { label: "plain value" }, placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      { metadata: { label: "plain value" } }
     );
     services.edit.tiles.registerTileDef(plainSensorDef);
 
@@ -3789,7 +3804,7 @@ describe("WHEN-result consumption", () => {
     bufferProducerDef = new BrainTileSensorDef(
       "test-when-buffer-producer",
       mkActionDescriptor("sensor", bufSrcFn, CoreTypeIds.Buffer),
-      { metadata: { label: "receive buffer" }, placement: TilePlacement.WhenSide }
+      { metadata: { label: "receive buffer" }, headOnly: true }
     );
     services.edit.tiles.registerTileDef(bufferProducerDef);
 
@@ -3797,7 +3812,7 @@ describe("WHEN-result consumption", () => {
     booleanProducerDef = new BrainTileSensorDef(
       "test-when-boolean-producer",
       mkActionDescriptor("sensor", boolSrcFn, CoreTypeIds.Boolean),
-      { metadata: { label: "is pressed" }, placement: TilePlacement.WhenSide }
+      { metadata: { label: "is pressed" }, headOnly: true }
     );
     services.edit.tiles.registerTileDef(booleanProducerDef);
 
@@ -3805,7 +3820,7 @@ describe("WHEN-result consumption", () => {
     numberProducerDef = new BrainTileSensorDef(
       "test-when-number-producer",
       mkActionDescriptor("sensor", numSrcFn, CoreTypeIds.Number),
-      { metadata: { label: "read number" }, placement: TilePlacement.WhenSide }
+      { metadata: { label: "read number" }, headOnly: true }
     );
     services.edit.tiles.registerTileDef(numberProducerDef);
   });
@@ -4032,7 +4047,6 @@ describe("An operand position offers what its operator takes", () => {
       mkCallDef(bag())
     );
     ptNumSensor = new BrainTileSensorDef("pt-num-read", mkActionDescriptor("sensor", ptNumReadFn, CoreTypeIds.Number), {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
       metadata: { label: "pt num reading" },
     });
     for (const def of [ptAccNum, ptNumVar, ptStrVar, ptStructVar, ptNumLit, ptNumSensor]) {
@@ -4101,7 +4115,7 @@ describe("An operand position offers what its operator takes", () => {
 // ---- Sensor and operator parity in value positions ----
 
 describe("Sensor and operator parity in value positions", () => {
-  /** Number sensor without the `Inline` flag, with no arguments, placed on either side. */
+  /** Head-only Number sensor with no arguments. */
   let vpNumSensor: BrainTileSensorDef;
   /** Head-only Boolean sensor whose only argument is an optional modifier. */
   let vpOptSensor: BrainTileSensorDef;
@@ -4126,7 +4140,7 @@ describe("Sensor and operator parity in value positions", () => {
       mkCallDef(bag())
     );
     vpNumSensor = new BrainTileSensorDef("vp-num-sense", mkActionDescriptor("sensor", numFn, CoreTypeIds.Number), {
-      placement: TilePlacement.EitherSide,
+      headOnly: true,
       metadata: { label: "vp num" },
     });
 
@@ -4139,6 +4153,7 @@ describe("Sensor and operator parity in value positions", () => {
       mkCallDef(bag(optional(mod("vp.optMod"))))
     );
     vpOptSensor = new BrainTileSensorDef("vp-opt-sense", mkActionDescriptor("sensor", optFn, CoreTypeIds.Boolean), {
+      headOnly: true,
       metadata: { label: "vp opt" },
     });
 
@@ -4152,6 +4167,7 @@ describe("Sensor and operator parity in value positions", () => {
     );
     vpReqSensor = new BrainTileSensorDef("vp-req-sense", mkActionDescriptor("sensor", reqFn, CoreTypeIds.Boolean), {
       metadata: { label: "vp req" },
+      headOnly: true,
     });
 
     vpPower = new BrainTileParameterDef("vp.power", CoreTypeIds.Number, { metadata: { label: "power" } });
@@ -4200,7 +4216,7 @@ describe("Sensor and operator parity in value positions", () => {
     const result = suggestTiles(replacing(RuleSide.When, tiles, 1), catalogList(), services);
 
     assert.ok(
-      offeredAnywhere(result, mkSensorTileId(CoreHostActions.OnPageEntered.key)),
+      offeredAnywhere(result, vpOptSensor.tileId),
       "a head-only Boolean sensor is a valid prefix-op operand at the head"
     );
     assert.ok(
@@ -4379,7 +4395,6 @@ describe("Multi-anonymous-slot action calls", () => {
       "test-axis-reading",
       mkActionDescriptor("sensor", axisFn, axisStructTypeId),
       {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
         metadata: { label: "axis reading" },
       }
     );
@@ -4512,8 +4527,8 @@ describe("A bare value in a nested choice", () => {
 });
 
 describe("Preceding-sibling consumption", () => {
-  // A WHEN-side inline boolean sensor that reads the rule above it, mirroring
-  // the `otherwise` tile.
+  // An inline boolean sensor that reads the rule above it, mirroring the
+  // `otherwise` tile.
   let siblingReaderDef: BrainTileSensorDef;
 
   before(() => {
@@ -4529,7 +4544,6 @@ describe("Preceding-sibling consumption", () => {
       mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean),
       {
         metadata: { label: "sibling reader" },
-        placement: TilePlacement.WhenSide | TilePlacement.Inline,
         capabilities: new BitSet().set(CoreCapabilityBits.RequiresPrecedingSiblingRule),
       }
     );
@@ -4643,7 +4657,7 @@ describe("Preceding-sibling consumption", () => {
   });
 
   /**
-   * A WHEN-side sensor with one required anonymous Boolean slot, so appending
+   * A head-only sensor with one required anonymous Boolean slot, so appending
    * after it lands in an anonymous argument position.
    */
   function anonBooleanSlotSensor(): BrainTileSensorDef {
@@ -4659,7 +4673,7 @@ describe("Preceding-sibling consumption", () => {
     const def = new BrainTileSensorDef(
       "test-anon-bool-slot",
       mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean),
-      { metadata: { label: "holds" }, placement: TilePlacement.WhenSide }
+      { metadata: { label: "holds" }, headOnly: true }
     );
     services.edit.tiles.registerTileDef(def);
     return def;
@@ -4769,7 +4783,7 @@ describe("a sensor standing as a binary operand keeps offering its own arguments
     operandSensorDef = new BrainTileSensorDef(
       "test-operand-sensor",
       mkActionDescriptor("sensor", entry, CoreTypeIds.Boolean),
-      { metadata: { label: "spot" }, placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      { metadata: { label: "spot" } }
     );
     services.edit.tiles.registerTileDef(operandSensorDef);
   });
@@ -4910,7 +4924,13 @@ describe("A parameter declaring optionalValue", () => {
       { exec: () => NIL_VALUE },
       callDef()
     );
-    const sensor = new BrainTileSensorDef("ov-pick-sensor", mkActionDescriptor("sensor", sensorFn, CoreTypeIds.Number));
+    const sensor = new BrainTileSensorDef(
+      "ov-pick-sensor",
+      mkActionDescriptor("sensor", sensorFn, CoreTypeIds.Number),
+      {
+        headOnly: true,
+      }
+    );
     const actuatorFn = world.runtime.functions.register(
       4701,
       "ov-pick-actuator",
@@ -5078,7 +5098,7 @@ describe("A lone parameter word", () => {
     headOnly = false
   ): BrainTileSensorDef {
     return new BrainTileSensorDef(name, mkActionDescriptor("sensor", registerFn(name, callSpec), outputType), {
-      placement: headOnly ? undefined : TilePlacement.EitherSide | TilePlacement.Inline,
+      headOnly,
     });
   }
 
@@ -5511,7 +5531,9 @@ describe("A sensor's argument value", () => {
       { exec: () => NIL_VALUE },
       mkCallDef(args(CoreParameterId.AnonymousNumber))
     );
-    sweep = new BrainTileSensorDef("arg-value-pick-sweep", mkActionDescriptor("sensor", sweepFn, CoreTypeIds.Boolean));
+    sweep = new BrainTileSensorDef("arg-value-pick-sweep", mkActionDescriptor("sensor", sweepFn, CoreTypeIds.Boolean), {
+      headOnly: true,
+    });
     const sweepInlineFn = world.runtime.functions.register(
       4789,
       "arg-value-pick-sweep-inline",
@@ -5521,8 +5543,7 @@ describe("A sensor's argument value", () => {
     );
     sweepInline = new BrainTileSensorDef(
       "arg-value-pick-sweep-inline",
-      mkActionDescriptor("sensor", sweepInlineFn, CoreTypeIds.Boolean),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      mkActionDescriptor("sensor", sweepInlineFn, CoreTypeIds.Boolean)
     );
     const flagFn = world.runtime.functions.register(
       4791,
@@ -5746,7 +5767,9 @@ describe("The nil literal", () => {
     const actFn = world.runtime.functions.register(4792, "nil-pick-act", false, { exec: () => NIL_VALUE }, args);
     act = new BrainTileActuatorDef("nil-pick-act", mkActionDescriptor("actuator", actFn));
     const probeFn = world.runtime.functions.register(4793, "nil-pick-probe", false, { exec: () => NIL_VALUE }, args);
-    probe = new BrainTileSensorDef("nil-pick-probe", mkActionDescriptor("sensor", probeFn, CoreTypeIds.Boolean));
+    probe = new BrainTileSensorDef("nil-pick-probe", mkActionDescriptor("sensor", probeFn, CoreTypeIds.Boolean), {
+      headOnly: true,
+    });
     for (const tile of [act, probe]) world.edit.tiles.registerTileDef(tile);
     const maybeType = world.runtime.types.addNullableType(CoreTypeIds.Number);
     anything = new BrainTileVariableDef("nil-pick.anything", "anything", CoreTypeIds.Any, "nil-pick-var-anything");
@@ -6207,9 +6230,7 @@ describe("Append over open calls", () => {
       world.runtime.functions.register(nextFnId++, name, false, { exec: () => NIL_VALUE }, mkCallDef(callSpec));
     const anonNumber = () => param(CoreParameterId.AnonymousNumber, { anonymous: true });
     const inlineSensor = (name: string, callSpec: Parameters<typeof mkCallDef>[0], outputType = CoreTypeIds.Number) =>
-      new BrainTileSensorDef(name, mkActionDescriptor("sensor", entry(name, callSpec), outputType), {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      });
+      new BrainTileSensorDef(name, mkActionDescriptor("sensor", entry(name, callSpec), outputType));
     const reachSoftSensor = (name: string, outputType: string, inline: boolean) =>
       new BrainTileSensorDef(
         name,
@@ -6221,7 +6242,7 @@ describe("Append over open calls", () => {
           ),
           outputType
         ),
-        { placement: inline ? TilePlacement.EitherSide | TilePlacement.Inline : undefined }
+        { headOnly: !inline }
       );
     const actuator = (name: string, callSpec: Parameters<typeof mkCallDef>[0]) =>
       new BrainTileActuatorDef(name, mkActionDescriptor("actuator", entry(name, callSpec)));
@@ -6759,7 +6780,6 @@ describe("Append over open calls", () => {
         "prefix-beacon",
         mkActionDescriptor("sensor", beaconFn, CoreTypeIds.Number),
         {
-          placement: TilePlacement.EitherSide | TilePlacement.Inline,
           providedOutputs: List.from([signal.outputKey]),
         }
       );
@@ -6848,9 +6868,9 @@ describe("An argument of the any type", () => {
   /** The struct accessors of the corpus type `Spot`. */
   let spotX: IBrainTileDef;
   let spotY: IBrainTileDef;
-  /** The inline sensor reading a `Spot`, and the head-only sensor reading an `Offset`. */
+  /** The inline sensor reading a `Spot`, and the head-only sensor reading a `Piece`. */
   let stick: IBrainTileDef;
-  let steer: IBrainTileDef;
+  let nearest: IBrainTileDef;
 
   /** The corpus literal or variable tile of the value type `name`. */
   const literal = (name: string) => corpus.valueTile(catalog, name, "literal");
@@ -6884,9 +6904,7 @@ describe("An argument of the any type", () => {
       { exec: () => NIL_VALUE },
       mkCallDef(bag(optional(param(word("value"), { anonymous: true }))))
     );
-    peek = new BrainTileSensorDef(word("peek"), mkActionDescriptor("sensor", peekFn, CoreTypeIds.Boolean), {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    peek = new BrainTileSensorDef(word("peek"), mkActionDescriptor("sensor", peekFn, CoreTypeIds.Boolean));
     catalog.registerTileDef(peek);
     const get = (tileId: string): IBrainTileDef => {
       const tile = catalog.get(tileId);
@@ -6899,7 +6917,7 @@ describe("An argument of the any type", () => {
     fallback = get(mkParameterTileId(word("fallback")));
     slowly = get(mkModifierTileId(word("slowly")));
     stick = get(mkSensorTileId(word("stick")));
-    steer = get(mkSensorTileId(word("steer")));
+    nearest = get(mkSensorTileId(word("nearest")));
     spotX = get(mkAccessorTileId(corpus.typeIdOf("Spot"), "x"));
     spotY = get(mkAccessorTileId(corpus.typeIdOf("Spot"), "y"));
     nil = catalog
@@ -7057,7 +7075,7 @@ describe("An argument of the any type", () => {
 
   test("a head-only sensor is not offered at the start of a bare value of the any type", () => {
     // Invariant 9: the bare value of a call stands off the head, where a head-only sensor is refused.
-    assert.equal(suggestionOf(offer(RuleSide.Do, [collect]), steer), undefined);
+    assert.equal(suggestionOf(offer(RuleSide.Do, [collect]), nearest), undefined);
   });
 
   test("a named parameter of the any type offers every value after its word", () => {
@@ -7212,14 +7230,9 @@ describe("An argument of the any type", () => {
         .map((s) => `${s.tileDef.tileId}:${s.compatibility}`)
         .sort();
     // `( not` at the root is the head of the side, where a head-only sensor stands too; inside an argument it does not.
-    const isHeadOnly = (tile: IBrainTileDef) =>
-      tile.kind === "sensor" && ((tile.placement ?? 0) & TilePlacement.Inline) === 0;
     const atHead = offer(RuleSide.When, [openParen, not]);
-    assert.ok(
-      valueIds(atHead).some((id) => id.startsWith("tile.sensor->corpus.tilt:")),
-      "( not: a head-only sensor"
-    );
-    const underNotAtRoot = valueIds(atHead, (tile) => !isHeadOnly(tile));
+    assert.ok(valueIds(atHead, isHeadOnlyTileDef).length > 0, "( not: a head-only sensor");
+    const underNotAtRoot = valueIds(atHead, (tile) => !isHeadOnlyTileDef(tile));
     for (const [where, side, tiles] of [
       ["hold ( not", RuleSide.Do, [hold, openParen, not]],
       ["WHEN ( peek not", RuleSide.When, [openParen, peek, not]],
@@ -7272,8 +7285,8 @@ describe("An argument of the any type", () => {
  * takes a number, `!chant` its actuator needing the modifier `loudly`, whose
  * word `times` takes a number, `!beep` its actuator taking an optional bare
  * number and the modifier `immediately`, `!collect` its actuator taking any
- * number of bare values of any type; `@within` is its head-only sensor
- * taking an optional bare number, `@nearest` its sensor taking a bare struct
+ * number of bare values of any type; `@within` is its sensor taking an
+ * optional bare number, `@nearest` its head-only sensor taking a bare struct
  * value and the word `above`; `.x` reads the field `x` of its struct `Spot`.
  * The operators and parentheses are core's.
  */
@@ -7421,7 +7434,7 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
     const openParen = mkControlFlowTileId(CoreControlFlowId.OpenParen);
     const add = mkOperatorTileId(CoreOpId.Add);
     for (const [side, size, members] of [
-      ["$number =", 39, [literal, openParen]],
+      ["$number =", 48, [literal, openParen]],
       ["$number = 1", 5, [add]],
       ["( $number = 1 )", 5, [add]],
     ] as const) {
@@ -7437,15 +7450,15 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
     const nudge = mkActuatorTileId(`${corpus.prefix}nudge`);
     for (const [ruleSide, side, size, members] of [
       [RuleSide.When, "", 55, [literal, openParen]],
-      [RuleSide.When, "1 +", 38, [literal, openParen]],
+      [RuleSide.When, "1 +", 47, [literal, openParen]],
       // Opening parentheses alone leave the position at the head, where head-only sensors stand too.
       [RuleSide.When, "(", 55, [literal, openParen]],
       [RuleSide.When, "( (", 55, [literal, openParen]],
-      [RuleSide.Do, "", 78, [literal, openParen, nudge]],
-      [RuleSide.Do, "!nudge 1 +", 38, [literal, openParen]],
-      [RuleSide.Do, "!nudge (", 39, [literal, openParen]],
+      [RuleSide.Do, "", 87, [literal, openParen, nudge]],
+      [RuleSide.Do, "!nudge 1 +", 47, [literal, openParen]],
+      [RuleSide.Do, "!nudge (", 48, [literal, openParen]],
       // The word awaits its number; a lone word at the end is no error node.
-      [RuleSide.Do, "!plot across", 39, [literal, openParen]],
+      [RuleSide.Do, "!plot across", 48, [literal, openParen]],
     ] as const) {
       const offered = offeredIds(ruleSide, side);
       const where = `${ruleSide === RuleSide.When ? "WHEN" : "DO"} ${side}`;
@@ -7515,7 +7528,7 @@ describe("Values of the any type and targets that take every value", () => {
         fns.register(4796, "any-pick-read", false, { exec: () => NIL_VALUE }, mkCallDef(bag())),
         CoreTypeIds.Any
       ),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline, metadata: { label: "any reading" } }
+      { metadata: { label: "any reading" } }
     );
     t.unkName = new BrainTileVariableDef("any-pick.unkName", "unk name", CoreTypeNames.Unknown, "any-pick-unk-name");
     t.unkId = new BrainTileVariableDef("any-pick.unkId", "unk id", CoreTypeIds.Unknown, "any-pick-unk-id");
@@ -7850,7 +7863,6 @@ describe("Typing by the shared rule and the operands of prefix operators", () =>
       fields: List.from([{ name: "inner", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
     });
     const anonNumber = param(CoreParameterId.AnonymousNumber, { anonymous: true });
-    const inline = { placement: TilePlacement.EitherSide | TilePlacement.Inline };
     t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
     t.str = new BrainTileLiteralDef(CoreTypeIds.String, "s", {}, world);
     t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
@@ -7871,8 +7883,7 @@ describe("Typing by the shared rule and the operands of prefix operators", () =>
           mkCallDef(bag(optional(anonNumber), optional(mod("prefix-op.soft"))))
         ),
         spotType
-      ),
-      inline
+      )
     );
     t.level = new BrainTileSensorDef(
       "prefix-op-level",
@@ -7880,8 +7891,7 @@ describe("Typing by the shared rule and the operands of prefix operators", () =>
         "sensor",
         fns.register(4881, "prefix-op-level", false, { exec: () => NIL_VALUE }, mkCallDef(bag(optional(anonNumber)))),
         CoreTypeIds.Number
-      ),
-      inline
+      )
     );
     t.power = new BrainTileParameterDef("prefix-op.power", CoreTypeIds.Number);
     t.act = new BrainTileActuatorDef(
@@ -8106,8 +8116,7 @@ describe("The WHEN result follows the shared typing rule", () => {
         "sensor",
         fns.register(4893, "when-typing-void", false, { exec: () => VOID_VALUE }, mkCallDef(bag())),
         CoreTypeIds.Void
-      ),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      )
     );
     t.unkId = new BrainTileVariableDef("when-typing.unkId", "unk id", CoreTypeIds.Unknown, "when-typing-unk-id");
     t.unkName = new BrainTileVariableDef("when-typing.unkName", "unk name", CoreTypeNames.Unknown, "when-typing-unk");
@@ -8358,9 +8367,7 @@ describe("A struct standing as the right operand of equal-to", () => {
     t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
     t.vec = new BrainTileVariableDef("right-operand.vec", "vec", vecTypeId, "right-operand-vec");
     t.x = new BrainTileAccessorDef(vecTypeId, "x", CoreTypeIds.Number);
-    t.gauge = new BrainTileSensorDef("right-operand-gauge", mkActionDescriptor("sensor", gaugeFn, vecTypeId), {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    t.gauge = new BrainTileSensorDef("right-operand-gauge", mkActionDescriptor("sensor", gaugeFn, vecTypeId));
     t.soft = new BrainTileModifierDef("right-operand.soft");
     t.pair = new BrainTileVariableDef("right-operand.pair", "pair", pairTypeId, "right-operand-pair");
     t.p = new BrainTileAccessorDef(pairTypeId, "p", CoreTypeIds.Number);
@@ -8614,8 +8621,7 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
           "sensor",
           world.runtime.functions.register(fnId, name, false, { exec: () => NIL_VALUE }, mkCallDef(spec)),
           outType
-        ),
-        { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+        )
       );
     t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
     t.yes = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, world);
@@ -9580,8 +9586,7 @@ describe("Argument offers read off the parse", () => {
             mkCallDef(choice(bag(optional(markArg), optional(numberArg))))
           ),
           CoreTypeIds.Number
-        ),
-        { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+        )
       );
       outer = new BrainTileActuatorDef(
         "trial-outer",

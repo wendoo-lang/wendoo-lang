@@ -80,7 +80,6 @@ import {
   mkAccessorTileId,
   mkControlFlowTileId,
   mkOperatorTileId,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import type { Expr, ParseResult } from "@wendoo/core/brain/compiler";
 import { ParseDiagCode, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
@@ -118,9 +117,7 @@ before(() => {
     { exec: () => VOID_VALUE },
     mkCallDef(bag())
   );
-  vague = new BrainTileSensorDef("one-problem.vague", mkActionDescriptor("sensor", fn, CoreTypeNames.Unknown), {
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
-  });
+  vague = new BrainTileSensorDef("one-problem.vague", mkActionDescriptor("sensor", fn, CoreTypeNames.Unknown));
   services.edit.tiles.registerTileDef(vague);
   const gaugeFn = services.runtime.functions.register(
     4901,
@@ -129,9 +126,7 @@ before(() => {
     { exec: () => VOID_VALUE },
     mkCallDef(bag(optional(param("anon.number", { anonymous: true }))))
   );
-  gauge = new BrainTileSensorDef("one-problem.gauge", mkActionDescriptor("sensor", gaugeFn, CoreTypeIds.Number), {
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
-  });
+  gauge = new BrainTileSensorDef("one-problem.gauge", mkActionDescriptor("sensor", gaugeFn, CoreTypeIds.Number));
   services.edit.tiles.registerTileDef(gauge);
   for (const word of ["then", "also"])
     services.edit.tiles.registerTileDef(new BrainTileModifierDef(`one-problem.${word}`));
@@ -147,9 +142,7 @@ before(() => {
       )
     )
   );
-  const first = new BrainTileSensorDef("one-problem.first", mkActionDescriptor("sensor", firstFn, CoreTypeIds.Number), {
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
-  });
+  const first = new BrainTileSensorDef("one-problem.first", mkActionDescriptor("sensor", firstFn, CoreTypeIds.Number));
   services.edit.tiles.registerTileDef(first);
 });
 

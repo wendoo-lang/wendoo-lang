@@ -47,7 +47,6 @@ import {
   mkControlFlowTileId,
   mkOperatorTileId,
   RuleSide,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
@@ -121,7 +120,6 @@ before(() => {
   );
   relay = new BrainTileSensorDef("pscope-relay", mkActionDescriptor("sensor", relayFn, CoreTypeIds.Number), {
     metadata: { label: "relay" },
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
     capabilities: new BitSet().set(kBit),
     providedOutputs: List.from([signal.outputKey]),
   });
@@ -171,7 +169,6 @@ before(() => {
   );
   pass = new BrainTileSensorDef("pscope-pass", mkActionDescriptor("sensor", passFn, CoreTypeIds.Number), {
     metadata: { label: "pass" },
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
   });
   seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
   for (const tile of [signal, gain, relay, gated, load, carry, carryAll, pass, seven]) tiles.registerTileDef(tile);

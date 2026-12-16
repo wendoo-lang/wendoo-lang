@@ -19,7 +19,6 @@ import {
   mkVariableFactoryTileId,
   mkVariableTileId,
   RuleSide,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { type InsertionContext, suggestTiles, type TileSuggestionResult } from "@wendoo/core/brain/language-service";
@@ -164,16 +163,6 @@ function manufactureVariable(services: BrainServices, typeId: TypeId, name: stri
 function accessorTile(services: BrainServices, typeId: TypeId, fieldName: string): IBrainTileDef {
   const tile = services.edit.tiles.get(mkAccessorTileId(typeId, fieldName));
   assert.ok(tile, `expected the '${fieldName}' accessor tile to be registered`);
-  return tile;
-}
-
-/**
- * Widens a compiled sensor tile to either rule side. The user-code sensor
- * surface has no placement control, and an argument-taking sensor cannot be
- * inline, so a DO-side read of one is only reachable with a widened tile.
- */
-function widenToEitherSide(tile: IBrainTileDef): IBrainTileDef {
-  tile.placement = TilePlacement.EitherSide;
   return tile;
 }
 
@@ -411,7 +400,7 @@ describe("StructType declarations: execution", () => {
 import { Position } from "./position";
 
 export default Sensor({
-  name: "read x",
+  name: "read x", inline: true,
   args: [param("pos", { type: Position, anonymous: true })],
   onExecute(ctx: Context, args: { pos: Position }): number {
     return args.pos.x;
@@ -431,7 +420,7 @@ export default Sensor({
     brainDef.catalog().registerTileDef(posVar);
     appendTiles(rule, [posVar, opAssign, actionTileFor(services, stick)]);
     const readVar = mkNumVar("param-x");
-    appendTiles(page.appendNewRule(), [readVar, opAssign, widenToEitherSide(actionTileFor(services, reader)), posVar]);
+    appendTiles(page.appendNewRule(), [readVar, opAssign, actionTileFor(services, reader), posVar]);
 
     const brain = runBrain(brainDef, 1);
     assert.equal(num(brain, readVar.varName), 3, "the struct value crossed the anonymous param slot");
@@ -497,7 +486,7 @@ export default Conversion({
     const decoderSource = `import { type Context, param, Sensor } from "wendoo";
 
 export default Sensor({
-  name: "decode packet",
+  name: "decode packet", inline: true,
   args: [param("packet", { type: "buffer", anonymous: true })],
   onExecute(ctx: Context, args: { packet: Buffer }): number {
     const b = args.packet;
@@ -521,7 +510,7 @@ export default Sensor({
     assert.equal(conversion.conversion.fromType, typeId, "the conversion's from-type is the declared struct");
 
     const stickTile = actionTileFor(services, stick);
-    const decoderTile = widenToEitherSide(actionTileFor(services, decoder));
+    const decoderTile = actionTileFor(services, decoder);
     const opAssign = new BrainTileOperatorDef("assign", {}, services);
     const posVar = manufactureVariable(services, typeId, "packet-pos");
 

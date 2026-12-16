@@ -9,13 +9,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { List } from "@wendoo/core";
-import {
-  type BrainServices,
-  CoreControlFlowId,
-  type IBrainTileDef,
-  mkVariableTileId,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { type BrainServices, CoreControlFlowId, type IBrainTileDef, mkVariableTileId } from "@wendoo/core/brain";
 import {
   __test__buildAppendSpine,
   __test__createBrainServices,
@@ -136,16 +130,16 @@ before(() => {
     outputType: string = CoreTypeIds.Number
   ): BrainTileSensorDef {
     const id = `spine.${name}`;
-    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), outputType), {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), outputType));
     names.set(tile, display);
     return tile;
   }
 
   function headOnlySensor(name: string, callSpec: BrainActionCallSpec): BrainTileSensorDef {
     const id = `spine.${name}`;
-    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), CoreTypeIds.Number));
+    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), CoreTypeIds.Number), {
+      headOnly: true,
+    });
     names.set(tile, name);
     return tile;
   }

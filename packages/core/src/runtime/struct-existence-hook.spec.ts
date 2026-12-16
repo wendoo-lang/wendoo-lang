@@ -120,7 +120,7 @@ function createFixture(): Fixture {
   };
 
   const reader = (key: string, outputType: TypeId, read: () => Value) =>
-    createHostSensor({ key, ...ids(), callDef: mkCallDef(bag()), outputType, inline: true, fn: { exec: read } });
+    createHostSensor({ key, ...ids(), callDef: mkCallDef(bag()), outputType, fn: { exec: read } });
   const mortalSensor = reader("existspec.mortal", kMortalTypeId, () => mkNativeStructValue(kMortalTypeId, mortal));
   const hooklessSensor = reader("existspec.hookless", kHooklessTypeId, () =>
     mkNativeStructValue(kHooklessTypeId, hookless)

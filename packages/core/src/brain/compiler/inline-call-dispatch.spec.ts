@@ -175,7 +175,6 @@ function createFixture(): Fixture {
     ...ids(),
     callDef: waveCallDef,
     outputType: CoreTypeIds.Number,
-    inline: true,
     fn: waveReading(Keys.wave),
   });
   const waveHeadOnly = createHostSensor({
@@ -183,6 +182,7 @@ function createFixture(): Fixture {
     ...ids(),
     callDef: mkCallDef(waveSpec()),
     outputType: CoreTypeIds.Number,
+    headOnly: true,
     fn: waveReading(Keys.waveHeadOnly),
   });
   const jitter = createHostSensor({
@@ -190,7 +190,6 @@ function createFixture(): Fixture {
     ...ids(),
     callDef: jitterCallDef,
     outputType: CoreTypeIds.Number,
-    inline: true,
     fn: {
       exec: (_ctx: unknown, args: ReadonlyList<Value>): Value => {
         const buffer = note(Keys.jitter, args);
@@ -203,7 +202,6 @@ function createFixture(): Fixture {
     ...ids(),
     callDef: mkCallDef(bag()),
     outputType: CoreTypeIds.Number,
-    inline: true,
     fn: {
       exec: (): Value => {
         log.push("none");

@@ -51,6 +51,20 @@ describe("a catalog read off the wire", () => {
     assert.equal(served.hash, declared.hash);
   });
 
+  test("agrees on a head-only sensor's mark, and reads no catalog where the mark is not a boolean", () => {
+    const tiles = servedTiles();
+    const headOnly = tiles.find((entry) => entry.headOnly === true);
+    assert.ok(headOnly, "the target lists a head-only sensor");
+    const declared = catalogDigest(tiles);
+
+    const served = catalogDigest(readBack(overTheWire(tiles)));
+
+    assert.ok(declared.text.includes('"headOnly":true'), "the client writes the mark");
+    assert.equal(served.text, declared.text);
+    const marked = { ...headOnly, headOnly: "yes" };
+    assert.equal(readServedCatalog({ groups: [{ scope: CatalogScope.Environment, tiles: [marked] }] }), undefined);
+  });
+
   test("reads no catalog out of an answer that is not one", () => {
     const tiles = servedTiles();
     const [first] = tiles;

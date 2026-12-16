@@ -15,8 +15,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { createHostSensor, Dict, type HostSensorDefinition, List, type ReadonlyList } from "@wendoo/core";
-import type { BrainServices } from "@wendoo/core/brain";
-import { type ITileCatalog, TilePlacement } from "@wendoo/core/brain";
+import type { BrainServices, ITileCatalog } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { runBrainLinkPipeline } from "@wendoo/core/brain/compiler";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
@@ -77,7 +76,7 @@ function mkReading(): Value {
 /** Synchronous action body shape, for narrowing a definition's untyped `actionFn`. */
 type SyncActionFn = { exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => Value };
 
-/** Registers a WHEN-side sensor whose reading is the struct value. */
+/** Registers an inline sensor whose reading is the struct value. */
 function makeStructSensor(): BrainTileSensorDef {
   const def: HostSensorDefinition = createHostSensor({
     key: "when-result-struct-sensor",
@@ -92,9 +91,7 @@ function makeStructSensor(): BrainTileSensorDef {
   const binding: HostActionBinding = { binding: "host", descriptor: def.descriptor, id: def.actionId };
   binding.execSync = (def.actionFn as SyncActionFn).exec;
   services.runtime.actions.register(binding);
-  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-    placement: TilePlacement.WhenSide | TilePlacement.Inline,
-  });
+  const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor);
   services.edit.tiles.registerTileDef(tile);
   return tile;
 }

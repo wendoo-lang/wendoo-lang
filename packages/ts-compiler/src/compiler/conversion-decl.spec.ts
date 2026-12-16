@@ -17,7 +17,6 @@ import {
   type ITileCatalog,
   mkVariableTileId,
   RuleSide,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { type InsertionContext, suggestTiles, type TileSuggestionResult } from "@wendoo/core/brain/language-service";
@@ -102,11 +101,11 @@ export default Conversion({
 });
 `;
 
-/** Sensor with an anonymous buffer slot; folds the packet bytes into one number. */
+/** Inline sensor with an anonymous buffer slot; folds the packet bytes into one number. */
 const DECODER_SOURCE = `import { type Context, param, Sensor } from "wendoo";
 
 export default Sensor({
-  name: "decode packet",
+  name: "decode packet", inline: true,
   args: [param("packet", { type: "buffer", anonymous: true })],
   onExecute(ctx: Context, args: { packet: Buffer }): number {
     const b = args.packet;
@@ -206,16 +205,6 @@ function num(brain: IBrain, name: string): number | undefined {
   return v === undefined ? undefined : extractNumberValue(v);
 }
 
-/**
- * Widens a compiled sensor tile to either rule side. The user-code sensor
- * surface has no placement control, and an argument-taking sensor cannot be
- * inline, so a DO-side read of one is only reachable with a widened tile.
- */
-function widenToEitherSide(tile: IBrainTileDef): IBrainTileDef {
-  tile.placement = TilePlacement.EitherSide;
-  return tile;
-}
-
 /** Appends `DO [<name> := decode packet(<literal>)]` to `rule`. */
 function appendDecodeAssignment(
   services: BrainServices,
@@ -228,7 +217,7 @@ function appendDecodeAssignment(
   const opAssign = new BrainTileOperatorDef("assign", {}, services);
   __test__appendTile(rule.do(), v as never);
   __test__appendTile(rule.do(), opAssign as never);
-  __test__appendTile(rule.do(), widenToEitherSide(decoderTile) as never);
+  __test__appendTile(rule.do(), decoderTile as never);
   __test__appendTile(rule.do(), mkNumberLiteral(services, literal) as never);
   return v;
 }

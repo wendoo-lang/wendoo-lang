@@ -1,7 +1,7 @@
 import type { ReadonlyBitSet } from "@wendoo/core";
 import type { Value } from "@wendoo/core/app";
 import type { IBrainTileDef } from "@wendoo/core/brain";
-import { isActionTileDef, TilePlacement } from "@wendoo/core/brain";
+import { isActionTileDef, isHeadOnlyTileDef, TilePlacement } from "@wendoo/core/brain";
 import { type BrainTileParameterDef, tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import type { BrainActionCallArgSpec, BrainActionCallSpec } from "@wendoo/core/runtime";
@@ -32,11 +32,15 @@ export interface CatalogTile {
   readonly outputType?: string;
   /** Compact rendering of the tile's argument grammar; absent for tiles that take no arguments. */
   readonly args?: string;
-  /**
-   * Where the tile may be placed: the rule sides that accept it, plus `inline`
-   * for a tile that stands wherever a value of its type is legal.
-   */
+  /** The rule sides the tile may be placed on: `when`, `do`, or both. */
   readonly placement: readonly string[];
+  /**
+   * `true` for a head-only sensor: it stands only at the head of a WHEN side, as
+   * the side's first tile or after nothing but prefix operators and opening
+   * parentheses. Any other sensor stands wherever a value of its output type is
+   * legal, on either side.
+   */
+  readonly headOnly?: boolean;
   /**
    * Capability bits the tile needs a tile to provide before it in its rule (on
    * its own side once that tile's call ends, or on the WHEN side for a DO-side
@@ -93,18 +97,12 @@ function capabilityNames(bits: ReadonlyBitSet): string[] {
   return names;
 }
 
-/**
- * The placement flags set on `tile` that the editor enforces, as names: the
- * rule sides `validateTilePlacement` admits it on, and `inline` when a sensor
- * stands wherever a value of its type is legal (a sensor without it is
- * head-only).
- */
+/** The rule sides `validateTilePlacement` admits `tile` on, as names. */
 function placementNames(tile: IBrainTileDef): string[] {
   const placement = tile.placement ?? 0;
   const names: string[] = [];
   if ((placement & TilePlacement.WhenSide) !== 0) names.push("when");
   if ((placement & TilePlacement.DoSide) !== 0) names.push("do");
-  if ((placement & TilePlacement.Inline) !== 0) names.push("inline");
   return names;
 }
 
@@ -286,6 +284,7 @@ function describeTile(
     ...(action?.outputType ? { outputType: action.outputType } : {}),
     ...(args ? { args } : {}),
     placement: placementNames(tile),
+    ...(isHeadOnlyTileDef(tile) ? { headOnly: true } : {}),
     requires: capabilityNames(tile.requirements()),
     provides: capabilityNames(tile.capabilities()),
     outputs: outputKeys(tile),

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
 import { coreModule, createHostSensor, createWendooEnvironment, List, type WendooModule } from "@wendoo/core";
-import { type BrainServices, mkOperatorTileId, TilePlacement } from "@wendoo/core/brain";
+import { type BrainServices, isHeadOnlyTileDef, mkOperatorTileId, TilePlacement } from "@wendoo/core/brain";
 import { __test__appendTile } from "@wendoo/core/brain/__test__";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileAccessorDef, BrainTileLiteralDef, BrainTileSensorDef } from "@wendoo/core/brain/tiles";
@@ -87,7 +87,6 @@ function createActorModule(host: ActorState): {
           outputType: actorTypeId,
         };
         const tile = new BrainTileSensorDef(key, descriptor, {
-          placement: TilePlacement.EitherSide | TilePlacement.Inline,
           writableResult,
           metadata: { label: key },
         });
@@ -117,9 +116,7 @@ function createActorModule(host: ActorState): {
         isAsync: false,
         outputType: CoreTypeIds.Boolean,
       };
-      const alwaysTile = new BrainTileSensorDef("always", alwaysDescriptor, {
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
-      });
+      const alwaysTile = new BrainTileSensorDef("always", alwaysDescriptor);
       api.registerHostSensor({
         descriptor: alwaysDescriptor,
         actionId: 40303,
@@ -173,39 +170,53 @@ describe("createHostSensor `writableResult` forwarding", () => {
   });
 });
 
-describe("createHostSensor `inline` forwarding", () => {
-  test("inline: true gives the sensor tile inline placement", () => {
-    const def = createHostSensor({
-      key: "inl.on",
-      actionId: 41003,
-      fnId: 41103,
+describe("createHostSensor `headOnly` forwarding", () => {
+  /** A sensor with no argument under `key`, with action id `id` and function id `id + 100`, declaring `headOnly` when given. */
+  const sensorOf = (key: string, id: number, headOnly?: boolean) =>
+    createHostSensor({
+      key,
+      actionId: id,
+      fnId: id + 100,
       isAsync: false,
       fn: { exec: () => mkNumberValue(0) },
       callDef: mkCallDef({ type: "bag", items: [] }),
       outputType: CoreTypeIds.Number,
+      headOnly,
+    });
+
+  test("a sensor that declares no class is inline: its tile stands on either side, inline", () => {
+    const tile = sensorOf("cls.none", 41003).tile;
+    assert.equal(tile.placement, TilePlacement.EitherSide | TilePlacement.Inline);
+    assert.equal(isHeadOnlyTileDef(tile), false);
+  });
+
+  test("headOnly false is inline", () => {
+    const tile = sensorOf("cls.inline", 41004, false).tile;
+    assert.equal(tile.placement, TilePlacement.EitherSide | TilePlacement.Inline);
+  });
+
+  test("headOnly true gives the sensor tile the WHEN-side placement alone", () => {
+    const tile = sensorOf("cls.head", 41006, true).tile;
+    assert.equal(tile.placement, TilePlacement.WhenSide);
+    assert.equal(isHeadOnlyTileDef(tile), true);
+  });
+
+  test("an option named inline is a type error, as any unknown option is", () => {
+    const def = createHostSensor({
+      key: "cls.unknown",
+      actionId: 41007,
+      fnId: 41107,
+      isAsync: false,
+      fn: { exec: () => mkNumberValue(0) },
+      callDef: mkCallDef({ type: "bag", items: [] }),
+      outputType: CoreTypeIds.Number,
+      // @ts-expect-error The class is `headOnly`; the options have no member of this name.
       inline: true,
     });
-    const placement = (def.tile as BrainTileSensorDef).placement;
-    assert.ok(placement !== undefined);
-    assert.equal((placement & TilePlacement.Inline) !== 0, true, "an inline sensor must carry the Inline bit");
-    assert.equal((placement & TilePlacement.EitherSide) === TilePlacement.EitherSide, true);
+    assert.equal(def.tile.placement, TilePlacement.EitherSide | TilePlacement.Inline);
   });
 
-  test("a sensor without inline keeps the default WHEN-side-only placement", () => {
-    const def = createHostSensor({
-      key: "inl.off",
-      actionId: 41004,
-      fnId: 41104,
-      isAsync: false,
-      fn: { exec: () => mkNumberValue(0) },
-      callDef: mkCallDef({ type: "bag", items: [] }),
-      outputType: CoreTypeIds.Number,
-    });
-    const placement = (def.tile as BrainTileSensorDef).placement;
-    assert.equal(placement !== undefined && (placement & TilePlacement.Inline) !== 0, false);
-  });
-
-  test("inline: true with a non-empty callDef registers with the Inline bit and keeps the call definition's slots", () => {
+  test("a sensor with a non-empty callDef registers with its class and keeps the call definition's slots", () => {
     const callDef = mkCallDef(
       bag(
         optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
@@ -220,7 +231,6 @@ describe("createHostSensor `inline` forwarding", () => {
       fn: { exec: () => mkNumberValue(0) },
       callDef,
       outputType: CoreTypeIds.Number,
-      inline: true,
     });
     const module: WendooModule = {
       id: "inline-args-module",
@@ -231,10 +241,8 @@ describe("createHostSensor `inline` forwarding", () => {
     const services = getEnvironmentServices(createWendooEnvironment({ modules: [coreModule(), module] }));
 
     const tile = services.edit.tiles.get(def.tile.tileId) as BrainTileSensorDef | undefined;
-    assert.ok(tile !== undefined, "the inline sensor's tile is registered");
-    const placement = tile.placement;
-    assert.ok(placement !== undefined);
-    assert.equal((placement & TilePlacement.Inline) !== 0, true, "an inline sensor must carry the Inline bit");
+    assert.ok(tile !== undefined, "the sensor's tile is registered");
+    assert.equal(tile.placement, TilePlacement.EitherSide | TilePlacement.Inline);
     const slotShape = (slots: BrainTileSensorDef["action"]["callDef"]["argSlots"]) =>
       slots.toArray().map((slot) => ({
         slotId: slot.slotId,

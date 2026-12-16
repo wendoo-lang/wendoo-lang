@@ -15,6 +15,7 @@ const servedTileSchema = z.looseObject({
   outputType: z.string().optional(),
   args: z.string().optional(),
   placement: z.array(z.string()),
+  headOnly: z.boolean().optional(),
   requires: z.array(z.string()),
   provides: z.array(z.string()),
   outputs: z.array(z.string()),

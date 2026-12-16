@@ -8,7 +8,6 @@ import type {
   ITileCatalog,
   ITileMetadata,
 } from "./brain/interfaces";
-import { TilePlacement } from "./brain/interfaces";
 import type { BrainJson } from "./brain/model";
 import { BrainDef, deserializePersistedBrainJson } from "./brain/model";
 import type { BrainServices } from "./brain/services";
@@ -211,13 +210,15 @@ export type CreateHostSensorOptions = (SyncHostActionOptions | AsyncHostActionOp
   /** When true, the sensor's returned value is a writable l-value; a field write on its result is permitted. Defaults to false. */
   readonly writableResult?: boolean;
   /**
-   * When true, the sensor tile parses inline in a value expression, so operators
-   * and accessors can follow its result (for example `[light level] [>] [50]`),
-   * and the call takes the arguments its `callDef` declares, placed after the
-   * tile as at statement level. Defaults to false, placing the tile on the WHEN
-   * side only.
+   * True for a head-only sensor: it stands only at the head of a WHEN side,
+   * where it is evaluated exactly once whenever the side is. Absent or false,
+   * the sensor is inline and stands wherever a value of its output type is
+   * legal, on either side. Declare it head-only when it writes state other tiles
+   * of the rule read (its outputs), when a skipped read loses something that
+   * will not come again (a consumed event), or when it is slow or expensive to
+   * evaluate. Nothing else about the sensor selects its class.
    */
-  readonly inline?: boolean;
+  readonly headOnly?: boolean;
 };
 
 /** Options for {@link createHostActuator}. Actuators do not return a value, and may expose named `outputs`. */
@@ -250,7 +251,7 @@ export function createHostSensor(options: CreateHostSensorOptions): HostSensorDe
       capabilities: options.capabilities,
       consumesWhenResult: options.consumesWhenResult,
       writableResult: options.writableResult,
-      placement: options.inline ? TilePlacement.EitherSide | TilePlacement.Inline : undefined,
+      headOnly: options.headOnly,
     }),
   };
 }

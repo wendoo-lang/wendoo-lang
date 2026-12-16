@@ -42,13 +42,7 @@ import {
   type ReadonlyList,
   type WendooModule,
 } from "@wendoo/core";
-import {
-  type BrainServices,
-  CoreControlFlowId,
-  type IBrainTileDef,
-  mkVariableTileId,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { type BrainServices, CoreControlFlowId, type IBrainTileDef, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { Expr, ParseResult } from "@wendoo/core/brain/compiler";
 import { ParseDiagCode, parseBrainTiles } from "@wendoo/core/brain/compiler";
@@ -133,9 +127,7 @@ before(() => {
     services.runtime.functions.register(nextFnId++, name, false, { exec: () => VOID_VALUE }, mkCallDef(callSpec));
   const inlineSensor = (name: string, callSpec: BrainActionCallSpec, outputType: string) => {
     const id = `nestedvalue.${name}`;
-    return new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), outputType), {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    return new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), outputType));
   };
   const actuator = (name: string, callSpec: BrainActionCallSpec) => {
     const id = `nestedvalue.${name}`;
@@ -411,7 +403,6 @@ describe("a deeply nested side", () => {
       ...ids(),
       callDef: mkCallDef(bgSpec()),
       outputType: CoreTypeIds.Number,
-      inline: true,
       fn: sumPlusOne,
     });
     const pvHost = createHostSensor({
@@ -419,7 +410,6 @@ describe("a deeply nested side", () => {
       ...ids(),
       callDef: mkCallDef(pvSpec()),
       outputType: CoreTypeIds.Number,
-      inline: true,
       fn: sumPlusOne,
     });
     const recordCallDef = mkCallDef(bag(optional(bareNumber())));

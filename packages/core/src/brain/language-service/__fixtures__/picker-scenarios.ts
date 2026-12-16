@@ -5,16 +5,17 @@
  * import this module by relative path; no build compiles it.
  *
  * The tileset is core's module, the usage corpus (`__test__usageCorpus` of
- * `@wendoo/core/brain/compiler/__test__`; its file header lists its types,
- * and `corpusActions` its actions) and the scenario module below, which
- * adds what the corpus does not have and an author can register. Its words,
- * variables and actions use the corpus's ids, so the corpus's side notation
- * reads them (`__test__usageCorpus.sideTiles`): a word is its word, `@key` a
- * sensor, `!key` an actuator, `$T` the variable of type `T`, `#T` its
- * literal, `1`, `"s"`, `yes` and `nil` literals, `.T.field` an accessor,
+ * `@wendoo/core/brain/compiler/__test__`; its file header lists its types, and
+ * `corpusActions` its actions) and the scenario module below, which adds what
+ * the corpus does not have and an author can register. Its words, variables and
+ * actions use the corpus's ids, so the corpus's side notation reads them
+ * (`__test__usageCorpus.sideTiles`): a word is its word, `@key` a sensor,
+ * `&key` core's sensor of that action key (`&sensor.timeout`,
+ * `&on-page-entered`), `!key` an actuator, `$T` the variable of type `T`, `#T`
+ * its literal, `1`, `"s"`, `yes` and `nil` literals, `.T.field` an accessor,
  * `^found` and `^gap` the outputs of `@scan`, and core's operators and
- * parentheses by token (`+ - * / < > == != and or not neg =`). Notation of
- * the specs below: `anon(T)` an anonymous bare value of type `T`, `p(word)` a
+ * parentheses by token (`+ - * / < > == != and or not neg =`). Notation of the
+ * specs below: `anon(T)` an anonymous bare value of type `T`, `p(word)` a
  * parameter with a value, `m(word)` a modifier.
  *
  * The scenario module:
@@ -36,6 +37,9 @@
  *   tally     -> number, optional choice(bag(optional choice(anon(Glyph),
  *             anon(Piece)), optional anon(number))): a holder telling its
  *             values apart by type
+ * Head-only sensors:
+ *   pressed   -> boolean, no argument
+ *   level     -> number, no argument
  * Actuators:
  *   hop       optional p(strength) declaring `optionalValue`, optional
  *             m(forward)
@@ -98,8 +102,8 @@ const p = (word: string, opts: { optionalValue?: true } = {}): BrainActionCallSp
 /** An anonymous bare value of the type named `type`. */
 const anon = (type: string): BrainActionCallSpec => param(`anon.${type}`, { anonymous: true });
 
-/** One action of the scenario module: its key, call spec, and for a sensor its result type. */
-type ScenarioAction = readonly [key: string, spec: BrainActionCallSpec, result?: string];
+/** One action of the scenario module: its key, call spec, and for a sensor its result type and class. */
+type ScenarioAction = readonly [key: string, spec: BrainActionCallSpec, result?: string, headOnly?: true];
 
 /** The actions of the scenario module, as the header lists them. */
 const kActions: readonly ScenarioAction[] = [
@@ -115,6 +119,8 @@ const kActions: readonly ScenarioAction[] = [
     bag(optional(choice(bag(optional(choice(anon("Glyph"), anon("Piece"))), optional(anon("number")))))),
     "number",
   ],
+  ["pressed", bag(), "boolean", true],
+  ["level", bag(), "number", true],
   ["hop", bag(optional(p("strength", { optionalValue: true })), optional(m("forward")))],
   ["stow", bag(optional(choice(bag(optional(anon("Piece")), optional(anon("Seat")), optional(anon("number"))))))],
 ];
@@ -157,7 +163,7 @@ function scenarioModule(): WendooModule {
           label: word,
         }))
       );
-      kActions.forEach(([key, spec, result], k) => {
+      kActions.forEach(([key, spec, result, headOnly], k) => {
         const ids = {
           key: `${kPrefix}${key}`,
           actionId: TARGET_ACTION_ID_BASE + 600 + k,
@@ -169,7 +175,7 @@ function scenarioModule(): WendooModule {
           return;
         }
         api.registerHostSensor(
-          createHostSensor({ ...ids, fn: { exec: () => NIL_VALUE }, outputType: corpus.typeIdOf(result), inline: true })
+          createHostSensor({ ...ids, fn: { exec: () => NIL_VALUE }, outputType: corpus.typeIdOf(result), headOnly })
         );
       });
       kOverloads.forEach(([op, left, right, result], k) => {

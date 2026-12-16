@@ -264,7 +264,7 @@ function assertCost(measured: Cost, bound: Cost): void {
 const CORPUS_COST: Cost = {
   questions: 6242,
   offered: 97248,
-  parses: { median: 6, max: 35 },
+  parses: { median: 6, max: 36 },
   trials: { median: 4, max: 31 },
 };
 
@@ -340,5 +340,5 @@ const WALK_COST: Record<PopulationName, Cost> = {
   hostOperators: { questions: 2070, offered: 30448, parses: { median: 6, max: 27 }, trials: { median: 3, max: 21 } },
   heldValue: { questions: 2068, offered: 38682, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
   assignment: { questions: 392, offered: 4572, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
-  usageCorpus: { questions: 8896, offered: 181582, parses: { median: 6, max: 39 }, trials: { median: 4, max: 35 } },
+  usageCorpus: { questions: 8896, offered: 181582, parses: { median: 7, max: 57 }, trials: { median: 4, max: 52 } },
 };

@@ -8,13 +8,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { List, type ReadonlyList } from "@wendoo/core";
-import {
-  type BrainServices,
-  CoreControlFlowId,
-  type IBrainTileDef,
-  mkVariableTileId,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { type BrainServices, CoreControlFlowId, type IBrainTileDef, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { ActuatorExpr, Expr, ParseResult, SensorExpr, SlotExpr } from "@wendoo/core/brain/compiler";
 import {
@@ -1012,7 +1006,6 @@ describe("Assignment target l-value (read-only sensor result)", () => {
     );
     readOnlySensor = new BrainTileSensorDef("lvalue-ro-sensor", mkActionDescriptor("sensor", roFn, innerTypeId), {
       metadata: { label: "stick position" },
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
     });
 
     const rwFn = services.runtime.functions.register(
@@ -1024,7 +1017,6 @@ describe("Assignment target l-value (read-only sensor result)", () => {
     );
     writableSensor = new BrainTileSensorDef("lvalue-rw-sensor", mkActionDescriptor("sensor", rwFn, innerTypeId), {
       metadata: { label: "game actor" },
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
       writableResult: true,
     });
   });
@@ -1373,9 +1365,7 @@ describe("A bag item's choice and repeat hold across its matches", () => {
     const callFn = services.runtime.functions.register(4080, "bag-hold-call", false, noop, mkCallDef(speedSpec()));
     call = new BrainTileActuatorDef("bag-hold-call", mkActionDescriptor("actuator", callFn));
     const innerFn = services.runtime.functions.register(4081, "bag-hold-inner", false, noop, mkCallDef(speedSpec()));
-    inner = new BrainTileSensorDef("bag-hold-inner", mkActionDescriptor("sensor", innerFn, CoreTypeIds.Number), {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    inner = new BrainTileSensorDef("bag-hold-inner", mkActionDescriptor("sensor", innerFn, CoreTypeIds.Number));
     const outerFn = services.runtime.functions.register(
       4082,
       "bag-hold-outer",
@@ -2028,7 +2018,8 @@ describe("A head-only sensor's result, and its position", () => {
     );
     plainStructSensor = new BrainTileSensorDef(
       "reading-cont-plain",
-      mkActionDescriptor("sensor", plainFnEntry, structTypeId)
+      mkActionDescriptor("sensor", plainFnEntry, structTypeId),
+      { headOnly: true }
     );
 
     const inlineFnEntry = services.runtime.functions.register(
@@ -2040,8 +2031,7 @@ describe("A head-only sensor's result, and its position", () => {
     );
     inlineStructSensor = new BrainTileSensorDef(
       "reading-cont-inline",
-      mkActionDescriptor("sensor", inlineFnEntry, structTypeId),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      mkActionDescriptor("sensor", inlineFnEntry, structTypeId)
     );
 
     const inlineNumberFnEntry = services.runtime.functions.register(
@@ -2055,8 +2045,7 @@ describe("A head-only sensor's result, and its position", () => {
     );
     inlineNumberSensor = new BrainTileSensorDef(
       "reading-cont-inline-number",
-      mkActionDescriptor("sensor", inlineNumberFnEntry, CoreTypeIds.Number),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      mkActionDescriptor("sensor", inlineNumberFnEntry, CoreTypeIds.Number)
     );
   });
 
@@ -2366,7 +2355,8 @@ describe("A lone parameter word", () => {
     accessorF = new BrainTileAccessorDef(structTypeId, "f", CoreTypeIds.Number);
     sensor = new BrainTileSensorDef(
       "lone.sense",
-      mkActionDescriptor("sensor", register(4052, "lone.sense", callSpec), structTypeId)
+      mkActionDescriptor("sensor", register(4052, "lone.sense", callSpec), structTypeId),
+      { headOnly: true }
     );
     opNegate = new BrainTileOperatorDef("neg", {}, services);
   });
@@ -2556,8 +2546,7 @@ describe("A lone parameter word", () => {
     });
     const inlineSensor = new BrainTileSensorDef(
       "lone.inline",
-      mkActionDescriptor("sensor", register(4053, "lone.inline", bag()), CoreTypeIds.Number),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      mkActionDescriptor("sensor", register(4053, "lone.inline", bag()), CoreTypeIds.Number)
     );
     const operands: { name: string; tiles: IBrainTileDef[]; kind: Expr["kind"] }[] = [
       { name: "number literal", tiles: [literal5], kind: "literal" },
@@ -2900,7 +2889,8 @@ describe("Bare values and argument values", () => {
     accessorF = new BrainTileAccessorDef(structTypeId, "f", CoreTypeIds.Number);
     sensor = new BrainTileSensorDef(
       "argval.sense",
-      mkActionDescriptor("sensor", register(4070, "argval.sense", callSpec()), structTypeId)
+      mkActionDescriptor("sensor", register(4070, "argval.sense", callSpec()), structTypeId),
+      { headOnly: true }
     );
     actuator = new BrainTileActuatorDef(
       "argval.act",
@@ -3526,7 +3516,8 @@ describe("An assignment is not an argument value", () => {
     );
     sensor = new BrainTileSensorDef(
       "assign-arg-sensor",
-      mkActionDescriptor("sensor", register(4701, "assign-arg-sensor", bag(bareNumber())), CoreTypeIds.Boolean)
+      mkActionDescriptor("sensor", register(4701, "assign-arg-sensor", bag(bareNumber())), CoreTypeIds.Boolean),
+      { headOnly: true }
     );
     wave = new BrainTileSensorDef(
       "assign-arg-wave",
@@ -3534,8 +3525,7 @@ describe("An assignment is not an argument value", () => {
         "sensor",
         register(4702, "assign-arg-wave", bag(optional(param(kParamPeriod)))),
         CoreTypeIds.Number
-      ),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+      )
     );
     numVar = new BrainTileVariableDef(
       mkVariableTileId("assign-arg-num"),

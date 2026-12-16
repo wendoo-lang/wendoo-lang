@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import type { BrainServices } from "@wendoo/core/brain";
-import { mkVariableTileId, TilePlacement } from "@wendoo/core/brain";
+import { mkVariableTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileOperatorDef, BrainTileSensorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
@@ -56,9 +56,7 @@ function buildSingleSensorBrain(
     descriptor,
     execSync: exec,
   });
-  const sensor = new BrainTileSensorDef(descriptor.key, descriptor, {
-    placement: TilePlacement.EitherSide | TilePlacement.Inline,
-  });
+  const sensor = new BrainTileSensorDef(descriptor.key, descriptor);
   const v = mkVar(varName);
   const brainDef = new BrainDef(services);
   const p0 = brainDef.appendNewPage();

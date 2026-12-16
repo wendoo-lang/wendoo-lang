@@ -9,7 +9,6 @@ import {
   mkOperatorTileId,
   mkVariableTileId,
   RuleTriggerMode,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
@@ -549,7 +548,7 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
     callDef: mkCallDef(bag(optional(param("anon.string", { anonymous: true })))),
     isAsync: false,
   });
-  /** A sensor tile with no placement of its own, which places it on the WHEN side alone. */
+  /** A head-only sensor tile, which stands on the WHEN side alone. */
   const sees = new BrainTileSensorDef(
     "badges-kind.sees",
     {
@@ -559,18 +558,20 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
       isAsync: false,
       outputType: CoreTypeIds.Boolean,
     },
-    {}
+    { headOnly: true }
   );
   const vecType = services.runtime.types.addStructType("BadgesKindVec", {
     atomId: 29101,
     fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
   });
   const accessorX = new BrainTileAccessorDef(vecType, "x", CoreTypeIds.Number);
-  const vecReading = new BrainTileSensorDef(
-    "badges-kind.vec",
-    { key: "badges-kind.vec", kind: "sensor", callDef: mkCallDef(bag()), isAsync: false, outputType: vecType },
-    { placement: TilePlacement.EitherSide | TilePlacement.Inline }
-  );
+  const vecReading = new BrainTileSensorDef("badges-kind.vec", {
+    key: "badges-kind.vec",
+    kind: "sensor",
+    callDef: mkCallDef(bag()),
+    isAsync: false,
+    outputType: vecType,
+  });
   /** An actuator reading a Number WHEN result. */
   const reply = new BrainTileActuatorDef(
     "badges-kind.reply",
@@ -800,7 +801,6 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
           outputType: CoreTypeIds.Number,
         },
         {
-          placement: TilePlacement.EitherSide | TilePlacement.Inline,
           capabilities: new BitSet().set(8),
           providedOutputs: List.from([signal.outputKey]),
         }

@@ -410,19 +410,20 @@ infix operator, the right operand of one, or the operand of a prefix
 operator; inside a group; and as an argument value of another call (Nested
 Calls).
 
-The **head** of a WHEN side is its first primary: the tile at index `i` is
-the head when every tile before it is a prefix operator or an opening
-parenthesis (`isSideHead` in `compiler/parser.ts`). A sensor tile without the
-`Inline` placement flag is **head-only** (`isHeadOnlyTileDef`): the parser
-reads its call as it reads any sensor call, an expression primary that
-operators and accessors extend, and where it stands is a check of its own,
-not grammar. The rule's check (`validateHeadOnlySensors`, beside the
-placement check, for the WHEN side in `parseRule` and in
+The **head** of a WHEN side is its first primary: the tile at index `i` is the
+head when every tile before it is a prefix operator or an opening parenthesis
+(`isSideHead` in `compiler/parser.ts`). A sensor is inline unless it declares
+`headOnly`; a sensor that declares it is **head-only**, and its tile carries
+the WHEN-side placement without the `Inline` flag (`isHeadOnlyTileDef`): the
+parser reads its call as it reads any sensor call, an expression primary that
+operators and accessors extend, and where it stands is a check of its own, not
+grammar. The rule's check (`validateHeadOnlySensors`, beside the placement
+check, for the WHEN side in `parseRule` and in
 `BrainCompiler.compileRuleBody`) reports `HeadOnlySensorOutOfPosition`, an
 error, at the sensor's own tile for each head-only sensor call of the parse,
 at any depth, that is not at the head. It reads the parse's call nodes, so a
-tile in an unparsed surplus has the surplus's report alone, and the call
-keeps its type, so a type problem of the same value is reported too.
+tile in an unparsed surplus has the surplus's report alone, and the call keeps
+its type, so a type problem of the same value is reported too.
 
 Only these differ by place:
 
@@ -442,8 +443,8 @@ Only these differ by place:
   does not take extends the value of the enclosing call when that value's mode
   takes it: a comparison after a sensor call that is an actuator's argument
   value compares the sensor's result. This holds for every sensor call, a
-  head-only sensor at the head of a WHEN side included (`WHEN tilt > 1`,
-  `WHEN nearest .Piece.size > 1`). An actuator has no result: an infix
+  head-only sensor at the head of a WHEN side included
+  (`WHEN nearest .Piece.size > 1`). An actuator has no result: an infix
   operator or accessor directly after its tile, a modifier or a lone parameter
   word does not parse, and starts the side's surplus (N8: `DO move speed + 1`
   reports `UnexpectedOperatorInExpression` once, over `+ 1`). An accessor
@@ -911,21 +912,23 @@ is a test-only module,
 `packages/core/src/brain/compiler/test-only-call-spec-usage-corpus.ts`,
 imported from `@wendoo/core/brain/compiler/__test__` as
 `__test__usageCorpus`, which also reads the specs' side notation
-(`sideTiles`, `tileOfToken`), and whose module registers beside core's module one
-action for each shape of use: wide choices of modifiers, ranged parameters,
-a repeated named value that continues after other items, a value of four
-types, choices of repeated modifiers with a `min` of 1 beside a parameter,
-a required struct value, conditionals that name a modifier or a choice and
-whose `else` is another conditional, a conditional item whose `then` is a
-parameter declared `required: false`, one-option choices around bags of
-typed values, one parameter tile in two named slots of a `seq`, a parameter
-with a default of each kind, and required values outside every `optional`;
-and a few more actions where the use is words shared between actions. It
-registers what those actions take: the value types (number, string,
-boolean, buffer, several structs with an accessor per field, an enum, and an
-untyped value), a literal and a variable of each, inline sensors with struct
-results, one of them with a writable result, a sensor with outputs, and a
-conversion from a struct to buffer.
+(`sideTiles`, `tileOfToken`), and whose module registers beside core's
+module one action for each shape of use: wide choices of modifiers, ranged
+parameters, a repeated named value that continues after other items, a value
+of four types, choices of repeated modifiers with a `min` of 1 beside a
+parameter, a required struct value, conditionals that name a modifier or a
+choice and whose `else` is another conditional, a conditional item whose
+`then` is a parameter declared `required: false`, one-option choices around
+bags of typed values, one parameter tile in two named slots of a `seq`, a
+parameter with a default of each kind, and required values outside every
+`optional`; and a few more actions where the use is words shared between
+actions. It registers what those actions take: the value types (number,
+string, boolean, buffer, several structs with an accessor per field, an
+enum, and an untyped value), a literal and a variable of each, sensors with
+struct results, one of them with a writable result, a sensor with outputs,
+and a conversion from a struct to buffer. Every sensor is inline but `scan`,
+the one with outputs, and `nearest`, which takes a choice of struct values;
+those two are head-only.
 
 `packages/core/src/brain/compiler/call-spec-grammar-usage-corpus.spec.ts`
 compares the parser with the reference on every corpus action, discovered

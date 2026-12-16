@@ -190,7 +190,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 1,
     callDef: mkCallDef(bag()),
     outputType: kBodyTypeId,
-    inline: true,
     writableResult: true,
     fn: { exec: (): Value => mkNativeStructValue(kBodyTypeId, host) },
   });
@@ -200,7 +199,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 2,
     callDef: mkCallDef(bag()),
     outputType: kRigTypeId,
-    inline: true,
     fn: {
       exec: (): Value =>
         mkClosedStructValue(kRigTypeId, List.from<Value>([mkNativeStructValue(kBodyTypeId, host), mkPos(1, 2)])),
@@ -212,7 +210,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 3,
     callDef: mkCallDef(bag()),
     outputType: kRigTypeId,
-    inline: true,
     fn: { exec: (): Value => mkClosedStructValue(kRigTypeId, List.from<Value>([NIL_VALUE, NIL_VALUE])) },
   });
   const nest = createHostSensor({
@@ -221,7 +218,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 4,
     callDef: mkCallDef(bag()),
     outputType: kNestTypeId,
-    inline: true,
     fn: {
       exec: (): Value =>
         mkClosedStructValue(
@@ -236,7 +232,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 5,
     callDef: mkCallDef(bag()),
     outputType: CoreTypeIds.Number,
-    inline: true,
     fn: {
       exec: (): Value => {
         fiveCalls++;
@@ -250,7 +245,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 6,
     callDef: mkCallDef(bag()),
     outputType: CoreTypeIds.String,
-    inline: true,
     fn: { exec: (): Value => NIL_VALUE },
   });
   const locate = createHostSensor({

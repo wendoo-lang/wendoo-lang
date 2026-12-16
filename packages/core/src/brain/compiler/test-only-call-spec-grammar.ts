@@ -147,7 +147,6 @@ import {
   type ITileCatalog,
   mkVariableTileId,
   RuleSide,
-  TilePlacement,
 } from "../interfaces";
 import { buildInsertionContext } from "../language-service/insertion-context";
 import { type PlacementTrial, trialPlacement, trialValueTile } from "../language-service/placement-trial";
@@ -1507,8 +1506,7 @@ function createHarness(
     const fnId = nextFnId++;
     const name = `grammar-sensor-${fnId}`;
     const fn = services.runtime.functions.register(fnId, name, false, { exec: () => VOID_VALUE }, mkCallDef(spec));
-    const placement = inline ? TilePlacement.EitherSide | TilePlacement.Inline : TilePlacement.WhenSide;
-    return new BrainTileSensorDef(name, mkActionDescriptor("sensor", fn, CoreTypeIds.Number), { placement });
+    return new BrainTileSensorDef(name, mkActionDescriptor("sensor", fn, CoreTypeIds.Number), { headOnly: !inline });
   };
   const parens = {
     open: new BrainTileControlFlowDef(CoreControlFlowId.OpenParen),

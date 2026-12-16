@@ -101,7 +101,6 @@ function newBrain(): Authoring {
       fnId: TARGET_FUNC_ID_BASE + offset,
       callDef: mkCallDef(bag()),
       outputType,
-      inline: true,
       fn: {
         exec: (): Value => {
           if (logName !== undefined) log.push(logName);

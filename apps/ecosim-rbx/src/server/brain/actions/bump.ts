@@ -102,6 +102,7 @@ export default {
   },
   isAsync: false,
   outputType: CoreTypeIds.Boolean,
+  headOnly: true,
   metadata: { label: "bump" },
   capabilities: TargetActorCapabilityBitSet,
 } satisfies CreateHostSensorOptions;

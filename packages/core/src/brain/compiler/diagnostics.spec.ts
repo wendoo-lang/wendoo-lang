@@ -63,7 +63,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE,
     callDef: mkCallDef({ type: "bag", items: [] }),
     outputType: CoreTypeIds.Boolean,
-    inline: true,
     metadata: { label: kSensorLabel },
     fn: { exec: () => TRUE_VALUE },
   });
@@ -91,7 +90,6 @@ function createFixture(): Fixture {
     fnId: TARGET_FUNC_ID_BASE + 3,
     callDef: mkCallDef({ type: "bag", items: [] }),
     outputType: CoreTypeIds.Void,
-    inline: true,
     fn: { exec: () => VOID_VALUE },
   });
 

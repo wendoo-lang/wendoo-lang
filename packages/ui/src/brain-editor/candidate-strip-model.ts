@@ -6,7 +6,6 @@ import {
   isVariableFactoryTileId,
   mkOperatorTileId,
   RuleSide,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import type { TileSuggestion, TileSuggestionResult } from "@wendoo/core/brain/language-service";
 import type { BrainTileFactoryDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
@@ -20,7 +19,6 @@ export type TileCandidateGroup =
   | "actuator"
   | "sensor"
   | "output"
-  | "function"
   | "parameter+modifier"
   | "variable"
   | "accessor"
@@ -34,7 +32,6 @@ export const tileCandidateGroupNames: Record<TileCandidateGroup, string> = {
   actuator: "Actuators",
   sensor: "Sensors",
   output: "Outputs",
-  function: "Functions",
   "parameter+modifier": "Parameters",
   variable: "Variables",
   accessor: "Field Accessors",
@@ -54,7 +51,6 @@ const defaultGroupOrder = allTileCandidateGroups([
   "actuator",
   "sensor",
   "output",
-  "function",
   "parameter+modifier",
   "variable",
   "accessor",
@@ -69,7 +65,6 @@ const pagesFirstGroupOrder = allTileCandidateGroups([
   "literal",
   "variable",
   "output",
-  "function",
   "actuator",
   "sensor",
   "parameter+modifier",
@@ -78,16 +73,12 @@ const pagesFirstGroupOrder = allTileCandidateGroups([
   "other",
 ]);
 
-/** The {@link TileCandidateGroup} a tile is filed under, keyed by kind, placement, and capability. */
+/**
+ * The {@link TileCandidateGroup} a tile is filed under, keyed by kind and, for
+ * a sensor, by the `PageSensor` capability, which files it under pages.
+ */
 export function tileCandidateGroup(tileDef: IBrainTileDef): TileCandidateGroup {
-  if (
-    tileDef.kind === "sensor" &&
-    tileDef.placement !== undefined &&
-    (tileDef.placement & TilePlacement.Inline) !== 0
-  ) {
-    if (tileDef.capabilities().get(CoreCapabilityBits.PageSensor) !== 0) return "page";
-    return "function";
-  }
+  if (tileDef.kind === "sensor" && tileDef.capabilities().get(CoreCapabilityBits.PageSensor) !== 0) return "page";
   if (tileDef.kind === "factory") {
     if (tileDef.tileId.includes("var.factory")) return "variable";
     if (tileDef.tileId.includes("lit.factory")) return "literal";

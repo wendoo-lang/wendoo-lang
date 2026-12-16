@@ -38,7 +38,7 @@ import {
 
 /** The tiles a conformance case authors its rules from. */
 export interface ConformanceTiles {
-  /** WHEN-side sensor tile of `echo(value)`. */
+  /** Inline sensor tile of `echo(value)`. */
   readonly echo: IBrainTileDef;
   /** DO-side actuator tile of `emit(value)`. */
   readonly emit: IBrainTileDef;
@@ -48,13 +48,13 @@ export interface ConformanceTiles {
   readonly deferFail: IBrainTileDef;
   /** DO-side actuator tile of `fault()`. */
   readonly fault: IBrainTileDef;
-  /** WHEN-side presence-gated sensor tile of `signal(period)`. */
+  /** Inline presence-gated sensor tile of `signal(period)`. */
   readonly signal: IBrainTileDef;
-  /** WHEN-side sensor tile of `counter()`. */
+  /** Inline sensor tile of `counter()`. */
   readonly counter: IBrainTileDef;
   /** DO-side actuator tile of `defer cancel(ticks)`. */
   readonly deferCancel: IBrainTileDef;
-  /** WHEN-side asynchronous sensor tile of `defer read(value, ticks)`. */
+  /** Inline asynchronous sensor tile of `defer read(value, ticks)`. */
   readonly deferRead: IBrainTileDef;
   /** DO-side actuator tile of `emit text(value)`, whose argument slot is String-typed. */
   readonly emitText: IBrainTileDef;
@@ -88,7 +88,7 @@ export interface ConformanceTiles {
   readonly anyEmptyText: IBrainTileDef;
   /** Inline synchronous sensor tile of `empty list()`, declared to read a list of numbers, returning an empty list. */
   readonly emptyList: IBrainTileDef;
-  /** WHEN-side sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
+  /** Head-only sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
   readonly pointOutputs: IBrainTileDef;
   /** Output tile reading the `open` `Point` output of `point outputs`, a value a field write may go through. */
   readonly pointOpen: IBrainTileDef;
@@ -138,11 +138,11 @@ export interface CorePageTiles {
   readonly switchPage: IBrainTileDef;
   /** DO-side actuator tile of `restart page`. */
   readonly restartPage: IBrainTileDef;
-  /** WHEN-side sensor tile of `current page`, reading the active page's stable id. */
+  /** Inline sensor tile of `current page`, reading the active page's stable id. */
   readonly currentPage: IBrainTileDef;
-  /** WHEN-side sensor tile of `previous page`, reading the most recently deactivated page's stable id. */
+  /** Inline sensor tile of `previous page`, reading the most recently deactivated page's stable id. */
   readonly previousPage: IBrainTileDef;
-  /** WHEN-side sensor tile of `on page entered`, true on the first read after each activation. */
+  /** Inline sensor tile of `on page entered`, true on the first read after each activation. */
   readonly onPageEntered: IBrainTileDef;
 }
 
@@ -229,8 +229,8 @@ export function corePageTiles(environment: WendooEnvironment): CorePageTiles {
 }
 
 /**
- * Looks up the core module's `timeout` sensor tile in `environment`: a
- * WHEN-side sensor taking an optional anonymous number of seconds.
+ * Looks up the core module's `timeout` sensor tile in `environment`: an
+ * inline sensor taking an optional anonymous number of seconds.
  *
  * @param environment - Environment the core module is installed in.
  */

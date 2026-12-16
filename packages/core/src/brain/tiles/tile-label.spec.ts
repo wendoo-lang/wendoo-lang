@@ -242,7 +242,7 @@ describe("core's vocabulary tiles", () => {
 describe("the parser's messages", () => {
   test("a catalog renames a tile in a message's tileLabel, and leaves a variable's and a literal's name as written", () => {
     const sensor = makeSensor("label-message-sensor", {
-      placement: TilePlacement.WhenSide,
+      headOnly: true,
       metadata: { label: "label-message-word" },
     });
     const variable = new BrainTileVariableDef(

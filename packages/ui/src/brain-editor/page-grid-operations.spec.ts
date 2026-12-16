@@ -24,7 +24,7 @@ import {
   type BrainPageDef,
   type BrainRuleDef,
 } from "@wendoo/core/brain/model";
-import { CoreHostActions, mkActuatorTileId, mkSensorTileId } from "@wendoo/core/runtime";
+import { CoreHostActions, mkActuatorTileId } from "@wendoo/core/runtime";
 import { insertedRuleArmingSide } from "./PageGridContext";
 import {
   decidePageGridGrab,
@@ -39,15 +39,18 @@ import {
   type RuleCellDescriptor,
   resolvePageGridCursor,
 } from "./page-grid-model";
-import { makeBrain } from "./test-only-rule-fixtures";
+import { makeBrain, makeSensor } from "./test-only-rule-fixtures";
 import { positionOffersTile, sideOffersAppendedTile } from "./tile-offering";
 
 let services: BrainServices;
 let catalogs: ReadonlyList<ITileCatalog>;
+let headOnlySensor: IBrainTileDef;
 
 before(() => {
   services = __test__createBrainServices();
   catalogs = List.from<ITileCatalog>([services.edit.tiles]).asReadonly();
+  headOnlySensor = makeSensor(services, "grid-head-only", true);
+  services.edit.tiles.registerTileDef(headOnlySensor);
 });
 
 /** A core tile def by id, failing loudly when the catalog does not hold it. */
@@ -57,9 +60,9 @@ function coreTile(tileId: string): IBrainTileDef {
   return tileDef;
 }
 
-/** A sensor the WHEN side of an empty rule takes. */
+/** A head-only sensor, which the WHEN side of an empty rule takes and the DO side refuses. */
 function whenSideTile(): IBrainTileDef {
-  return coreTile(mkSensorTileId(CoreHostActions.Timeout.key));
+  return headOnlySensor;
 }
 
 /** An actuator the DO side of an empty rule takes. */

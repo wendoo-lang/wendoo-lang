@@ -131,7 +131,7 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN DO !chant loudly loudly pitch 1 times 1",
     "WHEN DO !wait 1 ticks 1",
   ],
-  "a head-only sensor at the head of a WHEN side": [
+  "a sensor at the head of a WHEN side": [
     // Its result compared, computed with, read by a field and a chain of fields.
     "WHEN @tilt first > 1 DO !reset",
     "WHEN @heard == @near DO !reset",
@@ -151,6 +151,20 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @tilt > 1 and @near DO !reset",
     // The head of a child rule's WHEN side.
     "WHEN @scan DO\n  WHEN @tilt < 1 DO !reset",
+    // Head-only sensors, at the head.
+    "WHEN @level * 1 > 1 DO !reset",
+    "WHEN not @pressed DO !reset",
+    "WHEN ( @pressed ) and yes DO !reset",
+    "WHEN @scan DO\n  WHEN @level < 1 DO !reset",
+  ],
+  "core's sensors as values": [
+    // `timer` and `this page starts` are inline: off the head of a WHEN side and on a DO side.
+    "WHEN yes and &on-page-entered DO !reset",
+    "WHEN $boolean or &sensor.timeout 1 DO !reset",
+    "WHEN not ( $boolean and &sensor.timeout ) DO !reset",
+    "WHEN DO !take-flag &on-page-entered",
+    "WHEN DO !take-flag &sensor.timeout 1",
+    "WHEN DO $boolean = &on-page-entered",
   ],
   "operators and precedence": [
     "WHEN $number < 1 DO !reset",
@@ -412,9 +426,10 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a sensor's bare value before its word", "number", "WHEN DO !nudge @jitter _ rounded"],
   ["a sensor's parameter", "number", "WHEN DO !nudge @random from _"],
   ["inside a sensor a field reads", "number", "WHEN DO !nudge @locate _ raw .Spot.x"],
-  ["a head-only sensor's value", "number", "WHEN @within _ DO !reset"],
-  ["the right of a head-only sensor's comparison", "number", "WHEN @tilt first > _ DO !reset"],
-  ["a sum with a head-only sensor's result", "number", "WHEN @tilt + _ > 1 DO !reset"],
+  ["a sensor's value at the head", "number", "WHEN @within _ DO !reset"],
+  ["the right of a comparison with a sensor at the head", "number", "WHEN @tilt first > _ DO !reset"],
+  ["a sum with the result of a sensor at the head", "number", "WHEN @tilt + _ > 1 DO !reset"],
+  ["the right of a comparison with a head-only sensor", "number", "WHEN @level > _ DO !reset"],
   ["compared with a head-only sensor's field", "number", "WHEN @nearest .Piece.size < _ DO !reset"],
   ["the left of a comparison", "number", "WHEN _ < 1 DO !reset"],
   ["the right of a comparison", "number", "WHEN 1 < _ DO !reset"],
@@ -461,7 +476,8 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a required bare value", "boolean", "WHEN DO !take-flag _"],
   ["a condition", "boolean", "WHEN _ DO !reset"],
   ["the right of and", "boolean", "WHEN yes and _ DO !reset"],
-  ["the right of and after a head-only sensor", "boolean", "WHEN @leaning and _ DO !reset"],
+  ["the right of and after a sensor at the head", "boolean", "WHEN @leaning and _ DO !reset"],
+  ["the right of and after a head-only sensor", "boolean", "WHEN @pressed and _ DO !reset"],
   ["the left of or", "boolean", "WHEN _ or yes DO !reset"],
   ["a negated group", "boolean", "WHEN not ( _ ) DO !reset"],
   ["a parameter's value before a word", "boolean", "WHEN DO !configure enabled _ amount 1"],
@@ -484,7 +500,7 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["an untyped parameter's value", "Piece", "WHEN DO !configure fallback _"],
   ["the first of two told apart by type", "Seat", "WHEN DO !score _ 1"],
   ["a value after a word", "Seat", "WHEN DO !finish win _ $Flash"],
-  ["a head-only sensor's value", "Seat", "WHEN @steer up _ DO !reset"],
+  ["a sensor's value at the head", "Seat", "WHEN @steer up _ DO !reset"],
   ["a field's assigned value", "Seat", "WHEN DO $Piece .Piece.owner = _"],
   ["a nested sensor's choice", "Seat", "WHEN DO !glide toward @pick _"],
   ["the second of a holder, a number after it", "Seat", "WHEN DO !stow $Piece _ 1"],
@@ -686,42 +702,42 @@ const kProblemRules: readonly ProblemRule[] = [
     why: "N8: a sensor after a complete expression begins an expression, which starts the side's surplus; nothing inside the surplus reports",
   },
   {
-    rule: "WHEN DO *@within",
+    rule: "WHEN DO *@pressed",
     code: ParseDiagCode.TilePlacementSideMismatch,
     why: "W4: a head-only sensor on the DO side",
   },
   {
-    rule: "WHEN yes and *@leaning DO !reset",
+    rule: "WHEN yes and *@pressed DO !reset",
     code: ParseDiagCode.HeadOnlySensorOutOfPosition,
     why: "W4: a head-only sensor right of `and` is off the head of its WHEN side",
   },
   {
-    rule: "WHEN 1 < *@tilt DO !reset",
+    rule: "WHEN 1 < *@level DO !reset",
     code: ParseDiagCode.HeadOnlySensorOutOfPosition,
     why: "W4: a head-only sensor right of a comparison is off the head",
   },
   {
-    rule: "WHEN @within *@tilt DO !reset",
+    rule: "WHEN @within *@level DO !reset",
     code: ParseDiagCode.HeadOnlySensorOutOfPosition,
     why: "W4: a head-only sensor as another call's bare value is off the head",
   },
   {
-    rule: "WHEN @near reach *@tilt DO !reset",
+    rule: "WHEN @near reach *@level DO !reset",
     code: ParseDiagCode.HeadOnlySensorOutOfPosition,
     why: "W4: a head-only sensor directly after a parameter word is the word's value, off the head",
   },
   {
-    rule: "WHEN yes and ( *@leaning ) DO !reset",
+    rule: "WHEN yes and ( *@pressed ) DO !reset",
     code: ParseDiagCode.HeadOnlySensorOutOfPosition,
     why: "W4: a group that is not at the head leaves the head-only sensor in it off the head",
   },
   {
-    rule: "WHEN yes and not *@leaning DO !reset",
+    rule: "WHEN yes and not *@pressed DO !reset",
     code: ParseDiagCode.HeadOnlySensorOutOfPosition,
     why: "W4: a prefix operator that is not at the head leaves its operand off the head",
   },
   {
-    rule: "WHEN $boolean == *@leaning and @heard DO !reset",
+    rule: "WHEN $boolean == *@pressed and @pressed DO !reset",
     code: ParseDiagCode.HeadOnlySensorOutOfPosition,
     count: 2,
     why: "W4: each head-only sensor off the head is reported at its own tile",

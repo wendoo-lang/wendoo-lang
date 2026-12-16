@@ -11,13 +11,7 @@ import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { List } from "@wendoo/core";
-import {
-  type BrainServices,
-  CoreControlFlowId,
-  type IBrainTileDef,
-  mkVariableTileId,
-  TilePlacement,
-} from "@wendoo/core/brain";
+import { type BrainServices, CoreControlFlowId, type IBrainTileDef, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { Expr, ParseResult, SlotExpr } from "@wendoo/core/brain/compiler";
 import { diagnosticSeverity, ParseDiagCode, parseBrainTiles, parseRule } from "@wendoo/core/brain/compiler";
@@ -164,16 +158,16 @@ before(() => {
     outputType: string = CoreTypeIds.Number
   ): BrainTileSensorDef {
     const id = `inlinecall.${name}`;
-    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), outputType), {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    });
+    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), outputType));
     names.set(tile, display);
     return tile;
   }
 
   function headOnlySensor(name: string, callSpec: BrainActionCallSpec): BrainTileSensorDef {
     const id = `inlinecall.${name}`;
-    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), CoreTypeIds.Number));
+    const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), CoreTypeIds.Number), {
+      headOnly: true,
+    });
     names.set(tile, name);
     return tile;
   }

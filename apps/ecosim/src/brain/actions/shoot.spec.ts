@@ -93,7 +93,7 @@ describe("what shoot reports about the shot it just took", () => {
 
     assert.deepEqual(shoot.outputs, ["__out.boolean:<boolean>.shot fired"], "shoot provides one output key");
     assert.equal(report.kind, "output");
-    assert.deepEqual([...report.placement].sort(), ["do", "inline", "when"], "the report reads on either side");
+    assert.deepEqual([...report.placement].sort(), ["do", "when"], "the report reads on either side");
     assert.ok(report.description, "the report carries an author description");
   });
 

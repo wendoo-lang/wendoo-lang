@@ -15,11 +15,13 @@
  * search tries makes the side accepted (see `listAcceptance`): completion-kit
  * tiles, a required argument run, an infix operator reading a value a tile of
  * the side produces, or, after an l-value whose type takes every value, an
- * assignment. A withheld tile is judged by a bounded search (see
- * `withheldAcceptance`): the side with it placed as it stands, or with one
- * completion-kit tile or argument word, or one operator or assignment witness,
- * behind it. A tile the picker must offer that only a longer completion shows
- * is held by the scenarios (`tile-suggestions-scenarios.spec.ts`).
+ * assignment; and, where none of these is, the calls on the side ended one
+ * argument word each, innermost first. A withheld tile is judged by a bounded
+ * search (see `withheldAcceptance`): the side with it placed as it stands, or
+ * with one completion-kit tile or argument word, or one operator or assignment
+ * witness, behind it. A tile the picker must offer that only a longer
+ * completion shows is held by the scenarios
+ * (`tile-suggestions-scenarios.spec.ts`).
  *
  * A position is the end of a side (`append`) or the index of a tile inside it
  * (`prefix@i`). A position inside a side is judged as an append after the
@@ -61,7 +63,6 @@ import {
   RuleSide,
   RuleTriggerMode,
   rootRulePath,
-  TilePlacement,
 } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { Expr, ParseDiag, TypeInfoDiag } from "@wendoo/core/brain/compiler";
@@ -106,7 +107,6 @@ import {
 import {
   type BrainActionCallSpec,
   bag,
-  CoreHostActions,
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
@@ -116,7 +116,6 @@ import {
   isDeclaredArgSlot,
   mkActionDescriptor,
   mkCallDef,
-  mkSensorTileId,
   mod,
   NativeType,
   NIL_VALUE,
@@ -161,10 +160,10 @@ const probeTiles = {} as {
   vecSensor: BrainTileSensorDef;
   /** Inline no-arg value sensor returning Number. */
   numSensor: BrainTileSensorDef;
-  /** Head-only WHEN-side Boolean sensor with an optional modifier. */
+  /** Inline Boolean sensor with an optional modifier. */
   seesSensor: BrainTileSensorDef;
   seesMod: BrainTileModifierDef;
-  /** WHEN-side Number event sensor providing a named output and a capability. */
+  /** Inline Number sensor providing a named output and a capability. */
   beaconSensor: BrainTileSensorDef;
   beaconOutput: BrainTileOutputDef;
   /** Literal gated on the capability the beacon sensor provides. */
@@ -201,13 +200,13 @@ const probeTiles = {} as {
   /** DO-side actuator taking optional `pace`, `reach`, and `soft`. */
   glideActuator: BrainTileActuatorDef;
   /**
-   * Head-only WHEN-side sensor taking optional `pace`, `reach`, and `soft`.
+   * Inline sensor taking optional `pace`, `reach`, and `soft`.
    * Its struct result converts to no type a WHEN-result consumer probe takes.
    */
   scanSensor: BrainTileSensorDef;
   /** DO-side actuator taking an optional bare Number and optional `pace`, `reach`, and `soft`. */
   towActuator: BrainTileActuatorDef;
-  /** Head-only WHEN-side sensor with a Number result, taking optional `pace`, `reach`, and `soft`. */
+  /** Inline sensor with a Number result, taking optional `pace`, `reach`, and `soft`. */
   pingSensor: BrainTileSensorDef;
   /** Number parameter the `haul` actuator requires. */
   loadParam: BrainTileParameterDef;
@@ -246,7 +245,7 @@ const probeTiles = {} as {
   crestSensor: BrainTileSensorDef;
   /** Inline sensor taking an optional bare Number; its result is the struct type with accessors. */
   locateSensor: BrainTileSensorDef;
-  /** Head-only WHEN-side Number sensor taking an optional bare Number and optional `pace`, `reach`, and `left`. */
+  /** Inline Number sensor taking an optional bare Number and optional `pace`, `reach`, and `left`. */
   tallySensor: BrainTileSensorDef;
   /** DO-side actuator requiring a bare Number speed, taking an optional bare Number of seconds and an optional `left`. */
   spinActuator: BrainTileActuatorDef;
@@ -383,7 +382,6 @@ function registerProbeTiles(): void {
     "probe-vec-read",
     mkActionDescriptor("sensor", vecSensorFn, vecTypeId),
     {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
       metadata: { label: "vec reading" },
     }
   );
@@ -393,7 +391,6 @@ function registerProbeTiles(): void {
     "probe-num-read",
     mkActionDescriptor("sensor", numSensorFn, CoreTypeIds.Number),
     {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
       metadata: { label: "num reading" },
     }
   );
@@ -457,7 +454,6 @@ function registerProbeTiles(): void {
     "probe-echo",
     mkActionDescriptor("sensor", echoFn, CoreTypeIds.Boolean),
     {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
       metadata: { label: "echo" },
       consumesWhenResult: CoreTypeIds.Number,
     }
@@ -506,7 +502,6 @@ function registerProbeTiles(): void {
     "probe-sig-read",
     mkActionDescriptor("sensor", sigSensorFn, sigTypeId),
     {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
       metadata: { label: "sig reading" },
     }
   );
@@ -567,7 +562,7 @@ function registerProbeTiles(): void {
   });
 
   // The lone-word probes: a parameter declaring optionalValue, one not
-  // declaring it, and a modifier, on an actuator and a head-only sensor
+  // declaring it, and a modifier, on an actuator and a sensor
   // without a bare value slot and on an actuator with one.
   probeTiles.paceParam = new BrainTileParameterDef("probe.pace", CoreTypeIds.Number, { metadata: { label: "pace" } });
   probeTiles.reachParam = new BrainTileParameterDef("probe.reach", CoreTypeIds.Number, {
@@ -604,9 +599,8 @@ function registerProbeTiles(): void {
     metadata: { label: "tow" },
   });
 
-  // A head-only sensor with a Number result taking the lone-word
-  // arguments, and an actuator with an optional bare value slot and a required
-  // named parameter.
+  // A sensor with a Number result taking the lone-word arguments, and an
+  // actuator with an optional bare value slot and a required named parameter.
   const pingFn = fns.register(4116, "probe-ping", false, { exec: () => NIL_VALUE }, mkCallDef(bag(...loneWordArgs())));
   probeTiles.pingSensor = new BrainTileSensorDef(
     "probe-ping",
@@ -643,15 +637,17 @@ function registerProbeTiles(): void {
     "probe-sweep",
     mkActionDescriptor("sensor", sweepFn, CoreTypeIds.Boolean),
     {
+      headOnly: true,
       metadata: { label: "sweep" },
     }
   );
   const gaugeFn = fns.register(4119, "probe-gauge", false, { exec: () => NIL_VALUE }, mkCallDef(bareSlotSensorArgs()));
   probeTiles.gaugeSensor = new BrainTileSensorDef("probe-gauge", mkActionDescriptor("sensor", gaugeFn, vecTypeId), {
+    headOnly: true,
     metadata: { label: "gauge" },
   });
 
-  // The open-call probes: inline sensors taking arguments, a head-only
+  // The open-call probes: inline sensors taking arguments, an inline
   // Number sensor with a bare value slot, and actuators that hold them.
   probeTiles.periodParam = new BrainTileParameterDef("probe.period", CoreTypeIds.Number, {
     metadata: { label: "period" },
@@ -670,7 +666,7 @@ function registerProbeTiles(): void {
         fns.register(fnId, name, false, { exec: () => NIL_VALUE }, mkCallDef(spec)),
         outType
       ),
-      { placement: TilePlacement.EitherSide | TilePlacement.Inline, metadata: { label } }
+      { metadata: { label } }
     );
   probeTiles.waveSensor = inlineSensor(
     4120,
@@ -768,7 +764,7 @@ function registerProbeTiles(): void {
       ),
       CoreTypeIds.Number
     ),
-    { metadata: { label: "blip" }, capabilities: new BitSet().set(CoreCapabilityBits.PresenceGated) }
+    { headOnly: true, metadata: { label: "blip" }, capabilities: new BitSet().set(CoreCapabilityBits.PresenceGated) }
   );
   probeTiles.relaySensor = inlineSensor(
     4129,
@@ -1840,12 +1836,11 @@ function unfinishedOtherSideCorpus(): CorpusEntry[] {
 }
 
 /**
- * Corpus brains for a head-only sensor's words inside a group and under
- * operators, and an actuator's bare value after a parameter's value, audited
- * at their end: `sweep` in an unclosed group after its modifier; `sweep` with
- * a parameter's value as the right operand of `and`, off the head; `sees`
- * alone and `sweep` with a parameter word awaiting its value, each under two
- * prefix operators;
+ * Corpus brains for sensors' words inside a group and under operators, and an
+ * actuator's bare value after a parameter's value, audited at their end:
+ * `sweep` in an unclosed group after its modifier; `sweep` with a parameter's
+ * value as the right operand of `and`, off the head; `sees` alone and `sweep`
+ * with a parameter word awaiting its value, each under two prefix operators;
  * `gauge` with a lone parameter word in an unclosed group, where an accessor or
  * the closing parenthesis may follow; and `tow` with a parameter's value and a
  * bare value holding an open operator. A WHEN side has `beep` on DO.
@@ -2022,7 +2017,7 @@ function anyValueCorpus(): CorpusEntry[] {
 /**
  * Corpus brains holding a lone parameter word: a word declaring
  * `optionalValue` and one not declaring it, each on an actuator and on a
- * head-only sensor, at the end of the side and before an argument word.
+ * sensor, at the end of the side and before an argument word.
  * Beside them stand a word with a value, for the position before the value,
  * and the same words on an actuator with a bare value slot.
  */
@@ -2065,16 +2060,17 @@ function loneWordCorpus(): CorpusEntry[] {
  * Corpus brains for argument values and for the tiles that start no bare
  * value.
  *
- * Argument values: a head-only sensor's bare value and parameter value
- * followed by an arithmetic operator at the root of the WHEN side; a bare
- * value followed by an arithmetic operator and by a comparison, and a
- * parameter value followed by a comparison, under a prefix operator; a bare
- * value followed by an arithmetic and by a logical operator under an infix
+ * Argument values: a head-only sensor's bare value and an inline sensor's
+ * parameter value followed by an arithmetic operator at the root of the WHEN
+ * side; a bare value followed by an arithmetic operator and by a comparison,
+ * and a parameter value followed by a comparison, under a prefix operator; a
+ * bare value followed by an arithmetic and by a logical operator under an infix
  * operator, off the head; a bare value and a parameter value followed by a
  * modifier under a prefix operator, and a bare value followed by a modifier
- * under an infix operator, off the head; a parameter value on an actuator with an open bare value slot; and
- * an actuator's bare value followed by a logical operator. The append position
- * of each side audits every operator behind the value.
+ * under an infix operator, off the head; a parameter value on an actuator with
+ * an open bare value slot; and an actuator's bare value followed by a logical
+ * operator. The append position of each side audits every operator behind the
+ * value.
  *
  * No value open: a call with an open bare value slot whose last tile is the
  * call's own tile, a modifier or a lone parameter word. On a sensor under a
@@ -2085,7 +2081,7 @@ function loneWordCorpus(): CorpusEntry[] {
  *
  * A head-only sensor standing off the head as another sensor's bare value:
  * alone, before a modifier both calls declare, and with a bare value of its
- * own.
+ * own, an arithmetic expression.
  */
 function argumentValueCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -2097,7 +2093,6 @@ function argumentValueCorpus(): CorpusEntry[] {
   const plus = op(CoreOpId.Add);
   const equalTo = op(CoreOpId.EqualTo);
   const greaterThan = op(CoreOpId.GreaterThan);
-  const timer = services.edit.tiles.get(mkSensorTileId(CoreHostActions.Timeout.key))!;
 
   const entries: CorpusEntry[] = [];
   const when = (name: string, tiles: IBrainTileDef[]) => {
@@ -2139,9 +2134,9 @@ function argumentValueCorpus(): CorpusEntry[] {
   onDo("no-value-open-actuator-call-tile", [t.towActuator]);
   onDo("no-value-open-actuator-modifier", [t.towActuator, t.softMod]);
 
-  when("head-only-sensor-bare-value", [t.sweepSensor, t.pingSensor]);
-  when("head-only-sensor-bare-value-before-modifier", [t.sweepSensor, t.pingSensor, t.softMod]);
-  when("head-only-sensor-bare-value-own-value", [timer, timer, t.numLit, plus, t.numLit]);
+  when("head-only-sensor-bare-value", [t.sweepSensor, t.gaugeSensor]);
+  when("head-only-sensor-bare-value-before-modifier", [t.sweepSensor, t.gaugeSensor, t.softMod]);
+  when("head-only-sensor-bare-value-own-value", [t.sweepSensor, t.gaugeSensor, t.numLit, plus, t.numLit]);
   return entries;
 }
 
@@ -2468,7 +2463,7 @@ function openCallCorpus(): CorpusEntry[] {
     [W, [t.sweepSensor, waveOv, period, t.softMod]],
     [W, [not, t.sweepSensor, wave, period, or, t.boolLit]],
     [W, [not, t.sweepSensor, waveOv, period, or, t.boolLit]],
-    // Lone words on a head-only sensor, at the head and nested off it, and on an actuator.
+    // Lone words on an inline sensor, at the head and nested in a head-only one, and on an actuator.
     [W, [open, tally, t.paceParam, greaterThan, seven, close]],
     [W, [open, tally, t.paceParam, close, greaterThan, seven]],
     [W, [t.sweepSensor, tally, t.reachParam, t.softMod]],
@@ -2484,10 +2479,10 @@ function openCallCorpus(): CorpusEntry[] {
     [D, [move, velocity, crest, forward]],
     [W, [seven, greaterThan, crest, period, seven]],
     [W, [t.sweepSensor, crest, period, seven]],
-    // Head-only sensors nested in one at the head, off the head: an inner sensor
-    // with its own modifier, parameter and bare value, three calls deep, under
-    // one and two prefix operators, inside a group, and as the right operand in a
-    // bare value.
+    // Inline sensors nested in a head-only one at the head: an inner sensor with
+    // its own modifier, parameter and bare value, three calls deep, under one and
+    // two prefix operators, inside a group, and as the right operand in a bare
+    // value.
     [W, [t.sweepSensor, tally, left, t.reachParam, seven, seven]],
     [W, [t.sweepSensor, tally, tally, seven, t.softMod]],
     [W, [not, t.sweepSensor, tally, seven, t.softMod]],
@@ -2496,7 +2491,7 @@ function openCallCorpus(): CorpusEntry[] {
     [W, [t.sweepSensor, open, tally, seven, close]],
     [W, [t.sweepSensor, seven, plus, tally, seven]],
     // An inner and an enclosing call declaring the same word: an inline call in
-    // an actuator, and a head-only call off the head in a head-only one.
+    // an actuator, and in a head-only one.
     [D, [move, velocity, wave, period, seven, period, seven]],
     [W, [t.sweepSensor, tally, t.reachParam, seven, t.reachParam, seven]],
     // A struct value of a parameter.
@@ -3497,6 +3492,54 @@ function sharedTilesParseInvalid(direct: SideVerdict): boolean {
 }
 
 /**
+ * Ends the calls standing in `list` one argument word each, innermost first,
+ * and judges each list so ended with `judgement`, which tries the operator and
+ * assignment witnesses behind it. The calls are the action tiles of `list`,
+ * last first. Every named word of a call is tried in turn, since the word that
+ * ends a call is not always the first it takes; a word whose list is a
+ * structural parse error ends that branch. Behind each ended call, each kit
+ * accessor reading a struct a tile of the list produces is also judged. Calls
+ * nested in one another's arguments need it: `neg gauge soft tally`, the
+ * inline `tally` in an argument of the head-only `gauge`, is accepted only
+ * once a word ends `tally`, a word then ends `gauge`, and an accessor reads
+ * `gauge`'s struct. Stops once `search` holds an accepted conversion-free
+ * witness. `list` is restored before returning.
+ */
+function endCallsInnermostFirst(
+  list: List<IBrainTileDef>,
+  pos: Position,
+  search: CompletionSearch,
+  judgement: (list: List<IBrainTileDef>) => ListJudgement
+): void {
+  const done = (): boolean => search.accepted && search.conversionFree;
+  const accessors = completionKit().filter((tile) => tile.kind === "accessor") as BrainTileAccessorDef[];
+  const calls: IBrainTileDef[] = [];
+  for (let i = list.size() - 1; i >= 0; i--) {
+    if (isActionTileDef(list.get(i))) calls.push(list.get(i));
+  }
+  const endFrom = (k: number): void => {
+    if (k >= calls.length) return;
+    for (const word of argumentWordsOf(List.from([calls[k]]))) {
+      if (done()) return;
+      list.push(word);
+      if (!sharedTilesParseInvalid(sideVerdict(list, pos.side, positionScope(pos)))) {
+        judgement(list);
+        for (const accessor of accessors) {
+          if (done()) break;
+          if (!producesType(list, accessor.structTypeId)) continue;
+          list.push(accessor);
+          judgement(list);
+          list.pop();
+        }
+        endFrom(k + 1);
+      }
+      list.pop();
+    }
+  };
+  endFrom(0);
+}
+
+/**
  * Compiler-side acceptance of the side tile list `mutated`: "complete" when it
  * is accepted as it stands, "incomplete" when some completion tried is
  * accepted, "rejected" otherwise, and without a search where
@@ -3512,8 +3555,10 @@ function sharedTilesParseInvalid(direct: SideVerdict): boolean {
  * infix operator that reads a value a tile of the list produces, then its
  * right operand; and with each assignment witness (`assignmentReadings`): after
  * an l-value whose type takes every value, the assignment operator and a right
- * operand. Unclosed groups are then closed as `listAccepted` closes them:
- * `sweep ( $mark` is finished by `equal to nil )`.
+ * operand. Where none of these is accepted, the calls of the list are ended
+ * one word each, innermost first (`endCallsInnermostFirst`). Unclosed groups
+ * are then closed as `listAccepted` closes them: `sweep ( $mark` is finished
+ * by `equal to nil )`.
  */
 function listAcceptance(pos: Position, mutated: List<IBrainTileDef>): Acceptance {
   const direct = sideVerdict(mutated, pos.side, positionScope(pos));
@@ -3567,6 +3612,7 @@ function listAcceptance(pos: Position, mutated: List<IBrainTileDef>): Acceptance
     continueAtEnd(mutated);
     for (let i = 0; i < run.length; i++) mutated.pop();
   }
+  if (!search.accepted) endCallsInnermostFirst(mutated, pos, search, judgement);
   return search.accepted
     ? { status: "incomplete", conversionFree: search.conversionFree }
     : { status: "rejected", conversionFree: false };
@@ -4844,14 +4890,14 @@ describe("compiler validation of accessor pairing, placement, output providers, 
     assert.equal(misplaced?.params?.tileId, probeTiles.beepActuator.tileId, "the diagnostic names the tile");
     assert.equal(misplaced?.params?.side, RuleSide.When, "the diagnostic names the side it appears on");
 
-    const whenSideOnDo = buildRule([], [probeTiles.seesSensor]);
+    const whenSideOnDo = buildRule([], [probeTiles.sweepSensor]);
     assert.ok(
       whenSideOnDo.parseCodes.includes(ParseDiagCode.TilePlacementSideMismatch),
-      "parseRule reports TilePlacementSideMismatch for a WHEN-side sensor on DO"
+      "parseRule reports TilePlacementSideMismatch for a head-only sensor on DO"
     );
     assert.ok(
       whenSideOnDo.pipelineErrorCodes.includes(ParseDiagCode.TilePlacementSideMismatch),
-      "pipeline rejects a WHEN-side sensor on DO"
+      "pipeline rejects a head-only sensor on DO"
     );
   });
 
@@ -4975,7 +5021,6 @@ describe("compiler validation of accessor pairing, placement, output providers, 
       mkActionDescriptor("sensor", relayFn, CoreTypeIds.Number),
       {
         metadata: { label: "relay" },
-        placement: TilePlacement.EitherSide | TilePlacement.Inline,
         capabilities: new BitSet().set(PROBE_CAPABILITY_BIT),
         providedOutputs: List.from([t.beaconOutput.outputKey]),
       }
@@ -5291,4 +5336,4 @@ describe("compiler validation of accessor pairing, placement, output providers, 
 });
 
 /** The audited offers the judge takes as a held value open at its end; a change to the corpus or the picker moves it. */
-const EXPECTED_HELD_OPEN_OFFERS = 54;
+const EXPECTED_HELD_OPEN_OFFERS = 61;
