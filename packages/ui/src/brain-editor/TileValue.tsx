@@ -100,6 +100,7 @@ export function TileValue({ tileDef }: TileValueProps) {
     case "undefined":
     case "sensor":
     case "actuator":
+    case "shaper":
     case "parameter":
     case "operator":
     case "factory":

@@ -11,6 +11,7 @@ import {
   CoreParameterId,
   choice,
   conditional,
+  findPresenceSlotId,
   getPresenceSlotId,
   getSlotId,
   isDeclaredArgSlot,
@@ -18,6 +19,7 @@ import {
   mkModifierTileId,
   mkNumberValue,
   mkParameterTileId,
+  mkShaperCallDef,
   mkStringValue,
   mod,
   optional,
@@ -237,6 +239,65 @@ describe("the two slot lookups", () => {
       /No presence slot found for tileId: tile\.parameter->test\.amount/
     );
     assert.throws(() => getPresenceSlotId(callDef, mkParameterTileId("test.absent")), /No arg slot found/);
+  });
+});
+
+/**
+ * A shaper's call def leads with its signal slot: the value the shaper reads
+ * arrives as element 0 of the argument list, ahead of the declared arguments,
+ * so every slot `mkCallDef` lays out for the same spec stands one position
+ * later and every slot id is its position.
+ */
+describe("the slots a shaper's call def lays out", () => {
+  test("lays out the signal slot alone for a shaper taking no arguments", () => {
+    assert.deepEqual(mkShaperCallDef(bag()).argSlots.toArray(), [{ kind: "signal", slotId: 0 }]);
+  });
+
+  test("lays out the signal slot, then the declared slots one position later", () => {
+    const fast = mod("test.fast");
+    const window = param("test.window", { name: "window" });
+    const amount = param(CoreParameterId.AnonymousNumber, { anonymous: true });
+    const callDef = mkShaperCallDef(bag(fast, seq(window, repeated(amount))));
+
+    assert.deepEqual(callDef.argSlots.toArray(), [
+      { kind: "signal", slotId: 0 },
+      { kind: "declared", slotId: 1, argSpec: fast, repeated: undefined },
+      { kind: "declared", slotId: 2, argSpec: window, repeated: undefined },
+      { kind: "declared", slotId: 3, argSpec: amount, repeated: true },
+    ]);
+  });
+
+  test("appends a presence slot per optionalValue parameter, paired with its shifted value slot", () => {
+    const by = param("test.by", { optionalValue: true });
+    const fast = mod("test.fast");
+    const within = param("test.within", { optionalValue: true });
+    const callDef = mkShaperCallDef(bag(by, fast, within));
+
+    assert.deepEqual(callDef.argSlots.toArray(), [
+      { kind: "signal", slotId: 0 },
+      { kind: "declared", slotId: 1, argSpec: by, repeated: undefined },
+      { kind: "declared", slotId: 2, argSpec: fast, repeated: undefined },
+      { kind: "declared", slotId: 3, argSpec: within, repeated: undefined },
+      { kind: "presence", slotId: 4, presenceOf: 1 },
+      { kind: "presence", slotId: 5, presenceOf: 3 },
+    ]);
+  });
+
+  test("looks up a shaper's declared and presence slots at their positions, never the signal slot", () => {
+    const by = param("test.by", { optionalValue: true });
+    const callDef = mkShaperCallDef(bag(mod("test.fast"), by));
+
+    assert.equal(getSlotId(callDef, mkModifierTileId("test.fast")), 1);
+    assert.equal(getSlotId(callDef, by), 2);
+    assert.equal(getPresenceSlotId(callDef, by), 3);
+    assert.equal(findPresenceSlotId(callDef.argSlots, 0), undefined);
+  });
+
+  test("refuses the declarations a plain call def refuses", () => {
+    assert.throws(() => mkShaperCallDef(bag(param("test.a", { name: "x" }), param("test.b", { name: "x" }))));
+    assert.throws(() =>
+      mkShaperCallDef(bag(param(CoreParameterId.AnonymousNumber, { derived: true, default: mkNumberValue(1) })))
+    );
   });
 });
 

@@ -4,7 +4,12 @@ import type { IBrainTileDef } from "@wendoo/core/brain";
 import { isActionTileDef, isHeadOnlyTileDef, TilePlacement } from "@wendoo/core/brain";
 import { type BrainTileParameterDef, tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
-import type { BrainActionCallArgSpec, BrainActionCallSpec } from "@wendoo/core/runtime";
+import {
+  type BrainActionCallArgSpec,
+  type BrainActionCallSpec,
+  isDeclaredArgSlot,
+  type ShaperDomain,
+} from "@wendoo/core/runtime";
 import { CATALOG_TEXT_LIMITS, sanitizeArgsText, sanitizeCatalogTile } from "../catalog/sanitize.js";
 import type { CatalogScope } from "../catalog/scope.js";
 import { createValueLabeler, renderValue } from "../kit/value-text.js";
@@ -18,7 +23,7 @@ export interface CatalogTile {
   readonly tileId: string;
   /** The tile's label (`tileLabel`) in the environment's locale. */
   readonly label: string;
-  /** Tile kind, for example "sensor", "actuator", "modifier". */
+  /** Tile kind, for example "sensor", "actuator", "shaper", "modifier". */
   readonly kind: string;
   /** The author's description of what the tile senses or does; absent when undocumented. */
   readonly description?: string;
@@ -28,6 +33,12 @@ export interface CatalogTile {
    * long-form documentation this session withholds.
    */
   readonly assistant?: string;
+  /** For a shaper, what it reads: `bit`, the firing signal's truth, or `value`, a value of `inputType`. */
+  readonly reads?: ShaperDomain;
+  /** Value type a shaper reading a value reads; absent on every other tile. */
+  readonly inputType?: string;
+  /** For a shaper, what it produces: `bit`, a Boolean signal, or `value`, a value of `outputType`. */
+  readonly produces?: ShaperDomain;
   /** Value type the tile produces; absent for tiles that produce none. */
   readonly outputType?: string;
   /** Compact rendering of the tile's argument grammar; absent for tiles that take no arguments. */
@@ -271,9 +282,10 @@ function describeTile(
     : undefined;
   const action = isActionTileDef(tile) ? tile.action : undefined;
   const args =
-    action && action.callDef.argSlots.size() > 0
+    action && action.callDef.argSlots.findIndex(isDeclaredArgSlot) !== -1
       ? renderCallSpec(action.callDef.callSpec, slotType, values)
       : undefined;
+  const shaper = action?.shaper;
   const consumesWhenResult = tile.consumesWhenResult();
   return sanitizeCatalogTile({
     tileId: tile.tileId,
@@ -281,6 +293,9 @@ function describeTile(
     kind: tile.kind,
     ...(description ? { description } : {}),
     ...(assistant ? { assistant } : {}),
+    ...(shaper ? { reads: shaper.reads } : {}),
+    ...(shaper?.reads === "value" ? { inputType: shaper.inputType } : {}),
+    ...(shaper ? { produces: shaper.produces } : {}),
     ...(action?.outputType ? { outputType: action.outputType } : {}),
     ...(args ? { args } : {}),
     placement: placementNames(tile),

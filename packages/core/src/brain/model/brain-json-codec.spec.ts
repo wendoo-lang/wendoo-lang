@@ -17,7 +17,7 @@ import {
   mkVariableTileId,
   RuleTriggerMode,
 } from "@wendoo/core/brain";
-import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { __test__appendTile, __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import {
   BrainDef,
   BrainJsonCodecErrorCode,
@@ -36,6 +36,7 @@ import {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  type BrainTileShaperDef,
   BrainTileVariableDef,
 } from "@wendoo/core/brain/tiles";
 import {
@@ -126,6 +127,7 @@ function brainWith(
     | BrainTileOutputDef
     | BrainTileLiteralDef
     | BrainTileMissingDef
+    | BrainTileShaperDef
   )[]
 ): BrainDef {
   const brainDef = BrainDef.emptyBrainDef(services, "Codec Brain");
@@ -203,6 +205,34 @@ describe("persisted brain JSON codec", () => {
     const persisted = encodePersistedBrainJson(brainDef, NS);
     assert.deepEqual(whenRefs(persisted), ["tile.sensor->platform.scan"]);
     assert.deepEqual(whenTileIds(roundTrip(brainDef, "p2")), ["tile.sensor->platform.scan"]);
+  });
+
+  test("a shaper tile with no identity namespace keeps a plain string id and loads back as the shaper", () => {
+    const shaper = __test__mkShaperTileDef("codec.once", { reads: "bit", produces: "bit" });
+    const brainDef = brainWith([platformSensor("platform.scan"), shaper]);
+    const persisted = encodePersistedBrainJson(brainDef, NS);
+    assert.deepEqual(whenRefs(persisted), ["tile.sensor->platform.scan", "tile.shaper->codec.once"]);
+
+    const loaded = roundTrip(brainDef, NS);
+    assert.deepEqual(whenTileIds(loaded), ["tile.sensor->platform.scan", "tile.shaper->codec.once"]);
+    assert.equal(loaded.pages().get(0)!.children().get(0)!.when().tiles().get(1), shaper);
+  });
+
+  test("a shaper tile no catalog holds loads as a missing tile that keeps its id", () => {
+    const shaper = __test__mkShaperTileDef("codec.smoothed", {
+      reads: "value",
+      inputType: CoreTypeIds.Number,
+      produces: "value",
+      outputType: CoreTypeIds.Number,
+    });
+    const persisted = JSON.parse(JSON.stringify(encodePersistedBrainJson(brainWith([shaper]), NS)));
+
+    const loaded = deserializePersistedBrainJson(persisted, NS, __test__createBrainServices());
+    const tile = loaded.pages().get(0)!.children().get(0)!.when().tiles().get(0)!;
+    assert.equal(tile.kind, "missing");
+    assert.equal(tile.tileId, "tile.shaper->codec.smoothed");
+    assert.equal((tile as BrainTileMissingDef).originalKind, "shaper");
+    assert.deepEqual(whenRefs(encodePersistedBrainJson(loaded, NS)), ["tile.shaper->codec.smoothed"]);
   });
 
   test("private arg tile ids serialize as arg refs", () => {

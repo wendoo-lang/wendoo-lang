@@ -88,7 +88,7 @@ function TypeEntryChip({ entry }: { entry: ActionArgTypeEntry }) {
 }
 
 /**
- * Bottom-of-page section on a sensor or actuator doc page listing the
+ * Bottom-of-page section on a sensor, actuator or shaper doc page listing the
  * parameter and modifier surface the action's call spec places, in
  * declaration order. Parameter and modifier tiles render as chips linking to
  * their doc pages; anonymous value slots render as type chips linking to the

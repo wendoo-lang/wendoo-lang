@@ -173,10 +173,11 @@ const kQuestionMarkUrl = `${ICON_BASE}/question_mark.svg`;
  * from each variable factory, a literal from each literal factory, a page tile
  * for each page -- so the walk mints one from each source.
  *
- * Two kinds are walked from neither. A missing tile stands in for a tile a
+ * Three kinds are walked from neither. A missing tile stands in for a tile a
  * brain names and no catalog holds, so it has no art of its own:
  * `genVisualForTile` maps that kind to the question mark, and a test below pins
- * that. No tile def carries the kind "undefined".
+ * that. No tile def carries the kind "undefined". No shipped catalog holds a
+ * shaper, so the walk meets none.
  */
 const kKindSources: Record<BrainTileKind, readonly ("catalog" | "minted")[]> = {
   sensor: ["catalog"],
@@ -191,6 +192,7 @@ const kKindSources: Record<BrainTileKind, readonly ("catalog" | "minted")[]> = {
   literal: ["catalog", "minted"],
   variable: ["minted"],
   page: ["minted"],
+  shaper: [],
   missing: [],
   undefined: [],
 };

@@ -18,7 +18,7 @@ export interface BrainParameterTileIdentityOptions {
   anonType?: NamespacedTypeName;
 }
 
-/** Tile definition for a named parameter slot of a sensor/actuator, typed by `dataType`. */
+/** Tile definition for a named parameter slot of a sensor, actuator or shaper, typed by `dataType`. */
 export class BrainTileParameterDef extends BrainTileDefBase {
   readonly kind = "parameter";
   readonly parameterId: string;

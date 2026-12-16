@@ -14,6 +14,7 @@ export {
   mkOutputVarKey,
   mkParameterTileId,
   mkSensorTileId,
+  mkShaperTileId,
   mkTileId,
   type ParsedTileId,
   parseTileId,
@@ -32,6 +33,7 @@ export type BrainTileKind =
   | "undefined"
   | "sensor"
   | "actuator"
+  | "shaper"
   | "parameter"
   | "operator"
   | "variable"
@@ -266,7 +268,7 @@ export interface IBrainActionTileDef extends IBrainTileDef {
   readonly action: ActionDescriptor;
 }
 
-/** Narrows a tile def to {@link IBrainActionTileDef} (a sensor or actuator, the only kinds carrying an `action` descriptor). */
+/** Narrows a tile def to {@link IBrainActionTileDef} (a sensor, actuator or shaper, the only kinds carrying an `action` descriptor). */
 export function isActionTileDef(tileDef: IBrainTileDef): tileDef is IBrainActionTileDef {
   return "action" in tileDef;
 }

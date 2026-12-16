@@ -3,14 +3,14 @@
  * with no host override -- is core's `tileLabel` in the default locale, for a
  * tile of each kind and for each way a literal is named: by the name a user
  * gave it, by its value, by its value under a display format, and by the label
- * a host authored on it.
+ * a host authored on it. Pins too the chip category a shaper renders as.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import type { BrainServices, IBrainTileDef } from "@wendoo/core/brain";
 import { LiteralDisplayFormats, mkOperatorTileId, mkVariableTileId } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import {
   BrainTileAccessorDef,
   BrainTileLiteralDef,
@@ -22,7 +22,7 @@ import {
 import type { Localizer } from "@wendoo/core/localization";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { CoreOpId, CoreTypeIds } from "@wendoo/core/runtime";
-import { resolveTileVisualFrom } from "./tile-visual-utils";
+import { resolveTileVisualFrom, tileVisualCategory } from "./tile-visual-utils";
 
 let services: BrainServices;
 let localizer: Localizer;
@@ -91,5 +91,18 @@ describe("the other kinds read as their chips do", () => {
     for (const tileDef of tiles) {
       assertReadsAsChip(tileDef);
     }
+  });
+});
+
+describe("a shaper's chip", () => {
+  test("has the action chip category whatever its domains", () => {
+    const bitToBit = __test__mkShaperTileDef("chip.once", { reads: "bit", produces: "bit" });
+    const bitToValue = __test__mkShaperTileDef("chip.count", {
+      reads: "bit",
+      produces: "value",
+      outputType: CoreTypeIds.Number,
+    });
+    assert.equal(tileVisualCategory(bitToBit), "action");
+    assert.equal(tileVisualCategory(bitToValue), "action");
   });
 });

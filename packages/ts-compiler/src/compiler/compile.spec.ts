@@ -82,6 +82,27 @@ function doStuff(ctx: Context): void {
       "expected diagnostic about missing default export"
     );
   });
+
+  // A shaper is an action kind user code cannot declare: `Shaper` names no
+  // config constructor, so it is refused exactly as a made-up name is.
+  test("a Shaper config is refused as an unknown config constructor is", () => {
+    const configSource = (callee: string) => `
+import { type Context } from "wendoo";
+
+export default ${callee}({
+  name: "rounded",
+  onExecute(ctx: Context): number { return 0; },
+});
+`;
+    const codesOf = (callee: string) =>
+      compileUserTile(configSource(callee), { projectNamespace: TEST_PROJECT_NAMESPACE, services }).diagnostics.map(
+        (d) => d.code
+      );
+    const shaper = compileUserTile(configSource("Shaper"), { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.equal(shaper.descriptor, undefined);
+    assert.ok(shaper.diagnostics.some((d) => d.code === DescriptorDiagCode.InvalidDefaultExport));
+    assert.deepStrictEqual(codesOf("Shaper"), codesOf("Gadget"));
+  });
 });
 
 describe("AST validation", () => {

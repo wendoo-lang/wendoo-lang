@@ -291,6 +291,7 @@ class BrainJsonEncoder {
         if (preserved) return preserved as PersistedTileRef;
         return this.plainMissingId(tileDef.tileId);
       }
+      case "shaper":
       case "variable":
       case "page":
       case "operator":

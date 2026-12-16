@@ -1,11 +1,21 @@
 import type { ReadonlyList } from "../platform/list";
 import { type Instr, Op } from "../runtime/bytecode";
+import { bag } from "../runtime/call-spec";
+import type { ExecutionContext } from "../runtime/context";
+import {
+  type BrainActionCallSpec,
+  mkShaperActionDescriptor,
+  mkShaperCallDef,
+  type ShaperSignature,
+} from "../runtime/function-defs";
 import type { ProfileNumerics } from "../runtime/profile-numerics";
 import type { IRngServices } from "../runtime/services";
+import type { Value } from "../runtime/value";
 import { installCoreBrainComponents } from ".";
 import type { IBrainTileDef, IBrainTileSet } from "./interfaces";
 import type { BrainServices } from "./services";
 import { createAppServices, createBrainServices } from "./services-factory";
+import { BrainTileShaperDef } from "./tiles/shapers";
 
 /** TEST-ONLY. The append spine and its helpers from the language service, reachable from specs. */
 export {
@@ -32,6 +42,25 @@ export function __test__createBrainServices(options?: {
   rng?: IRngServices;
 }): BrainServices {
   return installCoreBrainComponents(createBrainServices(createAppServices(options?.rng, options?.numerics)));
+}
+
+/**
+ * TEST-ONLY. A shaper tile `shaperId` with `signature`, taking the arguments
+ * `callSpec` declares (none by default). Its host function returns the signal
+ * it reads; no function registry holds it.
+ */
+export function __test__mkShaperTileDef(
+  shaperId: string,
+  signature: ShaperSignature,
+  callSpec: BrainActionCallSpec = bag()
+): BrainTileShaperDef {
+  const callDef = mkShaperCallDef(callSpec);
+  const fnEntry = { id: 0, name: shaperId, callDef, isAsync: false as const, fn: { exec: signalOf } };
+  return new BrainTileShaperDef(shaperId, mkShaperActionDescriptor(fnEntry, signature));
+}
+
+function signalOf(_ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
+  return args.get(0);
 }
 
 /**

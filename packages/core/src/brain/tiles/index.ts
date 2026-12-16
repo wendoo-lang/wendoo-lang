@@ -16,6 +16,7 @@ export * from "./pagetiles";
 export * from "./parameters";
 export * from "./parameters";
 export * from "./sensors";
+export * from "./shapers";
 export * from "./tile-label";
 export * from "./variables";
 

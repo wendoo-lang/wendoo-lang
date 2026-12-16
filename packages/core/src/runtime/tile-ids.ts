@@ -1,6 +1,6 @@
 import { assertUnreachable } from "../platform/assert";
 import { StringUtils as SU } from "../platform/string";
-import type { ActionKind } from "./function-defs";
+import type { UserActionKind } from "./function-defs";
 
 /** Brain tile identifier. Build with {@link mkTileId} or domain-specific helpers (e.g. {@link mkSensorTileId}). */
 export type TileId = string;
@@ -38,7 +38,7 @@ export function mkSensorTileId(sensorId: string): string {
  * Action key of a compiled user tile or conversion: the owning project's
  * namespace, the action kind, and the action's stable id.
  */
-export function mkUserActionKey(namespace: string, kind: ActionKind, actionId: string): string {
+export function mkUserActionKey(namespace: string, kind: UserActionKind, actionId: string): string {
   return `${namespace}:user.${kind}.${actionId}`;
 }
 
@@ -90,8 +90,13 @@ export function mkActuatorTileId(actuatorId: string): string {
   return mkTileId("actuator", actuatorId);
 }
 
-/** Tile id of a tile-bearing user action, dispatched on its {@link ActionKind}. Conversions carry no tile surface and are excluded from the parameter type. */
-export function mkActionTileId(kind: Exclude<ActionKind, "conversion">, actionId: string): string {
+/** Tile id of the shaper `shaperId`, of area `shaper`. */
+export function mkShaperTileId(shaperId: string): string {
+  return mkTileId("shaper", shaperId);
+}
+
+/** Tile id of a tile-bearing user action, dispatched on its {@link UserActionKind}. Conversions carry no tile surface and are excluded from the parameter type. */
+export function mkActionTileId(kind: Exclude<UserActionKind, "conversion">, actionId: string): string {
   switch (kind) {
     case "sensor":
       return mkSensorTileId(actionId);

@@ -28,11 +28,11 @@ import {
   type WorkspaceCompileDiagnostic,
 } from "@wendoo/bridge-app";
 import {
-  type ActionKind,
   type BrainDef,
   coreModule,
   createEntropySeededRng,
   mkActionTileId,
+  type UserActionKind,
   type WendooEnvironment,
 } from "@wendoo/core/app";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
@@ -804,7 +804,7 @@ export class EcosimEnvironmentStore {
 }
 
 /** Docs category label for each tile-bearing user-action kind. */
-const kUserTileDocCategories: Record<Exclude<ActionKind, "conversion">, string> = {
+const kUserTileDocCategories: Record<Exclude<UserActionKind, "conversion">, string> = {
   sensor: "Sensors",
   actuator: "Actuators",
 };

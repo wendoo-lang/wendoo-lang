@@ -22,6 +22,7 @@ const tileColorMap: Record<BrainTileKind, TileColorDef | undefined> = {
   literal: defaultTileColor,
   sensor: defaultTileColor,
   actuator: defaultTileColor,
+  shaper: defaultTileColor,
   parameter: defaultTileColor,
   modifier: defaultTileColor,
   factory: defaultTileColor,
@@ -115,6 +116,7 @@ export function genVisualForTile(tileDef: IBrainTileDef): TileVisual {
     case "undefined":
     case "sensor":
     case "actuator":
+    case "shaper":
     case "parameter":
     case "operator":
     case "factory":

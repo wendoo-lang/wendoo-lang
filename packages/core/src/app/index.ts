@@ -46,7 +46,7 @@ export {
 
 // -- Call-spec builders ---------------------------------------------------------
 
-export type { ActionKind, BrainActionCallChoiceSpec, BrainActionCallSpec } from "../runtime";
+export type { ActionKind, BrainActionCallChoiceSpec, BrainActionCallSpec, UserActionKind } from "../runtime";
 export { bag, choice, conditional, mkCallDef, mod, optional, param, repeated } from "../runtime";
 
 // -- Tile definitions -----------------------------------------------------------
@@ -59,6 +59,7 @@ export {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
   BrainTileVariableDef,
   buildDescriptorOutputTiles,
   createAccessorTileDef,

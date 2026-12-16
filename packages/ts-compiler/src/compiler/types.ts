@@ -1,5 +1,5 @@
 import type { BrainServices, DiagnosticSeverity } from "@wendoo/core/brain";
-import type { ActionKind, ConstantOffsets, TypeId, UserActionArtifact } from "@wendoo/core/runtime";
+import type { ConstantOffsets, TypeId, UserActionArtifact, UserActionKind } from "@wendoo/core/runtime";
 import type ts from "typescript";
 import type { TsDiagCode } from "./diag-codes.js";
 import type { DependencyMount, ProjectDependency } from "./extension-mounts.js";
@@ -17,6 +17,8 @@ export interface CompileDiagnostic {
 
 /** Compiler output for a single user tile: a {@link UserActionArtifact} extended with extracted descriptor metadata. */
 export interface UserAuthoredProgram extends UserActionArtifact {
+  /** The kind of action the source declares. */
+  kind: UserActionKind;
   /** Opaque stable identifier from the source declaration. */
   id: string;
   /** Namespace of the project that compiled this program; prefixes every symbol key minted from the project's content. */
@@ -167,7 +169,7 @@ export interface SourceSpan {
 
 /** Descriptor extracted from a `Sensor({...})`, `Actuator({...})`, or `Conversion({...})` default export. */
 export interface ExtractedDescriptor {
-  kind: ActionKind;
+  kind: UserActionKind;
   /** Stable id from the source `id` field, or `undefined` when the declaration omits it (the compiler then mints one). */
   id?: string;
   /** Absolute source offset just inside the config object's opening brace, where a minted `id` is inserted on write-back. */

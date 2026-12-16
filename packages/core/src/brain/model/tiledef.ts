@@ -57,7 +57,7 @@ export abstract class BrainTileDefBase implements IBrainTileDef {
   }
 }
 
-/** Abstract base for tiles bound to an {@link ActionDescriptor} (sensors and actuators). */
+/** Abstract base for tiles bound to an {@link ActionDescriptor} (sensors, actuators and shapers). */
 export abstract class BrainActionTileBase extends BrainTileDefBase implements IBrainActionTileDef {
   readonly action: ActionDescriptor;
 

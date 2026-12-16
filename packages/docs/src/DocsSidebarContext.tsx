@@ -147,6 +147,7 @@ export function DocsSidebarProvider({
       case "undefined":
       case "sensor":
       case "actuator":
+      case "shaper":
       case "parameter":
       case "operator":
       case "factory":

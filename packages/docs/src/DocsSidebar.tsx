@@ -311,6 +311,7 @@ const TILES_CATEGORY_ORDER: readonly string[] = [
   "Actuators",
   "Control Flow", // switch-page / restart-page (actuator kind, shown separately for clarity)
   "Sensors",
+  "Shapers",
   "Parameters & Modifiers",
   "Variables",
   "Accessors",

@@ -27,7 +27,7 @@ import {
   percentFormat,
   RuleSide,
 } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import {
   buildInsertionContext,
   suggestTiles,
@@ -57,6 +57,7 @@ import {
   mkSensorTileId,
   mod,
   optional,
+  type ShaperSignature,
   type TypeId,
   VOID_VALUE,
 } from "@wendoo/core/runtime";
@@ -459,6 +460,15 @@ const switchPageTileId = mkActuatorTileId(CoreHostActions.SwitchPage.key);
 
 /** The provenance the ranker assertions resolve bands against. */
 const provenanceContext: CandidateProvenanceContext = { projectNamespace: kProjectNamespace };
+
+/** The signatures of the shapers the grouping assertions file. */
+const kBitToBitShaper: ShaperSignature = { reads: "bit", produces: "bit" };
+const kValueToValueShaper: ShaperSignature = {
+  reads: "value",
+  inputType: CoreTypeIds.Number,
+  produces: "value",
+  outputType: CoreTypeIds.Number,
+};
 
 const notTileId = mkOperatorTileId(CoreOpId.Not);
 const negTileId = mkOperatorTileId(CoreOpId.Negate);
@@ -904,6 +914,40 @@ describe("tileCandidateGroup", () => {
   test("files a page sensor under pages whatever its class", () => {
     assert.equal(tileCandidateGroup(sensorTile("group.page-inline", false, true)), "page");
     assert.equal(tileCandidateGroup(sensorTile("group.page-head", true, true)), "page");
+  });
+
+  test("files a shaper under shapers whatever its domains", () => {
+    assert.equal(tileCandidateGroup(__test__mkShaperTileDef("group.bit-bit", kBitToBitShaper)), "shaper");
+    assert.equal(tileCandidateGroup(__test__mkShaperTileDef("group.value-value", kValueToValueShaper)), "shaper");
+  });
+});
+
+describe("the strip's shaper section", () => {
+  /** A candidate over `tileDef`, which no catalog needs to hold. */
+  const candidateOf = (tileDef: IBrainTileDef): StripCandidate => ({
+    key: tileDef.tileId,
+    tileDef,
+    label: tileDef.tileId,
+    group: tileCandidateGroup(tileDef),
+    viaConversion: false,
+  });
+
+  test("follows the sensors in both group orders", () => {
+    const candidates = [
+      candidate(notTileId, "not"),
+      candidateOf(__test__mkShaperTileDef("section.once", kBitToBitShaper)),
+      candidate(timeoutTileId, "timeout"),
+      candidate(switchPageTileId, "switch page"),
+    ];
+    for (const pagesFirst of [false, true]) {
+      const keys = groupStripCandidates(candidates, pagesFirst).map((section) => section.key);
+      assert.deepEqual(keys, ["actuator", "sensor", "shaper", "operator+controlFlow"], `pagesFirst ${pagesFirst}`);
+    }
+  });
+
+  test("bands a shaper outside core's host actions as an application tile", () => {
+    const shaper = __test__mkShaperTileDef("section.host", kBitToBitShaper);
+    assert.equal(candidateProvenanceBand(shaper, provenanceContext), "application");
   });
 });
 

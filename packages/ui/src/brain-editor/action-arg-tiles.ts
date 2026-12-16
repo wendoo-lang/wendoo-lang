@@ -37,19 +37,14 @@ function isGenericParameterTile(tileDef: IBrainTileDef): boolean {
 }
 
 /**
- * Resolves the documented parameter-and-modifier entries of a sensor or
- * actuator tile's call spec, in call-spec declaration order. `getTileDef`
- * resolves an arg slot's tile id to its definition.
- *
- * A named, visible parameter or modifier tile yields a tile entry whose
- * `anonymous` flag carries the slot's anonymity. An anonymous slot whose tile
- * is a hidden or anonymous type-keyed parameter yields a type entry carrying
- * the parameter's value type; a choice of such slots yields one type entry
- * per accepted type, in option order. Slots that resolve no definition, a
- * deprecated one, or a hidden one outside an anonymous slot are omitted. A
- * tile id or value type referenced by more than one slot appears once, at its
- * first slot position. Returns an empty array for an undefined tile def and
- * for tile kinds without an action call spec.
+ * The documented parameter-and-modifier entries of an action tile's call spec
+ * (a sensor, actuator or shaper), in declaration order; `getTileDef` resolves a
+ * slot's tile id. A named, visible tile yields a tile entry carrying the slot's
+ * anonymity; an anonymous slot keyed by a hidden or anonymous parameter yields a
+ * type entry per accepted type, in option order. A slot resolving no definition,
+ * a deprecated one, or a hidden one outside an anonymous slot is omitted, and an
+ * entry several slots name appears once, at the first. Empty for an undefined
+ * tile and for a kind with no call spec.
  */
 export function getActionArgEntries(
   tileDef: IBrainTileDef | undefined,

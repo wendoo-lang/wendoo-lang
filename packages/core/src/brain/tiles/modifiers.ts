@@ -2,7 +2,7 @@ import type { UserArgIdentity } from "../../runtime";
 import { type BrainTileDefCreateOptions, mkModifierTileId, TilePlacement } from "../interfaces";
 import { BrainTileDefBase } from "../model/tiledef";
 
-/** Tile definition for a modifier on a sensor or actuator. */
+/** Tile definition for a modifier on a sensor, actuator or shaper. */
 export class BrainTileModifierDef extends BrainTileDefBase {
   readonly kind = "modifier";
   readonly modifierId: string;

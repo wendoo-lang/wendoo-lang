@@ -27,6 +27,7 @@ import {
   CoreParameterId,
   mkBufferValueFromHex,
   mkCallDef,
+  mkShaperCallDef,
   mod,
   NIL_VALUE,
   param,
@@ -233,5 +234,25 @@ describe("the arguments of a call whose parameter declares optionalValue", () =>
 
     assert.deepEqual(optionalValue, plain);
     assert.equal(plain.length, 3);
+  });
+});
+
+describe("the arguments of a shaper call", () => {
+  /** A shaper's call spec: a bare number and a `fast` modifier, after the signal slot its call definition adds. */
+  const callSpec = bag(param(CoreParameterId.AnonymousNumber, { anonymous: true }), mod("shaper-render.fast"));
+
+  test("render the signal first, then the declared arguments as the same spec's call renders them", () => {
+    const nameOf = (tileId: string) => tileId;
+    const declared = [mkNumberValue(3), mkNumberValue(1)];
+    const plain = renderArgs(mkCallDef(callSpec).argSlots, List.from(declared), nameOf, numberText, () => undefined);
+    const shaped = (signal: Value) =>
+      renderArgs(mkShaperCallDef(callSpec).argSlots, List.from([signal, ...declared]), nameOf, numberText, () => {
+        return undefined;
+      });
+
+    assert.deepEqual(shaped(mkNumberValue(42)).slice(1), plain);
+    assert.equal(shaped(mkNumberValue(42)).length, plain.length + 1);
+    assert.ok(shaped(mkNumberValue(42))[0].includes(renderValue(mkNumberValue(42), numberText, () => undefined)));
+    assert.notEqual(shaped(mkNumberValue(42))[0], shaped(mkNumberValue(7))[0]);
   });
 });

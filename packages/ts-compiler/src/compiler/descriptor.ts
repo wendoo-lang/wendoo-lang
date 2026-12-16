@@ -1,4 +1,4 @@
-import type { ActionKind } from "@wendoo/core/runtime";
+import type { UserActionKind } from "@wendoo/core/runtime";
 import ts from "typescript";
 import { argPropertyName } from "./arg-spec-utils.js";
 import { DescriptorDiagCode } from "./diag-codes.js";
@@ -14,8 +14,8 @@ import type {
   SourceSpan,
 } from "./types.js";
 
-/** Source constructor name of each action kind's default-export call. */
-const kActionConstructorNames: Record<ActionKind, string> = {
+/** Source constructor name of each user action kind's default-export call. */
+const kActionConstructorNames: Record<UserActionKind, string> = {
   sensor: "Sensor",
   actuator: "Actuator",
   conversion: "Conversion",
@@ -96,7 +96,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
   }
 
   const callee = expr.expression.text;
-  const matchedKind = (Object.keys(kActionConstructorNames) as ActionKind[]).find(
+  const matchedKind = (Object.keys(kActionConstructorNames) as UserActionKind[]).find(
     (k) => kActionConstructorNames[k] === callee
   );
   if (matchedKind === undefined) {

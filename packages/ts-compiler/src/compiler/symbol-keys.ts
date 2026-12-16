@@ -22,7 +22,7 @@
  * these markers.
  */
 
-import { type ActionKind, mkPrivateArgId, mkScopedOutputName, mkUserActionKey } from "@wendoo/core/runtime";
+import { mkPrivateArgId, mkScopedOutputName, mkUserActionKey, type UserActionKind } from "@wendoo/core/runtime";
 
 /**
  * Registry name of a user-declared type or System: the project namespace, the
@@ -70,7 +70,7 @@ export function parseQualifiedClassName(name: string): QualifiedClassNameParts |
 }
 
 /** Action key of a compiled user tile or conversion. */
-export function userActionKey(projectNamespace: string, kind: ActionKind, id: string): string {
+export function userActionKey(projectNamespace: string, kind: UserActionKind, id: string): string {
   return mkUserActionKey(projectNamespace, kind, id);
 }
 

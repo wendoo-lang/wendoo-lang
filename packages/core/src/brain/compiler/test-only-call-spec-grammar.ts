@@ -2330,9 +2330,9 @@ function catalogAlphabet(spec: BrainActionCallSpec): GrammarSymbol[] {
 }
 
 /**
- * Every action tile (sensor and actuator) of `catalog`, in tile id order, with
- * its call spec, side and alphabet. Throws when an argument word of a spec is
- * not a tile of `catalog`.
+ * Every sensor and actuator tile of `catalog`, in tile id order, with its call
+ * spec, side and alphabet; no other action tile. Throws when an argument word
+ * of a spec is not a tile of `catalog`.
  */
 function catalogActions(catalog: ITileCatalog): CatalogAction[] {
   const tiles = catalog

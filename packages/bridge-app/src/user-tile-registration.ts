@@ -1,4 +1,4 @@
-import type { ActionKind, BrainActionCallSpec, WendooEnvironment } from "@wendoo/core/app";
+import type { BrainActionCallSpec, UserActionKind, WendooEnvironment } from "@wendoo/core/app";
 import { logger, mkActionTileId } from "@wendoo/core/app";
 import type { ActionKey } from "@wendoo/core/runtime";
 import type {
@@ -21,8 +21,8 @@ export interface UserTileMetadata {
   namespace: string;
   /** Opaque stable id from the source declaration. */
   id: string;
-  /** The tile-bearing action kind; conversions surface no tile and are excluded. */
-  kind: Exclude<ActionKind, "conversion">;
+  /** The tile-bearing user action kind; conversions surface no tile and are excluded. */
+  kind: Exclude<UserActionKind, "conversion">;
   /** Display name of the user's action. */
   name: string;
   /** Brain-action call signature derived from the source. */

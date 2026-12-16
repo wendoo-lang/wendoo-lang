@@ -45,6 +45,7 @@ export function tileSourceNamespace(tileDef: IBrainTileDef): string | undefined 
       return (tileDef as BrainTileParameterDef).userArg?.namespace;
     case "modifier":
       return (tileDef as BrainTileModifierDef).userArg?.namespace;
+    case "shaper":
     case "undefined":
     case "operator":
     case "variable":

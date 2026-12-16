@@ -9,7 +9,14 @@ import {
 } from "@wendoo/core/brain";
 import type { TileSuggestion, TileSuggestionResult } from "@wendoo/core/brain/language-service";
 import type { BrainTileFactoryDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
-import { CoreHostActions, CoreOpId, mkActuatorTileId, mkSensorTileId, type TypeId } from "@wendoo/core/runtime";
+import {
+  CoreHostActions,
+  CoreOpId,
+  mkActuatorTileId,
+  mkSensorTileId,
+  mkShaperTileId,
+  type TypeId,
+} from "@wendoo/core/runtime";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import type { StripCommand } from "./strip-commands";
 import { groupTilesByLibrary, type TileSourceLibrary, tileSourceNamespace } from "./tile-library-groups";
@@ -18,6 +25,7 @@ import { groupTilesByLibrary, type TileSourceLibrary, tileSourceNamespace } from
 export type TileCandidateGroup =
   | "actuator"
   | "sensor"
+  | "shaper"
   | "output"
   | "parameter+modifier"
   | "variable"
@@ -31,6 +39,7 @@ export type TileCandidateGroup =
 export const tileCandidateGroupNames: Record<TileCandidateGroup, string> = {
   actuator: "Actuators",
   sensor: "Sensors",
+  shaper: "Shapers",
   output: "Outputs",
   "parameter+modifier": "Parameters",
   variable: "Variables",
@@ -50,6 +59,7 @@ function allTileCandidateGroups<const T extends readonly TileCandidateGroup[]>(
 const defaultGroupOrder = allTileCandidateGroups([
   "actuator",
   "sensor",
+  "shaper",
   "output",
   "parameter+modifier",
   "variable",
@@ -67,6 +77,7 @@ const pagesFirstGroupOrder = allTileCandidateGroups([
   "output",
   "actuator",
   "sensor",
+  "shaper",
   "parameter+modifier",
   "accessor",
   "operator+controlFlow",
@@ -93,6 +104,7 @@ export function tileCandidateGroup(tileDef: IBrainTileDef): TileCandidateGroup {
       return "operator+controlFlow";
     case "actuator":
     case "sensor":
+    case "shaper":
     case "output":
     case "variable":
     case "accessor":
@@ -440,9 +452,13 @@ const candidateProvenanceBandOrder: Record<CandidateProvenanceBand, number> = {
   core: 2,
 };
 
-/** Tile ids of the sensor and actuator tiles core registers for its built-in host actions. */
+/** Every tile id a core host action would carry as a sensor, actuator or shaper tile. */
 const coreHostActionTileIds: ReadonlySet<string> = new Set(
-  Object.values(CoreHostActions).flatMap((action) => [mkSensorTileId(action.key), mkActuatorTileId(action.key)])
+  Object.values(CoreHostActions).flatMap((action) => [
+    mkSensorTileId(action.key),
+    mkActuatorTileId(action.key),
+    mkShaperTileId(action.key),
+  ])
 );
 
 /** What {@link candidateProvenanceBand} resolves a tile's defining layer against. */
@@ -458,9 +474,9 @@ export interface CandidateProvenanceContext {
 /**
  * The layer `tileDef` is defined at. A tile carrying an identity namespace is
  * compiled code, banded by whether that namespace is the active project's own.
- * A sensor or actuator without one is a core built-in when its tile id is one of
- * core's host actions, and an application platform tile otherwise. Every other
- * tile kind bands as `core`.
+ * A sensor, actuator or shaper without one is a core built-in when its tile id
+ * is one of core's host actions, and an application platform tile otherwise.
+ * Every other tile kind bands as `core`.
  */
 export function candidateProvenanceBand(
   tileDef: IBrainTileDef,
@@ -470,7 +486,7 @@ export function candidateProvenanceBand(
   if (namespace !== undefined) {
     return namespace === context.projectNamespace ? "application" : "library";
   }
-  if (tileDef.kind === "sensor" || tileDef.kind === "actuator") {
+  if (tileDef.kind === "sensor" || tileDef.kind === "actuator" || tileDef.kind === "shaper") {
     return coreHostActionTileIds.has(tileDef.tileId) ? "core" : "application";
   }
   return "core";

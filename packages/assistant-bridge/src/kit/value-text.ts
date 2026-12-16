@@ -208,12 +208,13 @@ function isUnfilled(value: Value): boolean {
 }
 
 /**
- * Render the filled declared argument slots of one call, in slot order; a
- * presence slot renders nothing. A named slot renders as `name=value` under the
- * name `nameOf` gives its tile (see {@link createTileNamer}); an anonymous slot,
- * which the author fills with a bare value and no name tile, renders as the
- * value alone. `args` holds positional values indexed by slot id; `numberText`
- * and `labelOf` render each value as {@link renderValue} does.
+ * Render a call's signal slot and filled declared argument slots, in slot
+ * order; a presence slot renders nothing. A shaper's signal slot renders as
+ * `signal=value`, the signal or value the shaper read. A named slot renders as
+ * `name=value` under the name `nameOf` gives its tile (see
+ * {@link createTileNamer}); an anonymous slot renders as the value alone.
+ * `args` holds positional values indexed by slot id; `numberText` and
+ * `labelOf` render each value as {@link renderValue} does.
  */
 export function renderArgs(
   slots: ReadonlyList<BrainActionArgSlot>,
@@ -225,8 +226,12 @@ export function renderArgs(
   const rendered: string[] = [];
   for (let i = 0; i < slots.size(); i++) {
     const slot = slots.get(i);
-    if (!isDeclaredArgSlot(slot)) continue;
     const value = args.at(i);
+    if (slot.kind === "signal") {
+      if (value !== undefined) rendered.push(`signal=${renderValue(value, numberText, labelOf)}`);
+      continue;
+    }
+    if (!isDeclaredArgSlot(slot)) continue;
     if (value === undefined || isUnfilled(value)) continue;
     const argSpec = slot.argSpec;
     const text = renderValue(value, numberText, labelOf);

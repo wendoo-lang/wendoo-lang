@@ -7,6 +7,7 @@ import {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
   BrainTileVariableDef,
   Dict,
   type IBrainTileDef,
@@ -97,6 +98,11 @@ interface ArgSpecLike {
   anonymous?: boolean;
 }
 
+interface SignalArgSlotLike {
+  kind: "signal";
+  slotId: number;
+}
+
 interface DeclaredArgSlotLike {
   kind: "declared";
   slotId: number;
@@ -110,7 +116,7 @@ interface PresenceArgSlotLike {
   presenceOf: number;
 }
 
-type ArgSlotLike = DeclaredArgSlotLike | PresenceArgSlotLike;
+type ArgSlotLike = SignalArgSlotLike | DeclaredArgSlotLike | PresenceArgSlotLike;
 
 interface ActionDescriptorLike {
   key: string;
@@ -118,6 +124,7 @@ interface ActionDescriptorLike {
   isAsync: boolean;
   outputType?: string;
   outputs?: readonly { name: string; type: string }[];
+  shaper?: unknown;
   callDef: { callSpec: unknown; argSlots: ListLike };
 }
 
@@ -173,8 +180,8 @@ function listOf<T>(list: ListLike | undefined): T[] {
 /**
  * Snapshots one tile definition: its id, kind, placement and flag bits, its
  * capability and requirement bitsets, and the kind-specific machine fields
- * (parameter data type, literal value type, sensor output type, accessor
- * struct field). Tile metadata is excluded.
+ * (parameter data type, literal value type, sensor output type, shaper
+ * signature, accessor struct field). Tile metadata is excluded.
  *
  * @param tile - A tile definition from a registered catalog.
  * @returns The tile's comparable form.
@@ -208,6 +215,9 @@ export function snapshotTile(tile: IBrainTileDef): JsonValue {
     snapshot.writableResult = tile.writableResult;
   } else if (tile instanceof BrainTileActuatorDef) {
     snapshot.actuatorId = tile.actuatorId;
+  } else if (tile instanceof BrainTileShaperDef) {
+    snapshot.shaperId = tile.shaperId;
+    snapshot.signature = plainify(tile.signature);
   } else if (tile instanceof BrainTileAccessorDef) {
     snapshot.structTypeId = tile.structTypeId;
     snapshot.fieldName = tile.fieldName;
@@ -271,22 +281,22 @@ export function snapshotAction(env: WendooEnvironment, key: string): JsonValue {
     isAsync: descriptor.isAsync,
     outputType: descriptor.outputType ?? null,
     outputs: (descriptor.outputs ?? []).map((output) => ({ name: output.name, type: output.type })),
+    shaper: plainify(descriptor.shaper),
     fnId: fnEntry?.id ?? null,
     fnIsAsync: fnEntry?.isAsync ?? null,
     callSpec: plainify(descriptor.callDef.callSpec),
-    argSlots: slots.map(
-      (slot): JsonValue =>
-        slot.kind === "presence"
-          ? { slotId: slot.slotId, presenceOf: slot.presenceOf }
-          : {
-              slotId: slot.slotId,
-              tileId: slot.argSpec.tileId,
-              name: slot.argSpec.name ?? null,
-              required: slot.argSpec.required === true,
-              anonymous: slot.argSpec.anonymous === true,
-              repeated: slot.repeated === true,
-            }
-    ),
+    argSlots: slots.map((slot): JsonValue => {
+      if (slot.kind === "signal") return { slotId: slot.slotId, signal: true };
+      if (slot.kind === "presence") return { slotId: slot.slotId, presenceOf: slot.presenceOf };
+      return {
+        slotId: slot.slotId,
+        tileId: slot.argSpec.tileId,
+        name: slot.argSpec.name ?? null,
+        required: slot.argSpec.required === true,
+        anonymous: slot.argSpec.anonymous === true,
+        repeated: slot.repeated === true,
+      };
+    }),
   };
 }
 

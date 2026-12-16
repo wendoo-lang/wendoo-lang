@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { isPageTileId } from "@wendoo/core/brain";
-import { CoreHostActions, mkActuatorTileId } from "@wendoo/core/runtime";
+import { __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
+import { BrainTileSensorDef } from "@wendoo/core/brain/tiles";
+import {
+  bag,
+  CoreHostActions,
+  CoreParameterId,
+  CoreTypeIds,
+  mkActuatorTileId,
+  mkCallDef,
+  param,
+} from "@wendoo/core/runtime";
 import { catalogDigest } from "../catalog/digest.js";
 import { CatalogScope } from "../catalog/scope.js";
 import { USER_TILE_ID, USER_TILE_NAMESPACE, userTileBundle } from "../kit/user-tile-bundle.js";
@@ -9,7 +19,7 @@ import { createTargetAdapter, ruleIdAt } from "../testing/index.js";
 import type { CatalogFeaturing } from "./featuring.js";
 import { admitsLongFormDocs } from "./featuring.js";
 import { proposeEdit } from "./propose-edit.js";
-import type { CatalogTile } from "./read-catalog.js";
+import type { CatalogTile, CatalogView } from "./read-catalog.js";
 import { catalogTiles, catalogTilesInScope, readCatalog } from "./read-catalog.js";
 import type { AuthoringWorkspace } from "./workspace.js";
 import { createAuthoringWorkspace } from "./workspace.js";
@@ -311,5 +321,92 @@ describe("what the featuring of a session moves in the catalog it serves", () =>
     assert.equal(featuredFirst, bundleTileTeaching);
     assert.equal(withheldBetween, undefined);
     assert.equal(featuredAgain, bundleTileTeaching);
+  });
+});
+
+/**
+ * A shaper's entry names its kind and states what it reads and produces, the
+ * type a value-reading shaper reads, and the type it returns (a Boolean for a
+ * bit-producing one), beside the grammar of the arguments it declares. The
+ * signal slot its call definition leads with takes no tile and no place in the
+ * grammar.
+ */
+describe("the entry read_catalog gives a shaper", () => {
+  const kWindow = bag(param(CoreParameterId.AnonymousNumber, { anonymous: true }));
+
+  /** A workspace whose environment also holds a bit-to-bit shaper, a value-to-value one taking a bare number, and a sensor taking the same. */
+  function shaperWorkspace(): AuthoringWorkspace {
+    const ws = workspace();
+    const tiles = ws.environment.brainServices.edit.tiles;
+    tiles.registerTileDef(__test__mkShaperTileDef("catalog.once", { reads: "bit", produces: "bit" }));
+    tiles.registerTileDef(
+      __test__mkShaperTileDef(
+        "catalog.smoothed",
+        { reads: "value", inputType: CoreTypeIds.Number, produces: "value", outputType: CoreTypeIds.Number },
+        kWindow
+      )
+    );
+    tiles.registerTileDef(
+      new BrainTileSensorDef("catalog.windowed", {
+        key: "catalog.windowed",
+        kind: "sensor",
+        callDef: mkCallDef(kWindow),
+        isAsync: false,
+        outputType: CoreTypeIds.Number,
+      })
+    );
+    return ws;
+  }
+
+  function entry(view: CatalogView, tileId: string): CatalogTile {
+    const found = catalogTiles(view).find((tile) => tile.tileId === tileId);
+    assert.ok(found, tileId);
+    return found;
+  }
+
+  test("states a bit-producing shaper's domains and Boolean result, on the WHEN side, with no arguments", () => {
+    const once = entry(readCatalog(shaperWorkspace(), {}), "tile.shaper->catalog.once");
+
+    assert.equal(once.kind, "shaper");
+    assert.equal(once.reads, "bit");
+    assert.equal(once.produces, "bit");
+    assert.equal(once.inputType, undefined);
+    assert.equal(once.outputType, CoreTypeIds.Boolean);
+    assert.equal(once.args, undefined);
+    assert.deepEqual(once.placement, ["when"]);
+  });
+
+  test("states a value-reading shaper's input and output types beside the grammar a sensor of its arguments has", () => {
+    const view = readCatalog(shaperWorkspace(), {});
+    const smoothed = entry(view, "tile.shaper->catalog.smoothed");
+
+    assert.equal(smoothed.reads, "value");
+    assert.equal(smoothed.inputType, CoreTypeIds.Number);
+    assert.equal(smoothed.produces, "value");
+    assert.equal(smoothed.outputType, CoreTypeIds.Number);
+    assert.ok(smoothed.args !== undefined);
+    assert.equal(smoothed.args, entry(view, "tile.sensor->catalog.windowed").args);
+    assert.deepEqual(smoothed.placement, ["when", "do"]);
+  });
+
+  test("leaves the domains off every other tile", () => {
+    const sensor = entry(readCatalog(shaperWorkspace(), {}), "tile.sensor->catalog.windowed");
+    assert.equal(sensor.reads, undefined);
+    assert.equal(sensor.produces, undefined);
+    assert.equal(sensor.inputType, undefined);
+  });
+
+  test("carries the domains into the digest line of the shaper", () => {
+    const view = readCatalog(shaperWorkspace(), {});
+    const line = catalogDigest(catalogTiles(view))
+      .text.split("\n")
+      .map((text) => JSON.parse(text) as CatalogTile)
+      .find((tile) => tile.tileId === "tile.shaper->catalog.smoothed");
+
+    assert.ok(line);
+    assert.deepEqual(
+      { kind: line.kind, reads: line.reads, inputType: line.inputType, produces: line.produces },
+      { kind: "shaper", reads: "value", inputType: CoreTypeIds.Number, produces: "value" }
+    );
   });
 });

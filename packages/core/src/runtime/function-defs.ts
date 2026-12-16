@@ -2,6 +2,7 @@ import { Error } from "../platform/error";
 import { List, type ReadonlyList } from "../platform/list";
 import { TypeUtils } from "../platform/types";
 import type { StableIdOwner } from "./abi-ids";
+import { CoreTypeIds } from "./core-types";
 import { parseTileId } from "./tile-ids";
 import type { TypeId } from "./type-defs";
 import { isNumberValue, type Value } from "./value";
@@ -267,13 +268,24 @@ export interface BrainActionPresenceArgSlot {
 }
 
 /**
- * One slot of a {@link BrainActionCallDef}'s positional argument buffer. The
- * declared slots come first, in call-spec order; the presence slots follow, in
- * the order of their parameters' value slots.
+ * The signal slot of a shaper's call definition: element 0 of the call's
+ * argument buffer, holding the signal or value the shaper reads. No tile fills
+ * it. Build a call definition holding one with {@link mkShaperCallDef}.
  */
-export type BrainActionArgSlot = BrainActionDeclaredArgSlot | BrainActionPresenceArgSlot;
+export interface BrainActionSignalArgSlot {
+  readonly kind: "signal";
+  readonly slotId: 0;
+}
 
-/** Whether `slot` is a declared slot, filled by a tile of the call; false for a presence slot. */
+/**
+ * One slot of a {@link BrainActionCallDef}'s positional argument buffer. A
+ * shaper's signal slot comes first; the declared slots follow, in call-spec
+ * order; the presence slots come last, in the order of their parameters'
+ * value slots. Every slot id is the slot's position in the buffer.
+ */
+export type BrainActionArgSlot = BrainActionSignalArgSlot | BrainActionDeclaredArgSlot | BrainActionPresenceArgSlot;
+
+/** Whether `slot` is a declared slot, filled by a tile of the call; false for a signal or presence slot. */
 export function isDeclaredArgSlot(slot: BrainActionArgSlot): slot is BrainActionDeclaredArgSlot {
   return slot.kind === "declared";
 }
@@ -288,7 +300,24 @@ export type BrainActionCallDef = {
 export type ActionKey = string;
 
 /** The action kind. A `conversion` action backs a registered value conversion and has no tile surface. */
-export type ActionKind = "sensor" | "actuator" | "conversion";
+export type ActionKind = "sensor" | "actuator" | "conversion" | "shaper";
+
+/** The action kinds user code declares, each through its own config constructor. */
+export type UserActionKind = Exclude<ActionKind, "shaper">;
+
+/** A domain a shaper reads or produces: `bit`, the firing signal's truth, or `value`, a typed value. */
+export type ShaperDomain = "bit" | "value";
+
+/**
+ * What a shaper reads and what it produces, each a {@link ShaperDomain}.
+ * Reading a value declares `inputType`; producing a value declares
+ * `outputType`; a bit-producing shaper produces a Boolean. A shaper that reads
+ * a value produces a value.
+ */
+export type ShaperSignature =
+  | { readonly reads: "bit"; readonly produces: "bit" }
+  | { readonly reads: "bit"; readonly produces: "value"; readonly outputType: TypeId }
+  | { readonly reads: "value"; readonly inputType: TypeId; readonly produces: "value"; readonly outputType: TypeId };
 
 /**
  * One named, typed output a built-in action exposes. The `(type, name)` pair is
@@ -314,7 +343,11 @@ export interface ActionOutputSpec {
   writableResult?: boolean;
 }
 
-/** Static metadata for a registered action: its key, kind, call grammar, async flag, named outputs, and (for sensors) output type. */
+/**
+ * Static metadata for a registered action: its key, kind, call grammar, async
+ * flag, named outputs, for a sensor or shaper the type of the value it
+ * returns, and for a shaper its signature.
+ */
 export type ActionDescriptor = {
   key: ActionKey;
   kind: ActionKind;
@@ -323,6 +356,8 @@ export type ActionDescriptor = {
   outputType?: TypeId;
   /** Named, typed outputs the action exposes; each surfaces as an inline output value-tile. */
   outputs?: readonly ActionOutputSpec[];
+  /** What the shaper reads and produces; present on a shaper's descriptor only. */
+  shaper?: ShaperSignature;
 };
 
 /**
@@ -340,8 +375,21 @@ export function mkCallDef(callSpec: BrainActionCallSpec): BrainActionCallDef {
 }
 
 /**
+ * Flatten a shaper's {@link BrainActionCallSpec} into a {@link BrainActionCallDef}
+ * whose slot 0 is the signal slot, ahead of the slots {@link mkCallDef} gives
+ * the same spec. Throws as {@link mkCallDef} does.
+ */
+export function mkShaperCallDef(callSpec: BrainActionCallSpec): BrainActionCallDef {
+  validateSpecNames(callSpec);
+  const argList = List.empty<BrainActionArgSlot>();
+  argList.push({ kind: "signal", slotId: 0 });
+  appendArgSlots(callSpec, argList);
+  return { callSpec, argSlots: argList.asReadonly() };
+}
+
+/**
  * Looks up the slotId of the declared slot for a given tileId in a callDef's
- * argSlots; a presence slot never matches.
+ * argSlots; a signal or presence slot never matches.
  * Accepts either a raw tileId string or a BrainActionCallArgSpec (extracts `.tileId`).
  * Throws if the tileId is not found, catching misconfigured call specs early.
  */
@@ -380,7 +428,7 @@ export function findPresenceSlotId(
   argSlots: ReadonlyList<BrainActionArgSlot>,
   valueSlotId: number
 ): number | undefined {
-  const idx = argSlots.findIndex((s) => !isDeclaredArgSlot(s) && s.presenceOf === valueSlotId);
+  const idx = argSlots.findIndex((s) => s.kind === "presence" && s.presenceOf === valueSlotId);
   return idx === -1 ? undefined : idx;
 }
 
@@ -485,15 +533,24 @@ export function outermostChoiceHolding(
  */
 export function callSpecToArgSlots(callSpec: BrainActionCallSpec): ReadonlyList<BrainActionArgSlot> {
   const argList = List.empty<BrainActionArgSlot>();
+  appendArgSlots(callSpec, argList);
+  return argList.asReadonly();
+}
+
+/**
+ * Append the declared slots of `callSpec` to `argList`, then a presence slot
+ * per parameter declaring `optionalValue`, numbering each slot by its position.
+ */
+function appendArgSlots(callSpec: BrainActionCallSpec, argList: List<BrainActionArgSlot>): void {
+  const firstDeclared = argList.size();
   callSpecToArgSlotsImpl(callSpec, argList, undefined);
-  const declaredCount = argList.size();
-  for (let i = 0; i < declaredCount; i++) {
+  const declaredEnd = argList.size();
+  for (let i = firstDeclared; i < declaredEnd; i++) {
     const slot = argList.get(i);
     if (isDeclaredArgSlot(slot) && slot.argSpec.optionalValue === true) {
       argList.push({ kind: "presence", slotId: argList.size(), presenceOf: slot.slotId });
     }
   }
-  return argList.asReadonly();
 }
 
 function callSpecToArgSlotsImpl(
@@ -567,8 +624,9 @@ export type BrainAsyncFunctionEntry = BrainFunctionCommon & {
 
 export type BrainFunctionEntry = BrainSyncFunctionEntry | BrainAsyncFunctionEntry;
 
+/** Build the {@link ActionDescriptor} of a sensor, actuator or conversion bound to `fnEntry`. */
 export function mkActionDescriptor(
-  kind: ActionKind,
+  kind: Exclude<ActionKind, "shaper">,
   fnEntry: BrainFunctionEntry,
   outputType?: TypeId
 ): ActionDescriptor {
@@ -578,6 +636,27 @@ export function mkActionDescriptor(
     callDef: fnEntry.callDef,
     isAsync: fnEntry.isAsync,
     outputType,
+  };
+}
+
+/** The type of the value a shaper with `signature` returns: its `outputType`, or Boolean when it produces a bit. */
+export function shaperOutputType(signature: ShaperSignature): TypeId {
+  return signature.produces === "bit" ? CoreTypeIds.Boolean : signature.outputType;
+}
+
+/**
+ * Build the {@link ActionDescriptor} of a shaper bound to `fnEntry`, whose call
+ * definition comes from {@link mkShaperCallDef}. The descriptor carries
+ * `signature` and the type the shaper returns.
+ */
+export function mkShaperActionDescriptor(fnEntry: BrainFunctionEntry, signature: ShaperSignature): ActionDescriptor {
+  return {
+    key: fnEntry.name,
+    kind: "shaper",
+    callDef: fnEntry.callDef,
+    isAsync: fnEntry.isAsync,
+    outputType: shaperOutputType(signature),
+    shaper: signature,
   };
 }
 

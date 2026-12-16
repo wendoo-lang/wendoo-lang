@@ -32,7 +32,7 @@ export function tileBorderColor(baseColor: string): string {
  *
  * - "value" -- shows its value in a boxed value field (literal, variable, output)
  * - "accessor" -- an icon chip whose corner carries its result data type's icon (accessor)
- * - "action" -- an icon chip that may carry the async-completion badge (sensor, actuator)
+ * - "action" -- an icon chip that may carry the async-completion badge (sensor, actuator, shaper)
  * - "parameter" -- an icon chip with a data-type badge (parameter)
  * - "factory" -- an icon chip drawn at reduced scale (factory)
  * - "generic" -- a plain icon chip (all other kinds)
@@ -44,6 +44,7 @@ export const tileVisualCategoryByKind: Record<BrainTileKind, TileVisualCategory>
   undefined: "generic",
   sensor: "action",
   actuator: "action",
+  shaper: "action",
   parameter: "parameter",
   operator: "generic",
   variable: "value",

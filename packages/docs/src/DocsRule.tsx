@@ -42,6 +42,7 @@ function docsTileValue(tileDef: IBrainTileDef): { text: string; italic: boolean 
     case "undefined":
     case "sensor":
     case "actuator":
+    case "shaper":
     case "parameter":
     case "operator":
     case "factory":
