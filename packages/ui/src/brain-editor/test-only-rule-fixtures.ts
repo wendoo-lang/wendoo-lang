@@ -27,10 +27,7 @@ function registerFn(services: BrainServices, tileId: string, callDef: BrainActio
   return services.runtime.functions.register(fnId, `${tileId}#${fnId}`, false, { exec: () => NIL_VALUE }, callDef);
 }
 
-/**
- * A boolean sensor tile whose call spec declares no argument slot, so its
- * sentence reads one word for it.
- */
+/** A boolean sensor tile whose call spec declares no argument slot. */
 export function makeSensor(services: BrainServices, sensorId: string): BrainTileSensorDef {
   const fnEntry = registerFn(services, sensorId, mkCallDef(bag()));
   return new BrainTileSensorDef(sensorId, mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean), {
@@ -38,11 +35,7 @@ export function makeSensor(services: BrainServices, sensorId: string): BrainTile
   });
 }
 
-/**
- * A boolean sensor tile whose one optional slot takes an object modifier, so a
- * bare placement of it reads with its frame's completion word and the sentence
- * reads two words for the one tile.
- */
+/** A boolean sensor tile whose one optional slot takes an object modifier. */
 export function makeObjectSensor(services: BrainServices, sensorId: string): BrainTileSensorDef {
   const fnEntry = registerFn(services, sensorId, mkCallDef(bag(optional(mod(kObjectModifierId)))));
   return new BrainTileSensorDef(sensorId, mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean), {
@@ -75,13 +68,12 @@ export function makeAsyncActuator(services: BrainServices, actuatorId: string): 
 }
 
 /**
- * Both pieces of the candidate strip in one element, in the order a rule card
- * places them: the input the sentence line hosts, then the offering panel. The
- * offering comes from `options.state`, so a spec can supply it directly.
+ * The candidate strip's offering panel as a rule card renders it. The offering
+ * comes from `options.state`, so a spec can supply it directly.
  */
 export function StripSurface(options: CandidateStripSurfaceOptions) {
   const surface = useCandidateStripSurface(options);
-  return createElement(Fragment, null, surface.composerInput, surface.panel);
+  return createElement(Fragment, null, surface.panel);
 }
 
 /** An empty brain whose page's first rule holds `whenTiles` and `doTiles`. */

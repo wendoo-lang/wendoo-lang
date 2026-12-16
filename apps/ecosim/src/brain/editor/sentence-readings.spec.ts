@@ -2,9 +2,9 @@
  * Pins the sentence every shipped ecosim tile reads in: one arrangement per
  * sensor and actuator of the catalog -- the tile alone, the tile with its first
  * modifier or parameter, and the tile with an object where it takes one -- plus
- * the page paragraph a multi-rule page reads as and the line a rule shows while
- * it is being composed. A wording change moves one of these strings, so a change
- * to tile language metadata or to the projection shows up here as an edit.
+ * the page paragraph a multi-rule page reads as. A wording change moves one of
+ * these strings, so a change to tile language metadata or to the projection
+ * shows up here as an edit.
  */
 
 import assert from "node:assert/strict";
@@ -26,16 +26,13 @@ import {
   paragraphText,
   projectPageParagraph,
   projectRuleSentence,
-  segmentDisplayText,
   sentenceText,
-  triggerModeWord,
 } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { CoreHostActions, CoreOpId, CoreTypeIds } from "@wendoo/core/runtime";
-import { composePivotReading, composeSentenceReading } from "@wendoo/ui/brain-editor/sentence-composer";
 import { EcosimHostActions } from "../abi-ids";
 import { createEcosimModule } from "../index";
 import { TileIds } from "../tileids";
@@ -133,20 +130,6 @@ function page(specs: readonly RuleSpec[]): IBrainPageDef {
 /** The paragraph of a page holding the rule tree `specs` describes. */
 function paragraph(specs: readonly RuleSpec[]): string {
   return paragraphText(projectPageParagraph(page(specs), localizer), localizer);
-}
-
-/** The line a rule shows mid-composition, with the pivot comma when `pivoted`. */
-function composing(
-  whenTiles: readonly IBrainTileDef[],
-  doTiles: readonly IBrainTileDef[] = [],
-  pivoted = false
-): string {
-  const settled = projectRuleSentence(rule(whenTiles, doTiles), localizer).toArray();
-  const composed = composeSentenceReading(settled);
-  const segments = pivoted
-    ? [...composed, ...composePivotReading(composed, triggerModeWord(RuleTriggerMode.When, localizer))]
-    : composed;
-  return segments.map((segment) => segmentDisplayText(segment, localizer)).join("");
 }
 
 // -- sensors ------------------------------------------------------------------
@@ -427,31 +410,6 @@ describe("ecosim trigger mode readings", () => {
         },
       ]),
       "When I see a plant, move, then eat, otherwise turn."
-    );
-  });
-});
-
-// -- composition --------------------------------------------------------------
-
-describe("ecosim composition readings", () => {
-  test("a partial WHEN side reads only the words placed on it", () => {
-    assert.equal(composing([sensor(EcosimHostActions.See.key)]), "When I see");
-    assert.equal(
-      composing([sensor(EcosimHostActions.See.key), modifier(TileIds.Modifier.ActorKindPlant)]),
-      "When I see a plant"
-    );
-    assert.equal(composing([variable("energy"), operator(CoreOpId.GreaterThan)]), "When energy is greater than");
-  });
-
-  test("the pivot reads the comma, and the trigger word before it on an empty WHEN side", () => {
-    assert.equal(composing([sensor(EcosimHostActions.See.key)], [], true), "When I see,");
-    assert.equal(composing([], [], true), "Always,");
-  });
-
-  test("a rule composed on both sides reads as one clause with no terminator", () => {
-    assert.equal(
-      composing([sensor(EcosimHostActions.See.key)], [actuator(EcosimHostActions.Move.key)]),
-      "When I see, move"
     );
   });
 });

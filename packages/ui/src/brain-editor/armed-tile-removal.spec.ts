@@ -1,12 +1,12 @@
 /**
  * Pins the offering's removal control: it stands exactly while the position
  * pivot stands and the armed position addresses a placed tile, so it is offered
- * for a position armed in the tile row and at no caret of a rule's sentence, and
- * nowhere else -- not in a gap, and not on a rule holding no tiles. Pins with it
- * that the control is its own control, outside the pivot's set of positions;
- * that it is rendered before the pivot, so a pivot that leaves takes only
- * content standing after the control; and that the row the control stands in is
- * rendered whether or not the control is.
+ * for a position armed on a placed tile in the tile row, and nowhere else --
+ * not at a position armed with no pivot, not in a gap, and not on a rule
+ * holding no tiles. Pins with it that the control is its own control, outside
+ * the pivot's set of positions; that it is rendered before the pivot, so a
+ * pivot that leaves takes only content standing after the control; and that
+ * the row the control stands in is rendered whether or not the control is.
  *
  * Structural assertions only: every value asserted here is a role, a marker
  * attribute, or the touch size of the control. Its label is display prose and
@@ -105,42 +105,19 @@ function pivotAfterLastTarget(ruleDef: BrainRuleDef, side: RuleSide): ArmedTileT
   };
 }
 
-/** The target a tap on the word reading the tile at `tileIndex` of `side` arms. */
-function wordTarget(ruleDef: BrainRuleDef, side: RuleSide, tileIndex: number): ArmedTileTarget {
-  return {
-    ruleDef,
-    side,
-    mode: "replace",
-    tileIndex,
-    caret: { kind: "element", side, tileIndex },
-    entry: "sentence",
-    onTileSelected: () => true,
-  };
+/** A target replacing the tile at `tileIndex` of `side` with no edit point opened on it. */
+function unanchoredReplaceTarget(ruleDef: BrainRuleDef, side: RuleSide, tileIndex: number): ArmedTileTarget {
+  return { ruleDef, side, mode: "replace", tileIndex, onTileSelected: () => true };
 }
 
-/** The target a tap on the gap before the tile at `tileIndex` of `side` arms. */
+/** The target the gap before the tile at `tileIndex` of `side` arms, which a removed tile leaves. */
 function gapTarget(ruleDef: BrainRuleDef, side: RuleSide, tileIndex: number): ArmedTileTarget {
-  return {
-    ruleDef,
-    side,
-    mode: "insert",
-    tileIndex,
-    caret: { kind: "gap", side, tileIndex },
-    entry: "sentence",
-    onTileSelected: () => true,
-  };
+  return { ruleDef, side, mode: "insert", tileIndex, onTileSelected: () => true };
 }
 
-/** The target a tap at the end of `side` arms. */
+/** The target the add-tile button of `side` arms. */
 function endTarget(ruleDef: BrainRuleDef, side: RuleSide): ArmedTileTarget {
-  return {
-    ruleDef,
-    side,
-    mode: "append",
-    caret: { kind: "gap", side, tileIndex: ruleDef.side(side).tiles().size() },
-    entry: "sentence",
-    onTileSelected: () => true,
-  };
+  return { ruleDef, side, mode: "append", onTileSelected: () => true };
 }
 
 /** How many times `pattern` occurs in `markup`. */
@@ -160,21 +137,21 @@ describe("removing the tile the armed position stands on", () => {
     assert.ok(removalTag(markup), "the panel offers the removal");
   });
 
-  test("no caret of a rule's sentence offers it, since no pivot stands at one", () => {
+  test("a position armed with no pivot does not offer it", () => {
     const { ruleDef } = makeBrain(
       [makeSensor(services, "removal-word-see"), makeSensor(services, "removal-word-hear")],
       [makeActuator(services, "removal-word-move")]
     );
-    const carets: readonly ArmedTileTarget[] = [
-      wordTarget(ruleDef, RuleSide.When, 0),
+    const unanchored: readonly ArmedTileTarget[] = [
+      unanchoredReplaceTarget(ruleDef, RuleSide.When, 0),
       gapTarget(ruleDef, RuleSide.When, 1),
       endTarget(ruleDef, RuleSide.When),
-      wordTarget(ruleDef, RuleSide.Do, 0),
+      unanchoredReplaceTarget(ruleDef, RuleSide.Do, 0),
       endTarget(ruleDef, RuleSide.Do),
     ];
-    for (const target of carets) {
+    for (const target of unanchored) {
       const markup = renderRuleCard(ruleDef, target);
-      assert.equal(removalTag(markup), undefined, "the caret offers no removal");
+      assert.equal(removalTag(markup), undefined, "the position offers no removal");
       assert.equal(countOf(markup, "data-edit-point-pivot="), 0, "and no pivot stands at it");
     }
   });

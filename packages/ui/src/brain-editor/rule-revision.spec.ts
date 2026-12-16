@@ -1,9 +1,9 @@
 /**
  * Pins which rules must recompute when one rule changes. A rule's revision
- * stands for its sentence, the capabilities and output keys in scope at it, and
- * the tiles the suggestion oracle offers on either side; each of those reads the
- * rule's own tiles, its trigger mode, the tiles of the rules it is nested under,
- * and whether it has a rule above it at its own level, and nothing else.
+ * stands for the capabilities and output keys in scope at it, and the tiles the
+ * suggestion oracle offers on either side; each of those reads the rule's own
+ * tiles, its trigger mode, the tiles of the rules it is nested under, and
+ * whether it has a rule above it at its own level, and nothing else.
  *
  * The cases below fix that reach in both directions: an edit inside a rule
  * reaches the rules nested under it and no further, and never reaches a sibling

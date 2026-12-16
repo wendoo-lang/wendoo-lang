@@ -1,9 +1,9 @@
 /**
- * Pins the word every shipped tile reads as: the word the sentence line renders
- * and the candidate strip labels its chips with is the one the tile's own
+ * Pins the word every shipped tile reads as: the word the sentence projection
+ * reads and the candidate strip labels its chips with is the one the tile's own
  * metadata authors, and no tile falls back to reading as its tile id. Sweeps the
  * other direction too: every `tileVisuals` entry names a tile the environment
- * still ships.
+ * ships.
  *
  * Pins the art as well: every tile the editor can show resolves to an icon file
  * the app serves from `public/assets/brain/icons`, and every file there is drawn

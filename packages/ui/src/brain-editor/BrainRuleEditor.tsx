@@ -34,9 +34,9 @@ import {
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import {
-  type ArmedTargetEntry,
   type ArmedTileTarget,
   armedTargetForRule,
+  armingAfterCreatedPlacement,
   isAppendTargetForRule,
   isTrayEditPoint,
   type LiteralCreationSeed,
@@ -46,25 +46,29 @@ import {
 import { BrainBadge, problemBadgeClasses } from "./BrainBadge";
 import {
   kCandidateDragMimeType,
-  type StripComposerBinding,
   type StripEditPointBinding,
   type StripRuleBinding,
   useCandidateStripSurface,
 } from "./BrainCandidateStrip";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
-import { BrainRuleSentence } from "./BrainRuleSentence";
 import { BrainTileEditor } from "./BrainTileEditor";
 import { BrainTileMenuButton } from "./BrainTileMenu";
 import { CreateLiteralDialog } from "./CreateLiteralDialog";
 import { CreateVariableDialog } from "./CreateVariableDialog";
-import { type CaretPosition, caretEditIntent, caretOnRun, caretRun, composerEntryCaret } from "./caret-run";
-import { decideSentenceCellEntry } from "./composer-input-model";
-import { armEditPoint, type EditPointArming, type EditPointPosition, editPointPositionOf } from "./edit-point";
+import {
+  armEditPoint,
+  armTileGap,
+  type EditPointArming,
+  type EditPointPosition,
+  editPointPositionOf,
+  type PlacedTile,
+  type TileGap,
+} from "./edit-point";
 import { kGrabbedRuleMarkerLayer, kRuleChromeLayer, kRuleContentLayer } from "./editor-layers";
 import { useCandidateStrip } from "./hooks/useCandidateStrip";
-import { composeAfterTileCreation, useTileSelection } from "./hooks/useTileSelection";
+import { useTileSelection } from "./hooks/useTileSelection";
 import { literalNameBase, literalWord, takenLiteralNamesAround, unusedNumberedName } from "./literal-naming";
-import { usePageGrid } from "./PageGridContext";
+import { insertedRuleArmingSide, usePageGrid } from "./PageGridContext";
 import {
   decidePageGridGrab,
   decidePageGridOperation,
@@ -72,7 +76,6 @@ import {
   type PageGridCell,
   type PageGridOperation,
   type PageGridSubject,
-  pageGridCellAfterComposing,
   pageGridCellKey,
   type RuleMoveDirection,
 } from "./page-grid-model";
@@ -88,8 +91,6 @@ import {
   ruleMoveMarkerOverlayViewBox,
   ruleMoveMarkerPath,
 } from "./rule-move-marker";
-import { canEndSideExpression } from "./sentence-composer";
-import { kSentenceTypeClasses } from "./sentence-type";
 import {
   applyBrokenTileBadges,
   buildNodeMap,
@@ -200,9 +201,6 @@ function stackedLetters(word: string): React.ReactNode[] {
 /** How far one step of nesting stands a rule card in, in CSS pixels. */
 const kRuleIndentStep = 32;
 
-/** The invitation the sentence line of a rule holding no tiles reads. */
-const kComposerEntryPrompt = "Type what should happen...";
-
 /** What a paste is refused with where the copied tile does not belong at the position. */
 const kTilePasteRefusal = "That tile does not fit here";
 
@@ -264,12 +262,6 @@ const kRuleMoveMarkerRotations: Record<RuleMoveDirection, number> = {
   down: 180,
   outdent: 270,
 };
-
-/** One placement a rule's own composition made: the command it ran, and the element it stands at. */
-interface ComposerCommit {
-  readonly command: BrainCommand;
-  readonly position: CaretPosition;
-}
 
 interface BrainRuleEditorProps {
   ruleDef: BrainRuleDef;
@@ -360,52 +352,9 @@ function BrainRuleEditorCard({
     return { whenSide: offers(RuleSide.When), doSide: offers(RuleSide.Do) };
   }, [ruleDef, revision, catalogs, brainServices]);
 
-  // The caret this rule's composition stands at, carried by the target armed
-  // from the sentence. A rule holds it exactly while it is being composed.
-  const armedCaret = stripTarget?.entry === "sentence" ? stripTarget.caret : undefined;
-  // The rule changes under the caret from surfaces the composer does not drive --
-  // the tile menu's Delete, the toolbar's Undo, a paste -- so the armed position
-  // is read against the run the rule holds now before anything renders from it.
-  const composerCaret = armedCaret === undefined ? undefined : caretOnRun(caretRun(ruleDef), armedCaret);
-
-  // Composition from the sentence line: the placements this rule's own composer
-  // made, newest last, each with the element it stands at, so deleting the last
-  // of them can take that command back while it is still the history's newest
-  // entry.
-  const isComposing = composerCaret !== undefined;
-
   // The cell of this rule the page's selection rests on, undefined while it
   // rests on another rule's.
   const selectedCell = useRuleSelection();
-
-  // Where this rule was last edited, which composition opens at again: the
-  // composer's caret while composing, and otherwise the tile the page's
-  // selection rests on.
-  const heldCaretRef = useRef<CaretPosition | undefined>(undefined);
-  useEffect(() => {
-    if (composerCaret !== undefined) heldCaretRef.current = composerCaret;
-    else if (selectedCell?.kind === "tile") {
-      heldCaretRef.current = { kind: "element", side: selectedCell.side, tileIndex: selectedCell.tileIndex };
-    }
-  }, [composerCaret, selectedCell]);
-
-  const ownCommitsRef = useRef<ComposerCommit[]>([]);
-  // The commits span one composition, so the WHEN->DO pivot keeps them; leaving
-  // the sentence line for any other target drops them.
-  useEffect(() => {
-    if (!isComposing) ownCommitsRef.current = [];
-  }, [isComposing]);
-  const recordComposerCommit = useCallback(() => {
-    if (composerCaret === undefined) return;
-    // The commit ran its command a moment ago: the newest entry is that command,
-    // and the tile it placed stands at the caret it was armed from.
-    const command = commandHistory.peekUndo();
-    if (!command) return;
-    ownCommitsRef.current.push({
-      command,
-      position: { kind: "element", side: composerCaret.side, tileIndex: composerCaret.tileIndex },
-    });
-  }, [composerCaret, commandHistory]);
 
   // The literal the offering's edit command is editing the value of, and the
   // element the keyboard came from, which takes it back as the dialog closes.
@@ -421,42 +370,23 @@ function BrainRuleEditorCard({
     target: stripTarget,
     catalogs,
     revision,
-    onCommitted: recordComposerCommit,
     onEditLiteral: openLiteralEditor,
   });
 
   // The side whose add-tile button has the strip's panel standing under it.
   const offeredAppendSide = candidateStrip.panelStands ? appendTarget?.side : undefined;
 
-  // Composition reaches the DO side only through the typed pivot, so an armed
-  // DO side on the sentence line is the pivot the user typed. The comma stays
-  // visible until a word stands behind it, after which the sentence reads its
-  // own clause comma.
-  const isPivoted = isComposing && stripTarget?.side === RuleSide.Do;
-
-  // The latest render's caret-arming call.
-  const placeCaretFromRef = useRef<(position: CaretPosition, entry: ArmedTargetEntry) => void>(() => {});
-  // The gap past the tile the caret's arming last placed, recorded as that
-  // placement runs. Read once, by the completion of a creation the placement
-  // waited on.
-  const placedCaretRef = useRef<CaretPosition | undefined>(undefined);
-
   /**
-   * A tile named in a create dialog has been placed. Composition carries on
-   * where a tile picked from the offering leaves it: the gap past the tile
-   * placed is armed, which re-queries the offering there and hands the keyboard
-   * back to the composer's box as the dialog closes. A placement made anywhere
-   * but in a rule's sentence ends the selection.
+   * A tile named in a create dialog has been placed. An append carries on at
+   * the side's next position, as a tile chosen from the offering does: the
+   * target is armed again, which re-queries the offering and hands the keyboard
+   * back to the picker. An insert or a replace ends with its placement.
    */
   const handleTileCreated = useCallback(() => {
-    const placed = placedCaretRef.current;
-    placedCaretRef.current = undefined;
-    const caret = composeAfterTileCreation(stripTarget?.entry, placed);
-    if (caret === undefined) {
-      armedTarget.disarm();
-      return;
-    }
-    placeCaretFromRef.current(caret, "sentence");
+    if (stripTarget === null) return;
+    const next = armingAfterCreatedPlacement(stripTarget);
+    if (next === null) armedTarget.disarm();
+    else armedTarget.arm(next);
   }, [armedTarget, stripTarget]);
 
   // Use the tile selection hook
@@ -560,7 +490,6 @@ function BrainRuleEditorCard({
         ruleDef,
         side,
         mode: "append",
-        entry: "tray",
         onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) =>
           handleTileSelectedWithVariable(
             tileDef,
@@ -578,11 +507,9 @@ function BrainRuleEditorCard({
   const handleAppendTileClick = (side: RuleSide) => () => armAppendTarget(side);
 
   // The edit point on a placed tile: one arming per pivot position, each asking
-  // the oracle its own question and each placing with its own command. The entry
-  // selects the mode the position is edited in: a tap on the tile takes the
-  // tray, a tap on the tile's word or on a word boundary takes the sentence.
+  // the oracle its own question and each placing with its own command.
   const armTileEditPoint = useCallback(
-    (side: RuleSide, anchorTileIndex: number, position: EditPointPosition, entry: ArmedTargetEntry) => {
+    (side: RuleSide, anchorTileIndex: number, position: EditPointPosition) => {
       const arming = armEditPoint(position, anchorTileIndex, ruleDef.side(side).tiles().size());
       armedTarget.arm({
         ruleDef,
@@ -590,7 +517,6 @@ function BrainRuleEditorCard({
         mode: arming.mode,
         tileIndex: arming.mode === "append" ? undefined : arming.tileIndex,
         anchorTileIndex,
-        entry,
         onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) =>
           handleTileSelectedWithVariable(
             tileDef,
@@ -604,37 +530,21 @@ function BrainRuleEditorCard({
     [armedTarget, ruleDef, handleTileSelectedWithVariable, commandHistory]
   );
 
-  /**
-   * Arm the caret at `position`: the position names the edit, and the command
-   * that edit runs places the chosen tile. `entry` is the surface the edit is
-   * made on, which decides where the strip stands its filter box -- inline in
-   * the rule's sentence, or in the offering's own tray row.
-   */
-  const placeCaretFrom = useCallback(
-    (position: CaretPosition, entry: ArmedTargetEntry) => {
-      const side = position.side;
-      const intent = caretEditIntent(position, ruleDef.side(side).tiles().size());
-      const arming: EditPointArming =
-        intent.mode === "append" ? { mode: "append" } : { mode: intent.mode, tileIndex: position.tileIndex };
+  /** Arm the picker at `gap`, the insertion point it names on its side. */
+  const armGap = useCallback(
+    (gap: TileGap) => {
+      const side = gap.side;
+      const arming = armTileGap(gap.tileIndex, ruleDef.side(side).tiles().size());
       armedTarget.arm({
         ruleDef,
         side,
-        mode: intent.mode,
-        tileIndex: intent.mode === "append" ? undefined : intent.tileIndex,
-        caret: position,
-        entry,
+        mode: arming.mode,
+        tileIndex: arming.mode === "append" ? undefined : arming.tileIndex,
         onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) =>
           handleTileSelectedWithVariable(
             tileDef,
             (tile) => {
               commandHistory.executeCommand(editPointCommand(arming, ruleDef, side, tile));
-              // The tile stands where the arming addressed, except for an append,
-              // which stands it at the side's new end.
-              placedCaretRef.current = {
-                kind: "gap",
-                side,
-                tileIndex: arming.mode === "append" ? ruleDef.side(side).tiles().size() : arming.tileIndex + 1,
-              };
             },
             seed
           ),
@@ -642,59 +552,18 @@ function BrainRuleEditorCard({
     },
     [armedTarget, ruleDef, handleTileSelectedWithVariable, commandHistory]
   );
-  placeCaretFromRef.current = placeCaretFrom;
 
-  // The caret placed from the sentence, which composes the rule there.
-  const placeSentenceCaret = useCallback(
-    (position: CaretPosition) => placeCaretFrom(position, "sentence"),
-    [placeCaretFrom]
-  );
-
-  // The character a printable key pressed on the entry point starts the word in
-  // progress with, held until the arming that key asked for has landed and the
-  // strip has started its own fresh word.
-  const seedCharacterRef = useRef<string | undefined>(undefined);
-  const setStripFilter = candidateStrip.setFilter;
+  // An insertion asks for the tile picker to open on the rule it made; that
+  // rule's card takes the request up once as it renders, arming the end of its
+  // WHEN side, and gives it back.
+  const ruleToArm = pageGrid?.ruleToArm;
+  const requestRuleArming = pageGrid?.requestRuleArming;
   useEffect(() => {
-    const seed = seedCharacterRef.current;
-    if (seed === undefined || !isComposing) return;
-    seedCharacterRef.current = undefined;
-    setStripFilter(seed);
-  }, [isComposing, setStripFilter]);
-
-  /**
-   * Compose the rule's sentence, standing the caret where this rule was last
-   * edited and starting the word in progress with `seed`.
-   */
-  const enterSentence = (seed: string | undefined) => {
-    seedCharacterRef.current = seed;
-    placeSentenceCaret(composerEntryCaret(caretRun(ruleDef), heldCaretRef.current));
-  };
-
-  /**
-   * A key pressed while the selection rests on the rule's sentence composes it:
-   * Space and Enter with nothing typed, and a printable character with that
-   * character starting the word in progress. Every other key is left alone,
-   * with its default intact.
-   */
-  const handleSentenceCellKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    const entry = decideSentenceCellEntry(event.key, event.metaKey || event.ctrlKey || event.altKey);
-    if (entry === undefined) return;
-    event.preventDefault();
-    enterSentence(entry.seed);
-  };
-
-  // An insertion asks the rule it made to be composed; that rule's own card
-  // takes the request up once as it renders and gives it back.
-  const ruleToCompose = pageGrid?.ruleToCompose;
-  const composeRule = pageGrid?.composeRule;
-  const enterSentenceRef = useRef(enterSentence);
-  enterSentenceRef.current = enterSentence;
-  useEffect(() => {
-    if (ruleToCompose !== ruleId || composeRule === undefined) return;
-    composeRule(undefined);
-    enterSentenceRef.current(undefined);
-  }, [ruleToCompose, ruleId, composeRule]);
+    const side = insertedRuleArmingSide(ruleToArm, ruleId);
+    if (side === undefined || requestRuleArming === undefined) return;
+    requestRuleArming(undefined);
+    armAppendTarget(side);
+  }, [ruleToArm, ruleId, requestRuleArming, armAppendTarget]);
 
   /**
    * True when the copied tile belongs at `tileIndex` of `side`, which the
@@ -774,12 +643,12 @@ function BrainRuleEditorCard({
     return pasteTileAt(side, subject.kind === "tile" ? subject.tileIndex + 1 : ruleDef.side(side).tiles().size());
   };
 
-  /** Puts an empty rule after this one and asks the page for it to be composed. */
+  /** Puts an empty rule after this one and asks the page for the tile picker to open on it. */
   const insertRuleAfter = (): void => {
     const command = new InsertRuleCommand(ruleDef, "after");
     commandHistory.executeCommand(command);
     const inserted = command.insertedRule();
-    if (inserted !== undefined) composeRule?.(inserted.ruleId());
+    if (inserted !== undefined) requestRuleArming?.(inserted.ruleId());
   };
 
   /**
@@ -808,15 +677,8 @@ function BrainRuleEditorCard({
     }
   };
 
-  // A caret read back onto the run stands somewhere else than the target was
-  // armed at; arming that target again moves the offering, and the command a
-  // placement runs, to the tiles the rule holds now.
-  useEffect(() => {
-    if (composerCaret !== undefined && composerCaret !== armedCaret) placeSentenceCaret(composerCaret);
-  });
-
   // The strip's position pivot, present only for a target armed on a placed tile
-  // from the tray. The tile the pivot turns about is the one whose menu the row
+  // from the tile row. The tile the pivot turns about is the one whose menu the row
   // stands the control for.
   const editPointAnchor = stripTarget?.anchorTileIndex;
   const anchorTileDef =
@@ -826,8 +688,7 @@ function BrainRuleEditorCard({
   const editPoint: StripEditPointBinding | undefined = isTrayEditPoint(stripTarget)
     ? {
         position: editPointPositionOf(stripTarget, stripTarget.anchorTileIndex),
-        arm: (position: EditPointPosition) =>
-          armTileEditPoint(stripTarget.side, stripTarget.anchorTileIndex, position, "tray"),
+        arm: (position: EditPointPosition) => armTileEditPoint(stripTarget.side, stripTarget.anchorTileIndex, position),
         menu: anchorTileDef && (
           <BrainTileMenuButton
             tileDef={anchorTileDef}
@@ -840,71 +701,26 @@ function BrainRuleEditorCard({
       }
     : undefined;
 
-  const undoOwnLastCommit = useCallback((): void => {
-    commandHistory.undo();
-    ownCommitsRef.current.pop();
-  }, [commandHistory]);
-
-  const deleteTileAt = useCallback(
-    (position: CaretPosition): void => {
-      commandHistory.executeCommand(new RemoveTileCommand(ruleDef, position.side, position.tileIndex));
+  const deleteTile = useCallback(
+    (tile: PlacedTile): void => {
+      commandHistory.executeCommand(new RemoveTileCommand(ruleDef, tile.side, tile.tileIndex));
     },
     [commandHistory, ruleDef]
   );
 
-  // The composition's own newest placement is takeable only while the command it
-  // ran is still the history's newest entry; anything else done to the document
-  // since leaves the tile to be removed like any other.
-  const ownNewestPlacement = useCallback((): CaretPosition | undefined => {
-    const own = ownCommitsRef.current[ownCommitsRef.current.length - 1];
-    return own !== undefined && commandHistory.peekUndo() === own.command ? own.position : undefined;
-  }, [commandHistory]);
-
-  const ruleHasTiles = () => !ruleDef.when().tiles().isEmpty() || !ruleDef.do().tiles().isEmpty();
-
-  const composer: StripComposerBinding | undefined =
-    stripTarget !== null && composerCaret !== undefined
-      ? {
-          caretPosition: composerCaret,
-          pivoted: isPivoted,
-          // A host that supplies no services cannot be asked, so the side stands open.
-          canEndArmedSide: () =>
-            brainServices === undefined ||
-            canEndSideExpression(
-              (stripTarget.side === RuleSide.Do ? ruleDef.do() : ruleDef.when()).tiles(),
-              brainServices.shared.conversions,
-              brainServices.runtime.types,
-              localizer
-            ),
-          isRuleEmpty: () => !ruleHasTiles(),
-          doTileCount: () => ruleDef.do().tiles().size(),
-          ownNewestPlacement,
-          undoOwnLastCommit,
-          insertRuleAfter,
-        }
-      : undefined;
-
-  // Every edit the strip makes stays on the surface its arming began on: one
-  // made in the sentence carries on there, and one made from the tile row leaves
-  // the offering standing in its own tray.
+  // The edits the strip makes to this rule. The keyboard returns to the cell of
+  // this rule the selection rests on, which the grid moves to whatever stands in
+  // a vanished cell's place, so a tile removed from the tray leaves the keyboard
+  // where that tile stood, and this rule's handle where the selection rests on
+  // no cell of it.
   const rule: StripRuleBinding | undefined =
     stripTarget === null
       ? undefined
       : {
-          placeCaret: (position) => placeCaretFrom(position, stripTarget.entry ?? "tray"),
-          deleteTile: deleteTileAt,
+          armGap,
+          deleteTile,
           moveRule: (direction) => pageGrid?.moveRule(ruleId, direction),
-          // Composition names the cell its caret rests at. Every other arming
-          // takes the cell of this rule the selection rests on, which the grid
-          // moves to whatever stands in a vanished cell's place, so a tile
-          // removed from the tray leaves the keyboard where that tile stood,
-          // and this rule's handle where the selection rests on no cell of it.
-          exitCellKey: () =>
-            pageGridCellKey(
-              composerCaret !== undefined
-                ? pageGridCellAfterComposing(ruleId, composerCaret)
-                : (selectedCell ?? { kind: "handle", ruleId })
-            ),
+          exitCellKey: () => pageGridCellKey(selectedCell ?? { kind: "handle", ruleId }),
         };
 
   const handleTilePickerCancel = () => {
@@ -950,14 +766,12 @@ function BrainRuleEditorCard({
     returnTo.focus({ preventScroll: true });
   };
 
-  // The strip's two pieces: the input this rule's sentence hosts while it is
-  // composed, and the offering panel laid over the rules below this one.
+  // The offering panel laid over the rules below this one.
   const strip = useCandidateStripSurface({
     id: stripId,
     state: candidateStrip,
     target: stripTarget,
     onDismiss: handleTilePickerCancel,
-    composer,
     rule,
     editPoint,
   });
@@ -1017,12 +831,6 @@ function BrainRuleEditorCard({
   };
 
   const indentStyle = { marginLeft: `${depth * kRuleIndentStep}px` } as CSSProperties;
-  const hasTiles = ruleHasTiles();
-  // An empty rule reads no sentence of its own, so its line is the invitation to
-  // compose one, standing at the only caret position such a rule has.
-  const showComposerEntry = !stripTarget && !hasTiles;
-  // A card with nothing below its tile row keeps a compact fixed height.
-  const hasBodyBelowTiles = hasTiles || showComposerEntry || isComposing;
 
   // The rule's cells are registered with the page for as long as it renders them.
   const registerRule = pageGrid?.registerRule;
@@ -1041,10 +849,6 @@ function BrainRuleEditorCard({
   // and stands no cell; every other state cycles, a mode the position rejects
   // included.
   const triggerSwitchable = triggerState !== "fixed";
-  // The line stands for a rule reading a sentence, one being composed, and one
-  // inviting a sentence; a rule holding no tiles and armed from the tray shows
-  // none of the three.
-  const hasSentence = hasTiles || isComposing || showComposerEntry;
   const cellDescriptor = useMemo(
     () => ({
       ruleId,
@@ -1053,14 +857,10 @@ function BrainRuleEditorCard({
       whenAppendable: appendable.whenSide,
       doAppendable: appendable.doSide,
       triggerSwitchable,
-      hasSentence,
     }),
-    [ruleId, whenTileCount, doTileCount, appendable.whenSide, appendable.doSide, triggerSwitchable, hasSentence]
+    [ruleId, whenTileCount, doTileCount, appendable.whenSide, appendable.doSide, triggerSwitchable]
   );
   useEffect(() => registerRule?.(cellDescriptor), [registerRule, cellDescriptor]);
-
-  /** How the rule's sentence row reads, whichever of its two controls stands there. */
-  const sentenceCellName = `Rule ${lineNumber} sentence`;
 
   /**
    * The grid attributes `cell` renders, painted in `shape` where the page's
@@ -1076,10 +876,6 @@ function BrainRuleEditorCard({
       ...pageGridSelectionProps(shape, selected),
     };
   };
-
-  // True while the page's selection rests on this rule's sentence, which is
-  // filled with the accent in place of the hover wash.
-  const sentenceCellSelected = currentCellKey === pageGridCellKey({ kind: "sentence", ruleId });
 
   /**
    * A key pressed on the rule handle. Enter and a space pick the rule up, after
@@ -1109,7 +905,8 @@ function BrainRuleEditorCard({
   /**
    * A key pressed while the page's selection rests on one of this rule's cells:
    * Delete takes the cell's subject out, the clipboard keys copy, cut and paste
-   * it, and the insertion chord puts a new rule after this one and composes it.
+   * it, and the insertion chord puts a new rule after this one and opens the
+   * tile picker on it.
    * A key pressed on a control the cell holds belongs to that control.
    */
   const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1133,7 +930,7 @@ function BrainRuleEditorCard({
       {/* biome-ignore lint/a11y/useSemanticElements: changing to li requires restructuring BrainPageEditor */}
       <div
         ref={cardRef}
-        className={`flex flex-col p-2 sm:p-3 mb-1 rounded-xl border border-border shadow-(--shadow-brain-rule) hover:shadow-md transition-shadow w-fit relative${hasBodyBelowTiles ? "" : " h-30"}${isDragging ? ` ${kRuleChromeLayer}` : ""}`}
+        className={`flex flex-col p-2 sm:p-3 mb-1 rounded-xl border border-border shadow-(--shadow-brain-rule) hover:shadow-md transition-shadow w-fit relative min-h-30${isDragging ? ` ${kRuleChromeLayer}` : ""}`}
         style={{
           ...indentStyle,
           background: `${isGrabbed ? "linear-gradient(0deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.14)), " : ""}linear-gradient(55deg, var(--color-brain-rule-from) 0%, var(--color-brain-rule-to) 100%)`,
@@ -1242,7 +1039,7 @@ function BrainRuleEditorCard({
                 commandHistory={commandHistory}
                 badge={whenBadges.get(idx)}
                 stripTarget={stripTarget}
-                armEditPoint={(position) => armTileEditPoint(RuleSide.When, idx, position, "tray")}
+                armEditPoint={(position) => armTileEditPoint(RuleSide.When, idx, position)}
               />
             ))}
           {/* + Add tile button for when side. It stands mid-row, so a WHEN side
@@ -1292,7 +1089,7 @@ function BrainRuleEditorCard({
                 commandHistory={commandHistory}
                 badge={doBadges.get(idx)}
                 stripTarget={stripTarget}
-                armEditPoint={(position) => armTileEditPoint(RuleSide.Do, idx, position, "tray")}
+                armEditPoint={(position) => armTileEditPoint(RuleSide.Do, idx, position)}
               />
             ))}
           {/* + Add tile button for do side */}
@@ -1313,31 +1110,6 @@ function BrainRuleEditorCard({
             </div>
           )}
         </div>
-        <BrainRuleSentence
-          ruleDef={ruleDef}
-          revision={revision}
-          composerInput={strip.composerInput}
-          caretPosition={composerCaret}
-          pending={strip.pending}
-          landingCount={strip.landingCount}
-          pivotComma={isPivoted && ruleDef.do().tiles().size() === 0}
-          placeCaret={placeSentenceCaret}
-          cellName={sentenceCellName}
-          onCellKeyDown={handleSentenceCellKeyDown}
-        />
-        {showComposerEntry && (
-          <button
-            type="button"
-            onClick={() => enterSentence(undefined)}
-            onKeyDown={handleSentenceCellKeyDown}
-            data-sentence-composer-entry={ruleDef.ruleId()}
-            aria-label={`${sentenceCellName}, empty. ${kComposerEntryPrompt}`}
-            {...cellProps({ kind: "sentence", ruleId }, "line")}
-            className={`relative ${kRuleContentLayer} mt-1.5 ml-11 flex min-h-8 cursor-text items-center rounded-sm px-1 text-left ${kSentenceTypeClasses} text-brain-ink/45 italic transition-colors hover:text-brain-ink/70${sentenceCellSelected ? "" : " hover:bg-brain-ink/5"}`}
-          >
-            {kComposerEntryPrompt}
-          </button>
-        )}
         {/* The box the offering stands in: the page's rail holds it, pinned
             sideways against the scrollport and inset to the rules list's
             content edge, at the height this card's bottom edge stands at. It
@@ -1403,18 +1175,16 @@ const BrainRuleEditorMemoCard = memo(BrainRuleEditorCard);
 BrainRuleEditorMemoCard.displayName = "BrainRuleEditorCard";
 
 /**
- * Editable WHEN/DO rule row: the rule's handle, the tiles of each side with the
- * control that appends to it, and the sentence line the rule is composed on.
- * The handle is dragged to reorder and picked up from the keyboard, and the
- * page's selection keys operate on whichever of the rule's cells it rests on.
+ * Editable WHEN/DO rule row: the rule's handle, its trigger capsule, and the
+ * tiles of each side with the control that appends to it. The handle is dragged
+ * to reorder and picked up from the keyboard, and the page's selection keys
+ * operate on whichever of the rule's cells it rests on.
  *
- * Reads the editor's arming and hands the card only the part of it that names
- * this rule, so the card renders again only when one of its props changes,
- * `revision` and that arming among them, or when a context the card itself
- * reads publishes a new value. A page change that leaves this rule's revision
- * alone therefore costs it nothing, a move of the page's selection costs only
- * the two rules it passes between, and an arming -- including every step of a
- * caret being composed -- costs only the rule armed and the one it left.
+ * Hands the card only the part of the editor's arming that names this rule, so
+ * the card renders again only when its own props -- `revision` and that arming
+ * among them -- or a context it reads change: a move of the page's selection
+ * costs only the two rules it passes between, and an arming only the rule armed
+ * and the one it left.
  */
 export function BrainRuleEditor(props: BrainRuleEditorProps) {
   const { target } = useArmedTargetController();

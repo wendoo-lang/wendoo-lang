@@ -58,7 +58,6 @@ function candidate(tileDef: IBrainTileDef): StripCandidate {
     label: tileDef.tileId,
     group: tileCandidateGroup(tileDef),
     viaConversion: false,
-    origin: { kind: "suggested" },
   };
 }
 
@@ -121,12 +120,9 @@ function renderStrip(tileDef: IBrainTileDef, isUnknown = false): string {
     panelStands: true,
     positionOffersTile: true,
     isUnknown,
-    acceptsTextLiteral: false,
-    textLiteralCandidate: () => undefined,
     setFilter: () => {},
     commit: () => {},
     commitByKey: () => {},
-    candidateFromKey: () => undefined,
   };
   return renderToStaticMarkup(
     createElement(
@@ -169,12 +165,9 @@ function renderEditPointStrip(): string {
     panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
-    acceptsTextLiteral: false,
-    textLiteralCandidate: () => undefined,
     setFilter: () => {},
     commit: () => {},
     commitByKey: () => {},
-    candidateFromKey: () => undefined,
   };
   return renderToStaticMarkup(
     createElement(
@@ -221,7 +214,7 @@ describe("the editor's chrome reads the token contract", () => {
     }
   });
 
-  test("the sentence and the offering hold no accent value of their own", () => {
+  test("the rule card and the offering hold no accent value of their own", () => {
     for (const found of [classes(renderRuleCard()), classes(renderStrip(makeSensor(services, "token-accent")))]) {
       assert.ok(!/-violet-\d/.test(found), found);
     }

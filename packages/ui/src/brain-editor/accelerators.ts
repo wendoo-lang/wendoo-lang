@@ -138,10 +138,10 @@ const arrowBinding: AcceleratorBinding = { kind: "chord", keys: kArrows };
 const arrowChordBinding: AcceleratorBinding = { kind: "chord", modifiers: ["command"], keys: kArrows };
 
 /** Every mode an armed tile picker stands in, each of which stands an offering. */
-const armedModes: readonly EditorMode[] = ["tray-armed", "tray-filtering", "composing", "text-literal"];
+const armedModes: readonly EditorMode[] = ["tray-armed", "tray-filtering"];
 
 /** Every mode the editor's command history is stepped from. */
-const historyModes: readonly EditorMode[] = ["grid-selection", "tray-armed", "tray-filtering", "composing"];
+const historyModes: readonly EditorMode[] = ["grid-selection", "tray-armed", "tray-filtering"];
 
 /**
  * Every documented accelerator of the brain editor, filtered to the live set by
@@ -181,17 +181,9 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     id: "grid-open-cell",
     when: ["grid-selection"],
     label: "Activate",
-    note: "On a rule's number it picks the rule up, and on a rule's sentence it starts writing.",
+    note: "On a rule's number it picks the rule up.",
     bindings: [{ kind: "chord", keys: ["Enter", " "] }],
     claims: [key("Enter"), key(" ")],
-  },
-  {
-    id: "grid-type-into-sentence",
-    when: ["grid-selection"],
-    label: "Start writing",
-    note: "Writing begins with the letter you typed.",
-    bindings: [{ kind: "gesture", chip: "Type" }],
-    claims: [{ kind: "typing" }],
   },
   {
     id: "grid-delete-subject",
@@ -278,13 +270,13 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     id: "offering-browse",
     when: armedModes,
     label: "Move by row",
-    note: "Up off the top row hands the keyboard back to where you were typing.",
+    note: "Up off the top row hands the keyboard back to the search box.",
     bindings: [{ kind: "chord", keys: ["ArrowUp", "ArrowDown"] }],
     claims: [key("ArrowDown")],
   },
   {
     id: "offering-walk-row",
-    when: ["tray-armed", "tray-filtering"],
+    when: armedModes,
     label: "Move along a row",
     note: "Starting from the one already highlighted. Nothing wraps.",
     bindings: [{ kind: "chord", keys: ["ArrowLeft", "ArrowRight"] }],
@@ -292,30 +284,30 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
   },
   {
     id: "offering-place",
-    when: ["tray-armed", "tray-filtering", "composing"],
+    when: armedModes,
     label: "Place tile",
-    note: "Space places the word you have typed as soon as it names exactly one tile.",
-    bindings: [{ kind: "chord", keys: ["Enter", " "] }],
-    claims: [key("Enter"), key(" ")],
+    note: "Places the highlighted tile.",
+    bindings: [{ kind: "chord", keys: ["Enter"] }],
+    claims: [key("Enter")],
   },
   {
     id: "offering-type",
-    when: ["tray-armed", "tray-filtering", "composing"],
+    when: armedModes,
     label: "Filter tiles",
-    note: "In the tray, typing also opens the search box.",
+    note: "Typing also opens the search box.",
     bindings: [{ kind: "gesture", chip: "Type" }],
     claims: [{ kind: "typing" }],
   },
   {
     id: "offering-dismiss",
-    when: ["tray-armed", "tray-filtering", "composing"],
+    when: armedModes,
     label: "Cancel",
     bindings: [{ kind: "chord", keys: ["Escape"] }],
     claims: [key("Escape")],
   },
   {
     id: "offering-chip-gesture",
-    when: ["tray-armed", "tray-filtering", "composing"],
+    when: armedModes,
     label: "Place tile",
     bindings: [
       { kind: "gesture", chip: "Tap" },
@@ -325,7 +317,7 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
   },
   {
     id: "tray-search-toggle",
-    when: ["tray-armed", "tray-filtering"],
+    when: armedModes,
     label: "Toggle search",
     note: "The keyboard stays in it either way.",
     bindings: [{ kind: "gesture", chip: "Search button" }],
@@ -346,96 +338,6 @@ export const kAcceleratorContributions: readonly AcceleratorContribution[] = [
     note: "Nothing else shifts, so you can carry straight on.",
     bindings: [arrowChordBinding],
     claims: arrowChords,
-  },
-  {
-    id: "open-text-value",
-    when: ["tray-armed", "tray-filtering", "composing"],
-    label: "New text",
-    note: "Wherever the rule will take one. Everything you type after it is the text itself.",
-    bindings: [{ kind: "chord", keys: ['"'] }],
-    claims: [key('"')],
-  },
-
-  // -- Writing a rule's sentence -------------------------------------------
-  {
-    id: "compose-caret",
-    when: ["composing"],
-    label: "Move by word",
-    note: "Right off the end of a word you have typed places it.",
-    bindings: [{ kind: "chord", keys: ["ArrowLeft", "ArrowRight"] }],
-    claims: [key("ArrowLeft"), key("ArrowRight")],
-  },
-  {
-    id: "compose-ends",
-    when: ["composing"],
-    label: "Start or end of line",
-    bindings: [{ kind: "chord", keys: ["Home", "End"] }],
-    claims: [key("Home"), key("End")],
-  },
-  {
-    id: "compose-delete",
-    when: ["composing"],
-    label: "Delete word",
-    note: "With a word half-typed, they edit that instead.",
-    bindings: [{ kind: "chord", keys: ["Backspace", "Delete"] }],
-    claims: [key("Backspace"), key("Delete")],
-  },
-  {
-    id: "compose-pivot",
-    when: ["composing"],
-    label: "Go to the DO side",
-    note: "Places what you have typed, from any point the trigger can end at.",
-    bindings: [{ kind: "chord", keys: [","] }],
-    claims: [key(",")],
-  },
-  {
-    id: "compose-settle",
-    when: ["composing"],
-    label: "Finish rule",
-    note: "Places what you have typed, from any point it can end at.",
-    bindings: [{ kind: "chord", keys: ["."] }],
-    claims: [key(".")],
-  },
-  {
-    id: "compose-settle-and-insert",
-    when: ["composing", "text-literal"],
-    label: "Finish rule and add another",
-    bindings: [{ kind: "chord", modifiers: ["command"], keys: ["Enter"] }],
-    claims: [chord("Enter")],
-  },
-
-  // -- A piece of text in progress -----------------------------------------
-  {
-    id: "text-value-place",
-    when: ["text-literal"],
-    label: "Place text",
-    note: "Right places it from the end of the text.",
-    bindings: [{ kind: "chord", keys: ['"', "Enter", "ArrowRight"] }],
-    claims: [key('"'), key("Enter"), key("ArrowRight")],
-  },
-  {
-    id: "text-value-abandon",
-    when: ["text-literal"],
-    label: "Cancel text",
-    bindings: [{ kind: "chord", keys: ["Escape"] }],
-    claims: [key("Escape")],
-  },
-  {
-    id: "text-value-edit",
-    when: ["text-literal"],
-    label: "Edit text",
-    note: "Everything you type goes into the text, punctuation and all.",
-    bindings: [
-      { kind: "gesture", chip: "Type" },
-      { kind: "chord", keys: ["Backspace", "ArrowLeft"] },
-      { kind: "chord", modifiers: ["command"], keys: ["z"] },
-    ],
-    claims: [
-      { kind: "typing" },
-      { kind: "browser", key: "Backspace" },
-      { kind: "browser", key: "ArrowLeft" },
-      { kind: "browser", key: "z", withCommand: true },
-    ],
   },
 ];
 

@@ -1,16 +1,14 @@
 /**
  * Pins the edit point's rendered surface: the position pivot the strip shows
- * for a target armed on a placed tile from the tray and shows for no other
- * target, the pivot marking the armed position, each of its segments naming
- * itself so a glyph alone still reads, which of the two controls that
+ * for a target armed on a placed tile from the tile row and shows for no
+ * other target, the pivot marking the armed position, each of its segments
+ * naming itself so a glyph alone still reads, which of the two controls that
  * row stands for the anchor tile -- its documentation directly, or its menu --
- * the ring staying on the anchor tile through every position, and the sentence
- * carrying a word per tile with a caret in each word boundary the composer's
- * input does not stand in.
+ * and the ring staying on the anchor tile through every position.
  *
  * Structural assertions only: every value asserted here is a role, a state
- * flag, or a marker attribute. Pivot labels and caret names are display prose
- * and are never asserted.
+ * flag, or a marker attribute. Pivot labels are display prose and are never
+ * asserted.
  */
 
 import assert from "node:assert/strict";
@@ -269,85 +267,5 @@ describe("the position pivot", () => {
     const describedBy = /aria-describedby="([^"]+)"/.exec(tileTag)?.[1];
     assert.ok(describedBy, "the armed tile names its description");
     assert.equal(countOf(markup, `id="${describedBy}"`), 1);
-  });
-});
-
-describe("the sentence as an editing surface", () => {
-  test("a settled sentence renders a caret in each of its word boundaries", () => {
-    const { ruleDef } = makeBrain([makeSensor("caret-see")], [makeActuator("caret-move")]);
-    const markup = renderRuleCard(ruleDef);
-    assert.equal(countOf(markup, "data-sentence-caret="), 2, "one caret opens each of the two tiles' words");
-  });
-
-  test("each caret names the tile it inserts before", () => {
-    const { ruleDef } = makeBrain([makeSensor("caret-index-see")], [makeActuator("caret-index-move")]);
-    const markup = renderRuleCard(ruleDef);
-    const indices = [...markup.matchAll(/data-sentence-caret="(\d+)"/g)].map((match) => Number(match[1]));
-    assert.deepEqual(indices, [0, 1]);
-  });
-
-  test("a rule under composition keeps a caret in every boundary but the armed one", () => {
-    const { ruleDef } = makeBrain([makeSensor("caret-composing")], [makeActuator("caret-composing-move")]);
-    const target: ArmedTileTarget = {
-      ruleDef,
-      side: RuleSide.Do,
-      mode: "replace",
-      tileIndex: 0,
-      anchorTileIndex: 0,
-      caret: { kind: "element", side: RuleSide.Do, tileIndex: 0 },
-      entry: "sentence",
-      onTileSelected: () => true,
-    };
-    const markup = renderRuleCard(ruleDef, target);
-    const indices = [...markup.matchAll(/data-sentence-caret="(\d+)"/g)].map((match) => Number(match[1]));
-    assert.deepEqual(indices, [0], "the armed tile's boundary hosts the input, and the other keeps its caret");
-  });
-
-  test("a rule armed at the end of its line keeps every caret", () => {
-    const { ruleDef } = makeBrain([makeSensor("caret-append")], [makeActuator("caret-append-move")]);
-    const target: ArmedTileTarget = {
-      ruleDef,
-      side: RuleSide.Do,
-      mode: "append",
-      caret: { kind: "gap", side: RuleSide.Do, tileIndex: 1 },
-      entry: "sentence",
-      onTileSelected: () => true,
-    };
-    const markup = renderRuleCard(ruleDef, target);
-    assert.equal(countOf(markup, "data-sentence-caret="), 2);
-  });
-
-  test("a target armed from the sentence shows no position pivot", () => {
-    const { ruleDef } = makeBrain([makeSensor("caret-no-pivot")], []);
-    const target: ArmedTileTarget = {
-      ruleDef,
-      side: RuleSide.When,
-      mode: "replace",
-      tileIndex: 0,
-      anchorTileIndex: 0,
-      caret: { kind: "element", side: RuleSide.When, tileIndex: 0 },
-      entry: "sentence",
-      onTileSelected: () => true,
-    };
-    assert.equal(countOf(renderRuleCard(ruleDef, target), "data-edit-point-pivot="), 0);
-  });
-
-  test("a caret takes no layout width, so the settled line reads as its own text", () => {
-    const { ruleDef } = makeBrain([makeSensor("caret-flow")], []);
-    const caretTag = /<button[^>]*data-sentence-caret="\d+"[^>]*>/.exec(renderRuleCard(ruleDef))?.[0];
-    assert.ok(caretTag, "the settled line renders a caret");
-    const tokens = /class="([^"]*)"/.exec(caretTag)?.[1].split(" ") ?? [];
-    assert.ok(tokens.includes("absolute"), "the caret is out of the line's flow");
-    for (const inFlow of ["inline-block", "inline-flex", "block", "relative", "static"]) {
-      assert.ok(!tokens.includes(inFlow), `the caret takes no ${inFlow} box in the line`);
-    }
-  });
-
-  test("a settled word is a control, and keeps the source index it is addressed by", () => {
-    const { ruleDef } = makeBrain([makeSensor("caret-word")], []);
-    const markup = renderRuleCard(ruleDef);
-    assert.ok(countOf(markup, "data-sentence-tile-index=") >= 1, "the sentence reads a word for the tile");
-    const wordTags = [...markup.matchAll(/<button[^>]*data-sentence-tile-index="\d+"[^>]*>/g)];
-    assert.equal(wordTags.length, countOf(markup, "data-sentence-tile-index="));
   });
 });

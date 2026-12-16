@@ -90,8 +90,8 @@ function renderRuleCard(ruleDef: BrainRuleDef, currentCell?: PageGridCell): stri
           {
             value: {
               registerRule: () => () => {},
-              ruleToCompose: undefined,
-              composeRule: () => {},
+              ruleToArm: undefined,
+              requestRuleArming: () => {},
               grabRule: () => {},
               moveRule: () => {},
               cycleTrigger: () => {},
@@ -115,8 +115,8 @@ function renderRuleCard(ruleDef: BrainRuleDef, currentCell?: PageGridCell): stri
   );
 }
 
-/** The cells the model names for `ruleDef`'s own rows, in reading order. */
-function modelCells(ruleDef: BrainRuleDef, hasSentence: boolean): PageGridCell[] {
+/** The cells the model names for `ruleDef`'s own row, in reading order. */
+function modelCells(ruleDef: BrainRuleDef): PageGridCell[] {
   const descriptor: RuleCellDescriptor = {
     ruleId: ruleDef.ruleId(),
     whenTileCount: ruleDef.when().tiles().size(),
@@ -124,15 +124,14 @@ function modelCells(ruleDef: BrainRuleDef, hasSentence: boolean): PageGridCell[]
     whenAppendable: sideOffersAppendedTile({ ruleDef, side: RuleSide.When, catalogs, services }),
     doAppendable: sideOffersAppendedTile({ ruleDef, side: RuleSide.Do, catalogs, services }),
     triggerSwitchable: triggerSwitchState(ruleDef.trigger(), availableTriggerModes(ruleDef)) !== "fixed",
-    hasSentence,
   };
   // The page stands the last row, not the rule.
   return pageGridRows([descriptor]).slice(0, -1).flat();
 }
 
-/** The keys the model names for `ruleDef`'s own rows, in reading order. */
-function modelCellKeys(ruleDef: BrainRuleDef, hasSentence: boolean): string[] {
-  return modelCells(ruleDef, hasSentence).map(pageGridCellKey);
+/** The keys the model names for `ruleDef`'s own row, in reading order. */
+function modelCellKeys(ruleDef: BrainRuleDef): string[] {
+  return modelCells(ruleDef).map(pageGridCellKey);
 }
 
 /**
@@ -153,14 +152,14 @@ describe("the cells a rule card renders", () => {
   test("the card stands exactly the cells the model names, in the same order", () => {
     const ruleDef = makePopulatedRule("cells-order");
     const rendered = cellTags(renderRuleCard(ruleDef)).map((tag) => attributeOf(tag, kPageGridCellAttribute) as string);
-    assert.deepEqual(rendered, modelCellKeys(ruleDef, true));
+    assert.deepEqual(rendered, modelCellKeys(ruleDef));
   });
 
-  test("a rule holding no tiles stands its sentence cell on the line inviting one", () => {
+  test("a rule holding no tiles stands its handle and add-tile buttons, as the model names them", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const rendered = cellTags(renderRuleCard(ruleDef)).map((tag) => attributeOf(tag, kPageGridCellAttribute) as string);
-    assert.deepEqual(rendered, modelCellKeys(ruleDef, true));
-    assert.ok(rendered.includes(pageGridCellKey({ kind: "sentence", ruleId: ruleDef.ruleId() })));
+    assert.deepEqual(rendered, modelCellKeys(ruleDef));
+    assert.ok(rendered.includes(pageGridCellKey({ kind: "append", ruleId: ruleDef.ruleId(), side: RuleSide.When })));
   });
 
   test("no cell key is repeated", () => {
@@ -279,13 +278,12 @@ describe("the selection's mark", () => {
     trigger: "capsule",
     tile: "chip",
     append: "circle",
-    sentence: "line",
     "append-rule": "circle",
   };
 
   test("each cell of the card names the shape its kind is painted in", () => {
     const ruleDef = makePopulatedRule("mark-shapes");
-    for (const cell of modelCells(ruleDef, true)) {
+    for (const cell of modelCells(ruleDef)) {
       const shapes = selectionShapes(renderRuleCard(ruleDef, cell));
       assert.equal(shapes.get(pageGridCellKey(cell)), shapeOfKind[cell.kind], pageGridCellKey(cell));
     }

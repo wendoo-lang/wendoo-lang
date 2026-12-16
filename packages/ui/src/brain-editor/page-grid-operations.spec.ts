@@ -25,6 +25,7 @@ import {
   type BrainRuleDef,
 } from "@wendoo/core/brain/model";
 import { CoreHostActions, mkActuatorTileId, mkSensorTileId } from "@wendoo/core/runtime";
+import { insertedRuleArmingSide } from "./PageGridContext";
 import {
   decidePageGridGrab,
   decidePageGridOperation,
@@ -77,7 +78,6 @@ const kRuleId = "r7";
 const handleCell: PageGridCell = { kind: "handle", ruleId: kRuleId };
 const tileCell: PageGridCell = { kind: "tile", ruleId: kRuleId, side: RuleSide.When, tileIndex: 2 };
 const appendCell: PageGridCell = { kind: "append", ruleId: kRuleId, side: RuleSide.Do };
-const sentenceCell: PageGridCell = { kind: "sentence", ruleId: kRuleId };
 const triggerCell: PageGridCell = { kind: "trigger", ruleId: kRuleId };
 
 /** What `press` asks of `cell`. */
@@ -107,12 +107,6 @@ describe("the subject a cell stands for", () => {
     });
     for (const key of ["Delete", "Backspace"]) assert.equal(asked(appendCell, onCell(key)), undefined);
     for (const key of ["c", "x"]) assert.equal(asked(appendCell, onCell(key, true)), undefined);
-  });
-
-  test("the sentence line stands no subject at all", () => {
-    for (const press of [onCell("Delete"), onCell("c", true), onCell("x", true), onCell("v", true)]) {
-      assert.equal(asked(sentenceCell, press), undefined);
-    }
   });
 
   test("the trigger-mode switch stands no subject at all", () => {
@@ -160,7 +154,7 @@ describe("the clipboard keys act on the selected cell", () => {
 
 describe("the insertion chord", () => {
   test("every cell of a rule inserts after that one rule", () => {
-    for (const cell of [handleCell, tileCell, appendCell, sentenceCell]) {
+    for (const cell of [handleCell, tileCell, appendCell]) {
       assert.deepEqual(asked(cell, onCell("Enter", true)), {
         verb: "insert-rule",
         at: { kind: "after-rule", ruleId: kRuleId },
@@ -194,15 +188,26 @@ describe("the insertion chord", () => {
   });
 
   test("Enter without the modifier is left alone", () => {
-    for (const cell of [handleCell, triggerCell, tileCell, appendCell, sentenceCell, kAppendRuleCell]) {
+    for (const cell of [handleCell, triggerCell, tileCell, appendCell, kAppendRuleCell]) {
       assert.equal(asked(cell, onCell("Enter")), undefined);
     }
   });
 });
 
+describe("the rule an insertion makes", () => {
+  test("is armed at the end of its WHEN side", () => {
+    assert.equal(insertedRuleArmingSide("r2", "r2"), RuleSide.When);
+  });
+
+  test("no other rule is armed by the request, and no rule while none is pending", () => {
+    assert.equal(insertedRuleArmingSide("r2", "r1"), undefined);
+    assert.equal(insertedRuleArmingSide(undefined, "r1"), undefined);
+  });
+});
+
 describe("what the keyboard resting inside a cell keeps", () => {
   test("every operating key belongs to the control there", () => {
-    for (const cell of [handleCell, tileCell, appendCell, sentenceCell, kAppendRuleCell]) {
+    for (const cell of [handleCell, tileCell, appendCell, kAppendRuleCell]) {
       for (const press of [
         insideCell("Delete"),
         insideCell("Backspace"),
@@ -231,7 +236,7 @@ describe("picking a rule up from its handle", () => {
   });
 
   test("no other cell picks anything up", () => {
-    for (const cell of [triggerCell, tileCell, appendCell, sentenceCell, kAppendRuleCell]) {
+    for (const cell of [triggerCell, tileCell, appendCell, kAppendRuleCell]) {
       assert.equal(decidePageGridGrab(cell, onCell("Enter")), false);
     }
   });
@@ -258,7 +263,6 @@ function describeRule(ruleDef: BrainRuleDef): RuleCellDescriptor {
     whenAppendable: sideOffersAppendedTile({ ruleDef, side: RuleSide.When, catalogs, services }),
     doAppendable: sideOffersAppendedTile({ ruleDef, side: RuleSide.Do, catalogs, services }),
     triggerSwitchable: availableTriggerModes(ruleDef).size() > 1,
-    hasSentence: true,
   };
 }
 
@@ -370,12 +374,12 @@ describe("the page's add-rule control", () => {
     assert.equal(pageDef.children().size(), before);
   });
 
-  test("the grid it appends to reads one more rule row pair", () => {
+  test("the grid it appends to reads one more rule row", () => {
     const { rules, pageDef } = makeThreeRulePage();
     const before = rowsWithout(rules).length;
     new AddRuleCommand(pageDef).execute();
     const after = pageGridRows((pageDef.children().toArray() as BrainRuleDef[]).map(describeRule));
-    assert.equal(after.length, before + 2);
+    assert.equal(after.length, before + 1);
     assert.deepEqual(after[after.length - 1], [kAppendRuleCell]);
   });
 });

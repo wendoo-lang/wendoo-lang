@@ -4,8 +4,7 @@
  * standing the control that shows it. Pins with it the on-screen keyboard the
  * box asks for, which follows whether the box is shown; the key the closed box
  * serves for the tray -- Delete, which takes out the tile the position was
- * opened on -- and that a position armed from a rule's sentence stands no such
- * control, its box being inline at the caret.
+ * opened on.
  *
  * Structural assertions only: every value asserted here is a marker attribute,
  * an id reference, a state flag, or a class token carrying the box's
@@ -23,8 +22,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { type ArmedTargetController, ArmedTargetProvider, type ArmedTileTarget } from "./ArmedTargetContext";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainRuleEditor } from "./BrainRuleEditor";
-import type { CaretPosition } from "./caret-run";
-import { composerTrayToken } from "./composer-input-model";
+import type { PlacedTile } from "./edit-point";
+import { filterBoxInputMode, stripTrayToken } from "./strip-input-model";
 import { makeBrain as makeRuleBrain, makeSensor } from "./test-only-rule-fixtures";
 
 let services: BrainServices;
@@ -79,27 +78,13 @@ function tileTarget(ruleDef: BrainRuleDef, side: RuleSide, tileIndex: number): A
     mode: "replace",
     tileIndex,
     anchorTileIndex: tileIndex,
-    entry: "tray",
     onTileSelected: () => true,
   };
 }
 
 /** The target the add-tile control arms at the end of `side`. */
 function appendTarget(ruleDef: BrainRuleDef, side: RuleSide): ArmedTileTarget {
-  return { ruleDef, side, mode: "append", entry: "tray", onTileSelected: () => true };
-}
-
-/** The target a tap on the word reading the tile at `tileIndex` of `side` arms. */
-function wordTarget(ruleDef: BrainRuleDef, side: RuleSide, tileIndex: number): ArmedTileTarget {
-  return {
-    ruleDef,
-    side,
-    mode: "replace",
-    tileIndex,
-    caret: { kind: "element", side, tileIndex },
-    entry: "sentence",
-    onTileSelected: () => true,
-  };
+  return { ruleDef, side, mode: "append", onTileSelected: () => true };
 }
 
 /** How many times `pattern` occurs in `markup`. */
@@ -119,18 +104,18 @@ function attributeOf(tag: string | undefined, attribute: string): string | undef
 
 /** The class tokens of the element wrapping the tray's filter box. */
 function boxWrapperClasses(markup: string): string[] {
-  const wrapper = /<div class="([^"]*)"><span[^>]*><input[^>]*data-strip-filter="tray"/.exec(markup);
+  const wrapper = /<div class="([^"]*)"><span[^>]*><input[^>]*data-strip-filter=""/.exec(markup);
   assert.ok(wrapper, "the tray renders its filter box inside a wrapper");
   return wrapper[1].split(" ");
 }
 
 /**
- * The on-screen keyboard the filter box read from `where` asks for, or undefined
- * when it asks for none. Matched without regard to case, HTML attribute names
- * being case-insensitive however the renderer spells them.
+ * The on-screen keyboard the filter box asks for, or undefined when it asks for
+ * none. Matched without regard to case, HTML attribute names being
+ * case-insensitive however the renderer spells them.
  */
-function inputModeOf(markup: string, where: "tray" | "sentence"): string | undefined {
-  const tag = new RegExp(`<input[^>]*data-strip-filter="${where}"[^>]*>`).exec(markup)?.[0];
+function inputModeOf(markup: string): string | undefined {
+  const tag = /<input[^>]*data-strip-filter=""[^>]*>/.exec(markup)?.[0];
   return tag === undefined ? undefined : /\sinputmode="([^"]*)"/i.exec(tag)?.[1];
 }
 
@@ -154,7 +139,7 @@ describe("the tray's filter box is opt-in", () => {
     const controls = attributeOf(searchTag(markup), "aria-controls");
     assert.ok(controls, "the control points at the box");
     assert.ok(
-      new RegExp(`<input[^>]*\\sid="${controls}"[^>]*data-strip-filter="tray"`).test(markup),
+      new RegExp(`<input[^>]*\\sid="${controls}"[^>]*data-strip-filter=""`).test(markup),
       "and the box it points at is the tray's"
     );
   });
@@ -162,27 +147,19 @@ describe("the tray's filter box is opt-in", () => {
   test("the box is rendered while it is closed, so the keyboard has somewhere to type", () => {
     const { ruleDef } = makeBrain([makeSensor(services, "tray-box-rendered")]);
     const markup = renderRuleCard(ruleDef, tileTarget(ruleDef, RuleSide.When, 0));
-    assert.equal(countOf(markup, 'data-strip-filter="tray"'), 1);
+    assert.equal(countOf(markup, 'data-strip-filter=""'), 1);
     assert.ok(boxWrapperClasses(markup).includes("sr-only"), "and it is out of sight until it is shown");
   });
 
   test("a box out of sight asks for no on-screen keyboard", () => {
     const { ruleDef } = makeBrain([makeSensor(services, "tray-box-inputmode")]);
     const markup = renderRuleCard(ruleDef, tileTarget(ruleDef, RuleSide.When, 0));
-    assert.equal(inputModeOf(markup, "tray"), "none");
+    assert.equal(inputModeOf(markup), "none");
   });
 
-  test("a box the sentence line shows asks for one", () => {
-    const { ruleDef } = makeBrain([makeSensor(services, "sentence-box-inputmode")]);
-    const markup = renderRuleCard(ruleDef, wordTarget(ruleDef, RuleSide.When, 0));
-    assert.equal(inputModeOf(markup, "sentence"), "text");
-  });
-
-  test("a caret of a rule's sentence stands no such control", () => {
-    const { ruleDef } = makeBrain([makeSensor(services, "tray-box-sentence")]);
-    const markup = renderRuleCard(ruleDef, wordTarget(ruleDef, RuleSide.When, 0));
-    assert.equal(searchTag(markup), undefined);
-    assert.equal(countOf(markup, 'data-strip-filter="sentence"'), 1, "the caret hosts the box itself");
+  test("the box asks for an on-screen keyboard exactly while it is shown", () => {
+    assert.equal(filterBoxInputMode("tray-armed"), "none", "the hidden box asks for none");
+    assert.equal(filterBoxInputMode("tray-filtering"), "text", "the shown box asks for a text keyboard");
   });
 
   test("no armed position stands it, since the panel it belongs to stands nowhere", () => {
@@ -192,29 +169,29 @@ describe("the tray's filter box is opt-in", () => {
 });
 
 describe("the closed box serves Delete for the tray", () => {
-  const element: CaretPosition = { kind: "element", side: RuleSide.When, tileIndex: 1 };
+  const element: PlacedTile = { side: RuleSide.When, tileIndex: 1 };
 
   test("Delete takes out the tile the position was opened on", () => {
-    assert.deepEqual(composerTrayToken("Delete", "tray-armed", element), { kind: "delete-element", position: element });
+    assert.deepEqual(stripTrayToken("Delete", "tray-armed", element), { kind: "delete-tile", tile: element });
   });
 
   test("an open box keeps the key, which edits the text in it", () => {
-    assert.equal(composerTrayToken("Delete", "tray-filtering", element), undefined);
+    assert.equal(stripTrayToken("Delete", "tray-filtering", element), undefined);
   });
 
   test("every mode but the tray's own leaves the key alone", () => {
-    for (const mode of ["grid-selection", "rule-held", "tray-filtering", "composing", "text-literal"] as const) {
-      assert.equal(composerTrayToken("Delete", mode, element), undefined, `the tray takes Delete in ${mode}`);
+    for (const mode of ["grid-selection", "rule-held", "tray-filtering"] as const) {
+      assert.equal(stripTrayToken("Delete", mode, element), undefined, `the tray takes Delete in ${mode}`);
     }
   });
 
   test("a position standing on no placed tile has no tile to take out", () => {
-    assert.equal(composerTrayToken("Delete", "tray-armed", undefined), undefined);
+    assert.equal(stripTrayToken("Delete", "tray-armed", undefined), undefined);
   });
 
   test("every other key is left alone", () => {
     for (const key of ["Backspace", "Enter", "d", " ", "ArrowDown", "Escape"]) {
-      assert.equal(composerTrayToken(key, "tray-armed", element), undefined, `the tray takes ${JSON.stringify(key)}`);
+      assert.equal(stripTrayToken(key, "tray-armed", element), undefined, `the tray takes ${JSON.stringify(key)}`);
     }
   });
 });

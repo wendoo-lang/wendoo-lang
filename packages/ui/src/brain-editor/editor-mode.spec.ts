@@ -1,6 +1,6 @@
 /**
  * Pins the one derived value naming the editor's keyboard context: which mode
- * each combination of arming, box, open text value and held rule stands in.
+ * each combination of arming, box and held rule stands in.
  */
 
 import assert from "node:assert/strict";
@@ -18,37 +18,17 @@ describe("editor mode", () => {
   });
 
   test("a tray arming with its box hidden is tray-armed", () => {
-    const mode = deriveEditorMode({
-      arming: { entry: "tray", boxIsShown: false, textLiteralIsOpen: false },
-      ruleIsHeld: true,
-    });
-    assert.equal(mode, "tray-armed");
-  });
-
-  test("a hidden box leaves the tray's own keys standing whatever it holds", () => {
-    const mode = deriveEditorMode({ arming: { entry: "tray", boxIsShown: false, textLiteralIsOpen: true } });
+    const mode = deriveEditorMode({ arming: { boxIsShown: false }, ruleIsHeld: true });
     assert.equal(mode, "tray-armed");
   });
 
   test("a tray arming with its box shown is tray-filtering", () => {
-    const mode = deriveEditorMode({ arming: { entry: "tray", boxIsShown: true, textLiteralIsOpen: false } });
+    const mode = deriveEditorMode({ arming: { boxIsShown: true } });
     assert.equal(mode, "tray-filtering");
   });
 
-  test("a sentence arming composes", () => {
-    const mode = deriveEditorMode({ arming: { entry: "sentence", boxIsShown: true, textLiteralIsOpen: false } });
-    assert.equal(mode, "composing");
-  });
-
-  test("an open text value takes the shown box from either entry", () => {
-    for (const entry of ["tray", "sentence"] as const) {
-      const mode = deriveEditorMode({ arming: { entry, boxIsShown: true, textLiteralIsOpen: true } });
-      assert.equal(mode, "text-literal");
-    }
-  });
-
   test("an arming decides the mode whether or not a rule is held", () => {
-    const arming = { entry: "sentence", boxIsShown: true, textLiteralIsOpen: false } as const;
+    const arming = { boxIsShown: true } as const;
     assert.equal(deriveEditorMode({ arming, ruleIsHeld: true }), deriveEditorMode({ arming, ruleIsHeld: false }));
   });
 
@@ -56,10 +36,8 @@ describe("editor mode", () => {
     const reached = new Set([
       deriveEditorMode({}),
       deriveEditorMode({ ruleIsHeld: true }),
-      deriveEditorMode({ arming: { entry: "tray", boxIsShown: false, textLiteralIsOpen: false } }),
-      deriveEditorMode({ arming: { entry: "tray", boxIsShown: true, textLiteralIsOpen: false } }),
-      deriveEditorMode({ arming: { entry: "sentence", boxIsShown: true, textLiteralIsOpen: false } }),
-      deriveEditorMode({ arming: { entry: "sentence", boxIsShown: true, textLiteralIsOpen: true } }),
+      deriveEditorMode({ arming: { boxIsShown: false } }),
+      deriveEditorMode({ arming: { boxIsShown: true } }),
     ]);
     assert.deepEqual([...reached].sort(), [...kEditorModes].sort());
     assert.equal(new Set(kEditorModes).size, kEditorModes.length);

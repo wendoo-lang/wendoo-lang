@@ -11,7 +11,7 @@
  * offering takes.
  */
 
-/** Rule rows, sentence lines, and a tile's interior, drawn over their own card's fill and overlays. */
+/** Rule rows and a tile's interior, drawn over their own card's fill and overlays. */
 export const kRuleContentLayer = "z-10";
 
 /** A tile's corner badges, and a rule card lifted by a drag: the top of a card's own chrome. */

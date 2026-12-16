@@ -123,9 +123,9 @@ interface CreateLiteralDialogProps {
  * the given `literalType`: built-in string/number forms, or fields from the
  * matching `customLiteralTypes` entry in {@link BrainEditorConfig} carrying the
  * dialog members; for a display-only type it renders no fields and takes no
- * submission. Its content
- * carries {@link kStripPopupAttribute}, so the keyboard landing in it counts as
- * staying in the candidate strip the literal was minted from.
+ * submission. Its content carries {@link kStripPopupAttribute}, so the keyboard
+ * landing in it counts as staying in the candidate strip the dialog was opened
+ * from.
  */
 export function CreateLiteralDialog({
   isOpen,

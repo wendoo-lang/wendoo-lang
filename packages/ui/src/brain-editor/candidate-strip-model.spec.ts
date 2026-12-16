@@ -1,13 +1,11 @@
 /**
- * Pins the inline candidate strip's decision logic: what the oracle's
- * suggestions flatten into, how filter text ranks the offering, how the default
- * ranker orders the offering by category priority and then by provenance, which
- * candidate a commit key places, that unknown text can never commit, that typed
- * digits mint a literal candidate, that an unknown word and the `$` accelerator
- * mint variable candidates of the types the position accepts, which
- * presentation each candidate renders in, that a word of a multi-word form
- * commits without the words ahead of it, that matching folds the query and the
- * candidate text alike, and that variable-name identity does not.
+ * Pins the candidate strip's decision logic: what the oracle's suggestions
+ * flatten into, how filter text ranks the offering, how the default ranker
+ * orders the offering by category priority and then by provenance, which
+ * candidate leads the offering, that typed digits, a `$name` and an unknown
+ * word offer no chip, that a later word of a label reaches its tile, that an
+ * operator symbol reaches its operator, and that matching folds the query and
+ * the candidate text alike.
  */
 
 import assert from "node:assert/strict";
@@ -41,7 +39,6 @@ import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import {
   BrainTileActuatorDef,
   type BrainTileFactoryDef,
-  type BrainTileLiteralDef,
   BrainTileModifierDef,
   BrainTileSensorDef,
   type BrainTileVariableDef,
@@ -71,7 +68,6 @@ import {
   candidateProvenanceBand,
   categoryPriorityCandidateRanker,
   classifyTileMatch,
-  decideCandidateCommit,
   filterStripCandidates,
   groupStripCandidates,
   highlightedStripOption,
@@ -80,11 +76,6 @@ import {
   kBestNextBandKey,
   leadStripCandidate,
   leadStripCursor,
-  mintNumberLiteralCandidate,
-  mintTextLiteralCandidate,
-  mintVariableCandidates,
-  offersTextLiteral,
-  parseStripFilter,
   resolveStripOffering,
   type StripCandidate,
   stripOptionId,
@@ -390,7 +381,6 @@ function candidate(tileId: string, label: string): StripCandidate {
     label,
     group: tileCandidateGroup(tileDef),
     viaConversion: false,
-    origin: { kind: "suggested" },
   };
 }
 
@@ -479,7 +469,6 @@ const notTileId = mkOperatorTileId(CoreOpId.Not);
 const negTileId = mkOperatorTileId(CoreOpId.Negate);
 const numberVarFactoryId = mkVariableFactoryTileId(CoreVariableFactoryId.Number);
 const numberLiteralFactoryId = mkLiteralFactoryTileId(CoreLiteralFactoryId.Number);
-const stringLiteralFactoryId = mkLiteralFactoryTileId(CoreLiteralFactoryId.String);
 const openParenTileId = mkControlFlowTileId(CoreControlFlowId.OpenParen);
 const booleanVarFactoryId = mkVariableFactoryTileId(CoreVariableFactoryId.Boolean);
 const stringVarFactoryId = mkVariableFactoryTileId(CoreVariableFactoryId.String);
@@ -559,7 +548,7 @@ describe("filterStripCandidates ranking", () => {
     const visible = filterStripCandidates(candidates, "see", foldText);
 
     assert.equal(visible[0]?.tileDef.tileId, seeTileIds.exact);
-    assert.equal(decideCandidateCommit(visible, "see", "enter", foldText)?.tileDef.tileId, seeTileIds.exact);
+    assert.equal(leadStripCandidate(visible)?.tileDef.tileId, seeTileIds.exact);
   });
 
   test("orders matches exact, prefix, substring, then bag, breaking ties by oracle order", () => {
@@ -586,43 +575,6 @@ describe("filterStripCandidates ranking", () => {
   });
 });
 
-describe("decideCandidateCommit", () => {
-  const visible = [
-    candidate(notTileId, "not"),
-    candidate(negTileId, "negate"),
-    candidate(numberVarFactoryId, "number"),
-  ];
-
-  test("Enter commits the top match", () => {
-    assert.equal(decideCandidateCommit(visible, "n", "enter", foldText)?.label, "not");
-  });
-
-  test("Space commits an exact label match even when longer labels share the prefix", () => {
-    assert.equal(decideCandidateCommit(visible, "not", "space", foldText)?.label, "not");
-  });
-
-  test("Space commits a unique prefix match", () => {
-    assert.equal(decideCandidateCommit(visible, "neg", "space", foldText)?.label, "negate");
-  });
-
-  test("Space does not commit an ambiguous prefix", () => {
-    assert.equal(decideCandidateCommit(visible, "n", "space", foldText), undefined);
-  });
-
-  test("no key commits an empty filter", () => {
-    for (const key of ["enter", "space"] as const) {
-      assert.equal(decideCandidateCommit(visible, "", key, foldText), undefined);
-      assert.equal(decideCandidateCommit(visible, "   ", key, foldText), undefined);
-    }
-  });
-
-  test("no key commits when the text matches no candidate", () => {
-    for (const key of ["enter", "space"] as const) {
-      assert.equal(decideCandidateCommit([], "zzz", key, foldText), undefined);
-    }
-  });
-});
-
 describe("leadStripCandidate", () => {
   const visible = [
     candidate(notTileId, "not"),
@@ -631,45 +583,16 @@ describe("leadStripCandidate", () => {
   ];
 
   test("an offering nothing narrows leads with its first candidate", () => {
-    assert.equal(leadStripCandidate(visible, "")?.label, "not");
-    assert.equal(leadStripCandidate(visible, "   ")?.label, "not");
+    assert.equal(leadStripCandidate(visible)?.label, "not");
   });
 
-  test("the lead is the candidate Enter places once text narrows the offering", () => {
+  test("the lead is the best match once text narrows the offering", () => {
     const narrowed = filterStripCandidates(visible, "neg", foldText);
-    assert.equal(
-      leadStripCandidate(narrowed, "neg")?.key,
-      decideCandidateCommit(narrowed, "neg", "enter", foldText)?.key
-    );
-    assert.equal(leadStripCandidate(narrowed, "neg")?.label, "negate");
+    assert.equal(leadStripCandidate(narrowed)?.label, "negate");
   });
 
   test("an empty offering leads with nothing", () => {
-    assert.equal(leadStripCandidate([], ""), undefined);
-    assert.equal(leadStripCandidate([], "zzz"), undefined);
-  });
-
-  test("a minted variable leads only where the text names a variable outright", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-    const mints = mintVariableCandidates(candidates, "speedy", stripLabel);
-    assert.ok(mints.length > 0);
-
-    assert.equal(
-      leadStripCandidate(mints, "speedy"),
-      undefined,
-      "a typed word that matches nothing leads with nothing"
-    );
-    assert.equal(leadStripCandidate(mints, "$speedy")?.key, mints[0].key);
-  });
-
-  test("an existing variable leads ahead of the mint sharing its name's prefix", () => {
-    const { candidates } = offeringWithNumberVariables("speedy");
-    const offering = resolveStripOffering(candidates, "$speed", stripLabel, foldText);
-
-    const lead = leadStripCandidate(offering.visible, "$speed");
-
-    assert.equal(lead?.key, offering.visible[0].key);
-    assert.equal(lead?.origin.kind, "suggested", "the variable already offered leads, not the mint behind it");
+    assert.equal(leadStripCandidate([]), undefined);
   });
 });
 
@@ -741,374 +664,7 @@ describe("isUnknownFilterText", () => {
   });
 });
 
-describe("mintNumberLiteralCandidate", () => {
-  test("typed digits mint a number literal candidate carrying the typed value", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const minted = mintNumberLiteralCandidate(candidates, "42", (tileDef) => tileDef.tileId);
-
-    assert.ok(minted, "the empty WHEN side accepts a numeric literal");
-    assert.equal(minted.tileDef.kind, "literal");
-    assert.equal((minted.tileDef as BrainTileLiteralDef).valueType, CoreTypeIds.Number);
-    assert.equal((minted.tileDef as BrainTileLiteralDef).value, 42);
-    assert.equal(minted.origin.kind, "minted-literal");
-    if (minted.origin.kind === "minted-literal") {
-      assert.equal(minted.origin.value, 42);
-      assert.equal(minted.origin.factoryTileDef.tileId, numberLiteralFactoryId);
-    }
-  });
-
-  test("mints for negative and fractional numbers, not for other text", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-    const label = (tileDef: IBrainTileDef) => tileDef.tileId;
-
-    assert.ok(mintNumberLiteralCandidate(candidates, "-7", label));
-    assert.ok(mintNumberLiteralCandidate(candidates, "1.5", label));
-    assert.equal(mintNumberLiteralCandidate(candidates, "12abc", label), undefined);
-    assert.equal(mintNumberLiteralCandidate(candidates, "", label), undefined);
-  });
-
-  test("mints nothing when the position offers no number literal factory", () => {
-    const withoutFactory = [candidate(notTileId, "not")];
-    assert.equal(
-      mintNumberLiteralCandidate(withoutFactory, "42", (tileDef) => tileDef.tileId),
-      undefined
-    );
-  });
-
-  test("committing the minted candidate registers the same literal tile the manufacture path produces", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const minted = mintNumberLiteralCandidate(candidates, "42", (tileDef) => tileDef.tileId);
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-
-    const placed = manufactureLiteralTile(minted.origin.factoryTileDef, brain.catalog(), minted.origin.value);
-
-    assert.ok(placed);
-    assert.equal(placed.tileId, minted.tileDef.tileId);
-    assert.equal(brain.catalog().get(placed.tileId), placed, "the placed literal is registered in the brain catalog");
-    const again = manufactureLiteralTile(minted.origin.factoryTileDef, brain.catalog(), minted.origin.value);
-    assert.equal(again, placed, "a second placement reuses the registered literal");
-  });
-
-  test("a trailing s mints the value in the time-seconds format", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    const minted = mintNumberLiteralCandidate(candidates, "0.5s", labelOf);
-
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-    assert.equal((minted.tileDef as BrainTileLiteralDef).value, 0.5);
-    assert.equal((minted.tileDef as BrainTileLiteralDef).displayFormat, LiteralDisplayFormats.TimeSeconds);
-    assert.equal(minted.origin.displayFormat, LiteralDisplayFormats.TimeSeconds);
-    assert.equal(minted.label, "0.5s", "the chip reads the formatted value, not the digits alone");
-  });
-
-  test("a trailing ms mints the value its milliseconds reading names", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    const minted = mintNumberLiteralCandidate(candidates, "500ms", labelOf);
-
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-    assert.equal((minted.tileDef as BrainTileLiteralDef).value, 0.5);
-    assert.equal((minted.tileDef as BrainTileLiteralDef).displayFormat, LiteralDisplayFormats.TimeMs);
-    assert.equal(minted.label, "500ms");
-  });
-
-  test("a trailing percent sign mints the fraction its percent reading names", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    const minted = mintNumberLiteralCandidate(candidates, "50%", labelOf);
-
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-    assert.equal((minted.tileDef as BrainTileLiteralDef).value, 0.5);
-    assert.equal(minted.origin.displayFormat, percentFormat(0));
-    assert.equal(minted.label, "50%");
-  });
-
-  test("the typed digits carry their own precision into the percent format", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    const minted = mintNumberLiteralCandidate(candidates, "12.5%", labelOf);
-
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-    assert.equal((minted.tileDef as BrainTileLiteralDef).value, 0.125);
-    assert.equal(minted.origin.displayFormat, percentFormat(1));
-    assert.equal(minted.label, "12.5%");
-  });
-
-  test("digits with no specifier mint in the default format", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-
-    const minted = mintNumberLiteralCandidate(candidates, "42", stripLabel);
-
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-    assert.equal(minted.origin.displayFormat, LiteralDisplayFormats.Default);
-    assert.equal((minted.tileDef as BrainTileLiteralDef).displayFormat, LiteralDisplayFormats.Default);
-  });
-
-  test("mints nothing for trailing text that is not a format specifier", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    for (const typed of ["5x", "5S", "5 s", "5%%", "5m", "5sec"]) {
-      assert.equal(mintNumberLiteralCandidate(candidates, typed, labelOf), undefined, typed);
-    }
-  });
-
-  test("mints nothing for a specifier with no number in front of it", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    for (const typed of ["s", "ms", "%"]) {
-      assert.equal(mintNumberLiteralCandidate(candidates, typed, labelOf), undefined, typed);
-    }
-  });
-
-  test("mints nothing while the number is still being typed", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    assert.equal(mintNumberLiteralCandidate(candidates, "1.", labelOf), undefined);
-    assert.equal(mintNumberLiteralCandidate(candidates, "-", labelOf), undefined);
-  });
-});
-
-describe("mintTextLiteralCandidate", () => {
-  test("the empty WHEN side accepts a text literal, and a position of bare operators does not", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    assert.equal(offersTextLiteral(candidates), true);
-    assert.equal(offersTextLiteral([candidate(notTileId, "not")]), false);
-  });
-
-  test("a text literal reached only through a conversion is no text literal position", () => {
-    const converted = [conversionCandidate(stringLiteralFactoryId, "create a text tile")];
-
-    assert.equal(offersTextLiteral(converted), false);
-    assert.equal(
-      mintTextLiteralCandidate(converted, "hi", (tileDef) => tileDef.tileId),
-      undefined
-    );
-  });
-
-  test("a typed text value mints a literal carrying the value verbatim", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-
-    const minted = mintTextLiteralCandidate(candidates, "hello world. ok", stripLabel);
-
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-    assert.equal(minted.tileDef.kind, "literal");
-    assert.equal((minted.tileDef as BrainTileLiteralDef).valueType, CoreTypeIds.String);
-    assert.equal((minted.tileDef as BrainTileLiteralDef).value, "hello world. ok");
-    assert.equal(minted.origin.value, "hello world. ok");
-    assert.equal(minted.origin.displayFormat, LiteralDisplayFormats.Default);
-    assert.equal(minted.group, "literal");
-  });
-
-  test("the empty value mints its own literal", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-
-    const minted = mintTextLiteralCandidate(candidates, "", stripLabel);
-
-    assert.ok(minted && minted.origin.kind === "minted-literal");
-    assert.equal((minted.tileDef as BrainTileLiteralDef).value, "");
-  });
-
-  test("mints nothing where the position offers no text literal factory", () => {
-    assert.equal(
-      mintTextLiteralCandidate([candidate(notTileId, "not")], "hi", (tileDef) => tileDef.tileId),
-      undefined
-    );
-  });
-
-  test("each distinct value registers its own tile, and a repeated value reuses the registered one", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-    const first = mintTextLiteralCandidate(candidates, "go left", labelOf);
-    const second = mintTextLiteralCandidate(candidates, "go right", labelOf);
-    assert.ok(first && first.origin.kind === "minted-literal");
-    assert.ok(second && second.origin.kind === "minted-literal");
-
-    const placedFirst = manufactureLiteralTile(
-      first.origin.factoryTileDef,
-      brain.catalog(),
-      first.origin.value,
-      first.origin.displayFormat
-    );
-    const placedSecond = manufactureLiteralTile(
-      second.origin.factoryTileDef,
-      brain.catalog(),
-      second.origin.value,
-      second.origin.displayFormat
-    );
-
-    assert.ok(placedFirst && placedSecond);
-    assert.notEqual(placedFirst.tileId, placedSecond.tileId, "distinct values are distinct tiles");
-    assert.equal(placedFirst.tileId, first.tileDef.tileId, "the placed tile is the one the chip previewed");
-    assert.equal(brain.catalog().get(placedFirst.tileId), placedFirst);
-    const again = manufactureLiteralTile(
-      first.origin.factoryTileDef,
-      brain.catalog(),
-      first.origin.value,
-      first.origin.displayFormat
-    );
-    assert.equal(again, placedFirst, "the same value reuses the registered literal");
-  });
-});
-
-describe("a formatted literal the composer types", () => {
-  /**
-   * Mint the literal `typed` names and place it through the manufacture seam the
-   * strip commits through, returning the placed tile and the word its sentence
-   * reads it as.
-   */
-  function placeTypedLiteral(typed: string) {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-    const minted = mintNumberLiteralCandidate(candidates, typed, labelOf);
-    assert.ok(minted && minted.origin.kind === "minted-literal", `${typed} mints a literal`);
-    const placed = manufactureLiteralTile(
-      minted.origin.factoryTileDef,
-      brain.catalog(),
-      minted.origin.value,
-      minted.origin.displayFormat
-    );
-    assert.ok(placed);
-    return { brain, labelOf, minted, origin: minted.origin, placed };
-  }
-
-  test("the placed literal reads back as the text that minted it", () => {
-    for (const typed of ["0.5s", "500ms", "50%", "7%", "12.5%", "42"]) {
-      const { labelOf, placed } = placeTypedLiteral(typed);
-      assert.equal(labelOf(placed), typed, `${typed} round trips through its display format`);
-    }
-  });
-
-  test("a precision the plain format rounds away is carried by the format instead", () => {
-    for (const typed of ["0.125s", "1.50s", "0.5ms", "1.50"]) {
-      const { labelOf, placed } = placeTypedLiteral(typed);
-      assert.equal(labelOf(placed), typed, `${typed} round trips through its display format`);
-    }
-  });
-
-  test("a reading the plain format already gives keeps that format", () => {
-    const plainFormats: readonly (readonly [string, string])[] = [
-      ["5s", LiteralDisplayFormats.TimeSeconds],
-      ["0.5s", LiteralDisplayFormats.TimeSeconds],
-      ["1.25s", LiteralDisplayFormats.TimeSeconds],
-      ["500ms", LiteralDisplayFormats.TimeMs],
-      ["42", LiteralDisplayFormats.Default],
-      ["1.5", LiteralDisplayFormats.Default],
-      [".5", LiteralDisplayFormats.Default],
-    ];
-    for (const [typed, format] of plainFormats) {
-      const { minted } = placeTypedLiteral(typed);
-      assert.equal(minted.origin.kind === "minted-literal" && minted.origin.displayFormat, format, typed);
-    }
-  });
-
-  test("the tile id a plain seconds reading mints is the one already in placed documents", () => {
-    const { placed } = placeTypedLiteral("0.5s");
-
-    assert.equal(placed.tileId, "tile.literal->number:<number>->0.5[time_seconds]");
-  });
-
-  test("a typed percent places the fraction it reads as", () => {
-    const { placed, labelOf } = placeTypedLiteral("50%");
-
-    assert.equal(placed.value, 0.5);
-    assert.equal(labelOf(placed), "50%");
-  });
-
-  test("the placed tile is the one the candidate previewed, and a second placement reuses it", () => {
-    const { brain, origin, minted, placed } = placeTypedLiteral("0.5s");
-
-    assert.equal(placed.tileId, minted.tileDef.tileId);
-    assert.equal(brain.catalog().get(placed.tileId), placed);
-    const again = manufactureLiteralTile(origin.factoryTileDef, brain.catalog(), origin.value, origin.displayFormat);
-    assert.equal(again, placed, "the same value and format reuse the registered literal");
-  });
-
-  test("the same value in another format is another tile", () => {
-    const { brain, origin, placed } = placeTypedLiteral("0.5s");
-
-    const plain = manufactureLiteralTile(origin.factoryTileDef, brain.catalog(), origin.value);
-
-    assert.ok(plain);
-    assert.notEqual(plain.tileId, placed.tileId);
-    assert.equal(plain.value, placed.value);
-  });
-});
-
-describe("a literal the armed position already offers", () => {
-  /** The offering for the empty WHEN side of a brain whose catalog already holds the number literal `value`. */
-  function offeringWithNumberLiteral(value: number) {
-    return offeringForEmptySide(RuleSide.When, {
-      prepare: (brain) => {
-        manufactureLiteralTile(coreTile(numberLiteralFactoryId) as BrainTileFactoryDef, brain.catalog(), value);
-      },
-    });
-  }
-
-  /** The tile id of the registered number literal holding `value`, asserted to be offered exactly once. */
-  function registeredLiteralTileId(candidates: readonly StripCandidate[], value: number): string {
-    const registered = candidates.filter(
-      (c) => c.tileDef.kind === "literal" && (c.tileDef as BrainTileLiteralDef).value === value
-    );
-    assert.equal(registered.length, 1, "the oracle offers the registered literal");
-    return registered[0].tileDef.tileId;
-  }
-
-  test("holds one chip for that tile, which the mint does not double", () => {
-    const { candidates, brain } = offeringWithNumberLiteral(42);
-    const labelOf = stripLabel;
-    const tileId = registeredLiteralTileId(candidates, 42);
-
-    const offering = resolveStripOffering(candidates, "42", labelOf, foldText);
-
-    assert.equal(offering.offered.filter((c) => c.tileDef.tileId === tileId).length, 1);
-    assert.equal(offering.visible.filter((c) => c.tileDef.tileId === tileId).length, 1);
-  });
-
-  test("still places that tile when the one chip commits", () => {
-    const { candidates, brain } = offeringWithNumberLiteral(42);
-    const labelOf = stripLabel;
-    const tileId = registeredLiteralTileId(candidates, 42);
-
-    const offering = resolveStripOffering(candidates, "42", labelOf, foldText);
-
-    assert.equal(offering.isUnknown, false);
-    for (const key of ["enter", "space"] as const) {
-      assert.equal(decideCandidateCommit(offering.visible, "42", key, foldText)?.tileDef.tileId, tileId, key);
-    }
-  });
-});
-
-/** The types the variable factories in `candidates` produce, in offering order. */
-function acceptedVariableTypes(candidates: readonly StripCandidate[]): TypeId[] {
-  return candidates
-    .filter((c) => c.tileDef.kind === "factory" && isVariableFactoryTileId(c.tileDef.tileId))
-    .map((c) => (c.tileDef as BrainTileFactoryDef).producedDataType as TypeId);
-}
-
-/** The variable type each minted candidate would place, in offering order. */
-function mintedVariableTypes(candidates: readonly StripCandidate[]): TypeId[] {
-  return candidates.map((c) => (c.tileDef as BrainTileVariableDef).varType);
-}
-
-/** The candidates minted as new variables, in offering order. */
-function mintedVariables(candidates: readonly StripCandidate[]): StripCandidate[] {
-  return candidates.filter((c) => c.origin.kind === "minted-variable");
-}
-
-/**
- * The oracle's offering for the empty WHEN side of a fresh brain, with a number
- * variable per name in `names` registered through the same manufacture seam the
- * strip mints through.
- */
+/** The empty WHEN side's offering, in a brain holding a number variable of each of `names`. */
 function offeringWithNumberVariables(...names: string[]) {
   return offeringForEmptySide(RuleSide.When, {
     prepare: (brain) => {
@@ -1119,363 +675,37 @@ function offeringWithNumberVariables(...names: string[]) {
   });
 }
 
-describe("parseStripFilter", () => {
-  test("plain filter text declares no variable intent and filters by the whole text", () => {
-    assert.deepEqual(parseStripFilter("speedy"), { variableIntent: false, text: "speedy" });
-    assert.deepEqual(parseStripFilter("  speedy  "), { variableIntent: false, text: "speedy" });
-    assert.deepEqual(parseStripFilter(""), { variableIntent: false, text: "" });
-  });
-
-  test("a leading $ declares variable intent and filters by the remainder", () => {
-    assert.deepEqual(parseStripFilter("$speedy"), { variableIntent: true, text: "speedy" });
-    assert.deepEqual(parseStripFilter("  $ speedy "), { variableIntent: true, text: "speedy" });
-  });
-
-  test("$ alone declares variable intent with no name yet", () => {
-    assert.deepEqual(parseStripFilter("$"), { variableIntent: true, text: "" });
-  });
-});
-
-describe("mintVariableCandidates", () => {
-  test("mints one candidate per type the position accepts, each named by the typed text", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const mints = mintVariableCandidates(candidates, "speedy", stripLabel);
-
-    assert.ok(mints.length > 0, "the empty WHEN side accepts a variable");
-    assert.deepEqual(mintedVariableTypes(mints), acceptedVariableTypes(candidates));
-    for (const mint of mints) {
-      assert.equal(mint.tileDef.kind, "variable");
-      assert.equal((mint.tileDef as BrainTileVariableDef).varName, "speedy");
-      assert.equal(mint.label, "speedy");
-      assert.equal(mint.group, "variable");
-      assert.equal(mint.origin.kind, "minted-variable");
-      if (mint.origin.kind === "minted-variable") assert.equal(mint.origin.varName, "speedy");
-    }
-  });
-
-  test("the minted type is the type the armed position expects", () => {
-    const { candidates } = offeringForEmptySide(RuleSide.When, { expectedType: CoreTypeIds.Number });
-
-    const mints = mintVariableCandidates(candidates, "speedy", stripLabel);
-
-    assert.deepEqual(
-      mintedVariableTypes(mints.filter((mint) => !mint.viaConversion)),
-      [CoreTypeIds.Number],
-      "a number position mints a number variable directly"
-    );
-    assert.deepEqual(mintedVariableTypes(mints), acceptedVariableTypes(candidates), "no type beyond the accepted set");
-  });
-
-  test("mints nothing when the position accepts no variable", () => {
-    assert.deepEqual(mintVariableCandidates([candidate(notTileId, "not")], "speedy", stripLabel), []);
-  });
-
-  test("mints nothing for a name the create-variable path would reject", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    assert.deepEqual(mintVariableCandidates(candidates, "", stripLabel), []);
-    assert.deepEqual(mintVariableCandidates(candidates, "   ", stripLabel), []);
-  });
-
-  test("mints nothing at a type that already holds a variable of that name", () => {
-    const { candidates } = offeringWithNumberVariables("speedy");
-
-    const mints = mintVariableCandidates(candidates, "speedy", stripLabel);
-
-    assert.ok(!mintedVariableTypes(mints).includes(CoreTypeIds.Number), "the existing number variable is the answer");
-    assert.ok(mints.length > 0, "the other accepted types still mint");
-  });
-
-  test("keys are stable across calls for the same name and position", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    assert.deepEqual(
-      mintVariableCandidates(candidates, "speedy", stripLabel).map((c) => c.key),
-      mintVariableCandidates(candidates, "speedy", stripLabel).map((c) => c.key)
-    );
-  });
-
-  test("every minted key is distinct", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const keys = mintVariableCandidates(candidates, "speedy", stripLabel).map((c) => c.key);
-
-    assert.equal(new Set(keys).size, keys.length);
-  });
-});
-
 describe("resolveStripOffering", () => {
-  test("an unknown word at a variable-accepting position offers a mint and stays unknown", () => {
+  test("an empty filter offers every candidate, in order", () => {
     const { candidates } = offeringForEmptyWhenSide();
-
-    const offering = resolveStripOffering(candidates, "speedy", stripLabel, foldText);
-
-    assert.ok(mintedVariables(offering.visible).length > 0, "the unknown word offers a mint");
-    assert.equal(offering.isUnknown, true, "the amber unknown state stands alongside the mint");
-    assert.ok(
-      offering.offered.some((c) => c.origin.kind === "minted-variable"),
-      "the mint is part of the offering, not only of the filtered view"
-    );
-  });
-
-  test("no commit key places a plain unknown word, mint entries present", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const offering = resolveStripOffering(candidates, "speedy", stripLabel, foldText);
-
-    assert.ok(mintedVariables(offering.visible).length > 0);
-    for (const key of ["enter", "space"] as const) {
-      assert.equal(decideCandidateCommit(offering.visible, "speedy", key, foldText), undefined);
-    }
-  });
-
-  test("$ scopes the offering to existing variables and the mint", () => {
-    const { candidates } = offeringWithNumberVariables("speedy");
-
-    const offering = resolveStripOffering(candidates, "$", stripLabel, foldText);
-
-    assert.deepEqual(
-      offering.visible.map((c) => c.tileDef.kind),
-      offering.visible.map(() => "variable"),
-      "only variables are in scope"
-    );
-    assert.deepEqual(
-      offering.visible.map((c) => c.label),
-      ["speedy"],
-      "an empty name offers the existing variables and mints nothing"
-    );
+    const offering = resolveStripOffering(candidates, "", foldText);
+    assert.deepEqual(offering.visible, candidates);
+    assert.deepEqual(offering.offered, candidates);
     assert.equal(offering.isUnknown, false);
   });
 
-  test("$ filters the existing variables by the remainder", () => {
-    const { candidates } = offeringWithNumberVariables("speedy", "heading");
-
-    const offering = resolveStripOffering(candidates, "$head", stripLabel, foldText);
-
-    assert.deepEqual(
-      offering.visible.filter((c) => c.origin.kind === "suggested").map((c) => c.label),
-      ["heading"]
-    );
-  });
-
-  test("$ with an unmatched name mints it on Enter", () => {
+  test("typed digits, a $name and an unknown word offer no chip, whatever the position takes", () => {
     const { candidates } = offeringWithNumberVariables("speedy");
+    const ids = candidates.map((c) => c.tileDef.tileId);
+    assert.ok(ids.includes(numberLiteralFactoryId), "the position takes a number literal");
+    assert.ok(ids.includes(numberVarFactoryId), "and a number variable");
 
-    const offering = resolveStripOffering(candidates, "$turbo", stripLabel, foldText);
-    const placed = decideCandidateCommit(offering.visible, "$turbo", "enter", foldText);
-
-    assert.ok(placed, "declared variable intent commits the mint");
-    assert.equal(placed.origin.kind, "minted-variable");
-    assert.equal((placed.tileDef as BrainTileVariableDef).varName, "turbo");
-    assert.equal(offering.isUnknown, false, "a committable mint is not unknown text");
-  });
-
-  test("$ with an exactly matching name commits that variable rather than minting", () => {
-    const { candidates } = offeringWithNumberVariables("speedy");
-
-    const offering = resolveStripOffering(candidates, "$speedy", stripLabel, foldText);
-    const placed = decideCandidateCommit(offering.visible, "$speedy", "enter", foldText);
-
-    assert.ok(placed);
-    assert.equal(placed.origin.kind, "suggested");
-    assert.equal((placed.tileDef as BrainTileVariableDef).varName, "speedy");
-  });
-
-  test("$ with a name that prefixes an existing variable ranks the mint after the match", () => {
-    const { candidates } = offeringWithNumberVariables("speedy");
-
-    const offering = resolveStripOffering(candidates, "$spee", stripLabel, foldText);
-
-    const origins = offering.visible.map((c) => c.origin.kind);
-    assert.ok(origins.includes("minted-variable"), "the short name is never suppressed");
-    assert.ok(
-      origins.indexOf("suggested") < origins.indexOf("minted-variable"),
-      "the existing match is the likelier intent"
-    );
-    assert.equal(decideCandidateCommit(offering.visible, "$spee", "enter", foldText)?.origin.kind, "suggested");
-  });
-
-  test("$ with a name the create-variable path would reject is unknown", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const offering = resolveStripOffering(candidates, "$", stripLabel, foldText);
-
-    assert.deepEqual(offering.visible, [], "a fresh brain holds no variable to offer");
-    assert.equal(offering.isUnknown, true);
-  });
-
-  test("typed digits still mint a literal, ahead of the offering and never unknown", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const offering = resolveStripOffering(candidates, "42", stripLabel, foldText);
-
-    assert.equal(offering.visible[0].origin.kind, "minted-literal");
-    assert.equal((offering.visible[0].tileDef as BrainTileLiteralDef).value, 42);
-    assert.equal(offering.isUnknown, false);
-    assert.deepEqual(mintedVariables(offering.visible), [], "a complete number is not an unknown word");
-    assert.equal(decideCandidateCommit(offering.visible, "42", "enter", foldText)?.origin.kind, "minted-literal");
-  });
-
-  test("a matched word offers no mint", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-    const known = candidates[0].label;
-
-    const offering = resolveStripOffering(candidates, known, stripLabel, foldText);
-
-    assert.deepEqual(mintedVariables(offering.visible), []);
-    assert.equal(offering.isUnknown, false);
-  });
-
-  test("a typed format specifier mints its literal, ahead of the offering and never unknown", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    for (const [typed, format] of [
-      ["0.5s", LiteralDisplayFormats.TimeSeconds],
-      ["500ms", LiteralDisplayFormats.TimeMs],
-      ["50%", percentFormat(0)],
-    ] as const) {
-      const offering = resolveStripOffering(candidates, typed, labelOf, foldText);
-
-      assert.equal(offering.visible[0]?.origin.kind, "minted-literal", typed);
-      assert.equal((offering.visible[0].tileDef as BrainTileLiteralDef).displayFormat, format, typed);
-      assert.equal(offering.isUnknown, false, typed);
-      assert.deepEqual(mintedVariables(offering.visible), [], typed);
-      assert.equal(
-        decideCandidateCommit(offering.visible, typed, "enter", foldText)?.origin.kind,
-        "minted-literal",
-        typed
-      );
-      assert.equal(
-        decideCandidateCommit(offering.visible, typed, "space", foldText)?.origin.kind,
-        "minted-literal",
-        typed
-      );
+    for (const filter of ["42", "-7", "1.5", "$speedy", "$fresh", "zzqx"]) {
+      const offering = resolveStripOffering(candidates, filter, foldText);
+      assert.deepEqual(offering.visible, [], `${filter} offers no chip`);
+      assert.equal(offering.isUnknown, true, `${filter} reads as matching no tile`);
+      assert.equal(leadStripCandidate(offering.visible), undefined, `${filter} leaves nothing for Enter`);
+      assert.deepEqual(offering.offered, candidates, `${filter} adds nothing to the offering`);
     }
   });
 
-  test("a typed precision the plain format rounds away still mints and is never unknown", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
+  test("a leading $ is a character of the text, reaching a variable named with it", () => {
+    const { candidates } = offeringWithNumberVariables("$value");
 
-    for (const typed of ["0.125s", "0.5ms", "1.50"]) {
-      const offering = resolveStripOffering(candidates, typed, labelOf, foldText);
+    const lead = leadStripCandidate(resolveStripOffering(candidates, "$value", foldText).visible);
 
-      assert.equal(offering.visible[0]?.origin.kind, "minted-literal", typed);
-      assert.equal(offering.visible[0].label, typed, typed);
-      assert.equal(offering.isUnknown, false, typed);
-      assert.equal(
-        decideCandidateCommit(offering.visible, typed, "enter", foldText)?.origin.kind,
-        "minted-literal",
-        typed
-      );
-    }
-  });
-
-  test("trailing text that is not a format specifier stays unknown", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    const offering = resolveStripOffering(candidates, "5x", labelOf, foldText);
-
-    assert.equal(offering.isUnknown, true);
-    assert.deepEqual(
-      offering.visible.filter((c) => c.origin.kind === "minted-literal"),
-      []
-    );
-    for (const key of ["enter", "space"] as const) {
-      assert.equal(decideCandidateCommit(offering.visible, "5x", key, foldText)?.origin.kind, undefined);
-    }
-  });
-
-  test("minted variables render in their own presentation, suggestions in the seated one", () => {
-    const { candidates } = offeringForEmptyWhenSide();
-
-    const entries = toCandidateEntries(resolveStripOffering(candidates, "speedy", stripLabel, foldText).visible);
-
-    assert.ok(entries.length > 0);
-    for (const entry of entries) {
-      assert.equal(entry.presentation, entry.candidate.origin.kind === "minted-variable" ? "minting" : "seated");
-    }
-  });
-});
-
-describe("a number the composer is partway through typing", () => {
-  const inProgress = ["1.", "-2.", "-"];
-
-  test("is neither matched nor unknown, so nothing reads as amber", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    for (const typed of inProgress) {
-      const offering = resolveStripOffering(candidates, typed, labelOf, foldText);
-
-      assert.equal(offering.isUnknown, false, typed);
-      assert.deepEqual(offering.visible, [], typed);
-    }
-  });
-
-  test("offers no variable to mint", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    for (const typed of inProgress) {
-      const offering = resolveStripOffering(candidates, typed, labelOf, foldText);
-
-      assert.deepEqual(mintedVariables(offering.offered), [], typed);
-    }
-  });
-
-  test("commits nothing on any commit key", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    for (const typed of inProgress) {
-      const offering = resolveStripOffering(candidates, typed, labelOf, foldText);
-
-      for (const key of ["enter", "space"] as const) {
-        assert.equal(decideCandidateCommit(offering.visible, typed, key, foldText), undefined, `${typed} ${key}`);
-      }
-    }
-  });
-
-  test("the next digit brings the literal back", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const labelOf = stripLabel;
-
-    const offering = resolveStripOffering(candidates, "1.5", labelOf, foldText);
-
-    assert.equal(offering.visible[0]?.origin.kind, "minted-literal");
-    assert.equal((offering.visible[0].tileDef as BrainTileLiteralDef).value, 1.5);
-    assert.equal(offering.isUnknown, false);
-  });
-
-  test("stays unknown where the position accepts no number at all", () => {
-    const withoutFactory = [candidate(notTileId, "not")];
-
-    const offering = resolveStripOffering(withoutFactory, "1.", stripLabel, foldText);
-
-    assert.equal(offering.isUnknown, true, "text that can never resolve is still unknown");
-    assert.deepEqual(offering.visible, []);
-  });
-});
-
-describe("manufactureVariableTile", () => {
-  test("committing a minted variable registers the tile the create-variable path produces", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const minted = mintVariableCandidates(candidates, "speedy", stripLabel)[0];
-    assert.ok(minted && minted.origin.kind === "minted-variable");
-
-    const placed = manufactureVariableTile(minted.origin.factoryTileDef, brain.catalog(), minted.origin.varName);
-
-    assert.ok(placed);
-    assert.equal(placed.kind, "variable");
-    assert.equal(placed.varName, "speedy");
-    assert.equal(placed.varType, (minted.tileDef as BrainTileVariableDef).varType);
-    assert.equal(brain.catalog().get(placed.tileId), placed, "the placed variable is registered in the brain catalog");
-    const again = manufactureVariableTile(minted.origin.factoryTileDef, brain.catalog(), minted.origin.varName);
-    assert.equal(again, placed, "a second placement reuses the registered variable");
+    assert.equal(lead?.tileDef.kind, "variable");
+    assert.equal((lead?.tileDef as BrainTileVariableDef).varName, "$value");
   });
 });
 
@@ -1788,7 +1018,7 @@ describe("arrangeCandidateSubcategories", () => {
 });
 
 describe("toCandidateEntries", () => {
-  test("pairs every candidate with the seated presentation, in order", () => {
+  test("wraps every candidate as its chip, in order", () => {
     const { candidates } = offeringForEmptyWhenSide();
 
     const entries = toCandidateEntries(candidates);
@@ -1796,7 +1026,6 @@ describe("toCandidateEntries", () => {
     assert.equal(entries.length, candidates.length);
     for (let i = 0; i < entries.length; i++) {
       assert.equal(entries[i].candidate, candidates[i]);
-      assert.equal(entries[i].presentation, "seated");
     }
   });
 });
@@ -1849,24 +1078,10 @@ describe("an object word whose sentence form opens with an article", () => {
     const visible = filterStripCandidates(offeringAfterObjectSensor(), noun, foldText);
     assert.equal(visible[0]?.tileDef.tileId, articleModifierTileId(articleModifierIds.plant));
   });
-
-  test("Space commits the object word typed without its article", () => {
-    const noun = objectNoun(articleModifierTileId(articleModifierIds.plant));
-    const visible = filterStripCandidates(offeringAfterObjectSensor(), noun, foldText);
-    assert.equal(
-      decideCandidateCommit(visible, noun, "space", foldText)?.tileDef.tileId,
-      articleModifierTileId(articleModifierIds.plant)
-    );
-  });
-
-  test("Space still refuses the article the object words share", () => {
-    const visible = filterStripCandidates(offeringAfterObjectSensor(), "a", foldText);
-    assert.equal(decideCandidateCommit(visible, "a", "space", foldText), undefined);
-  });
 });
 
 describe("operator symbol aliases", () => {
-  /** Each symbol the composer reaches an operator by, paired with the tile it places. */
+  /** Each symbol the filter text reaches an operator by, paired with the tile it finds. */
   const aliasTable: readonly (readonly [string, string])[] = [
     ["+", mkOperatorTileId(CoreOpId.Add)],
     ["-", mkOperatorTileId(CoreOpId.Subtract)],
@@ -1920,7 +1135,7 @@ describe("operator symbol aliases", () => {
       : offeringAfterOperand(RuleSide.When, "literal").candidates;
   }
 
-  test("every symbol resolves to its operator, ranks exact, and commits on every key", () => {
+  test("every symbol resolves to its operator, ranks exact, and leads the offering", () => {
     for (const [symbol, tileId] of aliasTable) {
       const candidates = operatorOffering(symbol);
       assert.ok(
@@ -1928,23 +1143,17 @@ describe("operator symbol aliases", () => {
         `${symbol} is typed at a position offering its operator`
       );
 
-      const offering = resolveStripOffering(candidates, symbol, stripLabel, foldText);
+      const offering = resolveStripOffering(candidates, symbol, foldText);
 
       assert.equal(offering.visible[0]?.tileDef.tileId, tileId, symbol);
       assert.equal(offering.isUnknown, false, symbol);
-      for (const key of ["enter", "space"] as const) {
-        assert.equal(
-          decideCandidateCommit(offering.visible, symbol, key, foldText)?.tileDef.tileId,
-          tileId,
-          `${symbol} ${key}`
-        );
-      }
+      assert.equal(leadStripCandidate(offering.visible)?.tileDef.tileId, tileId, symbol);
     }
   });
 
   test("the alias never becomes the candidate's word", () => {
     for (const [symbol, tileId] of aliasTable) {
-      const offering = resolveStripOffering(operatorOffering(symbol), symbol, stripLabel, foldText);
+      const offering = resolveStripOffering(operatorOffering(symbol), symbol, foldText);
       const placed = offering.visible[0];
 
       assert.ok(placed, symbol);
@@ -1954,32 +1163,29 @@ describe("operator symbol aliases", () => {
     }
   });
 
-  test("a committed alias places the operator tile, whose sentence word is its own", () => {
-    const { candidates, brain } = offeringAfterOperand(RuleSide.When, "literal");
-    const labelOf = stripLabel;
+  test("the chip an alias leads with is the operator tile, carrying its own word", () => {
+    const { candidates } = offeringAfterOperand(RuleSide.When, "literal");
 
-    const offering = resolveStripOffering(candidates, ">", labelOf, foldText);
-    const placed = decideCandidateCommit(offering.visible, ">", "space", foldText);
+    const offering = resolveStripOffering(candidates, ">", foldText);
+    const placed = leadStripCandidate(offering.visible);
 
     assert.ok(placed);
     assert.equal(placed.tileDef.tileId, greaterThanTileId);
-    assert.equal(placed.origin.kind, "suggested");
     assert.equal(placed.label, stripLabel(coreTile(greaterThanTileId)));
     assert.notEqual(placed.label, ">");
   });
 
   test("a symbol that opens a longer one surfaces both, the exact hit first", () => {
-    const offering = resolveStripOffering(operatorOffering(">"), ">", stripLabel, foldText);
+    const offering = resolveStripOffering(operatorOffering(">"), ">", foldText);
 
     assert.deepEqual(
       offering.visible.map((c) => c.tileDef.tileId),
       [greaterThanTileId, greaterOrEqualTileId]
     );
-    assert.equal(decideCandidateCommit(offering.visible, ">", "space", foldText)?.tileDef.tileId, greaterThanTileId);
   });
 
   test("the next character narrows to the compound comparison", () => {
-    const offering = resolveStripOffering(operatorOffering(">="), ">=", stripLabel, foldText);
+    const offering = resolveStripOffering(operatorOffering(">="), ">=", foldText);
 
     assert.deepEqual(
       offering.visible.map((c) => c.tileDef.tileId),
@@ -1988,7 +1194,7 @@ describe("operator symbol aliases", () => {
   });
 
   test("text no alias opens matches no operator", () => {
-    const offering = resolveStripOffering(operatorOffering(">"), ">x", stripLabel, foldText);
+    const offering = resolveStripOffering(operatorOffering(">"), ">x", foldText);
 
     assert.deepEqual(offering.visible, []);
     assert.equal(offering.isUnknown, true);
@@ -2004,46 +1210,19 @@ describe("operator symbol aliases", () => {
   });
 
   test("digits after the symbol leave the alias behind", () => {
-    const offering = resolveStripOffering(operatorOffering("-"), "-5", stripLabel, foldText);
+    const offering = resolveStripOffering(operatorOffering("-"), "-5", foldText);
 
     assert.deepEqual(offering.visible, [], "a longer filter opens no alias");
   });
 
-  test("a typed negative number offers the literal and no operator", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-
-    const offering = resolveStripOffering(candidates, "-5", stripLabel, foldText);
-
-    assert.equal(offering.visible[0]?.origin.kind, "minted-literal");
-    assert.equal((offering.visible[0].tileDef as BrainTileLiteralDef).value, -5);
-    assert.deepEqual(
-      offering.visible.filter((c) => c.tileDef.kind === "operator"),
-      []
-    );
-    assert.equal(decideCandidateCommit(offering.visible, "-5", "space", foldText)?.origin.kind, "minted-literal");
-  });
-
-  test("a lone minus where minus is not valid stays empty and silent", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-
-    const offering = resolveStripOffering(candidates, "-", stripLabel, foldText);
-
-    assert.deepEqual(offering.visible, []);
-    assert.equal(offering.isUnknown, false);
-    assert.deepEqual(mintedVariables(offering.offered), []);
-    for (const key of ["enter", "space"] as const) {
-      assert.equal(decideCandidateCommit(offering.visible, "-", key, foldText), undefined, key);
-    }
-  });
-
-  test("a number in progress suppresses the mints and the amber, not ordinary matching", () => {
+  test("a lone minus finds the subtraction and neither number tile", () => {
     const both = [
       candidate(subTileId, "minus"),
       candidate(numberLiteralFactoryId, "number"),
       candidate(numberVarFactoryId, "number variable"),
     ];
 
-    const offering = resolveStripOffering(both, "-", stripLabel, foldText);
+    const offering = resolveStripOffering(both, "-", foldText);
 
     assert.deepEqual(
       offering.visible.map((c) => c.tileDef.tileId),
@@ -2051,26 +1230,6 @@ describe("operator symbol aliases", () => {
       "the operator the symbol names is offered"
     );
     assert.equal(offering.isUnknown, false);
-    assert.deepEqual(mintedVariables(offering.offered), [], "the number in progress mints no variable");
-    assert.equal(
-      decideCandidateCommit(offering.visible, "-", "space", foldText)?.tileDef.tileId,
-      subTileId,
-      "what is visible is what commits"
-    );
-  });
-
-  test("a decimal point in progress still suppresses the mints and the amber", () => {
-    const both = [
-      candidate(subTileId, "minus"),
-      candidate(numberLiteralFactoryId, "number"),
-      candidate(numberVarFactoryId, "number variable"),
-    ];
-
-    const offering = resolveStripOffering(both, "1.", stripLabel, foldText);
-
-    assert.deepEqual(offering.visible, []);
-    assert.equal(offering.isUnknown, false);
-    assert.deepEqual(mintedVariables(offering.offered), []);
   });
 });
 
@@ -2119,15 +1278,15 @@ describe("a tile whose label differs from its sentence word", () => {
     assert.equal(placed.label, label);
   });
 
-  test("both keys commit the tile the label reached, carrying its label", () => {
+  test("a label with a space in it is found by typing it with its space", () => {
     const label = driftedLabel(switchPageTileId);
-    const visible = filterStripCandidates(doSideOffering(), label, foldText);
+    assert.ok(label.includes(" "), "the label under test holds a space");
 
-    for (const key of ["enter", "space"] as const) {
-      const placed = decideCandidateCommit(visible, label, key, foldText);
-      assert.equal(placed?.tileDef.tileId, switchPageTileId, key);
-      assert.equal(placed?.label, stripLabel(coreTile(switchPageTileId)), key);
-    }
+    const lead = leadStripCandidate(filterStripCandidates(doSideOffering(), label, foldText));
+
+    assert.equal(lead?.tileDef.tileId, switchPageTileId);
+    assert.equal(lead?.label, stripLabel(coreTile(switchPageTileId)));
+    assert.equal(classifyTileMatch(label, lead?.label ?? "", [], foldText), "exact", "the whole label, space and all");
   });
 
   test("a later word of a label climbs the ladder without jumping it", () => {
@@ -2185,17 +1344,12 @@ describe("search folding", () => {
     ]);
   });
 
-  test("every commit key places the accented candidate the unaccented query names", () => {
-    const { candidates, brain } = offeringForEmptyWhenSide();
-    const offering = resolveStripOffering(candidates, "cafe", stripLabel, foldText);
+  test("the unaccented query leads the offering, and the lead is what Enter places", () => {
+    const { candidates } = offeringForEmptyWhenSide();
+    const offering = resolveStripOffering(candidates, "cafe", foldText);
 
     assert.equal(offering.isUnknown, false);
-    for (const key of ["enter", "space"] as const) {
-      assert.equal(
-        decideCandidateCommit(offering.visible, "cafe", key, foldText)?.tileDef.tileId,
-        accentedSensorTileId
-      );
-    }
+    assert.equal(leadStripCandidate(offering.visible)?.tileDef.tileId, accentedSensorTileId);
   });
 });
 
@@ -2203,60 +1357,16 @@ describe("a variable name whose accent the search fold removes", () => {
   /** The number variables `candidates` offers as existing tiles, by name and in offering order. */
   function existingVariableNames(candidates: readonly StripCandidate[]): string[] {
     return candidates
-      .filter((c) => c.origin.kind === "suggested" && c.tileDef.kind === "variable")
+      .filter((c) => c.tileDef.kind === "variable")
       .map((c) => (c.tileDef as BrainTileVariableDef).varName);
   }
 
-  test("the unaccented word reaches the existing variable, so nothing mints from it alone", () => {
+  test("the unaccented word reaches the existing variable", () => {
     const { candidates } = offeringWithNumberVariables("café");
 
-    const offering = resolveStripOffering(candidates, "cafe", stripLabel, foldText);
+    const offering = resolveStripOffering(candidates, "cafe", foldText);
 
     assert.ok(existingVariableNames(offering.visible).includes("café"));
-    assert.deepEqual(mintedVariables(offering.visible), [], "the existing variable is the answer");
     assert.equal(offering.isUnknown, false);
-  });
-
-  test("the accelerator still offers the unaccented name as its own new variable", () => {
-    const { candidates } = offeringWithNumberVariables("café");
-
-    const offering = resolveStripOffering(candidates, "$cafe", stripLabel, foldText);
-
-    const mints = mintedVariables(offering.visible);
-    assert.ok(mints.length > 0, "the accelerator always offers the typed name");
-    for (const mint of mints) {
-      assert.equal((mint.tileDef as BrainTileVariableDef).varName, "cafe");
-    }
-    assert.ok(existingVariableNames(offering.visible).includes("café"));
-    const origins = offering.visible.map((c) => c.origin.kind);
-    assert.ok(
-      origins.indexOf("suggested") < origins.indexOf("minted-variable"),
-      "the existing variable is the likelier intent"
-    );
-  });
-
-  test("committing the accelerator's mint registers a variable distinct from the accented one", () => {
-    const { candidates, brain } = offeringWithNumberVariables("café");
-    const offering = resolveStripOffering(candidates, "$cafe", stripLabel, foldText);
-    const mint = mintedVariables(offering.visible)[0];
-    assert.ok(mint && mint.origin.kind === "minted-variable");
-
-    const placed = manufactureVariableTile(mint.origin.factoryTileDef, brain.catalog(), mint.origin.varName);
-
-    assert.ok(placed);
-    assert.equal(placed.varName, "cafe");
-    const accented = candidates.find(
-      (c) => c.tileDef.kind === "variable" && (c.tileDef as BrainTileVariableDef).varName === "café"
-    );
-    assert.ok(accented);
-    assert.notEqual(placed.tileId, accented.tileDef.tileId);
-  });
-
-  test("a name differing only by case is still the same variable", () => {
-    const { candidates } = offeringWithNumberVariables("café");
-
-    const mints = mintVariableCandidates(candidates, "CAFÉ", stripLabel);
-
-    assert.ok(!mintedVariableTypes(mints).includes(CoreTypeIds.Number));
   });
 });

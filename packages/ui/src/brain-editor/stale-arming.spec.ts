@@ -83,7 +83,6 @@ function tapTarget(ruleDef: BrainRuleDef, tileIndex: number): ArmedTileTarget {
     mode: "replace",
     tileIndex,
     anchorTileIndex: tileIndex,
-    entry: "tray",
     onTileSelected: () => true,
   };
 }

@@ -15,7 +15,7 @@
  * some moments, which the forward check cannot prove from one moment.
  *
  * The presses run through the real decision functions over one representative
- * moment per mode: a rule holding a word on each side, an offering of two
+ * moment per mode: a rule holding a tile on each side, an offering of two
  * chips wrapped onto two rows, and a cursor standing on no chip. Claims and
  * modes are asserted; the markdown a contribution emits is display prose and is
  * asserted nowhere.
@@ -23,7 +23,6 @@
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import type { BrainServices } from "@wendoo/core/brain";
 import { RuleSide } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
@@ -33,15 +32,7 @@ import {
   kAcceleratorContributions,
 } from "./accelerators";
 import type { StripCandidate, StripCellGeometry, StripOption } from "./candidate-strip-model";
-import { type CaretPosition, caretRun } from "./caret-run";
-import {
-  type ComposerInputFacts,
-  type ComposerInputState,
-  composerTokenForKey,
-  composerTrayToken,
-  decideSentenceCellEntry,
-  reduceComposerInput,
-} from "./composer-input-model";
+import type { PlacedTile } from "./edit-point";
 import { type EditorMode, kEditorModes } from "./editor-mode";
 import { decideHistoryShortcut } from "./history-shortcut";
 import {
@@ -52,7 +43,14 @@ import {
   pageGridRows,
   resolvePageGridCursor,
 } from "./page-grid-model";
-import { makeActuator, makeBrain, makeSensor } from "./test-only-rule-fixtures";
+import {
+  reduceStripInput,
+  type StripInputFacts,
+  type StripInputState,
+  stripTokenForKey,
+  stripTrayToken,
+} from "./strip-input-model";
+import { makeSensor } from "./test-only-rule-fixtures";
 
 /** One press, as the decisions read it. */
 interface Press {
@@ -89,22 +87,19 @@ const kProbedKeys: readonly string[] = [
   "y",
 ];
 
-let services: BrainServices;
-let run: readonly CaretPosition[];
 let rows: readonly (readonly PageGridCell[])[];
-let facts: (mode: EditorMode) => ComposerInputFacts;
+let facts: StripInputFacts;
 
 /** Every cell of the page's grid a press can land on. */
 const kCells: readonly PageGridCell[] = [
   { kind: "handle", ruleId: "r1" },
   { kind: "tile", ruleId: "r1", side: RuleSide.When, tileIndex: 0 },
   { kind: "append", ruleId: "r1", side: RuleSide.When },
-  { kind: "sentence", ruleId: "r1" },
   { kind: "append-rule" },
 ];
 
 /** The tile the armed position was opened on, which the tray's Delete takes out. */
-const kArmedElement: CaretPosition = { kind: "element", side: RuleSide.When, tileIndex: 0 };
+const kArmedElement: PlacedTile = { side: RuleSide.When, tileIndex: 0 };
 
 const kOptions: readonly StripOption[] = [
   { optionId: "opt-lead", bandKey: "best", candidateKey: "lead" },
@@ -118,13 +113,7 @@ const kGeometry: readonly StripCellGeometry[] = [
 ];
 
 before(() => {
-  services = __test__createBrainServices();
-  const { ruleDef } = makeBrain(
-    services,
-    [makeSensor(services, "accelerator-when")],
-    [makeActuator(services, "accelerator-do")]
-  );
-  run = caretRun(ruleDef);
+  const services = __test__createBrainServices();
   rows = pageGridRows([
     {
       ruleId: "r1",
@@ -133,7 +122,6 @@ before(() => {
       whenAppendable: true,
       doAppendable: true,
       triggerSwitchable: true,
-      hasSentence: true,
     },
   ]);
   const candidate: StripCandidate = {
@@ -142,59 +130,18 @@ before(() => {
     label: "lead",
     group: "sensor",
     viaConversion: false,
-    origin: { kind: "suggested" },
   };
-  facts = (mode) => {
-    // A text value in progress stands its own text cursor at the end of what
-    // has been typed into it.
-    const typed = mode === "text-literal" ? 2 : 0;
-    return {
-      mode,
-      caretRun: run,
-      textCursor: { start: typed, end: typed },
-      armedSideCanEnd: true,
-      positionOffersTile: true,
-      ruleIsEmpty: false,
-      doTileCount: 1,
-      ownNewestPlacement: undefined,
-      topCandidate: candidate,
-      spaceCandidate: candidate,
-      highlightedCandidate: undefined,
-      highlightedCommand: undefined,
-      leadCursor: { kind: "chip", optionId: "opt-lead" },
-      acceptsTextLiteral: true,
-      pendingTextLiteral: candidate,
-      options: kOptions,
-      cellGeometry: kGeometry,
-    };
+  facts = {
+    highlightedCandidate: candidate,
+    highlightedCommand: undefined,
+    leadCursor: { kind: "chip", optionId: "opt-lead" },
+    options: kOptions,
+    cellGeometry: kGeometry,
   };
 });
 
-/**
- * The composer states `mode` is probed in. Every mode but `text-literal` has
- * one; a text value can stand on either surface, so both are probed and a key
- * live on either counts as live.
- */
-function composerStates(mode: EditorMode): ComposerInputState[] {
-  const entries = mode === "composing" ? (["sentence"] as const) : ([mode === "text-literal" ? null : "tray"] as const);
-  const surfaces = mode === "text-literal" ? (["tray", "sentence"] as const) : entries;
-  const states: ComposerInputState[] = [];
-  for (const entry of surfaces) {
-    if (entry === null) continue;
-    const composes = entry === "sentence";
-    states.push({
-      caret: composes ? (run.find((position) => position.kind === "element") ?? run[0]) : undefined,
-      armedSide: RuleSide.When,
-      armedEntry: entry,
-      filter: "",
-      cursor: undefined,
-      highlightMode: "typing",
-      pivoted: false,
-      textLiteral: mode === "text-literal" ? "hi" : undefined,
-    });
-  }
-  return states;
-}
+/** The strip state every armed mode is probed in: no filter text, and a cursor standing on no chip. */
+const kStripState: StripInputState = { filter: "", cursor: undefined, highlightMode: "typing" };
 
 /** What every page-grid decision makes of `press`, over every cell. */
 function gridOutcome(press: Press): string {
@@ -205,7 +152,6 @@ function gridOutcome(press: Press): string {
         decidePageKey(rows, resolvePageGridCursor(rows, cell), full, undefined),
         decidePageGridOperation(cell, full) ?? null,
         decidePageGridGrab(cell, full),
-        cell.kind === "sentence" ? (decideSentenceCellEntry(press.key, press.withCommand) ?? null) : null,
       ];
     })
   );
@@ -217,13 +163,11 @@ function heldOutcome(press: Press): string {
   return JSON.stringify(decidePageKey(rows, cursor, { ...press, placement: "on-cell" }, "r1"));
 }
 
-/** What the composer makes of `press` in `mode`, over every state that mode is probed in. */
-function composerOutcome(mode: EditorMode, press: Press): string {
-  const tray = composerTrayToken(press.key, mode, kArmedElement) ?? null;
-  const token = composerTokenForKey(press.key, "filter", press.withCommand) ?? null;
-  const reduced = composerStates(mode).map((state) =>
-    token === null ? [] : reduceComposerInput(state, token, facts(mode)).effects
-  );
+/** What the strip makes of `press` in `mode`. */
+function stripOutcome(mode: EditorMode, press: Press): string {
+  const tray = stripTrayToken(press.key, mode, kArmedElement) ?? null;
+  const token = stripTokenForKey(press.key, "filter", press.withCommand) ?? null;
+  const reduced = token === null ? [] : reduceStripInput(kStripState, token, facts).effects;
   return JSON.stringify([tray, token, reduced]);
 }
 
@@ -239,7 +183,7 @@ function outcome(mode: EditorMode, press: Press): string {
       ? gridOutcome(press)
       : mode === "rule-held"
         ? heldOutcome(press)
-        : composerOutcome(mode, press);
+        : stripOutcome(mode, press);
   return `${surface}|${historyOutcome(mode, press)}`;
 }
 
@@ -252,7 +196,6 @@ function isLive(mode: EditorMode, press: Press): boolean {
       if (decidePageKey(rows, resolvePageGridCursor(rows, cell), full, undefined).kind !== "inert") return true;
       if (decidePageGridOperation(cell, full) !== undefined) return true;
       if (decidePageGridGrab(cell, full)) return true;
-      if (cell.kind === "sentence" && decideSentenceCellEntry(press.key, press.withCommand) !== undefined) return true;
     }
     return false;
   }
@@ -260,21 +203,16 @@ function isLive(mode: EditorMode, press: Press): boolean {
     const cursor = resolvePageGridCursor(rows, kCells[0]);
     return decidePageKey(rows, cursor, { ...press, placement: "on-cell" }, "r1").kind !== "inert";
   }
-  if (composerTrayToken(press.key, mode, kArmedElement) !== undefined) return true;
-  const token = composerTokenForKey(press.key, "filter", press.withCommand);
+  if (stripTrayToken(press.key, mode, kArmedElement) !== undefined) return true;
+  const token = stripTokenForKey(press.key, "filter", press.withCommand);
   if (token === undefined) return false;
-  return composerStates(mode).some((state) => reduceComposerInput(state, token, facts(mode)).effects.length > 0);
+  return reduceStripInput(kStripState, token, facts).effects.length > 0;
 }
 
 /** True when `mode` takes text typed into its surface. */
 function takesTyping(mode: EditorMode): boolean {
-  if (mode === "grid-selection") return decideSentenceCellEntry("a", false) !== undefined;
-  if (mode === "rule-held") return false;
-  return composerStates(mode).some(
-    (state) =>
-      reduceComposerInput(state, { kind: "text", text: `${state.textLiteral ?? state.filter}a` }, facts(mode)).effects
-        .length > 0
-  );
+  if (mode === "grid-selection" || mode === "rule-held") return false;
+  return reduceStripInput(kStripState, { kind: "text", text: `${kStripState.filter}a` }, facts).effects.length > 0;
 }
 
 /** How a press reads in a failure message. */
@@ -282,9 +220,9 @@ function pressName(press: Press): string {
   return `${press.withCommand ? "Command+" : ""}${press.key === " " ? "Space" : press.key}`;
 }
 
-/** True when `claim` claims `press`, counting a typing claim for any single character but Space. */
+/** True when `claim` claims `press`, counting a typing claim for any single character. */
 function claimCovers(claim: AcceleratorClaim, press: Press): boolean {
-  if (claim.kind === "typing") return !press.withCommand && press.key.length === 1 && press.key !== " ";
+  if (claim.kind === "typing") return !press.withCommand && press.key.length === 1;
   if (claim.kind === "pointer") return false;
   return claim.key === press.key && (claim.withCommand ?? false) === press.withCommand;
 }

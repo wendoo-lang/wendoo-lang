@@ -28,10 +28,10 @@ export function isUndoChord(press: HistoryPress): boolean {
  * Undo is the undo chord; redo is the same chord with Shift, which spells the
  * key as `Z`, or Y held with the command modifier.
  *
- * Undefined for every press in `text-literal` and `rule-held`.
+ * Undefined for every press in `rule-held`.
  */
 export function decideHistoryShortcut(mode: EditorMode, press: HistoryPress): HistoryStep | undefined {
-  if (mode === "text-literal" || mode === "rule-held") return undefined;
+  if (mode === "rule-held") return undefined;
   if (!press.withCommand) return undefined;
   if (isUndoChord(press)) return "undo";
   return press.key === "z" || press.key === "Z" || press.key === "y" ? "redo" : undefined;

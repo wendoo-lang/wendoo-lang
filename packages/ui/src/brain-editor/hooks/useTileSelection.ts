@@ -3,10 +3,9 @@ import type { BrainRuleDef } from "@wendoo/core/brain/model";
 import type { BrainTileFactoryDef } from "@wendoo/core/brain/tiles";
 import { manufactureLiteralTile, manufactureVariableTile } from "@wendoo/core/brain/tiles";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ArmedTargetEntry, LiteralCreationSeed } from "../ArmedTargetContext";
+import type { LiteralCreationSeed } from "../ArmedTargetContext";
 import { useBrainEditorConfig } from "../BrainEditorContext";
 import { tileDefersToCreateDialog } from "../candidate-strip-model";
-import type { CaretPosition } from "../caret-run";
 import { resolveTileVisual } from "../tile-visual-utils";
 
 interface UseTileSelectionOptions {
@@ -18,22 +17,6 @@ interface UseTileSelectionOptions {
    * `onComplete`. Defaults to `onComplete`.
    */
   onCreated?: () => void;
-}
-
-/**
- * The caret composition carries on at once a tile a create dialog made has been
- * placed: `placementCaret` for a placement made in a rule's sentence, and
- * undefined for one made anywhere else, which the placement ends.
- *
- * `entry` is the armed target's. `placementCaret` is the gap past the tile the
- * placement put in, read after the command ran; a placement that recorded none
- * ends the selection.
- */
-export function composeAfterTileCreation(
-  entry: ArmedTargetEntry | undefined,
-  placementCaret: CaretPosition | undefined
-): CaretPosition | undefined {
-  return entry === "sentence" ? placementCaret : undefined;
 }
 
 /**
@@ -156,7 +139,7 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
     [pendingFactoryTile, pendingTileAction, completeCreation]
   );
 
-  /** Abandons the variable being named, which ends the selection just as naming one does. */
+  /** Abandons the variable being named: nothing is placed, and the selection ends. */
   const handleVariableDialogClose = useCallback(() => {
     setShowCreateVariableDialog(false);
     setPendingFactoryTile(null);
@@ -184,7 +167,7 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
     [pendingFactoryTile, pendingTileAction, completeCreation]
   );
 
-  /** Abandons the literal being entered, which ends the selection just as entering one does. */
+  /** Abandons the literal being entered: nothing is placed, and the selection ends. */
   const handleLiteralDialogClose = useCallback(() => {
     setShowCreateLiteralDialog(false);
     setPendingFactoryTile(null);

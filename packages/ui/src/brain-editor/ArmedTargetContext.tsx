@@ -1,11 +1,20 @@
 import type { IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
 import { createContext, type ReactNode, useCallback, useContext, useMemo, useState } from "react";
-import type { CaretPosition } from "./caret-run";
 import type { EditorMode } from "./editor-mode";
 
 /** How the armed target consumes the chosen tile: append to a side, insert before a tile, or replace a tile. */
 export type ArmedTargetMode = "append" | "insert" | "replace";
+
+/**
+ * True when a placement made at a target of `mode` leaves the picker armed at
+ * the next position of the same side: an append does, and an insert or a
+ * replace ends with its placement. Every placement path reads this, a tile
+ * chosen from the offering and a tile made in a create dialog alike.
+ */
+export function armingContinuesAfterPlacement(mode: ArmedTargetMode): boolean {
+  return mode === "append";
+}
 
 /** The value and name a deferred literal creation opens its editor on. */
 export interface LiteralCreationSeed {
@@ -14,13 +23,6 @@ export interface LiteralCreationSeed {
   /** The word the name field opens holding. */
   readonly displayName: string;
 }
-
-/**
- * Where the arming happened, which selects where the candidate strip's filter
- * input renders: in the strip's own tray, or inline at the position the rule's
- * sentence grows from.
- */
-export type ArmedTargetEntry = "tray" | "sentence";
 
 /**
  * The current target for a tile choice: which rule and side the picker is
@@ -45,20 +47,21 @@ export interface ArmedTileTarget {
    */
   anchorTileIndex?: number;
   /**
-   * The caret this target was projected from: `side`, `mode` and `tileIndex` are
-   * what `caretEditIntent` returns for it. Carried by every target armed from
-   * the sentence, and undefined for one armed from the tray, which stands at no
-   * caret.
-   */
-  caret?: CaretPosition;
-  /** Where the arming happened; defaults to `tray` when omitted. */
-  entry?: ArmedTargetEntry;
-  /**
    * Receives the chosen tile, and for a literal factory whose create dialog the
    * choice defers to, the seed that dialog opens on. Returns true when the
    * selection completed and the picker should close.
    */
   onTileSelected: (tileDef: IBrainTileDef, seed?: LiteralCreationSeed) => boolean;
+}
+
+/**
+ * What a placement of a tile made in a create dialog leaves armed: for a
+ * `target` that continues ({@link armingContinuesAfterPlacement}), a fresh copy
+ * of it, whose new identity takes the picker's keyboard back as it is armed;
+ * for an insert or a replace, null, which ends the arming.
+ */
+export function armingAfterCreatedPlacement(target: ArmedTileTarget): ArmedTileTarget | null {
+  return armingContinuesAfterPlacement(target.mode) ? { ...target } : null;
 }
 
 /**
@@ -165,13 +168,13 @@ export function isAppendTargetForRule(target: ArmedTileTarget | null, ruleDef: B
 
 /**
  * True when `target` is an edit point opened on a placed tile from the tile row:
- * it carries the `anchorTileIndex` of that tile and was armed from the tray. It
- * holds at every position of the edit point's pivot.
+ * it carries the `anchorTileIndex` of that tile. It holds at every position of
+ * the edit point's pivot.
  */
 export function isTrayEditPoint(
   target: ArmedTileTarget | null
 ): target is ArmedTileTarget & { readonly anchorTileIndex: number } {
-  return target !== null && target.anchorTileIndex !== undefined && target.entry !== "sentence";
+  return target !== null && target.anchorTileIndex !== undefined;
 }
 
 /**

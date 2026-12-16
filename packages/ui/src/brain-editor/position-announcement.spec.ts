@@ -1,8 +1,8 @@
 /**
- * Pins how the offering's position row names the caret: each kind of position a
- * caret can stand at announces itself through its own catalog entry, and every
- * one of those entries is reached through the localizer with the neighbouring
- * tile's word carried as a named parameter.
+ * Pins how the offering's position row names the armed position: each kind of
+ * position the picker can be armed at announces itself through its own catalog
+ * entry, and every one of those entries is reached through the localizer with
+ * the neighbouring tile's word carried as a named parameter.
  *
  * Structural assertions only. The localizer these renders run against answers
  * every lookup with a machine marker naming the entry it selected, so an
@@ -20,10 +20,9 @@ import type { LocalizedValue, Localizer } from "@wendoo/core/localization";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ArmedTileTarget } from "./ArmedTargetContext";
+import type { ArmedTargetMode, ArmedTileTarget } from "./ArmedTargetContext";
 import type { StripEditPointBinding } from "./BrainCandidateStrip";
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
-import type { CaretPosition } from "./caret-run";
 import type { CandidateStripState } from "./hooks/useCandidateStrip";
 import { makeBrain, makeSensor, StripSurface } from "./test-only-rule-fixtures";
 
@@ -92,29 +91,23 @@ function stripState(overrides: Partial<CandidateStripState> = {}): CandidateStri
     panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
-    acceptsTextLiteral: false,
-    textLiteralCandidate: () => undefined,
     setFilter: () => {},
     commit: () => {},
     commitByKey: () => {},
-    candidateFromKey: () => undefined,
     ...overrides,
   };
 }
 
-/** The target a tap at `caret` in the rule's sentence arms. */
-function caretTarget(ruleDef: BrainRuleDef, caret: CaretPosition): ArmedTileTarget {
-  const tileCount = ruleDef.side(caret.side).tiles().size();
-  const mode = caret.kind === "element" ? "replace" : caret.tileIndex < tileCount ? "insert" : "append";
-  return {
-    ruleDef,
-    side: caret.side,
-    mode,
-    tileIndex: mode === "append" ? undefined : caret.tileIndex,
-    caret,
-    entry: "sentence",
-    onTileSelected: () => true,
-  };
+/** A position the picker is armed at: the side, the mode, and the tile index an insert or a replace names. */
+interface ArmedPosition {
+  readonly side: RuleSide;
+  readonly mode: ArmedTargetMode;
+  readonly tileIndex?: number;
+}
+
+/** The target the picker is armed with at `position` of `ruleDef`. */
+function positionTarget(ruleDef: BrainRuleDef, position: ArmedPosition): ArmedTileTarget {
+  return { ruleDef, ...position, onTileSelected: () => true };
 }
 
 /** The target a tap on the tile at `tileIndex` of the WHEN side arms in the tile row. */
@@ -163,7 +156,7 @@ function positionRowName(markup: string): string {
   const row = /data-strip-position-row=""[^>]*>([\s\S]*?)<\/div>/.exec(markup);
   assert.ok(row, "the panel renders its position row");
   const name = /<span[^>]*>([\s\S]*?)<\/span>/.exec(row[1]);
-  assert.ok(name, "the row renders the caret's place");
+  assert.ok(name, "the row renders the position's name");
   return name[1];
 }
 
@@ -184,44 +177,44 @@ function lookupBehind(calls: readonly TrCall[], marker: string): TrCall {
   return call;
 }
 
-/** The catalog entry the offering's position row announces a caret at `caret` through. */
-function announce(ruleDef: BrainRuleDef, caret: CaretPosition): TrCall {
+/** The catalog entry the offering's position row announces `position` through. */
+function announce(ruleDef: BrainRuleDef, position: ArmedPosition): TrCall {
   const calls: TrCall[] = [];
-  const marker = positionRowName(renderStrip(caretTarget(ruleDef, caret), calls));
+  const marker = positionRowName(renderStrip(positionTarget(ruleDef, position), calls));
   const call = lookupBehind(calls, marker);
   assert.equal(call.context, kOfferingContext, "the announcement is filed under the offering's context");
   return call;
 }
 
-describe("the caret's place, as the offering's position row announces it", () => {
+describe("the armed position, as the offering's position row announces it", () => {
   test("each kind of position announces itself through its own entry", () => {
-    const oneTile = makeBrain(services, [makeSensor(services, "caret-name-see")], []);
+    const oneTile = makeBrain(services, [makeSensor(services, "position-name-see")], []);
     const empty = makeBrain(services, [], []);
     const announced = [
-      announce(empty.ruleDef, { kind: "gap", side: RuleSide.When, tileIndex: 0 }).marker,
-      announce(oneTile.ruleDef, { kind: "gap", side: RuleSide.When, tileIndex: 0 }).marker,
-      announce(oneTile.ruleDef, { kind: "element", side: RuleSide.When, tileIndex: 0 }).marker,
-      announce(oneTile.ruleDef, { kind: "gap", side: RuleSide.When, tileIndex: 1 }).marker,
+      announce(empty.ruleDef, { side: RuleSide.When, mode: "append" }).marker,
+      announce(oneTile.ruleDef, { side: RuleSide.When, mode: "insert", tileIndex: 0 }).marker,
+      announce(oneTile.ruleDef, { side: RuleSide.When, mode: "replace", tileIndex: 0 }).marker,
+      announce(oneTile.ruleDef, { side: RuleSide.When, mode: "append" }).marker,
     ];
     for (const marker of announced) assert.match(marker, kMarkerPattern, "every position announces an entry");
     assert.equal(new Set(announced).size, announced.length, "and no two of them announce the same one");
   });
 
-  test("a side holding no tiles announces its one gap with no tile named", () => {
+  test("an append to a side holding no tiles announces itself with no tile named", () => {
     const { ruleDef } = makeBrain(services, [], []);
-    const call = announce(ruleDef, { kind: "gap", side: RuleSide.When, tileIndex: 0 });
+    const call = announce(ruleDef, { side: RuleSide.When, mode: "append" });
     assert.equal(call.params, undefined, "the announcement names no tile, since the side holds none");
   });
 
   test("a position standing next to a tile carries that tile's word as a named parameter", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "caret-name-word")], []);
-    const positions: readonly CaretPosition[] = [
-      { kind: "gap", side: RuleSide.When, tileIndex: 0 },
-      { kind: "element", side: RuleSide.When, tileIndex: 0 },
-      { kind: "gap", side: RuleSide.When, tileIndex: 1 },
+    const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-word")], []);
+    const positions: readonly ArmedPosition[] = [
+      { side: RuleSide.When, mode: "insert", tileIndex: 0 },
+      { side: RuleSide.When, mode: "replace", tileIndex: 0 },
+      { side: RuleSide.When, mode: "append" },
     ];
     for (const position of positions) {
-      const where = `${position.kind} at ${position.tileIndex}`;
+      const where = `${position.mode} at ${position.tileIndex}`;
       const params = announce(ruleDef, position).params;
       assert.ok(params, `${where} interpolates its parameters`);
       assert.deepEqual(Object.keys(params), ["word"], `${where} names the tile's word as its one parameter`);
@@ -229,9 +222,9 @@ describe("the caret's place, as the offering's position row announces it", () =>
   });
 
   test("a side names itself against its own tiles, not the other side's", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "caret-name-when")], []);
-    const whenEnd = announce(ruleDef, { kind: "gap", side: RuleSide.When, tileIndex: 1 });
-    const doOnly = announce(ruleDef, { kind: "gap", side: RuleSide.Do, tileIndex: 0 });
+    const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-when")], []);
+    const whenEnd = announce(ruleDef, { side: RuleSide.When, mode: "append" });
+    const doOnly = announce(ruleDef, { side: RuleSide.Do, mode: "append" });
     assert.notEqual(whenEnd.marker, doOnly.marker, "an empty DO side reads unlike the WHEN side's end");
     assert.equal(doOnly.params, undefined, "the empty side names no tile");
   });
@@ -239,7 +232,7 @@ describe("the caret's place, as the offering's position row announces it", () =>
 
 describe("the offering's other prose", () => {
   test("the removal control's name and tooltip are one entry, read together", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "caret-name-removal")], []);
+    const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-removal")], []);
     const calls: TrCall[] = [];
     const tag = removalTag(renderStrip(tileTarget(ruleDef, 0), calls, tileRowPivot));
     assert.ok(tag, "the panel offers the removal");
@@ -252,7 +245,7 @@ describe("the offering's other prose", () => {
   });
 
   test("the line saying the position offers no tile is read from the offering's context", () => {
-    const { ruleDef } = makeBrain(services, [makeSensor(services, "caret-name-empty")], []);
+    const { ruleDef } = makeBrain(services, [makeSensor(services, "position-name-empty")], []);
     const calls: TrCall[] = [];
     const markup = renderStrip(
       tileTarget(ruleDef, 0),
@@ -267,12 +260,12 @@ describe("the offering's other prose", () => {
     assert.equal(call.params, undefined, "and names nothing by parameter");
   });
 
-  test("a strip armed from the tray names its filter box through the localizer", () => {
+  test("the filter box is named through the localizer", () => {
     const { ruleDef } = makeBrain(services, [], []);
     const calls: TrCall[] = [];
     const target: ArmedTileTarget = { ruleDef, side: RuleSide.When, mode: "append", onTileSelected: () => true };
-    const input = /<input[^>]*data-strip-filter="tray"[^>]*>/.exec(renderStrip(target, calls))?.[0];
-    assert.ok(input, "the tray hosts the filter box");
+    const input = /<input[^>]*data-strip-filter=""[^>]*>/.exec(renderStrip(target, calls))?.[0];
+    assert.ok(input, "the panel hosts the filter box");
     const name = attributeOf(input, "aria-label");
     assert.ok(name, "the box carries an accessible name");
     assert.equal(lookupBehind(calls, name).context, kOfferingContext, "read from the offering's context");

@@ -23,9 +23,9 @@ import { BrainTileFactoryDef, BrainTileLiteralDef, manufactureLiteralTile } from
 import type { StructValue, TypeId, Value } from "@wendoo/core/runtime";
 import { CoreTypeIds, mkClosedStructValue, mkNumberValue, TARGET_TYPE_ATOM_BASE } from "@wendoo/core/runtime";
 import { kBestNextBandKey, type StripOptionBand, visibleStripOptions } from "./candidate-strip-model";
-import { type ComposerInputFacts, type ComposerInputState, reduceComposerInput } from "./composer-input-model";
 import { routeTileSelection } from "./hooks/useTileSelection";
 import { literalForkSeed, type StripCommandContext, StripCommandKinds, stripCommands } from "./strip-commands";
+import { reduceStripInput, type StripInputFacts, type StripInputState } from "./strip-input-model";
 
 /** Factory id of the unique-identity literal factory these specs register. */
 const kBadgeFactoryId = "badge";
@@ -214,38 +214,17 @@ describe("opening a duplicate and abandoning it", () => {
   }
 });
 
-/** The composer state a strip armed from the tray stands in while its chips are browsed. */
-function browsingState(optionId: string): ComposerInputState {
-  return {
-    caret: undefined,
-    armedSide: RuleSide.Do,
-    armedEntry: "tray",
-    filter: "",
-    cursor: { kind: "chip", optionId },
-    highlightMode: "browsing",
-    pivoted: false,
-    textLiteral: undefined,
-  };
+/** The input state a strip stands in while its chips are browsed. */
+function browsingState(optionId: string): StripInputState {
+  return { filter: "", cursor: { kind: "chip", optionId }, highlightMode: "browsing" };
 }
 
 /** Facts reading the offering as standing one highlighted command and nothing else. */
-function factsHighlighting(command: ReturnType<typeof stripCommands>[number] | undefined): ComposerInputFacts {
+function factsHighlighting(command: ReturnType<typeof stripCommands>[number] | undefined): StripInputFacts {
   return {
-    mode: "tray-armed",
-    caretRun: [],
-    textCursor: { start: 0, end: 0 },
-    armedSideCanEnd: true,
-    positionOffersTile: true,
-    ruleIsEmpty: false,
-    doTileCount: 1,
-    ownNewestPlacement: undefined,
-    topCandidate: undefined,
-    spaceCandidate: undefined,
     highlightedCandidate: undefined,
     highlightedCommand: command,
     leadCursor: undefined,
-    acceptsTextLiteral: false,
-    pendingTextLiteral: undefined,
     options: [],
     cellGeometry: [],
   };
@@ -254,7 +233,7 @@ function factsHighlighting(command: ReturnType<typeof stripCommands>[number] | u
 describe("the keyboard on a command chip", () => {
   test("runs the command it stands on", () => {
     const command = stripCommands(context({}))[0];
-    const { effects } = reduceComposerInput(
+    const { effects } = reduceStripInput(
       browsingState("chip"),
       { kind: "enter", from: "band" },
       factsHighlighting(command)
@@ -267,7 +246,7 @@ describe("the keyboard on a command chip", () => {
   });
 
   test("standing on no command runs none", () => {
-    const { effects } = reduceComposerInput(
+    const { effects } = reduceStripInput(
       browsingState("chip"),
       { kind: "enter", from: "band" },
       factsHighlighting(undefined)

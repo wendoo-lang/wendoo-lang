@@ -1,11 +1,12 @@
 # Literals
 
-A literal is a fixed value typed directly into a rule. Use literals when you know the exact number,
+A literal is a fixed value placed directly in a rule. Use literals when you know the exact number,
 true/false value, or text you want to compare against or assign.
 
 ## Number Literals
 
-Type any number into the tile picker to create a number literal: `0`, `42`, `3.14`, `-1`.
+To create a number literal: select the "create a number tile" tile from the tile picker, then give it
+its value, such as `0`, `42`, `3.14` or `-1`. Typing "number" into the tile picker finds that tile.
 
 Numbers can be displayed in different formats. Right-click a number literal tile and choose
 **Edit Format** to switch between:
@@ -24,7 +25,8 @@ and with `tile:tile.op->assign` to set boolean variables.
 
 ## String Literals
 
-String literals are short text values.
+String literals are short text values. To create one, select the "create a text tile" tile from the
+tile picker and give it its text.
 
 ## Nil Literal
 

@@ -3,8 +3,8 @@
  * keyboard stands in and one press, whether the editor steps its history or
  * leaves the press to the surface holding it.
  *
- * The chord steps the history in every mode but `text-literal` and
- * `rule-held`, which take no step, and gives a held rule back at the page.
+ * The chord steps the history in every mode but `rule-held`, which takes no
+ * step and gives the held rule back at the page.
  */
 
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ import { decideHistoryShortcut, isUndoChord } from "./history-shortcut";
 import { decidePageKey, type PageGridCell, pageGridRows, resolvePageGridCursor } from "./page-grid-model";
 
 /** The modes the history is stepped from. */
-const kSteppingModes = kEditorModes.filter((mode) => mode !== "text-literal" && mode !== "rule-held");
+const kSteppingModes = kEditorModes.filter((mode) => mode !== "rule-held");
 
 /** One rule, which the held-rule cases pick up. */
 const kRows = pageGridRows([
@@ -25,7 +25,6 @@ const kRows = pageGridRows([
     whenAppendable: true,
     doAppendable: true,
     triggerSwitchable: true,
-    hasSentence: true,
   },
 ]);
 
@@ -61,12 +60,6 @@ describe("history shortcut", () => {
       assert.equal(decideHistoryShortcut(mode, { key: "Z", withCommand: true }), "redo", mode);
       assert.equal(decideHistoryShortcut(mode, { key: "y", withCommand: true }), "redo", mode);
     }
-  });
-
-  test("a text value in progress keeps the chord for the box it is written in", () => {
-    assert.equal(decideHistoryShortcut("text-literal", { key: "z", withCommand: true }), undefined);
-    assert.equal(decideHistoryShortcut("text-literal", { key: "Z", withCommand: true }), undefined);
-    assert.equal(decideHistoryShortcut("text-literal", { key: "y", withCommand: true }), undefined);
   });
 
   test("a held rule takes no step along the history", () => {

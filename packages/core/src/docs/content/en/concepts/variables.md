@@ -4,7 +4,7 @@ Variables let a brain store a value and read it back in a later rule or a later 
 
 ## Creating a Variable
 
-To create a variable: select a "Create a Variable" tile from the tile picker for the data type you want, give it a name, and your new variable will be added to the brain you're editing.
+To create a variable: select the tile that creates a variable of the data type you want from the tile picker, then give it a name, and your new variable will be added to the brain you're editing.
 
 ## Starting Value
 

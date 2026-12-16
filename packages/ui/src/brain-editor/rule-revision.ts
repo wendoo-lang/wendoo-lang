@@ -37,27 +37,16 @@ function readRevisions(rules: readonly RevisionRuleNode[], ancestorRevision: str
 
 /**
  * The revision of every rule in `rules` and of every rule nested under them, in
- * depth-first pre-order: a rule's own revision comes first, then its children's,
- * then the next rule at its own level.
+ * depth-first pre-order: a rule's own revision first, then its children's, then
+ * the next rule at its own level.
  *
- * A rule's revision stands for everything the editor derives about that rule
- * from the document: the sentence it reads, the capabilities and output keys in
- * scope at it, the tiles the suggestion oracle offers on either side, and
- * whether a tile that consumes the preceding rule may stand in it. It therefore
- * changes exactly when
- *
- * - the rule's own WHEN or DO tiles change,
- * - the rule's own trigger mode changes,
- * - the WHEN or DO tiles of any rule it is nested under change, or
- * - the rule gains or loses a rule above it at its own level, which a move, an
- *   insertion or a deletion among its siblings does.
- *
- * It does NOT change when a sibling's tiles change, nor when a rule nested under
- * it changes, because nothing the editor derives about a rule reads either.
- *
- * Revisions are comparable by value and carry no meaning of their own; two runs
- * over equal trees spell equal revisions, and no two different trees spell the
- * same one.
+ * A rule's revision stands for everything the editor derives about it -- the
+ * capabilities and output keys in scope, the tiles the oracle offers, whether a
+ * tile consuming the preceding rule may stand in it -- and changes exactly when
+ * its own tiles or trigger mode change, when the tiles of a rule it is nested
+ * under change, or when it gains or loses a rule above it at its own level.
+ * Revisions compare by value: equal trees spell equal revisions, and different
+ * trees different ones.
  */
 export function ruleRevisions(rules: readonly RevisionRuleNode[]): string[] {
   const out: string[] = [];

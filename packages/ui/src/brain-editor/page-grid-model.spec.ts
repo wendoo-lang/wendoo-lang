@@ -1,9 +1,8 @@
 /**
  * Pins the page's selection grid: the cells a real brain's rules stand, in
- * reading order, the steps the arrow keys take across them, and the one position
- * the tile row and the sentence both read. The rules are built through the real
- * brain model and their add-tile controls answered by the real suggestion
- * oracle.
+ * reading order, and the steps the arrow keys take across them. The rules are
+ * built through the real brain model and their add-tile controls answered by
+ * the real suggestion oracle.
  *
  * Structural assertions only: every value asserted here is a cell, a cell key, a
  * column index, or a decision.
@@ -17,7 +16,6 @@ import { RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { availableTriggerModes } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
-import { caretRun, composerEntryCaret } from "./caret-run";
 import {
   decidePageGridKey,
   decidePageKey,
@@ -25,7 +23,6 @@ import {
   type PageGridCell,
   type PageGridCursor,
   type PageGridKeyPress,
-  pageGridCellAfterComposing,
   pageGridCellKey,
   pageGridRows,
   type RuleCellDescriptor,
@@ -53,10 +50,7 @@ function makePage(count: number): { pageDef: BrainPageDef; rules: BrainRuleDef[]
   return { pageDef, rules };
 }
 
-/**
- * What `ruleDef` contributes to the grid, with both add-tile answers taken from
- * the oracle and the sentence row the settled rule always reads.
- */
+/** What `ruleDef` contributes to the grid, with both add-tile answers taken from the oracle. */
 function describeRule(ruleDef: BrainRuleDef): RuleCellDescriptor {
   return {
     ruleId: ruleDef.ruleId(),
@@ -65,7 +59,6 @@ function describeRule(ruleDef: BrainRuleDef): RuleCellDescriptor {
     whenAppendable: sideOffersAppendedTile({ ruleDef, side: RuleSide.When, catalogs, services }),
     doAppendable: sideOffersAppendedTile({ ruleDef, side: RuleSide.Do, catalogs, services }),
     triggerSwitchable: triggerSwitchState(ruleDef.trigger(), availableTriggerModes(ruleDef)) !== "fixed",
-    hasSentence: true,
   };
 }
 
@@ -102,15 +95,14 @@ function step(
 }
 
 describe("the cells a page stands", () => {
-  test("a rule reads its handle and trigger switch, then each side's tiles and add-tile control, then its sentence", () => {
+  test("a rule reads its handle and trigger switch, then each side's tiles and add-tile control", () => {
     const { bare, rows } = makeMixedPage();
-    assert.deepEqual(rows[4], [
+    assert.deepEqual(rows[2], [
       { kind: "handle", ruleId: bare.ruleId() },
       { kind: "trigger", ruleId: bare.ruleId() },
       { kind: "append", ruleId: bare.ruleId(), side: RuleSide.When },
       { kind: "append", ruleId: bare.ruleId(), side: RuleSide.Do },
     ]);
-    assert.deepEqual(rows[5], [{ kind: "sentence", ruleId: bare.ruleId() }]);
   });
 
   test("a side the oracle offers nothing at stands no cell, and neither does a capsule with no choice of mode", () => {
@@ -129,12 +121,12 @@ describe("the cells a page stands", () => {
     const rows = pageGridRows(rules.map(describeRule));
 
     assert.equal(triggerSwitchState(rules[1].trigger(), availableTriggerModes(rules[1])), "invalid");
-    assert.deepEqual(rows[2][1], { kind: "trigger", ruleId: rules[1].ruleId() });
+    assert.deepEqual(rows[1][1], { kind: "trigger", ruleId: rules[1].ruleId() });
   });
 
   test("the two sides answer independently", () => {
     const { whenOnly, rows } = makeMixedPage();
-    assert.deepEqual(rows[2], [
+    assert.deepEqual(rows[1], [
       { kind: "handle", ruleId: whenOnly.ruleId() },
       { kind: "trigger", ruleId: whenOnly.ruleId() },
       { kind: "tile", ruleId: whenOnly.ruleId(), side: RuleSide.When, tileIndex: 0 },
@@ -142,9 +134,9 @@ describe("the cells a page stands", () => {
     ]);
   });
 
-  test("a rule reading no sentence contributes one row", () => {
+  test("a rule contributes one row", () => {
     const { rules } = makePage(1);
-    const rows = pageGridRows([{ ...describeRule(rules[0]), hasSentence: false }]);
+    const rows = pageGridRows([describeRule(rules[0])]);
     assert.equal(rows.length, 2);
     assert.equal(rows[0][0].kind, "handle");
     assert.deepEqual(rows[1], [kAppendRuleCell]);
@@ -162,18 +154,22 @@ describe("the row the page's add-rule control stands", () => {
     assert.deepEqual(pageGridRows([]), [[kAppendRuleCell]]);
   });
 
-  test("a page of one rule stands it past that rule's two rows", () => {
+  test("a page of one rule stands it past that rule's row", () => {
     const { rules } = makePage(1);
     const rows = pageGridRows([describeRule(rules[0])]);
-    assert.equal(rows.length, 3);
-    assert.deepEqual(rows[2], [kAppendRuleCell]);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(rows[1], [kAppendRuleCell]);
   });
 
-  test("a page of several rules stands one of it, at the end", () => {
+  test("a page of several rules stands one row for each rule and one of it, at the end", () => {
     const { rules } = makePage(3);
     const rows = pageGridRows(rules.map(describeRule));
-    assert.equal(rows.length, 7);
-    assert.deepEqual(rows[6], [kAppendRuleCell]);
+    assert.equal(rows.length, 4);
+    assert.deepEqual(
+      rows.slice(0, 3).map((row) => row[0]),
+      rules.map((ruleDef) => ({ kind: "handle", ruleId: ruleDef.ruleId() }))
+    );
+    assert.deepEqual(rows[3], [kAppendRuleCell]);
     assert.equal(rows.filter((row) => row[0].kind === "append-rule").length, 1);
   });
 });
@@ -212,21 +208,18 @@ describe("stepping across the page", () => {
     });
   });
 
-  test("down leaves a rule's tiles for its sentence, and its sentence for the next rule", () => {
-    const { both, whenOnly, rows } = makeMixedPage();
+  test("down steps from a rule to the next rule", () => {
+    const { both, whenOnly, bare, rows } = makeMixedPage();
     const handle = cursorAt(rows, { kind: "handle", ruleId: both.ruleId() });
-    const sentence = step(rows, handle, "ArrowDown");
-    assert.deepEqual(sentence?.cell, { kind: "sentence", ruleId: both.ruleId() });
-    assert.deepEqual(step(rows, sentence as PageGridCursor, "ArrowDown")?.cell, {
-      kind: "handle",
-      ruleId: whenOnly.ruleId(),
-    });
+    const next = step(rows, handle, "ArrowDown");
+    assert.deepEqual(next?.cell, { kind: "handle", ruleId: whenOnly.ruleId() });
+    assert.deepEqual(step(rows, next as PageGridCursor, "ArrowDown")?.cell, { kind: "handle", ruleId: bare.ruleId() });
   });
 
-  test("up retraces the same steps", () => {
+  test("up steps from a rule to the rule before it", () => {
     const { whenOnly, both, rows } = makeMixedPage();
     const nextHandle = cursorAt(rows, { kind: "handle", ruleId: whenOnly.ruleId() });
-    assert.deepEqual(step(rows, nextHandle, "ArrowUp")?.cell, { kind: "sentence", ruleId: both.ruleId() });
+    assert.deepEqual(step(rows, nextHandle, "ArrowUp")?.cell, { kind: "handle", ruleId: both.ruleId() });
   });
 
   test("a step off either end of a row is refused", () => {
@@ -245,10 +238,10 @@ describe("stepping across the page", () => {
 
   test("down from the last rule reaches the add-rule control, and up returns", () => {
     const { bare, rows } = makeMixedPage();
-    const lastSentence = cursorAt(rows, { kind: "sentence", ruleId: bare.ruleId() });
-    const appendRule = step(rows, lastSentence, "ArrowDown") as PageGridCursor;
+    const lastHandle = cursorAt(rows, { kind: "handle", ruleId: bare.ruleId() });
+    const appendRule = step(rows, lastHandle, "ArrowDown") as PageGridCursor;
     assert.deepEqual(appendRule.cell, kAppendRuleCell);
-    assert.deepEqual(step(rows, appendRule, "ArrowUp")?.cell, lastSentence.cell);
+    assert.deepEqual(step(rows, appendRule, "ArrowUp")?.cell, lastHandle.cell);
   });
 
   test("the add-rule control stands its row alone, so neither side step moves", () => {
@@ -270,14 +263,14 @@ describe("stepping across the page", () => {
 describe("the column vertical movement holds", () => {
   test("a shorter row rests at its last cell and gives the column back on the next step", () => {
     const { both, whenOnly, rows } = makeMixedPage();
-    const lastTile = cursorAt(rows, { kind: "tile", ruleId: both.ruleId(), side: RuleSide.Do, tileIndex: 0 });
-    assert.equal(lastTile.desiredColumn, 2);
-    const sentence = step(rows, lastTile, "ArrowDown") as PageGridCursor;
-    assert.deepEqual(sentence.cell, { kind: "sentence", ruleId: both.ruleId() });
-    assert.equal(sentence.desiredColumn, 2);
-    const returned = step(rows, sentence, "ArrowDown") as PageGridCursor;
-    assert.deepEqual(returned.cell, { kind: "tile", ruleId: whenOnly.ruleId(), side: RuleSide.When, tileIndex: 0 });
-    assert.equal(returned.desiredColumn, 2);
+    const doEnd = cursorAt(rows, { kind: "append", ruleId: whenOnly.ruleId(), side: RuleSide.Do });
+    assert.equal(doEnd.desiredColumn, 3);
+    const shorter = step(rows, doEnd, "ArrowUp") as PageGridCursor;
+    assert.deepEqual(shorter.cell, { kind: "tile", ruleId: both.ruleId(), side: RuleSide.Do, tileIndex: 0 });
+    assert.equal(shorter.desiredColumn, 3);
+    const returned = step(rows, shorter, "ArrowDown") as PageGridCursor;
+    assert.deepEqual(returned.cell, doEnd.cell);
+    assert.equal(returned.desiredColumn, 3);
   });
 
   test("a step along a row takes the column it lands in", () => {
@@ -292,10 +285,10 @@ describe("the column vertical movement holds", () => {
 describe("what the grid leaves alone", () => {
   test("a key pressed inside a cell belongs to the control there", () => {
     const { whenOnly, rows } = makeMixedPage();
-    const sentence = cursorAt(rows, { kind: "sentence", ruleId: whenOnly.ruleId() });
+    const handle = cursorAt(rows, { kind: "handle", ruleId: whenOnly.ruleId() });
     for (const key of ["ArrowUp", "ArrowDown"]) {
-      assert.equal(decidePageGridKey(rows, sentence, key, "inside-cell").kind, "inert");
-      assert.equal(decidePageGridKey(rows, sentence, key, "on-cell").kind, "move");
+      assert.equal(decidePageGridKey(rows, handle, key, "inside-cell").kind, "inert");
+      assert.equal(decidePageGridKey(rows, handle, key, "on-cell").kind, "move");
     }
   });
 
@@ -312,7 +305,7 @@ describe("where the selection rests", () => {
     assert.deepEqual(resolvePageGridCursor(rows).cell, { kind: "handle", ruleId: both.ruleId() });
 
     const { rules } = makePage(1);
-    const bareRows = pageGridRows([{ ...describeRule(rules[0]), hasSentence: false }]);
+    const bareRows = pageGridRows([describeRule(rules[0])]);
     assert.deepEqual(resolvePageGridCursor(bareRows).cell, { kind: "handle", ruleId: rules[0].ruleId() });
   });
 
@@ -324,7 +317,7 @@ describe("where the selection rests", () => {
 
   test("a rule the page has lost falls back to the first cell", () => {
     const { both, rows } = makeMixedPage();
-    assert.deepEqual(resolvePageGridCursor(rows, { kind: "sentence", ruleId: "gone" }).cell, {
+    assert.deepEqual(resolvePageGridCursor(rows, { kind: "trigger", ruleId: "gone" }).cell, {
       kind: "handle",
       ruleId: both.ruleId(),
     });
@@ -339,38 +332,6 @@ describe("where the selection rests", () => {
   test("the add-rule control the page still stands keeps the selection", () => {
     const { rows } = makeMixedPage();
     assert.deepEqual(resolvePageGridCursor(rows, kAppendRuleCell).cell, kAppendRuleCell);
-  });
-});
-
-describe("the tile row and the sentence reading one position", () => {
-  test("a tile cell taken into the sentence and back returns to the cell it started on", () => {
-    const { both } = makeMixedPage();
-    const run = caretRun(both);
-
-    for (const cell of [
-      { kind: "tile", ruleId: both.ruleId(), side: RuleSide.When, tileIndex: 0 },
-      { kind: "tile", ruleId: both.ruleId(), side: RuleSide.Do, tileIndex: 0 },
-    ] satisfies PageGridCell[]) {
-      const caret = composerEntryCaret(run, { kind: "element", side: cell.side, tileIndex: cell.tileIndex });
-      assert.deepEqual(caret, { kind: "element", side: cell.side, tileIndex: cell.tileIndex });
-      assert.deepEqual(pageGridCellAfterComposing(both.ruleId(), caret), cell);
-    }
-  });
-
-  test("a caret resting in a gap rests the selection on the rule's sentence", () => {
-    const { both } = makeMixedPage();
-    const run = caretRun(both);
-
-    for (const remembered of [undefined, { kind: "gap", side: RuleSide.When, tileIndex: 0 } as const]) {
-      const caret = composerEntryCaret(run, remembered);
-      assert.equal(caret.kind, "gap");
-      assert.deepEqual(pageGridCellAfterComposing(both.ruleId(), caret), { kind: "sentence", ruleId: both.ruleId() });
-    }
-  });
-
-  test("a rule standing at no caret at all rests the selection on its sentence", () => {
-    const { bare } = makeMixedPage();
-    assert.deepEqual(pageGridCellAfterComposing(bare.ruleId(), undefined), { kind: "sentence", ruleId: bare.ruleId() });
   });
 });
 
@@ -477,7 +438,7 @@ describe("who the arrow keys belong to", () => {
   test("every cell of a rule moves that one rule", () => {
     const { rules, rows } = handleCursor();
     for (const cell of [
-      { kind: "sentence", ruleId: rules[2].ruleId() },
+      { kind: "handle", ruleId: rules[2].ruleId() },
       { kind: "append", ruleId: rules[2].ruleId(), side: RuleSide.When },
       { kind: "trigger", ruleId: rules[2].ruleId() },
     ] satisfies PageGridCell[]) {

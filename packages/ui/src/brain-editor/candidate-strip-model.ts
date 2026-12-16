@@ -1,35 +1,16 @@
 import { assertUnreachable } from "@wendoo/core";
 import {
   CoreCapabilityBits,
-  fixedFormat,
   type IBrainTileDef,
-  isCoreLiteralFactoryTileId,
   isLiteralFactoryTileId,
   isVariableFactoryTileId,
-  type LiteralDisplayFormat,
-  LiteralDisplayFormats,
   mkOperatorTileId,
-  percentFormat,
   RuleSide,
   TilePlacement,
-  timeMsFormat,
-  timeSecondsFormat,
 } from "@wendoo/core/brain";
 import type { TileSuggestion, TileSuggestionResult } from "@wendoo/core/brain/language-service";
-import {
-  applyDisplayFormat,
-  type BrainTileFactoryDef,
-  type BrainTileOperatorDef,
-  type BrainTileVariableDef,
-} from "@wendoo/core/brain/tiles";
-import {
-  CoreHostActions,
-  CoreOpId,
-  CoreTypeIds,
-  mkActuatorTileId,
-  mkSensorTileId,
-  type TypeId,
-} from "@wendoo/core/runtime";
+import type { BrainTileFactoryDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
+import { CoreHostActions, CoreOpId, mkActuatorTileId, mkSensorTileId, type TypeId } from "@wendoo/core/runtime";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
 import type { StripCommand } from "./strip-commands";
 import { groupTilesByLibrary, type TileSourceLibrary, tileSourceNamespace } from "./tile-library-groups";
@@ -150,41 +131,17 @@ export function shouldOrderPagesFirst(
   return existingTiles[precedingIndex]?.tileId === mkActuatorTileId(CoreHostActions.SwitchPage.key);
 }
 
-/**
- * Where a candidate's tile came from:
- *
- * - `suggested` -- the suggestion oracle offered it
- * - `minted-literal` -- typed digits mint it, carrying the value and the display
- *   format it places
- * - `minted-variable` -- a typed word mints it, carrying the name it places
- *
- * A minted candidate carries the factory that manufactures its tile, so
- * committing it runs the same manufacture and registration path the factory
- * tiles run.
- */
-export type CandidateOrigin =
-  | { readonly kind: "suggested" }
-  | {
-      readonly kind: "minted-literal";
-      readonly factoryTileDef: BrainTileFactoryDef;
-      readonly value: unknown;
-      /** The format the placed literal displays `value` in, which reads back as the typed text. */
-      readonly displayFormat: LiteralDisplayFormat;
-    }
-  | { readonly kind: "minted-variable"; readonly factoryTileDef: BrainTileFactoryDef; readonly varName: string };
-
 /** One tile offered at the armed position. */
 export interface StripCandidate {
   /** Stable identity within one offering; unique across the candidate list. */
   readonly key: string;
-  /** The tile placed when this candidate commits. Minted candidates carry an unregistered preview def. */
+  /** The tile placed when this candidate commits. */
   readonly tileDef: IBrainTileDef;
   /** Word-chip label, resolved by the caller from the tile's visual. */
   readonly label: string;
   readonly group: TileCandidateGroup;
   /** True when the tile fits the position only through a conversion. */
   readonly viaConversion: boolean;
-  readonly origin: CandidateOrigin;
 }
 
 /**
@@ -198,8 +155,6 @@ export function tileDefersToCreateDialog(tileDef: IBrainTileDef): boolean {
   return isVariableFactoryTileId(tileDef.tileId) || isLiteralFactoryTileId(tileDef.tileId);
 }
 
-const suggestedOrigin: CandidateOrigin = { kind: "suggested" };
-
 function toCandidate(suggestion: TileSuggestion, label: string, viaConversion: boolean): StripCandidate {
   return {
     key: viaConversion ? `conv:${suggestion.tileDef.tileId}` : suggestion.tileDef.tileId,
@@ -207,7 +162,6 @@ function toCandidate(suggestion: TileSuggestion, label: string, viaConversion: b
     label,
     group: tileCandidateGroup(suggestion.tileDef),
     viaConversion,
-    origin: suggestedOrigin,
   };
 }
 
@@ -352,9 +306,9 @@ export function classifyTileMatch(
 }
 
 /**
- * The notation each core operator is also reachable by while typing, keyed by
- * tile id. A symbol is matching input only: it never reaches a chip, a placed
- * tile, or a sentence, all of which read the operator's own word.
+ * The notation each core operator is also reachable by in the filter text,
+ * keyed by tile id. A symbol is matching input only: it never reaches a chip or
+ * a placed tile, both of which read the operator's own word.
  */
 const operatorSymbolAliases: ReadonlyMap<string, readonly string[]> = new Map([
   [mkOperatorTileId(CoreOpId.Not), ["!"]],
@@ -371,28 +325,13 @@ const operatorSymbolAliases: ReadonlyMap<string, readonly string[]> = new Map([
   [mkOperatorTileId(CoreOpId.Assign), ["="]],
 ]);
 
-/**
- * True when `text` opens an operator's typing notation: it is one of those
- * notations, or the start of one. Empty text opens none. A single character
- * therefore passes exactly when some operator is typed with that character.
- */
-export function isOperatorSymbolPrefix(text: string): boolean {
-  if (text.length === 0) return false;
-  for (const aliases of operatorSymbolAliases.values()) {
-    for (const alias of aliases) {
-      if (alias.startsWith(text)) return true;
-    }
-  }
-  return false;
-}
-
 const noTileMatchAliases: readonly string[] = [];
 
 /**
- * The alias texts `tileDef` is matched by while typing, alongside its chip's
- * label: an operator's typing notation, then the tile's own non-empty
- * `metadata.label`. Aliases are matching input only and never become chip
- * text, a placed tile, or a sentence word.
+ * The alias texts `tileDef` is matched by in the filter text, alongside its
+ * chip's label: an operator's notation, then the tile's own non-empty
+ * `metadata.label`. Aliases are matching input only and never become chip text
+ * or a placed tile.
  */
 function tileMatchAliases(tileDef: IBrainTileDef): readonly string[] {
   const symbols = operatorSymbolAliases.get(tileDef.tileId);
@@ -414,27 +353,6 @@ function classifyCandidateMatch(
 ): TileMatchQuality | undefined {
   const aliases = tileMatchAliases(candidate.tileDef).filter((alias) => alias !== candidate.label);
   return classifyTileMatch(filter, candidate.label, aliases, foldText);
-}
-
-/** The one candidate of `candidates` matching `filter` at `quality`, or undefined when they do not number one. */
-function uniqueMatchAt(
-  candidates: readonly StripCandidate[],
-  filter: string,
-  quality: TileMatchQuality,
-  foldText: (text: string) => string
-): StripCandidate | undefined {
-  const matched = candidates.filter((candidate) => classifyCandidateMatch(filter, candidate, foldText) === quality);
-  return matched.length === 1 ? matched[0] : undefined;
-}
-
-/** True when any candidate matches `filter` at `quality`. */
-function hasMatchAt(
-  candidates: readonly StripCandidate[],
-  filter: string,
-  quality: TileMatchQuality,
-  foldText: (text: string) => string
-): boolean {
-  return candidates.some((candidate) => classifyCandidateMatch(filter, candidate, foldText) === quality);
 }
 
 /**
@@ -461,216 +379,19 @@ export function filterStripCandidates(
   return matched.map((entry) => entry.candidate);
 }
 
-/** The key the user pressed to commit the word in progress. */
-export type CandidateCommitKey = "enter" | "space";
-
-/**
- * The candidates of `visible` a commit key may place, in offering order. Text
- * opening with the `$` accelerator leaves every candidate eligible; text without
- * it leaves out the minted variables, which no key places. Empty when the
- * offering holds no candidate a key may place.
- */
-function commitEligibleCandidates(visible: readonly StripCandidate[], filter: string): readonly StripCandidate[] {
-  return parseStripFilter(filter).variableIntent
-    ? visible
-    : visible.filter((candidate) => candidate.origin.kind !== "minted-variable");
-}
-
 /**
  * The candidate the strip highlights while the cursor stands on no cell: the
- * first candidate of `visible` a commit key may place, which is the best match
- * once `visible` comes from {@link filterStripCandidates} and the offering's
- * leading candidate while no filter text narrows it. Undefined when no visible
- * candidate is one a key may place, which is what a typed word matching nothing
- * but a minted variable leaves.
+ * first of `visible`, which is the best match once `visible` comes from
+ * {@link filterStripCandidates} and the offering's leading candidate while no
+ * filter text narrows it. Undefined when nothing is visible.
  */
-export function leadStripCandidate(visible: readonly StripCandidate[], filter: string): StripCandidate | undefined {
-  return commitEligibleCandidates(visible, filter)[0];
+export function leadStripCandidate(visible: readonly StripCandidate[]): StripCandidate | undefined {
+  return visible[0];
 }
 
-/**
- * The candidate a commit key places, or undefined when the key must not
- * commit. Enter takes the top visible candidate, which is the best
- * match once `visible` comes from {@link filterStripCandidates}; Space takes an
- * exact label match, else a unique prefix match, else -- when no label starts
- * with the text at all -- a unique match on a later word of a label, so a word
- * of a multi-word form commits without the words ahead of it. Empty filter text
- * and text matching no candidate never commit.
- *
- * A minted variable is committed by a key only when the filter text declares
- * variable intent with the `$` accelerator, so a mistyped word never becomes a
- * variable; without it the mint is placed by tap or by highlighting its chip.
- */
-export function decideCandidateCommit(
-  visible: readonly StripCandidate[],
-  filter: string,
-  key: CandidateCommitKey,
-  foldText: (text: string) => string
-): StripCandidate | undefined {
-  const intent = parseStripFilter(filter);
-  if (intent.text.length === 0) return undefined;
-  const eligible = commitEligibleCandidates(visible, filter);
-  if (eligible.length === 0) return undefined;
-  if (key === "enter") return eligible[0];
-  const exact = eligible.find((candidate) => classifyCandidateMatch(intent.text, candidate, foldText) === "exact");
-  if (exact) return exact;
-  if (hasMatchAt(eligible, intent.text, "prefix", foldText)) {
-    return uniqueMatchAt(eligible, intent.text, "prefix", foldText);
-  }
-  return uniqueMatchAt(eligible, intent.text, "word-prefix", foldText);
-}
-
-/** True when the user has typed text that matches no candidate; such text can never commit. */
+/** True when the user has typed text that matches no candidate. */
 export function isUnknownFilterText(visible: readonly StripCandidate[], filter: string): boolean {
   return filter.trim().length > 0 && visible.length === 0;
-}
-
-const numericLiteralPattern = /^-?(\d+(\.\d+)?|\.\d+)$/;
-
-/** Filter text that is a number the user has not finished typing: a lone minus sign, or digits ending in the decimal point. */
-const numberInProgressPattern = /^(-|-?\d+\.)$/;
-
-/** How many digits `digits` carries after its decimal point, and zero when it has none. */
-function decimalPlaces(digits: string): number {
-  const dot = digits.indexOf(".");
-  return dot === -1 ? 0 : digits.length - dot - 1;
-}
-
-/** The number `text` holds ahead of the trailing `suffix`, or undefined when it does not end that way. */
-function numberBeforeSuffix(text: string, suffix: string): string | undefined {
-  if (!text.endsWith(suffix) || text.length === suffix.length) return undefined;
-  const digits = text.slice(0, text.length - suffix.length);
-  return numericLiteralPattern.test(digits) ? digits : undefined;
-}
-
-/** A number the filter text names, together with the display format its typed suffix asks for. */
-interface TypedNumberLiteral {
-  /** The value placed, which reads back as the typed text under `displayFormat`. */
-  readonly value: number;
-  /** The format the value displays in: `Default` for bare digits. */
-  readonly displayFormat: LiteralDisplayFormat;
-}
-
-/**
- * The format `value` reads back as `typed` in: `plain` when applying it to
- * `value` already gives `typed`, else `withPrecision` when applying that gives
- * `typed`, else `plain` for text neither format writes.
- */
-function roundTripFormat(
-  value: number,
-  typed: string,
-  plain: LiteralDisplayFormat,
-  withPrecision: LiteralDisplayFormat
-): LiteralDisplayFormat {
-  if (applyDisplayFormat(value, plain) === typed) return plain;
-  return applyDisplayFormat(value, withPrecision) === typed ? withPrecision : plain;
-}
-
-/**
- * The number and display format `filter` names, or undefined when the text is
- * not a complete number. A trailing specifier selects the format and the digits
- * ahead of it are read as that format's own reading, so the value placed is the
- * one that displays as the text typed: `s` reads seconds, `ms` reads
- * milliseconds of a value held in seconds, and `%` reads a percentage of a
- * fraction. Each format carries the precision the digits were typed with
- * whenever its plain form would round that precision away.
- */
-function parseTypedNumberLiteral(filter: string): TypedNumberLiteral | undefined {
-  const trimmed = filter.trim();
-  if (numericLiteralPattern.test(trimmed)) {
-    const value = Number(trimmed);
-    const places = decimalPlaces(trimmed);
-    return {
-      value,
-      displayFormat: roundTripFormat(value, trimmed, LiteralDisplayFormats.Default, fixedFormat(places)),
-    };
-  }
-  const percent = numberBeforeSuffix(trimmed, "%");
-  if (percent !== undefined) {
-    return { value: Number(percent) / 100, displayFormat: percentFormat(decimalPlaces(percent)) };
-  }
-  const milliseconds = numberBeforeSuffix(trimmed, "ms");
-  if (milliseconds !== undefined) {
-    const value = Number(milliseconds) / 1000;
-    const places = decimalPlaces(milliseconds);
-    return {
-      value,
-      displayFormat: roundTripFormat(value, trimmed, LiteralDisplayFormats.TimeMs, timeMsFormat(places)),
-    };
-  }
-  const seconds = numberBeforeSuffix(trimmed, "s");
-  if (seconds !== undefined) {
-    const value = Number(seconds);
-    const places = decimalPlaces(seconds);
-    return {
-      value,
-      displayFormat: roundTripFormat(value, trimmed, LiteralDisplayFormats.TimeSeconds, timeSecondsFormat(places)),
-    };
-  }
-  return undefined;
-}
-
-/** The core literal factory producing `dataType` among `candidates`, or undefined when the armed position accepts no such literal. */
-function findLiteralFactoryOfType(
-  candidates: readonly StripCandidate[],
-  dataType: TypeId
-): BrainTileFactoryDef | undefined {
-  for (const candidate of candidates) {
-    const tileDef = candidate.tileDef;
-    if (tileDef.kind !== "factory" || !isCoreLiteralFactoryTileId(tileDef.tileId)) continue;
-    const factoryTileDef = tileDef as BrainTileFactoryDef;
-    if (factoryTileDef.producedDataType === dataType) return factoryTileDef;
-  }
-  return undefined;
-}
-
-/** The core number-literal factory among `candidates`, or undefined when the armed position accepts no numeric literal. */
-function findNumberLiteralFactory(candidates: readonly StripCandidate[]): BrainTileFactoryDef | undefined {
-  return findLiteralFactoryOfType(candidates, CoreTypeIds.Number);
-}
-
-/**
- * The literal candidate minted from typed digits: present when `filter` is a
- * complete number, with or without a display-format specifier on it, and the
- * armed position accepts a numeric literal. The candidate's tile is a preview
- * def manufactured by the factory; committing it re-manufactures through the
- * catalog so the placed tile is registered. `labelOf` reads the preview, so a
- * formatted literal's chip carries its formatted value.
- */
-export function mintNumberLiteralCandidate(
-  candidates: readonly StripCandidate[],
-  filter: string,
-  labelOf: (tileDef: IBrainTileDef) => string
-): StripCandidate | undefined {
-  const typed = parseTypedNumberLiteral(filter);
-  if (!typed) return undefined;
-  const factoryTileDef = findNumberLiteralFactory(candidates);
-  if (!factoryTileDef) return undefined;
-  const { value, displayFormat } = typed;
-  const preview = factoryTileDef.manufacture(factoryTileDef, { value, displayFormat });
-  if (!preview) return undefined;
-  return {
-    key: `mint:${preview.tileId}`,
-    tileDef: preview,
-    label: labelOf(preview),
-    group: "literal",
-    viaConversion: false,
-    origin: { kind: "minted-literal", factoryTileDef, value, displayFormat },
-  };
-}
-
-/**
- * The core literal factory producing `dataType` that the position takes as it
- * is, leaving out any factory it reaches only through a conversion.
- */
-function findDirectLiteralFactoryOfType(
-  candidates: readonly StripCandidate[],
-  dataType: TypeId
-): BrainTileFactoryDef | undefined {
-  return findLiteralFactoryOfType(
-    candidates.filter((candidate) => !candidate.viaConversion),
-    dataType
-  );
 }
 
 /**
@@ -686,227 +407,29 @@ export function positionTakesLiteralOfType(candidates: readonly StripCandidate[]
   });
 }
 
-/**
- * True when the armed position takes a text literal as it is, so a typed quote
- * opens one there. A position that reaches text only through a conversion takes
- * none.
- */
-export function offersTextLiteral(candidates: readonly StripCandidate[]): boolean {
-  return findDirectLiteralFactoryOfType(candidates, CoreTypeIds.String) !== undefined;
-}
-
-/**
- * The literal candidate a text value open in the composer places: present when
- * the armed position takes a text literal as it is, for any `value` including
- * the empty one. The candidate's tile is a preview def manufactured by the
- * factory; committing it re-manufactures through the catalog so the placed tile
- * is registered. `labelOf` reads the preview, so the chip carries the reading
- * the placed value's sentence gives it.
- */
-export function mintTextLiteralCandidate(
-  candidates: readonly StripCandidate[],
-  value: string,
-  labelOf: (tileDef: IBrainTileDef) => string
-): StripCandidate | undefined {
-  const factoryTileDef = findDirectLiteralFactoryOfType(candidates, CoreTypeIds.String);
-  if (!factoryTileDef) return undefined;
-  const displayFormat = LiteralDisplayFormats.Default;
-  const preview = factoryTileDef.manufacture(factoryTileDef, { value, displayFormat });
-  if (!preview) return undefined;
-  return {
-    key: `mint:${preview.tileId}`,
-    tileDef: preview,
-    label: labelOf(preview),
-    group: "literal",
-    viaConversion: false,
-    origin: { kind: "minted-literal", factoryTileDef, value, displayFormat },
-  };
-}
-
-/** True when `candidates` already offers the tile `tileId`. */
-function offersTile(candidates: readonly StripCandidate[], tileId: string): boolean {
-  return candidates.some((candidate) => candidate.tileDef.tileId === tileId);
-}
-
-/**
- * True when `filter` is a number the user is partway through typing at a
- * position that accepts one: the next keystroke completes the number, so the
- * text is not yet text that names nothing.
- */
-function isNumberInProgress(candidates: readonly StripCandidate[], filter: string): boolean {
-  return numberInProgressPattern.test(filter.trim()) && findNumberLiteralFactory(candidates) !== undefined;
-}
-
-/**
- * The filter text split into the variable gesture and the text it filters by. A
- * leading `$` declares that the word being typed names a variable; it is an
- * input gesture only and never reaches a placed tile.
- */
-export interface StripFilterIntent {
-  /** True when the text opened with the `$` accelerator. */
-  readonly variableIntent: boolean;
-  /** The text the offering is filtered by: the text after `$`, or the whole text. */
-  readonly text: string;
-}
-
-/** Split `filter` into its {@link StripFilterIntent}. */
-export function parseStripFilter(filter: string): StripFilterIntent {
-  const trimmed = filter.trim();
-  if (!trimmed.startsWith("$")) return { variableIntent: false, text: trimmed };
-  return { variableIntent: true, text: trimmed.slice(1).trim() };
-}
-
-/** True when `name` names a variable the create-variable path would accept. */
-function isMintableVariableName(name: string): boolean {
-  return name.trim().length > 0;
-}
-
-/** True when the candidate places an existing variable, as opposed to creating one. */
-function isExistingVariableCandidate(candidate: StripCandidate): boolean {
-  return candidate.tileDef.kind === "variable";
-}
-
-/**
- * The variable factories among `candidates`, one per type the armed position
- * accepts, in offering order. A type the oracle offers twice keeps its first
- * factory, and a factory reached only by a conversion carries that on the
- * candidate it was found on.
- */
-function acceptedVariableFactories(candidates: readonly StripCandidate[]): StripCandidate[] {
-  const byType = new Map<string, StripCandidate>();
-  for (const candidate of candidates) {
-    const tileDef = candidate.tileDef;
-    if (tileDef.kind !== "factory" || !isVariableFactoryTileId(tileDef.tileId)) continue;
-    const producedDataType = (tileDef as BrainTileFactoryDef).producedDataType;
-    if (!producedDataType || byType.has(producedDataType)) continue;
-    byType.set(producedDataType, candidate);
-  }
-  return [...byType.values()];
-}
-
-/**
- * True when `candidates` already offers a variable named `name` of type
- * `varType`. Names compare case-insensitively and are never search-folded, so
- * two names differing only by a diacritic name two variables.
- */
-function offersVariable(candidates: readonly StripCandidate[], name: string, varType: string): boolean {
-  const needle = name.trim().toLowerCase();
-  return candidates.some((candidate) => {
-    if (!isExistingVariableCandidate(candidate)) return false;
-    const varTileDef = candidate.tileDef as BrainTileVariableDef;
-    return varTileDef.varType === varType && varTileDef.varName.trim().toLowerCase() === needle;
-  });
-}
-
-/**
- * The variable candidates minted from the typed word `name`: one per type the
- * armed position accepts, in the order the position offers those types, so the
- * minted type is always the oracle's own. A type that already holds a variable
- * of this name mints nothing, since that variable is the answer. Each
- * candidate's tile is a preview def manufactured by the factory; committing it
- * re-manufactures through the catalog so the placed tile is registered.
- */
-export function mintVariableCandidates(
-  candidates: readonly StripCandidate[],
-  name: string,
-  labelOf: (tileDef: IBrainTileDef) => string
-): StripCandidate[] {
-  const varName = name.trim();
-  if (!isMintableVariableName(varName)) return [];
-  const minted: StripCandidate[] = [];
-  for (const factory of acceptedVariableFactories(candidates)) {
-    const factoryTileDef = factory.tileDef as BrainTileFactoryDef;
-    const producedDataType = factoryTileDef.producedDataType as string;
-    if (offersVariable(candidates, varName, producedDataType)) continue;
-    const preview = factoryTileDef.manufacture(factoryTileDef, { name: varName });
-    if (!preview) continue;
-    minted.push({
-      key: `mint:var:${producedDataType}:${varName}`,
-      tileDef: preview,
-      label: labelOf(preview),
-      group: "variable",
-      viaConversion: factory.viaConversion,
-      origin: { kind: "minted-variable", factoryTileDef, varName },
-    });
-  }
-  return minted;
-}
-
-/**
- * `matches` with `mints` spliced in behind the exact and prefix matches that
- * lead it, so a name that is also the start of an existing variable's name
- * offers that variable first and the new one right after it.
- */
-function demoteMintsBehindMatches(
-  matches: readonly StripCandidate[],
-  mints: readonly StripCandidate[],
-  name: string,
-  foldText: (text: string) => string
-): StripCandidate[] {
-  if (mints.length === 0) return [...matches];
-  let at = 0;
-  while (at < matches.length) {
-    const quality = classifyCandidateMatch(name, matches[at], foldText);
-    if (quality !== "exact" && quality !== "prefix") break;
-    at++;
-  }
-  return [...matches.slice(0, at), ...mints, ...matches.slice(at)];
-}
-
 /** What the strip offers for one filter text over the position's ranked candidates. */
 export interface StripOffering {
-  /** Every candidate the position offers, minted entries included, before the filter narrows it. */
+  /** Every candidate the position offers, before the filter narrows it. */
   readonly offered: readonly StripCandidate[];
-  /** The candidates the filter text leaves, best match first, with the minted entries in their ranked place. */
+  /** The candidates the filter text leaves, best match first. */
   readonly visible: readonly StripCandidate[];
-  /** True when the filter text names nothing the strip can place, as opposed to naming nothing yet. */
+  /** True when the filter text matches no candidate. */
   readonly isUnknown: boolean;
 }
 
 /**
- * The offering `filter` leaves of the ranked `candidates`, with the candidates
- * the typed text mints merged into it:
- *
- * - typed digits mint a literal, which commits like any other candidate; a
- *   literal the position already offers is that one chip, and the mint adds
- *   nothing to it
- * - a number the user is partway through typing mints no variable and is not
- *   unknown either, since the text has yet to name anything; the candidates it
- *   matches are offered as they always are, so a lone `-` reaches the minus
- *   operator where that operator is valid
- * - a typed word that matches nothing mints a variable per accepted type, which
- *   the unknown state stands alongside because only a tap or a highlighted
- *   chip commits it
- * - text opening with `$` scopes the offering to the existing variables matching
- *   the rest of the text, plus a mint of every accepted type the name is free at
- *
- * `foldText` normalizes the typed text and every candidate text alike, so a word
- * typed without a candidate's diacritics matches it and mints nothing of its
- * own; `$` still mints the typed name, which stays its own variable.
+ * The offering `filter` leaves of the ranked `candidates`: every candidate the
+ * text matches on its label or an alias, best match first. `foldText`
+ * normalizes the typed text and every candidate text alike, so a word typed
+ * without a candidate's diacritics still matches it.
  */
 export function resolveStripOffering(
   candidates: readonly StripCandidate[],
   filter: string,
-  labelOf: (tileDef: IBrainTileDef) => string,
   foldText: (text: string) => string
 ): StripOffering {
-  const intent = parseStripFilter(filter);
-  const numberInProgress = !intent.variableIntent && isNumberInProgress(candidates, intent.text);
-  const literalMint = intent.variableIntent ? undefined : mintNumberLiteralCandidate(candidates, intent.text, labelOf);
-  const offered =
-    literalMint && !offersTile(candidates, literalMint.tileDef.tileId) ? [literalMint, ...candidates] : [...candidates];
-  const scope = intent.variableIntent ? offered.filter(isExistingVariableCandidate) : offered;
-  const matches = filterStripCandidates(scope, intent.text, foldText);
-  const mints =
-    !numberInProgress && (intent.variableIntent || matches.length === 0)
-      ? mintVariableCandidates(candidates, intent.text, labelOf)
-      : [];
-  return {
-    offered: [...offered, ...mints],
-    visible: demoteMintsBehindMatches(matches, mints, intent.text, foldText),
-    isUnknown:
-      !numberInProgress && !(intent.variableIntent && mints.length > 0) && isUnknownFilterText(matches, filter),
-  };
+  const visible = filterStripCandidates(candidates, filter, foldText);
+  return { offered: candidates, visible, isUnknown: isUnknownFilterText(visible, filter) };
 }
 
 /**
@@ -1051,28 +574,14 @@ export const categoryPriorityCandidateRanker: CandidateRanker = (candidates, tar
   return ranked.map((entry) => entry.candidate);
 };
 
-/**
- * How a candidate's chip is drawn:
- *
- * - `seated` -- a tile the position already holds, offered as it will be placed
- * - `minting` -- a variable the typed word creates, drawn as the new tile it makes
- */
-export type CandidatePresentation = "seated" | "minting";
-
-/** A candidate paired with the presentation its chip renders in. */
+/** A candidate as one chip of the offering. */
 export interface CandidateEntry {
   readonly candidate: StripCandidate;
-  readonly presentation: CandidatePresentation;
 }
 
-/** The presentation `candidate` renders in, keyed by where its tile came from. */
-function candidatePresentation(candidate: StripCandidate): CandidatePresentation {
-  return candidate.origin.kind === "minted-variable" ? "minting" : "seated";
-}
-
-/** Pair each candidate with its presentation, preserving order. */
+/** Wrap each candidate as the chip it renders as, preserving order. */
 export function toCandidateEntries(candidates: readonly StripCandidate[]): CandidateEntry[] {
-  return candidates.map((candidate) => ({ candidate, presentation: candidatePresentation(candidate) }));
+  return candidates.map((candidate) => ({ candidate }));
 }
 
 /** Heading of the subcategory holding the host application's own tiles. */

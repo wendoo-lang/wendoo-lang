@@ -55,8 +55,8 @@ function renderRuleCard(ruleDef: BrainRuleDef, pickup: RulePickup | null): strin
           {
             value: {
               registerRule: () => () => {},
-              ruleToCompose: undefined,
-              composeRule: () => {},
+              ruleToArm: undefined,
+              requestRuleArming: () => {},
               grabRule: () => {},
               moveRule: () => {},
               cycleTrigger: () => {},

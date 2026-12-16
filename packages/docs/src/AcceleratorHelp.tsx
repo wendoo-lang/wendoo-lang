@@ -13,8 +13,6 @@ const kModeNames: Record<EditorMode, string> = {
   "rule-held": "Holding a rule",
   "tray-armed": "Picking a tile",
   "tray-filtering": "Searching for a tile",
-  composing: "Writing a rule",
-  "text-literal": "Writing a piece of text",
 };
 
 /**

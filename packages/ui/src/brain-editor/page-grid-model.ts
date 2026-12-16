@@ -1,5 +1,4 @@
 import { RuleSide } from "@wendoo/core/brain";
-import type { CaretPosition } from "./caret-run";
 import { isUndoChord } from "./history-shortcut";
 
 /**
@@ -10,18 +9,16 @@ import { isUndoChord } from "./history-shortcut";
 export const kPageGridCellAttribute = "data-page-grid-cell";
 
 /**
- * One place the page's selection can rest. A rule stands two rows: its
- * structural row -- the handle, the trigger-mode switch, the tiles of each side,
- * and the add-tile control each side offers -- and its sentence row, which holds
- * a single cell for the whole line. The page itself stands one further row,
- * holding the control that adds a rule at the end.
+ * One place the page's selection can rest. A rule stands one row: its handle,
+ * its trigger-mode switch, the tiles of each side, and the add-tile control each
+ * side offers. The page itself stands one further row, holding the control that
+ * adds a rule at the end.
  */
 export type PageGridCell =
   | { readonly kind: "handle"; readonly ruleId: string }
   | { readonly kind: "trigger"; readonly ruleId: string }
   | { readonly kind: "tile"; readonly ruleId: string; readonly side: RuleSide; readonly tileIndex: number }
   | { readonly kind: "append"; readonly ruleId: string; readonly side: RuleSide }
-  | { readonly kind: "sentence"; readonly ruleId: string }
   | { readonly kind: "append-rule" };
 
 /** The page's add-rule control, which stands the last row of every grid. */
@@ -29,8 +26,8 @@ export const kAppendRuleCell: PageGridCell = { kind: "append-rule" };
 
 /**
  * What one rule contributes to the page's grid: how many tiles each side holds,
- * whether each side stands an add-tile control, and whether the rule reads a
- * sentence row.
+ * whether each side stands an add-tile control, and whether its trigger capsule
+ * is a switch.
  */
 export interface RuleCellDescriptor {
   /** The rule these cells belong to, as {@link PageGridCell} names it. */
@@ -49,8 +46,6 @@ export interface RuleCellDescriptor {
    * no choice, which stands as a static marker and no cell.
    */
   readonly triggerSwitchable: boolean;
-  /** True when the rule renders a sentence line, which is its second row's one cell. */
-  readonly hasSentence: boolean;
 }
 
 /** Where the selection stands, and the column vertical movement is holding. */
@@ -188,34 +183,20 @@ export function pageGridCellKey(cell: PageGridCell): string {
       return `${cell.ruleId}:tile:${cell.side}:${cell.tileIndex}`;
     case "append":
       return `${cell.ruleId}:append:${cell.side}`;
-    case "sentence":
-      return `${cell.ruleId}:sentence`;
     case "append-rule":
       return "append-rule";
   }
 }
 
-/**
- * The cell of rule `ruleId` the selection rests on once composition there ends
- * at `caret`: the tile a caret resting on an element came to rest on, and the
- * rule's sentence for a caret resting in a gap and for a rule standing at no
- * caret at all.
- */
-export function pageGridCellAfterComposing(ruleId: string, caret: CaretPosition | undefined): PageGridCell {
-  if (caret?.kind === "element") return { kind: "tile", ruleId, side: caret.side, tileIndex: caret.tileIndex };
-  return { kind: "sentence", ruleId };
-}
-
-/** The two sides in the order a rule's structural row reads them. */
+/** The two sides in the order a rule's row reads them. */
 const kRowSides = [RuleSide.When, RuleSide.Do] as const;
 
 /**
- * The page's rows, in reading order: for each rule in `descriptors`, its
- * structural row -- the handle, the trigger-mode switch, the WHEN tiles, the
- * WHEN add-tile control, the DO tiles, the DO add-tile control -- followed by
- * its sentence row where it reads one. An add-tile control the side does not
- * offer stands no cell, a trigger capsule offering no choice of mode stands no
- * cell, and a rule reading no sentence contributes a structural row only.
+ * The page's rows, in reading order: for each rule in `descriptors`, one row --
+ * the handle, the trigger-mode switch, the WHEN tiles, the WHEN add-tile
+ * control, the DO tiles, the DO add-tile control. An add-tile control the side
+ * does not offer stands no cell, and a trigger capsule offering no choice of
+ * mode stands no cell.
  *
  * The last row is always the page's add-rule control, so a page holding no
  * rules still stands one cell.
@@ -224,20 +205,19 @@ export function pageGridRows(descriptors: readonly RuleCellDescriptor[]): PageGr
   const rows: PageGridCell[][] = [];
   for (const descriptor of descriptors) {
     const ruleId = descriptor.ruleId;
-    const structural: PageGridCell[] = [{ kind: "handle", ruleId }];
-    if (descriptor.triggerSwitchable) structural.push({ kind: "trigger", ruleId });
+    const row: PageGridCell[] = [{ kind: "handle", ruleId }];
+    if (descriptor.triggerSwitchable) row.push({ kind: "trigger", ruleId });
     for (const side of kRowSides) {
       const isWhen = side === RuleSide.When;
       const count = isWhen ? descriptor.whenTileCount : descriptor.doTileCount;
       for (let tileIndex = 0; tileIndex < count; tileIndex++) {
-        structural.push({ kind: "tile", ruleId, side, tileIndex });
+        row.push({ kind: "tile", ruleId, side, tileIndex });
       }
       if (isWhen ? descriptor.whenAppendable : descriptor.doAppendable) {
-        structural.push({ kind: "append", ruleId, side });
+        row.push({ kind: "append", ruleId, side });
       }
     }
-    rows.push(structural);
-    if (descriptor.hasSentence) rows.push([{ kind: "sentence", ruleId }]);
+    rows.push(row);
   }
   rows.push([kAppendRuleCell]);
   return rows;
@@ -309,18 +289,14 @@ export function resolvePageGridCursor(
 }
 
 /**
- * What pressing `key` does to the page's selection.
- *
- * The arrow keys step the selection: left and right along the row the cursor
- * stands in, up and down between rows and so between rules. Vertical movement
- * carries `cursor.desiredColumn`, resting at the last cell of a shorter row and
- * returning to that column on the next step; horizontal movement sets it to the
- * column it lands in. Nothing wraps: a step off either end of a row, and off the
- * top or bottom of the page, is inert.
- *
- * Inert as well for every other key, for a cursor the grid no longer holds, and
- * for a `placement` of "inside-cell", which is the keyboard held by a control
- * the cell contains -- the filter box a sentence hosts while it is composed.
+ * What pressing `key` does to the page's selection. The arrow keys step it:
+ * left and right along the row the cursor stands in, up and down between rows
+ * and so between rules. Vertical movement carries `cursor.desiredColumn`,
+ * resting at the last cell of a shorter row and returning to that column on the
+ * next step; horizontal movement sets it to the column it lands in. Nothing
+ * wraps. Inert for a step off any edge, for every other key, for a cursor the
+ * grid no longer holds, and for a `placement` of "inside-cell", which is the
+ * keyboard held by a control the cell contains.
  */
 export function decidePageGridKey(
   rows: readonly (readonly PageGridCell[])[],
@@ -445,8 +421,8 @@ function pageGridVerb(press: PageGridKeyPress): PageGridVerb | undefined {
 
 /**
  * What `cell` stands for, or undefined for a cell standing for nothing an
- * operation can act on, which the trigger-mode switch, the sentence line and the
- * page's add-rule control all are.
+ * operation can act on, which the trigger-mode switch and the page's add-rule
+ * control both are.
  */
 function pageGridSubject(cell: PageGridCell): PageGridSubject | undefined {
   switch (cell.kind) {
@@ -457,7 +433,6 @@ function pageGridSubject(cell: PageGridCell): PageGridSubject | undefined {
     case "append":
       return { kind: "side-end", ruleId: cell.ruleId, side: cell.side };
     case "trigger":
-    case "sentence":
     case "append-rule":
       return undefined;
   }
@@ -465,8 +440,8 @@ function pageGridSubject(cell: PageGridCell): PageGridSubject | undefined {
 
 /**
  * The rule `cell` belongs to, or undefined for the page's add-rule control,
- * which belongs to no rule. A tile belongs to the rule holding it and a sentence
- * to the rule it reads for, so every cell of a rule names that one rule.
+ * which belongs to no rule. A tile belongs to the rule holding it, so every cell
+ * of a rule names that one rule.
  *
  * Use it for an insertion's starting point only; read the subject an operation
  * acts on from {@link pageGridSubject}.
@@ -488,22 +463,14 @@ function verbActsOn(verb: Exclude<PageGridVerb, "insert-rule">, subject: PageGri
 }
 
 /**
- * The operation pressing `press` on `cell` asks for, or undefined when the
- * press asks for none and the key stays the browser's.
- *
- * Delete, and the clipboard keys Cmd/Ctrl+C, +X and +V, act on the subject the
+ * The operation pressing `press` on `cell` asks for, or undefined when the key
+ * stays the browser's. Delete and Cmd/Ctrl+C, +X and +V act on the subject the
  * cell stands for: a tile cell its tile, a handle its whole rule, an add-tile
- * control the end of that side, which a paste appends to. The sentence line and
- * the page's add-rule control stand for no subject, so those keys are left alone
- * there.
- *
- * Cmd/Ctrl+Enter inserts a rule, which every cell asks for: after the rule the
- * cell belongs to, and at the page's end from the add-rule control, which
- * belongs to no rule.
- *
- * A press that arrives from inside the cell belongs to the control there, as
- * does a press naming a subject the verb has nothing to do to, which copying or
- * deleting an add-tile control is.
+ * control the end of that side, which only a paste acts on. The trigger-mode
+ * switch and the page's add-rule control stand for no subject. Cmd/Ctrl+Enter
+ * inserts a rule from every cell: after the cell's rule, and at the page's end
+ * from the add-rule control. A press arriving from inside the cell belongs to
+ * the control there.
  */
 export function decidePageGridOperation(cell: PageGridCell, press: PageGridKeyPress): PageGridOperation | undefined {
   if (press.placement !== "on-cell") return undefined;

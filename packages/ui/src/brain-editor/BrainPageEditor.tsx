@@ -251,8 +251,8 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
   // The cells each rule stands, keyed by rule id.
   const [ruleCells, setRuleCells] = useState<ReadonlyMap<string, RuleCellDescriptor>>(() => new Map());
   const [cursor, setCursor] = useState<PageGridCursor | undefined>(undefined);
-  // The rule waiting to be composed, which the insertion that made it names.
-  const [ruleToCompose, setRuleToCompose] = useState<string | undefined>(undefined);
+  // The rule waiting for the tile picker to open on it, which the insertion that made it names.
+  const [ruleToArm, setRuleToArm] = useState<string | undefined>(undefined);
   // The rows the selection was last settled against, which name the place its
   // cell stood in before the page's cells changed.
   const settledRowsRef = useRef<readonly (readonly PageGridCell[])[] | undefined>(undefined);
@@ -495,12 +495,12 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
     return () => document.removeEventListener("pointerdown", drop, true);
   }, [isHoldingRule]);
 
-  /** Puts an empty rule at the end of the page and asks for it to be composed. */
+  /** Puts an empty rule at the end of the page and asks for the tile picker to open on it. */
   const appendRule = () => {
     commandHistory.executeCommand(new AddRuleCommand(pageDef));
     const children = pageDef.children();
     const appended = children.get(children.size() - 1) as BrainRuleDef | undefined;
-    if (appended !== undefined) setRuleToCompose(appended.ruleId());
+    if (appended !== undefined) setRuleToArm(appended.ruleId());
   };
 
   const handleGridKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -560,14 +560,14 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
   const gridBinding = useMemo(
     () => ({
       registerRule,
-      ruleToCompose,
-      composeRule: setRuleToCompose,
+      ruleToArm,
+      requestRuleArming: setRuleToArm,
       grabRule,
       moveRule,
       cycleTrigger,
       offeringRail,
     }),
-    [registerRule, ruleToCompose, grabRule, moveRule, cycleTrigger, offeringRail]
+    [registerRule, ruleToArm, grabRule, moveRule, cycleTrigger, offeringRail]
   );
 
   // The pick-up as it stands at the last render, which the cleanup running

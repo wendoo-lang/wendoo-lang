@@ -2,7 +2,6 @@ import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import type { BrainDef, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { staticAssetUrl } from "../asset-url";
 import { useBrainEditorConfig } from "./BrainEditorContext";
-import { BrainPrintRuleSentence } from "./BrainRuleSentence";
 import { TileValue } from "./TileValue";
 import { kDefaultTileHue, resolveTileVisual, tileVisualCategory, valueTileCornerIconUrl } from "./tile-visual-utils";
 
@@ -87,9 +86,6 @@ function PrintRule({ ruleDef, depth, lineNumber }: PrintRuleProps) {
         // biome-ignore lint/suspicious/noArrayIndexKey: tiles have no stable IDs in print view
         <PrintTile key={`d${idx}`} tileDef={tileDef} side={RuleSide.Do} />
       ))}
-
-      {/* The rule read as a sentence, on its own line under the tiles */}
-      <BrainPrintRuleSentence ruleDef={ruleDef} />
     </div>
   );
 }

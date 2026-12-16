@@ -1,3 +1,4 @@
+import { RuleSide } from "@wendoo/core/brain";
 import { createContext, useContext } from "react";
 import type { RuleCellDescriptor, RuleMoveDirection } from "./page-grid-model";
 
@@ -15,12 +16,13 @@ export interface PageGridBinding {
    */
   registerRule(descriptor: RuleCellDescriptor): () => void;
   /**
-   * The rule an insertion asked be composed, which that rule's card takes up
-   * once and then gives back. Undefined while no insertion is waiting.
+   * The rule an insertion made, whose card opens the tile picker at the end of
+   * its WHEN side once as it renders and then gives the request back. Undefined
+   * while no insertion is waiting.
    */
-  readonly ruleToCompose: string | undefined;
-  /** Asks that `ruleId` be composed, or gives the request back with undefined. */
-  composeRule(ruleId: string | undefined): void;
+  readonly ruleToArm: string | undefined;
+  /** Asks that the tile picker open on `ruleId`, or gives the request back with undefined. */
+  requestRuleArming(ruleId: string | undefined): void;
   /**
    * Picks `ruleId` up: the arrow keys then move that rule until it is set down
    * or given back. Does nothing while another rule is already held.
@@ -58,4 +60,14 @@ export const PageGridProvider = PageGridContext.Provider;
  */
 export function usePageGrid(): PageGridBinding | undefined {
   return useContext(PageGridContext);
+}
+
+/**
+ * The side whose end the tile picker opens at on the rule `ruleId`, while the
+ * page's pending request `ruleToArm` names that rule: the end of its WHEN side,
+ * exactly where that side's add-tile button arms. Undefined for every other rule
+ * and while no request is pending.
+ */
+export function insertedRuleArmingSide(ruleToArm: string | undefined, ruleId: string): RuleSide | undefined {
+  return ruleToArm === ruleId ? RuleSide.When : undefined;
 }

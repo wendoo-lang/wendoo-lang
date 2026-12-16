@@ -20,7 +20,7 @@ interface CreateVariableDialogProps {
 /**
  * Dialog that prompts for a new variable name and submits the trimmed value via
  * `onSubmit`. Its content carries {@link kStripPopupAttribute}, so the keyboard
- * landing in it counts as staying in the candidate strip the variable was minted
+ * landing in it counts as staying in the candidate strip the dialog was opened
  * from.
  */
 export function CreateVariableDialog({

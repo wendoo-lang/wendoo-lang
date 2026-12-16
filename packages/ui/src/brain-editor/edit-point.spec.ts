@@ -15,7 +15,13 @@ import { buildInsertionContext, countUnclosedParens, type InsertionContext } fro
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds } from "@wendoo/core/runtime";
-import { armEditPoint, type EditPointPosition, editPointPositionOf, kEditPointPositions } from "./edit-point";
+import {
+  armEditPoint,
+  armTileGap,
+  type EditPointPosition,
+  editPointPositionOf,
+  kEditPointPositions,
+} from "./edit-point";
 
 let services: BrainServices;
 
@@ -159,5 +165,23 @@ describe("the offering each position asks for", () => {
 
     assert.deepEqual(atEnd.tilesBefore?.toArray(), appended.tilesBefore?.toArray());
     assert.equal(depthOf(atEnd), depthOf(appended));
+  });
+});
+
+describe("armTileGap", () => {
+  test("a gap before a tile inserts at that tile's index", () => {
+    assert.deepEqual(armTileGap(0, 2), { mode: "insert", tileIndex: 0 });
+    assert.deepEqual(armTileGap(1, 2), { mode: "insert", tileIndex: 1 });
+  });
+
+  test("the gap at a side's end appends", () => {
+    assert.deepEqual(armTileGap(2, 2), { mode: "append" });
+    assert.deepEqual(armTileGap(0, 0), { mode: "append" });
+  });
+
+  test("the gap a tile leaves arms what the edit point before its successor arms", () => {
+    // Removing the tile at index 1 of three leaves two tiles, and the gap at
+    // index 1 stands before the tile that slid into the removed one's place.
+    assert.deepEqual(armTileGap(1, 2), armEditPoint("before", 1, 2));
   });
 });

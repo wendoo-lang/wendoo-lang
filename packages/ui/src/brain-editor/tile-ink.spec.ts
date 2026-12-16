@@ -78,7 +78,6 @@ function candidate(tileDef: IBrainTileDef): StripCandidate {
     label: tileDef.tileId,
     group: tileCandidateGroup(tileDef),
     viaConversion: false,
-    origin: { kind: "suggested" },
   };
 }
 
@@ -111,12 +110,9 @@ function renderStrip(color: string | undefined, tileDef: IBrainTileDef): string 
     panelStands: true,
     positionOffersTile: true,
     isUnknown: false,
-    acceptsTextLiteral: false,
-    textLiteralCandidate: () => undefined,
     setFilter: () => {},
     commit: () => {},
     commitByKey: () => {},
-    candidateFromKey: () => undefined,
   };
   return renderToStaticMarkup(
     createElement(

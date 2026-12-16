@@ -75,14 +75,8 @@
      keyboard is walking, the filter box's focus border, the pivot's current
      position, and the page grid's selection -- both the selected cell's ring and
      the ring around the grid while it holds the keyboard.
-     --color-brain-accent-ink is a SEPARATE token, the accent read as a mark or as
-     text on the desk, and it is what the caret's marks, the composer's pending-text
-     underline and the sentence's variable register actually wear. Do not attribute
-     those to --color-brain-accent: an earlier version of this comment did, and a
-     change reasoning from it nearly moved the wrong roles.
      --color-brain-on-accent is the ink read on top of an accent fill. */
   --color-brain-accent: oklch(70.2% 0.183 293.541);
-  --color-brain-accent-ink: oklch(89.4% 0.057 293.283);
   --color-brain-on-accent: #000;
   /* The ink the editor's own chrome is written in on the desk: its text at
      every step of the alpha scale, the ring around the tile the offering is
@@ -95,13 +89,12 @@
      or a value type. Follows the theme's foreground so the label stays legible
      on light and dark backgrounds alike. */
   --color-brain-inline-ink: var(--color-foreground);
-  /* Semantic amber, which marks a change: the word whose tile just changed,
-     and text naming no tile that fits. It is never an accent.
+  /* Semantic amber, which marks a change: a rule with unsaved changes, and
+     text naming no tile that fits. It is never an accent.
      --color-brain-amber is the mark, --color-brain-amber-ink the same meaning
-     read as text, --color-brain-amber-wash the fill a lit word takes. */
+     read as text. */
   --color-brain-amber: oklch(82.8% 0.189 84.429);
   --color-brain-amber-ink: oklch(87.9% 0.169 91.605);
-  --color-brain-amber-wash: oklch(92.4% 0.12 95.746);
   /* The badge a tile carries for a problem the brain still builds with: a
      slot left with no value, an operator left with no right-hand side, a stray
      tile. --color-brain-warn fills the chip, --color-brain-warn-edge rims it,
@@ -147,12 +140,6 @@
   --radius-button: 0.375rem;
   --font-mono:
     "Roboto Mono", ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  /* Face the rule sentence is read in: an old-style serif, from system faces
-     only. Iowan Old Style and Palatino cover macOS and iOS, Palatino Linotype
-     and Book Antiqua cover Windows, the URW faces cover Linux, and Georgia is
-     the fallback everywhere else. */
-  --font-brain-sentence:
-    "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "URW Palladio L", P052, Georgia, serif;
 }
 
 /* ==========================================================================
@@ -260,8 +247,8 @@
 
    The one cell the brain page's selection rests on carries
    data-page-grid-selection, valued by the shape its treatment is painted in.
-   Every shape takes the accent outline below; `chip`, `circle` and `line` add
-   to it. `capsule` takes the outline alone, so it needs no rule of its own.
+   Every shape takes the accent outline below; `chip` and `circle` add to it.
+   `capsule` takes the outline alone, so it needs no rule of its own.
    .brain-page-frame carries an edge of the same accent while the rules hold the
    keyboard.
    ========================================================================== */
@@ -276,7 +263,7 @@
    -------------------------------------------------------------------------- */
 
 :root {
-  /* Width of the accent ring around a selected tile and a selected sentence. */
+  /* Width of the accent ring around a selected tile or capsule. */
   --brain-selection-ring-width: 3px;
   /* Width of that ring around a selected round cell: a rule handle, a `+`. */
   --brain-selection-ring-width-circle: 4px;
@@ -285,8 +272,6 @@
      separates the selection from the tile. */
   --brain-selection-inner-ring-width: 2px;
   --brain-selection-inner-ring-alpha: 0.5;
-  /* How much accent fills a selected sentence line. */
-  --brain-selection-line-mix: 34%;
   /* How much a selected tile, rule handle or `+` grows. The growth is painted
      rather than laid out, so nothing around it moves. */
   --brain-selection-scale: 1.07;
@@ -314,12 +299,6 @@
 
   [data-page-grid-selection="circle"] {
     outline-width: var(--brain-selection-ring-width-circle);
-  }
-
-  [data-page-grid-selection="line"] {
-    outline: none;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--color-brain-accent) var(--brain-selection-line-mix), transparent);
   }
 
   /* The frame around the rules' scrolling box. It carries the page's rounded
@@ -450,16 +429,6 @@
     system-ui,
     -apple-system,
     sans-serif;
-}
-
-.brain-print-rule-sentence {
-  width: 100%;
-  margin-top: 4px;
-  padding-left: 30px;
-  font-family: var(--font-brain-sentence);
-  font-size: 0.875rem;
-  line-height: 1.45;
-  color: #334155;
 }
 
 /* -- WHEN / DO chip -- */

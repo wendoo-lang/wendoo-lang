@@ -94,20 +94,17 @@
   /* Candidate offering: a raised tray, clear of both the desk and its own cards. */
   --color-brain-panel: oklch(32% 0.05 262);
   --color-brain-armed: oklch(92% 0.012 262);
-  /* Editor accent, on the desk and as the ink read on top of it: the app's
-     blue, at the weight each role is read on the desk. */
+  /* Editor accent, and the ink read on top of it: the app's blue. */
   --color-brain-accent: oklch(76% 0.15 258);
-  --color-brain-accent-ink: oklch(88% 0.065 258);
   --color-brain-on-accent: #000;
   /* Editor chrome ink on the dark desk, and the pole its wells are sunk to. */
   --color-brain-ink: #fff;
   --color-brain-recess: #000;
   /* Label of an inline chip in documentation prose. */
   --color-brain-inline-ink: #e2e8f0;
-  /* Semantic amber: a changed word, and text naming no tile that fits. */
+  /* Semantic amber: unsaved changes, and text naming no tile that fits. */
   --color-brain-amber: oklch(82.8% 0.189 84.429);
   --color-brain-amber-ink: oklch(87.9% 0.169 91.605);
-  --color-brain-amber-wash: oklch(92.4% 0.12 95.746);
   /* Badge on a tile for a problem the brain still builds with. */
   --color-brain-warn: oklch(82.8% 0.189 84.429);
   --color-brain-warn-edge: oklch(76.9% 0.188 70.08);

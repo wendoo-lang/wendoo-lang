@@ -2,22 +2,22 @@ import { List, type ReadonlyList } from "@wendoo/core";
 import { type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/brain";
 import { buildInsertionContext, suggestTiles, type TileSuggestion } from "@wendoo/core/brain/language-service";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
-import { manufactureLiteralTile, manufactureVariableTile } from "@wendoo/core/brain/tiles";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { type ArmedTileTarget, isTrayEditPoint, useArmedTargetActions } from "../ArmedTargetContext";
+import {
+  type ArmedTileTarget,
+  armingContinuesAfterPlacement,
+  isTrayEditPoint,
+  useArmedTargetActions,
+} from "../ArmedTargetContext";
 import { useBrainEditorConfig, useLocalizer } from "../BrainEditorContext";
 import {
   arrangeCandidateSubcategories,
   buildStripCandidates,
-  type CandidateCommitKey,
   type CandidateEntry,
   type CandidateSection,
   type CandidateSubcategory,
   categoryPriorityCandidateRanker,
-  decideCandidateCommit,
   groupStripCandidates,
-  mintTextLiteralCandidate,
-  offersTextLiteral,
   positionTakesLiteralOfType,
   resolveStripOffering,
   type StripCandidate,
@@ -42,8 +42,6 @@ export interface UseCandidateStripOptions {
   catalogs: ReadonlyList<ITileCatalog>;
   /** The rule's revision, from `ruleRevisions`; re-queries the oracle when it changes. */
   revision: string;
-  /** Called after each placement the strip completes, whichever commit path made it. */
-  onCommitted?: () => void;
   /**
    * Opens the value editor on the literal the armed position stands on, which
    * the offering's edit command runs.
@@ -90,7 +88,7 @@ export interface CandidateStripState {
    * cannot be asked.
    */
   readonly positionOffersTile: boolean;
-  /** True when the filter text names nothing the strip can place, as opposed to naming nothing yet. */
+  /** True when the filter text matches no tile the position offers. */
   readonly isUnknown: boolean;
   /**
    * The commands the armed position offers over the literal it stands on, in
@@ -99,38 +97,28 @@ export interface CandidateStripState {
   readonly commands: readonly StripCommand[];
   /** Run `command`, which opens the value editor it names. */
   runCommand(command: StripCommand): void;
-  /** True when the armed position accepts a text literal, so a typed quote opens one. */
-  readonly acceptsTextLiteral: boolean;
-  /**
-   * The candidate a text value of `value` places at the armed position, or
-   * undefined when the position accepts no text literal.
-   */
-  textLiteralCandidate(value: string): StripCandidate | undefined;
   setFilter(next: string): void;
   /** Place `candidate` at the armed position through the target's selection callback. */
   commit(candidate: StripCandidate): void;
   /** Place the candidate with `candidateKey`, ignoring keys absent from the offering. */
   commitByKey(candidateKey: string): void;
-  /** The candidate a commit key places, or undefined when the key must not commit. */
-  candidateFromKey(key: CandidateCommitKey): StripCandidate | undefined;
 }
 
 /**
  * Query the suggestion oracle for the armed position and expose the filter and
  * commit surface the strip renders. A commit routes through the target's
  * selection callback, so it runs the command and factory deferral the caller
- * armed with; a minted candidate is manufactured and registered first, and an
- * append re-arms its target so composition continues at the next position.
- * `positionOffersTile` is read off that same query; `panelStands` follows it,
- * save at an edit point opened on a placed tile from the tile row, whose panel
- * stands for as long as that edit point is armed, offering or not.
+ * armed with, and an append re-arms its target so the picker continues at the
+ * next position. `positionOffersTile` is read off that same query;
+ * `panelStands` follows it, save at an edit point opened on a placed tile from
+ * the tile row, whose panel stands for as long as that edit point is armed,
+ * offering or not.
  */
 export function useCandidateStrip({
   ruleDef,
   target,
   catalogs,
   revision,
-  onCommitted,
   onEditLiteral,
 }: UseCandidateStripOptions): CandidateStripState {
   const editorConfig = useBrainEditorConfig();
@@ -139,7 +127,7 @@ export function useCandidateStrip({
   const [filter, setFilter] = useState("");
   const [commitCounter, setCommitCounter] = useState(0);
 
-  // Re-arming for a different position starts a fresh word in progress.
+  // Re-arming for a different position starts with empty filter text.
   // biome-ignore lint/correctness/useExhaustiveDependencies: target is an intentional trigger signal
   useEffect(() => {
     setFilter("");
@@ -194,10 +182,7 @@ export function useCandidateStrip({
     [candidates, target, editorConfig.projectNamespace]
   );
 
-  const offering = useMemo(
-    () => resolveStripOffering(ranked, filter, labelOf, foldText),
-    [ranked, filter, labelOf, foldText]
-  );
+  const offering = useMemo(() => resolveStripOffering(ranked, filter, foldText), [ranked, filter, foldText]);
   const { offered, visible } = offering;
 
   const bestNext = useMemo(() => toCandidateEntries(visible.slice(0, kBestNextCandidateCount)), [visible]);
@@ -272,36 +257,15 @@ export function useCandidateStrip({
   const commit = useCallback(
     (candidate: StripCandidate) => {
       if (!target) return;
-      let tileDef = candidate.tileDef;
-      if (candidate.origin.kind === "minted-literal") {
-        const registered = manufactureLiteralTile(
-          candidate.origin.factoryTileDef,
-          ruleDef.brain()?.catalog(),
-          candidate.origin.value,
-          candidate.origin.displayFormat
-        );
-        if (!registered) return;
-        tileDef = registered;
-      } else if (candidate.origin.kind === "minted-variable") {
-        const registered = manufactureVariableTile(
-          candidate.origin.factoryTileDef,
-          ruleDef.brain()?.catalog(),
-          candidate.origin.varName
-        );
-        if (!registered) return;
-        tileDef = registered;
-      }
-      const completed = target.onTileSelected(tileDef);
+      const completed = target.onTileSelected(candidate.tileDef);
       setFilter("");
       if (!completed) return;
-      onCommitted?.();
       setCommitCounter((count) => count + 1);
-      // Appending continues at the next grammar position: re-arm the same
-      // target so the strip re-queries the oracle and stays open. Insert and
-      // replace complete with the placement.
-      if (target.mode === "append") armedTarget.arm(target);
+      // A placement that continues re-arms the same target, so the strip
+      // re-queries the oracle and stays open at the next position.
+      if (armingContinuesAfterPlacement(target.mode)) armedTarget.arm(target);
     },
-    [ruleDef, target, armedTarget, onCommitted]
+    [target, armedTarget]
   );
 
   const commitByKey = useCallback(
@@ -310,17 +274,6 @@ export function useCandidateStrip({
       if (candidate) commit(candidate);
     },
     [visible, commit]
-  );
-
-  const candidateFromKey = useCallback(
-    (key: CandidateCommitKey) => decideCandidateCommit(visible, filter, key, foldText),
-    [visible, filter, foldText]
-  );
-
-  const acceptsTextLiteral = useMemo(() => offersTextLiteral(ranked), [ranked]);
-  const textLiteralCandidate = useCallback(
-    (value: string) => mintTextLiteralCandidate(ranked, value, labelOf),
-    [ranked, labelOf]
   );
 
   return {
@@ -332,11 +285,8 @@ export function useCandidateStrip({
     panelStands,
     positionOffersTile,
     isUnknown: offering.isUnknown,
-    acceptsTextLiteral,
-    textLiteralCandidate,
     setFilter,
     commit,
     commitByKey,
-    candidateFromKey,
   };
 }

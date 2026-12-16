@@ -64,7 +64,6 @@ export { BrainPrintDialog } from "./BrainPrintDialog";
 export { BrainPrintTextView } from "./BrainPrintTextView";
 export { BrainPrintView } from "./BrainPrintView";
 export { BrainRuleEditor } from "./BrainRuleEditor";
-export { BrainPrintRuleSentence, BrainRuleSentence } from "./BrainRuleSentence";
 export { BrainTile } from "./BrainTile";
 export { BrainTileEditor } from "./BrainTileEditor";
 export {
@@ -96,9 +95,6 @@ export {
 } from "./rule-clipboard";
 // What marks the region the rules lay out in
 export { kBrainRulesAttribute } from "./rules-region";
-// Sentence projection consumption
-export type { SentenceSegmentIdentity } from "./sentence-reflection";
-export { changedSentenceSegments, sentenceSegmentIdentities } from "./sentence-reflection";
 export { TileValue } from "./TileValue";
 export type { TileBadge } from "./tile-badges";
 // Tile badges

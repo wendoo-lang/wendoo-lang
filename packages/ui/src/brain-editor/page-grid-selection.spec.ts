@@ -57,7 +57,7 @@ describe("ruleSelectionCell", () => {
   });
 
   test("a move onto the page's add-rule control concerns only the rule it leaves", () => {
-    assert.deepEqual(concernedRules({ kind: "sentence", ruleId: "r3" }, kAppendRuleCell), ["r3"]);
+    assert.deepEqual(concernedRules({ kind: "handle", ruleId: "r3" }, kAppendRuleCell), ["r3"]);
   });
 
   test("re-reading the same cell concerns no rule at all", () => {

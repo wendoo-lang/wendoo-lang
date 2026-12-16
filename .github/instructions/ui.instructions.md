@@ -49,7 +49,7 @@ src/
     BrainRuleEditor.tsx      WHEN/DO rule row
     BrainTile.tsx            Individual tile button with marquee overflow
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
-    BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, plus the filter input its sentence line hosts
+    BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
     edit-point.ts            Edit-point positions around a placed tile and the arming each one takes
     editor-layers.ts         The editor's stacking steps: rule content, card chrome, offering, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
@@ -62,7 +62,8 @@ src/
     tile-clipboard.ts        Serialize/deserialize tiles for clipboard
     tile-badges.ts           Tile badge rendering helpers
     tile-offering.ts         Whether the oracle offers a tile at a side's end or at a position
-    candidate-strip-model.ts Candidate grouping, filtering, commit keys, ranker seam
+    candidate-strip-model.ts Candidate grouping, filtering, cursor geometry, ranker seam
+    strip-input-model.ts     The strip's keyboard: one reducer from key tokens to effects
     hooks/
       useTileSelection.ts      Tile selection flow + factory tile handoff
       useCandidateStrip.ts     Oracle query + filter/offering/commit state for the strip
@@ -223,19 +224,18 @@ whether the offering panel stands.
   nothing the panel keeps that row and shows one line saying no tile fits there
   (`data-strip-empty`). The pivot binding the rule card hands the strip is built
   for exactly these targets, from the same predicate.
-- At every other armed position -- an append from the add-tile button, a caret
-  of the rule's sentence -- the panel stands exactly while the position offers a
-  tile.
+- At every other armed position -- an append from the add-tile button, an
+  insert at the gap a removed tile left -- the panel stands exactly while the
+  position offers a tile.
 - What reads which: the panel's rendering, the reveal of the filter box, the
-  ending of a tray arming whose panel closed, the filter box's `aria-expanded`,
+  ending of an arming whose panel closed, the filter box's `aria-expanded`,
   `aria-controls`, `aria-activedescendant` and `aria-describedby`, and the
   add-tile button's `aria-expanded` and `aria-controls`, read `panelStands`; the
-  composer's `positionOffersTile` fact, which decides where a placement leaves
-  composition, and the empty line with its announcement read
-  `positionOffersTile`.
+  empty line, its place in the filter box's description, and its announcement
+  read `positionOffersTile`.
 
-The strip's commits, filter text, keys, cursor and sentence composing are
-described in `docs/devs/candidate-strip.md`.
+The strip's placements, filter text, keys and cursor are described in
+`docs/devs/candidate-strip.md`.
 
 ### The candidate strip's command chips
 
@@ -258,8 +258,8 @@ app's `secondary` tokens, which is what separates them from the tile chips.
 - The chips are options of the best-next band: `StripOptionBand.commands`, which
   `visibleStripOptions` emits ahead of that band's tiles, so the cursor walks
   them first. Enter over one runs it through the reducer's `highlightedCommand`
-  fact and `run-command` effect; the lead highlight still rests on the first
-  tile chip, so Enter with nothing browsed still places a tile.
+  fact and `run-command` effect. The lead highlight rests on the first tile
+  chip, so Enter with nothing browsed places a tile.
 - The chips are additive. The tile menu's own entries stay, and they carry the
   keyboard path for a position the strip is not armed on.
 
@@ -274,14 +274,14 @@ canvas and the rule cards, which are GRADIENT PAIRS and have no flat token --
 `linear-gradient` in a style prop, so `bg-brain-desk` and `bg-brain-rule` do not
 exist and resolve to nothing; `desk-shade` (the shade cast onto the desk: the
 desk's inner-edge vignette and the offering panel's drop shadow);
-`tile-border` and `armed`, `accent` / `accent-ink` / `on-accent`, `ink` and `recess`, `inline-ink` (the label an
-inline chip carries in documentation prose), `amber` / `amber-ink` /
-`amber-wash`, `warn` / `warn-edge` / `warn-ink` (the badge of a problem the
-brain still builds with), `timed` / `timed-ink` (the badge on an action that may
-take time; the ink draws both the chip's edge and its glyph), `capsule` /
-`capsule-edge` / `capsule-ink` with their `-otherwise` and `-then` triples
-(the trigger-mode switch at its two marked modes), and `pill` / `pill-hover` /
-`pill-edge` / `pill-ink`.
+`tile-border` and `armed`, `accent` / `on-accent`, `ink` and `recess`,
+`inline-ink` (the label an inline chip carries in documentation prose),
+`amber` / `amber-ink`, `warn` / `warn-edge` / `warn-ink` (the badge of a
+problem the brain still builds with), `timed` / `timed-ink` (the badge on an
+action that may take time; the ink draws both the chip's edge and its glyph),
+`capsule` / `capsule-edge` / `capsule-ink` with their `-otherwise` and `-then`
+triples (the trigger-mode switch at its two marked modes), and `pill` /
+`pill-hover` / `pill-edge` / `pill-ink`.
 
 Shadows a theme retunes are tokens of the same contract, in two shapes:
 
@@ -311,8 +311,8 @@ their look from one choice, `problemBadgeClasses` in `brain-editor/BrainBadge.ts
 
 Rules a theme must hold to:
 
-- Amber is semantic. It marks a change -- a word whose tile just changed, text
-  naming no tile that fits -- and is never used as an accent. Its three meanings
+- Amber is semantic. It marks a change -- a rule with unsaved changes, text
+  naming no tile that fits -- and is never used as an accent. Its two meanings
   are separately named: `amber` marks a change, `warn` badges a problem the
   brain still builds with. Retuning one must not move the other.
 - The accent and the two side hues a tile is filled in must stay mutually

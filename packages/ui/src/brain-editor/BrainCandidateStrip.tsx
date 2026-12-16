@@ -1,14 +1,11 @@
 import { RuleSide } from "@wendoo/core/brain";
 import { tileSentenceWord } from "@wendoo/core/brain/language-service";
-import type { BrainRuleDef } from "@wendoo/core/brain/model";
-import type { BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import {
   ArrowLeftFromLine,
   ArrowRightFromLine,
   ChevronDown,
   type LucideIcon,
-  Plus,
   Replace,
   Search,
   Trash2,
@@ -18,7 +15,6 @@ import {
   type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
-  type ReactElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -28,9 +24,8 @@ import {
   useState,
 } from "react";
 import { staticAssetUrl } from "../asset-url";
-import { adjustColor, readableInk, saturateColor } from "../lib/color";
+import { readableInk } from "../lib/color";
 import type { ArmedTileTarget } from "./ArmedTargetContext";
-import { resolveTypeDisplayName } from "./action-arg-tiles";
 import { useBrainEditorConfig, useLocalizer } from "./BrainEditorContext";
 import {
   type CandidateEntry,
@@ -50,27 +45,25 @@ import {
   stripSectionHeadingId,
   stripSubcategoryHeadingId,
   tileCandidateGroupNames,
-  toCandidateEntries,
   visibleStripOptions,
 } from "./candidate-strip-model";
-import { type CaretPosition, caretRun } from "./caret-run";
-import {
-  type ComposerInputFacts,
-  type ComposerInputState,
-  type ComposerInputToken,
-  composerHeadingToken,
-  composerTokenForKey,
-  composerTrayToken,
-  consumesKey,
-  reduceComposerInput,
-} from "./composer-input-model";
-import { type EditPointPosition, kEditPointPositions } from "./edit-point";
+import { type EditPointPosition, kEditPointPositions, type PlacedTile, type TileGap } from "./edit-point";
 import { deriveEditorMode, type EditorMode } from "./editor-mode";
 import { decideHistoryShortcut } from "./history-shortcut";
 import type { CandidateStripSection, CandidateStripState } from "./hooks/useCandidateStrip";
 import { kPageGridCellAttribute, pageGridCellKey, type RuleMoveDirection } from "./page-grid-model";
-import { kSentenceTypeClasses } from "./sentence-type";
 import { type StripCommand, type StripCommandKind, StripCommandKinds } from "./strip-commands";
+import {
+  consumesKey,
+  filterBoxInputMode,
+  reduceStripInput,
+  type StripInputFacts,
+  type StripInputState,
+  type StripInputToken,
+  stripHeadingToken,
+  stripTokenForKey,
+  stripTrayToken,
+} from "./strip-input-model";
 import { tileSourceNamespace } from "./tile-library-groups";
 import { kDefaultTileHue, resolveTileVisual, tileBorderColor } from "./tile-visual-utils";
 
@@ -97,10 +90,7 @@ const kStripPanelAttribute = "data-strip-panel";
 /** Attribute marking the panel's line saying the armed position offers no tile, valued empty. */
 const kStripEmptyAttribute = "data-strip-empty";
 
-/**
- * Attribute marking the filter box, valued by where it is read from: `sentence`
- * for the box a rule's sentence line hosts, `tray` for the one the panel stands.
- */
+/** Attribute marking the filter box the panel's tray row stands, valued empty. */
 const kStripFilterAttribute = "data-strip-filter";
 
 /** The elements the strip stands, as one selector. */
@@ -138,25 +128,26 @@ const kPositionRowClasses = "flex min-h-12 shrink-0 items-center gap-x-2 gap-y-1
 
 /**
  * Added to the position row while it stands the armed position's controls: below
- * `sm` the row wraps, standing the caret's place on the line above them, and
+ * `sm` the row wraps, standing the position's name on the line above them, and
  * from `sm` up it holds them all on one line.
  */
 const kPositionRowWrapClasses = "flex-wrap sm:flex-nowrap";
 
 /**
- * The caret's place, read as the row's standing text. It asks for a whole line,
- * which a wrapping row gives it and a row holding one line trims back to what
- * the controls leave, never narrowing past its own minimum. It clips what will
- * not fit, so a longer place name moves nothing standing after it.
+ * The armed position's name, read as the row's standing text. It asks for a
+ * whole line, which a wrapping row gives it and a row holding one line trims
+ * back to what the controls leave, never narrowing past its own minimum. It
+ * clips what will not fit, so a longer place name moves nothing standing after
+ * it.
  */
 const kPositionNameClasses =
   "min-w-20 grow basis-full truncate text-xs font-semibold uppercase tracking-wider text-brain-ink/45 sm:basis-0";
 
 /**
  * Context tag the offering's own prose is looked up under, which reads the
- * caret's announcements, the removal control's name, the filter box's name, and
- * the line saying the armed position offers no tile as the one surface they
- * stand on.
+ * position's name, the removal control's name, the filter box's name, and the
+ * line saying the armed position offers no tile as the one surface they stand
+ * on.
  */
 const kOfferingPhraseContext = "tile-offering";
 
@@ -166,15 +157,6 @@ const kOfferingPhraseContext = "tile-offering";
  * the offering's cursor rests on. Everything else the panel draws is chrome.
  */
 const kPanelKeyboardTargets = "button, input, [tabindex]";
-
-/** The accordion an open text value shows: none, since only its own chip is offered. */
-const noSections: readonly CandidateStripSection[] = [];
-
-/** The commands an open text value offers: none. */
-const noCommands: readonly StripCommand[] = [];
-
-/** The run of a strip armed at nothing, which stands on no rule at all. */
-const noCaretRun: readonly CaretPosition[] = [];
 
 /**
  * How a reveal moves the view: animated, or in one step for a user who has asked
@@ -280,39 +262,6 @@ function stripFocusTargetId(stripId: string, target: StripFocusTarget): string |
     : stripSectionHeadingId(stripId, target.sectionKey);
 }
 
-/**
- * The filter box in the place it is read from, with the quote marks an open text
- * value reads between drawn on either side of it. The wrapper and the input's
- * place inside it do not change with `quoteMark`, so a text value opens and
- * closes around the same input element and leaves the line it sits in as it is.
- *
- * @param input the filter box itself
- * @param quoteMark the mark drawn on both sides of the box, or undefined while
- * no text value is open
- * @param inSentence true when the field sits in a rule's sentence line, where it
- * runs inline with the words; false when it sits in the strip's own tray row
- * @param isEmpty true while the box holds no text, which drops the space a
- * sentence field otherwise keeps from the word before it
- */
-export function filterFieldWithQuotes(
-  input: ReactNode,
-  quoteMark: ReactNode | undefined,
-  inSentence: boolean,
-  isEmpty = false
-): ReactElement {
-  return (
-    <span
-      className={
-        inSentence ? (isEmpty ? "whitespace-nowrap" : "ml-1 whitespace-nowrap") : "flex min-w-0 flex-1 items-center"
-      }
-    >
-      {quoteMark}
-      {input}
-      {quoteMark}
-    </span>
-  );
-}
-
 interface CandidateChipProps {
   entry: CandidateEntry;
   side: RuleSide;
@@ -326,33 +275,21 @@ interface CandidateChipProps {
 
 /**
  * One candidate as a word-chip: the tile's icon and its label, with the tile's
- * library attribution and any conversion carried in the accessible name. A
- * minting candidate is drawn as an outline of the variable it creates, named by
- * the typed word and badged with the type the armed position expects.
+ * library attribution and any conversion carried in the accessible name.
  */
 function CandidateChip({ entry, side, optionId, isActive, onCommit, libraryName }: CandidateChipProps) {
   const editorConfig = useBrainEditorConfig();
   const { candidate } = entry;
-  const isMinting = entry.presentation === "minting";
   const visual = resolveTileVisual(editorConfig, candidate.tileDef);
   const baseColor = (side === RuleSide.When ? visual.colorDef?.when : visual.colorDef?.do) || kDefaultTileHue;
   const iconUrl = visual.iconUrl || staticAssetUrl("assets/brain/icons/question_mark.svg");
-  const mintedTypeName = isMinting
-    ? resolveTypeDisplayName((candidate.tileDef as BrainTileVariableDef).varType, {
-        dataTypeNames: editorConfig.dataTypeNames,
-        getTypeName: (typeId) => editorConfig.brainServices?.runtime.types.get(typeId)?.name,
-      })
-    : undefined;
   const description = [
-    isMinting
-      ? `make ${candidate.label} a new ${mintedTypeName} variable`
-      : `${candidate.tileDef.kind} tile: ${candidate.label}`,
+    `${candidate.tileDef.kind} tile: ${candidate.label}`,
     libraryName ? `from ${libraryName}` : undefined,
     candidate.viaConversion ? "fits by converting the value" : undefined,
   ]
     .filter((part) => part !== undefined)
     .join(", ");
-  const outlineColor = adjustColor(saturateColor(baseColor, 0.5), 0.2);
 
   return (
     <button
@@ -368,34 +305,20 @@ function CandidateChip({ entry, side, optionId, isActive, onCommit, libraryName 
       }}
       onClick={() => onCommit(candidate)}
       style={{
-        background: isMinting ? "color-mix(in srgb, var(--color-brain-ink) 8%, transparent)" : baseColor,
-        borderColor: isMinting ? outlineColor : tileBorderColor(baseColor),
+        background: baseColor,
+        borderColor: tileBorderColor(baseColor),
         borderStyle: candidate.viaConversion ? "dashed" : "solid",
-        color: isMinting ? "var(--color-brain-ink)" : readableInk(baseColor),
+        color: readableInk(baseColor),
       }}
       className={`inline-flex min-h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border-2 px-3 py-1.5 shadow-sm transition-[filter,transform] hover:brightness-110 active:scale-95 ${
         candidate.viaConversion ? "opacity-80" : ""
       } ${isActive ? "ring-2 ring-brain-ink ring-offset-2 ring-offset-brain-desk-to brightness-110" : ""}`}
       aria-label={description}
-      data-presentation={entry.presentation}
       data-candidate-key={candidate.key}
       data-via-conversion={candidate.viaConversion ? "true" : undefined}
     >
-      {isMinting ? (
-        <Plus className="h-5 w-5 shrink-0" style={{ color: outlineColor }} aria-hidden="true" />
-      ) : (
-        <img src={iconUrl} alt="" aria-hidden="true" className="h-6 w-6 shrink-0 object-contain" />
-      )}
+      <img src={iconUrl} alt="" aria-hidden="true" className="h-6 w-6 shrink-0 object-contain" />
       <span className="truncate font-mono text-sm font-semibold">{candidate.label}</span>
-      {isMinting && (
-        <span
-          aria-hidden="true"
-          className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider"
-          style={{ background: "color-mix(in srgb, var(--color-brain-ink) 14%, transparent)", color: outlineColor }}
-        >
-          {mintedTypeName}
-        </span>
-      )}
     </button>
   );
 }
@@ -472,61 +395,23 @@ function CommandChip({ command, optionId, isActive, onRun }: CommandChipProps) {
 }
 
 /**
- * What composing in a rule's sentence line needs: the rule being composed, the
- * caret the composition stands at, the sentence-only key behaviours, and the
- * arming its words and carets take. Supplied for a target armed from the
- * sentence, which hands the filter input to the rule's sentence line; a target
- * armed from a `+` button or a placed tile leaves the input in the panel's own
- * tray row.
- */
-export interface StripComposerBinding {
-  /** The caret the composition stands at, which the input reads its place from. */
-  readonly caretPosition: CaretPosition;
-  /** True while composition sits on the DO side of a typed pivot. */
-  readonly pivoted: boolean;
-  /** True when the tiles of the armed side may end as they stand. Read after each placement. */
-  canEndArmedSide(): boolean;
-  /** True when the rule holds no tiles on either side. */
-  isRuleEmpty(): boolean;
-  /** How many tiles the rule's DO side holds. */
-  doTileCount(): number;
-  /**
-   * The element this composition's own newest placement stands at, while that
-   * placement is still the history's newest undoable entry; undefined otherwise.
-   * Read after each placement.
-   */
-  ownNewestPlacement(): CaretPosition | undefined;
-  /** Undo the composition's own last commit, removing the tile it placed. */
-  undoOwnLastCommit(): void;
-  /** Put an empty rule after the composed rule and carry composing on in it. */
-  insertRuleAfter(): void;
-}
-
-/**
  * The edits the strip makes to the rule it is armed on. Supplied for every
- * target armed on a position of that rule, whether or not the rule is being
- * composed; a strip given none of it edits nothing.
+ * target armed on a position of that rule; a strip given none of it edits
+ * nothing.
  */
 export interface StripRuleBinding {
-  /**
-   * Move editing to `position`, which re-queries the offering there and leaves
-   * it on the surface the arming began on: a position armed from the sentence
-   * carries on being composed there, and one armed from the tile row keeps the
-   * filter box in the offering's own tray row.
-   */
-  placeCaret(position: CaretPosition): void;
-  /** Remove the tile the element `position` stands at. */
-  deleteTile(position: CaretPosition): void;
+  /** Arm the picker at `gap`, which re-queries the offering there. */
+  armGap(gap: TileGap): void;
+  /** Remove the placed tile `tile`. */
+  deleteTile(tile: PlacedTile): void;
   /**
    * Take the armed rule one step in `direction`, leaving it where it stands when
-   * the page refuses that step. The arming, the caret, and the word in progress
-   * are untouched.
+   * the page refuses that step. The arming and the filter text are untouched.
    */
   moveRule(direction: RuleMoveDirection): void;
   /**
    * Key of the page-grid cell the keyboard returns to once the arming ends: the
-   * cell the caret came to rest at for a composed rule, and the cell the page's
-   * selection rests on for every other arming, which after a removal is the cell
+   * cell the page's selection rests on, which after a removal is the cell
    * standing in the place the removed tile vacated. Called on every render of
    * the armed rule.
    */
@@ -534,61 +419,47 @@ export interface StripRuleBinding {
 }
 
 /**
- * The tile the armed position stands on: the element `target` replaces, and
- * undefined where the position addresses no placed tile -- a position standing
- * in a gap, and one whose tile index is past the end of its side.
+ * The placed tile the armed position stands on: the tile `target` replaces, and
+ * undefined where the position addresses no placed tile -- an insert, an append,
+ * and a replace whose tile index is past the end of its side.
  */
-function armedElement(target: ArmedTileTarget | null): CaretPosition | undefined {
+function armedTile(target: ArmedTileTarget | null): PlacedTile | undefined {
   if (target === null || target.mode !== "replace" || target.tileIndex === undefined) return undefined;
   if (target.tileIndex >= target.ruleDef.side(target.side).tiles().size()) return undefined;
-  return { kind: "element", side: target.side, tileIndex: target.tileIndex };
+  return { side: target.side, tileIndex: target.tileIndex };
 }
 
 /**
  * Key of the page-grid cell standing at the position the armed `target`
- * addresses: the tile a position resting on or before a tile stands at, and the
- * side's add-tile control for a position past that side's last tile. Undefined
- * while nothing is armed.
+ * addresses: the tile a replace or an insert names, and the side's add-tile
+ * control for an append. Undefined while nothing is armed.
  */
-function armedCaretCellKey(target: ArmedTileTarget | null): string | undefined {
-  const position = armedCaretPosition(target);
-  if (target === null || position === undefined) return undefined;
+function armedCellKey(target: ArmedTileTarget | null): string | undefined {
+  if (target === null) return undefined;
   const ruleId = target.ruleDef.ruleId();
-  const tileCount = target.ruleDef.side(position.side).tiles().size();
+  const tileCount = target.ruleDef.side(target.side).tiles().size();
+  const tileIndex = target.mode === "append" ? undefined : target.tileIndex;
   return pageGridCellKey(
-    position.tileIndex < tileCount
-      ? { kind: "tile", ruleId, side: position.side, tileIndex: position.tileIndex }
-      : { kind: "append", ruleId, side: position.side }
+    tileIndex !== undefined && tileIndex < tileCount
+      ? { kind: "tile", ruleId, side: target.side, tileIndex }
+      : { kind: "append", ruleId, side: target.side }
   );
 }
 
 /**
- * The position the armed `target` addresses, read as a caret: the caret a target
- * armed from the sentence carries, and otherwise the element or gap the tray's
- * arming stands at. Undefined while nothing is armed.
+ * How the armed position reads: what choosing a tile there does, named against
+ * the tile it replaces or stands next to. A replace names the tile it takes the
+ * place of, an insert the tile it goes before, and an append past a side's last
+ * tile names that tile. An append to a side holding no tiles has no tile to
+ * name itself against.
  */
-function armedCaretPosition(target: ArmedTileTarget | null): CaretPosition | undefined {
-  if (target === null) return undefined;
-  if (target.caret !== undefined) return target.caret;
-  if (target.mode !== "append" && target.tileIndex !== undefined) {
-    return { kind: target.mode === "replace" ? "element" : "gap", side: target.side, tileIndex: target.tileIndex };
-  }
-  return { kind: "gap", side: target.side, tileIndex: target.ruleDef.side(target.side).tiles().size() };
-}
-
-/**
- * How the caret's place reads: what typing there does, named against the tile
- * the caret rests on or stands next to. A caret on a tile replaces it, a caret
- * with a tile after it inserts before that tile, and a caret past the last tile
- * of its side inserts after that tile. A caret on a side holding no tiles has no
- * tile to name itself against, and reads as the first word it will place.
- */
-function caretPositionName(position: CaretPosition, ruleDef: BrainRuleDef, localizer: Localizer): string {
-  const tiles = ruleDef.side(position.side).tiles();
+function armedPositionName(target: ArmedTileTarget, localizer: Localizer): string {
+  const tiles = target.ruleDef.side(target.side).tiles();
   const count = tiles.size();
-  if (position.tileIndex < count) {
-    const word = tileSentenceWord(tiles.get(position.tileIndex), localizer);
-    const source = position.kind === "element" ? "replacing {word}" : "inserting before {word}";
+  const tileIndex = target.mode === "append" ? undefined : target.tileIndex;
+  if (tileIndex !== undefined && tileIndex < count) {
+    const word = tileSentenceWord(tiles.get(tileIndex), localizer);
+    const source = target.mode === "replace" ? "replacing {word}" : "inserting before {word}";
     return localizer.tr(source, { word }, kOfferingPhraseContext);
   }
   if (count > 0) {
@@ -648,30 +519,14 @@ export interface CandidateStripSurfaceOptions {
   id?: string;
   /** Called when the user dismisses the strip without placing a tile. */
   onDismiss: () => void;
-  /** Hands the filter input to the rule's sentence line, at the caret it carries. */
-  composer?: StripComposerBinding;
   /** The edits the strip makes to the rule the armed position stands on. */
   rule?: StripRuleBinding;
   /** The position pivot, for a target armed on a placed tile. */
   editPoint?: StripEditPointBinding;
 }
 
-/** The two pieces of the candidate strip, each rendered where the rule card puts it. */
+/** The candidate strip as the rule card renders it. */
 export interface CandidateStripSurface {
-  /**
-   * The filter input for the rule's sentence line to host, at the caret the
-   * composer names. Undefined without a {@link StripComposerBinding}, which
-   * leaves the input in the panel's own tray row.
-   */
-  readonly composerInput: ReactNode | undefined;
-  /** True while the input holds text the caret's position will take. */
-  readonly pending: boolean;
-  /**
-   * How many times the keyboard has come back to the sentence from the
-   * offering. Every new value is one return, which the line flashes the caret's
-   * place for; the count itself carries no meaning.
-   */
-  readonly landingCount: number;
   /** The offering panel, or null while `state.panelStands` is false. */
   readonly panel: ReactNode;
   /**
@@ -682,27 +537,25 @@ export interface CandidateStripSurface {
 }
 
 /**
- * The candidate strip's surface for the armed `target`: its filter box and its
- * offering panel, drawn from the offering `state` that `useCandidateStrip`
- * builds, which also decides when the panel stands. Returns the filter input the
- * rule's sentence line hosts (undefined without a `composer`, which leaves the
- * box in the panel's tray row) and the panel, null while no panel stands; a null
- * `target` yields neither. The keys, commits, cursor and composing it serves are
- * described in `docs/devs/candidate-strip.md`.
+ * The candidate strip's surface for the armed `target`: its offering panel,
+ * with the filter box in the panel's tray row, drawn from the offering `state`
+ * that `useCandidateStrip` builds, which also decides when the panel stands.
+ * Returns the panel, null while no panel stands, and the mode the arming
+ * stands the keyboard in. The keys, commits and cursor it serves are described
+ * in `docs/devs/candidate-strip.md`.
  */
 export function useCandidateStripSurface({
   state,
   target,
   id,
   onDismiss,
-  composer,
   rule,
   editPoint,
 }: CandidateStripSurfaceOptions): CandidateStripSurface {
   const side = target?.side ?? RuleSide.When;
   const armedRule = target?.ruleDef;
-  const armedTile = armedElement(target);
-  const armedCellKey = armedCaretCellKey(target);
+  const armedPlacedTile = armedTile(target);
+  const armedPositionCellKey = armedCellKey(target);
   const editorConfig = useBrainEditorConfig();
   const localizer = useLocalizer();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -712,10 +565,9 @@ export function useCandidateStripSurface({
 
   /**
    * Holds the filter box's element, and keeps the keyboard on the box across a
-   * render that stands a new element in its place: the box moves along the
-   * sentence line with the caret, and the element it is rebuilt as takes the
-   * keyboard back within that same commit, so the keyboard is never left
-   * standing on the document for anything else to pick up.
+   * render that stands a new element in its place: the element it is rebuilt as
+   * takes the keyboard back within that same commit, so the keyboard is never
+   * left standing on the document for anything else to pick up.
    *
    * A box that did not hold the keyboard, and a keyboard some other element has
    * since taken, are both left alone.
@@ -747,45 +599,20 @@ export function useCandidateStripSurface({
   const [highlightMode, setHighlightMode] = useState<StripHighlightMode>("typing");
   const [status, setStatus] = useState("");
   const [commitTick, setCommitTick] = useState(0);
-  const [landingCount, setLandingCount] = useState(0);
-  const [openTextLiteral, setOpenTextLiteral] = useState<string | undefined>(undefined);
   // Whether the tray row stands its filter box open. The box is always
   // rendered and always holds the keyboard, so typing narrows the offering
   // whether or not the box is shown; this is what shows it.
   const [trayFilterOpen, setTrayFilterOpen] = useState(false);
   const placedLabelRef = useRef<string | null>(null);
-  // The token a `reask` effect asked for, waiting for the render that carries
-  // everything asked for before it.
-  const reaskRef = useRef<ComposerInputToken | undefined>(undefined);
   const isFiltering = state.filter.trim().length > 0;
   const panelStands = state.panelStands;
-  // Whether the filter box stands shown: the sentence hosts its box at the
-  // caret, and the tray shows its own once the search control or typing opens
-  // it.
-  const boxIsShown = composer !== undefined || trayFilterOpen;
   // The context the keyboard stands in while this strip is armed.
-  const armingMode: EditorMode = deriveEditorMode({
-    arming: {
-      entry: composer ? "sentence" : "tray",
-      boxIsShown,
-      textLiteralIsOpen: openTextLiteral !== undefined,
-    },
-  });
+  const armingMode: EditorMode = deriveEditorMode({ arming: { boxIsShown: trayFilterOpen } });
   // The mode this surface reports, undefined while nothing is armed.
   const mode: EditorMode | undefined = target === null ? undefined : armingMode;
-
-  // A text value in progress is the whole offering: the one chip that places it.
-  const pendingTextCandidate = useMemo(
-    () => (openTextLiteral === undefined ? undefined : state.textLiteralCandidate(openTextLiteral)),
-    [openTextLiteral, state]
-  );
-  const pendingTextEntries = useMemo(
-    () => (pendingTextCandidate ? toCandidateEntries([pendingTextCandidate]) : []),
-    [pendingTextCandidate]
-  );
-  const shownBestNext = openTextLiteral === undefined ? state.bestNext : pendingTextEntries;
-  const shownSections = openTextLiteral === undefined ? state.sections : noSections;
-  const shownCommands = openTextLiteral === undefined ? state.commands : noCommands;
+  const shownBestNext = state.bestNext;
+  const shownSections = state.sections;
+  const shownCommands = state.commands;
 
   // The filter box takes the keyboard for every position the strip is armed at,
   // not only the first: a menu re-arming an open strip must move the keyboard
@@ -827,13 +654,12 @@ export function useCandidateStripSurface({
   // A keyboard some other element already holds -- the one Tab moved on to,
   // another rule's arming control -- is left where it is, and a press that has
   // already picked a cell of the page's selection grid out takes it there. The
-  // arming otherwise takes it to its own exit cell: the cell a composed rule's
-  // caret came to rest at, and the cell the page's selection rests on for every
-  // other arming, which after a removal is the place the tile vacated. A cell
-  // the page no longer stands leaves it to the control read as the rule became
-  // armed, and a control the placement took away -- the add-tile button of a
-  // side nothing may follow any more -- hands the keyboard to its rule's handle,
-  // which every rule stands.
+  // arming otherwise takes it to its own exit cell: the cell the page's
+  // selection rests on, which after a removal is the place the tile vacated.
+  // A cell the page no longer stands leaves it to the control read as the rule
+  // became armed, and a control the placement took away -- the add-tile button
+  // of a side nothing may follow any more -- hands the keyboard to its rule's
+  // handle, which every rule stands.
   const isArmed = target !== null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the armed rule is read once, as the strip becomes armed
   useEffect(() => {
@@ -867,8 +693,8 @@ export function useCandidateStripSurface({
 
   // The panel appearing brings the filter box into view, which the panel can
   // open below the fold of. Its appearance is the whole trigger: nothing the box
-  // goes on to show -- text typed into it, the caret moving, the panel changing
-  // height as candidates are filtered -- brings the box into view again.
+  // goes on to show -- text typed into it, the panel changing height as
+  // candidates are filtered -- brings the box into view again.
   useEffect(() => {
     if (!panelStands) return;
     revealFilterInput(inputRef.current);
@@ -879,7 +705,7 @@ export function useCandidateStripSurface({
   // biome-ignore lint/correctness/useExhaustiveDependencies: commitTick is an intentional trigger signal
   useEffect(() => {
     const frame = requestAnimationFrame(() =>
-      revealArmedPosition(containerRef.current, armedRule?.ruleId(), armedCellKey)
+      revealArmedPosition(containerRef.current, armedRule?.ruleId(), armedPositionCellKey)
     );
     return () => cancelAnimationFrame(frame);
   }, [commitTick]);
@@ -909,12 +735,8 @@ export function useCandidateStripSurface({
 
   const options = useMemo(() => visibleStripOptions(stripId, bands), [stripId, bands]);
   const leadCandidateKey = useMemo(
-    () =>
-      leadStripCandidate(
-        shownBestNext.map((entry) => entry.candidate),
-        state.filter
-      )?.key,
-    [shownBestNext, state.filter]
+    () => leadStripCandidate(shownBestNext.map((entry) => entry.candidate))?.key,
+    [shownBestNext]
   );
   const activeOption = highlightedStripOption(options, cursor, leadCandidateKey);
   const candidatesByKey = useMemo(() => {
@@ -930,11 +752,8 @@ export function useCandidateStripSurface({
     return map;
   }, [shownCommands]);
   const matchCount = useMemo(
-    () =>
-      openTextLiteral === undefined
-        ? shownSections.reduce((total, section) => total + section.entries.length, 0)
-        : pendingTextEntries.length,
-    [openTextLiteral, shownSections, pendingTextEntries]
+    () => shownSections.reduce((total, section) => total + section.entries.length, 0),
+    [shownSections]
   );
 
   // The chip the highlight rests on is brought into view, moving the rules list
@@ -1018,48 +837,15 @@ export function useCandidateStripSurface({
     return measured;
   };
 
-  const composerState = (): ComposerInputState => ({
-    caret: composer?.caretPosition,
-    armedSide: side,
-    armedEntry: composer ? "sentence" : "tray",
+  const inputState = (): StripInputState => ({
     filter: state.filter,
     cursor,
     highlightMode,
-    pivoted: composer?.pivoted ?? false,
-    textLiteral: openTextLiteral,
   });
 
   // Every fact is read on demand: a token that asks nothing of the document
   // reads nothing of it.
-  const composerFacts = (): ComposerInputFacts => ({
-    mode: armingMode,
-    get caretRun() {
-      return armedRule === undefined ? noCaretRun : caretRun(armedRule);
-    },
-    get textCursor() {
-      const input = inputRef.current;
-      const start = input?.selectionStart ?? 0;
-      return { start, end: input?.selectionEnd ?? start };
-    },
-    get armedSideCanEnd() {
-      return composer?.canEndArmedSide() ?? false;
-    },
-    positionOffersTile: state.positionOffersTile,
-    get ruleIsEmpty() {
-      return composer?.isRuleEmpty() ?? true;
-    },
-    get doTileCount() {
-      return composer?.doTileCount() ?? 0;
-    },
-    get ownNewestPlacement() {
-      return composer?.ownNewestPlacement();
-    },
-    get topCandidate() {
-      return state.candidateFromKey("enter");
-    },
-    get spaceCandidate() {
-      return state.candidateFromKey("space");
-    },
+  const inputFacts = (): StripInputFacts => ({
     get highlightedCandidate() {
       return activeOption ? candidatesByKey.get(activeOption.candidateKey) : undefined;
     },
@@ -1069,8 +855,6 @@ export function useCandidateStripSurface({
     get leadCursor() {
       return leadStripCursor(options, leadCandidateKey);
     },
-    acceptsTextLiteral: state.acceptsTextLiteral,
-    pendingTextLiteral: pendingTextCandidate,
     options,
     get cellGeometry() {
       return measureCells();
@@ -1078,26 +862,21 @@ export function useCandidateStripSurface({
   });
 
   /**
-   * Interpret one input through the composer's model and carry out what it asks
-   * for, in the order it asks. True when the keystroke was consumed.
+   * Interpret one input through the strip's input model and carry out what it
+   * asks for, in the order it asks. True when the keystroke was consumed.
    */
-  const dispatchInput = (token: ComposerInputToken | undefined, event?: KeyboardEvent<HTMLElement>): boolean => {
+  const dispatchInput = (token: StripInputToken | undefined, event?: KeyboardEvent<HTMLElement>): boolean => {
     if (token === undefined) return false;
-    const { effects } = reduceComposerInput(composerState(), token, composerFacts());
+    const { effects } = reduceStripInput(inputState(), token, inputFacts());
     for (const effect of effects) {
       switch (effect.kind) {
         case "consume-key":
           event?.preventDefault();
           break;
-        // Text given to the box shows it, so the tray's box opens for the
-        // character that starts a word and for the quote that opens a value.
+        // Text given to the box shows it.
         case "set-filter":
           state.setFilter(effect.text);
           if (effect.text.length > 0) setTrayFilterOpen(true);
-          break;
-        case "set-text-literal":
-          setOpenTextLiteral(effect.value);
-          if (effect.value !== undefined) setTrayFilterOpen(true);
           break;
         case "highlight":
           setCursor(effect.cursor);
@@ -1125,26 +904,14 @@ export function useCandidateStripSurface({
           else document.getElementById(cellId)?.focus();
           break;
         }
-        case "reask":
-          reaskRef.current = effect.token;
-          break;
-        case "move-caret":
-          rule?.placeCaret(effect.position);
-          break;
         case "delete-tile":
-          rule?.deleteTile(effect.position);
+          rule?.deleteTile(effect.tile);
           break;
-        case "undo-own-commit":
-          composer?.undoOwnLastCommit();
-          break;
-        case "flash-caret":
-          setLandingCount((count) => count + 1);
+        case "arm-gap":
+          rule?.armGap(effect.gap);
           break;
         case "close-strip":
           onDismiss();
-          break;
-        case "insert-rule":
-          composer?.insertRuleAfter();
           break;
         case "move-rule":
           rule?.moveRule(effect.direction);
@@ -1154,24 +921,12 @@ export function useCandidateStripSurface({
     return consumesKey(effects);
   };
 
-  // A re-ask is taken once the render carrying everything asked for before it
-  // has landed, so the token reads the document, the offering, and the word in
-  // progress as that render leaves them.
-  useEffect(() => {
-    const token = reaskRef.current;
-    if (token === undefined) return;
-    reaskRef.current = undefined;
-    dispatchInput(token);
-  });
-
-  // The panel closing releases the cursor. The tray stands nothing but the
-  // panel, so a tray-armed position whose panel closed holds no element of the
-  // strip at all and the keyboard has left it, which ends the arming; a position
-  // armed from the sentence keeps the box the sentence hosts, and the caret
-  // standing at it.
+  // The panel closing releases the cursor. The strip stands nothing but the
+  // panel, so an armed position whose panel closed holds no element of the
+  // strip at all and the keyboard has left it, which ends the arming.
   // biome-ignore lint/correctness/useExhaustiveDependencies: panelStands is an intentional trigger signal
   useEffect(() => {
-    if (!panelStands) dispatchInput({ kind: "focus-lost", leftStrip: isArmed && composer === undefined });
+    if (!panelStands) dispatchInput({ kind: "focus-lost", leftStrip: isArmed });
   }, [panelStands]);
 
   const commitCandidate = (candidate: StripCandidate) => {
@@ -1194,10 +949,9 @@ export function useCandidateStripSurface({
     dispatchInput({ kind: "escape" }, event);
   };
 
-  // Escape is served here as well as on the panel, since the composer renders
-  // this input outside the panel's subtree. A press the tray reads for itself --
-  // the Delete that removes the tile the position was opened on -- is taken
-  // first; every other press reads as it does anywhere in the box.
+  // A press the tray reads for itself -- the Delete that removes the tile the
+  // position was opened on -- is taken first; every other press reads as it
+  // does anywhere in the box.
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     const withCommand = event.metaKey || event.ctrlKey;
     // A press the mode reads as a history step is left to rise; every other
@@ -1205,8 +959,8 @@ export function useCandidateStripSurface({
     const press = { key: event.key, withCommand, withShift: event.shiftKey };
     if (mode !== undefined && decideHistoryShortcut(mode, press) !== undefined) return;
     event.stopPropagation();
-    const trayToken = mode === undefined ? undefined : composerTrayToken(event.key, mode, armedTile);
-    dispatchInput(trayToken ?? composerTokenForKey(event.key, "filter", withCommand), event);
+    const trayToken = mode === undefined ? undefined : stripTrayToken(event.key, mode, armedPlacedTile);
+    dispatchInput(trayToken ?? stripTokenForKey(event.key, "filter", withCommand), event);
   };
 
   /**
@@ -1218,17 +972,17 @@ export function useCandidateStripSurface({
     // Escape belongs to the panel.
     if (event.key === "Escape") return;
     event.stopPropagation();
-    dispatchInput(composerTokenForKey(event.key, "band", event.metaKey || event.ctrlKey), event);
+    dispatchInput(stripTokenForKey(event.key, "band", event.metaKey || event.ctrlKey), event);
   };
 
   /**
    * The keyboard leaving the element the cursor is anchored on, which releases
    * the cursor, and leaving the strip for another element of the document, which
-   * ends composition as well. A move to another cell of the offering's grid
+   * closes the strip as well. A move to another cell of the offering's grid
    * carries the same browse on, and releases nothing; a blur naming no element
    * gaining the keyboard leaves the strip as it stands. An element of the page's
    * selection grid named as gaining the keyboard is remembered, so the strip
-   * closing hands it there rather than to the cell composition exits on.
+   * closing hands it there rather than to the arming's own exit cell.
    */
   const handleHighlightBlur = (event: FocusEvent<HTMLElement>) => {
     const gaining = event.relatedTarget as HTMLElement | null;
@@ -1300,7 +1054,7 @@ export function useCandidateStripSurface({
           {...{ [kStripCellAttribute]: "" }}
           onClick={() => setOpenSectionKey(isOpen ? null : section.key)}
           onKeyDown={(event) => {
-            if (dispatchInput(composerHeadingToken(event.key, section.key), event)) event.stopPropagation();
+            if (dispatchInput(stripHeadingToken(event.key, section.key), event)) event.stopPropagation();
           }}
           aria-expanded={isOpen}
           aria-controls={panelId}
@@ -1363,11 +1117,6 @@ export function useCandidateStripSurface({
   // How the filter box reads, which names the control that shows it as well.
   const filterName = localizer.tr("Filter tile candidates", undefined, kOfferingPhraseContext);
 
-  // The text standing in the box: the open text value's content, or the word in
-  // progress. An open text value counts as pending even while it is empty.
-  const typedText = openTextLiteral ?? state.filter;
-  const hasPendingText = typedText.length > 0 || openTextLiteral !== undefined;
-
   const filterInput = (
     <input
       ref={bindInput}
@@ -1378,68 +1127,36 @@ export function useCandidateStripSurface({
       aria-controls={panelStands ? candidatesId : undefined}
       aria-activedescendant={panelStands && focusTarget.kind === "input" ? activeOption?.optionId : undefined}
       aria-autocomplete="list"
-      // An on-screen keyboard rises over the box only once the box is shown.
-      // A hidden box still holds the keyboard and still takes what a physical
-      // keyboard types into it, `inputmode` governing on-screen keyboards
-      // alone, so typing narrows the offering from a box out of sight without
-      // a soft keyboard covering the offering it narrows.
-      inputMode={boxIsShown ? "text" : "none"}
-      value={typedText}
+      inputMode={filterBoxInputMode(armingMode)}
+      value={state.filter}
       onChange={(event) => dispatchInput({ kind: "text", text: event.target.value })}
       onKeyDown={handleKeyDown}
-      // The sentence hosts this input outside the panel, whose own handler serves every element it holds.
-      onBlur={composer ? handleHighlightBlur : undefined}
-      placeholder={composer || openTextLiteral !== undefined ? "" : "Type or tap a tile"}
-      aria-label={composer && armedRule ? caretPositionName(composer.caretPosition, armedRule, localizer) : filterName}
+      placeholder="Type or tap a tile"
+      aria-label={filterName}
       aria-invalid={state.isUnknown}
       aria-describedby={describedBy}
-      {...{ [kStripFilterAttribute]: composer ? "sentence" : "tray" }}
-      className={
-        composer
-          ? `bg-transparent p-0 align-baseline ${kSentenceTypeClasses} outline-none ${
-              hasPendingText
-                ? `max-w-full border-b-2 px-1 italic field-sizing-content ${
-                    state.isUnknown
-                      ? "border-brain-amber text-brain-amber-ink"
-                      : "border-brain-accent-ink/80 text-brain-ink"
-                  }`
-                : "w-0"
-            }`
-          : `h-10 min-w-0 flex-1 rounded-lg border-2 bg-brain-recess/40 px-3 font-mono text-sm pointer-coarse:text-base outline-none transition-colors placeholder:font-sans placeholder:text-brain-ink/55 ${
-              state.isUnknown
-                ? "border-brain-amber/50 text-brain-amber-ink focus:border-brain-amber"
-                : "border-brain-ink/15 text-brain-ink focus:border-brain-accent"
-            }`
-      }
+      {...{ [kStripFilterAttribute]: "" }}
+      className={`h-10 min-w-0 flex-1 rounded-lg border-2 bg-brain-recess/40 px-3 font-mono text-sm pointer-coarse:text-base outline-none transition-colors placeholder:font-sans placeholder:text-brain-ink/55 ${
+        state.isUnknown
+          ? "border-brain-amber/50 text-brain-amber-ink focus:border-brain-amber"
+          : "border-brain-ink/15 text-brain-ink focus:border-brain-accent"
+      }`}
     />
   );
 
-  // An open text value reads as the quoted text it will place, with the input
-  // between the quotes the user typed and will type.
-  const quoteMark = (
-    <span
-      aria-hidden="true"
-      className={composer ? `${kSentenceTypeClasses} text-brain-ink/70 italic` : "font-mono text-sm text-brain-ink/70"}
-    >
-      "
-    </span>
-  );
-  const filterField = filterFieldWithQuotes(
-    filterInput,
-    openTextLiteral === undefined ? undefined : quoteMark,
-    composer !== undefined,
-    !hasPendingText
-  );
+  const positionName = target === null ? undefined : armedPositionName(target, localizer);
 
-  const armedPosition = armedCaretPosition(target);
-  const positionName = armedPosition && armedRule ? caretPositionName(armedPosition, armedRule, localizer) : undefined;
-
-  // How the removal control reads: the word the sentence gives the tile it takes.
+  // How the removal control reads: the word naming the tile it takes.
   const removalName =
-    armedTile && armedRule
+    armedPlacedTile && armedRule
       ? localizer.tr(
           "Delete {word}",
-          { word: tileSentenceWord(armedRule.side(armedTile.side).tiles().get(armedTile.tileIndex), localizer) },
+          {
+            word: tileSentenceWord(
+              armedRule.side(armedPlacedTile.side).tiles().get(armedPlacedTile.tileIndex),
+              localizer
+            ),
+          },
           kOfferingPhraseContext
         )
       : undefined;
@@ -1465,7 +1182,7 @@ export function useCandidateStripSurface({
         <span className={kPositionNameClasses}>{positionName}</span>
         {editPoint && (
           <div className="flex min-w-0 grow basis-0 items-center gap-2 overflow-x-auto sm:grow-0 sm:basis-auto">
-            {armedTile && (
+            {armedPlacedTile && (
               <button
                 type="button"
                 data-strip-delete=""
@@ -1473,7 +1190,7 @@ export function useCandidateStripSurface({
                 title={removalName}
                 // The press acts without taking the keyboard from the box being typed in.
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => dispatchInput({ kind: "delete-element", position: armedTile })}
+                onClick={() => dispatchInput({ kind: "delete-tile", tile: armedPlacedTile })}
                 className="inline-flex min-h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-2 border-destructive/40 bg-destructive/15 text-destructive transition-colors hover:border-destructive hover:bg-destructive/30 hover:text-destructive-foreground"
               >
                 <Trash2 className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -1511,37 +1228,37 @@ export function useCandidateStripSurface({
           </div>
         )}
         {/* The control that shows the tray's filter box. */}
-        {composer === undefined && (
-          <button
-            type="button"
-            data-strip-search=""
-            aria-label={filterName}
-            title={filterName}
-            aria-expanded={trayFilterOpen}
-            aria-controls={filterId}
-            // The press acts without taking the keyboard from the box it shows.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={toggleTrayFilter}
-            className={`inline-flex min-h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-2 transition-colors ${
-              trayFilterOpen
-                ? "border-brain-accent bg-brain-accent/20 text-brain-ink"
-                : "border-brain-ink/15 bg-brain-recess/30 text-brain-ink/70 hover:border-brain-ink/40 hover:text-brain-ink"
-            }`}
-          >
-            <Search className="h-5 w-5 shrink-0" aria-hidden="true" />
-          </button>
-        )}
+        <button
+          type="button"
+          data-strip-search=""
+          aria-label={filterName}
+          title={filterName}
+          aria-expanded={trayFilterOpen}
+          aria-controls={filterId}
+          // The press acts without taking the keyboard from the box it shows.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleTrayFilter}
+          className={`inline-flex min-h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border-2 transition-colors ${
+            trayFilterOpen
+              ? "border-brain-accent bg-brain-accent/20 text-brain-ink"
+              : "border-brain-ink/15 bg-brain-recess/30 text-brain-ink/70 hover:border-brain-ink/40 hover:text-brain-ink"
+          }`}
+        >
+          <Search className="h-5 w-5 shrink-0" aria-hidden="true" />
+        </button>
       </div>
 
       {/* The tray's box holds the keyboard whether or not it is shown, so typing
           narrows the offering from a closed box and shows it in doing so. */}
-      {composer ? null : <div className={trayFilterOpen ? "flex items-center gap-2" : "sr-only"}>{filterField}</div>}
+      <div className={trayFilterOpen ? "flex items-center gap-2" : "sr-only"}>
+        <span className="flex min-w-0 flex-1 items-center">{filterInput}</span>
+      </div>
 
       <button
         type="button"
         onClick={onDismiss}
         onKeyDown={(event) => {
-          if (dispatchInput(composerTokenForKey(event.key, "close", event.metaKey || event.ctrlKey), event))
+          if (dispatchInput(stripTokenForKey(event.key, "close", event.metaKey || event.ctrlKey), event))
             event.stopPropagation();
         }}
         aria-label="Close tile candidates"
@@ -1555,16 +1272,10 @@ export function useCandidateStripSurface({
         Arrow down to start browsing the tiles. Up and down move between rows, group headings included, and stop at the
         top and the bottom; left and right move along a row of tiles. On a group heading, arrow right opens that group
         and arrow left closes it, so arrow down moves on to the next heading while a group is closed and into its tiles
-        once it is open. The first tile is highlighted to begin with, and the highlight follows what you type. Enter
-        places the highlighted tile, as a space does. Arrow up from the first row leaves the tiles and returns to the
-        sentence, and Tab leaves them altogether, closing them. Start the text with a dollar sign to name a variable,
-        which Enter then places, creating it when no variable has that name. An operator symbol or a bracket ends the
-        word before it and places that word, so a formula such as one plus three needs no spaces in it. Where a text
-        value fits, a double quote starts one and the next double quote places it, as Enter does, with everything
-        between them taken as the text, and nothing typed into it places a tile.
-        {composer
-          ? " Type a comma to end the when side and start typing what to do, and a period when the rule says what you want. With nothing typed, Backspace takes back the comma, and then the word you placed last."
-          : ""}
+        once it is open. The first tile is highlighted to begin with, and the highlight follows what you type, which
+        searches the tiles by name. Enter places the highlighted tile. Arrow up from the first row returns to the search
+        box, and Tab leaves the tiles altogether, closing them. To make a number, a piece of text or a variable, choose
+        the tile that makes one.
       </p>
 
       <output id={statusId} aria-live="polite" className="sr-only">
@@ -1603,5 +1314,5 @@ export function useCandidateStripSurface({
     </section>
   ) : null;
 
-  return { composerInput: composer ? filterField : undefined, pending: hasPendingText, landingCount, panel, mode };
+  return { panel, mode };
 }

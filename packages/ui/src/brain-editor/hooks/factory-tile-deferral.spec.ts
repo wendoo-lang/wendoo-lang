@@ -8,8 +8,8 @@
  * selection would execute.
  *
  * Pins with it where the picker stands once that manufactured tile has been
- * placed: composing on at the caret for a placement made in a rule's sentence,
- * and ended for one made anywhere else.
+ * placed: armed again at the next position of the side for an append, as a tile
+ * chosen from the offering leaves it, and ended for an insert or a replace.
  */
 
 import assert from "node:assert/strict";
@@ -28,8 +28,13 @@ import { AddTileCommand, BrainCommandHistory, BrainDef, type BrainRuleDef } from
 import type { BrainTileFactoryDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { registerLiteralFactoryTileDef } from "@wendoo/core/brain/tiles";
 import { TARGET_TYPE_ATOM_BASE } from "@wendoo/core/runtime";
-import type { CaretPosition } from "../caret-run";
-import { composeAfterTileCreation, routeTileSelection, type TileSelectionDeferralEffects } from "./useTileSelection";
+import {
+  type ArmedTargetMode,
+  type ArmedTileTarget,
+  armingAfterCreatedPlacement,
+  armingContinuesAfterPlacement,
+} from "../ArmedTargetContext";
+import { routeTileSelection, type TileSelectionDeferralEffects } from "./useTileSelection";
 
 /** Factory id of the literal factory these specs register outside the core set. */
 const kSwatchFactoryId = "swatch";
@@ -191,22 +196,32 @@ describe("routeTileSelection", () => {
 });
 
 describe("where a placed created tile leaves the picker", () => {
-  const caret: CaretPosition = { kind: "gap", side: RuleSide.When, tileIndex: 1 };
+  /** A target of `mode` on the WHEN side of a fresh brain's first rule. */
+  function targetOf(mode: ArmedTargetMode): ArmedTileTarget {
+    const ruleDef = firstRule(BrainDef.emptyBrainDef(services));
+    return {
+      ruleDef,
+      side: RuleSide.When,
+      mode,
+      tileIndex: mode === "append" ? undefined : 0,
+      onTileSelected: () => true,
+    };
+  }
 
-  test("a placement made in a rule's sentence carries composition on at the caret it left", () => {
-    assert.deepEqual(composeAfterTileCreation("sentence", caret), caret);
+  test("an appending picker stays armed at the side's next position, as a chosen tile leaves it", () => {
+    const target = targetOf("append");
+    const next = armingAfterCreatedPlacement(target);
+    assert.ok(next !== null, "the picker stays armed");
+    assert.notEqual(next, target, "under a fresh identity, which takes the keyboard back");
+    assert.deepEqual({ ...next }, { ...target }, "at the same append");
+    assert.ok(armingContinuesAfterPlacement("append"), "the rule a chosen tile follows agrees");
   });
 
-  test("a placement made from the tray ends the selection", () => {
-    assert.equal(composeAfterTileCreation("tray", caret), undefined);
-  });
-
-  test("so does one made through an arming that names no entry point", () => {
-    assert.equal(composeAfterTileCreation(undefined, caret), undefined);
-  });
-
-  test("a sentence arming standing at no caret ends it too, having nowhere to carry on", () => {
-    assert.equal(composeAfterTileCreation("sentence", undefined), undefined);
+  test("an inserting or a replacing picker ends with the placement, as a chosen tile ends it", () => {
+    for (const mode of ["insert", "replace"] as const) {
+      assert.equal(armingAfterCreatedPlacement(targetOf(mode)), null, mode);
+      assert.equal(armingContinuesAfterPlacement(mode), false, `the rule a chosen tile follows agrees for ${mode}`);
+    }
   });
 });
 
