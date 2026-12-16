@@ -172,7 +172,7 @@ describe("the open-end parse holds a value its tier turned away in the side's su
     assert.equal(surplus.expr?.kind, "sensor");
     assert.match(shape(surplus.expr), /"kind":"errorExpr"/);
     assert.deepEqual(diags(opened), diags(parse(names, false)));
-    assert.deepEqual(diags(opened), ["1002@2-4"]);
+    assert.deepEqual(diags(opened), ["1003@2-4"]);
   });
 
   describe("a value two calls turn away", () => {

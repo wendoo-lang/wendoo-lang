@@ -27,10 +27,14 @@ function registerFn(services: BrainServices, tileId: string, callDef: BrainActio
   return services.runtime.functions.register(fnId, `${tileId}#${fnId}`, false, { exec: () => NIL_VALUE }, callDef);
 }
 
-/** A boolean sensor tile whose call spec declares no argument slot. */
+/**
+ * A sensor tile whose call spec declares no argument slot and whose result, of
+ * the void type, no operator or accessor takes: a WHEN side holding it alone is
+ * complete, and nothing is offered after it.
+ */
 export function makeSensor(services: BrainServices, sensorId: string): BrainTileSensorDef {
   const fnEntry = registerFn(services, sensorId, mkCallDef(bag()));
-  return new BrainTileSensorDef(sensorId, mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean), {
+  return new BrainTileSensorDef(sensorId, mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Void), {
     metadata: { label: sensorId },
   });
 }

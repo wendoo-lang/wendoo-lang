@@ -34,7 +34,7 @@ export interface CatalogTile {
   readonly args?: string;
   /**
    * Where the tile may be placed: the rule sides that accept it, plus `inline`
-   * for a tile that also stands inside a value expression.
+   * for a tile that stands wherever a value of its type is legal.
    */
   readonly placement: readonly string[];
   /**
@@ -95,8 +95,9 @@ function capabilityNames(bits: ReadonlyBitSet): string[] {
 
 /**
  * The placement flags set on `tile` that the editor enforces, as names: the
- * rule sides `validateTilePlacement` admits it on, and `inline` when the parser
- * takes it as a value expression.
+ * rule sides `validateTilePlacement` admits it on, and `inline` when a sensor
+ * stands wherever a value of its type is legal (a sensor without it is
+ * head-only).
  */
 function placementNames(tile: IBrainTileDef): string[] {
   const placement = tile.placement ?? 0;

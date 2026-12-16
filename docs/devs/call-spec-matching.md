@@ -132,7 +132,7 @@ missing value, two problems each mended by a tile of its own.
 ## Assignments in Argument Values
 
 An argument value -- a bare value or a parameter's value, of an actuator or a
-sensor, inline or statement-level -- holds no assignment. An assignment
+sensor, inline or head-only -- holds no assignment. An assignment
 operator inside one, at any depth of parentheses and inside the value of a
 call nested in it, reports `AssignmentInArgumentValue` on the operator's own
 tile, at warning severity, and the assignment parses on as it does anywhere,
@@ -304,8 +304,9 @@ A sensor call can stand as an argument value of another call, to any depth
 one call; these rules divide the tiles of a side among the calls open there.
 
 - **N1. Operands.** A tile that begins an operand starts one: a value tile is
-  the whole operand; a sensor tile opens a call, and the operand is that call
-  with every tile it takes; an opening parenthesis opens a group (N6).
+  the whole operand; a sensor tile, inline or head-only, opens a call, and the
+  operand is that call with every tile it takes; an opening parenthesis opens
+  a group (N6). An actuator tile begins no operand.
 - **N2. Each call matches alone.** A call takes, from the tiles after its own
   tile, what its spec consumes when those tiles are matched as the arguments
   of one call standing alone, by the rules above, each operand counting as
@@ -359,15 +360,14 @@ one call; these rules divide the tiles of a side among the calls open there.
   end of the side are the side's surplus: one problem over it, with the code
   of its first tile. A word reports `UnexpectedTokenKindInExpression` (B7), an
   infix operator `UnexpectedOperatorInExpression` and a closing parenthesis
-  `UnexpectedControlFlowInExpression`, each a stray tile; an actuator or
-  statement-level sensor `UnexpectedActionCallAfterExpression`; a tile that
-  begins an expression, a group included,
-  `UnexpectedExpressionAfterExpression`. The rules place no tile in the
-  surplus, so nothing inside it reports (`1 1 1` reports once over the second
-  and third `1`, `1 ( )` the unexpected expression alone, `1 ) + 1` the stray
-  parenthesis alone). Where an operand would stand, a tile that begins no
-  operand is a stray tile reported by the same codes; when the tile after it
-  begins an operand other than a statement-level sensor, its error node holds
+  `UnexpectedControlFlowInExpression`, each a stray tile; an actuator
+  `UnexpectedActionCallAfterExpression`; a tile that begins an expression, a
+  sensor and a group included, `UnexpectedExpressionAfterExpression`. The
+  rules place no tile in the surplus, so nothing inside it reports (`1 1 1`
+  reports once over the second and third `1`, `1 ( )` the unexpected
+  expression alone, `1 ) + 1` the stray parenthesis alone). Where an operand
+  would stand, a tile that begins no operand is a stray tile reported by the
+  same codes; when the tile after it begins an operand, its error node holds
   that operand and the expression goes on as if the stray tile were absent (`1
   + ) 1` reports `UnexpectedControlFlowInExpression` alone), and an assignment
   over it is not judged as a target (`) = 1` reports the stray tile alone). In
@@ -405,10 +405,26 @@ A call of one spec matches its own tiles the same way wherever it stands: the
 same tiles fill the same arguments, the call is complete or incomplete alike,
 and it reports the same diagnostics up to the first tile it leaves. It stands
 as an actuator at the head of a DO side; as a sensor at the head of a WHEN
-side, inline or statement-level; as an inline sensor that is the left operand
-of an infix operator, the right operand of one, or the operand of a prefix
+side, inline or head-only; as an inline sensor that is the left operand of an
+infix operator, the right operand of one, or the operand of a prefix
 operator; inside a group; and as an argument value of another call (Nested
-Calls). Only these differ by place:
+Calls).
+
+The **head** of a WHEN side is its first primary: the tile at index `i` is
+the head when every tile before it is a prefix operator or an opening
+parenthesis (`isSideHead` in `compiler/parser.ts`). A sensor tile without the
+`Inline` placement flag is **head-only** (`isHeadOnlyTileDef`): the parser
+reads its call as it reads any sensor call, an expression primary that
+operators and accessors extend, and where it stands is a check of its own,
+not grammar. The rule's check (`validateHeadOnlySensors`, beside the
+placement check, for the WHEN side in `parseRule` and in
+`BrainCompiler.compileRuleBody`) reports `HeadOnlySensorOutOfPosition`, an
+error, at the sensor's own tile for each head-only sensor call of the parse,
+at any depth, that is not at the head. It reads the parse's call nodes, so a
+tile in an unparsed surplus has the surplus's report alone, and the call
+keeps its type, so a type problem of the same value is reported too.
+
+Only these differ by place:
 
 - **W1. What ends the call.** At the head of a side, the end of the side;
   inside a group, its closing parenthesis; as an operand or an argument
@@ -425,7 +441,9 @@ Calls). Only these differ by place:
   takes the call's result instead. Around a nested sensor call, an operator it
   does not take extends the value of the enclosing call when that value's mode
   takes it: a comparison after a sensor call that is an actuator's argument
-  value compares the sensor's result. An actuator has no result: an infix
+  value compares the sensor's result. This holds for every sensor call, a
+  head-only sensor at the head of a WHEN side included (`WHEN tilt > 1`,
+  `WHEN nearest .Piece.size > 1`). An actuator has no result: an infix
   operator or accessor directly after its tile, a modifier or a lone parameter
   word does not parse, and starts the side's surplus (N8: `DO move speed + 1`
   reports `UnexpectedOperatorInExpression` once, over `+ 1`). An accessor
@@ -447,12 +465,13 @@ Calls). Only these differ by place:
   `TilePlacementSideMismatch`; as the operand of an operator or inside a
   group, `UnexpectedTokenKindInExpression`; as an argument value of a call,
   directly after a parameter word included,
-  `UnexpectedActionCallAfterExpression`. A statement-level sensor stands at
-  the head of a WHEN side and as a bare value. On the DO side it reports
-  `TilePlacementSideMismatch`; directly after a parameter word, where its tile
-  starts no value, `UnexpectedActionCallAfterExpression`; and its result takes
-  no infix operator: the operator starts the side's surplus and reports
-  `UnexpectedOperatorInExpression`.
+  `UnexpectedActionCallAfterExpression`. A head-only sensor stands only at
+  the head of a WHEN side. On the DO side it reports
+  `TilePlacementSideMismatch` and nothing more; anywhere else on a WHEN side
+  -- a right operand, the operand of a prefix operator or a group that is not
+  at the head, an argument value of any call, directly after a parameter word
+  included -- it parses as any sensor call does and reports
+  `HeadOnlySensorOutOfPosition` at its tile.
 
 ## Open-End Parsing
 
@@ -952,7 +971,11 @@ a type, where the trial of that tile, or of a value of that type
 (`PlacementTrials`, which reads a trial as `trialPlacement` does), places it
 in a call open at the position with no problem shown, the value into an
 argument its type fits, each type by its own trial. The picker offers no
-tile either where the typing rule shows such a problem. A complete value or call result
+tile either where the typing rule shows such a problem, nor where the tiles
+before the position hold a head-only sensor call off the head of a WHEN side
+(`headOnlySensorsOffHead`, the function the position check reads), and it
+offers a head-only sensor only where the position is the head ("Where a Call
+Stands"). A complete value or call result
 of a known type that its place does not take (the argument it fills, as it
 is or by a registered conversion, the operator whose operand it is, or the
 assignment's target) waits for a reader. An infix operator's right operand

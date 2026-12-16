@@ -18,7 +18,7 @@
  *
  * The sides are on the nested-call probe (`__fixtures__/nested-call-probe.ts`,
  * whose header lists every call, struct and operator). `checkInner`, a
- * statement-level sensor, takes an `Inner`, which a boolean converts to; a
+ * head-only sensor, takes an `Inner`, which a boolean converts to; a
  * number, a string or an enum reaches it only through a comparison, which the
  * value mode of a sensor's argument does not take outside a group, and which is
  * placed on a WHEN side only. `watch outer` takes an `Outer`, which no boolean

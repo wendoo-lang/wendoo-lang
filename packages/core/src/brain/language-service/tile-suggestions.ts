@@ -5,7 +5,6 @@ import { UniqueSet } from "../../platform/uniqueset";
 import {
   CoreOpId,
   CoreTypeIds,
-  CoreTypeNames,
   type IConversionRegistry,
   type IReadOnlyRegisteredOperator,
   type ITypeRegistry,
@@ -14,8 +13,8 @@ import {
   type TypeId,
 } from "../../runtime";
 import { isLValue } from "../compiler/lvalue";
-import { beginsOperand, parseBrainTiles, parseBrainTilesOpenEnd, whenResultConsumerEligible } from "../compiler/parser";
-import { needsProvider, providersMet, providersSeenAt, ruleSideSurroundings } from "../compiler/provider-scope";
+import * as parser from "../compiler/parser";
+import * as providerScope from "../compiler/provider-scope";
 import type {
   ActuatorExpr,
   AssignmentExpr,
@@ -48,11 +47,11 @@ import {
   type IBrainRuleDef,
   type IBrainTileDef,
   type ITileCatalog,
-  isInlineTileDef,
+  isHeadOnlyTileDef,
   mkControlFlowTileId,
   mkLiteralTileId,
   precedingSiblingConsumerEligible,
-  type RuleSide,
+  RuleSide,
   RuleTriggerMode,
   type TileId,
 } from "../interfaces";
@@ -67,22 +66,8 @@ import type { BrainTilePageDef } from "../tiles/pagetiles";
 import type { BrainTileParameterDef } from "../tiles/parameters";
 import type { BrainTileSensorDef } from "../tiles/sensors";
 import type { BrainTileVariableDef } from "../tiles/variables";
-import {
-  type AppendSpine,
-  argumentValueLevel,
-  buildAppendSpine,
-  enclosingLevel,
-  infixBinding,
-  levelTakesOperator,
-  type OpenCall,
-  openCallAt,
-  operandLevel,
-  rightOperandFloor,
-  type SpineLeaf,
-  type SpineLevel,
-  type SpineLevelKind,
-  segmentCalls,
-} from "./append-spine";
+import type { AppendSpine, OpenCall, SpineLeaf, SpineLevel, SpineLevelKind } from "./append-spine";
+import * as appendSpine from "./append-spine";
 import {
   declaresOptionalValue,
   type ParseMeter,
@@ -233,21 +218,24 @@ function providerGateAt(
   types: ITypeRegistry,
   meter: ParseMeter | undefined
 ): ProviderGate {
-  const surroundings = ruleSideSurroundings(context.ruleDef, context.ruleSide);
+  const surroundings = providerScope.ruleSideSurroundings(context.ruleDef, context.ruleSide);
   const before = context.tilesBefore ?? List.empty<IBrainTileDef>();
   // Read over no parse, every provider before the position counts: what any placed tile can see at most.
-  const reachable = providersSeenAt(before, List.empty<Expr>(), before.size(), surroundings);
+  const reachable = providerScope.providersSeenAt(before, List.empty<Expr>(), before.size(), surroundings);
   const memo = new Dict<string, boolean>();
   return (tileDef) => {
-    if (!needsProvider(tileDef) || providersMet(tileDef, surroundings)) return true;
-    if (!providersMet(tileDef, reachable)) return false;
+    if (!providerScope.needsProvider(tileDef) || providerScope.providersMet(tileDef, surroundings)) return true;
+    if (!providerScope.providersMet(tileDef, reachable)) return false;
     const known = memo.get(tileDef.tileId);
     if (known !== undefined) return known;
     const placed = List.from(before.toArray());
     placed.push(tileDef);
-    const exprs = parseBrainTiles(placed, conversions, types, kSuggestionParseLocalizer).exprs;
+    const exprs = parser.parseBrainTiles(placed, conversions, types, kSuggestionParseLocalizer).exprs;
     if (meter !== undefined) meter.parses++;
-    const met = providersMet(tileDef, providersSeenAt(placed, exprs, before.size(), surroundings));
+    const met = providerScope.providersMet(
+      tileDef,
+      providerScope.providersSeenAt(placed, exprs, before.size(), surroundings)
+    );
     memo.set(tileDef.tileId, met);
     return met;
   };
@@ -1268,7 +1256,7 @@ function rightOperandTarget(
   const leftType = valueTypeOf(operation.left, env.conversions, env.types);
   if (leftType === undefined) return undefined;
   const op = operation.operator.op;
-  const floor = rightOperandFloor(op.parse.precedence);
+  const floor = appendSpine.rightOperandFloor(op.parse.precedence);
   const resultReaches = (resultType: TypeId, holding?: SpineLevel) =>
     reaches(spine, opAt, resultType, floor, undefined, env, holding);
   const takes = (valueType: TypeId) => {
@@ -1404,10 +1392,11 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  * no tiles or opening parentheses alone, else what `suggestAppendTiles` finds
  * in each live reading of those tiles (see `liveReadings`), together. Nothing
  * is offered where their open-end parse shows a problem no placed tile mends
- * (`showsUnmendableProblem`); a reading offers nothing where the typing rule
- * shows one (`holdsUnmendableTypingProblem`) or a call's result waits for a
- * reader and does not stay readable at the position (`resultStaysReadable`).
- * `meter`, when given, counts the parses made.
+ * (`showsUnmendableProblem`); a reading offers nothing where it holds a
+ * head-only sensor off the head of a WHEN side (`headOnlySensorsOffHead`), the
+ * typing rule shows a problem (`holdsUnmendableTypingProblem`), or a call's
+ * result waits for a reader and does not stay readable at the position
+ * (`resultStaysReadable`). `meter`, when given, counts the parses made.
  */
 export function suggestTiles(
   context: InsertionContext,
@@ -1450,9 +1439,12 @@ export function suggestTiles(
     return result;
   }
   for (const { expr, turnedAway } of readings.toArray()) {
+    // A head-only sensor off the head of a WHEN side, in the reading or in the
+    // value it holds, is a problem no placed tile mends.
+    if (context.ruleSide === RuleSide.When && holdsHeadOnlySensorOffHead(tiles, expr, turnedAway)) continue;
     // A problem the typing rule shows, in the reading or in the value it
     // holds, leaves nothing to offer in the reading.
-    const spine = buildAppendSpine(expr, turnedAway);
+    const spine = appendSpine.buildAppendSpine(expr, turnedAway);
     // A value its tier turned away that no open call can hold leaves nothing to offer.
     if (turnedAway !== undefined && !holdsTurnedAwayValue(spine)) continue;
     if (holdsUnmendableTypingProblem(expr, spine, catalogs, conversions, types)) continue;
@@ -1461,13 +1453,36 @@ export function suggestTiles(
     // An error node left standing is the missing operand of the innermost of
     // the opening parentheses that are the only tiles.
     if (expr.kind === "errorExpr") {
-      suggestExpressionTiles(env, context.expectedType, false, false, false, kNoPrefixOperators, undefined, true);
+      suggestExpressionTiles(env, context.expectedType, false, false, kNoPrefixOperators, undefined, true);
     } else {
       suggestAppendTiles(expr, spine, env);
     }
   }
   dedupeSuggestions(result);
   return result;
+}
+
+/**
+ * Whether `expr`, a reading of `tiles`, or `turnedAway`, the surplus that
+ * reading carries, contains a head-only sensor call off the side's head
+ * (`headOnlySensorsOffHead`).
+ */
+function holdsHeadOnlySensorOffHead(
+  tiles: ReadonlyList<IBrainTileDef>,
+  expr: Expr,
+  turnedAway: ErrorExpr | undefined
+): boolean {
+  const exprs = turnedAway !== undefined ? List.from<Expr>([expr, turnedAway]) : List.from<Expr>([expr]);
+  return parser.headOnlySensorsOffHead(tiles, exprs).size() > 0;
+}
+
+/**
+ * Whether `tileDef` may start a value at the position `env` describes: a
+ * head-only sensor only at the side's head (`isSideHead`), every other tile
+ * anywhere.
+ */
+function mayStandAtPosition(tileDef: IBrainTileDef, env: AppendEnv): boolean {
+  return !isHeadOnlyTileDef(tileDef) || parser.isSideHead(env.tiles, env.tiles.size());
 }
 
 /**
@@ -1497,8 +1512,8 @@ function liveReadings(
   meter: ParseMeter | undefined
 ): ReadonlyList<Reading> {
   const readings = List.empty<Reading>();
-  const opened = parseBrainTilesOpenEnd(tiles, conversions, types, kSuggestionParseLocalizer).exprs;
-  const closed = parseBrainTiles(tiles, conversions, types, kSuggestionParseLocalizer).exprs;
+  const opened = parser.parseBrainTilesOpenEnd(tiles, conversions, types, kSuggestionParseLocalizer).exprs;
+  const closed = parser.parseBrainTiles(tiles, conversions, types, kSuggestionParseLocalizer).exprs;
   if (meter !== undefined) meter.parses += 2;
   if (showsUnmendableProblem(opened, tiles.size())) {
     const surplus = opened.size() > 1 ? opened.get(1) : undefined;
@@ -1618,7 +1633,7 @@ const kAssignedValueKinds = List.from<SpineLevelKind>(["assignedValue"]);
 
 /** Whether `level` of `spine` lies inside an argument value: it is an argument value level or one encloses it. */
 function insideArgumentValue(spine: AppendSpine, level: SpineLevel): boolean {
-  return enclosingLevel(spine, spine.levels.indexOf(level), kArgumentValueKinds) !== undefined;
+  return appendSpine.enclosingLevel(spine, spine.levels.indexOf(level), kArgumentValueKinds) !== undefined;
 }
 
 /**
@@ -1649,7 +1664,7 @@ function holdsTurnedAwayValue(spine: AppendSpine): boolean {
  */
 function standsTurnedAway(spine: AppendSpine, at: number): boolean {
   if (at < 0) return false;
-  const standing = enclosingLevel(spine, at, kStandingLevelKinds);
+  const standing = appendSpine.enclosingLevel(spine, at, kStandingLevelKinds);
   if (standing === undefined || standing.turnedAwayAt === undefined) return false;
   return isWholeValueOf(spine, spine.levels.indexOf(standing), at);
 }
@@ -1726,7 +1741,7 @@ function acceptedTypesAt(
   inner: ReadonlyList<IReadOnlyRegisteredOperator> = kNoPrefixOperators,
   held?: SpineLevel
 ): AcceptedTypes {
-  const standing = enclosingLevel(spine, from, kStandingLevelKinds);
+  const standing = appendSpine.enclosingLevel(spine, from, kStandingLevelKinds);
   const standingAt = standing !== undefined ? spine.levels.indexOf(standing) : -1;
   // A prefix operand level's node is the operand of the prefix operator its outer level holds.
   const underPrefix = List.from(inner.toArray());
@@ -1840,7 +1855,7 @@ function assignedValueStartingAt(
 ): AssignedValueTarget | undefined {
   if (parent?.kind === "assignment") return assignedValueTargetOf(parent, leafAt, spine, env);
   if (parent?.kind === "binaryOp") return undefined;
-  const standing = enclosingLevel(spine, leafAt, kStandingLevelKinds);
+  const standing = appendSpine.enclosingLevel(spine, leafAt, kStandingLevelKinds);
   const standingAt = standing !== undefined ? spine.levels.indexOf(standing) : -1;
   const assignment = standingAt > 0 ? spine.levels.get(standingAt - 1).node : undefined;
   if (standing?.kind !== "assignedValue" || assignment?.kind !== "assignment") return undefined;
@@ -1947,7 +1962,7 @@ function operatorReaches(
   env: AppendEnv
 ): boolean {
   const results = operatorResults(opDef, leftType, env);
-  const floor = rightOperandFloor(opDef.op.parse.precedence);
+  const floor = appendSpine.rightOperandFloor(opDef.op.parse.precedence);
   for (let i = 0; i < results.size(); i++) {
     if (reaches(spine, at, results.get(i), floor, undefined, env)) return true;
   }
@@ -2003,10 +2018,11 @@ function reaches(
       const opDef = operators.get(oi);
       const precedence = opDef.op.parse.precedence;
       if (opDef.op.id === CoreOpId.Assign || (state.below !== undefined && precedence >= state.below)) continue;
-      if (!levelTakesOperator(level, opDef) || !operatorHasFirstOperandOverload(opDef, state.valueType)) continue;
-      if (state.held !== undefined && levelTakesOperator(state.held, opDef)) continue;
+      if (!appendSpine.levelTakesOperator(level, opDef) || !operatorHasFirstOperandOverload(opDef, state.valueType))
+        continue;
+      if (state.held !== undefined && appendSpine.levelTakesOperator(state.held, opDef)) continue;
       const results = operatorResults(opDef, state.valueType, env);
-      const floor = rightOperandFloor(precedence);
+      const floor = appendSpine.rightOperandFloor(precedence);
       for (let ri = 0; ri < results.size(); ri++) {
         queue.push({ valueType: results.get(ri), below: floor, held: undefined });
       }
@@ -2120,7 +2136,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   if (leaf.kind !== "hole" && leaf.kind !== "emptyGroup") return;
   const { context, catalogs, result } = env;
   const leafAt = spine.levels.indexOf(leaf.level);
-  const region = enclosingLevel(spine, leafAt, kValueRegionKinds);
+  const region = appendSpine.enclosingLevel(spine, leafAt, kValueRegionKinds);
   if (region === undefined) return;
   // The prefix operators the operand stands under, with nothing but groups
   // between them, and where the outermost of them stands; an infix operator's
@@ -2178,7 +2194,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   // value tile's type does), nothing is offered.
   const assigned = operation === undefined ? assignedValueStartingAt(spine, leafAt, parent, env) : undefined;
   if (assigned !== undefined && !assigned.takesSome()) return;
-  const assignedValue = enclosingLevel(spine, leafAt, kAssignedValueKinds);
+  const assignedValue = appendSpine.enclosingLevel(spine, leafAt, kAssignedValueKinds);
   const wholeAssignedValue =
     leaf.kind === "hole"
       ? leaf.parent?.kind === "assignment"
@@ -2192,7 +2208,6 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
     env,
     standingType,
     true,
-    parent?.kind === "unaryOp",
     underPrefix.size() > 0 ? prefixed.asOperand : !wholeAssignedValue,
     underPrefix,
     placedHere,
@@ -2221,7 +2236,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
  * level is no right operand.
  */
 function rightOperandStandingAt(spine: AppendSpine, from: number): number {
-  const standing = enclosingLevel(spine, from, kStandingLevelKinds);
+  const standing = appendSpine.enclosingLevel(spine, from, kStandingLevelKinds);
   if (standing === undefined || standing.kind !== "rightOperand") return -1;
   const standingAt = spine.levels.indexOf(standing);
   return standingAt > 0 && spine.levels.get(standingAt - 1).node.kind === "binaryOp" ? standingAt - 1 : -1;
@@ -2302,7 +2317,9 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     const offeredBefore = result.exact.size() + result.withConversion.size();
     suggestAccessorTiles(env, result, primaryType, accepted, carriedAt(spine, primaryAt, undefined, env));
     const reading = infixOperatorsReading(spine, primary, primaryType, accepted, env);
-    suggestInfixOperators(env, (op) => (reading.contains(op) ? infixBinding(spine, op)?.level.node : undefined));
+    suggestInfixOperators(env, (op) =>
+      reading.contains(op) ? appendSpine.infixBinding(spine, op)?.level.node : undefined
+    );
     // With no accessor or infix operator reading the expression, nothing is offered.
     if (result.exact.size() + result.withConversion.size() > offeredBefore) {
       // The closing parenthesis of an unclosed group holding exactly the
@@ -2350,7 +2367,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   // `suggestBareValueStart`). Each tile is judged by its own trial; after a
   // lone parameter word, a word's trial shows the lone word stranded unless an
   // option of a choice takes it without its value.
-  const segment = segmentCalls(spine);
+  const segment = appendSpine.segmentCalls(spine);
   const argumentCalls = List.empty<OpenCall>();
   const wordCalls = List.empty<OpenCall>();
   for (let i = segment.size() - 1; i >= 0; i--) {
@@ -2391,7 +2408,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     );
   };
   suggestInfixOperators(env, (op) => {
-    const binding = infixBinding(spine, op);
+    const binding = appendSpine.infixBinding(spine, op);
     if (binding === undefined) return undefined;
     for (let i = 0; i < binding.closes.size(); i++) {
       const closed = binding.closes.get(i);
@@ -2887,7 +2904,7 @@ function heldAtEnd(
   const owned = ownedValueLevel(open, spine);
   if (owned !== undefined) return owned;
   const incomplete = open.call.incomplete === true || hasParametersNeedingValues(open.call, awaitedWord);
-  return incomplete ? argumentValueLevel(open, kUnplacedValue) : undefined;
+  return incomplete ? appendSpine.argumentValueLevel(open, kUnplacedValue) : undefined;
 }
 
 /**
@@ -2896,7 +2913,7 @@ function heldAtEnd(
  * value opens (see `reaches`).
  */
 function heldValueLevel(open: OpenCall, spine: AppendSpine): SpineLevel {
-  return ownedValueLevel(open, spine) ?? argumentValueLevel(open, kUnplacedValue);
+  return ownedValueLevel(open, spine) ?? appendSpine.argumentValueLevel(open, kUnplacedValue);
 }
 
 /**
@@ -2947,7 +2964,7 @@ function missingOperandStart(
   const leafAt = spine.levels.indexOf(leaf.level);
   const parent = leaf.kind === "hole" ? leaf.parent : undefined;
   return parent !== undefined
-    ? { at: leafAt, levelOf: (node) => operandLevel(parent, node, leaf.level.mode), calls: spine.calls }
+    ? { at: leafAt, levelOf: (node) => appendSpine.operandLevel(parent, node, leaf.level.mode), calls: spine.calls }
     : {
         at: leafAt - 1,
         levelOf: (node) => ({ ...leaf.level, node }),
@@ -2960,7 +2977,7 @@ function missingOperandStart(
 function argumentValueStart(spine: AppendSpine, call: OpenCall): ValueStart {
   return {
     at: spine.levels.indexOf(call.enclosing),
-    levelOf: (node) => argumentValueLevel(call, node),
+    levelOf: (node) => appendSpine.argumentValueLevel(call, node),
     calls: spine.calls.slice(0, spine.calls.indexOf(call) + 1),
   };
 }
@@ -3037,7 +3054,7 @@ function placedValueAt(start: ValueStart, spine: AppendSpine, env: AppendEnv): P
         modifiers: List.empty(),
         span: { from: 0, to: 0 },
       };
-      const held = argumentValueLevel(openCallAt(node, level), kUnplacedValue);
+      const held = appendSpine.argumentValueLevel(appendSpine.openCallAt(node, level), kUnplacedValue);
       let endsByWord: boolean | undefined;
       const endsRightAfter = (): boolean => {
         if (endsByWord === undefined) endsByWord = endsRightAfterTile(tileDef, env);
@@ -3093,7 +3110,7 @@ function infixOperatorsReading(
   const operators = offeredInfixOperators(env);
   for (let i = 0; i < operators.size(); i++) {
     const opDef = operators.get(i);
-    const binding = infixBinding(spine, opDef);
+    const binding = appendSpine.infixBinding(spine, opDef);
     const read = binding !== undefined ? prefixedValueAt(reads, binding.level.node) : undefined;
     if (binding === undefined || read === undefined) continue;
     if (opDef.op.id === CoreOpId.Assign) {
@@ -3196,7 +3213,7 @@ function assignmentReadsAt(
   env: AppendEnv
 ): boolean {
   const leaf = spine.leaf;
-  if (leaf.kind !== "value" || infixBinding(spine, assign)?.level !== leaf.level) return false;
+  if (leaf.kind !== "value" || appendSpine.infixBinding(spine, assign)?.level !== leaf.level) return false;
   if (insideArgumentValue(spine, leaf.level)) return false;
   const settlesAs = (valueType: TypeId) => acceptedWhereStanding(valueType, accepted, env.conversions);
   return assignedValueTarget(targetType, settlesAs, env).takesSome();
@@ -3425,20 +3442,19 @@ function suggestNilLiteral(
 /**
  * Suggests tiles for an expression position outside an action call's argument,
  * classified against `target`, else `expectedType` (`classifyTypeCompatibility`).
- * With `valueOnly`, only value-producing tiles, no actuator and no nil literal;
- * with `allowNonInlineSensors` too, non-inline sensors join. The tiles stand
- * as an operator's operand when `asOperand`, and as the operand of the prefix
- * operators `underPrefix` (innermost first). With `placed`, held to the same
- * target, a tile the reach carries on is offered too, and a variable whose
- * type takes every value where the assignment operator placed after it reads
- * it (`PlacedValue.readByAssignment`); `wholeGroup` tells the value is the
+ * With `valueOnly`, only value-producing tiles, no actuator and no nil literal.
+ * A head-only sensor is offered only at the side's head (`mayStandAtPosition`).
+ * The tiles stand as an operator's operand when `asOperand`, and as the operand
+ * of the prefix operators `underPrefix` (innermost first). With `placed`, held
+ * to the same target, a tile the reach carries on is offered too, and a variable
+ * whose type takes every value where the assignment operator placed after it
+ * reads it (`PlacedValue.readByAssignment`); `wholeGroup` tells the value is the
  * whole content of an unclosed group (`accessorsMayRead`).
  */
 function suggestExpressionTiles(
   env: AppendEnv,
   expectedType: TypeId | undefined,
   valueOnly = false,
-  allowNonInlineSensors = false,
   asOperand = false,
   underPrefix: ReadonlyList<IReadOnlyRegisteredOperator> = kNoPrefixOperators,
   placed?: PlacedValue,
@@ -3488,18 +3504,8 @@ function suggestExpressionTiles(
         if (!prefixOperatorOffered(opDef, prefixTargets, underPrefix, asOperand, conversions, placed)) continue;
       }
 
-      // In value-only mode (sub-expression position), skip non-inline sensors
-      // unless explicitly allowed. Non-inline sensors are normally parsed via
-      // parseActionCall at the top level, but they can also appear as operands
-      // of prefix operators (e.g., [not] [see]). The allowNonInlineSensors flag
-      // enables them in those positions.
-      // Inside unclosed parentheses, non-inline sensors are always excluded
-      // regardless of other flags -- only inline sensors are valid in grouped
-      // expressions (parens are parsed via Pratt NUD, not parseActionCall).
+      if (!mayStandAtPosition(tileDef, env)) continue;
       const insideParens = env.unclosedParenDepth > 0;
-      if (((valueOnly && !allowNonInlineSensors) || insideParens) && tileDef.kind === "sensor") {
-        if (!isInlineTileDef(tileDef)) continue;
-      }
 
       // In value-only mode, skip actuators (they return Void, not a value).
       // Inside unclosed parentheses, actuators are also excluded -- only
@@ -3515,7 +3521,7 @@ function suggestExpressionTiles(
       if (!providersSeen(tileDef)) continue;
 
       // A WHEN-result consumer is valid only where its required WHEN result is available.
-      if (!whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;
+      if (!parser.whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;
 
       // A tile reading the rule above it is valid only where there is one.
       if (!precedingSiblingConsumerEligible(tileDef, hasPrecedingSibling)) continue;
@@ -3831,7 +3837,8 @@ function suggestExpressionsForAnonymousSlots(
 
       // An argument value starts at a tile that begins an operand, or at a
       // factory tile, which places one.
-      if (tileDef.kind !== "factory" && !beginsOperand(tileDef)) continue;
+      if (tileDef.kind !== "factory" && !parser.beginsOperand(tileDef)) continue;
+      if (!mayStandAtPosition(tileDef, env)) continue;
 
       // Check placement
       if (!isPlacementValid(tileDef, ruleSide)) continue;
@@ -3840,7 +3847,7 @@ function suggestExpressionsForAnonymousSlots(
       if (!providersSeen(tileDef)) continue;
 
       // A WHEN-result consumer is valid only where its required WHEN result is available.
-      if (!whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;
+      if (!parser.whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;
 
       // A tile reading the rule above it is valid only where there is one.
       if (!precedingSiblingConsumerEligible(tileDef, hasPrecedingSibling)) continue;
@@ -3934,7 +3941,7 @@ function controlFlowIdOf(tileDef: IBrainTileDef): string | undefined {
  * Counts the number of unmatched open parentheses in a tile sequence.
  * Returns 0 when all parens are balanced. `suggestTiles` reads it of the
  * tiles before the position to offer the close paren tile and to restrict
- * non-inline sensors and actuators inside grouped expressions.
+ * actuators inside grouped expressions.
  */
 export function countUnclosedParens(tiles: ReadonlyList<IBrainTileDef>): number {
   let depth = 0;

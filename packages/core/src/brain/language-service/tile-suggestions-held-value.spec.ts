@@ -102,7 +102,7 @@ describe("the tile picker reads a value its tier turned away as an open value", 
     assert.deepEqual(sides.offers([...held, "("]), []);
   });
 
-  test("on a WHEN side, the statement holder reads its held value as the actuator does", () => {
+  test("on a WHEN side, the head-only holder reads its held value as the actuator does", () => {
     sides.walks(["checkOuterNumber"], ["$Outer", "outerOf", "fast", ".Outer.n"], RuleSide.When);
   });
 });

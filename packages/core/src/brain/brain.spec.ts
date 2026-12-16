@@ -24,6 +24,7 @@ import {
   Brain,
   type BrainServices,
   CoreCapabilityBits,
+  CoreControlFlowId,
   mkOperatorTileId,
   mkVariableTileId,
   TilePlacement,
@@ -34,6 +35,7 @@ import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import {
   BrainTileAccessorDef,
   BrainTileActuatorDef,
+  BrainTileControlFlowDef,
   BrainTileLiteralDef,
   BrainTileModifierDef,
   BrainTileOperatorDef,
@@ -305,11 +307,13 @@ describe("Brain behavioral -- presence gate", () => {
   /**
    * Register a host sensor whose delivered value is set through the returned
    * `deliver`. When `presenceGated` is true the sensor's tile carries the
-   * {@link CoreCapabilityBits.PresenceGated} capability.
+   * {@link CoreCapabilityBits.PresenceGated} capability; its tile is inline,
+   * or head-only with `headOnly`.
    */
   function makeSensor(
     outputType: string,
-    presenceGated: boolean
+    presenceGated: boolean,
+    headOnly = false
   ): { tile: BrainTileSensorDef; deliver: (v: Value) => void } {
     presenceIdCounter += 1;
     const holder: { value: Value } = { value: NIL_VALUE };
@@ -337,7 +341,7 @@ describe("Brain behavioral -- presence gate", () => {
     });
     const capabilities = presenceGated ? new BitSet().set(CoreCapabilityBits.PresenceGated) : undefined;
     const tile = new BrainTileSensorDef(def.descriptor.key, def.descriptor, {
-      placement: TilePlacement.EitherSide | TilePlacement.Inline,
+      placement: headOnly ? TilePlacement.WhenSide : TilePlacement.EitherSide | TilePlacement.Inline,
       capabilities,
     });
     return {
@@ -408,6 +412,43 @@ describe("Brain behavioral -- presence gate", () => {
       0,
       "0 is falsy, so a truthiness-gated rule must not fire"
     );
+  });
+
+  test("a head-only presence-gated sensor gates on presence alone and in a group, and on truthiness under an infix operator, an accessor or `not`", () => {
+    // The gate follows the WHEN root: exactly the sensor's call, parenthesized
+    // or not, gates on presence; any expression over its result is the root
+    // instead and gates on truthiness.
+    const number = makeSensor(CoreTypeIds.Number, true, true);
+    number.deliver(mkNumberValue(0));
+    const reading = services.runtime.types.addStructType("PresenceGateReading", {
+      atomId: 1031,
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    const struct = makeSensor(reading, true, true);
+    const accX = new BrainTileAccessorDef(reading, "x", CoreTypeIds.Number);
+    const openParen = new BrainTileControlFlowDef(CoreControlFlowId.OpenParen);
+    const closeParen = new BrainTileControlFlowDef(CoreControlFlowId.CloseParen);
+    const gates: [string, unknown[], Op][] = [
+      ["alone", [number.tile], Op.WHEN_END_PRESENT],
+      ["in a group", [openParen, number.tile, closeParen], Op.WHEN_END_PRESENT],
+      ["followed by an operator", [number.tile, opAdd, mkLiteral(0)], Op.WHEN_END],
+      ["followed by an accessor", [struct.tile, accX], Op.WHEN_END],
+      ["under not", [opNot, number.tile], Op.WHEN_END],
+    ];
+    for (const [name, when, op] of gates) {
+      const brainDef = buildBrain(when, [mkVar(`head-gate-${name}`), opAssign, mkLiteral(1)]);
+      assert.ok(rootRuleEmits(brainDef, op), `${name}: emits ${Op[op]}`);
+      const other = op === Op.WHEN_END ? Op.WHEN_END_PRESENT : Op.WHEN_END;
+      assert.ok(!rootRuleEmits(brainDef, other), `${name}: does not emit ${Op[other]}`);
+    }
+
+    // A delivered 0 is present but falsy: alone the rule fires, followed by `+ 0` it does not.
+    const alone = mkVar("head-gate-run-alone");
+    const aloneBrain = runBrain(buildBrain([number.tile], [alone, opAssign, mkLiteral(1)]));
+    assert.equal(extractNumberValue(aloneBrain.getVariable(alone.varName)), 1, "present 0: the DO side runs");
+    const summed = mkVar("head-gate-run-sum");
+    const sumBrain = runBrain(buildBrain([number.tile, opAdd, mkLiteral(0)], [summed, opAssign, mkLiteral(1)]));
+    assert.equal(extractNumberValue(sumBrain.getVariable(summed.varName)), 0, "falsy 0 + 0: the DO side is skipped");
   });
 
   test("WHEN_END_PRESENT is emitted only for a bare presence-gated sensor WHEN root", () => {

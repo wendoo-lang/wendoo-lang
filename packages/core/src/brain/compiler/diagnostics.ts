@@ -23,8 +23,14 @@ import type { RuleSide } from "../interfaces";
  * Parser diagnostic codes (1000-1999)
  */
 export enum ParseDiagCode {
-  /** Unassigned: no diagnostic has this value, which is free for reuse. */
-  Unused_1000 = 1000,
+  /**
+   * A head-only sensor call on a WHEN side that is not at the side's head (the
+   * first tile, or the first after nothing but prefix operators and opening
+   * parentheses): a right operand, an argument value, or a call inside a group
+   * or under a prefix operator that is not at the head. Reported at the
+   * sensor's tile.
+   */
+  HeadOnlySensorOutOfPosition = 1000,
 
   /** Unassigned: no diagnostic has this value, which is free for reuse. */
   Unused_1001 = 1001,

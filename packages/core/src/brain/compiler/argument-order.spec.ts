@@ -112,7 +112,7 @@ interface Fixture {
   readonly c: IBrainTileDef;
   /** Inline sensor declared to read a number that reads nil. */
   readonly none: IBrainTileDef;
-  /** Sensor taking one bare number and reading it back, recording each value it receives. */
+  /** Inline sensor taking one bare number and reading it back, recording each value it receives. */
   readonly echo: IBrainTileDef;
   readonly speed: IBrainTileDef;
   readonly turn: IBrainTileDef;
@@ -249,6 +249,7 @@ function createFixture(): Fixture {
     ...ids(),
     callDef: mkCallDef(bag(param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true }))),
     outputType: CoreTypeIds.Number,
+    inline: true,
     fn: {
       exec: (_ctx: unknown, args: ReadonlyList<Value>): Value => {
         note(Keys.echo, args);

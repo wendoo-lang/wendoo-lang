@@ -90,6 +90,7 @@ const parseDiagMessages: Record<number, string> = {
   [ParseDiagCode.TileRequirementsNotProvided]: "Needs another tile before it, or in a rule around it",
   [ParseDiagCode.TileWhenResultUnavailable]: "Needs a WHEN that gives the right kind of result",
   [ParseDiagCode.AssignmentInArgumentValue]: "An assignment cannot be an argument value",
+  [ParseDiagCode.HeadOnlySensorOutOfPosition]: "Can only start a WHEN side",
 };
 
 const typeDiagMessages: Record<number, string> = {

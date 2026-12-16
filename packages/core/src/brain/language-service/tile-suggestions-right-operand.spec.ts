@@ -29,7 +29,7 @@
  * `deepStruct` adds, among others, `Shell` (fields `outer` an `Outer`, `note`
  * a `Note` holding a string `text`): a number two accessors away (`outer`,
  * then `n`), a string two (`note`, then `text`); and `Tag`, with no field.
- * `checkInner` is a statement-level sensor taking an `Inner`, which a boolean
+ * `checkInner` is a head-only sensor taking an `Inner`, which a boolean
  * reaches by conversion; `outerOf` an inline `Outer` sensor taking an optional
  * number and an optional `fast`, which ends it.
  * Every walk to an accepted side places each tile where the picker offers it
@@ -318,12 +318,11 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
       literal->boolean:<boolean>->true literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
-      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.checkInner
-      sensor->nest.find sensor->nest.flagOf sensor->nest.numberOf sensor->nest.outerOf
-      sensor->nest.sizeOfInner sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter
-      sensor->nest.watch sensor->on-page-entered sensor->previous-page sensor->random
-      sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
-      var.factory->boolean var.factory->number var.factory->string
+      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
+      sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
+      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
+      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
+      var.factory->number var.factory->string
     `,
   },
   {
@@ -376,12 +375,11 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
       literal->boolean:<boolean>->true literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
-      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.checkInner
-      sensor->nest.find sensor->nest.flagOf sensor->nest.numberOf sensor->nest.outerOf
-      sensor->nest.sizeOfInner sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter
-      sensor->nest.watch sensor->on-page-entered sensor->previous-page sensor->random
-      sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
-      var.factory->boolean var.factory->number var.factory->string
+      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
+      sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
+      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
+      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
+      var.factory->number var.factory->string
     `,
   },
   {
@@ -434,12 +432,11 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
       literal->boolean:<boolean>->true literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
-      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.checkInner
-      sensor->nest.find sensor->nest.flagOf sensor->nest.numberOf sensor->nest.outerOf
-      sensor->nest.sizeOfInner sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter
-      sensor->nest.watch sensor->on-page-entered sensor->previous-page sensor->random
-      sensor->sensor.timeout var->nest.var.Inner var->nest.var.Outer var->nest.var.number
-      var.factory->boolean var.factory->number var.factory->string
+      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
+      sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
+      sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
+      var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
+      var.factory->number var.factory->string
     `,
   },
   {

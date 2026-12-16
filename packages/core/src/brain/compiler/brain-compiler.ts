@@ -28,6 +28,7 @@ import { computeInferredTypes } from "./inferred-types";
 import {
   parseBrainTiles,
   validateCapabilityRequirements,
+  validateHeadOnlySensors,
   validateOutputProviders,
   validatePrecedingSiblingConsumers,
   validateTilePlacement,
@@ -439,6 +440,8 @@ export class BrainCompiler {
     // A tile whose placement excludes the side it appears on blocks the build.
     this.pushParseDiags(validateTilePlacement(whenTiles, RuleSide.When, this.localizer), rulePath);
     this.pushParseDiags(validateTilePlacement(doTiles, RuleSide.Do, this.localizer), rulePath);
+    // A head-only sensor off the head of the WHEN side blocks the build.
+    this.pushParseDiags(validateHeadOnlySensors(whenTiles, whenParseResult.exprs, this.localizer), rulePath);
 
     // A tile reporting on the preceding sibling rule blocks the build in the
     // first rule at its level, which has no rule above it.

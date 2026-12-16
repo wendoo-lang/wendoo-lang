@@ -1016,10 +1016,17 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
   });
 });
 
-// ---- Test 30: Non-inline sensor tests ----
+// ---- Test 30: Head-only sensor tests ----
 
-describe("Non-inline sensor operator suggestions", () => {
-  test("Test 30: Non-inline sensor with satisfied choice -> no infix operators", () => {
+/** Whether every offer of `result`, in both lists, is an infix operator. */
+function offersInfixOperatorsAlone(result: TileSuggestionResult): boolean {
+  const isInfix = (tile: IBrainTileDef) =>
+    tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
+  return [...result.exact.toArray(), ...result.withConversion.toArray()].every((s) => isInfix(s.tileDef));
+}
+
+describe("Head-only sensor operator suggestions", () => {
+  test("Test 30: Head-only sensor with satisfied choice -> the infix operators that take its result", () => {
     const modPDef = new BrainTileModifierDef("test.modP", { metadata: { label: "P" } });
     const modQDef = new BrainTileModifierDef("test.modQ", { metadata: { label: "Q" } });
     services.edit.tiles.registerTileDef(modPDef);
@@ -1045,10 +1052,9 @@ describe("Non-inline sensor operator suggestions", () => {
     const tiles = List.from<IBrainTileDef>([testSensorDef, modPDef]);
     const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: tiles }, catalogList(), services);
 
-    const hasInfixOp = listFind(result.exact, (s) => s.tileDef.kind === "operator") !== undefined;
-    assert.ok(!hasInfixOp, "Non-inline sensor with satisfied choice should NOT offer infix operators");
+    assert.ok(resultContains(result, mkOperatorTileId(CoreOpId.Add)), "add takes the head-only sensor's Number");
     assert.ok(!resultContains(result, modQDef.tileId), "modQ should NOT be available (excluded by choice)");
-    assert.equal(result.exact.size(), 0, "Completed non-inline sensor should suggest nothing");
+    assert.ok(offersInfixOperatorsAlone(result), "a completed head-only sensor is followed by infix operators alone");
   });
 
   test("Test 30b: Inline sensor (no args) -> infix operators offered", () => {
@@ -1064,7 +1070,7 @@ describe("Non-inline sensor operator suggestions", () => {
     }
   });
 
-  test("Test 30c: Non-inline sensor at max capacity -> no operators", () => {
+  test("Test 30c: Head-only sensor at max capacity -> the infix operators that take its result", () => {
     const modRDef = new BrainTileModifierDef("test.modR", { metadata: { label: "R" } });
     const modSDef = new BrainTileModifierDef("test.modS", { metadata: { label: "S" } });
     const modNrDef = new BrainTileModifierDef("test.modNr", { metadata: { label: "Near" } });
@@ -1099,19 +1105,15 @@ describe("Non-inline sensor operator suggestions", () => {
     const tiles = List.from<IBrainTileDef>([senseDef, modRDef, modNrDef, modNrDef, modNrDef]);
     const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: tiles }, catalogList(), services);
 
+    assert.ok(resultContains(result, mkOperatorTileId(CoreOpId.And)), "and takes the head-only sensor's Boolean");
+    assert.ok(!resultContains(result, modNrDef.tileId), "the repeat at its max takes no further word");
     assert.ok(
-      !listFind(result.exact, (s) => s.tileDef.kind === "operator"),
-      "Fully filled non-inline sensor should NOT suggest any operators"
-    );
-    assert.equal(result.exact.size(), 0, "Fully filled non-inline sensor should suggest nothing");
-    assert.equal(
-      result.withConversion.size(),
-      0,
-      "Fully filled non-inline sensor should have no conversion suggestions"
+      offersInfixOperatorsAlone(result),
+      "a fully filled head-only sensor is followed by infix operators alone"
     );
   });
 
-  test("Test 30d: Complete non-inline sensor (no args) -> no infix operators", () => {
+  test("Test 30d: Complete head-only sensor (no args) -> the infix operators that take its result", () => {
     const plainFnEntry = services.runtime.functions.register(
       4014,
       "test-sense-plain",
@@ -1131,9 +1133,41 @@ describe("Non-inline sensor operator suggestions", () => {
     assert.equal(expr.kind, "sensor");
     const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: sideTiles }, catalogList(), services);
 
-    const hasInfixOp = listFind(result.exact, (s) => s.tileDef.kind === "operator") !== undefined;
-    assert.ok(!hasInfixOp, "Complete non-inline sensor should NOT offer infix operators");
-    assert.equal(result.exact.size(), 0, "Complete non-inline sensor should suggest nothing");
+    assert.ok(resultContains(result, mkOperatorTileId(CoreOpId.Add)), "add takes the head-only sensor's Number");
+    assert.ok(offersInfixOperatorsAlone(result), "a complete head-only sensor is followed by infix operators alone");
+  });
+
+  test("Test 30f: a head-only sensor off the head of a WHEN side leaves nothing to offer", () => {
+    const fnEntry = services.runtime.functions.register(
+      4016,
+      "test-sense-off-head",
+      false,
+      { exec: () => VOID_VALUE },
+      mkCallDef(bag())
+    );
+    const offHeadDef = new BrainTileSensorDef(
+      "test-sense-off-head",
+      mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Number),
+      { metadata: { label: "sense off head" } }
+    );
+    services.edit.tiles.registerTileDef(offHeadDef);
+    const one = services.edit.tiles
+      .getAll()
+      .toArray()
+      .find((t) => t.kind === "literal" && (t as BrainTileLiteralDef).valueType === CoreTypeIds.Number)!;
+    const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+    for (const before of [
+      [one, op(CoreOpId.Add), offHeadDef],
+      [one, op(CoreOpId.Add), offHeadDef, op(CoreOpId.Add)],
+      [op(CoreOpId.Not), one, op(CoreOpId.LessThan), offHeadDef],
+    ]) {
+      const result = suggestTiles(
+        { ruleSide: RuleSide.When, tilesBefore: List.from<IBrainTileDef>(before) },
+        catalogList(),
+        services
+      );
+      assert.equal(result.exact.size() + result.withConversion.size(), 0, before.map((t) => t.tileId).join(" "));
+    }
   });
 
   test("Test 30e: Complete inline sensor (no args) -> infix operators offered", () => {
@@ -1985,9 +2019,8 @@ describe("Accessor suggestions after value sensors", () => {
     });
     services.edit.tiles.registerTileDef(observeNumberDef);
 
-    // A non-inline sensor with a single anonymous Number value slot. Non-inline
-    // sensors consume juxtaposed value args through parseActionCall, so this one
-    // holds a struct value in a Number slot.
+    // A sensor without the `Inline` flag, placed on either side, with one
+    // anonymous Number slot; a test below places a struct value in it.
     const senseFn = services.runtime.functions.register(
       4302,
       "test-sense-number",
@@ -2015,7 +2048,7 @@ describe("Accessor suggestions after value sensors", () => {
     assert.ok(resultContains(result, accDataDef.tileId), "[reading] should offer the 'data' accessor");
   });
 
-  test("no-arg NON-inline value sensor -> no accessors (parser cannot attach them)", () => {
+  test("no-arg head-only value sensor at the head of a WHEN side -> its struct accessors are offered", () => {
     const plainReadFn = services.runtime.functions.register(
       4304,
       "test-reading-sensor-plain",
@@ -2033,10 +2066,10 @@ describe("Accessor suggestions after value sensors", () => {
     const sideTiles = List.from<IBrainTileDef>([plainReadingSensorDef]);
     const expr = firstExprOf(sideTiles, services.shared.conversions, services.runtime.types);
     assert.equal(expr.kind, "sensor");
-    const result = suggestTiles({ ruleSide: RuleSide.Do, tilesBefore: sideTiles }, catalogList(), services);
+    const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: sideTiles }, catalogList(), services);
 
-    const hasAccessor = listFind(result.exact, (s) => s.tileDef.kind === "accessor") !== undefined;
-    assert.ok(!hasAccessor, "[plain reading] should NOT offer accessors -- the parser cannot continue the sensor");
+    assert.ok(resultContains(result, accValueDef.tileId), "[plain reading] should offer the 'value' accessor");
+    assert.ok(resultContains(result, accDataDef.tileId), "[plain reading] should offer the 'data' accessor");
   });
 
   test("[not] [value sensor] -> the struct accessors whose field `not` resolves over are offered", () => {
@@ -2152,10 +2185,10 @@ describe("Accessor suggestions after value sensors", () => {
   });
 });
 
-// ---- Test 47-58: Sub-expression filtering, prefix ops, non-inline sensors ----
+// ---- Test 47-58: Sub-expression filtering, prefix ops, head-only sensors ----
 
 describe("Sub-expression filtering", () => {
-  test("Test 47: ['hello'] [!=] _ -> type-constrained String, no non-inline sensors", () => {
+  test("Test 47: ['hello'] [!=] _ -> type-constrained String, no head-only sensors", () => {
     const strLitDef = new BrainTileLiteralDef(
       CoreTypeIds.String,
       "hello",
@@ -2178,12 +2211,12 @@ describe("Sub-expression filtering", () => {
       listFind(result.exact, (s) => getTileOutputType(s.tileDef) === CoreTypeIds.String) !== undefined;
     assert.ok(hasStringValue, "Should offer String value tiles as exact");
 
-    const hasNonInlineSensor =
+    const hasHeadOnlySensor =
       listFind(
         result.exact,
         (s) => s.tileDef.kind === "sensor" && (s.tileDef.placement === undefined || (s.tileDef.placement! & 16) === 0)
       ) !== undefined;
-    assert.ok(!hasNonInlineSensor, "Should NOT include non-inline sensors in sub-expression position");
+    assert.ok(!hasHeadOnlySensor, "Should NOT include head-only sensors off the head");
 
     const hasNegate =
       listFind(result.exact, (s) => s.tileDef.tileId === mkOperatorTileId(CoreOpId.Negate)) !== undefined;
@@ -2196,14 +2229,14 @@ describe("Sub-expression filtering", () => {
     assert.ok(boolConversion !== undefined, "Boolean tiles should be in withConversion for String");
   });
 
-  test("Test 48: Top-level empty expr still includes non-inline sensors", () => {
+  test("Test 48: Top-level empty expr includes head-only sensors", () => {
     const result = suggestTiles({ ruleSide: RuleSide.When }, catalogList(), services);
-    const hasNonInlineSensor =
+    const hasHeadOnlySensor =
       listFind(
         result.exact,
         (s) => s.tileDef.kind === "sensor" && (s.tileDef.placement === undefined || (s.tileDef.placement! & 16) === 0)
       ) !== undefined;
-    assert.ok(hasNonInlineSensor, "Top-level should include non-inline sensors");
+    assert.ok(hasHeadOnlySensor, "Top-level should include head-only sensors");
   });
 
   test("Test 49: [1] [+] _ without overloads -- prefix ops still offered", () => {
@@ -2226,12 +2259,12 @@ describe("Sub-expression filtering", () => {
       ) !== undefined;
     assert.ok(hasPrefixOp, "[1] [+] _ without overloads should still offer prefix operators");
 
-    const hasNonInlineSensor =
+    const hasHeadOnlySensor =
       listFind(
         result.exact,
         (s) => s.tileDef.kind === "sensor" && (s.tileDef.placement === undefined || (s.tileDef.placement! & 16) === 0)
       ) !== undefined;
-    assert.ok(!hasNonInlineSensor, "[1] [+] _ should NOT include non-inline sensors");
+    assert.ok(!hasHeadOnlySensor, "[1] [+] _ should NOT include head-only sensors");
   });
 
   test("Test 50: [1] [+] _ with overloads -> [negate] offered, [not] excluded", () => {
@@ -2274,7 +2307,7 @@ describe("Sub-expression filtering", () => {
     }
   });
 
-  test("Test 52: Incomplete [not] -> non-inline sensors suggested", () => {
+  test("Test 52: Incomplete [not] at the head -> head-only sensors suggested", () => {
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([notOpDef]);
 
@@ -2283,7 +2316,7 @@ describe("Sub-expression filtering", () => {
     const sensorTileId = mkSensorTileId(CoreHostActions.OnPageEntered.key);
     assert.ok(
       listFind(result.exact, (s) => s.tileDef.tileId === sensorTileId) !== undefined,
-      "[not] _ should include non-inline sensors"
+      "[not] _ at the head should include head-only sensors"
     );
     assert.ok(
       listFind(result.exact, (s) => s.tileDef.kind === "sensor") !== undefined,
@@ -2467,7 +2500,7 @@ describe("Sub-expression filtering", () => {
     );
   });
 
-  test("Test 58: [1] [+] _ still excludes non-inline sensors", () => {
+  test("Test 58: [1] [+] _ on a WHEN side excludes head-only sensors", () => {
     const numLitDef = services.edit.tiles
       .getAll()
       .toArray()
@@ -2481,10 +2514,10 @@ describe("Sub-expression filtering", () => {
     const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: tiles }, catalogList(), services);
 
     const sensorTileId = mkSensorTileId(CoreHostActions.OnPageEntered.key);
-    const hasNonInlineSensor =
+    const hasHeadOnlySensor =
       listFind(result.exact, (s) => s.tileDef.tileId === sensorTileId) !== undefined ||
       listFind(result.withConversion, (s) => s.tileDef.tileId === sensorTileId) !== undefined;
-    assert.ok(!hasNonInlineSensor, "[1] [+] _ should still NOT include non-inline sensors");
+    assert.ok(!hasHeadOnlySensor, "[1] [+] _ should NOT include head-only sensors");
   });
 });
 
@@ -2854,13 +2887,13 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
     );
   });
 
-  test("Test 68: [(] _ (empty) -> no actuators, no non-inline sensors", () => {
+  test("Test 68: [(] _ (empty) on a WHEN side -> head-only sensors, the group being at the head; no actuators", () => {
     const openParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
     const tiles = List.from<IBrainTileDef>([openParen]);
     const depth = countUnclosedParens(tiles);
 
     assert.equal(depth, 1);
-    const result = suggestTiles({ ruleSide: RuleSide.Either, tilesBefore: tiles }, catalogList(), services);
+    const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: tiles }, catalogList(), services);
 
     assert.ok(
       listFind(result.exact, (s) => s.tileDef.kind === "literal") !== undefined,
@@ -2871,11 +2904,8 @@ describe("Parentheses (countUnclosedParens and close-paren suggestions)", () => 
       "Actuators should NOT be suggested inside parens"
     );
     assert.ok(
-      !listFind(
-        result.exact,
-        (s) => s.tileDef.kind === "sensor" && (s.tileDef.placement === undefined || (s.tileDef.placement! & 16) === 0)
-      ),
-      "Non-inline sensors should NOT be suggested inside parens"
+      resultContains(result, mkSensorTileId(CoreHostActions.OnPageEntered.key)),
+      "a head-only sensor is suggested inside a group at the head"
     );
   });
 
@@ -3307,9 +3337,9 @@ describe("Paren groups around and inside a call", () => {
   /** Two optional modifiers, so one remains available after the other is placed. */
   let pgKind: BrainTileModifierDef;
   let pgRange: BrainTileModifierDef;
-  /** Non-inline Boolean sensor whose modifiers are all optional. */
+  /** Head-only Boolean sensor whose modifiers are all optional. */
   let pgSensor: BrainTileSensorDef;
-  /** Non-inline Boolean sensor with a required anonymous Number argument. */
+  /** Head-only Boolean sensor with a required anonymous Number argument. */
   let pgReqSensor: BrainTileSensorDef;
   /** Actuator with a required anonymous Number argument and an optional named parameter. */
   let pgDrive: BrainTileActuatorDef;
@@ -4071,12 +4101,12 @@ describe("An operand position offers what its operator takes", () => {
 // ---- Sensor and operator parity in value positions ----
 
 describe("Sensor and operator parity in value positions", () => {
-  /** Non-inline Number sensor with no arguments, valid on either side. */
+  /** Number sensor without the `Inline` flag, with no arguments, placed on either side. */
   let vpNumSensor: BrainTileSensorDef;
-  /** Non-inline Boolean sensor whose only argument is an optional modifier. */
+  /** Head-only Boolean sensor whose only argument is an optional modifier. */
   let vpOptSensor: BrainTileSensorDef;
   let vpOptMod: BrainTileModifierDef;
-  /** Non-inline Boolean sensor with a required anonymous Number slot. */
+  /** Head-only Boolean sensor with a required anonymous Number slot. */
   let vpReqSensor: BrainTileSensorDef;
   /** Actuator with a required anonymous Number slot and an optional named param. */
   let vpDrive: BrainTileActuatorDef;
@@ -4162,7 +4192,7 @@ describe("Sensor and operator parity in value positions", () => {
     );
   }
 
-  test("Non-inline sensor offered when replacing a prefix-op operand", () => {
+  test("Head-only sensor offered when replacing a prefix-op operand at the head", () => {
     const notOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Not)) as BrainTileOperatorDef;
     const tiles = List.from<IBrainTileDef>([notOpDef, vpOptSensor]);
     assert.equal(firstExprOf(tiles, services.shared.conversions, services.runtime.types).kind, "unaryOp");
@@ -4171,7 +4201,7 @@ describe("Sensor and operator parity in value positions", () => {
 
     assert.ok(
       offeredAnywhere(result, mkSensorTileId(CoreHostActions.OnPageEntered.key)),
-      "a non-inline Boolean sensor is a valid prefix-op operand"
+      "a head-only Boolean sensor is a valid prefix-op operand at the head"
     );
     assert.ok(
       offeredAnywhere(result, vpNumSensor.tileId),
@@ -4179,7 +4209,7 @@ describe("Sensor and operator parity in value positions", () => {
     );
   });
 
-  test("Non-inline sensor NOT offered in non-operand value positions", () => {
+  test("Head-only sensor NOT offered in value positions off the head", () => {
     const assignOpDef = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign)) as BrainTileOperatorDef;
     const assignTiles = List.from<IBrainTileDef>([vpNumVar, assignOpDef, vpNumLit]);
     assert.equal(firstExprOf(assignTiles, services.shared.conversions, services.runtime.types).kind, "assignment");
@@ -4187,7 +4217,7 @@ describe("Sensor and operator parity in value positions", () => {
     const assignResult = suggestTiles(replacing(RuleSide.Do, assignTiles, 2), catalogList(), services);
     assert.ok(
       !offeredAnywhere(assignResult, vpNumSensor.tileId),
-      "an assignment value position does not offer non-inline sensors"
+      "an assignment value position does not offer head-only sensors"
     );
 
     const slotTiles = List.from<IBrainTileDef>([vpDrive, vpNumLit]);
@@ -4196,7 +4226,7 @@ describe("Sensor and operator parity in value positions", () => {
     const slotResult = suggestTiles(replacing(RuleSide.Do, slotTiles, 1), catalogList(), services);
     assert.ok(
       !offeredAnywhere(slotResult, vpNumSensor.tileId),
-      "an action call anonymous slot does not offer non-inline sensors"
+      "an action call anonymous slot does not offer head-only sensors"
     );
   });
 
@@ -4739,7 +4769,7 @@ describe("a sensor standing as a binary operand keeps offering its own arguments
     operandSensorDef = new BrainTileSensorDef(
       "test-operand-sensor",
       mkActionDescriptor("sensor", entry, CoreTypeIds.Boolean),
-      { metadata: { label: "spot" } }
+      { metadata: { label: "spot" }, placement: TilePlacement.EitherSide | TilePlacement.Inline }
     );
     services.edit.tiles.registerTileDef(operandSensorDef);
   });
@@ -4848,7 +4878,7 @@ describe("A parameter declaring optionalValue", () => {
   }
 
   /**
-   * Builds an isolated world holding a non-inline Number sensor and an actuator,
+   * Builds an isolated world holding a head-only Number sensor and an actuator,
    * each taking a number or string bare value, `speed` (declaring
    * `optionalValue` when asked), `fast`, and an optional choice of `near` and
    * `far` (`near` declaring `optionalValue` when asked), plus a variable of a
@@ -5006,10 +5036,12 @@ describe("A lone parameter word", () => {
   let note: BrainTileActuatorDef;
   /** Actuator taking a bare value of `vecVar`'s struct type and `glide`'s arguments. */
   let crate: BrainTileActuatorDef;
-  /** Statement-level sensors taking `glide`'s arguments, with a Boolean, a Number, and a struct result. */
+  /** Inline sensors taking `glide`'s arguments, with a Boolean, a Number, and a struct result. */
   let scanB: BrainTileSensorDef;
   let scanN: BrainTileSensorDef;
   let scanV: BrainTileSensorDef;
+  /** Head-only sensor taking `glide`'s arguments, with a Boolean result. */
+  let scanHead: BrainTileSensorDef;
   let not: IBrainTileDef;
   let and: IBrainTileDef;
   let add: IBrainTileDef;
@@ -5018,8 +5050,13 @@ describe("A lone parameter word", () => {
   let openParen: IBrainTileDef;
   let closeParen: IBrainTileDef;
 
-  /** An actuator and a statement-level sensor taking the same arguments, each with the side it stands on. */
-  let calls: { name: string; side: RuleSide; call: IBrainTileDef }[];
+  /**
+   * An actuator and two sensors, head-only and inline, taking the same
+   * arguments, each with the side it stands on. `readers` is true for a call
+   * whose result (a sensor's Boolean) takes infix operators once a lone word
+   * declaring `optionalValue` ends it.
+   */
+  let calls: { name: string; side: RuleSide; call: IBrainTileDef; readers: boolean }[];
 
   let nextFnId = 4710;
 
@@ -5033,9 +5070,16 @@ describe("A lone parameter word", () => {
     return new BrainTileActuatorDef(name, mkActionDescriptor("actuator", registerFn(name, callSpec)));
   }
 
-  /** A statement-level sensor named `name` taking `callSpec`, with a result of `outputType`. */
-  function mkSensor(name: string, callSpec: Parameters<typeof mkCallDef>[0], outputType: string): BrainTileSensorDef {
-    return new BrainTileSensorDef(name, mkActionDescriptor("sensor", registerFn(name, callSpec), outputType));
+  /** An inline sensor named `name` taking `callSpec`, with a result of `outputType`; head-only with `headOnly`. */
+  function mkSensor(
+    name: string,
+    callSpec: Parameters<typeof mkCallDef>[0],
+    outputType: string,
+    headOnly = false
+  ): BrainTileSensorDef {
+    return new BrainTileSensorDef(name, mkActionDescriptor("sensor", registerFn(name, callSpec), outputType), {
+      placement: headOnly ? undefined : TilePlacement.EitherSide | TilePlacement.Inline,
+    });
   }
 
   /** `glide`'s arguments: `pace` declaring `optionalValue`, `reach`, and `soft`, each optional. */
@@ -5080,7 +5124,8 @@ describe("A lone parameter word", () => {
     scanB = mkSensor("lone-pick-scan-b", bag(...glideArgs()), CoreTypeIds.Boolean);
     scanN = mkSensor("lone-pick-scan-n", bag(...glideArgs()), CoreTypeIds.Number);
     scanV = mkSensor("lone-pick-scan-v", bag(...glideArgs()), vecType);
-    for (const tile of [glide, tow, note, crate, scanB, scanN, scanV]) world.edit.tiles.registerTileDef(tile);
+    scanHead = mkSensor("lone-pick-scan-head", bag(...glideArgs()), CoreTypeIds.Boolean, true);
+    for (const tile of [glide, tow, note, crate, scanB, scanN, scanV, scanHead]) world.edit.tiles.registerTileDef(tile);
     not = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Not))!;
     and = world.edit.tiles.get(mkOperatorTileId(CoreOpId.And))!;
     add = world.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
@@ -5089,8 +5134,9 @@ describe("A lone parameter word", () => {
     openParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
     closeParen = world.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
     calls = [
-      { name: "an actuator", side: RuleSide.Do, call: glide },
-      { name: "a statement-level sensor", side: RuleSide.When, call: scanB },
+      { name: "an actuator", side: RuleSide.Do, call: glide, readers: false },
+      { name: "a head-only sensor", side: RuleSide.When, call: scanHead, readers: true },
+      { name: "an inline sensor", side: RuleSide.When, call: scanB, readers: true },
     ];
   });
 
@@ -5159,11 +5205,16 @@ describe("A lone parameter word", () => {
   });
 
   test("every value tile offered directly after a word begins an operand or is a factory tile", () => {
-    for (const { name, side, call } of calls) {
+    // A sensor's result takes infix operators once a word declaring
+    // `optionalValue` ends the call; they are readers, not values.
+    for (const { name, side, call, readers } of calls) {
       for (const word of [pace, reach]) {
-        const values = offered(side, [call, word]).filter((tile) => argWordIds([tile]).length === 0);
+        const tiles = offered(side, [call, word]);
+        const values = tiles.filter((tile) => argWordIds([tile]).length === 0 && infixIds([tile]).length === 0);
         assert.ok(values.length > 0, name);
         assert.deepEqual(ids(values.filter((tile) => !startsValue(tile))), [], name);
+        const readsResult = readers && word === pace;
+        assert.equal(infixIds(tiles).length > 0, readsResult, `${name}: the operators that take the call's result`);
       }
     }
   });
@@ -5175,8 +5226,13 @@ describe("A lone parameter word", () => {
   });
 
   test("a lone word declaring optionalValue earlier in the call is a complete argument", () => {
-    for (const { name, side, call } of calls) {
-      assert.deepEqual(ids(offered(side, [call, pace, soft])), ids([reach]), `${name}: at the end of the side`);
+    const booleanReaders = infixIds(offered(RuleSide.When, [yes]));
+    for (const { name, side, call, readers } of calls) {
+      assert.deepEqual(
+        ids(offered(side, [call, pace, soft])),
+        [...ids([reach]), ...(readers ? booleanReaders : [])],
+        `${name}: at the end of the side, the last word and the operators that take a sensor's result`
+      );
       const laterValue = offered(side, [call, pace, soft, reach, seven], 4);
       assert.ok(laterValue.includes(seven), `${name}: in place of a later word's value`);
       assert.deepEqual(argWordIds(laterValue), [], `${name}: in place of a later word's value`);
@@ -5418,8 +5474,10 @@ describe("A sensor's argument value", () => {
   let soft: BrainTileModifierDef;
   let seven: BrainTileLiteralDef;
   let yes: BrainTileLiteralDef;
-  /** Statement-level Boolean sensor taking a bare Number, `reach`, and `soft`. */
+  /** Head-only Boolean sensor taking a bare Number, `reach`, and `soft`. */
   let sweep: BrainTileSensorDef;
+  /** Inline Boolean sensor taking the same arguments as `sweep`. */
+  let sweepInline: BrainTileSensorDef;
   /** Actuator taking a bare Boolean, `reach`, and `soft`. */
   let flag: BrainTileActuatorDef;
   let not: IBrainTileDef;
@@ -5454,6 +5512,18 @@ describe("A sensor's argument value", () => {
       mkCallDef(args(CoreParameterId.AnonymousNumber))
     );
     sweep = new BrainTileSensorDef("arg-value-pick-sweep", mkActionDescriptor("sensor", sweepFn, CoreTypeIds.Boolean));
+    const sweepInlineFn = world.runtime.functions.register(
+      4789,
+      "arg-value-pick-sweep-inline",
+      false,
+      { exec: () => NIL_VALUE },
+      mkCallDef(args(CoreParameterId.AnonymousNumber))
+    );
+    sweepInline = new BrainTileSensorDef(
+      "arg-value-pick-sweep-inline",
+      mkActionDescriptor("sensor", sweepInlineFn, CoreTypeIds.Boolean),
+      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+    );
     const flagFn = world.runtime.functions.register(
       4791,
       "arg-value-pick-flag",
@@ -5462,7 +5532,7 @@ describe("A sensor's argument value", () => {
       mkCallDef(args(CoreParameterId.AnonymousBoolean))
     );
     flag = new BrainTileActuatorDef("arg-value-pick-flag", mkActionDescriptor("actuator", flagFn));
-    for (const tile of [sweep, flag]) world.edit.tiles.registerTileDef(tile);
+    for (const tile of [sweep, sweepInline, flag]) world.edit.tiles.registerTileDef(tile);
     const op = (id: string) => world.edit.tiles.get(mkOperatorTileId(id))!;
     not = op(CoreOpId.Not);
     negate = op(CoreOpId.Negate);
@@ -5487,16 +5557,16 @@ describe("A sensor's argument value", () => {
     return [...result.exact.toArray(), ...result.withConversion.toArray()].map((suggestion) => suggestion.tileDef);
   }
 
-  test("at the head of a side only arithmetic operators follow a sensor's value", () => {
+  test("at the head of a side, arithmetic extends a sensor's value and every other operator is typed by the call's result", () => {
     for (const [name, tiles] of [
       ["a bare value", [sweep, seven]],
       ["a parameter's value", [sweep, reach, seven]],
     ] as const) {
       const after = offered(RuleSide.When, [...tiles]);
       assert.ok(after.includes(add) && after.includes(multiply), `${name}: arithmetic operators extend the value`);
-      assert.ok(!after.includes(greaterThan), `${name}: a Number comparison cannot join the value`);
-      assert.ok(!after.includes(equalTo), `${name}: an equality cannot join the value or take the result`);
-      assert.ok(!after.includes(and) && !after.includes(or), `${name}: a logical operator cannot take the result`);
+      assert.ok(!after.includes(greaterThan), `${name}: a Number comparison fits neither the value nor the result`);
+      assert.ok(after.includes(equalTo), `${name}: an equality takes the Boolean result`);
+      assert.ok(after.includes(and) && after.includes(or), `${name}: a logical operator takes the Boolean result`);
     }
   });
 
@@ -5506,11 +5576,11 @@ describe("A sensor's argument value", () => {
   });
 
   test("under an operator, arithmetic extends the value and every other operator is typed by the call's result", () => {
-    for (const [name, lead] of [
-      ["under a prefix operator", [not]],
-      ["as a right operand", [yes, and]],
+    for (const [name, lead, call] of [
+      ["under a prefix operator", [not], sweep],
+      ["as a right operand", [yes, and], sweepInline],
     ] as const) {
-      const after = offered(RuleSide.When, [...lead, sweep, seven]);
+      const after = offered(RuleSide.When, [...lead, call, seven]);
       assert.ok(after.includes(add) && after.includes(multiply), `${name}: arithmetic extends the Number value`);
       assert.ok(after.includes(equalTo), `${name}: an equality takes the Boolean result`);
       assert.ok(after.includes(and) && after.includes(or), `${name}: a logical operator takes the Boolean result`);
@@ -5537,10 +5607,11 @@ describe("A sensor's argument value", () => {
     );
   });
 
-  test("in place of an operator inside a sensor's value only arithmetic operators are offered", () => {
+  test("in place of an operator inside a sensor's value, arithmetic joins the operands and every other operator is typed by the call's result", () => {
     const inValue = offered(RuleSide.When, [sweep, seven, add, seven], 2);
     assert.ok(inValue.includes(multiply), "an arithmetic operator joins the operands");
-    assert.ok(!inValue.includes(greaterThan) && !inValue.includes(equalTo), "a comparison would end the value");
+    assert.ok(!inValue.includes(greaterThan), "a Number comparison fits neither the value nor the result");
+    assert.ok(inValue.includes(equalTo), "an equality ends the value and takes the Boolean result");
 
     const inGroup = offered(RuleSide.When, [sweep, openParen, seven, add, seven, closeParen], 3);
     assert.ok(inGroup.includes(greaterThan), "a group inside the value holds an ordinary expression");
@@ -5564,15 +5635,16 @@ describe("A sensor's argument value", () => {
     }
   });
 
-  test("at the head of a side, in place of an argument directly after a sensor's value only arithmetic operators are offered", () => {
+  test("at the head of a side, in place of an argument directly after a sensor's value, arithmetic extends the value and every other operator is typed by the call's result", () => {
     for (const [name, tiles, index] of [
       ["a bare value", [sweep, seven, soft], 2],
       ["a parameter's value", [sweep, reach, seven, soft], 3],
     ] as const) {
       const after = offered(RuleSide.When, [...tiles], index);
       assert.ok(after.includes(add), `${name}: an arithmetic operator extends the value`);
-      assert.ok(!after.includes(greaterThan) && !after.includes(equalTo), `${name}: a comparison would end the value`);
-      assert.ok(!after.includes(and) && !after.includes(or), `${name}: a logical operator cannot take the result`);
+      assert.ok(!after.includes(greaterThan), `${name}: a Number comparison fits neither the value nor the result`);
+      assert.ok(after.includes(equalTo), `${name}: an equality takes the Boolean result`);
+      assert.ok(after.includes(and) && after.includes(or), `${name}: a logical operator takes the Boolean result`);
     }
   });
 
@@ -5580,7 +5652,7 @@ describe("A sensor's argument value", () => {
     for (const [name, tiles, index] of [
       ["under a prefix operator, after a bare value", [not, sweep, seven, soft], 3],
       ["under a prefix operator, after a parameter's value", [not, sweep, reach, seven, soft], 4],
-      ["as a right operand", [yes, and, sweep, seven, soft], 4],
+      ["as a right operand", [yes, and, sweepInline, seven, soft], 4],
       ["inside an open group", [openParen, sweep, seven, soft], 3],
     ] as const) {
       const after = offered(RuleSide.When, [...tiles], index);
@@ -5627,7 +5699,7 @@ describe("The nil literal", () => {
   let placeX: BrainTileAccessorDef;
   /** Actuator taking a bare Number, and the Number, String, Boolean and struct-typed parameters. */
   let act: BrainTileActuatorDef;
-  /** Statement-level Boolean sensor taking the same arguments as `act`. */
+  /** Head-only Boolean sensor taking the same arguments as `act`. */
   let probe: BrainTileSensorDef;
   let equalTo: IBrainTileDef;
   let notEqualTo: IBrainTileDef;
@@ -6059,9 +6131,9 @@ describe("Append over open calls", () => {
   let weigh: BrainTileSensorDef;
   /** Inline sensor reading a blob struct, taking an optional bare blob struct. */
   let place: BrainTileSensorDef;
-  /** Statement-level Number sensor taking an optional bare Number, `reach` and `soft`. */
+  /** Inline Number sensor taking an optional bare Number, `reach` and `soft`. */
   let tally: BrainTileSensorDef;
-  /** Statement-level Boolean sensor taking an optional bare Number, `reach` and `soft`. */
+  /** Head-only Boolean sensor taking an optional bare Number, `reach` and `soft`. */
   let sweep: BrainTileSensorDef;
   /** Actuator taking a required bare Number, an optional bare Number and `left`. */
   let spin: BrainTileActuatorDef;
@@ -6071,7 +6143,7 @@ describe("Append over open calls", () => {
   let glide: BrainTileActuatorDef;
   /** Actuator taking an optional bare String and `soft`. */
   let say: BrainTileActuatorDef;
-  /** Statement-level sensor reading a spot struct, taking an optional bare Number, `reach` and `soft`. */
+  /** Inline sensor reading a spot struct, taking an optional bare Number, `reach` and `soft`. */
   let gauge: BrainTileSensorDef;
   /** Inline Number sensor taking an optional bare Buffer and `soft`. */
   let relay: BrainTileSensorDef;
@@ -6138,7 +6210,7 @@ describe("Append over open calls", () => {
       new BrainTileSensorDef(name, mkActionDescriptor("sensor", entry(name, callSpec), outputType), {
         placement: TilePlacement.EitherSide | TilePlacement.Inline,
       });
-    const statementSensor = (name: string, outputType: string) =>
+    const reachSoftSensor = (name: string, outputType: string, inline: boolean) =>
       new BrainTileSensorDef(
         name,
         mkActionDescriptor(
@@ -6148,7 +6220,8 @@ describe("Append over open calls", () => {
             bag(optional(anonNumber()), optional(param("open-calls.reach")), optional(mod("open-calls.soft")))
           ),
           outputType
-        )
+        ),
+        { placement: inline ? TilePlacement.EitherSide | TilePlacement.Inline : undefined }
       );
     const actuator = (name: string, callSpec: Parameters<typeof mkCallDef>[0]) =>
       new BrainTileActuatorDef(name, mkActionDescriptor("actuator", entry(name, callSpec)));
@@ -6162,8 +6235,8 @@ describe("Append over open calls", () => {
     world.edit.tiles.registerTileDef(blob);
     weigh = inlineSensor("open-calls-weigh", bag(optional(anonNumber())), blobTypeId);
     place = inlineSensor("open-calls-place", bag(optional(param("open-calls.blob", { anonymous: true }))), blobTypeId);
-    tally = statementSensor("open-calls-tally", CoreTypeIds.Number);
-    sweep = statementSensor("open-calls-sweep", CoreTypeIds.Boolean);
+    tally = reachSoftSensor("open-calls-tally", CoreTypeIds.Number, true);
+    sweep = reachSoftSensor("open-calls-sweep", CoreTypeIds.Boolean, false);
     spin = actuator(
       "open-calls-spin",
       bag(
@@ -6185,7 +6258,7 @@ describe("Append over open calls", () => {
       "open-calls-say",
       bag(optional(param(CoreParameterId.AnonymousString, { anonymous: true })), optional(mod("open-calls.soft")))
     );
-    gauge = statementSensor("open-calls-gauge", spotTypeId);
+    gauge = reachSoftSensor("open-calls-gauge", spotTypeId, true);
     const sigTypeId = types.addStructType("OpenCallsSig", {
       atomId: 20603,
       fields: List.from([{ name: "n", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
@@ -6325,10 +6398,8 @@ describe("Append over open calls", () => {
 
     const inSensorValue = offered(RuleSide.When, [sweep, wave, period, seven]);
     assert.ok(inSensorValue.includes(add), "arithmetic extends the inner value");
-    assert.ok(
-      !inSensorValue.includes(greaterThan) && !inSensorValue.includes(and),
-      "the enclosing sensor's value is arithmetic and the statement-level call takes no operator"
-    );
+    assert.ok(inSensorValue.includes(and), "the side's expression takes the Boolean result of sweep at the head");
+    assert.ok(!inSensorValue.includes(greaterThan), "a Number comparison fits neither the value nor sweep's result");
 
     const inGroup = offered(RuleSide.When, [openParen, sweep, wave, period, seven]);
     assert.ok(inGroup.includes(add), "arithmetic extends the inner value");
@@ -6428,11 +6499,11 @@ describe("Append over open calls", () => {
     assert.ok(offered(RuleSide.When, [openParen, sweep]).includes(and), "an open group takes sweep's result");
   });
 
-  test("a bare value of a nested call takes values, prefix operators, the open paren and nil, and no statement-level sensor", () => {
+  test("a bare value of a nested call takes values, prefix operators, the open paren and nil, and no head-only sensor", () => {
     const after = offered(RuleSide.When, [sweep, tally]);
     assert.ok(after.includes(seven) && after.includes(negate) && after.includes(openParen), "a value start for tally");
-    assert.ok(after.includes(jitter), "an inline sensor begins the value");
-    assert.ok(!after.includes(sweep) && !after.includes(tally), "a statement-level sensor is not offered there");
+    assert.ok(after.includes(jitter) && after.includes(tally), "an inline sensor begins the value");
+    assert.ok(!after.includes(sweep), "a head-only sensor is not offered off the head");
     assert.ok(
       offered(RuleSide.Do, [spin, openParen, jitter]).some(
         (tile) => tile.kind === "literal" && tile !== seven && tile !== hello
@@ -6708,7 +6779,7 @@ describe("Append over open calls", () => {
  * places every value there, and type checking accepts it with no diagnostic
  * and no conversion. The picker offers there, as an exact match at cost 0,
  * every value tile it offers at the start of an argument value (a
- * statement-level sensor not among them, invariant 9 of
+ * head-only sensor not among them, invariant 9 of
  * `.github/instructions/tile-suggestions.instructions.md`), and reads a value
  * standing there as complete.
  *
@@ -6777,7 +6848,7 @@ describe("An argument of the any type", () => {
   /** The struct accessors of the corpus type `Spot`. */
   let spotX: IBrainTileDef;
   let spotY: IBrainTileDef;
-  /** The inline sensor reading a `Spot`, and the statement-level sensor reading an `Offset`. */
+  /** The inline sensor reading a `Spot`, and the head-only sensor reading an `Offset`. */
   let stick: IBrainTileDef;
   let steer: IBrainTileDef;
 
@@ -6984,8 +7055,8 @@ describe("An argument of the any type", () => {
     assertEveryOfferCompiles(RuleSide.Do, [hold, openParen], "hold (");
   });
 
-  test("a statement-level sensor is not offered at the start of a bare value of the any type", () => {
-    // Invariant 9: the parser starts a bare value at a statement-level sensor, but the picker does not offer one there.
+  test("a head-only sensor is not offered at the start of a bare value of the any type", () => {
+    // Invariant 9: the bare value of a call stands off the head, where a head-only sensor is refused.
     assert.equal(suggestionOf(offer(RuleSide.Do, [collect]), steer), undefined);
   });
 
@@ -7134,12 +7205,21 @@ describe("An argument of the any type", () => {
     // under `not` at the root of a side, which offers the value tiles `not` resolves over, through a conversion
     // too, unchecked. A buffer, which no conversion turns into a type `not` takes, is offered at neither.
     assert.ok(compiles(RuleSide.Do, [hold, not, literal("boolean")]), "hold not boolean");
-    const valueIds = (result: TileSuggestionResult) =>
+    const valueIds = (result: TileSuggestionResult, keep: (tile: IBrainTileDef) => boolean = () => true) =>
       [...result.exact.toArray(), ...result.withConversion.toArray()]
         .filter((s) => s.tileDef.kind === "literal" || s.tileDef.kind === "variable" || s.tileDef.kind === "sensor")
+        .filter((s) => keep(s.tileDef))
         .map((s) => `${s.tileDef.tileId}:${s.compatibility}`)
         .sort();
-    const underNotAtRoot = valueIds(offer(RuleSide.When, [openParen, not]));
+    // `( not` at the root is the head of the side, where a head-only sensor stands too; inside an argument it does not.
+    const isHeadOnly = (tile: IBrainTileDef) =>
+      tile.kind === "sensor" && ((tile.placement ?? 0) & TilePlacement.Inline) === 0;
+    const atHead = offer(RuleSide.When, [openParen, not]);
+    assert.ok(
+      valueIds(atHead).some((id) => id.startsWith("tile.sensor->corpus.tilt:")),
+      "( not: a head-only sensor"
+    );
+    const underNotAtRoot = valueIds(atHead, (tile) => !isHeadOnly(tile));
     for (const [where, side, tiles] of [
       ["hold ( not", RuleSide.Do, [hold, openParen, not]],
       ["WHEN ( peek not", RuleSide.When, [openParen, peek, not]],
@@ -7192,7 +7272,7 @@ describe("An argument of the any type", () => {
  * takes a number, `!chant` its actuator needing the modifier `loudly`, whose
  * word `times` takes a number, `!beep` its actuator taking an optional bare
  * number and the modifier `immediately`, `!collect` its actuator taking any
- * number of bare values of any type; `@within` is its statement-level sensor
+ * number of bare values of any type; `@within` is its head-only sensor
  * taking an optional bare number, `@nearest` its sensor taking a bare struct
  * value and the word `above`; `.x` reads the field `x` of its struct `Spot`.
  * The operators and parentheses are core's.
@@ -7358,8 +7438,9 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
     for (const [ruleSide, side, size, members] of [
       [RuleSide.When, "", 55, [literal, openParen]],
       [RuleSide.When, "1 +", 38, [literal, openParen]],
-      [RuleSide.When, "(", 44, [literal, openParen]],
-      [RuleSide.When, "( (", 44, [literal, openParen]],
+      // Opening parentheses alone leave the position at the head, where head-only sensors stand too.
+      [RuleSide.When, "(", 55, [literal, openParen]],
+      [RuleSide.When, "( (", 55, [literal, openParen]],
       [RuleSide.Do, "", 78, [literal, openParen, nudge]],
       [RuleSide.Do, "!nudge 1 +", 38, [literal, openParen]],
       [RuleSide.Do, "!nudge (", 39, [literal, openParen]],
@@ -8224,7 +8305,7 @@ describe("The WHEN result follows the shared typing rule", () => {
  * it only an accessor whose field type one takes is offered, as the compiler accepts nothing else there.
  *
  * Tiles: `7` and `true` literals; `$vec`, a variable of the struct `Vec`, whose accessor `x` reads a number;
- * `gauge`, a statement-level sensor taking an optional bare number and an optional modifier `soft`, whose
+ * `gauge`, an inline sensor taking an optional bare number and an optional modifier `soft`, whose
  * result is a `Vec`; `$pair`, a variable of
  * the struct `Pair`, with equal-to overloads `(Pair, Pair)` and `(Pair, nil)`, whose accessor `p` reads a
  * number. `equal to`, `plus`, `and`, `or` and `greater than` are core's operators.
@@ -8278,7 +8359,7 @@ describe("A struct standing as the right operand of equal-to", () => {
     t.vec = new BrainTileVariableDef("right-operand.vec", "vec", vecTypeId, "right-operand-vec");
     t.x = new BrainTileAccessorDef(vecTypeId, "x", CoreTypeIds.Number);
     t.gauge = new BrainTileSensorDef("right-operand-gauge", mkActionDescriptor("sensor", gaugeFn, vecTypeId), {
-      placement: TilePlacement.WhenSide,
+      placement: TilePlacement.EitherSide | TilePlacement.Inline,
     });
     t.soft = new BrainTileModifierDef("right-operand.soft");
     t.pair = new BrainTileVariableDef("right-operand.pair", "pair", pairTypeId, "right-operand-pair");

@@ -1,7 +1,7 @@
 /**
  * Parser tests for action calls nested in value expressions: an inline sensor
  * takes the arguments its call spec declares, and a sensor call nested in
- * another call's argument value, inline or statement-level, claims every
+ * another call's argument value, inline or head-only, claims every
  * argument word and bare value its own spec accepts before the enclosing call
  * sees them. Each tree is asserted through `render`, which names every call
  * with its span and every argument with `at`, the index of its first tile.
@@ -20,7 +20,7 @@ import {
 } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { Expr, ParseResult, SlotExpr } from "@wendoo/core/brain/compiler";
-import { diagnosticSeverity, ParseDiagCode, parseBrainTiles } from "@wendoo/core/brain/compiler";
+import { diagnosticSeverity, ParseDiagCode, parseBrainTiles, parseRule } from "@wendoo/core/brain/compiler";
 import {
   BrainTileAccessorDef,
   BrainTileActuatorDef,
@@ -113,13 +113,13 @@ let tow: BrainTileActuatorDef;
 /** Actuator taking an optional bare value and an optional `speed`. */
 let haul: BrainTileActuatorDef;
 
-/** Statement-level sensor taking an optional bare value. */
+/** Head-only sensor taking an optional bare value. */
 let timer: BrainTileSensorDef;
-/** Statement-level sensor taking the modifier `near`. */
+/** Head-only sensor taking the modifier `near`. */
 let sees: BrainTileSensorDef;
-/** Statement-level sensor taking the modifier `soft`. */
+/** Head-only sensor taking the modifier `soft`. */
 let ping: BrainTileSensorDef;
-/** Statement-level sensor taking an optional bare value and an optional `speed`. */
+/** Head-only sensor taking an optional bare value and an optional `speed`. */
 let gauge: BrainTileSensorDef;
 
 let lit1: BrainTileLiteralDef;
@@ -171,7 +171,7 @@ before(() => {
     return tile;
   }
 
-  function statementSensor(name: string, callSpec: BrainActionCallSpec): BrainTileSensorDef {
+  function headOnlySensor(name: string, callSpec: BrainActionCallSpec): BrainTileSensorDef {
     const id = `inlinecall.${name}`;
     const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), CoreTypeIds.Number));
     names.set(tile, name);
@@ -242,10 +242,10 @@ before(() => {
   tow = actuator("tow", bag(optional(anonNumber()), optional(mod(kSoftId))));
   haul = actuator("haul", bag(optional(anonNumber()), optional(param(kSpeedId))));
 
-  timer = statementSensor("timer", bag(optional(anonNumber())));
-  sees = statementSensor("sees", bag(optional(mod(kNearId))));
-  ping = statementSensor("ping", bag(optional(mod(kSoftId))));
-  gauge = statementSensor("gauge", bag(optional(anonNumber()), optional(param(kSpeedId))));
+  timer = headOnlySensor("timer", bag(optional(anonNumber())));
+  sees = headOnlySensor("sees", bag(optional(mod(kNearId))));
+  ping = headOnlySensor("ping", bag(optional(mod(kSoftId))));
+  gauge = headOnlySensor("gauge", bag(optional(anonNumber()), optional(param(kSpeedId))));
 
   lit1 = named(new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services), "1");
   lit2 = named(new BrainTileLiteralDef(CoreTypeIds.Number, 2, {}, services), "2");
@@ -353,6 +353,25 @@ function tree(result: ParseResult): string {
 /** Every diagnostic of `result` as `[code, from, to]`. */
 function diags(result: ParseResult): [number, number, number][] {
   return result.diags.toArray().map((diag) => [diag.code, diag.span.from, diag.span.to]);
+}
+
+/**
+ * The position diagnostics of `tiles` standing as a WHEN side: every
+ * `HeadOnlySensorOutOfPosition` the rule's check reports, as `[code, from, to]`.
+ */
+function positionDiags(tiles: IBrainTileDef[]): [number, number, number][] {
+  const result = parseRule(
+    List.from(tiles),
+    List.empty<IBrainTileDef>(),
+    List.from([services.edit.tiles]),
+    services.shared.conversions,
+    services.runtime.types,
+    services.app.localizer
+  );
+  return result.whenParseResult.diags
+    .toArray()
+    .filter((diag) => diag.code === ParseDiagCode.HeadOnlySensorOutOfPosition)
+    .map((diag) => [diag.code, diag.span.from, diag.span.to]);
 }
 
 /** Assert that `tiles` parse to `expected` (see `tree`) with exactly `expectedDiags`. */
@@ -500,7 +519,7 @@ describe("argument values are arithmetic", () => {
     expectParse([openParen, wave, paramPeriod, lit2, closeParen, opAdd, lit1], "(wave[1-4](2:period=2) + 1)");
   });
 
-  test("timer $delay * 2: a statement-level sensor's bare value is the product", () => {
+  test("timer $delay * 2: a head-only sensor's bare value is the product", () => {
     expectParse([timer, varDelay, opMultiply, lit2], "timer[0-4](1:#=($delay * 2))");
   });
 });
@@ -625,7 +644,7 @@ describe("an incomplete inline call", () => {
   });
 });
 
-describe("a nested statement-level sensor takes its own arguments", () => {
+describe("a nested head-only sensor takes its own arguments", () => {
   test("timer sees near: near goes to the nested sensor", () => {
     expectParse([timer, sees, modNear], "timer[0-3](1:#=sees[1-3](2:near))");
   });
@@ -663,18 +682,19 @@ describe("a nested statement-level sensor takes its own arguments", () => {
   });
 });
 
-describe("a statement-level sensor directly after a parameter word", () => {
-  test("is not the word's value and starts no bare value", () => {
-    expectParse([gauge, paramSpeed, gauge], "gauge[0-2](1:speed) ; !", [
-      [ParseDiagCode.ExpectedExpressionInSubExpr, 1, 2],
-      [ParseDiagCode.UnexpectedActionCallAfterExpression, 2, 3],
-    ]);
+describe("a head-only sensor directly after a parameter word", () => {
+  // The parser reads every sensor call as a value wherever it stands; where a
+  // head-only sensor may stand is the rule's position check, at its own tile.
+  test("is the word's value, and the position check reports it at its tile", () => {
+    expectParse([gauge, paramSpeed, gauge], "gauge[0-3](1:speed=gauge[2-3])");
+    assert.deepEqual(positionDiags([gauge, paramSpeed, gauge]), [[ParseDiagCode.HeadOnlySensorOutOfPosition, 2, 3]]);
   });
 
-  test("after a nested call's parameter word, is not the word's value and starts no bare value", () => {
-    expectParse([timer, gauge, paramSpeed, gauge], "timer[0-3](1:#=gauge[1-3](2:speed)) ; !", [
-      [ParseDiagCode.ExpectedExpressionInSubExpr, 2, 3],
-      [ParseDiagCode.UnexpectedActionCallAfterExpression, 3, 4],
+  test("after a nested call's parameter word, is the word's value, and each nested head-only call is reported", () => {
+    expectParse([timer, gauge, paramSpeed, gauge], "timer[0-4](1:#=gauge[1-4](2:speed=gauge[3-4]))");
+    assert.deepEqual(positionDiags([timer, gauge, paramSpeed, gauge]), [
+      [ParseDiagCode.HeadOnlySensorOutOfPosition, 1, 2],
+      [ParseDiagCode.HeadOnlySensorOutOfPosition, 3, 4],
     ]);
   });
 });
@@ -734,11 +754,11 @@ describe("a prefix operator after a complete value begins a further operand", ()
     expectParse([haul, paramSpeed, lit1, opNegate, lit2], "haul[0-5](1:speed=1 3:#=(NEG 2))");
   });
 
-  test("DO spin timer 1 NEG 2: NEG ends the statement-level sensor's value, so NEG 2 is spin's seconds", () => {
+  test("DO spin timer 1 NEG 2: NEG ends the head-only sensor's value, so NEG 2 is spin's seconds", () => {
     expectParse([spin, timer, lit1, opNegate, lit2], "spin[0-5](1:#speed=timer[1-3](2:#=1) 3:#seconds=(NEG 2))");
   });
 
-  test("DO spin timer 1 NOT sees near: NOT ends the statement-level sensor's value and begins spin's seconds", () => {
+  test("DO spin timer 1 NOT sees near: NOT ends the head-only sensor's value and begins spin's seconds", () => {
     expectParse(
       [spin, timer, lit1, opNot, sees, modNear],
       "spin[0-6](1:#speed=timer[1-3](2:#=1) 3:#seconds=(NOT sees[4-6](5:near)))"

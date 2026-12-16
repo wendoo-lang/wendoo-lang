@@ -1996,11 +1996,16 @@ describe("Field id resolution from object type", () => {
   });
 });
 
-// ---- Continuation after a complete non-inline sensor ----
+// ---- A head-only sensor's result, and its position ----
 
-describe("Continuation after a complete non-inline sensor", () => {
+describe("A head-only sensor's result, and its position", () => {
   let plainStructSensor: BrainTileSensorDef;
   let inlineStructSensor: BrainTileSensorDef;
+  let inlineNumberSensor: BrainTileSensorDef;
+  let paramPace: BrainTileParameterDef;
+  let opLess: BrainTileOperatorDef;
+  let opAnd: BrainTileOperatorDef;
+  let literalTrue: BrainTileLiteralDef;
   let accessorF: BrainTileAccessorDef;
 
   before(() => {
@@ -2009,6 +2014,10 @@ describe("Continuation after a complete non-inline sensor", () => {
       fields: List.from([{ name: "f", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
     });
     accessorF = new BrainTileAccessorDef(structTypeId, "f", CoreTypeIds.Number);
+    paramPace = new BrainTileParameterDef("reading-cont.pace", CoreTypeIds.Number);
+    opLess = new BrainTileOperatorDef("lt", {}, services);
+    opAnd = new BrainTileOperatorDef("and", {}, services);
+    literalTrue = new BrainTileLiteralDef(CoreTypeIds.Boolean, true, {}, services);
 
     const plainFnEntry = services.runtime.functions.register(
       4020,
@@ -2034,14 +2043,44 @@ describe("Continuation after a complete non-inline sensor", () => {
       mkActionDescriptor("sensor", inlineFnEntry, structTypeId),
       { placement: TilePlacement.EitherSide | TilePlacement.Inline }
     );
+
+    const inlineNumberFnEntry = services.runtime.functions.register(
+      4022,
+      "reading-cont-inline-number",
+      false,
+      { exec: () => VOID_VALUE },
+      mkCallDef(
+        bag(optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })), optional(param("reading-cont.pace")))
+      )
+    );
+    inlineNumberSensor = new BrainTileSensorDef(
+      "reading-cont-inline-number",
+      mkActionDescriptor("sensor", inlineNumberFnEntry, CoreTypeIds.Number),
+      { placement: TilePlacement.EitherSide | TilePlacement.Inline }
+    );
   });
 
-  test("[plain sensor] [f] - accessor cannot follow a non-inline sensor at top level", () => {
-    runParseTest({ name: "plain.f", tiles: [plainStructSensor, accessorF], shouldPass: false });
+  /** The parse diagnostics of `when` standing as a WHEN side, and `doTiles` as a DO side, as `code@from-to`. */
+  function ruleDiags(when: IBrainTileDef[], doTiles: IBrainTileDef[] = []): string[] {
+    const result = parseRule(
+      List.from(when),
+      List.from(doTiles),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    return result.parseResult.diags.toArray().map((d) => `${d.code}@${d.span.from}-${d.span.to}`);
+  }
+
+  const offHead = (at: number) => `${ParseDiagCode.HeadOnlySensorOutOfPosition}@${at}-${at + 1}`;
+
+  test("[head-only sensor] [f] - an accessor follows a head-only sensor at the head of a WHEN side", () => {
+    runParseTest({ name: "plain.f", tiles: [plainStructSensor, accessorF], shouldPass: true });
   });
 
-  test("[plain sensor] [+] [5] - infix operator cannot follow a non-inline sensor at top level", () => {
-    runParseTest({ name: "plain+5", tiles: [plainStructSensor, opAdd, literal5], shouldPass: false });
+  test("[head-only sensor] [f] [+] [5] - an infix operator takes the head-only sensor's field", () => {
+    runParseTest({ name: "plain.f+5", tiles: [plainStructSensor, accessorF, opAdd, literal5], shouldPass: true });
   });
 
   test("[inline sensor] [f] - accessor follows an inline sensor", () => {
@@ -2050,6 +2089,69 @@ describe("Continuation after a complete non-inline sensor", () => {
 
   test("[inline sensor] [f] [+] [5] - infix operator follows an inline sensor's field access", () => {
     runParseTest({ name: "inline.f+5", tiles: [inlineStructSensor, accessorF, opAdd, literal5], shouldPass: true });
+  });
+
+  test("the head is the first tile, or the first after prefix operators and opening parentheses alone", () => {
+    const heads: [string, IBrainTileDef[]][] = [
+      ["first", [plainStructSensor, accessorF, opLess, literal5]],
+      ["under not", [opNot, plainStructSensor, accessorF, opLess, literal5]],
+      ["in a group", [openParen, plainStructSensor, accessorF, opAdd, literal5, closeParen, opLess, literal5]],
+      ["in a group under not", [opNot, openParen, plainStructSensor, accessorF, opLess, literal5, closeParen]],
+      ["under not in a group", [openParen, opNot, plainStructSensor, accessorF, opLess, literal5, closeParen]],
+      ["with an and after it", [plainStructSensor, accessorF, opLess, literal5, opAnd, literalTrue]],
+    ];
+    for (const [name, tiles] of heads) {
+      assert.deepEqual(ruleDiags(tiles), [], `${name}: a head-only sensor at the head reports nothing`);
+    }
+  });
+
+  test("off the head of a WHEN side a head-only sensor call is reported once, at its own tile", () => {
+    const refused: [string, IBrainTileDef[], string[]][] = [
+      ["the right operand of add", [literal5, opAdd, plainStructSensor, accessorF], [offHead(2)]],
+      ["right of and", [literalTrue, opAnd, plainStructSensor, accessorF, opLess, literal5], [offHead(2)]],
+      ["a bare value", [inlineNumberSensor, plainStructSensor, accessorF], [offHead(1)]],
+      ["after a parameter word", [inlineNumberSensor, paramPace, plainStructSensor, accessorF], [offHead(2)]],
+      ["a group not at the head", [literal5, opAdd, openParen, plainStructSensor, accessorF, closeParen], [offHead(3)]],
+      ["under not, off the head", [literalTrue, opAnd, opNot, plainStructSensor, accessorF], [offHead(3)]],
+      [
+        "two in one rule",
+        [plainStructSensor, accessorF, opLess, plainStructSensor, accessorF, opAdd, plainStructSensor, accessorF],
+        [offHead(3), offHead(6)],
+      ],
+    ];
+    for (const [name, tiles, expected] of refused) {
+      assert.deepEqual(ruleDiags(tiles), expected, name);
+    }
+  });
+
+  test("the position check reads the parse: a head-only sensor in the side's surplus has the surplus's report alone", () => {
+    assert.deepEqual(ruleDiags([plainStructSensor, plainStructSensor]), [
+      `${ParseDiagCode.UnexpectedExpressionAfterExpression}@1-2`,
+    ]);
+  });
+
+  test("the position check is an error that names the sensor tile", () => {
+    const result = parseRule(
+      List.from<IBrainTileDef>([literal5, opAdd, plainStructSensor, accessorF]),
+      List.empty<IBrainTileDef>(),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const diag = result.whenParseResult.diags
+      .toArray()
+      .find((d) => d.code === ParseDiagCode.HeadOnlySensorOutOfPosition);
+    assert.ok(diag, "the off-head sensor is reported");
+    assert.equal(diagnosticSeverity(diag.code), "error");
+    assert.equal(diag.params?.tileId, plainStructSensor.tileId);
+    assert.equal(typeof diag.params?.tileLabel, "string");
+  });
+
+  test("on a DO side a head-only sensor reports its placement alone", () => {
+    assert.deepEqual(ruleDiags([], [literal5, opAdd, plainStructSensor, accessorF]), [
+      `${ParseDiagCode.TilePlacementSideMismatch}@2-3`,
+    ]);
   });
 });
 
@@ -2199,7 +2301,7 @@ describe("A lone parameter word", () => {
   let actuator: BrainTileActuatorDef;
   /** Actuator taking no arguments. */
   let bareActuator: BrainTileActuatorDef;
-  /** Non-inline sensor with a struct result, taking the same arguments as `actuator`. */
+  /** Head-only sensor with a struct result, taking the same arguments as `actuator`. */
   let sensor: BrainTileSensorDef;
   let accessorF: BrainTileAccessorDef;
   let opNegate: BrainTileOperatorDef;
@@ -2321,20 +2423,8 @@ describe("A lone parameter word", () => {
       },
     },
     {
-      name: "a statement-level sensor tile, which starts the side's surplus after the side's expression",
-      tiles: (word) => [actuator, word, sensor],
-      wordAt: 1,
-      codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
-      then: (result) => {
-        assert.equal(result.exprs.size(), 2);
-        const surplus = result.exprs.get(1);
-        assert.equal(surplus.kind, "errorExpr");
-        assert.equal(surplus.kind === "errorExpr" ? surplus.expr : "none", undefined, "the surplus is not parsed");
-      },
-    },
-    {
-      name: "an infix operator, stranded after the side's expression as at any non-inline call",
-      tiles: (word) => [sensor, word, opAdd],
+      name: "an infix operator, stranded after the side's expression as at any actuator call",
+      tiles: (word) => [actuator, word, opAdd],
       wordAt: 1,
       codes: () => [ParseDiagCode.UnexpectedOperatorInExpression],
       then: (result) => {
@@ -2343,8 +2433,8 @@ describe("A lone parameter word", () => {
       },
     },
     {
-      name: "an accessor, stranded after the side's expression as at any non-inline call",
-      tiles: (word) => [sensor, word, accessorF],
+      name: "an accessor, stranded after the side's expression as at any actuator call",
+      tiles: (word) => [actuator, word, accessorF],
       wordAt: 1,
       codes: () => [ParseDiagCode.UnexpectedTokenKindInExpression],
       then: (result) => {
@@ -2494,6 +2584,7 @@ describe("A lone parameter word", () => {
       },
       { name: "output", tiles: [new BrainTileOutputDef(CoreTypeIds.Number, "lone-out")], kind: "output" },
       { name: "inline sensor", tiles: [inlineSensor], kind: "sensor" },
+      { name: "head-only sensor", tiles: [sensor], kind: "sensor" },
       { name: "opening parenthesis", tiles: [openParen, literal5, closeParen], kind: "literal" },
       { name: "prefix operator", tiles: [opNegate, literal5], kind: "unaryOp" },
     ];
@@ -2543,11 +2634,32 @@ describe("A lone parameter word", () => {
     assert.equal(negated.at, 1, "a bare value under a prefix operator starts at the operator");
   });
 
-  test("an operator after a sensor's lone word takes the call's result", () => {
+  test("an operator or accessor after a sensor's lone word takes the call's result", () => {
     const opGreater = new BrainTileOperatorDef("gt", {}, services);
     const opNot = new BrainTileOperatorDef("not", {}, services);
     for (const word of [paramSpeed, paramAmount]) {
       const expectedCodes = word === paramAmount ? [ParseDiagCode.ExpectedExpressionInSubExpr] : [];
+
+      // [sensor] [word] [>] [5]: at the head of the side > takes the call; the word is lone.
+      const headed = parse([sensor, word, opGreater, literal5]);
+      assert.deepEqual(
+        headed.diags.toArray().map((diag) => diag.code),
+        expectedCodes
+      );
+      const atHead = headed.exprs.get(0);
+      if (atHead.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${atHead.kind}`);
+      assert.equal(atHead.operator, opGreater);
+      assertLone(asCall(atHead.left).parameters.get(0), word, 1);
+
+      // [sensor] [word] [f]: the accessor reads the call's result; the word is lone.
+      const read = parse([sensor, word, accessorF]);
+      assert.deepEqual(
+        read.diags.toArray().map((diag) => diag.code),
+        expectedCodes
+      );
+      const field = read.exprs.get(0);
+      if (field.kind !== "fieldAccess") assert.fail(`expected a field access, got ${field.kind}`);
+      assertLone(asCall(field.object).parameters.get(0), word, 1);
 
       // [not] [sensor] [word] [>] [5]: > takes `not` of the call; the word is lone.
       const negated = parse([opNot, sensor, word, opGreater, literal5]);
@@ -2593,11 +2705,6 @@ describe("A lone parameter word", () => {
 
     /** A next tile after the lone word, and the codes its stranding reports besides the word's own. */
     const nextTiles: { name: string; tile: () => IBrainTileDef; codes: () => number[] }[] = [
-      {
-        name: "a statement-level sensor tile",
-        tile: () => sensor,
-        codes: () => [ParseDiagCode.UnexpectedActionCallAfterExpression],
-      },
       {
         name: "an actuator tile",
         tile: () => bareActuator,
@@ -2720,7 +2827,7 @@ describe("Bare values and argument values", () => {
   /** `reach` does not declare `optionalValue`. */
   let paramReach: BrainTileParameterDef;
   let modSoft: BrainTileModifierDef;
-  /** Non-inline sensor with a struct result, taking an optional bare Number, `pace`, `reach`, and `soft`. */
+  /** Head-only sensor with a struct result, taking an optional bare Number, `pace`, `reach`, and `soft`. */
   let sensor: BrainTileSensorDef;
   /** Actuator taking the same arguments as `sensor`. */
   let actuator: BrainTileActuatorDef;
@@ -2816,14 +2923,16 @@ describe("Bare values and argument values", () => {
   describe("a bare value starts only at a tile that begins an operand", () => {
     for (const last of lastTiles) {
       test(`after ${last.name}, a tile that begins no operand is left to the side`, () => {
-        const nexts: [string, IBrainTileDef][] = [
-          ["an infix operator", opAdd],
-          ["an accessor", accessorF],
-          ["a closing parenthesis", closeParen],
-          ["an actuator tile", plainActuator],
+        // An actuator has no result, so an infix operator or accessor after it
+        // is left to the side as well; after a sensor it takes the result.
+        const nexts: [string, IBrainTileDef, readonly IBrainTileDef[]][] = [
+          ["an infix operator", opAdd, [actuator]],
+          ["an accessor", accessorF, [actuator]],
+          ["a closing parenthesis", closeParen, [actuator, sensor]],
+          ["an actuator tile", plainActuator, [actuator, sensor]],
         ];
-        for (const call of [actuator, sensor]) {
-          for (const [name, next] of nexts) {
+        for (const [name, next, calls] of nexts) {
+          for (const call of calls) {
             const result = parse([call, ...last.tiles(), next]);
             const parsed = asCall(result.exprs.get(0));
             assert.equal(parsed.anons.size(), 0, `${name} starts no bare value of the ${call.kind}`);
@@ -2831,6 +2940,24 @@ describe("Bare values and argument values", () => {
             assert.equal(result.exprs.size(), 2, `${name} stands after the side's expression`);
           }
         }
+      });
+
+      test(`after ${last.name} of a sensor at the head of the side, an infix operator takes the call's result`, () => {
+        const result = parse([sensor, ...last.tiles(), opGreater, literal5]);
+        assert.deepEqual(codes(result), []);
+        const comparison = result.exprs.get(0);
+        if (comparison.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${comparison.kind}`);
+        assert.equal(comparison.operator, opGreater);
+        assert.equal(asCall(comparison.left).anons.size(), 0, "the bare value slot stays empty");
+      });
+
+      test(`after ${last.name} of a sensor at the head of the side, an accessor takes the call's result`, () => {
+        const result = parse([sensor, ...last.tiles(), accessorF]);
+        assert.deepEqual(codes(result), []);
+        const access = result.exprs.get(0);
+        if (access.kind !== "fieldAccess") assert.fail(`expected a field access, got ${access.kind}`);
+        assert.equal(access.accessor, accessorF);
+        assert.equal(asCall(access.object).anons.size(), 0, "the bare value slot stays empty");
       });
 
       test(`after ${last.name} of a sensor under a prefix operator, an infix operator takes the call's result`, () => {
@@ -2875,7 +3002,7 @@ describe("Bare values and argument values", () => {
       }
     });
 
-    test("transitional: a statement-level sensor tile starts a bare value, except directly after a parameter word", () => {
+    test("a head-only sensor tile begins an operand: it starts a bare value, and directly after a parameter word it is the word's value", () => {
       for (const call of [actuator, sensor]) {
         for (const lead of [[], [modSoft]]) {
           const result = parse([call, ...lead, sensor]);
@@ -2886,17 +3013,15 @@ describe("Bare values and argument values", () => {
         }
 
         const afterWord = parse([call, paramPace, sensor]);
+        assert.deepEqual(codes(afterWord), []);
+        assert.equal(afterWord.exprs.size(), 1, "the side has no surplus");
         const parsed = asCall(afterWord.exprs.get(0));
         assert.equal(parsed.anons.size(), 0, "no bare value starts after the word");
-        const word = parsed.parameters.get(0).expr;
-        assert.equal(word.kind === "parameter" ? word.value : word, undefined, "the word is lone");
-        assert.deepEqual(codes(afterWord), [ParseDiagCode.UnexpectedActionCallAfterExpression]);
-        const surplus = afterWord.exprs.get(1);
-        assert.equal(surplus.kind === "errorExpr" ? surplus.expr : "none", undefined, "the surplus is not parsed");
+        assert.equal(valueOf(parsed.parameters.get(0)).kind, "sensor", "the sensor call is the word's value");
       }
     });
 
-    test("a statement-level sensor standing as a bare value takes its own bare value and arithmetic tail", () => {
+    test("a head-only sensor standing as a bare value takes its own bare value and arithmetic tail", () => {
       const result = parse([sensor, sensor, literal5, opAdd, literal2]);
       assert.deepEqual(codes(result), []);
       const outer = asCall(result.exprs.get(0));
@@ -2908,7 +3033,7 @@ describe("Bare values and argument values", () => {
       assert.equal(tail.operator, opAdd);
     });
 
-    test("a statement-level sensor standing as a bare value claims the argument words its spec accepts", () => {
+    test("a head-only sensor standing as a bare value claims the argument words its spec accepts", () => {
       const result = parse([actuator, sensor, modSoft, paramReach, literal5]);
       assert.deepEqual(codes(result), []);
       const outer = asCall(result.exprs.get(0));
@@ -3013,14 +3138,17 @@ describe("Bare values and argument values", () => {
       assert.equal(call.anons.get(0).at, 3, "the prefix operator starts the bare value");
     });
 
-    test("at the head of a side a comparison after the value neither joins the value nor takes the result", () => {
+    test("at the head of a side a comparison after the value takes the call's result, as under a prefix operator", () => {
       for (const argument of [[literal5], [paramReach, literal5]]) {
         const result = parse([sensor, ...argument, opGreater, literal2]);
-        const call = asCall(result.exprs.get(0));
+        assert.deepEqual(codes(result), []);
+        const root = result.exprs.get(0);
+        if (root.kind !== "binaryOp") assert.fail(`expected a binary operation, got ${root.kind}`);
+        assert.equal(root.operator, opGreater);
+        const call = asCall(root.left);
         assert.equal(call.span.to, 1 + argument.length, "the call ends at its one-tile value");
-        assert.equal(result.exprs.size(), 2, "the comparison starts the side's surplus");
-        // The surplus is one problem, of the code of a stray operator.
-        assert.deepEqual(codes(result), [ParseDiagCode.UnexpectedOperatorInExpression]);
+        const value = argument.length === 1 ? call.anons.get(0).expr : valueOf(call.parameters.get(0));
+        assert.equal(value.kind, "literal");
       }
     });
 
@@ -3352,7 +3480,7 @@ describe("An assignment is not an argument value", () => {
   let paramPeriod: BrainTileParameterDef;
   /** Actuator taking an optional bare Number and an optional `reach`. */
   let actuator: BrainTileActuatorDef;
-  /** Statement-level sensor taking an optional bare Number. */
+  /** Head-only sensor taking an optional bare Number. */
   let sensor: BrainTileSensorDef;
   /** Inline Number sensor taking an optional `period`. */
   let wave: BrainTileSensorDef;
@@ -3474,7 +3602,7 @@ describe("An assignment is not an argument value", () => {
     assert.deepEqual(report(check([], [openParen, numVar, opAssign, literal5, closeParen]), "do"), clean);
     assert.deepEqual(report(check([], [numVar, opAssign, wave, paramPeriod, literal5]), "do"), clean);
     // A sensor's arithmetic value ends at the operator, which then stands
-    // after the statement-level call and is no part of its argument value.
+    // after the call and is no part of its argument value.
     const after = report(check([sensor, numVar, opAssign, literal5], []), "when");
     assert.ok(!after.parse.some((entry) => entry.startsWith(`${ParseDiagCode.AssignmentInArgumentValue}@`)));
   });

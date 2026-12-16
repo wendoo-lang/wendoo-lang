@@ -47,7 +47,7 @@
  *   numberOf      -> number, optional anon(Outer), optional m(slow)
  *   sizeOfInner   -> number, anon(Inner) required; a boolean reaches it by conversion
  *   flagOf        -> boolean, optional anon(number)
- * Statement sensors (WHEN side, at its head):
+ * Head-only sensors (WHEN side, at its head):
  *   checkInner    -> boolean, anon(Inner)
  *   watch         -> boolean, optional anon(number), optional p(outer)
  *   find          -> Outer, optional anon(number)
@@ -180,12 +180,12 @@
  * are ("Typed Bare Values" of `docs/devs/call-spec-matching.md`), so a second
  * value of a filled type is turned away and held (`ErrorExpr.turnedAway`),
  * and `Outer` sensors that stand as such a held value (each sensor inline but
- * the statement sensor `checkOuterNumber`):
+ * the head-only sensor `checkOuterNumber`):
  *   holdOuterNumber      actuator, choice(bag(optional anon(Outer), optional
  *                        anon(number)))
  *   holdOuterInner       actuator, choice(bag(optional anon(Outer), optional
  *                        anon(Inner)))
- *   checkOuterNumber     -> boolean, statement sensor, the spec of
+ *   checkOuterNumber     -> boolean, head-only sensor, the spec of
  *                        `holdOuterNumber`
  *   numberOfOuterNumber  -> number, the spec of `holdOuterNumber`: a holder
  *                        standing in another call's argument and in a group

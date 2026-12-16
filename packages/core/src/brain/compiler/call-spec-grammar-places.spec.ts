@@ -5,12 +5,14 @@
  * compared with is an actuator at the head of a DO side, the place the other
  * grammar suites compare with the reference matcher of
  * `@wendoo/core/brain/compiler/__test__`; here the same spec stands as a
- * sensor at the head of a WHEN side, inline and statement-level, as an inline
+ * sensor at the head of a WHEN side, inline and head-only, as an inline
  * sensor that is the left operand of an infix operator (arithmetic,
  * comparison, logical), the right operand of one, the operand of a prefix
  * operator, inside a parenthesized group, and as an argument value of an
  * actuator: a bare value, a parameter's value, and a parameter's value before
- * a comparison.
+ * a comparison; and, at the head of a WHEN side, as a head-only sensor that
+ * is the left operand of an infix operator, the operand of a prefix operator,
+ * or inside a group.
  *
  * For each spec and each sequence, the call's fills, its extent, and its
  * diagnostics up to the first tile it leaves equal those at the head of a DO
@@ -19,12 +21,14 @@
  * call takes the operator and its operand; and inside a group that closes,
  * the tiles the call leaves are the group's surplus, reported once with the
  * code the first of them has at the head. Nothing else differs, and no
- * allowed place has a placement diagnostic.
+ * allowed place has a placement or position diagnostic.
  *
  * The places the language does not allow are asserted with their
- * diagnostics: an actuator anywhere but at the head of a DO side, a
- * statement-level sensor on the DO side, directly after a parameter word, and
- * as the left operand of an infix operator.
+ * diagnostics: an actuator anywhere but at the head of a DO side, and a
+ * head-only sensor on the DO side and anywhere on a WHEN side but its head:
+ * a right operand, the operand of a prefix operator or a group that is not
+ * at the head, a bare value and a parameter's value, the position directly
+ * after a parameter word included.
  *
  * The specs are the generated trees of one node and a seeded draw of the trees
  * of up to three nodes; each is compared on every sequence over its own words
@@ -59,7 +63,7 @@ const kMaxLength = 6;
 /** The tiles a place puts around the call under test. */
 type PlaceTiles = {
   sensor: IBrainActionTileDef;
-  statementSensor: IBrainActionTileDef;
+  headOnlySensor: IBrainActionTileDef;
   actuator: IBrainActionTileDef;
   one: IBrainTileDef;
   op: (id: string) => IBrainTileDef;
@@ -67,6 +71,10 @@ type PlaceTiles = {
   close: IBrainTileDef;
   bareValueHost: IBrainActionTileDef;
   parameterHost: IBrainActionTileDef;
+  /** Inline sensor taking a bare value, for a WHEN side. */
+  bareValueSensorHost: IBrainActionTileDef;
+  /** Inline sensor taking the parameter of `parameterWord`, for a WHEN side. */
+  parameterSensorHost: IBrainActionTileDef;
   parameterWord: IBrainTileDef;
 };
 
@@ -101,6 +109,7 @@ const place = (
 });
 
 const inline = (t: PlaceTiles) => t.sensor;
+const headOnly = (t: PlaceTiles) => t.headOnlySensor;
 const none = (): IBrainTileDef[] => [];
 
 /** The head of a DO side: the place the other grammar suites compare with the reference. */
@@ -109,7 +118,33 @@ const kHead = place("an actuator at the head of a DO side", RuleSide.Do, (t) => 
 /** Every other place a call of the spec may stand. */
 const PLACES: readonly Place[] = [
   place("an inline sensor at the head of a WHEN side", RuleSide.When, inline, none, none),
-  place("a statement-level sensor at the head of a WHEN side", RuleSide.When, (t) => t.statementSensor, none, none),
+  place("a head-only sensor at the head of a WHEN side", RuleSide.When, headOnly, none, none),
+  place(
+    "a head-only sensor at the head, the left operand of add",
+    RuleSide.When,
+    headOnly,
+    none,
+    (t) => [t.op("add"), t.one],
+    {
+      extendsLastValue: true,
+    }
+  ),
+  place("a head-only sensor at the head, the left operand of less-than", RuleSide.When, headOnly, none, (t) => [
+    t.op("lt"),
+    t.one,
+  ]),
+  place("a head-only sensor at the head, the left operand of and", RuleSide.When, headOnly, none, (t) => [
+    t.op("and"),
+    t.one,
+  ]),
+  place("a head-only sensor at the head, the operand of not", RuleSide.When, headOnly, (t) => [t.op("not")], none),
+  place(
+    "a head-only sensor at the head, inside a group",
+    RuleSide.When,
+    headOnly,
+    (t) => [t.open],
+    (t) => [t.close]
+  ),
   place("the left operand of add", RuleSide.When, inline, none, (t) => [t.op("add"), t.one], {
     extendsLastValue: true,
   }),
@@ -145,14 +180,17 @@ type RefusedPlace = {
   tiles: (t: PlaceTiles) => IBrainTileDef[];
   at: number;
   codes: readonly number[];
-  placement: boolean;
+  /** Whether the side's placement and position checks report it, rather than its parse. */
+  sideCheck: boolean;
 };
+
+const offHead = [ParseDiagCode.HeadOnlySensorOutOfPosition];
 
 /**
  * The places the language refuses, each with the side the call's own
  * spec leaves empty: an actuator stands only at the head of a DO side, and a
- * statement-level sensor only where its tile starts a value or heads a WHEN
- * side, and its result takes no operator.
+ * head-only sensor only at the head of a WHEN side, where its result takes
+ * operators and accessors as any value does.
  */
 const REFUSED_PLACES: readonly RefusedPlace[] = [
   {
@@ -161,15 +199,15 @@ const REFUSED_PLACES: readonly RefusedPlace[] = [
     tiles: (t) => [t.actuator],
     at: 0,
     codes: [ParseDiagCode.TilePlacementSideMismatch],
-    placement: true,
+    sideCheck: true,
   },
   {
-    name: "a statement-level sensor at the head of a DO side",
+    name: "a head-only sensor at the head of a DO side",
     side: RuleSide.Do,
-    tiles: (t) => [t.statementSensor],
+    tiles: (t) => [t.headOnlySensor],
     at: 0,
     codes: [ParseDiagCode.TilePlacementSideMismatch],
-    placement: true,
+    sideCheck: true,
   },
   {
     name: "an actuator as the right operand of add",
@@ -177,7 +215,7 @@ const REFUSED_PLACES: readonly RefusedPlace[] = [
     tiles: (t) => [t.one, t.op("add"), t.actuator],
     at: 2,
     codes: [ParseDiagCode.UnexpectedTokenKindInExpression],
-    placement: false,
+    sideCheck: false,
   },
   {
     name: "an actuator as the operand of negate",
@@ -185,7 +223,7 @@ const REFUSED_PLACES: readonly RefusedPlace[] = [
     tiles: (t) => [t.op("neg"), t.actuator],
     at: 1,
     codes: [ParseDiagCode.UnexpectedTokenKindInExpression],
-    placement: false,
+    sideCheck: false,
   },
   {
     name: "an actuator inside a group",
@@ -193,7 +231,7 @@ const REFUSED_PLACES: readonly RefusedPlace[] = [
     tiles: (t) => [t.open, t.actuator, t.close],
     at: 1,
     codes: [ParseDiagCode.UnexpectedTokenKindInExpression],
-    placement: false,
+    sideCheck: false,
   },
   {
     name: "an actuator as a bare value of an actuator",
@@ -201,7 +239,7 @@ const REFUSED_PLACES: readonly RefusedPlace[] = [
     tiles: (t) => [t.bareValueHost, t.actuator],
     at: 1,
     codes: [ParseDiagCode.UnexpectedActionCallAfterExpression],
-    placement: false,
+    sideCheck: false,
   },
   {
     name: "an actuator directly after a parameter word",
@@ -209,23 +247,71 @@ const REFUSED_PLACES: readonly RefusedPlace[] = [
     tiles: (t) => [t.parameterHost, t.parameterWord, t.actuator],
     at: 2,
     codes: [ParseDiagCode.UnexpectedActionCallAfterExpression],
-    placement: false,
+    sideCheck: false,
   },
   {
-    name: "a statement-level sensor directly after a parameter word",
-    side: RuleSide.When,
-    tiles: (t) => [t.parameterHost, t.parameterWord, t.statementSensor],
-    at: 2,
-    codes: [ParseDiagCode.UnexpectedActionCallAfterExpression],
-    placement: false,
-  },
-  {
-    name: "a statement-level sensor's result as the left operand of add",
-    side: RuleSide.When,
-    tiles: (t) => [t.statementSensor, t.op("add"), t.one],
+    name: "a head-only sensor as a bare value of an actuator on a DO side",
+    side: RuleSide.Do,
+    tiles: (t) => [t.bareValueHost, t.headOnlySensor],
     at: 1,
-    codes: [ParseDiagCode.UnexpectedOperatorInExpression],
-    placement: false,
+    codes: [ParseDiagCode.TilePlacementSideMismatch],
+    sideCheck: true,
+  },
+  {
+    name: "a head-only sensor as the right operand of add",
+    side: RuleSide.When,
+    tiles: (t) => [t.one, t.op("add"), t.headOnlySensor],
+    at: 2,
+    codes: offHead,
+    sideCheck: true,
+  },
+  {
+    name: "a head-only sensor as the right operand of less-than",
+    side: RuleSide.When,
+    tiles: (t) => [t.one, t.op("lt"), t.headOnlySensor],
+    at: 2,
+    codes: offHead,
+    sideCheck: true,
+  },
+  {
+    name: "a head-only sensor as the right operand of or",
+    side: RuleSide.When,
+    tiles: (t) => [t.one, t.op("or"), t.headOnlySensor],
+    at: 2,
+    codes: offHead,
+    sideCheck: true,
+  },
+  {
+    name: "a head-only sensor as the operand of not, not at the head",
+    side: RuleSide.When,
+    tiles: (t) => [t.one, t.op("and"), t.op("not"), t.headOnlySensor],
+    at: 3,
+    codes: offHead,
+    sideCheck: true,
+  },
+  {
+    name: "a head-only sensor inside a group not at the head",
+    side: RuleSide.When,
+    tiles: (t) => [t.one, t.op("add"), t.open, t.headOnlySensor, t.close],
+    at: 3,
+    codes: offHead,
+    sideCheck: true,
+  },
+  {
+    name: "a head-only sensor as a bare value of an inline sensor",
+    side: RuleSide.When,
+    tiles: (t) => [t.bareValueSensorHost, t.headOnlySensor],
+    at: 1,
+    codes: offHead,
+    sideCheck: true,
+  },
+  {
+    name: "a head-only sensor directly after a parameter word",
+    side: RuleSide.When,
+    tiles: (t) => [t.parameterSensorHost, t.parameterWord, t.headOnlySensor],
+    at: 2,
+    codes: offHead,
+    sideCheck: true,
   },
 ];
 
@@ -282,10 +368,12 @@ describe("call-spec grammar conformance by place", () => {
     const hostWord = "grammar.host";
     const bareValueHost = harness.mkCall(grammar.anon());
     const parameterHost = harness.mkCall(param(hostWord));
+    const bareValueSensorHost = harness.mkSensor(grammar.anon(), true);
+    const parameterSensorHost = harness.mkSensor(param(hostWord), true);
     const parameterWord = harness.tileOf({ name: "host", kind: "param", tileId: param(hostWord).tileId });
     tilesFor = (spec) => ({
       sensor: harness.mkSensor(spec, true),
-      statementSensor: harness.mkSensor(spec, false),
+      headOnlySensor: harness.mkSensor(spec, false),
       actuator: harness.mkCall(spec),
       one,
       op,
@@ -293,6 +381,8 @@ describe("call-spec grammar conformance by place", () => {
       close,
       bareValueHost,
       parameterHost,
+      bareValueSensorHost,
+      parameterSensorHost,
       parameterWord,
     });
   });
@@ -362,7 +452,7 @@ describe("call-spec grammar conformance by place", () => {
       const t = tilesFor(spec);
       for (const refused of REFUSED_PLACES) {
         const tiles = refused.tiles(t);
-        const diags = refused.placement
+        const diags = refused.sideCheck
           ? harness.placementDiags(tiles, refused.side, 0)
           : harness.parseSide(tiles, 0).diags;
         const codes = diags.filter((d) => d.from === refused.at).map((d) => d.code);
@@ -384,4 +474,4 @@ describe("call-spec grammar conformance by place", () => {
 });
 
 /** The counts `the budget` test pins. */
-const EXPECTED_RUN = { specs: 69, places: 14, sequences: 6339, compared: 88746 };
+const EXPECTED_RUN = { specs: 69, places: 19, sequences: 6339, compared: 120441 };

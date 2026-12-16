@@ -90,6 +90,7 @@ import { computeInferredTypes } from "./inferred-types";
 import {
   parseBrainTiles,
   validateCapabilityRequirements,
+  validateHeadOnlySensors,
   validateOutputProviders,
   validatePrecedingSiblingConsumers,
   validateTilePlacement,
@@ -182,14 +183,17 @@ export function parseRule(
 
   // Each side also carries the placement, output-provider,
   // capability-requirement, WHEN-result, and preceding-sibling diagnostics for
-  // its own tiles; the WHEN side additionally carries the trigger-mode
-  // diagnostics.
+  // its own tiles; the WHEN side additionally carries the head-only position
+  // and trigger-mode diagnostics.
   const whenParseResult = appendParseDiags(
     appendParseDiags(
       appendParseDiags(
         appendParseDiags(
           appendParseDiags(
-            appendParseDiags(whenParsed, validateTilePlacement(whenSrc, RuleSide.When, localizer)),
+            appendParseDiags(
+              appendParseDiags(whenParsed, validateTilePlacement(whenSrc, RuleSide.When, localizer)),
+              validateHeadOnlySensors(whenSrc, whenParsed.exprs, localizer)
+            ),
             validateOutputProviders(whenSrc, whenParsed.exprs, whenSurroundings, localizer)
           ),
           validateCapabilityRequirements(whenSrc, whenParsed.exprs, whenSurroundings, catalogs, localizer)

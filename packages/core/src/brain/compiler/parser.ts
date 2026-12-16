@@ -29,7 +29,7 @@ import {
   CoreControlFlowId,
   type IBrainTileDef,
   type ITileCatalog,
-  isInlineTileDef,
+  isHeadOnlyTileDef,
   parseTileId,
   precedingSiblingConsumerEligible,
   RuleSide,
@@ -50,6 +50,7 @@ import {
   tileLabel,
 } from "../tiles";
 import { type DiagParams, ParseDiagCode } from "./diagnostics";
+import { mapExprs } from "./expr-mapper";
 import { isLValue } from "./lvalue";
 import { missingCapabilities, missingOutput, type ProviderScope, providersSeenAt } from "./provider-scope";
 import type {
@@ -660,9 +661,9 @@ class BrainParser {
      * Using arrow functions instead of method references for Roblox-TS compatibility
      * (Roblox-TS doesn't support `this` binding with method references in Map constructors).
      *
-     * A sensor tile in operand position, inline or statement-level, is parsed as
-     * an action call with its arguments (see `parseNudSensor`). An actuator in
-     * operand position reports `UnexpectedTokenKindInExpression`.
+     * A sensor tile in operand position is parsed as an action call with its
+     * arguments (see `parseNudSensor`). An actuator in operand position reports
+     * `UnexpectedTokenKindInExpression`.
      */
     this.nudHandlers = new Dict<BrainTileKind, NudHandler>([
       ["literal", (tok, startPos, opts) => this.parseNudLiteral(tok, startPos, opts)],
@@ -706,13 +707,14 @@ class BrainParser {
 
   /**
    * Parse the side from its first tile, `first`, to its end into `exprs`: an
-   * expression or a statement-level call, then, when a tile remains, the side's
-   * surplus. The surplus runs from that tile to the end of the range and is not
-   * parsed: it is one error node, with the diagnostic `followingTileDiag` gives
-   * its first tile, over the whole surplus. It holds nothing, except with the
-   * end open where a bare value an anonymous argument's tier turned away starts
-   * there and runs to the end (`turnedAwayValueAt`): the node holds that value
-   * and is marked `turnedAway`.
+   * expression or an actuator's statement-level call, then, when a tile
+   * remains, the side's surplus. The surplus runs from that tile to the end of
+   * the range and is not parsed: it is one error node, with the diagnostic
+   * `followingTileDiag` gives its first tile, over the whole surplus. It holds
+   * nothing, except with the end open where a bare value an anonymous
+   * argument's tier turned away starts there and runs to the end
+   * (`turnedAwayValueAt`): the node holds that value and is marked
+   * `turnedAway`.
    */
   private parseTop(first: IBrainTileDef, exprs: List<Expr>): void {
     const opts: ParseOpts = { stop: (nextTok) => !nextTok, minOperatorPrecedence: 0, valueMode: "expression" };
@@ -746,7 +748,7 @@ class BrainParser {
    * Parse the sensor or actuator call at the current tile, `actionTok`, with its
    * arguments by its call spec grammar: which arguments are required or optional,
    * their order and multiplicity, and anonymous values vs parameters vs
-   * modifiers. A statement-level call of the side and a sensor call in operand
+   * modifiers. An actuator's statement-level call and a sensor call in operand
    * position both parse here. The call ends at the first tile its spec does not
    * accept, or at `opts.stop`, and leaves that tile unconsumed. A call whose
    * arguments do not all match, or that kept a match at the open end (see
@@ -1110,7 +1112,7 @@ class BrainParser {
 
   /**
    * Parse a single argument as a required one: a bare value (spec.anonymous)
-   * at a tile that starts one (see `startsBareValue`), or the modifier or
+   * at a tile that begins an operand (see `beginsOperand`), or the modifier or
    * parameter tile of `spec.tileId`. A parameter's value is the expression
    * after it when the next tile begins an operand; otherwise the word is lone
    * and reports `ExpectedExpressionInSubExpr` unless its parameter declares
@@ -1125,7 +1127,7 @@ class BrainParser {
     if (!nextTok || opts.stop(nextTok)) return false;
 
     if (spec.anonymous) {
-      if (!this.startsBareValue(nextTok)) return false;
+      if (!beginsOperand(nextTok)) return false;
       const anonPos = this.i;
       const diagCount = this.diags.size();
       const anonValue = this.parseArgValue(opts.stop, ctx.argValueMode);
@@ -1209,10 +1211,10 @@ class BrainParser {
    */
   private parseArgValue(stop: ParseOpts["stop"], valueMode: ValueMode): ArgValueParse {
     // A remembered parse depends only on what it is keyed by. The start tile:
-    // the tiles from there up to `to`, the tile before a position that
-    // `afterParameterWord` reads, the parenthesis pairing `matchingCloseParen`
-    // reads, and the localizer are fixed for the parser; the test that leaves
-    // an argument word (`leavesWord`) reads only the tiles and that pairing.
+    // the tiles from there up to `to`, the parenthesis pairing
+    // `matchingCloseParen` reads, and the localizer are fixed for the parser;
+    // the test that leaves an argument word (`leavesWord`) reads only the tiles
+    // and that pairing.
     // `stop`, by identity: every stop condition reads only the tile it is given
     // and the condition it wraps. A stop changes how a value parses only at a
     // closing parenthesis, the one tile a stop accepts before the end of the
@@ -1342,22 +1344,6 @@ class BrainParser {
     if (types.tiers === undefined) types.tiers = new Dict<TypeId, ChoiceTier>();
     types.tiers.set(typeId, tier);
     return tier;
-  }
-
-  /**
-   * Whether `tok`, the tile at the current position, starts a bare value: it
-   * begins an operand (see `beginsOperand`), or it is a statement-level sensor
-   * tile, which starts a bare value although it does not begin an operand,
-   * unless it stands directly after a parameter word.
-   */
-  private startsBareValue(tok: IBrainTileDef): boolean {
-    if (beginsOperand(tok)) return true;
-    return tok.kind === "sensor" && !this.afterParameterWord();
-  }
-
-  /** Whether the tile before the current position is a parameter word. */
-  private afterParameterWord(): boolean {
-    return this.i > this.from && this.src.get(this.i - 1).kind === "parameter";
   }
 
   /** Parse all items in sequence. */
@@ -1782,13 +1768,12 @@ class BrainParser {
   }
 
   /**
-   * Handle a sensor tile in operand position: an inline sensor, or a
-   * statement-level sensor under a prefix operator, inside a parenthesized
-   * group, as an operator's right operand, or as a call's bare value. Backs up to
+   * Handle a sensor tile in operand position, wherever it stands: backs up to
    * the sensor tile and parses it with `parseActionCall`, so the sensor takes
    * every argument its call spec accepts and yields a `sensor` node with its
    * anonymous values, parameters, modifiers, and span. Accessors and operators
-   * after the call apply to its result.
+   * after the call apply to its result. Where a head-only sensor may stand is
+   * a check of its own (see `validateHeadOnlySensors`).
    */
   private parseNudSensor(tok: IBrainTileDef, startPos: number, opts: ParseOpts): Expr {
     this.i = startPos;
@@ -2033,8 +2018,7 @@ function strayTileDiag(tok: IBrainTileDef, span: Span): ErrorExprDiag {
  * The diagnostic, over `span`, of what starts at `tok` after a complete
  * expression that does not take it: a stray tile's (see `strayTileDiag`) when
  * `tok` begins no operand and no call, `UnexpectedActionCallAfterExpression`
- * when it heads a statement-level call, else
- * `UnexpectedExpressionAfterExpression`.
+ * when it is an actuator, else `UnexpectedExpressionAfterExpression`.
  */
 function followingTileDiag(tok: IBrainTileDef, span: Span): ErrorExprDiag {
   const call = statementCallTile(tok);
@@ -2065,13 +2049,11 @@ function takesAssignment(target: Expr): target is VariableExpr | FieldAccessExpr
 }
 
 /**
- * The call `tok` heads when it starts an expression of the side: `tok` itself
- * when it is an actuator or a statement-level sensor, undefined for any other
- * tile, an inline sensor included, which starts an ordinary expression.
+ * The statement-level call `tok` heads when it starts an expression of the
+ * side: `tok` itself when it is an actuator, else undefined.
  */
-function statementCallTile(tok: IBrainTileDef): BrainTileSensorDef | BrainTileActuatorDef | undefined {
+function statementCallTile(tok: IBrainTileDef): BrainTileActuatorDef | undefined {
   if (tok.kind === "actuator") return tok as BrainTileActuatorDef;
-  if (tok.kind === "sensor" && !isInlineTileDef(tok)) return tok as BrainTileSensorDef;
   return undefined;
 }
 
@@ -2224,7 +2206,7 @@ export function parseBrainTilesOpenEnd(
 
 /**
  * Whether `tok` begins an operand: a literal (nil, boolean and enum literals
- * included), a page tile, a variable, an output, an inline sensor, an opening
+ * included), a page tile, a variable, an output, a sensor, an opening
  * parenthesis, or a prefix operator. False for every other tile, and for
  * `undefined`, the end of the side.
  */
@@ -2237,7 +2219,7 @@ export function beginsOperand(tok: IBrainTileDef | undefined): boolean {
     case "output":
       return true;
     case "sensor":
-      return isInlineTileDef(tok);
+      return true;
     case "controlFlow":
       return (tok as BrainTileControlFlowDef).cfId === CoreControlFlowId.OpenParen;
     case "operator":
@@ -2273,6 +2255,67 @@ export function validateTilePlacement(
         params: { tileId: tile.tileId, tileLabel: label, side },
       });
     }
+  }
+  return diags;
+}
+
+/**
+ * Whether the tile at `index` of a side's `tiles` stands at the side's head:
+ * every tile before it is a prefix operator or an opening parenthesis. `index`
+ * may be the tile count, the position after the tiles. The head of a WHEN side
+ * is the one place a head-only sensor stands (see `isHeadOnlyTileDef`).
+ */
+export function isSideHead(tiles: ReadonlyList<IBrainTileDef>, index: number): boolean {
+  for (let i = 0; i < index; i++) {
+    const tile = tiles.get(i);
+    if (tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "prefix") continue;
+    if (tile.kind === "controlFlow" && (tile as BrainTileControlFlowDef).cfId === CoreControlFlowId.OpenParen) continue;
+    return false;
+  }
+  return true;
+}
+
+/**
+ * The calls of `exprs`, the parse of a side's `tiles`, at any depth, that a
+ * head-only sensor heads (see `isHeadOnlyTileDef`) and whose tile is not at the
+ * side's head (see `isSideHead`), in no set order. A tile the parse holds in no
+ * call node, as in an unparsed surplus, is not among them.
+ */
+export function headOnlySensorsOffHead(
+  tiles: ReadonlyList<IBrainTileDef>,
+  exprs: ReadonlyList<Expr>
+): List<SensorExpr> {
+  const offHead = List.empty<SensorExpr>();
+  mapExprs(exprs).forEach((node) => {
+    if (node.kind !== "sensor" || !isHeadOnlyTileDef(node.tileDef)) return;
+    if (!isSideHead(tiles, node.span.from)) offHead.push(node);
+  });
+  return offHead;
+}
+
+/**
+ * Validate that every head-only sensor call of a WHEN side's `tiles` stands at
+ * the side's head (see `headOnlySensorsOffHead`, over `exprs`, the parse of
+ * `tiles`). Returns one {@link ParseDiagCode.HeadOnlySensorOutOfPosition}
+ * diagnostic per offending call, spanning its sensor tile, naming the tile by
+ * its {@link tileLabel} in `localizer`'s locale.
+ */
+export function validateHeadOnlySensors(
+  tiles: ReadonlyList<IBrainTileDef>,
+  exprs: ReadonlyList<Expr>,
+  localizer: Localizer
+): List<ParseDiag> {
+  const diags = List.empty<ParseDiag>();
+  const offHead = headOnlySensorsOffHead(tiles, exprs);
+  for (let i = 0; i < offHead.size(); i++) {
+    const sensor = offHead.get(i);
+    const label = tileLabel(sensor.tileDef, localizer);
+    insertInTileOrder(diags, {
+      code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+      message: `Tile "${label}" can only start a WHEN side`,
+      span: { from: sensor.span.from, to: sensor.span.from + 1 },
+      params: { tileId: sensor.tileDef.tileId, tileLabel: label },
+    });
   }
   return diags;
 }

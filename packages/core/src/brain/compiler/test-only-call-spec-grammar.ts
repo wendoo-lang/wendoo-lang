@@ -173,6 +173,7 @@ import {
   beginsOperand,
   parseBrainTiles,
   parseBrainTilesOpenEnd,
+  validateHeadOnlySensors,
   validateTilePlacement,
 } from "./parser";
 import type { AssignmentExpr, Expr, ParameterExpr, ParseResult, Span, TypeEnv, TypeInfo } from "./types";
@@ -1359,13 +1360,17 @@ export type __test__GrammarHarness = {
   mkCall(spec: BrainActionCallSpec): IBrainActionTileDef;
   outcome(call: IBrainActionTileDef, sequence: readonly GrammarSymbol[], side?: __test__GrammarSide): ParserOutcome;
   slotsOf(callDef: BrainActionCallDef): (arg: BrainActionCallArgSpec) => number[];
-  /** Registers a sensor with a call spec and a number result: inline, or statement-level when `inline` is false. */
+  /** Registers a sensor with a call spec and a number result: inline, or head-only when `inline` is false. */
   mkSensor(spec: BrainActionCallSpec, inline: boolean): IBrainActionTileDef;
   /** The tiles of a nested side after its head: `sensors[k]` for a sensor symbol naming `k`, parentheses, words and values. */
   sideTiles(sensors: readonly IBrainActionTileDef[], side: readonly SideSymbol[]): IBrainTileDef[];
   /** Parses `tiles` as one side and returns every call in it and every diagnostic, indexes less `base`. */
   parseSide(tiles: readonly IBrainTileDef[], base: number): __test__SideOutcome;
-  /** The placement diagnostics of `tiles` standing on `side`, indexes less `base`. */
+  /**
+   * The side diagnostics of `tiles` standing on `side`, indexes less `base`:
+   * their placement's, and on a WHEN side the position of each head-only
+   * sensor call (`validateHeadOnlySensors`).
+   */
   placementDiags(tiles: readonly IBrainTileDef[], side: RuleSide, base: number): __test__GrammarDiag[];
   /**
    * Parses `tiles` as one side, infers its types, and returns every argument
@@ -1529,10 +1534,16 @@ function createHarness(
       .map((d) => ({ code: d.code as number, from: d.span.from - base, to: d.span.to - base }));
     return { calls, diags };
   };
-  const placementDiags = (tiles: readonly IBrainTileDef[], side: RuleSide, base: number): __test__GrammarDiag[] =>
-    validateTilePlacement(List.from<IBrainTileDef>([...tiles]), side, services.app.localizer)
-      .toArray()
-      .map((d) => ({ code: d.code as number, from: d.span.from - base, to: d.span.to - base }));
+  const placementDiags = (tiles: readonly IBrainTileDef[], side: RuleSide, base: number): __test__GrammarDiag[] => {
+    const src = List.from<IBrainTileDef>([...tiles]);
+    const { localizer } = services.app;
+    const diags = validateTilePlacement(src, side, localizer).toArray();
+    if (side === RuleSide.When) {
+      const parsed = parseBrainTiles(src, services.shared.conversions, services.runtime.types, localizer);
+      diags.push(...validateHeadOnlySensors(src, parsed.exprs, localizer).toArray());
+    }
+    return diags.map((d) => ({ code: d.code as number, from: d.span.from - base, to: d.span.to - base }));
+  };
   const typeDisagreements = (tiles: readonly IBrainTileDef[]): string[] => {
     const result = parseBrainTiles(
       List.from<IBrainTileDef>([...tiles]),
@@ -1923,8 +1934,8 @@ function unitSymbols(unit: SideUnit): [GrammarSymbol, number][] {
  * group: a group with a matching closing parenthesis ends after that
  * parenthesis, the tiles between its expression and the parenthesis being one
  * problem (N6); a group with none ends as N7 says. The alphabet holds no
- * actuator or statement-level sensor inside a group, so the surplus code for a
- * call tile is pinned by the parser's own tests. Each call takes, from the tiles after its own up to a closing
+ * actuator inside a group, so the surplus code for a call tile is pinned by
+ * the parser's own tests. Each call takes, from the tiles after its own up to a closing
  * parenthesis or the side's end, the units its spec consumes as one call
  * matched alone (the single-call reference), each operand one value; the first
  * unit it turns away closes it and is offered to the call around it.
@@ -3947,15 +3958,7 @@ function judgeArgumentOffers(
   for (const tile of offered) {
     const word = tile.kind === "modifier" || tile.kind === "parameter";
     const infix = tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
-    if (
-      !word &&
-      !beginsOperand(tile) &&
-      tile.kind !== "sensor" &&
-      tile.kind !== "factory" &&
-      tile.kind !== "accessor" &&
-      !infix
-    )
-      continue;
+    if (!word && !beginsOperand(tile) && tile.kind !== "factory" && tile.kind !== "accessor" && !infix) continue;
     const placed = tile.kind === "factory" ? trialValueTile(getTileOutputType(tile)!) : tile;
     const trial = trialPlacement(before, placed, conversions, types);
     if (!trial.holdsProblem && (!word || trial.call !== undefined)) continue;

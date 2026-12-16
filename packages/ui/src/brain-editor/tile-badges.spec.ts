@@ -688,10 +688,10 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
 
   test("every code the editor can show has a message of its own", () => {
     // A code with no entry in the message tables shows the fallback, which a
-    // code no diagnostic carries (`Unused_1000`) shows. Excluded: the
+    // code no diagnostic carries (`Unused_1001`) shows. Excluded: the
     // `Unused_` placeholders, which no diagnostic carries, and
     // `DataTypeConverted`, an "info" code, which places no badge.
-    const fallback = soleMessage(ParseDiagCode.Unused_1000);
+    const fallback = soleMessage(ParseDiagCode.Unused_1001);
     const members = [...Object.entries(ParseDiagCode), ...Object.entries(TypeDiagCode)].filter(
       ([, value]) => typeof value === "number"
     ) as [string, ParseDiagCode | TypeDiagCode][];

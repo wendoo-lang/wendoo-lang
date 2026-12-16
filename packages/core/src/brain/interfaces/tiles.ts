@@ -58,9 +58,9 @@ export enum TilePlacement {
   EitherSide = RuleSide.When | RuleSide.Do,
   ChildRule = 1 << 2,
   InsideLoop = 1 << 3,
-  /** Marks a tile as inline: an expression primary that embeds in value
-   *  expressions, so operators and accessors can follow its result. An inline
-   *  sensor takes the arguments its call spec declares. */
+  /** Marks a tile as inline. A sensor tile with it is a value that stands
+   *  wherever a value of its output type is legal, on either side; a sensor
+   *  tile without it is head-only (see `isHeadOnlyTileDef`). */
   Inline = 1 << 4,
 }
 
@@ -272,13 +272,21 @@ export function isActionTileDef(tileDef: IBrainTileDef): tileDef is IBrainAction
 }
 
 /**
- * Whether `tileDef` carries the {@link TilePlacement.Inline} bit. An inline tile
- * is an expression primary: it embeds in value expressions, so infix operators
- * and accessors may follow it, and an inline sensor takes the arguments its
- * call spec declares.
+ * Whether `tileDef` carries the {@link TilePlacement.Inline} bit. An inline
+ * sensor stands wherever a value of its output type is legal, on either side.
  */
 export function isInlineTileDef(tileDef: IBrainTileDef): boolean {
   return tileDef.placement !== undefined && (tileDef.placement & TilePlacement.Inline) !== 0;
+}
+
+/**
+ * Whether `tileDef` is a head-only sensor: a sensor tile without the
+ * {@link TilePlacement.Inline} bit. Its call is a value, and it stands only at
+ * the head of a WHEN side: the first tile, or the first after nothing but
+ * prefix operators and opening parentheses.
+ */
+export function isHeadOnlyTileDef(tileDef: IBrainTileDef): boolean {
+  return tileDef.kind === "sensor" && !isInlineTileDef(tileDef);
 }
 
 // ----------------------------------------------------

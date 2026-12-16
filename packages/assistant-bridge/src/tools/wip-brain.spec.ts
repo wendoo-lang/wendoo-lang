@@ -136,7 +136,7 @@ describe("a session opened on a work-in-progress document", () => {
     const diagnostics = documentDiagnostics(workspace);
 
     assert.ok(
-      diagnostics.includes(`${ParseDiagCode.UnexpectedActionCallAfterExpression}@${warned}`),
+      diagnostics.includes(`${ParseDiagCode.UnexpectedExpressionAfterExpression}@${warned}`),
       JSON.stringify(diagnostics)
     );
     assert.ok(
@@ -204,7 +204,7 @@ describe("propose_edit judges an edit by what it introduced", () => {
     });
 
     assert.equal(rejected.ok, false);
-    assert.equal((rejected as { code: number }).code, ParseDiagCode.UnexpectedActionCallAfterExpression);
+    assert.equal((rejected as { code: number }).code, ParseDiagCode.UnexpectedExpressionAfterExpression);
   });
 
   test("accepts an edit to a clean rule while the broken rule reports two errors", () => {
@@ -241,7 +241,7 @@ describe("propose_edit judges an edit by what it introduced", () => {
     });
 
     assert.equal(rejected.ok, false);
-    assert.equal((rejected as { code: number }).code, ParseDiagCode.UnexpectedActionCallAfterExpression);
+    assert.equal((rejected as { code: number }).code, ParseDiagCode.UnexpectedExpressionAfterExpression);
     assert.deepEqual(documentDiagnostics(workspace), diagnosticsBefore);
   });
 

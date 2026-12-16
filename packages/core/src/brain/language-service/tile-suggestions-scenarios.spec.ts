@@ -131,6 +131,27 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN DO !chant loudly loudly pitch 1 times 1",
     "WHEN DO !wait 1 ticks 1",
   ],
+  "a head-only sensor at the head of a WHEN side": [
+    // Its result compared, computed with, read by a field and a chain of fields.
+    "WHEN @tilt first > 1 DO !reset",
+    "WHEN @heard == @near DO !reset",
+    "WHEN ( @tilt third + 1 ) * 1 > 1 DO !reset",
+    "WHEN @scan .Piece.size > 1 DO !glide toward ^found",
+    'WHEN @nearest .Piece.owner .Seat.tag == "s" DO !reset',
+    "WHEN @nearest $Plan above .Piece.size > 1 DO !reset",
+    // Under a prefix operator and in a group, which leave it at the head.
+    "WHEN not @leaning forward DO !reset",
+    "WHEN not @leaning and $boolean DO !reset",
+    "WHEN neg @tilt first > 1 DO !reset",
+    "WHEN not ( @heard high ) DO !reset",
+    "WHEN ( @leaning ) and yes DO !reset",
+    // With arguments, and with `and` after it.
+    "WHEN @within 1 and $boolean DO !reset",
+    "WHEN @within 1 + 1 or yes DO !reset",
+    "WHEN @tilt > 1 and @near DO !reset",
+    // The head of a child rule's WHEN side.
+    "WHEN @scan DO\n  WHEN @tilt < 1 DO !reset",
+  ],
   "operators and precedence": [
     "WHEN $number < 1 DO !reset",
     "WHEN 1 + $number * 1 > 1 - 1 DO !reset",
@@ -391,7 +412,10 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a sensor's bare value before its word", "number", "WHEN DO !nudge @jitter _ rounded"],
   ["a sensor's parameter", "number", "WHEN DO !nudge @random from _"],
   ["inside a sensor a field reads", "number", "WHEN DO !nudge @locate _ raw .Spot.x"],
-  ["a statement sensor's value", "number", "WHEN @within _ DO !reset"],
+  ["a head-only sensor's value", "number", "WHEN @within _ DO !reset"],
+  ["the right of a head-only sensor's comparison", "number", "WHEN @tilt first > _ DO !reset"],
+  ["a sum with a head-only sensor's result", "number", "WHEN @tilt + _ > 1 DO !reset"],
+  ["compared with a head-only sensor's field", "number", "WHEN @nearest .Piece.size < _ DO !reset"],
   ["the left of a comparison", "number", "WHEN _ < 1 DO !reset"],
   ["the right of a comparison", "number", "WHEN 1 < _ DO !reset"],
   ["a sum's right operand", "number", "WHEN DO !nudge 1 + _"],
@@ -418,6 +442,11 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["compared after and", "string", 'WHEN yes and _ == "s" DO !reset'],
   ["compared in a group after or", "string", "WHEN yes or ( _ != $string ) DO !reset"],
   ["compared first", "string", "WHEN _ == $string DO !reset"],
+  [
+    "compared with a head-only sensor's chain of fields",
+    "string",
+    "WHEN @nearest .Piece.owner .Seat.tag == _ DO !reset",
+  ],
   ["a required bare value", "string", "WHEN DO !take-text _"],
   ["a bare value then a word", "string", "WHEN DO !banner _ center"],
   ["a parameter's value", "string", "WHEN DO !configure note _ enabled yes"],
@@ -432,6 +461,7 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a required bare value", "boolean", "WHEN DO !take-flag _"],
   ["a condition", "boolean", "WHEN _ DO !reset"],
   ["the right of and", "boolean", "WHEN yes and _ DO !reset"],
+  ["the right of and after a head-only sensor", "boolean", "WHEN @leaning and _ DO !reset"],
   ["the left of or", "boolean", "WHEN _ or yes DO !reset"],
   ["a negated group", "boolean", "WHEN not ( _ ) DO !reset"],
   ["a parameter's value before a word", "boolean", "WHEN DO !configure enabled _ amount 1"],
@@ -446,14 +476,15 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a conditional value", "Piece", "WHEN DO !glide toward _ up"],
   ["a parameter's value", "Piece", "WHEN DO !configure target _"],
   ["a sensor's value", "Piece", "WHEN @near _ reach 1 DO !reset"],
-  ["a statement sensor's value", "Piece", "WHEN @nearest _ above DO !reset"],
+  ["a head-only sensor's value", "Piece", "WHEN @nearest _ above DO !reset"],
+  ["compared with a head-only sensor's result", "Piece", "WHEN @nearest == _ DO !reset"],
   ["an assigned value", "Piece", "WHEN DO $Piece = _"],
   ["the right of equal-to", "Piece", "WHEN $Piece == _ DO !reset"],
   ["a nested sensor's value", "Piece", "WHEN DO !score @owner-of _"],
   ["an untyped parameter's value", "Piece", "WHEN DO !configure fallback _"],
   ["the first of two told apart by type", "Seat", "WHEN DO !score _ 1"],
   ["a value after a word", "Seat", "WHEN DO !finish win _ $Flash"],
-  ["a statement sensor's value", "Seat", "WHEN @steer up _ DO !reset"],
+  ["a head-only sensor's value", "Seat", "WHEN @steer up _ DO !reset"],
   ["a field's assigned value", "Seat", "WHEN DO $Piece .Piece.owner = _"],
   ["a nested sensor's choice", "Seat", "WHEN DO !glide toward @pick _"],
   ["the second of a holder, a number after it", "Seat", "WHEN DO !stow $Piece _ 1"],
@@ -562,9 +593,16 @@ function generatedRules(): { place: string; rule: string }[] {
  * problem, if one does (`**` marks the multiply tile); `code`, the one parse
  * or type diagnostic it gives, a compilation diagnostic that follows it not
  * compared; `why`, the rule that gives it (of `docs/devs/call-spec-matching.md`,
- * "Provider Order", or the tile's placement or type).
+ * "Provider Order", or the tile's placement or type). Where the same problem
+ * stands at several tiles, `count` says how many, one diagnostic each, and
+ * the first of those tiles is marked.
  */
-type ProblemRule = { readonly rule: string; readonly code: ParseDiagCode | TypeDiagCode; readonly why: string };
+type ProblemRule = {
+  readonly rule: string;
+  readonly code: ParseDiagCode | TypeDiagCode;
+  readonly why: string;
+  readonly count?: number;
+};
 
 const kProblemRules: readonly ProblemRule[] = [
   {
@@ -643,14 +681,50 @@ const kProblemRules: readonly ProblemRule[] = [
     why: "W2: an infix operator right after an actuator's tile does not parse and starts the side's surplus",
   },
   {
-    rule: "WHEN @within *> 1 DO !reset",
-    code: ParseDiagCode.UnexpectedOperatorInExpression,
-    why: "W4: a statement-level sensor's result takes no infix operator, which starts the side's surplus",
+    rule: "WHEN @leaning *@heard DO !reset",
+    code: ParseDiagCode.UnexpectedExpressionAfterExpression,
+    why: "N8: a sensor after a complete expression begins an expression, which starts the side's surplus; nothing inside the surplus reports",
   },
   {
     rule: "WHEN DO *@within",
     code: ParseDiagCode.TilePlacementSideMismatch,
-    why: "W4: a statement-level sensor on the DO side",
+    why: "W4: a head-only sensor on the DO side",
+  },
+  {
+    rule: "WHEN yes and *@leaning DO !reset",
+    code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+    why: "W4: a head-only sensor right of `and` is off the head of its WHEN side",
+  },
+  {
+    rule: "WHEN 1 < *@tilt DO !reset",
+    code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+    why: "W4: a head-only sensor right of a comparison is off the head",
+  },
+  {
+    rule: "WHEN @within *@tilt DO !reset",
+    code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+    why: "W4: a head-only sensor as another call's bare value is off the head",
+  },
+  {
+    rule: "WHEN @near reach *@tilt DO !reset",
+    code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+    why: "W4: a head-only sensor directly after a parameter word is the word's value, off the head",
+  },
+  {
+    rule: "WHEN yes and ( *@leaning ) DO !reset",
+    code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+    why: "W4: a group that is not at the head leaves the head-only sensor in it off the head",
+  },
+  {
+    rule: "WHEN yes and not *@leaning DO !reset",
+    code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+    why: "W4: a prefix operator that is not at the head leaves its operand off the head",
+  },
+  {
+    rule: "WHEN $boolean == *@leaning and @heard DO !reset",
+    code: ParseDiagCode.HeadOnlySensorOutOfPosition,
+    count: 2,
+    why: "W4: each head-only sensor off the head is reported at its own tile",
   },
   {
     rule: "WHEN *!reset DO",
@@ -804,13 +878,13 @@ describe("tile picker scenarios", () => {
   });
 
   describe("rules with one problem: the diagnostic it gives, and the tile that makes it withheld", () => {
-    for (const { rule: marked, code, why } of kProblemRules) {
+    for (const { rule: marked, code, why, count } of kProblemRules) {
       test(`${marked.replaceAll("\n", " / ")}: ${scenarios.codeName(code)}`, () => {
         const { rule, line, side, index } = markedTile(marked);
         const parseOrType = scenarios
           .buildProblems(env, rule)
           .filter((name) => name in ParseDiagCode || name in TypeDiagCode);
-        assert.deepEqual(parseOrType, [scenarios.codeName(code)], why);
+        assert.deepEqual(parseOrType, Array(count ?? 1).fill(scenarios.codeName(code)), why);
         if (line === undefined || side === undefined || index === undefined) return;
         const built = scenarios.buildBrain(env, rule).sides[2 * line + (side === RuleSide.Do ? 1 : 0)];
         const tile = built.tiles[index];

@@ -27,8 +27,9 @@
  * sensors `test` and `bare` (`probeModule`): `place` takes a
  * `Glyph`, `Piece` or `Plan` in one choice and a number; `score` a number and
  * a `Seat`; `nearest` is a sensor of `Piece` taking a `Glyph`, `Piece` or
- * `Plan`. `Piece` has the fields `at` (an `Offset`), `size` (a number) and
- * `owner` (a `Seat`); `Seat` has `rank` (a number) and `tag` (a string).
+ * `Plan`, here an inline tile over the action of the corpus's head-only
+ * `nearest`, so it stands in another call's argument. `Piece` has the fields
+ * `at` (an `Offset`), `size` (a number) and `owner` (a `Seat`); `Seat` has `rank` (a number) and `tag` (a string).
  */
 
 import assert from "node:assert/strict";
@@ -114,6 +115,7 @@ describe("the tile picker after a value its tier turned away", () => {
   let outer: IBrainActionTileDef;
   let holder: IBrainActionTileDef;
   let reader: IBrainActionTileDef;
+  let nearest: IBrainActionTileDef;
 
   before(() => {
     services = createWendooEnvironment({ modules: [coreModule(), corpus.module(), probeModule()] }).brainServices;
@@ -148,7 +150,13 @@ describe("the tile picker after a value its tier turned away", () => {
       bag(optional(param("corpus.speed")), optional(choice(anon("Seat"), anon("Glyph")))),
       true
     );
+    const headOnlyNearest = catalog.get("tile.sensor->corpus.nearest") as IBrainActionTileDef;
+    nearest = new BrainTileSensorDef("turned-away-nearest", headOnlyNearest.action, {
+      placement: TilePlacement.EitherSide | TilePlacement.Inline,
+    });
+    catalog.registerTileDef(nearest);
     tile = (name) => {
+      if (name === "nearest") return nearest;
       if (name === "(") return catalog.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
       if (name === ")") return catalog.get(kCloseParen)!;
       if (name === "place-sensor") return placeSensor;

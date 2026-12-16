@@ -1,6 +1,6 @@
 /**
  * An inline call with arguments compiles to the ordinary sensor call: its
- * function receives the dispatch buffer a statement-level call with the same
+ * function receives the dispatch buffer a head-only call with the same
  * argument tiles receives, its result feeds the operator or the call it stands
  * in, a call nested in its argument value runs before it, its argument values
  * type-check and convert into their slots, and a placed argument value that
@@ -66,7 +66,7 @@ const kFastModifierId = "inlinedispatch-fast";
 /** Host keys of the fixture's recording actions; each action logs its key when it runs. */
 const Keys = {
   wave: "inlinedispatch.wave",
-  waveStatement: "inlinedispatch.wave-statement",
+  waveHeadOnly: "inlinedispatch.wave-head-only",
   jitter: "inlinedispatch.jitter",
   act: "inlinedispatch.act",
   mark: "inlinedispatch.mark",
@@ -82,8 +82,8 @@ interface Fixture {
    * each counting as 0 when absent.
    */
   readonly wave: IBrainTileDef;
-  /** Statement-level sensor with a call definition built from `wave`'s spec and the reading of `wave`. */
-  readonly waveStatement: IBrainTileDef;
+  /** Head-only sensor with a call definition built from `wave`'s spec and the reading of `wave`. */
+  readonly waveHeadOnly: IBrainTileDef;
   /** Inline Number sensor taking an optional bare number; reads ten times it, or 0 without one. */
   readonly jitter: IBrainTileDef;
   /** Inline sensor declared to read a number that reads nil. */
@@ -98,7 +98,7 @@ interface Fixture {
   readonly fast: IBrainTileDef;
   /** Variable of a struct type from which no conversion reaches Number. */
   readonly spot: IBrainTileDef;
-  /** Call definition of `wave`; `waveStatement`'s is built from the same spec, so its slot ids match. */
+  /** Call definition of `wave`; `waveHeadOnly`'s is built from the same spec, so its slot ids match. */
   readonly waveCallDef: BrainActionCallDef;
   readonly jitterCallDef: BrainActionCallDef;
   readonly actCallDef: BrainActionCallDef;
@@ -108,7 +108,7 @@ interface Fixture {
   received(key: string): Value[][];
 }
 
-/** The arguments `wave` and `waveStatement` take. */
+/** The arguments `wave` and `waveHeadOnly` take. */
 function waveSpec(): BrainActionCallSpec {
   return bag(
     optional(param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true })),
@@ -178,12 +178,12 @@ function createFixture(): Fixture {
     inline: true,
     fn: waveReading(Keys.wave),
   });
-  const waveStatement = createHostSensor({
-    key: Keys.waveStatement,
+  const waveHeadOnly = createHostSensor({
+    key: Keys.waveHeadOnly,
     ...ids(),
     callDef: mkCallDef(waveSpec()),
     outputType: CoreTypeIds.Number,
-    fn: waveReading(Keys.waveStatement),
+    fn: waveReading(Keys.waveHeadOnly),
   });
   const jitter = createHostSensor({
     key: Keys.jitter,
@@ -246,7 +246,7 @@ function createFixture(): Fixture {
       for (const actuator of [act, mark]) {
         api.registerHostActuator(actuator);
       }
-      for (const sensor of [wave, waveStatement, jitter, none]) {
+      for (const sensor of [wave, waveHeadOnly, jitter, none]) {
         api.registerHostSensor(sensor);
       }
     },
@@ -255,7 +255,7 @@ function createFixture(): Fixture {
   return {
     module,
     wave: wave.tile,
-    waveStatement: waveStatement.tile,
+    waveHeadOnly: waveHeadOnly.tile,
     jitter: jitter.tile,
     none: none.tile,
     act: act.tile,
@@ -398,7 +398,7 @@ function typeDiagnostics(diagnostics: BrainBuildDiagnostic[]) {
     }));
 }
 
-describe("an inline call dispatches the buffer a statement-level call dispatches", () => {
+describe("an inline call dispatches the buffer a head-only call dispatches", () => {
   const combinations: { name: string; args: (a: Authoring) => IBrainTileDef[] }[] = [
     { name: "no argument", args: () => [] },
     { name: "a parameter with its value", args: (a) => [a.fixture.period, a.num(2)] },
@@ -422,14 +422,14 @@ describe("an inline call dispatches the buffer a statement-level call dispatches
       const { environment, brainDef, rule, fixture: f } = authoring;
       append(rule.when(), f.wave, ...combination.args(authoring));
       append(rule.do(), f.mark);
-      const statementRule = appendRule(brainDef);
-      append(statementRule.when(), f.waveStatement, ...combination.args(authoring));
-      append(statementRule.do(), f.mark);
+      const headOnlyRule = appendRule(brainDef);
+      append(headOnlyRule.when(), f.waveHeadOnly, ...combination.args(authoring));
+      append(headOnlyRule.do(), f.mark);
 
       const outcome = buildAndRun(environment, brainDef);
 
       assertRanClean(outcome);
-      assert.deepEqual(onlyCall(f, Keys.wave), onlyCall(f, Keys.waveStatement));
+      assert.deepEqual(onlyCall(f, Keys.wave), onlyCall(f, Keys.waveHeadOnly));
     });
   }
 
@@ -549,20 +549,20 @@ describe("an inline call's result feeds the expression it stands in", () => {
 });
 
 describe("an inline call nested in an argument value", () => {
-  test("in a statement-level sensor's parameter value, the inline call takes its own bare value and modifier and runs first", () => {
+  test("in a head-only sensor's parameter value, the inline call takes its own bare value and modifier and runs first", () => {
     const { environment, brainDef, rule, fixture: f, num } = newBrain();
-    // WHEN wave-statement period wave 3 fast DO mark
-    append(rule.when(), f.waveStatement, f.period, f.wave, num(3), f.fast);
+    // WHEN wave-head-only period wave 3 fast DO mark
+    append(rule.when(), f.waveHeadOnly, f.period, f.wave, num(3), f.fast);
     append(rule.do(), f.mark);
 
     const outcome = buildAndRun(environment, brainDef);
 
     assertRanClean(outcome);
-    assert.deepEqual(f.log, [Keys.wave, Keys.waveStatement, Keys.mark]);
+    assert.deepEqual(f.log, [Keys.wave, Keys.waveHeadOnly, Keys.mark]);
     const inner = onlyCall(f, Keys.wave);
     assert.deepEqual(bareSlot(inner, f.waveCallDef), mkNumberValue(3));
     assert.deepEqual(slot(inner, f.waveCallDef, f.fast.tileId), mkNumberValue(1));
-    const outer = onlyCall(f, Keys.waveStatement);
+    const outer = onlyCall(f, Keys.waveHeadOnly);
     assert.deepEqual(slot(outer, f.waveCallDef, f.period.tileId), mkNumberValue(3));
     assert.deepEqual(slot(outer, f.waveCallDef, f.fast.tileId), NIL_VALUE);
   });
@@ -582,34 +582,34 @@ describe("an inline call nested in an argument value", () => {
   });
 });
 
-describe("an inline call's argument values type-check as a statement-level call's argument values do", () => {
-  test("a value of a type no conversion reaches reports the diagnostic the statement-level call reports", () => {
+describe("an inline call's argument values type-check as a head-only call's argument values do", () => {
+  test("a value of a type no conversion reaches reports the diagnostic the head-only call reports", () => {
     const inline = newBrain();
     append(inline.rule.when(), inline.fixture.wave, inline.fixture.period, inline.fixture.spot);
     append(inline.rule.do(), inline.fixture.mark);
-    const statement = newBrain();
-    append(statement.rule.when(), statement.fixture.waveStatement, statement.fixture.period, statement.fixture.spot);
-    append(statement.rule.do(), statement.fixture.mark);
+    const headOnly = newBrain();
+    append(headOnly.rule.when(), headOnly.fixture.waveHeadOnly, headOnly.fixture.period, headOnly.fixture.spot);
+    append(headOnly.rule.do(), headOnly.fixture.mark);
 
     const inlineDiagnostics = typeDiagnostics(inline.environment.linkBrain(inline.brainDef).diagnostics.toArray());
-    const statementDiagnostics = typeDiagnostics(
-      statement.environment.linkBrain(statement.brainDef).diagnostics.toArray()
+    const headOnlyDiagnostics = typeDiagnostics(
+      headOnly.environment.linkBrain(headOnly.brainDef).diagnostics.toArray()
     );
 
     assert.deepEqual(
       inlineDiagnostics.map((d) => d.code),
       [TypeDiagCode.DataTypeMismatch]
     );
-    assert.deepEqual(inlineDiagnostics, statementDiagnostics);
+    assert.deepEqual(inlineDiagnostics, headOnlyDiagnostics);
   });
 
   test("a value a conversion reaches is converted into the slot's type", () => {
     const { environment, brainDef, rule, fixture: f, bool } = newBrain();
     append(rule.when(), f.wave, f.period, bool(true));
     append(rule.do(), f.mark);
-    const statementRule = appendRule(brainDef);
-    append(statementRule.when(), f.waveStatement, f.period, bool(true));
-    append(statementRule.do(), f.mark);
+    const headOnlyRule = appendRule(brainDef);
+    append(headOnlyRule.when(), f.waveHeadOnly, f.period, bool(true));
+    append(headOnlyRule.do(), f.mark);
 
     const outcome = buildAndRun(environment, brainDef);
 
@@ -622,7 +622,7 @@ describe("an inline call's argument values type-check as a statement-level call'
     assert.deepEqual(converted[0], converted[1]);
     const inlineArgs = onlyCall(f, Keys.wave);
     assert.deepEqual(slot(inlineArgs, f.waveCallDef, f.period.tileId), mkNumberValue(1));
-    assert.deepEqual(inlineArgs, onlyCall(f, Keys.waveStatement));
+    assert.deepEqual(inlineArgs, onlyCall(f, Keys.waveHeadOnly));
   });
 });
 

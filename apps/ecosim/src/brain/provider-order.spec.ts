@@ -6,12 +6,11 @@
  * it stands on DO, or earlier on its own side once the provider's call has
  * ended; never one later on its own side.
  *
- * `see` is a WHEN-side, statement-level sensor: its result takes no infix
- * operator, so in `see plant and it energy pct < 50` the tiles from `and` on
- * are the side's surplus, reported as a problem the brain builds with.
- * The `it` there stands after `see`'s finished call. As the right operand of
- * `and`, `see` parses, which is what `it energy pct < 50 and see plant`
- * shows: there `it` stands before `see`.
+ * `see` is a head-only sensor: at the head of a WHEN side its result is the
+ * left operand of `and` in `see plant and it energy pct < 50`, where `it`
+ * stands after `see`'s finished call. As the right operand of `and`, in
+ * `it energy pct < 50 and see plant`, `it` stands before `see`, and `see`,
+ * off the head, reports its position as well.
  */
 
 import assert from "node:assert/strict";
@@ -101,10 +100,13 @@ describe("provider order with the sim's tiles", () => {
     assert.deepEqual(buildErrors(env, brain), []);
   });
 
-  test("WHEN it energy pct < 50 and see plant reports the `it` tile, and `it` is not offered at WHEN index 0", () => {
+  test("WHEN it energy pct < 50 and see plant reports the `it` tile and the off-head `see`, and `it` is not offered at WHEN index 0", () => {
     const { env, see, plant, and, it, energy, lessThan, fifty } = sim();
     const { brain, rule } = oneRule(env, fifty, [it, energy, lessThan, fifty, and, see, plant], []);
-    assert.deepEqual(buildErrors(env, brain), [`${ParseDiagCode.TileRequirementsNotProvided}|${it.tileId}`]);
+    assert.deepEqual(buildErrors(env, brain), [
+      `${ParseDiagCode.HeadOnlySensorOutOfPosition}|${see.tileId}`,
+      `${ParseDiagCode.TileRequirementsNotProvided}|${it.tileId}`,
+    ]);
     assert.ok(!offers(env, rule, RuleSide.When, 0, it.tileId), "see stands after the position");
   });
 });

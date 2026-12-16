@@ -122,7 +122,7 @@ describe("SensorConfig `inline`", () => {
     assert.equal(
       sensorTile.placement === undefined || (sensorTile.placement & TilePlacement.Inline) === 0,
       true,
-      "a non-inline sensor must not carry the Inline placement bit"
+      "a head-only sensor must not carry the Inline placement bit"
     );
   });
 
@@ -289,7 +289,7 @@ export default Sensor({
 });
 
 describe("inline sensor picker offering", () => {
-  test("an inline sensor is offered in a value slot while a non-inline sensor is not", () => {
+  test("an inline sensor is offered in a value slot off the head while a head-only sensor is not", () => {
     const services = __test__createBrainServices();
     const project = new UserTileProject({ projectNamespace: TEST_PROJECT_NAMESPACE, services });
     project.setFiles(
@@ -307,8 +307,8 @@ describe("inline sensor picker offering", () => {
       services.edit.tiles.registerTileDef(tile);
     }
 
-    // Build `[1] [+] _`: the RHS is a mid-rule value slot. Non-inline sensors are
-    // excluded there; an inline sensor is offered as an operand.
+    // Build `[1] [+] _`: the RHS is a mid-rule value slot, off the head. Head-only
+    // sensors are excluded there; an inline sensor is offered as an operand.
     const oneLit = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
     const addOp = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
     const tiles = List.from<IBrainTileDef>([oneLit, addOp]);
@@ -326,7 +326,7 @@ describe("inline sensor picker offering", () => {
       suggestions.withConversion.toArray().some((s) => s.tileDef.tileId === id);
 
     assert.equal(offered(inlineTileId), true, "the inline sensor must be offered in a value slot");
-    assert.equal(offered(plainTileId), false, "a non-inline sensor must not be offered in a value slot");
+    assert.equal(offered(plainTileId), false, "a head-only sensor must not be offered off the head");
   });
 
   test("an inline sensor placed in a value slot compiles into an active brain", () => {

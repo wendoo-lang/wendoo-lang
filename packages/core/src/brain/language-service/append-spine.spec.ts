@@ -85,9 +85,9 @@ let move: BrainTileActuatorDef;
 /** `move` whose `speed` and `period` declare `optionalValue`. */
 let moveOV: BrainTileActuatorDef;
 
-/** Statement-level sensor taking an optional bare value. */
+/** Head-only sensor taking an optional bare value. */
 let timer: BrainTileSensorDef;
-/** Statement-level sensor taking an optional bare value and an optional `speed`. */
+/** Head-only sensor taking an optional bare value and an optional `speed`. */
 let gauge: BrainTileSensorDef;
 
 let lit1: BrainTileLiteralDef;
@@ -143,7 +143,7 @@ before(() => {
     return tile;
   }
 
-  function statementSensor(name: string, callSpec: BrainActionCallSpec): BrainTileSensorDef {
+  function headOnlySensor(name: string, callSpec: BrainActionCallSpec): BrainTileSensorDef {
     const id = `spine.${name}`;
     const tile = new BrainTileSensorDef(id, mkActionDescriptor("sensor", entry(id, callSpec), CoreTypeIds.Number));
     names.set(tile, name);
@@ -202,8 +202,8 @@ before(() => {
     "move"
   );
 
-  timer = statementSensor("timer", bag(optional(anonNumber())));
-  gauge = statementSensor("gauge", bag(optional(anonNumber()), optional(param(kSpeedId))));
+  timer = headOnlySensor("timer", bag(optional(anonNumber())));
+  gauge = headOnlySensor("gauge", bag(optional(anonNumber()), optional(param(kSpeedId))));
 
   lit1 = named(new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services), "1");
   lit2 = named(new BrainTileLiteralDef(CoreTypeIds.Number, 2, {}, services), "2");
@@ -424,32 +424,32 @@ describeCases("the samples of docs/specs/inline-action-arguments.md", [
 
 describeCases("nested calls", [
   {
-    title: "timer probe near period 2 3: a statement-level sensor's bare value holds probe with all its arguments",
+    title: "timer probe near period 2 3: a head-only sensor's bare value holds probe with all its arguments",
     tiles: () => [timer, probe, modNear, paramPeriod, lit2, lit3],
     spines: {
-      1: "statementRoot:e0 | timer@0 | callEnd(timer) | -1",
-      2: "statementRoot:e0 > argumentValue(timer):a0 | timer@0 probe@1 | callEnd(probe) | -1",
-      3: "statementRoot:e0 > argumentValue(timer):a0 | timer@0 probe@1 | callEnd(probe) | -1",
-      4: "statementRoot:e0 > argumentValue(timer):a0 | timer@0 probe@1 | callEnd(probe period) | -1",
-      5: "statementRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 | timer@0 probe@1 | value(2)@2 | -1",
-      6: "statementRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 | timer@0 probe@1 | value(3)@2 | -1",
+      1: "expressionRoot:e0 | timer@0 | callEnd(timer) | -1",
+      2: "expressionRoot:e0 > argumentValue(timer):a0 | timer@0 probe@1 | callEnd(probe) | -1",
+      3: "expressionRoot:e0 > argumentValue(timer):a0 | timer@0 probe@1 | callEnd(probe) | -1",
+      4: "expressionRoot:e0 > argumentValue(timer):a0 | timer@0 probe@1 | callEnd(probe period) | -1",
+      5: "expressionRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 | timer@0 probe@1 | value(2)@2 | -1",
+      6: "expressionRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 | timer@0 probe@1 | value(3)@2 | -1",
     },
   },
   {
     title: "timer probe period jitter 1: three calls are open, innermost last",
     tiles: () => [timer, probe, paramPeriod, jitter, lit1],
     spines: {
-      4: "statementRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 | timer@0 probe@1 jitter@2 | callEnd(jitter) | -1",
-      5: "statementRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 > argumentValue(jitter):a0 | timer@0 probe@1 jitter@2 | value(1)@3 | -1",
+      4: "expressionRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 | timer@0 probe@1 jitter@2 | callEnd(jitter) | -1",
+      5: "expressionRoot:e0 > argumentValue(timer):a0 > argumentValue(probe):a0 > argumentValue(jitter):a0 | timer@0 probe@1 jitter@2 | value(1)@3 | -1",
     },
   },
   {
     title: "gauge probe near period jitter 1 speed 2: gauge's word closes the calls inside it",
     tiles: () => [gauge, probe, modNear, paramPeriod, jitter, lit1, paramSpeed, lit2],
     spines: {
-      6: "statementRoot:e0 > argumentValue(gauge):a0 > argumentValue(probe):a0 > argumentValue(jitter):a0 | gauge@0 probe@1 jitter@2 | value(1)@3 | -1",
-      7: "statementRoot:e0 | gauge@0 | callEnd(gauge speed) | -1",
-      8: "statementRoot:e0 > argumentValue(gauge):a0 | gauge@0 | value(2)@1 | -1",
+      6: "expressionRoot:e0 > argumentValue(gauge):a0 > argumentValue(probe):a0 > argumentValue(jitter):a0 | gauge@0 probe@1 jitter@2 | value(1)@3 | -1",
+      7: "expressionRoot:e0 | gauge@0 | callEnd(gauge speed) | -1",
+      8: "expressionRoot:e0 > argumentValue(gauge):a0 | gauge@0 | value(2)@1 | -1",
     },
   },
 ]);
@@ -721,9 +721,9 @@ describeCases("field access", [
 
 describeCases("the root level", [
   {
-    title: "timer: a statement-level sensor at the head is a statement root",
+    title: "timer: a head-only sensor at the head is an expression root",
     tiles: () => [timer],
-    spines: { 1: "statementRoot:e0 | timer@0 | callEnd(timer) | -1" },
+    spines: { 1: "expressionRoot:e0 | timer@0 | callEnd(timer) | -1" },
   },
   {
     title: "move: an actuator is a statement root",
@@ -736,7 +736,7 @@ describeCases("the root level", [
     spines: { 1: "expressionRoot:e0 | jitter@0 | callEnd(jitter) | -1" },
   },
   {
-    title: "( timer ): a parenthesized statement-level sensor is an expression root",
+    title: "( timer ): a parenthesized head-only sensor is an expression root",
     tiles: () => [openParen, timer, closeParen],
     spines: {
       2: "expressionRoot:e0 > group:e0 | timer@1 | callEnd(timer) | 1",
@@ -793,11 +793,16 @@ describe("infixBinding", () => {
     assert.equal(binding([openParen, timer, lit1], opAdd), "argumentValue@2");
   });
 
-  test("no level takes an operator after a missing operand or at a statement-level call", () => {
+  test("no level takes an operator after a missing operand or at an actuator's statement-level call", () => {
     assert.equal(binding([lit1, opAdd], opAdd), "none");
     assert.equal(binding([openParen], opAdd), "none");
-    assert.equal(binding([timer], opAdd), "none");
-    assert.equal(binding([timer, jitter, lit1], opGreater), "none");
+    assert.equal(binding([move], opAdd), "none");
+    assert.equal(binding([move, paramSpeed], opGreater), "none");
+  });
+
+  test("a head-only sensor at the head is an expression root: an operator after it takes its result", () => {
+    assert.equal(binding([timer], opAdd), "expressionRoot@0 closes timer");
+    assert.equal(binding([timer, jitter, lit1], opGreater), "expressionRoot@0 closes jitter timer");
     assert.equal(binding([timer, jitter, lit1], opAdd), "argumentValue@2");
   });
 });
