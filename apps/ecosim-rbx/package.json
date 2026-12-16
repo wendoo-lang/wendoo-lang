@@ -20,6 +20,8 @@
     "test": "tsx --tsconfig test/tsconfig.json --test test/abi-parity.spec.ts",
     "pretest:luau": "npm run build",
     "test:luau": "lune run test-luau/run.luau",
+    "pretest:place": "npm run build",
+    "test:place": "lune run test-luau/compile-place.luau",
     "clean": "rm -rf out include",
     "lint:only": "biome lint ./src ./test",
     "check:only": "biome check ./src ./test",

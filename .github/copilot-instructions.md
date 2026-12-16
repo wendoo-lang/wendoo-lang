@@ -68,6 +68,11 @@ These instructions apply to all Copilot features, including inline tab completio
   `export type`). Roblox-ts emits Luau `require` for value imports, and value cycles
   are unsafe at module-init time on Luau. To break a value cycle, extract the shared
   symbols into a third module.
+- Keep a module's top level under 200 Luau locals. Each top-level value declaration is
+  one, and so is each name a named import brings in, plus one for the module when it
+  brings in more than one name. `rbxtsc` does not check the limit; `npm run test:place`
+  in `apps/ecosim-rbx` does. Split a module that nears it, or use a namespace import
+  (`import * as x from "./x"`), which is one local for the whole module.
 - A Node-only subtree under `src` (`src/docs`, `src/tooling`) is allowed for code that
   reads this package's own build output or a consuming package's manifest. It must be
   excluded from `tsconfig.esm.json`, `tsconfig.rbx.json` and `build:rbx`'s wireit `files`;

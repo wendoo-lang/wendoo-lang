@@ -30,6 +30,18 @@ After making any code changes in `packages/core`, always run these commands in o
 2. `npm run build` -- compiles all three targets (Roblox-TS, Node.js, ESM); a build error here means the change is not done
 3. `npm test` -- runs the test suite
 
+After any change to `packages/core/src`, two Roblox checks are also required, run from
+`apps/ecosim-rbx`. Neither the Node suites nor `rbxtsc` compiles or runs the emitted Luau;
+these do:
+
+4. `npm run test:luau` -- runs core's Roblox target and the app on Lune
+5. `npm run test:place` -- packs the app into a place file with Rojo and compiles every
+   script in it with the Luau compiler
+
+Each rebuilds core's Roblox target and the app first. Both need Rojo and Lune at the
+versions the root `aftman.toml` pins: run `aftman install` from the repository root. A pull
+request runs both in `.github/workflows/build-graph.yml`.
+
 ## Testing
 
 **Run tests:** `cd packages/core && npm test`
@@ -53,6 +65,7 @@ The Roblox-TS compiler (`rbxtsc`) has restrictions beyond standard TypeScript. W
 3. **Luau reserved keywords cannot be used as identifiers**: This includes function names, parameter names, and variable names. Reserved words include: `and`, `break`, `do`, `else`, `elseif`, `end`, `false`, `for`, `function`, `if`, `in`, `local`, `nil`, `not`, `or`, `repeat`, `return`, `then`, `true`, `until`, `while`. For example, a function named `repeat()` or a parameter named `then` will fail the rbx build.
 4. **No `globalThis`**: Platform-specific implementations in `.node.ts` files can use it, but shared code in `.ts` files cannot.
 5. **No value-level circular imports**: Two modules may not form an import cycle unless every import in the cycle is type-only (`import type` / `export type`). Roblox-TS emits Luau `require` calls for value imports, and value-level cycles are not safe at module-init time on Luau (the second-required module sees a partially-initialized first module). Type-only imports are erased at compile time and may participate in cycles freely. When breaking a value cycle, prefer extracting the shared symbols into a third module that both sides import; switching one direction to `import type` only works if that side genuinely needs the symbol for types alone.
+6. **At most 200 locals in one Luau function**: a module's top level is one function, and each of its top-level value declarations (function, class, `const`, `let`, enum) is a local there, as is each name a named import brings in -- `import { a, b } from "./x"` costs three locals, one for the module and one per name. Type-only imports and declarations cost nothing, and the compiler may fold a `const` bound to a literal away; do not count on it. `rbxtsc` does not check the limit, so the build passes; the emitted module then fails to compile with `Out of local registers when trying to allocate <name>: exceeded limit 200`, which `npm run test:place` in `apps/ecosim-rbx` reports. When a module nears the limit, split it, or replace a long named import with a namespace import (`import * as x from "./x"`), which is one local for the whole module.
 
 ## Platform-Specific Implementation Pattern
 

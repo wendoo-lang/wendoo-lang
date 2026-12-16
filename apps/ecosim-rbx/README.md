@@ -130,6 +130,24 @@ session. Neither Node suite can see this class of defect: JavaScript tolerates
 module-init cycles, has no colon/dot call distinction, and wraps shift counts
 instead of flushing them to zero.
 
+```sh
+npm run test:place
+```
+
+The place check packs the project into a real place file with Rojo, in a fresh
+directory under the system temporary directory, and compiles every script in
+that place with the Luau compiler, through Lune. `pretest:place` runs the normal
+build first. It fails with the script's full name and the compiler's message for
+each script that does not compile, and it fails when the place holds no scripts
+or when a `$path` mount of `default.project.json` holds none of its own. It
+removes the temporary directory before it exits.
+
+The harness compiles only the modules it loads; the place check compiles all of
+them, so it catches what the Luau compiler rejects anywhere in core or the app --
+a module whose top level declares more than 200 locals, for one. Run it after
+any change to `packages/core`, alongside the harness. Every pull request runs
+both in `.github/workflows/build-graph.yml`.
+
 [lune]: https://github.com/lune-org/lune
 
 ## Rojo workflow
@@ -187,7 +205,8 @@ faults. Walk your character into a creature to shove it.
   never sees it.
 - `test-luau` -- the Lune harness: `run.luau` (entry point), `lib/` (the
   virtual instance tree, the module loader, the assertion recorder), `stubs/`
-  (the headless host), and `suites/`. Also outside `src/`.
+  (the headless host), and `suites/`; and `compile-place.luau`, the place
+  check. Also outside `src/`.
 
 `default.project.json` also mounts `node_modules/@rbxts` and
 `node_modules/@wendoo` under `ReplicatedStorage.rbxts_include.node_modules`

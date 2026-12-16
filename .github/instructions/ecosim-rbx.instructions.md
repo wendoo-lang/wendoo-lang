@@ -105,6 +105,27 @@ JavaScript, where module-init cycles are tolerated, element access never becomes
 string arithmetic, colon and dot calls are the same thing, and shift counts wrap
 instead of flushing to zero.
 
+### The place check
+
+`test-luau/compile-place.luau` checks the place Studio would load:
+
+```
+npm run test:place   # rebuilds core's rbx target and the app, then checks the place
+```
+
+It runs `rojo build default.project.json` into a fresh directory under the
+system temporary directory, reads the place with Lune's `@lune/roblox`, and
+compiles the source of every `Script`, `LocalScript`, and `ModuleScript` with
+`@lune/luau`. It fails with the script's full name and the compiler's message
+for each script that does not compile, when the place holds no scripts, and
+when a node of `default.project.json` that mounts a `$path` holds no script of
+its own. It removes the temporary directory before it exits, pass or fail.
+
+The harness compiles only the modules its suites load; the place check compiles
+every script Rojo packs, so it catches a compile-time limit -- such as the 200
+locals of a Luau function -- in any module of core or the app. Run it after
+**any** change to `packages/core`, alongside the harness.
+
 ## Sim Space and Units
 
 The brain-visible world is ecosim's 2D pixel space, not studs:
@@ -265,6 +286,7 @@ npm run build       # build:deps, then rbxtsc --type game
 npm run watch       # build:deps, then incremental compile alongside `rojo serve`
 npm test            # build:deps, then the ABI parity test
 npm run test:luau   # rebuilds, then runs the Luau harness on Lune
+npm run test:place  # rebuilds, then packs the place and compiles every script
 npm run check       # Biome (lint + format), autofix, over ./src and ./test
 npm run check:only  # Biome, read-only -- must print only the summary line
 ```
@@ -284,8 +306,10 @@ To produce a place file for inspection, write it **outside the repo**:
 rojo build default.project.json -o /tmp/ecosim-rbx.rbxlx
 ```
 
-The compile, `npm test`, and `npm run test:luau` are the automated bar. The
-parity test does not execute brain code -- it compares registrations, so it
-catches ABI drift; the Luau harness executes it, so it catches emit and
-module-init faults. Physics feel, part orientation, and Touched coalescing
-remain Studio-only.
+The compile, `npm test`, `npm run test:luau`, and `npm run test:place` are the
+automated bar, and `.github/workflows/build-graph.yml` runs all four on every
+pull request. The parity test does not execute brain code -- it compares
+registrations, so it catches ABI drift; the Luau harness executes it, so it
+catches emit and module-init faults; the place check compiles every packed
+script, so it catches what the Luau compiler rejects. Physics feel, part
+orientation, and Touched coalescing remain Studio-only.

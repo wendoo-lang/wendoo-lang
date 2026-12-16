@@ -41,6 +41,46 @@ jobs:
       - name: Apps
         run: npm run build --prefix apps
 
+      # Rojo and Lune at the versions the root aftman.toml pins, unpacked
+      # outside the workspace. Each release archive must match the SHA-256
+      # listed here under its file name, so a version bump in aftman.toml fails
+      # this step until the new archive's checksum is listed.
+      - name: Install Rojo and Lune
+        env:
+          CHECKSUMS: |
+            7a7fef450a76ce9773810c097ddf9991ada0eb4c81758fb673da0c4455751770  rojo-7.4.1-linux-x86_64.zip
+            1fb5dee6a1afa1d300092805c6e660fe06144d29dd68c45cf6956f040667f791  lune-0.10.5-linux-x86_64.zip
+        run: |
+          bin="$RUNNER_TEMP/roblox-tools"
+          mkdir -p "$bin"
+          for tool in rojo lune; do
+            spec=$(sed -n "s/^$tool *= *\"\([^\"]*\)\"\$/\1/p" aftman.toml)
+            if [ -z "$spec" ]; then
+              echo "::error::aftman.toml pins no $tool"
+              exit 1
+            fi
+            repo=${spec%@*}
+            version=${spec#*@}
+            asset="$tool-$version-linux-x86_64.zip"
+            curl -fsSL -o "$RUNNER_TEMP/$asset" "https://github.com/$repo/releases/download/v$version/$asset"
+            expected=$(awk -v asset="$asset" '$2 == asset { print $1 }' <<< "$CHECKSUMS")
+            actual=$(sha256sum "$RUNNER_TEMP/$asset" | cut -d ' ' -f 1)
+            if [ "$expected" != "$actual" ]; then
+              echo "::error::$asset has SHA-256 $actual; the checksum listed for it is '$expected'"
+              exit 1
+            fi
+            unzip -q -o "$RUNNER_TEMP/$asset" "$tool" -d "$bin"
+          done
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/rojo" --version
+          "$bin/lune" --version
+
+      # The Luau harness runs the app and core's Roblox target on Lune; the
+      # place check packs the app into a place with Rojo and compiles every
+      # script in it.
+      - name: Roblox target
+        run: npm run test:luau --prefix apps/ecosim-rbx && npm run test:place --prefix apps/ecosim-rbx
+
       - name: Assert a clean tree
         run: |
           if [ -n "$(git status --porcelain)" ]; then
