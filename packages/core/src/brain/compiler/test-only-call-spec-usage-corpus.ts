@@ -24,6 +24,9 @@
  * literal tile and one variable tile in the catalog. A registered conversion
  * turns a `Spot` into a `buffer`, so the `Spot` that `stick` reads can be sent
  * through the four-type choice of `send`.
+ *
+ * The specs that use the corpus write sides in one notation, which this file
+ * reads (`tileOfToken`, `sideTiles`).
  */
 
 import { Dict } from "../../platform/dict";
@@ -37,6 +40,8 @@ import {
   type BrainActionCallSpec,
   mkCallDef,
 } from "../../runtime/function-defs";
+import { CoreOpId } from "../../runtime/operator-defs";
+import { mkOutputTileId } from "../../runtime/tile-ids";
 import { NativeType, type StructTypeDef, type TypeId } from "../../runtime/type-defs";
 import {
   FALSE_VALUE,
@@ -52,7 +57,16 @@ import {
   VOID_VALUE,
 } from "../../runtime/value";
 import { createHostActuator, createHostSensor, type WendooModule, type WendooModuleApi } from "../../wendoo";
-import { type IBrainTileDef, type ITileCatalog, mkVariableTileId } from "../interfaces";
+import {
+  CoreControlFlowId,
+  type IBrainTileDef,
+  type ITileCatalog,
+  mkAccessorTileId,
+  mkControlFlowTileId,
+  mkLiteralTileId,
+  mkOperatorTileId,
+  mkVariableTileId,
+} from "../interfaces";
 import { BrainTileLiteralDef } from "../tiles/literals";
 import { buildDescriptorOutputTiles } from "../tiles/outputs";
 import { BrainTileVariableDef } from "../tiles/variables";
@@ -746,6 +760,73 @@ function valueTile(catalog: ITileCatalog, name: string, kind: "literal" | "varia
   return tile;
 }
 
+// ---- Side notation ----
+
+/** The core operators of the side notation, by token. */
+const kOperatorTokens: Record<string, string> = {
+  "+": CoreOpId.Add,
+  "-": CoreOpId.Subtract,
+  "*": CoreOpId.Multiply,
+  "/": CoreOpId.Divide,
+  "<": CoreOpId.LessThan,
+  ">": CoreOpId.GreaterThan,
+  "==": CoreOpId.EqualTo,
+  "!=": CoreOpId.NotEqualTo,
+  and: CoreOpId.And,
+  or: CoreOpId.Or,
+  not: CoreOpId.Not,
+  neg: CoreOpId.Negate,
+  "=": CoreOpId.Assign,
+};
+
+/** The struct type of each output tile of `scan`, by the output's name. */
+const kScanOutputs: Record<string, string> = { found: "Piece", gap: "Offset" };
+
+/**
+ * The tile of one token of the side notation in `catalog`. A word is its
+ * corpus word (`toward`); `1`, `"s"` and `yes` are the corpus literals of
+ * number, string and boolean, and `nil` core's nil literal; `#T` is the corpus
+ * literal of type `T` and `$T` its variable; `@key` is the sensor
+ * `corpus.<key>` and `!key` the actuator; `^name` is the output tile `name` of
+ * `scan`; `.T.field` is the accessor of `field` on struct `T`; `+ - * / < >
+ * == != and or not neg =` are core's operators (`neg` negation, `=`
+ * assignment), and `(` and `)` the parentheses. A module installed beside the
+ * corpus that registers a word, a variable or an action under the corpus's ids
+ * is read the same way. Throws for a token the catalog holds no tile for.
+ */
+function tileOfToken(catalog: ITileCatalog, token: string): IBrainTileDef {
+  const found = ((): IBrainTileDef | undefined => {
+    if (token === "1") return valueTile(catalog, "number", "literal");
+    if (token === '"s"') return valueTile(catalog, "string", "literal");
+    if (token === "yes") return valueTile(catalog, "boolean", "literal");
+    if (token === "nil") return catalog.get(mkLiteralTileId(CoreTypeIds.Nil, "nil"));
+    if (kOperatorTokens[token] !== undefined) return catalog.get(mkOperatorTileId(kOperatorTokens[token]));
+    if (token.startsWith("#")) return valueTile(catalog, token.slice(1), "literal");
+    if (token.startsWith("$")) return catalog.get(variableTileId(token.slice(1)));
+    if (token.startsWith("@")) return catalog.get(`tile.sensor->${kPrefix}${token.slice(1)}`);
+    if (token.startsWith("!")) return catalog.get(`tile.actuator->${kPrefix}${token.slice(1)}`);
+    if (token.startsWith("^")) {
+      const type = kScanOutputs[token.slice(1)];
+      return type !== undefined ? catalog.get(mkOutputTileId(typeIdOf(type), token.slice(1))) : undefined;
+    }
+    if (token.startsWith(".")) {
+      const [, type, field] = token.split(".");
+      return catalog.get(mkAccessorTileId(typeIdOf(type), field));
+    }
+    if (token === "(") return catalog.get(mkControlFlowTileId(CoreControlFlowId.OpenParen));
+    if (token === ")") return catalog.get(mkControlFlowTileId(CoreControlFlowId.CloseParen));
+    return catalog.get(`tile.modifier->${kPrefix}${token}`) ?? catalog.get(`tile.parameter->${kPrefix}${token}`);
+  })();
+  if (!found) throw new Error(`no tile for the side token ${token}`);
+  return found;
+}
+
+/** The tiles of `side` in `catalog`, tokens of the side notation (see `tileOfToken`) separated by spaces. */
+function sideTiles(catalog: ITileCatalog, side: string): IBrainTileDef[] {
+  const tokens = side.trim();
+  return tokens === "" ? [] : tokens.split(/\s+/).map((token) => tileOfToken(catalog, token));
+}
+
 /** TEST-ONLY. The call-spec usage corpus; see the file header for what it registers. */
 export const __test__usageCorpus = {
   /** The corpus module, to install beside core's module. */
@@ -762,4 +843,8 @@ export const __test__usageCorpus = {
   valueTile,
   /** The tile id of the corpus variable of a value type. */
   variableTileId,
+  /** The tile of one token of the side notation in a catalog the module installed into. */
+  tileOfToken,
+  /** The tiles of a side written in the side notation, tokens separated by spaces. */
+  sideTiles,
 };

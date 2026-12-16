@@ -891,7 +891,8 @@ this language use call specs, so that the suites check those uses here. It
 is a test-only module,
 `packages/core/src/brain/compiler/test-only-call-spec-usage-corpus.ts`,
 imported from `@wendoo/core/brain/compiler/__test__` as
-`__test__usageCorpus`, whose module registers beside core's module one
+`__test__usageCorpus`, which also reads the specs' side notation
+(`sideTiles`, `tileOfToken`), and whose module registers beside core's module one
 action for each shape of use: wide choices of modifiers, ranged parameters,
 a repeated named value that continues after other items, a value of four
 types, choices of repeated modifiers with a `min` of 1 beside a parameter,
@@ -985,7 +986,13 @@ value and the assignment takes some value there ("Held, assigned and placed
 values" below) -- and what may stand
 before them, and nothing where no reader exists: every other argument tile,
 and a closing parenthesis around more than the value, ends the value where it
-stands, and an infix operator is a reader by what its result reaches. The nil
+stands, and an infix operator is a reader by what its result reaches. So an
+infix operator that ends a call whose result waits is offered only where it
+takes as its own left operand the call or the prefix operator expression
+over it with no group between them, the operator's result judged by the
+reach as after any other left operand: with `checkInner` of the nested-call probe taking an
+`Inner`, which a boolean converts to, and `sizeOfInner` giving a number,
+after `checkInner ( neg sizeOfInner $Inner` a comparison is offered. The nil
 literal filling a target waits for nothing, since type checking takes it in
 any slot, nor does it standing as the whole right operand of an infix
 operator whose target takes it. It offers none inside a call whose
@@ -1156,7 +1163,15 @@ a type an operator carries on, and each accessor on the path is offered
 after it. A sensor the parse does not read complete alone fits only where
 its type reaches as its call ends: where one word placed right after its
 tile ends the call, the call ends in that word and holds no level; else the
-argument value it opens is held. Either way it fits as it is, as an operand
+argument value it opens is held. The word's trial reads the call as a value
+standing as placed (the third rule below), so a call its tier turns away
+with no problem inside it ends by its word as any call does: with the
+picker scenarios' `stow` holding a `Piece`, a `Seat` and a number told apart
+by type and `pick` giving a `Piece` and taking
+`choice(seq(optional number, earliest), Seat)`
+(`packages/core/src/brain/language-service/__fixtures__/picker-scenarios.ts`),
+`pick` is offered after `stow $Piece`, and `stow $Piece pick earliest . owner`
+is accepted. Either way it fits as it is, as an operand
 whose operator's result is carried on, or carried on itself. A limit: a
 sensor whose ending word a value must precede is judged as ending in that
 value, so it is withheld where only an operator that value would take
@@ -1169,7 +1184,16 @@ operator carries on, that operator is offered and a value for the sensor's
 argument only where a word after the value ends the call. The nil literal is
 offered where a value starts under no prefix operator and an operator
 carries the nil type on from there: after `true and`, `nil equal to nil`
-makes a boolean.
+makes a boolean. Where a value starts, a prefix operator is offered by an
+overload whose result type a target there holds exactly, never by a
+conversion. Under no prefix operator it is offered also where that result
+type reaches a type a target holds exactly through infix operators that bind
+below the prefix operator's own precedence, the reach counting only a level
+that takes a type held exactly; where the value is an argument's whole bare
+value, the result type must also stand as placed. After `true and`, negation
+is offered, since `true and neg 1 lt 1` is accepted; after `1 add` where a
+number is taken, `not` is not, since its boolean reaches a number only by a
+conversion.
 
 Held, assigned and placed values. Five rules judge a value by everything
 that decides it, and each reads every fact of matching off a parse.
@@ -1364,6 +1388,23 @@ class is held to a ceiling, the count measured, at the suites' positions and
 per population of the offer walk (below); the count of tiles none of these
 takes is zero. The spec also holds the parses and trials one question makes
 to ceilings.
+
+`tile-suggestions-scenarios.spec.ts` holds that the picker offers every tile
+of short readable rules known to compile, by language feature and from
+different directions, on core's module, the usage corpus and the scenario
+module of `__fixtures__/picker-scenarios.ts`, whose header lists what it
+adds and the rule notation (a rule a line, `WHEN <side> DO <side>`,
+`OTHERWISE` or `THEN` for those triggers, a child indented under its parent,
+sides in the usage corpus's side notation). Each hand rule and generated
+rule builds with no diagnostic but `DataTypeConverted`, and the picker,
+asked as the editor asks at the index of each tile of each side, offers that
+tile. Beside hand rules by feature, the spec generates every form of a type
+in every place that takes one, listing the combinations the compiler refuses
+with their causes; it holds rules with one problem, each with its one
+diagnostic by code and, where one tile makes it, that tile, which the picker
+withholds; and the stated limits, the steps the picker withholds of accepted
+rules, listed exactly. A rule is added under its feature, or as a form or a
+place; the file runs in under five seconds.
 
 `tile-suggestions-no-silence.spec.ts` asks, at the same positions and on
 both sides, that after every tile the picker offers the compiler accepts the

@@ -60,6 +60,8 @@ const kOperators: Record<string, string> = {
   ne: CoreOpId.NotEqualTo,
   and: CoreOpId.And,
   or: CoreOpId.Or,
+  not: CoreOpId.Not,
+  neg: CoreOpId.Negate,
 };
 
 /** A variable of the nil type, which equal-to compares with nil. */
@@ -362,6 +364,36 @@ describe("a call that holds the end of an expression", () => {
     assert.ok(ask.accepts(["takeNumber", "$Mood", "over", "numberThenSlow", "1", "slow", "sub", "1"], D));
     ask.offersAndWithholds(["takeNumber", "$Mood", "over", "("], D, ["numberThenSlow"], []);
     ask.walksToAccepted(["takeNumber", "$Mood", "over", "("], ["numberThenSlow", "1", "slow", ")", "sub", "1"], D);
+  });
+});
+
+describe("a prefix operator whose result an infix operator carries on", () => {
+  // `neg` gives a number. Where a boolean is taken exactly, a comparison binding below `neg` carries the number on
+  // to it; where a number is taken, `not` is not offered: its boolean reaches a number only by a conversion.
+  const ask = probeQuestions("hostOperators");
+
+  test("after AND, after OR in a group, and after a comparison and AND, negation is offered and walks through a comparison", () => {
+    ask.offersAndWithholds(["true", "and"], W, ["neg"], []);
+    ask.walksToAccepted(["true", "and"], ["neg", "1", "lt", "1"], W);
+    ask.offersAndWithholds(["true", "or", "("], W, ["neg"], []);
+    ask.walksToAccepted(["true", "or", "("], ["neg", "1", "lt", "1", ")"], W);
+    ask.offersAndWithholds(["1", "lt", "1", "and"], W, ["neg"], []);
+    ask.walksToAccepted(["1", "lt", "1", "and"], ["neg", "1", "lt", "1"], W);
+  });
+
+  test("where a number is taken, a prefix operator whose boolean converts to one is not offered", () => {
+    ask.offersAndWithholds(["takeNumber", "1", "add"], D, ["neg"], ["not"]);
+  });
+});
+
+describe("an infix operator after a call under a prefix operator", () => {
+  // `sizeOfInner` gives a number, which waits in the group of `checkInner`'s `Inner`; the comparison takes the
+  // prefix expression over the call as its own left operand, and ends the call.
+  const ask = probeQuestions("hostOperators");
+
+  test("after a negated call in an argument's group, the comparisons are offered and walk to an accepted side", () => {
+    ask.offersAndWithholds(["checkInner", "(", "neg", "sizeOfInner", "$Inner"], W, ["lt", "eq"], []);
+    ask.walksToAccepted(["checkInner", "(", "neg", "sizeOfInner", "$Inner"], ["lt", "1", ")"], W);
   });
 });
 

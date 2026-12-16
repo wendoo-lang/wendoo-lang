@@ -5,15 +5,21 @@
  * positions across a corpus of small real brains, and every tile in the
  * catalog, both directions are checked against the brain compiler:
  *
- * - Under-offer: a tile the compiler accepts at a position (clean compile, or
- *   a completable incomplete expression) must be offered by suggestTiles.
+ * - Under-offer: a tile the compiler accepts at a position, as it stands or
+ *   with one completion tile or witness behind it (below), must be offered by
+ *   suggestTiles.
  * - Over-offer: every offered tile must, when placed at the position, be
  *   accepted by the compiler (or be a completable incomplete step).
  *
- * A step is completable when a completion witness the search tries makes the
- * side accepted (see `listAcceptance`): completion-kit tiles, a required
- * argument run, an infix operator reading a value a tile of the side
- * produces, or, after an l-value whose type takes every value, an assignment.
+ * An offered tile's step is completable when a completion witness the full
+ * search tries makes the side accepted (see `listAcceptance`): completion-kit
+ * tiles, a required argument run, an infix operator reading a value a tile of
+ * the side produces, or, after an l-value whose type takes every value, an
+ * assignment. A withheld tile is judged by a bounded search (see
+ * `withheldAcceptance`): the side with it placed as it stands, or with one
+ * completion-kit tile or argument word, or one operator or assignment witness,
+ * behind it. A tile the picker must offer that only a longer completion shows
+ * is held by the scenarios (`tile-suggestions-scenarios.spec.ts`).
  *
  * A position is the end of a side (`append`) or the index of a tile inside it
  * (`prefix@i`). A position inside a side is judged as an append after the
@@ -3465,6 +3471,42 @@ function insertionAcceptance(pos: Position, tile: IBrainTileDef): Acceptance {
   return direct;
 }
 
+/**
+ * Compiler-side acceptance of placing `tile`, a tile the picker withholds, at
+ * the position, by a bounded search: the side with `tile` placed accepted as
+ * it stands; or, where that side parses unfinished or fails type checking
+ * alone, with one tile behind it, of the completion kit or an argument word of
+ * the calls on the side (`argumentWordsOf`) that `completionStepAllowed` lets
+ * follow `tile`, or with one operator or assignment witness behind it
+ * (`operatorReadings`, `assignmentReadings`); unclosed groups closed in each
+ * case (`listAccepted`). A missing offer only a longer completion shows is the
+ * scenarios' (`tile-suggestions-scenarios.spec.ts`).
+ */
+function withheldAcceptance(pos: Position, tile: IBrainTileDef): Acceptance {
+  const mutated = mutatedSide(pos, tile);
+  const direct = listAccepted(pos, mutated);
+  if (direct.ok)
+    return { status: direct.unfinished ? "incomplete" : "complete", conversionFree: direct.conversionFree };
+  if (!direct.unfinished && !direct.typeRejected) return { status: "rejected", conversionFree: false };
+  const witnesses = [...operatorReadings(mutated), ...assignmentReadings(mutated)];
+  for (const next of completionKit().concat(argumentWordsOf(mutated))) {
+    if (completionStepAllowed(tile, next)) witnesses.push([next]);
+  }
+  const search: CompletionSearch = { accepted: false, conversionFree: false };
+  for (const witness of witnesses) {
+    if (search.accepted && search.conversionFree) break;
+    for (const witnessTile of witness) mutated.push(witnessTile);
+    const judged = listAccepted(pos, mutated);
+    for (let i = 0; i < witness.length; i++) mutated.pop();
+    if (!judged.ok) continue;
+    search.accepted = true;
+    search.conversionFree = search.conversionFree || judged.conversionFree;
+  }
+  return search.accepted
+    ? { status: "incomplete", conversionFree: search.conversionFree }
+    : { status: "rejected", conversionFree: false };
+}
+
 // ---- Normalization rules ----
 //
 // Each rule names a legitimate asymmetry between the picker's offer set and
@@ -3606,11 +3648,13 @@ function offeredTileIds(ctx: InsertionContext): UniqueSet<string> {
 /**
  * Audits every catalog tile at the position and appends a finding for each
  * disagreement between the offer set and compiler acceptance that no
- * normalization rule covers. Every position is audited, the position after
+ * normalization rule covers: an offered tile judged by the full completion
+ * search (`insertionAcceptance`), a withheld one by the bounded search
+ * (`withheldAcceptance`). Every position is audited, the position after
  * opening parentheses alone included; where the tiles before it hold a problem
  * no placed tile mends, the picker offers nothing and the under-offer
- * direction checks every tile and its completions against that. The offer set
- * is the picker's unless `offeredOverride` supplies one.
+ * direction checks every tile against that. The offer set is the picker's
+ * unless `offeredOverride` supplies one.
  */
 function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverride?: UniqueSet<string>): void {
   // The search's memos hold the sides of one position: the witnesses grow them past what memory holds across a run.
@@ -3658,12 +3702,12 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
       if (factoryInstantiatesOnInsert(tile)) continue;
       if (nilOutsideArgumentRightOperandAndAssignmentValues(tile, pos)) continue;
       if (tile.kind === "accessor") {
-        if (insertionAcceptance(pos, tile).status !== "rejected") {
+        if (withheldAcceptance(pos, tile).status !== "rejected") {
           report(tile, "under-offer", "compiler accepts the accessor insertion but it is not offered");
         }
         continue;
       }
-      const acceptance = insertionAcceptance(pos, tile);
+      const acceptance = withheldAcceptance(pos, tile);
       if (acceptance.status === "rejected") continue;
       if (operatorNeedsConversion(tile, acceptance)) continue;
       report(tile, "under-offer", `compiler accepts insertion (${acceptance.status}) but tile is not offered`);
@@ -3701,7 +3745,7 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       //   compiler accepts insertion (incomplete) but tile is not offered
       [
         "typing-rule-operator-reads-call-result/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
+        ["this page starts", "timer", "sees", "beacon", "ping", "sweep", "tally"],
       ],
       // when: [NOT] [sweep] [pace] [7] [soft], append
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
@@ -3852,42 +3896,6 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         "open-call-when-gauge/0-0/when/append|under-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
-      // when: [true] [AND] [gauge], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "open-call-when-true-and-gauge/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "gauge", "tally"],
-      ],
-      // when: [sweep] [gauge], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "open-call-when-sweep-gauge/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "gauge", "tally"],
-      ],
-      // when: [sweep] [(] [gauge], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "open-call-when-sweep-open-gauge/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
-      ],
-      // when: [sweep] [(] [locate], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "open-call-when-sweep-open-locate/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
-      ],
-      // when: [7] [plus] [(] [locate], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "open-call-when-7-plus-open-locate/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
-      ],
-      // when: [sweep] [gauge] [soft], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "open-call-when-sweep-gauge-soft/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "gauge"],
-      ],
       // when: [sweep] [pick], append
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
@@ -3936,24 +3944,12 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
         "argument-value-under-prefix-parameter-value-modifier/0-0/when/prefix@4|under-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
       ],
-      // when: [negative] [gauge] [x], at index 2
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "no-value-open-under-prefix-call-tile-accessor/0-0/when/prefix@2|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "gauge", "tally"],
-      ],
       // when: [NOT] [sweep] [soft] [OR] [true], at index 3
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
       //   compiler accepts insertion (incomplete) but tile is not offered: [scan] [gauge]
       [
         "no-value-open-under-prefix-modifier-infix-operator/0-0/when/prefix@3|under-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
-      ],
-      // when: [negative] [gauge] [soft] [x], at index 3
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "no-value-open-under-prefix-modifier-accessor/0-0/when/prefix@3|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "gauge"],
       ],
       // when: [timer] [timer] [7] [plus] [7], at index 1
       //   compiler accepts insertion (complete) but tile is not offered: [this page starts] [timer] [sees] [beacon] [ping] [sweep] [tally]
@@ -3981,18 +3977,6 @@ const KNOWN_DISCREPANCIES: readonly AllowlistGroup[] = [
       [
         "statement-sensor-word-right-operand-parameter-value/0-0/when/append|under-offer|sensor",
         ["this page starts", "timer", "sees", "beacon", "scan", "ping", "sweep", "gauge", "tally"],
-      ],
-      // when: [7] [equal to] [gauge] [soft], append
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "typing-rule-readable-call-result-modifier/0-0/when/append|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "gauge"],
-      ],
-      // when: [7] [equal to] [gauge] [7], at index 3
-      //   compiler accepts insertion (incomplete) but tile is not offered
-      [
-        "typing-rule-readable-call-result-bare-value/0-0/when/prefix@3|under-offer|sensor",
-        ["this page starts", "timer", "sees", "beacon", "scan", "gauge", "tally"],
       ],
     ],
   },

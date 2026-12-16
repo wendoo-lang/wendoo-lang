@@ -305,6 +305,17 @@ function fixedTarget(typeId: TypeId): ValueTarget {
   return () => typeId;
 }
 
+/** Whether `target` holds a value of `valueType` to that type exactly, or to a type that takes every value. */
+function holdsExactly(target: ValueTarget, valueType: TypeId): boolean {
+  const held = target(valueType);
+  return held === valueType || (held !== undefined && takesEveryValue(held));
+}
+
+/** Whether one of `targets` holds a value of a type exactly (see `holdsExactly`). */
+function heldExactlyBy(targets: ReadonlyList<ValueTarget>): TypeCarried {
+  return (valueType) => targets.toArray().some((target) => holdsExactly(target, valueType));
+}
+
 /** How a value matches where it stands: its compatibility and the total cost of the conversions it takes. */
 interface TypeClassification {
   readonly compatibility: TileCompatibility;
@@ -1776,10 +1787,17 @@ function bareValueStartOf(level: SpineLevel): number | undefined {
  * `tile-suggestions.instructions.md` states where it is asked.
  */
 function standsFrom(start: number, env: AppendEnv): TypeStands {
-  return (valueType) => {
-    const trial = env.trials.ofValue(start, valueType);
-    return !trial.holdsProblem || trial.holdsValue;
-  };
+  return (valueType) => standsAsPlaced(env.trials.ofValue(start, valueType));
+}
+
+/**
+ * Whether the value a trial places, from the first tile it places, stands as
+ * placed: the trial shows no problem no tile mends, or its parse holds the
+ * value its tier turned away with no problem inside it
+ * (`PlacementTrial.holdsValue`).
+ */
+function standsAsPlaced(trial: PlacementTrial): boolean {
+  return !trial.holdsProblem || trial.holdsValue;
 }
 
 /**
@@ -1850,7 +1868,10 @@ interface ReachMemo {
   valueTypes: ReadonlyList<TypeId> | undefined;
   /** The result types of an operator over a left operand's type, by operator tile and type (see `operatorResults`). */
   readonly results: Dict<string, ReadonlyList<TypeId>>;
-  /** The answers of `reaches`, by the level asked at, then by the value type and bound. */
+  /**
+   * The answers of `reaches` asked without `settlesAs`, by the level asked at,
+   * then by the value type, bound and held level.
+   */
   readonly answers: Dict<SpineLevel, Dict<string, boolean>>;
 }
 
@@ -1935,15 +1956,15 @@ function operatorReaches(
 
 /**
  * Whether a complete expression of `valueType`, the node of the level at index
- * `at` of `spine`, reaches a type taken there: it is taken where it stands
- * (`settles`; the targets of `standIn` stand for those of its level), or an
- * infix operator other than assignment that the picker offers there binds to
- * it whole below `below` (undefined: no bound) and not inside `held` (the
- * argument value level of a call open at its end, `levelTakesOperator`), takes
- * `valueType` exactly as its first operand, and over some right operand gives
- * a type that reaches with no level held. Breadth first over states, each once,
- * remembered per question; "The Tile Picker Against the Rules" of
- * `docs/devs/call-spec-matching.md` states the rule.
+ * `at` of `spine`, reaches a type taken there: it settles where it stands
+ * (`settles`, the targets of `standIn` standing for its level's; with
+ * `settlesAs`, only a type it accepts), or an infix operator but assignment
+ * the picker offers there binds to it whole below `below` (undefined: none),
+ * not inside `held` (the argument value level of a call open at its end,
+ * `levelTakesOperator`), takes its type exactly as first operand, and over
+ * some right operand gives a type that reaches with no level held. Breadth
+ * first, each state once, answers without `settlesAs` remembered per
+ * question; "The Tile Picker Against the Rules", `docs/devs/call-spec-matching.md`.
  */
 function reaches(
   spine: AppendSpine,
@@ -1952,7 +1973,8 @@ function reaches(
   below: number | undefined,
   standIn: StandIn | undefined,
   env: AppendEnv,
-  held?: SpineLevel
+  held?: SpineLevel,
+  settlesAs?: TypeCarried
 ): boolean {
   const level = spine.levels.get(at);
   let answers = env.reach.answers.get(level);
@@ -1961,7 +1983,7 @@ function reaches(
     env.reach.answers.set(level, answers);
   }
   const key = reachKey({ valueType, below, held });
-  const known = answers.get(key);
+  const known = settlesAs === undefined ? answers.get(key) : undefined;
   if (known !== undefined) return known;
   const operators = offeredInfixOperators(env);
   const seen = new UniqueSet<string>();
@@ -1972,7 +1994,8 @@ function reaches(
     const stateKey = reachKey(state);
     if (seen.has(stateKey)) continue;
     seen.add(stateKey);
-    if (settles(spine, at, state.valueType, standIn, env, state.held)) {
+    const mayStand = settlesAs === undefined || settlesAs(state.valueType);
+    if (mayStand && settles(spine, at, state.valueType, standIn, env, state.held)) {
       found = true;
       continue;
     }
@@ -1989,7 +2012,7 @@ function reaches(
       }
     }
   }
-  answers.set(key, found);
+  if (settlesAs === undefined) answers.set(key, found);
   return found;
 }
 
@@ -2351,19 +2374,29 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   }
 
   // Each infix operator an enclosing expression takes, typed by the expression
-  // it binds to, when every call it ends is complete and none it ends but its
-  // left operand leaves a result waiting for a reader where it stands (see
-  // `waitsForReader`), which no reader can then follow, and, where the
-  // expression it binds to has a type, over some right operand its result
-  // reaches where it binds (`operatorReaches`); the assignment operator only
-  // where that expression stands outside every argument value.
+  // it binds to, when every call it ends is complete; when no call it ends,
+  // other than the one it takes as its own left operand (the call, or a prefix
+  // operator expression over it with no group between them, `prefixedValues`),
+  // leaves a result waiting for a reader where it stands (`waitsForReader`),
+  // since no reader can follow once it is placed; and, where the expression it
+  // binds to has a type, when over some right operand its result reaches where
+  // it binds (`operatorReaches`). The assignment operator is offered only where
+  // that expression stands outside every argument value.
+  const readsAsLeftOperand = (closed: OpenCall, left: Expr): boolean => {
+    if (closed.call === left) return true;
+    const callType = valueTypeOf(closed.call, conversions, types);
+    return (
+      callType !== undefined &&
+      prefixedValueAt(prefixedValues(spine, closed.call, callType, conversions), left) !== undefined
+    );
+  };
   suggestInfixOperators(env, (op) => {
     const binding = infixBinding(spine, op);
     if (binding === undefined) return undefined;
     for (let i = 0; i < binding.closes.size(); i++) {
       const closed = binding.closes.get(i);
       if (!isComplete(closed)) return undefined;
-      if (closed.call !== binding.level.node && resultWaitsForReader(closed)) return undefined;
+      if (!readsAsLeftOperand(closed, binding.level.node) && resultWaitsForReader(closed)) return undefined;
     }
     if (op.op.id === CoreOpId.Assign) return insideArgumentValue(spine, binding.level) ? undefined : binding.level.node;
     const boundType = valueTypeOf(binding.level.node, conversions, types);
@@ -2529,6 +2562,7 @@ function bareValueStartAt(
       readsCall: (tileDef) => from(ownerOf(getTileOutputType(tileDef))).readsCall(tileDef),
       // No assignment reads a value standing in an argument value.
       readByAssignment: () => false,
+      prefixCarries: (resultType, precedence) => from(ownerOf(resultType)).prefixCarries(resultType, precedence),
     };
   };
   return {
@@ -2796,10 +2830,23 @@ function accessorsMayRead(tileDef: IBrainTileDef, env: AppendEnv, wholeGroup: bo
   return env.trials.placedCallComplete(tileDef) || endsRightAfterTile(tileDef, env);
 }
 
-/** Whether one word placed right after the sensor tile `tileDef`, placed at the position, ends its call. */
+/**
+ * Whether one word placed right after the sensor tile `tileDef`, placed at the
+ * position, ends its call. The call is a value that starts at the position, so
+ * a word's trial is read as showing a problem only where that value does not
+ * stand as placed (`standsAsPlaced`): a call its tier turns away, with no
+ * problem inside it, ends by the word as any call does.
+ */
 function endsRightAfterTile(tileDef: IBrainTileDef, env: AppendEnv): boolean {
   const placed: CallAt = { tileDef: tileDef as BrainTileSensorDef, at: env.tiles.size() };
-  return takesEndingWord(placed, (word) => env.trials.ofAfter([tileDef], word), env);
+  return takesEndingWord(
+    placed,
+    (word) => {
+      const trial = env.trials.ofAfter([tileDef], word);
+      return { ...trial, holdsProblem: !standsAsPlaced(trial) };
+    },
+    env
+  );
 }
 
 /** An argument value with no tile placed: the one a call's next tiles start. */
@@ -2922,17 +2969,26 @@ function argumentValueStart(spine: AppendSpine, call: OpenCall): ValueStart {
  * What the reach makes of a value tile placed where a value starts, held
  * there to given targets (see `placedValueAt`): `carries`, whether a value of
  * a type reaches a taken type from where it stands (`reaches`, asked at the
- * level standing in for it); `readsCall`, for a sensor tile, how its result
- * is read once its arguments end (see `CallReading`), undefined for any other
+ * level standing in for it); `readsCall`, for a sensor tile, how its result is
+ * read once its arguments end (see `CallReading`), undefined for any other
  * tile; `readByAssignment`, whether the assignment operator the picker offers,
  * placed after an l-value of a type standing there, reads it
- * (`assignmentReadsAt`).
+ * (`assignmentReadsAt`); `prefixCarries`, see `PrefixCarried`.
  */
 interface PlacedValue {
   readonly carries: TypeCarried;
   readonly readsCall: (tileDef: IBrainTileDef) => CallReading | undefined;
   readonly readByAssignment: TypeCarried;
+  readonly prefixCarries: PrefixCarried;
 }
+
+/**
+ * Whether a prefix operator expression of `resultType` placed where a value
+ * starts reaches, through infix operators that bind below `precedence` (the
+ * prefix operator's own), a type one of the value's targets holds exactly
+ * (`heldExactlyBy`, `reaches`); true where no target restricts the value.
+ */
+type PrefixCarried = (resultType: TypeId, precedence: number) => boolean;
 
 /**
  * How the result of a sensor tile placed where a value starts is read:
@@ -3006,7 +3062,11 @@ function placedValueAt(start: ValueStart, spine: AppendSpine, env: AppendEnv): P
       if (standing === undefined) standing = acceptedTypesAt(placedSpine, start.at + 1, env);
       return assignmentReadsAt(placedSpine, assign, targetType, standing, env);
     };
-    return { carries, readsCall, readByAssignment };
+    const heldExactly = targets !== undefined ? heldExactlyBy(targets) : undefined;
+    const prefixCarries: PrefixCarried = (resultType, precedence) =>
+      heldExactly === undefined ||
+      reaches(placedSpine, start.at + 1, resultType, precedence, standIn, env, undefined, heldExactly);
+    return { carries, readsCall, readByAssignment, prefixCarries };
   };
 }
 
@@ -3425,7 +3485,7 @@ function suggestExpressionTiles(
       if (tileDef.kind === "operator") {
         const opDef = tileDef as BrainTileOperatorDef;
         if (opDef.op.parse.fixity === "infix") continue;
-        if (!prefixOperatorOffered(opDef, prefixTargets, underPrefix, asOperand, conversions)) continue;
+        if (!prefixOperatorOffered(opDef, prefixTargets, underPrefix, asOperand, conversions, placed)) continue;
       }
 
       // In value-only mode (sub-expression position), skip non-inline sensors
@@ -3580,28 +3640,31 @@ function suggestAccessorTiles(
  * Whether prefix operator `opDef` is offered where its expression stands as
  * the operand of `underPrefix` (innermost first), whose outermost expression
  * stands where one of `targets` holds it (as an operator's operand when
- * `asOperand`), undefined for no constraint. Under no prefix operator: a
- * target holds a value of an overload's result type to that type exactly, or
- * to a type that takes every value (`takesEveryValue`); a conversion is not
- * used. Under prefix operators: an overload's result type fits as their
- * operand (see `classifyUnderPrefix`).
+ * `asOperand`), undefined for no constraint. Under no prefix operator: some
+ * overload's result type is held exactly (`holdsExactly`, no conversion), or,
+ * with `placed` (held to these targets), reaches a type so held through infix
+ * operators that bind below `opDef` (`PlacedValue.prefixCarries`) and stands as
+ * placed (`stands`, where given). Under prefix operators: it fits as their
+ * operand by its result type alone (`classifyUnderPrefix`).
  */
 function prefixOperatorOffered(
   opDef: BrainTileOperatorDef,
   targets: ReadonlyList<ValueTarget> | undefined,
   underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
   asOperand: boolean,
-  conversions: IConversionRegistry
+  conversions: IConversionRegistry,
+  placed?: PlacedValue,
+  stands?: TypeStands
 ): boolean {
   if (targets === undefined && underPrefix.size() === 0) return true;
   const allOverloads = opDef.op.overloads();
+  const heldExactly = targets !== undefined ? heldExactlyBy(targets) : undefined;
   for (let oi = 0; oi < allOverloads.size(); oi++) {
     const resultType = allOverloads.get(oi).resultType;
     if (underPrefix.size() === 0) {
-      for (let ei = 0; ei < targets!.size(); ei++) {
-        const held = targets!.get(ei)(resultType);
-        if (held === resultType || (held !== undefined && takesEveryValue(held))) return true;
-      }
+      if (heldExactly!(resultType)) return true;
+      if (placed === undefined || (stands !== undefined && !stands(resultType))) continue;
+      if (placed.prefixCarries(resultType, opDef.op.parse.precedence)) return true;
       continue;
     }
     if (targets === undefined) {
@@ -3620,15 +3683,18 @@ function prefixOperatorOffered(
  * `prefixOperatorOffered` (e.g., [negative] [1]), judged against `targets`,
  * or against no target when `anyResult` is true, as the operand of
  * `underPrefix` (innermost first), whose outermost expression stands as an
- * operator's operand when `asOperand` is true. A tile needing a provider is
- * offered when the provider gate passes it.
+ * operator's operand when `asOperand` is true; `placed` and `stands` as for
+ * `prefixOperatorOffered`. A tile needing a provider is offered when the
+ * provider gate passes it.
  */
 function suggestPrefixOperatorsForValue(
   targets: ReadonlyList<ValueTarget>,
   anyResult: boolean,
   underPrefix: ReadonlyList<IReadOnlyRegisteredOperator>,
   asOperand: boolean,
-  env: AppendEnv
+  env: AppendEnv,
+  placed?: PlacedValue,
+  stands?: TypeStands
 ): void {
   const { context, catalogs, conversions, result, providersSeen } = env;
   const seen = new UniqueSet<string>();
@@ -3651,7 +3717,16 @@ function suggestPrefixOperatorsForValue(
 
       if (seen.has(tileDef.tileId)) continue;
 
-      if (!prefixOperatorOffered(opDef, anyResult ? undefined : targets, underPrefix, asOperand, conversions)) {
+      const offered = prefixOperatorOffered(
+        opDef,
+        anyResult ? undefined : targets,
+        underPrefix,
+        asOperand,
+        conversions,
+        placed,
+        stands
+      );
+      if (!offered) {
         continue;
       }
 
@@ -3710,7 +3785,7 @@ function suggestOperandStart(targets: ReadonlyList<ValueTarget>, env: AppendEnv,
   );
   const nilCarried = placed !== undefined && underPrefix.size() === 0 && placed.carries(CoreTypeIds.Nil);
   if (offerNil || nilCarried) suggestNilLiteral(env.context.ruleSide, env.catalogs, env.result);
-  suggestPrefixOperatorsForValue(targets, everyValue, underPrefix, asOperand, env);
+  suggestPrefixOperatorsForValue(targets, everyValue, underPrefix, asOperand, env, placed, options.stands);
   if (options.offerOpenParen !== false) suggestOpenParen(env.context.ruleSide, env.catalogs, env.result);
 }
 

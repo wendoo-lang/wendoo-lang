@@ -40,6 +40,7 @@ import { RuleSide } from "@wendoo/core/brain";
 import { CoreOpId, CoreTypeIds, NIL_VALUE, TARGET_FUNC_ID_BASE } from "@wendoo/core/runtime";
 
 import { nestedCallProbe } from "./__fixtures__/nested-call-probe";
+import { pickerScenarios, type ScenarioEnvironment } from "./__fixtures__/picker-scenarios";
 
 describe("the tile picker reads a value its tier turned away as an open value", () => {
   let sides: ReturnType<typeof nestedCallProbe.sides>;
@@ -139,6 +140,36 @@ describe("a value offered for a reader stands as placed", () => {
 
   test("the side the stated limit withholds, written with the reader's value first, is offered tile by tile", () => {
     sides.walks(["holdOuterNumber"], ["(", "numberOfOuterNumber", "$Outer", ".Outer.n", "$Outer", ")"]);
+  });
+});
+
+/**
+ * A struct sensor a required word ends, standing where its holder's argument
+ * of its type is filled, on the scenario tileset (`__fixtures__/picker-scenarios.ts`):
+ * `stow` holds a `Piece`, a `Seat` and a number told apart by type, and `pick`
+ * gives a `Piece` and takes
+ * `choice(seq(optional anon(number), m(earliest)), anon(Seat))`. After
+ * `stow $Piece`, `pick` is a second `Piece`, which its tier, the filled
+ * `Piece` argument, turns away into the surplus, where the picker reads it as
+ * a held value. The trial of `earliest` after `pick` holds the call with no
+ * problem inside it, so the call stands as placed, as a value tile of its type
+ * does there, and the word ends it.
+ */
+describe("a struct sensor a required word ends, as the second value of a filled type", () => {
+  let env: ScenarioEnvironment;
+
+  before(() => {
+    env = pickerScenarios.createEnvironment();
+  });
+
+  test("the sensor is offered after the filled argument, and each tile of the side after it is offered and accepted", () => {
+    for (const rule of [
+      "WHEN DO !stow $Piece @pick earliest .Piece.owner",
+      "WHEN DO !stow $Piece @pick 1 earliest .Piece.size",
+      "WHEN DO !stow $Piece 1 @pick earliest .Piece.owner",
+    ]) {
+      assert.deepEqual(pickerScenarios.judgeRules(env, rule), { problems: [], missing: [] }, rule);
+    }
   });
 });
 

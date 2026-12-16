@@ -24,30 +24,17 @@
  * gives it (`grammar.valueTypeDisagreements`): the parser and type checking
  * read one typing rule.
  *
- * Side notation: a word is its corpus word (`toward`); `1`, `"s"` and `yes`
- * are the corpus literals of number, string and boolean; `#T` is the corpus
- * literal of type `T` and `$T` its variable; `@key` is the corpus sensor
- * `corpus.<key>` and `!key` the corpus actuator; `^name` is the output tile `name` of `scan`; `.T.field` is
- * the accessor of `field` on struct `T`; `+`, `<`, `not`, `neg` (negation),
- * `=` (assignment), `(` and `)` are core's operators and parentheses. An argument is named by its spec name,
- * else by its word or anonymous tile id less its area, with `#k` for the
- * `k`-th argument of a tile id the spec places more than once.
+ * Sides are written in the usage corpus's side notation
+ * (`__test__usageCorpus.tileOfToken` states it). An argument is named by its
+ * spec name, else by its word or anonymous tile id less its area, with `#k`
+ * for the `k`-th argument of a tile id the spec places more than once.
  */
 
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
 import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
-import {
-  type BrainServices,
-  CoreControlFlowId,
-  type IBrainActionTileDef,
-  type IBrainTileDef,
-  type ITileCatalog,
-  mkAccessorTileId,
-  mkControlFlowTileId,
-  mkOperatorTileId,
-} from "@wendoo/core/brain";
+import type { BrainServices, IBrainActionTileDef, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { ParseDiagCode, parseBrainTiles, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import {
   type __test__GrammarHarness,
@@ -58,13 +45,11 @@ import { BrainTileActuatorDef, BrainTileParameterDef } from "@wendoo/core/brain/
 import {
   type BrainActionCallDef,
   bag,
-  CoreOpId,
   CoreTypeIds,
   choice,
   isDeclaredArgSlot,
   mkActionDescriptor,
   mkCallDef,
-  mkOutputTileId,
   optional,
   param,
   VOID_VALUE,
@@ -126,45 +111,8 @@ describe("the usage corpus's hand-worked rules", () => {
     harness = grammar.createHarness(services);
   });
 
-  /** The tile of one side token (see the file header). */
-  function tileOf(token: string): IBrainTileDef {
-    const found = ((): IBrainTileDef | undefined => {
-      if (token === "1") return corpus.valueTile(catalog, "number", "literal");
-      if (token === '"s"') return corpus.valueTile(catalog, "string", "literal");
-      if (token === "yes") return corpus.valueTile(catalog, "boolean", "literal");
-      if (token.startsWith("#")) return corpus.valueTile(catalog, token.slice(1), "literal");
-      if (token.startsWith("$")) return corpus.valueTile(catalog, token.slice(1), "variable");
-      if (token.startsWith("@")) return catalog.get(`tile.sensor->${corpus.prefix}${token.slice(1)}`);
-      if (token.startsWith("!")) return catalog.get(`tile.actuator->${corpus.prefix}${token.slice(1)}`);
-      if (token.startsWith("^")) {
-        const type = token === "^found" ? "Piece" : "Offset";
-        return catalog.get(mkOutputTileId(corpus.typeIdOf(type), token.slice(1)));
-      }
-      if (token.startsWith(".")) {
-        const [, type, field] = token.split(".");
-        return catalog.get(mkAccessorTileId(corpus.typeIdOf(type), field));
-      }
-      const operators: Record<string, string> = {
-        "+": CoreOpId.Add,
-        "<": CoreOpId.LessThan,
-        not: CoreOpId.Not,
-        neg: CoreOpId.Negate,
-        "=": CoreOpId.Assign,
-      };
-      if (operators[token]) return catalog.get(mkOperatorTileId(operators[token]));
-      if (token === "(") return catalog.get(mkControlFlowTileId(CoreControlFlowId.OpenParen));
-      if (token === ")") return catalog.get(mkControlFlowTileId(CoreControlFlowId.CloseParen));
-      return (
-        catalog.get(`tile.modifier->${corpus.prefix}${token}`) ??
-        catalog.get(`tile.parameter->${corpus.prefix}${token}`)
-      );
-    })();
-    if (!found) throw new Error(`no tile for the side token ${token}`);
-    return found;
-  }
-
-  /** The tiles of `side`, tokens separated by spaces. */
-  const sideTiles = (side: string): IBrainTileDef[] => (side === "" ? [] : side.split(" ").map(tileOf));
+  /** The tiles of `side` in the side notation (see the file header). */
+  const sideTiles = (side: string): IBrainTileDef[] => corpus.sideTiles(catalog, side);
 
   /** The corpus action `corpus.<key>`. */
   function action(key: string): IBrainActionTileDef {

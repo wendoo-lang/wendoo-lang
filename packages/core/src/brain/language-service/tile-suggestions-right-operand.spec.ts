@@ -274,9 +274,10 @@ describe("a struct-valued sensor as the right operand of `nil eq`", () => {
  * takes to a result that reaches and that fits that type (the nil literal is
  * taken where `equal to` takes it, and where `nil equal to nil` carries it on
  * to a type the operator takes, as after `someFlag and` and in a group after
- * `someNumber add`): where the operand starts, in a group, under a prefix
- * operator, in an argument's group, and after a struct value there, which
- * waits for its accessors. Each list holds every tile id
+ * `someNumber add`; `neg` is offered after `someFlag and` and `someFlag and (`,
+ * since a comparison carries its number on to a boolean): where the operand
+ * starts, in a group, under a prefix operator, in an argument's group, and
+ * after a struct value there, which waits for its accessors. Each list holds every tile id
  * offered there, less the leading `tile.`, whichever list of the offer holds
  * it, so a change to how the one-type target is read that adds or drops a tile
  * at one of these positions fails here.
@@ -405,7 +406,7 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
       literal->boolean:<boolean>->true literal->nil:<nil>->nil literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
-      literal->struct:<Outer>->nest.outer op->not sensor->current-page sensor->nest.flagOf
+      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerOf sensor->nest.sizeOfInner sensor->nest.someFlag
       sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page sensor->random
       var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
@@ -419,7 +420,7 @@ const kSharedTypeOffers: readonly { side: RuleSide; names: readonly string[]; of
       cf->open-paren lit.factory->number lit.factory->string literal->boolean:<boolean>->false
       literal->boolean:<boolean>->true literal->nil:<nil>->nil literal->number:<number>->nest.number
       literal->string:<string>->nest.string literal->struct:<Inner>->nest.inner
-      literal->struct:<Outer>->nest.outer op->not sensor->current-page sensor->nest.flagOf
+      literal->struct:<Outer>->nest.outer op->neg op->not sensor->current-page sensor->nest.flagOf
       sensor->nest.numberOf sensor->nest.outerFrom sensor->nest.outerOf sensor->nest.sizeOfInner
       sensor->nest.someFlag sensor->nest.someNumber sensor->nest.someOuter sensor->previous-page
       sensor->random var->nest.var.Inner var->nest.var.Outer var->nest.var.number var.factory->boolean
