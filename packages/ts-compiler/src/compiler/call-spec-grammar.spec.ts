@@ -11,9 +11,13 @@
  * a bare string, none declaring `required` or `optionalValue`; a `bag` only as
  * the root, since the `args` array is the root bag and the surface has no
  * `bag` function; a `repeat` whose item is a modifier, since `repeated` takes
- * only a modifier; and a name only on a `choice`, the one spec the surface
- * names (`choice("<name>", ...)`). Every such tree of 1 to 3 nodes is taken,
- * and the ones among a seeded sample of larger trees. A tree is written as the
+ * only a modifier; a name only on a `choice`, the one spec the surface
+ * names (`choice("<name>", ...)`); and no word at two leaves, since each
+ * modifier and parameter of an action is read through an `args` property of
+ * its own and a repeat is reported (`DuplicateArgName`). Every such tree of 1
+ * to 3 nodes is taken, and the ones among a seeded sample of larger trees; the
+ * trees left out only for a repeated word are compiled too, and each reports
+ * the repeat and compiles to no program. A tree is written as the
  * source an author would write: its root bag's items, or the tree itself, as
  * the `args` array; a modifier word as `modifier("A", { label: "A" })`, a
  * parameter word as `param("P", { type: "number" })`, a bare value as an
@@ -72,6 +76,7 @@ import {
 import { buildCompiledActionBundle } from "../runtime/action-bundle.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { UserTileProject } from "./compile.js";
+import { DescriptorDiagCode } from "./diag-codes.js";
 import { privateArgTileId } from "./symbol-keys.js";
 
 /** The leaf kinds of the generator the surface expresses. */
@@ -89,24 +94,21 @@ const kSampledShare = 0.35;
 const kPlan = { budget: 1500, maxLength: 6, seed: 20261207, samples: 40, sampleMin: 7, sampleMax: 10 };
 
 /** The trees in the surface, exhaustive and sampled, and the sequences compared on their compiled actions. */
-const kCounts = { exhaustive: 128, sampled: 120, compared: 203448, legal: 1279 };
+const kCounts = { exhaustive: 120, sampled: 109, compared: 192739, legal: 1203 };
+/** The trees left out of the surface only for a word at two leaves, exhaustive and sampled. */
+const kRepeatingCounts = { exhaustive: 8, sampled: 11 };
 
 /**
  * The shortest form of every completeness mismatch of the compiled trees (a
  * sequence no shorter mismatch of its tree is a prefix of), as `<printed tree>
  * | <kind> | <sequence>`, the tree printed as generated and the words named as
  * the author wrote them. Every one is in a tree with the feature
- * `shared-tile`: a tile can fill more than one argument leaf, a word written
- * at two leaves or two bare values, and the first leaf in matching order that
- * accepts the tile takes it where the rules may leave it to the other. The
- * surface writes such a tree without a diagnostic, as core's builders do.
+ * `shared-tile`: a bare value can fill more than one anonymous leaf, and the
+ * first leaf in matching order that accepts it takes it where the rules may
+ * leave it to the other. The surface writes such a tree without a diagnostic,
+ * as core's builders do.
  */
 const KNOWN_INCOMPLETENESS: readonly string[] = [
-  // The choice's option `P` takes the word, with its value when one follows, so the bag's own
-  // `P` gets none and the modifier after it, which the choice would take, is
-  // turned away.
-  'bag(choice(m("A"), m("A"), p("P")), p("P")) | stops-early | P A',
-  'bag(choice(m("A"), m("A"), p("P")), p("P")) | refuses | P 1 A',
   // The optional bare string takes the only bare value, so the required one
   // after it gets none.
   'seq(p("P"), optional(astr()), astr()) | refuses | P 1 1',
@@ -115,18 +117,6 @@ const KNOWN_INCOMPLETENESS: readonly string[] = [
   'seq(p("P"), optional(astr()), astr()) | refuses | P "s" "s"',
   'bag(optional(astr()), astr()) | refuses | "s"',
   "bag(optional(astr()), astr()) | refuses | 1",
-  // The optional `P` takes the word, so the required `P` gets none.
-  'bag(optional(p("P")), p("P"), astr()) | reports-incomplete | 1 P',
-  'bag(optional(p("P")), p("P"), astr()) | reports-incomplete | "s" P',
-  'bag(optional(p("P")), p("P"), astr()) | refuses | P 1 1',
-  'bag(optional(p("P")), p("P"), astr()) | refuses | P 1 "s"',
-  'bag(optional(p("P")), p("P"), astr()) | refuses | P "s" 1',
-  'bag(optional(p("P")), p("P"), astr()) | refuses | P "s" "s"',
-  // The choice's first option takes `A`, so the repeat that could take both is not tried.
-  'choice(m("A"), repeated(m("A"))) | refuses | A A',
-  // The repeat and the modifier after it both take `A`, and the call stops
-  // before the `A` the rules consume.
-  'seq(repeated(m("A"), { min: 2 }), m("A")) | stops-early | A',
 ];
 
 /** The fixture of the listed mismatches' extensions, its full listing, and the variable that rewrites both. */
@@ -163,6 +153,11 @@ const kHandWrittenArgs = `
 
 /** Whether `tree` is one the authoring surface writes; see the file header. */
 function inSurface(tree: BrainActionCallSpec): boolean {
+  return writable(tree) && !repeatsWord(tree);
+}
+
+/** Whether every node of `tree` is one the authoring surface writes, its words aside. */
+function writable(tree: BrainActionCallSpec): boolean {
   const ok = (node: BrainActionCallSpec, root: boolean): boolean => {
     if (node.name !== undefined && node.type !== "choice") return false;
     if (node.type === "bag" && !root) return false;
@@ -178,6 +173,20 @@ function inSurface(tree: BrainActionCallSpec): boolean {
 /** The word a kit word's tile id names (`tile.modifier->grammar.A` names `A`). */
 function wordOf(tileId: string): string {
   return tileId.slice(tileId.lastIndexOf(".") + 1);
+}
+
+/** Whether one word stands at two argument leaves of `tree`; a bare value is written with a name of its own. */
+function repeatsWord(tree: BrainActionCallSpec): boolean {
+  const words: string[] = [];
+  const visit = (node: BrainActionCallSpec): void => {
+    if (node.type === "arg") {
+      if (!node.anonymous) words.push(wordOf(node.tileId));
+      return;
+    }
+    for (const child of grammar.children(node)) visit(child);
+  };
+  visit(tree);
+  return new Set(words).size !== words.length;
 }
 
 /** `tree` written as the `args` array an author writes for it. */
@@ -303,6 +312,12 @@ type Authored = { id: string; kind: "sensor" | "actuator"; tree: BrainActionCall
 describe("call specs authored in TypeScript", () => {
   let exhaustive: BrainActionCallSpec[];
   let sampled: BrainActionCallSpec[];
+  /**
+   * The counts of the trees left out only for a repeated word, exhaustive and
+   * sampled, and per tree its printed spec, its diagnostic codes and whether it
+   * compiled to a program.
+   */
+  let repeating: { exhaustive: number; sampled: number; outcomes: string[] };
   let authored: Authored[];
   const compiled = new Map<string, { spec?: BrainActionCallSpec; codes: number[] }>();
   let services: BrainServices;
@@ -312,14 +327,39 @@ describe("call specs authored in TypeScript", () => {
   const results = new Map<string, { entries: string[]; extensions: string[]; compared: number; legal: number }>();
 
   before(() => {
-    exhaustive = grammar
+    const allExhaustive = grammar
       .enumerateTrees(kTreeMinSize, kTreeMaxSize, kSurfaceLeaves)
       .map((tree) => tree.spec)
-      .filter(inSurface);
-    sampled = grammar
+      .filter(writable);
+    const allSampled = grammar
       .sampleTrees(kSampleSeed, kSampledTrees, kSampledMinSize, kSampledMaxSize, kSampledShare)
       .map((tree) => tree.spec)
-      .filter(inSurface);
+      .filter(writable);
+    exhaustive = allExhaustive.filter(inSurface);
+    sampled = allSampled.filter(inSurface);
+
+    const repeatingTrees = [...allExhaustive, ...allSampled].filter(repeatsWord);
+    const repeatingProject = new UserTileProject({
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      services: __test__createBrainServices(),
+    });
+    repeatingProject.setFiles(
+      new Map(repeatingTrees.map((tree, k) => [`rw${k}.ts`, actionSource(`rw${k}`, "actuator", renderArgs(tree))]))
+    );
+    const repeatingResult = repeatingProject.compileAll();
+    repeating = {
+      exhaustive: allExhaustive.filter(repeatsWord).length,
+      sampled: allSampled.filter(repeatsWord).length,
+      outcomes: repeatingTrees.map((tree, k) => {
+        const file = `rw${k}.ts`;
+        const codes = [
+          ...(repeatingResult.tsErrors.get(file) ?? []),
+          ...(repeatingResult.results.get(file)?.diagnostics ?? []),
+        ];
+        const program = repeatingResult.results.get(file)?.program !== undefined;
+        return `${grammar.printSpec(tree)} | ${[...new Set(codes.map((d) => d.code))].join(",")} | program ${program}`;
+      }),
+    };
     authored = [...exhaustive, ...sampled].map((tree, k) => {
       const kind = k % 2 === 0 ? "actuator" : "sensor";
       const id = `gt${k}`;
@@ -397,6 +437,14 @@ describe("call specs authored in TypeScript", () => {
     const compared = [...results.values()].reduce((total, result) => total + result.compared, 0);
     const legal = [...results.values()].reduce((total, result) => total + result.legal, 0);
     assert.deepEqual({ exhaustive: exhaustive.length, sampled: sampled.length, compared, legal }, kCounts);
+  });
+
+  test("every tree left out only for a repeated word reports the repeat and compiles to no program", () => {
+    assert.deepEqual({ exhaustive: repeating.exhaustive, sampled: repeating.sampled }, kRepeatingCounts);
+    const unexpected = repeating.outcomes.filter(
+      (outcome) => !outcome.endsWith(` | ${DescriptorDiagCode.DuplicateArgName} | program false`)
+    );
+    assert.deepEqual(unexpected, []);
   });
 
   test("every authored action compiles with no diagnostic", () => {

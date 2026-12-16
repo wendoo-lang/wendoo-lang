@@ -1392,6 +1392,48 @@ export default Sensor({
     assert.equal((value as NumberValue).v, 21);
   });
 
+  test("a shared param is read through the last segment of its name", () => {
+    const source = `
+import { Sensor, param, type Context } from "wendoo";
+
+export default Sensor({
+  name: "shared-param",
+  args: [
+    param("parameter.count", { type: "number" }),
+  ],
+  onExecute(ctx: Context, args: { count: number }): number {
+    return args.count * 3;
+  },
+});
+`;
+    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.deepStrictEqual(result.diagnostics, []);
+    const value = execSensor(result.program!, mkArgsList({ 0: mkNumberValue(4) }));
+    assert.equal(value!.t, NativeType.Number);
+    assert.equal((value as NumberValue).v, 12);
+  });
+
+  test("an optional shared param with a default receives the value placed in it", () => {
+    const source = `
+import { Sensor, optional, param, type Context } from "wendoo";
+
+export default Sensor({
+  name: "shared-param-default",
+  args: [
+    optional(param("parameter.robo.count", { type: "number", default: 5 })),
+  ],
+  onExecute(ctx: Context, args: { count: number }): number {
+    return args.count + 1;
+  },
+});
+`;
+    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.deepStrictEqual(result.diagnostics, []);
+    const value = execSensor(result.program!, mkArgsList({ 0: mkNumberValue(20) }));
+    assert.equal(value!.t, NativeType.Number);
+    assert.equal((value as NumberValue).v, 21);
+  });
+
   test("choice params receive value for selected option", () => {
     const source = `
 import { Sensor, choice, param, type Context } from "wendoo";

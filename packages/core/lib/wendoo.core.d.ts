@@ -390,12 +390,32 @@ declare module "wendoo" {
   }
   type ArgSpec = ModifierSpec | ParamSpec | ChoiceSpec | OptionalSpec | RepeatedSpec | ConditionalSpec | SeqSpec;
 
+  /**
+   * Declares a modifier word of an action. `onExecute` reads it as the
+   * `args` property named by the last dot-separated segment of `id`:
+   * `modifier.turn.left` is `args.left`. Give each param and modifier of
+   * an action its own `args` property; two that would share one are
+   * reported as a problem.
+   */
   export function modifier(id: string, opts?: { label: string; icon?: string }): ModifierSpec;
+  /**
+   * Declares a typed parameter of an action, read in `onExecute` as
+   * `args.<name>`, or for a dotted name as `args` of its last segment
+   * (`parameter.count` is `args.count`). Give each param and modifier of
+   * an action its own `args` property, whatever its type and whether or not
+   * it is anonymous; two that would share one are reported as a problem.
+   */
   export function param(
     name: string,
     opts: { type: WendooType | TypeRef<unknown> | EnumTypeRef; default?: unknown; anonymous?: boolean }
   ): ParamSpec;
+  /**
+   * Declares a named choice: a call takes one of `items`. `conditional()`
+   * refers to the choice by `name`. Two choices of one action may not share
+   * a name; a repeat is reported as a problem.
+   */
   export function choice(name: string, ...items: ArgSpec[]): ChoiceSpec;
+  /** Declares a choice: a call takes one of `items`. */
   export function choice(...items: ArgSpec[]): ChoiceSpec;
   export function optional(item: ArgSpec): OptionalSpec;
   export function repeated(item: ModifierSpec, opts?: { min?: number; max?: number }): RepeatedSpec;

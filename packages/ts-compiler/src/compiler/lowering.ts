@@ -21,7 +21,7 @@ import {
   type Value,
 } from "@wendoo/core/runtime";
 import ts from "typescript";
-import { type ArgSlot, collectArgSlots } from "./arg-spec-utils.js";
+import { argPropertyName, collectArgSlots } from "./arg-spec-utils.js";
 import { CompileDiagCode, LoweringDiagCode } from "./diag-codes.js";
 import { qualifiedDeclarationName } from "./extension-mounts.js";
 import type { IrNode, IrSourceSpan } from "./ir.js";
@@ -3168,13 +3168,6 @@ function hasTopLevelInitializers(sourceFile: ts.SourceFile): boolean {
   return false;
 }
 
-function argSlotPropertyName(slot: ArgSlot): string {
-  if (slot.spec.kind === "param") return slot.spec.name;
-  const id = slot.spec.id;
-  const lastDot = id.lastIndexOf(".");
-  return lastDot >= 0 ? id.substring(lastDot + 1) : id;
-}
-
 /**
  * Lower a conversion's `convert` function as the artifact entry. The single
  * declared parameter is the positional argument of the conversion's
@@ -3340,7 +3333,7 @@ function lowerOnExecuteBody(
     }
 
     for (const slot of argSlots) {
-      const name = argSlotPropertyName(slot);
+      const name = argPropertyName(slot.spec);
       const localIdx = 1 + slot.slotId;
       argLocals.set(name, localIdx);
     }
@@ -3376,7 +3369,7 @@ function lowerOnExecuteBody(
   }
   if (hasArgs) {
     for (const slot of argSlots) {
-      const name = argSlotPropertyName(slot);
+      const name = argPropertyName(slot.spec);
       const idx = argLocals.get(name);
       if (idx !== undefined) {
         scopeStack.addParameterMetadata(name, idx, funcScopeId);

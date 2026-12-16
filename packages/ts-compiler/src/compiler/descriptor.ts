@@ -1,6 +1,7 @@
 import type { ITileLanguageMetadata, TileSentenceFrame } from "@wendoo/core/brain";
 import type { ActionKind } from "@wendoo/core/runtime";
 import ts from "typescript";
+import { argPropertyName } from "./arg-spec-utils.js";
 import { DescriptorDiagCode } from "./diag-codes.js";
 import { shorthandValueExpression } from "./type-ref.js";
 import type {
@@ -8,6 +9,7 @@ import type {
   ExtractedArgSpec,
   ExtractedConversionParts,
   ExtractedDescriptor,
+  ExtractedModifier,
   ExtractedOutput,
   ExtractedParam,
   SourceSpan,
@@ -757,15 +759,74 @@ function extractArgs(node: ts.Expression, checker: ts.TypeChecker, addDiag: AddD
     return [];
   }
 
+  const names: DeclaredArgNames = { choices: new Set(), args: new Map() };
   const result: ExtractedArgSpec[] = [];
   for (const elem of node.elements) {
-    const spec = extractArgSpec(elem, checker, addDiag);
+    const spec = extractArgSpec(elem, checker, addDiag, names);
     if (spec) result.push(spec);
   }
   return result;
 }
 
-function extractArgSpec(node: ts.Expression, checker: ts.TypeChecker, addDiag: AddDiag): ExtractedArgSpec | undefined {
+/**
+ * The names one action's `args` has declared so far, in source order: the
+ * name of each `choice()`, and for each `args` property the name or id the
+ * first `param()` or `modifier()` read through it was declared with.
+ */
+interface DeclaredArgNames {
+  readonly choices: Set<string>;
+  readonly args: Map<string, string>;
+}
+
+/** Record a choice's name, declared at `nameNode`; a name an earlier choice of the action has is diagnosed there. */
+function claimChoiceName(name: string, nameNode: ts.Node, names: DeclaredArgNames, addDiag: AddDiag): void {
+  if (names.choices.has(name)) {
+    addDiag(
+      DescriptorDiagCode.DuplicateChoiceName,
+      nameNode,
+      `Duplicate choice name \`${name}\`. Rename one of the choices: two choices of one action may not share a name.`
+    );
+    return;
+  }
+  names.choices.add(name);
+}
+
+/**
+ * Record the param or modifier `spec`, declared at `nameNode`; one the body
+ * would read by the same `args` property as an earlier one of the action is
+ * diagnosed there.
+ */
+function claimArgName(
+  spec: ExtractedParam | ExtractedModifier,
+  nameNode: ts.Node,
+  names: DeclaredArgNames,
+  addDiag: AddDiag
+): void {
+  const property = argPropertyName(spec);
+  const declared = spec.kind === "param" ? spec.name : spec.id;
+  const earlier = names.args.get(property);
+  if (earlier === undefined) {
+    names.args.set(property, declared);
+    return;
+  }
+  const both =
+    earlier === declared
+      ? "this and an earlier param or modifier would both"
+      : `\`${earlier}\` and \`${declared}\` would both`;
+  addDiag(
+    DescriptorDiagCode.DuplicateArgName,
+    nameNode,
+    `Duplicate argument name \`${property}\`: ${both} be read as \`args.${property}\`. ` +
+      "Give each param and modifier of an action its own `args` property: rename a param, or use another modifier."
+  );
+}
+
+function extractArgSpec(
+  node: ts.Expression,
+  checker: ts.TypeChecker,
+  addDiag: AddDiag,
+  names: DeclaredArgNames
+): ExtractedArgSpec | undefined {
   if (!ts.isCallExpression(node)) {
     addDiag(
       DescriptorDiagCode.ArgSpecMustBeCallExpression,
@@ -783,19 +844,19 @@ function extractArgSpec(node: ts.Expression, checker: ts.TypeChecker, addDiag: A
   const callee = node.expression.text;
   switch (callee) {
     case "modifier":
-      return extractModifierSpec(node, checker, addDiag);
+      return extractModifierSpec(node, checker, addDiag, names);
     case "param":
-      return extractParamSpec(node, checker, addDiag);
+      return extractParamSpec(node, checker, addDiag, names);
     case "choice":
-      return extractChoiceSpec(node, checker, addDiag);
+      return extractChoiceSpec(node, checker, addDiag, names);
     case "optional":
-      return extractOptionalSpec(node, checker, addDiag);
+      return extractOptionalSpec(node, checker, addDiag, names);
     case "repeated":
-      return extractRepeatedSpec(node, checker, addDiag);
+      return extractRepeatedSpec(node, checker, addDiag, names);
     case "conditional":
-      return extractConditionalSpec(node, checker, addDiag);
+      return extractConditionalSpec(node, checker, addDiag, names);
     case "seq":
-      return extractSeqSpec(node, checker, addDiag);
+      return extractSeqSpec(node, checker, addDiag, names);
     default:
       addDiag(
         DescriptorDiagCode.UnrecognizedArgSpecCall,
@@ -809,7 +870,8 @@ function extractArgSpec(node: ts.Expression, checker: ts.TypeChecker, addDiag: A
 function extractModifierSpec(
   node: ts.CallExpression,
   checker: ts.TypeChecker,
-  addDiag: AddDiag
+  addDiag: AddDiag,
+  names: DeclaredArgNames
 ): ExtractedArgSpec | undefined {
   const args = node.arguments;
   if (args.length < 1 || !ts.isStringLiteral(args[0])) {
@@ -834,7 +896,9 @@ function extractModifierSpec(
   }
 
   if (isExistingRef && args.length < 2) {
-    return { kind: "modifier", id, label: "" };
+    const shared: ExtractedModifier = { kind: "modifier", id, label: "" };
+    claimArgName(shared, args[0], names, addDiag);
+    return shared;
   }
 
   if (!ts.isObjectLiteralExpression(args[1])) {
@@ -881,13 +945,16 @@ function extractModifierSpec(
     return undefined;
   }
 
-  return { kind: "modifier", id, label, icon };
+  const result: ExtractedModifier = { kind: "modifier", id, label, icon };
+  claimArgName(result, args[0], names, addDiag);
+  return result;
 }
 
 function extractParamSpec(
   node: ts.CallExpression,
   checker: ts.TypeChecker,
-  addDiag: AddDiag
+  addDiag: AddDiag,
+  names: DeclaredArgNames
 ): ExtractedParam | undefined {
   const args = node.arguments;
   if (args.length < 2 || !ts.isStringLiteral(args[0])) {
@@ -963,13 +1030,15 @@ function extractParamSpec(
   if (hasDefault) {
     result.defaultValue = defaultValue;
   }
+  claimArgName(result, args[0], names, addDiag);
   return result;
 }
 
 function extractChoiceSpec(
   node: ts.CallExpression,
   checker: ts.TypeChecker,
-  addDiag: AddDiag
+  addDiag: AddDiag,
+  names: DeclaredArgNames
 ): ExtractedArgSpec | undefined {
   const args = node.arguments;
   if (args.length === 0) {
@@ -983,11 +1052,12 @@ function extractChoiceSpec(
   if (ts.isStringLiteral(args[0])) {
     name = args[0].text;
     startIdx = 1;
+    claimChoiceName(name, args[0], names, addDiag);
   }
 
   const items: ExtractedArgSpec[] = [];
   for (let i = startIdx; i < args.length; i++) {
-    const spec = extractArgSpec(args[i], checker, addDiag);
+    const spec = extractArgSpec(args[i], checker, addDiag, names);
     if (spec) items.push(spec);
   }
 
@@ -1002,14 +1072,15 @@ function extractChoiceSpec(
 function extractOptionalSpec(
   node: ts.CallExpression,
   checker: ts.TypeChecker,
-  addDiag: AddDiag
+  addDiag: AddDiag,
+  names: DeclaredArgNames
 ): ExtractedArgSpec | undefined {
   if (node.arguments.length !== 1) {
     addDiag(DescriptorDiagCode.OptionalRequiresOneArgument, node, "`optional()` requires exactly one argument.");
     return undefined;
   }
 
-  const item = extractArgSpec(node.arguments[0], checker, addDiag);
+  const item = extractArgSpec(node.arguments[0], checker, addDiag, names);
   if (!item) return undefined;
   return { kind: "optional", item };
 }
@@ -1017,14 +1088,15 @@ function extractOptionalSpec(
 function extractRepeatedSpec(
   node: ts.CallExpression,
   checker: ts.TypeChecker,
-  addDiag: AddDiag
+  addDiag: AddDiag,
+  names: DeclaredArgNames
 ): ExtractedArgSpec | undefined {
   if (node.arguments.length < 1) {
     addDiag(DescriptorDiagCode.RepeatedRequiresModifier, node, "`repeated()` requires at least one argument.");
     return undefined;
   }
 
-  const item = extractArgSpec(node.arguments[0], checker, addDiag);
+  const item = extractArgSpec(node.arguments[0], checker, addDiag, names);
   if (!item) return undefined;
 
   let min: number | undefined;
@@ -1073,7 +1145,8 @@ function extractRepeatedSpec(
 function extractConditionalSpec(
   node: ts.CallExpression,
   checker: ts.TypeChecker,
-  addDiag: AddDiag
+  addDiag: AddDiag,
+  names: DeclaredArgNames
 ): ExtractedArgSpec | undefined {
   if (node.arguments.length < 2) {
     addDiag(
@@ -1094,12 +1167,12 @@ function extractConditionalSpec(
   }
   const condition = node.arguments[0].text;
 
-  const thenItem = extractArgSpec(node.arguments[1], checker, addDiag);
+  const thenItem = extractArgSpec(node.arguments[1], checker, addDiag, names);
   if (!thenItem) return undefined;
 
   let elseItem: ExtractedArgSpec | undefined;
   if (node.arguments.length >= 3) {
-    elseItem = extractArgSpec(node.arguments[2], checker, addDiag) ?? undefined;
+    elseItem = extractArgSpec(node.arguments[2], checker, addDiag, names) ?? undefined;
   }
 
   return { kind: "conditional", condition, thenItem, elseItem };
@@ -1108,7 +1181,8 @@ function extractConditionalSpec(
 function extractSeqSpec(
   node: ts.CallExpression,
   checker: ts.TypeChecker,
-  addDiag: AddDiag
+  addDiag: AddDiag,
+  names: DeclaredArgNames
 ): ExtractedArgSpec | undefined {
   if (node.arguments.length === 0) {
     addDiag(DescriptorDiagCode.SeqRequiresArguments, node, "`seq()` requires at least one argument.");
@@ -1117,7 +1191,7 @@ function extractSeqSpec(
 
   const items: ExtractedArgSpec[] = [];
   for (const a of node.arguments) {
-    const spec = extractArgSpec(a, checker, addDiag);
+    const spec = extractArgSpec(a, checker, addDiag, names);
     if (spec) items.push(spec);
   }
   return { kind: "seq", items };

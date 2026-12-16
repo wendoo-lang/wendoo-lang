@@ -225,6 +225,10 @@ export enum DescriptorDiagCode {
   LanguageBareMustBeStringLiteral = 2080,
   /** an output's writableResult is not a boolean literal */
   OutputWritableResultMustBeBoolean = 2081,
+  /** a choice() of an action has the name of an earlier choice() of the same action */
+  DuplicateChoiceName = 2082,
+  /** a param() or modifier() of an action is read by the same `args` property as an earlier one of the same action */
+  DuplicateArgName = 2083,
 }
 
 /**

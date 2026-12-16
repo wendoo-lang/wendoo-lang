@@ -7,6 +7,17 @@ export interface ArgSlot {
   repeated?: boolean;
 }
 
+/**
+ * The name of the `args` property through which `onExecute` reads the argument
+ * `spec` declares: the last dot-separated segment of a param's name or a
+ * modifier's id (`parameter.count` is `args.count`, `modifier.turn.left` is
+ * `args.left`). A tile's identity keeps the whole name or id.
+ */
+export function argPropertyName(spec: ExtractedParam | ExtractedModifier): string {
+  const declared = spec.kind === "param" ? spec.name : spec.id;
+  return declared.slice(declared.lastIndexOf(".") + 1);
+}
+
 /** Flatten an arg spec tree into the ordered list of positional {@link ArgSlot}s. */
 export function collectArgSlots(args: readonly ExtractedArgSpec[]): ArgSlot[] {
   const result: ArgSlot[] = [];

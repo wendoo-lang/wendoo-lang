@@ -6,8 +6,4 @@
 # this file exactly; run it with WENDOO_REGENERATE_GOLDENS=1 to rewrite it and the
 # full listing beside it.
 
-features: shared-tile | bag(choice(m("A"), m("A"), p("P")), p("P")) | stops-early 169 | 1163607cddbeb730
-features: shared-tile | bag(optional(p("P")), p("P"), astr()) | refuses 4, reports-incomplete 218 | a173f6d5eaa6a791
-features: shared-tile | choice(m("A"), repeated(m("A"))) | refuses 6, stops-early 37 | 0d51399040c002ec
 features: shared-tile | seq(p("P"), optional(astr()), astr()) | stops-early 54 | c6ef4c1d7cb81d1f
-features: shared-tile | seq(repeated(m("A"), { min: 2 }), m("A")) | refuses 8, stops-early 75 | 1b530d7e1ccff095
