@@ -162,7 +162,7 @@ describe("manufactureLiteralTile", () => {
     assert.deepEqual(mintedTileIds(catalog).sort(), [here.tileId, there.tileId].sort());
   });
 
-  test("names the minted literal, in its metadata label and its sentence form", () => {
+  test("names the minted literal in its metadata label", () => {
     const brainDef = BrainDef.emptyBrainDef(services, "literal mint named");
     const catalog = brainDef.catalog();
 
@@ -171,7 +171,6 @@ describe("manufactureLiteralTile", () => {
     assert.ok(minted);
     assert.equal(minted.displayName, "lucky");
     assert.equal(minted.metadata?.label, "lucky");
-    assert.equal(minted.metadata?.language?.form, "lucky");
   });
 
   test("names the minted literal even where the factory ignores the name option", () => {

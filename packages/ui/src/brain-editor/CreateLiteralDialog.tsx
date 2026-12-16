@@ -100,8 +100,8 @@ interface CreateLiteralDialogProps {
   onCloseAutoFocus?: (event: Event) => void;
   /**
    * Called with the value the dialog names, the display format a number literal
-   * takes, and the word the literal reads by -- `undefined` for a type standing
-   * no name field.
+   * takes, and the literal's name -- `undefined` for a type standing no name
+   * field.
    */
   onSubmit: (value: unknown, displayFormat?: LiteralDisplayFormat, displayName?: string) => void;
   /**

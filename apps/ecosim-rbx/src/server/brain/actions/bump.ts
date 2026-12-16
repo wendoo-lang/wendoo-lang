@@ -111,16 +111,13 @@ export const modifiers: ModifierTileInput[] = [
   {
     id: TileIds.Modifier.ActorKindCarnivore,
     label: "carnivore",
-    language: { form: "a carnivore" },
   },
   {
     id: TileIds.Modifier.ActorKindHerbivore,
     label: "herbivore",
-    language: { form: "a herbivore" },
   },
   {
     id: TileIds.Modifier.ActorKindPlant,
     label: "plant",
-    language: { form: "a plant" },
   },
 ];

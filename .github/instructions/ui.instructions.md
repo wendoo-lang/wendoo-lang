@@ -168,12 +168,11 @@ literal in place. Two facts bind anything touching this:
 - **The name never takes part in the tile id.** `mkLiteralTileId` reads the
   value type, the value label and the display format alone, so renaming keeps a
   literal's identity and two literals may share one name.
-- **The name is the literal's `metadata.label` AND its `metadata.language.form`.**
-  The form is what `tileSentenceWord` reads, which is the word the sentence
-  projection and the assistant see; the label is what `resolveTileVisualFrom`
-  reads, which is the word the candidate strip's chips, the tile captions and
-  the assistant transcript's chips show. Setting one without the other splits
-  the word the reader sees from the word the model reads.
+- **The name is the literal's `displayName`, which the `displayName` option
+  and `setDisplayName` write into its `metadata.label`.** Core's `tileLabel`
+  reads that label, which is the name the parser's messages and the assistant
+  use, and `resolveTileVisualFrom` reads it, which is the name the candidate
+  strip's chips, the tile captions and the assistant transcript's chips show.
 
 `renderValue` is resolved by the literal's value type alone, so a literal the
 environment catalog provides and one a document catalog holds draw the same.

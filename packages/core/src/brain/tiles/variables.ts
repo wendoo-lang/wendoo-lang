@@ -1,5 +1,5 @@
 import { Error } from "../../platform/error";
-import { CoreTypeIds, CoreTypeNames, type TileId, type TypeId } from "../../runtime";
+import { CoreTypeIds, type TileId, type TypeId } from "../../runtime";
 import {
   type BrainTileDefCreateOptions,
   CoreVariableFactoryId,
@@ -116,19 +116,19 @@ export function registerCoreVariableFactoryTileDefs(services: BrainServices) {
   registerVariableFactoryTileDef(
     CoreVariableFactoryId.Boolean,
     CoreTypeIds.Boolean,
-    { metadata: { label: CoreTypeNames.Boolean } },
+    { metadata: { label: "create a boolean variable" } },
     services
   );
   registerVariableFactoryTileDef(
     CoreVariableFactoryId.Number,
     CoreTypeIds.Number,
-    { metadata: { label: CoreTypeNames.Number } },
+    { metadata: { label: "create a number variable" } },
     services
   );
   registerVariableFactoryTileDef(
     CoreVariableFactoryId.String,
     CoreTypeIds.String,
-    { metadata: { label: CoreTypeNames.String } },
+    { metadata: { label: "create a text variable" } },
     services
   );
 }

@@ -35,7 +35,6 @@ import {
   RuleSide,
   RuleTriggerMode,
 } from "../interfaces";
-import { tileSentenceWord } from "../language-service/sentence-projection";
 import {
   type BrainTileAccessorDef,
   type BrainTileActuatorDef,
@@ -48,6 +47,7 @@ import {
   type BrainTileParameterDef,
   type BrainTileSensorDef,
   type BrainTileVariableDef,
+  tileLabel,
 } from "../tiles";
 import { type DiagParams, ParseDiagCode } from "./diagnostics";
 import { isLValue } from "./lvalue";
@@ -193,7 +193,7 @@ function describeReadOnlyResultAssignment(
   let cur: Expr = target.object;
   while (cur.kind === "fieldAccess") {
     if (cur.accessor.readOnly) {
-      const field = tileSentenceWord(cur.accessor, localizer);
+      const field = tileLabel(cur.accessor, localizer);
       return {
         message: `Cannot assign to a field of read-only field "${field}"`,
         params: { fieldName: cur.accessor.fieldName, fieldLabel: field },
@@ -202,21 +202,21 @@ function describeReadOnlyResultAssignment(
     cur = cur.object;
   }
   if (cur.kind === "sensor") {
-    const sensorLabel = tileSentenceWord(cur.tileDef, localizer);
+    const sensorLabel = tileLabel(cur.tileDef, localizer);
     return {
       message: `Cannot assign to a field of "${sensorLabel}" because its result is read-only`,
       params: { tileId: cur.tileDef.tileId, tileLabel: sensorLabel },
     };
   }
   if (cur.kind === "output") {
-    const outputLabel = tileSentenceWord(cur.tileDef, localizer);
+    const outputLabel = tileLabel(cur.tileDef, localizer);
     return {
       message: `Cannot assign to a field of "${outputLabel}" because its value is read-only`,
       params: { tileId: cur.tileDef.tileId, tileLabel: outputLabel },
     };
   }
   if (cur.kind === "literal") {
-    const literalLabel = tileSentenceWord(cur.tileDef, localizer);
+    const literalLabel = tileLabel(cur.tileDef, localizer);
     return {
       message: `Cannot assign to a field of "${literalLabel}" because it is a fixed value`,
       params: { tileId: cur.tileDef.tileId, tileLabel: literalLabel },
@@ -1689,7 +1689,7 @@ class BrainParser {
       };
     }
     if (target.accessor.readOnly) {
-      const fieldLabel = tileSentenceWord(target.accessor, this.localizer);
+      const fieldLabel = tileLabel(target.accessor, this.localizer);
       return {
         code: ParseDiagCode.ReadOnlyFieldAssignment,
         message: `Cannot assign to read-only field "${fieldLabel}"`,
@@ -2252,7 +2252,7 @@ export function beginsOperand(tok: IBrainTileDef | undefined): boolean {
  * by its placement flags. A tile with no placement flags is allowed on either
  * side. Returns one {@link ParseDiagCode.TilePlacementSideMismatch} diagnostic
  * per offending tile, spanning the tile's index in `tiles`, naming the tile by
- * its {@link tileSentenceWord} in `localizer`'s locale.
+ * its {@link tileLabel} in `localizer`'s locale.
  */
 export function validateTilePlacement(
   tiles: ReadonlyList<IBrainTileDef>,
@@ -2264,7 +2264,7 @@ export function validateTilePlacement(
     const tile = tiles.get(i);
     const placement = tile.placement;
     if (placement !== undefined && (placement & side) === 0) {
-      const label = tileSentenceWord(tile, localizer);
+      const label = tileLabel(tile, localizer);
       const sideName = side === RuleSide.When ? "WHEN" : "DO";
       diags.push({
         code: ParseDiagCode.TilePlacementSideMismatch,
@@ -2279,16 +2279,11 @@ export function validateTilePlacement(
 
 /**
  * Validate that no tile declaring
- * {@link CoreCapabilityBits.RequiresPrecedingSiblingRule} appears in a rule that
- * has no rule above it at its own nesting level. Returns one
- * {@link ParseDiagCode.NoPrecedingSiblingRule} diagnostic per offending tile,
- * spanning the tile's index in `tiles`, naming the tile by its
- * {@link tileSentenceWord} in `localizer`'s locale.
- *
- * @param tiles - The rule side's tile list.
- * @param hasPrecedingSibling - Whether the enclosing rule has a rule above it
- *   at its own nesting level.
- * @param localizer - Locale the diagnostics name tiles in.
+ * {@link CoreCapabilityBits.RequiresPrecedingSiblingRule} appears in a rule with
+ * no rule above it at its own nesting level (`hasPrecedingSibling` false).
+ * Returns one {@link ParseDiagCode.NoPrecedingSiblingRule} diagnostic per
+ * offending tile, spanning the tile's index in `tiles`, naming the tile by its
+ * {@link tileLabel} in `localizer`'s locale.
  */
 export function validatePrecedingSiblingConsumers(
   tiles: ReadonlyList<IBrainTileDef>,
@@ -2300,7 +2295,7 @@ export function validatePrecedingSiblingConsumers(
   for (let i = 0; i < tiles.size(); i++) {
     const tile = tiles.get(i);
     if (precedingSiblingConsumerEligible(tile, hasPrecedingSibling)) continue;
-    const label = tileSentenceWord(tile, localizer);
+    const label = tileLabel(tile, localizer);
     diags.push({
       code: ParseDiagCode.NoPrecedingSiblingRule,
       message: `Tile "${label}" needs a rule above it at the same level`,
@@ -2347,7 +2342,7 @@ export function validateTriggerMode(trigger: RuleTriggerMode, hasPrecedingSiblin
  * `surroundings`, see `sideSurroundings`). Returns one
  * {@link ParseDiagCode.OutputTileMissingProvider} diagnostic per offending
  * tile, spanning the tile's index in `tiles`, naming the tile by its
- * {@link tileSentenceWord} in `localizer`'s locale.
+ * {@link tileLabel} in `localizer`'s locale.
  */
 export function validateOutputProviders(
   tiles: ReadonlyList<IBrainTileDef>,
@@ -2360,7 +2355,7 @@ export function validateOutputProviders(
     const tile = tiles.get(i);
     if (tile.kind !== "output") continue;
     if (!missingOutput(tile, providersSeenAt(tiles, exprs, i, surroundings))) continue;
-    const label = tileSentenceWord(tile, localizer);
+    const label = tileLabel(tile, localizer);
     diags.push({
       code: ParseDiagCode.OutputTileMissingProvider,
       message: `Tile "${label}" needs the action that gives its value before it in this rule, or in a rule around it`,
@@ -2394,7 +2389,7 @@ export function whenResultConsumerEligible(
  * `availableWhenResultType` must be present and be `T` exactly or convert to
  * `T`. Returns one {@link ParseDiagCode.TileWhenResultUnavailable} diagnostic
  * per offending tile, spanning the tile's index in `tiles`, naming the tile by
- * its {@link tileSentenceWord} in `localizer`'s locale. The message names the
+ * its {@link tileLabel} in `localizer`'s locale. The message names the
  * required type by its registered name when `typeRegistry` knows it.
  */
 export function validateWhenResultConsumers(
@@ -2409,7 +2404,7 @@ export function validateWhenResultConsumers(
     const tile = tiles.get(i);
     if (whenResultConsumerEligible(tile, availableWhenResultType, conversions)) continue;
     const required = tile.consumesWhenResult()!;
-    const label = tileSentenceWord(tile, localizer);
+    const label = tileLabel(tile, localizer);
     const typeName = typeRegistry.get(required)?.name ?? required;
     diags.push({
       code: ParseDiagCode.TileWhenResultUnavailable,
@@ -2429,7 +2424,7 @@ export function validateWhenResultConsumers(
 /**
  * The visible sensor tiles in `catalogs` whose `capabilities()` cover every bit
  * in `neededBits`, deduplicated by label, in catalog order. Each label is the
- * tile's {@link tileSentenceWord} in `localizer`'s locale. `labels` and
+ * tile's {@link tileLabel} in `localizer`'s locale. `labels` and
  * `tileIds` are parallel: entry `i` of each names the same tile.
  */
 function capabilityProviders(
@@ -2455,7 +2450,7 @@ function capabilityProviders(
         }
       }
       if (!coversAll) continue;
-      const label = tileSentenceWord(tile, localizer);
+      const label = tileLabel(tile, localizer);
       if (seen.has(label)) continue;
       seen.add(label);
       labels.push(label);
@@ -2471,8 +2466,8 @@ function capabilityProviders(
  * `tiles`, and `surroundings`, see `sideSurroundings`). Returns one
  * {@link ParseDiagCode.TileRequirementsNotProvided} diagnostic per offending
  * tile, spanning the tile's index in `tiles`, naming the tile by its
- * {@link tileSentenceWord} in `localizer`'s locale. The message suggests the
- * sensors of `catalogs` that provide the missing bits, by the same reading.
+ * {@link tileLabel} in `localizer`'s locale. The message suggests the
+ * sensors of `catalogs` that provide the missing bits, by the same label.
  */
 export function validateCapabilityRequirements(
   tiles: ReadonlyList<IBrainTileDef>,
@@ -2487,7 +2482,7 @@ export function validateCapabilityRequirements(
     if (tile.requirements().isEmpty()) continue;
     const uncovered = missingCapabilities(tile, providersSeenAt(tiles, exprs, i, surroundings));
     if (uncovered.size() === 0) continue;
-    const label = tileSentenceWord(tile, localizer);
+    const label = tileLabel(tile, localizer);
     const providers = capabilityProviders(uncovered, catalogs, localizer);
     let providerText = "";
     for (let j = 0; j < providers.labels.size(); j++) {

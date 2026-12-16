@@ -42,11 +42,11 @@ export function registerCoreActuatorTileDefs(services: BrainServices) {
     tiles.registerTileDef(tileDef);
   };
   register(fnSwitchPage.key, fnSwitchPage.descriptor, {
-    metadata: { label: "go to page", language: { form: "go to" } },
+    metadata: { label: "go to page" },
   });
   register(fnRestartPage.key, fnRestartPage.descriptor, {
     deprecated: true,
-    metadata: { label: "restart page", language: { form: "restart this page" } },
+    metadata: { label: "restart page" },
   });
   //register(fnYield.key);
 }

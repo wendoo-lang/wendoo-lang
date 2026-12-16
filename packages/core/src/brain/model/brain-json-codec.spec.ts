@@ -343,7 +343,7 @@ describe("persisted brain JSON codec", () => {
 
     const restoredEntry = roundTrip(brainDef, NS).catalog().get(literal.tileId) as BrainTileLiteralDef;
     assert.equal(restoredEntry.displayName, "quick");
-    assert.equal(restoredEntry.metadata?.language?.form, "quick");
+    assert.equal(restoredEntry.metadata?.label, "quick");
   });
 
   test("a unique-identity literal keeps its own tile id through the persisted document", () => {

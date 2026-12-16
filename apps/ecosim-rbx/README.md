@@ -95,9 +95,9 @@ compares what the two register: tile catalogs, host actions and their resolved
 call-definition slots, the type registry, host functions, operators,
 conversions, the brain-JSON migration, and the three shipped brain assets loaded
 through both. It also asserts that `abi-ids.ts`, `tileids.ts`, and the brain
-assets are byte-identical to their ecosim originals. Display metadata -- labels,
-sentence language forms, icon urls -- is deliberately excluded. Run it after
-touching any mirrored file or ecosim's brain module.
+assets are byte-identical to their ecosim originals. Display metadata -- labels
+and icon urls -- is deliberately excluded. Run it after touching any mirrored
+file or ecosim's brain module.
 
 ```sh
 npm run test:luau

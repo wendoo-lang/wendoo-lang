@@ -67,7 +67,7 @@ before(() => {
     {
       valueLabel: kProvidedSwatchName,
       persist: false,
-      metadata: { label: kProvidedSwatchName, language: { form: kProvidedSwatchName } },
+      metadata: { label: kProvidedSwatchName },
     },
     services
   );

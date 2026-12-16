@@ -215,7 +215,7 @@ export interface DiagParams {
   /** Stable id of the tile the diagnostic is about. */
   readonly tileId?: string;
 
-  /** Display label of {@link tileId}, falling back to the tile's id when it has no label. */
+  /** The `tileLabel` of {@link tileId} in the parser's locale. */
   readonly tileLabel?: string;
 
   /** `kind` discriminator of the tile the diagnostic is about, for example "sensor". */

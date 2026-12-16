@@ -1,13 +1,10 @@
-import { assertUnreachable } from "@wendoo/core";
 import type { BrainTileKind, IBrainTileDef } from "@wendoo/core/brain";
-import { LiteralDisplayFormats } from "@wendoo/core/brain";
 import {
-  applyDisplayFormat,
-  type BrainTileAccessorDef,
   type BrainTileLiteralDef,
   type BrainTileOutputDef,
   type BrainTileVariableDef,
   getCatalogFallbackLabel,
+  tileDefaultLabel,
 } from "@wendoo/core/brain/tiles";
 import { adjustColor, saturateColor } from "../lib/color";
 import type { BrainEditorConfig } from "./BrainEditorContext";
@@ -93,44 +90,14 @@ export function valueTileCornerIconUrl(
   return (typeId === undefined ? undefined : dataTypeIcons?.get(typeId)) ?? iconUrl;
 }
 
-function defaultTileLabel(tileDef: IBrainTileDef): string {
-  switch (tileDef.kind) {
-    case "literal": {
-      const literalDef = tileDef as BrainTileLiteralDef;
-      const fmt = literalDef.displayFormat;
-      return fmt && fmt !== LiteralDisplayFormats.Default && typeof literalDef.value === "number"
-        ? applyDisplayFormat(literalDef.value, fmt)
-        : literalDef.valueLabel || String(literalDef.value);
-    }
-    case "variable":
-      return (tileDef as BrainTileVariableDef).varName;
-    case "accessor":
-      return (tileDef as BrainTileAccessorDef).fieldName;
-    case "output":
-      return (tileDef as BrainTileOutputDef).outputName;
-    case "undefined":
-    case "sensor":
-    case "actuator":
-    case "parameter":
-    case "operator":
-    case "factory":
-    case "controlFlow":
-    case "modifier":
-    case "page":
-    case "missing":
-      return getCatalogFallbackLabel(tileDef);
-    default:
-      return assertUnreachable(tileDef.kind);
-  }
-}
-
 /**
  * Resolve the visual (label, icon, colors) for a tile by merging the tile's
  * intrinsic metadata with `appResolver`'s reading of it, the app's reading
- * winning field by field. The label falls back to a kind-specific default
- * (literal value, variable name, accessor field name, output name) when neither
- * source provides a meaningful one. Pass `undefined` for `appResolver` where the
- * host supplies none, which resolves the tile from its own metadata alone.
+ * winning field by field. A label equal to the tile's catalog fallback counts
+ * as none, and with none from either source the label is core's
+ * `tileDefaultLabel` (the tile's own content, else its vocabulary term). Pass
+ * `undefined` for `appResolver` where the host supplies none, which resolves the
+ * tile from its own metadata alone.
  */
 export function resolveTileVisualFrom(
   appResolver: ((tileDef: IBrainTileDef) => TileVisual | undefined) | undefined,
@@ -147,7 +114,7 @@ export function resolveTileVisualFrom(
   return {
     ...(intrinsicVisual ?? {}),
     ...(appVisual ?? {}),
-    label: appResolvedLabel ?? intrinsicResolvedLabel ?? defaultTileLabel(tileDef),
+    label: appResolvedLabel ?? intrinsicResolvedLabel ?? tileDefaultLabel(tileDef),
   };
 }
 

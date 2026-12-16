@@ -46,9 +46,9 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkControlFlowTileId(CoreControlFlowId.OpenParen), { iconUrl: `${ICON_BASE}/open-paren.svg` }],
   [mkControlFlowTileId(CoreControlFlowId.CloseParen), { iconUrl: `${ICON_BASE}/close-paren.svg` }],
   // Variable Factories
-  [mkVariableFactoryTileId(CoreVariableFactoryId.Boolean), { label: "create a boolean variable", iconUrl: `${ICON_BASE}/switch.svg` }],
-  [mkVariableFactoryTileId(CoreVariableFactoryId.Number), { label: "create a number variable", iconUrl: `${ICON_BASE}/number.svg` }],
-  [mkVariableFactoryTileId(CoreVariableFactoryId.String), { label: "create a text variable", iconUrl: `${ICON_BASE}/text.svg` }],
+  [mkVariableFactoryTileId(CoreVariableFactoryId.Boolean), { iconUrl: `${ICON_BASE}/switch.svg` }],
+  [mkVariableFactoryTileId(CoreVariableFactoryId.Number), { iconUrl: `${ICON_BASE}/number.svg` }],
+  [mkVariableFactoryTileId(CoreVariableFactoryId.String), { iconUrl: `${ICON_BASE}/text.svg` }],
   [mkVariableFactoryTileId(EcosimTypeIds.Vector2), { label: "create a vector2 variable", iconUrl: `${ICON_BASE}/vector2.svg` }],
   [mkVariableFactoryTileId(EcosimTypeIds.ActorRef), { label: "create an actor variable", iconUrl: `${ICON_BASE}/actor-mask.svg` }],
   // Literal Factories

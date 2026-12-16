@@ -24,7 +24,6 @@ import {
   RuleTriggerMode,
 } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { tileSentenceWord } from "@wendoo/core/brain/language-service";
 import {
   AddPageCommand,
   AddRuleCommand,
@@ -58,7 +57,12 @@ import {
   SetRuleCommentCommand,
   SetRuleTriggerCommand,
 } from "@wendoo/core/brain/model";
-import { type BrainTileFactoryDef, BrainTileLiteralDef, type BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import {
+  type BrainTileFactoryDef,
+  BrainTileLiteralDef,
+  type BrainTileVariableDef,
+  tileLabel,
+} from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { CoreHostActions, CoreTypeIds, mkActuatorTileId, mkSensorTileId } from "@wendoo/core/runtime";
 
@@ -728,22 +732,22 @@ describe("rename and comment commands round-trip the document", () => {
     const renamed = brain.catalog().get(literal.tileId) as BrainTileLiteralDef;
     assert.equal(renamed.tileId, literal.tileId);
     assert.equal(renamed.value, 1, "a name-only edit leaves the value alone");
-    assert.equal(tileSentenceWord(renamed, localizer), "stone");
+    assert.equal(tileLabel(renamed, localizer), "stone");
 
     history.executeCommand(new EditLiteralCommand(brain, renamed, { value: 2, displayName: "pebble" }));
     const both = brain.catalog().get(literal.tileId) as BrainTileLiteralDef;
     assert.equal(both.value, 2);
-    assert.equal(tileSentenceWord(both, localizer), "pebble");
+    assert.equal(tileLabel(both, localizer), "pebble");
 
     history.undo();
     const restored = brain.catalog().get(literal.tileId) as BrainTileLiteralDef;
     assert.equal(restored.value, 1, "undo restores the value");
-    assert.equal(tileSentenceWord(restored, localizer), "stone", "undo restores the name");
+    assert.equal(tileLabel(restored, localizer), "stone", "undo restores the name");
     assert.equal(rule.do().tiles().get(0), restored);
 
     history.redo();
     assert.equal((brain.catalog().get(literal.tileId) as BrainTileLiteralDef).value, 2);
-    assert.equal(tileSentenceWord(brain.catalog().get(literal.tileId) as BrainTileLiteralDef, localizer), "pebble");
+    assert.equal(tileLabel(brain.catalog().get(literal.tileId) as BrainTileLiteralDef, localizer), "pebble");
   });
 
   test("EditLiteralCommand refuses a literal whose id follows its content", () => {

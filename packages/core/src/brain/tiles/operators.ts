@@ -23,8 +23,7 @@ export class BrainTileOperatorDef extends BrainTileDefBase {
 
 /**
  * Registers all core operator tile definitions with the tile catalog, each with
- * its placement restriction, the label its chip displays, and -- where the two
- * differ -- the form it reads as in a projected sentence.
+ * its placement restriction and its label.
  */
 export function registerCoreOperatorTileDefs(services: BrainServices) {
   const tiles = services.edit.tiles;
@@ -35,15 +34,15 @@ export function registerCoreOperatorTileDefs(services: BrainServices) {
 
   registerCoreOperatorTileDef(CoreOpId.And, {
     placement: TilePlacement.EitherSide,
-    metadata: { label: "AND", language: { form: "and" } },
+    metadata: { label: "AND" },
   });
   registerCoreOperatorTileDef(CoreOpId.Or, {
     placement: TilePlacement.EitherSide,
-    metadata: { label: "OR", language: { form: "or" } },
+    metadata: { label: "OR" },
   });
   registerCoreOperatorTileDef(CoreOpId.Not, {
     placement: TilePlacement.EitherSide,
-    metadata: { label: "NOT", language: { form: "not" } },
+    metadata: { label: "NOT" },
   });
   registerCoreOperatorTileDef(CoreOpId.Add, {
     placement: TilePlacement.EitherSide,
@@ -71,27 +70,27 @@ export function registerCoreOperatorTileDefs(services: BrainServices) {
   });
   registerCoreOperatorTileDef(CoreOpId.EqualTo, {
     placement: TilePlacement.WhenSide,
-    metadata: { label: "equal to", language: { form: "is equal to" } },
+    metadata: { label: "equal to" },
   });
   registerCoreOperatorTileDef(CoreOpId.NotEqualTo, {
     placement: TilePlacement.WhenSide,
-    metadata: { label: "not equal to", language: { form: "is not equal to" } },
+    metadata: { label: "not equal to" },
   });
   registerCoreOperatorTileDef(CoreOpId.LessThan, {
     placement: TilePlacement.WhenSide,
-    metadata: { label: "less than", language: { form: "is less than" } },
+    metadata: { label: "less than" },
   });
   registerCoreOperatorTileDef(CoreOpId.LessThanOrEqualTo, {
     placement: TilePlacement.WhenSide,
-    metadata: { label: "less than or equal to", language: { form: "is less than or equal to" } },
+    metadata: { label: "less than or equal to" },
   });
   registerCoreOperatorTileDef(CoreOpId.GreaterThan, {
     placement: TilePlacement.WhenSide,
-    metadata: { label: "greater than", language: { form: "is greater than" } },
+    metadata: { label: "greater than" },
   });
   registerCoreOperatorTileDef(CoreOpId.GreaterThanOrEqualTo, {
     placement: TilePlacement.WhenSide,
-    metadata: { label: "greater than or equal to", language: { form: "is greater than or equal to" } },
+    metadata: { label: "greater than or equal to" },
   });
   registerCoreOperatorTileDef(CoreOpId.Assign, {
     placement: TilePlacement.DoSide,

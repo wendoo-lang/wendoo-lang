@@ -1,9 +1,10 @@
 /**
- * Pins the word every shipped tile reads as: the word the sentence projection
- * reads and the candidate strip labels its chips with is the one the tile's own
- * metadata authors, and no tile falls back to reading as its tile id. Sweeps the
- * other direction too: every `tileVisuals` entry names a tile the environment
- * ships.
+ * Pins the name every shipped tile goes by: each visible tile not named by its
+ * own data authors a label, core's `tileLabel` reads every visible tile as its
+ * chip shows it except where `tileVisuals` gives the label, no tile reads as a
+ * fragment of its tile id, and no two visible catalog tiles share a label.
+ * Sweeps the other direction too: every `tileVisuals` entry names a tile the
+ * environment ships.
  *
  * Pins the art as well: every tile the editor can show resolves to an icon file
  * the app serves from `public/assets/brain/icons`, and every file there is drawn
@@ -18,7 +19,6 @@ import { fileURLToPath } from "node:url";
 import type { BrainTileKind, IBrainTileDef } from "@wendoo/core/app";
 import { CoreTypeIds, coreModule, createWendooEnvironment, mkPageTileId } from "@wendoo/core/app";
 import { isLiteralFactoryTileId, isVariableFactoryTileId } from "@wendoo/core/brain";
-import { tileSentenceWord } from "@wendoo/core/brain/language-service";
 import {
   type BrainTileFactoryDef,
   BrainTileMissingDef,
@@ -26,8 +26,10 @@ import {
   type BrainTileParameterDef,
   manufactureLiteralTile,
   manufactureVariableTile,
+  tileLabel,
 } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
+import { resolveTileVisualFrom } from "@wendoo/ui/brain-editor/tile-visual-utils";
 import { ARCHETYPE_NAMES } from "../archetypes";
 import { ICON_BASE } from "../icon-base";
 import { createEcosimModule } from "../index";
@@ -36,12 +38,12 @@ import { tileVisuals } from "./tile-visuals";
 import { genVisualForTile } from "./visual-provider";
 
 /**
- * Tile kinds whose word comes from the tile's own data: a literal value, a
+ * Tile kinds whose name comes from the tile's own data: a literal value, a
  * variable name, an accessor field name, an output name, a page name.
  */
 const DATA_LABELED_KINDS = new Set<string>(["literal", "variable", "accessor", "output", "page"]);
 
-/** Separates a tile id's namespace from its local name; a word carrying it came from the id. */
+/** Separates a tile id's namespace from its local name; a label carrying it came from the id. */
 const kTileIdSeparator = "->";
 
 /** Every catalog tile of the shipped ecosim environment, including hidden and deprecated tiles. */
@@ -66,30 +68,72 @@ function visibleCatalogTiles(): IBrainTileDef[] {
   return catalogTiles().filter((tileDef) => !tileDef.hidden && !tileDef.deprecated);
 }
 
+/** The label the editor's chip shows for `tileDef`, through the app's own visual resolver. */
+function chipLabel(tileDef: IBrainTileDef): string {
+  return resolveTileVisualFrom(genVisualForTile, tileDef).label;
+}
+
+/** True for a tile whose `tileVisuals` entry carries a label of the app's own, which the chip shows over the tile's. */
+function appOverridesLabel(tileDef: IBrainTileDef): boolean {
+  return tileVisuals.get(tileDef.tileId)?.label !== undefined;
+}
+
 describe("ecosim tile visuals", () => {
-  test("every visible catalog tile resolves the word its own metadata authors", () => {
+  test("every visible catalog tile authors a label, and reads as it", () => {
     const localizer = createDefaultLocalizer();
     const offenders: string[] = [];
     for (const tileDef of visibleCatalogTiles()) {
       if (DATA_LABELED_KINDS.has(tileDef.kind)) {
         continue;
       }
-      const authored = tileDef.metadata?.language?.form || tileDef.metadata?.label;
+      const authored = tileDef.metadata?.label;
       if (!authored) {
         offenders.push(tileDef.tileId);
         continue;
       }
-      assert.equal(tileSentenceWord(tileDef, localizer), authored, tileDef.tileId);
+      assert.equal(tileLabel(tileDef, localizer), authored, tileDef.tileId);
     }
-    assert.deepEqual(offenders, [], `tiles without an authored word: ${offenders.join(", ")}`);
+    assert.deepEqual(offenders, [], `tiles without an authored label: ${offenders.join(", ")}`);
   });
 
   test("no visible catalog tile reads as a namespaced fragment of its tile id", () => {
     const localizer = createDefaultLocalizer();
     const leaking = visibleCatalogTiles()
-      .filter((tileDef) => tileSentenceWord(tileDef, localizer).includes(kTileIdSeparator))
+      .filter(
+        (tileDef) =>
+          tileLabel(tileDef, localizer).includes(kTileIdSeparator) || chipLabel(tileDef).includes(kTileIdSeparator)
+      )
       .map((tileDef) => tileDef.tileId);
     assert.deepEqual(leaking, [], `tiles reading as a tile-id fragment: ${leaking.join(", ")}`);
+  });
+
+  test("every visible tile reads in the default locale as its chip does, except where the app overrides the label", () => {
+    const localizer = createDefaultLocalizer();
+    const visible = [
+      ...visibleCatalogTiles(),
+      ...shownTiles()
+        .filter((tile) => tile.source === "minted")
+        .map((tile) => tile.tileDef),
+    ];
+    const overridden = visible.filter(appOverridesLabel);
+    assert.ok(overridden.length > 0, "the app overrides some labels, so the exception is exercised");
+    const disagreeing = visible
+      .filter((tileDef) => !appOverridesLabel(tileDef))
+      .filter((tileDef) => tileLabel(tileDef, localizer) !== chipLabel(tileDef))
+      .map((tileDef) => `${tileDef.tileId}: ${tileLabel(tileDef, localizer)} / ${chipLabel(tileDef)}`);
+    assert.deepEqual(disagreeing, [], `tiles whose name differs from their chip: ${disagreeing.join(", ")}`);
+  });
+
+  test("no two visible catalog tiles share a label", () => {
+    const byLabel = new Map<string, string[]>();
+    for (const tileDef of visibleCatalogTiles()) {
+      const label = chipLabel(tileDef);
+      byLabel.set(label, [...(byLabel.get(label) ?? []), tileDef.tileId]);
+    }
+    const shared = [...byLabel]
+      .filter(([, tileIds]) => tileIds.length > 1)
+      .map(([label, tileIds]) => `${label}: ${tileIds.join(", ")}`);
+    assert.deepEqual(shared, [], `labels more than one tile shows: ${shared.join("; ")}`);
   });
 
   test("every tile-visuals map entry targets a shipped catalog tile and carries an icon", () => {

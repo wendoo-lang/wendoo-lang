@@ -1,7 +1,7 @@
 import type { BrainTileLiteralDef, ReadonlyList, Value } from "@wendoo/core/app";
 import { NativeType } from "@wendoo/core/app";
 import type { ITileCatalog } from "@wendoo/core/brain";
-import { tileSentenceWord } from "@wendoo/core/brain/language-service";
+import { tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import type { BrainActionArgSlot } from "@wendoo/core/runtime";
 import { bufferToHex, isDeclaredArgSlot } from "@wendoo/core/runtime";
@@ -18,7 +18,7 @@ export type NumberText = (value: number) => string;
 
 /**
  * Names the value a literal tile mints, under which a dispatched struct or list
- * reads as the word that tile reads by. Returns `undefined` for a value no
+ * is named by that tile's `tileLabel`. Returns `undefined` for a value no
  * literal tile mints. Build one with {@link createValueLabeler}.
  */
 export type ValueLabel = (value: Value) => string | undefined;
@@ -114,15 +114,15 @@ function render(value: Value, numberText: NumberText, labelOf: ValueLabel): Rend
 
 /**
  * Render a brain runtime value as a short, stable string for a trace summary.
- * Scalars render as their value. A struct or list renders as the word `labelOf`
- * names it by, and otherwise as its type id carrying its contents, cut to a
+ * Scalars render as their value. A struct or list renders as the name `labelOf`
+ * gives it, and otherwise as its type id carrying its contents, cut to a
  * digest of those contents when they do not fit. A struct backed by a host
  * object that `labelOf` does not name renders as its type id marked opaque,
  * the one shape whose identity is not readable.
  *
  * @param value - The runtime value to render.
  * @param numberText - How a number renders; see {@link NumberText}.
- * @param labelOf - The word a value reads by; see {@link ValueLabel}.
+ * @param labelOf - The name of a struct or list value; see {@link ValueLabel}.
  */
 export function renderValue(value: Value, numberText: NumberText, labelOf: ValueLabel): string {
   return render(value, numberText, labelOf).text;
@@ -137,18 +137,12 @@ function bakedContainer(tile: BrainTileLiteralDef): Value | undefined {
 }
 
 /**
- * Name the struct and list values the catalogs' literal tiles bake, over
- * catalogs that may not exist yet when the labeler is built. The catalogs are
- * read once, on the first value looked up.
- *
- * A value reads by the word the tile baking the same contents reads by; a
- * native-backed struct, whose contents are a host object, reads by the word of
- * the tile baking that same object. Where several tiles bake one value, the
- * first catalog entry names it.
- *
- * @param catalogsOf - Catalogs to take literal tiles from.
- * @param numberText - How a number renders; pass the one the rendering uses.
- * @param localizer - Locale the tile words are read in.
+ * Name the struct and list values the catalogs' literal tiles bake, each by the
+ * `tileLabel` in `localizer`'s locale of the tile baking the same contents --
+ * or, for a native-backed struct, the same host object; the first catalog entry
+ * names a value several tiles bake. The catalogs, which may not exist yet when
+ * the labeler is built, are read once, on the first value looked up. Pass the
+ * `numberText` the rendering uses.
  */
 export function createValueLabeler(
   catalogsOf: () => readonly ITileCatalog[],
@@ -170,12 +164,12 @@ export function createValueLabeler(
           const baked = bakedContainer(literal);
           if (!baked) continue;
           if (baked.t === NativeType.Struct && baked.native !== undefined) {
-            if (!byHostObject.has(baked.native)) byHostObject.set(baked.native, tileSentenceWord(literal, localizer));
+            if (!byHostObject.has(baked.native)) byHostObject.set(baked.native, tileLabel(literal, localizer));
             continue;
           }
           const contents = render(baked, numberText, namesNothing);
           if (contents.opaque || byContents.has(contents.text)) continue;
-          byContents.set(contents.text, tileSentenceWord(literal, localizer));
+          byContents.set(contents.text, tileLabel(literal, localizer));
         }
       }
     }
@@ -186,9 +180,9 @@ export function createValueLabeler(
 }
 
 /**
- * Look up the word a tile reads by in the locale `localizer` renders, over
- * catalogs that may not exist yet when the namer is built. The catalogs are read
- * once, on the first name looked up.
+ * Look up a tile's `tileLabel` in `localizer`'s locale, over catalogs that may
+ * not exist yet when the namer is built. The catalogs are read once, on the
+ * first name looked up.
  */
 export function createTileNamer(
   catalogsOf: () => readonly ITileCatalog[],
@@ -200,7 +194,7 @@ export function createTileNamer(
       names = new Map<string, string>();
       for (const catalog of catalogsOf()) {
         catalog.getAll().forEach((tile) => {
-          if (!names?.has(tile.tileId)) names?.set(tile.tileId, tileSentenceWord(tile, localizer));
+          if (!names?.has(tile.tileId)) names?.set(tile.tileId, tileLabel(tile, localizer));
         });
       }
     }
@@ -215,15 +209,11 @@ function isUnfilled(value: Value): boolean {
 
 /**
  * Render the filled declared argument slots of one call, in slot order; a
- * presence slot renders nothing. A named slot renders as `name=value` under
- * the name its tile reads by; an anonymous slot, which the author fills with a
- * bare value and no name tile, renders as the value alone.
- *
- * @param slots - The call grammar's flattened argument slots.
- * @param args - Positional argument values, indexed by slot id.
- * @param nameOf - Name a tile reads by; see {@link createTileNamer}.
- * @param numberText - How a number renders; see {@link NumberText}.
- * @param labelOf - The word a value reads by; see {@link createValueLabeler}.
+ * presence slot renders nothing. A named slot renders as `name=value` under the
+ * name `nameOf` gives its tile (see {@link createTileNamer}); an anonymous slot,
+ * which the author fills with a bare value and no name tile, renders as the
+ * value alone. `args` holds positional values indexed by slot id; `numberText`
+ * and `labelOf` render each value as {@link renderValue} does.
  */
 export function renderArgs(
   slots: ReadonlyList<BrainActionArgSlot>,

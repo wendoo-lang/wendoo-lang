@@ -1,12 +1,9 @@
 import type { List } from "@wendoo/core";
 import type { RuleSide } from "@wendoo/core/brain";
 import type { InsertionContext, TileSuggestion } from "@wendoo/core/brain/language-service";
-import {
-  buildInsertionContext,
-  suggestTiles as coreSuggestTiles,
-  tileSentenceWord,
-} from "@wendoo/core/brain/language-service";
+import { buildInsertionContext, suggestTiles as coreSuggestTiles } from "@wendoo/core/brain/language-service";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
+import { tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import type { ToolInput } from "./tool-schemas.js";
 import { type AuthoringWorkspace, findRule, tileCatalogsOf, toRuleSide } from "./workspace.js";
@@ -14,7 +11,7 @@ import { type AuthoringWorkspace, findRule, tileCatalogsOf, toRuleSide } from ".
 /** One tile the legality oracle offers at a position. */
 export interface SuggestedTile {
   readonly tileId: string;
-  /** The word the tile reads by in the environment's locale. */
+  /** The tile's label (`tileLabel`) in the environment's locale. */
   readonly label: string;
 }
 
@@ -43,7 +40,7 @@ function toSuggestedTiles(suggestions: List<TileSuggestion>, localizer: Localize
   const tiles: SuggestedTile[] = [];
   for (let i = 0; i < suggestions.size(); i++) {
     const tileDef = suggestions.get(i)!.tileDef;
-    tiles.push({ tileId: tileDef.tileId, label: tileSentenceWord(tileDef, localizer) });
+    tiles.push({ tileId: tileDef.tileId, label: tileLabel(tileDef, localizer) });
   }
   return tiles;
 }

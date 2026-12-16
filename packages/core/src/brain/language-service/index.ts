@@ -6,5 +6,4 @@ export {
   trialPlacement,
   trialValueTile,
 } from "./placement-trial";
-export * from "./sentence-projection";
 export * from "./tile-suggestions";

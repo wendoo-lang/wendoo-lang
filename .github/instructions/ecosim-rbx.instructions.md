@@ -65,8 +65,8 @@ actions and their resolved call-definition slot layouts, the type registry,
 host functions, operators, conversions, `migrateBrainJson`, and the three
 shipped brain assets deserialized through both -- plus the byte identity of
 `abi-ids.ts`, `tileids.ts`, and the brain assets. Comparisons use machine ids
-only; labels, sentence language forms, and icon urls are excluded by design, so
-the mirror's dropped `iconUrl` is not a failure.
+only; labels and icon urls are excluded by design, so the mirror's dropped
+`iconUrl` is not a failure.
 
 **Mirror edits that keep the parity test green are the definition of done for
 an ABI change.** An ABI change in `apps/ecosim` is not finished until this test
@@ -186,8 +186,8 @@ of `core.instructions.md`.
   are unsafe. `actor.ts` and `engine.ts` would form one, so the two constants
   they share (`VISION_PHASES`, `MAX_SPAWNS_PER_TICK`) live in
   `engine-constants.ts` and `actor.ts` imports `Engine` as a type only.
-- Tile metadata keeps `label` and `language` verbatim and **drops `iconUrl`**:
-  there is no UI package on Roblox and the field is optional.
+- Tile metadata keeps `label` verbatim and **drops `iconUrl`**: there is no UI
+  package on Roblox and the field is optional.
 
 ## Roblox-Side Code
 

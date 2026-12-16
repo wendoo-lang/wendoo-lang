@@ -17,7 +17,7 @@ const partialCatalog: LocaleCatalog = {
   },
   contexts: {
     "tile-label": { Stop: "XX-STOP-LABEL" },
-    "sentence-connective": { Stop: "XX-STOP-SENTENCE" },
+    "tile-offering": { Stop: "XX-STOP-OFFERING" },
   },
 };
 
@@ -49,7 +49,7 @@ describe("context namespace", () => {
   test("the same source resolves differently under different contexts", () => {
     const localizer = createLocalizer(partialCatalog);
     assert.equal(localizer.tr("Stop", undefined, "tile-label"), "XX-STOP-LABEL");
-    assert.equal(localizer.tr("Stop", undefined, "sentence-connective"), "XX-STOP-SENTENCE");
+    assert.equal(localizer.tr("Stop", undefined, "tile-offering"), "XX-STOP-OFFERING");
   });
 
   test("a context core knows nothing about resolves like any other", () => {

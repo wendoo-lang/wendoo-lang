@@ -7,16 +7,12 @@ import type { BrainTileVariableDef } from "./variables";
 /**
  * Manufacture the literal tile a literal factory produces for `value` and
  * resolve it against `catalog`: a literal already registered under the
- * manufactured tile's id is reused, otherwise the new tile is registered.
- * Returns undefined when the factory manufactures nothing.
- *
- * `displayName` is the word the resolved literal reads by, and reaches the
- * factory as a `displayName` manufacture option. A name that is blank or all
- * blanks names nothing, and a name given for a tile id already registered
- * renames that literal in place.
- *
- * A factory minting a fresh identity per manufacture resolves against nothing,
- * so each call registers a tile of its own.
+ * manufactured tile's id is reused, otherwise the new tile is registered; a
+ * factory minting a fresh identity per manufacture registers a tile per call.
+ * Returns undefined when the factory manufactures nothing. `displayName` is the
+ * resolved literal's name and reaches the factory as its `displayName` option;
+ * an empty or all-blank name names nothing, and a name given for a tile id
+ * already registered renames that literal in place.
  */
 export function manufactureLiteralTile(
   factoryTileDef: BrainTileFactoryDef,

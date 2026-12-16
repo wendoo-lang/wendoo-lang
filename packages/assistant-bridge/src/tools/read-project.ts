@@ -1,15 +1,15 @@
 import type { ReadonlyList } from "@wendoo/core";
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { RuleSide, RuleTriggerMode } from "@wendoo/core/brain";
-import { tileSentenceWord } from "@wendoo/core/brain/language-service";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
+import { tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import type { AuthoringWorkspace } from "./workspace.js";
 
 /** One tile as it appears on a rule side. */
 export interface ProjectTile {
   readonly tileId: string;
-  /** The word the tile reads by in the document's locale. */
+  /** The tile's label (`tileLabel`) in the document's locale. */
   readonly label: string;
 }
 
@@ -65,14 +65,14 @@ function tileRefs(tiles: ReadonlyList<IBrainTileDef>, localizer: Localizer): Pro
   const refs: ProjectTile[] = [];
   for (let i = 0; i < tiles.size(); i++) {
     const tile = tiles.get(i)!;
-    refs.push({ tileId: tile.tileId, label: tileSentenceWord(tile, localizer) });
+    refs.push({ tileId: tile.tileId, label: tileLabel(tile, localizer) });
   }
   return refs;
 }
 
 /**
  * Read one rule and its descendants, each under its own durable id. Each tile's
- * label is the word it reads by in the locale `localizer` renders.
+ * label is its `tileLabel` in `localizer`'s locale.
  */
 export function readRule(rule: BrainRuleDef, localizer: Localizer): ProjectRule {
   const children: ProjectRule[] = [];

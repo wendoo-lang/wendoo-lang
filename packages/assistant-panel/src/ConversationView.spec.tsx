@@ -76,7 +76,7 @@ interface NamedPage {
 const wandering: NamedPage = { pageId: "page-wandering", pageIndex: 0, name: "Wandering" };
 const scared: NamedPage = { pageId: "page-scared", pageIndex: 1, name: "Scared" };
 
-/** Tiles the edits in this file place, each under the word it reads by. */
+/** Tiles the edits in this file place, each under its label. */
 const seeTile: NamedTile = { tileId: "tile.sensor->see", label: "see" };
 const moveTile: NamedTile = { tileId: "tile.actuator->move", label: "move" };
 

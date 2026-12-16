@@ -1,5 +1,5 @@
 import { RuleSide } from "@wendoo/core/brain";
-import { tileSentenceWord } from "@wendoo/core/brain/language-service";
+import { tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import {
   ArrowLeftFromLine,
@@ -458,12 +458,12 @@ function armedPositionName(target: ArmedTileTarget, localizer: Localizer): strin
   const count = tiles.size();
   const tileIndex = target.mode === "append" ? undefined : target.tileIndex;
   if (tileIndex !== undefined && tileIndex < count) {
-    const word = tileSentenceWord(tiles.get(tileIndex), localizer);
+    const word = tileLabel(tiles.get(tileIndex), localizer);
     const source = target.mode === "replace" ? "replacing {word}" : "inserting before {word}";
     return localizer.tr(source, { word }, kOfferingPhraseContext);
   }
   if (count > 0) {
-    const word = tileSentenceWord(tiles.get(count - 1), localizer);
+    const word = tileLabel(tiles.get(count - 1), localizer);
     return localizer.tr("inserting after {word}", { word }, kOfferingPhraseContext);
   }
   return localizer.tr("inserting first", undefined, kOfferingPhraseContext);
@@ -1152,10 +1152,7 @@ export function useCandidateStripSurface({
       ? localizer.tr(
           "Delete {word}",
           {
-            word: tileSentenceWord(
-              armedRule.side(armedPlacedTile.side).tiles().get(armedPlacedTile.tileIndex),
-              localizer
-            ),
+            word: tileLabel(armedRule.side(armedPlacedTile.side).tiles().get(armedPlacedTile.tileIndex), localizer),
           },
           kOfferingPhraseContext
         )

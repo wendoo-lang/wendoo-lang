@@ -274,12 +274,10 @@ export const modifiers: ModifierTileInput[] = [
   {
     id: TileIds.Modifier.MovementAvoid,
     label: "avoid",
-    language: { form: "avoiding" },
   },
   {
     id: TileIds.Modifier.MovementWander,
     label: "wander",
-    language: { form: "wandering" },
   },
   { id: TileIds.Modifier.Quickly, label: "quickly" },
   { id: TileIds.Modifier.Slowly, label: "slowly" },

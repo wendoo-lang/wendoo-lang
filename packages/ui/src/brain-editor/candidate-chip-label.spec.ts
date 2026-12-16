@@ -1,9 +1,8 @@
 /**
  * Pins the text the candidate strip puts on a tile's chip, read through the
- * strip's own hook: the tile's label, whatever words its sentence reads it
- * by, and the label the strip's filter matches. Each assertion compares a
- * chip's text with the metadata field it is drawn from, never with wording of
- * its own.
+ * strip's own hook: the tile's label, which is also what the strip's filter
+ * matches. Each assertion compares a chip's text with the metadata field it is
+ * drawn from, never with wording of its own.
  */
 
 import assert from "node:assert/strict";
@@ -25,10 +24,7 @@ import { makeBrain } from "./test-only-rule-fixtures";
 
 let services: BrainServices;
 
-/** The sensor whose label and sentence form differ. */
-let wordedSensor: IBrainTileDef;
-
-/** The sensor carrying a label and no sentence form. */
+/** A sensor carrying a label. */
 let labelledSensor: IBrainTileDef;
 
 /** Register a boolean sensor with no argument slot under `fnId`, carrying `metadata`. */
@@ -49,10 +45,6 @@ function registerSensor(fnId: number, sensorId: string, metadata: BrainTileSenso
 
 before(() => {
   services = __test__createBrainServices();
-  wordedSensor = registerSensor(5701, "chip-label-worded", {
-    label: "chip-label-worded",
-    language: { form: "chip-label-worded-form" },
-  });
   labelledSensor = registerSensor(5702, "chip-label-labelled", { label: "chip-label-labelled" });
 });
 
@@ -105,15 +97,7 @@ function candidateFor(state: CandidateStripState, tileDef: IBrainTileDef): Strip
 }
 
 describe("the candidate strip's chip text", () => {
-  test("a tile whose label and sentence form differ shows its label on its chip", () => {
-    const state = stripStateFor(makeBrain(services, [], []).ruleDef);
-    const chip = candidateFor(state, wordedSensor).label;
-
-    assert.equal(chip, wordedSensor.metadata?.label);
-    assert.notEqual(chip, wordedSensor.metadata?.language?.form);
-  });
-
-  test("a tile carrying no sentence form shows its label on its chip", () => {
+  test("a tile shows its label on its chip", () => {
     const state = stripStateFor(makeBrain(services, [], []).ruleDef);
 
     assert.equal(candidateFor(state, labelledSensor).label, labelledSensor.metadata?.label);
@@ -121,12 +105,12 @@ describe("the candidate strip's chip text", () => {
 
   test("the filter matches a tile by the label its chip shows", () => {
     const state = stripStateFor(makeBrain(services, [], []).ruleDef);
-    const label = wordedSensor.metadata?.label ?? "";
+    const label = labelledSensor.metadata?.label ?? "";
     const matched = filterStripCandidates(offeredCandidates(state), label, (text) =>
       services.app.localizer.foldForSearch(text)
     );
 
-    assert.equal(matched[0]?.tileDef.tileId, wordedSensor.tileId);
+    assert.equal(matched[0]?.tileDef.tileId, labelledSensor.tileId);
     assert.equal(matched[0]?.label, label);
   });
 });

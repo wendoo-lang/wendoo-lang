@@ -12,8 +12,8 @@ import {
   type TypeId,
 } from "../../runtime";
 import type { IBrainTileDef, ITileCatalog } from "../interfaces";
-import { tileSentenceWord } from "../language-service/sentence-projection";
 import type { BrainTileParameterDef } from "../tiles";
+import { tileLabel } from "../tiles/tile-label";
 import { TypeDiagCode } from "./diagnostics";
 import type {
   ActuatorExpr,
@@ -456,7 +456,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const objectTypeId = objectTypeInfo?.inferred;
     const typing = resolveFieldAccess(expr.accessor, objectTypeId, this.typeRegistry);
     if (typing.baseMismatch && objectTypeId !== undefined && !objectTypeInfo?.failed) {
-      const fieldLabel = tileSentenceWord(expr.accessor, this.localizer);
+      const fieldLabel = tileLabel(expr.accessor, this.localizer);
       const structTypeName = this.typeRegistry.get(expr.accessor.structTypeId)?.name ?? expr.accessor.structTypeId;
       const baseTypeName = this.typeRegistry.get(objectTypeId)?.name ?? objectTypeId;
       this.diags.push({

@@ -4,9 +4,8 @@ import { List } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
 import { LiteralDisplayFormats, mkUniqueLiteralTileId } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { tileSentenceWord } from "@wendoo/core/brain/language-service";
 import type { CatalogTileJson, LiteralTileJson } from "@wendoo/core/brain/tiles";
-import { BrainTileLiteralDef, TileCatalog } from "@wendoo/core/brain/tiles";
+import { BrainTileLiteralDef, TileCatalog, tileLabel } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import type { BufferValue, NumberValue, StructValue, TypeId, Value } from "@wendoo/core/runtime";
 import {
@@ -228,7 +227,6 @@ describe("literal display names", () => {
 
     assert.equal(loaded.displayName, "rock");
     assert.equal(loaded.metadata?.label, "rock");
-    assert.equal(loaded.metadata?.language?.form, "rock");
   });
 
   test("leaves the tile id and the value untouched when the literal is renamed", () => {
@@ -248,7 +246,7 @@ describe("literal display names", () => {
     assert.equal(literalEntry(catalog.toJson(), idBefore).displayName, "stone");
     const loaded = roundTrip(catalog).get(idBefore) as BrainTileLiteralDef;
     assert.equal(loaded.displayName, "stone");
-    assert.equal(tileSentenceWord(loaded, localizer), "stone");
+    assert.equal(tileLabel(loaded, localizer), "stone");
     assert.deepEqual(pixelGridSlots(loaded), [5, 5, "0102030405"]);
   });
 
@@ -256,8 +254,8 @@ describe("literal display names", () => {
     const named = new BrainTileLiteralDef(CoreTypeIds.Number, 42, { displayName: "answer" }, services);
     const unnamed = new BrainTileLiteralDef(CoreTypeIds.Number, 42, {}, services);
 
-    assert.equal(tileSentenceWord(named, localizer), "answer");
-    assert.equal(tileSentenceWord(unnamed, localizer), "42");
+    assert.equal(tileLabel(named, localizer), "answer");
+    assert.equal(tileLabel(unnamed, localizer), "42");
   });
 
   test("holds two literals of the same name and different content apart", () => {

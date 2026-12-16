@@ -113,8 +113,8 @@ developers, and log lines. Do not use Unicode arrows, em dashes, bullet
 characters, box-drawing characters, or other non-keyboard symbols there.
 
 The rule is scoped by audience, not by file. It does not govern user-facing
-prose -- labels, sentence words, notices, and docs pages a user reads may
-carry any character the text needs -- and it does not govern code
+prose -- labels, notices, and docs pages a user reads may carry any
+character the text needs -- and it does not govern code
 semantics: regex character classes, data and wire literals, fixture bytes,
 image hex, annotation values a tool reads (such as a toolbox icon glyph),
 and any string a program interprets. A sweep for this rule reads comments,
@@ -230,13 +230,13 @@ exactly as it found it.
 ## Tests Never Key on Display Prose
 
 Static display chrome -- placeholders, labels, button captions, tooltips,
-aria-labels, icon pixel art, sentence-composition words (a tile's form,
-frame, and bare words), docs text, and any other user-facing wording or
+aria-labels, icon pixel art, docs text, and any other user-facing wording or
 imagery -- is not a test contract. Do not assert it in tests, and do not
 let a golden or snapshot pin it alongside structure: wording and drawings
 change freely (wording will also be localized), and a test keyed to either
 breaks without any behavior change. Identity stays assertable -- a tile's
-NAME and ids are structure, its label is display. Pin an icon's PRESENCE,
+ids are structure, its authored label is display, and a name a user gives a
+tile (a variable's, a literal's) is data. Pin an icon's PRESENCE,
 dimensions, and decodability where they matter; never its pixels. Pin that
 a display field is PRESENT where that matters; never its content.
 

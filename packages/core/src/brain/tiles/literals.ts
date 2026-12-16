@@ -34,7 +34,7 @@ export interface LiteralTileJson {
   value: unknown;
   valueLabel: string;
   displayFormat: string;
-  /** The word the literal reads by; left out entirely by a literal carrying none. */
+  /** The literal's name; left out entirely by a literal carrying none. */
   displayName?: string;
   /** The literal's own identity; left out entirely by a literal whose id follows its content. */
   uniqueId?: string;
@@ -47,7 +47,7 @@ export interface LiteralTileJson {
 export interface BrainTileLiteralEdit {
   /** The runtime value the edited literal holds. */
   value?: unknown;
-  /** The word the edited literal reads by. */
+  /** The edited literal's name. */
   displayName?: string;
 }
 
@@ -59,11 +59,12 @@ import { BrainTileFactoryDef } from "./factories";
 // v2: added displayFormat
 const kVersion = 2;
 
-/** The metadata a literal named `displayName` carries: the name as the tile's label and as its sentence form, over the fields `base` already holds. */
+/**
+ * The metadata a literal named `displayName` carries: the name as the tile's
+ * label, over the fields `base` already holds.
+ */
 function namedLiteralMetadata(base: ITileMetadata | undefined, displayName: string): ITileMetadata {
-  const metadata: ITileMetadata = base ? { ...base, label: displayName } : { label: displayName };
-  metadata.language = base?.language ? { ...base.language, form: displayName } : { form: displayName };
-  return metadata;
+  return base ? { ...base, label: displayName } : { label: displayName };
 }
 
 /** Tile definition for an immutable literal value of `valueType`, optionally formatted by {@link LiteralDisplayFormat}. */
@@ -73,7 +74,10 @@ export class BrainTileLiteralDef extends BrainTileDefBase {
   readonly valueType: TypeId;
   readonly value: unknown;
   readonly displayFormat: LiteralDisplayFormat;
-  /** The word this literal reads by, and undefined for one carrying no name. Set it with {@link BrainTileLiteralDef.setDisplayName}. */
+  /**
+   * The literal's name, and undefined for one carrying none. Set it with
+   * {@link BrainTileLiteralDef.setDisplayName}.
+   */
   displayName?: string;
   /**
    * This literal's own identity, and undefined for one whose tile id follows
@@ -132,9 +136,8 @@ export class BrainTileLiteralDef extends BrainTileDefBase {
   }
 
   /**
-   * Names this literal `displayName`, which becomes the word it reads by on
-   * every surface: its `metadata.label` and its `metadata.language.form`. The
-   * tile id is unchanged.
+   * Names this literal `displayName`, which becomes its `metadata.label`, the
+   * name it goes by on every surface. The tile id is unchanged.
    */
   setDisplayName(displayName: string): void {
     this.displayName = displayName;

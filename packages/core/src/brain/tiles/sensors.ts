@@ -74,23 +74,23 @@ export function registerCoreSensorTileDefs(services: BrainServices) {
   };
   register(fnRandom.key, fnRandom.descriptor, {
     placement: TilePlacement.EitherSide | TilePlacement.Inline,
-    metadata: { label: "random number", language: { form: "a random number" } },
+    metadata: { label: "random number" },
   });
   register(fnOnPageEntered.key, fnOnPageEntered.descriptor, {
-    metadata: { label: "this page starts", language: { form: "this page starts", frame: "event" } },
+    metadata: { label: "this page starts" },
   });
   register(fnTimeout.key, fnTimeout.descriptor, {
-    metadata: { label: "timer", language: { form: "wait for", bare: "a moment" } },
+    metadata: { label: "timer" },
   });
   const pageSensorCaps = new BitSet().set(CoreCapabilityBits.PageSensor);
   register(fnCurrentPage.key, fnCurrentPage.descriptor, {
     placement: TilePlacement.EitherSide | TilePlacement.Inline,
     capabilities: pageSensorCaps,
-    metadata: { label: "current page", language: { form: "the current page" } },
+    metadata: { label: "current page" },
   });
   register(fnPreviousPage.key, fnPreviousPage.descriptor, {
     placement: TilePlacement.EitherSide | TilePlacement.Inline,
     capabilities: pageSensorCaps,
-    metadata: { label: "previous page", language: { form: "the previous page" } },
+    metadata: { label: "previous page" },
   });
 }

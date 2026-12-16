@@ -2,8 +2,7 @@ import type { ReadonlyBitSet } from "@wendoo/core";
 import type { Value } from "@wendoo/core/app";
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { isActionTileDef, TilePlacement } from "@wendoo/core/brain";
-import { tileSentenceWord } from "@wendoo/core/brain/language-service";
-import type { BrainTileParameterDef } from "@wendoo/core/brain/tiles";
+import { type BrainTileParameterDef, tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import type { BrainActionCallArgSpec, BrainActionCallSpec } from "@wendoo/core/runtime";
 import { CATALOG_TEXT_LIMITS, sanitizeArgsText, sanitizeCatalogTile } from "../catalog/sanitize.js";
@@ -17,7 +16,7 @@ import { type AuthoringWorkspace, tileCatalogsOf, tilesByScope } from "./workspa
 /** One tile as `read_catalog` describes it. */
 export interface CatalogTile {
   readonly tileId: string;
-  /** The word the tile reads by in the environment's locale. */
+  /** The tile's label (`tileLabel`) in the environment's locale. */
   readonly label: string;
   /** Tile kind, for example "sensor", "actuator", "modifier". */
   readonly kind: string;
@@ -256,9 +255,9 @@ function tileDocText(
 }
 
 /**
- * Describe one tile for the model, reading it by its word in `localizer`'s
- * locale and its argument grammar through `slotType`. The fields the tile's
- * author writes are capped by {@link sanitizeCatalogTile}.
+ * Describe one tile for the model, naming it by its `tileLabel` in
+ * `localizer`'s locale and reading its argument grammar through `slotType`.
+ * The fields the tile's author writes are capped by {@link sanitizeCatalogTile}.
  */
 function describeTile(
   tile: IBrainTileDef,
@@ -279,7 +278,7 @@ function describeTile(
   const consumesWhenResult = tile.consumesWhenResult();
   return sanitizeCatalogTile({
     tileId: tile.tileId,
-    label: tileSentenceWord(tile, localizer),
+    label: tileLabel(tile, localizer),
     kind: tile.kind,
     ...(description ? { description } : {}),
     ...(assistant ? { assistant } : {}),

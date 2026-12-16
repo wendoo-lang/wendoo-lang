@@ -244,29 +244,28 @@ function registerPlatformInlineSensor(): string {
   return tileDef.tileId;
 }
 
-/** Modifier ids of the object modifiers whose sentence words open with an article. */
-const articleModifierIds = {
+/** Modifier ids of the object sensor's two object modifiers. */
+const objectModifierIds = {
   carnivore: "strip-object-carnivore",
   plant: "strip-object-plant",
 } as const;
 
 /** Tile id of the object modifier `modifierId` names. */
-function articleModifierTileId(modifierId: string): string {
+function objectModifierTileId(modifierId: string): string {
   return mkModifierTileId(modifierId);
 }
 
 /**
- * Register object modifier tiles worded as the host apps' own object tiles are:
- * the label, which the chip carries, is the bare noun a user types, and the
- * sentence form opens with an article.
+ * Register object modifier tiles labelled as the host apps' own object tiles
+ * are: the label, which the chip carries, is the noun a user types.
  */
-function registerArticleModifiers(): void {
-  const specs: readonly (readonly [string, string, string])[] = [
-    [articleModifierIds.carnivore, "carnivore", "a carnivore"],
-    [articleModifierIds.plant, "plant", "a plant"],
+function registerObjectModifiers(): void {
+  const specs: readonly (readonly [string, string])[] = [
+    [objectModifierIds.carnivore, "carnivore"],
+    [objectModifierIds.plant, "plant"],
   ];
-  for (const [tileId, label, form] of specs) {
-    services.edit.tiles.registerTileDef(new BrainTileModifierDef(tileId, { metadata: { label, language: { form } } }));
+  for (const [tileId, label] of specs) {
+    services.edit.tiles.registerTileDef(new BrainTileModifierDef(tileId, { metadata: { label } }));
   }
 }
 
@@ -294,7 +293,7 @@ function registerAccentedSensor(): string {
   return tileDef.tileId;
 }
 
-/** Tile id of the sensor whose one optional slot takes an article-bearing object modifier. */
+/** Tile id of the sensor whose one optional slot takes an object modifier. */
 let objectSensorTileId: string;
 
 /** Register a sensor shaped like the apps' object sensors: one optional choice of object modifiers. */
@@ -304,35 +303,35 @@ function registerObjectSensor(): string {
     "strip-object-sensor",
     false,
     { exec: () => VOID_VALUE },
-    mkCallDef(bag(optional(choice(mod(articleModifierIds.carnivore), mod(articleModifierIds.plant)))))
+    mkCallDef(bag(optional(choice(mod(objectModifierIds.carnivore), mod(objectModifierIds.plant)))))
   );
   const tileDef = new BrainTileSensorDef(
     "strip-object-sensor",
     mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean),
-    { metadata: { label: "bump", language: { form: "bump" } } }
+    { metadata: { label: "bump" } }
   );
   services.edit.tiles.registerTileDef(tileDef);
   return tileDef.tileId;
 }
 
-/** Which side of the noun a label-alias rank probe carries it on. */
-type LabelAliasRankProbe = "aliasOnly" | "sentenceWord";
+/** Where a label-alias rank probe carries the noun in its label. */
+type LabelAliasRankProbe = "aliasOnly" | "wholeLabel";
 
 let labelAliasRankTileIds: Record<LabelAliasRankProbe, string>;
 
 /**
  * Register a pair of sensors sharing one noun: `aliasOnly` carries it as a
- * later word of its picker label while its sentence reads a different word,
- * and `sentenceWord` reads the noun itself. `aliasOnly` registers first, so the
- * oracle offers it ahead of the tile the noun has to lead with.
+ * later word of its label, and `wholeLabel` is labelled the noun itself.
+ * `aliasOnly` registers first, so the oracle offers it ahead of the tile the
+ * noun has to lead with.
  */
 function registerLabelAliasRankSensors(): Record<LabelAliasRankProbe, string> {
-  const specs: readonly (readonly [LabelAliasRankProbe, string, string, string | undefined, number])[] = [
-    ["aliasOnly", "strip-alias-later-word", "clear the beacon", "reset", 4917],
-    ["sentenceWord", "strip-alias-sentence-word", "beacon", undefined, 4918],
+  const specs: readonly (readonly [LabelAliasRankProbe, string, string, number])[] = [
+    ["aliasOnly", "strip-alias-later-word", "clear the beacon", 4917],
+    ["wholeLabel", "strip-alias-whole-label", "beacon", 4918],
   ];
   const tileIds = {} as Record<LabelAliasRankProbe, string>;
-  for (const [probe, sensorId, label, form, fnId] of specs) {
+  for (const [probe, sensorId, label, fnId] of specs) {
     const fnEntry = services.runtime.functions.register(
       fnId,
       sensorId,
@@ -341,7 +340,7 @@ function registerLabelAliasRankSensors(): Record<LabelAliasRankProbe, string> {
       mkCallDef(bag())
     );
     const tileDef = new BrainTileSensorDef(sensorId, mkActionDescriptor("sensor", fnEntry, CoreTypeIds.Boolean), {
-      metadata: form === undefined ? { label } : { label, language: { form } },
+      metadata: { label },
     });
     services.edit.tiles.registerTileDef(tileDef);
     tileIds[probe] = tileDef.tileId;
@@ -355,7 +354,7 @@ before(() => {
   rankingActuatorTileIds = registerRankingActuators();
   provenanceSensorTileIds = registerProvenanceSensors();
   platformInlineSensorTileId = registerPlatformInlineSensor();
-  registerArticleModifiers();
+  registerObjectModifiers();
   objectSensorTileId = registerObjectSensor();
   accentedSensorTileId = registerAccentedSensor();
   labelAliasRankTileIds = registerLabelAliasRankSensors();
@@ -1030,7 +1029,7 @@ describe("toCandidateEntries", () => {
   });
 });
 
-describe("an object word whose sentence form opens with an article", () => {
+describe("an object word", () => {
   /**
    * The oracle's offering at the object position after the object sensor,
    * labelled as the strip labels its chips.
@@ -1049,7 +1048,7 @@ describe("an object word whose sentence form opens with an article", () => {
     return buildStripCandidates(suggestTiles(context, catalogs, services), stripLabel);
   }
 
-  /** The bare noun a user types for the object modifier, which is the tile's own label. */
+  /** The noun a user types for the object modifier, which is the tile's own label. */
   function objectNoun(tileId: string): string {
     const noun = coreTile(tileId).metadata?.label;
     assert.ok(noun, "the object modifier carries the noun as its label");
@@ -1059,24 +1058,23 @@ describe("an object word whose sentence form opens with an article", () => {
   test("the position offers the object modifiers", () => {
     const offered = offeringAfterObjectSensor().map((c) => c.tileDef.tileId);
     assert.ok(
-      offered.includes(articleModifierTileId(articleModifierIds.plant)),
+      offered.includes(objectModifierTileId(objectModifierIds.plant)),
       "the object slot offers the object modifier"
     );
   });
 
-  test("the chip carries the bare noun, not the sentence form", () => {
+  test("the chip carries the modifier's label", () => {
     const offering = offeringAfterObjectSensor();
-    const plantTileId = articleModifierTileId(articleModifierIds.plant);
+    const plantTileId = objectModifierTileId(objectModifierIds.plant);
     const plant = offering.find((c) => c.tileDef.tileId === plantTileId);
     assert.ok(plant);
     assert.equal(plant.label, objectNoun(plantTileId));
-    assert.notEqual(plant.label, coreTile(plantTileId).metadata?.language?.form);
   });
 
   test("the typed noun narrows the offering to that object word", () => {
-    const noun = objectNoun(articleModifierTileId(articleModifierIds.plant));
+    const noun = objectNoun(objectModifierTileId(objectModifierIds.plant));
     const visible = filterStripCandidates(offeringAfterObjectSensor(), noun, foldText);
-    assert.equal(visible[0]?.tileDef.tileId, articleModifierTileId(articleModifierIds.plant));
+    assert.equal(visible[0]?.tileDef.tileId, objectModifierTileId(objectModifierIds.plant));
   });
 });
 
@@ -1233,26 +1231,22 @@ describe("operator symbol aliases", () => {
   });
 });
 
-describe("a tile whose label differs from its sentence word", () => {
+describe("a tile whose label holds several words", () => {
   /** The oracle's offering at the empty DO side of a fresh brain's first rule. */
   function doSideOffering(): StripCandidate[] {
     return offeringForEmptySide(RuleSide.Do).candidates;
   }
 
-  /**
-   * The label `tileId` carries, asserted to differ from the sentence form its
-   * sentence reads it with, so every assertion below is about such a tile.
-   */
-  function driftedLabel(tileId: string): string {
-    const tileDef = coreTile(tileId);
-    const label = tileDef.metadata?.label;
+  /** The label `tileId` carries, asserted to hold more than one word, so every assertion below is about such a tile. */
+  function severalWordLabel(tileId: string): string {
+    const label = coreTile(tileId).metadata?.label;
     assert.ok(label, "the tile carries a label");
-    assert.notEqual(label, tileDef.metadata?.language?.form, "the tile's label differs from its sentence form");
+    assert.ok(label.includes(" "), "the label holds more than one word");
     return label;
   }
 
   test("the tile leads the offering its own whole label narrows", () => {
-    const label = driftedLabel(switchPageTileId);
+    const label = severalWordLabel(switchPageTileId);
 
     const visible = filterStripCandidates(doSideOffering(), label, foldText);
 
@@ -1260,7 +1254,7 @@ describe("a tile whose label differs from its sentence word", () => {
   });
 
   test("a later word of the label reaches the tile", () => {
-    const label = driftedLabel(switchPageTileId);
+    const label = severalWordLabel(switchPageTileId);
     const words = label.split(" ");
     assert.ok(words.length > 1, "the label carries a later word to type");
 
@@ -1270,7 +1264,7 @@ describe("a tile whose label differs from its sentence word", () => {
   });
 
   test("the chip carries the label", () => {
-    const label = driftedLabel(switchPageTileId);
+    const label = severalWordLabel(switchPageTileId);
 
     const placed = filterStripCandidates(doSideOffering(), label, foldText)[0];
 
@@ -1279,7 +1273,7 @@ describe("a tile whose label differs from its sentence word", () => {
   });
 
   test("a label with a space in it is found by typing it with its space", () => {
-    const label = driftedLabel(switchPageTileId);
+    const label = severalWordLabel(switchPageTileId);
     assert.ok(label.includes(" "), "the label under test holds a space");
 
     const lead = leadStripCandidate(filterStripCandidates(doSideOffering(), label, foldText));
@@ -1290,11 +1284,11 @@ describe("a tile whose label differs from its sentence word", () => {
   });
 
   test("a later word of a label climbs the ladder without jumping it", () => {
-    const noun = stripLabel(coreTile(labelAliasRankTileIds.sentenceWord));
+    const noun = stripLabel(coreTile(labelAliasRankTileIds.wholeLabel));
     const { candidates } = offeringForEmptyWhenSide();
     const offered = candidates.map((c) => c.tileDef.tileId);
     assert.ok(
-      offered.indexOf(labelAliasRankTileIds.aliasOnly) < offered.indexOf(labelAliasRankTileIds.sentenceWord),
+      offered.indexOf(labelAliasRankTileIds.aliasOnly) < offered.indexOf(labelAliasRankTileIds.wholeLabel),
       "the oracle offers the alias-only tile first, so the ranking has to move it"
     );
 
@@ -1302,7 +1296,7 @@ describe("a tile whose label differs from its sentence word", () => {
 
     assert.ok(visible.includes(labelAliasRankTileIds.aliasOnly), "the later word reaches its tile");
     assert.ok(
-      visible.indexOf(labelAliasRankTileIds.sentenceWord) < visible.indexOf(labelAliasRankTileIds.aliasOnly),
+      visible.indexOf(labelAliasRankTileIds.wholeLabel) < visible.indexOf(labelAliasRankTileIds.aliasOnly),
       "the tile whose whole label is the typed noun leads the one reached through a later word"
     );
   });

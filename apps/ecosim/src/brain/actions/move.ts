@@ -269,13 +269,11 @@ export const modifiers: ModifierTileInput[] = [
     id: TileIds.Modifier.MovementAvoid,
     label: "avoid",
     iconUrl: `${ICON_BASE}/avoid.svg`,
-    language: { form: "avoiding" },
   },
   {
     id: TileIds.Modifier.MovementWander,
     label: "wander",
     iconUrl: `${ICON_BASE}/wander.svg`,
-    language: { form: "wandering" },
   },
   { id: TileIds.Modifier.Quickly, label: "quickly", iconUrl: `${ICON_BASE}/quickly.svg` },
   { id: TileIds.Modifier.Slowly, label: "slowly", iconUrl: `${ICON_BASE}/slowly.svg` },

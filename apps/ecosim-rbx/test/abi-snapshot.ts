@@ -17,8 +17,8 @@ import {
 /**
  * Plain, comparable form of a registered artifact. Every snapshot this module
  * produces is built from machine identifiers only -- ids, numeric ids, type
- * ids, and structure. Labels, sentence language forms, icon urls, and literal
- * value labels are display chrome and are never included.
+ * ids, and structure. Labels, icon urls, and literal value labels are display
+ * chrome and are never included.
  */
 export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
