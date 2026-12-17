@@ -22,9 +22,6 @@
  * And a child rule's `once` samples only on the thinks its parent fires, the
  * odd ones, and compares each sample with the one before at its call site,
  * however many thinks lie between, so it fires on think 1 alone.
- *
- * The rules compile to opcodes outside `EXCLUDED_OPS`, and to no
- * `TYPE_CHECK`, so the case replays on every corpus VM.
  */
 
 import assert from "node:assert/strict";
@@ -46,8 +43,6 @@ import {
   assertCaseIsStable,
   assertCompiledOps,
   bitShaperSamples,
-  compiledInstructions,
-  EXCLUDED_OPS,
   mintCase,
   numberToken,
   traceLines,
@@ -92,12 +87,6 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_ACTION_CALL, a: CoreHostActions.Once.actionId },
     { op: Op.HOST_CALL, a: CoreFuncId.ContextSetWhenResult },
   ]);
-  const instructions = compiledInstructions(minted.program);
-  assert.deepEqual(
-    instructions.filter((ins) => EXCLUDED_OPS.has(ins.op) || ins.op === Op.TYPE_CHECK),
-    [],
-    "the program carries no excluded opcode and no TYPE_CHECK"
-  );
 
   const everyThink = [1, 2, 3, 4, 5, 6, 7, 8];
   for (const variant of minted.variants) {

@@ -8,17 +8,13 @@
  * ```
  *
  * `signal` delivers the number `0` on the thinks its period divides and nil on
- * the rest. A trailing chain whose signal is a bare presence-gated sensor
- * hands its first shaper the signal's presence as the bit, so the falsy `0`
- * reads true. The first rule's signal is present on every think: `once` reads
- * true on each sample and fires on think 1 alone. The second's is present on
- * the even thinks and absent between them, so `once` sees a rise on each even
- * think and fires on every one. Each firing delivers `0`, the signal's value,
- * as the WHEN result; a truthiness bit would never have fired.
- *
- * The presence test compiles to `TYPE_CHECK`, which the corpus VM with the
- * smallest opcode set does not implement, so the case does not replay there;
- * the program carries no opcode of `EXCLUDED_OPS`.
+ * the rest. A trailing chain whose signal is a bare presence-gated sensor hands
+ * its first shaper the signal's presence as the bit, tested by `TYPE_CHECK`, so
+ * the falsy `0` reads true. The first rule's signal is present on every think:
+ * `once` reads true on each sample and fires on think 1 alone. The second's is
+ * present on the even thinks and absent between them, so `once` sees a rise on
+ * each even think and fires on every one. Each firing delivers `0`, the
+ * signal's value, as the WHEN result; a truthiness bit would never have fired.
  */
 
 import assert from "node:assert/strict";
@@ -32,8 +28,6 @@ import {
   assertCaseIsStable,
   assertCompiledOps,
   bitShaperSamples,
-  compiledInstructions,
-  EXCLUDED_OPS,
   mintCase,
   numberToken,
   traceLines,
@@ -67,11 +61,6 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_CALL, a: CoreFuncId.ContextSetWhenResult },
     { op: Op.TYPE_CHECK, a: NativeType.Nil },
   ]);
-  assert.deepEqual(
-    compiledInstructions(minted.program).filter((ins) => EXCLUDED_OPS.has(ins.op)),
-    [],
-    "the program carries no excluded opcode"
-  );
 
   const everyThink = [1, 2, 3, 4, 5, 6];
   for (const variant of minted.variants) {

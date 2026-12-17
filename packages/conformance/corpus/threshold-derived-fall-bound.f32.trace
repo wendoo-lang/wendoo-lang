@@ -1,0 +1,30 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 406 site 0 args 0 result number 3f800000
+action 406 site 2 args 0 result number 3f800000
+action 406 site 4 args 0 result number 3f800000
+action b site 7 args 3 number 40400000 number 40400000 nil result bool 1
+action 401 site 8 args 1 number 3f800000 result void
+action b site a args 3 number 3f000000 nil nil result bool 1
+action 401 site b args 1 number 40000000 result void
+action b site d args 3 number c0400000 number c0400000 nil result bool 1
+action 401 site e args 1 number 40400000 result void
+tick 2 time 42000000 dt 41800000
+action 406 site 0 args 0 result number 40000000
+action 406 site 2 args 0 result number 40000000
+action 406 site 4 args 0 result number 40000000
+action b site 7 args 3 number 40333333 number 40400000 nil result bool 1
+action 401 site 8 args 1 number 3f800000 result void
+action b site a args 3 number 3ef0a3d7 nil nil result bool 1
+action 401 site b args 1 number 40000000 result void
+action b site d args 3 number c0466666 number c0400000 nil result bool 1
+action 401 site e args 1 number 40400000 result void
+tick 3 time 42400000 dt 41800000
+action 406 site 0 args 0 result number 40400000
+action 406 site 2 args 0 result number 40400000
+action 406 site 4 args 0 result number 40400000
+action b site 7 args 3 number 402ccccd number 40400000 nil result bool 0
+action b site a args 3 number 3ee66666 nil nil result bool 0
+action b site d args 3 number c0533333 number c0400000 nil result bool 0

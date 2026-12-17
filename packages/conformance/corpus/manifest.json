@@ -228,6 +228,44 @@
       "schedule": [16, 16]
     },
     {
+      "id": "count-presence-signal",
+      "source": "packages/conformance/src/cases/count-presence-signal.spec.ts",
+      "summary": "`count` after a bare presence-gated sensor on both sides of a rule, reading the sensor's presence as its bit so the falsy `0` counts, its number gating the WHEN on truthiness, beside a `count` of the same value in arithmetic, whose bit is the value's truthiness.",
+      "behaviors": [
+        "operator-absent-operand",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-bit-reader-presence",
+        "shaper-count-rising-edges",
+        "when-result-capture"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "count-rising-edges",
+      "source": "packages/conformance/src/cases/count-rising-edges.spec.ts",
+      "summary": "Six call sites of `count`: rises counted from 0 and a held bit adding nothing, a true first sample counting 1, a comparison and a truthiness gate on the number, `count` after `threshold` and under `once`, a DO-side site sampled only when its rule fires, and an operand that is nothing read as false.",
+      "behaviors": [
+        "host-sync-action-call",
+        "operator-absent-operand",
+        "operator-comparison-number",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-count-callsite-state",
+        "shaper-count-rising-edges",
+        "shaper-once-rising-edge",
+        "shaper-threshold-hysteresis",
+        "variable-slot-storage",
+        "when-result-capture",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "deep-expression-overflow",
       "source": "packages/conformance/src/cases/deep-expression-overflow.spec.ts",
       "summary": "An addition nested past the profile's value-stack cap, faulting the evaluating fiber with StackOverflow before any operator runs.",
@@ -1183,6 +1221,96 @@
         "host-async-action-dispatch",
         "root-rule-quiesce",
         "rule-trigger-then-wait"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "threshold-absent-signal",
+      "source": "packages/conformance/src/cases/threshold-absent-signal.spec.ts",
+      "summary": "`threshold` on an input or a bound that is nothing on alternate thinks: no call there, no firing, and the held side kept across the gap; a present `0` at the rise bound firing and one below it not, though the sensor is present; and a DO-side argument that is nothing skipping its actuator.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "host-sync-action-call",
+        "operator-absent-operand",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-threshold-hysteresis",
+        "shaper-value-reader-absent",
+        "when-result-capture"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "threshold-count-page-reentry",
+      "source": "packages/conformance/src/cases/threshold-count-page-reentry.spec.ts",
+      "summary": "A `threshold` and a `count` on a page that restarts itself and is left and entered again, both keeping their state across the restart and starting it again on the entry: an in-band first sample reads false and a true first bit counts 1.",
+      "behaviors": [
+        "action-callsite-state",
+        "page-activation-hook",
+        "page-restart",
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-count-reset",
+        "shaper-count-rising-edges",
+        "shaper-threshold-hysteresis",
+        "shaper-threshold-reset",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "threshold-derived-fall-bound",
+      "source": "packages/conformance/src/cases/threshold-derived-fall-bound.spec.ts",
+      "summary": "`threshold` with its fall bound left out, derived from the rise bound with both steps rounded by the profile: 3 falling at 2.7, the defaults 0.5 and 0.45, and -3 falling at -3.3, each going true at its rise bound, holding on an input between the bounds, and falling exactly at the derived bound.",
+      "behaviors": [
+        "child-rule-spawn",
+        "child-rule-synchronous-cascade",
+        "host-sync-action-call",
+        "number-precision-profile",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-threshold-derived-fall",
+        "shaper-threshold-hysteresis",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
+      "id": "threshold-hysteresis-band",
+      "source": "packages/conformance/src/cases/threshold-hysteresis-band.spec.ts",
+      "summary": "Six call sites of `threshold` over an input that climbs and falls: true at the rise bound, false at the fall bound, the side held between them, false on a first sample between them, crossed bounds won by the rise check, `below` alone with the rise bound at its default, 0.5, the Boolean as WHEN result, under `once`, and as an actuator argument.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-once-rising-edge",
+        "shaper-threshold-callsite-state",
+        "shaper-threshold-hysteresis",
+        "variable-slot-storage",
+        "when-result-capture",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "threshold-not-a-number-input",
+      "source": "packages/conformance/src/cases/threshold-not-a-number-input.spec.ts",
+      "summary": "One `threshold` call site fed not-a-number while its side is false and again while it is true, failing both checks and holding each side, with a sample between the bounds after each.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-threshold-hysteresis",
+        "variable-slot-storage"
       ],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16, 16, 16, 16, 16]

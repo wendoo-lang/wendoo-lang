@@ -3,6 +3,7 @@ import {
   BrainTileLiteralDef,
   CoreControlFlowId,
   CoreHostActions,
+  CoreParameterId,
   CoreTypeIds,
   mkAccessorTileId,
   mkActuatorTileId,
@@ -251,6 +252,41 @@ export function coreTimeoutTile(environment: WendooEnvironment): IBrainTileDef {
  */
 export function coreOnceTile(environment: WendooEnvironment): IBrainTileDef {
   return requireTile(environment, mkShaperTileId(CoreHostActions.Once.key));
+}
+
+/** The core `threshold` shaper tile and the parameter tiles of its two bounds. */
+export interface CoreThresholdTiles {
+  /** Value shaper tile of `threshold [above <rise>] [below <fall>]`, reading a number and producing a Boolean. */
+  readonly threshold: IBrainTileDef;
+  /** Parameter tile naming the rise bound of `threshold`. */
+  readonly above: IBrainTileDef;
+  /** Parameter tile naming the fall bound of `threshold`. */
+  readonly below: IBrainTileDef;
+}
+
+/**
+ * Looks up the core module's `threshold` shaper tile and its bound parameter
+ * tiles in `environment`. The shaper binds to the operand directly before it.
+ *
+ * @param environment - Environment the core module is installed in.
+ */
+export function coreThresholdTiles(environment: WendooEnvironment): CoreThresholdTiles {
+  return {
+    threshold: requireTile(environment, mkShaperTileId(CoreHostActions.Threshold.key)),
+    above: requireTile(environment, mkParameterTileId(CoreParameterId.Above)),
+    below: requireTile(environment, mkParameterTileId(CoreParameterId.Below)),
+  };
+}
+
+/**
+ * Looks up the core module's `count` shaper tile in `environment`: a value
+ * shaper that reads the bit of the operand directly before it and produces a
+ * number.
+ *
+ * @param environment - Environment the core module is installed in.
+ */
+export function coreCountTile(environment: WendooEnvironment): IBrainTileDef {
+  return requireTile(environment, mkShaperTileId(CoreHostActions.Count.key));
 }
 
 /**

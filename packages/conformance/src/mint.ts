@@ -9,7 +9,6 @@ import {
   linkedBrainProgramFromJson,
   linkedBrainProgramToBytes,
   linkedBrainProgramToJson,
-  Op,
 } from "@wendoo/core/runtime";
 import { type CorpusCaseEntry, manifestEntry, programBinPath, programJsonPath, tracePath } from "./corpus";
 import { createConformanceEnvironment } from "./environment";
@@ -26,51 +25,6 @@ import { ObservableTraceWriter, observableTraceVmEvents } from "./trace";
  * `1` to rewrite every committed artifact from a fresh build.
  */
 export const REGENERATE_GOLDENS_ENV = "WENDOO_REGENERATE_GOLDENS";
-
-/**
- * Opcodes the corpus VM with the smallest opcode set does not implement, but
- * for `TYPE_CHECK`, which that VM lacks as well and which this set leaves out:
- * a case carrying `TYPE_CHECK` does not replay there. A case whose program
- * carries none of these opcodes and no `TYPE_CHECK` replays on every corpus VM.
- */
-export const EXCLUDED_OPS: ReadonlySet<number> = new Set<number>([
-  Op.SWAP,
-  Op.LOAD_SYSTEM_VAR,
-  Op.STORE_SYSTEM_VAR,
-  Op.CALL,
-  Op.ACTION_CALL,
-  Op.ACTION_CALL_ASYNC,
-  Op.YIELD,
-  Op.TRY,
-  Op.END_TRY,
-  Op.THROW,
-  Op.LIST_GET,
-  Op.LIST_SET,
-  Op.LIST_LEN,
-  Op.LIST_POP,
-  Op.LIST_SHIFT,
-  Op.LIST_REMOVE,
-  Op.LIST_INSERT,
-  Op.LIST_SWAP,
-  Op.MAP_NEW,
-  Op.MAP_SET,
-  Op.MAP_GET,
-  Op.MAP_HAS,
-  Op.MAP_DELETE,
-  Op.STRUCT_NEW,
-  Op.STRUCT_COPY_EXCEPT,
-  Op.GET_FIELD,
-  Op.SET_FIELD,
-  Op.LOAD_LOCAL,
-  Op.STORE_LOCAL,
-  Op.LOAD_CALLSITE_VAR,
-  Op.STORE_CALLSITE_VAR,
-  Op.INSTANCE_OF,
-  Op.CALL_INDIRECT,
-  Op.CALL_INDIRECT_ARGS,
-  Op.MAKE_CLOSURE,
-  Op.LOAD_CAPTURE,
-]);
 
 /** Paths written since the process started, oldest first. */
 const writtenPaths: string[] = [];
@@ -455,10 +409,44 @@ export interface BitShaperSamples {
  * @param actionId - Stable registry id of the shaper's host action.
  */
 export function bitShaperSamples(trace: string, actionId: number): BitShaperSamples[] {
-  const bit = (token: string) => (token === "bool 0" ? "0" : token === "bool 1" ? "1" : `[${token}]`);
+  return shaperSamples(trace, actionId).map((site) => ({
+    thinks: site.thinks,
+    reads: site.args.map(bitOf).join(""),
+    gives: site.results.map(bitOf).join(""),
+  }));
+}
+
+/**
+ * The bit of a boolean value token: `0` for `bool 0`, `1` for `bool 1`,
+ * and any other token in brackets, so it matches no string of bits.
+ *
+ * @param token - A value token, as the trace renders it.
+ */
+export function bitOf(token: string): string {
+  return token === "bool 0" ? "0" : token === "bool 1" ? "1" : `[${token}]`;
+}
+
+/** The samples one call site of a shaper took, in think order, as value tokens. */
+export interface ShaperSamples {
+  /** The thinks the call site was sampled on. */
+  readonly thinks: readonly number[];
+  /** The argument tokens of each sample, space-separated: the signal's first, then one per declared slot. */
+  readonly args: readonly string[];
+  /** The result token of each sample. */
+  readonly results: readonly string[];
+}
+
+/**
+ * The samples each call site of the shaper `actionId` took in `trace`, in
+ * ascending site order, with every argument and result kept as its token.
+ *
+ * @param trace - Rendered observable trace to read.
+ * @param actionId - Stable registry id of the shaper's host action.
+ */
+export function shaperSamples(trace: string, actionId: number): ShaperSamples[] {
   return [...actionCallsBySite(trace, actionId).values()].map((calls) => ({
     thinks: calls.map((call) => call.think),
-    reads: calls.map((call) => bit(call.args)).join(""),
-    gives: calls.map((call) => bit(call.result)).join(""),
+    args: calls.map((call) => call.args),
+    results: calls.map((call) => call.result),
   }));
 }

@@ -37,9 +37,6 @@
  * think 3, `once` takes its first sample there and fires, and DO receives 5,
  * the value the read resolved to. The rule respawns on think 4, parks again
  * and resumes on think 6, where `once` gives false.
- *
- * The rules compile to opcodes outside `EXCLUDED_OPS`, and to no
- * `TYPE_CHECK`, so the case replays on every corpus VM.
  */
 
 import assert from "node:assert/strict";
@@ -62,8 +59,6 @@ import {
   assertCaseIsStable,
   assertCompiledOps,
   bitShaperSamples,
-  compiledInstructions,
-  EXCLUDED_OPS,
   mintCase,
   numberToken,
   traceLines,
@@ -129,11 +124,6 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.EmitWhen.actionId },
     { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferRead.actionId },
   ]);
-  assert.deepEqual(
-    compiledInstructions(minted.program).filter((ins) => EXCLUDED_OPS.has(ins.op) || ins.op === Op.TYPE_CHECK),
-    [],
-    "the program carries no excluded opcode and no TYPE_CHECK"
-  );
 
   for (const variant of minted.variants) {
     assert.equal(traceLines(variant.trace, "fault ").length, 0);

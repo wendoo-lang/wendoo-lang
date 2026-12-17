@@ -290,8 +290,24 @@
       "description": "The presence-gated WHEN boundary runs DO on any non-nil WHEN result and skips only on nil."
     },
     {
+      "id": "shaper-bit-reader-presence",
+      "description": "A bit-reading value shaper (`count`) reads its operand's presence as its bit, on either side of a rule, where the operand is a bare presence-gated sensor, alone or followed only by value-reading shapers with no Boolean output: a present value reads true, the number 0 included, and nothing reads false. Any other operand gives the truthiness of its value as the bit. The shaper's number gates a WHEN side ending in it on truthiness, so the rule does not fire on a count of 0."
+    },
+    {
       "id": "shaper-chain-presence-bit",
       "description": "A trailing chain whose signal is a bare presence-gated sensor hands its first shaper the signal's presence as the bit, so a falsy value that is present -- the number 0 -- reads true, and nil reads false."
+    },
+    {
+      "id": "shaper-count-callsite-state",
+      "description": "Each call site of the `count` shaper keeps its own count and previous bit, and changes them only when sampled or reset. A call site samples only on the evaluations of its expression: on the DO side only on the thinks its rule fires. A bit that rises and falls again between two samples is not counted, and one that rises between two samples and is still true at the next counts there."
+    },
+    {
+      "id": "shaper-count-reset",
+      "description": "The `count` shaper's count resets to 0 and its previous bit to false, both together, at startup and whenever its call site's page becomes active from another page, so a bit true on the first sample after an entry counts 1 though it was true when the page was left; a page restart resets neither."
+    },
+    {
+      "id": "shaper-count-rising-edges",
+      "description": "The `count` shaper reads a bit and gives a number: each sample adds 1 to its call site's count where the bit is true and the previous bit is false, stores the bit as the previous bit, and gives the count. The count starts at 0 and the previous bit at false, so a bit true on the first sample counts 1 and a bit held true adds nothing. The bit is the truthiness of the operand's value, an operand that is nothing reading false, except where the operand's presence is the bit; the shaper is called on every evaluation, an operand that is nothing included, and its number is never nothing."
     },
     {
       "id": "shaper-once-callsite-state",
@@ -304,6 +320,26 @@
     {
       "id": "shaper-once-rising-edge",
       "description": "The `once` shaper gives true on a sample whose bit is true where its call site's previous bit is false -- the bit its sample before read, or false after a reset -- and false on every other sample, so a bit held true gives true once until it falls or the previous bit resets."
+    },
+    {
+      "id": "shaper-threshold-callsite-state",
+      "description": "Each call site of the `threshold` shaper keeps its own held side and changes it only when sampled or reset, so call sites reading the same input hold their sides apart."
+    },
+    {
+      "id": "shaper-threshold-derived-fall",
+      "description": "A `threshold` fall bound left out is derived on each sample from the rise bound as round(rise - round(abs(rise) / 10)), where round is the profile's result rounding: the identity at f64 and to the nearest binary32 value at f32. Both steps round and the magnitude of the rise bound is taken, so a rise bound of 3 falls at 2.7, of 0.5 at 0.45, of -3 at -3.3, and of 0 at 0."
+    },
+    {
+      "id": "shaper-threshold-hysteresis",
+      "description": "The `threshold` shaper reads a number and gives a Boolean from its call site's held side, its rise bound (`above`) and its fall bound (`below`): an input at or above the rise bound makes the side true; otherwise an input at or below the fall bound makes it false; otherwise the side holds; the side is stored and given. The rise check comes first, so it wins an input both bounds claim, and bounds that cross act as an at-or-above comparison; a not-a-number input fails both checks and holds the side. The side before the first sample after a reset is false, so a first input between the bounds gives false. A rise bound left out is 0.5, `below` given alone included; a fall bound left out is derived from the rise bound. A WHEN side ending in it gates on the truthiness of the Boolean, after a bare presence-gated sensor too, and the Boolean is the WHEN result; on the DO side it is an argument value."
+    },
+    {
+      "id": "shaper-threshold-reset",
+      "description": "The `threshold` shaper's held side resets to false at startup and whenever its call site's page becomes active from another page, so an input between the bounds on the first sample after an entry gives false; a page restart resets nothing."
+    },
+    {
+      "id": "shaper-value-reader-absent",
+      "description": "A value-reading shaper (`threshold`) is not called on a sample whose operand evaluates to nothing: its arguments are not evaluated, nothing is dispatched, its result is nothing, and its call site's state is untouched, so the next sample reads the side held before the gap. Nor is it called when an argument value that is not a literal evaluates to nothing; a literal, the nil literal included, gates nothing. A WHEN side ending in a shaper not called does not fire on that sample, and an actuator argument holding it is nothing, so the actuator is not called."
     },
     {
       "id": "string-constant-push",

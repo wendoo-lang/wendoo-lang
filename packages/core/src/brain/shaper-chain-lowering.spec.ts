@@ -3,12 +3,12 @@
  * signal's value waits on the operand stack below the chain's bit; the gate
  * pops the bit, and the head of DO hands the value to the core host function
  * `CoreFuncId.ContextSetWhenResult`, which sets the running rule's WHEN result
- * wherever the VM keeps it. Pinned here: the opcodes such a rule carries, a
- * stated set the corpus VM with the smallest opcode set executes; no local;
- * one call of the setter at the head of DO and no WHEN-result variable named
- * in the program; how an unarmed rule's gate reads; and what the setter sets.
- * A rule holding value-producing shapers carries no opcode beyond that set
- * but the presence test's `TYPE_CHECK`.
+ * wherever the VM keeps it. Pinned here: the opcodes such a rule carries,
+ * exactly a stated set; no local; one call of the setter at the head of DO
+ * and no WHEN-result variable named in the program; how an unarmed rule's
+ * gate reads; and what the setter sets. A rule holding value-producing
+ * shapers carries no opcode beyond that set but the presence test's
+ * `TYPE_CHECK`.
  *
  * Every rule here is built from the shaper-chain fixture
  * (`__fixtures__/shaper-chain.ts`, whose header lists its tiles).
@@ -40,16 +40,14 @@ before(() => {
 });
 
 /**
- * The opcodes a chain's rule carries, in the cases of this file, every one of
- * which the corpus VM with the smallest opcode set executes (`EXCLUDED_OPS` in
- * `packages/conformance/src/mint.ts` lists the opcodes it does not, but for
- * `TYPE_CHECK`). Beside them a rule may carry `TYPE_CHECK` only as the
- * presence test of a signal that is a bare presence-gated sensor; that VM
- * does not implement it, so such a rule does not run there. A lowering that
- * takes another opcode fails here, and whether that VM executes it is decided
- * before the set grows.
+ * The opcodes a chain's rule carries across the cases of this file: the
+ * lowering of a trailing chain and of value shapers is the stack, jump, call
+ * and rule-boundary opcodes below and nothing else. Beside them a rule carries
+ * `TYPE_CHECK` only as a presence test: of a bare presence-gated sensor, alone
+ * or read by value-reading shapers whose output is not a Boolean, which pass
+ * its presence on. A lowering that takes another opcode fails here.
  */
-const kChainRuleOpsSmallestVmExecutes: ReadonlySet<Op> = new Set([
+const kChainRuleOps: ReadonlySet<Op> = new Set([
   Op.PUSH_CONST_VAL,
   Op.PUSH_CONST_NUM,
   Op.POP,
@@ -147,14 +145,14 @@ describe("what a chain's rule carries", () => {
           assert.equal(code[i + 1].op, Op.JMP_IF_TRUE, `${name}: TYPE_CHECK at ${i} decides the bit`);
           continue;
         }
-        assert.ok(kChainRuleOpsSmallestVmExecutes.has(op), `${name}: ${Op[op]} at ${i}`);
+        assert.ok(kChainRuleOps.has(op), `${name}: ${Op[op]} at ${i}`);
         carried.add(op);
       }
       assert.equal(fn.numLocals ?? 0, 0, `${name}: the rule declares no local`);
     }
     // The set is exactly what the cases carry, so it holds nothing no lowering produces.
     const names = (ops: Iterable<Op>) => [...ops].map((op) => Op[op]).sort();
-    assert.deepEqual(names(carried), names(kChainRuleOpsSmallestVmExecutes));
+    assert.deepEqual(names(carried), names(kChainRuleOps));
   });
 
   test("its WHEN result is set by the host function at the head of DO, under no variable name", () => {
@@ -206,7 +204,7 @@ describe("what a rule holding value shapers carries", () => {
           assert.equal(code[i + 1].op, Op.JMP_IF_TRUE, `${name}: TYPE_CHECK at ${i} decides a bit`);
           continue;
         }
-        assert.ok(kChainRuleOpsSmallestVmExecutes.has(op), `${name}: ${Op[op]} at ${i}`);
+        assert.ok(kChainRuleOps.has(op), `${name}: ${Op[op]} at ${i}`);
       }
       assert.equal(fn.numLocals ?? 0, 0, `${name}: the rule declares no local`);
     }

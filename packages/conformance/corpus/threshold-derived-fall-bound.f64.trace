@@ -1,0 +1,30 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 406 site 0 args 0 result number 3ff0000000000000
+action 406 site 2 args 0 result number 3ff0000000000000
+action 406 site 4 args 0 result number 3ff0000000000000
+action b site 7 args 3 number 4008000000000000 number 4008000000000000 nil result bool 1
+action 401 site 8 args 1 number 3ff0000000000000 result void
+action b site a args 3 number 3fe0000000000000 nil nil result bool 1
+action 401 site b args 1 number 4000000000000000 result void
+action b site d args 3 number c008000000000000 number c008000000000000 nil result bool 1
+action 401 site e args 1 number 4008000000000000 result void
+tick 2 time 4040000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4000000000000000
+action 406 site 2 args 0 result number 4000000000000000
+action 406 site 4 args 0 result number 4000000000000000
+action b site 7 args 3 number 4006666666666666 number 4008000000000000 nil result bool 1
+action 401 site 8 args 1 number 3ff0000000000000 result void
+action b site a args 3 number 3fde147ae147ae14 nil nil result bool 1
+action 401 site b args 1 number 4000000000000000 result void
+action b site d args 3 number c008cccccccccccd number c008000000000000 nil result bool 1
+action 401 site e args 1 number 4008000000000000 result void
+tick 3 time 4048000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4008000000000000
+action 406 site 2 args 0 result number 4008000000000000
+action 406 site 4 args 0 result number 4008000000000000
+action b site 7 args 3 number 400599999999999a number 4008000000000000 nil result bool 0
+action b site a args 3 number 3fdccccccccccccd nil nil result bool 0
+action b site d args 3 number c00a666666666666 number c008000000000000 nil result bool 0

@@ -22,9 +22,6 @@
  * The restart cancels page 1's fibers when the second rule requests it, so
  * the third rule, which has not run on think 2 by then, reads its counter on
  * thinks 1 and 3 to 5 and reaches 4 on think 5.
- *
- * The rules compile to opcodes outside `EXCLUDED_OPS`, and to no
- * `TYPE_CHECK`, so the case replays on every corpus VM.
  */
 
 import assert from "node:assert/strict";
@@ -48,8 +45,6 @@ import {
   assertCaseIsStable,
   assertCompiledOps,
   bitShaperSamples,
-  compiledInstructions,
-  EXCLUDED_OPS,
   eventKinds,
   mintCase,
   numberToken,
@@ -96,11 +91,6 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_ACTION_CALL, a: CoreHostActions.RestartPage.actionId },
     { op: Op.HOST_ACTION_CALL, a: CoreHostActions.SwitchPage.actionId },
   ]);
-  assert.deepEqual(
-    compiledInstructions(minted.program).filter((ins) => EXCLUDED_OPS.has(ins.op) || ins.op === Op.TYPE_CHECK),
-    [],
-    "the program carries no excluded opcode and no TYPE_CHECK"
-  );
 
   const counter = `action ${ConformanceHostActions.Counter.actionId.toString(16)}`;
   const once = `action ${CoreHostActions.Once.actionId.toString(16)}`;

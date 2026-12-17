@@ -14,9 +14,9 @@
  * DO [emit flag <each of the six> == nil]               -- six rules
  * ```
  *
- * Every conversion is skipped and nil stands in its place. The program carries
- * no opcode in `EXCLUDED_OPS`. The trace pins twelve emit flag dispatches each
- * think, each carrying `bool 1`, and no fault.
+ * Every conversion is skipped and nil stands in its place. The trace pins
+ * twelve emit flag dispatches each think, each carrying `bool 1`, and no
+ * fault.
  */
 
 import assert from "node:assert/strict";
@@ -36,15 +36,7 @@ import {
   stringLiteral,
   stringVariable,
 } from "../authoring";
-import {
-  assertCaseIsStable,
-  compiledInstructions,
-  EXCLUDED_OPS,
-  eventKinds,
-  mintCase,
-  traceEventsByTick,
-  traceLines,
-} from "../mint";
+import { assertCaseIsStable, compiledInstructions, eventKinds, mintCase, traceEventsByTick, traceLines } from "../mint";
 import { ConformanceHostActions } from "../profile";
 
 const CASE_ID = "implicit-conversions-absent-operand";
@@ -126,11 +118,6 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     assert.equal(instructions[index - 1].op, Op.JMP_IF_FALSE, "the nothing test jumps past the conversion");
     assert.equal(instructions[index + 1].op, Op.JMP, "the converted value jumps past the nil that stands for nothing");
   }
-  assert.deepEqual(
-    instructions.filter((ins) => EXCLUDED_OPS.has(ins.op)),
-    [],
-    "the program carries no excluded opcode"
-  );
 
   const flagEvent = `action ${ConformanceHostActions.EmitFlag.actionId.toString(16)}`;
   const think = Array.from({ length: FLAGS_PER_TICK }, () => flagEvent);

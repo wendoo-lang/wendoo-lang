@@ -1,0 +1,56 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 406 site 0 args 0 result number 3ff0000000000000
+action 410 site 2 args 0 result number 7ff8000000000000
+action 406 site 3 args 0 result number 3ff0000000000000
+action 406 site 5 args 0 result number 3ff0000000000000
+action 406 site 7 args 0 result number 3ff0000000000000
+action 406 site a args 0 result number 3ff0000000000000
+action 406 site c args 0 result number 3ff0000000000000
+action b site f args 3 number 7ff8000000000000 number 404e000000000000 number 4044000000000000 result bool 0
+tick 2 time 4040000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4000000000000000
+action 406 site 3 args 0 result number 4000000000000000
+action 406 site 5 args 0 result number 4000000000000000
+action 406 site 7 args 0 result number 4000000000000000
+action 406 site a args 0 result number 4000000000000000
+action 406 site c args 0 result number 4000000000000000
+action b site f args 3 number 4049000000000000 number 404e000000000000 number 4044000000000000 result bool 0
+tick 3 time 4048000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4008000000000000
+action 406 site 3 args 0 result number 4008000000000000
+action 406 site 5 args 0 result number 4008000000000000
+action 406 site 7 args 0 result number 4008000000000000
+action 406 site a args 0 result number 4008000000000000
+action 406 site c args 0 result number 4008000000000000
+action b site f args 3 number 4051800000000000 number 404e000000000000 number 4044000000000000 result bool 1
+action 401 site 10 args 1 number 3ff0000000000000 result void
+tick 4 time 4050000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4010000000000000
+action 406 site 3 args 0 result number 4010000000000000
+action 406 site 5 args 0 result number 4010000000000000
+action 406 site 7 args 0 result number 4010000000000000
+action 410 site 9 args 0 result number 7ff8000000000000
+action 406 site a args 0 result number 4010000000000000
+action 406 site c args 0 result number 4010000000000000
+action b site f args 3 number 7ff8000000000000 number 404e000000000000 number 4044000000000000 result bool 1
+action 401 site 10 args 1 number 3ff0000000000000 result void
+tick 5 time 4054000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4014000000000000
+action 406 site 3 args 0 result number 4014000000000000
+action 406 site 5 args 0 result number 4014000000000000
+action 406 site 7 args 0 result number 4014000000000000
+action 406 site a args 0 result number 4014000000000000
+action 406 site c args 0 result number 4014000000000000
+action b site f args 3 number 4049000000000000 number 404e000000000000 number 4044000000000000 result bool 1
+action 401 site 10 args 1 number 3ff0000000000000 result void
+tick 6 time 4058000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4018000000000000
+action 406 site 3 args 0 result number 4018000000000000
+action 406 site 5 args 0 result number 4018000000000000
+action 406 site 7 args 0 result number 4018000000000000
+action 406 site a args 0 result number 4018000000000000
+action 406 site c args 0 result number 4018000000000000
+action b site f args 3 number 403e000000000000 number 404e000000000000 number 4044000000000000 result bool 0
