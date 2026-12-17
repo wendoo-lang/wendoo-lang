@@ -412,11 +412,11 @@ export function valueTypeOf(
 /**
  * The type the type checker gives `expr` as an operator's operand or an
  * argument's value: its `valueTypeOf` type, or the unknown type, in the
- * spelling it declares, for a literal, variable, output tile or sensor call
- * whose own type is the unknown type. Operators and slots judge that type like
- * any other (see `isUnknownType`). Undefined for every other untyped
- * expression, including one of the failed type (see `kFailedType`) and an
- * empty node.
+ * spelling it declares, for a literal, variable, output tile, sensor call or
+ * shaper call whose own type is the unknown type. Operators and slots judge
+ * that type like any other (see `isUnknownType`). Undefined for every other
+ * untyped expression, including one of the failed type (see `kFailedType`)
+ * and an empty node.
  */
 export function checkedTypeOf(
   expr: Expr,
@@ -427,7 +427,11 @@ export function checkedTypeOf(
   if (typeId === kFailedType) return undefined;
   if (!isUnknownType(typeId)) return typeId;
   const ownType =
-    expr.kind === "literal" || expr.kind === "variable" || expr.kind === "output" || expr.kind === "sensor";
+    expr.kind === "literal" ||
+    expr.kind === "variable" ||
+    expr.kind === "output" ||
+    expr.kind === "sensor" ||
+    expr.kind === "shaper";
   return ownType ? typeId : undefined;
 }
 

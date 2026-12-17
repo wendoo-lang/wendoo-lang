@@ -359,6 +359,41 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @scan DO\n  WHEN @leaning &once DO !reset",
     "WHEN @scan DO\n  WHEN $number > 1 ~steady reach 1 &once DO !glide toward ^found",
   ],
+  "value shapers": [
+    // After a sensor, with and without its arguments; a bit reader; a struct read and given.
+    "WHEN @jitter ~smoothed > 1 DO !reset",
+    "WHEN @jitter 1 rounded ~smoothed 1 > 1 DO !reset",
+    "WHEN @distance $Spot ~smoothed < 1 DO !reset",
+    "WHEN @distance $Spot ~beyond reach 1 DO !reset",
+    "WHEN @near ~count > 1 DO !reset",
+    "WHEN $Piece ~seat-of .Seat.rank > 1 DO !reset",
+    // Stacked, and before `once`.
+    "WHEN @jitter ~smoothed ~smoothed 1 ~beyond DO !reset",
+    "WHEN @distance $Spot ~beyond &once DO !reset",
+    "WHEN @jitter ~smoothed > 1 &once DO !reset",
+    // In a comparison, under `not`, in a group.
+    "WHEN 1 < @jitter ~smoothed DO !reset",
+    "WHEN $number ~capped 1 == 1 DO !reset",
+    "WHEN not $number ~beyond DO !reset",
+    "WHEN ( $number + 1 ) ~smoothed > 1 DO !reset",
+    "WHEN yes and ( @jitter ~smoothed > 1 ) DO !reset",
+    // In an actuator's slot, with a conversion to make, in a parameter's value, in an assignment.
+    "WHEN DO !nudge @jitter ~smoothed",
+    "WHEN DO !nudge $number ~capped 1 + 1",
+    "WHEN DO !take-text 1 ~shout",
+    "WHEN DO !take-flag $number ~beyond reach 1",
+    "WHEN DO !finish win $Piece ~seat-of $Flash",
+    "WHEN DO !beep duration $number ~smoothed rise",
+    "WHEN DO !hop strength 1 ~capped 1 forward",
+    "WHEN DO $number = @jitter ~smoothed",
+    "WHEN DO $Seat = @self ~seat-of",
+    // A struct a word ends only after a value, in a group an accessor reads.
+    "WHEN DO !nudge ( 1 ~piece-at 1 earliest ) .Piece.size",
+    // A value its holder's tier turned away, made a type the holder takes.
+    "WHEN DO !stow $Piece $Piece ~seat-of",
+    // In a child rule, on both sides.
+    "WHEN @scan DO\n  WHEN ^found .Piece.size ~smoothed > 1 DO !nudge ^found ~seat-of .Seat.rank",
+  ],
 };
 
 // ---- Generated rules ----
@@ -394,6 +429,7 @@ const kForms: Record<string, readonly string[]> = {
     "1 + @stick .Spot.x",
     "@jitter @stick .Spot.x",
     "( $Spot - $Spot ) .Offset.dx",
+    "$number ~smoothed",
   ],
   string: [
     '"s"',
@@ -415,6 +451,7 @@ const kForms: Record<string, readonly string[]> = {
     "not @near @self reach 1",
     "( yes )",
     "( not yes )",
+    "$number ~beyond",
   ],
   Piece: [
     "#Piece",
@@ -434,6 +471,7 @@ const kForms: Record<string, readonly string[]> = {
     "@owner-of @self",
     "$Crew .Crew.lead .Piece.owner",
     "( $Seat )",
+    "$Piece ~seat-of",
   ],
   Spot: ["$Spot", "#Spot", "@stick", "@stick raw smoothed", "@locate", "@locate 1 raw", "( @stick raw )"],
   Offset: [
@@ -467,6 +505,11 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a shaper's parameter", "number", "WHEN yes ~steady reach _ &once DO !reset"],
   ["the second of two told apart by type in a shaper", "number", "WHEN yes ~sift $Seat _ DO !reset"],
   ["a signal before a shaper", "number", "WHEN _ &once DO !reset"],
+  ["a value shaper's bare value", "number", "WHEN DO !nudge $number ~smoothed _"],
+  ["a value shaper's required value", "number", "WHEN DO !nudge $number ~capped _"],
+  ["a value shaper's parameter", "number", "WHEN $number ~beyond reach _ DO !reset"],
+  ["a value shaper's value before its word", "number", "WHEN DO !nudge ( 1 ~piece-at _ earliest ) .Piece.size"],
+  ["the operand of a value shaper", "number", "WHEN _ ~smoothed > 1 DO !reset"],
   ["the right of a comparison with a sensor at the head", "number", "WHEN @tilt first > _ DO !reset"],
   ["a sum with the result of a sensor at the head", "number", "WHEN @tilt + _ > 1 DO !reset"],
   ["the right of a comparison with a head-only sensor", "number", "WHEN @level > _ DO !reset"],
@@ -536,6 +579,7 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a head-only sensor's value", "Piece", "WHEN @nearest _ above DO !reset"],
   ["compared with a head-only sensor's result", "Piece", "WHEN @nearest == _ DO !reset"],
   ["a signal before a shaper", "Piece", "WHEN _ &once DO !reset"],
+  ["the operand of a value shaper a field reads", "Piece", "WHEN DO !take-text _ ~seat-of .Seat.tag"],
   ["an assigned value", "Piece", "WHEN DO $Piece = _"],
   ["the right of equal-to", "Piece", "WHEN $Piece == _ DO !reset"],
   ["a nested sensor's value", "Piece", "WHEN DO !score @owner-of _"],
@@ -579,6 +623,16 @@ const kAssociatesLeft =
 /** An accessor right after a sensor's bare value reads that value, not the sensor's result. */
 const kAccessorReadsValue =
   "the accessor reads the sensor's bare value, not its result, which stays a second value of the holder's filled type";
+
+/** A value shaper after a sensor's or a shaper's argument value ends that value and reads the call (V2). */
+const kShaperReadsCall =
+  "V2: a value shaper ends a sensor's or a shaper's argument value and reads that call, not the value before it: the value stays the call's argument, the shaper reads the call's result, and a word of the call after the shaper has no call to go to";
+/** A value shaper's anonymous number outside a choice takes the value placed after it, whatever its type. */
+const kTakenByShaper =
+  "the value shaper takes the value after it as its own bare value: outside a choice an anonymous argument takes a value of any type";
+/** A value shaper that ends a chain shaper's argument value stands after the chain (V2, V4). */
+const kShaperAfterChain =
+  "V2 and V4: a value shaper ends the chain shaper's argument value, so it stands after the trailing chain and starts the side's surplus";
 
 /**
  * The generated combinations the compiler refuses, each with its problems by
@@ -633,6 +687,57 @@ const kRefusedCombinations: readonly { rule: string; problems: readonly string[]
     rule: "WHEN DO !nudge @tally $Piece @pick $Seat .Piece.size",
     problems: ["UnexpectedExpressionAfterExpression", "UncompilableExpressionDropped"],
     cause: kAccessorReadsValue,
+  },
+  { rule: "WHEN DO !score $number ~smoothed $Seat", problems: ["DataTypeMismatch"], cause: kTakenByShaper },
+  {
+    rule: "WHEN DO !nudge @jitter $number ~smoothed rounded",
+    problems: ["UnexpectedTokenKindInExpression", "UncompilableExpressionDropped"],
+    cause: kShaperReadsCall,
+  },
+  {
+    rule: "WHEN DO !nudge @locate $number ~smoothed raw .Spot.x",
+    problems: ["UnexpectedTokenKindInExpression", "DataTypeMismatch", "UncompilableExpressionDropped"],
+    cause: kShaperReadsCall,
+  },
+  {
+    rule: "WHEN DO !nudge ( 1 ~piece-at $number ~smoothed earliest ) .Piece.size",
+    problems: ["ActionCallParseFailure", "UnexpectedExpressionAfterExpression", "UncompilableExpressionDropped"],
+    cause: kShaperReadsCall,
+  },
+  {
+    rule: "WHEN @steer up $Piece ~seat-of DO !reset",
+    problems: ["DataTypeMismatch", "DataTypeMismatch"],
+    cause: kShaperReadsCall,
+  },
+  {
+    rule: "WHEN DO !glide toward @pick $Piece ~seat-of",
+    problems: ["DataTypeMismatch", "DataTypeMismatch"],
+    cause: kShaperReadsCall,
+  },
+  {
+    rule: "WHEN yes ~every $number ~smoothed DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes ~every $number ~smoothed rounded DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes ~steady reach $number ~smoothed &once DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes ~sift $Seat $number ~smoothed DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes ~sift $Piece ~seat-of 1 DO !reset",
+    problems: ["ValueShaperAfterChain", "DataTypeMismatch", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
   },
 ];
 
@@ -865,6 +970,26 @@ const kProblemRules: readonly ProblemRule[] = [
     code: ParseDiagCode.OutputTileMissingProvider,
     why: "Provider Order, clause 1: the parent rule holds no provider of the output either",
   },
+  {
+    rule: "WHEN *~smoothed DO !reset",
+    code: ParseDiagCode.ShaperWithoutSignal,
+    why: "Value Shapers, V5: at the start of a side nothing stands before a value shaper to read",
+  },
+  {
+    rule: "WHEN yes &once *~smoothed DO !reset",
+    code: ParseDiagCode.ValueShaperAfterChain,
+    why: "Value Shapers, V4: a value shaper after the trailing chain starts the side's surplus",
+  },
+  {
+    rule: "WHEN DO !reset *~smoothed",
+    code: ParseDiagCode.ShaperWithoutSignal,
+    why: "Value Shapers, V5: right after an actuator's call no value stands before the shaper, which starts the side's surplus",
+  },
+  {
+    rule: "WHEN $Piece *~smoothed > 1 DO !reset",
+    code: TypeDiagCode.DataTypeMismatch,
+    why: "Value Shapers, V6: a value reader takes its operand as an argument slot takes a value, and nothing makes a Piece a number; the comparison over the failed type reports nothing",
+  },
 ];
 
 /** The rule `marked` without its mark, and where the marked tile stands: the line of its rule, its side and index. */
@@ -906,6 +1031,26 @@ const kStatedLimits: readonly { rule: string; missing: readonly string[]; why: s
     rule: "WHEN DO $string = neg $number",
     missing: ["DO: $string = >> neg"],
     why: "invariant 3: a prefix operator is offered by an overload whose result type a target holds exactly or an infix operator carries on to one; a string target takes a number only by a conversion, and no operator takes a number exactly to a string",
+  },
+  {
+    rule: "WHEN DO !glide toward $number ~piece-at 1 earliest up",
+    missing: ["DO: !glide toward >> $number"],
+    why: "invariant 27: no value is offered because a shaper after it would make it fit, and nothing else makes a number a Piece",
+  },
+  {
+    rule: "WHEN DO !glide toward $Crew .Crew.count ~piece-at 1 earliest up",
+    missing: ["DO: !glide toward $Crew >> .Crew.count"],
+    why: "invariant 27: no accessor is offered because a shaper after it would make its field fit; `.Crew.lead` is the accessor that reads the Crew to a Piece",
+  },
+  {
+    rule: "WHEN DO !glide toward $Crew ~count ~piece-at 1 earliest up",
+    missing: ["DO: !glide toward $Crew >> ~count"],
+    why: "invariant 27: no shaper is offered because a further shaper after it would make its output fit",
+  },
+  {
+    rule: "WHEN DO !nudge 1 ~piece-at 1 earliest .Piece.size",
+    missing: ["DO: !nudge 1 >> ~piece-at", "DO: !nudge 1 ~piece-at >> 1"],
+    why: "invariant 27, the limit of invariant 22: a struct-valued shaper whose ending word a value must precede is offered for an accessor to read only as the whole content of a group, and where it stands bare by editing no word placed next ends it",
   },
 ];
 

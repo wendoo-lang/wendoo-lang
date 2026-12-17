@@ -1,6 +1,6 @@
 /**
- * The tile picker held to the parse -- every argument tile, accessor and
- * infix operator `suggestTiles` offers is one the parse takes where it is
+ * The tile picker held to the parse -- every argument tile, accessor, infix
+ * operator and shaper `suggestTiles` offers is one the parse takes where it is
  * placed, and the parses and trials one question makes stay within their
  * ceilings.
  *
@@ -16,32 +16,32 @@
  * offers walks in each of its populations (`__fixtures__/offer-walk.ts`: each
  * family of the nested-call probe with its targeted heads, the assignments
  * over the probe's base calls, and the catalog of core and the usage corpus,
- * each two tiles from its heads), the sides
+ * each two tiles from its heads; and the value shapers over the probe's base
+ * calls, three tiles from its heads), the sides
  * `tile-suggestions-live-offers.spec.ts` judges; the offer the walk records at
  * each side is judged, so the picker is asked once per side.
  *
  * Sound by the parse: a tile the picker offers there, a modifier or parameter
- * word, a tile that starts a value, an accessor or an infix operator, is one
- * the parse takes (`grammar.judgeArgumentOffers`): a word's own trial
+ * word, a tile that starts a value, an accessor, an infix operator or a shaper,
+ * is one the parse takes (`grammar.judgeArgumentOffers`): a word's own trial
  * (`trialPlacement`) names a call and shows no problem; any other tile's trial
  * shows no problem, or the open-end parse of the side with it placed holds the
  * value it makes as a value its tier turned away, the picker offers a tile
  * after it, and, apart from the picker, an accessor or infix operator over the
- * held value's type placed after it gives a trial that shows no problem. A
- * tile after which the held value is open at its end -- a tile placed into a
- * held value, or a call a value must follow -- is taken as `heldOpen`: its
- * trial holds the value with no problem in the value's own tree (a word's
- * names a call), the picker offers a tile after it, and a reader over the held
- * value's type gives a trial with no problem placed after a value of that type
- * standing for the held value from where it starts. The judge vouches for such
- * an offer by type only; whether it leads to an accepted side is the question
- * of `tile-suggestions-live-offers.spec.ts` at the same walked sides. The
- * count of tiles none of these takes is zero; the count that pass as a
- * turned-away value is reported (`tile-suggestions-no-silence.spec.ts` walks
- * on past each at the suites' positions), and the `heldOpen` count is held to
- * a ceiling, the count measured, at the suites' positions and per population,
- * zero outside the family `heldValue`, so the `heldOpen` clause takes no more
- * offers unseen.
+ * held value's type placed after it gives a trial that shows no problem. A tile
+ * after which the held value is open at its end -- a tile placed into a held
+ * value, or a call a value must follow -- is taken as `heldOpen`: its trial
+ * holds the value with no problem in the value's own tree (a word's names a
+ * call), the picker offers a tile after it, and a reader over the held value's
+ * type gives a trial with no problem placed after a value of that type standing
+ * for the held value from where it starts. The judge vouches for such an offer
+ * by type only; whether it leads to an accepted side is the question of
+ * `tile-suggestions-live-offers.spec.ts` at the same walked sides. The count of
+ * tiles none of these takes is zero; the count that pass as a turned-away value
+ * is reported (`tile-suggestions-no-silence.spec.ts` walks on past each at the
+ * suites' positions), and the `heldOpen` count is held to a ceiling, the count
+ * measured, at the suites' positions and per population, zero outside the
+ * family `heldValue`, so the `heldOpen` clause takes no more offers unseen.
  *
  * The cost: each question's parses and trials are counted (`ParseMeter`) over
  * the usage corpus positions, and over each population's walked sides on its
@@ -201,7 +201,7 @@ describe("the tile picker held to the parse", () => {
     soundnessRun();
   });
 
-  test("every argument tile, accessor and infix operator the picker offers is one the parse takes where it is placed", (t) => {
+  test("every argument tile, accessor, infix operator and shaper the picker offers is one the parse takes where it is placed", (t) => {
     const { turnedAway, heldOpen } = soundnessRun();
     t.diagnostic(JSON.stringify({ turnedAway, heldOpen }));
     assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
@@ -295,7 +295,7 @@ for (const name of offerWalk.populations) {
       soundnessRun();
     });
 
-    test("every argument tile, accessor and infix operator the picker offers is one the parse takes where it is placed", (t) => {
+    test("every argument tile, accessor, infix operator and shaper the picker offers is one the parse takes where it is placed", (t) => {
       const { turnedAway, heldOpen } = soundnessRun();
       t.diagnostic(JSON.stringify({ turnedAway, heldOpen }));
       assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
@@ -321,6 +321,7 @@ const WALK_HELD_OPEN_CEILING: Record<PopulationName, number> = {
   hostOperators: 0,
   heldValue: 60,
   assignment: 0,
+  valueShaper: 0,
   usageCorpus: 0,
 };
 
@@ -340,6 +341,7 @@ const WALK_COST: Record<PopulationName, Cost> = {
   hostOperators: { questions: 2262, offered: 37023, parses: { median: 6, max: 28 }, trials: { median: 3, max: 21 } },
   heldValue: { questions: 2237, offered: 45701, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
   assignment: { questions: 392, offered: 4572, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
+  valueShaper: { questions: 712, offered: 13429, parses: { median: 13, max: 26 }, trials: { median: 10, max: 21 } },
   usageCorpus: {
     questions: 10294,
     offered: 222522,

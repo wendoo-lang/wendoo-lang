@@ -22,7 +22,7 @@ import type {
 } from "@wendoo/core/brain";
 import { acceptExprVisitor, isActionTileDef } from "@wendoo/core/brain";
 import type { DiagCode, TypeInfoDiag } from "@wendoo/core/brain/compiler";
-import { diagnosticSeverity, ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import { callSpanOf, diagnosticSeverity, ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
 
 /** Badge attached to a tile in the editor to surface a parser or type-checker diagnostic. */
 export interface TileBadge {
@@ -150,14 +150,14 @@ export function buildNodeMap(parseResult: ParseResult): Map<number, Expr> {
 
 /**
  * Computes a map of tile index -> badge from a per-side parse result and the
- * rule's type diagnostics (resolved to tiles via `nodeMap`). Each badge takes
- * the kind of the diagnostic it reports (`diagBadgeKind`); an "info" one adds
- * none. Every error node paints the tiles of its span, the side's surplus (its
- * second entry) included. Each diagnostic then takes one tile of its span, the
- * first no diagnostic of an equal or narrower span has reached (the tile before
- * an empty span), and badges it; a warning leaves an error's badge there
- * standing. An error left with no tile takes the first tile of its span showing
- * a warning; a warning left with none adds nothing.
+ * rule's type diagnostics, each on the span of the node `nodeMap` resolves, a
+ * shaper's own call (`callSpanOf`) for a shaper node. A badge takes the kind of
+ * its diagnostic (`diagBadgeKind`); an "info" one adds none. Every error node
+ * paints the tiles of its span, the side's surplus included. Each diagnostic
+ * then badges the first tile of its span no diagnostic of an equal or narrower
+ * span has reached (the tile before an empty span); a warning leaves an
+ * error's badge standing. An error left with no tile takes the first tile of
+ * its span showing a warning; a warning left with none adds nothing.
  */
 export function computeTileBadges(
   parseResult: ParseResult,
@@ -214,7 +214,7 @@ export function computeTileBadges(
   for (const diag of typeDiags) {
     const node = nodeMap.get(diag.nodeId);
     if (!node || !("span" in node) || !node.span) continue;
-    placeDiag(diag.code, node.span as Span);
+    placeDiag(diag.code, node.kind === "shaper" ? callSpanOf(node) : (node.span as Span));
   }
 
   return badges;

@@ -23,25 +23,13 @@ import type {
   Expr,
   ParameterExpr,
   SensorExpr,
+  ShaperExpr,
   SlotExpr,
   UnaryOpExpr,
 } from "../compiler/types";
 import { callSpanOf, isChainShaper } from "../compiler/types";
-import {
-  checkedTypeOf,
-  fitValueToTarget,
-  isNilLiteral as isNilLiteralExpr,
-  isUnknownType,
-  registeredConversionPath,
-  resolveAssignment,
-  resolveBinaryOperator,
-  resolvesOverLeftOperand,
-  resolveUnaryOperator,
-  shortCircuitOperandType,
-  takesEveryValue,
-  type ValueFit,
-  valueTypeOf,
-} from "../compiler/value-type";
+import type { ValueFit } from "../compiler/value-type";
+import * as typeRule from "../compiler/value-type";
 import { availableWhenResultType } from "../compiler/when-result";
 import {
   CoreControlFlowId,
@@ -163,8 +151,9 @@ export interface InsertionContext {
 
 /**
  * Extracts the output/value type of a tile, if determinable from the tile
- * definition alone. Returns undefined for tiles whose output type depends
- * on context (operators, control flow).
+ * definition alone: for a shaper that produces a value, the type it produces.
+ * Returns undefined for tiles whose output type depends on context
+ * (operators, control flow) and for a shaper that produces a bit.
  */
 export function getTileOutputType(tileDef: IBrainTileDef): TypeId | undefined {
   switch (tileDef.kind) {
@@ -186,6 +175,10 @@ export function getTileOutputType(tileDef: IBrainTileDef): TypeId | undefined {
       return (tileDef as BrainTileAccessorDef).fieldTypeId;
     case "page":
       return (tileDef as BrainTilePageDef).valueType;
+    case "shaper": {
+      const { signature } = tileDef as BrainTileShaperDef;
+      return signature.produces === "value" ? signature.outputType : undefined;
+    }
     default:
       return undefined;
   }
@@ -261,7 +254,7 @@ function findTileInCatalogs(tileId: TileId, catalogs: ReadonlyList<ITileCatalog>
  * constraint" -- all tiles should be included.
  */
 function hasTypeConstraint(expectedType: TypeId | undefined): boolean {
-  return expectedType !== undefined && !isUnknownType(expectedType);
+  return expectedType !== undefined && !typeRule.isUnknownType(expectedType);
 }
 
 /**
@@ -277,9 +270,9 @@ function fitWhereStanding(
   conversions: IConversionRegistry,
   asOperand: boolean
 ): ValueFit | undefined {
-  if (!asOperand) return fitValueToTarget(valueType, expectedType, conversions);
+  if (!asOperand) return typeRule.fitValueToTarget(valueType, expectedType, conversions);
   if (valueType === expectedType && valueType !== CoreTypeIds.Any) return { kind: "asIs" };
-  const path = registeredConversionPath(valueType, expectedType, conversions);
+  const path = typeRule.registeredConversionPath(valueType, expectedType, conversions);
   return path !== undefined ? { kind: "converted", path } : undefined;
 }
 
@@ -299,7 +292,7 @@ function fixedTarget(typeId: TypeId): ValueTarget {
 /** Whether `target` holds a value of `valueType` to that type exactly, or to a type that takes every value. */
 function holdsExactly(target: ValueTarget, valueType: TypeId): boolean {
   const held = target(valueType);
-  return held === valueType || (held !== undefined && takesEveryValue(held));
+  return held === valueType || (held !== undefined && typeRule.takesEveryValue(held));
 }
 
 /** Whether one of `targets` holds a value of a type exactly (see `holdsExactly`). */
@@ -345,7 +338,7 @@ function classifyTypeCompatibility(
 ): TypeClassification | undefined {
   const { target, asOperand, underPrefix } = fitting;
   // An operand of the `any` type or the unknown type with no type to convert it to fits no operator.
-  const untyped = outputType === CoreTypeIds.Any || (outputType !== undefined && isUnknownType(outputType));
+  const untyped = outputType === CoreTypeIds.Any || (outputType !== undefined && typeRule.isUnknownType(outputType));
   const reach = (valueType: TypeId): TypeClassification | undefined => {
     // What a call reaches as it ends is a part of what its type reaches from where it stands.
     const reached = (readable ? fitting.reaches : fitting.fits)(valueType);
@@ -500,11 +493,13 @@ function classifyUnderPrefix(
   let converted = false;
   let cost = 0;
   for (let i = 0; i < underPrefix.size(); i++) {
-    const typing = resolveUnaryOperator(underPrefix.get(i), typeId, conversions);
+    const typing = typeRule.resolveUnaryOperator(underPrefix.get(i), typeId, conversions);
     if (typing === undefined) return undefined;
     if (typing.converted !== undefined) {
       converted = true;
-      cost += conversionCost(registeredConversionPath(typing.converted.from, typing.converted.to, conversions)!);
+      cost += conversionCost(
+        typeRule.registeredConversionPath(typing.converted.from, typing.converted.to, conversions)!
+      );
     }
     typeId = typing.overload.resultType;
   }
@@ -525,7 +520,7 @@ function classifyUnderPrefix(
 
 /** Whether `expectedType` constrains nothing: it is undefined, the unknown type, or a type taking every value. */
 function constrainsNothing(expectedType: TypeId | undefined): boolean {
-  return !hasTypeConstraint(expectedType) || takesEveryValue(expectedType!);
+  return !hasTypeConstraint(expectedType) || typeRule.takesEveryValue(expectedType!);
 }
 
 /** The total cost of the conversions of `path`. */
@@ -791,7 +786,8 @@ function resolvesOnlyWithNil(
   let withNil = false;
   for (let i = 0; i < overloads.size(); i++) {
     const rightType = overloads.get(i).argTypes[1];
-    if (rightType === undefined || resolveBinaryOperator(op, leftType, rightType, conversions) === undefined) continue;
+    if (rightType === undefined || typeRule.resolveBinaryOperator(op, leftType, rightType, conversions) === undefined)
+      continue;
     if (rightType !== CoreTypeIds.Nil) return false;
     withNil = true;
   }
@@ -808,16 +804,15 @@ function startsNonNilValue(operand: Expr): boolean {
 }
 
 /**
- * Whether `expr`, read with `spine`, its append spine, holds a problem the
- * typing rule shows and no placed tile mends, each operand and value typed by
- * `checkedTypeOf`: an infix operator whose left operand's type no right operand
- * resolves (`resolvesOverLeftOperand`), or resolves only with nil while its
- * right operand is another value (`resolvesOnlyWithNil`, `startsNonNilValue`);
- * a closed operator expression (`openOperationsOf`) over whose operands' types
- * it does not resolve; or a closed argument value (`openArgumentValuesOf`)
- * other than nil its declared type in `catalogs` does not fit
- * (`fitValueToTarget`). The walk visits what `holdsUnmendableProblem` visits;
- * invariant 23 of `tile-suggestions.instructions.md` states the rule.
+ * Whether `expr`, read with `spine`, its append spine, holds a problem the typing
+ * rule shows and no placed tile mends, each operand typed by `checkedTypeOf`: an
+ * infix operator no right operand resolves over its left operand's type, or only
+ * nil does while its right operand is another value outside a group
+ * (`startsNonNilValue`); a closed operator expression (`openOperationsOf`) not
+ * resolving over its operands; a closed argument value (`openArgumentValuesOf`)
+ * but nil its declared type in `catalogs` does not fit; or a shaper that cannot
+ * read its operand (`typeShaperOperand`). It walks what `holdsUnmendableProblem`
+ * walks; invariant 23 of `tile-suggestions.instructions.md` states the rule.
  */
 function holdsUnmendableTypingProblem(
   expr: Expr,
@@ -828,23 +823,30 @@ function holdsUnmendableTypingProblem(
 ): boolean {
   const open = openOperationsOf(spine);
   const openValues = openArgumentValuesOf(spine);
-  const typeOf = (operand: Expr) => checkedTypeOf(operand, conversions, types);
+  const typeOf = (operand: Expr) => typeRule.checkedTypeOf(operand, conversions, types);
   const unfitting = (call: CallExpr, slotId: number, value: Expr): boolean => {
-    if (openValues.contains(value) || isNilLiteralExpr(value, types)) return false;
+    if (openValues.contains(value) || typeRule.isNilLiteral(value, types)) return false;
     const valueType = typeOf(value);
     const argumentType = declaredArgumentType(call, slotId, catalogs);
     if (valueType === undefined || argumentType === undefined) return false;
-    return fitValueToTarget(valueType, argumentType, conversions) === undefined;
+    return typeRule.fitValueToTarget(valueType, argumentType, conversions) === undefined;
+  };
+  // The signal stands before the shaper's call, off the spine: no placed tile changes it.
+  const unreadOperand = (shaper: ShaperExpr): boolean => {
+    const operandType = typeOf(shaper.signal);
+    if (operandType === undefined) return false;
+    const operandIsNil = typeRule.isNilLiteral(shaper.signal, types);
+    return typeRule.typeShaperOperand(shaper.tileDef.signature, operandType, operandIsNil, conversions) === "failed";
   };
   const holds = (node: Expr): boolean => {
     switch (node.kind) {
       case "binaryOp": {
         const op = node.operator.op;
         const leftType = typeOf(node.left);
-        if (leftType !== undefined && !resolvesOverLeftOperand(op, leftType, conversions)) return true;
+        if (leftType !== undefined && !typeRule.resolvesOverLeftOperand(op, leftType, conversions)) return true;
         const rightType = open.contains(node) ? undefined : typeOf(node.right);
         if (leftType !== undefined && rightType !== undefined) {
-          if (resolveBinaryOperator(op, leftType, rightType, conversions) === undefined) return true;
+          if (typeRule.resolveBinaryOperator(op, leftType, rightType, conversions) === undefined) return true;
         }
         if (leftType !== undefined && startsNonNilValue(node.right) && resolvesOnlyWithNil(op, leftType, conversions)) {
           return true;
@@ -855,7 +857,7 @@ function holdsUnmendableTypingProblem(
         const operandType = open.contains(node) ? undefined : typeOf(node.operand);
         if (
           operandType !== undefined &&
-          resolveUnaryOperator(node.operator.op, operandType, conversions) === undefined
+          typeRule.resolveUnaryOperator(node.operator.op, operandType, conversions) === undefined
         ) {
           return true;
         }
@@ -870,7 +872,7 @@ function holdsUnmendableTypingProblem(
       case "shaper":
       case "sensor":
       case "actuator":
-        if (node.kind === "shaper" && holds(node.signal)) return true;
+        if (node.kind === "shaper" && (unreadOperand(node) || holds(node.signal))) return true;
         for (let i = 0; i < node.anons.size(); i++) {
           const anon = node.anons.get(i);
           if (unfitting(node, anon.slotId, anon.expr)) return true;
@@ -903,10 +905,10 @@ function holdsUnmendableTypingProblem(
  * (`AcceptedTypes.takesNilLiteral`).
  */
 function waitsForReader(value: Expr, accepted: AcceptedTypes, env: AppendEnv): boolean {
-  const valueType = valueTypeOf(value, env.conversions, env.types);
+  const valueType = typeRule.valueTypeOf(value, env.conversions, env.types);
   if (valueType === undefined) return false;
   const nilTaken = !accepted.asOperand || accepted.takesNilLiteral === true;
-  if (nilTaken && accepted.underPrefix.size() === 0 && isNilLiteralExpr(value, env.types)) return false;
+  if (nilTaken && accepted.underPrefix.size() === 0 && typeRule.isNilLiteral(value, env.types)) return false;
   return !acceptedWhereStanding(valueType, accepted, env.conversions);
 }
 
@@ -1038,7 +1040,7 @@ function bareValueTarget(start: number, calls: ReadonlyList<number> | undefined,
  */
 function bareValueTakesEveryValue(start: number, calls: ReadonlyList<number> | undefined, env: AppendEnv): boolean {
   const slotType = bareValueSlotType(env.trials.ofValue(start, kUndeclaredType), calls, env);
-  return slotType !== undefined && takesEveryValue(slotType);
+  return slotType !== undefined && typeRule.takesEveryValue(slotType);
 }
 
 /**
@@ -1087,7 +1089,7 @@ function openValueTakesEveryValue(open: OpenCall, value: Expr, spine: AppendSpin
   const call = open.call;
   for (let i = 0; i < call.parameters.size(); i++) {
     const word = call.parameters.get(i).expr;
-    if (word.kind === "parameter" && word.value === value) return takesEveryValue(word.tileDef.dataType);
+    if (word.kind === "parameter" && word.value === value) return typeRule.takesEveryValue(word.tileDef.dataType);
   }
   for (let i = 0; i < call.anons.size(); i++) {
     const anon = call.anons.get(i);
@@ -1122,6 +1124,7 @@ function isCompleteValueExpr(expr: Expr): boolean {
     case "variable":
     case "output":
     case "sensor":
+    case "shaper":
     case "fieldAccess":
       return true;
     case "binaryOp":
@@ -1178,12 +1181,12 @@ function assignedValueTarget(targetType: TypeId, settlesAs: TypeCarried, env: Ap
     return known;
   };
   const holds: ValueTarget = (valueType) => {
-    const typing = resolveAssignment(targetType, valueType, false, env.conversions);
+    const typing = typeRule.resolveAssignment(targetType, valueType, false, env.conversions);
     return typing.mismatch || settlesKnown(typing.storedType) ? targetType : undefined;
   };
   const takesNilLiteral = settlesKnown(targetType);
   const takesSome = () =>
-    takesNilLiteral || (takesEveryValue(targetType) && valueTileTypes(env).toArray().some(settlesKnown));
+    takesNilLiteral || (typeRule.takesEveryValue(targetType) && valueTileTypes(env).toArray().some(settlesKnown));
   return { holds, takesNilLiteral, takesSome };
 }
 
@@ -1255,14 +1258,14 @@ function rightOperandTarget(
   env: AppendEnv,
   held?: SpineLevel
 ): RightOperandTarget | undefined {
-  const leftType = valueTypeOf(operation.left, env.conversions, env.types);
+  const leftType = typeRule.valueTypeOf(operation.left, env.conversions, env.types);
   if (leftType === undefined) return undefined;
   const op = operation.operator.op;
   const floor = appendSpine.rightOperandFloor(op.parse.precedence);
   const resultReaches = (resultType: TypeId, holding?: SpineLevel) =>
     reaches(spine, opAt, resultType, floor, undefined, env, holding);
   const takes = (valueType: TypeId) => {
-    const typing = resolveBinaryOperator(op, leftType, valueType, env.conversions);
+    const typing = typeRule.resolveBinaryOperator(op, leftType, valueType, env.conversions);
     return typing !== undefined && resultReaches(typing.overload.resultType, held);
   };
   const nilOverload = op.get([leftType, CoreTypeIds.Nil]);
@@ -1288,8 +1291,8 @@ function sharedRightOperandType(
   leftType: TypeId,
   conversions: IConversionRegistry
 ): TypeId | undefined {
-  const operandType = shortCircuitOperandType(op);
-  if (operandType !== undefined && resolveBinaryOperator(op, leftType, operandType, conversions)) {
+  const operandType = typeRule.shortCircuitOperandType(op);
+  if (operandType !== undefined && typeRule.resolveBinaryOperator(op, leftType, operandType, conversions)) {
     return operandType;
   }
   const overloads = op.overloads();
@@ -1386,12 +1389,11 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  * Suggests the tiles of `catalogs` valid after the tiles `context` describes,
  * split into exact and conversion-based matches: every expression start after
  * no tiles or opening parentheses alone, else what `suggestAppendTiles` finds
- * in each live reading of those tiles (`liveReadings`) and the bit shapers the
+ * in each live reading of those tiles (`liveReadings`), the value shapers
+ * whose output is usable there (`suggestValueShapers`) and the bit shapers the
  * trailing chain takes there (`suggestChainShapers`). Nothing is offered where
- * the open-end parse shows a problem no placed tile mends
- * (`showsUnmendableProblem`); a reading offers nothing where it holds a
- * head-only sensor off the head of a WHEN side, a typing problem
- * (`holdsUnmendableTypingProblem`), or a call result that waits for a reader
+ * the open-end parse shows a problem no placed tile mends; a reading offers
+ * nothing where `offeringSpine` refuses it or a call result waits for a reader
  * and cannot stay readable (`resultStaysReadable`). `meter` counts the parses.
  */
 export function suggestTiles(
@@ -1422,6 +1424,7 @@ export function suggestTiles(
     // declare `consumesWhenResult()`; a tile requiring an unavailable type is
     // not offered.
     availableWhenResult: availableWhenResultType(context.ruleDef, context.ruleSide, conversions, types),
+    precedingSibling: hasPrecedingSiblingRule(context.ruleDef),
     result,
     tiles,
     unclosedParenDepth: countUnclosedParens(tiles),
@@ -1437,17 +1440,8 @@ export function suggestTiles(
   for (const { expr, turnedAway } of readings.toArray()) {
     // A DO side's trailing chain, which the placement check reports, offers nothing.
     if (isChainShaper(expr) && context.ruleSide !== RuleSide.When) continue;
-    // A head-only sensor off the head of a WHEN side, in the reading or in the
-    // value it holds, is a problem no placed tile mends.
-    if (context.ruleSide === RuleSide.When && holdsHeadOnlySensorOffHead(tiles, expr, turnedAway)) continue;
-    // A problem the typing rule shows, in the reading or in the value it
-    // holds, leaves nothing to offer in the reading.
-    const spine = appendSpine.buildAppendSpine(expr, turnedAway);
-    // A value its tier turned away that no open call can hold leaves nothing to offer.
-    if (turnedAway !== undefined && !holdsTurnedAwayValue(spine)) continue;
-    if (holdsUnmendableTypingProblem(expr, spine, catalogs, conversions, types)) continue;
-    const held = turnedAway?.expr;
-    if (held !== undefined && holdsUnmendableTypingProblem(held, spine, catalogs, conversions, types)) continue;
+    const spine = offeringSpine(expr, turnedAway, env);
+    if (spine === undefined) continue;
     // An error node left standing is the missing operand of the innermost of
     // the opening parentheses that are the only tiles.
     if (expr.kind === "errorExpr") {
@@ -1456,16 +1450,143 @@ export function suggestTiles(
       suggestAppendTiles(expr, spine, env);
     }
   }
+  suggestValueShapers(env);
   suggestChainShapers(env);
   dedupeSuggestions(result);
   return result;
 }
 
 /**
- * Offer, on a WHEN side, the bit shapers of the catalogs where the side's
- * trailing chain takes one at the position (`chainTakesShaper`): each that is
- * not hidden or deprecated, is allowed on the side and sees the providers it
- * needs. A shaper that reads or produces a value is not offered.
+ * The append spine of `expr`, a reading of the tiles before the position or of
+ * those tiles with a candidate placed, walked into the value `turnedAway`
+ * holds; undefined where the reading offers nothing, a problem no placed tile
+ * mends: a head-only sensor off the head of a WHEN side, a held value no open
+ * call holds (`holdsTurnedAwayValue`), or a problem the typing rule shows in
+ * the reading or in that value (`holdsUnmendableTypingProblem`).
+ */
+function offeringSpine(expr: Expr, turnedAway: ErrorExpr | undefined, env: AppendEnv): AppendSpine | undefined {
+  const { context, catalogs, conversions, types, tiles } = env;
+  if (context.ruleSide === RuleSide.When && holdsHeadOnlySensorOffHead(tiles, expr, turnedAway)) return undefined;
+  const spine = appendSpine.buildAppendSpine(expr, turnedAway);
+  if (turnedAway !== undefined && !holdsTurnedAwayValue(spine)) return undefined;
+  if (holdsUnmendableTypingProblem(expr, spine, catalogs, conversions, types)) return undefined;
+  const held = turnedAway?.expr;
+  if (held !== undefined && holdsUnmendableTypingProblem(held, spine, catalogs, conversions, types)) return undefined;
+  return spine;
+}
+
+/**
+ * Whether `tileDef` may stand in the rule `env` describes: a tile that reads
+ * the WHEN result only where one of the type it needs is available
+ * (`whenResultConsumerEligible`), and a tile that reads the rule above it only
+ * where there is one (`precedingSiblingConsumerEligible`).
+ */
+function ruleGatesPass(tileDef: IBrainTileDef, env: AppendEnv): boolean {
+  return (
+    parser.whenResultConsumerEligible(tileDef, env.availableWhenResult, env.conversions) &&
+    precedingSiblingConsumerEligible(tileDef, env.precedingSibling)
+  );
+}
+
+/**
+ * Whether the shaper `tileDef` passes the gates every shaper offer asks: it is
+ * allowed on the side, sees the providers it needs placed at the position
+ * (`providersSeen`), and the rule gives what it reads (`ruleGatesPass`).
+ */
+function shaperGatesPass(tileDef: IBrainTileDef, env: AppendEnv): boolean {
+  return isPlacementValid(tileDef, env.context.ruleSide) && env.providersSeen(tileDef) && ruleGatesPass(tileDef, env);
+}
+
+/**
+ * Offer the value shapers of the catalogs that, each placed at the position,
+ * read the operand before it and leave an output usable where it stands
+ * (`placedShaperFit`): each that is not hidden or deprecated and passes the
+ * shaper gates (`shaperGatesPass`). Invariant 27 of
+ * `tile-suggestions.instructions.md` states the rule.
+ */
+function suggestValueShapers(env: AppendEnv): void {
+  const { catalogs, result } = env;
+  for (let ci = 0; ci < catalogs.size(); ci++) {
+    const all = catalogs.get(ci).getAll();
+    for (let ti = 0; ti < all.size(); ti++) {
+      const tileDef = all.get(ti);
+      if (tileDef.kind !== "shaper" || tileDef.hidden || tileDef.deprecated) continue;
+      if ((tileDef as BrainTileShaperDef).signature.produces !== "value") continue;
+      if (!shaperGatesPass(tileDef, env)) continue;
+      const fit = placedShaperFit(tileDef, env);
+      if (fit === undefined) continue;
+      const suggestion: TileSuggestion = { tileDef, compatibility: fit.compatibility, conversionCost: fit.cost };
+      if (fit.compatibility === TileCompatibility.Conversion) result.withConversion.push(suggestion);
+      else result.exact.push(suggestion);
+    }
+  }
+}
+
+/**
+ * How the output of `shaper`, a value shaper tile, fits once placed at the
+ * position, read off the open-end parse of the tiles with it placed
+ * (`PlacementTrials.treeOf`): as any value standing where its call stands
+ * (`classifyTypeCompatibility`), taken, carried on, or read by accessors, a
+ * call not complete alone read as it ends (`callReading`). Undefined where
+ * that parse shows a problem no tile mends, `offeringSpine` refuses it, it
+ * ends an incomplete call (`endsIncompleteCall`), or its output fits nowhere.
+ */
+function placedShaperFit(shaper: IBrainTileDef, env: AppendEnv): TypeClassification | undefined {
+  if (!standsAsPlaced(env.trials.of(shaper))) return undefined;
+  const exprs = env.trials.treeOf(shaper);
+  const surplus = exprs.size() > 1 ? exprs.get(1) : undefined;
+  const turnedAway = surplus?.kind === "errorExpr" && surplus.turnedAway === true ? surplus : undefined;
+  const spine = offeringSpine(exprs.get(0), turnedAway, env);
+  if (spine === undefined || spine.leaf.kind !== "callEnd") return undefined;
+  const open = spine.leaf.call;
+  const at = spine.levels.indexOf(open.enclosing);
+  if (endsIncompleteCall(spine, at)) return undefined;
+  const wholeGroup = open.enclosing.kind === "group";
+  const completeAlone = () => open.call.incomplete !== true;
+  const placed: PlacedCall = {
+    spine,
+    at,
+    standIn: undefined,
+    held: appendSpine.argumentValueLevel(open, kUnplacedValue),
+    closedCarries: wholeGroup ? carriedAt(spine, at - 1, undefined, env) : undefined,
+    completeAlone,
+  };
+  const reading = callReading(shaper, placed, env);
+  const readable = accessorsMayRead(shaper, env, wholeGroup, completeAlone);
+  const { targets, asOperand, underPrefix, stands } = acceptedTypesAt(spine, at, env);
+  const carried = carriedAt(spine, at, undefined, env);
+  const fittings =
+    targets !== undefined
+      ? targets.map((target) => fittingAt(target, asOperand, underPrefix, env, carried, stands))
+      : List.from([fittingAt(undefined, asOperand, underPrefix, env, carried)]);
+  const outputType = getTileOutputType(shaper);
+  for (let i = 0; i < fittings.size(); i++) {
+    const fit = classifyTypeCompatibility(outputType, fittings.get(i), readable, env, () => reading);
+    if (fit !== undefined) return fit;
+  }
+  return undefined;
+}
+
+/**
+ * Whether a value shaper whose call stands at the level at index `at` of
+ * `spine` ends an incomplete call: the level is of the `arithmetic` mode, a
+ * sensor's or a shaper's argument value, which a value shaper ends (V2), and
+ * the call owning that value is incomplete, so no tile after the shaper
+ * completes it. The spine holds there only a value its tier turned away
+ * (`SpineLevel.turnedAwayAt`); under a complete call that value is the
+ * holder's, and the shaper reads it.
+ */
+function endsIncompleteCall(spine: AppendSpine, at: number): boolean {
+  if (spine.levels.get(at).mode !== "arithmetic") return false;
+  const value = appendSpine.enclosingLevel(spine, at, kArgumentValueKinds);
+  return value?.owner?.call.incomplete === true;
+}
+
+/**
+ * Offer, on a WHEN side, the bit shapers of the catalogs, those that read and
+ * produce a bit, where the side's trailing chain takes one at the position
+ * (`chainTakesShaper`): each that is not hidden or deprecated and passes the
+ * shaper gates (`shaperGatesPass`).
  */
 function suggestChainShapers(env: AppendEnv): void {
   const { context, catalogs, result } = env;
@@ -1478,7 +1599,7 @@ function suggestChainShapers(env: AppendEnv): void {
       if (tileDef.kind !== "shaper" || tileDef.hidden || tileDef.deprecated) continue;
       const { signature } = tileDef as BrainTileShaperDef;
       if (signature.reads !== "bit" || signature.produces !== "bit") continue;
-      if (!isPlacementValid(tileDef, context.ruleSide) || !env.providersSeen(tileDef)) continue;
+      if (!shaperGatesPass(tileDef, env)) continue;
       if (taken === undefined) taken = chainTakesShaper(tileDef, env);
       if (!taken) return;
       result.exact.push({ tileDef, compatibility: TileCompatibility.Exact, conversionCost: 0 });
@@ -1648,6 +1769,8 @@ interface AppendEnv {
   readonly conversions: IConversionRegistry;
   readonly types: ITypeRegistry;
   readonly availableWhenResult: TypeId | undefined;
+  /** Whether the rule has a rule above it at its own nesting level (see `hasPrecedingSiblingRule`). */
+  readonly precedingSibling: boolean;
   readonly result: TileSuggestionResult;
   /** The tiles before the position (see `InsertionContext.tilesBefore`). */
   readonly tiles: ReadonlyList<IBrainTileDef>;
@@ -1987,7 +2110,7 @@ function operatorResults(opDef: BrainTileOperatorDef, leftType: TypeId, env: App
   for (let i = 0; i < overloads.size(); i++) {
     const rightType = overloads.get(i).argTypes[1];
     if (rightType === undefined) continue;
-    const typing = resolveBinaryOperator(opDef.op, leftType, rightType, env.conversions);
+    const typing = typeRule.resolveBinaryOperator(opDef.op, leftType, rightType, env.conversions);
     if (typing !== undefined && !results.contains(typing.overload.resultType)) results.push(typing.overload.resultType);
   }
   env.reach.results.set(key, results.asReadonly());
@@ -2107,14 +2230,14 @@ function settles(
   const level = spine.levels.get(at);
   const parent = at > 0 ? spine.levels.get(at - 1).node : undefined;
   if (level.kind === "rightOperand" && parent?.kind === "binaryOp") {
-    const leftType = valueTypeOf(parent.left, env.conversions, env.types);
+    const leftType = typeRule.valueTypeOf(parent.left, env.conversions, env.types);
     if (leftType === undefined) return true;
-    const typing = resolveBinaryOperator(parent.operator.op, leftType, valueType, env.conversions);
+    const typing = typeRule.resolveBinaryOperator(parent.operator.op, leftType, valueType, env.conversions);
     const resultType = typing?.overload.resultType;
     return resultType !== undefined && reaches(spine, at - 1, resultType, level.minPrecedence, standIn, env, held);
   }
   if (level.kind === "prefixOperand" && parent?.kind === "unaryOp") {
-    const typing = resolveUnaryOperator(parent.operator.op, valueType, env.conversions);
+    const typing = typeRule.resolveUnaryOperator(parent.operator.op, valueType, env.conversions);
     const resultType = typing?.overload.resultType;
     return resultType !== undefined && reaches(spine, at - 1, resultType, level.minPrecedence, standIn, env, held);
   }
@@ -2159,10 +2282,13 @@ function closedGroupSettles(
 function closedGroupReaches(spine: AppendSpine, env: AppendEnv): boolean {
   const groupAt = spine.groupBarrier;
   const content = spine.levels.get(groupAt).node;
-  if (isNilLiteralExpr(content, env.types) && !waitsForReader(content, acceptedTypesAt(spine, groupAt, env), env)) {
+  if (
+    typeRule.isNilLiteral(content, env.types) &&
+    !waitsForReader(content, acceptedTypesAt(spine, groupAt, env), env)
+  ) {
     return true;
   }
-  const contentType = valueTypeOf(content, env.conversions, env.types);
+  const contentType = typeRule.valueTypeOf(content, env.conversions, env.types);
   return contentType === undefined || settles(spine, groupAt, contentType, undefined, env);
 }
 
@@ -2201,7 +2327,7 @@ function suggestMissingOperand(spine: AppendSpine, env: AppendEnv): void {
   const rightTarget = operation !== undefined ? rightOperandTarget(operation, opAt, spine, env) : undefined;
   // An operator none of whose results reaches where it stands takes no right operand.
   if (operation !== undefined && rightTarget !== undefined) {
-    const leftType = valueTypeOf(operation.left, env.conversions, env.types)!;
+    const leftType = typeRule.valueTypeOf(operation.left, env.conversions, env.types)!;
     if (!operatorReaches(spine, opAt, operation.operator, leftType, env)) return;
   }
   const operandTakesNil = underPrefix.size() === 0 && rightTarget?.takesNilLiteral === true;
@@ -2345,7 +2471,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     primary = leaf.call.call;
     primaryAt = spine.levels.indexOf(leaf.call.enclosing);
   }
-  const primaryType = primary !== undefined ? valueTypeOf(primary, conversions, types) : undefined;
+  const primaryType = primary !== undefined ? typeRule.valueTypeOf(primary, conversions, types) : undefined;
   const accepted = primary !== undefined ? acceptedTypesAt(spine, primaryAt, env) : kNothingRestricts;
   // A value or call result that waits for a reader where it stands, or the
   // whole value its tier turned away whatever its type, takes its accessors,
@@ -2446,7 +2572,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   // that expression stands outside every argument value.
   const readsAsLeftOperand = (closed: OpenCall, left: Expr): boolean => {
     if (closed.call === left) return true;
-    const callType = valueTypeOf(closed.call, conversions, types);
+    const callType = typeRule.valueTypeOf(closed.call, conversions, types);
     return (
       callType !== undefined &&
       prefixedValueAt(prefixedValues(spine, closed.call, callType, conversions), left) !== undefined
@@ -2461,7 +2587,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
       if (!readsAsLeftOperand(closed, binding.level.node) && resultWaitsForReader(closed)) return undefined;
     }
     if (op.op.id === CoreOpId.Assign) return insideArgumentValue(spine, binding.level) ? undefined : binding.level.node;
-    const boundType = valueTypeOf(binding.level.node, conversions, types);
+    const boundType = typeRule.valueTypeOf(binding.level.node, conversions, types);
     if (boundType === undefined || !operatorHasFirstOperandOverload(op, boundType)) return binding.level.node;
     const boundAt = spine.levels.indexOf(binding.level);
     return operatorReaches(spine, boundAt, op, boundType, env) ? binding.level.node : undefined;
@@ -2781,7 +2907,7 @@ function readsGroupAround(spine: AppendSpine, value: Expr, valueType: TypeId, en
  * (see `readsGroupAround`).
  */
 function callReadAsClosedGroup(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
-  const resultType = valueTypeOf(open.call, env.conversions, env.types);
+  const resultType = typeRule.valueTypeOf(open.call, env.conversions, env.types);
   if (resultType === undefined) return false;
   return readsGroupAround(spine, open.call, resultType, env);
 }
@@ -2825,7 +2951,7 @@ function resultStaysReadable(open: OpenCall, spine: AppendSpine, env: AppendEnv)
  * the rule.
  */
 function resultReadOnceEnded(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
-  const resultType = valueTypeOf(open.call, env.conversions, env.types);
+  const resultType = typeRule.valueTypeOf(open.call, env.conversions, env.types);
   if (resultType === undefined) return true;
   const at = spine.levels.indexOf(open.enclosing);
   if (reaches(spine, at, resultType, undefined, undefined, env)) return true;
@@ -2875,32 +3001,37 @@ function takesEndingWord(call: CallAt, trialOf: (word: IBrainTileDef) => Placeme
 }
 
 /**
- * Whether accessors may read `tileDef` placed where a value starts (see
- * `reachThroughAccessors`): not for a struct-valued sensor whose result does
- * not stay readable once placed. It stays readable when the value is the
- * whole content of an unclosed group (`wholeGroup`), which can close before
- * the accessor; when the parse reads the call complete alone
- * (`PlacementTrials.placedCallComplete`); or when one word placed right after
- * its tile ends it (`takesEndingWord`). A sensor whose ending word another
- * tile must precede is the limit of invariant 22 of
+ * Whether accessors may read the result of `tileDef`, a tile placed at the
+ * position (see `reachThroughAccessors`): not for a struct-valued sensor or
+ * value shaper whose call does not stay readable once placed. The call stays
+ * readable where it is the whole content of an unclosed group (`wholeGroup`),
+ * which can close before the accessor; where it is complete alone
+ * (`completeAlone`, by default `PlacementTrials.placedCallComplete`); or where
+ * one word placed right after its tile ends it (`endsRightAfterTile`). A call
+ * whose ending word another tile must precede is the limit of invariant 22 of
  * `tile-suggestions.instructions.md`.
  */
-function accessorsMayRead(tileDef: IBrainTileDef, env: AppendEnv, wholeGroup: boolean): boolean {
-  if (wholeGroup || tileDef.kind !== "sensor") return true;
+function accessorsMayRead(
+  tileDef: IBrainTileDef,
+  env: AppendEnv,
+  wholeGroup: boolean,
+  completeAlone = () => env.trials.placedCallComplete(tileDef)
+): boolean {
+  if (wholeGroup || (tileDef.kind !== "sensor" && tileDef.kind !== "shaper")) return true;
   const outputType = getTileOutputType(tileDef);
   if (outputType === undefined || env.types.get(outputType)?.coreType !== NativeType.Struct) return true;
-  return env.trials.placedCallComplete(tileDef) || endsRightAfterTile(tileDef, env);
+  return completeAlone() || endsRightAfterTile(tileDef, env);
 }
 
 /**
- * Whether one word placed right after the sensor tile `tileDef`, placed at the
- * position, ends its call. The call is a value that starts at the position, so
- * a word's trial is read as showing a problem only where that value does not
- * stand as placed (`standsAsPlaced`): a call its tier turns away, with no
- * problem inside it, ends by the word as any call does.
+ * Whether one word placed right after the sensor or shaper tile `tileDef`,
+ * placed at the position, ends its call. The call stands as a value once
+ * placed, so a word's trial is read as showing a problem only where that value
+ * does not stand as placed (`standsAsPlaced`): a call its tier turns away,
+ * with no problem inside it, ends by the word as any call does.
  */
 function endsRightAfterTile(tileDef: IBrainTileDef, env: AppendEnv): boolean {
-  const placed: CallAt = { tileDef: tileDef as BrainTileSensorDef, at: env.tiles.size() };
+  const placed: CallAt = { tileDef: tileDef as CallTile, at: env.tiles.size() };
   return takesEndingWord(
     placed,
     (word) => {
@@ -2921,7 +3052,7 @@ const kUnplacedValue: Expr = { nodeId: 0, kind: "empty" };
  * infix operator that ends the call.
  */
 function callResultReaches(open: OpenCall, spine: AppendSpine, env: AppendEnv): boolean {
-  const resultType = valueTypeOf(open.call, env.conversions, env.types);
+  const resultType = typeRule.valueTypeOf(open.call, env.conversions, env.types);
   if (resultType === undefined) return false;
   const enclosingAt = spine.levels.indexOf(open.enclosing);
   return reaches(spine, enclosingAt, resultType, undefined, undefined, env, heldValueLevel(open, spine));
@@ -3053,20 +3184,62 @@ interface PlacedValue {
 type PrefixCarried = (resultType: TypeId, precedence: number) => boolean;
 
 /**
- * How the result of a sensor tile placed where a value starts is read:
- * `completeAlone`, whether the parse reads the call complete with no argument
- * (`PlacementTrials.placedCallComplete`); `carried`, whether a value of a
- * type reaches a taken type from where the call stands, with no level held
- * where one word right after its tile ends it, else with the argument value
- * level it opens held (see `reaches`); `fieldCarried`, whether a field an
- * accessor reads off it reaches a taken type, from where the call stands where
- * that word ends it, else from where its group stands once closed, and
- * undefined where no accessor reads it (see `accessorsMayRead`).
+ * How the result of a sensor or value shaper tile placed at the position is
+ * read: `completeAlone`, whether the parse reads its call complete with no
+ * argument; `carried`, whether a value of a type reaches a taken type from
+ * where the call stands, with no level held where one word right after its
+ * tile ends it, else with the argument value level it opens held (see
+ * `reaches`); `fieldCarried`, whether a field an accessor reads off it reaches
+ * a taken type, from where the call stands where that word ends it, else from
+ * where its group stands once closed, and undefined where no accessor reads it
+ * (see `accessorsMayRead`). Build it with `callReading`.
  */
 interface CallReading {
   readonly completeAlone: () => boolean;
   readonly carried: TypeCarried;
   readonly fieldCarried: () => TypeCarried | undefined;
+}
+
+/**
+ * Where the call of a tile placed at the position stands, for `callReading`:
+ * at the level at index `at` of `spine` (`standIn` as for `reaches`), `held`
+ * the argument value level it opens, `closedCarries` what the reach makes of
+ * the closed group around it where it is an unclosed group's whole content,
+ * and `completeAlone` whether the parse reads it complete with no argument.
+ */
+interface PlacedCall {
+  readonly spine: AppendSpine;
+  readonly at: number;
+  readonly standIn: StandIn | undefined;
+  readonly held: SpineLevel;
+  readonly closedCarries: TypeCarried | undefined;
+  readonly completeAlone: () => boolean;
+}
+
+/**
+ * How the result of `tileDef`, a sensor or value shaper tile placed at the
+ * position whose call stands where `placed` says, is read (see `CallReading`):
+ * with no level held where one word right after its tile ends the call
+ * (`endsRightAfterTile`), else with the argument value level it opens held.
+ */
+function callReading(tileDef: IBrainTileDef, placed: PlacedCall, env: AppendEnv): CallReading {
+  const { spine, at, standIn, held } = placed;
+  const carries = carriedAt(spine, at, standIn, env);
+  let endsByWord: boolean | undefined;
+  const endsRightAfter = (): boolean => {
+    if (endsByWord === undefined) endsByWord = endsRightAfterTile(tileDef, env);
+    return endsByWord;
+  };
+  const fieldCarried = (): TypeCarried | undefined => {
+    const outputType = getTileOutputType(tileDef);
+    const struct = outputType !== undefined && env.types.get(outputType)?.coreType === NativeType.Struct;
+    return !struct ? undefined : endsRightAfter() ? carries : placed.closedCarries;
+  };
+  // A call one word right after its tile ends holds no level; what a type reaches with a level held, it reaches
+  // with none, so the word is tried only where the held level withholds the type.
+  const carried: TypeCarried = (valueType) =>
+    reaches(spine, at, valueType, undefined, standIn, env, held) || (carries(valueType) && endsRightAfter());
+  return { completeAlone: placed.completeAlone, carried, fieldCarried };
 }
 
 /** The `PlacedValue` of a value start held to `targets` (undefined: nothing restricts it). */
@@ -3076,10 +3249,9 @@ type PlacedValueAt = (targets: ReadonlyList<ValueTarget> | undefined) => PlacedV
  * What the reach makes of a value tile placed at `start` on `spine`, held to
  * the targets given (see `PlacedValue`). The level it stands at exists only
  * as a stand-in (see `spineWithValueAt`), so those targets stand for its own
- * (see `StandIn`). A sensor tile is asked as where its call ends: with no
- * level held where one word right after its tile ends it
- * (`endsRightAfterTile`), else with the argument value level its call opens
- * held (`argumentValueLevel`).
+ * (see `StandIn`). A sensor tile is asked as where its call ends
+ * (`callReading`), complete alone where the parse of it alone reads it so
+ * (`PlacementTrials.placedCallComplete`).
  */
 function placedValueAt(start: ValueStart, spine: AppendSpine, env: AppendEnv): PlacedValueAt {
   return (targets) => {
@@ -3100,22 +3272,12 @@ function placedValueAt(start: ValueStart, spine: AppendSpine, env: AppendEnv): P
         span: { from: 0, to: 0 },
       };
       const held = appendSpine.argumentValueLevel(appendSpine.openCallAt(node, level), kUnplacedValue);
-      let endsByWord: boolean | undefined;
-      const endsRightAfter = (): boolean => {
-        if (endsByWord === undefined) endsByWord = endsRightAfterTile(tileDef, env);
-        return endsByWord;
-      };
-      const fieldCarried = (): TypeCarried | undefined => {
-        const outputType = getTileOutputType(tileDef);
-        const struct = outputType !== undefined && env.types.get(outputType)?.coreType === NativeType.Struct;
-        return !struct ? undefined : endsRightAfter() ? carries : closedCarries;
-      };
-      // A call one word right after its tile ends holds no level; what a type reaches with a level held, it reaches
-      // with none, so the word is tried only where the held level withholds the type.
-      const carried: TypeCarried = (valueType) =>
-        reaches(placedSpine, start.at + 1, valueType, undefined, standIn, env, held) ||
-        (carries(valueType) && endsRightAfter());
-      return { completeAlone: () => env.trials.placedCallComplete(tileDef), carried, fieldCarried };
+      const completeAlone = () => env.trials.placedCallComplete(tileDef);
+      return callReading(
+        tileDef,
+        { spine: placedSpine, at: start.at + 1, standIn, held, closedCarries, completeAlone },
+        env
+      );
     };
     let standing: AcceptedTypes | undefined;
     const readByAssignment: TypeCarried = (targetType) => {
@@ -3206,7 +3368,7 @@ function prefixedValues(
   while (at > 0 && spine.levels.get(at).kind === "prefixOperand") {
     const operation = spine.levels.get(at - 1).node;
     if (operation.kind !== "unaryOp") break;
-    const typing = resolveUnaryOperator(operation.operator.op, typeId, conversions);
+    const typing = typeRule.resolveUnaryOperator(operation.operator.op, typeId, conversions);
     if (typing === undefined) break;
     typeId = typing.overload.resultType;
     at--;
@@ -3362,7 +3524,7 @@ function wordValueStart(word: ParameterSlotExpr, open: OpenCall, spine: AppendSp
   const wordType = word.expr.tileDef.dataType;
   return {
     target: fixedTarget(wordType),
-    everyValue: takesEveryValue(wordType),
+    everyValue: typeRule.takesEveryValue(wordType),
     placed: placedValueAt(argumentValueStart(spine, open), spine, env),
     groupTypes: List.from([kUndeclaredType]),
   };
@@ -3506,9 +3668,8 @@ function suggestExpressionTiles(
   wholeGroup = false,
   target?: ValueTarget
 ): void {
-  const { context, providersSeen, catalogs, conversions, availableWhenResult, result } = env;
+  const { context, providersSeen, catalogs, conversions, result } = env;
   const seen = new UniqueSet<string>();
-  const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
   const fitting = fittingAt(
     target ?? (expectedType !== undefined ? fixedTarget(expectedType) : undefined),
     asOperand,
@@ -3572,11 +3733,8 @@ function suggestExpressionTiles(
       // A tile needing a provider is valid only where it sees one.
       if (!providersSeen(tileDef)) continue;
 
-      // A WHEN-result consumer is valid only where its required WHEN result is available.
-      if (!parser.whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;
-
-      // A tile reading the rule above it is valid only where there is one.
-      if (!precedingSiblingConsumerEligible(tileDef, hasPrecedingSibling)) continue;
+      // A tile reading the WHEN result or the rule above it is valid only where the rule gives it.
+      if (!ruleGatesPass(tileDef, env)) continue;
 
       // Deduplicate across catalogs
       if (seen.has(tileDef.tileId)) continue;
@@ -3595,7 +3753,7 @@ function suggestExpressionTiles(
         ) ??
         (tileDef.kind === "variable" &&
         outputType !== undefined &&
-        takesEveryValue(outputType) &&
+        typeRule.takesEveryValue(outputType) &&
         placed?.readByAssignment(outputType) === true
           ? carriedClass(outputType, fitting.target, underPrefix)
           : undefined);
@@ -3639,7 +3797,7 @@ function suggestInfixOperators(env: AppendEnv, bindingFor: (operator: BrainTileO
       // Assignment is gated by the l-value check alone; the compiler stores a value of any type.
       if (!((left.kind === "variable" || left.kind === "fieldAccess") && isLValue(left))) continue;
     } else {
-      const leftType = valueTypeOf(left, env.conversions, env.types);
+      const leftType = typeRule.valueTypeOf(left, env.conversions, env.types);
       if (leftType !== undefined && !operatorHasFirstOperandOverload(opDef, leftType)) continue;
     }
     env.result.exact.push({ tileDef: opDef, compatibility: TileCompatibility.Unchecked, conversionCost: 0 });
@@ -3868,9 +4026,8 @@ function suggestExpressionsForAnonymousSlots(
   wholeGroup = false,
   stands?: TypeStands
 ): void {
-  const { context, catalogs, conversions, availableWhenResult, result, providersSeen } = env;
+  const { context, catalogs, result, providersSeen } = env;
   const ruleSide = context.ruleSide;
-  const hasPrecedingSibling = hasPrecedingSiblingRule(context.ruleDef);
   const seen = new UniqueSet<string>();
   const unconstrained = fittingAt(undefined, asOperand, underPrefix, env);
   const fittings = targets?.map((target) => fittingAt(target, asOperand, underPrefix, env, placed?.carries, stands));
@@ -3898,11 +4055,8 @@ function suggestExpressionsForAnonymousSlots(
       // A tile needing a provider is valid only where it sees one.
       if (!providersSeen(tileDef)) continue;
 
-      // A WHEN-result consumer is valid only where its required WHEN result is available.
-      if (!parser.whenResultConsumerEligible(tileDef, availableWhenResult, conversions)) continue;
-
-      // A tile reading the rule above it is valid only where there is one.
-      if (!precedingSiblingConsumerEligible(tileDef, hasPrecedingSibling)) continue;
+      // A tile reading the WHEN result or the rule above it is valid only where the rule gives it.
+      if (!ruleGatesPass(tileDef, env)) continue;
 
       // Deduplicate
       if (seen.has(tileDef.tileId)) continue;

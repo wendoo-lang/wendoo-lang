@@ -21,7 +21,9 @@
  * with one completion-kit tile or argument word, or one operator or assignment
  * witness, behind it. A tile the picker must offer that only a longer
  * completion shows is held by the scenarios
- * (`tile-suggestions-scenarios.spec.ts`).
+ * (`tile-suggestions-scenarios.spec.ts`). No completion places a value shaper:
+ * the picker offers no tile because a shaper after it would make it fit, so a
+ * tile only a shaper after it completes is not one it must offer.
  *
  * A position is the end of a side (`append`) or the index of a tile inside it
  * (`prefix@i`). A position inside a side is judged as an append after the
@@ -126,6 +128,7 @@ import {
   optional,
   param,
   repeated,
+  type ShaperSignature,
   seq,
   TARGET_ACTION_ID_BASE,
   TRUE_VALUE,
@@ -354,6 +357,16 @@ const probeTiles = {} as {
   gatedShaper: BrainTileShaperDef;
   /** Shaper reading a bit and producing a Number, which no trailing chain takes. */
   rampShaper: BrainTileShaperDef;
+  /** Shaper reading a String and producing a Number: a Number before it converts to the String it reads. */
+  lengthShaper: BrainTileShaperDef;
+  /** Shaper reading a Number and producing a Number, of `dial`'s spec: an optional bare number, `period` and `left`. */
+  smoothShaper: BrainTileShaperDef;
+  /** Shaper reading a Number and producing a Number, requiring a bare number. */
+  capShaper: BrainTileShaperDef;
+  /** Shaper reading a Number and producing the struct type with accessors. */
+  vecOfShaper: BrainTileShaperDef;
+  /** Shaper reading a Number and producing a Number, requiring the probe capability `beacon` provides. */
+  gatedValueShaper: BrainTileShaperDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -1067,14 +1080,28 @@ function registerProbeTiles(): void {
     CoreTypeIds.Boolean
   );
 
-  const shaper = (fnId: number, name: string, spec: BrainActionCallSpec, produces: "bit" | "value") => {
+  const shaper = (
+    fnId: number,
+    name: string,
+    spec: BrainActionCallSpec,
+    produces: "bit" | "value" | ShaperSignature
+  ) => {
     const fnEntry = fns.register(fnId, name, false, { exec: () => NIL_VALUE }, mkShaperCallDef(spec));
     const signature =
       produces === "bit"
         ? ({ reads: "bit", produces: "bit" } as const)
-        : ({ reads: "bit", produces: "value", outputType: CoreTypeIds.Number } as const);
+        : produces === "value"
+          ? ({ reads: "bit", produces: "value", outputType: CoreTypeIds.Number } as const)
+          : produces;
     return { name, action: mkShaperActionDescriptor(fnEntry, signature) };
   };
+  /** A value reader of `inputType` producing `outputType`. */
+  const reads = (inputType: TypeId, outputType: TypeId): ShaperSignature => ({
+    reads: "value",
+    inputType,
+    produces: "value",
+    outputType,
+  });
   const pulse = shaper(
     4165,
     "probe-pulse",
@@ -1096,6 +1123,29 @@ function registerProbeTiles(): void {
   });
   const ramp = shaper(4168, "probe-ramp", bag(), "value");
   probeTiles.rampShaper = new BrainTileShaperDef(ramp.name, ramp.action, { metadata: { label: "ramp" } });
+  const length = shaper(4169, "probe-length", bag(), reads(CoreTypeIds.String, CoreTypeIds.Number));
+  probeTiles.lengthShaper = new BrainTileShaperDef(length.name, length.action, { metadata: { label: "length" } });
+  const smooth = shaper(
+    4170,
+    "probe-smooth",
+    bag(bareNumber(), optional(param("probe.period")), optional(mod("probe.left"))),
+    reads(CoreTypeIds.Number, CoreTypeIds.Number)
+  );
+  probeTiles.smoothShaper = new BrainTileShaperDef(smooth.name, smooth.action, { metadata: { label: "smooth" } });
+  const cap = shaper(
+    4171,
+    "probe-cap",
+    bag(param(CoreParameterId.AnonymousNumber, { required: true, anonymous: true })),
+    reads(CoreTypeIds.Number, CoreTypeIds.Number)
+  );
+  probeTiles.capShaper = new BrainTileShaperDef(cap.name, cap.action, { metadata: { label: "cap" } });
+  const vecOf = shaper(4172, "probe-vec-of", bag(), reads(CoreTypeIds.Number, vecTypeId));
+  probeTiles.vecOfShaper = new BrainTileShaperDef(vecOf.name, vecOf.action, { metadata: { label: "vec of" } });
+  const gatedValue = shaper(4173, "probe-gated-value", bag(), reads(CoreTypeIds.Number, CoreTypeIds.Number));
+  probeTiles.gatedValueShaper = new BrainTileShaperDef(gatedValue.name, gatedValue.action, {
+    metadata: { label: "gated value" },
+    requirements: new BitSet().set(PROBE_CAPABILITY_BIT),
+  });
 
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
@@ -1498,7 +1548,8 @@ function corpus(): CorpusEntry[] {
     waitingValueCorpus(),
     operatorReachCorpus(),
     headOnlySensorCorpus(),
-    shaperCorpus()
+    shaperCorpus(),
+    valueShaperCorpus()
   );
 }
 
@@ -1609,9 +1660,8 @@ function headOnlySensorCorpus(): CorpusEntry[] {
  * prefixes hold the places a shaper is refused: after an operator, an opening
  * parenthesis, a value inside a group, a lone word, a call missing its value,
  * and a head-only sensor off the head. Beside them: a chain on a DO side, a
- * child rule's chain under `beacon`, and an `otherwise` rule's chain. `ramp`,
- * a shaper producing a Number, is in the catalog, so every position audits an
- * offer of it (see `valueShaperNotOffered`).
+ * child rule's chain under `beacon`, and an `otherwise` rule's chain. The value
+ * shapers are in the catalog, so every position audits an offer of each.
  */
 function shaperCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -1688,6 +1738,88 @@ function shaperCorpus(): CorpusEntry[] {
       const below = appendRootRule(brain);
       below.setTrigger(RuleTriggerMode.Otherwise);
       fill(below, [sees, once], [t.beepActuator]);
+      return brain;
+    },
+  });
+  return entries;
+}
+
+/**
+ * Corpus brains for the value shapers ("Value Shapers" of
+ * `docs/devs/call-spec-matching.md`), each prefix of each side audited at its
+ * end. On the WHEN side, with `beep` on DO: `length`, which a number before it
+ * reaches by a conversion, compared; `smooth` with its arguments after `dial`'s
+ * value, which it reads with the call; `vec of`, a struct read by an accessor,
+ * as a sum's right operand; `cap`, requiring a value, in a group under `not`;
+ * two `smooth` stacked before `once`; `ramp` reading a bit; and
+ * `gated value` after `beacon`, which provides what it needs, and after
+ * `yes and` and a number, which do not. On the DO side, with `sees` on WHEN:
+ * `smooth` in `drive`'s argument before `drive`'s parameter, `vec of` read by
+ * an accessor in `tow`'s argument, `length` in an assigned value, and `vec of`
+ * over the number `tally up` turned away, making it the struct it takes.
+ * Beside them, `gated value` in a child rule's WHEN side under `beacon`.
+ */
+function valueShaperCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const once = services.edit.tiles.get(mkShaperTileId("once"))!;
+  const [plus, gt, and, not, assign] = [
+    CoreOpId.Add,
+    CoreOpId.GreaterThan,
+    CoreOpId.And,
+    CoreOpId.Not,
+    CoreOpId.Assign,
+  ].map(op);
+  const [num, seven, yes] = [t.numSensor, t.numLit, t.boolLit];
+  const [length, smooth, cap, vecOf, gatedValue] = [
+    t.lengthShaper,
+    t.smoothShaper,
+    t.capShaper,
+    t.vecOfShaper,
+    t.gatedValueShaper,
+  ];
+  const sides: [RuleSide, IBrainTileDef[]][] = [
+    [RuleSide.When, [num, length, gt, seven]],
+    [RuleSide.When, [t.dialSensor, seven, smooth, seven, t.periodParam, seven, gt, seven]],
+    [RuleSide.When, [seven, plus, num, vecOf, t.accX, gt, seven]],
+    [RuleSide.When, [not, open, num, cap, seven, close]],
+    [RuleSide.When, [num, smooth, smooth, once]],
+    [RuleSide.When, [t.seesSensor, t.rampShaper, gt, seven]],
+    [RuleSide.When, [t.beaconSensor, gatedValue, gt, seven]],
+    [RuleSide.When, [yes, and, num]],
+    [RuleSide.Do, [t.driveActuator, num, smooth, seven, t.drivePower, seven]],
+    [RuleSide.Do, [t.towActuator, seven, vecOf, t.accX, t.softMod]],
+    [RuleSide.Do, [t.numVar, assign, num, length]],
+    [RuleSide.Do, [t.tallyActuator, seven, seven, vecOf]],
+  ];
+  const entries: CorpusEntry[] = [];
+  const named = new Set<string>();
+  const slug = (tile: IBrainTileDef) =>
+    tile === open
+      ? "open"
+      : tile === close
+        ? "close"
+        : tileName(tile)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-");
+  for (const [side, tiles] of sides) {
+    for (let k = 1; k <= tiles.length; k++) {
+      const prefix = tiles.slice(0, k);
+      const name = `value-shaper-${side === RuleSide.When ? "when" : "do"}-${prefix.map(slug).join("-")}`;
+      if (named.has(name)) continue;
+      named.add(name);
+      const other = side === RuleSide.When ? [t.beepActuator] : [t.seesSensor];
+      entries.push({ ...sideEntry(name, side, prefix, other), appendOnly: true });
+    }
+  }
+  entries.push({
+    name: "value-shaper-in-child",
+    build: () => {
+      const { brain, rule } = newBrain("value-shaper-in-child");
+      fill(rule, [t.beaconSensor], []);
+      fill(rule.appendNewRule(), [num, gatedValue, gt, seven], [t.beepActuator]);
       return brain;
     },
   });
@@ -3414,7 +3546,8 @@ function operatorOperands(): IBrainTileDef[] {
 
 /**
  * The operator witnesses for `list`, each an infix operator that reads a value
- * a tile of `list` produces, followed by its right operand (the first tile of
+ * a tile of `list` produces (`getTileOutputType`, a value shaper's output
+ * included), followed by its right operand (the first tile of
  * `operatorOperands` whose output type is the overload's right operand type),
  * over every overload of an infix operator of the catalog other than
  * assignment that takes such a type exactly as its first operand:
@@ -3839,14 +3972,6 @@ function factoryInstantiatesOnInsert(tile: IBrainTileDef): boolean {
 }
 
 /**
- * The picker offers no value-producing shaper, so a withheld one is not
- * audited; an offered one is judged as every offered tile is.
- */
-function valueShaperNotOffered(tile: IBrainTileDef): boolean {
-  return tile.kind === "shaper" && (tile as BrainTileShaperDef).signature.produces === "value";
-}
-
-/**
  * Whether `tile` is the nil literal and, in the parse of the side with it
  * placed at `pos`, it is not the whole value of an argument of an action call
  * (a bare value's expression, or a parameter's value), not the right operand
@@ -4022,7 +4147,6 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
     } else {
       if (hiddenFiltered(tile)) continue;
       if (factoryInstantiatesOnInsert(tile)) continue;
-      if (valueShaperNotOffered(tile)) continue;
       if (nilOutsideArgumentRightOperandAndAssignmentValues(tile, pos)) continue;
       if (tile.kind === "accessor") {
         if (withheldAcceptance(pos, tile).status !== "rejected") {
@@ -4228,6 +4352,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(operatorReachCorpus().length >= 12, "the corpus of values an operator carries on shrank");
     assert.ok(headOnlySensorCorpus().length >= 78, "the corpus of sensors at the head and off it shrank");
     assert.ok(shaperCorpus().length >= 68, "the corpus of trailing chains shrank");
+    assert.ok(valueShaperCorpus().length >= 59, "the corpus of value shapers shrank");
     assert.ok(
       unsharedRightOperandCorpus().length >= 23,
       "the corpus of right operands whose operator's overloads share no type shrank"

@@ -68,7 +68,9 @@ head of a WHEN side, and nothing is offered after one off the head (invariant 9)
 shaper is offered where the side's trailing chain takes it ("The Trailing Chain" of
 `docs/devs/call-spec-matching.md`, invariant 26), never where a value starts; a reading
 whose root is a trailing chain offers that shaper's arguments and further bit shapers on a
-WHEN side, and nothing on a DO side.
+WHEN side, and nothing on a DO side. A value shaper is offered where, placed, it reads the
+operand before it and its output is usable where that operand stood (invariant 27); nothing
+is offered because a shaper placed after it would make it fit.
 
 ## Terms
 
@@ -118,7 +120,10 @@ The invariants use these words in these senses. "The Tile Picker Against the Rul
     that keeps the call readable (invariant 22).
   - A value its tier turned away waits whatever its type (invariant 24).
 - **Reader**: a tile that reads a waiting value to an acceptable type: an accessor, an
-  infix operator or the assignment operator, as invariant 19 lists them.
+  infix operator or the assignment operator, as invariant 19 lists them. A value shaper
+  placed after the value reads it too (invariant 27), but no tile is offered for a shaper
+  to read: where the invariants offer a tile because a reader reads what it leaves, the
+  reader is one of these three.
 - **Stands as placed**: a type stands as placed where a bare value starts when the trial
   of a value of that type placed where the whole value starts -- the trial
   `bareValueTarget` makes, so no parse is added -- shows no problem no tile mends, or holds
@@ -173,7 +178,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
      outermost result fitting where it stands (invariant 19). Its result type is judged
      under those operators alone, never by what an infix operator makes of it: after
      `checkInner ( neg`, a second `neg` is not offered.
-4. An infix operator or accessor after a call is offered where an enclosing expression takes the call's result: an argument value, an operator operand, a group, or the side's expression when its root is neither an actuator's call nor a trailing chain (`statementRoot`). An actuator's result is never taken; the result of a sensor's call at the head of a WHEN side, a head-only sensor's included, is taken as any value is. Each call an operator closes on its way out must be complete.
+4. An infix operator or accessor after a call is offered where an enclosing expression takes the call's result: an argument value, an operator operand, a group, or the side's expression when its root is neither an actuator's call nor a trailing chain (`statementRoot`). An actuator's result is never taken; the result of a sensor's call at the head of a WHEN side, a head-only sensor's included, is taken as any value is. Each call an operator closes on its way out must be complete. A value shaper after a call is offered by invariant 27.
 5. An infix operator is offered by an overload that takes the type of the expression it
    binds to (`infixBinding`) exactly as its first operand
    (`operatorHasFirstOperandOverload`), never by a conversion, so `and` is not offered
@@ -187,8 +192,10 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
      count as core's do. Every infix operator offer, the right
      operand's target (invariant 8), the closing parenthesis (invariant 15), a value start
      and the accessors after a value (invariant 11), the nil literal where a value starts
-     (invariant 16) and a prefix operator where a value starts (invariant 3) read it; no
-     other picker code judges where an infix operator's result reaches.
+     (invariant 16), a prefix operator where a value starts (invariant 3) and a value
+     shaper's output (invariant 27) read it; no other picker code judges where an infix
+     operator's result reaches. The reach has no step through a value shaper: nothing is
+     offered because a shaper placed after it would make it fit (invariant 27).
    - Prefix operators are judged by their own functions: the outermost result of prefix
      operators over a value where it stands by `classifyUnderPrefix`, and their expression
      over a waiting value by `prefixedValues` (invariant 19).
@@ -216,8 +223,8 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
    - A closed value its argument does not take falls under invariant 23.
 7. Nothing is offered where the tiles before the position hold a problem their open-end
    parse shows and no placed tile mends (`showsUnmendableProblem` in
-   `placement-trial.ts`): no value, operator, accessor, argument word, nil literal or
-   closing parenthesis, whatever another invariant offers there. The problems:
+   `placement-trial.ts`): no value, operator, accessor, argument word, nil literal,
+   closing parenthesis or shaper, whatever another invariant offers there. The problems:
    - the side's surplus, the tiles the first expression leaves (the parse's second entry);
    - an error node anywhere in the parse but the missing operand at the position, which
      is the zero-width error node where the next tile goes after an infix, prefix or
@@ -429,8 +436,9 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     (`reachThroughAccessors`, invariant 11); where nothing constrains the outermost result
     it is `Unchecked`.
 
-    After a value or call result that waits for a reader (see Terms), only its readers and
-    what may stand before them are offered, and nothing where no reader exists:
+    After a value or call result that waits for a reader (see Terms), only its readers,
+    what may stand before them and the value shapers invariant 27 offers are offered, and
+    nothing but those shapers where no reader exists:
     - the accessors whose field type reaches an acceptable type (invariant 11);
     - the infix operators that read it (`infixOperatorsReading`). An infix operator of the
       catalogs reads a complete value or call result when it takes as its own left operand
@@ -456,7 +464,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     - the argument tiles of a call whose result it is (`suggestArgumentsBeforeReader`),
       offered as soon as a reader reads the value; where only an accessor does, those that
       leave the call able to end (invariant 22).
-20. An infix operator that ends an open call (`infixBinding(...).closes`) is not offered when that call's result waits for a reader where it stands (`waitsForReader`, with what `acceptedTypesAt` accepts there): once the operator follows, no reader can read the result. The call it takes as its own left operand -- the call itself, or a prefix operator expression over it with no group between them (`prefixedValues`, `prefixedValueAt`) -- is exempt, and `operatorReaches` judges the operator's result as after any left operand. After `checkInner ( neg sizeOfInner $Inner` of the nested-call probe (family `hostOperators`), `less than` takes `neg sizeOfInner $Inner` as its left operand and is offered.
+20. An infix operator that ends an open call (`infixBinding(...).closes`) is not offered when that call's result waits for a reader where it stands (`waitsForReader`, with what `acceptedTypesAt` accepts there): once the operator follows, no reader can read the result. The call it takes as its own left operand -- the call itself, or a prefix operator expression over it with no group between them (`prefixedValues`, `prefixedValueAt`) -- is exempt, and `operatorReaches` judges the operator's result as after any left operand. After `checkInner ( neg sizeOfInner $Inner` of the nested-call probe (family `hostOperators`), `less than` takes `neg sizeOfInner $Inner` as its left operand and is offered. A value shaper that ends calls reads the outermost of them ("Value Shapers", V2); in its trial the calls inside that one are closed argument values, judged by invariant 23.
 21. The picker types an expression by the one typing rule of `compiler/value-type.ts`, and
     one function decides the WHEN result a DO side sees.
     - `valueTypeOf` types a primary an accessor would read, the left operand of an infix
@@ -483,7 +491,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
 22. A call whose result waits for a reader where it stands (`waitsForReader`, with what
     `acceptedTypesAt` accepts there) takes a tile into its arguments only where one of
     these makes the result readable (`resultStaysReadable`); where none does, nothing is
-    offered at the position:
+    offered at the position but the value shapers invariant 27 offers:
     - the call, under the prefix operators over it, is the whole content of an unclosed
       group whose closed form a reader reads (`callReadAsClosedGroup`);
     - the call takes a word that ends it (see Terms; `takesEndingWord`) once its open
@@ -571,7 +579,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     changes only the append spine, so the left operand of every infix operator is closed,
     and so is every argument value but the last value of each open call
     (`openOperationsOf`, `openArgumentValuesOf`). Each operand and value is typed by
-    `checkedTypeOf` in `compiler/value-type.ts`, and the typing rule shows four such
+    `checkedTypeOf` in `compiler/value-type.ts`, and the typing rule shows five such
     problems:
     - an infix operator anywhere in the parse whose left operand has a type over which no
       right operand makes it resolve by `resolveBinaryOperator`
@@ -590,14 +598,19 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     - an infix operator that resolves over its left operand's type with nil alone on the
       right (`resolvesOnlyWithNil`) whose right operand is a value other than the nil
       literal, outside a group (`startsNonNilValue`), as in `$pair equal to 7` for a
-      struct `$pair` whose only equal-to overload takes nil on the right.
+      struct `$pair` whose only equal-to overload takes nil on the right;
+    - a shaper that cannot read its operand (`typeShaperOperand`): a value reader over an
+      operand other than the nil literal whose type its input type takes neither as it is
+      nor by a registered conversion, as in `$spot smoothed` for a struct `$spot` and a
+      shaper reading a number. The operand stands before the shaper's call, off the
+      spine, so no placed tile changes it.
 
     How the typing rule judges a value there:
-    - A literal, variable, output tile or sensor call that declares the unknown type, in
-      either spelling (`isUnknownType`), is judged by that type, as type checking judges
-      it: no operator resolves over it except through a registered conversion, and no
-      typed argument takes it, so `$unknown plus`, with `$unknown` a variable of the
-      unknown type, is offered nothing.
+    - A literal, variable, output tile, sensor call or shaper call that declares the
+      unknown type, in either spelling (`isUnknownType`), is judged by that type, as type
+      checking judges it: no operator resolves over it except through a registered
+      conversion, and no typed argument takes it, so `$unknown plus`, with `$unknown` a
+      variable of the unknown type, is offered nothing.
     - A type that takes every value is judged like any other as an operand, so after an
       `any` value an operator's right operand is offered nothing; an argument that takes
       every value (`takesEveryValue`) takes every closed value.
@@ -619,7 +632,8 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       operators that make of it a value the reader's trial takes, the closing parenthesis
       of a group holding exactly it where a reader reads the closed group, and the
       argument tiles of a call that is the value, as for any call whose result waits
-      (invariant 22, its limit included).
+      (invariant 22, its limit included); and the value shapers whose output the reader's
+      trial takes (invariant 27).
     - Everything else is the general offer on that spine: a value or call result inside it
       waits by `waitsForReader`, a missing operand inside it is offered its start
       (`suggestMissingOperand`, which takes the targets of a region at the held value's
@@ -635,11 +649,11 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       not mend, a value turned away again included, withholds the offer.
     - A closing parenthesis is offered only for a group that opens inside the held value
       (`groupOpensInsideHeldValue`).
-    - The calls around the held value take nothing while it stands. Nothing is offered at
-      the held value's whole end where no reader makes of it a type the reader's trial
-      takes, nor inside a held call whose result nothing reads once a word has ended it
-      (invariant 22), nor where the typing rule shows a problem in the reading or in the
-      value (invariant 23).
+    - The calls around the held value take nothing while it stands. Nothing but a value
+      shaper (invariant 27) is offered at the held value's whole end where no reader makes
+      of it a type the reader's trial takes, nor inside a held call whose result nothing
+      reads once a word has ended it (invariant 22); nothing is offered where the typing
+      rule shows a problem in the reading or in the value (invariant 23).
     - A limit: inside a held call under a prefix operator, where an infix operator a host
       registers reads the prefix expression, values are offered inside the call that lead
       to no accepted side.
@@ -658,7 +672,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       side the compiler does not accept is offered a tile. Each population names in one
       sentence the defect class it guards (`__fixtures__/offer-walk.ts`).
     - `tile-suggestions-sound-by-parse.spec.ts`: the parse takes each argument tile,
-      accessor and infix operator the picker offers where it is placed
+      accessor, infix operator and shaper the picker offers where it is placed
       (`judgeArgumentOffers`). A limit: a tile after which a held value is open at its end
       (one placed into a held value, or a call a value must follow) is taken by type
       alone, by a reader over the held value's type placed after a value of that type
@@ -692,8 +706,10 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       not take). A problem neither invariant shows, which only editing reaches, withholds
       a shaper no more than it withholds any other tile.
     - Where the chain takes one, each bit shaper of the catalogs is offered that is allowed
-      on the side and sees the providers it needs (invariant 17). A shaper that reads or
-      produces a value is not offered.
+      on the side, sees the providers it needs (invariant 17), and, where it reads the WHEN
+      result or the rule above it, finds them in the rule (`whenResultConsumerEligible`,
+      `precedingSiblingConsumerEligible`), the gates every shaper offer asks
+      (`shaperGatesPass`).
     - A shaper's call takes its arguments as a sensor's call does: its words, its bare
       values and the arithmetic operators that extend them, groups, nested sensors, and
       values told apart by type. A trailing chain's root stands at a `statementRoot`
@@ -701,15 +717,84 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       last call only a further bit shaper follows.
     - On a DO side that holds a trailing chain, which only editing reaches and the placement
       check reports, nothing is offered.
-    - A side that holds a value-producing shaper, which only editing reaches, is read as any
-      expression ("Value Shapers" of `docs/devs/call-spec-matching.md`): the shaper's call
-      stands on the append spine as a sensor's call does (`isChainShaper` tells it from a
-      chain's root), and after it the picker offers the shaper's arguments and what it offers
-      after a value of the shaper's output type.
 
     `tile-suggestions-shaper-chain.spec.ts` holds this invariant against the editor's check
     and compares a shaper's arguments with a sensor's over the corpora's call specs; the
     consistency oracle audits a corpus of chains both ways.
+27. A value shaper, one that produces a value, is offered where it reads the operand before
+    it and its output is usable where that operand stood ("Value Shapers" of
+    `docs/devs/call-spec-matching.md`). Each shaper is judged by its own trial
+    (`placedShaperFit`), the open-end parse of the tiles before the position with it placed
+    (`PlacementTrials.treeOf`): where a bare value is told apart by type, the parse depends
+    on the shaper's output type. It is offered where all of these hold:
+    - The side parses with it placed: the trial stands as placed (`standsAsPlaced`: no
+      problem no tile mends, or a held value with none inside it, invariants 7 and 24), and
+      no problem of the reading withholds it (`offeringSpine`: no head-only sensor off the
+      head, no held value that no open call holds, and no problem of invariant 23 in the
+      reading or in the held value).
+    - It ends no incomplete call (`endsIncompleteCall`). A value shaper ends a sensor's or
+      a shaper's argument value, a level of the `arithmetic` mode (V2); the spine holds its
+      call in such a level only inside a value its tier turned away, held under the
+      innermost open call, and there the call owning the level must be complete. After
+      `!stow 1 @pick 1` of the picker scenarios no value shaper is offered: one placed there
+      ends `pick`'s value, and `pick` stays waiting for `earliest`. After
+      `!stow 1 @pick earliest nil`, `~seat-of` reads the nil literal `stow` turned away. In
+      an actuator's argument, and in a group inside a sensor's argument, the level is an
+      ordinary expression's.
+    - It reads its operand by the one typing rule (`typeShaperOperand`): a value reader as
+      it is, by a registered conversion, or the nil literal; a bit reader any operand. An
+      operand it cannot read is a problem of invariant 23 in the trial.
+    - Its output is usable where it stands. Its call ends the trial's append spine, and the
+      level enclosing the call is where its output stands, judged as any value standing
+      there is (`acceptedTypesAt`, `carriedAt`, `fittingAt`, `classifyTypeCompatibility`):
+      taken there as it is or by a registered conversion, carried on by an infix operator
+      the picker offers (invariant 5), or, a struct, read by accessors to a type that is
+      (invariant 11); it is so judged under prefix operators, as a right operand, in a
+      group, as an assigned value, and as a bare value told apart by type. A call not
+      complete alone is read as a sensor's call where a value starts (`callReading`,
+      invariant 11): ending in a word placed right after its tile, or else with the
+      argument value level it opens held; accessors read a struct output only where the
+      call stays readable (`accessorsMayRead`).
+    - It is not hidden or deprecated and passes the gates every shaper offer asks
+      (`shaperGatesPass`): it is allowed on the side, sees the providers it needs placed at
+      the position (invariant 17), and, where it reads the WHEN result or the rule above
+      it, finds them in the rule (`whenResultConsumerEligible`,
+      `precedingSiblingConsumerEligible`), as every other tile's offer asks.
+
+    Nothing is offered because a shaper placed after it would make it fit: not a value where
+    a value starts, an accessor, an operator, a closing parenthesis, an argument tile, nor
+    another shaper. The reach (invariant 5) has no step through a shaper, and on a side that
+    holds no value shaper every offer but the value shapers themselves is the one the other
+    invariants give.
+    - A value or call result that stands is offered the shapers that make it usable,
+      whether or not it fits there itself. Where it waits for a reader (invariants 19, 20,
+      22 and 24), a value shaper reads it as one more reader, also where it is the only one,
+      which only editing reaches; the arguments of a call whose result waits are offered
+      for the other readers alone.
+    - A side that holds a value shaper goes on as any expression: the shaper's call stands
+      on the append spine as a sensor's call does (`isChainShaper` tells it from a chain's
+      link) and is a complete value (`isCompleteValueExpr`), and after it the picker offers
+      its arguments, accessors, operators, the words of the calls around it, further value
+      shapers and, on a WHEN side, the chain's bit shapers (invariant 26).
+    - Nothing is offered after a shaper whose operand it cannot read (invariant 23).
+    - A limit: a struct-valued shaper whose ending word another tile must precede (a value
+      or another word) is offered for an accessor to read only as the whole content of a
+      group, the limit of invariant 22. On the picker scenarios
+      (`__fixtures__/picker-scenarios.ts`), after `!nudge 1`, `~piece-at` (a number to a
+      `Piece`, `seq(anon(number), m(earliest))`) is not offered, though
+      `!nudge 1 ~piece-at 1 earliest .Piece.size` is accepted.
+    - The trials add to a question one parse per value shaper the side allows and whose
+      providers it sees, and, where its call's reading asks, the trials of the words that
+      may end it right after its tile.
+
+    `tile-suggestions-shaper-chain.spec.ts` holds the offer against the editor's check and
+    compares a value shaper's arguments with a sensor's over the corpora's call specs;
+    `tile-suggestions-value-shaper.spec.ts` holds the sides only editing reaches and, on the
+    picker scenarios, that no value shaper is offered where it ends an incomplete call, the
+    gates of a shaper reading the WHEN result or the rule above it, and what follows a
+    shaper producing the unknown type; the scenarios hold rules a person writes and state
+    the steps the rule above withholds as limits; the consistency oracle audits every value
+    shaper of its catalog both ways.
 
 ## Call Spec Grammar Enforcement
 
@@ -828,8 +913,9 @@ and the scenario module of `__fixtures__/picker-scenarios.ts`, whose header list
 adds (a struct three accessors from a text, a variable of the `any` type, inline sensors
 with arguments, a head-only boolean and a head-only number sensor, holders that tell
 values apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare
-value, a word, a parameter and values told apart by type, a host's overloads over structs)
-and the rule notation:
+value, a word, a parameter and values told apart by type, value shapers reading a number,
+a bit, a struct and a string and taking a bare value, a required value, a parameter or a
+word a value must precede, and a host's overloads over structs) and the rule notation:
 `WHEN <side> DO <side>` a line, `OTHERWISE` or `THEN` for those triggers, a child indented
 under its parent, sides in the usage corpus's side notation, which
 `__test__usageCorpus.sideTiles` reads. Each hand rule and generated rule is judged the same
@@ -902,8 +988,13 @@ operator and, for a struct, an accessor after it; and every place off the head w
 head-only sensor is refused, audited at the end of the tiles before it. It holds trailing
 chains too (`shaperCorpus`): core's `once` and probe shapers with arguments, one needing a
 provider, after each kind of signal and in chains, a chain on a DO side, in a child rule and
-under `otherwise`, and the places a shaper is refused; a shaper producing a value is in the
-catalog, so every position audits an offer of it. The picker offers no value-producing
-shaper, so one normalization rule leaves a withheld one unaudited
-(`valueShaperNotOffered`); it covers that class alone, and an offered one is judged as
-every offered tile is.
+under `otherwise`, and the places a shaper is refused. It holds value shapers too
+(`valueShaperCorpus`): one reading a string a number converts to, one with a bare value, a
+parameter and a word, one requiring a value, one producing a struct, a bit reader and one
+needing a provider, on both sides of a rule, after a sensor's argument value, reading the
+call, and in an actuator's argument, in a group under `not`, stacked before `once`, in an
+assignment, over a value its holder's tier turned away, and in a child rule. Every value
+shaper is in the catalog, so every position audits it both ways. The witnesses read a
+shaper's output as any tile's (`getTileOutputType`), and no completion places a value
+shaper: a tile only a shaper after it makes fit is not one the picker must offer
+(invariant 27).

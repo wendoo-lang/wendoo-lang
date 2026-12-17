@@ -39,21 +39,37 @@ import {
   BrainTileLiteralDef,
   type BrainTileOperatorDef,
   type BrainTileSensorDef,
+  BrainTileShaperDef,
   BrainTileVariableDef,
   TileCatalog,
 } from "@wendoo/core/brain/tiles";
-import type { BrainActionCallSpec } from "@wendoo/core/runtime";
+import {
+  type BrainActionCallSpec,
+  bag,
+  mkShaperActionDescriptor,
+  mkShaperCallDef,
+  mod,
+  NIL_VALUE,
+  optional,
+  param,
+  type ShaperSignature,
+  seq,
+} from "@wendoo/core/runtime";
 
 import { nestedCallProbe, type ProbeFamily } from "./nested-call-probe";
 
-/** The most tiles a walk places after its head. */
+/** The most tiles a walk places after its head; the value shapers' walk goes deeper. */
 const kWalkDepth = 2;
+/** The most tiles the walk of the value shapers places after its head: a value, a shaper and a tile after it. */
+const kValueShaperWalkDepth = 3;
 
 /** The core tiles the populations name by id. */
 const kNilId = "tile.literal->nil:<nil>->nil";
 const kEqualId = "tile.op->eq";
 const kAssignId = "tile.op->assign";
 const kAddId = "tile.op->add";
+const kLessThanId = "tile.op->lt";
+const kAndId = "tile.op->and";
 
 /** A side a walk starts from: its tiles, the rule side it stands on, and, for a targeted head, the class it opens. */
 export interface WalkHead {
@@ -62,8 +78,8 @@ export interface WalkHead {
   readonly guards?: string;
 }
 
-/** The name of a population: a family of the nested-call probe, `assignment` or `usageCorpus`. */
-export type PopulationName = ProbeFamily | "assignment" | "usageCorpus";
+/** The name of a population: a family of the nested-call probe, `assignment`, `valueShaper` or `usageCorpus`. */
+export type PopulationName = ProbeFamily | "assignment" | "valueShaper" | "usageCorpus";
 
 /** A population the walk walks; see the file header. */
 export interface WalkPopulation {
@@ -298,6 +314,88 @@ function assignmentPopulation(): WalkPopulation {
   };
 }
 
+/**
+ * The value shapers of the population `valueShaper`: key, what each reads
+ * (`bit` for a bit) and produces, by probe type name, and its call spec.
+ */
+const kValueShapers: readonly (readonly [key: string, reads: string, produces: string, spec: BrainActionCallSpec])[] = [
+  ["smoothen", "number", "number", bag(optional(param("anon.number", { anonymous: true })))],
+  ["capAt", "number", "number", bag(param("anon.number", { anonymous: true }))],
+  ["tally", "bit", "number", bag()],
+  ["outerAt", "number", "Outer", bag(optional(mod(`${nestedCallProbe.prefix}fast`)))],
+  [
+    "outerAfter",
+    "number",
+    "Outer",
+    bag(seq(param("anon.number", { anonymous: true }), mod(`${nestedCallProbe.prefix}fast`))),
+  ],
+];
+
+/**
+ * The population `valueShaper`, in an environment of core and the probe
+ * module with no family and five value shapers: `smoothen` (a number to a
+ * number, an optional bare number), `capAt` (the same, the number required),
+ * `tally` (a bit to a number), `outerAt` (a number to an `Outer`, which `fast`
+ * ends right after its tile) and `outerAfter` (a number to an `Outer`, which
+ * `fast` ends only after a number). Its heads are the empty WHEN side,
+ * `someNumber` and `outerOf` on it, and `takeNumber` and `takeOuter` on the
+ * DO side; its alphabet is the closing parenthesis, the accessors of `Outer`
+ * and `Inner`, `fast`, a number, `true`, an `Outer`, the shapers, `and`,
+ * `less than`, `+` and the opening parenthesis, in that search order; it walks
+ * three tiles deep.
+ */
+function valueShaperPopulation(): WalkPopulation {
+  const env = nestedCallProbe.createEnvironment();
+  const exec = { exec: () => NIL_VALUE };
+  const shapers = kValueShapers.map(([key, reads, produces, spec]) => {
+    const outputType = nestedCallProbe.typeIdOf(produces);
+    const signature: ShaperSignature =
+      reads === "bit"
+        ? { reads: "bit", produces: "value", outputType }
+        : { reads: "value", inputType: nestedCallProbe.typeIdOf(reads), produces: "value", outputType };
+    const callDef = mkShaperCallDef(spec);
+    const descriptor = mkShaperActionDescriptor({ id: 0, name: key, callDef, isAsync: false, fn: exec }, signature);
+    const shaper = new BrainTileShaperDef(`${nestedCallProbe.prefix}${key}`, descriptor);
+    env.catalog.registerTileDef(shaper);
+    return shaper;
+  });
+  const tile = (id: string) => env.catalog.get(id)!;
+  const accessors = [
+    ...["n", "flag", "inner"].map((field) => tile(nestedCallProbe.accessorId("Outer", field))),
+    ...["m", "s"].map((field) => tile(nestedCallProbe.accessorId("Inner", field))),
+  ];
+  const heads: WalkHead[] = [
+    { tiles: [], side: RuleSide.When },
+    { tiles: [tile(nestedCallProbe.sensorId("someNumber"))], side: RuleSide.When },
+    { tiles: [tile(nestedCallProbe.sensorId("outerOf"))], side: RuleSide.When },
+    { tiles: [tile(nestedCallProbe.actuatorId("takeNumber"))], side: RuleSide.Do },
+    { tiles: [tile(nestedCallProbe.actuatorId("takeOuter"))], side: RuleSide.Do },
+  ];
+  return {
+    name: "valueShaper",
+    guards:
+      "A value shaper offered after what it cannot read or where its output stands unread, or a tile offered after one, that leads to no side the compiler accepts.",
+    services: env.services,
+    catalogs: env.catalogs,
+    heads,
+    alphabet: [
+      tile(nestedCallProbe.closeParenId),
+      ...accessors,
+      tile(nestedCallProbe.modifierId("fast")),
+      tile(nestedCallProbe.literalId("number")),
+      tile(nestedCallProbe.trueId),
+      tile(nestedCallProbe.literalId("Outer")),
+      ...shapers,
+      tile(kAndId),
+      tile(kLessThanId),
+      tile(kAddId),
+      tile(nestedCallProbe.openParenId),
+    ],
+    walkOnly: new Set(),
+    depth: kValueShaperWalkDepth,
+  };
+}
+
 /** `bits` as the indices of its set bits. */
 function bitsKey(bits: ReadonlyBitSet): string {
   if (bits.isEmpty()) return "";
@@ -460,11 +558,17 @@ function usageCorpusPopulation(): WalkPopulation {
 }
 
 /** Every population, in the order the specs walk them. */
-const kPopulations: readonly PopulationName[] = [...nestedCallProbe.families, "assignment", "usageCorpus"];
+const kPopulations: readonly PopulationName[] = [
+  ...nestedCallProbe.families,
+  "assignment",
+  "valueShaper",
+  "usageCorpus",
+];
 
 /** Creates the population `name`, its environment included. */
 function createPopulation(name: PopulationName): WalkPopulation {
   if (name === "assignment") return assignmentPopulation();
+  if (name === "valueShaper") return valueShaperPopulation();
   if (name === "usageCorpus") return usageCorpusPopulation();
   return familyPopulation(name);
 }

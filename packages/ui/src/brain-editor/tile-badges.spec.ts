@@ -472,6 +472,54 @@ describe("a trailing chain", () => {
   });
 });
 
+describe("a value shaper over an operand it cannot read", () => {
+  // The shaper's node spans its operand and its own call; type checking
+  // reports the operand it cannot read on the shaper, so the badge goes on the
+  // shaper's own tile, never on the first tile of the operand.
+  const services = __test__createBrainServices();
+  const one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+  const add = services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!;
+  const openParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const closeParen = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const spotType = services.runtime.types.addStructType("BadgesShaperSpot", { atomId: 2322, fields: List.empty() });
+  const spot = new BrainTileVariableDef("badges-shaper.spot", "spot", spotType, "badges-shaper-spot");
+  const smooth = __test__mkShaperTileDef(
+    "badges-shaper.smooth",
+    { reads: "value", inputType: CoreTypeIds.Number, produces: "value", outputType: CoreTypeIds.Number },
+    bag(optional(param("anon.number", { anonymous: true })))
+  );
+  services.edit.tiles.registerTileDef(smooth);
+
+  /** The type diagnostic codes of the WHEN side `tiles` and its badges by tile index, with their type. */
+  function badgesOf(tiles: IBrainTileDef[]) {
+    const result = parseRule(
+      List.from(tiles),
+      List.empty<IBrainTileDef>(),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const side = result.whenParseResult;
+    const badges = computeTileBadges(side, result.typeInfo.diags.toArray(), buildNodeMap(side));
+    return {
+      codes: result.typeInfo.diags.toArray().map((diag) => diag.code),
+      badges: [...badges.entries()].map(([index, badge]) => [index, badge.type]),
+    };
+  }
+
+  test("$spot smooth: the shaper's tile is badged", () => {
+    assert.deepEqual(badgesOf([spot, smooth]), { codes: [TypeDiagCode.DataTypeMismatch], badges: [[1, "warning"]] });
+  });
+
+  test("1 + ( $spot ) smooth 1: the shaper's tile is badged, not the group's or the sum's", () => {
+    assert.deepEqual(badgesOf([one, add, openParen, spot, closeParen, smooth, one]), {
+      codes: [TypeDiagCode.DataTypeMismatch],
+      badges: [[5, "warning"]],
+    });
+  });
+});
+
 describe("the side's surplus", () => {
   // After the side's expression, the tiles to the end of the side are one
   // error node: each of them is painted with the kind of its code, a warning

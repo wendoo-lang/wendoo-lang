@@ -52,6 +52,16 @@
  *   steady    optional p(reach): a parameter
  *   sift      optional choice(bag(optional anon(Seat), optional
  *             anon(number))): a holder telling its values apart by type
+ * Value shapers (`~key`), what each reads -> what it produces:
+ *   smoothed  number -> number, optional anon(number)
+ *   capped    number -> number, anon(number): a required value
+ *   beyond    number -> boolean, optional p(reach)
+ *   count     bit -> number, no argument: it reads any operand
+ *   seat-of   Piece -> Seat, no argument: a struct read and produced
+ *   piece-at  number -> Piece, seq(anon(number), m(earliest)): a word ends it
+ *             only after a value
+ *   shout     string -> string, no argument: a number or a boolean before it
+ *             converts to the string it reads
  * A host's overloads of core operators: `Offset + Offset` and `Spot - Spot`
  * give an `Offset`, `Piece == Piece` a boolean.
  *
@@ -99,6 +109,7 @@ import {
   NIL_VALUE,
   optional,
   param,
+  type ShaperSignature,
   seq,
   TARGET_ACTION_ID_BASE,
   TARGET_FUNC_ID_BASE,
@@ -148,6 +159,28 @@ const kShapers: readonly (readonly [key: string, spec: BrainActionCallSpec])[] =
   ["steady", bag(optional(p("reach")))],
   ["sift", bag(optional(choice(bag(optional(anon("Seat")), optional(anon("number"))))))],
 ];
+
+/**
+ * The value shapers of the scenario module, as the header lists them: key,
+ * call spec, the type it reads (`bit` for a bit) and the type it produces.
+ */
+const kValueShapers: readonly (readonly [key: string, spec: BrainActionCallSpec, reads: string, produces: string])[] = [
+  ["smoothed", bag(optional(anon("number"))), "number", "number"],
+  ["capped", bag(anon("number")), "number", "number"],
+  ["beyond", bag(optional(p("reach"))), "number", "boolean"],
+  ["count", bag(), "bit", "number"],
+  ["seat-of", bag(), "Piece", "Seat"],
+  ["piece-at", bag(seq(anon("number"), m("earliest"))), "number", "Piece"],
+  ["shout", bag(), "string", "string"],
+];
+
+/** The signature of a value shaper reading `reads` (`bit` for a bit) and producing `produces`, by type name. */
+function valueShaperSignature(reads: string, produces: string): ShaperSignature {
+  const outputType = corpus.typeIdOf(produces);
+  return reads === "bit"
+    ? { reads: "bit", produces: "value", outputType }
+    : { reads: "value", inputType: corpus.typeIdOf(reads), produces: "value", outputType };
+}
 
 /** The host's overloads of core operators: operator, left, right and result type names. */
 const kOverloads: readonly (readonly [string, string, string, string])[] = [
@@ -202,7 +235,13 @@ function scenarioModule(): WendooModule {
           createHostSensor({ ...ids, fn: { exec: () => NIL_VALUE }, outputType: corpus.typeIdOf(result), headOnly })
         );
       });
-      kShapers.forEach(([key, spec], k) => {
+      const shapers = [
+        ...kShapers.map(([key, spec]) => [key, spec, { reads: "bit", produces: "bit" }] as const),
+        ...kValueShapers.map(
+          ([key, spec, reads, produces]) => [key, spec, valueShaperSignature(reads, produces)] as const
+        ),
+      ];
+      shapers.forEach(([key, spec, signature], k) => {
         const exec = (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => args.get(0);
         const callDef = mkShaperCallDef(spec);
         const fnEntry = {
@@ -211,7 +250,7 @@ function scenarioModule(): WendooModule {
           callDef,
           isAsync: false as const,
         };
-        const descriptor = mkShaperActionDescriptor({ ...fnEntry, fn: { exec } }, { reads: "bit", produces: "bit" });
+        const descriptor = mkShaperActionDescriptor({ ...fnEntry, fn: { exec } }, signature);
         const services = api.brainServices;
         services.runtime.functions.register(fnEntry.id, fnEntry.name, false, { exec }, callDef);
         services.runtime.actions.register({

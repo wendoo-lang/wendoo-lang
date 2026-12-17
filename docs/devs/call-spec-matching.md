@@ -1131,11 +1131,32 @@ type. Any other example gives the spec of each call it names.
   actuator's call is: after a shaper's call the picker offers its arguments
   as for a sensor's call, by their trials, the arithmetic operators inside
   its argument values, and further bit shapers, never an operator or an
-  accessor over the chain's result. On a DO side a chain offers nothing. It
-  offers no value-producing shaper; a side that holds one, which only editing
-  reaches, is read as any expression: the shaper's call stands on the spine
-  as a sensor's call does, and after it the picker offers its arguments and
-  what reads a value of its output type.
+  accessor over the chain's result. On a DO side a chain offers nothing.
+- **Value shapers.** It offers a value shaper where, placed after the prefix,
+  the shaper reads the operand before it and its output is usable where that
+  operand stood, each shaper by its own trial: the open-end parse of the
+  prefix with the shaper after it, read whole, shows no problem no tile mends
+  (or holds a value its tier turned away with none inside it), no head-only
+  sensor stands off the head, and the typing rule below shows no problem in
+  it, the shaper's own operand included. Where a bare value is told apart by
+  type the parse depends on the shaper's output type, so the trial is per
+  shaper. The shaper's call ends that tree's append spine, and its output is
+  judged where the call stands as any value standing there is: taken, carried
+  on by an operator, or, a struct, read by accessors to a type that is taken;
+  a call that is not complete alone is read as a sensor's call where a value
+  starts. No tile is offered because a shaper placed after it would make it
+  fit: not a value, an accessor, an operator, a closing parenthesis, an
+  argument tile, nor another shaper. A value or call result that waits for a
+  reader is offered the shapers that make it usable, where no other reader
+  exists too. A side that holds a value shaper is read as any expression: the
+  shaper's call stands on the spine as a sensor's call does, and after it the
+  picker offers its arguments and what it offers after a value of its output
+  type standing there. Nothing is offered after a shaper whose operand it
+  cannot read. A shaper is not offered where it ends an incomplete call: placed
+  after a value inside a sensor's or a shaper's argument value, which is
+  arithmetic, it ends that value (V2), and a call still waiting for a word
+  stays incomplete. The gates every other tile's offer asks hold it too: the side, the
+  providers, and the WHEN result or the rule above it that it reads.
 - **Problems the typing rule shows.** A placed tile changes only the append
   spine (`buildAppendSpine`): it gives an operator on the spine its right
   operand or operand, an accessor or an argument, or makes the whole side a
@@ -1146,10 +1167,11 @@ type. Any other example gives the spec of each call it names.
   resolve over its operands' types, where an infix operator anywhere in the
   prefix has a left operand of a type over which no right operand makes it
   resolve, where one that resolves over its left operand's type with nil alone
-  on the right has a right operand other than the nil literal, or where such an
+  on the right has a right operand other than the nil literal, where such an
   argument value has a type its argument takes neither as it is nor by a
   registered conversion, as the slot check decides in the slot the parser gave
-  the value.
+  the value, or where a shaper cannot read its operand, which stands before
+  the shaper's call and off the spine (V6, `typeShaperOperand`).
 
   A value that declares the unknown type is judged there by that type, as type
   checking judges it: no operator resolves over it except through a registered
@@ -1202,7 +1224,8 @@ So the precedences along a chain never rise: `1 add 1 lt 1` reads as
 `(1 add 1) lt 1`, and in a sensor's argument, outside a group, no comparison
 carries a value on. The reach reads overloads and precedences off the operator
 table alone, so a host's operators and its overloads of core operators count as
-core's do.
+core's do. It takes no step through a value shaper: no tile is offered because
+a shaper placed after it would make it fit.
 
 A held level. A call that holds the end of an expression -- its last argument
 is a value, or it is incomplete -- keeps every operator that argument value's
@@ -1264,11 +1287,13 @@ classifies, and the walk visits each type once and goes on only from a type
 that does not fit (`cheapestReach`), so it costs no more than the types and
 accessors reachable from it, cycles included: a struct may hold a field of its
 own type, or of a type registered after it (`reserveStructType` and
-`finalizeStructType`, `addStructFields` in `runtime/type-system.ts`). The two
+`finalizeStructType`, `addStructFields` in `runtime/type-system.ts`). The three
 places that ask pass it what each has: where a value starts, the fitting of the
 start's target and, by `accessorsMayRead`, the offered accessors or none; after
 a value, a fitting of each target `acceptedTypesAt` gives and the offered
-accessors.
+accessors; and for a value shaper placed at the position (`placedShaperFit`),
+a fitting of each target where its call stands and, by `accessorsMayRead`, the
+offered accessors or none.
 
 The walk specs ("The Offer Walk") hold the two to agreement: a struct offered
 for a path is followed by the path's first accessor, and each accessor on the
@@ -1318,8 +1343,9 @@ boolean reaches a number only by a conversion.
 ### Values waiting for a reader
 
 A complete value or call result of a known type that its place does not take
-waits for a reader, and after it the picker offers only its readers and what
-may stand before them (invariant 19). Every other argument tile, and a closing
+waits for a reader, and after it the picker offers only its readers, what may
+stand before them, and the value shapers that make it usable (invariants 19
+and 27). Every other argument tile, and a closing
 parenthesis around more than the value, ends the value where it stands, which
 type checking then rejects; an infix operator is a reader by what its result
 reaches. So an infix operator that ends a call whose result waits is offered
@@ -1384,8 +1410,9 @@ the last value held reads the call. Its trials are those the accessor offer
 makes at the call's own end, asked one tile earlier. `readableWith`,
 `suggestArgumentsBeforeReader` and the general path read it through
 `resultStaysReadable` and `readableValueTypes`; `endsRightAfterTile` and
-`accessorsMayRead` judge a sensor tile where a value starts, whose type the
-reach already holds to a reader.
+`accessorsMayRead` judge a sensor tile where a value starts, and a value
+shaper's call placed at the position, whose type the reach already holds to a
+reader.
 
 The examples stand on the probe, where `takeNumber` takes a number, so the
 `Outer` every `outer...` sensor returns waits there for a reader that the
@@ -1614,8 +1641,9 @@ value of a type, or a struct with a field on such a path, that an infix
 operator carries on to a type the argument takes (the reach). After a value,
 struct or not, that ends the prefix and fills an argument of a type that does
 not take every value (`takesEveryValue`) and that the value neither is nor
-converts to, the picker offers only the value's readers, or nothing, and
-reads the call incomplete (invariant 19); after such a value that a later
+converts to, the picker offers only the value's readers and the value shapers
+that make it usable, or nothing, and reads the call incomplete (invariants 19
+and 27); after such a value that a later
 tile of the call follows, it offers nothing at all (invariant 23). In both
 the comparison leaves the value's type to type checking and reads the call's
 other arguments open. Those differences lie outside the comparison's model
@@ -1639,8 +1667,8 @@ mismatch (`closedValueMismatch`).
 
 `tile-suggestions-sound-by-parse.spec.ts` asks, at the positions of the two
 suites above but the grammar suite's limit cases, that every argument tile,
-accessor and infix operator the picker offers is one the parse takes where
-it is placed. The parse takes:
+accessor, infix operator and shaper the picker offers is one the parse takes
+where it is placed. The parse takes:
 
 - a tile whose own trial shows no problem (a word's trial names a call);
 - a tile where the open-end parse with it placed holds the value it makes as a
@@ -1671,10 +1699,10 @@ holds such a value fails).
 ### The Offer Walk
 
 `tile-suggestions-live-offers.spec.ts` walks the picker's own offers breadth
-first by level, over all heads of a population together, two tiles from each,
-and remembers the picker's offer at each side. Its populations
-(`packages/core/src/brain/language-service/__fixtures__/offer-walk.ts`) each
-name in one sentence the defect class they guard:
+first by level, over all heads of a population together, two tiles from each
+(three for the value shapers), and remembers the picker's offer at each side. Its
+populations (`packages/core/src/brain/language-service/__fixtures__/offer-walk.ts`)
+each name in one sentence the defect class they guard:
 
 - Once per family of the nested-call probe, a probe whose calls stand in one
   another's arguments, with a conversion from a core type to a host type:
@@ -1697,6 +1725,15 @@ name in one sentence the defect class they guard:
   assignment may open in, over that alphabet, which holds no calls there, with
   variables of a number, an `Outer` and an `Inner` added, so it walks the
   variable of the `any` type offered for the assignment that reads it.
+- The value shapers, in the environment of the base calls with five value
+  shapers added: a number to a number with an optional bare number and with a
+  required one, a bit to a number, and two numbers to an `Outer`, one a word
+  ends right after its tile and one a word ends only after a number. It walks
+  from the empty WHEN side, a number sensor and a struct sensor taking a value
+  and a word, and two actuators taking a number and an `Outer`, over a small
+  alphabet: the closing parenthesis, the accessors of `Outer` and `Inner`, the
+  word, a number, `true`, an `Outer`, the shapers, `and`, `less than`, `+` and
+  the opening parenthesis.
 - Core's and the usage corpus's catalog, from both empty sides and each
   action the usage corpus adds alone; core's own actions are reached from
   the empty sides.

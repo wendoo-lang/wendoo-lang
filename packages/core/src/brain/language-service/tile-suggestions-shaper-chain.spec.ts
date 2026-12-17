@@ -7,17 +7,19 @@
  *   open-end parse of the tiles before the position with a bit shaper after
  *   them shows no problem no tile mends, its root is that shaper, no head-only
  *   sensor stands off the head, and the typing rule shows no problem. Every
- *   bit shaper of the catalogs is offered there, and none anywhere else; a
- *   shaper that reads or produces a value is never offered.
+ *   bit shaper of the catalogs is offered there, and none anywhere else.
+ * - A value shaper is offered where, placed, it reads the operand before it
+ *   and its output is usable where that operand stood (invariant 27); never
+ *   where a value starts, after the chain, or over an operand it cannot read.
  * - A bit shaper's call takes its arguments as a sensor's call of the same
  *   spec does; its result takes no operator and no accessor, only a further
- *   bit shaper.
+ *   bit shaper. A value shaper's call takes them as a sensor's call too, and
+ *   its result is read as the sensor's is.
  * - A DO side that holds a chain, which only editing reaches, is offered
  *   nothing.
- * - A side that holds a value shaper, which only editing reaches, is read as
- *   any expression: after it the picker offers the shaper's arguments and
- *   what it offers after a value of the shaper's output type, and the
- *   compiler takes each offer.
+ * - A side that holds a value shaper is read as any expression: after it the
+ *   picker offers the shaper's arguments and what it offers after a value of
+ *   the shaper's output type, and the compiler takes each offer.
  *
  * The first suites use the shaper-chain fixture (`../__fixtures__/shaper-chain.ts`,
  * whose header lists its tiles), with the number literal `1`, core's `+`, `<`
@@ -25,7 +27,9 @@
  * sensor providing the probe capability, and `capped`, a bit shaper needing it.
  * Each side is judged both ways: a bit shaper is offered exactly where the
  * editor's check accepts the side with `once` placed after it (`need` with its
- * number), with no diagnostic but `DataTypeConverted`.
+ * number), and a value shaper exactly where it accepts the side with that
+ * shaper placed after it, its unclosed groups closed, with no diagnostic but
+ * `DataTypeConverted`; every value shaper of the fixture is complete alone.
  */
 
 import assert from "node:assert/strict";
@@ -64,6 +68,8 @@ let fixture: ShaperChainFixture;
 let named: Record<string, IBrainTileDef>;
 /** The fixture's shapers that read and produce a bit, by tile id. */
 let bitShapers: string[];
+/** The fixture's shapers that produce a value, by tile id. */
+let valueShapers: string[];
 
 before(() => {
   fixture = createShaperChainFixture();
@@ -100,8 +106,9 @@ before(() => {
     "(": core(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
     ")": core(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
   };
-  const { once, inv, gate, need, slow, pass } = fixture.tiles;
+  const { once, inv, gate, need, slow, pass, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
   bitShapers = [once, inv, gate, need, slow, pass].map((tile) => tile.tileId);
+  valueShapers = [ramp, smooth, plus, sum, slowV, big, bigN, passV].map((tile) => tile.tileId);
 });
 
 /** The tiles a side spelled as space-separated tile names reads as. */
@@ -124,26 +131,58 @@ function offered(side: RuleSide, spelled: string): string[] {
   return [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef.tileId);
 }
 
-/** The shapers among the tile ids `ids`. */
-function shapersOf(ids: string[]): string[] {
-  return ids.filter((id) => id.startsWith("tile.shaper->"));
+/** The bit shapers among the tile ids `ids`, the shapers that read and produce a bit. */
+function bitShapersOf(ids: string[]): string[] {
+  return ids.filter((id) => id.startsWith("tile.shaper->") && !valueShapers.includes(id));
 }
 
-/** Whether the editor's check accepts a rule whose WHEN side is `when`: no diagnostic but `DataTypeConverted`. */
-function accepts(when: string): boolean {
+/**
+ * Whether the editor's check accepts a rule whose side `side` is `spelled`, the
+ * other side empty: no diagnostic but `DataTypeConverted`.
+ */
+function acceptsOn(side: RuleSide, spelled: string): boolean {
   const { services } = fixture;
+  const placed = List.from(tiles(spelled));
+  const none = List.empty<IBrainTileDef>();
+  const onWhen = side === RuleSide.When;
   const result = parseRule(
-    List.from(tiles(when)),
-    List.empty<IBrainTileDef>(),
+    onWhen ? placed : none,
+    onWhen ? none : placed,
     fixture.catalogs,
     services.shared.conversions,
     services.runtime.types,
     services.app.localizer
   );
   return (
-    result.whenParseResult.diags.size() === 0 &&
+    (onWhen ? result.whenParseResult : result.doParseResult).diags.size() === 0 &&
     result.typeInfo.diags.toArray().every((d) => d.code === TypeDiagCode.DataTypeConverted)
   );
+}
+
+/** Whether the editor's check accepts a rule whose WHEN side is `when` (see `acceptsOn`). */
+function accepts(when: string): boolean {
+  return acceptsOn(RuleSide.When, when);
+}
+
+/**
+ * Asserts each value shaper of the fixture is offered on `side` after the tiles
+ * `spelled` exactly where the editor's check accepts the side with it placed
+ * after them, their unclosed groups closed.
+ */
+function assertValueShaperOffers(side: RuleSide, spelled: string): void {
+  const offer = offered(side, spelled);
+  const names = spelled === "" ? [] : spelled.split(" ");
+  const unclosed = names.filter((name) => name === "(").length - names.filter((name) => name === ")").length;
+  for (const shaper of valueShapers) {
+    const name = Object.keys(named).find((key) => named[key].tileId === shaper);
+    assert.ok(name, `a name for ${shaper}`);
+    const placed = [...names, name, ...Array(unclosed).fill(")")].join(" ");
+    assert.equal(
+      offer.includes(shaper),
+      acceptsOn(side, placed),
+      `${side === RuleSide.When ? "WHEN" : "DO"} ${placed}`
+    );
+  }
 }
 
 /** Asserts the WHEN side `side`'s bit shapers are offered exactly when `expected`, as the editor's check decides. */
@@ -151,7 +190,11 @@ function assertChainOffer(side: string, expected: boolean): void {
   const before = side === "" ? "" : `${side} `;
   assert.equal(accepts(`${before}once`), expected, `WHEN ${before}once is ${expected ? "accepted" : "refused"}`);
   assert.equal(accepts(`${before}need 1`), expected, `WHEN ${before}need 1 is ${expected ? "accepted" : "refused"}`);
-  assert.deepEqual(shapersOf(offered(RuleSide.When, side)), expected ? bitShapers : [], `the shapers after ${side}`);
+  assert.deepEqual(
+    bitShapersOf(offered(RuleSide.When, side)),
+    expected ? bitShapers : [],
+    `the bit shapers after ${side}`
+  );
 }
 
 describe("a bit shaper is offered where the trailing chain takes it, and nowhere else", () => {
@@ -203,14 +246,6 @@ describe("a bit shaper is offered where the trailing chain takes it, and nowhere
     }
   });
 
-  test("a shaper that reads or produces a value is never offered", () => {
-    const { ramp, smooth } = fixture.tiles;
-    for (const side of ["", "src", "src + 1", "src once", "src gate 1", "src smooth"]) {
-      const offer = offered(RuleSide.When, side);
-      assert.ok(!offer.includes(ramp.tileId) && !offer.includes(smooth.tileId), `WHEN ${side}`);
-    }
-  });
-
   test("a shaper needing a provider is offered where it sees one, as its compiler check says", () => {
     assert.ok(offered(RuleSide.When, "capSrc").includes(named.capped.tileId), "after capSrc, which provides it");
     assert.ok(accepts("capSrc capped"));
@@ -220,9 +255,53 @@ describe("a bit shaper is offered where the trailing chain takes it, and nowhere
   });
 
   test("on a DO side no shaper is offered, and a side that holds a chain is offered nothing", () => {
-    assert.deepEqual(shapersOf(offered(RuleSide.Do, "rec")), []);
+    assert.deepEqual(bitShapersOf(offered(RuleSide.Do, "rec")), []);
     assert.deepEqual(offered(RuleSide.Do, "rec once"), []);
     assert.deepEqual(offered(RuleSide.Do, "rec once inv"), []);
+  });
+});
+
+describe("a value shaper is offered where it reads the operand before it and its output is usable where that operand stood", () => {
+  // The sides hold complete signals, a group closed and open, a group inside
+  // a shaper's argument, the places a value starts, a chain, a shaper's
+  // argument value, a call missing its value, and a shaper over an operand it
+  // cannot read. Each is judged both ways: each value shaper is offered there
+  // exactly where the editor's check accepts the side with it placed. `ramp`
+  // reads any bit; the others read a number, which a struct is not and a
+  // Boolean converts to.
+  test("each value shaper is offered exactly where the editor's check accepts the side with it placed", () => {
+    for (const side of [
+      "src",
+      "src + 1",
+      "src < 1",
+      "not src",
+      "( src )",
+      "( src",
+      "pos",
+      "head",
+      "srcP",
+      "1",
+      "capSrc",
+      "src smooth",
+      "src gate ( 1",
+      "",
+      "src +",
+      "not",
+      "(",
+      "src once",
+      "src gate 1",
+      "src need",
+      "pos smooth",
+    ]) {
+      assertValueShaperOffers(RuleSide.When, side);
+    }
+  });
+
+  test("on a DO side: in an actuator's argument, never right after its tile", () => {
+    for (const side of ["set src", "set 1 + src", "set ( src", "set", "rec", "set src once"]) {
+      assertValueShaperOffers(RuleSide.Do, side);
+    }
+    assert.ok(offered(RuleSide.Do, "set src").includes(named.smooth.tileId), "DO set src smooth");
   });
 });
 
@@ -294,12 +373,15 @@ describe("a shaper's call takes its arguments as a sensor's does", () => {
 
 describe("over every call spec of the corpora, a shaper and a Boolean sensor of that spec take the same arguments", () => {
   // Each sensor and actuator of the scenario catalog (core, the usage corpus,
-  // the scenario module) lends its spec to a bit shaper standing after `yes`
-  // and to a Boolean sensor at the head; tails of the shaper's own offers, two
-  // deep and a few per level, are placed after each. A tile offered after one
-  // is offered after the other, except the infix operators that read the
-  // sensor's result at the side's root, those the picker offers after `yes`
-  // alone.
+  // the scenario module) lends its spec to a bit shaper standing after `yes`,
+  // to a value shaper reading a number to a Boolean standing after `1`, and to
+  // a Boolean sensor at the head; tails of the bit shaper's own offers, two
+  // deep and a few per level, are placed after each. A tile offered after the
+  // value shaper is offered after the sensor and the other way round. A tile
+  // offered after the bit shaper is offered after the sensor and the other way
+  // round, except the infix operators and value shapers that read the sensor's
+  // result at the side's root, those the picker offers after `yes` alone: a
+  // value shaper after the chain is the side's surplus.
   test("the offers after each tail agree", () => {
     const env = pickerScenarios.createEnvironment();
     const ask = (placed: IBrainTileDef[]): string[] => {
@@ -311,7 +393,12 @@ describe("over every call spec of the corpora, a shaper and a Boolean sensor of 
       return [...offer.exact.toArray(), ...offer.withConversion.toArray()].map((s) => s.tileDef.tileId);
     };
     const yes = corpus.valueTile(env.catalog, "boolean", "literal");
-    const rootReaders = new Set(ask([yes]).filter((id) => id.startsWith("tile.op->")));
+    const one = corpus.valueTile(env.catalog, "number", "literal");
+    const isValueShaper = (id: string) => {
+      const tile = env.catalog.get(id);
+      return tile?.kind === "shaper" && (tile as BrainTileShaperDef).signature.produces === "value";
+    };
+    const rootReaders = new Set(ask([yes]).filter((id) => id.startsWith("tile.op->") || isValueShaper(id)));
     const byId = (id: string) => env.catalog.get(id) as IBrainTileDef;
     const exec = { exec: () => NIL_VALUE };
     let specs = 0;
@@ -327,6 +414,13 @@ describe("over every call spec of the corpora, a shaper and a Boolean sensor of 
         mkShaperActionDescriptor(
           { id: 0, name: key, callDef: mkShaperCallDef(spec), isAsync: false, fn: exec },
           { reads: "bit", produces: "bit" }
+        )
+      );
+      const valueShaper = new BrainTileShaperDef(
+        `as-value-shaper.${key}`,
+        mkShaperActionDescriptor(
+          { id: 0, name: key, callDef: mkShaperCallDef(spec), isAsync: false, fn: exec },
+          { reads: "value", inputType: CoreTypeIds.Number, produces: "value", outputType: CoreTypeIds.Boolean }
         )
       );
       const sensor = new BrainTileSensorDef(`as-sensor.${key}`, {
@@ -349,6 +443,13 @@ describe("over every call spec of the corpora, a shaper and a Boolean sensor of 
             if (!afterSensor.has(id)) differ.push(`only after the shaper: ${id} | ${where}`);
           for (const id of afterSensor) {
             if (!shaperSet.has(id) && !rootReaders.has(id)) differ.push(`only after the sensor: ${id} | ${where}`);
+          }
+          const afterValueShaper = ask([one, valueShaper, ...tail]);
+          const valueShaperSet = new Set(afterValueShaper);
+          for (const id of afterValueShaper)
+            if (!afterSensor.has(id)) differ.push(`only after the value shaper: ${id} | ${where}`);
+          for (const id of afterSensor) {
+            if (!valueShaperSet.has(id)) differ.push(`only after the sensor, not the value shaper: ${id} | ${where}`);
           }
           const steps = afterShaper.map(byId).filter((tile) => tile.kind !== "factory" && tile.kind !== "shaper");
           const stride = Math.max(1, Math.floor(steps.length / 8));

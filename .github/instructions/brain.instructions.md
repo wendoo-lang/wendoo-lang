@@ -129,7 +129,7 @@ A core shaper is a host action like a core sensor, in `runtime/shapers/` and `ti
 4. **Register tile def** in `registerCoreShaperTileDefs` (`tiles/shapers.ts`): `new BrainTileShaperDef(key, descriptor, { metadata: { label } })`; its placement follows from what it produces
 5. **Docs and art**: a page under `docs/content/en/tiles/` with its entry in `docs/manifest.ts` (category "Shapers"), and an icon in each app's tile visuals (ecosim: `src/brain/editor/tile-visuals.ts` and `public/assets/brain/icons/`)
 
-A bit-producing shaper stands in the trailing chain of a WHEN side, where the tile picker offers it with no code of its own (invariant 26 of `tile-suggestions.instructions.md`). A value-producing shaper stands after the operand it reads, on either side ("Value Shapers" of `docs/devs/call-spec-matching.md`); the tile picker offers bit-producing shapers only, and reads a side that holds a value-producing one as any expression.
+A bit-producing shaper stands in the trailing chain of a WHEN side, where the tile picker offers it with no code of its own (invariant 26 of `tile-suggestions.instructions.md`). A value-producing shaper stands after the operand it reads, on either side ("Value Shapers" of `docs/devs/call-spec-matching.md`); the tile picker offers it with no code of its own where it reads that operand and its output is usable where the operand stood (invariant 27), and reads a side that holds one as any expression.
 
 ## Adding New Operators
 

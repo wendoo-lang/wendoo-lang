@@ -10,7 +10,8 @@
  * its populations (`__fixtures__/offer-walk.ts`: each family of the
  * nested-call probe with its targeted heads, the assignments over the probe's
  * base calls, and the catalog of core and the usage corpus, each two tiles
- * from its heads). Every offer of a population's alphabet at every side
+ * from its heads; and the value shapers over the probe's base calls, three
+ * tiles from its heads). Every offer of a population's alphabet at every side
  * walked is judged: a depth-first search along the picker's offers over the
  * same alphabet but the tiles a search does not place, tried in the
  * alphabet's order, looks for a side the compiler accepts within `kFirstBound`
@@ -180,5 +181,6 @@ const FLOORS: Record<PopulationName, { sides: number; judged: number }> = {
   hostOperators: { sides: 2070, judged: 16475 },
   heldValue: { sides: 2068, judged: 16371 },
   assignment: { sides: 392, judged: 2326 },
+  valueShaper: { sides: 712, judged: 3706 },
   usageCorpus: { sides: 8896, judged: 165334 },
 };

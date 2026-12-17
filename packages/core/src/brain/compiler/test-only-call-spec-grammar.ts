@@ -3882,17 +3882,17 @@ function comparePickerOnCatalogAction(
  * position `context` describes, that the parse does not take where they are
  * placed (`untaken`). A word is taken when its trial (`trialPlacement`) names a
  * call and shows no problem; a tile that starts a value (a factory tried as a
- * value of the type it places, `trialValueTile`), an accessor or an infix
- * operator when its trial shows no problem, or (`turnedAway`) when the side
- * with it placed holds a value its tier turned away, the picker offers a tile
- * after it, and a reader of `catalogs` over the held value's type placed after
- * it gives a trial with no problem. Any of them not so taken is `heldOpen`
- * when the side with it placed holds a value open at its end: its trial holds
- * the value with no problem in its own tree (`PlacementTrial.holdsValue`; a
- * word's names a call), the picker offers a tile after it, and a reader over
- * the held value's type gives a trial with no problem placed after a value of
- * that type standing for the held value from where it starts. Every other
- * tile is `untaken`.
+ * value of the type it places, `trialValueTile`), an accessor, an infix
+ * operator or a shaper when its trial shows no problem, or (`turnedAway`) when
+ * the side with it placed holds a value its tier turned away, the picker
+ * offers a tile after it, and a reader of `catalogs` over the held value's type
+ * placed after it gives a trial with no problem. Any of them not so taken is
+ * `heldOpen` when the side with it placed holds a value open at its end: its
+ * trial holds the value with no problem in its own tree
+ * (`PlacementTrial.holdsValue`; a word's names a call), the picker offers a tile
+ * after it, and a reader over the held value's type gives a trial with no
+ * problem placed after a value of that type standing for the held value from
+ * where it starts. Every other tile is `untaken`.
  */
 function judgeArgumentOffers(
   context: InsertionContext,
@@ -3959,7 +3959,8 @@ function judgeArgumentOffers(
   for (const tile of offered) {
     const word = tile.kind === "modifier" || tile.kind === "parameter";
     const infix = tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
-    if (!word && !beginsOperand(tile) && tile.kind !== "factory" && tile.kind !== "accessor" && !infix) continue;
+    const judged = beginsOperand(tile) || tile.kind === "factory" || tile.kind === "accessor" || tile.kind === "shaper";
+    if (!word && !judged && !infix) continue;
     const placed = tile.kind === "factory" ? trialValueTile(getTileOutputType(tile)!) : tile;
     const trial = trialPlacement(before, placed, conversions, types);
     if (!trial.holdsProblem && (!word || trial.call !== undefined)) continue;
