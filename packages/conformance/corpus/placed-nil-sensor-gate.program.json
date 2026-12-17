@@ -41,17 +41,11 @@
             "op": 2
           },
           {
-            "op": 0,
-            "a": 0
+            "op": 150,
+            "a": 1
           },
           {
-            "op": 40,
-            "a": 32,
-            "b": 2,
-            "c": 0
-          },
-          {
-            "op": 21,
+            "op": 22,
             "a": 4
           },
           {
@@ -62,7 +56,7 @@
             "op": 44,
             "a": 1024,
             "b": 1,
-            "c": 1
+            "c": 0
           },
           {
             "op": 20,
@@ -101,7 +95,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 2
+            "c": 1
           },
           {
             "op": 73
@@ -155,17 +149,11 @@
             "op": 2
           },
           {
-            "op": 0,
-            "a": 0
+            "op": 150,
+            "a": 1
           },
           {
-            "op": 40,
-            "a": 32,
-            "b": 2,
-            "c": 3
-          },
-          {
-            "op": 21,
+            "op": 22,
             "a": 4
           },
           {
@@ -176,7 +164,7 @@
             "op": 44,
             "a": 5,
             "b": 1,
-            "c": 4
+            "c": 2
           },
           {
             "op": 20,
@@ -215,7 +203,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 5
+            "c": 3
           },
           {
             "op": 73
@@ -276,17 +264,11 @@
             "op": 2
           },
           {
-            "op": 0,
-            "a": 0
+            "op": 150,
+            "a": 1
           },
           {
-            "op": 40,
-            "a": 32,
-            "b": 2,
-            "c": 6
-          },
-          {
-            "op": 21,
+            "op": 22,
             "a": 4
           },
           {
@@ -297,7 +279,7 @@
             "op": 44,
             "a": 1024,
             "b": 1,
-            "c": 7
+            "c": 4
           },
           {
             "op": 20,
@@ -336,7 +318,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 8
+            "c": 5
           },
           {
             "op": 73
@@ -403,32 +385,32 @@
       "actionCallSites": [
         {
           "binding": "host",
-          "callSiteId": 1,
+          "callSiteId": 0,
           "actionId": 1024
         },
         {
           "binding": "host",
+          "callSiteId": 1,
+          "actionId": 1025
+        },
+        {
+          "binding": "host",
           "callSiteId": 2,
+          "actionId": 5
+        },
+        {
+          "binding": "host",
+          "callSiteId": 3,
           "actionId": 1025
         },
         {
           "binding": "host",
           "callSiteId": 4,
-          "actionId": 5
-        },
-        {
-          "binding": "host",
-          "callSiteId": 5,
-          "actionId": 1025
-        },
-        {
-          "binding": "host",
-          "callSiteId": 7,
           "actionId": 1024
         },
         {
           "binding": "host",
-          "callSiteId": 8,
+          "callSiteId": 5,
           "actionId": 1025
         }
       ]

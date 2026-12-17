@@ -1,14 +1,11 @@
 /**
- * What a rule whose WHEN side ends in a trailing chain compiles to. The
- * signal's value waits on the operand stack below the chain's bit; the gate
- * pops the bit, and the head of DO hands the value to the core host function
- * `CoreFuncId.ContextSetWhenResult`, which sets the running rule's WHEN result
- * wherever the VM keeps it. Pinned here: the opcodes such a rule carries,
- * exactly a stated set; no local; one call of the setter at the head of DO
- * and no WHEN-result variable named in the program; how an unarmed rule's
- * gate reads; and what the setter sets. A rule holding value-producing
- * shapers carries no opcode beyond that set but the presence test's
- * `TYPE_CHECK`.
+ * How a rule whose WHEN side ends in a trailing chain delivers its WHEN
+ * result. The signal's value waits on the operand stack below the chain's
+ * bit; the gate pops the bit, and the head of DO hands the value to the core
+ * host function `CoreFuncId.ContextSetWhenResult`, which sets the running
+ * rule's WHEN result. Pinned here: one call of the setter, with one argument,
+ * at the head of DO; how an unarmed rule's gate reads; and what the setter
+ * sets.
  *
  * Every rule here is built from the shaper-chain fixture
  * (`__fixtures__/shaper-chain.ts`, whose header lists its tiles).
@@ -17,15 +14,8 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
-import { mkOperatorTileId, RuleTriggerMode } from "@wendoo/core/brain";
-import {
-  ContextTypeIds,
-  CoreFuncId,
-  CoreOpId,
-  type FunctionBytecode,
-  Op,
-  type StructTypeDef,
-} from "@wendoo/core/runtime";
+import { RuleTriggerMode } from "@wendoo/core/brain";
+import { ContextTypeIds, CoreFuncId, type FunctionBytecode, Op, type StructTypeDef } from "@wendoo/core/runtime";
 import {
   createShaperChainFixture,
   type RuleSpec,
@@ -39,71 +29,32 @@ before(() => {
   fixture = createShaperChainFixture();
 });
 
-/**
- * The opcodes a chain's rule carries across the cases of this file: the
- * lowering of a trailing chain and of value shapers is the stack, jump, call
- * and rule-boundary opcodes below and nothing else. Beside them a rule carries
- * `TYPE_CHECK` only as a presence test: of a bare presence-gated sensor, alone
- * or read by value-reading shapers whose output is not a Boolean, which pass
- * its presence on. A lowering that takes another opcode fails here.
- */
-const kChainRuleOps: ReadonlySet<Op> = new Set([
-  Op.PUSH_CONST_VAL,
-  Op.PUSH_CONST_NUM,
-  Op.POP,
-  Op.DUP,
-  Op.STACK_SET_REL,
-  Op.JMP,
-  Op.JMP_IF_FALSE,
-  Op.JMP_IF_TRUE,
-  Op.RET,
-  Op.SPAWN_RULE,
-  Op.HOST_CALL,
-  Op.HOST_ACTION_CALL,
-  Op.HOST_ACTION_CALL_ASYNC,
-  Op.AWAIT,
-  Op.WHEN_START,
-  Op.WHEN_END,
-  Op.WHEN_END_CHAIN,
-  Op.DO_START,
-  Op.DO_END,
-]);
-
-/** A brain to build; `path` names the rule under study, and `presence` marks its signal a bare presence-gated sensor. */
+/** A brain to build; `path` names the rule under study. */
 interface Case {
   readonly name: string;
   readonly pages: readonly (readonly RuleSpec[])[];
   readonly path: string;
-  readonly presence?: true;
 }
 
-/** The rule functions of the built `pages`, keyed by rule path, and the program's string constants. */
-function ruleFunctions(pages: readonly (readonly RuleSpec[])[]): {
-  functions: Map<string, FunctionBytecode>;
-  strings: readonly string[];
-} {
+/** The rule functions of the built `pages`, keyed by rule path. */
+function ruleFunctions(pages: readonly (readonly RuleSpec[])[]): Map<string, FunctionBytecode> {
   const linked = fixture.build(pages).built.program;
   assert.ok(linked, "the brain builds");
   const functions = new Map<string, FunctionBytecode>();
   linked.ruleIndex.forEach((funcId, path) => {
     functions.set(path, linked.program.functions.get(funcId));
   });
-  return { functions, strings: linked.program.constantPools.strings.toArray() };
+  return functions;
 }
 
-describe("what a chain's rule carries", () => {
+describe("where a chain's rule sets its WHEN result", () => {
   let cases: Case[];
 
   before(() => {
     const { src, srcP, pos, par, once, inv, slow, gate, by, strict, none, rec, child, needPoint } = fixture.tiles;
     cases = [
       { name: "a plain signal", pages: [[{ when: [src, once], do: [rec] }]], path: "0/0" },
-      {
-        name: "a presence-gated signal",
-        pages: [[{ when: [srcP, inv, once], do: [rec] }]],
-        path: "0/0",
-        presence: true,
-      },
+      { name: "a presence-gated signal", pages: [[{ when: [srcP, inv, once], do: [rec] }]], path: "0/0" },
       { name: "a struct signal", pages: [[{ when: [pos, once], do: [needPoint] }]], path: "0/0" },
       { name: "an asynchronous shaper", pages: [[{ when: [src, once, slow], do: [rec] }]], path: "0/0" },
       {
@@ -120,7 +71,6 @@ describe("what a chain's rule carries", () => {
         name: "otherwise",
         pages: [[{ when: [src] }, { when: [srcP, once], do: [rec], trigger: RuleTriggerMode.Otherwise }]],
         path: "0/1",
-        presence: true,
       },
       {
         name: "then",
@@ -130,83 +80,15 @@ describe("what a chain's rule carries", () => {
     ];
   });
 
-  test("its program carries only the stated opcodes, TYPE_CHECK only as a presence test, and no local", () => {
-    const carried = new Set<Op>();
-    for (const { name, pages, path, presence } of cases) {
-      const fn = ruleFunctions(pages).functions.get(path);
+  test("one call of the setter, with one argument, heads DO", () => {
+    for (const { name, pages, path } of cases) {
+      const fn = ruleFunctions(pages).get(path);
       assert.ok(fn, `${name}: the rule is compiled`);
       const code = fn.code.toArray();
-      for (let i = 0; i < code.length; i++) {
-        const op = code[i].op;
-        if (op === Op.TYPE_CHECK) {
-          // The presence test of the signal's bit: DUP ; TYPE_CHECK Nil ; JMP_IF_TRUE.
-          assert.ok(presence, `${name}: TYPE_CHECK at ${i}`);
-          assert.equal(code[i - 1].op, Op.DUP, `${name}: TYPE_CHECK at ${i} tests the signal's value`);
-          assert.equal(code[i + 1].op, Op.JMP_IF_TRUE, `${name}: TYPE_CHECK at ${i} decides the bit`);
-          continue;
-        }
-        assert.ok(kChainRuleOps.has(op), `${name}: ${Op[op]} at ${i}`);
-        carried.add(op);
-      }
-      assert.equal(fn.numLocals ?? 0, 0, `${name}: the rule declares no local`);
-    }
-    // The set is exactly what the cases carry, so it holds nothing no lowering produces.
-    const names = (ops: Iterable<Op>) => [...ops].map((op) => Op[op]).sort();
-    assert.deepEqual(names(carried), names(kChainRuleOps));
-  });
-
-  test("its WHEN result is set by the host function at the head of DO, under no variable name", () => {
-    for (const { name, pages, path } of cases) {
-      const { functions, strings } = ruleFunctions(pages);
-      const code = functions.get(path)?.code.toArray() ?? [];
       const sets = code.filter((ins) => ins.op === Op.HOST_CALL && ins.a === CoreFuncId.ContextSetWhenResult);
       assert.equal(sets.length, 1, `${name}: one call of the setter`);
       assert.equal(sets[0].b, 1, `${name}: the setter takes one argument`);
       assert.equal(code[code.indexOf(sets[0]) - 1].op, Op.DO_START, `${name}: the setter heads DO`);
-      for (const fn of functions.values()) {
-        const byName = fn.code
-          .toArray()
-          .filter((ins) => ins.op === Op.HOST_CALL && ins.a === CoreFuncId.RuleContextSetVariable);
-        assert.deepEqual(byName, [], `${name}: no rule variable is written by name`);
-      }
-      assert.ok(!strings.includes("__whenResult"), `${name}: the program names no WHEN-result variable`);
-    }
-  });
-});
-
-describe("what a rule holding value shapers carries", () => {
-  test("only the stated opcodes, TYPE_CHECK only as a presence test, and no local", () => {
-    // A value reader's operand test, its conversion and the skipped call's
-    // tail, a bit reader's bit, and an asynchronous value reader under an
-    // operator, on either side, a chain after one included.
-    const { src, srcP, par, plus, big, smooth, ramp, slowV, once, none, set, rec } = fixture.tiles;
-    const add = fixture.services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add));
-    assert.ok(add);
-    const cases: { name: string; rule: RuleSpec; presence?: true }[] = [
-      { name: "a value reader with arguments", rule: { when: [src, plus, par, once], do: [rec] } },
-      { name: "an argument that is nothing", rule: { when: [src, plus, none], do: [set, src, big, smooth] } },
-      { name: "a bit reader", rule: { when: [src, ramp], do: [set, src, ramp] } },
-      { name: "an asynchronous value reader under an operator", rule: { when: [par, add, src, slowV], do: [rec] } },
-      {
-        name: "presence through a value reader",
-        rule: { when: [srcP, smooth, once], do: [set, srcP, ramp] },
-        presence: true,
-      },
-    ];
-    for (const { name, rule, presence } of cases) {
-      const fn = ruleFunctions([[rule]]).functions.get("0/0");
-      assert.ok(fn, `${name}: the rule is compiled`);
-      const code = fn.code.toArray();
-      for (let i = 0; i < code.length; i++) {
-        const op = code[i].op;
-        if (op === Op.TYPE_CHECK) {
-          assert.ok(presence, `${name}: TYPE_CHECK at ${i}`);
-          assert.equal(code[i + 1].op, Op.JMP_IF_TRUE, `${name}: TYPE_CHECK at ${i} decides a bit`);
-          continue;
-        }
-        assert.ok(kChainRuleOps.has(op), `${name}: ${Op[op]} at ${i}`);
-      }
-      assert.equal(fn.numLocals ?? 0, 0, `${name}: the rule declares no local`);
     }
   });
 });

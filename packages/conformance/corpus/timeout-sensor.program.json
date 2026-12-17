@@ -135,17 +135,11 @@
             "op": 2
           },
           {
-            "op": 0,
-            "a": 0
+            "op": 150,
+            "a": 1
           },
           {
-            "op": 40,
-            "a": 32,
-            "b": 2,
-            "c": 5
-          },
-          {
-            "op": 21,
+            "op": 22,
             "a": 4
           },
           {
@@ -156,7 +150,7 @@
             "op": 44,
             "a": 5,
             "b": 1,
-            "c": 6
+            "c": 5
           },
           {
             "op": 20,
@@ -195,7 +189,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 7
+            "c": 6
           },
           {
             "op": 73
@@ -231,7 +225,7 @@
             "op": 44,
             "a": 1029,
             "b": 1,
-            "c": 8
+            "c": 7
           },
           {
             "op": 74,
@@ -256,7 +250,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 9
+            "c": 8
           },
           {
             "op": 73
@@ -296,7 +290,7 @@
             "op": 44,
             "a": 5,
             "b": 1,
-            "c": 10
+            "c": 9
           },
           {
             "op": 71,
@@ -321,7 +315,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 11
+            "c": 10
           },
           {
             "op": 73
@@ -411,32 +405,32 @@
         },
         {
           "binding": "host",
-          "callSiteId": 6,
+          "callSiteId": 5,
           "actionId": 5
+        },
+        {
+          "binding": "host",
+          "callSiteId": 6,
+          "actionId": 1025
         },
         {
           "binding": "host",
           "callSiteId": 7,
-          "actionId": 1025
-        },
-        {
-          "binding": "host",
-          "callSiteId": 8,
           "actionId": 1029
         },
         {
           "binding": "host",
-          "callSiteId": 9,
+          "callSiteId": 8,
           "actionId": 1025
         },
         {
           "binding": "host",
-          "callSiteId": 10,
+          "callSiteId": 9,
           "actionId": 5
         },
         {
           "binding": "host",
-          "callSiteId": 11,
+          "callSiteId": 10,
           "actionId": 1025
         }
       ]

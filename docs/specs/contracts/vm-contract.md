@@ -923,6 +923,17 @@ ladder. Conforming VMs implement both variants; the reference
 implementations land in a subsequent change built to the numbers
 recorded above.
 
+**The WHEN result.** The `__whenResult` rule variable the four gates
+write is the rule's WHEN result. Core host function 101
+(`ContextGetWhenResult`) reads it, from the nearest enclosing rule where
+the running rule has captured none. Core host function 109
+(`ContextSetWhenResult`), called by `HOST_CALL` with one argument, sets
+the running rule's own to that argument and returns nil. The compiler
+calls 109 at the head of the DO section of a rule whose WHEN side ends
+in a trailing chain of shapers, with the value that waits on the operand
+stack below the chain's bit. It is no method of `Context`: only compiled
+rules call it.
+
 ### Frame locals
 
 | Mnemonic      | Numeric | Operands     | Stack effect    | Faults |

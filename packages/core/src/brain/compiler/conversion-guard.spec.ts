@@ -777,20 +777,24 @@ describe("the emitted conversion guard", () => {
   /** The `[op, a, b]` triple of each instruction in a run of instructions. */
   type Shape = ReturnType<typeof __test__doSectionShape>;
 
-  /** The shape of the first rule's DO section. */
-  function doSectionShape(authoring: Authoring): Shape {
+  /**
+   * The shape of the first rule's DO section, and `nil`, the index the
+   * program's value constants hold nil at (-1 when they hold none).
+   */
+  function doSection(authoring: Authoring): { shape: Shape; nil: number } {
     const build = authoring.environment.linkBrain(authoring.brainDef);
     assert.ok(build.program, "the brain must link");
-    return __test__doSectionShape(build.program.program.functions.get(0)!.code);
+    const program = build.program.program;
+    const nil = program.constantPools.values.toArray().findIndex((value) => value.t === NativeType.Nil);
+    return { shape: __test__doSectionShape(program.functions.get(0)!.code), nil };
   }
 
   /** The guarded conversion `conversionFnId` of a number value, the nil constant at pool index `nil`. */
-  function guardedNumberConversion(nil: number | undefined, conversionFnId: number): Shape {
+  function guardedNumberConversion(nil: number, conversionFnId: number): Shape {
     return [
       [Op.DUP, undefined, undefined],
-      [Op.PUSH_CONST_VAL, nil, undefined],
-      [Op.HOST_CALL, CoreFuncId.OpNotEqualToNumberNil, 2],
-      [Op.JMP_IF_FALSE, 3, undefined],
+      [Op.TYPE_CHECK, NativeType.Nil, undefined],
+      [Op.JMP_IF_TRUE, 3, undefined],
       [Op.HOST_CALL, conversionFnId, 1],
       [Op.JMP, 3, undefined],
       [Op.POP, undefined, undefined],
@@ -804,9 +808,8 @@ describe("the emitted conversion guard", () => {
     const r = authoring.variable("r", CoreTypeIds.Boolean);
     append(authoring.rule.do(), r, op(CoreOpId.Assign), op(CoreOpId.Not), fixture.held.number);
 
-    const shape = doSectionShape(authoring);
+    const { shape, nil } = doSection(authoring);
 
-    const nil = shape[1][1];
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
       [Op.PUSH_CONST_VAL, nil, undefined],
@@ -815,7 +818,7 @@ describe("the emitted conversion guard", () => {
       [Op.STACK_SET_REL, 0, undefined],
       [Op.HOST_CALL, CoreFuncId.OpNotBoolean, 1],
       [Op.DUP, undefined, undefined],
-      [Op.STORE_VAR_SLOT, shape[14][1], undefined],
+      [Op.STORE_VAR_SLOT, shape[13][1], undefined],
       [Op.DO_END, undefined, undefined],
     ]);
   });
@@ -825,15 +828,14 @@ describe("the emitted conversion guard", () => {
     const b = authoring.variable("b", CoreTypeIds.Boolean);
     append(authoring.rule.do(), b, authoring.op(CoreOpId.Assign), authoring.fixture.held.number);
 
-    const shape = doSectionShape(authoring);
+    const { shape, nil } = doSection(authoring);
 
-    const nil = shape[3][1];
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
       [Op.HOST_ACTION_CALL, shape[1][1], 0],
       ...guardedNumberConversion(nil, CoreFuncId.ConvNumberToBoolean),
       [Op.DUP, undefined, undefined],
-      [Op.STORE_VAR_SLOT, shape[11][1], undefined],
+      [Op.STORE_VAR_SLOT, shape[10][1], undefined],
       [Op.DO_END, undefined, undefined],
     ]);
   });
@@ -849,10 +851,9 @@ describe("the emitted conversion guard", () => {
       authoring.fixture.held.boolean
     );
 
-    const shape = doSectionShape(authoring);
+    const { shape, nil } = doSection(authoring);
 
     // The object is tested after the value converts: a falsy one skips `SET_FIELD`.
-    const nil = shape[6][1];
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
       [Op.LOAD_VAR_SLOT, shape[1][1], undefined],
@@ -860,16 +861,15 @@ describe("the emitted conversion guard", () => {
       [Op.DUP, undefined, undefined],
       [Op.HOST_ACTION_CALL, shape[4][1], 0],
       [Op.DUP, undefined, undefined],
-      [Op.PUSH_CONST_VAL, nil, undefined],
-      [Op.HOST_CALL, CoreFuncId.OpNotEqualToBooleanNil, 2],
-      [Op.JMP_IF_FALSE, 3, undefined],
+      [Op.TYPE_CHECK, NativeType.Nil, undefined],
+      [Op.JMP_IF_TRUE, 3, undefined],
       [Op.HOST_CALL, CoreFuncId.ConvBooleanToNumber, 1],
       [Op.JMP, 3, undefined],
       [Op.POP, undefined, undefined],
       [Op.PUSH_CONST_VAL, nil, undefined],
       [Op.STACK_SET_REL, 1, undefined],
       [Op.JMP_IF_FALSE, 5, undefined],
-      [Op.PUSH_CONST_STR, shape[15][1], undefined],
+      [Op.PUSH_CONST_STR, shape[14][1], undefined],
       [Op.SWAP, undefined, undefined],
       [Op.SET_FIELD, undefined, undefined],
       [Op.JMP, 2, undefined],
@@ -889,11 +889,11 @@ describe("the emitted conversion guard", () => {
       authoring.literal(CoreTypeIds.Number, 5)
     );
 
-    const shape = doSectionShape(authoring);
+    const { shape, nil } = doSection(authoring);
 
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
-      [Op.PUSH_CONST_VAL, shape[1][1], undefined],
+      [Op.PUSH_CONST_VAL, nil, undefined],
       [Op.PUSH_CONST_NUM, shape[2][1], undefined],
       [Op.HOST_CALL, CoreFuncId.ConvNumberToBoolean, 1],
       [Op.STACK_SET_REL, 0, undefined],
@@ -926,7 +926,7 @@ describe("the emitted conversion guard", () => {
       const [tile, conversionFnId] = place(authoring);
       append(authoring.rule.do(), n, authoring.op(CoreOpId.Assign), tile);
 
-      const shape = doSectionShape(authoring);
+      const { shape } = doSection(authoring);
 
       assert.deepEqual(
         shape,
@@ -948,9 +948,8 @@ describe("the emitted conversion guard", () => {
     const n = authoring.variable("n", CoreTypeIds.Number);
     append(authoring.rule.do(), n, authoring.op(CoreOpId.Assign), authoring.fixture.beacon);
 
-    const shape = doSectionShape(authoring);
+    const { shape, nil } = doSection(authoring);
 
-    const nil = shape[7][1];
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
       [Op.PUSH_CONST_VAL, shape[1][1], undefined],
@@ -971,11 +970,11 @@ describe("the emitted conversion guard", () => {
     const n = authoring.variable("n", CoreTypeIds.Number);
     append(authoring.rule.do(), n, authoring.op(CoreOpId.Assign), authoring.nil);
 
-    const shape = doSectionShape(authoring);
+    const { shape, nil } = doSection(authoring);
 
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
-      [Op.PUSH_CONST_VAL, shape[1][1], undefined],
+      [Op.PUSH_CONST_VAL, nil, undefined],
       [Op.DUP, undefined, undefined],
       [Op.STORE_VAR_SLOT, shape[3][1], undefined],
       [Op.DO_END, undefined, undefined],
@@ -986,20 +985,18 @@ describe("the emitted conversion guard", () => {
     const authoring = newBrain();
     append(authoring.rule.do(), authoring.fixture.text, authoring.fixture.held.number);
 
-    const shape = doSectionShape(authoring);
+    const { shape, nil } = doSection(authoring);
 
-    const nil = shape[1][1];
     assert.deepEqual(shape, [
       [Op.DO_START, undefined, undefined],
       [Op.PUSH_CONST_VAL, nil, undefined],
       [Op.HOST_ACTION_CALL, shape[2][1], 0],
       [Op.DUP, undefined, undefined],
-      [Op.PUSH_CONST_VAL, nil, undefined],
-      [Op.HOST_CALL, CoreFuncId.OpNotEqualToNumberNil, 2],
-      [Op.JMP_IF_FALSE, 5, undefined],
+      [Op.TYPE_CHECK, NativeType.Nil, undefined],
+      [Op.JMP_IF_TRUE, 5, undefined],
       [Op.HOST_CALL, CoreFuncId.ConvNumberToString, 1],
       [Op.STACK_SET_REL, 0, undefined],
-      [Op.HOST_ACTION_CALL, shape[9][1], 1],
+      [Op.HOST_ACTION_CALL, shape[8][1], 1],
       [Op.JMP, 4, undefined],
       [Op.POP, undefined, undefined],
       [Op.POP, undefined, undefined],

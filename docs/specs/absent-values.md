@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-03
-updated: 2026-12-04
+updated: 2026-12-17
 ---
 
 # Spec: absent values
@@ -363,20 +363,7 @@ that is not a literal. The reference compiler emits a call's argument values in
 placement order; this is compiler emission over the argument grammar
 `docs/specs/inline-action-arguments.md` defines, not a grammar rule. With them go the
 compiler and operator tests above, the user docs, and the conformance cases above, whose
-programs and traces are minted with the reference compiler. While the brain compiler
-tests a number, boolean, or string value by the means the corpus programs record, an
-existing corpus program changes only where it places a host's literal tile of a struct
-type as a bare value: every parameter value the corpus places is a literal, every call
-that places both kinds places its bare value first, every bare value it tests is of a
-number, boolean, string, or struct type, every value it converts is a literal, and no
-corpus program holds a compiled action. A program placing such a literal tile compiles
-with the nothing test after it, a test by truthiness alone that takes no call-site id. A
-program in which a call places a parameter value before a bare value compiles to a
-different instruction order, and to different call-site ids when both values take one. A
-nothing test that makes a host call takes a call-site id, and one that makes none takes
-none; where the test takes one, a program placing a value behind a parameter word, or
-converting a value that is not a literal, compiles to different call-site ids for every
-later call.
+programs and traces are minted with the reference compiler.
 
 The argument rule and the conversion rule ask nothing of a VM beyond what the VM
 contract requires of every VM: the tests, the suppression, and the skip are ordinary

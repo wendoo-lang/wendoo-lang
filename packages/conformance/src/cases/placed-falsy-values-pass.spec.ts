@@ -19,11 +19,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { IBrainDef, WendooEnvironment } from "@wendoo/core/app";
-import { CoreFuncId, Op } from "@wendoo/core/runtime";
+import { NativeType, Op } from "@wendoo/core/runtime";
 import { appendDo, booleanVariable, conformanceTiles, newBrain, numberVariable, stringVariable } from "../authoring";
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  compiledInstructions,
   eventKinds,
   mintCase,
   numberToken,
@@ -50,11 +51,12 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const minted = mintCase({ id: CASE_ID, build });
   assertCaseIsStable(minted);
 
-  assertCompiledOps(minted.program, [
-    { op: Op.HOST_CALL, a: CoreFuncId.OpNotEqualToNumberNil },
-    { op: Op.HOST_CALL, a: CoreFuncId.OpNotEqualToBooleanNil },
-    { op: Op.HOST_CALL, a: CoreFuncId.OpNotEqualToStringNil },
-  ]);
+  assertCompiledOps(minted.program, [{ op: Op.TYPE_CHECK, a: NativeType.Nil }, { op: Op.JMP_IF_TRUE }]);
+  assert.equal(
+    compiledInstructions(minted.program).filter((ins) => ins.op === Op.TYPE_CHECK && ins.a === NativeType.Nil).length,
+    4,
+    "each of the four placed values, a number, a boolean, a string and a sensor's number, is tested for nil"
+  );
 
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;
   const flagEvent = `action ${ConformanceHostActions.EmitFlag.actionId.toString(16)}`;

@@ -11,10 +11,10 @@ action 40a site b args 1 bool 0 result bool 0
 action 40a site d args 1 bool 1 result bool 1
 action 40a site f args 1 bool 1 result bool 1
 action 410 site 10 args 0 result number 7ff8000000000000
-action 40a site 13 args 1 bool 0 result bool 0
-action 40a site 15 args 1 bool 0 result bool 0
-action 409 site 19 args 1 string "a7" result string "a7"
-action 401 site 1c args 1 number 401c000000000000 result void
+action 40a site 12 args 1 bool 0 result bool 0
+action 40a site 14 args 1 bool 0 result bool 0
+action 409 site 17 args 1 string "a7" result string "a7"
+action 401 site 19 args 1 number 401c000000000000 result void
 tick 2 time 4040000000000000 dt 4030000000000000
 action 401 site 1 args 1 number 4014000000000000 result void
 action 401 site 3 args 1 number 3ff0000000000000 result void
@@ -25,7 +25,7 @@ action 40a site b args 1 bool 0 result bool 0
 action 40a site d args 1 bool 1 result bool 1
 action 40a site f args 1 bool 1 result bool 1
 action 410 site 10 args 0 result number 7ff8000000000000
-action 40a site 13 args 1 bool 0 result bool 0
-action 40a site 15 args 1 bool 0 result bool 0
-action 409 site 19 args 1 string "a7" result string "a7"
-action 401 site 1c args 1 number 401c000000000000 result void
+action 40a site 12 args 1 bool 0 result bool 0
+action 40a site 14 args 1 bool 0 result bool 0
+action 409 site 17 args 1 string "a7" result string "a7"
+action 401 site 19 args 1 number 401c000000000000 result void

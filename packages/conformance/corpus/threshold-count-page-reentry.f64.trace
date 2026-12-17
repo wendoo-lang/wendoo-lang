@@ -2,43 +2,43 @@ mctrace 1
 profile 3e8
 precision f64
 tick 1 time 4030000000000000 dt 0000000000000000
-action b site 3 args 3 number 4033000000000000 number 4033000000000000 number 4000000000000000 result bool 1
-action 401 site 4 args 1 number 3ff0000000000000 result void
-action c site 6 args 1 bool 1 result number 3ff0000000000000
-action 401 site 8 args 1 number 3ff0000000000000 result void
+action b site 2 args 3 number 4033000000000000 number 4033000000000000 number 4000000000000000 result bool 1
+action 401 site 3 args 1 number 3ff0000000000000 result void
+action c site 5 args 1 bool 1 result number 3ff0000000000000
+action 401 site 6 args 1 number 3ff0000000000000 result void
 tick 2 time 4040000000000000 dt 4030000000000000
-action b site 3 args 3 number 4032000000000000 number 4033000000000000 number 4000000000000000 result bool 1
-action 401 site 4 args 1 number 3ff0000000000000 result void
-action c site 6 args 1 bool 0 result number 3ff0000000000000
-action 401 site 8 args 1 number 3ff0000000000000 result void
+action b site 2 args 3 number 4032000000000000 number 4033000000000000 number 4000000000000000 result bool 1
+action 401 site 3 args 1 number 3ff0000000000000 result void
+action c site 5 args 1 bool 0 result number 3ff0000000000000
+action 401 site 6 args 1 number 3ff0000000000000 result void
 tick 3 time 4048000000000000 dt 4030000000000000
-action b site 3 args 3 number 4031000000000000 number 4033000000000000 number 4000000000000000 result bool 1
-action 401 site 4 args 1 number 3ff0000000000000 result void
-action c site 6 args 1 bool 1 result number 4000000000000000
-action 401 site 8 args 1 number 4000000000000000 result void
-action 1 site a args 0 result void
+action b site 2 args 3 number 4031000000000000 number 4033000000000000 number 4000000000000000 result bool 1
+action 401 site 3 args 1 number 3ff0000000000000 result void
+action c site 5 args 1 bool 1 result number 4000000000000000
+action 401 site 6 args 1 number 4000000000000000 result void
+action 1 site 8 args 0 result void
 tick 4 time 4050000000000000 dt 4030000000000000
-action b site 3 args 3 number 4030000000000000 number 4033000000000000 number 4000000000000000 result bool 1
-action 401 site 4 args 1 number 3ff0000000000000 result void
-action c site 6 args 1 bool 1 result number 4000000000000000
-action 401 site 8 args 1 number 4000000000000000 result void
+action b site 2 args 3 number 4030000000000000 number 4033000000000000 number 4000000000000000 result bool 1
+action 401 site 3 args 1 number 3ff0000000000000 result void
+action c site 5 args 1 bool 1 result number 4000000000000000
+action 401 site 6 args 1 number 4000000000000000 result void
 tick 5 time 4054000000000000 dt 4030000000000000
-action b site 3 args 3 number 402e000000000000 number 4033000000000000 number 4000000000000000 result bool 1
-action 401 site 4 args 1 number 3ff0000000000000 result void
-action c site 6 args 1 bool 1 result number 4000000000000000
-action 401 site 8 args 1 number 4000000000000000 result void
-action 0 site c args 2 number 4000000000000000 nil result void
+action b site 2 args 3 number 402e000000000000 number 4033000000000000 number 4000000000000000 result bool 1
+action 401 site 3 args 1 number 3ff0000000000000 result void
+action c site 5 args 1 bool 1 result number 4000000000000000
+action 401 site 6 args 1 number 4000000000000000 result void
+action 0 site a args 2 number 4000000000000000 nil result void
 tick 6 time 4058000000000000 dt 4030000000000000
-action 0 site e args 2 number 3ff0000000000000 nil result void
+action 0 site c args 2 number 3ff0000000000000 nil result void
 tick 7 time 405c000000000000 dt 4030000000000000
-action b site 3 args 3 number 402a000000000000 number 4033000000000000 number 4000000000000000 result bool 0
-action c site 6 args 1 bool 1 result number 3ff0000000000000
-action 401 site 8 args 1 number 3ff0000000000000 result void
+action b site 2 args 3 number 402a000000000000 number 4033000000000000 number 4000000000000000 result bool 0
+action c site 5 args 1 bool 1 result number 3ff0000000000000
+action 401 site 6 args 1 number 3ff0000000000000 result void
 tick 8 time 4060000000000000 dt 4030000000000000
-action b site 3 args 3 number 4028000000000000 number 4033000000000000 number 4000000000000000 result bool 0
-action c site 6 args 1 bool 1 result number 3ff0000000000000
-action 401 site 8 args 1 number 3ff0000000000000 result void
+action b site 2 args 3 number 4028000000000000 number 4033000000000000 number 4000000000000000 result bool 0
+action c site 5 args 1 bool 1 result number 3ff0000000000000
+action 401 site 6 args 1 number 3ff0000000000000 result void
 tick 9 time 4062000000000000 dt 4030000000000000
-action b site 3 args 3 number 4026000000000000 number 4033000000000000 number 4000000000000000 result bool 0
-action c site 6 args 1 bool 1 result number 3ff0000000000000
-action 401 site 8 args 1 number 3ff0000000000000 result void
+action b site 2 args 3 number 4026000000000000 number 4033000000000000 number 4000000000000000 result bool 0
+action c site 5 args 1 bool 1 result number 3ff0000000000000
+action 401 site 6 args 1 number 3ff0000000000000 result void

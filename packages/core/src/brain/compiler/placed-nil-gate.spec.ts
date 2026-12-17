@@ -1796,7 +1796,7 @@ describe("the emitted nothing test depends on the placed value's static type", (
     ]);
   });
 
-  testEachPlacement("a number is tested with its `!= nil` operator", (placement) => {
+  testEachPlacement("a number is tested for nil by `TYPE_CHECK`", (placement) => {
     const authoring = newBrain(placement);
     append(authoring.rule.do(), ...authoring.call(authoring.fixture.record, authoring.fixture.five));
 
@@ -1806,9 +1806,8 @@ describe("the emitted nothing test depends on the placed value's static type", (
       shape,
       expectedShape(shape, [
         [Op.DUP, undefined, undefined],
-        [Op.PUSH_CONST_VAL, shape[1][1], undefined],
-        [Op.HOST_CALL, CoreFuncId.OpNotEqualToNumberNil, 2],
-        [Op.JMP_IF_FALSE, 4, undefined],
+        [Op.TYPE_CHECK, NativeType.Nil, undefined],
+        [Op.JMP_IF_TRUE, 4, undefined],
       ])
     );
   });
@@ -1919,9 +1918,8 @@ describe("the emitted nothing test depends on the placed value's static type", (
       shape,
       expectedShape(shape, [
         [Op.DUP, undefined, undefined],
-        [Op.PUSH_CONST_VAL, shape[1][1], undefined],
-        [Op.HOST_CALL, CoreFuncId.OpNotEqualToNumberNil, 2],
-        [Op.JMP_IF_FALSE, 5, undefined],
+        [Op.TYPE_CHECK, NativeType.Nil, undefined],
+        [Op.JMP_IF_TRUE, 5, undefined],
         [Op.HOST_CALL, CoreFuncId.ConvNumberToString, 1],
       ])
     );

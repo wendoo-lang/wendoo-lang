@@ -20,6 +20,16 @@ gotchas), and `ui.instructions.md` covers the source-only shared UI package.
 - Do not include a `prefix_rule` for destructive commands, heredocs, or overly
   broad command prefixes.
 
+## The Reference VM
+
+The VM in `packages/core/src/runtime` is the reference implementation of the
+Wendoo VM, and `docs/specs/contracts/vm-contract.md` is its contract. Every
+other VM conforms to both. What another VM lacks, how it works inside, or what
+a change would cost it is never a reason for or against a design, a test, a
+conformance case, or the wording of any of them in this repository. Minting
+the conformance files again is an ordinary cost of a better design, not a
+reason to avoid one.
+
 ## Code Quality
 
 - Never emit placeholder code. Do not use `TODO`, `FIXME`, `...`,

@@ -976,21 +976,19 @@ export class ExprCompiler implements ExprVisitor<void> {
    * Emits the nothing test of `value`, just evaluated onto the stack: jumps to
    * `nothingLabel`, the value still on the stack, when it is nothing, and
    * falls through with it otherwise. A value of static type number, boolean,
-   * or string is nothing exactly when nil, tested with its type's `!= nil`
-   * operator. A value of any other static type is nothing when it is falsy
-   * and `TYPE_CHECK` finds it none of the boolean, number, string, list, map,
-   * and buffer types its static type admits; for a type admitting none of
-   * them, or no known type, truthiness alone decides.
+   * or string is nothing exactly when `TYPE_CHECK` finds it nil. A value of
+   * any other static type is nothing when it is falsy and `TYPE_CHECK` finds
+   * it none of the boolean, number, string, list, map, and buffer types its
+   * static type admits; for a type admitting none of them, or no known type,
+   * truthiness alone decides.
    *
    * Stack effect: `[value] -> [value]`.
    */
   private emitNothingTest(value: Expr, nothingLabel: number): void {
     this.emitter.dup();
-    const notNilFnId = this.notNilFnId(value.nodeId);
-    if (notNilFnId !== undefined) {
-      this.pushNil();
-      this.emitter.hostCall(notNilFnId, 2, this.nextCallSiteId());
-      this.emitter.jmpIfFalse(nothingLabel);
+    if (this.isNothingOnlyWhenNil(value.nodeId)) {
+      this.emitter.typeCheck(NativeType.Nil);
+      this.emitter.jmpIfTrue(nothingLabel);
       return;
     }
     const falsyTypes = this.presentFalsyTypes(this.context.typeEnv.get(value.nodeId)?.inferred);
@@ -1056,23 +1054,13 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * The id of the `!= nil` host function for the static type of the value
-   * lowered from node `nodeId`, when that type is number, boolean, or string;
-   * otherwise undefined.
+   * Whether the value lowered from node `nodeId` is nothing exactly when nil:
+   * its static type is number, boolean, or string.
    */
-  private notNilFnId(nodeId: number): number | undefined {
+  private isNothingOnlyWhenNil(nodeId: number): boolean {
     const typeId = this.context.typeEnv.get(nodeId)?.inferred;
     const coreType = typeId === undefined ? undefined : this.context.typeRegistry.get(typeId)?.coreType;
-    switch (coreType) {
-      case NativeType.Number:
-        return CoreFuncId.OpNotEqualToNumberNil;
-      case NativeType.Boolean:
-        return CoreFuncId.OpNotEqualToBooleanNil;
-      case NativeType.String:
-        return CoreFuncId.OpNotEqualToStringNil;
-      default:
-        return undefined;
-    }
+    return coreType === NativeType.Number || coreType === NativeType.Boolean || coreType === NativeType.String;
   }
 
   /**

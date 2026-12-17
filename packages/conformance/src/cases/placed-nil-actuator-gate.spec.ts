@@ -23,7 +23,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { IBrainDef, WendooEnvironment } from "@wendoo/core/app";
-import { CoreFuncId, CoreOpId, Op } from "@wendoo/core/runtime";
+import { CoreOpId, NativeType, Op } from "@wendoo/core/runtime";
 import { appendDo, conformanceTiles, newBrain, numberLiteral, operatorTile, pointVariable } from "../authoring";
 import {
   assertCaseIsStable,
@@ -62,8 +62,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assertCaseIsStable(minted);
 
   assertCompiledOps(minted.program, [
-    { op: Op.HOST_CALL, a: CoreFuncId.OpNotEqualToNumberNil },
-    { op: Op.JMP_IF_FALSE },
+    { op: Op.TYPE_CHECK, a: NativeType.Nil },
+    { op: Op.JMP_IF_TRUE },
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId },
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.EmitAll.actionId },
     { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferEcho.actionId },

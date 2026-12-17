@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-03
-updated: 2026-12-04
+updated: 2026-12-17
 ---
 
 # Spec: user-code conversions
@@ -266,8 +266,3 @@ declarations for TypeScript authors declare `toString()` on a boolean, and the w
 one lowering diagnostic, `ToStringSignatureMismatch`.
 It asks nothing of a VM beyond the opcodes and host functions the VM contract requires
 of every VM, `TYPE_CHECK` included.
-A nothing test that makes a host call takes a call-site id, and one that makes none
-takes none; where the test takes one, a TypeScript-authored action converting a value
-that is not a literal compiles to different call-site ids for every later call, and an
-action with no such conversion and no read through a dynamic field key compiles
-unchanged. No conformance corpus program holds a compiled action, so none changes.

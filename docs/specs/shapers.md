@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-08-13
-updated: 2026-12-03
+updated: 2026-12-17
 ---
 
 # Spec: shapers (signal and value shapers)
@@ -150,9 +150,9 @@ For a trailing bit chain:
   upstream value passes through unchanged as the rule's WHEN result. (`once` fires on the
   rising edge - a tick on which the value is present - so the value is delivered.)
 - Across an asynchronous shaper in the chain, the pass-through value is the upstream
-  value as sampled before the rule parked. A parked fiber keeps its operand stack and
-  frame locals, so the value the compiler holds for the `__whenResult` store survives
-  the park, and nothing upstream re-samples on resume; no other value exists to deliver.
+  value as sampled before the rule parked. A parked fiber keeps its operand stack, where
+  the upstream value waits below the chain's bit, so the value survives the park, and
+  nothing upstream re-samples on resume; no other value exists to deliver.
 - On a firing tick with **no upstream value in the chain's sample** - a held `latch`
   after the input fell, an `invert` firing because nothing is there - the WHEN result
   is **absent**.
@@ -196,17 +196,18 @@ descriptor is: the compiler then emits the asynchronous form of the call
 followed by `AWAIT`, through the same action-dispatch emission and the same pair an
 asynchronous sensor compiles to, with the await's ordinary semantics: a result already
 settled continues in the same think, and a pending one parks the rule's fiber. No new
-opcode and no VM-contract change, for synchronous and asynchronous shapers alike. The
-consumed signal rides the call's arg buffer ahead of the declared argument slots, so
-every evaluation's input is recorded wherever action dispatches are recorded, and a
-synchronous evaluation's output with it (see The assistant). A shaper's action descriptor
-declares its output, which is what lets the rehearsal summary record the signal a
-synchronous shaper produced. A value-producing shaper embeds in an expression exactly as
-a conversion does. Where a shaped rule's firing bit diverges from the truthiness of its
-final value - a trailing bit chain, or a presence-derived bit - the compiler lowers the
-bit into the WHEN expression and delivers the pass-through WHEN result by storing the
-reserved `__whenResult` rule variable at the head of the DO block; the gate opcodes and
-their selection rule are untouched.
+opcode, for synchronous and asynchronous shapers alike. A VM provides each built-in
+shaper's host action and one core host function, which sets the running rule's WHEN
+result. The consumed signal rides the call's arg buffer ahead of the declared argument
+slots, so every evaluation's input is recorded wherever action dispatches are recorded,
+and a synchronous evaluation's output with it (see The assistant). A shaper's action
+descriptor declares its output, which is what lets the rehearsal summary record the
+signal a synchronous shaper produced. A value-producing shaper embeds in an expression
+exactly as a conversion does. Where a shaped rule's firing bit diverges from the
+truthiness of its final value - a trailing bit chain, or a presence-derived bit - the
+compiler lowers the bit into the WHEN expression and delivers the pass-through WHEN
+result at the head of the DO block through the core host function that sets the rule's
+WHEN result; the gate opcodes and their selection rule are untouched.
 
 Because the convention is bytecode-capable by construction, user-defined shapers are a
 future registration surface over the same convention (deferred; see Deferred).

@@ -115,7 +115,7 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     "the program calls each core conversion twice"
   );
   for (const index of conversionSites) {
-    assert.equal(instructions[index - 1].op, Op.JMP_IF_FALSE, "the nothing test jumps past the conversion");
+    assert.equal(instructions[index - 1].op, Op.JMP_IF_TRUE, "the nothing test jumps past the conversion");
     assert.equal(instructions[index + 1].op, Op.JMP, "the converted value jumps past the nil that stands for nothing");
   }
 

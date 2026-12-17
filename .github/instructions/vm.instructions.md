@@ -6,6 +6,8 @@ applyTo: "packages/core/src/runtime/**"
 
 # VM Runtime
 
+This VM is the reference implementation of the Wendoo VM; "The Reference VM" in `AGENTS.md` states what follows from that.
+
 The brain VM (`packages/core/src/runtime/`) is a stack-based bytecode virtual machine with fiber-based concurrency. Brain orchestration files (`brain.ts`, `page.ts`, `rule.ts`) live in `packages/core/src/brain/`. See also `brain.instructions.md` for the broader brain architecture (tiles, parser, compiler, value model).
 
 ## Execution Model

@@ -53,17 +53,11 @@
             "op": 2
           },
           {
-            "op": 0,
-            "a": 0
+            "op": 150,
+            "a": 1
           },
           {
-            "op": 40,
-            "a": 32,
-            "b": 2,
-            "c": 0
-          },
-          {
-            "op": 21,
+            "op": 22,
             "a": 5
           },
           {
@@ -74,7 +68,7 @@
             "op": 45,
             "a": 1032,
             "b": 2,
-            "c": 1
+            "c": 0
           },
           {
             "op": 50
@@ -119,7 +113,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 2
+            "c": 1
           },
           {
             "op": 73
@@ -185,17 +179,11 @@
             "op": 2
           },
           {
-            "op": 0,
-            "a": 0
+            "op": 150,
+            "a": 1
           },
           {
-            "op": 40,
-            "a": 32,
-            "b": 2,
-            "c": 3
-          },
-          {
-            "op": 21,
+            "op": 22,
             "a": 5
           },
           {
@@ -206,7 +194,7 @@
             "op": 45,
             "a": 1026,
             "b": 2,
-            "c": 4
+            "c": 2
           },
           {
             "op": 50
@@ -266,7 +254,7 @@
             "op": 44,
             "a": 1025,
             "b": 1,
-            "c": 5
+            "c": 3
           },
           {
             "op": 73
@@ -324,22 +312,22 @@
       "actionCallSites": [
         {
           "binding": "host",
-          "callSiteId": 1,
+          "callSiteId": 0,
           "actionId": 1032
         },
         {
           "binding": "host",
-          "callSiteId": 2,
+          "callSiteId": 1,
           "actionId": 1025
         },
         {
           "binding": "host",
-          "callSiteId": 4,
+          "callSiteId": 2,
           "actionId": 1026
         },
         {
           "binding": "host",
-          "callSiteId": 5,
+          "callSiteId": 3,
           "actionId": 1025
         }
       ]
