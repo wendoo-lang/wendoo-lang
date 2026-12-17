@@ -77,8 +77,9 @@ export type StableIdOwner = "core" | "target" | "dynamic";
 
 /**
  * Stable funcIds of the core host functions: operator overloads,
- * conversions, builtins, context methods, and the function entries of the
- * sensors, actuators and shapers. Append new members at the next free id; never renumber.
+ * conversions, builtins, context methods, the function entries of the
+ * sensors, actuators and shapers, and the functions compiled rules call.
+ * Append new members at the next free id; never renumber.
  */
 export enum CoreFuncId {
   OpAndBoolean = 0,
@@ -190,6 +191,8 @@ export enum CoreFuncId {
   SensorOtherwise = 106,
   SensorRuleTrigger = 107,
   ShaperOnce = 108,
+  /** Sets the running rule's WHEN result to its one argument; only compiled rules call it. */
+  ContextSetWhenResult = 109,
 }
 
 /**

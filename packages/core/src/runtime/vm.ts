@@ -1431,9 +1431,9 @@ export class VM implements IVM {
 
   // Boundaries
   private execWhenStart(fiber: Fiber, ins: Instr, frame: Frame): undefined {
-    // The WHEN section will push exactly one value onto the stack; the gate at
-    // its end pops it. The rule's firing record reads EVALUATING from here until
-    // that gate writes the outcome.
+    // The WHEN section leaves the value the gate reads on top of the operand
+    // stack; the gate at its end pops it. The rule's firing record reads
+    // EVALUATING from here until that gate writes the outcome.
     const ruleFuncId = this.resolveFrameRuleFuncId(fiber.executionContext, frame);
     fiber.executionContext.services.brain.ruleFiring.set(ruleFuncId, RuleFiringState.EVALUATING);
 

@@ -67,14 +67,6 @@ import { acceptExprVisitor } from "./types";
 import { chainSignalOf } from "./when-result";
 
 /**
- * The local slot of a rule's function that holds the value of the signal its
- * trailing chain reads, or NIL when that signal's bit is false. A rule whose
- * side holds a chain declares one local; under a WHEN side's chain the head of
- * the DO section stores the slot as the rule's WHEN result.
- */
-export const kChainSignalLocal = 0;
-
-/**
  * True when `expr` is exactly a sensor tile whose def carries the
  * {@link CoreCapabilityBits.PresenceGated} capability. As a WHEN side's root
  * it gates the rule on presence; as a trailing chain's signal its bit is its
@@ -876,15 +868,15 @@ export class ExprCompiler implements ExprVisitor<void> {
 
   /**
    * Lowers a shaper of the trailing chain, leaving the bit it produces on the
-   * stack. The chain's first shaper reads the bit of the signal (see
-   * {@link emitSignalBit}); each later one reads the bit of the shaper
-   * before it. The bit is the call's slot 0, and the call's other slots are
-   * filled as an action call's are, through the one action dispatch; a call
-   * skipped because an argument is nothing leaves `false`. A shaper of the
-   * failed type lowers its chain's signal and leaves NIL in place of the
-   * chain's bit.
+   * stack above the signal's value (see {@link emitSignalBit}). The chain's
+   * first shaper reads the bit of the signal; each later one reads the bit of
+   * the shaper before it. The bit is the call's slot 0, and the call's other
+   * slots are filled as an action call's are, through the one action
+   * dispatch; a call skipped because an argument is nothing leaves `false`. A
+   * shaper of the failed type lowers its chain's signal and leaves one NIL,
+   * which the gate reads and never fires on.
    *
-   * Stack effect: `[] -> [bit]`.
+   * Stack effect: `[] -> [value or nil, bit]`, or `[] -> [nil]` for the failed type.
    */
   visitShaper(expr: ShaperExpr): void {
     if (this.context.typeEnv.get(expr.nodeId)?.failed) {
@@ -908,20 +900,18 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Lowers `signal`, the expression a trailing chain reads, and replaces its
-   * value with its bit: presence for a bare presence-gated sensor (see
-   * {@link isBarePresenceGatedSensor}), truthiness for anything else. The
-   * value is kept in the local {@link kChainSignalLocal} when the bit is true,
-   * and NIL is kept there when it is false.
+   * Lowers `signal`, the expression a trailing chain reads, and pushes its
+   * bit above its value: presence for a bare presence-gated sensor (see
+   * {@link isBarePresenceGatedSensor}), truthiness for anything else. When the
+   * bit is false, NIL takes the value's place.
    *
-   * Stack effect: `[] -> [true or false]`.
+   * Stack effect: `[] -> [value or nil, true or false]`.
    */
   private emitSignalBit(signal: Expr): void {
     const offLabel = this.emitter.label();
     const onLabel = this.emitter.label();
     acceptExprVisitor(signal, this);
-    this.emitter.storeLocal(kChainSignalLocal);
-    this.emitter.loadLocal(kChainSignalLocal);
+    this.emitter.dup();
     if (isBarePresenceGatedSensor(signal)) {
       this.emitter.typeCheck(NativeType.Nil);
       this.emitter.jmpIfTrue(offLabel);
@@ -931,8 +921,8 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.pushValueConstant(TRUE_VALUE);
     this.emitter.jmp(onLabel);
     this.emitter.mark(offLabel);
+    this.emitter.pop();
     this.pushNil();
-    this.emitter.storeLocal(kChainSignalLocal);
     this.pushValueConstant(FALSE_VALUE);
     this.emitter.mark(onLabel);
   }

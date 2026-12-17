@@ -368,12 +368,4 @@ describe("every shaper goes through the one action dispatch", () => {
     assert.ok(opcodes(rule({ when: [src, pass], do: [rec] })).includes(Op.ACTION_CALL));
     assert.deepEqual(logs(rule({ when: [src, pass], do: [rec] }), { input: [6, 0] }), ["rec=6", "."]);
   });
-
-  test("a rule with a chain declares the local that holds its signal's value", () => {
-    const { src, once, rec } = fixture.tiles;
-    const program = fixture.build(rule({ when: [src, once], do: [rec] })).built.program;
-    assert.equal(program?.program.functions.get(0).numLocals, 1);
-    const plain = fixture.build(rule({ when: [src], do: [rec] })).built.program;
-    assert.equal(plain?.program.functions.get(0).numLocals, undefined);
-  });
 });

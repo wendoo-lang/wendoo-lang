@@ -36,7 +36,7 @@ import {
   validateWhenResultConsumers,
 } from "./parser";
 import { ancestorProviderScope, sideSurroundings } from "./provider-scope";
-import { type CompilationDiag, ExprCompiler, isBarePresenceGatedSensor, kChainSignalLocal } from "./rule-compiler";
+import { type CompilationDiag, ExprCompiler, isBarePresenceGatedSensor } from "./rule-compiler";
 import { acceptExprVisitor, type Expr, type ParseDiag, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
 import { availableWhenResultType } from "./when-result";
 
@@ -70,9 +70,6 @@ interface RuleCompileResult {
 
   /** Function IDs of child rules that the parent spawns as fibers */
   childFuncIds: List<number>;
-
-  /** Local slots the rule's function declares: one when a side holds a trailing chain, else none. */
-  numLocals: number;
 }
 
 /**
@@ -368,7 +365,6 @@ export class BrainCompiler {
     const fn = this.functions.get(funcId)!;
     const body = this.compileRuleBody(ruleDef, childFuncIds, rulePath, siblingIndex);
     fn.code = body.code;
-    if (body.numLocals > 0) fn.numLocals = body.numLocals;
 
     // Recursively compile children
     for (let childIdx = 0; childIdx < children.size(); childIdx++) {
@@ -552,7 +548,9 @@ export class BrainCompiler {
       if (!whenIsEmpty) {
         // The arming read short-circuits the expression: an unarmed rule stands
         // NIL in the expression's place, which both gate forms read as "did not
-        // fire", so the gate still runs and still writes the record.
+        // fire", so the gate runs and writes the record all the same. Under a
+        // trailing chain the NIL stands alone, with no signal value below it,
+        // and the gate never fires on it.
         const unarmedLabel = emitter.label();
         const gateLabel = emitter.label();
         emitter.jmpIfFalse(unarmedLabel);
@@ -565,12 +563,16 @@ export class BrainCompiler {
       this.emitTriggerGate(emitter, trigger, presenceGated, endLabel);
     }
 
-    // Emit DO section. Under a trailing chain the DO reads the chain's signal
-    // as its WHEN result: the value kept in the chain's local, stored over the
-    // bit the gate captured.
+    // Emit DO section. Under a trailing chain the gate pops the last bit and
+    // leaves the signal's value, or NIL, on the stack; the head of DO sets it as
+    // the rule's WHEN result over the bit the gate captured and drops the
+    // setter's NIL.
     const whenChained = whenParseResult.exprs.get(0).kind === "shaper";
     emitter.doStart();
-    if (whenChained) this.emitChainWhenResult(emitter);
+    if (whenChained) {
+      emitter.hostCall(CoreFuncId.ContextSetWhenResult, 1, this.nextCallSiteIdCounter.value++);
+      emitter.pop();
+    }
     this.emitExprs(doParseResult.exprs, emitter, typeEnv, false, rulePath, RuleSide.Do, doTiles);
     emitter.doEnd();
 
@@ -597,21 +599,7 @@ export class BrainCompiler {
       code: emitter.finalize(),
       variableNames: this.variableNames,
       childFuncIds,
-      numLocals: whenChained || doParseResult.exprs.get(0).kind === "shaper" ? 1 : 0,
     };
-  }
-
-  /**
-   * Emit the store of the local {@link kChainSignalLocal}, the value of the
-   * signal a trailing chain read, into the rule's reserved `__whenResult`
-   * variable.
-   */
-  private emitChainWhenResult(emitter: BytecodeEmitter): void {
-    emitter.pushConst(this.constantPool.addOther(NIL_VALUE));
-    emitter.pushConstStr(this.constantPool.addString("__whenResult"));
-    emitter.loadLocal(kChainSignalLocal);
-    emitter.hostCall(CoreFuncId.RuleContextSetVariable, 3, this.nextCallSiteIdCounter.value++);
-    emitter.pop();
   }
 
   /**

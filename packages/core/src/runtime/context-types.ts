@@ -2,7 +2,7 @@ import type { BrainServices } from "../brain/services";
 import { List, type ReadonlyList } from "../platform/list";
 import { CoreFuncId, CoreTypeAtomId } from "./abi-ids";
 import type { ExecutionContext } from "./context";
-import { getRuleVariable, getWhenResult, setRuleVariable } from "./context";
+import { getRuleVariable, getWhenResult, setRuleVariable, setWhenResult } from "./context";
 import { CoreTypeIds, mkTypeId } from "./core-types";
 import { mkCallDef } from "./function-defs";
 import { NativeType } from "./type-defs";
@@ -38,7 +38,10 @@ enum ContextField {
   Rule = 5,
 }
 
-/** Register the built-in context struct types and their host method bindings. */
+/**
+ * Register the built-in context struct types and their host method bindings,
+ * and the WHEN-result setter compiled rules call.
+ */
 export function registerContextTypes(services: BrainServices) {
   const { types, functions } = services.runtime;
 
@@ -194,6 +197,20 @@ export function registerContextTypes(services: BrainServices) {
     false,
     {
       exec: (ctx: ExecutionContext) => getWhenResult(ctx),
+    },
+    emptyCallDef
+  );
+
+  // The WHEN-result setter a compiled rule calls at the head of its DO section.
+  functions.register(
+    CoreFuncId.ContextSetWhenResult,
+    "$$ctx_setWhenResult",
+    false,
+    {
+      exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
+        setWhenResult(ctx, args.get(0));
+        return NIL_VALUE;
+      },
     },
     emptyCallDef
   );
