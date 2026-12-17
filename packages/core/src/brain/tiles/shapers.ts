@@ -1,7 +1,9 @@
 import { Error } from "../../platform/error";
 import { type ActionDescriptor, mkShaperTileId, type ShaperSignature, shaperOutputType } from "../../runtime";
+import fnOnce from "../../runtime/shapers/once";
 import { type BrainTileDefCreateOptions, TilePlacement } from "../interfaces";
 import { BrainActionTileBase } from "../model/tiledef";
+import type { BrainServices } from "../services";
 
 /**
  * Options for a {@link BrainTileShaperDef}: the tile options other than
@@ -66,4 +68,11 @@ export class BrainTileShaperDef extends BrainActionTileBase {
     this.shaperId = shaperId;
     this.signature = signature;
   }
+}
+
+/** Register the built-in core shaper tiles on `services`. */
+export function registerCoreShaperTileDefs(services: BrainServices) {
+  services.edit.tiles.registerTileDef(
+    new BrainTileShaperDef(fnOnce.key, fnOnce.descriptor, { metadata: { label: "once" } })
+  );
 }

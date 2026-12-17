@@ -180,15 +180,16 @@ describe("a struct standing as the right operand of `nil eq` or `nil ne` waits f
     });
   }
 
-  test("after the accessor that gives a number the infix operators are offered, and `and true` after it is accepted", () => {
+  test("after the accessor that gives a number the infix operators and `once` are offered, and `and true` after it is accepted", () => {
     // The number is taken where it stands, so the operators are offered as
     // after any value: those that bind tighter than `eq` read the number, the
-    // others take `nil eq $Outer . n`, a boolean.
+    // others take `nil eq $Outer . n`, a boolean. The side is complete, so the
+    // trailing chain takes core's bit shaper.
     const operators = ["add", "and", "div", "eq", "ge", "gt", "le", "lt", "mod", "mul", "ne", "or", "sub"];
-    assert.deepEqual(
-      ask.offers(["nil", "eq", "$Outer", ".n"], W),
-      operators.map((op) => `tile.op->${op}`)
-    );
+    assert.deepEqual(ask.offers(["nil", "eq", "$Outer", ".n"], W), [
+      ...operators.map((op) => `tile.op->${op}`),
+      "tile.shaper->once",
+    ]);
     ask.walksToAccepted(["nil", "eq", "$Outer", ".n"], ["and", "true"], W);
   });
 

@@ -102,6 +102,7 @@ import {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
   BrainTileVariableDef,
 } from "@wendoo/core/brain/tiles";
 import {
@@ -116,6 +117,9 @@ import {
   isDeclaredArgSlot,
   mkActionDescriptor,
   mkCallDef,
+  mkShaperActionDescriptor,
+  mkShaperCallDef,
+  mkShaperTileId,
   mod,
   NativeType,
   NIL_VALUE,
@@ -342,6 +346,14 @@ const probeTiles = {} as {
    * from nothing else.
    */
   stampSensor: BrainTileSensorDef;
+  /** Bit shaper of `dial`'s spec: an optional bare number, `period` and `left`. */
+  pulseShaper: BrainTileShaperDef;
+  /** Bit shaper requiring a bare number. */
+  needShaper: BrainTileShaperDef;
+  /** Bit shaper with no argument that requires the probe capability `beacon` provides. */
+  gatedShaper: BrainTileShaperDef;
+  /** Shaper reading a bit and producing a Number, which no trailing chain takes. */
+  rampShaper: BrainTileShaperDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -1055,6 +1067,36 @@ function registerProbeTiles(): void {
     CoreTypeIds.Boolean
   );
 
+  const shaper = (fnId: number, name: string, spec: BrainActionCallSpec, produces: "bit" | "value") => {
+    const fnEntry = fns.register(fnId, name, false, { exec: () => NIL_VALUE }, mkShaperCallDef(spec));
+    const signature =
+      produces === "bit"
+        ? ({ reads: "bit", produces: "bit" } as const)
+        : ({ reads: "bit", produces: "value", outputType: CoreTypeIds.Number } as const);
+    return { name, action: mkShaperActionDescriptor(fnEntry, signature) };
+  };
+  const pulse = shaper(
+    4165,
+    "probe-pulse",
+    bag(bareNumber(), optional(param("probe.period")), optional(mod("probe.left"))),
+    "bit"
+  );
+  probeTiles.pulseShaper = new BrainTileShaperDef(pulse.name, pulse.action, { metadata: { label: "pulse" } });
+  const need = shaper(
+    4166,
+    "probe-need",
+    bag(param(CoreParameterId.AnonymousNumber, { required: true, anonymous: true })),
+    "bit"
+  );
+  probeTiles.needShaper = new BrainTileShaperDef(need.name, need.action, { metadata: { label: "need" } });
+  const gated = shaper(4167, "probe-gated", bag(), "bit");
+  probeTiles.gatedShaper = new BrainTileShaperDef(gated.name, gated.action, {
+    metadata: { label: "gated" },
+    requirements: new BitSet().set(PROBE_CAPABILITY_BIT),
+  });
+  const ramp = shaper(4168, "probe-ramp", bag(), "value");
+  probeTiles.rampShaper = new BrainTileShaperDef(ramp.name, ramp.action, { metadata: { label: "ramp" } });
+
   tiles.registerTileDef(speedParam);
   // Every probe tile joins the catalog; one carrying an action also gets a
   // host binding, so its action resolves and links through the real pipeline.
@@ -1455,7 +1497,8 @@ function corpus(): CorpusEntry[] {
     heldAssignedPlacedCorpus(),
     waitingValueCorpus(),
     operatorReachCorpus(),
-    headOnlySensorCorpus()
+    headOnlySensorCorpus(),
+    shaperCorpus()
   );
 }
 
@@ -1549,6 +1592,104 @@ function headOnlySensorCorpus(): CorpusEntry[] {
     for (let k = 1; k <= tiles.length; k++) add(tiles.slice(0, k));
   }
   for (const prefix of offHead) add(prefix);
+  return entries;
+}
+
+/**
+ * Corpus brains for the trailing chain (`docs/devs/call-spec-matching.md`,
+ * "The Trailing Chain"), each prefix of each side audited at its end. On the
+ * WHEN side with `beep` on DO: core's `once` after a sensor, a sensor with a
+ * word, a comparison, a closed group, a sensor with a value and a parameter,
+ * a head-only struct sensor and its field, and a presence-gated head-only
+ * sensor; `pulse` (`dial`'s spec) after `not` and a sensor, with a parameter;
+ * chains of `once`, `pulse` and `need` (a
+ * required bare number) with their arguments, a group and a nested sensor
+ * among them; `gated`, which needs the capability `beacon` provides, after
+ * `beacon`, and audited withheld after the sensors that provide nothing. The
+ * prefixes hold the places a shaper is refused: after an operator, an opening
+ * parenthesis, a value inside a group, a lone word, a call missing its value,
+ * and a head-only sensor off the head. Beside them: a chain on a DO side, a
+ * child rule's chain under `beacon`, and an `otherwise` rule's chain. `ramp`,
+ * a shaper producing a Number, is in the catalog, so every position audits it.
+ */
+function shaperCorpus(): CorpusEntry[] {
+  const t = probeTiles;
+  const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
+  const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+  const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
+  const once = services.edit.tiles.get(mkShaperTileId("once"))!;
+  const [plus, gt, and, not] = [CoreOpId.Add, CoreOpId.GreaterThan, CoreOpId.And, CoreOpId.Not].map(op);
+  const [sees, num, dial, gauge, blip, seven, yes] = [
+    t.seesSensor,
+    t.numSensor,
+    t.dialSensor,
+    t.gaugeSensor,
+    t.blipSensor,
+    t.numLit,
+    t.boolLit,
+  ];
+  const [pulse, need, gated] = [t.pulseShaper, t.needShaper, t.gatedShaper];
+  const sides: IBrainTileDef[][] = [
+    [sees, once],
+    [sees, t.seesMod, once, once],
+    [num, gt, seven, once, pulse, seven, plus, seven, t.leftMod, once],
+    [not, sees, pulse, t.periodParam, seven],
+    [open, seven, plus, seven, close, once],
+    [dial, seven, t.periodParam, seven, once],
+    [gauge, once],
+    [gauge, t.accX, gt, seven, once],
+    [blip, once],
+    [yes, need, seven, once],
+    [yes, pulse, open, seven, plus, seven, close, t.leftMod],
+    [yes, pulse, dial, seven, t.leftMod, once],
+    [t.beaconSensor, gated, pulse, t.beaconOutput],
+    // Places a shaper is refused, audited at the end of the tiles before them.
+    [seven, plus],
+    [open, yes],
+    [yes, and, not],
+    [dial, t.periodParam],
+    [seven, plus, gauge],
+  ];
+  const entries: CorpusEntry[] = [];
+  const named = new Set<string>();
+  const slug = (tile: IBrainTileDef) =>
+    tile === open
+      ? "open"
+      : tile === close
+        ? "close"
+        : tileName(tile)
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-");
+  const add = (prefix: IBrainTileDef[]) => {
+    const name = `shaper-${prefix.map(slug).join("-")}`;
+    if (named.has(name)) return;
+    named.add(name);
+    entries.push({ ...sideEntry(name, RuleSide.When, prefix, [t.beepActuator]), appendOnly: true });
+  };
+  for (const tiles of sides) {
+    for (let k = 1; k <= tiles.length; k++) add(tiles.slice(0, k));
+  }
+  entries.push({ ...sideEntry("shaper-on-do", RuleSide.Do, [t.beepActuator, once], [sees]), appendOnly: true });
+  entries.push({
+    name: "shaper-in-child",
+    build: () => {
+      const { brain, rule } = newBrain("shaper-in-child");
+      fill(rule, [t.beaconSensor], []);
+      fill(rule.appendNewRule(), [sees, gated, once], [t.beepActuator]);
+      return brain;
+    },
+  });
+  entries.push({
+    name: "shaper-under-otherwise",
+    build: () => {
+      const { brain, rule } = newBrain("shaper-under-otherwise");
+      fill(rule, [num], [t.beepActuator]);
+      const below = appendRootRule(brain);
+      below.setTrigger(RuleTriggerMode.Otherwise);
+      fill(below, [sees, once], [t.beepActuator]);
+      return brain;
+    },
+  });
   return entries;
 }
 
@@ -4076,6 +4217,7 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(waitingValueCorpus().length >= 12, "the corpus of values waiting for a reader shrank");
     assert.ok(operatorReachCorpus().length >= 12, "the corpus of values an operator carries on shrank");
     assert.ok(headOnlySensorCorpus().length >= 78, "the corpus of sensors at the head and off it shrank");
+    assert.ok(shaperCorpus().length >= 68, "the corpus of trailing chains shrank");
     assert.ok(
       unsharedRightOperandCorpus().length >= 23,
       "the corpus of right operands whose operator's overloads share no type shrank"

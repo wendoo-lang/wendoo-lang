@@ -8,8 +8,8 @@ import { NIL_VALUE, type Value } from "./value";
  * host-owned state cell for a single `callSiteId`. State slots are
  * indexed by `slotIdx` and back the bytecode `LOAD_CALLSITE_VAR` /
  * `STORE_CALLSITE_VAR` instructions; `hostState` is opaque to the
- * runtime and is set/read by host-language sensors and actuators
- * through the `services.callsite` adapter.
+ * runtime and is set/read by host-language sensors, actuators and
+ * shapers through the `services.callsite` adapter.
  *
  * `hostState` is `undefined` until written and after `clearHostState`.
  * The slot list grows on demand to cover the largest `slotIdx` ever

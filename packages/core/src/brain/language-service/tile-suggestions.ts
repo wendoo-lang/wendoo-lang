@@ -48,6 +48,7 @@ import {
   type IBrainRuleDef,
   type IBrainTileDef,
   type ITileCatalog,
+  isActionTileDef,
   isHeadOnlyTileDef,
   mkControlFlowTileId,
   mkLiteralTileId,
@@ -66,6 +67,7 @@ import type { BrainTileOutputDef } from "../tiles/outputs";
 import type { BrainTilePageDef } from "../tiles/pagetiles";
 import type { BrainTileParameterDef } from "../tiles/parameters";
 import type { BrainTileSensorDef } from "../tiles/sensors";
+import type { BrainTileShaperDef } from "../tiles/shapers";
 import type { BrainTileVariableDef } from "../tiles/variables";
 import type { AppendSpine, OpenCall, SpineLeaf, SpineLevel, SpineLevelKind } from "./append-spine";
 import * as appendSpine from "./append-spine";
@@ -995,8 +997,8 @@ function anonymousSlotType(
   slotId: number | undefined,
   catalogs: ReadonlyList<ITileCatalog>
 ): TypeId | undefined {
-  if (slotId === undefined || (callTile.kind !== "sensor" && callTile.kind !== "actuator")) return undefined;
-  const slotDef = (callTile as BrainTileSensorDef).action.callDef.argSlots.get(slotId);
+  if (slotId === undefined || !isActionTileDef(callTile)) return undefined;
+  const slotDef = callTile.action.callDef.argSlots.get(slotId);
   if (slotDef === undefined || !isDeclaredArgSlot(slotDef) || slotDef.argSpec.anonymous !== true) return undefined;
   const tileDef = findTileInCatalogs(slotDef.argSpec.tileId, catalogs);
   return tileDef?.kind === "parameter" ? (tileDef as BrainTileParameterDef).dataType : undefined;
@@ -1309,15 +1311,9 @@ function sharedRightOperandType(
 }
 
 /**
- * Checks whether an operator has any overload that directly accepts the
- * given type as its first operand (the left operand of an infix operator,
- * or the single operand of a prefix operator). Returns true if an exact
- * match exists, or false if no overload is compatible.
- *
- * Unlike value-tile suggestions, operators do NOT use conversion-based
- * matching. Suggesting `subtract` when the LHS is a String (via
- * String->Number conversion) is confusing -- only operators with a
- * direct overload for the operand type are offered.
+ * Whether an overload of `opDef` takes `operandType` exactly as its first
+ * operand: the left operand of an infix operator, or the operand of a prefix
+ * operator. A conversion to that type does not count.
  */
 function operatorHasFirstOperandOverload(opDef: BrainTileOperatorDef, operandType: TypeId): boolean {
   const allOverloads = opDef.op.overloads();
@@ -1390,13 +1386,13 @@ export function availableTriggerModes(ruleDef: IBrainRuleDef | undefined): Reado
  * Suggests the tiles of `catalogs` valid after the tiles `context` describes,
  * split into exact and conversion-based matches: every expression start after
  * no tiles or opening parentheses alone, else what `suggestAppendTiles` finds
- * in each live reading of those tiles (see `liveReadings`), together. Nothing
- * is offered where their open-end parse shows a problem no placed tile mends
+ * in each live reading of those tiles (`liveReadings`) and the bit shapers the
+ * trailing chain takes there (`suggestChainShapers`). Nothing is offered where
+ * the open-end parse shows a problem no placed tile mends
  * (`showsUnmendableProblem`); a reading offers nothing where it holds a
- * head-only sensor off the head of a WHEN side (`headOnlySensorsOffHead`), the
- * typing rule shows a problem (`holdsUnmendableTypingProblem`), or a call's
- * result waits for a reader and does not stay readable at the position
- * (`resultStaysReadable`). `meter`, when given, counts the parses made.
+ * head-only sensor off the head of a WHEN side, a typing problem
+ * (`holdsUnmendableTypingProblem`), or a call result that waits for a reader
+ * and cannot stay readable (`resultStaysReadable`). `meter` counts the parses.
  */
 export function suggestTiles(
   context: InsertionContext,
@@ -1439,8 +1435,8 @@ export function suggestTiles(
     return result;
   }
   for (const { expr, turnedAway } of readings.toArray()) {
-    // A reading whose root is a trailing chain is skipped: it offers nothing.
-    if (expr.kind === "shaper") continue;
+    // A DO side's trailing chain, which the placement check reports, offers nothing.
+    if (expr.kind === "shaper" && context.ruleSide !== RuleSide.When) continue;
     // A head-only sensor off the head of a WHEN side, in the reading or in the
     // value it holds, is a problem no placed tile mends.
     if (context.ruleSide === RuleSide.When && holdsHeadOnlySensorOffHead(tiles, expr, turnedAway)) continue;
@@ -1460,8 +1456,54 @@ export function suggestTiles(
       suggestAppendTiles(expr, spine, env);
     }
   }
+  suggestChainShapers(env);
   dedupeSuggestions(result);
   return result;
+}
+
+/**
+ * Offer, on a WHEN side, the bit shapers of the catalogs where the side's
+ * trailing chain takes one at the position (`chainTakesShaper`): each that is
+ * not hidden or deprecated, is allowed on the side and sees the providers it
+ * needs. A shaper that reads or produces a value is not offered.
+ */
+function suggestChainShapers(env: AppendEnv): void {
+  const { context, catalogs, result } = env;
+  if (context.ruleSide !== RuleSide.When) return;
+  let taken: boolean | undefined;
+  for (let ci = 0; ci < catalogs.size(); ci++) {
+    const all = catalogs.get(ci).getAll();
+    for (let ti = 0; ti < all.size(); ti++) {
+      const tileDef = all.get(ti);
+      if (tileDef.kind !== "shaper" || tileDef.hidden || tileDef.deprecated) continue;
+      const { signature } = tileDef as BrainTileShaperDef;
+      if (signature.reads !== "bit" || signature.produces !== "bit") continue;
+      if (!isPlacementValid(tileDef, context.ruleSide) || !env.providersSeen(tileDef)) continue;
+      if (taken === undefined) taken = chainTakesShaper(tileDef, env);
+      if (!taken) return;
+      result.exact.push({ tileDef, compatibility: TileCompatibility.Exact, conversionCost: 0 });
+    }
+  }
+}
+
+/**
+ * Whether the trailing chain takes the bit shaper `shaper` placed at the
+ * position: the open-end parse of the tiles before it with `shaper` after them
+ * shows no problem no tile mends (`showsUnmendableProblem`), its root is that
+ * shaper, it holds no head-only sensor off the head, and the typing rule shows
+ * no problem in it (`holdsUnmendableTypingProblem`). The signal stands off the
+ * append spine, so all of it is judged closed. The parser takes a shaper into
+ * the chain by what it reads and produces, so one answer holds for every bit
+ * shaper.
+ */
+function chainTakesShaper(shaper: IBrainTileDef, env: AppendEnv): boolean {
+  const { catalogs, conversions, types, tiles } = env;
+  const exprs = env.trials.treeOf(shaper);
+  if (showsUnmendableProblem(exprs, tiles.size() + 1)) return false;
+  const root = exprs.get(0);
+  if (root.kind !== "shaper" || root.tileDef !== shaper) return false;
+  if (parser.headOnlySensorsOffHead(tiles, exprs).size() > 0) return false;
+  return !holdsUnmendableTypingProblem(root, appendSpine.buildAppendSpine(root), catalogs, conversions, types);
 }
 
 /**

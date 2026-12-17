@@ -357,11 +357,14 @@ describe("the open-end parse of a side that holds a chain", () => {
     );
   });
 
-  test("the spine of a chain ends in its last call", () => {
+  test("the spine of a chain ends in its last call, which stands at a statement root", () => {
+    // Only a further shaper follows a chain, so no operator or accessor
+    // extends its root, as none extends an actuator's statement call.
     const spine = __test__buildAppendSpine(parseOpen("src once").exprs.get(0));
     assert.equal(spine.leaf.kind, "callEnd");
     assert.equal(spine.leaf.kind === "callEnd" && spine.leaf.call.call.kind, "shaper");
-    assert.equal(spine.levels.get(0).kind, "expressionRoot");
+    assert.equal(spine.levels.get(0).kind, "statementRoot");
+    assert.equal(__test__buildAppendSpine(parseOpen("src").exprs.get(0)).levels.get(0).kind, "expressionRoot");
   });
 
   test("a shaper the chain does not take is the side's surplus, as with the end closed", () => {

@@ -46,7 +46,7 @@ import {
 } from "./candidate-strip-model";
 import { armEditPoint, type EditPointPosition } from "./edit-point";
 import { type CandidateStripState, useCandidateStrip } from "./hooks/useCandidateStrip";
-import { makeActuator, makeBrain, makeSensor, StripSurface } from "./test-only-rule-fixtures";
+import { makeActuator, makeBrain, makeSensor, removeShapers, StripSurface } from "./test-only-rule-fixtures";
 
 let services: BrainServices;
 
@@ -58,6 +58,8 @@ const editorConfig: BrainEditorConfig = {
 
 before(() => {
   services = __test__createBrainServices();
+  // A complete WHEN side then offers nothing, as a complete DO side does.
+  removeShapers(services);
 });
 
 /** The append target the add-tile button of `ruleDef`'s `side` arms. */

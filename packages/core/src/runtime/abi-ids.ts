@@ -77,8 +77,8 @@ export type StableIdOwner = "core" | "target" | "dynamic";
 
 /**
  * Stable funcIds of the core host functions: operator overloads,
- * conversions, builtins, context methods, and the sensor/actuator function
- * entries. Append new members at the next free id; never renumber.
+ * conversions, builtins, context methods, and the function entries of the
+ * sensors, actuators and shapers. Append new members at the next free id; never renumber.
  */
 export enum CoreFuncId {
   OpAndBoolean = 0,
@@ -189,6 +189,7 @@ export enum CoreFuncId {
   ConvEnumToNumber = 105,
   SensorOtherwise = 106,
   SensorRuleTrigger = 107,
+  ShaperOnce = 108,
 }
 
 /**
@@ -206,7 +207,7 @@ export interface HostActionIds {
 }
 
 /**
- * Identity records of the core sensors and actuators, one per host action.
+ * Identity records of the core sensors, actuators and shapers, one per host action.
  * The record is the single declaration of each action's key and action id;
  * `fnId` references the action's {@link CoreFuncId} member. Action ids are
  * permanent once assigned: append new records at the next free action id and
@@ -223,4 +224,5 @@ export const CoreHostActions = {
   PreviousPage: { key: "previous-page", actionId: 7, fnId: CoreFuncId.SensorPreviousPage },
   Otherwise: { key: "otherwise", actionId: 8, fnId: CoreFuncId.SensorOtherwise },
   RuleTrigger: { key: "rule-trigger", actionId: 9, fnId: CoreFuncId.SensorRuleTrigger },
+  Once: { key: "once", actionId: 10, fnId: CoreFuncId.ShaperOnce },
 } as const satisfies Record<string, HostActionIds>;

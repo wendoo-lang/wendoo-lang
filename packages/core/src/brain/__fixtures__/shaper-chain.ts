@@ -17,11 +17,12 @@
  * `consumesWhenResult` of Number, `ChainPoint` and String.
  *
  * The shapers, each on a host binding:
- * - bit to bit: `once` (true on a rising edge; its state is reset when its
- *   page is entered), `inv` (the bit inverted), `slow` (asynchronous, hands
- *   its bit on when `settle` runs), `gate` (takes an optional bare number, the
- *   number parameter `by` and the modifier `strict`; logs `gate(<slots>)` and
- *   hands its bit on), `need` (requires a bare number; hands its bit on);
+ * - bit to bit: `once`, the shaper core ships (true on a rising edge; its
+ *   state is reset when its page is entered), `inv` (the bit inverted),
+ *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
+ *   an optional bare number, the number parameter `by` and the modifier
+ *   `strict`; logs `gate(<slots>)` and hands its bit on), `need` (requires a
+ *   bare number; hands its bit on);
  * - `ramp` (bit to Number) and `smooth` (Number to Number), which no chain
  *   takes.
  * A bytecode-backed bit-to-bit shaper `pass` hands its bit on.
@@ -48,11 +49,11 @@ import {
   BrainRuntime,
   BYTECODE_VERSION,
   bag,
+  CoreHostActions,
   CoreParameterId,
   CoreTypeIds,
   type ExecutionContext,
   FALSE_VALUE,
-  getCallSiteState,
   getWhenResult,
   type HostActionBinding,
   mkCallDef,
@@ -60,6 +61,7 @@ import {
   mkNumberValue,
   mkShaperActionDescriptor,
   mkShaperCallDef,
+  mkShaperTileId,
   mod,
   NativeType,
   NIL_VALUE,
@@ -71,7 +73,6 @@ import {
   type ShaperSignature,
   type StructTypeDef,
   type StructValue,
-  setCallSiteState,
   setSensorOutput,
   TRUE_VALUE,
   type TypeId,
@@ -232,12 +233,11 @@ export function createShaperChainFixture(): ShaperChainFixture {
     key: string,
     signature: ShaperSignature,
     spec: BrainActionCallSpec,
-    exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => Value,
-    onPageEntered?: (ctx: ExecutionContext) => void
+    exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => Value
   ): BrainTileShaperDef => {
     const callDef = mkShaperCallDef(spec);
     const descriptor = mkShaperActionDescriptor({ id: 0, name: key, callDef, isAsync: false, fn: { exec } }, signature);
-    register({ descriptor, execSync: exec, onPageEntered }, exec);
+    register({ descriptor, execSync: exec }, exec);
     const tile = new BrainTileShaperDef(key, descriptor);
     services.edit.tiles.registerTileDef(tile);
     return tile;
@@ -279,20 +279,7 @@ export function createShaperChainFixture(): ShaperChainFixture {
   const strict = new BrainTileModifierDef(kStrictModifierId, {});
   services.edit.tiles.registerTileDef(strict);
 
-  const once = shaper(
-    "once",
-    bitToBit,
-    bag(),
-    (ctx, args) => {
-      const previous = getCallSiteState<boolean>(ctx) ?? false;
-      const bit = bitOf(args.get(0));
-      setCallSiteState(ctx, bit);
-      return bit && !previous ? TRUE_VALUE : FALSE_VALUE;
-    },
-    (ctx) => {
-      setCallSiteState(ctx, false);
-    }
-  );
+  const once = services.edit.tiles.get(mkShaperTileId(CoreHostActions.Once.key)) as BrainTileShaperDef;
   const inv = shaper("inv", bitToBit, bag(), (_ctx, args) => (bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE));
   const gate = shaper(
     "gate",

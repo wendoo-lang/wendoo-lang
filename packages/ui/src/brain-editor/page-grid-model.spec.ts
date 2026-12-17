@@ -29,7 +29,7 @@ import {
   resolvePageGridCursor,
   ruleMoveDirections,
 } from "./page-grid-model";
-import { makeActuator, makeSensor } from "./test-only-rule-fixtures";
+import { makeActuator, makeSensor, removeShapers } from "./test-only-rule-fixtures";
 import { sideOffersAppendedTile } from "./tile-offering";
 import { triggerSwitchState } from "./trigger-mode";
 
@@ -38,6 +38,8 @@ let catalogs: ReadonlyList<ITileCatalog>;
 
 before(() => {
   services = __test__createBrainServices();
+  // A complete WHEN side then offers nothing, as a complete DO side does.
+  removeShapers(services);
   catalogs = List.from<ITileCatalog>([services.edit.tiles]).asReadonly();
 });
 

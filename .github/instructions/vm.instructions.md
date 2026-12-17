@@ -36,7 +36,7 @@ All files below are under `packages/core/src/runtime/` unless noted otherwise.
 - `runtime-services.ts` / `rule-services.ts` - Factory helpers that build the `PlatformServices` adapters
 - `tree-shaker.ts` - `treeshakeProgram` (dead-code elimination on linked programs)
 - `action-registry.ts` - Action registration helpers
-- `sensors/` / `actuators/` - Core sensor and actuator implementations
+- `sensors/` / `actuators/` / `shapers/` - Core sensor, actuator and shaper implementations
 - `packages/core/src/brain/brain.ts` - `Brain` class: page/rule orchestration, variable storage, think() loop
 - `packages/core/src/brain/page.ts` / `rule.ts` - Page and Rule runtime instances
 

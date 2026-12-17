@@ -83,6 +83,7 @@ export {
   mkPageTileId,
   mkParameterTileId,
   mkSensorTileId,
+  mkShaperTileId,
   mkVariableFactoryTileId,
 } from "../brain/interfaces";
 

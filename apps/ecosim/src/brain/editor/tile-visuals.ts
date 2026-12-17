@@ -15,6 +15,7 @@ import {
   mkPageTileId,
   mkParameterTileId,
   mkSensorTileId,
+  mkShaperTileId,
   mkVariableFactoryTileId,
 } from "@wendoo/core/app";
 import { ICON_BASE } from "@/brain/icon-base";
@@ -66,6 +67,8 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkSensorTileId(CoreHostActions.Timeout.key), { iconUrl: `${ICON_BASE}/timer.svg` }],
   [mkSensorTileId(CoreHostActions.CurrentPage.key), { iconUrl: `${ICON_BASE}/page.svg` }],
   [mkSensorTileId(CoreHostActions.PreviousPage.key), { iconUrl: `${ICON_BASE}/page2.svg` }],
+  // Shapers
+  [mkShaperTileId(CoreHostActions.Once.key), { iconUrl: `${ICON_BASE}/once.svg` }],
   // Actuators
   [mkActuatorTileId(CoreHostActions.SwitchPage.key), { iconUrl: `${ICON_BASE}/switch_page.svg` }],
   [mkActuatorTileId(CoreHostActions.RestartPage.key), { iconUrl: `${ICON_BASE}/restart-page.svg` }],

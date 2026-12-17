@@ -46,6 +46,12 @@
  *   stow      optional choice(bag(optional anon(Piece), optional anon(Seat),
  *             optional anon(number))): a holder of two structs and a number,
  *             which turns a second value of a filled type away
+ * Bit shapers, each handing its bit on (`~key`; core's `once` is `&once`):
+ *   every     optional anon(number), optional m(rounded): a bare value and a
+ *             word
+ *   steady    optional p(reach): a parameter
+ *   sift      optional choice(bag(optional anon(Seat), optional
+ *             anon(number))): a holder telling its values apart by type
  * A host's overloads of core operators: `Offset + Offset` and `Spot - Spot`
  * give an `Offset`, `Piece == Piece` a boolean.
  *
@@ -55,7 +61,14 @@
 
 import assert from "node:assert/strict";
 import type { WendooModule, WendooModuleApi } from "@wendoo/core";
-import { coreModule, createHostActuator, createHostSensor, createWendooEnvironment, List } from "@wendoo/core";
+import {
+  coreModule,
+  createHostActuator,
+  createHostSensor,
+  createWendooEnvironment,
+  List,
+  type ReadonlyList,
+} from "@wendoo/core";
 import {
   type BrainServices,
   type IBrainRuleDef,
@@ -70,14 +83,17 @@ import { CompilationDiagCode, ParseDiagCode, runBrainLinkPipeline, TypeDiagCode 
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
-import { BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import { BrainTileShaperDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import {
   type BrainActionCallSpec,
   bag,
   CoreOpId,
   CoreTypeIds,
   choice,
+  type ExecutionContext,
   mkCallDef,
+  mkShaperActionDescriptor,
+  mkShaperCallDef,
   mod,
   NativeType,
   NIL_VALUE,
@@ -87,6 +103,7 @@ import {
   TARGET_ACTION_ID_BASE,
   TARGET_FUNC_ID_BASE,
   TARGET_TYPE_ATOM_BASE,
+  type Value,
   VOID_VALUE,
 } from "@wendoo/core/runtime";
 
@@ -123,6 +140,13 @@ const kActions: readonly ScenarioAction[] = [
   ["level", bag(), "number", true],
   ["hop", bag(optional(p("strength", { optionalValue: true })), optional(m("forward")))],
   ["stow", bag(optional(choice(bag(optional(anon("Piece")), optional(anon("Seat")), optional(anon("number"))))))],
+];
+
+/** The bit shapers of the scenario module, as the header lists them: key and call spec. */
+const kShapers: readonly (readonly [key: string, spec: BrainActionCallSpec])[] = [
+  ["every", bag(optional(anon("number")), optional(m("rounded")))],
+  ["steady", bag(optional(p("reach")))],
+  ["sift", bag(optional(choice(bag(optional(anon("Seat")), optional(anon("number"))))))],
 ];
 
 /** The host's overloads of core operators: operator, left, right and result type names. */
@@ -177,6 +201,26 @@ function scenarioModule(): WendooModule {
         api.registerHostSensor(
           createHostSensor({ ...ids, fn: { exec: () => NIL_VALUE }, outputType: corpus.typeIdOf(result), headOnly })
         );
+      });
+      kShapers.forEach(([key, spec], k) => {
+        const exec = (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => args.get(0);
+        const callDef = mkShaperCallDef(spec);
+        const fnEntry = {
+          id: TARGET_FUNC_ID_BASE + 850 + k,
+          name: `${kPrefix}${key}`,
+          callDef,
+          isAsync: false as const,
+        };
+        const descriptor = mkShaperActionDescriptor({ ...fnEntry, fn: { exec } }, { reads: "bit", produces: "bit" });
+        const services = api.brainServices;
+        services.runtime.functions.register(fnEntry.id, fnEntry.name, false, { exec }, callDef);
+        services.runtime.actions.register({
+          binding: "host",
+          id: TARGET_ACTION_ID_BASE + 650 + k,
+          descriptor,
+          execSync: exec,
+        });
+        api.registerTile(new BrainTileShaperDef(`${kPrefix}${key}`, descriptor));
       });
       kOverloads.forEach(([op, left, right, result], k) => {
         api.brainServices.edit.operatorOverloads.binary(

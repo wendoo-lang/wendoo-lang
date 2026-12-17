@@ -17,7 +17,7 @@ import { before, describe, test } from "node:test";
 
 import { mkOperatorTileId, RuleTriggerMode } from "@wendoo/core/brain";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
-import { CoreOpId, CoreTypeIds, Op } from "@wendoo/core/runtime";
+import { CoreFuncId, CoreHostActions, CoreOpId, CoreTypeIds, mkShaperTileId, Op } from "@wendoo/core/runtime";
 import {
   createShaperChainFixture,
   type RuleSpec,
@@ -263,6 +263,89 @@ describe("what is left of a rule runs", () => {
       ".",
       "rec=5",
     ]);
+  });
+});
+
+describe("core's `once`", () => {
+  test("fires on each rise of its signal: not while it holds, again after it falls", () => {
+    const { src, once, rec } = fixture.tiles;
+    assert.deepEqual(logs(rule({ when: [src, once], do: [rec] }), { input: [0, 3, 3, 3, 0, 0, 4, 4] }), [
+      ".",
+      "rec=3",
+      ".",
+      ".",
+      ".",
+      ".",
+      "rec=4",
+      ".",
+    ]);
+  });
+
+  test("a signal true on the first sample fires, as one rising from false", () => {
+    const { src, once, rec } = fixture.tiles;
+    assert.deepEqual(logs(rule({ when: [src, once], do: [rec] }), { input: [6, 6, 0, 6] }), [
+      "rec=6",
+      ".",
+      ".",
+      "rec=6",
+    ]);
+  });
+
+  test("leaving the page and coming back starts it over; a restart of the page does not", () => {
+    const { src, once, rec } = fixture.tiles;
+    const pages = [[{ when: [src, once], do: [rec] }], [{ when: [] }]];
+    // The signal holds through the visit to page 1, and `once` fires again on the return.
+    assert.deepEqual(logs(pages, { input: [5, 5, 5, 5, 5], pageAt: { 2: 1, 3: 0 } }), [
+      "rec=5",
+      ".",
+      ".",
+      "rec=5",
+      ".",
+    ]);
+    assert.deepEqual(logs(pages, { input: [5, 5, 5, 5], restartAt: [2] }), ["rec=5", ".", ".", "."]);
+  });
+
+  test("two in one chain and two in two rules each keep their own state", () => {
+    const { src, inv, once, rec, child } = fixture.tiles;
+    // The second `once` reads the first's one-think pulses, each a rise, so the
+    // chain fires as one `once` does.
+    assert.deepEqual(logs(rule({ when: [src, once, once], do: [rec] }), { input: [2, 2, 0, 2] }), [
+      "rec=2",
+      ".",
+      ".",
+      "rec=2",
+    ]);
+    const twoRules = [
+      [
+        { when: [src, once], do: [rec] },
+        { when: [src, inv, once], do: [child] },
+      ],
+    ];
+    assert.deepEqual(logs(twoRules, { input: [2, 2, 0, 0, 2] }), ["rec=2", ".", "child=nil", ".", "rec=2"]);
+  });
+
+  test("a child rule's `once` samples only on the thinks its parent fires", () => {
+    // The parent fires while `src` holds, so on the think the signal falls the
+    // child takes no sample and sees no fall between the 3s; a rule of its own
+    // fires again on the last think.
+    const { src, once, rec } = fixture.tiles;
+    const pages = rule({ when: [src], children: [{ when: [src, once], do: [rec] }] });
+    assert.deepEqual(logs(pages, { input: [3, 3, 0, 3] }), ["rec=3", ".", ".", "."]);
+    assert.deepEqual(logs(rule({ when: [src, once], do: [rec] }), { input: [3, 3, 0, 3] }), [
+      "rec=3",
+      ".",
+      ".",
+      "rec=3",
+    ]);
+  });
+
+  test("its ids are action 10 and host function 108, its key `once`", () => {
+    assert.deepEqual(CoreHostActions.Once, { key: "once", actionId: 10, fnId: 108 });
+    assert.equal(CoreFuncId.ShaperOnce, 108);
+    const { services } = fixture;
+    assert.equal(fixture.tiles.once.tileId, mkShaperTileId("once"));
+    assert.equal(services.runtime.actions.getById(10)?.descriptor.key, "once");
+    assert.equal(services.runtime.functions.getSyncById(108)?.name, "once");
   });
 });
 

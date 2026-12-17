@@ -1048,6 +1048,20 @@ type. Any other example gives the spec of each call it names.
   (`headOnlySensorsOffHead`, the function the rule's position check reads), and
   offers a head-only sensor only where the position is the head ("Where a Call
   Stands").
+- **Trailing chain.** It offers the bit shapers on a WHEN side where the chain
+  ("The Trailing Chain") takes one, by one trial for all of them: the open-end
+  parse of the prefix with a bit shaper after it, read whole, shows no problem
+  no tile mends, its root is that shaper, no head-only sensor stands off the
+  head, and the typing rule below shows no problem in it. The signal stands
+  off the append spine in that tree, so all of it is judged closed: nothing
+  before a shaper can be finished later. The parser takes a shaper into the
+  chain by what it reads and produces, and a call placed last holds no
+  argument yet, so the one trial answers for every bit shaper; a provider a
+  shaper needs is asked per shaper. A chain's root is a statement root, as an
+  actuator's call is: after a shaper's call the picker offers its arguments
+  as for a sensor's call, by their trials, the arithmetic operators inside
+  its argument values, and further bit shapers, never an operator or an
+  accessor over the chain's result. On a DO side a chain offers nothing.
 - **Problems the typing rule shows.** A placed tile changes only the append
   spine (`buildAppendSpine`): it gives an operator on the spine its right
   operand or operand, an accessor or an argument, or makes the whole side a

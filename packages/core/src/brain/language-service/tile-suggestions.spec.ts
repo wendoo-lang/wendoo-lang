@@ -86,6 +86,7 @@ import {
   mkModifierTileId,
   mkParameterTileId,
   mkSensorTileId,
+  mkShaperTileId,
   mod,
   NIL_VALUE,
   optional,
@@ -1019,15 +1020,21 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
 
 // ---- Test 30: Head-only sensor tests ----
 
-/** Whether every offer of `result`, in both lists, is an infix operator. */
-function offersInfixOperatorsAlone(result: TileSuggestionResult): boolean {
+/**
+ * Whether the offers of `result`, in both lists, are infix operators and core's
+ * bit shaper `once`, which is among them: what follows a complete WHEN side,
+ * whose trailing chain takes a bit shaper.
+ */
+function offersInfixOperatorsAndBitShapers(result: TileSuggestionResult): boolean {
   const isInfix = (tile: IBrainTileDef) =>
     tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
-  return [...result.exact.toArray(), ...result.withConversion.toArray()].every((s) => isInfix(s.tileDef));
+  const offers = [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef);
+  const shapers = offers.filter((tile) => tile.kind === "shaper").map((tile) => tile.tileId);
+  return offers.every((tile) => isInfix(tile) || tile.kind === "shaper") && shapers.join() === mkShaperTileId("once");
 }
 
 describe("Head-only sensor operator suggestions", () => {
-  test("Test 30: Head-only sensor with satisfied choice -> the infix operators that take its result", () => {
+  test("Test 30: Head-only sensor with satisfied choice -> the infix operators that take its result and the bit shapers", () => {
     const modPDef = new BrainTileModifierDef("test.modP", { metadata: { label: "P" } });
     const modQDef = new BrainTileModifierDef("test.modQ", { metadata: { label: "Q" } });
     services.edit.tiles.registerTileDef(modPDef);
@@ -1056,7 +1063,10 @@ describe("Head-only sensor operator suggestions", () => {
 
     assert.ok(resultContains(result, mkOperatorTileId(CoreOpId.Add)), "add takes the head-only sensor's Number");
     assert.ok(!resultContains(result, modQDef.tileId), "modQ should NOT be available (excluded by choice)");
-    assert.ok(offersInfixOperatorsAlone(result), "a completed head-only sensor is followed by infix operators alone");
+    assert.ok(
+      offersInfixOperatorsAndBitShapers(result),
+      "a completed head-only sensor is followed by infix operators and the bit shapers alone"
+    );
   });
 
   test("Test 30b: Inline sensor (no args) -> infix operators offered", () => {
@@ -1072,7 +1082,7 @@ describe("Head-only sensor operator suggestions", () => {
     }
   });
 
-  test("Test 30c: Head-only sensor at max capacity -> the infix operators that take its result", () => {
+  test("Test 30c: Head-only sensor at max capacity -> the infix operators that take its result and the bit shapers", () => {
     const modRDef = new BrainTileModifierDef("test.modR", { metadata: { label: "R" } });
     const modSDef = new BrainTileModifierDef("test.modS", { metadata: { label: "S" } });
     const modNrDef = new BrainTileModifierDef("test.modNr", { metadata: { label: "Near" } });
@@ -1111,12 +1121,12 @@ describe("Head-only sensor operator suggestions", () => {
     assert.ok(resultContains(result, mkOperatorTileId(CoreOpId.And)), "and takes the head-only sensor's Boolean");
     assert.ok(!resultContains(result, modNrDef.tileId), "the repeat at its max takes no further word");
     assert.ok(
-      offersInfixOperatorsAlone(result),
-      "a fully filled head-only sensor is followed by infix operators alone"
+      offersInfixOperatorsAndBitShapers(result),
+      "a fully filled head-only sensor is followed by infix operators and the bit shapers alone"
     );
   });
 
-  test("Test 30d: Complete head-only sensor (no args) -> the infix operators that take its result", () => {
+  test("Test 30d: Complete head-only sensor (no args) -> the infix operators that take its result and the bit shapers", () => {
     const plainFnEntry = services.runtime.functions.register(
       4014,
       "test-sense-plain",
@@ -1137,7 +1147,10 @@ describe("Head-only sensor operator suggestions", () => {
     const result = suggestTiles({ ruleSide: RuleSide.When, tilesBefore: sideTiles }, catalogList(), services);
 
     assert.ok(resultContains(result, mkOperatorTileId(CoreOpId.Add)), "add takes the head-only sensor's Number");
-    assert.ok(offersInfixOperatorsAlone(result), "a complete head-only sensor is followed by infix operators alone");
+    assert.ok(
+      offersInfixOperatorsAndBitShapers(result),
+      "a complete head-only sensor is followed by infix operators and the bit shapers alone"
+    );
   });
 
   test("Test 30f: a head-only sensor off the head of a WHEN side leaves nothing to offer", () => {
@@ -5196,6 +5209,11 @@ describe("A lone parameter word", () => {
     return ids(tiles.filter((tile) => tile.kind === "operator" && !beginsOperand(tile)));
   }
 
+  /** The tile ids of the shapers among `tiles`, in order. */
+  function shaperIds(tiles: IBrainTileDef[]): string[] {
+    return ids(tiles.filter((tile) => tile.kind === "shaper"));
+  }
+
   test("directly after a word declaring optionalValue, a value for it and the call's other arguments are offered", () => {
     for (const { name, side, call } of calls) {
       for (const [where, tiles] of [
@@ -5226,15 +5244,19 @@ describe("A lone parameter word", () => {
 
   test("every value tile offered directly after a word begins an operand or is a factory tile", () => {
     // A sensor's result takes infix operators once a word declaring
-    // `optionalValue` ends the call; they are readers, not values.
+    // `optionalValue` ends the call; they are readers, not values. The WHEN
+    // side is then complete, and the trailing chain takes core's bit shaper.
     for (const { name, side, call, readers } of calls) {
       for (const word of [pace, reach]) {
         const tiles = offered(side, [call, word]);
-        const values = tiles.filter((tile) => argWordIds([tile]).length === 0 && infixIds([tile]).length === 0);
+        const values = tiles.filter(
+          (tile) => argWordIds([tile]).length === 0 && infixIds([tile]).length === 0 && tile.kind !== "shaper"
+        );
         assert.ok(values.length > 0, name);
         assert.deepEqual(ids(values.filter((tile) => !startsValue(tile))), [], name);
         const readsResult = readers && word === pace;
         assert.equal(infixIds(tiles).length > 0, readsResult, `${name}: the operators that take the call's result`);
+        assert.deepEqual(shaperIds(tiles), readsResult ? [mkShaperTileId("once")] : [], `${name}: the bit shapers`);
       }
     }
   });
@@ -5246,12 +5268,15 @@ describe("A lone parameter word", () => {
   });
 
   test("a lone word declaring optionalValue earlier in the call is a complete argument", () => {
-    const booleanReaders = infixIds(offered(RuleSide.When, [yes]));
+    // What follows a complete Boolean on a WHEN side: the operators that take
+    // it and the bit shapers the trailing chain takes.
+    const afterBoolean = offered(RuleSide.When, [yes]);
+    const booleanFollowers = [...infixIds(afterBoolean), ...shaperIds(afterBoolean)];
     for (const { name, side, call, readers } of calls) {
       assert.deepEqual(
         ids(offered(side, [call, pace, soft])),
-        [...ids([reach]), ...(readers ? booleanReaders : [])],
-        `${name}: at the end of the side, the last word and the operators that take a sensor's result`
+        [...ids([reach]), ...(readers ? booleanFollowers : [])],
+        `${name}: at the end of the side, the last word, the operators that take a sensor's result and the bit shapers`
       );
       const laterValue = offered(side, [call, pace, soft, reach, seven], 4);
       assert.ok(laterValue.includes(seven), `${name}: in place of a later word's value`);
@@ -7471,8 +7496,10 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
     const add = mkOperatorTileId(CoreOpId.Add);
     const closeParen = mkControlFlowTileId(CoreControlFlowId.CloseParen);
     const whenGroup = offeredIds(RuleSide.When, "( 1 + 1 )");
-    assert.equal(whenGroup.length, 11, "WHEN ( 1 + 1 ): the offer's size");
+    // The infix operators over a number, and the bit shaper the trailing chain takes.
+    assert.equal(whenGroup.length, 12, "WHEN ( 1 + 1 ): the offer's size");
     assert.ok(whenGroup.includes(add), "WHEN ( 1 + 1 )");
+    assert.ok(whenGroup.includes(mkShaperTileId("once")), "WHEN ( 1 + 1 ): the chain takes `once`");
     assert.ok(!whenGroup.includes(closeParen), "WHEN ( 1 + 1 ): no group is open");
     assert.ok(offeredIds(RuleSide.Do, "!nudge ( 1 )").includes(add), "DO !nudge ( 1 )");
   });
@@ -7806,12 +7833,12 @@ describe("Values of the any type and targets that take every value", () => {
 });
 
 /**
- * Invariants 19 to 21 of `.github/instructions/tile-suggestions.instructions.md`: the picker types an
- * expression by the typing rule of `compiler/value-type.ts`, an expression standing as the operand of prefix
- * operators is typed by those operators (`resolveUnaryOperator`, through a conversion too) and then by where
- * the outermost of them stands, an infix operator does not end a call other than its own left operand
- * whose result waits for an accessor, and every prefix operator starts a value that a target taking every
- * value takes.
+ * Invariants 3 and 19 to 21 of `.github/instructions/tile-suggestions.instructions.md`: the picker types an
+ * expression by the typing rule of `compiler/value-type.ts` (21), an expression standing as the operand of
+ * prefix operators is typed by those operators (`resolveUnaryOperator`, through a conversion too) and then
+ * by where the outermost of them stands (19), an infix operator does not end a call other than its own left
+ * operand whose result waits for an accessor (20), and every prefix operator starts a value that a target
+ * taking every value takes (3).
  *
  * Side notation: `7`, `"s"` and `yes` are literals of number, string and boolean; `$bytes` a buffer variable,
  * which no registered conversion turns into a number, a boolean or a string; `$spot` a variable of the struct

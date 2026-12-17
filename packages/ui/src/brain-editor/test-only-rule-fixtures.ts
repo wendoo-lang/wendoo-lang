@@ -28,10 +28,22 @@ function registerFn(services: BrainServices, tileId: string, callDef: BrainActio
 }
 
 /**
+ * Remove every shaper from `services`' tile catalog. A WHEN side holding a
+ * complete signal no operator reads, such as `makeSensor`'s, is then offered
+ * nothing; with a bit shaper in the catalog, core's `once` among them, the
+ * side's trailing chain takes one after it.
+ */
+export function removeShapers(services: BrainServices): void {
+  for (const tile of services.edit.tiles.getAll().toArray()) {
+    if (tile.kind === "shaper") services.edit.tiles.delete(tile.tileId);
+  }
+}
+
+/**
  * A sensor tile whose call spec declares no argument slot and whose result, of
  * the void type, no operator or accessor takes: a WHEN side holding it alone is
- * complete, and nothing is offered after it. Inline, or head-only with
- * `headOnly`.
+ * complete, and in a catalog holding no shaper (`removeShapers`) nothing is
+ * offered after it. Inline, or head-only with `headOnly`.
  */
 export function makeSensor(services: BrainServices, sensorId: string, headOnly = false): BrainTileSensorDef {
   const fnEntry = registerFn(services, sensorId, mkCallDef(bag()));

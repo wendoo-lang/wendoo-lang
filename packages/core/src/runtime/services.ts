@@ -160,8 +160,9 @@ export interface IRngServices {
  *   largest `slotIdx` ever written; reads of unwritten slots return
  *   {@link NIL_VALUE} without allocating.
  * - **Host state:** a single opaque cell of type `unknown`, used by host
- *   sensors and actuators (e.g. cooldown timers, consumption windows) to
- *   persist private payloads across ticks at one call site.
+ *   sensors, actuators and shapers (e.g. cooldown timers, consumption
+ *   windows, the last bit `once` read) to persist private payloads across
+ *   ticks at one call site.
  *
  * Both kinds share a single per-callsite record. The first {@link setSlot},
  * {@link setHostState}, or {@link ensure} for a `callSiteId` allocates the

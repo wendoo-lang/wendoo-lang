@@ -135,6 +135,14 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     contentKey: "sensor-random",
   },
 
+  // -- Shapers ---------------------------------------------------------------
+  {
+    tileId: "tile.shaper->once",
+    tags: ["edge", "once", "events", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-once",
+  },
+
   // -- Page sensors ----------------------------------------------------------
   {
     tileId: "tile.sensor->current-page",

@@ -47,10 +47,11 @@ import { registerMapBuiltins } from "./map-builtins";
 import { registerMathBuiltins } from "./math-builtins";
 import { registerCoreOperators } from "./operators";
 import { registerCoreSensors } from "./sensors";
+import { registerCoreShapers } from "./shapers";
 import { registerStringBuiltins } from "./string-builtins";
 import { registerCoreTypes } from "./type-system";
 
-/** Register all built-in runtime components (types, contexts, actuators, sensors, operators, conversions, builtins) on `services`. */
+/** Register all built-in runtime components (types, contexts, actuators, sensors, shapers, operators, conversions, builtins) on `services`. */
 export function registerCoreRuntimeComponents(services: BrainServices) {
   services.runtime.functions.withOwner("core", () => {
     services.runtime.actions.withOwner("core", () => {
@@ -59,6 +60,7 @@ export function registerCoreRuntimeComponents(services: BrainServices) {
         registerContextTypes(services);
         registerCoreActuators(services);
         registerCoreSensors(services);
+        registerCoreShapers(services);
         registerCoreConversions(services);
         registerCoreOperators(services);
         registerElementAccessBuiltins(services);

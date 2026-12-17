@@ -2,7 +2,9 @@
  * Pins the decision behind the add-tile control: whether the suggestion oracle
  * offers anything at the end of a rule side. A side that can be continued
  * answers true and stands its control; a side the oracle offers nothing at
- * answers false; the two sides answer independently. Pins with it that the
+ * answers false; the two sides answer independently. The catalog holds no
+ * shaper, so a complete WHEN side is offered nothing; one test holds that with
+ * core's shapers it is offered a bit shaper. Pins with it that the
  * answer agrees with the offering the strip would build at the same position, so
  * the control never opens an empty offering and never hides one that has
  * candidates.
@@ -30,7 +32,7 @@ import { type ArmedTargetController, ArmedTargetProvider } from "./ArmedTargetCo
 import { type BrainEditorConfig, BrainEditorProvider } from "./BrainEditorContext";
 import { BrainRuleEditor } from "./BrainRuleEditor";
 import { buildStripCandidates } from "./candidate-strip-model";
-import { makeActuator, makeBrain as makeRuleBrain, makeSensor } from "./test-only-rule-fixtures";
+import { makeActuator, makeBrain as makeRuleBrain, makeSensor, removeShapers } from "./test-only-rule-fixtures";
 import { sideOffersAppendedTile } from "./tile-offering";
 
 let services: BrainServices;
@@ -38,6 +40,8 @@ let catalogs: ReadonlyList<ITileCatalog>;
 
 before(() => {
   services = __test__createBrainServices();
+  // A complete WHEN side then offers nothing, as a complete DO side does.
+  removeShapers(services);
   catalogs = List.from<ITileCatalog>([services.edit.tiles]).asReadonly();
 });
 
@@ -89,6 +93,21 @@ describe("what may be appended to a rule side", () => {
     completeDo.ruleDef.typecheck();
     assert.equal(offers(completeDo.ruleDef, RuleSide.When), true);
     assert.equal(offers(completeDo.ruleDef, RuleSide.Do), false);
+  });
+
+  test("with core's shapers in the catalog, a complete WHEN side is continued by a bit shaper", () => {
+    const withShapers = __test__createBrainServices();
+    const shaperCatalogs = List.from<ITileCatalog>([withShapers.edit.tiles]).asReadonly();
+    const { ruleDef } = makeRuleBrain(
+      withShapers,
+      [makeSensor(withShapers, "append-chain-see")],
+      [makeActuator(withShapers, "append-chain-move")]
+    );
+    ruleDef.typecheck();
+    const ask = (side: RuleSide) =>
+      sideOffersAppendedTile({ ruleDef, side, catalogs: shaperCatalogs, services: withShapers });
+    assert.equal(ask(RuleSide.When), true);
+    assert.equal(ask(RuleSide.Do), false);
   });
 
   test("catalogs holding nothing to place answer false", () => {

@@ -27,9 +27,10 @@ import { registerCoreLiteralFactoryTileDefs } from "./literals";
 import { registerCoreOperatorTileDefs } from "./operators";
 import { registerCoreParameterTileDefs } from "./parameters";
 import { registerCoreSensorTileDefs } from "./sensors";
+import { registerCoreShaperTileDefs } from "./shapers";
 import { registerCoreVariableFactoryTileDefs } from "./variables";
 
-/** Register every built-in tile component (operators, control-flow, factories, parameters, actuators, sensors). */
+/** Register every built-in tile component (operators, control-flow, factories, parameters, actuators, sensors, shapers). */
 export function registerCoreTileComponents(services: BrainServices) {
   registerCoreOperatorTileDefs(services);
   registerCoreControlFlowTileDefs(services);
@@ -38,4 +39,5 @@ export function registerCoreTileComponents(services: BrainServices) {
   registerCoreParameterTileDefs(services);
   registerCoreActuatorTileDefs(services);
   registerCoreSensorTileDefs(services);
+  registerCoreShaperTileDefs(services);
 }

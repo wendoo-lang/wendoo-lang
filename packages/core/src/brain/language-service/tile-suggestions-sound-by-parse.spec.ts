@@ -263,8 +263,8 @@ function assertCost(measured: Cost, bound: Cost): void {
  */
 const CORPUS_COST: Cost = {
   questions: 6242,
-  offered: 97248,
-  parses: { median: 6, max: 36 },
+  offered: 108259,
+  parses: { median: 7, max: 37 },
   trials: { median: 4, max: 31 },
 };
 
@@ -329,16 +329,21 @@ const WALK_HELD_OPEN_CEILING: Record<PopulationName, number> = {
  * ceilings of parses and trials per question, the values measured.
  */
 const WALK_COST: Record<PopulationName, Cost> = {
-  endingWord: { questions: 1222, offered: 19701, parses: { median: 31, max: 45 }, trials: { median: 15, max: 28 } },
+  endingWord: { questions: 1323, offered: 23636, parses: { median: 32, max: 46 }, trials: { median: 15, max: 28 } },
   valueTypeChoice: {
-    questions: 1289,
-    offered: 22429,
-    parses: { median: 18, max: 32 },
+    questions: 1376,
+    offered: 26209,
+    parses: { median: 19, max: 33 },
     trials: { median: 6, max: 20 },
   },
-  deepStruct: { questions: 1294, offered: 16290, parses: { median: 5, max: 24 }, trials: { median: 1, max: 18 } },
-  hostOperators: { questions: 2070, offered: 30448, parses: { median: 6, max: 27 }, trials: { median: 3, max: 21 } },
-  heldValue: { questions: 2068, offered: 38682, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
+  deepStruct: { questions: 1395, offered: 19538, parses: { median: 6, max: 25 }, trials: { median: 1, max: 18 } },
+  hostOperators: { questions: 2262, offered: 37023, parses: { median: 6, max: 28 }, trials: { median: 3, max: 21 } },
+  heldValue: { questions: 2237, offered: 45701, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
   assignment: { questions: 392, offered: 4572, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
-  usageCorpus: { questions: 8896, offered: 181582, parses: { median: 7, max: 57 }, trials: { median: 4, max: 52 } },
+  usageCorpus: {
+    questions: 10294,
+    offered: 222522,
+    parses: { median: 7, max: 58 },
+    trials: { median: 4, max: 52 },
+  },
 };

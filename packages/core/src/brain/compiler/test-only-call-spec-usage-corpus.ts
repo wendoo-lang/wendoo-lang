@@ -792,14 +792,15 @@ const kScanOutputs: Record<string, string> = { found: "Piece", gap: "Offset" };
  * The tile of one token of the side notation in `catalog`. A word is its corpus
  * word (`toward`); `1`, `"s"` and `yes` are the corpus literals of number,
  * string and boolean, and `nil` core's nil literal; `#T` is the corpus literal
- * of type `T` and `$T` its variable; `@key` is the sensor `corpus.<key>` and
- * `!key` the actuator; `&key` is core's sensor of action key `key`
- * (`&sensor.timeout`, `&on-page-entered`); `^name` is the output tile `name` of
- * `scan`; `.T.field` is the accessor of `field` on struct `T`; `+ - * / < > ==
- * != and or not neg =` are core's operators (`neg` negation, `=` assignment),
- * and `(` and `)` the parentheses. A module installed beside the corpus that
- * registers a word, a variable or an action under the corpus's ids is read the
- * same way. Throws for a token the catalog holds no tile for.
+ * of type `T` and `$T` its variable; `@key` is the sensor `corpus.<key>`,
+ * `!key` the actuator and `~key` the shaper; `&key` is core's sensor or shaper
+ * of action key `key` (`&sensor.timeout`, `&on-page-entered`, `&once`);
+ * `^name` is the output tile `name` of `scan`; `.T.field` is the accessor of
+ * `field` on struct `T`; `+ - * / < > == != and or not neg =` are core's
+ * operators (`neg` negation, `=` assignment), and `(` and `)` the parentheses.
+ * A module installed beside the corpus that registers a word, a variable or an
+ * action under the corpus's ids is read the same way. Throws for a token the
+ * catalog holds no tile for.
  */
 function tileOfToken(catalog: ITileCatalog, token: string): IBrainTileDef {
   const found = ((): IBrainTileDef | undefined => {
@@ -812,7 +813,10 @@ function tileOfToken(catalog: ITileCatalog, token: string): IBrainTileDef {
     if (token.startsWith("$")) return catalog.get(variableTileId(token.slice(1)));
     if (token.startsWith("@")) return catalog.get(`tile.sensor->${kPrefix}${token.slice(1)}`);
     if (token.startsWith("!")) return catalog.get(`tile.actuator->${kPrefix}${token.slice(1)}`);
-    if (token.startsWith("&")) return catalog.get(`tile.sensor->${token.slice(1)}`);
+    if (token.startsWith("~")) return catalog.get(`tile.shaper->${kPrefix}${token.slice(1)}`);
+    if (token.startsWith("&")) {
+      return catalog.get(`tile.sensor->${token.slice(1)}`) ?? catalog.get(`tile.shaper->${token.slice(1)}`);
+    }
     if (token.startsWith("^")) {
       const type = kScanOutputs[token.slice(1)];
       return type !== undefined ? catalog.get(mkOutputTileId(typeIdOf(type), token.slice(1))) : undefined;

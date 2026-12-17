@@ -304,15 +304,15 @@ export interface ParseMeter {
 }
 
 /**
- * The trials of one position, each parse made once, over `tiles` (the tiles
- * before it): a candidate after them (`of`), a value of a type after the first
- * `start` (`ofValue`, see `trialValueTile`), a candidate after the first
- * `start` and a value (`ofAfterValue`) or after all and further tiles
- * (`ofAfter`); and whether a call tile is complete alone (`placedCallComplete`).
- * `heldFrom` is where the value the reading of `tiles` holds starts, if any: a
- * trial whose tiles all go after it and whose parse holds a value starting
- * there shows the problems of that value's own tree alone. Live for one
- * question; `meter`, when given, counts each parse.
+ * The trials of one position over `tiles`, the tiles before it, each parse made
+ * once: a candidate after them (`of`, its tree `treeOf`), a value of a type
+ * after the first `start` (`ofValue`), a candidate after the first `start` and
+ * a value (`ofAfterValue`) or after all and further tiles (`ofAfter`); and
+ * whether a call tile is complete alone (`placedCallComplete`). `heldFrom` is
+ * where the value the reading of `tiles` holds starts, if any: a trial whose
+ * tiles all go after it and whose parse holds a value starting there shows the
+ * problems of that value's tree alone. Live for one question; `meter` counts
+ * each parse.
  */
 export class PlacementTrials {
   private readonly parsed = new Dict<string, ReadonlyList<Expr>>();
@@ -329,6 +329,11 @@ export class PlacementTrials {
   /** The trial of `candidate` placed after every tile (see `trialPlacement`). */
   of(candidate: IBrainTileDef): PlacementTrial {
     return this.trialAt(this.tiles.size(), candidate);
+  }
+
+  /** The open-end parse of every tile with `candidate` after them, the parse `of` reads. */
+  treeOf(candidate: IBrainTileDef): ReadonlyList<Expr> {
+    return this.parse(this.tiles.size(), [], candidate);
   }
 
   /** The trial of a value of type `typeId` placed after the first `start` tiles. */

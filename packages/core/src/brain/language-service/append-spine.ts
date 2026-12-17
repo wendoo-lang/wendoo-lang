@@ -15,9 +15,10 @@ import type { BrainTileOperatorDef } from "../tiles/operators";
 
 /**
  * The kind of parse context a {@link SpineLevel} is.
- * - `statementRoot`: the side's actuator call at the head of the side, outside
- *   any group. An actuator has no result, so no operator or accessor extends
- *   it.
+ * - `statementRoot`: the side's root when it is an actuator call outside any
+ *   group, or the last shaper of a trailing chain. No operator or accessor
+ *   extends either: an actuator has no result, and only a further shaper
+ *   follows a chain.
  * - `expressionRoot`: any other expression of the side.
  * - `argumentValue`: a bare value or a parameter's value of an open call.
  * - `rightOperand`: the right operand of an infix operator.
@@ -231,10 +232,11 @@ function infixOperatorAt(node: BinaryOpExpr | AssignmentExpr, left: Expr): numbe
 
 /**
  * Whether `root`, a side's first expression, is an actuator call at the head
- * of the side, outside any parenthesized group.
+ * of the side, outside any parenthesized group, or a trailing chain, whose
+ * root is its last shaper.
  */
 function isStatementCall(root: Expr): boolean {
-  return root.parenGroup === undefined && root.kind === "actuator";
+  return root.parenGroup === undefined && (root.kind === "actuator" || root.kind === "shaper");
 }
 
 /** The argument of `call` that starts at the largest tile index, or undefined when it has none. */
@@ -255,14 +257,14 @@ function lastArgument(call: CallExpr): SlotExpr | undefined {
 /**
  * Walks the right spine of `root`, a side's first expression parsed from tile
  * 0, to the end of its tiles and the closing parentheses of the groups holding
- * it: each node passed adds the levels it opens and records each call as open;
- * the walk ends at a {@link SpineLeaf}. The root level is `statementRoot` for an
- * actuator call outside any group, else `expressionRoot`; the innermost
- * `group` level is the group barrier; groups directly around a closed `root`
- * count as closed. An error node reached is a missing operand: call it for a
- * `root` whose right spine holds none covering a tile outside a closed group.
- * With `turnedAway`, the walk goes on from the innermost open call into the
- * value that surplus holds (`SpineLevel.turnedAwayAt`).
+ * it: each node passed adds the levels it opens and records each call as open,
+ * up to a {@link SpineLeaf}. The root level is `statementRoot` for an actuator
+ * call outside any group and for a trailing chain, else `expressionRoot`; the
+ * innermost `group` level is the group barrier; groups directly around a closed
+ * `root` count as closed. An error node reached is a missing operand: call it
+ * for a `root` whose right spine holds none covering a tile outside a closed
+ * group. With `turnedAway`, the walk goes on from the innermost open call into
+ * the value that surplus holds (`SpineLevel.turnedAwayAt`).
  */
 export function buildAppendSpine(root: Expr, turnedAway?: ErrorExpr): AppendSpine {
   const levels = List.empty<SpineLevel>();

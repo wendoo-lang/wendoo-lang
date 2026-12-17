@@ -64,10 +64,11 @@ value of some type is taken by one of them, and the infix operators, accessors a
 close-paren that the enclosing expression accepts; the offers of the readings are joined.
 When the tiles before the position are empty, or are opening parentheses alone, every
 expression tile is offered. A head-only sensor is offered only where the position is the
-head of a WHEN side, and nothing is offered after one off the head (invariant 9). Where a
-reading's root is a trailing chain (a shaper node, "The Trailing Chain" of
-`docs/devs/call-spec-matching.md`), nothing is offered, by one guard in `suggestTiles`;
-a shaper is never offered where a value starts.
+head of a WHEN side, and nothing is offered after one off the head (invariant 9). A bit
+shaper is offered where the side's trailing chain takes it ("The Trailing Chain" of
+`docs/devs/call-spec-matching.md`, invariant 26), never where a value starts; a reading
+whose root is a trailing chain offers that shaper's arguments and further bit shapers on a
+WHEN side, and nothing on a DO side.
 
 ## Terms
 
@@ -172,7 +173,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
      outermost result fitting where it stands (invariant 19). Its result type is judged
      under those operators alone, never by what an infix operator makes of it: after
      `checkInner ( neg`, a second `neg` is not offered.
-4. An infix operator or accessor after a call is offered where an enclosing expression takes the call's result: an argument value, an operator operand, a group, or the side's expression when its root is not an actuator's call (`statementRoot`). An actuator's result is never taken; the result of a sensor's call at the head of a WHEN side, a head-only sensor's included, is taken as any value is. Each call an operator closes on its way out must be complete.
+4. An infix operator or accessor after a call is offered where an enclosing expression takes the call's result: an argument value, an operator operand, a group, or the side's expression when its root is neither an actuator's call nor a trailing chain (`statementRoot`). An actuator's result is never taken; the result of a sensor's call at the head of a WHEN side, a head-only sensor's included, is taken as any value is. Each call an operator closes on its way out must be complete.
 5. An infix operator is offered by an overload that takes the type of the expression it
    binds to (`infixBinding`) exactly as its first operand
    (`operatorHasFirstOperandOverload`), never by a conversion, so `and` is not offered
@@ -672,6 +673,38 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     The counts of sides and of offers each judges are held to floors a tenth below the
     counts measured, and the parses and trials per question to ceilings, the values
     measured.
+26. A bit shaper, one that reads and produces a bit, is offered on a WHEN side where the
+    side's trailing chain takes it ("The Trailing Chain" of
+    `docs/devs/call-spec-matching.md`), and nowhere else: after tiles that make a complete
+    signal, or a signal and a chain whose last call is complete.
+    - One trial answers for every bit shaper (`chainTakesShaper`), since the parser takes a
+      shaper into the chain by what it reads and produces: the open-end parse of the tiles
+      before the position with a bit shaper after them shows no problem no tile mends
+      (invariant 7), its root is that shaper, it holds no head-only sensor off the head
+      (invariant 9), and the typing rule shows no problem in it (invariant 23). The signal
+      stands off the append spine in that tree, so all of it is judged closed. The trial
+      adds at most one parse to a question.
+    - So no bit shaper is offered at the start of a side, after an operator or an opening
+      parenthesis, inside a group, after a head-only sensor off the head, or where the
+      tiles before the position, with the shaper placed, show a problem of invariant 7 (a
+      call missing an argument, an unfinished value, a lone word) or of invariant 23 (an
+      operator over operand types it does not resolve, an argument value its argument does
+      not take). A problem neither invariant shows, which only editing reaches, withholds
+      a shaper no more than it withholds any other tile.
+    - Where the chain takes one, each bit shaper of the catalogs is offered that is allowed
+      on the side and sees the providers it needs (invariant 17). A shaper that reads or
+      produces a value is not offered.
+    - A shaper's call takes its arguments as a sensor's call does: its words, its bare
+      values and the arithmetic operators that extend them, groups, nested sensors, and
+      values told apart by type. A trailing chain's root stands at a `statementRoot`
+      (invariant 4), so no operator or accessor reads the chain's result: after the chain's
+      last call only a further bit shaper follows.
+    - On a DO side that holds a trailing chain, which only editing reaches and the placement
+      check reports, nothing is offered.
+
+    `tile-suggestions-shaper-chain.spec.ts` holds this invariant against the editor's check
+    and compares a shaper's arguments with a sensor's over the corpora's call specs; the
+    consistency oracle audits a corpus of chains both ways.
 
 ## Call Spec Grammar Enforcement
 
@@ -789,8 +822,9 @@ which the picker offers where it stands. Its tileset is core's module, the usage
 and the scenario module of `__fixtures__/picker-scenarios.ts`, whose header lists what it
 adds (a struct three accessors from a text, a variable of the `any` type, inline sensors
 with arguments, a head-only boolean and a head-only number sensor, holders that tell
-values apart by type, a parameter declaring `optionalValue`, a host's overloads over
-structs) and the rule notation:
+values apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare
+value, a word, a parameter and values told apart by type, a host's overloads over structs)
+and the rule notation:
 `WHEN <side> DO <side>` a line, `OTHERWISE` or `THEN` for those triggers, a child indented
 under its parent, sides in the usage corpus's side notation, which
 `__test__usageCorpus.sideTiles` reads. Each hand rule and generated rule is judged the same
@@ -860,4 +894,8 @@ The corpus holds both classes of sensor (`headOnlySensorCorpus`): an inline sens
 optional bare value, a parameter and a modifier, a head-only sensor of a struct, a
 head-only Boolean sensor and a presence-gated head-only sensor, each at the head with an
 operator and, for a struct, an accessor after it; and every place off the head where a
-head-only sensor is refused, audited at the end of the tiles before it.
+head-only sensor is refused, audited at the end of the tiles before it. It holds trailing
+chains too (`shaperCorpus`): core's `once` and probe shapers with arguments, one needing a
+provider, after each kind of signal and in chains, a chain on a DO side, in a child rule and
+under `otherwise`, and the places a shaper is refused; a shaper producing a value is in the
+catalog, so every position audits it.

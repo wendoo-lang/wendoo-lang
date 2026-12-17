@@ -110,14 +110,26 @@ earlier evaluation of `p` left.
 
 ## Adding New Sensors / Actuators
 
-Follow the existing pattern (3 files + 2 wiring changes):
+Follow the existing pattern: one file made and three edited.
 
-1. **Runtime function** (e.g., `runtime/sensors/my-sensor.ts`): Define `callSpec`, `callDef`, host function, export descriptor `{ fnId, tileId, isAsync, fn, callDef }`
-2. **Register runtime function** in `runtime/sensors/index.ts` (or `runtime/actuators/index.ts`): `fns.register(id, isAsync, fn, callDef)`
-3. **Register tile def** in `tiles/sensors.ts` (or `tiles/actuators.ts`): Create `BrainTileSensorDef` / `BrainTileActuatorDef`, pass `fnEntry` from function registry
-4. **Add ID** to `CoreSensorId` / `CoreActuatorId` enum in `interfaces/tiles.ts`
+1. **Runtime function** (the file made, e.g., `runtime/sensors/my-sensor.ts`): Define `callSpec`, `callDef`, host function, the action descriptor and host binding, and export `{ key, tileId, isAsync, descriptor, binding, fn, callDef }`
+2. **Add IDs** in `runtime/abi-ids.ts`: a `CoreFuncId` member and a `CoreHostActions` record, each the next free id; both are permanent
+3. **Register runtime function** in `runtime/sensors/index.ts` (or `runtime/actuators/index.ts`): `actions.register(binding)` and `functions.register(fnId, key, isAsync, fn, callDef)`
+4. **Register tile def** in `tiles/sensors.ts` (or `tiles/actuators.ts`): Create `BrainTileSensorDef` / `BrainTileActuatorDef` from the key and descriptor
 
 A sensor tile takes its class, not a placement: it is inline unless it declares `headOnly: true` (`BrainTileSensorDef`, `createHostSensor`), and its placement follows from the class. The call spec may declare arguments either way. Declare a sensor head-only for a reason listed under "Choosing the class" in `docs/specs/sensor-composition.md`; no core sensor is head-only.
+
+## Adding New Shapers
+
+A core shaper is a host action like a core sensor, in `runtime/shapers/` and `tiles/shapers.ts`:
+
+1. **Runtime function** (e.g., `runtime/shapers/my-shaper.ts`): build the call definition with `mkShaperCallDef(callSpec)`, whose slot 0 is the signal the shaper reads (a bit arrives as a Boolean, never nil); the descriptor with `mkShaperActionDescriptor(fnEntry, signature)`; and the host binding. Keep per-call-site state with `getCallSiteState` / `setCallSiteState`, and reset it in `onPageEntered`, which runs at startup and when the page becomes active from another page; a page restart keeps it
+2. **Add IDs**: a `CoreFuncId` member and a `CoreHostActions` record in `runtime/abi-ids.ts`, each the next free id
+3. **Register runtime function** in `runtime/shapers/index.ts`: `actions.register(binding)` and `functions.register(fnId, key, isAsync, fn, callDef)`
+4. **Register tile def** in `registerCoreShaperTileDefs` (`tiles/shapers.ts`): `new BrainTileShaperDef(key, descriptor, { metadata: { label } })`; its placement follows from what it produces
+5. **Docs and art**: a page under `docs/content/en/tiles/` with its entry in `docs/manifest.ts` (category "Shapers"), and an icon in each app's tile visuals (ecosim: `src/brain/editor/tile-visuals.ts` and `public/assets/brain/icons/`)
+
+Only a shaper that reads and produces a bit has a place in a rule: the trailing chain of a WHEN side, where the tile picker offers it with no code of its own (invariant 26 of `tile-suggestions.instructions.md`). The parser reports a shaper that reads or produces a value wherever it stands (`ShaperWithoutSignal` or `ShaperOutsideChain`, "The Trailing Chain" of `docs/devs/call-spec-matching.md`).
 
 ## Adding New Operators
 
