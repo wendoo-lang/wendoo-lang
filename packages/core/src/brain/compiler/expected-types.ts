@@ -13,6 +13,7 @@ import type {
   OutputExpr,
   ParameterExpr,
   SensorExpr,
+  ShaperExpr,
   UnaryOpExpr,
   VariableExpr,
 } from "./types";
@@ -91,6 +92,16 @@ class ExpectedTypeVisitor implements ExprVisitor<void> {
     expr.modifiers.forEach((e) => {
       acceptExprVisitor(e.expr, this);
     });
+  }
+  visitShaper(expr: ShaperExpr): void {
+    const typeInfo = this.ensureTypeInfo(expr.nodeId);
+    typeInfo.expected = expr.tileDef.action.outputType ?? CoreTypeNames.Unknown;
+    acceptExprVisitor(expr.signal, this);
+    for (const slots of [expr.anons, expr.parameters, expr.modifiers]) {
+      slots.forEach((e) => {
+        acceptExprVisitor(e.expr, this);
+      });
+    }
   }
   visitFieldAccess(expr: FieldAccessExpr): void {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);

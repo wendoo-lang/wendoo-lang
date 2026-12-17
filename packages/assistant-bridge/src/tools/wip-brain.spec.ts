@@ -1,16 +1,29 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import type { ReadonlyList } from "@wendoo/core";
 import {
   CoreControlFlowId,
   mkControlFlowTileId,
   mkLiteralTileId,
   mkOperatorTileId,
+  mkShaperTileId,
   RuleSide,
 } from "@wendoo/core/brain";
 import { CompilationDiagCode, ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainJson } from "@wendoo/core/brain/model";
 import { AddRuleCommand, AddTileCommand, BrainRuleDef } from "@wendoo/core/brain/model";
-import { CoreOpId, CoreTypeIds } from "@wendoo/core/runtime";
+import { BrainTileShaperDef } from "@wendoo/core/brain/tiles";
+import {
+  bag,
+  CoreOpId,
+  CoreTypeIds,
+  mkShaperActionDescriptor,
+  mkShaperCallDef,
+  type ShaperSignature,
+  TARGET_ACTION_ID_BASE,
+  TARGET_FUNC_ID_BASE,
+  type Value,
+} from "@wendoo/core/runtime";
 import { RehearsalRejection, RehearsalRejectionCode } from "../kit/index.js";
 import type { TraceSummary } from "../simulate/summarizer.js";
 import { createTargetAdapter, FAKE_SUBJECT, ruleIdAt } from "../testing/index.js";
@@ -307,6 +320,36 @@ describe("propose_edit judges an edit by what it introduced", () => {
  * WHEN side on a fresh rule through core commands, then proposes the edit.
  * `T` is the boolean literal true, `and` and `not` core's operators.
  */
+const kFlipTileId = mkShaperTileId("wip.flip");
+const kRampTileId = mkShaperTileId("wip.ramp");
+
+/**
+ * Register on `workspace`'s environment two shapers on host bindings, as a
+ * target's module would: `wip.flip`, bit to bit, and `wip.ramp`, bit to
+ * Number, which no trailing chain takes.
+ */
+function registerShapers(workspace: AuthoringWorkspace): void {
+  const services = workspace.environment.brainServices;
+  const signatures: [string, number, ShaperSignature][] = [
+    ["wip.flip", 60, { reads: "bit", produces: "bit" }],
+    ["wip.ramp", 61, { reads: "bit", produces: "value", outputType: CoreTypeIds.Number }],
+  ];
+  for (const [key, offset, signature] of signatures) {
+    const callDef = mkShaperCallDef(bag());
+    const exec = (_ctx: unknown, args: ReadonlyList<Value>): Value => args.get(0);
+    const fnEntry = { id: TARGET_FUNC_ID_BASE + offset, name: key, callDef, isAsync: false as const, fn: { exec } };
+    const descriptor = mkShaperActionDescriptor(fnEntry, signature);
+    services.runtime.functions.register(fnEntry.id, key, false, fnEntry.fn, callDef);
+    services.runtime.actions.register({
+      binding: "host",
+      descriptor,
+      id: TARGET_ACTION_ID_BASE + offset,
+      execSync: exec,
+    });
+    services.edit.tiles.registerTileDef(new BrainTileShaperDef(key, descriptor));
+  }
+}
+
 describe("propose_edit weighs a surplus by its tiles", () => {
   const T = mkLiteralTileId(CoreTypeIds.Boolean, "true");
   const and = mkOperatorTileId(CoreOpId.And);
@@ -317,6 +360,7 @@ describe("propose_edit weighs a surplus by its tiles", () => {
   /** A work-in-progress session with a fourth rule whose WHEN side holds `when`; returns it and that rule's id. */
   function withWhen(when: string[]): { workspace: AuthoringWorkspace; ruleId: string } {
     const workspace = wipWorkspace();
+    registerShapers(workspace);
     workspace.history.executeCommand(new AddRuleCommand(findPage(workspace.brainDef, 0)!));
     const ruleId = ruleIdAt(workspace.brainDef, "0/3");
     for (const tileId of when) place(workspace, ruleId, RuleSide.When, tileId);
@@ -365,6 +409,25 @@ describe("propose_edit weighs a surplus by its tiles", () => {
     const edit = proposeEdit(workspace, { op: "placeTile", ruleId, side: "when", tileId: T, position: 3 });
     assert.equal(edit.ok, false);
     assert.equal((edit as { code: number }).code, ParseDiagCode.UnexpectedExpressionAfterExpression);
+  });
+
+  test("a surplus a shaper starts that grows is rejected, in a group and on the side", () => {
+    // `( T flip )` -> `( T flip T )`: `flip` starts the group's surplus.
+    const group = withWhen([open, T, kFlipTileId, close]);
+    const inGroup = proposeEdit(group.workspace, {
+      op: "placeTile",
+      ruleId: group.ruleId,
+      side: "when",
+      tileId: T,
+      position: 3,
+    });
+    assert.equal(inGroup.ok, false);
+    assert.equal((inGroup as { code: number }).code, ParseDiagCode.ShaperOutsideChain);
+    // `T flip ramp` -> `T flip ramp T`: `ramp` is no shaper the chain takes, so it starts the side's surplus.
+    const side = withWhen([T, kFlipTileId, kRampTileId]);
+    const onSide = proposeEdit(side.workspace, { op: "placeTile", ruleId: side.ruleId, side: "when", tileId: T });
+    assert.equal(onSide.ok, false);
+    assert.equal((onSide as { code: number }).code, ParseDiagCode.ShaperOutsideChain);
   });
 
   test("an unclosed group gaining a tile is judged by its count, as any diagnostic of no surplus code", () => {

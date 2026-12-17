@@ -1,0 +1,497 @@
+/**
+ * The fixture the trailing-chain specs build brains from: sensors, actuators
+ * and shapers registered on one set of test services, and the means to build
+ * a brain with the pipeline and run it on the VM a think at a time. Spec files
+ * import this module by relative path; no build compiles it.
+ *
+ * The sensors read `input[now]`, the value staged for the think being run,
+ * where `null` reads as nothing (nil):
+ * - `src`: a Number sensor; `srcP`: the same, presence-gated; `head`: the
+ *   same, head-only; `pos`: a `ChainPoint` struct reading `{x: input}`, or
+ *   nothing; `prov`: a Boolean sensor reading true that writes the Number
+ *   output `level` (its output tile `level`) with the staged value.
+ * - `par`: a Number sensor reading 77; `none`: a Number sensor reading nil.
+ *
+ * The actuators `rec`, `child`, `needNum`, `needPoint` and `needText` log
+ * `<name>=<the WHEN result they read>`; the last three declare
+ * `consumesWhenResult` of Number, `ChainPoint` and String.
+ *
+ * The shapers, each on a host binding:
+ * - bit to bit: `once` (true on a rising edge; its state is reset when its
+ *   page is entered), `inv` (the bit inverted), `slow` (asynchronous, hands
+ *   its bit on when `settle` runs), `gate` (takes an optional bare number, the
+ *   number parameter `by` and the modifier `strict`; logs `gate(<slots>)` and
+ *   hands its bit on), `need` (requires a bare number; hands its bit on);
+ * - `ramp` (bit to Number) and `smooth` (Number to Number), which no chain
+ *   takes.
+ * A bytecode-backed bit-to-bit shaper `pass` hands its bit on.
+ */
+
+import { BitSet, Dict, List, type ReadonlyList } from "@wendoo/core";
+import { CoreCapabilityBits, type IBrainTileDef, type ITileCatalog, type RuleTriggerMode } from "@wendoo/core/brain";
+import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { type BrainBuildResult, runBrainLinkPipeline } from "@wendoo/core/brain/compiler";
+import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
+import {
+  BrainTileActuatorDef,
+  BrainTileModifierDef,
+  type BrainTileOutputDef,
+  BrainTileParameterDef,
+  BrainTileSensorDef,
+  BrainTileShaperDef,
+  buildDescriptorOutputTiles,
+} from "@wendoo/core/brain/tiles";
+import {
+  type ActionDescriptor,
+  type AsyncHandle,
+  type BrainActionCallSpec,
+  BrainRuntime,
+  BYTECODE_VERSION,
+  bag,
+  CoreParameterId,
+  CoreTypeIds,
+  type ExecutionContext,
+  FALSE_VALUE,
+  getCallSiteState,
+  getWhenResult,
+  type HostActionBinding,
+  mkCallDef,
+  mkClosedStructValueByName,
+  mkNumberValue,
+  mkShaperActionDescriptor,
+  mkShaperCallDef,
+  mod,
+  NativeType,
+  NIL_VALUE,
+  Op,
+  optional,
+  type ProgramArtifact,
+  param,
+  type RuleWhenGateEvent,
+  type ShaperSignature,
+  type StructTypeDef,
+  type StructValue,
+  setCallSiteState,
+  setSensorOutput,
+  TRUE_VALUE,
+  type TypeId,
+  type Value,
+  type VmEvents,
+  VOID_VALUE,
+} from "@wendoo/core/runtime";
+
+/** What one think of a run observed. */
+export interface ThinkObservation {
+  /** What the recording actuators logged on this think, in order. */
+  readonly log: string[];
+  /** The gates of the rule under study on this think: `F` or `-`, then the value the gate read. */
+  readonly gates: string[];
+}
+
+/** A brain to build: its rules on its pages, each rule a WHEN and a DO tile list, with children and a trigger. */
+export interface RuleSpec {
+  readonly when: readonly IBrainTileDef[];
+  readonly do?: readonly IBrainTileDef[];
+  readonly trigger?: RuleTriggerMode;
+  readonly children?: readonly RuleSpec[];
+  /** Marks the rule whose gates `ThinkObservation.gates` records. */
+  readonly studied?: true;
+}
+
+/** How a run is staged: what is staged per think, and the thinks before which the page changes or restarts. */
+export interface RunStaging {
+  /** The value staged for each think; the run has one think per entry. */
+  readonly input: readonly (number | null)[];
+  /** Page index to change to before the think of the same index runs. */
+  readonly pageAt?: Readonly<Record<number, number>>;
+  /** Thinks before which the page restarts. */
+  readonly restartAt?: readonly number[];
+}
+
+/** The fixture: its tiles, its staging, and the build and run helpers. */
+export interface ShaperChainFixture {
+  readonly services: ReturnType<typeof __test__createBrainServices>;
+  readonly catalogs: ReadonlyList<ITileCatalog>;
+  readonly tiles: {
+    readonly src: IBrainTileDef;
+    readonly srcP: IBrainTileDef;
+    readonly head: IBrainTileDef;
+    readonly pos: IBrainTileDef;
+    readonly prov: IBrainTileDef;
+    readonly level: IBrainTileDef;
+    readonly par: IBrainTileDef;
+    readonly none: IBrainTileDef;
+    readonly rec: IBrainTileDef;
+    readonly child: IBrainTileDef;
+    readonly needNum: IBrainTileDef;
+    readonly needPoint: IBrainTileDef;
+    readonly needText: IBrainTileDef;
+    readonly once: BrainTileShaperDef;
+    readonly inv: BrainTileShaperDef;
+    readonly slow: BrainTileShaperDef;
+    readonly gate: BrainTileShaperDef;
+    readonly need: BrainTileShaperDef;
+    readonly ramp: BrainTileShaperDef;
+    readonly smooth: BrainTileShaperDef;
+    readonly pass: BrainTileShaperDef;
+    readonly by: IBrainTileDef;
+    readonly strict: IBrainTileDef;
+  };
+  /** The struct type `pos` reads. */
+  readonly pointTypeId: TypeId;
+  /** Build the brain whose pages hold `pages`' rules with the pipeline. */
+  build(pages: readonly (readonly RuleSpec[])[]): { brain: BrainDef; built: BrainBuildResult };
+  /** Build `pages` and run them as `staging` says, one observation per think. Throws when the build fails. */
+  run(pages: readonly (readonly RuleSpec[])[], staging: RunStaging): ThinkObservation[];
+}
+
+const kByParameterId = "shaper-chain.by";
+const kStrictModifierId = "shaper-chain.strict";
+
+/** Create the fixture on fresh test services. */
+export function createShaperChainFixture(): ShaperChainFixture {
+  const services = __test__createBrainServices();
+  const catalogs = List.from<ITileCatalog>([services.edit.tiles]);
+  let nextId = 0;
+  let input: readonly (number | null)[] = [];
+  let now = 0;
+  let log: string[] = [];
+  let pending: (() => void)[] = [];
+
+  const pointTypeId = services.runtime.types.addStructType("ChainPoint", {
+    atomId: 2311,
+    fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+  });
+  const staged = (): Value => {
+    const v = input[now];
+    return v === null || v === undefined ? NIL_VALUE : mkNumberValue(v);
+  };
+  const show = (v: Value): string => {
+    if (v.t === NativeType.Nil) return "nil";
+    if (v.t === NativeType.Boolean || v.t === NativeType.Number) return String(v.v);
+    if (v.t === NativeType.Struct) return `point(${show((v as StructValue).v?.get(0) ?? NIL_VALUE)})`;
+    return `t${v.t}`;
+  };
+
+  const register = (
+    binding: Omit<HostActionBinding, "id" | "binding">,
+    fnExec: HostActionBinding["execSync"] | HostActionBinding["execAsync"]
+  ): number => {
+    const id = 9000 + nextId++;
+    const descriptor = binding.descriptor;
+    services.runtime.functions.register(
+      19000 + id,
+      descriptor.key,
+      descriptor.isAsync,
+      { exec: fnExec } as never,
+      descriptor.callDef
+    );
+    services.runtime.actions.register({ ...binding, binding: "host", id });
+    return id;
+  };
+
+  const sensor = (
+    key: string,
+    outputType: TypeId,
+    exec: (ctx: ExecutionContext) => Value,
+    opts: { presence?: true; headOnly?: true; outputs?: ActionDescriptor["outputs"] } = {}
+  ): BrainTileSensorDef => {
+    const callDef = mkCallDef(bag());
+    const descriptor: ActionDescriptor = {
+      key,
+      kind: "sensor",
+      callDef,
+      isAsync: false,
+      outputType,
+      outputs: opts.outputs,
+    };
+    register({ descriptor, execSync: exec }, exec);
+    const tile = new BrainTileSensorDef(key, descriptor, {
+      headOnly: opts.headOnly,
+      capabilities: opts.presence ? new BitSet().set(CoreCapabilityBits.PresenceGated) : undefined,
+    });
+    services.edit.tiles.registerTileDef(tile);
+    return tile;
+  };
+
+  const recorder = (key: string, consumes?: TypeId): BrainTileActuatorDef => {
+    const callDef = mkCallDef(bag());
+    const descriptor: ActionDescriptor = { key, kind: "actuator", callDef, isAsync: false };
+    const exec = (ctx: ExecutionContext): Value => {
+      log.push(`${key}=${show(getWhenResult(ctx))}`);
+      return VOID_VALUE;
+    };
+    register({ descriptor, execSync: exec }, exec);
+    const tile = new BrainTileActuatorDef(key, descriptor, { consumesWhenResult: consumes });
+    services.edit.tiles.registerTileDef(tile);
+    return tile;
+  };
+
+  const bitOf = (v: Value): boolean => v.t === NativeType.Boolean && v.v;
+  const shaper = (
+    key: string,
+    signature: ShaperSignature,
+    spec: BrainActionCallSpec,
+    exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => Value,
+    onPageEntered?: (ctx: ExecutionContext) => void
+  ): BrainTileShaperDef => {
+    const callDef = mkShaperCallDef(spec);
+    const descriptor = mkShaperActionDescriptor({ id: 0, name: key, callDef, isAsync: false, fn: { exec } }, signature);
+    register({ descriptor, execSync: exec, onPageEntered }, exec);
+    const tile = new BrainTileShaperDef(key, descriptor);
+    services.edit.tiles.registerTileDef(tile);
+    return tile;
+  };
+  const bitToBit: ShaperSignature = { reads: "bit", produces: "bit" };
+
+  const src = sensor("src", CoreTypeIds.Number, staged);
+  const srcP = sensor("srcP", CoreTypeIds.Number, staged, { presence: true });
+  const head = sensor("head", CoreTypeIds.Number, staged, { headOnly: true });
+  const pos = sensor("pos", pointTypeId, () => {
+    const v = staged();
+    if (v.t === NativeType.Nil) return NIL_VALUE;
+    const typeDef = services.runtime.types.get(pointTypeId) as StructTypeDef;
+    return mkClosedStructValueByName(typeDef, new Dict<string, Value>([["x", v]]));
+  });
+  const levelOutputs = [{ name: "level", type: CoreTypeIds.Number, label: "level" }];
+  const prov = sensor(
+    "prov",
+    CoreTypeIds.Boolean,
+    (ctx) => {
+      setSensorOutput(ctx, CoreTypeIds.Number, "level", staged());
+      return TRUE_VALUE;
+    },
+    { outputs: levelOutputs }
+  );
+  const level: BrainTileOutputDef = buildDescriptorOutputTiles(levelOutputs)[0];
+  services.edit.tiles.registerTileDef(level);
+  const par = sensor("par", CoreTypeIds.Number, () => mkNumberValue(77));
+  const none = sensor("none", CoreTypeIds.Number, () => NIL_VALUE);
+
+  const rec = recorder("rec");
+  const child = recorder("child");
+  const needNum = recorder("needNum", CoreTypeIds.Number);
+  const needPoint = recorder("needPoint", pointTypeId);
+  const needText = recorder("needText", CoreTypeIds.String);
+
+  const by = new BrainTileParameterDef(kByParameterId, CoreTypeIds.Number);
+  services.edit.tiles.registerTileDef(by);
+  const strict = new BrainTileModifierDef(kStrictModifierId, {});
+  services.edit.tiles.registerTileDef(strict);
+
+  const once = shaper(
+    "once",
+    bitToBit,
+    bag(),
+    (ctx, args) => {
+      const previous = getCallSiteState<boolean>(ctx) ?? false;
+      const bit = bitOf(args.get(0));
+      setCallSiteState(ctx, bit);
+      return bit && !previous ? TRUE_VALUE : FALSE_VALUE;
+    },
+    (ctx) => {
+      setCallSiteState(ctx, false);
+    }
+  );
+  const inv = shaper("inv", bitToBit, bag(), (_ctx, args) => (bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE));
+  const gate = shaper(
+    "gate",
+    bitToBit,
+    bag(
+      optional(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+      optional(param(kByParameterId)),
+      optional(mod(kStrictModifierId))
+    ),
+    (_ctx, args) => {
+      const slots: string[] = [];
+      for (let i = 0; i < args.size(); i++) slots.push(show(args.get(i)));
+      log.push(`gate(${slots.join(",")})`);
+      return bitOf(args.get(0)) ? TRUE_VALUE : FALSE_VALUE;
+    }
+  );
+  const need = shaper(
+    "need",
+    bitToBit,
+    bag(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
+    (_ctx, args) => args.get(0)
+  );
+  const ramp = shaper(
+    "ramp",
+    { reads: "bit", produces: "value", outputType: CoreTypeIds.Number },
+    bag(),
+    (_ctx, args) => mkNumberValue(bitOf(args.get(0)) ? 1 : 0)
+  );
+  const smooth = shaper(
+    "smooth",
+    { reads: "value", inputType: CoreTypeIds.Number, produces: "value", outputType: CoreTypeIds.Number },
+    bag(),
+    (_ctx, args) => args.get(0)
+  );
+
+  const slowCallDef = mkShaperCallDef(bag());
+  const slowExec = (_ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void => {
+    const bit = args.get(0);
+    pending.push(() => {
+      handle.resolve(bit);
+    });
+  };
+  const slowDescriptor = mkShaperActionDescriptor(
+    { id: 0, name: "slow", callDef: slowCallDef, isAsync: true, fn: { exec: slowExec } },
+    bitToBit
+  );
+  register({ descriptor: slowDescriptor, execAsync: slowExec }, slowExec);
+  const slow = new BrainTileShaperDef("slow", slowDescriptor);
+  services.edit.tiles.registerTileDef(slow);
+
+  const passCallDef = mkShaperCallDef(bag());
+  const passDescriptor = mkShaperActionDescriptor(
+    { id: 0, name: "pass", callDef: passCallDef, isAsync: false, fn: { exec: (_ctx, args) => args.get(0) } },
+    bitToBit
+  );
+  const passArtifact: ProgramArtifact = {
+    version: BYTECODE_VERSION,
+    functions: List.from([
+      { code: List.from([{ op: Op.LOAD_LOCAL, a: 0 }, { op: Op.RET }]), numParams: 1, name: "pass" },
+    ]),
+    constantPools: {
+      numbers: List.empty<number>(),
+      strings: List.empty<string>(),
+      values: List.from<Value>([NIL_VALUE]),
+    },
+    variableNames: List.empty<string>(),
+    entryFuncId: 0,
+    numStateSlots: 0,
+    isAsync: false,
+    revisionId: "test",
+  };
+  services.runtime.actions.register({
+    binding: "bytecode",
+    descriptor: passDescriptor,
+    artifact: passArtifact,
+    metadata: { key: "pass", kind: "shaper", callDef: passCallDef },
+  });
+  const pass = new BrainTileShaperDef("pass", passDescriptor);
+  services.edit.tiles.registerTileDef(pass);
+
+  const build = (pages: readonly (readonly RuleSpec[])[]) => {
+    const brain = BrainDef.emptyBrainDef(services);
+    while (brain.pages().size() < pages.length) brain.appendNewPage();
+    const studied: BrainRuleDef[] = [];
+    const fill = (rule: BrainRuleDef, spec: RuleSpec): void => {
+      if (spec.trigger !== undefined) rule.setTrigger(spec.trigger);
+      for (const tile of spec.when) __test__appendTile(rule.when(), tile);
+      for (const tile of spec.do ?? []) __test__appendTile(rule.do(), tile);
+      if (spec.studied) studied.push(rule);
+      for (const childSpec of spec.children ?? []) fill(rule.appendNewRule() as BrainRuleDef, childSpec);
+    };
+    pages.forEach((rules, p) => {
+      const page = brain.pages().get(p) as BrainPageDef;
+      rules.forEach((spec, r) => {
+        const rule = (r === 0 ? page.children().get(0) : page.appendNewRule()) as BrainRuleDef;
+        fill(rule, spec);
+      });
+    });
+    const built = runBrainLinkPipeline(
+      brain,
+      { catalogs, actionResolver: services.runtime.actions, typeRegistry: services.runtime.types },
+      services.shared.conversions
+    );
+    return { brain, built, studied };
+  };
+
+  const run = (pages: readonly (readonly RuleSpec[])[], staging: RunStaging): ThinkObservation[] => {
+    const { built, studied } = build(pages);
+    const linked = built.program;
+    if (linked === undefined) {
+      throw new Error(`the brain does not build: ${built.diagnostics.toArray().map((d) => d.code)}`);
+    }
+    const studiedPath = studied.length > 0 ? studied[0] : undefined;
+    let gates: string[] = [];
+    const studiedFuncIds = new Set<number>();
+    linked.ruleIndex.forEach((funcId, path) => {
+      if (studiedPath !== undefined && path === rulePathOf(studiedPath)) studiedFuncIds.add(funcId);
+    });
+    const events: VmEvents = {
+      onRuleWhenGate: (payload: RuleWhenGateEvent) => {
+        if (payload.ruleFuncId !== undefined && studiedFuncIds.has(payload.ruleFuncId)) {
+          gates.push(`${payload.fired ? "F" : "-"}${show(payload.result)}`);
+        }
+      },
+    };
+    const runtime = new BrainRuntime(
+      linked.program,
+      linked.pages,
+      { runtime: services.runtime, shared: services.shared, app: services.app },
+      undefined,
+      undefined,
+      events
+    );
+    input = staging.input;
+    pending = [];
+    runtime.startup();
+    const out: ThinkObservation[] = [];
+    for (now = 0; now < staging.input.length; now++) {
+      log = [];
+      gates = [];
+      const page = staging.pageAt?.[now];
+      if (page !== undefined) runtime.requestPageChange(page);
+      if (staging.restartAt?.includes(now)) runtime.requestPageRestart();
+      runtime.think(16 * (now + 1));
+      out.push({ log, gates });
+      for (const settle of pending.splice(0)) settle();
+    }
+    runtime.shutdown();
+    return out;
+  };
+
+  return {
+    services,
+    catalogs,
+    tiles: {
+      src,
+      srcP,
+      head,
+      pos,
+      prov,
+      level,
+      par,
+      none,
+      rec,
+      child,
+      needNum,
+      needPoint,
+      needText,
+      once,
+      inv,
+      slow,
+      gate,
+      need,
+      ramp,
+      smooth,
+      pass,
+      by,
+      strict,
+    },
+    pointTypeId,
+    build: (pages) => {
+      const { brain, built } = build(pages);
+      return { brain, built };
+    },
+    run,
+  };
+}
+
+/** The `page/rule[/child]` path of `rule`, as the compiler's rule index keys it. */
+function rulePathOf(rule: BrainRuleDef): string {
+  const steps: number[] = [];
+  let current: BrainRuleDef = rule;
+  for (let parent = current.ancestor(); parent !== undefined; parent = current.ancestor()) {
+    steps.unshift((parent as BrainRuleDef).children().indexOf(current));
+    current = parent as BrainRuleDef;
+  }
+  const page = current.page() as BrainPageDef;
+  const brain = page.brain() as BrainDef;
+  steps.unshift(page.children().indexOf(current));
+  steps.unshift(brain.pages().indexOf(page));
+  return steps.join("/");
+}

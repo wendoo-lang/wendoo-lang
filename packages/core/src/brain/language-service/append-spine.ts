@@ -1,13 +1,12 @@
 import { List, type ReadonlyList } from "../../platform/list";
 import { isArithmeticOperator, type ValueMode } from "../compiler/parser";
 import type {
-  ActuatorExpr,
   AssignmentExpr,
   BinaryOpExpr,
+  CallExpr,
   ErrorExpr,
   Expr,
   ParameterExpr,
-  SensorExpr,
   SlotExpr,
   Span,
   UnaryOpExpr,
@@ -46,7 +45,8 @@ export interface SpineLevel {
   readonly node: Expr;
   /**
    * Which infix operators extend `node`: `arithmetic` in an argument value of a
-   * sensor call and in the operands inside it outside any parenthesized group;
+   * sensor or shaper call and in the operands inside it outside any
+   * parenthesized group;
    * `expression` everywhere else, a group inside such a value and the operands
    * inside that group included.
    */
@@ -72,17 +72,17 @@ export interface SpineLevel {
 }
 
 /**
- * A sensor or actuator call open at the append position: it stands on the
- * right spine, no closing parenthesis follows it, and its span reaches the
+ * A sensor, actuator or shaper call open at the append position: it stands on
+ * the right spine, no closing parenthesis follows it, and its span reaches the
  * append position, so a tile appended there can bind to it.
  */
 export interface OpenCall {
-  readonly call: SensorExpr | ActuatorExpr;
+  readonly call: CallExpr;
   /** The level whose node ends with this call. */
   readonly enclosing: SpineLevel;
   /**
    * Which infix operators extend an argument value of the call: `arithmetic`
-   * for a sensor, `expression` for an actuator.
+   * for a sensor or a shaper, `expression` for an actuator.
    */
   readonly argValueMode: ValueMode;
 }
@@ -181,8 +181,8 @@ export function levelTakesOperator(level: SpineLevel, operator: BrainTileOperato
 }
 
 /** The open call `call` ending the node of the level `enclosing`. */
-export function openCallAt(call: SensorExpr | ActuatorExpr, enclosing: SpineLevel): OpenCall {
-  return { call, enclosing, argValueMode: call.kind === "sensor" ? "arithmetic" : "expression" };
+export function openCallAt(call: CallExpr, enclosing: SpineLevel): OpenCall {
+  return { call, enclosing, argValueMode: call.kind === "actuator" ? "expression" : "arithmetic" };
 }
 
 /**
@@ -238,7 +238,7 @@ function isStatementCall(root: Expr): boolean {
 }
 
 /** The argument of `call` that starts at the largest tile index, or undefined when it has none. */
-function lastArgument(call: SensorExpr | ActuatorExpr): SlotExpr | undefined {
+function lastArgument(call: CallExpr): SlotExpr | undefined {
   let last: SlotExpr | undefined;
   const consider = (args: ReadonlyList<SlotExpr>) => {
     for (let i = 0; i < args.size(); i++) {
@@ -330,10 +330,12 @@ export function buildAppendSpine(root: Expr, turnedAway?: ErrorExpr): AppendSpin
           break;
         }
         case "sensor":
-        case "actuator": {
-          // The call is open. With no argument, a modifier, or a parameter word
-          // without a value last, the call ends the spine; a bare value or a
-          // parameter's value last adds an argument value level the call owns.
+        case "actuator":
+        case "shaper": {
+          // The call is open; a shaper's signal stands before its call, off the
+          // spine. With no argument, a modifier, or a parameter word without a
+          // value last, the call ends the spine; a bare value or a parameter's
+          // value last adds an argument value level the call owns.
           const call = openCallAt(node, level);
           calls.push(call);
           const last = lastArgument(node);

@@ -17,7 +17,7 @@ import {
   __test__infixBinding,
   __test__segmentCalls,
 } from "@wendoo/core/brain/__test__";
-import type { ActuatorExpr, BinaryOpExpr, Expr, ParseResult, SensorExpr, Span } from "@wendoo/core/brain/compiler";
+import type { BinaryOpExpr, CallExpr, Expr, ParseResult, Span } from "@wendoo/core/brain/compiler";
 import { parseBrainTiles } from "@wendoo/core/brain/compiler";
 import { countUnclosedParens } from "@wendoo/core/brain/language-service";
 import {
@@ -839,9 +839,7 @@ describe("enclosingLevel", () => {
 
 // ---- Property ----
 
-type CallExpr = SensorExpr | ActuatorExpr;
-
-/** Every sensor and actuator call in `expr`, its own node included. */
+/** Every sensor, actuator and shaper call in `expr`, its own node included. */
 function callsIn(expr: Expr, into: CallExpr[]): CallExpr[] {
   switch (expr.kind) {
     case "binaryOp":
@@ -861,9 +859,11 @@ function callsIn(expr: Expr, into: CallExpr[]): CallExpr[] {
     case "errorExpr":
       if (expr.expr !== undefined) callsIn(expr.expr, into);
       break;
+    case "shaper":
     case "sensor":
     case "actuator":
       into.push(expr);
+      if (expr.kind === "shaper") callsIn(expr.signal, into);
       for (const anon of expr.anons.toArray()) callsIn(anon.expr, into);
       for (const parameter of expr.parameters.toArray()) {
         if (parameter.expr.kind === "parameter" && parameter.expr.value !== undefined) {

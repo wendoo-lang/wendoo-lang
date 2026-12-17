@@ -198,7 +198,9 @@ export interface DispatchObservation {
   readonly ruleId?: string;
   /**
    * What the call reported back, as `output=value`, named by the first output
-   * the action declares. Absent for an action that declares no output.
+   * the action declares, or for a synchronous shaper as `produced=value`, the
+   * signal or value it produced. Absent for any other action that declares no
+   * output, and for an asynchronous shaper.
    */
   readonly output?: string;
   /**

@@ -16,19 +16,29 @@ import { isVoidType, valueTypeOf } from "./value-type";
 const kWhenResultParseLocalizer = createDefaultLocalizer();
 
 /**
+ * The signal of the trailing chain `expr` ends in, the expression before its
+ * first shaper; `expr` itself when it ends in no chain.
+ */
+export function chainSignalOf(expr: Expr): Expr {
+  let signal = expr;
+  while (signal.kind === "shaper") signal = signal.signal;
+  return signal;
+}
+
+/**
  * The WHEN-result type a parsed WHEN expression produces: the type of the
- * value the runtime captures at WHEN_END for the DO side to consume, by
- * `valueTypeOf` with `conversions` and `typeRegistry`. A value-bearing event
- * sensor yields its `outputType` and a comparison yields `Boolean`. Returns
- * undefined when the value has no such type or has the void type, in either
- * spelling (see `isVoidType`).
+ * value the DO side reads, by `valueTypeOf` with `conversions` and
+ * `typeRegistry` of the expression before its trailing chain
+ * (`chainSignalOf`). A value-bearing event sensor yields its `outputType` and
+ * a comparison yields `Boolean`. Returns undefined when the value has no such
+ * type or has the void type, in either spelling (see `isVoidType`).
  */
 export function whenExprResultType(
   expr: Expr,
   conversions: IConversionRegistry,
   typeRegistry: ITypeRegistry
 ): TypeId | undefined {
-  const typeId = valueTypeOf(expr, conversions, typeRegistry);
+  const typeId = valueTypeOf(chainSignalOf(expr), conversions, typeRegistry);
   return typeId === undefined || isVoidType(typeId) ? undefined : typeId;
 }
 
@@ -52,8 +62,8 @@ export function ruleWhenResultType(
 }
 
 /**
- * Derives the type of a rule's WHEN result: the value the rule's WHEN side
- * produces and the runtime captures for the DO side to consume, by
+ * Derives the type of a rule's WHEN result: the value the rule's DO side
+ * reads, the WHEN side's value or, under a trailing chain, its signal's, by
  * `ruleWhenResultType` over the WHEN side parsed with `conversions` and
  * `typeRegistry` (`parseBrainTiles`), the enclosing rules read the same way.
  * Returns undefined when no typable WHEN result is produced.

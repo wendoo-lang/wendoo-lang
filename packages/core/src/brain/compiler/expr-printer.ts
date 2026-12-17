@@ -14,6 +14,7 @@ import type {
   OutputExpr,
   ParameterExpr,
   SensorExpr,
+  ShaperExpr,
   UnaryOpExpr,
   VariableExpr,
 } from "./types";
@@ -125,6 +126,25 @@ export class ExprPrinter implements ExprVisitor<string> {
       }
     }
 
+    return result;
+  }
+
+  /** Prints the shaper's call, its signal under `Signal:`, then its arguments as a sensor's print. */
+  visitShaper(expr: ShaperExpr): string {
+    let result = `${this.getIndent()}Shaper[${expr.tileDef.shaperId}] (${expr.span.from}-${expr.span.to}) #${expr.nodeId}`;
+    result += `\n${this.getIndent()}  Signal:\n${acceptExprVisitor(expr.signal, this.child().child())}`;
+    const groups: [string, typeof expr.anons][] = [
+      ["Anons", expr.anons],
+      ["Parameters", expr.parameters],
+      ["Modifiers", expr.modifiers],
+    ];
+    for (const [title, slots] of groups) {
+      if (slots.size() === 0) continue;
+      result += `\n${this.getIndent()}  ${title}:`;
+      for (let i = 0; i < slots.size(); i++) {
+        result += `\n${acceptExprVisitor(slots.get(i).expr, this.child().child())}`;
+      }
+    }
     return result;
   }
 

@@ -365,13 +365,14 @@ export function isNilLiteral(expr: Expr, typeRegistry: ITypeRegistry): boolean {
 
 /**
  * The type type inference gives `expr`, or undefined when it gives the unknown
- * type: a literal's, variable's or output tile's own type, a sensor call's
- * output type, an operator expression's overload result (`resolveBinaryOperator`,
- * `resolveUnaryOperator`), a field access's field type (`resolveFieldAccess`),
- * an assignment's stored type (`resolveAssignment`). A parenthesized group is
- * its expression. A parameter word has its value's type, and a modifier or an
- * actuator call the void type name. An empty node has no type, nor has an
- * expression of the failed type (see `kFailedType`).
+ * type: a literal's, variable's or output tile's own type, a sensor's or a
+ * shaper's call output type, an operator expression's overload result
+ * (`resolveBinaryOperator`, `resolveUnaryOperator`), a field access's field
+ * type (`resolveFieldAccess`), an assignment's stored type
+ * (`resolveAssignment`). A parenthesized group is its expression. A parameter
+ * word has its value's type, and a modifier or an actuator call the void type
+ * name. An empty node has no type, nor has an expression of the failed type
+ * (see `kFailedType`), a shaper over a signal of it included.
  */
 export function valueTypeOf(
   expr: Expr,
@@ -415,6 +416,10 @@ function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegist
       return expr.tileDef.outputType;
     case "sensor":
       return expr.tileDef.action.outputType ?? CoreTypeNames.Unknown;
+    case "shaper":
+      return inferredTypeOf(expr.signal, conversions, typeRegistry) === kFailedType
+        ? kFailedType
+        : (expr.tileDef.action.outputType ?? CoreTypeNames.Unknown);
     case "binaryOp": {
       const leftType = inferredTypeOf(expr.left, conversions, typeRegistry);
       const rightType = inferredTypeOf(expr.right, conversions, typeRegistry);

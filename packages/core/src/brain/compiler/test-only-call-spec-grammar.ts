@@ -1643,6 +1643,8 @@ const kErrorNodeCodes: ReadonlySet<number> = new Set([
   ParseDiagCode.ReadOnlyFieldAssignment,
   ParseDiagCode.ReadOnlyResultFieldAssignment,
   ParseDiagCode.AssignmentInArgumentValue,
+  ParseDiagCode.ShaperWithoutSignal,
+  ParseDiagCode.ShaperOutsideChain,
 ]);
 
 /** Every node of `expr`, the expressions an error node holds included, a node before the nodes inside it. */

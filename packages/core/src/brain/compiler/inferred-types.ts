@@ -29,6 +29,7 @@ import type {
   OutputExpr,
   ParameterExpr,
   SensorExpr,
+  ShaperExpr,
   UnaryOpExpr,
   VariableExpr,
 } from "./types";
@@ -442,6 +443,31 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     });
     expr.parameters.forEach((e) => {
       this.validateActionCallSlot(e, callDef, "Sensor", "parameter");
+    });
+  }
+
+  /**
+   * Infers a shaper's type, the type its action returns, and checks its
+   * argument values as a sensor's are. Its signal is inferred and taken as it
+   * is, whatever its type: nothing checks or converts it. A shaper over a
+   * signal of the failed type has the failed type and reports nothing.
+   */
+  visitShaper(expr: ShaperExpr): void {
+    const typeInfo = this.ensureTypeInfo(expr.nodeId);
+    typeInfo.inferred = expr.tileDef.action.outputType ?? CoreTypeNames.Unknown;
+    acceptExprVisitor(expr.signal, this);
+    if (this.env.get(expr.signal.nodeId)?.failed) this.absorbFailure(typeInfo);
+    const callDef = expr.tileDef.action.callDef;
+    for (const slots of [expr.anons, expr.parameters, expr.modifiers]) {
+      slots.forEach((e) => {
+        acceptExprVisitor(e.expr, this);
+      });
+    }
+    expr.anons.forEach((e) => {
+      this.validateActionCallSlot(e, callDef, "Shaper", "anonymous");
+    });
+    expr.parameters.forEach((e) => {
+      this.validateActionCallSlot(e, callDef, "Shaper", "parameter");
     });
   }
 

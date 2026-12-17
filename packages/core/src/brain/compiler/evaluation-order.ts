@@ -1,7 +1,7 @@
 import { Dict } from "../../platform/dict";
 import { List, type ReadonlyList } from "../../platform/list";
 import { isDeclaredArgSlot } from "../../runtime";
-import type { ActuatorExpr, SensorExpr, SlotExpr } from "./types";
+import type { CallExpr, SlotExpr } from "./types";
 
 /**
  * One step of the evaluation of a call's placed argument values: the values
@@ -20,7 +20,7 @@ export interface ArgumentEvaluation {
  * its bare values merged with its parameters that carry a value. A lone
  * parameter word places no value and is left out.
  */
-function placedArgValues(call: ActuatorExpr | SensorExpr): List<SlotExpr> {
+function placedArgValues(call: CallExpr): List<SlotExpr> {
   const anons = call.anons;
   const parameters = call.parameters;
   const values = List.empty<SlotExpr>();
@@ -46,7 +46,7 @@ function placedArgValues(call: ActuatorExpr | SensorExpr): List<SlotExpr> {
  * argument's first value stands. Lone parameter words and modifiers place no
  * value and are in no step.
  */
-export function argumentEvaluationOrder(call: ActuatorExpr | SensorExpr): List<ArgumentEvaluation> {
+export function argumentEvaluationOrder(call: CallExpr): List<ArgumentEvaluation> {
   const argSlots = call.tileDef.action.callDef.argSlots;
   const steps = List.empty<ArgumentEvaluation>();
   const repeatedSteps = new Dict<number, List<SlotExpr>>();

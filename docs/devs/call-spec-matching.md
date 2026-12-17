@@ -1,7 +1,7 @@
 # Call Spec Matching
 
 This document describes how the brain parser matches the argument tiles of a
-sensor or actuator call against the action's call spec
+sensor, actuator or shaper call against the action's call spec
 (`packages/core/src/brain/compiler/parser.ts`). The call spec grammar is built
 from `seq`, `choice`, `optional`, `repeat`, `bag`, `conditional` and argument
 leaves (`packages/core/src/runtime/call-spec.ts`).
@@ -356,21 +356,25 @@ one call; these rules divide the tiles of a side among the calls open there.
   reports `ExpectedExpressionInSubExpr` at that position, and a closing
   parenthesis closes the group (`( )` and `( 1 + )` are closed groups).
 - **N8. A tile no call takes.** A tile that no open call takes at the side's
-  top level ends the side's expression, and it and every tile after it to the
-  end of the side are the side's surplus: one problem over it, with the code
-  of its first tile. A word reports `UnexpectedTokenKindInExpression` (B7), an
-  infix operator `UnexpectedOperatorInExpression` and a closing parenthesis
+  top level ends the side's expression. When it is a shaper the trailing chain
+  takes, the chain follows (The Trailing Chain); otherwise it and every tile
+  after it to the end of the side are the side's surplus: one problem over it,
+  with the code of its first tile. A word reports
+  `UnexpectedTokenKindInExpression` (B7), an infix operator
+  `UnexpectedOperatorInExpression` and a closing parenthesis
   `UnexpectedControlFlowInExpression`, each a stray tile; an actuator
-  `UnexpectedActionCallAfterExpression`; a tile that begins an expression, a
-  sensor and a group included, `UnexpectedExpressionAfterExpression`. The
-  rules place no tile in the surplus, so nothing inside it reports (`1 1 1`
-  reports once over the second and third `1`, `1 ( )` the unexpected
-  expression alone, `1 ) + 1` the stray parenthesis alone). Where an operand
-  would stand, a tile that begins no operand is a stray tile reported by the
-  same codes; when the tile after it begins an operand, its error node holds
-  that operand and the expression goes on as if the stray tile were absent (`1
-  + ) 1` reports `UnexpectedControlFlowInExpression` alone), and an assignment
-  over it is not judged as a target (`) = 1` reports the stray tile alone). In
+  `UnexpectedActionCallAfterExpression`; a shaper the chain does not take
+  `ShaperOutsideChain`; a tile that begins an expression, a sensor and a group
+  included, `UnexpectedExpressionAfterExpression`. The rules place no tile in
+  the surplus, so nothing inside it reports (`1 1 1` reports once over the
+  second and third `1`, `1 ( )` the unexpected expression alone, `1 ) + 1` the
+  stray parenthesis alone). Where an operand would stand, a tile that begins
+  no operand is a stray tile reported by the same codes, a shaper by
+  `ShaperWithoutSignal`; when the tile after it begins an operand, its error
+  node holds that operand and the expression goes on as if the stray tile
+  were absent (`1 + ) 1` reports `UnexpectedControlFlowInExpression` alone),
+  and an assignment over it is not judged as a target (`) = 1` reports the
+  stray tile alone). In
   an argument value, outside every group that closes inside it (a group with
   no matching closing parenthesis lets a word end it, N7), a parameter word or
   a modifier where an operand would stand is not consumed when a call tile
@@ -392,8 +396,8 @@ one call; these rules divide the tiles of a side among the calls open there.
   `optionalValue` that no operand follows is a lone word that reports its
   missing value as well (Lone Parameter Words).
 - **N9. Value mode.** A call's argument values are arithmetic when the call is
-  a sensor and ordinary expressions when it is an actuator, whichever call
-  encloses it; a group's expression is an ordinary expression.
+  a sensor or a shaper and ordinary expressions when it is an actuator,
+  whichever call encloses it; a group's expression is an ordinary expression.
 
 Nesting adds no case where ordered matching stops short: where the parser
 accepts less on a nested side than these rules allow, a call's own spec has
@@ -408,7 +412,8 @@ as an actuator at the head of a DO side; as a sensor at the head of a WHEN
 side, inline or head-only; as an inline sensor that is the left operand of an
 infix operator, the right operand of one, or the operand of a prefix
 operator; inside a group; and as an argument value of another call (Nested
-Calls).
+Calls). A shaper's call stands only in the trailing chain after a side's
+first expression (The Trailing Chain).
 
 The **head** of a WHEN side is its first primary: the tile at index `i` is the
 head when every tile before it is a prefix operator or an opening parenthesis
@@ -473,6 +478,49 @@ Only these differ by place:
   at the head, an argument value of any call, directly after a parameter word
   included -- it parses as any sensor call does and reports
   `HeadOnlySensorOutOfPosition` at its tile.
+
+## The Trailing Chain
+
+A side's first expression may be followed by a **trailing chain**: shapers
+that read and produce a bit, each transforming the bit of what stands before
+it (`docs/specs/shapers.md`). The parser takes the chain at the top of the
+side only, after the side's first expression, whatever that expression is
+(`parseChain` in `compiler/parser.ts`):
+
+- **C1. What the chain takes.** While the next tile is a shaper that reads and
+  produces a bit, the parser reads its call and wraps what stands before it,
+  its signal, in a shaper node. `see once cooldown 2` is
+  `cooldown(once(see), 2)`: one tree, the first entry of the side's parse,
+  whose shaper nodes hold their signal and their own arguments. A shaper node spans
+  its signal and its call; its call span (`callSpanOf`) is the shaper's tile
+  and its arguments, and an incomplete shaper call reports
+  `ActionCallParseFailure` over that span.
+- **C2. A shaper's arguments.** They parse by the one call parser, in the
+  `arithmetic` value mode a sensor's arguments take (N9), and inside a
+  shaper's argument value the shaper's own words are left to it, as a
+  sensor's are (N8). A shaper begins no operand and is no infix operator, so
+  a call or a value before it ends at it: in `timer 2 once`, `timer` takes
+  `2`.
+- **C3. After the chain.** Every further tile is the side's surplus, as after
+  any expression, with the code N8 gives its first tile.
+- **C4. A shaper anywhere else.** Where an operand would stand (at the start
+  of a side or a group, after a prefix or infix operator, in an argument
+  value) it is a stray tile reporting `ShaperWithoutSignal`: nothing stands
+  before it to read. After a group's expression, and after the side's first
+  expression and its chain, if any, when it is not a shaper the chain takes
+  (one that produces or reads a value), it starts the group's or the side's
+  surplus, which reports `ShaperOutsideChain`. Both are warnings,
+  as a stray tile's and a surplus's codes are, and the rule compiles with what
+  is left.
+- **C5. On a DO side.** The parser takes the chain there too, after an
+  actuator's call included; the placement check reports each bit-producing
+  shaper (`TilePlacementSideMismatch`, an error), and no other diagnostic
+  reports a shaper of the chain.
+
+With the end open, a shaper call keeps an attempt by E1 as any call does: a
+lone parameter word or a missing operand at the end of a shaper's arguments
+waits for the tile placed after it, and a shaper the chain does not take is
+the side's surplus, as with the end closed.
 
 ## Open-End Parsing
 

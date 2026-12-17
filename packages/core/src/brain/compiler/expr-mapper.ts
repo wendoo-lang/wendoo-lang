@@ -14,6 +14,7 @@ import type {
   OutputExpr,
   ParameterExpr,
   SensorExpr,
+  ShaperExpr,
   UnaryOpExpr,
   VariableExpr,
 } from "./types";
@@ -76,6 +77,15 @@ class ExprMapperVisitor implements ExprVisitor<void> {
     expr.modifiers.forEach((e) => {
       acceptExprVisitor(e.expr, this);
     });
+  }
+  visitShaper(expr: ShaperExpr): void {
+    this.nodes.set(expr.nodeId, expr);
+    acceptExprVisitor(expr.signal, this);
+    for (const slots of [expr.anons, expr.parameters, expr.modifiers]) {
+      slots.forEach((e) => {
+        acceptExprVisitor(e.expr, this);
+      });
+    }
   }
   visitFieldAccess(expr: FieldAccessExpr): void {
     this.nodes.set(expr.nodeId, expr);

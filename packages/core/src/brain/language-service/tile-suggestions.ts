@@ -16,9 +16,9 @@ import { isLValue } from "../compiler/lvalue";
 import * as parser from "../compiler/parser";
 import * as providerScope from "../compiler/provider-scope";
 import type {
-  ActuatorExpr,
   AssignmentExpr,
   BinaryOpExpr,
+  CallExpr,
   ErrorExpr,
   Expr,
   ParameterExpr,
@@ -26,6 +26,7 @@ import type {
   SlotExpr,
   UnaryOpExpr,
 } from "../compiler/types";
+import { callSpanOf } from "../compiler/types";
 import {
   checkedTypeOf,
   fitValueToTarget,
@@ -717,10 +718,7 @@ type ParameterSlotExpr = SlotExpr & { expr: ParameterExpr };
  * the tiles before the position, does not declare `optionalValue`, or a placed
  * value is unfinished.
  */
-function hasParametersNeedingValues(
-  actionExpr: ActuatorExpr | SensorExpr,
-  awaitedWord: ParameterSlotExpr | undefined
-): boolean {
+function hasParametersNeedingValues(actionExpr: CallExpr, awaitedWord: ParameterSlotExpr | undefined): boolean {
   if (awaitedWord !== undefined && !declaresOptionalValue(actionExpr, awaitedWord.slotId)) return true;
   for (let i = 0; i < actionExpr.parameters.size(); i++) {
     if (hasUnfinishedValue(actionExpr.parameters.get(i).expr)) return true;
@@ -767,7 +765,7 @@ function openArgumentValuesOf(spine: AppendSpine): ReadonlyList<Expr> {
  * registered parameter.
  */
 function declaredArgumentType(
-  call: ActuatorExpr | SensorExpr,
+  call: CallExpr,
   slotId: number,
   catalogs: ReadonlyList<ITileCatalog>
 ): TypeId | undefined {
@@ -829,7 +827,7 @@ function holdsUnmendableTypingProblem(
   const open = openOperationsOf(spine);
   const openValues = openArgumentValuesOf(spine);
   const typeOf = (operand: Expr) => checkedTypeOf(operand, conversions, types);
-  const unfitting = (call: ActuatorExpr | SensorExpr, slotId: number, value: Expr): boolean => {
+  const unfitting = (call: CallExpr, slotId: number, value: Expr): boolean => {
     if (openValues.contains(value) || isNilLiteralExpr(value, types)) return false;
     const valueType = typeOf(value);
     const argumentType = declaredArgumentType(call, slotId, catalogs);
@@ -867,8 +865,10 @@ function holdsUnmendableTypingProblem(
         return node.value !== undefined && holds(node.value);
       case "fieldAccess":
         return holds(node.object);
+      case "shaper":
       case "sensor":
       case "actuator":
+        if (node.kind === "shaper" && holds(node.signal)) return true;
         for (let i = 0; i < node.anons.size(); i++) {
           const anon = node.anons.get(i);
           if (unfitting(node, anon.slotId, anon.expr)) return true;
@@ -1439,6 +1439,8 @@ export function suggestTiles(
     return result;
   }
   for (const { expr, turnedAway } of readings.toArray()) {
+    // A reading whose root is a trailing chain is skipped: it offers nothing.
+    if (expr.kind === "shaper") continue;
     // A head-only sensor off the head of a WHEN side, in the reading or in the
     // value it holds, is a problem no placed tile mends.
     if (context.ruleSide === RuleSide.When && holdsHeadOnlySensorOffHead(tiles, expr, turnedAway)) continue;
@@ -1570,11 +1572,13 @@ function sameTree(a: Expr | undefined, b: Expr | undefined): boolean {
       return a.accessor === other.accessor && sameTree(a.object, other.object);
     }
     case "sensor":
-    case "actuator": {
+    case "actuator":
+    case "shaper": {
       const other = b as typeof a;
       return (
         a.tileDef === other.tileDef &&
         a.incomplete === other.incomplete &&
+        (a.kind !== "shaper" || sameTree(a.signal, (other as typeof a).signal)) &&
         sameSlots(a.anons, other.anons) &&
         sameSlots(a.parameters, other.parameters) &&
         sameSlots(a.modifiers, other.modifiers)
@@ -2259,8 +2263,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
 
   // The parameter word lone at the end of the innermost call, whose value an operand appended here starts.
   const word = leaf.kind === "callEnd" ? leaf.word : undefined;
-  const awaitedWordOf = (call: ActuatorExpr | SensorExpr) =>
-    leaf.kind === "callEnd" && leaf.call.call === call ? word : undefined;
+  const awaitedWordOf = (call: CallExpr) => (leaf.kind === "callEnd" && leaf.call.call === call ? word : undefined);
   const openValues = openArgumentValuesOf(spine);
   const isComplete = (open: OpenCall) => callIsComplete(open, awaitedWordOf(open.call), openValues, spine, env);
   // Whether the result of `open` waits where the call stands, judged with the
@@ -2343,7 +2346,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
     if (callAt === undefined) return undefined;
     const known = keepsOf.get(callAt);
     if (known !== undefined) return known;
-    const open = spine.calls.find((call) => call.call.span.from === callAt);
+    const open = spine.calls.find((call) => callSpanOf(call.call).from === callAt);
     if (open === undefined || !resultWaitsForReader(open, heldValueLevel(open, spine))) return undefined;
     const keeps = readableWith(open, spine, env);
     keepsOf.set(callAt, keeps);
@@ -2353,7 +2356,7 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
   // A parameter word lone at the end takes its value: a value placed right
   // after it is the word's value, never a bare value.
   if (leaf.kind === "callEnd" && word !== undefined) {
-    const keeps = keepsFor(leaf.call.call.span.from);
+    const keeps = keepsFor(callSpanOf(leaf.call.call).from);
     const kept = (valueType: TypeId) => keeps?.value(valueType) ?? true;
     suggestValueStart(wordValueStart(word, leaf.call, spine, env), kept, () => kept(kUndeclaredType), env);
   }
@@ -2444,12 +2447,12 @@ function suggestAppendTiles(expr: Expr, spine: AppendSpine, env: AppendEnv): voi
 /** The tile indices of the calls of `calls`. */
 function callTilesOf(calls: ReadonlyList<OpenCall>): ReadonlyList<number> {
   const at = List.empty<number>();
-  for (let i = 0; i < calls.size(); i++) at.push(calls.get(i).call.span.from);
+  for (let i = 0; i < calls.size(); i++) at.push(callSpanOf(calls.get(i).call).from);
   return at.asReadonly();
 }
 
-/** The tile of a sensor or actuator call. */
-type CallTile = (ActuatorExpr | SensorExpr)["tileDef"];
+/** The tile of a sensor, actuator or shaper call. */
+type CallTile = CallExpr["tileDef"];
 
 /**
  * The distinct word tiles, in `catalogs`, of the modifiers and parameters the
@@ -2800,7 +2803,7 @@ interface CallAt {
 
 /** The tile of the open call `open` and where it stands. */
 function callAtOf(open: OpenCall): CallAt {
-  return { tileDef: open.call.tileDef, at: open.call.span.from };
+  return { tileDef: open.call.tileDef, at: callSpanOf(open.call).from };
 }
 
 /**
@@ -3487,8 +3490,15 @@ function suggestExpressionTiles(
       // Skip hidden tiles
       if (tileDef.hidden || tileDef.deprecated) continue;
 
-      // Skip modifier, parameter, and accessor tiles (only valid in specific contexts)
-      if (tileDef.kind === "modifier" || tileDef.kind === "parameter" || tileDef.kind === "accessor") continue;
+      // Skip modifier, parameter, and accessor tiles (only valid in specific
+      // contexts), and shapers, which begin no value.
+      if (
+        tileDef.kind === "modifier" ||
+        tileDef.kind === "parameter" ||
+        tileDef.kind === "accessor" ||
+        tileDef.kind === "shaper"
+      )
+        continue;
 
       // Skip close paren -- it is never a valid expression start. Close parens
       // are suggested only through suggestCloseParenIfNeeded when unclosed

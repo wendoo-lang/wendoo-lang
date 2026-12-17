@@ -14,11 +14,11 @@ import type {
   TypeId,
   UnlinkedBrainProgram,
 } from "../../runtime";
-import { anyVariableInit, CoreHostActions } from "../../runtime";
+import { anyVariableInit, CoreFuncId, CoreHostActions } from "../../runtime";
 import { BYTECODE_VERSION, type FunctionBytecode, type Instr, Op } from "../../runtime/bytecode";
 import { NIL_VALUE, TRUE_VALUE, type Value } from "../../runtime/value";
 import type { IBrainDef, IBrainPageDef, IBrainRuleDef, IBrainTileDef, ITileCatalog } from "../interfaces";
-import { CoreCapabilityBits, RuleSide, RuleTriggerMode } from "../interfaces";
+import { RuleSide, RuleTriggerMode } from "../interfaces";
 import { childRulePath, rootRulePath } from "../rule-path";
 import { ConstantPool } from "./constant-pool";
 import { type BrainBuildDiagnostic, type BrainBuildResult, type DiagParams, diagnosticSeverity } from "./diagnostics";
@@ -36,7 +36,7 @@ import {
   validateWhenResultConsumers,
 } from "./parser";
 import { ancestorProviderScope, sideSurroundings } from "./provider-scope";
-import { type CompilationDiag, ExprCompiler } from "./rule-compiler";
+import { type CompilationDiag, ExprCompiler, isBarePresenceGatedSensor, kChainSignalLocal } from "./rule-compiler";
 import { acceptExprVisitor, type Expr, type ParseDiag, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
 import { availableWhenResultType } from "./when-result";
 
@@ -51,17 +51,6 @@ function replaceAllSlashes(str: string): string {
     result += charCode === 47 ? "_" : SU.fromCharCode(charCode);
   }
   return result;
-}
-
-/**
- * True when `expr` is exactly a sensor tile whose def carries the
- * {@link CoreCapabilityBits.PresenceGated} capability. Used to select
- * `WHEN_END_PRESENT` for a rule whose WHEN root is a bare presence-gated value
- * sensor; a sensor nested inside an expression is not the root and reports
- * false.
- */
-function isBarePresenceGatedSensor(expr: Expr): boolean {
-  return expr.kind === "sensor" && expr.tileDef.capabilities().get(CoreCapabilityBits.PresenceGated) === 1;
 }
 
 /** `params` carrying `rulePath`, the rule the diagnostic was reported in. */
@@ -81,6 +70,9 @@ interface RuleCompileResult {
 
   /** Function IDs of child rules that the parent spawns as fibers */
   childFuncIds: List<number>;
+
+  /** Local slots the rule's function declares: one when a side holds a trailing chain, else none. */
+  numLocals: number;
 }
 
 /**
@@ -374,7 +366,9 @@ export class BrainCompiler {
 
     // Compile this rule's WHEN and DO
     const fn = this.functions.get(funcId)!;
-    fn.code = this.compileRuleBody(ruleDef, childFuncIds, rulePath, siblingIndex).code;
+    const body = this.compileRuleBody(ruleDef, childFuncIds, rulePath, siblingIndex);
+    fn.code = body.code;
+    if (body.numLocals > 0) fn.numLocals = body.numLocals;
 
     // Recursively compile children
     for (let childIdx = 0; childIdx < children.size(); childIdx++) {
@@ -532,12 +526,13 @@ export class BrainCompiler {
     const endLabel = emitter.label();
 
     // Emit WHEN section. A bare presence-gated value sensor as the WHEN root
-    // gates DO on presence (non-nil); every other WHEN gates on truthiness. A
-    // `when`-mode rule with no WHEN condition captures no WHEN result and fires
-    // unconditionally: it emits no WHEN section, so getWhenResult in its DO reads
-    // no own slot and falls through to an enclosing rule's captured result. An
-    // `otherwise` or `then` rule always emits the section: its arming read is
-    // the WHEN value when the expression is empty.
+    // gates DO on presence (non-nil); every other WHEN gates on truthiness, a
+    // trailing chain's last bit included. A `when`-mode rule with no WHEN
+    // condition captures no WHEN result and fires unconditionally: it emits no
+    // WHEN section, so getWhenResult in its DO reads no own slot and falls
+    // through to an enclosing rule's captured result. An `otherwise` or `then`
+    // rule always emits the section: its arming read is the WHEN value when
+    // the expression is empty.
     const whenIsEmpty = whenParseResult.exprs.get(0).kind === "empty";
     const presenceGated = !whenIsEmpty && isBarePresenceGatedSensor(whenParseResult.exprs.get(0));
     const trigger = ruleDef.trigger();
@@ -570,8 +565,12 @@ export class BrainCompiler {
       this.emitTriggerGate(emitter, trigger, presenceGated, endLabel);
     }
 
-    // Emit DO section
+    // Emit DO section. Under a trailing chain the DO reads the chain's signal
+    // as its WHEN result: the value kept in the chain's local, stored over the
+    // bit the gate captured.
+    const whenChained = whenParseResult.exprs.get(0).kind === "shaper";
     emitter.doStart();
+    if (whenChained) this.emitChainWhenResult(emitter);
     this.emitExprs(doParseResult.exprs, emitter, typeEnv, false, rulePath, RuleSide.Do, doTiles);
     emitter.doEnd();
 
@@ -598,7 +597,21 @@ export class BrainCompiler {
       code: emitter.finalize(),
       variableNames: this.variableNames,
       childFuncIds,
+      numLocals: whenChained || doParseResult.exprs.get(0).kind === "shaper" ? 1 : 0,
     };
+  }
+
+  /**
+   * Emit the store of the local {@link kChainSignalLocal}, the value of the
+   * signal a trailing chain read, into the rule's reserved `__whenResult`
+   * variable.
+   */
+  private emitChainWhenResult(emitter: BytecodeEmitter): void {
+    emitter.pushConst(this.constantPool.addOther(NIL_VALUE));
+    emitter.pushConstStr(this.constantPool.addString("__whenResult"));
+    emitter.loadLocal(kChainSignalLocal);
+    emitter.hostCall(CoreFuncId.RuleContextSetVariable, 3, this.nextCallSiteIdCounter.value++);
+    emitter.pop();
   }
 
   /**

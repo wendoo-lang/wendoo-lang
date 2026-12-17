@@ -32,8 +32,13 @@ export enum ParseDiagCode {
    */
   HeadOnlySensorOutOfPosition = 1000,
 
-  /** Unassigned: no diagnostic has this value, which is free for reuse. */
-  Unused_1001 = 1001,
+  /**
+   * A shaper where an operand would stand, with nothing before it for it to
+   * read: at the start of a side or a group, after a prefix or infix
+   * operator, or in an argument value. Reported at the shaper's tile, a stray
+   * tile.
+   */
+  ShaperWithoutSignal = 1001,
 
   /** Unexpected action call after expression */
   UnexpectedActionCallAfterExpression = 1002,
@@ -41,8 +46,13 @@ export enum ParseDiagCode {
   /** Unexpected expression after previous expression */
   UnexpectedExpressionAfterExpression = 1003,
 
-  /** Unassigned: no diagnostic has this value, which is free for reuse. */
-  Unused_1004 = 1004,
+  /**
+   * A shaper after an expression that no trailing chain takes: after a
+   * group's expression, or after a side's first expression and the chain
+   * after it, if any, when it is not a shaper that reads and produces a bit.
+   * It starts the group's or the side's surplus, reported over that surplus.
+   */
+  ShaperOutsideChain = 1004,
 
   /** Failed to parse action call - required arguments missing or invalid */
   ActionCallParseFailure = 1005,
@@ -295,6 +305,8 @@ export function diagnosticSeverity(code: DiagCode): DiagnosticSeverity {
     case ParseDiagCode.ReadOnlyFieldAssignment:
     case ParseDiagCode.ReadOnlyResultFieldAssignment:
     case ParseDiagCode.AssignmentInArgumentValue:
+    case ParseDiagCode.ShaperWithoutSignal:
+    case ParseDiagCode.ShaperOutsideChain:
       return "warning";
 
     case TypeDiagCode.NoOverloadForBinaryOp:

@@ -64,7 +64,10 @@ value of some type is taken by one of them, and the infix operators, accessors a
 close-paren that the enclosing expression accepts; the offers of the readings are joined.
 When the tiles before the position are empty, or are opening parentheses alone, every
 expression tile is offered. A head-only sensor is offered only where the position is the
-head of a WHEN side, and nothing is offered after one off the head (invariant 9).
+head of a WHEN side, and nothing is offered after one off the head (invariant 9). Where a
+reading's root is a trailing chain (a shaper node, "The Trailing Chain" of
+`docs/devs/call-spec-matching.md`), nothing is offered, by one guard in `suggestTiles`;
+a shaper is never offered where a value starts.
 
 ## Terms
 
@@ -465,8 +468,9 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       overload takes evaluates to nothing and has no type; an assignment evaluates to the
       value it stores, converted to its target's type, and an assignment to a field of a
       falsy object to nothing.
-    - `whenExprResultType` is the `valueTypeOf` of the WHEN side's first expression, none
-      for the void type (either spelling, `isVoidType`) or no type.
+    - `whenExprResultType` is the `valueTypeOf` of the WHEN side's first expression, read
+      through a trailing chain to its signal (`chainSignalOf`), none for the void type
+      (either spelling, `isVoidType`) or no type.
     - `ruleWhenResultType` decides the WHEN result a rule's own WHEN side gives its DO
       side: a WHEN side with an expression gives `whenExprResultType`; an empty one gives
       `Boolean` under an `otherwise` or `then` trigger and the enclosing rule's result

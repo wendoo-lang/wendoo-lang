@@ -672,6 +672,7 @@ const kSurplusCodes: ReadonlySet<number> = new Set<number>([
   ParseDiagCode.UnexpectedTokenKindInExpression,
   ParseDiagCode.UnexpectedOperatorInExpression,
   ParseDiagCode.UnexpectedControlFlowInExpression,
+  ParseDiagCode.ShaperOutsideChain,
 ]);
 
 /** `diagnostic` judged with weight 1. */

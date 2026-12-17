@@ -44,6 +44,7 @@ export { treeshakeProgram } from "./tree-shaker";
 export type {
   ActuatorExpr,
   BinaryOpExpr,
+  CallExpr,
   Expr,
   ExprVisitor,
   FieldAccessExpr,
@@ -52,13 +53,14 @@ export type {
   ParseDiag,
   ParseResult,
   SensorExpr,
+  ShaperExpr,
   SlotExpr,
   Span,
   TypeInfoDiag,
   UnaryOpExpr,
   VariableExpr,
 } from "./types";
-export { acceptExprVisitor } from "./types";
+export { acceptExprVisitor, callSpanOf } from "./types";
 export {
   checkedTypeOf,
   fitValueToTarget,

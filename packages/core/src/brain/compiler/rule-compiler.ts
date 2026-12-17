@@ -27,9 +27,9 @@ import {
   NativeType,
   NO_VARIABLE_INIT,
 } from "../../runtime";
-import { NIL_VALUE, TRUE_VALUE, type Value } from "../../runtime/value";
+import { FALSE_VALUE, NIL_VALUE, TRUE_VALUE, type Value } from "../../runtime/value";
 import type { IBrainTileDef, ITileCatalog } from "../interfaces";
-import { RuleSide } from "../interfaces";
+import { CoreCapabilityBits, RuleSide } from "../interfaces";
 import type { IBytecodeEmitter } from "../interfaces/emitter";
 import type { BrainTileParameterDef } from "../tiles";
 import type { ConstantPool } from "./constant-pool";
@@ -56,6 +56,7 @@ import type {
   OutputExpr,
   ParameterExpr,
   SensorExpr,
+  ShaperExpr,
   SlotExpr,
   TypeEnv,
   TypeInfo,
@@ -63,6 +64,26 @@ import type {
   VariableExpr,
 } from "./types";
 import { acceptExprVisitor } from "./types";
+import { chainSignalOf } from "./when-result";
+
+/**
+ * The local slot of a rule's function that holds the value of the signal its
+ * trailing chain reads, or NIL when that signal's bit is false. A rule whose
+ * side holds a chain declares one local; under a WHEN side's chain the head of
+ * the DO section stores the slot as the rule's WHEN result.
+ */
+export const kChainSignalLocal = 0;
+
+/**
+ * True when `expr` is exactly a sensor tile whose def carries the
+ * {@link CoreCapabilityBits.PresenceGated} capability. As a WHEN side's root
+ * it gates the rule on presence; as a trailing chain's signal its bit is its
+ * presence, and the gate reads the chain's last bit by truthiness. A sensor
+ * nested inside an expression reports false.
+ */
+export function isBarePresenceGatedSensor(expr: Expr): boolean {
+  return expr.kind === "sensor" && expr.tileDef.capabilities().get(CoreCapabilityBits.PresenceGated) === 1;
+}
 
 /**
  * Compilation context for the bytecode emitter. Manages variable scope,
@@ -843,10 +864,77 @@ export class ExprCompiler implements ExprVisitor<void> {
     const argc = argSlots.size();
     const gate: NothingGate = {};
 
-    this.emitActionArguments(argSlots, argumentEvaluationOrder(expr), expr.parameters, expr.modifiers, gate);
+    this.emitActionArguments(argSlots, argumentEvaluationOrder(expr), expr.parameters, expr.modifiers, gate, 0);
     const callSiteId = this.nextCallSiteId();
     this.emitActionDispatch(action, argc, callSiteId, expr.nodeId);
-    this.emitNothingGateTail(gate, argc);
+    this.emitNothingGateTail(gate, argc, NIL_VALUE);
+  }
+
+  // ==========================================
+  // Shapers
+  // ==========================================
+
+  /**
+   * Lowers a shaper of the trailing chain, leaving the bit it produces on the
+   * stack. The chain's first shaper reads the bit of the signal (see
+   * {@link emitSignalBit}); each later one reads the bit of the shaper
+   * before it. The bit is the call's slot 0, and the call's other slots are
+   * filled as an action call's are, through the one action dispatch; a call
+   * skipped because an argument is nothing leaves `false`. A shaper of the
+   * failed type lowers its chain's signal and leaves NIL in place of the
+   * chain's bit.
+   *
+   * Stack effect: `[] -> [bit]`.
+   */
+  visitShaper(expr: ShaperExpr): void {
+    if (this.context.typeEnv.get(expr.nodeId)?.failed) {
+      acceptExprVisitor(chainSignalOf(expr), this);
+      this.emitter.pop();
+      this.pushNilPlaceholder();
+      return;
+    }
+    if (expr.signal.kind === "shaper") {
+      acceptExprVisitor(expr.signal, this);
+    } else {
+      this.emitSignalBit(expr.signal);
+    }
+    const action = expr.tileDef.action;
+    const argSlots = action.callDef.argSlots;
+    const argc = argSlots.size();
+    const gate: NothingGate = {};
+    this.emitActionArguments(argSlots, argumentEvaluationOrder(expr), expr.parameters, expr.modifiers, gate, 1);
+    this.emitActionDispatch(action, argc, this.nextCallSiteId(), expr.nodeId);
+    this.emitNothingGateTail(gate, argc, FALSE_VALUE);
+  }
+
+  /**
+   * Lowers `signal`, the expression a trailing chain reads, and replaces its
+   * value with its bit: presence for a bare presence-gated sensor (see
+   * {@link isBarePresenceGatedSensor}), truthiness for anything else. The
+   * value is kept in the local {@link kChainSignalLocal} when the bit is true,
+   * and NIL is kept there when it is false.
+   *
+   * Stack effect: `[] -> [true or false]`.
+   */
+  private emitSignalBit(signal: Expr): void {
+    const offLabel = this.emitter.label();
+    const onLabel = this.emitter.label();
+    acceptExprVisitor(signal, this);
+    this.emitter.storeLocal(kChainSignalLocal);
+    this.emitter.loadLocal(kChainSignalLocal);
+    if (isBarePresenceGatedSensor(signal)) {
+      this.emitter.typeCheck(NativeType.Nil);
+      this.emitter.jmpIfTrue(offLabel);
+    } else {
+      this.emitter.jmpIfFalse(offLabel);
+    }
+    this.pushValueConstant(TRUE_VALUE);
+    this.emitter.jmp(onLabel);
+    this.emitter.mark(offLabel);
+    this.pushNil();
+    this.emitter.storeLocal(kChainSignalLocal);
+    this.pushValueConstant(FALSE_VALUE);
+    this.emitter.mark(onLabel);
   }
 
   /**
@@ -971,14 +1059,15 @@ export class ExprCompiler implements ExprVisitor<void> {
   /**
    * Emits the tail an action call's tested values jump to, after its
    * dispatch: the dispatched call jumps past the tail, and the tail drops the
-   * arg buffer and the value that evaluated to nothing, then pushes NIL as the
-   * call's result. A repeated slot's element enters one instruction earlier,
-   * dropping its list too. Emits nothing when no value is tested.
+   * arg buffer and the value that evaluated to nothing, then pushes `skipped`
+   * as the call's result. A repeated slot's element enters one instruction
+   * earlier, dropping its list too. Emits nothing when no value is tested.
    *
    * @param gate - The labels the call's arguments jumped to.
    * @param argc - Width of the call's arg buffer.
+   * @param skipped - The result of a call not dispatched: NIL, or `false` for a shaper.
    */
-  private emitNothingGateTail(gate: NothingGate, argc: number): void {
+  private emitNothingGateTail(gate: NothingGate, argc: number, skipped: Value): void {
     if (gate.argLabel === undefined && gate.elementLabel === undefined) {
       return;
     }
@@ -994,7 +1083,7 @@ export class ExprCompiler implements ExprVisitor<void> {
     for (let i = 0; i <= argc; i++) {
       this.emitter.pop();
     }
-    this.pushNil();
+    this.pushValueConstant(skipped);
     this.emitter.mark(endLabel);
   }
 
@@ -1073,19 +1162,21 @@ export class ExprCompiler implements ExprVisitor<void> {
    * with it, and a lone word leaves that slot nil; either sets the
    * parameter's presence slot, when it has one, to `true`. The presence
    * slots, then the modifier counts, are emitted after the values. Every slot
-   * nothing fills holds nil.
+   * nothing fills holds nil. The first `filled` slots are on the stack
+   * already: a shaper's signal slot.
    *
-   * Stack effect: [] -> [slot0, slot1, ..., slotN]
+   * Stack effect: [slot0 .. slot(filled-1)] -> [slot0, slot1, ..., slotN]
    */
   private emitActionArguments(
     argSlots: ReadonlyList<BrainActionArgSlot>,
     evaluations: ReadonlyList<ArgumentEvaluation>,
     parameters: ReadonlyList<SlotExpr>,
     modifiers: ReadonlyList<SlotExpr>,
-    gate: NothingGate
+    gate: NothingGate,
+    filled: number
   ): number {
     const argc = argSlots.size();
-    for (let i = 0; i < argc; i++) {
+    for (let i = filled; i < argc; i++) {
       this.pushNil();
     }
 

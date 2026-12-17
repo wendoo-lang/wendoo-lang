@@ -15,6 +15,7 @@ import type {
   ParameterExpr,
   ParseResult,
   SensorExpr,
+  ShaperExpr,
   Span,
   UnaryOpExpr,
   VariableExpr,
@@ -91,6 +92,8 @@ const parseDiagMessages: Record<number, string> = {
   [ParseDiagCode.TileWhenResultUnavailable]: "Needs a WHEN that gives the right kind of result",
   [ParseDiagCode.AssignmentInArgumentValue]: "An assignment cannot be an argument value",
   [ParseDiagCode.HeadOnlySensorOutOfPosition]: "Can only start a WHEN side",
+  [ParseDiagCode.ShaperWithoutSignal]: "Needs a signal before it to read",
+  [ParseDiagCode.ShaperOutsideChain]: "Can only end a WHEN side",
 };
 
 const typeDiagMessages: Record<number, string> = {
@@ -280,6 +283,11 @@ class NodeMapCollector implements ExprVisitor<void> {
     this.add(expr);
     this.visitSlots(expr);
   }
+  visitShaper(expr: ShaperExpr): void {
+    this.add(expr);
+    acceptExprVisitor(expr.signal, this);
+    this.visitSlots(expr);
+  }
   visitFieldAccess(expr: FieldAccessExpr): void {
     this.add(expr);
     acceptExprVisitor(expr.object, this);
@@ -293,7 +301,7 @@ class NodeMapCollector implements ExprVisitor<void> {
     if (expr.trailing) acceptExprVisitor(expr.trailing, this);
   }
 
-  private visitSlots(expr: ActuatorExpr | SensorExpr): void {
+  private visitSlots(expr: ActuatorExpr | SensorExpr | ShaperExpr): void {
     for (const slotList of [expr.anons, expr.parameters, expr.modifiers]) {
       slotList.forEach((slot) => {
         acceptExprVisitor(slot.expr, this);

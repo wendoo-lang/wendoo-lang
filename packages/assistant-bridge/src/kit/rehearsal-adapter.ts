@@ -303,7 +303,10 @@ class SubjectRecorder {
   private readonly calls = new Map<HandleId, RecordedCall>();
   /** The rule parked on each handle, for the handles a rule is parked on. */
   private readonly parkedOn = new Map<HandleId, string>();
-  /** The call awaiting its return report, with the output name the action declares. */
+  /**
+   * The call awaiting its return report, with the name its result is recorded
+   * under: the first output the action declares, or `produced` for a shaper.
+   */
   private returning: { dispatch: RecordedDispatch; outputName: string | undefined } | undefined;
   /** `false` once the participant under study is gone, after which nothing is recorded. */
   private recording = false;
@@ -361,7 +364,8 @@ class SubjectRecorder {
         ...(ruleId ? { ruleId } : {}),
       };
       this.dispatches.push(dispatch);
-      this.returning = { dispatch, outputName: descriptor.outputs?.[0]?.name };
+      const outputName = descriptor.kind === "shaper" ? "produced" : descriptor.outputs?.[0]?.name;
+      this.returning = { dispatch, outputName };
       if (handleId !== undefined) this.calls.set(handleId, { dispatch, think: this.think, settled: false });
     });
     events.on("host_action_returned", ({ result }) => {

@@ -14,7 +14,10 @@ const maxStateIdentities = 80;
 export interface ThinkSummary {
   /** Rules whose gate passed, in the order the runtime reached them. */
   readonly fired: readonly string[];
-  /** WHEN result of every rule that reached its gate, as `ruleId=value` entries. */
+  /**
+   * The value every rule that reached its gate read there, as `ruleId=value`
+   * entries: its WHEN side's value, or a trailing chain's last bit.
+   */
   readonly when: readonly string[];
   /**
    * Host action calls dispatched, as `action(args)[notes]=count@ruleId` entries
@@ -117,7 +120,8 @@ const maxWhenResultsPerRule = 8;
  * counted apart, followed by a bracketed, comma-separated note list when the
  * call has anything further to report. The notes, in order:
  *
- * - `output=value`, what the call reported back, for an action declaring one;
+ * - `output=value`, what the call reported back, for an action declaring one,
+ *   or `produced=value` for a synchronous shaper;
  * - the call's outcome, for a call that did not simply end where it was made;
  * - `+n`, the thinks between the call and its ending, for one that ended later.
  *

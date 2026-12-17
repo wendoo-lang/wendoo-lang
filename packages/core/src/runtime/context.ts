@@ -241,10 +241,13 @@ export function setSensorOutput(ctx: ExecutionContext, typeId: TypeId, name: str
 }
 
 /**
- * Read the value the WHEN side of the current rule last evaluated to. The VM
- * captures it into the reserved `__whenResult` rule variable at every
- * `WHEN_END`. Returns `NIL_VALUE` when execution is not inside any rule or the
- * current rule has not run its WHEN section.
+ * Read the WHEN result of the current rule: the value its WHEN side last
+ * evaluated to, which the VM captures into the reserved `__whenResult` rule
+ * variable at every `WHEN_END`. Under a trailing chain it is the chain's
+ * signal's value, or nil when the signal's bit was false, which the head of
+ * the DO section stores over the captured bit. Returns `NIL_VALUE` when
+ * execution is not inside any rule or the current rule has not run its WHEN
+ * section.
  *
  * @param ctx - The execution context
  */

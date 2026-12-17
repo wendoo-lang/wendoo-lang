@@ -3,7 +3,7 @@ import { Dict } from "../../platform/dict";
 import { List, type ReadonlyList } from "../../platform/list";
 import { findPresenceSlotId, type IConversionRegistry, type ITypeRegistry, type TypeId } from "../../runtime";
 import { parseBrainTilesOpenEnd } from "../compiler/parser";
-import type { ActuatorExpr, Expr, ParameterExpr, SensorExpr } from "../compiler/types";
+import { type CallExpr, callSpanOf, type Expr, type ParameterExpr } from "../compiler/types";
 import { type IBrainTileDef, mkVariableTileId } from "../interfaces";
 import { BrainTileVariableDef } from "../tiles/variables";
 
@@ -16,15 +16,15 @@ function isLoneWord(expr: Expr): expr is ParameterExpr {
 }
 
 /** Whether the parameter filling slot `slotId` of `actionExpr`'s call declares `optionalValue`. */
-export function declaresOptionalValue(actionExpr: ActuatorExpr | SensorExpr, slotId: number): boolean {
+export function declaresOptionalValue(actionExpr: CallExpr, slotId: number): boolean {
   return findPresenceSlotId(actionExpr.tileDef.action.callDef.argSlots, slotId) !== undefined;
 }
 
 /**
  * Whether `test` holds for `expr` or for a node inside it, at any depth: the
  * operands, an assignment's target and value, an accessed object, a
- * parameter's value, every argument of a call, and an error node's expression
- * and trailing expression.
+ * parameter's value, a shaper's signal, every argument of a call, and an error
+ * node's expression and trailing expression.
  */
 function someNode(expr: Expr, test: (node: Expr) => boolean): boolean {
   if (test(expr)) return true;
@@ -42,8 +42,10 @@ function someNode(expr: Expr, test: (node: Expr) => boolean): boolean {
       return inner(expr.value);
     case "fieldAccess":
       return inner(expr.object);
+    case "shaper":
     case "sensor":
     case "actuator":
+      if (expr.kind === "shaper" && inner(expr.signal)) return true;
       for (const args of [expr.anons, expr.parameters, expr.modifiers]) {
         for (let i = 0; i < args.size(); i++) {
           if (someNode(args.get(i).expr, test)) return true;
@@ -64,10 +66,10 @@ function someNode(expr: Expr, test: (node: Expr) => boolean): boolean {
 }
 
 /**
- * Whether `expr` holds, among its operands, assignment values, accessed objects
- * and argument values to any depth, a lone word of a parameter that does not
- * declare `optionalValue` and does not end the tiles before the position: no
- * placed tile gives it its value.
+ * Whether `expr` holds, among its operands, assignment values, accessed
+ * objects, shapers' signals and argument values to any depth, a lone word of
+ * a parameter that does not declare `optionalValue` and does not end the
+ * tiles before the position: no placed tile gives it its value.
  *
  * @param sideEnd Index after the last tile before the position; undefined
  *   when a tile outside `expr` ends those tiles.
@@ -83,8 +85,10 @@ export function holdsStrandedLoneWord(expr: Expr, sideEnd: number | undefined): 
       return holds(expr.value);
     case "fieldAccess":
       return holds(expr.object);
+    case "shaper":
     case "sensor":
     case "actuator": {
+      if (expr.kind === "shaper" && holds(expr.signal)) return true;
       for (let i = 0; i < expr.parameters.size(); i++) {
         const slot = expr.parameters.get(i);
         const word = slot.expr;
@@ -108,7 +112,8 @@ export function holdsStrandedLoneWord(expr: Expr, sideEnd: number | undefined): 
  * (the zero-width node at `sideEnd` where the next tile goes), or an
  * assignment node inside an argument value, at any depth below a call's bare
  * value or parameter's value. The walk visits operands, an assignment's target
- * and value, an accessed object, a parameter's value and every argument of a call.
+ * and value, an accessed object, a parameter's value, a shaper's signal and
+ * every argument of a call.
  *
  * @param sideEnd Index after the last tile before the position; undefined
  *   when a tile outside `expr` ends those tiles.
@@ -129,8 +134,10 @@ export function holdsUnmendableProblem(expr: Expr, sideEnd: number | undefined, 
       return expr.value !== undefined && holds(expr.value);
     case "fieldAccess":
       return holds(expr.object);
+    case "shaper":
     case "sensor":
     case "actuator":
+      if (expr.kind === "shaper" && holds(expr.signal)) return true;
       for (const args of [expr.anons, expr.parameters, expr.modifiers]) {
         for (let i = 0; i < args.size(); i++) {
           if (holdsUnmendableProblem(args.get(i).expr, sideEnd, true)) return true;
@@ -176,7 +183,9 @@ function treeShowsUnmendableProblem(expr: Expr, tileCount: number, inArgumentVal
     expr,
     (node) =>
       node.unclosedAtTile === true ||
-      ((node.kind === "sensor" || node.kind === "actuator") && node.incomplete === true && node.span.to < tileCount)
+      ((node.kind === "sensor" || node.kind === "actuator" || node.kind === "shaper") &&
+        node.incomplete === true &&
+        node.span.to < tileCount)
   );
 }
 
@@ -252,13 +261,13 @@ function readTrial(exprs: ReadonlyList<Expr>, at: number, intoHeldFrom: number |
     holdsValue,
   };
   const startsAtCandidate = (node: Expr): boolean => {
-    if (node.kind !== "sensor" && node.kind !== "actuator") return false;
+    if (node.kind !== "sensor" && node.kind !== "actuator" && node.kind !== "shaper") return false;
     for (const args of [node.anons, node.parameters, node.modifiers]) {
       for (let i = 0; i < args.size(); i++) {
         const slot = args.get(i);
         const valueOfWordBefore = slot.at === at - 1 && slot.expr.kind === "parameter" && slot.expr.value !== undefined;
         if (slot.at === at || valueOfWordBefore) {
-          trial.call = node.span.from;
+          trial.call = callSpanOf(node).from;
           trial.slotId = slot.slotId;
           trial.callComplete = node.incomplete !== true;
           return true;

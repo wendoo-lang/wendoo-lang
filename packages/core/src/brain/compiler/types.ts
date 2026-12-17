@@ -17,6 +17,7 @@ import type {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
   BrainTileVariableDef,
 } from "../tiles";
 import type { DiagCode, DiagParams, ParseDiagCode } from "./diagnostics";
@@ -155,9 +156,9 @@ export type AssignmentExpr = {
   span: Span;
 } & ParenGrouped;
 /**
- * AST node for a named parameter passed to a sensor/actuator: its word and the
- * value after it. `value` is absent when the word is lone (no value follows
- * it), and `span` then covers the word alone.
+ * AST node for a named parameter passed to a sensor, actuator or shaper: its
+ * word and the value after it. `value` is absent when the word is lone (no
+ * value follows it), and `span` then covers the word alone.
  */
 export type ParameterExpr = {
   nodeId: number;
@@ -205,6 +206,32 @@ export type SensorExpr = {
    */
   incomplete?: true;
 } & ParenGrouped;
+/**
+ * AST node for a shaper call in the trailing chain of a side: the shaper
+ * reads `signal`, the expression before it (an earlier shaper of the chain,
+ * or the side's first expression), and takes its own arguments as a call
+ * does. `span` covers the signal and the call; `callSpan` covers the call
+ * alone, from the shaper's tile to its last argument. `incomplete` is as for
+ * `SensorExpr`, and its diagnostic spans `callSpan`.
+ */
+export type ShaperExpr = {
+  nodeId: number;
+  kind: "shaper";
+  tileDef: BrainTileShaperDef;
+  signal: Expr;
+  anons: List<SlotExpr>;
+  parameters: List<SlotExpr>;
+  modifiers: List<SlotExpr>;
+  span: Span;
+  callSpan: Span;
+  incomplete?: true;
+} & ParenGrouped;
+/** An action call node: a sensor's, an actuator's or a shaper's call. */
+export type CallExpr = SensorExpr | ActuatorExpr | ShaperExpr;
+/** The tiles of `call`'s own call: its tile through its last argument, a shaper's signal left out. */
+export function callSpanOf(call: CallExpr): Span {
+  return call.kind === "shaper" ? call.callSpan : call.span;
+}
 /** AST node for a field access on a struct expression (e.g. `obj.field`). */
 export type FieldAccessExpr = {
   nodeId: number;
@@ -274,6 +301,7 @@ export type Expr =
   | ModifierExpr
   | ActuatorExpr
   | SensorExpr
+  | ShaperExpr
   | FieldAccessExpr
   | EmptyExpr
   | ErrorExpr;
@@ -299,6 +327,7 @@ export interface ExprVisitor<T> {
   visitModifier(expr: ModifierExpr): T;
   visitActuator(expr: ActuatorExpr): T;
   visitSensor(expr: SensorExpr): T;
+  visitShaper(expr: ShaperExpr): T;
   visitFieldAccess(expr: FieldAccessExpr): T;
   visitEmpty(expr: EmptyExpr): T;
   visitError(expr: ErrorExpr): T;
@@ -334,6 +363,8 @@ export function acceptExprVisitor<T>(expr: Expr, visitor: ExprVisitor<T>): T {
       return visitor.visitActuator(expr);
     case "sensor":
       return visitor.visitSensor(expr);
+    case "shaper":
+      return visitor.visitShaper(expr);
     case "fieldAccess":
       return visitor.visitFieldAccess(expr);
     case "empty":

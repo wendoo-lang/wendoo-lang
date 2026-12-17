@@ -10,7 +10,7 @@ import {
   mkVariableTileId,
   RuleTriggerMode,
 } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import {
   type DiagCode,
   diagnosticSeverity,
@@ -436,6 +436,42 @@ describe("an error node that holds a healthy expression", () => {
   });
 });
 
+describe("a trailing chain", () => {
+  // A shaper's arguments are checked as a sensor's are; the editor finds the
+  // node a type diagnostic names inside the chain, so its tile is badged.
+  const services = __test__createBrainServices();
+  const one = new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services);
+  const spotType = services.runtime.types.addStructType("BadgesChainSpot", { atomId: 2321, fields: List.empty() });
+  const spot = new BrainTileVariableDef("badges-chain.spot", "spot", spotType, "badges-chain-spot");
+  const gate = __test__mkShaperTileDef(
+    "badges-chain.gate",
+    { reads: "bit", produces: "bit" },
+    bag(optional(param("anon.number", { anonymous: true })))
+  );
+  services.edit.tiles.registerTileDef(gate);
+
+  test("1 gate $spot: the bare value the shaper's slot does not take is badged", () => {
+    const result = parseRule(
+      List.from<IBrainTileDef>([one, gate, spot]),
+      List.empty<IBrainTileDef>(),
+      List.from([services.edit.tiles]),
+      services.shared.conversions,
+      services.runtime.types,
+      services.app.localizer
+    );
+    const side = result.whenParseResult;
+    assert.deepEqual(
+      result.typeInfo.diags.toArray().map((diag) => diag.code),
+      [TypeDiagCode.DataTypeMismatch]
+    );
+    const badges = computeTileBadges(side, result.typeInfo.diags.toArray(), buildNodeMap(side));
+    assert.deepEqual(
+      [...badges.entries()].map(([index, badge]) => [index, badge.type]),
+      [[2, "warning"]]
+    );
+  });
+});
+
 describe("the side's surplus", () => {
   // After the side's expression, the tiles to the end of the side are one
   // error node: each of them is painted with the kind of its code, a warning
@@ -689,10 +725,10 @@ describe("a badge's kind is the build severity of its diagnostic", () => {
 
   test("every code the editor can show has a message of its own", () => {
     // A code with no entry in the message tables shows the fallback, which a
-    // code no diagnostic carries (`Unused_1001`) shows. Excluded: the
+    // code no diagnostic carries (`Unused_1006`) shows. Excluded: the
     // `Unused_` placeholders, which no diagnostic carries, and
     // `DataTypeConverted`, an "info" code, which places no badge.
-    const fallback = soleMessage(ParseDiagCode.Unused_1001);
+    const fallback = soleMessage(ParseDiagCode.Unused_1006);
     const members = [...Object.entries(ParseDiagCode), ...Object.entries(TypeDiagCode)].filter(
       ([, value]) => typeof value === "number"
     ) as [string, ParseDiagCode | TypeDiagCode][];
