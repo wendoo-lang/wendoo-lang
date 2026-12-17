@@ -36,8 +36,16 @@ import {
   validateWhenResultConsumers,
 } from "./parser";
 import { ancestorProviderScope, sideSurroundings } from "./provider-scope";
-import { type CompilationDiag, ExprCompiler, isBarePresenceGatedSensor } from "./rule-compiler";
-import { acceptExprVisitor, type Expr, type ParseDiag, type TypeEnv, type TypeInfo, type TypeInfoDiag } from "./types";
+import { bitIsPresence, type CompilationDiag, ExprCompiler } from "./rule-compiler";
+import {
+  acceptExprVisitor,
+  type Expr,
+  isChainShaper,
+  type ParseDiag,
+  type TypeEnv,
+  type TypeInfo,
+  type TypeInfoDiag,
+} from "./types";
 import { availableWhenResultType } from "./when-result";
 
 // Manual character-by-character iteration instead of String.replace() for
@@ -521,16 +529,16 @@ export class BrainCompiler {
     const emitter = new BytecodeEmitter();
     const endLabel = emitter.label();
 
-    // Emit WHEN section. A bare presence-gated value sensor as the WHEN root
-    // gates DO on presence (non-nil); every other WHEN gates on truthiness, a
-    // trailing chain's last bit included. A `when`-mode rule with no WHEN
-    // condition captures no WHEN result and fires unconditionally: it emits no
-    // WHEN section, so getWhenResult in its DO reads no own slot and falls
-    // through to an enclosing rule's captured result. An `otherwise` or `then`
-    // rule always emits the section: its arming read is the WHEN value when
-    // the expression is empty.
+    // Emit WHEN section. A WHEN root whose bit is its presence (see
+    // `bitIsPresence`) gates DO on presence (non-nil); every other WHEN gates
+    // on truthiness, a trailing chain's last bit included. A `when`-mode rule
+    // with no WHEN condition captures no WHEN result and fires
+    // unconditionally: it emits no WHEN section, so getWhenResult in its DO
+    // reads no own slot and falls through to an enclosing rule's captured
+    // result. An `otherwise` or `then` rule always emits the section: its
+    // arming read is the WHEN value when the expression is empty.
     const whenIsEmpty = whenParseResult.exprs.get(0).kind === "empty";
-    const presenceGated = !whenIsEmpty && isBarePresenceGatedSensor(whenParseResult.exprs.get(0));
+    const presenceGated = !whenIsEmpty && bitIsPresence(whenParseResult.exprs.get(0), this.typeRegistry);
     const trigger = ruleDef.trigger();
     if (trigger === RuleTriggerMode.When) {
       if (!whenIsEmpty) {
@@ -567,7 +575,7 @@ export class BrainCompiler {
     // leaves the signal's value, or NIL, on the stack; the head of DO sets it as
     // the rule's WHEN result over the bit the gate captured and drops the
     // setter's NIL.
-    const whenChained = whenParseResult.exprs.get(0).kind === "shaper";
+    const whenChained = isChainShaper(whenParseResult.exprs.get(0));
     emitter.doStart();
     if (whenChained) {
       emitter.hostCall(CoreFuncId.ContextSetWhenResult, 1, this.nextCallSiteIdCounter.value++);

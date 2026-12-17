@@ -79,9 +79,9 @@ export enum Op {
    * does, then gates the DO section on the WHEN-result being present (non-nil):
    * a delivered falsy value (0, "", false, empty collection) runs DO; only nil
    * (absent) skips by the signed `a` offset. Same operand schema as `WHEN_END`
-   * (one signed skip offset). The compiler emits this when the WHEN root
-   * expression is exactly a sensor whose tile carries the `PresenceGated`
-   * capability.
+   * (one signed skip offset). The compiler emits this when the WHEN root's
+   * bit is its presence: a sensor whose tile carries `PresenceGated`, alone or
+   * read by shapers that read a value and produce one other than a Boolean.
    */
   WHEN_END_PRESENT = 74,
 

@@ -363,23 +363,24 @@ one call; these rules divide the tiles of a side among the calls open there.
   `UnexpectedTokenKindInExpression` (B7), an infix operator
   `UnexpectedOperatorInExpression` and a closing parenthesis
   `UnexpectedControlFlowInExpression`, each a stray tile; an actuator
-  `UnexpectedActionCallAfterExpression`; a shaper the chain does not take
-  `ShaperOutsideChain`; a tile that begins an expression, a sensor and a group
-  included, `UnexpectedExpressionAfterExpression`. The rules place no tile in
-  the surplus, so nothing inside it reports (`1 1 1` reports once over the
-  second and third `1`, `1 ( )` the unexpected expression alone, `1 ) + 1` the
-  stray parenthesis alone). Where an operand would stand, a tile that begins
-  no operand is a stray tile reported by the same codes, a shaper by
+  `UnexpectedActionCallAfterExpression`; a value-producing shaper, which only
+  a chain or an actuator's call leaves untaken, `ValueShaperAfterChain` after
+  a chain and `ShaperWithoutSignal` after an actuator's call (Value Shapers);
+  a tile that begins an expression, a sensor and a group included,
+  `UnexpectedExpressionAfterExpression`. The rules place no tile in the
+  surplus, so nothing inside it reports (`1 1 1` reports once over the second
+  and third `1`, `1 ( )` the unexpected expression alone, `1 ) + 1` the stray
+  parenthesis alone). Where an operand would stand, a tile that begins no
+  operand is a stray tile reported by the same codes, a shaper by
   `ShaperWithoutSignal`; when the tile after it begins an operand, its error
-  node holds that operand and the expression goes on as if the stray tile
-  were absent (`1 + ) 1` reports `UnexpectedControlFlowInExpression` alone),
-  and an assignment over it is not judged as a target (`) = 1` reports the
-  stray tile alone). In
-  an argument value, outside every group that closes inside it (a group with
-  no matching closing parenthesis lets a word end it, N7), a parameter word or
-  a modifier where an operand would stand is not consumed when a call tile
-  before it in the same group -- held by the same groups that close -- has a
-  spec that names it: the operand is missing there, reported by
+  node holds that operand and the expression goes on as if the stray tile were
+  absent (`1 + ) 1` reports `UnexpectedControlFlowInExpression` alone), and an
+  assignment over it is not judged as a target (`) = 1` reports the stray tile
+  alone). In an argument value, outside every group that closes inside it (a
+  group with no matching closing parenthesis lets a word end it, N7), a
+  parameter word or a modifier where an operand would stand is not consumed
+  when a call tile before it in the same group -- held by the same groups that
+  close -- has a spec that names it: the operand is missing there, reported by
   `ExpectedExpressionInSubExpr` zero-width, at the word, and the word is
   offered to the open calls as N3 says (`move 1 + fast`, `fast` being
   `move`'s, reports the missing operand alone). Any other word there is a
@@ -398,6 +399,8 @@ one call; these rules divide the tiles of a side among the calls open there.
 - **N9. Value mode.** A call's argument values are arithmetic when the call is
   a sensor or a shaper and ordinary expressions when it is an actuator,
   whichever call encloses it; a group's expression is an ordinary expression.
+  A value-producing shaper extends an ordinary expression and ends an
+  arithmetic one, as a comparison does (Value Shapers).
 
 Nesting adds no case where ordered matching stops short: where the parser
 accepts less on a nested side than these rules allow, a call's own spec has
@@ -412,8 +415,10 @@ as an actuator at the head of a DO side; as a sensor at the head of a WHEN
 side, inline or head-only; as an inline sensor that is the left operand of an
 infix operator, the right operand of one, or the operand of a prefix
 operator; inside a group; and as an argument value of another call (Nested
-Calls). A shaper's call stands only in the trailing chain after a side's
-first expression (The Trailing Chain).
+Calls). A bit-producing shaper's call stands only in the trailing chain after
+a side's first expression (The Trailing Chain); a value-producing shaper's
+call stands right after the operand it reads, wherever an ordinary expression
+stands (Value Shapers).
 
 The **head** of a WHEN side is its first primary: the tile at index `i` is the
 head when every tile before it is a prefix operator or an opening parenthesis
@@ -442,13 +447,13 @@ Only these differ by place:
   value, an operator that the value's mode (N9) takes extends that value, so
   the call takes the operator and its right operand: an arithmetic operator
   after a sensor's last value; an accessor there belongs to the value as well.
-  A comparison or logical operator there, and every infix operator and
-  accessor directly after a call's tile, a modifier or a lone parameter word,
-  takes the call's result instead. Around a nested sensor call, an operator it
-  does not take extends the value of the enclosing call when that value's mode
-  takes it: a comparison after a sensor call that is an actuator's argument
-  value compares the sensor's result. This holds for every sensor call, a
-  head-only sensor at the head of a WHEN side included
+  A comparison or logical operator there, a value-producing shaper, and every
+  infix operator and accessor directly after a call's tile, a modifier or a
+  lone parameter word, takes the call's result instead. Around a nested sensor
+  call, an operator it does not take extends the value of the enclosing call
+  when that value's mode takes it: a comparison after a sensor call that is an
+  actuator's argument value compares the sensor's result. This holds for every
+  sensor call, a head-only sensor at the head of a WHEN side included
   (`WHEN nearest .Piece.size > 1`). An actuator has no result: an infix
   operator or accessor directly after its tile, a modifier or a lone parameter
   word does not parse, and starts the side's surplus (N8: `DO move speed + 1`
@@ -498,20 +503,19 @@ side only, after the side's first expression, whatever that expression is
 - **C2. A shaper's arguments.** They parse by the one call parser, in the
   `arithmetic` value mode a sensor's arguments take (N9), and inside a
   shaper's argument value the shaper's own words are left to it, as a
-  sensor's are (N8). A shaper begins no operand and is no infix operator, so
-  a call or a value before it ends at it: in `timer 2 once`, `timer` takes
-  `2`.
+  sensor's are (N8). A bit shaper begins no operand and is no infix
+  operator, so a call or a value before it ends at it: in `timer 2 once`,
+  `timer` takes `2`.
 - **C3. After the chain.** Every further tile is the side's surplus, as after
   any expression, with the code N8 gives its first tile.
 - **C4. A shaper anywhere else.** Where an operand would stand (at the start
   of a side or a group, after a prefix or infix operator, in an argument
   value) it is a stray tile reporting `ShaperWithoutSignal`: nothing stands
-  before it to read. After a group's expression, and after the side's first
-  expression and its chain, if any, when it is not a shaper the chain takes
-  (one that produces or reads a value), it starts the group's or the side's
-  surplus, which reports `ShaperOutsideChain`. Both are warnings,
-  as a stray tile's and a surplus's codes are, and the rule compiles with what
-  is left.
+  before it to read. A bit-producing shaper after a group's expression starts
+  the group's surplus, which reports `ShaperOutsideChain`; a value-producing
+  shaper after the chain starts the side's surplus, which reports
+  `ValueShaperAfterChain` (Value Shapers). All are warnings, as a stray tile's
+  and a surplus's codes are, and the rule compiles with what is left.
 - **C5. On a DO side.** The parser takes the chain there too, after an
   actuator's call included; the placement check reports each bit-producing
   shaper (`TilePlacementSideMismatch`, an error), and no other diagnostic
@@ -521,6 +525,72 @@ With the end open, a shaper call keeps an attempt by E1 as any call does: a
 lone parameter word or a missing operand at the end of a shaper's arguments
 waits for the tile placed after it, and a shaper the chain does not take is
 the side's surplus, as with the end closed.
+
+## Value Shapers
+
+A shaper that produces a value transforms a value in place
+(`docs/specs/shapers.md`): it reads the operand directly before it, and its
+output stands where that operand stood, for an operator, an argument slot or
+the WHEN side to read. A bit reader (`count`) and a value reader (`smoothed`,
+`threshold`) stand alike.
+
+- **V1. Binding.** In an ordinary expression a value-producing shaper binds
+  postfix to the operand directly before it, as an accessor does, tighter
+  than any operator, and wraps it in a shaper node: `a < b smoothed` is
+  `a < smoothed(b)`, `not a smoothed` is `not smoothed(a)`, and
+  `( a + b ) smoothed` reads the group. Shapers stack, each reading the one
+  before it: `a smoothed threshold` is `threshold(smoothed(a))`. The node
+  spans its operand, a group's opening parenthesis included, and its call;
+  its call span is its own tile and arguments (`parseInfixTail` in
+  `compiler/parser.ts`).
+- **V2. After an argument value.** An argument value of a sensor or a shaper
+  is arithmetic (N9), and a value-producing shaper ends it as a comparison
+  does, closing every call whose value it ends; the shaper then reads the
+  outermost of those calls: `sensor 5 smoothed` is `smoothed(sensor(5))`, and
+  `sensor sensor 5 smoothed` smooths the outer call. Inside parentheses an
+  ordinary expression stands, so `sensor ( 5 smoothed )` smooths the 5. An
+  actuator's argument values are ordinary expressions, so in
+  `set-brightness a smoothed` the shaper reads `a`.
+- **V3. Its arguments** parse by the one call parser in the `arithmetic` mode,
+  as a chain shaper's do (C2); a word is left to the innermost call that
+  names it (N8).
+- **V4. Beside the chain.** The trailing chain is bit-only and follows
+  whatever the side's first expression is, a value shaper in it included:
+  `a smoothed once`, `a < b smoothed once`. A value-producing shaper after the
+  chain is not taken: it starts the side's surplus, which reports
+  `ValueShaperAfterChain`.
+- **V5. Nothing to read.** Where an operand would stand it is a stray tile
+  (C4). Right after an actuator's call (`set-brightness smoothed`) there is no
+  value before it either: it starts the side's surplus, which reports
+  `ShaperWithoutSignal`.
+- **V6. Types.** The shaper's type is its signature's output type. A value
+  reader takes its operand as an argument slot takes a value: as it is, by a
+  registered conversion (recorded on the operand and reported as
+  `DataTypeConverted`), or, for the nil literal, as placed; any other operand
+  reports `DataTypeMismatch` on the shaper, which has the failed type. A bit
+  reader takes any operand as it is. An operand of the failed type gives the
+  shaper the failed type and reports nothing. One function states the rule,
+  `typeShaperOperand` in `compiler/value-type.ts`; the reader the parser and
+  the picker use (`inferredTypeOf`) and type inference both call it.
+- **V7. The WHEN result.** A value shaper is part of the expression a chain
+  reads (`chainSignalOf` stops at it; `isChainShaper` in `compiler/types.ts`
+  tells a chain's links): a WHEN side whose expression ends in one gives the
+  shaper's output type, and DO reads its output.
+- **V8. Running.** A value reader is not called when its operand evaluates to
+  nothing, tested before any conversion as an argument value is: its result
+  is nothing, its arguments do not evaluate, its state is untouched, and an
+  asynchronous one does not park. A bit reader is always called with its
+  operand's bit, nothing reading as false. A call whose argument evaluates to
+  nothing is not made, and a value shaper's result is then nothing. The call
+  goes through the one action dispatch (`ExprCompiler.visitShaper`).
+- **V9. Presence.** A bare presence-gated sensor's bit is its presence, so a 0
+  counts. A value reader whose output is not Boolean passes that presence on
+  (`radio smoothed` fires on a smoothed 0); a Boolean output gates on
+  truthiness, as does whatever follows it; a bit reader makes its bit of the
+  presence, and its number gates on truthiness (`see food count` does not fire
+  at a count of 0). One predicate answers it (`bitIsPresence` in
+  `compiler/rule-compiler.ts`), read by the rule's gate, the chain's first bit
+  and a bit reader's bit.
 
 ## Open-End Parsing
 
@@ -1061,7 +1131,11 @@ type. Any other example gives the spec of each call it names.
   actuator's call is: after a shaper's call the picker offers its arguments
   as for a sensor's call, by their trials, the arithmetic operators inside
   its argument values, and further bit shapers, never an operator or an
-  accessor over the chain's result. On a DO side a chain offers nothing.
+  accessor over the chain's result. On a DO side a chain offers nothing. It
+  offers no value-producing shaper; a side that holds one, which only editing
+  reaches, is read as any expression: the shaper's call stands on the spine
+  as a sensor's call does, and after it the picker offers its arguments and
+  what reads a value of its output type.
 - **Problems the typing rule shows.** A placed tile changes only the append
   spine (`buildAppendSpine`): it gives an operator on the spine its right
   operand or operand, an accessor or an argument, or makes the whole side a

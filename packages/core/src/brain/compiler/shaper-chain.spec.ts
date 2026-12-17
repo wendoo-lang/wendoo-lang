@@ -4,10 +4,11 @@
  * the side's first expression, at the top of the side only: while the next
  * tile is a shaper that reads and produces a bit, its call is parsed and wraps
  * what stands before it, so `src once gate 2` is `gate(once(src), 2)`. A
- * shaper anywhere else is a stray tile (`ShaperWithoutSignal`) or the start of
- * a group's or the side's surplus (`ShaperOutsideChain`), warnings as those
- * tiles' reports are; on a DO side the chain is taken too, and the placement
- * check is its one report. "The Trailing Chain" of
+ * bit shaper anywhere else is a stray tile (`ShaperWithoutSignal`) or the
+ * start of a group's surplus (`ShaperOutsideChain`), and a value shaper after
+ * the chain starts the side's surplus (`ValueShaperAfterChain`), warnings as
+ * those tiles' reports are; on a DO side the chain is taken too, and the
+ * placement check is its one report. "The Trailing Chain" of
  * `docs/devs/call-spec-matching.md` states the rule.
  *
  * The tiles are those of the shaper-chain fixture (`../__fixtures__/shaper-chain.ts`,
@@ -242,13 +243,14 @@ describe("what a shaper reports where it stands, the editor and the build agreei
   });
 
   test("after the chain, a shaper the chain does not take: the side's surplus", () => {
-    assertAgree("src once ramp", "rec", ["ShaperOutsideChain@2-3"]);
-    assertAgree("src smooth", "rec", ["ShaperOutsideChain@1-2"]);
+    assertAgree("src once ramp", "rec", ["ValueShaperAfterChain@2-3"]);
+    assertAgree("src once smooth", "rec", ["ValueShaperAfterChain@2-3"]);
   });
 
   test("the codes are warnings, as a stray tile's and a surplus's are", () => {
     assert.deepEqual(buildDiags("once", "rec"), ["ShaperWithoutSignal/warning"]);
-    assert.deepEqual(buildDiags("src once ramp", "rec"), ["ShaperOutsideChain/warning"]);
+    assert.deepEqual(buildDiags("( src once ) and par", "rec"), ["ShaperOutsideChain/warning"]);
+    assert.deepEqual(buildDiags("src once ramp", "rec"), ["ValueShaperAfterChain/warning"]);
   });
 
   test("on a DO side the chain is taken and the placement check is its one report, an error", () => {
@@ -370,7 +372,7 @@ describe("the open-end parse of a side that holds a chain", () => {
   test("a shaper the chain does not take is the side's surplus, as with the end closed", () => {
     const open = parseOpen("src once ramp");
     assert.equal(open.exprs.size(), 2);
-    assert.equal(term(open.exprs.get(1)), "error:ShaperOutsideChain");
+    assert.equal(term(open.exprs.get(1)), "error:ValueShaperAfterChain");
   });
 });
 

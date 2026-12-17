@@ -11,10 +11,13 @@
  *   nothing; `prov`: a Boolean sensor reading true that writes the Number
  *   output `level` (its output tile `level`) with the staged value.
  * - `par`: a Number sensor reading 77; `none`: a Number sensor reading nil.
+ * - `sens`: a Number sensor taking an optional bare number, reading ten
+ *   times it, or 0 when none is placed.
  *
  * The actuators `rec`, `child`, `needNum`, `needPoint` and `needText` log
  * `<name>=<the WHEN result they read>`; the last three declare
- * `consumesWhenResult` of Number, `ChainPoint` and String.
+ * `consumesWhenResult` of Number, `ChainPoint` and String. The actuator `set`
+ * takes an optional bare number and logs `set=<its value>`.
  *
  * The shapers, each on a host binding:
  * - bit to bit: `once`, the shaper core ships (true on a rising edge; its
@@ -23,9 +26,18 @@
  *   an optional bare number, the number parameter `by` and the modifier
  *   `strict`; logs `gate(<slots>)` and hands its bit on), `need` (requires a
  *   bare number; hands its bit on);
- * - `ramp` (bit to Number) and `smooth` (Number to Number), which no chain
- *   takes.
- * A bytecode-backed bit-to-bit shaper `pass` hands its bit on.
+ * - bit to Number: `ramp`, 1 for a true bit and 0 for a false one;
+ * - Number to Number: `smooth`, its value handed on; `plus` (an optional bare
+ *   number and the number parameter `by`; logs `plus(<slots>)` and gives the
+ *   value plus the bare number, 1 when none is placed, plus `by`'s value);
+ *   `sum`, the running total of the values it was handed at its call site;
+ *   `slowV` (asynchronous; logs `slowV(<value>)` and hands the value on when
+ *   `settle` runs);
+ * - Number to Boolean: `big`, true when the value is at least `by`'s value,
+ *   3 when none is placed; `bigN`, the same declared with a nullable Boolean
+ *   output.
+ * Two bytecode-backed shapers hand on what they read: `pass`, bit to bit, and
+ * `passV`, Number to Number.
  */
 
 import { BitSet, Dict, List, type ReadonlyList } from "@wendoo/core";
@@ -54,6 +66,7 @@ import {
   CoreTypeIds,
   type ExecutionContext,
   FALSE_VALUE,
+  getCallSiteState,
   getWhenResult,
   type HostActionBinding,
   mkCallDef,
@@ -73,6 +86,7 @@ import {
   type ShaperSignature,
   type StructTypeDef,
   type StructValue,
+  setCallSiteState,
   setSensorOutput,
   TRUE_VALUE,
   type TypeId,
@@ -122,11 +136,13 @@ export interface ShaperChainFixture {
     readonly level: IBrainTileDef;
     readonly par: IBrainTileDef;
     readonly none: IBrainTileDef;
+    readonly sens: IBrainTileDef;
     readonly rec: IBrainTileDef;
     readonly child: IBrainTileDef;
     readonly needNum: IBrainTileDef;
     readonly needPoint: IBrainTileDef;
     readonly needText: IBrainTileDef;
+    readonly set: IBrainTileDef;
     readonly once: BrainTileShaperDef;
     readonly inv: BrainTileShaperDef;
     readonly slow: BrainTileShaperDef;
@@ -134,7 +150,13 @@ export interface ShaperChainFixture {
     readonly need: BrainTileShaperDef;
     readonly ramp: BrainTileShaperDef;
     readonly smooth: BrainTileShaperDef;
+    readonly plus: BrainTileShaperDef;
+    readonly sum: BrainTileShaperDef;
+    readonly slowV: BrainTileShaperDef;
+    readonly big: BrainTileShaperDef;
+    readonly bigN: BrainTileShaperDef;
     readonly pass: BrainTileShaperDef;
+    readonly passV: BrainTileShaperDef;
     readonly by: IBrainTileDef;
     readonly strict: IBrainTileDef;
   };
@@ -194,10 +216,10 @@ export function createShaperChainFixture(): ShaperChainFixture {
   const sensor = (
     key: string,
     outputType: TypeId,
-    exec: (ctx: ExecutionContext) => Value,
-    opts: { presence?: true; headOnly?: true; outputs?: ActionDescriptor["outputs"] } = {}
+    exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => Value,
+    opts: { presence?: true; headOnly?: true; outputs?: ActionDescriptor["outputs"]; spec?: BrainActionCallSpec } = {}
   ): BrainTileSensorDef => {
-    const callDef = mkCallDef(bag());
+    const callDef = mkCallDef(opts.spec ?? bag());
     const descriptor: ActionDescriptor = {
       key,
       kind: "sensor",
@@ -267,12 +289,26 @@ export function createShaperChainFixture(): ShaperChainFixture {
   services.edit.tiles.registerTileDef(level);
   const par = sensor("par", CoreTypeIds.Number, () => mkNumberValue(77));
   const none = sensor("none", CoreTypeIds.Number, () => NIL_VALUE);
+  const bareNumber = () => optional(param(CoreParameterId.AnonymousNumber, { anonymous: true }));
+  const numberOf = (v: Value | undefined, otherwise: number): number => (v?.t === NativeType.Number ? v.v : otherwise);
+  const sens = sensor("sens", CoreTypeIds.Number, (_ctx, args) => mkNumberValue(10 * numberOf(args.get(0), 0)), {
+    spec: bag(bareNumber()),
+  });
 
   const rec = recorder("rec");
   const child = recorder("child");
   const needNum = recorder("needNum", CoreTypeIds.Number);
   const needPoint = recorder("needPoint", pointTypeId);
   const needText = recorder("needText", CoreTypeIds.String);
+  const setCallDef = mkCallDef(bag(bareNumber()));
+  const setExec = (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => {
+    log.push(`set=${show(args.get(0))}`);
+    return VOID_VALUE;
+  };
+  const setDescriptor: ActionDescriptor = { key: "set", kind: "actuator", callDef: setCallDef, isAsync: false };
+  register({ descriptor: setDescriptor, execSync: setExec }, setExec);
+  const set = new BrainTileActuatorDef("set", setDescriptor);
+  services.edit.tiles.registerTileDef(set);
 
   const by = new BrainTileParameterDef(kByParameterId, CoreTypeIds.Number);
   services.edit.tiles.registerTileDef(by);
@@ -308,12 +344,59 @@ export function createShaperChainFixture(): ShaperChainFixture {
     bag(),
     (_ctx, args) => mkNumberValue(bitOf(args.get(0)) ? 1 : 0)
   );
-  const smooth = shaper(
-    "smooth",
-    { reads: "value", inputType: CoreTypeIds.Number, produces: "value", outputType: CoreTypeIds.Number },
-    bag(),
-    (_ctx, args) => args.get(0)
+  const numberToNumber: ShaperSignature = {
+    reads: "value",
+    inputType: CoreTypeIds.Number,
+    produces: "value",
+    outputType: CoreTypeIds.Number,
+  };
+  const smooth = shaper("smooth", numberToNumber, bag(), (_ctx, args) => args.get(0));
+  const plus = shaper("plus", numberToNumber, bag(bareNumber(), optional(param(kByParameterId))), (_ctx, args) => {
+    const slots: string[] = [];
+    for (let i = 0; i < args.size(); i++) slots.push(show(args.get(i)));
+    log.push(`plus(${slots.join(",")})`);
+    return mkNumberValue(numberOf(args.get(0), 0) + numberOf(args.get(1), 1) + numberOf(args.get(2), 0));
+  });
+  const sum = shaper("sum", numberToNumber, bag(), (ctx, args) => {
+    const total = (getCallSiteState<number>(ctx) ?? 0) + numberOf(args.get(0), Number.NaN);
+    setCallSiteState(ctx, total);
+    return mkNumberValue(total);
+  });
+  const atLeastBy = (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value =>
+    numberOf(args.get(0), Number.NaN) >= numberOf(args.get(1), 3) ? TRUE_VALUE : FALSE_VALUE;
+  const big = shaper(
+    "big",
+    { reads: "value", inputType: CoreTypeIds.Number, produces: "value", outputType: CoreTypeIds.Boolean },
+    bag(optional(param(kByParameterId))),
+    atLeastBy
   );
+  const bigN = shaper(
+    "bigN",
+    {
+      reads: "value",
+      inputType: CoreTypeIds.Number,
+      produces: "value",
+      outputType: services.runtime.types.addNullableType(CoreTypeIds.Boolean),
+    },
+    bag(optional(param(kByParameterId))),
+    atLeastBy
+  );
+
+  const slowVCallDef = mkShaperCallDef(bag());
+  const slowVExec = (_ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void => {
+    const value = args.get(0);
+    log.push(`slowV(${show(value)})`);
+    pending.push(() => {
+      handle.resolve(value);
+    });
+  };
+  const slowVDescriptor = mkShaperActionDescriptor(
+    { id: 0, name: "slowV", callDef: slowVCallDef, isAsync: true, fn: { exec: slowVExec } },
+    numberToNumber
+  );
+  register({ descriptor: slowVDescriptor, execAsync: slowVExec }, slowVExec);
+  const slowV = new BrainTileShaperDef("slowV", slowVDescriptor);
+  services.edit.tiles.registerTileDef(slowV);
 
   const slowCallDef = mkShaperCallDef(bag());
   const slowExec = (_ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void => {
@@ -330,16 +413,9 @@ export function createShaperChainFixture(): ShaperChainFixture {
   const slow = new BrainTileShaperDef("slow", slowDescriptor);
   services.edit.tiles.registerTileDef(slow);
 
-  const passCallDef = mkShaperCallDef(bag());
-  const passDescriptor = mkShaperActionDescriptor(
-    { id: 0, name: "pass", callDef: passCallDef, isAsync: false, fn: { exec: (_ctx, args) => args.get(0) } },
-    bitToBit
-  );
-  const passArtifact: ProgramArtifact = {
+  const handOnArtifact = (name: string): ProgramArtifact => ({
     version: BYTECODE_VERSION,
-    functions: List.from([
-      { code: List.from([{ op: Op.LOAD_LOCAL, a: 0 }, { op: Op.RET }]), numParams: 1, name: "pass" },
-    ]),
+    functions: List.from([{ code: List.from([{ op: Op.LOAD_LOCAL, a: 0 }, { op: Op.RET }]), numParams: 1, name }]),
     constantPools: {
       numbers: List.empty<number>(),
       strings: List.empty<string>(),
@@ -350,15 +426,25 @@ export function createShaperChainFixture(): ShaperChainFixture {
     numStateSlots: 0,
     isAsync: false,
     revisionId: "test",
-  };
-  services.runtime.actions.register({
-    binding: "bytecode",
-    descriptor: passDescriptor,
-    artifact: passArtifact,
-    metadata: { key: "pass", kind: "shaper", callDef: passCallDef },
   });
-  const pass = new BrainTileShaperDef("pass", passDescriptor);
-  services.edit.tiles.registerTileDef(pass);
+  const bytecodeShaper = (name: string, signature: ShaperSignature): BrainTileShaperDef => {
+    const callDef = mkShaperCallDef(bag());
+    const descriptor = mkShaperActionDescriptor(
+      { id: 0, name, callDef, isAsync: false, fn: { exec: (_ctx, args) => args.get(0) } },
+      signature
+    );
+    services.runtime.actions.register({
+      binding: "bytecode",
+      descriptor,
+      artifact: handOnArtifact(name),
+      metadata: { key: name, kind: "shaper", callDef },
+    });
+    const tile = new BrainTileShaperDef(name, descriptor);
+    services.edit.tiles.registerTileDef(tile);
+    return tile;
+  };
+  const pass = bytecodeShaper("pass", bitToBit);
+  const passV = bytecodeShaper("passV", numberToNumber);
 
   const build = (pages: readonly (readonly RuleSpec[])[]) => {
     const brain = BrainDef.emptyBrainDef(services);
@@ -443,11 +529,13 @@ export function createShaperChainFixture(): ShaperChainFixture {
       level,
       par,
       none,
+      sens,
       rec,
       child,
       needNum,
       needPoint,
       needText,
+      set,
       once,
       inv,
       slow,
@@ -455,7 +543,13 @@ export function createShaperChainFixture(): ShaperChainFixture {
       need,
       ramp,
       smooth,
+      plus,
+      sum,
+      slowV,
+      big,
+      bigN,
       pass,
+      passV,
       by,
       strict,
     },

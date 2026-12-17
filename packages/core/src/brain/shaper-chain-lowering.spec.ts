@@ -7,6 +7,8 @@
  * stated set the corpus VM with the smallest opcode set executes; no local;
  * one call of the setter at the head of DO and no WHEN-result variable named
  * in the program; how an unarmed rule's gate reads; and what the setter sets.
+ * A rule holding value-producing shapers carries no opcode beyond that set
+ * but the presence test's `TYPE_CHECK`.
  *
  * Every rule here is built from the shaper-chain fixture
  * (`__fixtures__/shaper-chain.ts`, whose header lists its tiles).
@@ -15,8 +17,15 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
-import { RuleTriggerMode } from "@wendoo/core/brain";
-import { ContextTypeIds, CoreFuncId, type FunctionBytecode, Op, type StructTypeDef } from "@wendoo/core/runtime";
+import { mkOperatorTileId, RuleTriggerMode } from "@wendoo/core/brain";
+import {
+  ContextTypeIds,
+  CoreFuncId,
+  CoreOpId,
+  type FunctionBytecode,
+  Op,
+  type StructTypeDef,
+} from "@wendoo/core/runtime";
 import {
   createShaperChainFixture,
   type RuleSpec,
@@ -163,6 +172,43 @@ describe("what a chain's rule carries", () => {
         assert.deepEqual(byName, [], `${name}: no rule variable is written by name`);
       }
       assert.ok(!strings.includes("__whenResult"), `${name}: the program names no WHEN-result variable`);
+    }
+  });
+});
+
+describe("what a rule holding value shapers carries", () => {
+  test("only the stated opcodes, TYPE_CHECK only as a presence test, and no local", () => {
+    // A value reader's operand test, its conversion and the skipped call's
+    // tail, a bit reader's bit, and an asynchronous value reader under an
+    // operator, on either side, a chain after one included.
+    const { src, srcP, par, plus, big, smooth, ramp, slowV, once, none, set, rec } = fixture.tiles;
+    const add = fixture.services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add));
+    assert.ok(add);
+    const cases: { name: string; rule: RuleSpec; presence?: true }[] = [
+      { name: "a value reader with arguments", rule: { when: [src, plus, par, once], do: [rec] } },
+      { name: "an argument that is nothing", rule: { when: [src, plus, none], do: [set, src, big, smooth] } },
+      { name: "a bit reader", rule: { when: [src, ramp], do: [set, src, ramp] } },
+      { name: "an asynchronous value reader under an operator", rule: { when: [par, add, src, slowV], do: [rec] } },
+      {
+        name: "presence through a value reader",
+        rule: { when: [srcP, smooth, once], do: [set, srcP, ramp] },
+        presence: true,
+      },
+    ];
+    for (const { name, rule, presence } of cases) {
+      const fn = ruleFunctions([[rule]]).functions.get("0/0");
+      assert.ok(fn, `${name}: the rule is compiled`);
+      const code = fn.code.toArray();
+      for (let i = 0; i < code.length; i++) {
+        const op = code[i].op;
+        if (op === Op.TYPE_CHECK) {
+          assert.ok(presence, `${name}: TYPE_CHECK at ${i}`);
+          assert.equal(code[i + 1].op, Op.JMP_IF_TRUE, `${name}: TYPE_CHECK at ${i} decides a bit`);
+          continue;
+        }
+        assert.ok(kChainRuleOpsSmallestVmExecutes.has(op), `${name}: ${Op[op]} at ${i}`);
+      }
+      assert.equal(fn.numLocals ?? 0, 0, `${name}: the rule declares no local`);
     }
   });
 });

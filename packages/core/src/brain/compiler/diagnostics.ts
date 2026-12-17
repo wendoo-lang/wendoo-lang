@@ -33,10 +33,11 @@ export enum ParseDiagCode {
   HeadOnlySensorOutOfPosition = 1000,
 
   /**
-   * A shaper where an operand would stand, with nothing before it for it to
-   * read: at the start of a side or a group, after a prefix or infix
-   * operator, or in an argument value. Reported at the shaper's tile, a stray
-   * tile.
+   * A shaper with nothing before it for it to read: where an operand would
+   * stand (at the start of a side or a group, after a prefix or infix
+   * operator, in an argument value), reported at the shaper's tile, a stray
+   * tile; or a value-producing shaper right after an actuator's call, which
+   * has no result, reported over the side's surplus it starts.
    */
   ShaperWithoutSignal = 1001,
 
@@ -47,18 +48,20 @@ export enum ParseDiagCode {
   UnexpectedExpressionAfterExpression = 1003,
 
   /**
-   * A shaper after an expression that no trailing chain takes: after a
-   * group's expression, or after a side's first expression and the chain
-   * after it, if any, when it is not a shaper that reads and produces a bit.
-   * It starts the group's or the side's surplus, reported over that surplus.
+   * A bit-producing shaper after a group's expression, where no trailing
+   * chain stands. It starts the group's surplus, reported over that surplus.
    */
   ShaperOutsideChain = 1004,
 
   /** Failed to parse action call - required arguments missing or invalid */
   ActionCallParseFailure = 1005,
 
-  /** Unassigned: no diagnostic has this value, which is free for reuse. */
-  Unused_1006 = 1006,
+  /**
+   * A value-producing shaper after a side's trailing chain, which takes only
+   * bit-producing shapers: it goes before them. It starts the side's surplus,
+   * reported over that surplus.
+   */
+  ValueShaperAfterChain = 1006,
 
   /**
    * Expected an expression where none stands: an operand at the end of the
@@ -307,6 +310,7 @@ export function diagnosticSeverity(code: DiagCode): DiagnosticSeverity {
     case ParseDiagCode.AssignmentInArgumentValue:
     case ParseDiagCode.ShaperWithoutSignal:
     case ParseDiagCode.ShaperOutsideChain:
+    case ParseDiagCode.ValueShaperAfterChain:
       return "warning";
 
     case TypeDiagCode.NoOverloadForBinaryOp:

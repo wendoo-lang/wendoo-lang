@@ -63,18 +63,33 @@ import type {
   UnaryOpExpr,
   VariableExpr,
 } from "./types";
-import { acceptExprVisitor } from "./types";
+import { acceptExprVisitor, isChainShaper } from "./types";
 import { chainSignalOf } from "./when-result";
 
 /**
- * True when `expr` is exactly a sensor tile whose def carries the
- * {@link CoreCapabilityBits.PresenceGated} capability. As a WHEN side's root
- * it gates the rule on presence; as a trailing chain's signal its bit is its
- * presence, and the gate reads the chain's last bit by truthiness. A sensor
- * nested inside an expression reports false.
+ * Whether the bit of `expr` is its presence rather than its truthiness: a
+ * sensor whose def carries {@link CoreCapabilityBits.PresenceGated}, alone or
+ * read by shapers that read a value and produce one other than a Boolean, a
+ * nullable Boolean counting as a Boolean. As a WHEN side's root it gates the
+ * rule on presence; as the operand of a bit-reading shaper, of the trailing
+ * chain or inside an expression, its bit is its presence. Any other
+ * expression, an operator over a presence-gated sensor included, reports false.
  */
-export function isBarePresenceGatedSensor(expr: Expr): boolean {
+export function bitIsPresence(expr: Expr, types: ITypeRegistry): boolean {
+  if (expr.kind === "shaper") {
+    const signature = expr.tileDef.signature;
+    return (
+      signature.reads === "value" && !isBooleanType(signature.outputType, types) && bitIsPresence(expr.signal, types)
+    );
+  }
   return expr.kind === "sensor" && expr.tileDef.capabilities().get(CoreCapabilityBits.PresenceGated) === 1;
+}
+
+/** Whether `typeId` is the Boolean type or its nullable form. */
+function isBooleanType(typeId: TypeId, types: ITypeRegistry): boolean {
+  const def = types.get(typeId);
+  const baseId = def?.nullable ? (def as NullableTypeDef).baseTypeId : typeId;
+  return baseId === CoreTypeIds.Boolean;
 }
 
 /**
@@ -155,6 +170,8 @@ interface NothingGate {
   argLabel?: number;
   /** Entry taken with the arg buffer, a repeated slot's list, and the tested element on the stack. */
   elementLabel?: number;
+  /** Entry taken with a shaper's tested operand alone on the stack, before its arg buffer. */
+  signalLabel?: number;
 }
 
 /**
@@ -867,52 +884,62 @@ export class ExprCompiler implements ExprVisitor<void> {
   // ==========================================
 
   /**
-   * Lowers a shaper of the trailing chain, leaving the bit it produces on the
-   * stack above the signal's value (see {@link emitSignalBit}). The chain's
-   * first shaper reads the bit of the signal; each later one reads the bit of
-   * the shaper before it. The bit is the call's slot 0, and the call's other
-   * slots are filled as an action call's are, through the one action
-   * dispatch; a call skipped because an argument is nothing leaves `false`. A
-   * shaper of the failed type lowers its chain's signal and leaves one NIL,
-   * which the gate reads and never fires on.
-   *
-   * Stack effect: `[] -> [value or nil, bit]`, or `[] -> [nil]` for the failed type.
+   * Lowers a shaper's call through the one action dispatch, slot 0 holding
+   * what it reads of its operand and the other slots filled as an action
+   * call's are. A value reader reads the operand's value, converted as
+   * inference annotated it, and an operand that is nothing skips the call as
+   * an argument that is nothing does; a bit reader reads its bit
+   * ({@link emitSignalBit}), a chain link's above the chain signal's value. A
+   * skipped call leaves NIL, `false` for a bit producer. A shaper of the failed
+   * type lowers its operand, a chain link its chain's signal, and leaves NIL.
+   * Stack effect: `[] -> [result]`; a chain link `[] -> [value or nil, bit]`,
+   * or `[] -> [nil]` when it has the failed type.
    */
   visitShaper(expr: ShaperExpr): void {
+    const signal = expr.signal;
     if (this.context.typeEnv.get(expr.nodeId)?.failed) {
-      acceptExprVisitor(chainSignalOf(expr), this);
+      acceptExprVisitor(isChainShaper(expr) ? chainSignalOf(expr) : signal, this);
       this.emitter.pop();
       this.pushNilPlaceholder();
       return;
     }
-    if (expr.signal.kind === "shaper") {
-      acceptExprVisitor(expr.signal, this);
+    const signature = expr.tileDef.signature;
+    const gate: NothingGate = {};
+    if (signature.reads === "value") {
+      acceptExprVisitor(signal, this);
+      const literalType = this.fixedLiteralType(signal);
+      if (literalType === undefined || literalType === NativeType.Nil) {
+        gate.signalLabel = this.emitter.label();
+        this.emitNothingTest(signal, gate.signalLabel);
+      }
+      this.emitConversionIfNeeded(signal.nodeId);
+    } else if (isChainShaper(signal)) {
+      acceptExprVisitor(signal, this);
     } else {
-      this.emitSignalBit(expr.signal);
+      this.emitSignalBit(signal, isChainShaper(expr));
     }
     const action = expr.tileDef.action;
     const argSlots = action.callDef.argSlots;
     const argc = argSlots.size();
-    const gate: NothingGate = {};
     this.emitActionArguments(argSlots, argumentEvaluationOrder(expr), expr.parameters, expr.modifiers, gate, 1);
     this.emitActionDispatch(action, argc, this.nextCallSiteId(), expr.nodeId);
-    this.emitNothingGateTail(gate, argc, FALSE_VALUE);
+    this.emitNothingGateTail(gate, argc, signature.produces === "bit" ? FALSE_VALUE : NIL_VALUE);
   }
 
   /**
-   * Lowers `signal`, the expression a trailing chain reads, and pushes its
-   * bit above its value: presence for a bare presence-gated sensor (see
-   * {@link isBarePresenceGatedSensor}), truthiness for anything else. When the
-   * bit is false, NIL takes the value's place.
+   * Lowers `signal`, the operand a bit-reading shaper reads, and pushes its
+   * bit: presence where {@link bitIsPresence} holds, truthiness elsewhere.
+   * With `keepValue`, for a trailing chain, the bit stands above the value,
+   * NIL taking its place when the bit is false; otherwise the bit alone does.
    *
-   * Stack effect: `[] -> [value or nil, true or false]`.
+   * Stack effect: `[] -> [value or nil, true or false]`, or `[] -> [true or false]`.
    */
-  private emitSignalBit(signal: Expr): void {
+  private emitSignalBit(signal: Expr, keepValue: boolean): void {
     const offLabel = this.emitter.label();
     const onLabel = this.emitter.label();
     acceptExprVisitor(signal, this);
-    this.emitter.dup();
-    if (isBarePresenceGatedSensor(signal)) {
+    if (keepValue) this.emitter.dup();
+    if (bitIsPresence(signal, this.context.typeRegistry)) {
       this.emitter.typeCheck(NativeType.Nil);
       this.emitter.jmpIfTrue(offLabel);
     } else {
@@ -921,8 +948,10 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.pushValueConstant(TRUE_VALUE);
     this.emitter.jmp(onLabel);
     this.emitter.mark(offLabel);
-    this.emitter.pop();
-    this.pushNil();
+    if (keepValue) {
+      this.emitter.pop();
+      this.pushNil();
+    }
     this.pushValueConstant(FALSE_VALUE);
     this.emitter.mark(onLabel);
   }
@@ -1047,18 +1076,19 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Emits the tail an action call's tested values jump to, after its
-   * dispatch: the dispatched call jumps past the tail, and the tail drops the
-   * arg buffer and the value that evaluated to nothing, then pushes `skipped`
-   * as the call's result. A repeated slot's element enters one instruction
-   * earlier, dropping its list too. Emits nothing when no value is tested.
+   * Emits the tail an action call's tested values jump to, after its dispatch,
+   * which jumps past it: the tail drops the arg buffer and the value that was
+   * nothing, then pushes `skipped` as the call's result. A repeated slot's
+   * element enters one drop earlier, with its list; a shaper's operand, tested
+   * before the buffer stands, at the last drop. Emits nothing when no value is
+   * tested.
    *
-   * @param gate - The labels the call's arguments jumped to.
+   * @param gate - The labels the call's operand and arguments jumped to.
    * @param argc - Width of the call's arg buffer.
-   * @param skipped - The result of a call not dispatched: NIL, or `false` for a shaper.
+   * @param skipped - The result of a call not dispatched: NIL, or `false` for a bit-producing shaper.
    */
   private emitNothingGateTail(gate: NothingGate, argc: number, skipped: Value): void {
-    if (gate.argLabel === undefined && gate.elementLabel === undefined) {
+    if (gate.argLabel === undefined && gate.elementLabel === undefined && gate.signalLabel === undefined) {
       return;
     }
     const endLabel = this.emitter.label();
@@ -1070,9 +1100,13 @@ export class ExprCompiler implements ExprVisitor<void> {
     if (gate.argLabel !== undefined) {
       this.emitter.mark(gate.argLabel);
     }
-    for (let i = 0; i <= argc; i++) {
+    for (let i = 0; i < argc; i++) {
       this.emitter.pop();
     }
+    if (gate.signalLabel !== undefined) {
+      this.emitter.mark(gate.signalLabel);
+    }
+    this.emitter.pop();
     this.pushValueConstant(skipped);
     this.emitter.mark(endLabel);
   }

@@ -1,24 +1,25 @@
 import { List, type ReadonlyList } from "../../platform/list";
 import { isArithmeticOperator, type ValueMode } from "../compiler/parser";
-import type {
-  AssignmentExpr,
-  BinaryOpExpr,
-  CallExpr,
-  ErrorExpr,
-  Expr,
-  ParameterExpr,
-  SlotExpr,
-  Span,
-  UnaryOpExpr,
+import {
+  type AssignmentExpr,
+  type BinaryOpExpr,
+  type CallExpr,
+  type ErrorExpr,
+  type Expr,
+  isChainShaper,
+  type ParameterExpr,
+  type SlotExpr,
+  type Span,
+  type UnaryOpExpr,
 } from "../compiler/types";
 import type { BrainTileOperatorDef } from "../tiles/operators";
 
 /**
  * The kind of parse context a {@link SpineLevel} is.
  * - `statementRoot`: the side's root when it is an actuator call outside any
- *   group, or the last shaper of a trailing chain. No operator or accessor
- *   extends either: an actuator has no result, and only a further shaper
- *   follows a chain.
+ *   group, or the last shaper of a trailing chain (see `isChainShaper`). No
+ *   operator or accessor extends either: an actuator has no result, and only
+ *   a further bit-producing shaper follows a chain.
  * - `expressionRoot`: any other expression of the side.
  * - `argumentValue`: a bare value or a parameter's value of an open call.
  * - `rightOperand`: the right operand of an infix operator.
@@ -233,10 +234,10 @@ function infixOperatorAt(node: BinaryOpExpr | AssignmentExpr, left: Expr): numbe
 /**
  * Whether `root`, a side's first expression, is an actuator call at the head
  * of the side, outside any parenthesized group, or a trailing chain, whose
- * root is its last shaper.
+ * root is its last shaper (`isChainShaper`).
  */
 function isStatementCall(root: Expr): boolean {
-  return root.parenGroup === undefined && (root.kind === "actuator" || root.kind === "shaper");
+  return root.parenGroup === undefined && (root.kind === "actuator" || isChainShaper(root));
 }
 
 /** The argument of `call` that starts at the largest tile index, or undefined when it has none. */

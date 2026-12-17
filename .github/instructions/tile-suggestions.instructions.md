@@ -701,6 +701,11 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       last call only a further bit shaper follows.
     - On a DO side that holds a trailing chain, which only editing reaches and the placement
       check reports, nothing is offered.
+    - A side that holds a value-producing shaper, which only editing reaches, is read as any
+      expression ("Value Shapers" of `docs/devs/call-spec-matching.md`): the shaper's call
+      stands on the append spine as a sensor's call does (`isChainShaper` tells it from a
+      chain's root), and after it the picker offers the shaper's arguments and what it offers
+      after a value of the shaper's output type.
 
     `tile-suggestions-shaper-chain.spec.ts` holds this invariant against the editor's check
     and compares a shaper's arguments with a sensor's over the corpora's call specs; the
@@ -898,4 +903,7 @@ head-only sensor is refused, audited at the end of the tiles before it. It holds
 chains too (`shaperCorpus`): core's `once` and probe shapers with arguments, one needing a
 provider, after each kind of signal and in chains, a chain on a DO side, in a child rule and
 under `otherwise`, and the places a shaper is refused; a shaper producing a value is in the
-catalog, so every position audits it.
+catalog, so every position audits an offer of it. The picker offers no value-producing
+shaper, so one normalization rule leaves a withheld one unaudited
+(`valueShaperNotOffered`); it covers that class alone, and an offered one is judged as
+every offered tile is.

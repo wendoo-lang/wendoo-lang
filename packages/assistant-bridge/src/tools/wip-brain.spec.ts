@@ -423,11 +423,21 @@ describe("propose_edit weighs a surplus by its tiles", () => {
     });
     assert.equal(inGroup.ok, false);
     assert.equal((inGroup as { code: number }).code, ParseDiagCode.ShaperOutsideChain);
-    // `T flip ramp` -> `T flip ramp T`: `ramp` is no shaper the chain takes, so it starts the side's surplus.
+    // `T flip ramp` -> `T flip ramp T`: `ramp` produces a value, which no chain takes, so it starts the side's surplus.
     const side = withWhen([T, kFlipTileId, kRampTileId]);
     const onSide = proposeEdit(side.workspace, { op: "placeTile", ruleId: side.ruleId, side: "when", tileId: T });
     assert.equal(onSide.ok, false);
-    assert.equal((onSide as { code: number }).code, ParseDiagCode.ShaperOutsideChain);
+    assert.equal((onSide as { code: number }).code, ParseDiagCode.ValueShaperAfterChain);
+  });
+
+  test("a surplus a value shaper starts after an actuator's call that grows is rejected", () => {
+    // DO `emit ramp` -> `emit ramp T`: the call gives `ramp` no value to read, so it starts the side's surplus.
+    const { workspace, ruleId } = withWhen([T]);
+    place(workspace, ruleId, RuleSide.Do, tiles.actuator);
+    place(workspace, ruleId, RuleSide.Do, kRampTileId);
+    const edit = proposeEdit(workspace, { op: "placeTile", ruleId, side: "do", tileId: T });
+    assert.equal(edit.ok, false);
+    assert.equal((edit as { code: number }).code, ParseDiagCode.ShaperWithoutSignal);
   });
 
   test("an unclosed group gaining a tile is judged by its count, as any diagnostic of no surplus code", () => {

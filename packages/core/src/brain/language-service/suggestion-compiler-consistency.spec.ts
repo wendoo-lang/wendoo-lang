@@ -1610,7 +1610,8 @@ function headOnlySensorCorpus(): CorpusEntry[] {
  * parenthesis, a value inside a group, a lone word, a call missing its value,
  * and a head-only sensor off the head. Beside them: a chain on a DO side, a
  * child rule's chain under `beacon`, and an `otherwise` rule's chain. `ramp`,
- * a shaper producing a Number, is in the catalog, so every position audits it.
+ * a shaper producing a Number, is in the catalog, so every position audits an
+ * offer of it (see `valueShaperNotOffered`).
  */
 function shaperCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -3838,6 +3839,14 @@ function factoryInstantiatesOnInsert(tile: IBrainTileDef): boolean {
 }
 
 /**
+ * The picker offers no value-producing shaper, so a withheld one is not
+ * audited; an offered one is judged as every offered tile is.
+ */
+function valueShaperNotOffered(tile: IBrainTileDef): boolean {
+  return tile.kind === "shaper" && (tile as BrainTileShaperDef).signature.produces === "value";
+}
+
+/**
  * Whether `tile` is the nil literal and, in the parse of the side with it
  * placed at `pos`, it is not the whole value of an argument of an action call
  * (a bare value's expression, or a parameter's value), not the right operand
@@ -4013,6 +4022,7 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
     } else {
       if (hiddenFiltered(tile)) continue;
       if (factoryInstantiatesOnInsert(tile)) continue;
+      if (valueShaperNotOffered(tile)) continue;
       if (nilOutsideArgumentRightOperandAndAssignmentValues(tile, pos)) continue;
       if (tile.kind === "accessor") {
         if (withheldAcceptance(pos, tile).status !== "rejected") {

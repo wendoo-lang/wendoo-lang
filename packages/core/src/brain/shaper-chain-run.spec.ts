@@ -1,10 +1,11 @@
 /**
  * How a rule whose WHEN side ends in a trailing chain runs on the VM. The
  * signal's bit is decided by the test the rule's gate would use without the
- * chain: presence for a bare presence-gated sensor, truthiness for anything
- * else. Each shaper reads and hands on `true` or `false`; the rule fires on
- * the last bit; and when it fires, DO reads the signal's value if the signal's
- * bit was true, else nothing.
+ * chain: presence for a presence-gated sensor, alone or read by value readers
+ * whose output is not Boolean; truthiness for anything else. Each shaper
+ * reads and hands on `true` or `false`; the rule fires on the last bit; and
+ * when it fires, DO reads the signal's value if the signal's bit was true,
+ * else nothing.
  *
  * Each test builds a brain of the shaper-chain fixture (`__fixtures__/shaper-chain.ts`,
  * whose header lists its tiles) with the pipeline and runs it one think per

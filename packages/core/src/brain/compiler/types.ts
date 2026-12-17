@@ -207,12 +207,13 @@ export type SensorExpr = {
   incomplete?: true;
 } & ParenGrouped;
 /**
- * AST node for a shaper call in the trailing chain of a side: the shaper
- * reads `signal`, the expression before it (an earlier shaper of the chain,
- * or the side's first expression), and takes its own arguments as a call
- * does. `span` covers the signal and the call; `callSpan` covers the call
- * alone, from the shaper's tile to its last argument. `incomplete` is as for
- * `SensorExpr`, and its diagnostic spans `callSpan`.
+ * AST node for a shaper call: the shaper reads `signal`, the expression
+ * before it, and takes its own arguments as a call does. A bit-producing
+ * shaper is a link of a side's trailing chain (see `isChainShaper`); a
+ * value-producing one reads the operand directly before it. `span` covers the
+ * signal, its group's opening parenthesis included, and the call; `callSpan`
+ * covers the call alone, from the shaper's tile to its last argument.
+ * `incomplete` is as for `SensorExpr`, and its diagnostic spans `callSpan`.
  */
 export type ShaperExpr = {
   nodeId: number;
@@ -231,6 +232,10 @@ export type CallExpr = SensorExpr | ActuatorExpr | ShaperExpr;
 /** The tiles of `call`'s own call: its tile through its last argument, a shaper's signal left out. */
 export function callSpanOf(call: CallExpr): Span {
   return call.kind === "shaper" ? call.callSpan : call.span;
+}
+/** Whether `expr` is a link of a trailing chain: a shaper node whose shaper produces a bit, and so reads one. */
+export function isChainShaper(expr: Expr): expr is ShaperExpr {
+  return expr.kind === "shaper" && expr.tileDef.signature.produces === "bit";
 }
 /** AST node for a field access on a struct expression (e.g. `obj.field`). */
 export type FieldAccessExpr = {

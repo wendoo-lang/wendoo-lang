@@ -26,7 +26,7 @@ import type {
   SlotExpr,
   UnaryOpExpr,
 } from "../compiler/types";
-import { callSpanOf } from "../compiler/types";
+import { callSpanOf, isChainShaper } from "../compiler/types";
 import {
   checkedTypeOf,
   fitValueToTarget,
@@ -1436,7 +1436,7 @@ export function suggestTiles(
   }
   for (const { expr, turnedAway } of readings.toArray()) {
     // A DO side's trailing chain, which the placement check reports, offers nothing.
-    if (expr.kind === "shaper" && context.ruleSide !== RuleSide.When) continue;
+    if (isChainShaper(expr) && context.ruleSide !== RuleSide.When) continue;
     // A head-only sensor off the head of a WHEN side, in the reading or in the
     // value it holds, is a problem no placed tile mends.
     if (context.ruleSide === RuleSide.When && holdsHeadOnlySensorOffHead(tiles, expr, turnedAway)) continue;

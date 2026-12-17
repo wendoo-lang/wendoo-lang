@@ -9,7 +9,7 @@ import { createDefaultLocalizer } from "../../localization/localizer";
 import { CoreTypeIds, type IConversionRegistry, type ITypeRegistry, type TypeId } from "../../runtime";
 import { type IBrainRuleDef, RuleSide, RuleTriggerMode } from "../interfaces";
 import { parseBrainTiles } from "./parser";
-import type { Expr } from "./types";
+import { type Expr, isChainShaper } from "./types";
 import { isVoidType, valueTypeOf } from "./value-type";
 
 /** Localizer of the parses here; their diagnostics are not read. */
@@ -17,11 +17,12 @@ const kWhenResultParseLocalizer = createDefaultLocalizer();
 
 /**
  * The signal of the trailing chain `expr` ends in, the expression before its
- * first shaper; `expr` itself when it ends in no chain.
+ * first shaper (see `isChainShaper`); `expr` itself when it ends in no chain.
+ * A value-producing shaper is part of the signal, as any operand is.
  */
 export function chainSignalOf(expr: Expr): Expr {
   let signal = expr;
-  while (signal.kind === "shaper") signal = signal.signal;
+  while (isChainShaper(signal)) signal = signal.signal;
   return signal;
 }
 

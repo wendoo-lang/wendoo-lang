@@ -19,6 +19,7 @@ import {
   MAX_COERCION_PATH_LENGTH,
   NativeType,
   type OpOverload,
+  type ShaperSignature,
   type StructTypeDef,
   type TypeId,
 } from "../../runtime";
@@ -27,14 +28,15 @@ import type { Expr } from "./types";
 
 /**
  * The failed type. An error node has it, and so do an operator whose operand
- * types no overload takes and an assignment whose value does not fit its
- * target (`fitValueToTarget`), each from the check that reports so. An
- * operator with an operand of the failed type has it and reports nothing; so
- * do a parameter word and an assignment whose value has it, and a slot does
- * not judge a value of it. A field access reads its accessor's field type
- * from an object of it. The unknown type is not the failed type and is
- * judged by operators and slots. Type inference marks a node of it with
- * `TypeInfo.failed`; this id only passes it to the rules here.
+ * types no overload takes, a shaper that cannot read its operand and an
+ * assignment whose value does not fit its target, each from the check that
+ * reports so. An operator or a shaper with an operand of the failed type has
+ * it and reports nothing; so do a parameter word and an assignment whose value
+ * has it, and a slot does not judge a value of it. A field access reads its
+ * accessor's field type from an object of it. The unknown type is not the
+ * failed type and is judged by operators, shapers and slots. Type inference
+ * marks a node of it with `TypeInfo.failed`; this id only passes it to the
+ * rules here.
  */
 export const kFailedType: TypeId = "<failed>";
 
@@ -356,6 +358,29 @@ export function typeAssignment(
   return typing.mismatch ? "failed" : typing;
 }
 
+/**
+ * Type the operand of a shaper of `signature` by the rule of `kFailedType`:
+ * `absorbed` when the operand has the failed type; else the conversion that
+ * lets the shaper read it, undefined when it reads it as it is. A shaper that
+ * reads a bit reads any operand as it is, and so does one that reads a value
+ * when the operand is the nil literal (`operandIsNil`) or fits its
+ * `inputType` as it is (`fitValueToTarget`); one reached by a registered
+ * conversion converts; any other operand is `failed`.
+ */
+export function typeShaperOperand(
+  signature: ShaperSignature,
+  operandType: TypeId,
+  operandIsNil: boolean,
+  conversions: IConversionRegistry
+): TypingOutcome<{ converted: ValueConversion | undefined }> {
+  if (operandType === kFailedType) return "absorbed";
+  if (signature.reads === "bit" || operandIsNil) return { converted: undefined };
+  const fit = fitValueToTarget(operandType, signature.inputType, conversions);
+  if (fit === undefined) return "failed";
+  if (fit.kind === "asIs") return { converted: undefined };
+  return { converted: { conversion: fit.path.get(0), from: operandType, to: signature.inputType } };
+}
+
 /** Whether `expr` is the nil literal: a literal whose value type is the non-nullable nil type. */
 export function isNilLiteral(expr: Expr, typeRegistry: ITypeRegistry): boolean {
   if (expr.kind !== "literal") return false;
@@ -372,7 +397,8 @@ export function isNilLiteral(expr: Expr, typeRegistry: ITypeRegistry): boolean {
  * (`resolveAssignment`). A parenthesized group is its expression. A parameter
  * word has its value's type, and a modifier or an actuator call the void type
  * name. An empty node has no type, nor has an expression of the failed type
- * (see `kFailedType`), a shaper over a signal of it included.
+ * (see `kFailedType`), a shaper over an operand it cannot read
+ * (`typeShaperOperand`) included.
  */
 export function valueTypeOf(
   expr: Expr,
@@ -416,10 +442,14 @@ function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegist
       return expr.tileDef.outputType;
     case "sensor":
       return expr.tileDef.action.outputType ?? CoreTypeNames.Unknown;
-    case "shaper":
-      return inferredTypeOf(expr.signal, conversions, typeRegistry) === kFailedType
+    case "shaper": {
+      const operandType = inferredTypeOf(expr.signal, conversions, typeRegistry);
+      const operandIsNil = isNilLiteral(expr.signal, typeRegistry);
+      const typing = typeShaperOperand(expr.tileDef.signature, operandType, operandIsNil, conversions);
+      return typing === "absorbed" || typing === "failed"
         ? kFailedType
         : (expr.tileDef.action.outputType ?? CoreTypeNames.Unknown);
+    }
     case "binaryOp": {
       const leftType = inferredTypeOf(expr.left, conversions, typeRegistry);
       const rightType = inferredTypeOf(expr.right, conversions, typeRegistry);

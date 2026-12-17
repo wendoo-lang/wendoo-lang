@@ -714,26 +714,29 @@ class BrainParser {
   }
 
   /**
-   * Parse the side from its first tile, `first`, to its end into `exprs`: an
-   * expression or an actuator's statement-level call with the trailing chain
-   * after it (see `parseChain`), then, when a tile remains, the side's
-   * surplus. The surplus runs from that tile to the end of the range and is
-   * not parsed: it is one error node, with the diagnostic `followingTileDiag`
-   * gives its first tile, over the whole surplus. It holds nothing, except
-   * with the end open where a bare value an anonymous argument's tier turned
-   * away starts there and runs to the end (`turnedAwayValueAt`): the node
-   * holds that value and is marked `turnedAway`.
+   * Parse the side from its first tile, `first`, into `exprs`: an expression
+   * or an actuator's call with the trailing chain after it (`parseChain`),
+   * then, when a tile remains, the side's surplus to the end of the range,
+   * not parsed: one error node with the diagnostic `followingTileDiag` gives
+   * its first tile, or `strayTileDiag`'s for a shaper right after an
+   * actuator's call, which has no result. It holds nothing, except with the
+   * end open where a bare value an anonymous argument's tier turned away
+   * starts there and runs to the end (`turnedAwayValueAt`): the node holds it
+   * and is `turnedAway`.
    */
   private parseTop(first: IBrainTileDef, exprs: List<Expr>): void {
     const opts: ParseOpts = { stop: (nextTok) => !nextTok, minOperatorPrecedence: 0, valueMode: "expression" };
     const call = statementCallTile(first);
-    exprs.push(
-      this.parseChain(call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts), opts)
-    );
+    const head = call !== undefined ? this.parseActionCall(call, opts) : this.parseExpression(opts);
+    const side = this.parseChain(head, opts);
+    exprs.push(side);
     const surplus = this.peek();
     if (surplus === undefined) return;
+    const span = { from: this.i, to: this.to };
+    const unread = side.kind === "actuator" && surplus.kind === "shaper";
     const held = this.openEnd ? this.turnedAwayValueAt(this.i) : undefined;
-    const node = mkErrorExpr(this.nextNodeId(), followingTileDiag(surplus, { from: this.i, to: this.to }), held);
+    const diag = unread ? strayTileDiag(surplus, span) : followingTileDiag(surplus, span);
+    const node = mkErrorExpr(this.nextNodeId(), diag, held);
     if (held !== undefined) node.turnedAway = true;
     exprs.push(node);
     this.i = this.to;
@@ -765,7 +768,7 @@ class BrainParser {
   private parseChain(head: Expr, opts: ParseOpts): Expr {
     let signal = head;
     for (let tok = chainShaperTile(this.peek()); tok !== undefined; tok = chainShaperTile(this.peek())) {
-      signal = this.parseActionCall(tok, opts, signal);
+      signal = this.parseActionCall(tok, opts, signal, this.from);
     }
     return signal;
   }
@@ -773,20 +776,21 @@ class BrainParser {
   /**
    * Parse the call at the current tile, `actionTok`, with its arguments by its
    * call spec grammar: an actuator's statement-level call, a sensor call in
-   * operand position, or a shaper's call in the trailing chain, whose node
-   * holds `signal` and spans from the start of the range. A sensor's and a
-   * shaper's argument values are `arithmetic`, an actuator's `expression`.
-   * The call ends at the first tile its spec does not accept, or at
-   * `opts.stop`, and leaves that tile unconsumed; it is marked `incomplete`
-   * when its arguments do not all match, or when it kept a match at the open
-   * end (see `tryParseWithBacktrack`).
+   * operand position, or a shaper's call, whose node holds `signal`, the
+   * expression whose tiles start at `signalFrom`, and spans from there. A
+   * sensor's and a shaper's argument values are `arithmetic`, an actuator's
+   * `expression`. The call ends at the first tile its spec does not accept,
+   * or at `opts.stop`, and leaves that tile unconsumed; it is marked
+   * `incomplete` when its arguments do not all match, or when it kept a match
+   * at the open end (see `tryParseWithBacktrack`).
    */
   private parseActionCall(actionTok: BrainTileSensorDef | BrainTileActuatorDef, opts: ParseOpts): Expr;
-  private parseActionCall(actionTok: BrainTileShaperDef, opts: ParseOpts, signal: Expr): Expr;
+  private parseActionCall(actionTok: BrainTileShaperDef, opts: ParseOpts, signal: Expr, signalFrom: number): Expr;
   private parseActionCall(
     actionTok: BrainTileSensorDef | BrainTileActuatorDef | BrainTileShaperDef,
     opts: ParseOpts,
-    signal?: Expr
+    signal?: Expr,
+    signalFrom?: number
   ): Expr {
     const startPos = this.i;
     this.consume();
@@ -818,12 +822,12 @@ class BrainParser {
         nodeId: this.nextNodeId(),
         kind: "shaper",
         tileDef: actionTok,
-        // The overloads give a shaper's call its signal.
+        // The overloads give a shaper's call its signal and where it starts.
         signal: signal as Expr,
         anons: ctx.anons,
         parameters: ctx.parameters,
         modifiers: ctx.modifiers,
-        span: { from: this.from, to: this.i },
+        span: { from: signalFrom as number, to: this.i },
         callSpan: span,
       };
     } else {
@@ -1603,16 +1607,16 @@ class BrainParser {
   }
 
   /**
-   * Extend `left`, an operand parsed from the tiles starting at `startPos`, with
-   * the accessors and infix operators that follow it, and return the result. An
-   * operator binds when its precedence is at least `opts.minOperatorPrecedence`
-   * (assignment is right-associative); in the `arithmetic` value mode only an
-   * arithmetic operator does. An assignment whose target takes no assignment and
-   * is no error node is an error node over it holding the target and the value:
-   * of code `AssignmentInArgumentValue` inside an argument value, else of the
-   * target's problem (`assignmentTargetDiag`). Any other assignment inside an
-   * argument value reports that code on its operator tile and parses on. Value
-   * modes and what ends a value: docs/devs/call-spec-matching.md (N9, W2).
+   * Extend `left`, an operand parsed from `startPos`, with what follows it:
+   * accessors and, in the `expression` value mode, value-producing shapers,
+   * each wrapping what stands before it, then infix operators of at least
+   * `opts.minOperatorPrecedence` (assignment right-associative), only
+   * arithmetic ones in the `arithmetic` mode. An assignment whose target takes
+   * none and is no error node is an error node holding target and value, of
+   * code `AssignmentInArgumentValue` in an argument value, else of the
+   * target's problem (`assignmentTargetDiag`); any other assignment there
+   * reports that code on its operator tile and parses on. The rules:
+   * docs/devs/call-spec-matching.md (N9, W2, Value Shapers).
    */
   private parseInfixTail(left: Expr, startPos: number, opts: ParseOpts): Expr {
     while (true) {
@@ -1634,6 +1638,14 @@ class BrainParser {
           accessor: accessorTok,
           span: { from: startPos, to: this.i },
         };
+        continue;
+      }
+
+      // A value-producing shaper reads the operand before it; an argument value
+      // of a sensor or a shaper, `arithmetic`, ends at it (see `valueShaperTile`).
+      const shaperTok = opts.valueMode === "expression" ? valueShaperTile(nextTok) : undefined;
+      if (shaperTok !== undefined) {
+        left = this.parseActionCall(shaperTok, opts, left, startPos);
         continue;
       }
 
@@ -2073,18 +2085,29 @@ function strayTileDiag(tok: IBrainTileDef, span: Span): ErrorExprDiag {
 
 /**
  * The diagnostic, over `span`, of what starts at `tok` after a complete
- * expression that does not take it: `ShaperOutsideChain` when it is a
- * shaper, a stray tile's (see `strayTileDiag`) when `tok` begins no operand
- * and no call, `UnexpectedActionCallAfterExpression` when it is an actuator,
- * else `UnexpectedExpressionAfterExpression`.
+ * expression that does not take it: for a shaper, `ShaperOutsideChain` when
+ * it produces a bit (after a group's expression) and `ValueShaperAfterChain`
+ * when it produces a value (after a trailing chain); a stray tile's (see
+ * `strayTileDiag`) when `tok` begins no operand and no call,
+ * `UnexpectedActionCallAfterExpression` when it is an actuator, else
+ * `UnexpectedExpressionAfterExpression`.
  */
 function followingTileDiag(tok: IBrainTileDef, span: Span): ErrorExprDiag {
   if (tok.kind === "shaper") {
+    const params = { tileId: tok.tileId, tileKind: tok.kind };
+    if (valueShaperTile(tok) !== undefined) {
+      return {
+        code: ParseDiagCode.ValueShaperAfterChain,
+        message: `Shaper '${tok.tileId}' produces a value, so it stands before the chain of shapers at the end of a side`,
+        span,
+        params,
+      };
+    }
     return {
       code: ParseDiagCode.ShaperOutsideChain,
-      message: `Shaper '${tok.tileId}' stands after an expression only in the chain at the end of a side`,
+      message: `Shaper '${tok.tileId}' stands only in the chain at the end of a side, outside every group`,
       span,
-      params: { tileId: tok.tileId, tileKind: tok.kind },
+      params,
     };
   }
   const call = statementCallTile(tok);
@@ -2113,6 +2136,17 @@ function chainShaperTile(tok: IBrainTileDef | undefined): BrainTileShaperDef | u
   if (tok?.kind !== "shaper") return undefined;
   const signature = (tok as BrainTileShaperDef).signature;
   return signature.reads === "bit" && signature.produces === "bit" ? (tok as BrainTileShaperDef) : undefined;
+}
+
+/**
+ * The shaper `tok` is when it produces a value, which binds to the operand
+ * before it in an `expression` value (see `parseInfixTail`). Undefined for
+ * every other tile.
+ */
+function valueShaperTile(tok: IBrainTileDef): BrainTileShaperDef | undefined {
+  if (tok.kind !== "shaper") return undefined;
+  const shaper = tok as BrainTileShaperDef;
+  return shaper.signature.produces === "value" ? shaper : undefined;
 }
 
 /** Whether `tok` is an argument word: a parameter word or a modifier. */

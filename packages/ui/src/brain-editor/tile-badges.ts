@@ -94,6 +94,7 @@ const parseDiagMessages: Record<number, string> = {
   [ParseDiagCode.HeadOnlySensorOutOfPosition]: "Can only start a WHEN side",
   [ParseDiagCode.ShaperWithoutSignal]: "Needs a signal before it to read",
   [ParseDiagCode.ShaperOutsideChain]: "Can only end a WHEN side",
+  [ParseDiagCode.ValueShaperAfterChain]: "Must come before the shapers that end the side",
 };
 
 const typeDiagMessages: Record<number, string> = {

@@ -14,7 +14,7 @@ import {
 import type { IBrainTileDef, ITileCatalog } from "../interfaces";
 import type { BrainTileParameterDef } from "../tiles";
 import { tileLabel } from "../tiles/tile-label";
-import { TypeDiagCode } from "./diagnostics";
+import { type DiagParams, TypeDiagCode } from "./diagnostics";
 import type {
   ActuatorExpr,
   AssignmentExpr,
@@ -42,6 +42,7 @@ import {
   resolveFieldAccess,
   typeAssignment,
   typeBinaryOperator,
+  typeShaperOperand,
   typeUnaryOperator,
   type ValueConversion,
 } from "./value-type";
@@ -94,13 +95,16 @@ class InferredTypeVisitor implements ExprVisitor<void> {
   }
 
   /**
-   * Store the conversion of `converted`, the conversion operator `operatorId`
-   * applies to `operand`, on the operand's node (`operandTypeInfo`), and report
-   * it as a `DataTypeConverted` diagnostic on that node. Does nothing when
-   * `converted` is undefined: the operator takes the operand as it is.
+   * Store the conversion of `converted`, the conversion an operator or a
+   * shaper applies to its operand `operand`, on the operand's node
+   * (`operandTypeInfo`), and report it as a `DataTypeConverted` diagnostic on
+   * that node naming the reader: `reader` in the message (`operator <id>` or
+   * `shaper <id>`), `readerParams` in the params. Does nothing when
+   * `converted` is undefined: the reader takes the operand as it is.
    */
   private recordOperandConversion(
-    operatorId: string,
+    reader: string,
+    readerParams: Pick<DiagParams, "operatorId" | "tileId">,
     operand: Expr,
     operandTypeInfo: TypeInfo,
     converted: ValueConversion | undefined
@@ -110,9 +114,9 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     this.diags.push({
       code: TypeDiagCode.DataTypeConverted,
       nodeId: operand.nodeId,
-      message: `Applied conversion from ${converted.from} to ${converted.to} for operator ${operatorId} (cost: ${converted.conversion.cost})`,
+      message: `Applied conversion from ${converted.from} to ${converted.to} for ${reader} (cost: ${converted.conversion.cost})`,
       params: {
-        operatorId,
+        ...readerParams,
         actualTypeIds: List.from([converted.from]),
         expectedTypeIds: List.from([converted.to]),
         conversionCost: converted.conversion.cost,
@@ -256,8 +260,10 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       if (typing !== "failed") {
         typeInfo.overload = typing.overload;
         typeInfo.inferred = typing.overload.resultType;
-        this.recordOperandConversion(expr.operator.op.id, expr.left, leftTypeInfo, typing.leftConverted);
-        this.recordOperandConversion(expr.operator.op.id, expr.right, rightTypeInfo, typing.rightConverted);
+        const operatorId = expr.operator.op.id;
+        const reader = `operator ${operatorId}`;
+        this.recordOperandConversion(reader, { operatorId }, expr.left, leftTypeInfo, typing.leftConverted);
+        this.recordOperandConversion(reader, { operatorId }, expr.right, rightTypeInfo, typing.rightConverted);
         return;
       }
 
@@ -287,7 +293,14 @@ class InferredTypeVisitor implements ExprVisitor<void> {
       if (typing !== "failed") {
         typeInfo.overload = typing.overload;
         typeInfo.inferred = typing.overload.resultType;
-        this.recordOperandConversion(expr.operator.op.id, expr.operand, operandTypeInfo, typing.converted);
+        const operatorId = expr.operator.op.id;
+        this.recordOperandConversion(
+          `operator ${operatorId}`,
+          { operatorId },
+          expr.operand,
+          operandTypeInfo,
+          typing.converted
+        );
         return;
       }
 
@@ -447,16 +460,41 @@ class InferredTypeVisitor implements ExprVisitor<void> {
   }
 
   /**
-   * Infers a shaper's type, the type its action returns, and checks its
-   * argument values as a sensor's are. Its signal is inferred and taken as it
-   * is, whatever its type: nothing checks or converts it. A shaper over a
-   * signal of the failed type has the failed type and reports nothing.
+   * Infers a shaper's type, the type its action returns, judges its operand by
+   * `typeShaperOperand` and checks its argument values as a sensor's are. An
+   * operand a registered conversion reaches records it and reports
+   * `DataTypeConverted`; one the shaper cannot read reports `DataTypeMismatch`
+   * on the shaper and gives it the failed type; an operand of the failed type
+   * gives it the failed type and reports nothing.
    */
   visitShaper(expr: ShaperExpr): void {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);
     typeInfo.inferred = expr.tileDef.action.outputType ?? CoreTypeNames.Unknown;
     acceptExprVisitor(expr.signal, this);
-    if (this.env.get(expr.signal.nodeId)?.failed) this.absorbFailure(typeInfo);
+    const operandTypeInfo = this.ensureTypeInfo(expr.signal.nodeId);
+    const operandType = operandTypeInfo.failed ? kFailedType : operandTypeInfo.inferred;
+    const signature = expr.tileDef.signature;
+    const operandIsNil = isNilLiteral(expr.signal, this.typeRegistry);
+    const typing = typeShaperOperand(signature, operandType, operandIsNil, this.conversions);
+    if (typing === "absorbed") {
+      this.absorbFailure(typeInfo);
+    } else if (typing === "failed") {
+      const inputType = signature.reads === "value" ? signature.inputType : CoreTypeNames.Unknown;
+      this.failCheck(typeInfo, {
+        code: TypeDiagCode.DataTypeMismatch,
+        nodeId: expr.nodeId,
+        message: `Shaper ${expr.tileDef.shaperId} reads ${inputType}, not ${operandType}`,
+        params: {
+          tileId: expr.tileDef.tileId,
+          expectedTypeIds: List.from([inputType]),
+          actualTypeIds: List.from([operandType]),
+        },
+      });
+    } else {
+      const reader = `shaper ${expr.tileDef.shaperId}`;
+      const readerParams = { tileId: expr.tileDef.tileId };
+      this.recordOperandConversion(reader, readerParams, expr.signal, operandTypeInfo, typing.converted);
+    }
     const callDef = expr.tileDef.action.callDef;
     for (const slots of [expr.anons, expr.parameters, expr.modifiers]) {
       slots.forEach((e) => {

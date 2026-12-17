@@ -9,10 +9,15 @@
  *   sensor stands off the head, and the typing rule shows no problem. Every
  *   bit shaper of the catalogs is offered there, and none anywhere else; a
  *   shaper that reads or produces a value is never offered.
- * - A shaper's call takes its arguments as a sensor's call of the same spec
- *   does; its result takes no operator and no accessor, only a further shaper.
+ * - A bit shaper's call takes its arguments as a sensor's call of the same
+ *   spec does; its result takes no operator and no accessor, only a further
+ *   bit shaper.
  * - A DO side that holds a chain, which only editing reaches, is offered
  *   nothing.
+ * - A side that holds a value shaper, which only editing reaches, is read as
+ *   any expression: after it the picker offers the shaper's arguments and
+ *   what it offers after a value of the shaper's output type, and the
+ *   compiler takes each offer.
  *
  * The first suites use the shaper-chain fixture (`../__fixtures__/shaper-chain.ts`,
  * whose header lists its tiles), with the number literal `1`, core's `+`, `<`
@@ -200,7 +205,7 @@ describe("a bit shaper is offered where the trailing chain takes it, and nowhere
 
   test("a shaper that reads or produces a value is never offered", () => {
     const { ramp, smooth } = fixture.tiles;
-    for (const side of ["", "src", "src + 1", "src once", "src gate 1"]) {
+    for (const side of ["", "src", "src + 1", "src once", "src gate 1", "src smooth"]) {
       const offer = offered(RuleSide.When, side);
       assert.ok(!offer.includes(ramp.tileId) && !offer.includes(smooth.tileId), `WHEN ${side}`);
     }
@@ -218,6 +223,43 @@ describe("a bit shaper is offered where the trailing chain takes it, and nowhere
     assert.deepEqual(shapersOf(offered(RuleSide.Do, "rec")), []);
     assert.deepEqual(offered(RuleSide.Do, "rec once"), []);
     assert.deepEqual(offered(RuleSide.Do, "rec once inv"), []);
+  });
+});
+
+describe("a side that holds a value shaper is read as any expression", () => {
+  test("after the shaper the picker offers what it offers after the operand alone", () => {
+    for (const [side, like] of [
+      ["src smooth", "src"],
+      ["src < 1 smooth", "src < 1"],
+      ["src smooth once", "src once"],
+    ]) {
+      assert.deepEqual(offered(RuleSide.When, side), offered(RuleSide.When, like), `WHEN ${side} as ${like}`);
+    }
+    assert.deepEqual(offered(RuleSide.Do, "set src smooth"), offered(RuleSide.Do, "set src"), "DO set src smooth");
+  });
+
+  test("the compiler takes each tile offered after the shaper as it takes it after the sensor", () => {
+    // Each verdict after `src` is the oracle's to audit; the same verdict
+    // after `src smooth` shows no offer there is refused.
+    const { services } = fixture;
+    const codes = (when: IBrainTileDef[]): number[] => {
+      const result = parseRule(
+        List.from(when),
+        List.empty<IBrainTileDef>(),
+        fixture.catalogs,
+        services.shared.conversions,
+        services.runtime.types,
+        services.app.localizer
+      );
+      return [...result.whenParseResult.diags.toArray(), ...result.typeInfo.diags.toArray()].map((d) => d.code).sort();
+    };
+    const offers = offered(RuleSide.When, "src smooth");
+    assert.ok(offers.length > 0, "the picker offers tiles after src smooth");
+    for (const id of offers) {
+      const tile = fixture.services.edit.tiles.get(id);
+      assert.ok(tile, `tile ${id}`);
+      assert.deepEqual(codes([...tiles("src smooth"), tile]), codes([...tiles("src"), tile]), `src smooth ${id}`);
+    }
   });
 });
 

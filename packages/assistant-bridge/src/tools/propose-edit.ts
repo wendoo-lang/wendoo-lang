@@ -662,9 +662,9 @@ interface JudgedDiagnostic {
 
 /**
  * The parse codes a side's or a group's surplus carries: the code its first
- * tile has after an expression. By the parser's rules a diagnostic of one of
- * these codes whose span covers more than one tile is a surplus, and only such
- * a diagnostic covers more than one.
+ * tile has after an expression or an actuator's call. By the parser's rules a
+ * diagnostic of one of these codes whose span covers more than one tile is a
+ * surplus, and only such a diagnostic covers more than one.
  */
 const kSurplusCodes: ReadonlySet<number> = new Set<number>([
   ParseDiagCode.UnexpectedExpressionAfterExpression,
@@ -672,7 +672,9 @@ const kSurplusCodes: ReadonlySet<number> = new Set<number>([
   ParseDiagCode.UnexpectedTokenKindInExpression,
   ParseDiagCode.UnexpectedOperatorInExpression,
   ParseDiagCode.UnexpectedControlFlowInExpression,
+  ParseDiagCode.ShaperWithoutSignal,
   ParseDiagCode.ShaperOutsideChain,
+  ParseDiagCode.ValueShaperAfterChain,
 ]);
 
 /** `diagnostic` judged with weight 1. */
