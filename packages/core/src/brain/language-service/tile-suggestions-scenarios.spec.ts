@@ -365,7 +365,7 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @jitter 1 rounded ~smoothed 1 > 1 DO !reset",
     "WHEN @distance $Spot ~smoothed < 1 DO !reset",
     "WHEN @distance $Spot ~beyond reach 1 DO !reset",
-    "WHEN @near ~count > 1 DO !reset",
+    "WHEN @near &count > 1 DO !reset",
     "WHEN $Piece ~seat-of .Seat.rank > 1 DO !reset",
     // Stacked, and before `once`.
     "WHEN @jitter ~smoothed ~smoothed 1 ~beyond DO !reset",
@@ -393,6 +393,21 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN DO !stow $Piece $Piece ~seat-of",
     // In a child rule, on both sides.
     "WHEN @scan DO\n  WHEN ^found .Piece.size ~smoothed > 1 DO !nudge ^found ~seat-of .Seat.rank",
+    // Core's `count` and `threshold`: each alone, `threshold`'s words in either order and each alone, under a
+    // comparison, before `once`, the two together, and on a DO side.
+    "WHEN @pressed &count DO !reset",
+    "WHEN @pressed &count > 1 &once DO !reset",
+    "WHEN @jitter &threshold DO !reset",
+    "WHEN @jitter &threshold &above 1 DO !reset",
+    "WHEN @jitter &threshold &below 1 DO !reset",
+    "WHEN @jitter &threshold &above 1 &below 1 DO !reset",
+    "WHEN @jitter &threshold &below 1 &above 1 DO !reset",
+    "WHEN @distance $Spot &threshold &above $number + 1 &below 1 &once DO !reset",
+    "WHEN @jitter &threshold == yes DO !reset",
+    "WHEN @jitter &threshold &count > 1 DO !reset",
+    "WHEN DO !nudge @near &count",
+    "WHEN DO !take-flag @jitter &threshold &above 1 &below 1",
+    "WHEN DO $number = @near &count + 1",
   ],
 };
 
@@ -1043,8 +1058,8 @@ const kStatedLimits: readonly { rule: string; missing: readonly string[]; why: s
     why: "invariant 27: no accessor is offered because a shaper after it would make its field fit; `.Crew.lead` is the accessor that reads the Crew to a Piece",
   },
   {
-    rule: "WHEN DO !glide toward $Crew ~count ~piece-at 1 earliest up",
-    missing: ["DO: !glide toward $Crew >> ~count"],
+    rule: "WHEN DO !glide toward $Crew &count ~piece-at 1 earliest up",
+    missing: ["DO: !glide toward $Crew >> &count"],
     why: "invariant 27: no shaper is offered because a further shaper after it would make its output fit",
   },
   {
@@ -1125,6 +1140,14 @@ describe("tile picker scenarios", () => {
         assert.ok(!scenarios.offersAt(env, built, index).includes(tile.tileId), `${built.tokens[index]} is withheld`);
       });
     }
+
+    test("after an accessor over a value of another struct, which only replacing that value reaches, nothing is offered", () => {
+      // Invariant 23: the value stands before the accessor, so no placed tile mends it.
+      for (const rule of ["WHEN DO !nudge $Spot .Piece.size", "WHEN DO !nudge $Piece .Chime.tone"]) {
+        const side = scenarios.buildBrain(env, rule).sides[1];
+        assert.deepEqual(scenarios.offersAt(env, side, side.tiles.length), [], rule);
+      }
+    });
   });
 
   describe("stated limits: the steps the picker withholds of rules the compiler accepts", () => {

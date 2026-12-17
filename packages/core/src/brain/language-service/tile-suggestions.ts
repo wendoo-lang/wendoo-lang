@@ -804,15 +804,15 @@ function startsNonNilValue(operand: Expr): boolean {
 }
 
 /**
- * Whether `expr`, read with `spine`, its append spine, holds a problem the typing
- * rule shows and no placed tile mends, each operand typed by `checkedTypeOf`: an
- * infix operator no right operand resolves over its left operand's type, or only
- * nil does while its right operand is another value outside a group
- * (`startsNonNilValue`); a closed operator expression (`openOperationsOf`) not
- * resolving over its operands; a closed argument value (`openArgumentValuesOf`)
- * but nil its declared type in `catalogs` does not fit; or a shaper that cannot
- * read its operand (`typeShaperOperand`). It walks what `holdsUnmendableProblem`
- * walks; invariant 23 of `tile-suggestions.instructions.md` states the rule.
+ * Whether `expr`, read with `spine`, holds a problem the typing rule shows
+ * and no placed tile mends, each operand typed by `checkedTypeOf`: an infix
+ * operator no right operand resolves over its left operand's type, or only nil
+ * does while its right operand is another value outside a group; a closed
+ * operator expression (`openOperationsOf`) not resolving over its operands; a
+ * closed argument value (`openArgumentValuesOf`) but nil whose declared type in
+ * `catalogs` does not fit it; a shaper that cannot read its operand; or an
+ * accessor over a value of a known type other than its struct. Invariant 23 of
+ * `tile-suggestions.instructions.md` states the rule.
  */
 function holdsUnmendableTypingProblem(
   expr: Expr,
@@ -868,6 +868,7 @@ function holdsUnmendableTypingProblem(
       case "parameter":
         return node.value !== undefined && holds(node.value);
       case "fieldAccess":
+        if (typeRule.resolveFieldAccess(node.accessor, typeOf(node.object), types).baseMismatch) return true;
         return holds(node.object);
       case "shaper":
       case "sensor":

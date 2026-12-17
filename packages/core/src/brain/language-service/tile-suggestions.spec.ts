@@ -1,10 +1,11 @@
-import { CoreHostActions } from "@wendoo/core/runtime";
 /**
  * Tile suggestion language service tests.
  *
  * Verifies that suggestTiles returns the correct tile suggestions based on
  * insertion context, rule side, type constraints, action call specs,
- * operator overloads, parentheses depth, and capability requirements.
+ * operator overloads, parentheses depth, and capability requirements. Every
+ * environment's catalog holds none of core's value shapers
+ * (`__test__removeCoreValueShapers`).
  */
 
 import assert from "node:assert/strict";
@@ -26,7 +27,11 @@ import {
   RuleTriggerMode,
   TilePlacement,
 } from "@wendoo/core/brain";
-import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import {
+  __test__appendTile,
+  __test__createBrainServices,
+  __test__removeCoreValueShapers,
+} from "@wendoo/core/brain/__test__";
 import type { ActuatorExpr, Expr } from "@wendoo/core/brain/compiler";
 import {
   beginsOperand,
@@ -71,6 +76,7 @@ import {
 import type { BrainActionCallSpec, ExecutionContext } from "@wendoo/core/runtime";
 import {
   bag,
+  CoreHostActions,
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
@@ -104,7 +110,7 @@ import { BitSet } from "@wendoo/core/util";
 let services: BrainServices;
 
 before(() => {
-  services = __test__createBrainServices();
+  services = __test__removeCoreValueShapers(__test__createBrainServices());
 });
 
 let nextTypeAtomId = 20000;
@@ -4912,7 +4918,7 @@ describe("A parameter declaring optionalValue", () => {
    * struct type no anonymous slot accepts.
    */
   function mkWorld(optionalValue: true | undefined): OptionalValueWorld {
-    const world = __test__createBrainServices();
+    const world = __test__removeCoreValueShapers(__test__createBrainServices());
     const speed = new BrainTileParameterDef("ov-pick.speed", CoreTypeIds.Number);
     const near = new BrainTileParameterDef("ov-pick.near", CoreTypeIds.Number);
     const far = new BrainTileParameterDef("ov-pick.far", CoreTypeIds.Number);
@@ -5125,7 +5131,7 @@ describe("A lone parameter word", () => {
   }
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     pace = new BrainTileParameterDef("lone-pick.pace", CoreTypeIds.Number);
     reach = new BrainTileParameterDef("lone-pick.reach", CoreTypeIds.Number);
     soft = new BrainTileModifierDef("lone-pick.soft");
@@ -5537,7 +5543,7 @@ describe("A sensor's argument value", () => {
   let closeParen: IBrainTileDef;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     reach = new BrainTileParameterDef("arg-value-pick.reach", CoreTypeIds.Number);
     soft = new BrainTileModifierDef("arg-value-pick.soft");
     seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
@@ -5760,7 +5766,7 @@ describe("The nil literal", () => {
   let closeParen: IBrainTileDef;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const spotType = world.runtime.types.addStructType("NilPickSpot", {
       atomId: mkTestAtomId(),
       fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
@@ -6225,7 +6231,7 @@ describe("Append over open calls", () => {
   let closeParen: IBrainTileDef;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const types = world.runtime.types;
     const blobTypeId = types.addStructType("OpenCallsBlob", {
       atomId: 20601,
@@ -6902,7 +6908,9 @@ describe("An argument of the any type", () => {
   const variable = (name: string) => corpus.valueTile(catalog, name, "variable");
 
   before(() => {
-    world = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    world = __test__removeCoreValueShapers(
+      createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
+    );
     catalog = world.edit.tiles;
     catalog.registerTileDef(new BrainTileParameterDef("anon.any", CoreTypeIds.Any, { hidden: true }));
     const anonAny = param("anon.any", { anonymous: true });
@@ -7320,7 +7328,9 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
   let catalog: ITileCatalog;
 
   before(() => {
-    world = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    world = __test__removeCoreValueShapers(
+      createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
+    );
     catalog = world.edit.tiles;
   });
 
@@ -7540,7 +7550,7 @@ describe("Values of the any type and targets that take every value", () => {
   let openParen: IBrainTileDef;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const catalog = world.edit.tiles;
     const fns = world.runtime.functions;
     const spotType = world.runtime.types.addStructType("AnyPickSpot", {
@@ -7878,7 +7888,7 @@ describe("Typing by the shared rule and the operands of prefix operators", () =>
   let gets: IBrainTileDef;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const catalog = world.edit.tiles;
     const fns = world.runtime.functions;
     const spotType = world.runtime.types.addStructType("PrefixSpot", {
@@ -8114,7 +8124,7 @@ describe("The WHEN result follows the shared typing rule", () => {
   let close: IBrainTileDef;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const fns = world.runtime.functions;
     const actuator = (fnId: number, key: string, consumesWhenResult?: string) =>
       new BrainTileActuatorDef(
@@ -8352,7 +8362,7 @@ describe("A struct standing as the right operand of equal-to", () => {
   let ops: Record<"eq" | "plus" | "and" | "or" | "gt", IBrainTileDef>;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const types = world.runtime.types;
     const vecTypeId = types.addStructType("RightOperandVec", {
       atomId: 1181,
@@ -8464,7 +8474,7 @@ describe("the right operand of `and` and `or` after a value that is not a boolea
   const t: Record<string, IBrainTileDef> = {};
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const crateTypeId = world.runtime.types.addStructType("RightOperandCrate", { atomId: 1190, fields: List.empty() });
     t.seven = new BrainTileLiteralDef(CoreTypeIds.Number, 7, {}, world);
     t.count = new BrainTileVariableDef("right-operand.count", "count", CoreTypeIds.Number, "right-operand-count");
@@ -8581,7 +8591,7 @@ describe("Nothing is offered where the typing rule shows a problem no placed til
   let ops: Record<"eq" | "lt" | "plus" | "and" | "or" | "not" | "assign" | "open" | "close", IBrainTileDef>;
 
   before(() => {
-    world = __test__createBrainServices();
+    world = __test__removeCoreValueShapers(__test__createBrainServices());
     const types = world.runtime.types;
     const spotTypeId = types.addStructType("UnmendableSpot", {
       atomId: 1195,
@@ -9327,7 +9337,7 @@ describe("Argument offers read off the parse", () => {
   const { m, p, pv, anon, astr, aany, named } = grammar;
 
   before(() => {
-    kitServices = __test__createBrainServices();
+    kitServices = __test__removeCoreValueShapers(__test__createBrainServices());
     harness = grammar.createHarness(kitServices, { firstFnId: 56000 });
   });
 
@@ -9682,7 +9692,9 @@ describe("Argument offers read off the parse", () => {
     const word = (id: string) => worldCatalog.get(`tile.modifier->${corpus.prefix}${id}`)!;
 
     before(() => {
-      world = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+      world = __test__removeCoreValueShapers(
+        createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
+      );
       worldCatalog = world.edit.tiles;
     });
 

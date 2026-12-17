@@ -42,6 +42,7 @@ import { describe, test } from "node:test";
 
 import { coreModule, createWendooEnvironment, List, type WendooModule } from "@wendoo/core";
 import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
+import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import { parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { CoreOpId, CoreTypeIds, FALSE_VALUE, mkNumberValue, TARGET_FUNC_ID_BASE } from "@wendoo/core/runtime";
@@ -525,7 +526,9 @@ describe("a host's overloads that share no right type over a struct left operand
       }
     },
   };
-  const services = createWendooEnvironment({ modules: [coreModule(), probe.module(), hostOverloads] }).brainServices;
+  const services = __test__removeCoreValueShapers(
+    createWendooEnvironment({ modules: [coreModule(), probe.module(), hostOverloads] }).brainServices
+  );
   const ask = questionsOver({ services, catalog: services.edit.tiles, catalogs: List.from([services.edit.tiles]) });
   const W = RuleSide.When;
 

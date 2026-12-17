@@ -3,6 +3,7 @@ import {
   CoreHostActions,
   CoreLiteralFactoryId,
   CoreOpId,
+  CoreParameterId,
   CoreTypeIds,
   CoreVariableFactoryId,
   mkAccessorTileId,
@@ -61,6 +62,8 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkLiteralTileId(CoreTypeIds.Nil, "nil"), { iconUrl: `${ICON_BASE}/nil.svg` }],
   // Modifiers
   // Parameters
+  [mkParameterTileId(CoreParameterId.Above), { iconUrl: `${ICON_BASE}/above.svg` }],
+  [mkParameterTileId(CoreParameterId.Below), { iconUrl: `${ICON_BASE}/below.svg` }],
   // Sensors
   [mkSensorTileId(CoreHostActions.Random.key), { iconUrl: `${ICON_BASE}/random.svg` }],
   [mkSensorTileId(CoreHostActions.OnPageEntered.key), { iconUrl: `${ICON_BASE}/on-page-enter.svg` }],
@@ -69,6 +72,8 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkSensorTileId(CoreHostActions.PreviousPage.key), { iconUrl: `${ICON_BASE}/page2.svg` }],
   // Shapers
   [mkShaperTileId(CoreHostActions.Once.key), { iconUrl: `${ICON_BASE}/once.svg` }],
+  [mkShaperTileId(CoreHostActions.Threshold.key), { iconUrl: `${ICON_BASE}/threshold.svg` }],
+  [mkShaperTileId(CoreHostActions.Count.key), { iconUrl: `${ICON_BASE}/count.svg` }],
   // Actuators
   [mkActuatorTileId(CoreHostActions.SwitchPage.key), { iconUrl: `${ICON_BASE}/switch_page.svg` }],
   [mkActuatorTileId(CoreHostActions.RestartPage.key), { iconUrl: `${ICON_BASE}/restart-page.svg` }],

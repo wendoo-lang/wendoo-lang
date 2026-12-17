@@ -26,6 +26,7 @@
 import { coreModule, createWendooEnvironment, List, type ReadonlyBitSet } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { isActionTileDef, mkVariableTileId, RuleSide } from "@wendoo/core/brain";
+import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import {
   buildInsertionContext,
@@ -70,6 +71,10 @@ const kAssignId = "tile.op->assign";
 const kAddId = "tile.op->add";
 const kLessThanId = "tile.op->lt";
 const kAndId = "tile.op->and";
+const kCountId = "tile.shaper->count";
+const kThresholdId = "tile.shaper->threshold";
+const kAboveId = "tile.parameter->above";
+const kBelowId = "tile.parameter->below";
 
 /** A side a walk starts from: its tiles, the rule side it stands on, and, for a targeted head, the class it opens. */
 export interface WalkHead {
@@ -315,13 +320,12 @@ function assignmentPopulation(): WalkPopulation {
 }
 
 /**
- * The value shapers of the population `valueShaper`: key, what each reads
- * (`bit` for a bit) and produces, by probe type name, and its call spec.
+ * The probe's value shapers of the population `valueShaper`: key, what each
+ * reads and produces, by probe type name, and its call spec.
  */
 const kValueShapers: readonly (readonly [key: string, reads: string, produces: string, spec: BrainActionCallSpec])[] = [
   ["smoothen", "number", "number", bag(optional(param("anon.number", { anonymous: true })))],
   ["capAt", "number", "number", bag(param("anon.number", { anonymous: true }))],
-  ["tally", "bit", "number", bag()],
   ["outerAt", "number", "Outer", bag(optional(mod(`${nestedCallProbe.prefix}fast`)))],
   [
     "outerAfter",
@@ -333,26 +337,30 @@ const kValueShapers: readonly (readonly [key: string, reads: string, produces: s
 
 /**
  * The population `valueShaper`, in an environment of core and the probe
- * module with no family and five value shapers: `smoothen` (a number to a
- * number, an optional bare number), `capAt` (the same, the number required),
- * `tally` (a bit to a number), `outerAt` (a number to an `Outer`, which `fast`
+ * module with no family, with core's value shapers `count` (a bit to a number)
+ * and `threshold` (a number to a boolean, the optional words `above` and
+ * `below` each with a number, in either order), and four of the probe's:
+ * `smoothen` (a number to a number, an optional bare number), `capAt` (the
+ * same, the number required), `outerAt` (a number to an `Outer`, which `fast`
  * ends right after its tile) and `outerAfter` (a number to an `Outer`, which
  * `fast` ends only after a number). Its heads are the empty WHEN side,
  * `someNumber` and `outerOf` on it, and `takeNumber` and `takeOuter` on the
  * DO side; its alphabet is the closing parenthesis, the accessors of `Outer`
- * and `Inner`, `fast`, a number, `true`, an `Outer`, the shapers, `and`,
- * `less than`, `+` and the opening parenthesis, in that search order; it walks
- * three tiles deep.
+ * and `Inner`, `fast`, `above`, `below`, a number, `true`, an `Outer`, the
+ * shapers, `and`, `less than`, `+` and the opening parenthesis, in that search
+ * order; it walks three tiles deep.
  */
 function valueShaperPopulation(): WalkPopulation {
-  const env = nestedCallProbe.createEnvironment();
+  const services = createWendooEnvironment({ modules: [coreModule(), nestedCallProbe.module()] }).brainServices;
+  const env = { services, catalog: services.edit.tiles, catalogs: List.from<ITileCatalog>([services.edit.tiles]) };
   const exec = { exec: () => NIL_VALUE };
   const shapers = kValueShapers.map(([key, reads, produces, spec]) => {
-    const outputType = nestedCallProbe.typeIdOf(produces);
-    const signature: ShaperSignature =
-      reads === "bit"
-        ? { reads: "bit", produces: "value", outputType }
-        : { reads: "value", inputType: nestedCallProbe.typeIdOf(reads), produces: "value", outputType };
+    const signature: ShaperSignature = {
+      reads: "value",
+      inputType: nestedCallProbe.typeIdOf(reads),
+      produces: "value",
+      outputType: nestedCallProbe.typeIdOf(produces),
+    };
     const callDef = mkShaperCallDef(spec);
     const descriptor = mkShaperActionDescriptor({ id: 0, name: key, callDef, isAsync: false, fn: exec }, signature);
     const shaper = new BrainTileShaperDef(`${nestedCallProbe.prefix}${key}`, descriptor);
@@ -364,6 +372,7 @@ function valueShaperPopulation(): WalkPopulation {
     ...["n", "flag", "inner"].map((field) => tile(nestedCallProbe.accessorId("Outer", field))),
     ...["m", "s"].map((field) => tile(nestedCallProbe.accessorId("Inner", field))),
   ];
+  const coreShapers = [kCountId, kThresholdId].map(tile);
   const heads: WalkHead[] = [
     { tiles: [], side: RuleSide.When },
     { tiles: [tile(nestedCallProbe.sensorId("someNumber"))], side: RuleSide.When },
@@ -382,9 +391,12 @@ function valueShaperPopulation(): WalkPopulation {
       tile(nestedCallProbe.closeParenId),
       ...accessors,
       tile(nestedCallProbe.modifierId("fast")),
+      tile(kAboveId),
+      tile(kBelowId),
       tile(nestedCallProbe.literalId("number")),
       tile(nestedCallProbe.trueId),
       tile(nestedCallProbe.literalId("Outer")),
+      ...coreShapers,
       ...shapers,
       tile(kAndId),
       tile(kLessThanId),
@@ -497,7 +509,8 @@ function corpusRank(tile: IBrainTileDef): number {
 /**
  * The population `usageCorpus`, in an environment of core and the usage
  * corpus module, over one tile of each twin class of the catalog
- * (`twinClasses`), the first in `corpusRank` order. A factory
+ * (`twinClasses`), the first in `corpusRank` order. The catalog holds none of
+ * core's value shapers, which the population `valueShaper` walks. A factory
  * stands in the alphabet as what it makes: one variable per type a variable
  * factory makes and one literal per type a literal factory makes, held in a
  * catalog of their own. Its heads are both empty sides and each action the
@@ -505,7 +518,9 @@ function corpusRank(tile: IBrainTileDef): number {
  * heads, since the walk reaches them from the empty sides.
  */
 function usageCorpusPopulation(): WalkPopulation {
-  const services = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+  const services = __test__removeCoreValueShapers(
+    createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
+  );
   const catalog = services.edit.tiles;
   const types = services.runtime.types;
   const made = new TileCatalog();
@@ -547,7 +562,7 @@ function usageCorpusPopulation(): WalkPopulation {
   return {
     name: "usageCorpus",
     guards:
-      "An offer over core's tiles and the usage corpus's call shapes, from either empty side or an action alone, that leads to no side the compiler accepts.",
+      "An offer over core's tiles other than its value shapers and the usage corpus's call shapes, from either empty side or an action alone, that leads to no side the compiler accepts.",
     services,
     catalogs: List.from<ITileCatalog>([catalog, made]),
     heads,

@@ -1170,8 +1170,11 @@ type. Any other example gives the spec of each call it names.
   on the right has a right operand other than the nil literal, where such an
   argument value has a type its argument takes neither as it is nor by a
   registered conversion, as the slot check decides in the slot the parser gave
-  the value, or where a shaper cannot read its operand, which stands before
-  the shaper's call and off the spine (V6, `typeShaperOperand`).
+  the value, where a shaper cannot read its operand, which stands before
+  the shaper's call and off the spine (V6, `typeShaperOperand`), or where an
+  accessor reads a value of a known type other than its struct, as type checking
+  reports (`resolveFieldAccess`): the value stands before the accessor, so no
+  placed tile changes it.
 
   A value that declares the unknown type is judged there by that type, as type
   checking judges it: no operator resolves over it except through a registered
@@ -1725,18 +1728,21 @@ each name in one sentence the defect class they guard:
   assignment may open in, over that alphabet, which holds no calls there, with
   variables of a number, an `Outer` and an `Inner` added, so it walks the
   variable of the `any` type offered for the assignment that reads it.
-- The value shapers, in the environment of the base calls with five value
-  shapers added: a number to a number with an optional bare number and with a
-  required one, a bit to a number, and two numbers to an `Outer`, one a word
-  ends right after its tile and one a word ends only after a number. It walks
-  from the empty WHEN side, a number sensor and a struct sensor taking a value
-  and a word, and two actuators taking a number and an `Outer`, over a small
+- The value shapers, in the environment of the base calls with core's value
+  shapers, `count` (a bit to a number) and `threshold` (a number to a boolean,
+  with the words `above` and `below` each taking a number, in either order),
+  and four more added: a number to a number with an optional bare number and
+  with a required one, and two numbers to an `Outer`, one a word ends right
+  after its tile and one a word ends only after a number. It walks from the
+  empty WHEN side, a number sensor and a struct sensor taking a value and a
+  word, and two actuators taking a number and an `Outer`, over a small
   alphabet: the closing parenthesis, the accessors of `Outer` and `Inner`, the
-  word, a number, `true`, an `Outer`, the shapers, `and`, `less than`, `+` and
-  the opening parenthesis.
+  words, a number, `true`, an `Outer`, the shapers, `and`, `less than`, `+`
+  and the opening parenthesis.
 - Core's and the usage corpus's catalog, from both empty sides and each
   action the usage corpus adds alone; core's own actions are reached from
-  the empty sides.
+  the empty sides. Core's value shapers are left out of it: the value shapers'
+  population walks them.
 
 The spec asks of every offer of a population's alphabet that a side the
 compiler accepts is found along the picker's offers over that alphabet, but the

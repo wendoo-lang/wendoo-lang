@@ -20,8 +20,11 @@
  * takes an optional bare number and logs `set=<its value>`.
  *
  * The shapers, each on a host binding:
- * - bit to bit: `once`, the shaper core ships (true on a rising edge; its
- *   state is reset when its page is entered), `inv` (the bit inverted),
+ * - core's: `once` (bit to bit, true on a rising edge), `count` (bit to Number,
+ *   the rising edges since its page was entered) and `threshold` (Number to
+ *   Boolean, with hysteresis between the numbers of its parameters `above` and
+ *   `below`); their state is reset when their page is entered from another;
+ * - bit to bit: `inv` (the bit inverted),
  *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
  *   an optional bare number, the number parameter `by` and the modifier
  *   `strict`; logs `gate(<slots>)` and hands its bit on), `need` (requires a
@@ -72,6 +75,7 @@ import {
   mkCallDef,
   mkClosedStructValueByName,
   mkNumberValue,
+  mkParameterTileId,
   mkShaperActionDescriptor,
   mkShaperCallDef,
   mkShaperTileId,
@@ -80,6 +84,7 @@ import {
   NIL_VALUE,
   Op,
   optional,
+  type ProfileNumerics,
   type ProgramArtifact,
   param,
   type RuleWhenGateEvent,
@@ -144,6 +149,10 @@ export interface ShaperChainFixture {
     readonly needText: IBrainTileDef;
     readonly set: IBrainTileDef;
     readonly once: BrainTileShaperDef;
+    readonly count: BrainTileShaperDef;
+    readonly threshold: BrainTileShaperDef;
+    readonly above: IBrainTileDef;
+    readonly below: IBrainTileDef;
     readonly inv: BrainTileShaperDef;
     readonly slow: BrainTileShaperDef;
     readonly gate: BrainTileShaperDef;
@@ -171,9 +180,9 @@ export interface ShaperChainFixture {
 const kByParameterId = "shaper-chain.by";
 const kStrictModifierId = "shaper-chain.strict";
 
-/** Create the fixture on fresh test services. */
-export function createShaperChainFixture(): ShaperChainFixture {
-  const services = __test__createBrainServices();
+/** Create the fixture on fresh test services, whose core components compute by `numerics` (f64 by default). */
+export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChainFixture {
+  const services = __test__createBrainServices({ numerics });
   const catalogs = List.from<ITileCatalog>([services.edit.tiles]);
   let nextId = 0;
   let input: readonly (number | null)[] = [];
@@ -315,7 +324,12 @@ export function createShaperChainFixture(): ShaperChainFixture {
   const strict = new BrainTileModifierDef(kStrictModifierId, {});
   services.edit.tiles.registerTileDef(strict);
 
-  const once = services.edit.tiles.get(mkShaperTileId(CoreHostActions.Once.key)) as BrainTileShaperDef;
+  const coreShaper = (key: string) => services.edit.tiles.get(mkShaperTileId(key)) as BrainTileShaperDef;
+  const once = coreShaper(CoreHostActions.Once.key);
+  const count = coreShaper(CoreHostActions.Count.key);
+  const threshold = coreShaper(CoreHostActions.Threshold.key);
+  const above = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Above))!;
+  const below = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Below))!;
   const inv = shaper("inv", bitToBit, bag(), (_ctx, args) => (bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE));
   const gate = shaper(
     "gate",
@@ -537,6 +551,10 @@ export function createShaperChainFixture(): ShaperChainFixture {
       needText,
       set,
       once,
+      count,
+      threshold,
+      above,
+      below,
       inv,
       slow,
       gate,

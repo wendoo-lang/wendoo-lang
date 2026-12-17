@@ -137,4 +137,6 @@ export enum CoreParameterId {
   AnonymousBoolean = "anon.boolean",
   AnonymousNumber = "anon.number",
   AnonymousString = "anon.string",
+  Above = "above",
+  Below = "below",
 }

@@ -142,6 +142,32 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     category: "Shapers",
     contentKey: "shaper-once",
   },
+  {
+    tileId: "tile.shaper->threshold",
+    tags: ["hysteresis", "threshold", "numbers", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-threshold",
+  },
+  {
+    tileId: "tile.shaper->count",
+    tags: ["count", "edge", "events", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-count",
+  },
+
+  // -- Parameters & Modifiers ------------------------------------------------
+  {
+    tileId: "tile.parameter->above",
+    tags: ["threshold", "parameter"],
+    category: "Parameters & Modifiers",
+    contentKey: "parameter-above",
+  },
+  {
+    tileId: "tile.parameter->below",
+    tags: ["threshold", "parameter"],
+    category: "Parameters & Modifiers",
+    contentKey: "parameter-below",
+  },
 
   // -- Page sensors ----------------------------------------------------------
   {

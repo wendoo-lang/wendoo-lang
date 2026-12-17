@@ -56,6 +56,7 @@ import {
   mkOperatorTileId,
   RuleSide,
 } from "@wendoo/core/brain";
+import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import { parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus, __test__grammar as grammar } from "@wendoo/core/brain/compiler/__test__";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
@@ -132,7 +133,9 @@ describe("the tile picker after an open value not accepted where it stands", () 
   let aimSensor: IBrainActionTileDef;
 
   before(() => {
-    services = createWendooEnvironment({ modules: [coreModule(), corpus.module(), probeModule()] }).brainServices;
+    services = __test__removeCoreValueShapers(
+      createWendooEnvironment({ modules: [coreModule(), corpus.module(), probeModule()] }).brainServices
+    );
     const catalog = services.edit.tiles;
     const harness = grammar.createHarness(services, { firstFnId: 55000 });
     const aim = catalog.get("tile.actuator->corpus.aim") as IBrainActionTileDef;

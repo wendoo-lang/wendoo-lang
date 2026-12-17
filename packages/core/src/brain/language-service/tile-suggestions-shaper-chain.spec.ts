@@ -106,9 +106,10 @@ before(() => {
     "(": core(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
     ")": core(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
   };
-  const { once, inv, gate, need, slow, pass, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
+  const { once, inv, gate, need, slow, pass, count, threshold, ramp, smooth, plus, sum, slowV, big, bigN, passV } =
+    fixture.tiles;
   bitShapers = [once, inv, gate, need, slow, pass].map((tile) => tile.tileId);
-  valueShapers = [ramp, smooth, plus, sum, slowV, big, bigN, passV].map((tile) => tile.tileId);
+  valueShapers = [count, threshold, ramp, smooth, plus, sum, slowV, big, bigN, passV].map((tile) => tile.tileId);
 });
 
 /** The tiles a side spelled as space-separated tile names reads as. */

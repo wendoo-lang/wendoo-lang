@@ -5,7 +5,8 @@
  * Picker Against the Rules" of `docs/devs/call-spec-matching.md`) on every
  * action the usage corpus (`__test__usageCorpus`) registers beside core's
  * module, discovered from the catalog: the environment's actions less those a
- * core-only environment registers.
+ * core-only environment registers. The catalog holds none of core's value
+ * shapers (`__test__removeCoreValueShapers`).
  *
  * Each action is asked twice with `grammar.comparePicker`, placed as its real
  * tile on the side its kind places it on and offered from the environment's
@@ -56,6 +57,7 @@ import { before, describe, test } from "node:test";
 
 import { coreModule, createWendooEnvironment } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
+import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import {
   type __test__CatalogAction,
   type __test__GrammarHarness,
@@ -451,7 +453,9 @@ describe("the tile picker held to the call-spec grammar on the usage corpus", ()
         .catalogActions(createWendooEnvironment({ modules: [coreModule()] }).brainServices.edit.tiles)
         .map((action) => action.tile.tileId)
     );
-    services = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    services = __test__removeCoreValueShapers(
+      createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
+    );
     causeServices = services;
     catalog = services.edit.tiles;
     harness = grammar.createHarness(services, {

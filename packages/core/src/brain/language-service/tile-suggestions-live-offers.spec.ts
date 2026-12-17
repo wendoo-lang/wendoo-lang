@@ -6,26 +6,26 @@
  * and its type diagnostics hold no problem (`DataTypeConverted` reports a
  * conversion applied and is not one).
  *
- * The sides are those the walk of the picker's own offers walks in each of
- * its populations (`__fixtures__/offer-walk.ts`: each family of the
- * nested-call probe with its targeted heads, the assignments over the probe's
- * base calls, and the catalog of core and the usage corpus, each two tiles
- * from its heads; and the value shapers over the probe's base calls, three
- * tiles from its heads). Every offer of a population's alphabet at every side
- * walked is judged: a depth-first search along the picker's offers over the
- * same alphabet but the tiles a search does not place, tried in the
- * alphabet's order, looks for a side the compiler accepts within `kFirstBound`
- * tiles after the offer, and for an offer that search does not settle, within
- * `kDeepBound` tiles and `kDeepBudget` sides searched. An offer with no
- * accepted side found within the bound fails the spec and is listed by its
- * side, shortest first. A bound too small for an offer the picker rightly
- * makes shows as such a failure; the bound is raised, never an offer excused.
- * Since an offer that leads to an accepted side is not followed by a side
- * that is neither accepted nor offered a tile, the property also holds every
- * side reached after an offer of the alphabet to no silence. The heads, which
- * no offer leads to, are held to it on their own: every walked side the
- * compiler does not accept is offered a tile, and each side that is not is
- * listed.
+ * The sides are those the walk of the picker's own offers walks in each of its
+ * populations (`__fixtures__/offer-walk.ts`: each family of the nested-call
+ * probe with its targeted heads, the assignments over the probe's base calls,
+ * and the catalog of core's tiles other than its value shapers and the usage
+ * corpus, each two tiles from its heads; and core's and the probe's value
+ * shapers over the probe's base calls, three tiles from its heads). Every offer
+ * of a population's alphabet at every side walked is judged: a depth-first
+ * search along the picker's offers over the same alphabet but the tiles a
+ * search does not place, tried in the alphabet's order, looks for a side the
+ * compiler accepts within `kFirstBound` tiles after the offer, and for an offer
+ * that search does not settle, within `kDeepBound` tiles and `kDeepBudget`
+ * sides searched. An offer with no accepted side found within the bound fails
+ * the spec and is listed by its side, shortest first. A bound too small for an
+ * offer the picker rightly makes shows as such a failure; the bound is raised,
+ * never an offer excused. Since an offer that leads to an accepted side is not
+ * followed by a side that is neither accepted nor offered a tile, the property
+ * also holds every side reached after an offer of the alphabet to no silence.
+ * The heads, which no offer leads to, are held to it on their own: every walked
+ * side the compiler does not accept is offered a tile, and each side that is
+ * not is listed.
  *
  * Each population's counts of sides walked and of offers judged are held to
  * floors a tenth below the counts measured, so a population cannot shrink by
@@ -181,6 +181,6 @@ const FLOORS: Record<PopulationName, { sides: number; judged: number }> = {
   hostOperators: { sides: 2070, judged: 16475 },
   heldValue: { sides: 2068, judged: 16371 },
   assignment: { sides: 392, judged: 2326 },
-  valueShaper: { sides: 712, judged: 3706 },
+  valueShaper: { sides: 893, judged: 5209 },
   usageCorpus: { sides: 8896, judged: 165334 },
 };

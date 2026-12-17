@@ -6,18 +6,19 @@
  *
  * The positions are those the picker suites ask (`grammar.allowedNext` with
  * their plans): the generated trees of one to three nodes, the sampled trees,
- * the named call specs, the hand-worked cases and core's production actions,
- * as `tile-suggestions-grammar.spec.ts` asks them (its limit cases aside), and
+ * the named call specs, the hand-worked cases and core's production actions, as
+ * `tile-suggestions-grammar.spec.ts` asks them (its limit cases aside), and
  * every usage corpus action over its own alphabet and over a value of every
- * corpus type, as `tile-suggestions-grammar-usage-corpus.spec.ts` asks it. At
- * every prefix P two sides are asked: `[call, ...P]` on the call's side, and
- * `[(, sensor, ...P]` on a WHEN side, the sensor an inline sensor of the same
- * spec. A second set of positions is the sides the walk of the picker's own
- * offers walks in each of its populations (`__fixtures__/offer-walk.ts`: each
- * family of the nested-call probe with its targeted heads, the assignments
- * over the probe's base calls, and the catalog of core and the usage corpus,
- * each two tiles from its heads; and the value shapers over the probe's base
- * calls, three tiles from its heads), the sides
+ * corpus type, as `tile-suggestions-grammar-usage-corpus.spec.ts` asks it, in a
+ * catalog holding none of core's value shapers. At every prefix P two sides are
+ * asked: `[call, ...P]` on the call's side, and `[(, sensor, ...P]` on a WHEN
+ * side, the sensor an inline sensor of the same spec. A second set of positions
+ * is the sides the walk of the picker's own offers walks in each of its
+ * populations (`__fixtures__/offer-walk.ts`: each family of the nested-call
+ * probe with its targeted heads, the assignments over the probe's base calls,
+ * and the catalog of core's tiles other than its value shapers and the usage
+ * corpus, each two tiles from its heads; and core's and the probe's value
+ * shapers over the probe's base calls, three tiles from its heads), the sides
  * `tile-suggestions-live-offers.spec.ts` judges; the offer the walk records at
  * each side is judged, so the picker is asked once per side.
  *
@@ -58,7 +59,7 @@ import { before, describe, test } from "node:test";
 import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { CoreControlFlowId, RuleSide } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { __test__createBrainServices, __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import {
   type __test__CatalogAction,
   type __test__GrammarHarness,
@@ -176,7 +177,9 @@ describe("the tile picker held to the parse", () => {
     }
 
     const coreIds = new Set(grammar.catalogActions(coreCatalog).map((action) => action.tile.tileId));
-    const corpusServices = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+    const corpusServices = __test__removeCoreValueShapers(
+      createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
+    );
     const corpusCatalog: ITileCatalog = corpusServices.edit.tiles;
     const corpusHarness = grammar.createHarness(corpusServices, {
       tileOf: (symbol) => (symbol.kind === "value" ? undefined : corpusCatalog.get(symbol.tileId)),
@@ -341,7 +344,7 @@ const WALK_COST: Record<PopulationName, Cost> = {
   hostOperators: { questions: 2262, offered: 37023, parses: { median: 6, max: 28 }, trials: { median: 3, max: 21 } },
   heldValue: { questions: 2237, offered: 45701, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
   assignment: { questions: 392, offered: 4572, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
-  valueShaper: { questions: 712, offered: 13429, parses: { median: 13, max: 26 }, trials: { median: 10, max: 21 } },
+  valueShaper: { questions: 893, offered: 17294, parses: { median: 13, max: 28 }, trials: { median: 9, max: 23 } },
   usageCorpus: {
     questions: 10294,
     offered: 222522,

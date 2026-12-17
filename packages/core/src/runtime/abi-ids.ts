@@ -193,6 +193,8 @@ export enum CoreFuncId {
   ShaperOnce = 108,
   /** Sets the running rule's WHEN result to its one argument; only compiled rules call it. */
   ContextSetWhenResult = 109,
+  ShaperThreshold = 110,
+  ShaperCount = 111,
 }
 
 /**
@@ -228,4 +230,6 @@ export const CoreHostActions = {
   Otherwise: { key: "otherwise", actionId: 8, fnId: CoreFuncId.SensorOtherwise },
   RuleTrigger: { key: "rule-trigger", actionId: 9, fnId: CoreFuncId.SensorRuleTrigger },
   Once: { key: "once", actionId: 10, fnId: CoreFuncId.ShaperOnce },
+  Threshold: { key: "threshold", actionId: 11, fnId: CoreFuncId.ShaperThreshold },
+  Count: { key: "count", actionId: 12, fnId: CoreFuncId.ShaperCount },
 } as const satisfies Record<string, HostActionIds>;

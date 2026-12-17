@@ -1,4 +1,5 @@
 import type { ReadonlyList } from "../platform/list";
+import { TARGET_FUNC_ID_BASE } from "../runtime/abi-ids";
 import { type Instr, Op } from "../runtime/bytecode";
 import { bag } from "../runtime/call-spec";
 import type { ExecutionContext } from "../runtime/context";
@@ -42,6 +43,23 @@ export function __test__createBrainServices(options?: {
   rng?: IRngServices;
 }): BrainServices {
   return installCoreBrainComponents(createBrainServices(createAppServices(options?.rng, options?.numerics)));
+}
+
+/**
+ * TEST-ONLY. Deletes from the tile catalog of `services` the shapers core
+ * registers that produce a value, and returns `services`. Every other tile
+ * stays: `once`, and any shaper a spec registers. A spec whose subject is not
+ * shapers applies it where it makes its environment, and so states its offers
+ * over a catalog that holds none of core's value shapers.
+ */
+export function __test__removeCoreValueShapers(services: BrainServices): BrainServices {
+  const tiles = services.edit.tiles;
+  for (const tile of tiles.getAll().toArray()) {
+    if (!(tile instanceof BrainTileShaperDef) || tile.signature.produces !== "value") continue;
+    const fnEntry = services.runtime.functions.get(tile.action.key);
+    if (fnEntry !== undefined && fnEntry.id < TARGET_FUNC_ID_BASE) tiles.delete(tile.tileId);
+  }
+  return services;
 }
 
 /**

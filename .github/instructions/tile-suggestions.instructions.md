@@ -579,7 +579,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     changes only the append spine, so the left operand of every infix operator is closed,
     and so is every argument value but the last value of each open call
     (`openOperationsOf`, `openArgumentValuesOf`). Each operand and value is typed by
-    `checkedTypeOf` in `compiler/value-type.ts`, and the typing rule shows five such
+    `checkedTypeOf` in `compiler/value-type.ts`, and the typing rule shows six such
     problems:
     - an infix operator anywhere in the parse whose left operand has a type over which no
       right operand makes it resolve by `resolveBinaryOperator`
@@ -603,7 +603,12 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       operand other than the nil literal whose type its input type takes neither as it is
       nor by a registered conversion, as in `$spot smoothed` for a struct `$spot` and a
       shaper reading a number. The operand stands before the shaper's call, off the
-      spine, so no placed tile changes it.
+      spine, so no placed tile changes it;
+    - an accessor over a value of a known type other than its struct
+      (`resolveFieldAccess`), as type checking reports `AccessorBaseTypeMismatch`, as
+      in `!nudge $Piece .Chime.tone` of the picker scenarios, reached by replacing the
+      value before the accessor. The value stands before the accessor, so no placed
+      tile changes it.
 
     How the typing rule judges a value there:
     - A literal, variable, output tile, sensor call or shaper call that declares the
@@ -914,8 +919,9 @@ adds (a struct three accessors from a text, a variable of the `any` type, inline
 with arguments, a head-only boolean and a head-only number sensor, holders that tell
 values apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare
 value, a word, a parameter and values told apart by type, value shapers reading a number,
-a bit, a struct and a string and taking a bare value, a required value, a parameter or a
-word a value must precede, and a host's overloads over structs) and the rule notation:
+a struct and a string and taking a bare value, a required value, a parameter or a word a
+value must precede, beside core's `count` reading a bit and `threshold`, and a host's
+overloads over structs) and the rule notation:
 `WHEN <side> DO <side>` a line, `OTHERWISE` or `THEN` for those triggers, a child indented
 under its parent, sides in the usage corpus's side notation, which
 `__test__usageCorpus.sideTiles` reads. Each hand rule and generated rule is judged the same
@@ -990,10 +996,11 @@ chains too (`shaperCorpus`): core's `once` and probe shapers with arguments, one
 provider, after each kind of signal and in chains, a chain on a DO side, in a child rule and
 under `otherwise`, and the places a shaper is refused. It holds value shapers too
 (`valueShaperCorpus`): one reading a string a number converts to, one with a bare value, a
-parameter and a word, one requiring a value, one producing a struct, a bit reader and one
-needing a provider, on both sides of a rule, after a sensor's argument value, reading the
-call, and in an actuator's argument, in a group under `not`, stacked before `once`, in an
-assignment, over a value its holder's tier turned away, and in a child rule. Every value
+parameter and a word, one requiring a value, one producing a struct, core's `count`, which
+reads a bit, core's `threshold` with its two words in either order, and one needing a provider,
+on both sides of a rule, after a sensor's argument value, reading the call, and in an
+actuator's argument, in a group under `not`, stacked before `once`, in an assignment, over
+a value its holder's tier turned away, and in a child rule. Every value
 shaper is in the catalog, so every position audits it both ways. The witnesses read a
 shaper's output as any tile's (`getTileOutputType`), and no completion places a value
 shaper: a tile only a shaper after it makes fit is not one the picker must offer

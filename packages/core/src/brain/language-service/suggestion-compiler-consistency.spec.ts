@@ -62,6 +62,7 @@ import {
   mkControlFlowTileId,
   mkLiteralTileId,
   mkOperatorTileId,
+  mkParameterTileId,
   RuleSide,
   RuleTriggerMode,
   rootRulePath,
@@ -355,8 +356,6 @@ const probeTiles = {} as {
   needShaper: BrainTileShaperDef;
   /** Bit shaper with no argument that requires the probe capability `beacon` provides. */
   gatedShaper: BrainTileShaperDef;
-  /** Shaper reading a bit and producing a Number, which no trailing chain takes. */
-  rampShaper: BrainTileShaperDef;
   /** Shaper reading a String and producing a Number: a Number before it converts to the String it reads. */
   lengthShaper: BrainTileShaperDef;
   /** Shaper reading a Number and producing a Number, of `dial`'s spec: an optional bare number, `period` and `left`. */
@@ -1080,19 +1079,9 @@ function registerProbeTiles(): void {
     CoreTypeIds.Boolean
   );
 
-  const shaper = (
-    fnId: number,
-    name: string,
-    spec: BrainActionCallSpec,
-    produces: "bit" | "value" | ShaperSignature
-  ) => {
+  const shaper = (fnId: number, name: string, spec: BrainActionCallSpec, produces: "bit" | ShaperSignature) => {
     const fnEntry = fns.register(fnId, name, false, { exec: () => NIL_VALUE }, mkShaperCallDef(spec));
-    const signature =
-      produces === "bit"
-        ? ({ reads: "bit", produces: "bit" } as const)
-        : produces === "value"
-          ? ({ reads: "bit", produces: "value", outputType: CoreTypeIds.Number } as const)
-          : produces;
+    const signature = produces === "bit" ? ({ reads: "bit", produces: "bit" } as const) : produces;
     return { name, action: mkShaperActionDescriptor(fnEntry, signature) };
   };
   /** A value reader of `inputType` producing `outputType`. */
@@ -1121,8 +1110,6 @@ function registerProbeTiles(): void {
     metadata: { label: "gated" },
     requirements: new BitSet().set(PROBE_CAPABILITY_BIT),
   });
-  const ramp = shaper(4168, "probe-ramp", bag(), "value");
-  probeTiles.rampShaper = new BrainTileShaperDef(ramp.name, ramp.action, { metadata: { label: "ramp" } });
   const length = shaper(4169, "probe-length", bag(), reads(CoreTypeIds.String, CoreTypeIds.Number));
   probeTiles.lengthShaper = new BrainTileShaperDef(length.name, length.action, { metadata: { label: "length" } });
   const smooth = shaper(
@@ -1751,20 +1738,27 @@ function shaperCorpus(): CorpusEntry[] {
  * reaches by a conversion, compared; `smooth` with its arguments after `dial`'s
  * value, which it reads with the call; `vec of`, a struct read by an accessor,
  * as a sum's right operand; `cap`, requiring a value, in a group under `not`;
- * two `smooth` stacked before `once`; `ramp` reading a bit; and
- * `gated value` after `beacon`, which provides what it needs, and after
- * `yes and` and a number, which do not. On the DO side, with `sees` on WHEN:
- * `smooth` in `drive`'s argument before `drive`'s parameter, `vec of` read by
- * an accessor in `tow`'s argument, `length` in an assigned value, and `vec of`
- * over the number `tally up` turned away, making it the struct it takes.
- * Beside them, `gated value` in a child rule's WHEN side under `beacon`.
+ * two `smooth` stacked before `once`; core's `count` reading a bit, compared,
+ * before `once`; core's `threshold` with `above` and `below` in either order,
+ * and alone before `once`; and `gated value` after `beacon`, which provides
+ * what it needs, and after `yes and` and a number, which do not. On the DO
+ * side, with `sees` on WHEN: `smooth` in `drive`'s argument before `drive`'s
+ * parameter, `count` and `threshold` in `drive`'s argument, `vec of` read by an
+ * accessor in `tow`'s argument, `length` and `count` in an assigned value, and
+ * `vec of` over the number `tally up` turned away, making it the struct it
+ * takes. Beside them, `gated value` in a child rule's WHEN side under `beacon`.
  */
 function valueShaperCorpus(): CorpusEntry[] {
   const t = probeTiles;
   const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
   const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
   const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
-  const once = services.edit.tiles.get(mkShaperTileId("once"))!;
+  const [once, count, threshold] = ["once", "count", "threshold"].map(
+    (key) => services.edit.tiles.get(mkShaperTileId(key))!
+  );
+  const [above, below] = [CoreParameterId.Above, CoreParameterId.Below].map(
+    (id) => services.edit.tiles.get(mkParameterTileId(id))!
+  );
   const [plus, gt, and, not, assign] = [
     CoreOpId.Add,
     CoreOpId.GreaterThan,
@@ -1786,12 +1780,18 @@ function valueShaperCorpus(): CorpusEntry[] {
     [RuleSide.When, [seven, plus, num, vecOf, t.accX, gt, seven]],
     [RuleSide.When, [not, open, num, cap, seven, close]],
     [RuleSide.When, [num, smooth, smooth, once]],
-    [RuleSide.When, [t.seesSensor, t.rampShaper, gt, seven]],
+    [RuleSide.When, [t.seesSensor, count, gt, seven, once]],
+    [RuleSide.When, [num, threshold, above, seven, below, seven]],
+    [RuleSide.When, [num, threshold, below, seven, above, seven]],
+    [RuleSide.When, [num, threshold, once]],
     [RuleSide.When, [t.beaconSensor, gatedValue, gt, seven]],
     [RuleSide.When, [yes, and, num]],
     [RuleSide.Do, [t.driveActuator, num, smooth, seven, t.drivePower, seven]],
+    [RuleSide.Do, [t.driveActuator, t.seesSensor, count]],
+    [RuleSide.Do, [t.driveActuator, num, threshold, above, seven]],
     [RuleSide.Do, [t.towActuator, seven, vecOf, t.accX, t.softMod]],
     [RuleSide.Do, [t.numVar, assign, num, length]],
+    [RuleSide.Do, [t.numVar, assign, t.seesSensor, count]],
     [RuleSide.Do, [t.tallyActuator, seven, seven, vecOf]],
   ];
   const entries: CorpusEntry[] = [];
@@ -4336,8 +4336,8 @@ describe("suggestion-compiler consistency", () => {
 
     // Coverage floors: a corpus or catalog that silently shrinks would make
     // the audit pass vacuously.
-    assert.ok(entries.length >= 616, `corpus shrank to ${entries.length} brains`);
-    assert.ok(questionCount >= 691, `the distinct questions asked shrank to ${questionCount}`);
+    assert.ok(entries.length >= 804, `corpus shrank to ${entries.length} brains`);
+    assert.ok(questionCount >= 884, `the distinct questions asked shrank to ${questionCount}`);
     assert.ok(loneWordCorpus().length >= 34, "the lone parameter word corpus shrank");
     assert.ok(openCallCorpus().length >= 303, "the open-call corpus shrank");
     assert.ok(unmendableDiagCorpus().length >= 58, "the corpus of problems no appended tile mends shrank");
@@ -4352,12 +4352,12 @@ describe("suggestion-compiler consistency", () => {
     assert.ok(operatorReachCorpus().length >= 12, "the corpus of values an operator carries on shrank");
     assert.ok(headOnlySensorCorpus().length >= 78, "the corpus of sensors at the head and off it shrank");
     assert.ok(shaperCorpus().length >= 68, "the corpus of trailing chains shrank");
-    assert.ok(valueShaperCorpus().length >= 59, "the corpus of value shapers shrank");
+    assert.ok(valueShaperCorpus().length >= 77, "the corpus of value shapers shrank");
     assert.ok(
       unsharedRightOperandCorpus().length >= 23,
       "the corpus of right operands whose operator's overloads share no type shrank"
     );
-    assert.ok(services.edit.tiles.getAll().size() >= 106, "tile catalog shrank");
+    assert.ok(services.edit.tiles.getAll().size() >= 136, "tile catalog shrank");
 
     const failure = renderAllowlistFailure(compareWithAllowlist(discrepancies, KNOWN_DISCREPANCIES));
     if (failure !== undefined) assert.fail(failure);

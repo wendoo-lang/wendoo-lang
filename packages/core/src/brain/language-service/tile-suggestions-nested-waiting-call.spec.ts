@@ -52,6 +52,7 @@ import { before, describe, test } from "node:test";
 
 import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
 import { type BrainServices, type IBrainTileDef, type ITileCatalog, RuleSide } from "@wendoo/core/brain";
+import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import { parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
@@ -61,7 +62,9 @@ import { type ProbeFamily, nestedCallProbe as probe } from "./__fixtures__/neste
 
 /** The usage corpus's services, and its inline sensor `steer`, which stands in another call's argument. */
 function corpusWithSteer(): { services: BrainServices; steer: IBrainTileDef } {
-  const services = createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices;
+  const services = __test__removeCoreValueShapers(
+    createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
+  );
   return { services, steer: services.edit.tiles.get("tile.sensor->corpus.steer")! };
 }
 
@@ -124,9 +127,14 @@ function questions(services: BrainServices, catalog: ITileCatalog, tileOf: (name
   return { offers, walksToAccepted, offersAndWithholds };
 }
 
-/** The questions of `questions` over core's module and the probe module of `family`, with the tests' short names. */
+/**
+ * The questions of `questions` over core's module less its value shapers and
+ * the probe module of `family`, with the tests' short names.
+ */
 function probeQuestions(family: ProbeFamily) {
-  const services = createWendooEnvironment({ modules: [coreModule(), probe.module(family)] }).brainServices;
+  const services = __test__removeCoreValueShapers(
+    createWendooEnvironment({ modules: [coreModule(), probe.module(family)] }).brainServices
+  );
   const catalog = services.edit.tiles;
   /** The tile id of a short name: a parenthesis, a probe value or word, an `Outer` accessor, or a probe call. */
   const idOf = (name: string): string => {

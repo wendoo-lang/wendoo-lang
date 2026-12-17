@@ -440,18 +440,18 @@ describe("the name and the format a mint carries", () => {
       tileIds: [
         { tileId: tiles.variableFactory, name: "hunger" },
         "tile.op->gt",
-        { tileId: tiles.numberFactory, value: 3, name: "threshold" },
+        { tileId: tiles.numberFactory, value: 3, name: "cutoff" },
       ],
     });
 
     assert.equal(minted.ok, true, JSON.stringify(minted));
-    const listed = catalogTiles(readCatalog(ws, { filter: "threshold" }));
+    const listed = catalogTiles(readCatalog(ws, { filter: "cutoff" }));
     assert.deepEqual(
       listed.map((tile) => tile.label),
-      ["threshold"]
+      ["cutoff"]
     );
     assert.deepEqual(
-      readCatalog(ws, { filter: "threshold" }).groups.map((group) => group.scope),
+      readCatalog(ws, { filter: "cutoff" }).groups.map((group) => group.scope),
       [CatalogScope.Document]
     );
   });

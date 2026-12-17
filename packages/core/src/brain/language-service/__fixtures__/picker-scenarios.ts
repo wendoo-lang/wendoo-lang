@@ -10,8 +10,8 @@
  * the corpus does not have and an author can register. Its words, variables and
  * actions use the corpus's ids, so the corpus's side notation reads them
  * (`__test__usageCorpus.sideTiles`): a word is its word, `@key` a sensor,
- * `&key` core's sensor of that action key (`&sensor.timeout`,
- * `&on-page-entered`), `!key` an actuator, `$T` the variable of type `T`, `#T`
+ * `&key` core's sensor, shaper or parameter of that key (`&sensor.timeout`,
+ * `&once`, `&above`), `!key` an actuator, `$T` the variable of type `T`, `#T`
  * its literal, `1`, `"s"`, `yes` and `nil` literals, `.T.field` an accessor,
  * `^found` and `^gap` the outputs of `@scan`, and core's operators and
  * parentheses by token (`+ - * / < > == != and or not neg =`). Notation of the
@@ -52,11 +52,12 @@
  *   steady    optional p(reach): a parameter
  *   sift      optional choice(bag(optional anon(Seat), optional
  *             anon(number))): a holder telling its values apart by type
- * Value shapers (`~key`), what each reads -> what it produces:
+ * Value shapers (`~key`), what each reads -> what it produces, beside core's
+ * `&count` (bit -> number, no argument: it reads any operand) and `&threshold`
+ * (number -> boolean, optional p(&above) and p(&below), both numbers):
  *   smoothed  number -> number, optional anon(number)
  *   capped    number -> number, anon(number): a required value
  *   beyond    number -> boolean, optional p(reach)
- *   count     bit -> number, no argument: it reads any operand
  *   seat-of   Piece -> Seat, no argument: a struct read and produced
  *   piece-at  number -> Piece, seq(anon(number), m(earliest)): a word ends it
  *             only after a value
@@ -162,24 +163,25 @@ const kShapers: readonly (readonly [key: string, spec: BrainActionCallSpec])[] =
 
 /**
  * The value shapers of the scenario module, as the header lists them: key,
- * call spec, the type it reads (`bit` for a bit) and the type it produces.
+ * call spec, the type it reads and the type it produces.
  */
 const kValueShapers: readonly (readonly [key: string, spec: BrainActionCallSpec, reads: string, produces: string])[] = [
   ["smoothed", bag(optional(anon("number"))), "number", "number"],
   ["capped", bag(anon("number")), "number", "number"],
   ["beyond", bag(optional(p("reach"))), "number", "boolean"],
-  ["count", bag(), "bit", "number"],
   ["seat-of", bag(), "Piece", "Seat"],
   ["piece-at", bag(seq(anon("number"), m("earliest"))), "number", "Piece"],
   ["shout", bag(), "string", "string"],
 ];
 
-/** The signature of a value shaper reading `reads` (`bit` for a bit) and producing `produces`, by type name. */
+/** The signature of a value shaper reading `reads` and producing `produces`, by type name. */
 function valueShaperSignature(reads: string, produces: string): ShaperSignature {
-  const outputType = corpus.typeIdOf(produces);
-  return reads === "bit"
-    ? { reads: "bit", produces: "value", outputType }
-    : { reads: "value", inputType: corpus.typeIdOf(reads), produces: "value", outputType };
+  return {
+    reads: "value",
+    inputType: corpus.typeIdOf(reads),
+    produces: "value",
+    outputType: corpus.typeIdOf(produces),
+  };
 }
 
 /** The host's overloads of core operators: operator, left, right and result type names. */

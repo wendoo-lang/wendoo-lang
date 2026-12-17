@@ -12,10 +12,10 @@
  * above it is offered where the rule gives it; and nothing is offered after a
  * sum or a value shaper over a shaper producing the unknown type.
  *
- * The probe's environment is core's module and the nested-call probe
- * (`__fixtures__/nested-call-probe.ts`) with its family `deepStruct`, whose
- * struct `Tag` has no field, so no accessor and no operator reads it, and the
- * tiles this file adds: `measure`, a value shaper reading a `Tag` to a number;
+ * The probe's environment is core's module less its value shapers and the
+ * nested-call probe (`__fixtures__/nested-call-probe.ts`) with its family
+ * `deepStruct`, whose struct `Tag` has no field, so no accessor and no
+ * operator reads it, and the tiles this file adds: `measure`, a value shaper reading a `Tag` to a number;
  * `smoothen`, a value shaper reading a number to a number; and `tagOf`, an
  * inline sensor giving a `Tag`, taking an optional bare number. `takeNumber` is
  * the probe's actuator taking a number.

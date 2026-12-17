@@ -15,7 +15,8 @@
  * family, so it costs what that family adds; a direct spec may take two.
  * Install the module beside core's module as
  * `nestedCallProbe.module(...families)`, or create both as
- * `nestedCallProbe.createEnvironment(...families)`;
+ * `nestedCallProbe.createEnvironment(...families)`, whose catalog holds none of
+ * core's value shapers;
  * `nestedCallProbe.sides(...)` gives a spec the helpers that name an
  * environment's tiles by short names, ask the picker and the compiler about a
  * side, and walk a side tile by tile along the picker's offers. The base
@@ -214,6 +215,7 @@ import type { WendooModule, WendooModuleApi } from "@wendoo/core";
 import { coreModule, createHostActuator, createHostSensor, createWendooEnvironment, Dict, List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
 import { mkVariableTileId, RuleSide, TilePlacement } from "@wendoo/core/brain";
+import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import { parseBrainTilesOpenEnd, parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainTileLiteralDef, BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
@@ -761,18 +763,22 @@ const kCloseParenId = "tile.cf->close-paren";
 const kTrueId = "tile.literal->boolean:<boolean>->true";
 const kNilId = "tile.literal->nil:<nil>->nil";
 
-/** An environment of core's module and the probe module: its services and its one catalog, alone and as a list. */
+/**
+ * An environment of core's module and the probe module: its services and its
+ * one catalog, alone and as a list. The catalog holds none of the shapers core
+ * registers that produce a value (`__test__removeCoreValueShapers`).
+ */
 interface ProbeEnvironment {
   readonly services: BrainServices;
   readonly catalog: ITileCatalog;
   readonly catalogs: List<ITileCatalog>;
 }
 
-/** Creates an environment of core's module and the probe module of `families`. */
+/** Creates an environment of core's module and the probe module of `families`; see `ProbeEnvironment`. */
 function createProbeEnvironment(...families: ProbeFamily[]): ProbeEnvironment {
-  const services = createWendooEnvironment({
-    modules: [coreModule(), nestedCallProbeModule(...families)],
-  }).brainServices;
+  const services = __test__removeCoreValueShapers(
+    createWendooEnvironment({ modules: [coreModule(), nestedCallProbeModule(...families)] }).brainServices
+  );
   const catalog = services.edit.tiles;
   return { services, catalog, catalogs: List.from([catalog]) };
 }
