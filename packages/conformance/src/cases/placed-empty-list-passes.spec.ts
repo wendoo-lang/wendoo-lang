@@ -7,9 +7,10 @@
  * ```
  *
  * An empty list is falsy, and a value whose static type is a list type is a
- * value when `TYPE_CHECK` finds it a list, so the call dispatches. The trace
- * pins the dispatch carrying the empty list as the gathered list's one
- * element.
+ * value when `TYPE_CHECK` finds it a list, so the call dispatches. The corpus
+ * VM with the smallest opcode set does not implement `TYPE_CHECK`, so the case
+ * does not replay there. The trace pins the dispatch carrying the empty list
+ * as the gathered list's one element.
  */
 
 import assert from "node:assert/strict";

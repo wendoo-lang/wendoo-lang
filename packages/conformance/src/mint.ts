@@ -28,8 +28,10 @@ import { ObservableTraceWriter, observableTraceVmEvents } from "./trace";
 export const REGENERATE_GOLDENS_ENV = "WENDOO_REGENERATE_GOLDENS";
 
 /**
- * Opcodes the corpus VM with the smallest opcode set does not implement. A
- * case whose program carries none of them replays on every corpus VM.
+ * Opcodes the corpus VM with the smallest opcode set does not implement, but
+ * for `TYPE_CHECK`, which that VM lacks as well and which this set leaves out:
+ * a case carrying `TYPE_CHECK` does not replay there. A case whose program
+ * carries none of these opcodes and no `TYPE_CHECK` replays on every corpus VM.
  */
 export const EXCLUDED_OPS: ReadonlySet<number> = new Set<number>([
   Op.SWAP,
@@ -38,6 +40,10 @@ export const EXCLUDED_OPS: ReadonlySet<number> = new Set<number>([
   Op.CALL,
   Op.ACTION_CALL,
   Op.ACTION_CALL_ASYNC,
+  Op.YIELD,
+  Op.TRY,
+  Op.END_TRY,
+  Op.THROW,
   Op.LIST_GET,
   Op.LIST_SET,
   Op.LIST_LEN,
@@ -377,4 +383,82 @@ export function traceEventsByTick(trace: string): string[][] {
  */
 export function eventKinds(lines: readonly string[]): string[] {
   return lines.map((line) => line.split(" ").slice(0, 2).join(" "));
+}
+
+/** One host-bound action dispatch, as its trace line records it. */
+export interface TracedActionCall {
+  /** 1-based ordinal of the think the call was dispatched in. */
+  readonly think: number;
+  /** Call-site id of the dispatch. */
+  readonly site: number;
+  /** The argument value tokens, space-separated; empty when the call passed none. */
+  readonly args: string;
+  /** The result value token, or `async` for a call that returned a pending handle. */
+  readonly result: string;
+}
+
+/**
+ * The dispatches of host action `actionId` in `trace`, grouped by call site in
+ * ascending site order, which is the order the compiler allocated the sites
+ * in; each site's dispatches are in emission order.
+ *
+ * @param trace - Rendered observable trace to read.
+ * @param actionId - Stable registry id of the action.
+ */
+export function actionCallsBySite(trace: string, actionId: number): Map<number, TracedActionCall[]> {
+  const prefix = `action ${actionId.toString(16)} `;
+  const calls: TracedActionCall[] = [];
+  for (const [index, lines] of traceEventsByTick(trace).entries()) {
+    for (const line of lines) {
+      if (!line.startsWith(prefix)) continue;
+      const tokens = line.split(" ");
+      // The synchronous form ends `result <value>`, the asynchronous one `async`.
+      const resultAt = tokens.indexOf("result");
+      const argsEnd = resultAt === -1 ? tokens.length - 1 : resultAt;
+      calls.push({
+        think: index + 1,
+        site: Number.parseInt(tokens[3]!, 16),
+        args: tokens.slice(6, argsEnd).join(" "),
+        result: resultAt === -1 ? "async" : tokens.slice(resultAt + 1).join(" "),
+      });
+    }
+  }
+  const bySite = new Map<number, TracedActionCall[]>();
+  for (const call of [...calls].sort((a, b) => a.site - b.site)) {
+    const existing = bySite.get(call.site);
+    if (existing) {
+      existing.push(call);
+    } else {
+      bySite.set(call.site, [call]);
+    }
+  }
+  return bySite;
+}
+
+/** The samples one call site of a bit-to-bit shaper took, in think order. */
+export interface BitShaperSamples {
+  /** The thinks the call site was sampled on. */
+  readonly thinks: readonly number[];
+  /** The bit each sample read, `0` or `1`, one character per sample. */
+  readonly reads: string;
+  /** The bit each sample gave, `0` or `1`, one character per sample. */
+  readonly gives: string;
+}
+
+/**
+ * The samples each call site of the bit-to-bit shaper `actionId` took in
+ * `trace`, in ascending site order. A sample whose signal or result is not a
+ * boolean token renders that token in place of its bit, so it matches no
+ * string of bits.
+ *
+ * @param trace - Rendered observable trace to read.
+ * @param actionId - Stable registry id of the shaper's host action.
+ */
+export function bitShaperSamples(trace: string, actionId: number): BitShaperSamples[] {
+  const bit = (token: string) => (token === "bool 0" ? "0" : token === "bool 1" ? "1" : `[${token}]`);
+  return [...actionCallsBySite(trace, actionId).values()].map((calls) => ({
+    thinks: calls.map((call) => call.think),
+    reads: calls.map((call) => bit(call.args)).join(""),
+    gives: calls.map((call) => bit(call.result)).join(""),
+  }));
 }

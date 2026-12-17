@@ -33,10 +33,12 @@ before(() => {
 /**
  * The opcodes a chain's rule carries, in the cases of this file, every one of
  * which the corpus VM with the smallest opcode set executes (`EXCLUDED_OPS` in
- * `packages/conformance/src/mint.ts` lists the opcodes it does not). Beside
- * them a rule may carry `TYPE_CHECK` only as the presence test of a signal
- * that is a bare presence-gated sensor. A lowering that takes another opcode
- * fails here, and whether that VM executes it is decided before the set grows.
+ * `packages/conformance/src/mint.ts` lists the opcodes it does not, but for
+ * `TYPE_CHECK`). Beside them a rule may carry `TYPE_CHECK` only as the
+ * presence test of a signal that is a bare presence-gated sensor; that VM
+ * does not implement it, so such a rule does not run there. A lowering that
+ * takes another opcode fails here, and whether that VM executes it is decided
+ * before the set grows.
  */
 const kChainRuleOpsSmallestVmExecutes: ReadonlySet<Op> = new Set([
   Op.PUSH_CONST_VAL,

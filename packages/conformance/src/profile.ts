@@ -22,6 +22,7 @@ import {
   Dict,
   getCallSiteState,
   getSlotId,
+  getWhenResult,
   isNumberValue,
   isStructValue,
   List,
@@ -355,6 +356,7 @@ export const ConformanceActionKeys = {
   AnyFalse: "sensor.conformance.any-false",
   AnyEmptyText: "sensor.conformance.any-empty-text",
   EmptyList: "sensor.conformance.empty-list",
+  EmitWhen: "actuator.conformance.emit-when",
 } as const;
 
 /**
@@ -468,6 +470,11 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 23,
     fnId: TARGET_FUNC_ID_BASE + 26,
   },
+  EmitWhen: {
+    key: ConformanceActionKeys.EmitWhen,
+    actionId: TARGET_ACTION_ID_BASE + 24,
+    fnId: TARGET_FUNC_ID_BASE + 27,
+  },
 } as const;
 
 /**
@@ -525,6 +532,7 @@ const anyNotANumberCallDef = mkCallDef(bag());
 const anyFalseCallDef = mkCallDef(bag());
 const anyEmptyTextCallDef = mkCallDef(bag());
 const emptyListCallDef = mkCallDef(bag());
+const emitWhenCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -1006,6 +1014,10 @@ function execEmitFlag(_ctx: ExecutionContext, args: ReadonlyList<Value>): Value 
   return args.get(kEmitFlagValueSlotId);
 }
 
+function execEmitWhen(ctx: ExecutionContext): Value {
+  return getWhenResult(ctx);
+}
+
 function execDestroyAnchor(ctx: ExecutionContext): Value {
   worldOf(ctx)?.destroyAnchor();
   return VOID_VALUE;
@@ -1244,6 +1256,16 @@ const emitFlagActuator = {
   metadata: { label: "emit flag" },
 } satisfies CreateHostActuatorOptions;
 
+const emitWhenActuator = {
+  key: ConformanceHostActions.EmitWhen.key,
+  actionId: ConformanceHostActions.EmitWhen.actionId,
+  fnId: ConformanceHostActions.EmitWhen.fnId,
+  callDef: emitWhenCallDef,
+  fn: { exec: execEmitWhen },
+  isAsync: false,
+  metadata: { label: "emit when" },
+} satisfies CreateHostActuatorOptions;
+
 const destroyAnchorActuator = {
   key: ConformanceHostActions.DestroyAnchor.key,
   actionId: ConformanceHostActions.DestroyAnchor.actionId,
@@ -1389,6 +1411,11 @@ const emitAllActuator = {
  * - `emit flag(value)` -- synchronous actuator whose argument slot is
  *   Boolean-typed, returning its argument, so a boolean value lands in the
  *   trace's argument and result positions.
+ * - `emit when()` -- synchronous actuator taking no arguments and returning
+ *   the WHEN result of its rule, or, when that rule captures none, of the
+ *   nearest enclosing rule that has one, nil when none has
+ *   (`getWhenResult`), so the value a rule's DO receives lands in the trace's
+ *   result position.
  * - `lhs defer plus rhs` -- asynchronous infix operator whose handle resolves
  *   to the sum one tick after its dispatch, so the expression containing it
  *   suspends until then. An operand carrying no number, and a sum that is not
@@ -1663,6 +1690,7 @@ export function conformanceModule(): WendooModule {
       api.registerHostSensor(createHostSensor(deferReadSensor));
       api.registerHostActuator(createHostActuator(emitTextActuator));
       api.registerHostActuator(createHostActuator(emitFlagActuator));
+      api.registerHostActuator(createHostActuator(emitWhenActuator));
       api.registerHostSensor(createHostSensor(deferPointSensor));
       api.registerHostSensor(createHostSensor(deferAnchorSensor));
       api.registerHostSensor(createHostSensor(deferTargetSensor));

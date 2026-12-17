@@ -12,9 +12,10 @@
  *
  * A falsy value whose static type is `Any` is a value when `TYPE_CHECK` finds
  * it a boolean, number, string, list, map, or buffer, so every call
- * dispatches. Besides `TYPE_CHECK`, the program carries no opcode in
- * `EXCLUDED_OPS`. The trace pins each dispatch carrying its value as the
- * gathered list's one element.
+ * dispatches. The program carries `TYPE_CHECK` and no opcode of
+ * `EXCLUDED_OPS`; the corpus VM with the smallest opcode set does not
+ * implement `TYPE_CHECK`, so the case does not replay there. The trace pins
+ * each dispatch carrying its value as the gathered list's one element.
  */
 
 import assert from "node:assert/strict";

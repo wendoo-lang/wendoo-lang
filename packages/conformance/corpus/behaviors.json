@@ -7,7 +7,7 @@
     },
     {
       "id": "action-callsite-state",
-      "description": "Per-callsite host state and state slots persist across thinks at one call site and survive page reactivation."
+      "description": "Per-callsite host state and state slots are keyed by call site, not by action, and persist from one think to the next at that call site and across a page restart; the VM clears neither on a page change, and outside a call only the action's own lifecycle hooks write them, as a page-activation hook that resets its state does on each entry of the page."
     },
     {
       "id": "action-lone-parameter-word",
@@ -290,6 +290,22 @@
       "description": "The presence-gated WHEN boundary runs DO on any non-nil WHEN result and skips only on nil."
     },
     {
+      "id": "shaper-chain-presence-bit",
+      "description": "A trailing chain whose signal is a bare presence-gated sensor hands its first shaper the signal's presence as the bit, so a falsy value that is present -- the number 0 -- reads true, and nil reads false."
+    },
+    {
+      "id": "shaper-once-callsite-state",
+      "description": "Each call site of the `once` shaper keeps its own previous bit, two in one chain included, and changes it only when sampled or reset: a call site in a child rule samples only on the thinks its parent fires and compares each sample with the one before it at that call site, however many thinks lie between."
+    },
+    {
+      "id": "shaper-once-reset",
+      "description": "The `once` shaper's previous bit resets to false at startup and whenever its call site's page becomes active from another page, so its first sample after a reset gives true on a true bit though the bit never fell; a page restart resets nothing."
+    },
+    {
+      "id": "shaper-once-rising-edge",
+      "description": "The `once` shaper gives true on a sample whose bit is true where its call site's previous bit is false -- the bit its sample before read, or false after a reset -- and false on every other sample, so a bit held true gives true once until it falls or the previous bit resets."
+    },
+    {
       "id": "string-constant-push",
       "description": "PUSH_CONST_STR pushes the string at its index in the program's string constant pool."
     },
@@ -400,6 +416,10 @@
     {
       "id": "when-result-capture",
       "description": "A WHEN boundary captures the value its section evaluated to into the rule's reserved __whenResult variable."
+    },
+    {
+      "id": "when-result-shaper-chain",
+      "description": "A rule whose WHEN side ends in a trailing chain of shapers fires on the chain's last bit, and its WHEN result is then the value of the signal before the chain, or nil when the signal's bit was false, never the chain's bit, set at the head of DO as the rule's own WHEN result: a child rule that captures none reads it, an enclosing rule's own WHEN result is left as it was, and a signal read asynchronously delivers the value its read resolved to."
     }
   ]
 }

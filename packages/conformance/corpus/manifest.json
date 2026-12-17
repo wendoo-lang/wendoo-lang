@@ -411,6 +411,51 @@
       "schedule": [16, 16]
     },
     {
+      "id": "once-page-reentry",
+      "source": "packages/conformance/src/cases/once-page-reentry.spec.ts",
+      "summary": "A `once` on a page that restarts itself and is left and entered again, pinning that its previous bit resets when the page is entered from another page, though its signal never falls, and not on the restart.",
+      "behaviors": [
+        "action-callsite-state",
+        "fiber-cancellation-cascade",
+        "page-activation-hook",
+        "page-restart",
+        "page-switch",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-once-reset",
+        "shaper-once-rising-edge"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "once-presence-signal",
+      "source": "packages/conformance/src/cases/once-presence-signal.spec.ts",
+      "summary": "A bare presence-gated sensor before `once`, whose bit is the signal's presence, so the falsy `0` it delivers reads true and arrives as the WHEN result.",
+      "behaviors": [
+        "shaper-chain-presence-bit",
+        "shaper-once-rising-edge",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "once-rising-edge",
+      "source": "packages/conformance/src/cases/once-rising-edge.spec.ts",
+      "summary": "Five call sites of `once` in four rules on one page: a rise, a bit true on the first sample, two in one chain each with its own previous bit, and one in a child rule sampled only on its parent's firing thinks.",
+      "behaviors": [
+        "child-rule-spawn",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-once-callsite-state",
+        "shaper-once-reset",
+        "shaper-once-rising-edge"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "otherwise-chain",
       "source": "packages/conformance/src/cases/otherwise-chain.spec.ts",
       "summary": "Two WHEN rules each followed by an `otherwise` sibling, pinning the chain gate against a subject that fires and one that does not.",
@@ -1180,6 +1225,29 @@
       "behaviors": ["host-sync-action-call", "rule-when-empty", "string-constant-push"],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16]
+    },
+    {
+      "id": "when-result-shaper-chain",
+      "source": "packages/conformance/src/cases/when-result-shaper-chain.spec.ts",
+      "summary": "What a rule's DO receives as its WHEN result under a trailing `once`: the signal's value and not the bit, as the rule's own WHEN result alone, under an `otherwise` sampled only when armed, and after an asynchronous read.",
+      "behaviors": [
+        "async-handle-resolve",
+        "async-sensor-when-evaluation",
+        "child-rule-spawn",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "root-rule-respawn",
+        "rule-firing-record",
+        "rule-trigger-otherwise",
+        "rule-trigger-otherwise-chain-gate",
+        "rule-when-empty",
+        "shaper-once-callsite-state",
+        "shaper-once-rising-edge",
+        "when-result-capture",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
     }
   ]
 }

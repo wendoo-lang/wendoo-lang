@@ -12,6 +12,7 @@ import {
   mkOutputTileId,
   mkParameterTileId,
   mkSensorTileId,
+  mkShaperTileId,
 } from "@wendoo/core/app";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
@@ -60,6 +61,8 @@ export interface ConformanceTiles {
   readonly emitText: IBrainTileDef;
   /** DO-side actuator tile of `emit flag(value)`, whose argument slot is Boolean-typed. */
   readonly emitFlag: IBrainTileDef;
+  /** DO-side actuator tile of `emit when()`, returning the WHEN result its rule reads. */
+  readonly emitWhen: IBrainTileDef;
   /** DO-side actuator tile of `emit all(value...)`, whose repeated value slot gathers its arguments into one list. */
   readonly emitAll: IBrainTileDef;
   /** DO-side actuator tile of `destroy anchor()`, destroying the world's one anchor host object. */
@@ -172,6 +175,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     deferRead: requireTile(environment, mkSensorTileId(ConformanceHostActions.DeferRead.key)),
     emitText: requireTile(environment, mkActuatorTileId(ConformanceHostActions.EmitText.key)),
     emitFlag: requireTile(environment, mkActuatorTileId(ConformanceHostActions.EmitFlag.key)),
+    emitWhen: requireTile(environment, mkActuatorTileId(ConformanceHostActions.EmitWhen.key)),
     emitAll: requireTile(environment, mkActuatorTileId(ConformanceHostActions.EmitAll.key)),
     destroyAnchor: requireTile(environment, mkActuatorTileId(ConformanceHostActions.DestroyAnchor.key)),
     deferAdd: requireTile(environment, mkOperatorTileId(ConformanceOperators.DeferAdd.opId)),
@@ -236,6 +240,17 @@ export function corePageTiles(environment: WendooEnvironment): CorePageTiles {
  */
 export function coreTimeoutTile(environment: WendooEnvironment): IBrainTileDef {
   return requireTile(environment, mkSensorTileId(CoreHostActions.Timeout.key));
+}
+
+/**
+ * Looks up the core module's `once` shaper tile in `environment`: a shaper
+ * that reads a bit and produces a bit, placed in the trailing chain of a WHEN
+ * side.
+ *
+ * @param environment - Environment the core module is installed in.
+ */
+export function coreOnceTile(environment: WendooEnvironment): IBrainTileDef {
+  return requireTile(environment, mkShaperTileId(CoreHostActions.Once.key));
 }
 
 /**
