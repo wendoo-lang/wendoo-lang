@@ -675,32 +675,37 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     "Held, assigned and placed values" in "The Tile Picker Against the Rules" of
     `docs/devs/call-spec-matching.md` states how the spine and the trials hold the value,
     and works the examples.
-25. Three suites hold the picker's offers: live-offers and sound-by-parse at the sides the
+25. Four suites hold the picker's offers: live-offers and sound-by-parse at the sides the
     walk of the picker's own offers walks, sound-by-parse and no-silence at the positions
-    the picker suites ask. "The Offer Walk" of `docs/devs/call-spec-matching.md` says what
-    the walk walks and how the suites judge there, and "The picker's own suites" there
-    says how they judge at the suites' positions:
-    - `tile-suggestions-live-offers.spec.ts`: after every offer of a population's
+    the picker suites ask, and written-out cases at fixed sides. "The Offer Walk" of
+    `docs/devs/call-spec-matching.md` says what the walk walks, why, and how the suites
+    judge there, and "The picker's own suites" there says how they judge at the suites'
+    positions:
+    - `tile-suggestions-live-offers.spec.ts`: after every offer of the population's
       alphabet, a side the compiler accepts is found along the picker's offers over that
       alphabet, but the tiles a search does not place, within a stated bound; every walked
-      side the compiler does not accept is offered a tile. Each population names in one
-      sentence the defect class it guards (`__fixtures__/offer-walk.ts`).
+      side the compiler does not accept is offered a tile. The population, the family
+      `heldValue` of the nested-call probe, names in one sentence the defect class it
+      guards and states the walk's justification (`__fixtures__/offer-walk.ts`).
     - `tile-suggestions-sound-by-parse.spec.ts`: the parse takes each argument tile,
       accessor, infix operator and shaper the picker offers where it is placed
       (`judgeArgumentOffers`). A limit: a tile after which a held value is open at its end
       (one placed into a held value, or a call a value must follow) is taken by type
       alone, by a reader over the held value's type placed after a value of that type
       standing for it. The count of that class is held to a ceiling, the count measured,
-      at the suites' positions and per population, where it is zero outside the family
-      `heldValue`; the live-offers property asks whether such an offer leads to an
-      accepted side.
+      at the suites' positions, where it is zero, and at the walked sides; the live-offers
+      property asks whether such an offer leads to an accepted side.
     - `tile-suggestions-no-silence.spec.ts`, at the positions the picker suites ask: after
       every tile the picker offers, the side with that tile placed is accepted with no
       problem or the picker offers a tile there.
+    - `tile-suggestions-withheld-offers.spec.ts`: at each written-out side, on the
+      nested-call probe's other families and its assignments and on the picker scenarios'
+      value shapers, the picker withholds the named tiles, each of which leads to no side
+      the compiler accepts; each case cites the invariant that withholds it.
 
-    The counts of sides and of offers each judges are held to floors a tenth below the
-    counts measured, and the parses and trials per question to ceilings, the values
-    measured.
+    The counts of sides and of offers live-offers and sound-by-parse judge are held to
+    floors a tenth below the counts measured, and the parses and trials per question to
+    ceilings, the values measured.
 26. A bit shaper, one that reads and produces a bit, is offered on a WHEN side where the
     side's trailing chain takes it ("The Trailing Chain" of
     `docs/devs/call-spec-matching.md`), and nowhere else: after tiles that make a complete

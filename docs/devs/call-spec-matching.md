@@ -1316,9 +1316,9 @@ accessors; and for a value shaper placed at the position (`placedShaperFit`),
 a fitting of each target where its call stands and, by `accessorsMayRead`, the
 offered accessors or none.
 
-The walk specs ("The Offer Walk") hold the two to agreement: a struct offered
-for a path is followed by the path's first accessor, and each accessor on the
-path by the next. With the probe's family `deepStruct`, where a
+`tile-suggestions-accessor-reach.spec.ts` holds the two to agreement: a struct
+offered for a path is followed by the path's first accessor, and each accessor
+on the path by the next. With the probe's family `deepStruct`, where a
 `Husk` holds a `Shell`, which holds an `Outer`: `$Husk` is offered after
 `takeInner`, and `takeInner $Husk . shell . outer . inner` is offered tile by
 tile; `$Crate`, whose accessors reach a string alone, is not.
@@ -1703,7 +1703,7 @@ where it is placed. The parse takes:
   the held value's type standing for it from where it starts.
 
 The count of that last class is held to a ceiling, the count measured, at the
-suites' positions and per population of the offer walk (below); the count of
+suites' positions and at the sides of the offer walk (below); the count of
 tiles none of these takes is zero. The spec also holds the parses and trials
 one question makes to ceilings.
 
@@ -1719,46 +1719,37 @@ holds such a value fails).
 
 ### The Offer Walk
 
+A test's cases are a fixed list a reader can count; a walk that finds its own
+cases along the picker's offers is kept only where a stated class of defect
+escapes every written list. The picker holds one such walk.
 `tile-suggestions-live-offers.spec.ts` walks the picker's own offers breadth
-first by level, over all heads of a population together, two tiles from each
-(three for the value shapers), and remembers the picker's offer at each side. Its
-populations (`packages/core/src/brain/language-service/__fixtures__/offer-walk.ts`)
-each name in one sentence the defect class they guard:
+first by level, over all heads of its population together, two tiles from
+each, and remembers the picker's offer at each side. The population
+(`packages/core/src/brain/language-service/__fixtures__/offer-walk.ts`) names
+in one sentence the defect class it guards and states the walk's
+justification where it is defined.
 
-- Once per family of the nested-call probe, a probe whose calls stand in one
-  another's arguments, with a conversion from a core type to a host type:
-  struct sensors that a word ends right after their tile, only after a value
-  or another word, or not at all, among them sensors whose bare value of one
-  type leaves that word reachable and of another does not; struct values one
-  to three accessors from a type one of its calls takes and one that reaches
-  none; a host's types, overloads of core operators and operators of its
-  own, with number sensors that a word ends right after their tile or only
-  after a value; and holders that turn a second value of a filled type away,
-  with the struct sensors that stand as that held value. Each family is
-  walked in an environment of the probe's base calls and that family alone,
-  from the empty WHEN side, each probe call and targeted heads that hold the
-  opening tiles of a defect class showing more than two tiles from a shorter
-  head, over an alphabet: a value tile of each type, the nil literal, every
-  operator, both parentheses, the probe structs' accessors, the probe's words,
-  and the probe calls a family adds.
-- The assignments, in the environment of the base calls, on the DO side, from
-  the empty side and from heads that hold an open assignment or a group an
-  assignment may open in, over that alphabet, which holds no calls there, with
-  variables of a number, an `Outer` and an `Inner` added, so it walks the
-  variable of the `any` type offered for the assignment that reads it.
-- The value shapers, in the environment of the base calls with core's value
-  shapers, `count` (a bit to a number) and `threshold` (a number to a boolean,
-  with the words `above` and `below` each taking a number, in either order),
-  and four more added: a number to a number with an optional bare number and
-  with a required one, and two numbers to an `Outer`, one a word ends right
-  after its tile and one a word ends only after a number. It walks from the
-  empty WHEN side, a number sensor and a struct sensor taking a value and a
-  word, and two actuators taking a number and an `Outer`, over a small
-  alphabet: the closing parenthesis, the accessors of `Outer` and `Inner`, the
-  words, a number, `true`, an `Outer`, the shapers, `and`, `less than`, `+`
-  and the opening parenthesis.
+The population is the family `heldValue` of the nested-call probe, a probe
+whose calls stand in one another's arguments, with a conversion from a core
+type to a host type: holders that turn a second value of a filled type away,
+with the struct sensors that stand as that held value. It is walked in an
+environment of the probe's base calls and that family alone, from the empty
+WHEN side, each probe call and a targeted head that holds the opening tiles of
+a defect class showing more than two tiles from a shorter head, over an
+alphabet: a value tile of each type, the nil literal, every operator, both
+parentheses, the probe structs' accessors, the probe's words, and the probe
+calls the family adds. The offers at a side that holds a value its tier
+turned away depend on which argument each earlier value went to, by type, so a
+gate of the picker that answers wrongly there shows at combinations of holder,
+value and call that a written list does not foresee.
 
-The spec asks of every offer of a population's alphabet that a side the
+Every other family of the probe, the assignments and the value shapers are
+held by written-out cases: `tile-suggestions-withheld-offers.spec.ts` lists
+sides at which the picker withholds a named tile that leads to no side the
+compiler accepts, each with the invariant that withholds it, and the direct
+specs of each subject hold what the picker offers there.
+
+The spec asks of every offer of the population's alphabet that a side the
 compiler accepts is found along the picker's offers over that alphabet, but the
 tiles a search does not place, within a stated bound. An offer that leads to an
 accepted side is not followed by a side that is neither accepted nor offered a
@@ -1769,10 +1760,10 @@ asking that every walked side the compiler does not accept is offered a tile.
 `tile-suggestions-sound-by-parse.spec.ts` judges the offers at the same walked
 sides (`judgeArgumentOffers`) as it judges those at the suites' positions: a
 tile after which a held value is open at its end is taken by type alone, a
-class whose count per population is held to a ceiling, the count measured, and
-zero outside the family `heldValue`; the live-offers property asks whether
-such an offer leads to an accepted side. The counts of sides and of offers each
-of these judges are held to floors a tenth below the counts measured, and the
-parses and trials per question to ceilings, the values measured, so a
-population cannot shrink by much unseen and a question cannot grow dearer
-unseen, and a change that adds or removes a few offers breaks no floor.
+class whose count there is held to a ceiling, the count measured; the
+live-offers property asks whether such an offer leads to an accepted side. The
+counts of sides and of offers each of these judges are held to floors a tenth
+below the counts measured, and the parses and trials per question to
+ceilings, the values measured, so the population cannot shrink by much unseen
+and a question cannot grow dearer unseen, and a change that adds or removes a
+few offers breaks no floor.

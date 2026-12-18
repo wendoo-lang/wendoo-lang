@@ -3,8 +3,8 @@
  * feature and from different directions, each tile of which the picker must
  * offer where it stands. They hold what the picker must offer; the suites that
  * hold its offers sound (`tile-suggestions-sound-by-parse.spec.ts`,
- * `tile-suggestions-no-silence.spec.ts`, `tile-suggestions-live-offers.spec.ts`)
- * do not.
+ * `tile-suggestions-no-silence.spec.ts`, `tile-suggestions-live-offers.spec.ts`,
+ * `tile-suggestions-withheld-offers.spec.ts`) do not.
  *
  * The tileset is core's module, the usage corpus and the scenario module of
  * `__fixtures__/picker-scenarios.ts`, whose header lists every tile it adds

@@ -13,11 +13,9 @@
  * catalog holding none of core's value shapers. At every prefix P two sides are
  * asked: `[call, ...P]` on the call's side, and `[(, sensor, ...P]` on a WHEN
  * side, the sensor an inline sensor of the same spec. A second set of positions
- * is the sides the walk of the picker's own offers walks in each of its
- * populations (`__fixtures__/offer-walk.ts`: each family of the nested-call
- * probe with its targeted heads and the assignments over the probe's base
- * calls, each two tiles from its heads; and core's and the probe's value
- * shapers over the probe's base calls, three tiles from its heads), the sides
+ * is the sides the walk of the picker's own offers walks in its population
+ * (`__fixtures__/offer-walk.ts`: the family `heldValue` of the nested-call
+ * probe with its targeted head, two tiles from its heads), the sides
  * `tile-suggestions-live-offers.spec.ts` judges; the offer the walk records at
  * each side is judged, so the picker is asked once per side.
  *
@@ -40,14 +38,14 @@
  * tiles none of these takes is zero; the count that pass as a turned-away value
  * is reported (`tile-suggestions-no-silence.spec.ts` walks on past each at the
  * suites' positions), and the `heldOpen` count is held to a ceiling, the count
- * measured, at the suites' positions and per population, zero outside the
- * family `heldValue`, so the `heldOpen` clause takes no more offers unseen.
+ * measured, at the suites' positions, where it is zero, and at the walked
+ * sides, so the `heldOpen` clause takes no more offers unseen.
  *
  * The cost: each question's parses and trials are counted (`ParseMeter`) over
- * the usage corpus positions, and over each population's walked sides on its
- * own. The counts of questions and offers are held to floors a tenth below
- * the counts measured, and the median and maximum of parses and of trials per
- * question to ceilings, the values measured, so a population cannot shrink by
+ * the usage corpus positions, and over the walked sides on their own. The
+ * counts of questions and offers are held to floors a tenth below the counts
+ * measured, and the median and maximum of parses and of trials per question
+ * to ceilings, the values measured, so a set of positions cannot shrink by
  * much and a question cannot grow dearer unseen, and a change that adds or
  * removes a few offers breaks no floor.
  */
@@ -72,7 +70,7 @@ import { buildInsertionContext, type ParseMeter, suggestTiles } from "@wendoo/co
 import { BrainTileControlFlowDef } from "@wendoo/core/brain/tiles";
 
 import { NAMED_CALL_SPECS } from "../compiler/__fixtures__/call-spec-grammar-cases";
-import { offerWalk, type PopulationName } from "./__fixtures__/offer-walk";
+import { offerWalk } from "./__fixtures__/offer-walk";
 import { HAND_WORKED_CASES } from "./__fixtures__/tile-suggestions-grammar-hand-worked";
 
 type GrammarSymbol = __test__GrammarSymbol;
@@ -270,77 +268,58 @@ const CORPUS_COST: Cost = {
   trials: { median: 4, max: 31 },
 };
 
-for (const name of offerWalk.populations) {
-  describe(`the tile picker held to the parse at the sides the walk of its own offers walks in the \`${name}\` population`, () => {
-    let run: SoundnessRun | undefined;
+describe("the tile picker held to the parse at the sides the walk of its own offers walks in the `heldValue` population", () => {
+  let run: SoundnessRun | undefined;
 
-    const soundnessRun = (): SoundnessRun => {
-      if (run) return run;
-      const result: SoundnessRun = { offered: 0, untaken: [], turnedAway: 0, heldOpen: 0, meteredQuestions: [] };
-      const walk = offerWalk.walk(offerWalk.create(name));
-      const { catalogs, services } = walk.population;
-      for (const { tiles, side, offer } of walk.sides) {
-        result.meteredQuestions.push({ ...offer.meter });
-        result.offered += offer.offered.length;
-        const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
-        const judged = grammar.judgeArgumentOffers(context, [...offer.offered], catalogs, services);
-        const where = `${side} | ${tiles.map((tile) => tile.tileId).join(" ")}`;
-        for (const tile of judged.untaken) result.untaken.push(`${where} | ${tile.tileId}`);
-        result.turnedAway += judged.turnedAway.length;
-        result.heldOpen += judged.heldOpen.length;
-      }
-      run = result;
-      return result;
-    };
+  const soundnessRun = (): SoundnessRun => {
+    if (run) return run;
+    const result: SoundnessRun = { offered: 0, untaken: [], turnedAway: 0, heldOpen: 0, meteredQuestions: [] };
+    const walk = offerWalk.walk(offerWalk.create());
+    const { catalogs, services } = walk.population;
+    for (const { tiles, side, offer } of walk.sides) {
+      result.meteredQuestions.push({ ...offer.meter });
+      result.offered += offer.offered.length;
+      const context = buildInsertionContext({ side, existingTiles: List.from(tiles) });
+      const judged = grammar.judgeArgumentOffers(context, [...offer.offered], catalogs, services);
+      const where = `${side} | ${tiles.map((tile) => tile.tileId).join(" ")}`;
+      for (const tile of judged.untaken) result.untaken.push(`${where} | ${tile.tileId}`);
+      result.turnedAway += judged.turnedAway.length;
+      result.heldOpen += judged.heldOpen.length;
+    }
+    run = result;
+    return result;
+  };
 
-    before(() => {
-      soundnessRun();
-    });
-
-    test("every argument tile, accessor, infix operator and shaper the picker offers is one the parse takes where it is placed", (t) => {
-      const { turnedAway, heldOpen } = soundnessRun();
-      t.diagnostic(JSON.stringify({ turnedAway, heldOpen }));
-      assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
-      assert.equal(soundnessRun().untaken.length, 0);
-      const ceiling = WALK_HELD_OPEN_CEILING[name];
-      assert.ok(heldOpen <= ceiling, `held open ${heldOpen} above the ceiling ${ceiling}`);
-    });
-
-    test("at the walked sides, the questions and offers reach their floors and the parses and trials of one question stay within their ceilings", (t) => {
-      const { meteredQuestions, offered } = soundnessRun();
-      const measured = costOf(meteredQuestions, offered);
-      t.diagnostic(JSON.stringify(measured));
-      assertCost(measured, WALK_COST[name]);
-    });
+  before(() => {
+    soundnessRun();
   });
-}
 
-/** Each population's ceiling of the offers the judge takes as a held value open at its end: the count measured. */
-const WALK_HELD_OPEN_CEILING: Record<PopulationName, number> = {
-  endingWord: 0,
-  valueTypeChoice: 0,
-  deepStruct: 0,
-  hostOperators: 0,
-  heldValue: 60,
-  assignment: 0,
-  valueShaper: 0,
-};
+  test("every argument tile, accessor, infix operator and shaper the picker offers is one the parse takes where it is placed", (t) => {
+    const { turnedAway, heldOpen } = soundnessRun();
+    t.diagnostic(JSON.stringify({ turnedAway, heldOpen }));
+    assert.deepEqual(soundnessRun().untaken.slice(0, 40), []);
+    assert.equal(soundnessRun().untaken.length, 0);
+    assert.ok(heldOpen <= WALK_HELD_OPEN_CEILING, `held open ${heldOpen} above the ceiling ${WALK_HELD_OPEN_CEILING}`);
+  });
+
+  test("at the walked sides, the questions and offers reach their floors and the parses and trials of one question stay within their ceilings", (t) => {
+    const { meteredQuestions, offered } = soundnessRun();
+    const measured = costOf(meteredQuestions, offered);
+    t.diagnostic(JSON.stringify(measured));
+    assertCost(measured, WALK_COST);
+  });
+});
+
+/** The ceiling of the offers at the walked sides the judge takes as a held value open at its end: the count measured. */
+const WALK_HELD_OPEN_CEILING = 60;
 
 /**
- * Each population's floors of questions and offers, nine tenths of the counts measured rounded down, and
- * ceilings of parses and trials per question, the values measured.
+ * The walked sides' floors of questions and offers, nine tenths of the counts measured rounded down, and ceilings
+ * of parses and trials per question, the values measured.
  */
-const WALK_COST: Record<PopulationName, Cost> = {
-  endingWord: { questions: 1323, offered: 25816, parses: { median: 32, max: 46 }, trials: { median: 15, max: 28 } },
-  valueTypeChoice: {
-    questions: 1376,
-    offered: 28698,
-    parses: { median: 19, max: 33 },
-    trials: { median: 6, max: 20 },
-  },
-  deepStruct: { questions: 1395, offered: 21276, parses: { median: 6, max: 25 }, trials: { median: 0, max: 18 } },
-  hostOperators: { questions: 2262, offered: 39555, parses: { median: 6, max: 28 }, trials: { median: 3, max: 21 } },
-  heldValue: { questions: 2237, offered: 49537, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
-  assignment: { questions: 392, offered: 4849, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
-  valueShaper: { questions: 813, offered: 17244, parses: { median: 14, max: 28 }, trials: { median: 9, max: 23 } },
+const WALK_COST: Cost = {
+  questions: 2237,
+  offered: 49537,
+  parses: { median: 11, max: 28 },
+  trials: { median: 3, max: 19 },
 };

@@ -1,19 +1,19 @@
 /**
  * The nested-call probe module: host types, conversions and calls that stand
- * in one another's argument values, for the populations of the walk of the
- * tile picker's own offers (`offer-walk.ts`), and for the direct specs of a
- * call whose result waits for a reader while a value inside its argument is
- * open, of struct values whose accessors reach an accepted type one to three
- * deep, and of the reach through operators. Spec files import this module by
- * relative path; no build compiles it.
+ * in one another's argument values, for the population of the walk of the
+ * tile picker's own offers (`offer-walk.ts`, the family `heldValue`), the
+ * written-out cases of `tile-suggestions-withheld-offers.spec.ts`, and the
+ * direct specs of a call whose result waits for a reader while a value inside
+ * its argument is open, of struct values whose accessors reach an accepted
+ * type one to three deep, and of the reach through operators. Spec files
+ * import this module by relative path; no build compiles it.
  *
- * The module holds the base calls below and the families it is given, among
- * those `nestedCallProbe.families` lists: special struct sensors, struct
- * values that reach the base calls' types through accessors, what a host
- * registers on the operator table, or holders that turn a value away by its
- * type and the sensors that stand as that value. A walk population takes one
- * family, so it costs what that family adds; a direct spec may take two.
- * Install the module beside core's module as
+ * The module holds the base calls below and the families it is given
+ * (`ProbeFamily`): special struct sensors, struct values that reach the base
+ * calls' types through accessors, what a host registers on the operator
+ * table, or holders that turn a value away by its type and the sensors that
+ * stand as that value. An environment holds the families its spec names:
+ * none, one or two. Install the module beside core's module as
  * `nestedCallProbe.module(...families)`, or create both as
  * `nestedCallProbe.createEnvironment(...families)`, whose catalog holds none of
  * core's value shapers;
@@ -525,28 +525,6 @@ const kFamilyStructs: Record<ProbeFamily, readonly string[]> = {
   heldValue: [],
 };
 
-/**
- * The calls a family adds to the alphabet of its population of the offer walk
- * (`offer-walk.ts`), so the walk places them where a value stands: in the
- * family `hostOperators`, as the right operand of `over`, a base sensor
- * complete only with its argument, one complete alone that declares no word,
- * and the family's two number sensors; in the family `heldValue`, as a held
- * value or inside one, the inline holder, the `Outer` sensor that takes a word
- * and a parameter, and the base's `outerFrom`, whose number is required and
- * which declares no word (the family's other sensors are walked as heads
- * only). A search for an accepted side does not place them.
- */
-const kFamilyAlphabetCalls: Record<ProbeFamily, readonly string[]> = {
-  endingWord: [],
-  valueTypeChoice: [],
-  deepStruct: [],
-  hostOperators: ["sizeOfInner", "flagOf", "numberFast", "numberThenSlow"],
-  heldValue: ["numberOfOuterNumber", "outerFastOrAmount", "outerFrom"],
-};
-
-/** Every family, each walked in an environment of its own. */
-const kFamilies: readonly ProbeFamily[] = ["endingWord", "valueTypeChoice", "deepStruct", "hostOperators", "heldValue"];
-
 /** A value of type `name`: a struct holds a value in each field, nil for a struct field. */
 function valueOf(api: WendooModuleApi, name: string): Value {
   switch (name) {
@@ -911,7 +889,6 @@ function createProbeSides(...families: ProbeFamily[]) {
  * side helpers of an environment, and the tile ids its specs name.
  */
 export const nestedCallProbe = {
-  families: kFamilies,
   module: nestedCallProbeModule,
   prefix: kPrefix,
   /** The names of every probe struct, those of every family included. */
@@ -923,9 +900,6 @@ export const nestedCallProbe = {
   actuatorId: (key: string): string => `tile.actuator->${kPrefix}${key}`,
   /** The tile id of the probe sensor `key`. */
   sensorId: (key: string): string => `tile.sensor->${kPrefix}${key}`,
-  /** The tile ids of the calls the family `family` adds to the alphabet of its offer walk population. */
-  alphabetCallIds: (family: ProbeFamily): readonly string[] =>
-    kFamilyAlphabetCalls[family].map((key) => `tile.sensor->${kPrefix}${key}`),
   /** The tile id of the probe modifier `word`. */
   modifierId: (word: string): string => `tile.modifier->${kPrefix}${word}`,
   /** The tile id of the probe parameter `word`. */

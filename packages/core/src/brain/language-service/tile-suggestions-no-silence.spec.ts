@@ -34,9 +34,9 @@
  * cannot shrink by much unseen and a change that adds or removes a few offers
  * breaks no floor.
  *
- * Along the picker's own offers over the populations of the offer walk
+ * Along the picker's own offers over the population of the offer walk
  * (`__fixtures__/offer-walk.ts`), `tile-suggestions-live-offers.spec.ts`
- * asks that every offer of a population's alphabet leads to a side the
+ * asks that every offer of the population's alphabet leads to a side the
  * compiler accepts, which holds every side reached after such an offer to no
  * silence as well, and that every walked side the compiler does not accept is
  * offered a tile.

@@ -6,15 +6,14 @@
  * and its type diagnostics hold no problem (`DataTypeConverted` reports a
  * conversion applied and is not one).
  *
- * The sides are those the walk of the picker's own offers walks in each of its
- * populations (`__fixtures__/offer-walk.ts`: each family of the nested-call
- * probe with its targeted heads and the assignments over the probe's base
- * calls, each two tiles from its heads; and core's and the probe's value
- * shapers over the probe's base calls, three tiles from its heads). Every offer
- * of a population's alphabet at every side walked is judged: a depth-first
- * search along the picker's offers over the same alphabet but the tiles a
- * search does not place, tried in the alphabet's order, looks for a side the
- * compiler accepts after the offer. It searches in up to three steps, each
+ * The sides are those the walk of the picker's own offers walks in its
+ * population (`__fixtures__/offer-walk.ts`, which states the walk's
+ * justification: the family `heldValue` of the nested-call probe with its
+ * targeted head, two tiles from its heads). Every offer of the population's
+ * alphabet at every side walked is judged: a depth-first search along the
+ * picker's offers over the same alphabet but the tiles a search does not
+ * place, tried in the alphabet's order, looks for a side the compiler accepts
+ * after the offer. It searches in up to three steps, each
  * only for an offer the steps before it did not settle: within `kFirstBound`
  * tiles and `kFirstBudget` sides searched; within `kDeepBound` tiles and
  * `kDeepBudget` sides; and within `kFirstBound` tiles with no budget. Every
@@ -33,9 +32,9 @@
  * side the compiler does not accept is offered a tile, and each side that is
  * not is listed.
  *
- * Each population's counts of sides walked and of offers judged are held to
- * floors a tenth below the counts measured, so a population cannot shrink by
- * much unseen and a change that adds or removes a few offers breaks no floor.
+ * The counts of sides walked and of offers judged are held to floors a tenth
+ * below the counts measured, so the population cannot shrink by much unseen
+ * and a change that adds or removes a few offers breaks no floor.
  */
 
 import assert from "node:assert/strict";
@@ -45,7 +44,7 @@ import { List } from "@wendoo/core";
 import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import { parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 
-import { type OfferWalk, offerWalk, type PopulationName } from "./__fixtures__/offer-walk";
+import { type OfferWalk, offerWalk } from "./__fixtures__/offer-walk";
 
 /** The most tiles the first and the last step place after an offer they judge. */
 const kFirstBound = 4;
@@ -163,44 +162,34 @@ function judgeLive(walk: OfferWalk): LiveRun {
   };
 }
 
-for (const name of offerWalk.populations) {
-  describe(`along the picker's own offers in the \`${name}\` population, every offer leads to an accepted side`, () => {
-    let run: LiveRun | undefined;
-    const runOnce = (): LiveRun => {
-      run ??= judgeLive(offerWalk.walk(offerWalk.create(name)));
-      return run;
-    };
+describe("along the picker's own offers in the `heldValue` population, every offer leads to an accepted side", () => {
+  let run: LiveRun | undefined;
+  const runOnce = (): LiveRun => {
+    run ??= judgeLive(offerWalk.walk(offerWalk.create()));
+    return run;
+  };
 
-    before(() => {
-      runOnce();
-    });
-
-    test("after every offer of the alphabet, a side the compiler accepts is found along the picker's offers", () => {
-      assert.deepEqual(runOnce().dead.slice(0, 40), [], runOnce().guards);
-      assert.equal(runOnce().dead.length, 0, runOnce().guards);
-    });
-
-    test("every walked side the compiler does not accept is offered a tile", () => {
-      assert.deepEqual(runOnce().silent.slice(0, 40), []);
-      assert.equal(runOnce().silent.length, 0);
-    });
-
-    test("the sides walked and the offers judged reach their floors", (t) => {
-      const { sides, judged } = runOnce();
-      t.diagnostic(JSON.stringify({ sides, judged }));
-      assert.ok(sides >= FLOORS[name].sides, `sides walked ${sides} below the floor ${FLOORS[name].sides}`);
-      assert.ok(judged >= FLOORS[name].judged, `offers judged ${judged} below the floor ${FLOORS[name].judged}`);
-    });
+  before(() => {
+    runOnce();
   });
-}
 
-/** Each population's floors: nine tenths of the counts measured, rounded down. */
-const FLOORS: Record<PopulationName, { sides: number; judged: number }> = {
-  endingWord: { sides: 1323, judged: 7974 },
-  valueTypeChoice: { sides: 1376, judged: 8233 },
-  deepStruct: { sides: 1395, judged: 8919 },
-  hostOperators: { sides: 2262, judged: 18888 },
-  heldValue: { sides: 2237, judged: 18388 },
-  assignment: { sides: 392, judged: 2326 },
-  valueShaper: { sides: 813, judged: 4255 },
-};
+  test("after every offer of the alphabet, a side the compiler accepts is found along the picker's offers", () => {
+    assert.deepEqual(runOnce().dead.slice(0, 40), [], runOnce().guards);
+    assert.equal(runOnce().dead.length, 0, runOnce().guards);
+  });
+
+  test("every walked side the compiler does not accept is offered a tile", () => {
+    assert.deepEqual(runOnce().silent.slice(0, 40), []);
+    assert.equal(runOnce().silent.length, 0);
+  });
+
+  test("the sides walked and the offers judged reach their floors", (t) => {
+    const { sides, judged } = runOnce();
+    t.diagnostic(JSON.stringify({ sides, judged }));
+    assert.ok(sides >= FLOORS.sides, `sides walked ${sides} below the floor ${FLOORS.sides}`);
+    assert.ok(judged >= FLOORS.judged, `offers judged ${judged} below the floor ${FLOORS.judged}`);
+  });
+});
+
+/** The population's floors: nine tenths of the counts measured, rounded down. */
+const FLOORS = { sides: 2237, judged: 18388 };
