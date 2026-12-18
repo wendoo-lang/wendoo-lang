@@ -121,6 +121,16 @@ function offered(side: RuleSide, spelled: string, index?: number): string[] {
   });
 }
 
+/** The names of the catalog's bit shapers, in catalog order, but those `except` names. */
+function bitShapersBut(...except: string[]): string[] {
+  return fixture.services.edit.tiles
+    .getAll()
+    .toArray()
+    .filter((tile) => tile instanceof BrainTileShaperDef && tile.signature.produces === "bit")
+    .map((tile) => Object.keys(named).find((key) => named[key].tileId === tile.tileId) ?? tile.tileId)
+    .filter((name) => !except.includes(name));
+}
+
 /** The names of the shapers offered on a WHEN side after the tiles `spelled`. */
 function shapersAfter(spelled: string): string[] {
   return offered(RuleSide.When, spelled).filter((name) => named[name]?.kind === "shaper");
@@ -152,8 +162,8 @@ describe("a shaper that cannot repeat is not offered in a run that holds it", ()
   });
 
   test("after a bit shaper, every bit shaper but that one; after two, every one but those two", () => {
-    assert.deepEqual(shapersAfter("src once"), ["inv", "gate", "need", "slow", "pass", "brep"]);
-    assert.deepEqual(shapersAfter("src once inv"), ["gate", "need", "slow", "pass", "brep"]);
+    assert.deepEqual(shapersAfter("src once"), bitShapersBut("once"));
+    assert.deepEqual(shapersAfter("src once inv"), bitShapersBut("once", "inv"));
   });
 
   test("after a value shaper, the value shapers but that one and the bit shapers", () => {
@@ -269,7 +279,7 @@ describe("the picker's rule alone", () => {
       offered(side, spelled).filter((name) => named[name]?.kind !== "shaper");
     assert.deepEqual(others(RuleSide.When, "src gate gate"), others(RuleSide.When, "src inv gate"));
     assert.ok(others(RuleSide.When, "src gate gate").includes("by"), "src gate gate: gate's word by");
-    assert.deepEqual(shapersAfter("src gate gate"), ["once", "inv", "need", "slow", "pass", "brep"]);
+    assert.deepEqual(shapersAfter("src gate gate"), bitShapersBut("gate"));
     assert.deepEqual(others(RuleSide.When, "src plus plus"), others(RuleSide.When, "src smooth plus"));
     assert.deepEqual(others(RuleSide.Do, "set src plus plus"), others(RuleSide.Do, "set src smooth plus"));
     assert.ok(others(RuleSide.Do, "set src plus plus").includes("by"), "DO set src plus plus: plus's word by");

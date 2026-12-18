@@ -266,7 +266,7 @@ function assertCost(measured: Cost, bound: Cost): void {
  */
 const CORPUS_COST: Cost = {
   questions: 6242,
-  offered: 108259,
+  offered: 109557,
   parses: { median: 7, max: 37 },
   trials: { median: 4, max: 31 },
 };
@@ -333,22 +333,22 @@ const WALK_HELD_OPEN_CEILING: Record<PopulationName, number> = {
  * ceilings of parses and trials per question, the values measured.
  */
 const WALK_COST: Record<PopulationName, Cost> = {
-  endingWord: { questions: 1323, offered: 23636, parses: { median: 32, max: 46 }, trials: { median: 15, max: 28 } },
+  endingWord: { questions: 1323, offered: 24882, parses: { median: 32, max: 46 }, trials: { median: 15, max: 28 } },
   valueTypeChoice: {
     questions: 1376,
-    offered: 26209,
+    offered: 27631,
     parses: { median: 19, max: 33 },
     trials: { median: 6, max: 20 },
   },
-  deepStruct: { questions: 1395, offered: 19538, parses: { median: 6, max: 25 }, trials: { median: 1, max: 18 } },
-  hostOperators: { questions: 2262, offered: 37023, parses: { median: 6, max: 28 }, trials: { median: 3, max: 21 } },
-  heldValue: { questions: 2237, offered: 45701, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
-  assignment: { questions: 392, offered: 4572, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
-  valueShaper: { questions: 813, offered: 15033, parses: { median: 14, max: 28 }, trials: { median: 9, max: 23 } },
+  deepStruct: { questions: 1395, offered: 20531, parses: { median: 6, max: 25 }, trials: { median: 0, max: 18 } },
+  hostOperators: { questions: 2262, offered: 38470, parses: { median: 6, max: 28 }, trials: { median: 3, max: 21 } },
+  heldValue: { questions: 2237, offered: 47893, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
+  assignment: { questions: 392, offered: 4849, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
+  valueShaper: { questions: 813, offered: 16297, parses: { median: 14, max: 28 }, trials: { median: 9, max: 23 } },
   usageCorpus: {
-    questions: 10294,
-    offered: 222522,
-    parses: { median: 7, max: 58 },
+    questions: 11226,
+    offered: 237917,
+    parses: { median: 6, max: 58 },
     trials: { median: 4, max: 52 },
   },
 };

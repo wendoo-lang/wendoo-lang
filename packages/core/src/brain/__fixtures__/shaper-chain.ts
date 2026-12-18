@@ -21,10 +21,16 @@
  *
  * The shapers, each on a host binding:
  * - core's: `once` (bit to bit, true on a rising edge), `count` (bit to Number,
- *   the rising edges since its page was entered) and `threshold` (Number to
+ *   the rising edges since its page was entered), `threshold` (Number to
  *   Boolean, with hysteresis between the numbers of its parameters `above` and
- *   `below`); their state is reset when their page is entered from another;
- * - bit to bit: `inv` (the bit inverted),
+ *   `below`), `latch` (bit to bit, true from the first true bit on), `toggle`
+ *   (bit to bit, a held bit flipped on each rising edge) and `nth` (bit to
+ *   bit, true on every n-th rising edge, its optional bare number n, 2 when
+ *   none is placed), whose state is reset when their page is entered from
+ *   another; and `invert` (bit to bit, the bit inverted, keeping no state),
+ *   which declares `inverts`: a chain holding it gives no WHEN result;
+ * - bit to bit: `inv` (the bit inverted, declaring nothing, so a chain holding
+ *   it gives its signal's WHEN result),
  *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
  *   an optional bare number, the number parameter `by` and the modifier
  *   `strict`; logs `gate(<slots>)` and hands its bit on), `need` (requires a
@@ -151,6 +157,10 @@ export interface ShaperChainFixture {
     readonly once: BrainTileShaperDef;
     readonly count: BrainTileShaperDef;
     readonly threshold: BrainTileShaperDef;
+    readonly invert: BrainTileShaperDef;
+    readonly latch: BrainTileShaperDef;
+    readonly toggle: BrainTileShaperDef;
+    readonly nth: BrainTileShaperDef;
     readonly above: IBrainTileDef;
     readonly below: IBrainTileDef;
     readonly inv: BrainTileShaperDef;
@@ -328,6 +338,10 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
   const once = coreShaper(CoreHostActions.Once.key);
   const count = coreShaper(CoreHostActions.Count.key);
   const threshold = coreShaper(CoreHostActions.Threshold.key);
+  const invert = coreShaper(CoreHostActions.Invert.key);
+  const latch = coreShaper(CoreHostActions.Latch.key);
+  const toggle = coreShaper(CoreHostActions.Toggle.key);
+  const nth = coreShaper(CoreHostActions.Nth.key);
   const above = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Above))!;
   const below = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Below))!;
   const inv = shaper("inv", bitToBit, bag(), (_ctx, args) => (bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE));
@@ -553,6 +567,10 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       once,
       count,
       threshold,
+      invert,
+      latch,
+      toggle,
+      nth,
       above,
       below,
       inv,

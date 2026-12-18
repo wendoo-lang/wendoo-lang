@@ -45,6 +45,7 @@ import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
 import { parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
+import { BrainTileShaperDef } from "@wendoo/core/brain/tiles";
 import { CoreOpId, CoreTypeIds, FALSE_VALUE, mkNumberValue, TARGET_FUNC_ID_BASE } from "@wendoo/core/runtime";
 
 import { type ProbeFamily, nestedCallProbe as probe } from "./__fixtures__/nested-call-probe";
@@ -148,7 +149,15 @@ function questionsOver(env: Environment) {
     }
     assert.ok(accepts(placed, side), `${placed.join(" ")} accepted`);
   };
-  return { offers, offersAndWithholds, offersExactly, walksToAccepted };
+  /** The tile ids of the catalog's shapers that read and produce a bit, sorted. */
+  const bitShapers = (): string[] =>
+    env.catalog
+      .getAll()
+      .toArray()
+      .filter((tile) => tile instanceof BrainTileShaperDef && tile.signature.produces === "bit")
+      .map((tile) => tile.tileId)
+      .sort();
+  return { offers, offersAndWithholds, offersExactly, walksToAccepted, bitShapers };
 }
 
 /** The questions over the probe environment of `families`. */
@@ -181,15 +190,15 @@ describe("a struct standing as the right operand of `nil eq` or `nil ne` waits f
     });
   }
 
-  test("after the accessor that gives a number the infix operators and `once` are offered, and `and true` after it is accepted", () => {
+  test("after the accessor that gives a number the infix operators and the bit shapers are offered, and `and true` after it is accepted", () => {
     // The number is taken where it stands, so the operators are offered as
     // after any value: those that bind tighter than `eq` read the number, the
     // others take `nil eq $Outer . n`, a boolean. The side is complete, so the
-    // trailing chain takes core's bit shaper.
+    // trailing chain takes each of core's bit shapers.
     const operators = ["add", "and", "div", "eq", "ge", "gt", "le", "lt", "mod", "mul", "ne", "or", "sub"];
     assert.deepEqual(ask.offers(["nil", "eq", "$Outer", ".n"], W), [
       ...operators.map((op) => `tile.op->${op}`),
-      "tile.shaper->once",
+      ...ask.bitShapers(),
     ]);
     ask.walksToAccepted(["nil", "eq", "$Outer", ".n"], ["and", "true"], W);
   });

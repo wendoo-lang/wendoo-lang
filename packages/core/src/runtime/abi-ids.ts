@@ -195,6 +195,10 @@ export enum CoreFuncId {
   ContextSetWhenResult = 109,
   ShaperThreshold = 110,
   ShaperCount = 111,
+  ShaperInvert = 112,
+  ShaperLatch = 113,
+  ShaperToggle = 114,
+  ShaperNth = 115,
 }
 
 /**
@@ -232,4 +236,8 @@ export const CoreHostActions = {
   Once: { key: "once", actionId: 10, fnId: CoreFuncId.ShaperOnce },
   Threshold: { key: "threshold", actionId: 11, fnId: CoreFuncId.ShaperThreshold },
   Count: { key: "count", actionId: 12, fnId: CoreFuncId.ShaperCount },
+  Invert: { key: "invert", actionId: 13, fnId: CoreFuncId.ShaperInvert },
+  Latch: { key: "latch", actionId: 14, fnId: CoreFuncId.ShaperLatch },
+  Toggle: { key: "toggle", actionId: 15, fnId: CoreFuncId.ShaperToggle },
+  Nth: { key: "nth", actionId: 16, fnId: CoreFuncId.ShaperNth },
 } as const satisfies Record<string, HostActionIds>;

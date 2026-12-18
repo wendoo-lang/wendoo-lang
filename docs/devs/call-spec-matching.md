@@ -520,6 +520,16 @@ side only, after the side's first expression, whatever that expression is
   actuator's call included; the placement check reports each bit-producing
   shaper (`TilePlacementSideMismatch`, an error), and no other diagnostic
   reports a shaper of the chain.
+- **C6. The WHEN result.** The chain types as Boolean and the rule gates on
+  its last bit; the WHEN result is its signal's (`chainSignalOf` in
+  `compiler/when-result.ts`), and DO reads the signal's value when the
+  signal's bit was true, else nothing. A bit-to-bit shaper declares `inverts`
+  in its signature when it is true on samples whose bit is false (core's
+  `invert`). A chain holding one anywhere gives no WHEN result:
+  `whenExprResultType` answers none for it, so the editor's check and the
+  build report a tile needing the WHEN result (`TileWhenResultUnavailable`)
+  on that rule's DO side and in the rules under it that read the result, and
+  the picker does not offer it there.
 
 With the end open, a shaper call keeps an attempt by E1 as any call does: a
 lone parameter word or a missing operand at the end of a shaper's arguments

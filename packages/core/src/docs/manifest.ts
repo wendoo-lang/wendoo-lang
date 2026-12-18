@@ -154,6 +154,30 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     category: "Shapers",
     contentKey: "shaper-count",
   },
+  {
+    tileId: "tile.shaper->invert",
+    tags: ["invert", "not", "level", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-invert",
+  },
+  {
+    tileId: "tile.shaper->latch",
+    tags: ["latch", "hold", "memory", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-latch",
+  },
+  {
+    tileId: "tile.shaper->toggle",
+    tags: ["toggle", "switch", "edge", "memory", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-toggle",
+  },
+  {
+    tileId: "tile.shaper->nth",
+    tags: ["nth", "every", "edge", "count", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-nth",
+  },
 
   // -- Parameters & Modifiers ------------------------------------------------
   {

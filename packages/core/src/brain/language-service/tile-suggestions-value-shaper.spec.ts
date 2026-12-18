@@ -9,8 +9,10 @@
  * and its side notation), with the tiles those suites add: no value shaper is
  * offered where it ends an incomplete call, as after `!stow 1 @pick 1`, which
  * the picker's own offers reach; a shaper reading the WHEN result or the rule
- * above it is offered where the rule gives it; and nothing is offered after a
- * sum or a value shaper over a shaper producing the unknown type.
+ * above it is offered where the rule gives it, and a tile reading the WHEN
+ * result is not offered where a chain holding core's `invert` is the WHEN
+ * side the result would come from; and nothing is offered after a sum or a
+ * value shaper over a shaper producing the unknown type.
  *
  * The probe's environment is core's module less its value shapers and the
  * nested-call probe (`__fixtures__/nested-call-probe.ts`) with its family
@@ -265,6 +267,30 @@ describe("on the picker scenarios", () => {
       assert.ok(
         pickerScenarios.buildProblems(scenes, "WHEN yes ~result-bit DO !reset").includes("TileWhenResultUnavailable")
       );
+    });
+
+    test("after a chain holding core's `invert` anywhere, a tile reading the WHEN result is offered nowhere that result reaches", () => {
+      // `invert` declares that it inverts, so its chain gives no WHEN result
+      // (`whenExprResultType`): not to its DO side, not to a child rule's WHEN
+      // side, not to the DO side of a child rule with no WHEN of its own. The
+      // build reports the tile on the rule's own DO side.
+      for (const chain of ["&invert", "&once &invert", "&invert &once", "&latch &invert &toggle"]) {
+        const when = `WHEN $number ${chain} DO`;
+        assert.ok(!offers(`${when} !nudge 1`, 1, "~result-reader"), `${when} !nudge 1 ~result-reader`);
+        assert.ok(!offers(`${when}\n  WHEN yes DO !reset`, 2, "~result-bit"), `${when} / WHEN yes ~result-bit`);
+        assert.ok(!offers(`${when}\n  WHEN DO !nudge 1`, 3, "~result-reader"), `${when} / DO !nudge 1 ~result-reader`);
+        assert.ok(
+          pickerScenarios
+            .buildProblems(scenes, `${when} !nudge 1 ~result-reader`)
+            .includes("TileWhenResultUnavailable"),
+          `${when} !nudge 1 ~result-reader is reported`
+        );
+      }
+      for (const chain of ["&once", "&latch", "&toggle", "&nth 1"]) {
+        const when = `WHEN $number ${chain} DO`;
+        assert.ok(offers(`${when} !nudge 1`, 1, "~result-reader"), `${when} !nudge 1 ~result-reader`);
+        assert.ok(offers(`${when}\n  WHEN DO !nudge 1`, 3, "~result-reader"), `${when} / DO !nudge 1 ~result-reader`);
+      }
     });
 
     test("a value shaper and a bit shaper reading the rule above: in a second rule, not in the first", () => {

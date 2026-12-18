@@ -285,4 +285,4 @@ describe("after every tile the picker offers at the positions asked, the side is
 });
 
 /** The floors of the population test: nine tenths of the counts measured on these plans, rounded down. */
-const FLOORS = { positions: 15684, judged: 94744 };
+const FLOORS = { positions: 15684, judged: 110821 };

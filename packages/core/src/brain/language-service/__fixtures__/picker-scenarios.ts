@@ -46,7 +46,9 @@
  *   stow      optional choice(bag(optional anon(Piece), optional anon(Seat),
  *             optional anon(number))): a holder of two structs and a number,
  *             which turns a second value of a filled type away
- * Bit shapers, each handing its bit on (`~key`; core's `once` is `&once`):
+ * Core's bit shapers are `&once`, `&invert`, `&latch`, `&toggle` and `&nth`,
+ * which takes an optional anon(number). The module's own bit shapers, each
+ * handing its bit on (`~key`):
  *   every     optional anon(number), optional m(rounded): a bare value and a
  *             word
  *   steady    optional p(reach): a parameter

@@ -69,7 +69,7 @@ const kProbeCapabilityBit = 9;
 
 let fixture: ShaperChainFixture;
 let named: Record<string, IBrainTileDef>;
-/** The fixture's shapers that read and produce a bit, by tile id. */
+/** The catalog's shapers that read and produce a bit, by tile id, in catalog order, taken before `capped` is registered. */
 let bitShapers: string[];
 /** The fixture's shapers that produce a value, by tile id. */
 let valueShapers: string[];
@@ -82,6 +82,11 @@ before(() => {
     assert.ok(tile, `core tile ${tileId}`);
     return tile;
   };
+  bitShapers = services.edit.tiles
+    .getAll()
+    .toArray()
+    .filter((tile) => tile instanceof BrainTileShaperDef && tile.signature.produces === "bit")
+    .map((tile) => tile.tileId);
   const exec = { exec: () => NIL_VALUE };
   const capSrc = new BrainTileSensorDef(
     "capSrc",
@@ -109,9 +114,7 @@ before(() => {
     "(": core(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
     ")": core(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
   };
-  const { once, inv, gate, need, slow, pass, count, threshold, ramp, smooth, plus, sum, slowV, big, bigN, passV } =
-    fixture.tiles;
-  bitShapers = [once, inv, gate, need, slow, pass].map((tile) => tile.tileId);
+  const { count, threshold, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
   valueShapers = [count, threshold, ramp, smooth, plus, sum, slowV, big, bigN, passV].map((tile) => tile.tileId);
 });
 

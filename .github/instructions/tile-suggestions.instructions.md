@@ -1023,15 +1023,16 @@ operator and, for a struct, an accessor after it; and every place off the head w
 head-only sensor is refused, audited at the end of the tiles before it. It holds trailing
 chains too (`shaperCorpus`): core's `once` and probe shapers with arguments, one needing a
 provider, after each kind of signal and in chains, a probe shaper that can repeat, after
-itself and after `once`, a chain on a DO side, in a child rule and under `otherwise`, and
-the places a shaper is refused. It holds value shapers too (`valueShaperCorpus`): one
-reading a string a number converts to, one with a bare value, a parameter and a word, one
-requiring a value, one producing a struct, core's `count`, which reads a bit, core's
-`threshold` with its two words in either order, and one needing a provider, on both sides
-of a rule, after a sensor's argument value, reading the call, and in an actuator's
-argument, in a group under `not`, stacked before `once`, in an assignment, over a value its
-holder's tier turned away, and in a child rule; and one that can repeat, after itself and
-after another shaper. Every value shaper is in the catalog, so every position audits it
-both ways. The witnesses read a shaper's output as any tile's (`getTileOutputType`), and no
-completion places a value shaper: a tile only a shaper after it makes fit is not one the
-picker must offer (invariant 27).
+itself and after `once`, core's `invert`, `latch`, `toggle` and `nth` in chains, a chain on
+a DO side, in a child rule and under `otherwise`, the DO side and a child rule under a
+chain holding `invert`, which gives no WHEN result, and the places a shaper is refused. It
+holds value shapers too (`valueShaperCorpus`): one reading a string a number converts to,
+one with a bare value, a parameter and a word, one requiring a value, one producing a
+struct, core's `count`, which reads a bit, core's `threshold` with its two words in either
+order, and one needing a provider, on both sides of a rule, after a sensor's argument
+value, reading the call, and in an actuator's argument, in a group under `not`, stacked
+before `once`, in an assignment, over a value its holder's tier turned away, and in a child
+rule; and one that can repeat, after itself and after another shaper. Every value shaper is
+in the catalog, so every position audits it both ways. The witnesses read a shaper's output
+as any tile's (`getTileOutputType`), and no completion places a value shaper: a tile only a
+shaper after it makes fit is not one the picker must offer (invariant 27).

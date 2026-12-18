@@ -358,6 +358,20 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @leaning DO !reset\nTHEN yes &once DO !halt",
     "WHEN @scan DO\n  WHEN @leaning &once DO !reset",
     "WHEN @scan DO\n  WHEN $number > 1 ~steady reach 1 &once DO !glide toward ^found",
+    // Core's `invert`, `latch`, `toggle` and `nth`: each alone, `nth` with and without its bare value,
+    // `invert once` (the falling edge), `latch invert` (until), and a run of all four with `once`.
+    "WHEN @leaning &invert DO !reset",
+    "WHEN @near &latch DO !reset",
+    "WHEN @pressed &toggle DO !reset",
+    "WHEN @pressed &nth DO !reset",
+    "WHEN @pressed &nth 1 DO !reset",
+    "WHEN @pressed &nth $number + 1 DO !reset",
+    "WHEN @pressed &invert &once DO !reset",
+    "WHEN @near &latch &invert DO !reset",
+    "WHEN $number > 1 &once &nth 1 &toggle &latch &invert DO !reset",
+    "WHEN @scan &latch DO !glide toward ^found",
+    "WHEN @leaning DO !reset\nOTHERWISE @near &toggle DO !halt",
+    "WHEN @scan DO\n  WHEN @leaning &nth 1 &latch DO !reset",
   ],
   "value shapers": [
     // After a sensor, with and without its arguments; a bit reader; a struct read and given.
@@ -522,6 +536,7 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["inside a sensor a field reads", "number", "WHEN DO !nudge @locate _ raw .Spot.x"],
   ["a sensor's value at the head", "number", "WHEN @within _ DO !reset"],
   ["a shaper's bare value", "number", "WHEN yes ~every _ DO !reset"],
+  ["core's `nth`'s bare value", "number", "WHEN yes &nth _ DO !reset"],
   ["a shaper's bare value before its word", "number", "WHEN yes ~every _ rounded DO !reset"],
   ["a shaper's parameter", "number", "WHEN yes ~steady reach _ &once DO !reset"],
   ["the second of two told apart by type in a shaper", "number", "WHEN yes ~sift $Seat _ DO !reset"],
@@ -737,6 +752,11 @@ const kRefusedCombinations: readonly { rule: string; problems: readonly string[]
   },
   {
     rule: "WHEN yes ~every $number ~smoothed DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes &nth $number ~smoothed DO !reset",
     problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
     cause: kShaperAfterChain,
   },

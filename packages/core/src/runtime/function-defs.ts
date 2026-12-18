@@ -312,10 +312,12 @@ export type ShaperDomain = "bit" | "value";
  * What a shaper reads and what it produces, each a {@link ShaperDomain}.
  * Reading a value declares `inputType`; producing a value declares
  * `outputType`; a bit-producing shaper produces a Boolean. A shaper that reads
- * a value produces a value.
+ * a value produces a value. A bit-to-bit shaper declares `inverts` when it is
+ * true on samples whose bit is false. A trailing chain holding one gives no
+ * WHEN result (`whenExprResultType`).
  */
 export type ShaperSignature =
-  | { readonly reads: "bit"; readonly produces: "bit" }
+  | { readonly reads: "bit"; readonly produces: "bit"; readonly inverts?: boolean }
   | { readonly reads: "bit"; readonly produces: "value"; readonly outputType: TypeId }
   | { readonly reads: "value"; readonly inputType: TypeId; readonly produces: "value"; readonly outputType: TypeId };
 

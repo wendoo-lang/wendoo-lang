@@ -70,6 +70,7 @@ import {
   BrainTilePageDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
   BrainTileVariableDef,
   TileCatalog,
 } from "@wendoo/core/brain/tiles";
@@ -129,6 +130,15 @@ function firstExprOf(tiles: ReadonlyList<IBrainTileDef>, conversions: IConversio
 
 function catalogList(): List<ITileCatalog> {
   return List.from([services.edit.tiles]);
+}
+
+/** The tile ids of the catalog's shapers that read and produce a bit, in catalog order. */
+function bitShaperIds(): string[] {
+  return services.edit.tiles
+    .getAll()
+    .toArray()
+    .filter((tile) => tile instanceof BrainTileShaperDef && tile.signature.produces === "bit")
+    .map((tile) => tile.tileId);
 }
 
 /** The insertion point in place of the tile at `positionIndex` of `tiles` on `side`. */
@@ -1027,16 +1037,16 @@ describe("Call spec constraints (choice, repeat, conditional)", () => {
 // ---- Test 30: Head-only sensor tests ----
 
 /**
- * Whether the offers of `result`, in both lists, are infix operators and core's
- * bit shaper `once`, which is among them: what follows a complete WHEN side,
- * whose trailing chain takes a bit shaper.
+ * Whether the offers of `result`, in both lists, are infix operators and the
+ * catalog's bit shapers, each of which is among them: what follows a complete
+ * WHEN side, whose trailing chain takes a bit shaper.
  */
 function offersInfixOperatorsAndBitShapers(result: TileSuggestionResult): boolean {
   const isInfix = (tile: IBrainTileDef) =>
     tile.kind === "operator" && (tile as BrainTileOperatorDef).op.parse.fixity === "infix";
   const offers = [...result.exact.toArray(), ...result.withConversion.toArray()].map((s) => s.tileDef);
   const shapers = offers.filter((tile) => tile.kind === "shaper").map((tile) => tile.tileId);
-  return offers.every((tile) => isInfix(tile) || tile.kind === "shaper") && shapers.join() === mkShaperTileId("once");
+  return offers.every((tile) => isInfix(tile) || tile.kind === "shaper") && shapers.join() === bitShaperIds().join();
 }
 
 describe("Head-only sensor operator suggestions", () => {
@@ -5251,7 +5261,7 @@ describe("A lone parameter word", () => {
   test("every value tile offered directly after a word begins an operand or is a factory tile", () => {
     // A sensor's result takes infix operators once a word declaring
     // `optionalValue` ends the call; they are readers, not values. The WHEN
-    // side is then complete, and the trailing chain takes core's bit shaper.
+    // side is then complete, and the trailing chain takes the catalog's bit shapers.
     for (const { name, side, call, readers } of calls) {
       for (const word of [pace, reach]) {
         const tiles = offered(side, [call, word]);
@@ -5262,7 +5272,7 @@ describe("A lone parameter word", () => {
         assert.deepEqual(ids(values.filter((tile) => !startsValue(tile))), [], name);
         const readsResult = readers && word === pace;
         assert.equal(infixIds(tiles).length > 0, readsResult, `${name}: the operators that take the call's result`);
-        assert.deepEqual(shaperIds(tiles), readsResult ? [mkShaperTileId("once")] : [], `${name}: the bit shapers`);
+        assert.deepEqual(shaperIds(tiles), readsResult ? bitShaperIds() : [], `${name}: the bit shapers`);
       }
     }
   });
@@ -7506,8 +7516,8 @@ describe("Nothing is offered where the tiles hold a problem their parse tree sho
     const add = mkOperatorTileId(CoreOpId.Add);
     const closeParen = mkControlFlowTileId(CoreControlFlowId.CloseParen);
     const whenGroup = offeredIds(RuleSide.When, "( 1 + 1 )");
-    // The infix operators over a number, and the bit shaper the trailing chain takes.
-    assert.equal(whenGroup.length, 12, "WHEN ( 1 + 1 ): the offer's size");
+    // The eleven infix operators over a number, and the bit shapers the trailing chain takes.
+    assert.equal(whenGroup.length, 11 + bitShaperIds().length, "WHEN ( 1 + 1 ): the offer's size");
     assert.ok(whenGroup.includes(add), "WHEN ( 1 + 1 )");
     assert.ok(whenGroup.includes(mkShaperTileId("once")), "WHEN ( 1 + 1 ): the chain takes `once`");
     assert.ok(!whenGroup.includes(closeParen), "WHEN ( 1 + 1 ): no group is open");

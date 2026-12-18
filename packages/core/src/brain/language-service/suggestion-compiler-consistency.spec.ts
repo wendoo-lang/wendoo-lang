@@ -1673,12 +1673,16 @@ function headOnlySensorCorpus(): CorpusEntry[] {
  * `beacon`, and audited withheld after the sensors that provide nothing;
  * `redo`, which can repeat, after itself and again after `once`, where `once`
  * and every other shaper that cannot repeat is withheld once its run holds it
- * (`shaperRepeatsInItsRun`). The
+ * (`shaperRepeatsInItsRun`); core's `invert` before `once`, `latch` before
+ * `invert` after a comparison, `toggle` and `nth` with its bare value before
+ * `once`, and `nth` after a presence-gated head-only sensor. The
  * prefixes hold the places a shaper is refused: after an operator, an opening
  * parenthesis, a value inside a group, a lone word, a call missing its value,
  * and a head-only sensor off the head. Beside them: a chain on a DO side, a
- * child rule's chain under `beacon`, and an `otherwise` rule's chain. The value
- * shapers are in the catalog, so every position audits an offer of each.
+ * child rule's chain under `beacon`, an `otherwise` rule's chain, the empty
+ * DO side of `num invert`, which gives no WHEN result, and of `num latch`,
+ * which gives a number, and an empty child rule under `num once invert`. The
+ * value shapers are in the catalog, so every position audits an offer of each.
  */
 function shaperCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -1686,6 +1690,9 @@ function shaperCorpus(): CorpusEntry[] {
   const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
   const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
   const once = services.edit.tiles.get(mkShaperTileId("once"))!;
+  const [invert, latch, toggle, nth] = ["invert", "latch", "toggle", "nth"].map(
+    (key) => services.edit.tiles.get(mkShaperTileId(key))!
+  );
   const [plus, gt, and, not] = [CoreOpId.Add, CoreOpId.GreaterThan, CoreOpId.And, CoreOpId.Not].map(op);
   const [sees, num, dial, gauge, blip, seven, yes] = [
     t.seesSensor,
@@ -1712,6 +1719,10 @@ function shaperCorpus(): CorpusEntry[] {
     [yes, pulse, open, seven, plus, seven, close, t.leftMod],
     [yes, pulse, dial, seven, t.leftMod, once],
     [t.beaconSensor, gated, pulse, t.beaconOutput],
+    [sees, invert, once],
+    [num, gt, seven, latch, invert],
+    [yes, toggle, nth, seven, plus, seven, once],
+    [blip, nth],
     // Places a shaper is refused, audited at the end of the tiles before them.
     [seven, plus],
     [open, yes],
@@ -1745,6 +1756,18 @@ function shaperCorpus(): CorpusEntry[] {
       const { brain, rule } = newBrain("shaper-in-child");
       fill(rule, [t.beaconSensor], []);
       fill(rule.appendNewRule(), [sees, gated, once], [t.beepActuator]);
+      return brain;
+    },
+  });
+  // The WHEN result under `invert`, which declares `inverts`, and under `latch`, which does not.
+  entries.push({ ...sideEntry("shaper-invert-when-result", RuleSide.Do, [], [num, invert]), appendOnly: true });
+  entries.push({ ...sideEntry("shaper-latch-when-result", RuleSide.Do, [], [num, latch]), appendOnly: true });
+  entries.push({
+    name: "shaper-invert-child",
+    build: () => {
+      const { brain, rule } = newBrain("shaper-invert-child");
+      fill(rule, [num, once, invert], []);
+      fill(rule.appendNewRule(), [], []);
       return brain;
     },
   });

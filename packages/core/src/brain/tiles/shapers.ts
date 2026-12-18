@@ -1,8 +1,12 @@
 import { Error } from "../../platform/error";
 import { type ActionDescriptor, mkShaperTileId, type ShaperSignature, shaperOutputType } from "../../runtime";
 import fnCount from "../../runtime/shapers/count";
+import fnInvert from "../../runtime/shapers/invert";
+import fnLatch from "../../runtime/shapers/latch";
+import fnNth from "../../runtime/shapers/nth";
 import fnOnce from "../../runtime/shapers/once";
 import fnThreshold from "../../runtime/shapers/threshold";
+import fnToggle from "../../runtime/shapers/toggle";
 import { type BrainTileDefCreateOptions, TilePlacement } from "../interfaces";
 import { BrainActionTileBase } from "../model/tiledef";
 import type { BrainServices } from "../services";
@@ -85,10 +89,16 @@ export class BrainTileShaperDef extends BrainActionTileBase {
 
 /** Register the built-in core shaper tiles on `services`. */
 export function registerCoreShaperTileDefs(services: BrainServices) {
-  const tiles = services.edit.tiles;
-  tiles.registerTileDef(new BrainTileShaperDef(fnOnce.key, fnOnce.descriptor, { metadata: { label: "once" } }));
-  tiles.registerTileDef(
-    new BrainTileShaperDef(fnThreshold.key, fnThreshold.descriptor, { metadata: { label: "threshold" } })
-  );
-  tiles.registerTileDef(new BrainTileShaperDef(fnCount.key, fnCount.descriptor, { metadata: { label: "count" } }));
+  const shapers: [{ key: string; descriptor: ActionDescriptor }, string][] = [
+    [fnOnce, "once"],
+    [fnThreshold, "threshold"],
+    [fnCount, "count"],
+    [fnInvert, "invert"],
+    [fnLatch, "latch"],
+    [fnToggle, "toggle"],
+    [fnNth, "nth"],
+  ];
+  for (const [shaper, label] of shapers) {
+    services.edit.tiles.registerTileDef(new BrainTileShaperDef(shaper.key, shaper.descriptor, { metadata: { label } }));
+  }
 }

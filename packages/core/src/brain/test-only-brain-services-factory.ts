@@ -48,9 +48,9 @@ export function __test__createBrainServices(options?: {
 /**
  * TEST-ONLY. Deletes from the tile catalog of `services` the shapers core
  * registers that produce a value, and returns `services`. Every other tile
- * stays: `once`, and any shaper a spec registers. A spec whose subject is not
- * shapers applies it where it makes its environment, and so states its offers
- * over a catalog that holds none of core's value shapers.
+ * stays: core's bit shapers, and any shaper a spec registers. A spec whose
+ * subject is not shapers applies it where it makes its environment, and so
+ * states its offers over a catalog that holds none of core's value shapers.
  */
 export function __test__removeCoreValueShapers(services: BrainServices): BrainServices {
   const tiles = services.edit.tiles;

@@ -175,12 +175,12 @@ for (const name of offerWalk.populations) {
 
 /** Each population's floors: nine tenths of the counts measured, rounded down. */
 const FLOORS: Record<PopulationName, { sides: number; judged: number }> = {
-  endingWord: { sides: 1222, judged: 7013 },
-  valueTypeChoice: { sides: 1289, judged: 7456 },
-  deepStruct: { sides: 1294, judged: 7884 },
-  hostOperators: { sides: 2070, judged: 16475 },
-  heldValue: { sides: 2068, judged: 16371 },
+  endingWord: { sides: 1323, judged: 7974 },
+  valueTypeChoice: { sides: 1376, judged: 8233 },
+  deepStruct: { sides: 1395, judged: 8919 },
+  hostOperators: { sides: 2262, judged: 18888 },
+  heldValue: { sides: 2237, judged: 18388 },
   assignment: { sides: 392, judged: 2326 },
   valueShaper: { sides: 813, judged: 4255 },
-  usageCorpus: { sides: 8896, judged: 165334 },
+  usageCorpus: { sides: 11226, judged: 180459 },
 };

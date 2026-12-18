@@ -1,34 +1,37 @@
 import type { BrainServices } from "../../brain/services";
-import { CoreHostActions } from "../abi-ids";
+import { CoreHostActions, type HostActionIds } from "../abi-ids";
+import type { HostActionBinding } from "../context";
+import type { BrainActionCallDef } from "../function-defs";
+import type { HostSyncFn } from "../vm-types";
 import fnCount from "./count";
+import fnInvert from "./invert";
+import fnLatch from "./latch";
+import fnNth from "./nth";
 import fnOnce from "./once";
 import fnThreshold from "./threshold";
+import fnToggle from "./toggle";
+
+/** What registering one core shaper takes: its ids and its module's binding, host function and call definition. */
+type CoreShaperModule = {
+  ids: HostActionIds;
+  binding: HostActionBinding;
+  fn: HostSyncFn;
+  callDef: BrainActionCallDef;
+};
 
 /** Register the built-in shapers on `services`: each shaper's host action and its host function. */
 export function registerCoreShapers(services: BrainServices) {
-  services.runtime.actions.register(fnOnce.binding);
-  services.runtime.actions.register(fnThreshold.binding);
-  services.runtime.actions.register(fnCount.binding);
-
-  services.runtime.functions.register(
-    CoreHostActions.Once.fnId,
-    CoreHostActions.Once.key,
-    false,
-    fnOnce.fn,
-    fnOnce.callDef
-  );
-  services.runtime.functions.register(
-    CoreHostActions.Threshold.fnId,
-    CoreHostActions.Threshold.key,
-    false,
-    fnThreshold.fn,
-    fnThreshold.callDef
-  );
-  services.runtime.functions.register(
-    CoreHostActions.Count.fnId,
-    CoreHostActions.Count.key,
-    false,
-    fnCount.fn,
-    fnCount.callDef
-  );
+  const shapers: CoreShaperModule[] = [
+    { ids: CoreHostActions.Once, ...fnOnce },
+    { ids: CoreHostActions.Threshold, ...fnThreshold },
+    { ids: CoreHostActions.Count, ...fnCount },
+    { ids: CoreHostActions.Invert, ...fnInvert },
+    { ids: CoreHostActions.Latch, ...fnLatch },
+    { ids: CoreHostActions.Toggle, ...fnToggle },
+    { ids: CoreHostActions.Nth, ...fnNth },
+  ];
+  for (const shaper of shapers) services.runtime.actions.register(shaper.binding);
+  for (const shaper of shapers) {
+    services.runtime.functions.register(shaper.ids.fnId, shaper.ids.key, false, shaper.fn, shaper.callDef);
+  }
 }
