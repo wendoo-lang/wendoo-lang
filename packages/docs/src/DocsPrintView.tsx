@@ -303,6 +303,10 @@ function PrintMarkdownCode({
     return <PrintBrainCodeBlock content={String(children).trimEnd()} meta={meta} />;
   }
 
+  if (lang === "assistant") {
+    return null;
+  }
+
   if (!className) {
     const text = String(children);
     if (text.startsWith("tile:")) {
@@ -350,7 +354,8 @@ interface DocsPrintViewProps {
  * the registry entry it names while that entry carries a label, and the id
  * it names otherwise. A `concept:xxx` reference prints as the concept page's
  * registered title, and as the id it names when the registry holds no such
- * concept.
+ * concept. An `assistant` fence, the page's notes for the assistant, prints
+ * nothing.
  */
 export function DocsPrintView({ content }: DocsPrintViewProps) {
   return (

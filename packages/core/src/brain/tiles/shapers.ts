@@ -11,7 +11,14 @@ import type { BrainServices } from "../services";
  * Options for a {@link BrainTileShaperDef}: the tile options other than
  * `placement`, which follows from what the shaper produces.
  */
-export type BrainTileShaperDefCreateOptions = Omit<BrainTileDefCreateOptions, "placement">;
+export type BrainTileShaperDefCreateOptions = Omit<BrainTileDefCreateOptions, "placement"> & {
+  /**
+   * True for a shaper the tile picker offers again in a run of shapers (each
+   * reading the one before it) that already holds it. Absent or false, the
+   * picker does not offer it in a run that already holds it.
+   */
+  canRepeat?: boolean;
+};
 
 /**
  * The placement of a shaper with `signature`: a bit-producing shaper stands on
@@ -57,18 +64,22 @@ export class BrainTileShaperDef extends BrainActionTileBase {
   /** What the shaper reads and produces, as its action descriptor declares. */
   readonly signature: ShaperSignature;
 
+  /** Whether the tile picker offers the shaper in a run of shapers that already holds it; false by default. */
+  readonly canRepeat: boolean;
+
   /**
    * Creates a shaper tile definition.
    *
    * @param shaperId - Unique identifier for this shaper
    * @param action - The shaper's action descriptor (see `mkShaperActionDescriptor`)
-   * @param opts - Optional display and capability configuration
+   * @param opts - Optional display, capability and repeat configuration
    */
   constructor(shaperId: string, action: ActionDescriptor, opts: BrainTileShaperDefCreateOptions = {}) {
     const signature = validateShaperAction(shaperId, action);
     super(mkShaperTileId(shaperId), action, { ...opts, placement: shaperPlacement(signature) });
     this.shaperId = shaperId;
     this.signature = signature;
+    this.canRepeat = opts.canRepeat ?? false;
   }
 }
 

@@ -1,10 +1,11 @@
 /**
  * Core's shaper `once` reaches the assistant through the tools every tile
- * reaches it by, with no code of its own: `read_catalog` lists it as a bit
- * shaper of the WHEN side, `suggest_tiles` offers it where the picker does,
- * `propose_edit` places it where the compiler accepts it and refuses it where
- * the compiler does, and a rehearsal records its dispatches and fires the
- * rule once per rise of the signal.
+ * reaches it by, with no code of its own. `read_catalog` lists it as a bit
+ * shaper of the WHEN side. `suggest_tiles` offers it where the picker does,
+ * and not after itself, since it cannot repeat. `propose_edit` places it where
+ * the compiler accepts it, after itself included, and refuses it where the
+ * compiler does. A rehearsal records its dispatches and fires the rule once
+ * per rise of the signal.
  *
  * The brain is the fake target's: `signal` a Boolean sensor the scenario
  * holds on or off, `emit` an actuator.
@@ -64,6 +65,13 @@ describe("core's `once` through the assistant's tools", () => {
     place(workspace, ruleId, "do", [kEmit]);
     assert.ok(offeredAtEnd(workspace, ruleId, "when").includes(kOnce), "after the signal");
     assert.ok(!offeredAtEnd(workspace, ruleId, "do").includes(kOnce), "after emit");
+  });
+
+  test("suggest_tiles does not offer it after itself, and propose_edit places it there", () => {
+    const { workspace, ruleId } = freshWorkspace();
+    place(workspace, ruleId, "when", [kSignal, kOnce]);
+    assert.ok(!offeredAtEnd(workspace, ruleId, "when").includes(kOnce), "after signal once");
+    place(workspace, ruleId, "when", [kOnce]);
   });
 
   test("propose_edit places it after the signal and refuses it on a DO side", () => {

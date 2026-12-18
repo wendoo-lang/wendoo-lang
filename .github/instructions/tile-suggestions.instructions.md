@@ -2,7 +2,7 @@
 applyTo: "packages/core/src/brain/language-service/**"
 ---
 
-<!-- Last reviewed: 2026-12-16 -->
+<!-- Last reviewed: 2026-12-17 -->
 
 # Tile Suggestion Language Service
 
@@ -70,7 +70,8 @@ shaper is offered where the side's trailing chain takes it ("The Trailing Chain"
 whose root is a trailing chain offers that shaper's arguments and further bit shapers on a
 WHEN side, and nothing on a DO side. A value shaper is offered where, placed, it reads the
 operand before it and its output is usable where that operand stood (invariant 27); nothing
-is offered because a shaper placed after it would make it fit.
+is offered because a shaper placed after it would make it fit. Neither is offered where the
+run it would join holds it already, unless it can repeat (invariant 26).
 
 ## Terms
 
@@ -124,6 +125,14 @@ The invariants use these words in these senses. "The Tile Picker Against the Rul
   placed after the value reads it too (invariant 27), but no tile is offered for a shaper
   to read: where the invariants offer a tile because a reader reads what it leaves, the
   reader is one of these three.
+- **Run**: the shapers that each read the one before it, from the signal of a shaper placed
+  at the position down to the first operand that is no shaper, read off the tree of that
+  shaper's trial; bit shapers and value shapers belong to one run. A group is no node of
+  the parse, so parentheses directly around a shaper do not end its run; any other
+  expression does: an operator expression, an accessor or a call. A shaper in another
+  shaper's argument value is not in that shaper's run. After `a smooth threshold once`, the
+  run a shaper placed there joins holds all three; after `( a smooth )` it holds `smooth`;
+  after `( a smooth + 1 )`, `a smooth + 1` and `a smooth < b` it holds none.
 - **Stands as placed**: a type stands as placed where a bare value starts when the trial
   of a value of that type placed where the whole value starts -- the trial
   `bareValueTarget` makes, so no parse is added -- shows no problem no tile mends, or holds
@@ -696,7 +705,7 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
     side's trailing chain takes it ("The Trailing Chain" of
     `docs/devs/call-spec-matching.md`), and nowhere else: after tiles that make a complete
     signal, or a signal and a chain whose last call is complete.
-    - One trial answers for every bit shaper (`chainTakesShaper`), since the parser takes a
+    - One trial answers for every bit shaper (`chainLinkPlaced`), since the parser takes a
       shaper into the chain by what it reads and produces: the open-end parse of the tiles
       before the position with a bit shaper after them shows no problem no tile mends
       (invariant 7), its root is that shaper, it holds no head-only sensor off the head
@@ -714,7 +723,20 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       on the side, sees the providers it needs (invariant 17), and, where it reads the WHEN
       result or the rule above it, finds them in the rule (`whenResultConsumerEligible`,
       `precedingSiblingConsumerEligible`), the gates every shaper offer asks
-      (`shaperGatesPass`).
+      (`shaperGatesPass`), and that may join its run.
+    - A shaper, bit or value, may join its run where the run does not hold it, or where it
+      can repeat: a shaper tile declares `canRepeat`, false unless it says so, and one that
+      can is offered in its run without limit (`joinsRun`). A shaper is matched by tile,
+      whatever its arguments. On the shaper-chain fixture
+      (`packages/core/src/brain/__fixtures__/shaper-chain.ts`), after `src once inv` neither
+      `once` nor `inv` is offered and every other bit shaper is, and after `src gate 1`
+      `gate` is not. The run is read off the trial's tree, so the rule adds no parse; in the
+      chain the trial is that of any bit shaper, and the run below its call is the same for
+      every bit shaper. It is the picker's rule alone: the parser, type checking and the
+      build take any repeat and report nothing. Appending offered tiles never reaches a side
+      that holds a repeat; inserting an offered shaper before one of the same tile does, and
+      there every other offer, the repeated shaper's arguments included, is the one the
+      other invariants give.
     - A shaper's call takes its arguments as a sensor's call does: its words, its bare
       values and the arithmetic operators that extend them, groups, nested sensors, and
       values told apart by type. A trailing chain's root stands at a `statementRoot`
@@ -765,6 +787,8 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       the position (invariant 17), and, where it reads the WHEN result or the rule above
       it, finds them in the rule (`whenResultConsumerEligible`,
       `precedingSiblingConsumerEligible`), as every other tile's offer asks.
+    - It may join its run (invariant 26): after `a smooth` no `smooth` is offered unless it
+      can repeat.
 
     Nothing is offered because a shaper placed after it would make it fit: not a value where
     a value starts, an accessor, an operator, a closing parenthesis, an argument tile, nor
@@ -911,30 +935,30 @@ automatically; a single spec needs the build run by hand (see Quick Reference).
 
 ## Picker Scenarios
 
-`tile-suggestions-scenarios.spec.ts` holds what the picker must offer: short readable
-rules known to compile, by language feature and from different directions, each tile of
-which the picker offers where it stands. Its tileset is core's module, the usage corpus,
-and the scenario module of `__fixtures__/picker-scenarios.ts`, whose header lists what it
-adds (a struct three accessors from a text, a variable of the `any` type, inline sensors
-with arguments, a head-only boolean and a head-only number sensor, holders that tell
-values apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare
-value, a word, a parameter and values told apart by type, value shapers reading a number,
-a struct and a string and taking a bare value, a required value, a parameter or a word a
-value must precede, beside core's `count` reading a bit and `threshold`, and a host's
-overloads over structs) and the rule notation:
-`WHEN <side> DO <side>` a line, `OTHERWISE` or `THEN` for those triggers, a child indented
-under its parent, sides in the usage corpus's side notation, which
-`__test__usageCorpus.sideTiles` reads. Each hand rule and generated rule is judged the same
-way: the whole brain builds with no diagnostic but `DataTypeConverted`, and at the index of each tile of each side the
-picker, asked as the editor asks (`buildInsertionContext` with the side, the tile's index and
-the rule), offers that tile, whichever list it lands in. The spec holds hand rules by
-feature; generated rules, every form of a type (`kForms`) in every place that takes one
-(`kPlaces`), the combinations the compiler refuses listed with their causes exactly; rules
-with one problem, each with its one parse or type diagnostic by code and, where one tile
-makes it, that tile, which the picker withholds there; and the stated limits, each withheld
-step listed exactly, a limit that disappears failing. To add a rule, write it under its
-feature, or add a form or a place, and list any combination the compiler refuses with its
-cause. The file runs in under five seconds.
+`tile-suggestions-scenarios.spec.ts` holds what the picker must offer: short readable rules
+known to compile, by language feature and from different directions, each tile of which the
+picker offers where it stands. Its tileset is core's module, the usage corpus, and the
+scenario module of `__fixtures__/picker-scenarios.ts`, whose header lists what it adds (a
+struct three accessors from a text, a variable of the `any` type, inline sensors with
+arguments, a head-only boolean and a head-only number sensor, holders that tell values
+apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare value, a
+word, a parameter and values told apart by type, value shapers reading a number, a struct
+and a string and taking a bare value, a required value, a parameter or a word a value must
+precede, and one that can repeat, beside core's `count` reading a bit and `threshold`, and
+a host's overloads over structs) and the rule notation: `WHEN <side> DO <side>` a line,
+`OTHERWISE` or `THEN` for those triggers, a child indented under its parent, sides in the
+usage corpus's side notation, which `__test__usageCorpus.sideTiles` reads. Each hand rule
+and generated rule is judged the same way: the whole brain builds with no diagnostic but
+`DataTypeConverted`, and at the index of each tile of each side the picker, asked as the
+editor asks (`buildInsertionContext` with the side, the tile's index and the rule), offers
+that tile, whichever list it lands in. The spec holds hand rules by feature; generated
+rules, every form of a type (`kForms`) in every place that takes one (`kPlaces`), the
+combinations the compiler refuses listed with their causes exactly; rules with one problem,
+each with its one parse or type diagnostic by code and, where one tile makes it, that tile,
+which the picker withholds there; and the stated limits, each withheld step listed exactly,
+a limit that disappears failing. To add a rule, write it under its feature, or add a form
+or a place, and list any combination the compiler refuses with its cause. The file runs in
+under five seconds.
 
 ## Suggestion-Compiler Consistency Oracle
 
@@ -983,6 +1007,11 @@ side that does not parse complete is finished where a completion exists, keeping
 tiles and what they provide, and replaced only where none exists; a finish or
 replacement that changes the judged side's scope fails the audit, naming the position
 and what changed.
+Where the picker withholds a shaper that cannot repeat because its run already holds it,
+the audit records no finding; where it offers such a shaper, the audit reports an
+over-offer. The normalization rule `shaperRepeatsInItsRun` (invariant 26) decides it from
+the tile's declaration and the open-end parse of the side with the tile placed, the parse
+the picker's trial reads, never from the picker.
 Every disagreement no normalization rule covers must be listed, by class, in
 `KNOWN_DISCREPANCIES`, under a group whose `why` names its cause; the list is exact, so
 an unlisted, changed or stale class fails the audit. The list is empty.
@@ -993,15 +1022,16 @@ head-only Boolean sensor and a presence-gated head-only sensor, each at the head
 operator and, for a struct, an accessor after it; and every place off the head where a
 head-only sensor is refused, audited at the end of the tiles before it. It holds trailing
 chains too (`shaperCorpus`): core's `once` and probe shapers with arguments, one needing a
-provider, after each kind of signal and in chains, a chain on a DO side, in a child rule and
-under `otherwise`, and the places a shaper is refused. It holds value shapers too
-(`valueShaperCorpus`): one reading a string a number converts to, one with a bare value, a
-parameter and a word, one requiring a value, one producing a struct, core's `count`, which
-reads a bit, core's `threshold` with its two words in either order, and one needing a provider,
-on both sides of a rule, after a sensor's argument value, reading the call, and in an
-actuator's argument, in a group under `not`, stacked before `once`, in an assignment, over
-a value its holder's tier turned away, and in a child rule. Every value
-shaper is in the catalog, so every position audits it both ways. The witnesses read a
-shaper's output as any tile's (`getTileOutputType`), and no completion places a value
-shaper: a tile only a shaper after it makes fit is not one the picker must offer
-(invariant 27).
+provider, after each kind of signal and in chains, a probe shaper that can repeat, after
+itself and after `once`, a chain on a DO side, in a child rule and under `otherwise`, and
+the places a shaper is refused. It holds value shapers too (`valueShaperCorpus`): one
+reading a string a number converts to, one with a bare value, a parameter and a word, one
+requiring a value, one producing a struct, core's `count`, which reads a bit, core's
+`threshold` with its two words in either order, and one needing a provider, on both sides
+of a rule, after a sensor's argument value, reading the call, and in an actuator's
+argument, in a group under `not`, stacked before `once`, in an assignment, over a value its
+holder's tier turned away, and in a child rule; and one that can repeat, after itself and
+after another shaper. Every value shaper is in the catalog, so every position audits it
+both ways. The witnesses read a shaper's output as any tile's (`getTileOutputType`), and no
+completion places a value shaper: a tile only a shaper after it makes fit is not one the
+picker must offer (invariant 27).

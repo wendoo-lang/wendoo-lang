@@ -338,8 +338,8 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @pressed &once DO !reset",
     "WHEN @nearest $Plan above &once DO !reset",
     "WHEN @scan &once DO !glide toward ^found",
-    // Chains.
-    "WHEN yes &once &once DO !reset",
+    // Chains: runs of different shapers.
+    "WHEN yes &once ~steady reach 1 ~every 1 DO !reset",
     "WHEN @leaning &once ~every 1 DO !reset",
     "WHEN @leaning ~every 1 rounded &once DO !reset",
     // A shaper's arguments: a bare value, a word, a parameter, values told apart by type.
@@ -367,10 +367,16 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @distance $Spot ~beyond reach 1 DO !reset",
     "WHEN @near &count > 1 DO !reset",
     "WHEN $Piece ~seat-of .Seat.rank > 1 DO !reset",
-    // Stacked, and before `once`.
-    "WHEN @jitter ~smoothed ~smoothed 1 ~beyond DO !reset",
+    // Stacked, and before `once`: runs of different shapers.
+    "WHEN @jitter ~smoothed ~capped 1 ~beyond DO !reset",
     "WHEN @distance $Spot ~beyond &once DO !reset",
     "WHEN @jitter ~smoothed > 1 &once DO !reset",
+    // One shaper on two operands, each its own run.
+    "WHEN @jitter ~smoothed < $number ~smoothed DO !reset",
+    "WHEN ( @jitter ~smoothed + 1 ) ~smoothed > 1 DO !reset",
+    // `eased` can repeat: after itself twice, and again with another shaper between.
+    "WHEN @jitter ~eased ~eased 1 ~eased > 1 DO !reset",
+    "WHEN @jitter ~eased ~smoothed ~eased ~beyond DO !reset",
     // In a comparison, under `not`, in a group.
     "WHEN 1 < @jitter ~smoothed DO !reset",
     "WHEN $number ~capped 1 == 1 DO !reset",
@@ -520,11 +526,11 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a shaper's parameter", "number", "WHEN yes ~steady reach _ &once DO !reset"],
   ["the second of two told apart by type in a shaper", "number", "WHEN yes ~sift $Seat _ DO !reset"],
   ["a signal before a shaper", "number", "WHEN _ &once DO !reset"],
-  ["a value shaper's bare value", "number", "WHEN DO !nudge $number ~smoothed _"],
+  ["a value shaper's bare value", "number", "WHEN DO !nudge $number ~eased _"],
   ["a value shaper's required value", "number", "WHEN DO !nudge $number ~capped _"],
   ["a value shaper's parameter", "number", "WHEN $number ~beyond reach _ DO !reset"],
   ["a value shaper's value before its word", "number", "WHEN DO !nudge ( 1 ~piece-at _ earliest ) .Piece.size"],
-  ["the operand of a value shaper", "number", "WHEN _ ~smoothed > 1 DO !reset"],
+  ["the operand of a value shaper", "number", "WHEN _ ~eased > 1 DO !reset"],
   ["the right of a comparison with a sensor at the head", "number", "WHEN @tilt first > _ DO !reset"],
   ["a sum with the result of a sensor at the head", "number", "WHEN @tilt + _ > 1 DO !reset"],
   ["the right of a comparison with a head-only sensor", "number", "WHEN @level > _ DO !reset"],
@@ -1066,6 +1072,21 @@ const kStatedLimits: readonly { rule: string; missing: readonly string[]; why: s
     rule: "WHEN DO !nudge 1 ~piece-at 1 earliest .Piece.size",
     missing: ["DO: !nudge 1 >> ~piece-at", "DO: !nudge 1 ~piece-at >> 1"],
     why: "invariant 27, the limit of invariant 22: a struct-valued shaper whose ending word a value must precede is offered for an accessor to read only as the whole content of a group, and where it stands bare by editing no word placed next ends it",
+  },
+  {
+    rule: "WHEN yes &once &once DO !reset",
+    missing: ["WHEN: yes &once >> &once"],
+    why: "invariant 26: a shaper that cannot repeat is not offered in the run of shapers it would join where that run holds it already",
+  },
+  {
+    rule: "WHEN @jitter ~smoothed ~smoothed 1 ~beyond DO !reset",
+    missing: ["WHEN: @jitter ~smoothed >> ~smoothed"],
+    why: "invariant 26: a shaper that cannot repeat is not offered in the run of shapers it would join where that run holds it already",
+  },
+  {
+    rule: "WHEN ( @jitter ~smoothed ) ~smoothed > 1 DO !reset",
+    missing: ["WHEN: ( @jitter ~smoothed ) >> ~smoothed"],
+    why: "invariant 26: parentheses directly around a shaper do not end its run, so the shaper after them joins it",
   },
 ];
 

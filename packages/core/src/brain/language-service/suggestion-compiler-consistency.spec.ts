@@ -74,6 +74,7 @@ import {
   availableWhenResultType,
   type BrainBuildDiagnostic,
   getRuleWhenResultType,
+  mapExprs,
   ParseDiagCode,
   type ProviderScope,
   parseBrainTiles,
@@ -267,6 +268,11 @@ const probeTiles = {} as {
   pickSensor: BrainTileSensorDef;
   /** Inline Number sensor taking, in a `seq`, a bare Number, an optional `period`, and an optional `left`. */
   chainSensor: BrainTileSensorDef;
+  /**
+   * Inline Number sensor taking either, in a `seq`, an optional bare Number and
+   * then the required word `soft`, or a bare value of the struct with accessors.
+   */
+  untilSensor: BrainTileSensorDef;
   /** Inline Number sensor taking one or two bare Numbers (a `repeat` with `min` 1 and `max` 2). */
   tickSensor: BrainTileSensorDef;
   /** Inline Number sensor taking an optional `left` named `lft`, and requiring `period` once `lft` is placed. */
@@ -366,6 +372,10 @@ const probeTiles = {} as {
   vecOfShaper: BrainTileShaperDef;
   /** Shaper reading a Number and producing a Number, requiring the probe capability `beacon` provides. */
   gatedValueShaper: BrainTileShaperDef;
+  /** Bit shaper with no argument that can repeat: the picker offers it in a run that holds it. */
+  redoShaper: BrainTileShaperDef;
+  /** Shaper reading a Number and producing a Number, with no argument, that can repeat. */
+  easeShaper: BrainTileShaperDef;
 };
 
 const PROBE_CAPABILITY_BIT = 8;
@@ -1059,6 +1069,13 @@ function registerProbeTiles(): void {
     bag(optional(param("probe.reach")), optional(choice(typed("ProbeVec"), typed("ProbeRaw")))),
     CoreTypeIds.Number
   );
+  probeTiles.untilSensor = inlineSensor(
+    4176,
+    "probe-until",
+    "until",
+    choice(seq(bareNumber(), mod("probe.soft")), typed("ProbeVec")),
+    CoreTypeIds.Number
+  );
 
   // The conversion from a Boolean to the struct no accessor reads, and a
   // sensor taking it: a number there waits for a reader, and only a
@@ -1132,6 +1149,16 @@ function registerProbeTiles(): void {
   probeTiles.gatedValueShaper = new BrainTileShaperDef(gatedValue.name, gatedValue.action, {
     metadata: { label: "gated value" },
     requirements: new BitSet().set(PROBE_CAPABILITY_BIT),
+  });
+  const redo = shaper(4174, "probe-redo", bag(), "bit");
+  probeTiles.redoShaper = new BrainTileShaperDef(redo.name, redo.action, {
+    metadata: { label: "redo" },
+    canRepeat: true,
+  });
+  const ease = shaper(4175, "probe-ease", bag(), reads(CoreTypeIds.Number, CoreTypeIds.Number));
+  probeTiles.easeShaper = new BrainTileShaperDef(ease.name, ease.action, {
+    metadata: { label: "ease" },
+    canRepeat: true,
   });
 
   tiles.registerTileDef(speedParam);
@@ -1643,7 +1670,10 @@ function headOnlySensorCorpus(): CorpusEntry[] {
  * chains of `once`, `pulse` and `need` (a
  * required bare number) with their arguments, a group and a nested sensor
  * among them; `gated`, which needs the capability `beacon` provides, after
- * `beacon`, and audited withheld after the sensors that provide nothing. The
+ * `beacon`, and audited withheld after the sensors that provide nothing;
+ * `redo`, which can repeat, after itself and again after `once`, where `once`
+ * and every other shaper that cannot repeat is withheld once its run holds it
+ * (`shaperRepeatsInItsRun`). The
  * prefixes hold the places a shaper is refused: after an operator, an opening
  * parenthesis, a value inside a group, a lone word, a call missing its value,
  * and a head-only sensor off the head. Beside them: a chain on a DO side, a
@@ -1666,9 +1696,10 @@ function shaperCorpus(): CorpusEntry[] {
     t.numLit,
     t.boolLit,
   ];
-  const [pulse, need, gated] = [t.pulseShaper, t.needShaper, t.gatedShaper];
+  const [pulse, need, gated, redo] = [t.pulseShaper, t.needShaper, t.gatedShaper, t.redoShaper];
   const sides: IBrainTileDef[][] = [
     [sees, once],
+    [sees, redo, redo, once, redo],
     [sees, t.seesMod, once, once],
     [num, gt, seven, once, pulse, seven, plus, seven, t.leftMod, once],
     [not, sees, pulse, t.periodParam, seven],
@@ -1740,7 +1771,8 @@ function shaperCorpus(): CorpusEntry[] {
  * as a sum's right operand; `cap`, requiring a value, in a group under `not`;
  * two `smooth` stacked before `once`; core's `count` reading a bit, compared,
  * before `once`; core's `threshold` with `above` and `below` in either order,
- * and alone before `once`; and `gated value` after `beacon`, which provides
+ * and alone before `once`; `ease`, which can repeat, after itself and again
+ * after `smooth`, compared; and `gated value` after `beacon`, which provides
  * what it needs, and after `yes and` and a number, which do not. On the DO
  * side, with `sees` on WHEN: `smooth` in `drive`'s argument before `drive`'s
  * parameter, `count` and `threshold` in `drive`'s argument, `vec of` read by an
@@ -1767,12 +1799,13 @@ function valueShaperCorpus(): CorpusEntry[] {
     CoreOpId.Assign,
   ].map(op);
   const [num, seven, yes] = [t.numSensor, t.numLit, t.boolLit];
-  const [length, smooth, cap, vecOf, gatedValue] = [
+  const [length, smooth, cap, vecOf, gatedValue, ease] = [
     t.lengthShaper,
     t.smoothShaper,
     t.capShaper,
     t.vecOfShaper,
     t.gatedValueShaper,
+    t.easeShaper,
   ];
   const sides: [RuleSide, IBrainTileDef[]][] = [
     [RuleSide.When, [num, length, gt, seven]],
@@ -1780,6 +1813,7 @@ function valueShaperCorpus(): CorpusEntry[] {
     [RuleSide.When, [seven, plus, num, vecOf, t.accX, gt, seven]],
     [RuleSide.When, [not, open, num, cap, seven, close]],
     [RuleSide.When, [num, smooth, smooth, once]],
+    [RuleSide.When, [num, ease, ease, smooth, ease, gt, seven]],
     [RuleSide.When, [t.seesSensor, count, gt, seven, once]],
     [RuleSide.When, [num, threshold, above, seven, below, seven]],
     [RuleSide.When, [num, threshold, below, seven, above, seven]],
@@ -4023,6 +4057,48 @@ function parsedExprs(side: RuleSide, tiles: ReadonlyList<IBrainTileDef>): Readon
   return result.parseResult.nodes.values();
 }
 
+/**
+ * Whether `tile` is a shaper that cannot repeat (`canRepeat`) and, in the
+ * open-end parse of the side with it placed at `pos`, the parse the picker's
+ * trial reads, the run of shapers it reads already holds it: the shapers each
+ * reading the one before it, from its signal down to the first operand that is
+ * no shaper. The picker does not offer such a shaper (invariant 26); the
+ * compiler takes any repeat. A withheld tile it covers needs no finding, and an
+ * offered one is an over-offer. The open-end parse keeps a shaper inside an
+ * unclosed group of a call still waiting for a required word, which the default
+ * parse does not.
+ */
+function shaperRepeatsInItsRun(tile: IBrainTileDef, pos: Position): boolean {
+  if (tile.kind !== "shaper" || (tile as BrainTileShaperDef).canRepeat) return false;
+  const opened = parseBrainTilesOpenEnd(
+    mutatedSide(pos, tile),
+    services.shared.conversions,
+    services.runtime.types,
+    services.app.localizer
+  );
+  return placedShaperRepeats(mapExprs(opened.exprs).values(), tile, placedIndex(pos));
+}
+
+/** The index a tile placed at `pos` takes on its side. */
+function placedIndex(pos: Position): number {
+  return pos.prefixLength ?? pos.rule.side(pos.side).tiles().size();
+}
+
+/**
+ * Whether, among `nodes`, every node of a parse, the shaper call of `tile` whose
+ * call starts at `index` reads a run of shapers that holds `tile` already.
+ */
+function placedShaperRepeats(nodes: ReadonlyList<Expr>, tile: IBrainTileDef, index: number): boolean {
+  for (let i = 0; i < nodes.size(); i++) {
+    const expr = nodes.get(i);
+    if (expr.kind !== "shaper" || expr.tileDef.tileId !== tile.tileId || expr.callSpan.from !== index) continue;
+    for (let below = expr.signal; below.kind === "shaper"; below = below.signal) {
+      if (below.tileDef.tileId === tile.tileId) return true;
+    }
+  }
+  return false;
+}
+
 /** Operators are offered only with a direct (conversion-free) operand overload by design; the compiler converts operands. */
 function operatorNeedsConversion(tile: IBrainTileDef, acceptance: Acceptance): boolean {
   return tile.kind === "operator" && !acceptance.conversionFree;
@@ -4134,6 +4210,10 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
         continue;
       }
       if (factoryInstantiatesOnInsert(tile)) continue;
+      if (shaperRepeatsInItsRun(tile, pos)) {
+        report(tile, "over-offer", "offered shaper that cannot repeat is already in its run");
+        continue;
+      }
       if (tile.kind === "accessor") {
         // The compiler validates the accessor/base pairing, so acceptance is
         // the gate for an accessor in both directions.
@@ -4148,6 +4228,7 @@ function auditPosition(pos: Position, discrepancies: Discrepancy[], offeredOverr
       if (hiddenFiltered(tile)) continue;
       if (factoryInstantiatesOnInsert(tile)) continue;
       if (nilOutsideArgumentRightOperandAndAssignmentValues(tile, pos)) continue;
+      if (shaperRepeatsInItsRun(tile, pos)) continue;
       if (tile.kind === "accessor") {
         if (withheldAcceptance(pos, tile).status !== "rejected") {
           report(tile, "under-offer", "compiler accepts the accessor insertion but it is not offered");
@@ -4431,6 +4512,63 @@ describe("suggestion-compiler consistency", () => {
         },
       ]
     );
+  });
+
+  test("a shaper that cannot repeat offered in a run that holds it is an over-offer, and one that can repeat withheld there an under-offer", () => {
+    // After `sees redo once` the run below a placed shaper holds `redo` and
+    // `once`. The picker withholds `once`, which the normalization rule
+    // `shaperRepeatsInItsRun` covers, and offers `redo`, which can repeat.
+    const t = probeTiles;
+    const once = services.edit.tiles.get(mkShaperTileId("once"))!;
+    const entry = sideEntry("repeat-seeded", RuleSide.When, [t.seesSensor, t.redoShaper, once], [t.beepActuator]);
+    const pos = enumeratePositions(entry).find((p) => p.key === "repeat-seeded/0-0/when/append");
+    assert.ok(pos !== undefined, "the seeded side has an append position on WHEN");
+
+    const agreed: Discrepancy[] = [];
+    auditPosition(pos, agreed);
+    assert.deepEqual(agreed, [], "the picker's own offer set agrees with the compiler at the seeded position");
+
+    const offered = offeredTileIds(deriveContext(pos));
+    assert.ok(!offered.has(once.tileId), "the picker withholds `once` in a run that holds it");
+    assert.ok(offered.delete(t.redoShaper.tileId), "the picker offers `redo` in a run that holds it");
+    offered.add(once.tileId);
+
+    const findings: Discrepancy[] = [];
+    auditPosition(pos, findings, offered);
+    assert.deepEqual(
+      findings.map(({ direction, tileKind, tileName }) => ({ direction, tileKind, tileName })),
+      [
+        { direction: "over-offer", tileKind: "shaper", tileName: tileName(once) },
+        { direction: "under-offer", tileKind: "shaper", tileName: tileName(t.redoShaper) },
+      ]
+    );
+  });
+
+  test("the repeat rule reads the open-end parse, where a shaper in an unclosed group of a call still waiting for a required word stands", () => {
+    // `until` waits for `soft` after its bare Number. The open-end parse keeps
+    // `( ( num smooth smooth` as until's bare value, and the second `smooth`
+    // reads the first; in the default parse `until` takes no argument and the
+    // rest is the side's surplus, which holds no node, so a rule reading it
+    // would miss the repeat.
+    const t = probeTiles;
+    const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
+    const entry = sideEntry(
+      "repeat-open-end",
+      RuleSide.When,
+      [t.untilSensor, open, open, t.numSensor, t.smoothShaper],
+      [t.beepActuator]
+    );
+    const pos = enumeratePositions(entry).find((p) => p.key === "repeat-open-end/0-0/when/append");
+    assert.ok(pos !== undefined, "the seeded side has an append position on WHEN");
+
+    assert.equal(shaperRepeatsInItsRun(t.smoothShaper, pos), true, "the open-end parse holds the repeat");
+    const defaultNodes = parsedExprs(pos.side, mutatedSide(pos, t.smoothShaper));
+    assert.equal(
+      placedShaperRepeats(defaultNodes, t.smoothShaper, placedIndex(pos)),
+      false,
+      "the default parse does not hold it"
+    );
+    assert.ok(!offeredTileIds(deriveContext(pos)).has(t.smoothShaper.tileId), "the picker withholds `smooth`");
   });
 
   test("every argument tile the picker offers at an audited position is one the parse takes where it is placed", (t) => {
@@ -5613,4 +5751,4 @@ describe("compiler validation of accessor pairing, placement, output providers, 
 });
 
 /** The audited offers the judge takes as a held value open at its end; a change to the corpus or the picker moves it. */
-const EXPECTED_HELD_OPEN_OFFERS = 61;
+const EXPECTED_HELD_OPEN_OFFERS = 62;

@@ -7,7 +7,8 @@
  *   open-end parse of the tiles before the position with a bit shaper after
  *   them shows no problem no tile mends, its root is that shaper, no head-only
  *   sensor stands off the head, and the typing rule shows no problem. Every
- *   bit shaper of the catalogs is offered there, and none anywhere else.
+ *   bit shaper of the catalogs is offered there but one already standing in
+ *   the run of shapers it would join, and none anywhere else.
  * - A value shaper is offered where, placed, it reads the operand before it
  *   and its output is usable where that operand stood (invariant 27); never
  *   where a value starts, after the chain, or over an operand it cannot read.
@@ -30,6 +31,8 @@
  * number), and a value shaper exactly where it accepts the side with that
  * shaper placed after it, its unclosed groups closed, with no diagnostic but
  * `DataTypeConverted`; every value shaper of the fixture is complete alone.
+ * In both, a shaper the run it would join already holds is withheld
+ * (`repeatsInItsRun`): no shaper of the fixture can repeat.
  */
 
 import assert from "node:assert/strict";
@@ -160,6 +163,48 @@ function acceptsOn(side: RuleSide, spelled: string): boolean {
   );
 }
 
+/**
+ * Whether the shaper at `index` of the side `spelled` joins a run of shapers
+ * that already holds it: in the parse of the side, the shapers each reading
+ * the one before it, from its signal down to the first operand that is no
+ * shaper. The picker withholds such a shaper where it cannot repeat
+ * (invariant 26), whatever the editor's check says of the side.
+ */
+function repeatsInItsRun(side: RuleSide, spelled: string, index: number): boolean {
+  const { services } = fixture;
+  const placed = List.from(tiles(spelled));
+  const none = List.empty<IBrainTileDef>();
+  const onWhen = side === RuleSide.When;
+  const result = parseRule(
+    onWhen ? placed : none,
+    onWhen ? none : placed,
+    fixture.catalogs,
+    services.shared.conversions,
+    services.runtime.types,
+    services.app.localizer
+  );
+  for (const expr of result.parseResult.nodes.values().toArray()) {
+    if (expr.kind !== "shaper" || expr.callSpan.from !== index) continue;
+    for (let below = expr.signal; below.kind === "shaper"; below = below.signal) {
+      if (below.tileDef.tileId === expr.tileDef.tileId) return true;
+    }
+  }
+  return false;
+}
+
+/** The fixture's name of the tile `tileId`. */
+function nameOf(tileId: string): string {
+  const name = Object.keys(named).find((key) => named[key].tileId === tileId);
+  assert.ok(name, `a name for ${tileId}`);
+  return name;
+}
+
+/** The bit shapers a WHEN side `spelled` is offered where its chain takes one: each but those its run holds. */
+function bitShapersAfter(spelled: string): string[] {
+  const before = spelled === "" ? [] : spelled.split(" ");
+  return bitShapers.filter((id) => !repeatsInItsRun(RuleSide.When, [...before, nameOf(id)].join(" "), before.length));
+}
+
 /** Whether the editor's check accepts a rule whose WHEN side is `when` (see `acceptsOn`). */
 function accepts(when: string): boolean {
   return acceptsOn(RuleSide.When, when);
@@ -168,32 +213,33 @@ function accepts(when: string): boolean {
 /**
  * Asserts each value shaper of the fixture is offered on `side` after the tiles
  * `spelled` exactly where the editor's check accepts the side with it placed
- * after them, their unclosed groups closed.
+ * after them, their unclosed groups closed, and its run does not hold it.
  */
 function assertValueShaperOffers(side: RuleSide, spelled: string): void {
   const offer = offered(side, spelled);
   const names = spelled === "" ? [] : spelled.split(" ");
   const unclosed = names.filter((name) => name === "(").length - names.filter((name) => name === ")").length;
   for (const shaper of valueShapers) {
-    const name = Object.keys(named).find((key) => named[key].tileId === shaper);
-    assert.ok(name, `a name for ${shaper}`);
-    const placed = [...names, name, ...Array(unclosed).fill(")")].join(" ");
+    const placed = [...names, nameOf(shaper), ...Array(unclosed).fill(")")].join(" ");
     assert.equal(
       offer.includes(shaper),
-      acceptsOn(side, placed),
+      acceptsOn(side, placed) && !repeatsInItsRun(side, placed, names.length),
       `${side === RuleSide.When ? "WHEN" : "DO"} ${placed}`
     );
   }
 }
 
-/** Asserts the WHEN side `side`'s bit shapers are offered exactly when `expected`, as the editor's check decides. */
+/**
+ * Asserts the bit shapers are offered after the WHEN side `side` exactly when `expected`, as the editor's
+ * check decides, each but those its run holds (`bitShapersAfter`).
+ */
 function assertChainOffer(side: string, expected: boolean): void {
   const before = side === "" ? "" : `${side} `;
   assert.equal(accepts(`${before}once`), expected, `WHEN ${before}once is ${expected ? "accepted" : "refused"}`);
   assert.equal(accepts(`${before}need 1`), expected, `WHEN ${before}need 1 is ${expected ? "accepted" : "refused"}`);
   assert.deepEqual(
     bitShapersOf(offered(RuleSide.When, side)),
-    expected ? bitShapers : [],
+    expected ? bitShapersAfter(side) : [],
     `the bit shapers after ${side}`
   );
 }
@@ -307,15 +353,26 @@ describe("a value shaper is offered where it reads the operand before it and its
 });
 
 describe("a side that holds a value shaper is read as any expression", () => {
-  test("after the shaper the picker offers what it offers after the operand alone", () => {
+  test("after the shaper the picker offers what it offers after the operand alone, but the shapers its run holds", () => {
+    const after = (side: RuleSide, spelled: string, like: string): string[] =>
+      offered(side, like).filter(
+        (id) =>
+          !id.startsWith("tile.shaper->") ||
+          !repeatsInItsRun(side, `${spelled} ${nameOf(id)}`, spelled.split(" ").length)
+      );
     for (const [side, like] of [
       ["src smooth", "src"],
       ["src < 1 smooth", "src < 1"],
       ["src smooth once", "src once"],
     ]) {
-      assert.deepEqual(offered(RuleSide.When, side), offered(RuleSide.When, like), `WHEN ${side} as ${like}`);
+      assert.deepEqual(offered(RuleSide.When, side), after(RuleSide.When, side, like), `WHEN ${side} as ${like}`);
     }
-    assert.deepEqual(offered(RuleSide.Do, "set src smooth"), offered(RuleSide.Do, "set src"), "DO set src smooth");
+    assert.deepEqual(
+      offered(RuleSide.Do, "set src smooth"),
+      after(RuleSide.Do, "set src smooth", "set src"),
+      "DO set src smooth"
+    );
+    assert.ok(!offered(RuleSide.When, "src smooth").includes(named.smooth.tileId), "WHEN src smooth: no smooth");
   });
 
   test("the compiler takes each tile offered after the shaper as it takes it after the sensor", () => {
@@ -344,20 +401,22 @@ describe("a side that holds a value shaper is read as any expression", () => {
 });
 
 describe("a shaper's call takes its arguments as a sensor's does", () => {
-  test("after a shaper with no argument: only the bit shapers", () => {
-    assert.deepEqual(offered(RuleSide.When, "src once"), bitShapers);
+  test("after a shaper with no argument: only the bit shapers, but itself", () => {
+    assert.deepEqual(offered(RuleSide.When, "src once"), bitShapersAfter("src once"));
+    assert.ok(!offered(RuleSide.When, "src once").includes(named.once.tileId), "src once: no once");
   });
 
-  test("after a shaper that takes arguments: its words, value starts and the bit shapers, no operator", () => {
+  test("after a shaper that takes arguments: its words, value starts and the bit shapers but itself, no operator", () => {
     const offer = offered(RuleSide.When, "src gate");
-    const { by, strict, par } = fixture.tiles;
-    for (const id of [by.tileId, strict.tileId, par.tileId, named["("].tileId, ...bitShapers]) {
+    const { by, strict, par, gate } = fixture.tiles;
+    for (const id of [by.tileId, strict.tileId, par.tileId, named["("].tileId, ...bitShapersAfter("src gate")]) {
       assert.ok(offer.includes(id), `src gate: ${id}`);
     }
     assert.ok(!offer.includes(named["+"].tileId) && !offer.includes(named["<"].tileId), "src gate: no operator");
+    assert.ok(!offer.includes(gate.tileId), "src gate: no gate");
   });
 
-  test("after a shaper's bare value: the arithmetic operators, its words and the bit shapers", () => {
+  test("after a shaper's bare value: the arithmetic operators, its words and the bit shapers but itself", () => {
     const offer = offered(RuleSide.When, "src gate 1");
     const { by, strict } = fixture.tiles;
     const operators = offer.filter((id) => id.startsWith("tile.op->")).sort();
@@ -367,7 +426,7 @@ describe("a shaper's call takes its arguments as a sensor's does", () => {
     );
     assert.deepEqual(
       offer.filter((id) => !id.startsWith("tile.op->")),
-      [by.tileId, strict.tileId, ...bitShapers]
+      [by.tileId, strict.tileId, ...bitShapersAfter("src gate 1")]
     );
   });
 });

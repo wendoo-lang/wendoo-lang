@@ -344,7 +344,7 @@ const WALK_COST: Record<PopulationName, Cost> = {
   hostOperators: { questions: 2262, offered: 37023, parses: { median: 6, max: 28 }, trials: { median: 3, max: 21 } },
   heldValue: { questions: 2237, offered: 45701, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
   assignment: { questions: 392, offered: 4572, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
-  valueShaper: { questions: 893, offered: 17294, parses: { median: 13, max: 28 }, trials: { median: 9, max: 23 } },
+  valueShaper: { questions: 813, offered: 15033, parses: { median: 14, max: 28 }, trials: { median: 9, max: 23 } },
   usageCorpus: {
     questions: 10294,
     offered: 222522,

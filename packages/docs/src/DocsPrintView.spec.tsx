@@ -3,7 +3,8 @@
  * a concept the registry holds prints as its registered title alone, and one
  * it does not hold prints as the id it names. Also pins how it resolves a tile
  * reference no catalog tile stands for: an entry carrying a label prints as
- * that label, and one carrying none as the id it names.
+ * that label, and one carrying none as the id it names. A page's `assistant`
+ * fence prints nothing.
  */
 
 import assert from "node:assert/strict";
@@ -100,6 +101,25 @@ describe("a tile reference no catalog tile stands for, in the print view", () =>
     assert.equal(
       paragraphBody(renderTileReference(BARE_ENTRY_ID, entryRegistry())),
       `<code class="docs-print-code-inline">${BARE_ENTRY_ID}</code>`
+    );
+  });
+});
+
+/** Text an assistant fence carries in the page below; nothing else on the page holds it. */
+const ASSISTANT_TEXT = "assistant-fence-text";
+
+describe("an assistant fence in the print view", () => {
+  test("prints nothing, and the paragraphs around it print", () => {
+    const html = renderToStaticMarkup(
+      <DocsSidebarProvider registry={new DocsRegistry()}>
+        <DocsPrintView content={`before-fence\n\n\`\`\`assistant\n${ASSISTANT_TEXT}\n\`\`\`\n\nafter-fence\n`} />
+      </DocsSidebarProvider>
+    );
+
+    assert.ok(!html.includes(ASSISTANT_TEXT), html);
+    assert.deepEqual(
+      [...html.matchAll(/<p class="docs-print-p">(.*?)<\/p>/g)].map((match) => match[1]),
+      ["before-fence", "after-fence"]
     );
   });
 });

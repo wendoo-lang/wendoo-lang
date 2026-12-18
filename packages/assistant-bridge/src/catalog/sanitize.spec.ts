@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { coreModule, createWendooEnvironment } from "@wendoo/core";
 import type { CatalogTile } from "../tools/read-catalog.js";
+import { sessionTileDocs } from "../tools/tile-descriptions.js";
 import {
   ARGS_TRUNCATION_MARKER,
   CATALOG_TEXT_LIMITS,
@@ -124,5 +126,21 @@ describe("the author text a rendered args string carries", () => {
 
   test("leaves a tile carrying no args carrying none", () => {
     assert.equal(sanitizeCatalogTile(tile({ tileId: "a" })).args, undefined);
+  });
+});
+
+describe("the assistant sections of core's shapers", () => {
+  test("every shaper tile core registers has one, and none is cut by its limit", () => {
+    const tiles = createWendooEnvironment({ modules: [coreModule()] })
+      .brainServices.edit.tiles.getAll()
+      .toArray();
+    const shapers = tiles.filter((tile) => tile.kind === "shaper");
+    assert.ok(shapers.length > 0, "core registers shapers");
+    const { assistantSections } = sessionTileDocs(new Map());
+    for (const shaper of shapers) {
+      const section = assistantSections.get(shaper.tileId);
+      assert.ok(section !== undefined, `${shaper.tileId} carries an assistant section`);
+      assert.ok(section.length <= CATALOG_TEXT_LIMITS.assistant, `${shaper.tileId}: ${section.length} characters`);
+    }
   });
 });

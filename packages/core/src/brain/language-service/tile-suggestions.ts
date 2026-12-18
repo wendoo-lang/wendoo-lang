@@ -1501,9 +1501,9 @@ function shaperGatesPass(tileDef: IBrainTileDef, env: AppendEnv): boolean {
 /**
  * Offer the value shapers of the catalogs that, each placed at the position,
  * read the operand before it and leave an output usable where it stands
- * (`placedShaperFit`): each that is not hidden or deprecated and passes the
- * shaper gates (`shaperGatesPass`). Invariant 27 of
- * `tile-suggestions.instructions.md` states the rule.
+ * (`placedShaperFit`): each that is not hidden or deprecated, passes the
+ * shaper gates (`shaperGatesPass`) and may join its run (`joinsRun`).
+ * Invariant 27 of `tile-suggestions.instructions.md` states the rule.
  */
 function suggestValueShapers(env: AppendEnv): void {
   const { catalogs, result } = env;
@@ -1529,8 +1529,9 @@ function suggestValueShapers(env: AppendEnv): void {
  * (`PlacementTrials.treeOf`): as any value standing where its call stands
  * (`classifyTypeCompatibility`), taken, carried on, or read by accessors, a
  * call not complete alone read as it ends (`callReading`). Undefined where
- * that parse shows a problem no tile mends, `offeringSpine` refuses it, it
- * ends an incomplete call (`endsIncompleteCall`), or its output fits nowhere.
+ * that parse shows a problem no tile mends, `offeringSpine` refuses it, the
+ * shaper may not join its run (`joinsRun`), it ends an incomplete call
+ * (`endsIncompleteCall`), or its output fits nowhere.
  */
 function placedShaperFit(shaper: IBrainTileDef, env: AppendEnv): TypeClassification | undefined {
   if (!standsAsPlaced(env.trials.of(shaper))) return undefined;
@@ -1540,6 +1541,7 @@ function placedShaperFit(shaper: IBrainTileDef, env: AppendEnv): TypeClassificat
   const spine = offeringSpine(exprs.get(0), turnedAway, env);
   if (spine === undefined || spine.leaf.kind !== "callEnd") return undefined;
   const open = spine.leaf.call;
+  if (open.call.kind === "shaper" && !joinsRun(open.call, shaper as BrainTileShaperDef)) return undefined;
   const at = spine.levels.indexOf(open.enclosing);
   if (endsIncompleteCall(spine, at)) return undefined;
   const wholeGroup = open.enclosing.kind === "group";
@@ -1586,46 +1588,72 @@ function endsIncompleteCall(spine: AppendSpine, at: number): boolean {
 /**
  * Offer, on a WHEN side, the bit shapers of the catalogs, those that read and
  * produce a bit, where the side's trailing chain takes one at the position
- * (`chainTakesShaper`): each that is not hidden or deprecated and passes the
- * shaper gates (`shaperGatesPass`).
+ * (`chainLinkPlaced`): each that is not hidden or deprecated, passes the
+ * shaper gates (`shaperGatesPass`) and may join its run (`joinsRun`).
  */
 function suggestChainShapers(env: AppendEnv): void {
   const { context, catalogs, result } = env;
   if (context.ruleSide !== RuleSide.When) return;
-  let taken: boolean | undefined;
+  let asked = false;
+  let link: ShaperExpr | undefined;
   for (let ci = 0; ci < catalogs.size(); ci++) {
     const all = catalogs.get(ci).getAll();
     for (let ti = 0; ti < all.size(); ti++) {
       const tileDef = all.get(ti);
       if (tileDef.kind !== "shaper" || tileDef.hidden || tileDef.deprecated) continue;
-      const { signature } = tileDef as BrainTileShaperDef;
-      if (signature.reads !== "bit" || signature.produces !== "bit") continue;
+      const shaper = tileDef as BrainTileShaperDef;
+      if (shaper.signature.reads !== "bit" || shaper.signature.produces !== "bit") continue;
       if (!shaperGatesPass(tileDef, env)) continue;
-      if (taken === undefined) taken = chainTakesShaper(tileDef, env);
-      if (!taken) return;
+      if (!asked) {
+        link = chainLinkPlaced(tileDef, env);
+        asked = true;
+      }
+      if (link === undefined) return;
+      // `link` is the trial of the first bit shaper met; the run below its call is the same for every bit shaper.
+      if (!joinsRun(link, shaper)) continue;
       result.exact.push({ tileDef, compatibility: TileCompatibility.Exact, conversionCost: 0 });
     }
   }
 }
 
 /**
- * Whether the trailing chain takes the bit shaper `shaper` placed at the
- * position: the open-end parse of the tiles before it with `shaper` after them
- * shows no problem no tile mends (`showsUnmendableProblem`), its root is that
- * shaper, it holds no head-only sensor off the head, and the typing rule shows
- * no problem in it (`holdsUnmendableTypingProblem`). The signal stands off the
- * append spine, so all of it is judged closed. The parser takes a shaper into
- * the chain by what it reads and produces, so one answer holds for every bit
- * shaper.
+ * The link the trailing chain makes of the bit shaper `shaper` placed at the
+ * position, the root of the open-end parse of the tiles before it with
+ * `shaper` after them; undefined where that parse shows a problem no tile
+ * mends (`showsUnmendableProblem`), its root is not that shaper, it holds a
+ * head-only sensor off the head, or the typing rule shows a problem in it
+ * (`holdsUnmendableTypingProblem`). The signal stands off the append spine, so
+ * all of it is judged closed. The parser takes a shaper into the chain by what
+ * it reads and produces, so one answer holds for every bit shaper.
  */
-function chainTakesShaper(shaper: IBrainTileDef, env: AppendEnv): boolean {
+function chainLinkPlaced(shaper: IBrainTileDef, env: AppendEnv): ShaperExpr | undefined {
   const { catalogs, conversions, types, tiles } = env;
   const exprs = env.trials.treeOf(shaper);
-  if (showsUnmendableProblem(exprs, tiles.size() + 1)) return false;
+  if (showsUnmendableProblem(exprs, tiles.size() + 1)) return undefined;
   const root = exprs.get(0);
-  if (root.kind !== "shaper" || root.tileDef !== shaper) return false;
-  if (parser.headOnlySensorsOffHead(tiles, exprs).size() > 0) return false;
-  return !holdsUnmendableTypingProblem(root, appendSpine.buildAppendSpine(root), catalogs, conversions, types);
+  if (root.kind !== "shaper" || root.tileDef !== shaper) return undefined;
+  if (parser.headOnlySensorsOffHead(tiles, exprs).size() > 0) return undefined;
+  if (holdsUnmendableTypingProblem(root, appendSpine.buildAppendSpine(root), catalogs, conversions, types)) {
+    return undefined;
+  }
+  return root;
+}
+
+/**
+ * Whether `shaper` may join the run below `placed`, the shaper call a trial
+ * placed at the position (in the trailing chain, the trial of any bit
+ * shaper): the shapers each reading the one before it, from `placed`'s signal
+ * down to the first operand that is no shaper. A shaper that can repeat
+ * (`canRepeat`) always may; any other where that run does not hold its tile.
+ * A group is no node, so parentheses directly around a shaper do not end the
+ * run. Invariant 26 of `tile-suggestions.instructions.md` states the rule.
+ */
+function joinsRun(placed: ShaperExpr, shaper: BrainTileShaperDef): boolean {
+  if (shaper.canRepeat) return true;
+  for (let below = placed.signal; below.kind === "shaper"; below = below.signal) {
+    if (below.tileDef.tileId === shaper.tileId) return false;
+  }
+  return true;
 }
 
 /**

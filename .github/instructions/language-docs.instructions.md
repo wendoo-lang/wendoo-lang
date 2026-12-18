@@ -220,6 +220,12 @@ catalog.
 
 **Inline tag pills**: `` `tag:Operator;color:#FFE500` `` renders as a colored badge.
 
+**Assistant fences**: a fence whose info string is `assistant` holds the notes the
+assistant reads beside a tile's name, description and argument grammar
+(`assistantSectionFromMarkdown` in `packages/assistant-bridge`). It is raw text: plain
+sentences or `- ` lines, tiles named in plain words, no `tile:` or `concept:` refs.
+`DocMarkdown` shows it closed under a toggle; `DocsPrintView` prints nothing for it.
+
 ## Doc Content Sources
 
 - **Core docs**: `packages/core/scripts/build-docs.js` reads the markdown under

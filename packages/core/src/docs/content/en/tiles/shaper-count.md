@@ -77,3 +77,13 @@ To count a whole comparison, put `tile:tile.cf->open-paren` and `tile:tile.cf->c
 
 `tile:tile.shaper->once`
 `concept:pages`
+
+```assistant
+- Counts changes to true, not thinks: it adds 1 each time the value before it turns from false to true. A value that stays true adds nothing more.
+- A value already true on the first think after the page is entered counts 1.
+- Entering the page from another page sets it back to 0; restart page keeps the count, and no tile clears it within the page.
+- A comparison such as count greater than or equal to 3 stays true from then on, so its rule fires on every later think. Put once after the comparison to act a single time.
+- After a sensor that reads something only when it finds it, it counts the times the sensor starts finding it.
+- It sees the value only on thinks it is read: on a DO side only when its rule fires; on a WHEN side in a child rule only when the parent rule fires, in an otherwise or then rule only when that rule is armed. A change in between is missed.
+- To rehearse it, stage the value true and false in turn and expect the count to rise once per change to true.
+```

@@ -110,3 +110,13 @@ The two words can go in either order.
 `tile:tile.shaper->count`
 `tile:tile.shaper->once`
 `concept:trigger-modes`
+
+```assistant
+- Gives a level, not a change: the rule fires on every think its answer is yes. Put once after threshold to act once each time its answer turns yes.
+- Yes when the number is at or above the high line, set by above; no when it is at or below the low line, set by below; between the lines it keeps its last answer.
+- Left out, the low line is the high line less a tenth of the high line's size: 54 for a high line of 60.
+- It starts at no. Entering the page from another page sets it back to no; restart page keeps its answer.
+- A low line at or above the high line leaves one line: yes exactly when the number is at or above the high line.
+- After a sensor that reads a number only when it finds something: on a think it finds nothing, threshold is not run, gives nothing and keeps its answer, and the rule does not fire. Once after it fires again when the next answer is yes.
+- To rehearse it, stage the number past the high line, then back between the two lines, then down to the low line: expect yes, still yes, then no.
+```

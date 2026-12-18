@@ -17,16 +17,21 @@
  * Placement follows from what the shaper produces: a bit-producing shaper
  * stands on a WHEN side, a value-producing one on either side, and neither is
  * `TilePlacement.Inline`, which marks a tile that begins a value.
+ *
+ * A shaper declares whether it can repeat (`canRepeat`), which the tile picker
+ * reads (invariant 26 of `tile-suggestions.instructions.md`); it cannot unless
+ * it declares so, and none of core's shapers does.
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { isActionTileDef, isHeadOnlyTileDef, isInlineTileDef, TilePlacement } from "@wendoo/core/brain";
-import { __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
+import { __test__createBrainServices, __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import { BrainTileShaperDef, shaperPlacement } from "@wendoo/core/brain/tiles";
 import {
   type ActionDescriptor,
   bag,
+  CoreHostActions,
   CoreTypeIds,
   mkCallDef,
   mkShaperActionDescriptor,
@@ -154,5 +159,24 @@ describe("a shaper tile's identity", () => {
     assert.equal(tile.shaperId, "identity.once");
     assert.equal(isActionTileDef(tile), true);
     assert.equal(tile.action.kind, "shaper");
+  });
+});
+
+describe("whether a shaper can repeat", () => {
+  test("a shaper that declares nothing cannot; one that declares it can", () => {
+    assert.equal(__test__mkShaperTileDef("repeat.default", kBitToBit).canRepeat, false);
+    const action = shaperAction("repeat.declared", kValueToValue);
+    assert.equal(new BrainTileShaperDef("repeat.declared", action, { canRepeat: true }).canRepeat, true);
+    assert.equal(new BrainTileShaperDef("repeat.refused", action, { canRepeat: false }).canRepeat, false);
+  });
+
+  test("none of core's shapers can repeat", () => {
+    const tiles = __test__createBrainServices().edit.tiles.getAll().toArray();
+    const shapers = tiles.filter((tile): tile is BrainTileShaperDef => tile instanceof BrainTileShaperDef);
+    assert.ok(
+      shapers.some((tile) => tile.shaperId === CoreHostActions.Once.key),
+      "core registers its shapers"
+    );
+    for (const tile of shapers) assert.equal(tile.canRepeat, false, tile.shaperId);
   });
 });

@@ -218,6 +218,7 @@ export function snapshotTile(tile: IBrainTileDef): JsonValue {
   } else if (tile instanceof BrainTileShaperDef) {
     snapshot.shaperId = tile.shaperId;
     snapshot.signature = plainify(tile.signature);
+    snapshot.canRepeat = tile.canRepeat;
   } else if (tile instanceof BrainTileAccessorDef) {
     snapshot.structTypeId = tile.structTypeId;
     snapshot.fieldName = tile.fieldName;

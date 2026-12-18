@@ -17,6 +17,7 @@ export {
 } from "./diagnostics";
 export { BytecodeEmitter } from "./emitter";
 export { argumentEvaluationOrder } from "./evaluation-order";
+export { mapExprs } from "./expr-mapper";
 export { runBrainLinkPipeline } from "./link-brain";
 export { linkBrainProgram } from "./linker";
 export {

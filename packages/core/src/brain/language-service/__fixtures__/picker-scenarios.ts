@@ -63,6 +63,8 @@
  *             only after a value
  *   shout     string -> string, no argument: a number or a boolean before it
  *             converts to the string it reads
+ *   eased     number -> number, optional anon(number), and it can repeat
+ *             (`canRepeat`): the picker offers it in a run that holds it
  * A host's overloads of core operators: `Offset + Offset` and `Spot - Spot`
  * give an `Offset`, `Piece == Piece` a boolean.
  *
@@ -163,15 +165,23 @@ const kShapers: readonly (readonly [key: string, spec: BrainActionCallSpec])[] =
 
 /**
  * The value shapers of the scenario module, as the header lists them: key,
- * call spec, the type it reads and the type it produces.
+ * call spec, the type it reads, the type it produces and, for one that can
+ * repeat, `true`.
  */
-const kValueShapers: readonly (readonly [key: string, spec: BrainActionCallSpec, reads: string, produces: string])[] = [
+const kValueShapers: readonly (readonly [
+  key: string,
+  spec: BrainActionCallSpec,
+  reads: string,
+  produces: string,
+  canRepeat?: boolean,
+])[] = [
   ["smoothed", bag(optional(anon("number"))), "number", "number"],
   ["capped", bag(anon("number")), "number", "number"],
   ["beyond", bag(optional(p("reach"))), "number", "boolean"],
   ["seat-of", bag(), "Piece", "Seat"],
   ["piece-at", bag(seq(anon("number"), m("earliest"))), "number", "Piece"],
   ["shout", bag(), "string", "string"],
+  ["eased", bag(optional(anon("number"))), "number", "number", true],
 ];
 
 /** The signature of a value shaper reading `reads` and producing `produces`, by type name. */
@@ -238,12 +248,13 @@ function scenarioModule(): WendooModule {
         );
       });
       const shapers = [
-        ...kShapers.map(([key, spec]) => [key, spec, { reads: "bit", produces: "bit" }] as const),
+        ...kShapers.map(([key, spec]) => [key, spec, { reads: "bit", produces: "bit" }, false] as const),
         ...kValueShapers.map(
-          ([key, spec, reads, produces]) => [key, spec, valueShaperSignature(reads, produces)] as const
+          ([key, spec, reads, produces, canRepeat]) =>
+            [key, spec, valueShaperSignature(reads, produces), canRepeat === true] as const
         ),
       ];
-      shapers.forEach(([key, spec, signature], k) => {
+      shapers.forEach(([key, spec, signature, canRepeat], k) => {
         const exec = (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => args.get(0);
         const callDef = mkShaperCallDef(spec);
         const fnEntry = {
@@ -261,7 +272,7 @@ function scenarioModule(): WendooModule {
           descriptor,
           execSync: exec,
         });
-        api.registerTile(new BrainTileShaperDef(`${kPrefix}${key}`, descriptor));
+        api.registerTile(new BrainTileShaperDef(`${kPrefix}${key}`, descriptor, { canRepeat }));
       });
       kOverloads.forEach(([op, left, right, result], k) => {
         api.brainServices.edit.operatorOverloads.binary(

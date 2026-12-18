@@ -1080,8 +1080,8 @@ every fact of matching off a parse of the prefix, and what a call declares
 `.github/instructions/tile-suggestions.instructions.md` states what the picker
 offers and withholds, as numbered invariants, and defines the words they use:
 the append spine, a complete call, settles, reaches, carries on, a held level,
-waits for a reader, a reader, stands as placed, a held value and a word that
-ends a call. This section says how each answer follows from the parse, the
+waits for a reader, a reader, a run, stands as placed, a held value and a word
+that ends a call. This section says how each answer follows from the parse, the
 trials and the reach, and works the examples. An example on the nested-call
 probe or the picker scenarios, the fixtures
 `packages/core/src/brain/language-service/__fixtures__/nested-call-probe.ts` and
@@ -1127,7 +1127,10 @@ type. Any other example gives the spec of each call it names.
   before a shaper can be finished later. The parser takes a shaper into the
   chain by what it reads and produces, and a call placed last holds no
   argument yet, so the one trial answers for every bit shaper; a provider a
-  shaper needs is asked per shaper. A chain's root is a statement root, as an
+  shaper needs is asked per shaper, and so is whether the run below the trial's
+  root holds that shaper; the run is the same whichever bit shaper the trial
+  placed. A shaper the run holds already is not offered unless it can repeat.
+  A chain's root is a statement root, as an
   actuator's call is: after a shaper's call the picker offers its arguments
   as for a sensor's call, by their trials, the arithmetic operators inside
   its argument values, and further bit shapers, never an operator or an
@@ -1156,7 +1159,12 @@ type. Any other example gives the spec of each call it names.
   after a value inside a sensor's or a shaper's argument value, which is
   arithmetic, it ends that value (V2), and a call still waiting for a word
   stays incomplete. The gates every other tile's offer asks hold it too: the side, the
-  providers, and the WHEN result or the rule above it that it reads.
+  providers, and the WHEN result or the rule above it that it reads. A shaper
+  is not offered where the run its trial's call joins holds it already, unless
+  it can repeat. Parentheses directly around a shaper do not end its run, so
+  `smoothed` is withheld after `( a smoothed )` and offered after
+  `( a smoothed + 1 )`. This is the picker's rule alone: the parser, type
+  checking and the build take a repeat and report nothing.
 - **Problems the typing rule shows.** A placed tile changes only the append
   spine (`buildAppendSpine`): it gives an operator on the spine its right
   operand or operand, an accessor or an argument, or makes the whole side a

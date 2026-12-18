@@ -181,6 +181,6 @@ const FLOORS: Record<PopulationName, { sides: number; judged: number }> = {
   hostOperators: { sides: 2070, judged: 16475 },
   heldValue: { sides: 2068, judged: 16371 },
   assignment: { sides: 392, judged: 2326 },
-  valueShaper: { sides: 893, judged: 5209 },
+  valueShaper: { sides: 813, judged: 4255 },
   usageCorpus: { sides: 8896, judged: 165334 },
 };
