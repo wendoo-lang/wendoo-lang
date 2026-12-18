@@ -254,6 +254,46 @@ export function coreOnceTile(environment: WendooEnvironment): IBrainTileDef {
   return requireTile(environment, mkShaperTileId(CoreHostActions.Once.key));
 }
 
+/**
+ * The core bit-to-bit shaper tiles besides `once`, each placed in the trailing
+ * chain of a WHEN side.
+ */
+export interface CoreBitShaperTiles {
+  /** Shaper tile of `invert`, true on a sample whose bit is false. */
+  readonly invert: IBrainTileDef;
+  /** Shaper tile of `latch`, true from the first sample whose bit is true. */
+  readonly latch: IBrainTileDef;
+  /** Shaper tile of `toggle`, flipping a held bit on each rise. */
+  readonly toggle: IBrainTileDef;
+  /** Shaper tile of `nth [<n>]`, true on every `n`th rise. */
+  readonly nth: IBrainTileDef;
+  /** Shaper tile of `sustained [<seconds>]`, true once a run of true samples has lasted the duration. */
+  readonly sustained: IBrainTileDef;
+  /** Shaper tile of `linger [<seconds>]`, true on a true sample and for the duration after the last one. */
+  readonly linger: IBrainTileDef;
+  /** Shaper tile of `cooldown [<seconds>]`, passing a true sample at most once per duration. */
+  readonly cooldown: IBrainTileDef;
+}
+
+/**
+ * Looks up the core module's bit-to-bit shaper tiles other than `once` in
+ * `environment`.
+ *
+ * @param environment - Environment the core module is installed in.
+ */
+export function coreBitShaperTiles(environment: WendooEnvironment): CoreBitShaperTiles {
+  const shaper = (key: string) => requireTile(environment, mkShaperTileId(key));
+  return {
+    invert: shaper(CoreHostActions.Invert.key),
+    latch: shaper(CoreHostActions.Latch.key),
+    toggle: shaper(CoreHostActions.Toggle.key),
+    nth: shaper(CoreHostActions.Nth.key),
+    sustained: shaper(CoreHostActions.Sustained.key),
+    linger: shaper(CoreHostActions.Linger.key),
+    cooldown: shaper(CoreHostActions.Cooldown.key),
+  };
+}
+
 /** The core `threshold` shaper tile and the parameter tiles of its two bounds. */
 export interface CoreThresholdTiles {
   /** Value shaper tile of `threshold [above <rise>] [below <fall>]`, reading a number and producing a Boolean. */

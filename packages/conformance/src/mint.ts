@@ -393,7 +393,7 @@ export function actionCallsBySite(trace: string, actionId: number): Map<number, 
 export interface BitShaperSamples {
   /** The thinks the call site was sampled on. */
   readonly thinks: readonly number[];
-  /** The bit each sample read, `0` or `1`, one character per sample. */
+  /** The bit each sample read in its signal slot, `0` or `1`, one character per sample. */
   readonly reads: string;
   /** The bit each sample gave, `0` or `1`, one character per sample. */
   readonly gives: string;
@@ -401,9 +401,10 @@ export interface BitShaperSamples {
 
 /**
  * The samples each call site of the bit-to-bit shaper `actionId` took in
- * `trace`, in ascending site order. A sample whose signal or result is not a
- * boolean token renders that token in place of its bit, so it matches no
- * string of bits.
+ * `trace`, in ascending site order; the tokens of the shaper's own argument
+ * slots are left out (see {@link shaperSamples}). A sample whose signal or
+ * result is not a boolean token renders that token in place of its bit, so it
+ * matches no string of bits.
  *
  * @param trace - Rendered observable trace to read.
  * @param actionId - Stable registry id of the shaper's host action.
@@ -411,9 +412,30 @@ export interface BitShaperSamples {
 export function bitShaperSamples(trace: string, actionId: number): BitShaperSamples[] {
   return shaperSamples(trace, actionId).map((site) => ({
     thinks: site.thinks,
-    reads: site.args.map(bitOf).join(""),
+    reads: site.args.map((args) => bitOf(signalToken(args))).join(""),
     gives: site.results.map(bitOf).join(""),
   }));
+}
+
+/**
+ * The signal slot's token among a shaper sample's argument tokens: the first
+ * token, two words long for a boolean, else up to the next space.
+ *
+ * @param args - A sample's argument tokens, space-separated, the signal's first.
+ */
+function signalToken(args: string): string {
+  const words = args.split(" ");
+  return words[0] === "bool" ? words.slice(0, 2).join(" ") : words[0]!;
+}
+
+/**
+ * The tokens of a shaper sample's argument slots after its signal slot,
+ * space-separated, as {@link shaperSamples} keeps them.
+ *
+ * @param args - A sample's argument tokens, space-separated, the signal's first.
+ */
+export function slotTokens(args: string): string {
+  return args.slice(signalToken(args).length).trimStart();
 }
 
 /**

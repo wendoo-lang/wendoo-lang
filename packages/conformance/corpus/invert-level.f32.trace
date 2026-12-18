@@ -1,0 +1,55 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 406 site 0 args 0 result number 3f800000
+action 406 site 3 args 0 result number 3f800000
+action d site 5 args 1 bool 1 result bool 0
+action 418 site 9 args 0 result number 40e00000
+action 405 site a args 1 number 40000000 result nil
+action d site b args 1 bool 0 result bool 1
+action 418 site d args 0 result nil
+tick 2 time 42000000 dt 41800000
+action 406 site 0 args 0 result number 40000000
+action 405 site a args 1 number 40000000 result number 00000000
+action d site b args 1 bool 1 result bool 0
+tick 3 time 42400000 dt 41800000
+action 406 site 0 args 0 result number 40400000
+action 406 site 3 args 0 result number 40000000
+action d site 5 args 1 bool 0 result bool 1
+action 418 site 7 args 0 result nil
+action 418 site 8 args 0 result nil
+action 418 site 9 args 0 result number 40e00000
+action 405 site a args 1 number 40000000 result nil
+action d site b args 1 bool 0 result bool 1
+action 418 site d args 0 result nil
+tick 4 time 42800000 dt 41800000
+action 406 site 0 args 0 result number 40800000
+action 405 site a args 1 number 40000000 result number 00000000
+action d site b args 1 bool 1 result bool 0
+tick 5 time 42a00000 dt 41800000
+action 406 site 0 args 0 result number 40a00000
+action 406 site 3 args 0 result number 40400000
+action d site 5 args 1 bool 1 result bool 0
+action 418 site 9 args 0 result number 40e00000
+action 405 site a args 1 number 40000000 result nil
+action d site b args 1 bool 0 result bool 1
+action 418 site d args 0 result nil
+tick 6 time 42c00000 dt 41800000
+action 406 site 0 args 0 result number 40c00000
+action 405 site a args 1 number 40000000 result number 00000000
+action d site b args 1 bool 1 result bool 0
+tick 7 time 42e00000 dt 41800000
+action 406 site 0 args 0 result number 40e00000
+action 406 site 3 args 0 result number 40800000
+action d site 5 args 1 bool 0 result bool 1
+action 418 site 7 args 0 result nil
+action 418 site 8 args 0 result nil
+action 418 site 9 args 0 result number 40e00000
+action 405 site a args 1 number 40000000 result nil
+action d site b args 1 bool 0 result bool 1
+action 418 site d args 0 result nil
+tick 8 time 43000000 dt 41800000
+action 406 site 0 args 0 result number 41000000
+action 405 site a args 1 number 40000000 result number 00000000
+action d site b args 1 bool 1 result bool 0

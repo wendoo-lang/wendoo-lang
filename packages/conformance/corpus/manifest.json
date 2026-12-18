@@ -228,6 +228,22 @@
       "schedule": [16, 16]
     },
     {
+      "id": "cooldown-rate",
+      "source": "packages/conformance/src/cases/cooldown-rate.spec.ts",
+      "summary": "`cooldown` passing a true sample when none has passed or its duration has gone by since the last that did, exactly at the duration, a held-back or false sample moving nothing: 0.3 seconds, which rounds to 300 ms at f32, left out (1 second), zero and negative, two in one chain, and after a bare presence-gated sensor.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-presence-bit",
+        "shaper-cooldown-rate",
+        "shaper-timing-callsite-state",
+        "shaper-timing-duration",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
       "id": "count-presence-signal",
       "source": "packages/conformance/src/cases/count-presence-signal.spec.ts",
       "summary": "`count` after a bare presence-gated sensor on both sides of a rule, reading the sensor's presence as its bit so the falsy `0` counts, its number gating the WHEN on truthiness, beside a `count` of the same value in arithmetic, whose bit is the value's truthiness.",
@@ -382,6 +398,96 @@
       "schedule": [16, 16]
     },
     {
+      "id": "invert-chains",
+      "source": "packages/conformance/src/cases/invert-chains.spec.ts",
+      "summary": "`invert` before `once` (the falling edge, and a false first think), before a second `invert`, `toggle` and `latch`: DO reads the signal's value on the firing thinks its bit is true and nil on the rest, whatever the chain did with the bit.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-invert-level",
+        "shaper-latch-hold",
+        "shaper-once-rising-edge",
+        "shaper-toggle-rising-edge",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "invert-level",
+      "source": "packages/conformance/src/cases/invert-level.spec.ts",
+      "summary": "`invert` true where its bit is false, in a child rule sampled only when its parent fires and after a bare presence-gated sensor whose present `0` reads true; DO reads nil on every think it fires, set as the rule's own WHEN result only.",
+      "behaviors": [
+        "child-rule-spawn",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-presence-bit",
+        "shaper-invert-level",
+        "when-result-capture",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "latch-hold",
+      "source": "packages/conformance/src/cases/latch-hold.spec.ts",
+      "summary": "`latch` holding from the first true sample, at once on a true first sample, `latch` then `invert` true until the first one, two in one chain each with its own held bit, after a bare presence-gated sensor, and in a child rule that never samples its signal's true thinks; DO reads the value while the signal is true and nil on the held thinks after.",
+      "behaviors": [
+        "child-rule-spawn",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-presence-bit",
+        "shaper-invert-level",
+        "shaper-latch-callsite-state",
+        "shaper-latch-hold",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "latch-toggle-nth-page-reentry",
+      "source": "packages/conformance/src/cases/latch-toggle-nth-page-reentry.spec.ts",
+      "summary": "`latch`, `toggle` and `nth` on a page that restarts itself and is left and entered again, keeping every field of their state across the restart and resetting every field on the entry, with signals that show a single field cleared or left standing.",
+      "behaviors": [
+        "action-callsite-state",
+        "page-activation-hook",
+        "page-restart",
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-latch-hold",
+        "shaper-latch-reset",
+        "shaper-nth-reset",
+        "shaper-nth-rising-edges",
+        "shaper-toggle-reset",
+        "shaper-toggle-rising-edge",
+        "variable-slot-storage",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "linger-window",
+      "source": "packages/conformance/src/cases/linger-window.spec.ts",
+      "summary": "`linger` true on true samples and while less than its duration has passed since the last one, ended exactly at the duration, each true sample starting the window again: 0.3 seconds, which rounds to 300 ms at f32, left out (1 second), zero and negative, two in one chain, and after a bare presence-gated sensor whose first sample is false.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-presence-bit",
+        "shaper-linger-window",
+        "shaper-timing-callsite-state",
+        "shaper-timing-duration",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
       "id": "list-argument-gather",
       "source": "packages/conformance/src/cases/list-argument-gather.spec.ts",
       "summary": "Three values of three kinds gathered from one repeated value slot into a single list and passed whole into the dispatch, landing the list token in the trace's argument position.",
@@ -434,6 +540,53 @@
       "behaviors": ["operator-equality-nil", "rule-when-gate-falsy", "rule-when-gate-truthy"],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16]
+    },
+    {
+      "id": "nth-argument",
+      "source": "packages/conformance/src/cases/nth-argument.spec.ts",
+      "summary": "The number of `nth` read on every sample from a variable that changes and holds a not-a-number on a rise, which is lost though its bit is stored, and from an expression that is nothing on some samples, which then skips the call and leaves the state untouched.",
+      "behaviors": [
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-argument-absent",
+        "shaper-nth-argument",
+        "shaper-nth-rising-edges",
+        "variable-slot-storage",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "nth-chains",
+      "source": "packages/conformance/src/cases/nth-chains.spec.ts",
+      "summary": "`nth` with `once` before or after it, which changes nothing, twice in one chain with two counts, after a bare presence-gated sensor, and in a child rule counting only the rises its samples see.",
+      "behaviors": [
+        "child-rule-spawn",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-presence-bit",
+        "shaper-nth-callsite-state",
+        "shaper-nth-rising-edges",
+        "shaper-once-rising-edge",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "nth-every",
+      "source": "packages/conformance/src/cases/nth-every.spec.ts",
+      "summary": "`nth` firing on the rise that brings its count to `n` or more and starting the count again: `n` left out (2), 3, 1, 0, -2 and 2.5, over a signal held true after each rise.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-nth-rising-edges",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
     },
     {
       "id": "number-comparisons",
@@ -1185,6 +1338,22 @@
       "schedule": [16, 16]
     },
     {
+      "id": "sustained-held-run",
+      "source": "packages/conformance/src/cases/sustained-held-run.spec.ts",
+      "summary": "`sustained` true once a run of true samples has lasted its duration, exactly at the duration, a false sample ending the run: 0.3 seconds, which rounds to 300 ms at f32, left out (1 second), a run of a single sample against a positive, zero and negative duration, two in one chain, and after a bare presence-gated sensor.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-presence-bit",
+        "shaper-sustained-run",
+        "shaper-timing-callsite-state",
+        "shaper-timing-duration",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
       "id": "then-trigger-abandoned",
       "source": "packages/conformance/src/cases/then-trigger-abandoned.spec.ts",
       "summary": "A `then` rule armed on a subject whose cluster then loses a child fiber to a fault, so the settle walk resolves the parked arming handle false.",
@@ -1316,6 +1485,18 @@
       "schedule": [16, 16, 16, 16, 16, 16]
     },
     {
+      "id": "timeout-inexact-delay",
+      "source": "packages/conformance/src/cases/timeout-inexact-delay.spec.ts",
+      "summary": "A timer whose delay, 0.1 seconds, is not exactly representable at f32, firing every 100 ms at either precision because its delay in milliseconds is rounded by the profile.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "timeout-sensor-period"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [50, 50, 50, 50, 50, 50, 50, 50]
+    },
+    {
       "id": "timeout-page-reentry",
       "source": "packages/conformance/src/cases/timeout-page-reentry.spec.ts",
       "summary": "A two-page brain whose pages each switch to the other once their own timer runs out, pinning that a timer runs its full delay from every entry of its page.",
@@ -1345,6 +1526,114 @@
       ],
       "precisions": ["f32", "f64"],
       "schedule": [50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]
+    },
+    {
+      "id": "timing-fraction-of-millisecond",
+      "source": "packages/conformance/src/cases/timing-fraction-of-millisecond.spec.ts",
+      "summary": "`sustained`, `linger`, `cooldown` and `timeout` with a duration of 12.4 ms, whose milliseconds keep their fraction: a sample 12 ms on has not reached it and one 13 ms on has, at either precision.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-cooldown-rate",
+        "shaper-linger-window",
+        "shaper-sustained-run",
+        "shaper-timing-duration",
+        "timeout-sensor-period"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 12, 1, 99]
+    },
+    {
+      "id": "timing-shapers-chains",
+      "source": "packages/conformance/src/cases/timing-shapers-chains.spec.ts",
+      "summary": "`sustained` then `once` firing once per long enough run, `once` then `sustained` never firing, and `once` then `cooldown` dropping the rises within the duration of a passed one.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-cooldown-rate",
+        "shaper-once-rising-edge",
+        "shaper-sustained-run",
+        "shaper-timing-duration",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "timing-shapers-child-gap",
+      "source": "packages/conformance/src/cases/timing-shapers-child-gap.spec.ts",
+      "summary": "`sustained`, `linger` and `cooldown` in child rules sampled 500 ms apart, each moved by the whole gap in one step.",
+      "behaviors": [
+        "child-rule-spawn",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-cooldown-rate",
+        "shaper-linger-window",
+        "shaper-sustained-run",
+        "shaper-timing-callsite-state",
+        "shaper-timing-duration",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "timing-shapers-duration-argument",
+      "source": "packages/conformance/src/cases/timing-shapers-duration-argument.spec.ts",
+      "summary": "The duration of `sustained`, `linger` and `cooldown` read on every sample from a variable that holds a not-a-number and then changes, and from an expression that is nothing on some samples, which skips the call and leaves the state untouched.",
+      "behaviors": [
+        "operator-absent-operand",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-argument-absent",
+        "shaper-cooldown-rate",
+        "shaper-linger-window",
+        "shaper-sustained-run",
+        "shaper-timing-duration",
+        "variable-slot-storage",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "timing-shapers-page-reentry",
+      "source": "packages/conformance/src/cases/timing-shapers-page-reentry.spec.ts",
+      "summary": "`sustained`, `linger` and `cooldown` on a page that restarts itself and is left and entered again, keeping their times across the restart and forgetting them on the entry.",
+      "behaviors": [
+        "action-callsite-state",
+        "page-activation-hook",
+        "page-restart",
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-cooldown-rate",
+        "shaper-linger-window",
+        "shaper-sustained-run",
+        "shaper-timing-duration",
+        "shaper-timing-reset",
+        "variable-slot-storage",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "toggle-rising-edges",
+      "source": "packages/conformance/src/cases/toggle-rising-edges.spec.ts",
+      "summary": "`toggle` flipping on each rise and not while its bit is held, starting off so a true first sample turns it on, two in one chain each with its own state, after a bare presence-gated sensor, and in a child rule whose signal changes only between its samples.",
+      "behaviors": [
+        "child-rule-spawn",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-chain-presence-bit",
+        "shaper-toggle-callsite-state",
+        "shaper-toggle-rising-edge",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
     },
     {
       "id": "typed-value-observability",

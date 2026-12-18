@@ -294,8 +294,16 @@
       "description": "A bit-reading value shaper (`count`) reads its operand's presence as its bit, on either side of a rule, where the operand is a bare presence-gated sensor, alone or followed only by value-reading shapers with no Boolean output: a present value reads true, the number 0 included, and nothing reads false. Any other operand gives the truthiness of its value as the bit. The shaper's number gates a WHEN side ending in it on truthiness, so the rule does not fire on a count of 0."
     },
     {
+      "id": "shaper-chain-argument-absent",
+      "description": "A shaper in a trailing chain whose argument value that is not a literal evaluates to nothing on a sample is not called on it. The steps are in order: the chain before the shaper is evaluated as on any sample, the shaper's argument values are evaluated in the order they are placed up to the first that is nothing, those after it are not evaluated, and nothing is dispatched. The shaper's bit on that sample is false, which the next shaper of the chain reads, and the rule's gate reads when it is the last. The call site's state is untouched, so the next sample that calls it reads the state as it stood before the skipped one. When the rule fires on that sample all the same -- a later shaper turning the false bit true -- its WHEN result is the value of the signal before the chain when the signal's bit was true, or nil when it was false. An argument value that is a literal gates nothing."
+    },
+    {
       "id": "shaper-chain-presence-bit",
       "description": "A trailing chain whose signal is a bare presence-gated sensor hands its first shaper the signal's presence as the bit, so a falsy value that is present -- the number 0 -- reads true, and nil reads false."
+    },
+    {
+      "id": "shaper-cooldown-rate",
+      "description": "The `cooldown` shaper reads a bit and keeps the time of the last sample it passed, none after a reset; times are the think's time in milliseconds. On a sample whose duration is a number other than not-a-number (`shaper-timing-duration` gives the rest): a sample whose bit is true passes when no time is kept or its own time less the kept time is the duration or more (`>=`): it keeps its own time and gives true. Every other sample, a false one or a true one held back, gives false and changes nothing, so a held-back sample is dropped, not delayed, and does not restart the wait. With such a duration, a bit true on the first sample after a reset passes, and with a duration of 0 or less every true sample passes."
     },
     {
       "id": "shaper-count-callsite-state",
@@ -310,6 +318,42 @@
       "description": "The `count` shaper reads a bit and gives a number: each sample adds 1 to its call site's count where the bit is true and the previous bit is false, stores the bit as the previous bit, and gives the count. The count starts at 0 and the previous bit at false, so a bit true on the first sample counts 1 and a bit held true adds nothing. The bit is the truthiness of the operand's value, an operand that is nothing reading false, except where the operand's presence is the bit; the shaper is called on every evaluation, an operand that is nothing included, and its number is never nothing."
     },
     {
+      "id": "shaper-invert-level",
+      "description": "The `invert` shaper reads a bit and gives true on a sample whose bit is false and false on a sample whose bit is true. It keeps no state, so nothing resets it and every call site gives the same for the same bit. Its bit is the one every bit-reading shaper reads at its place: after another shaper of the chain, that shaper's bit; as the chain's first shaper, the bit `shaper-chain-presence-bit` and `shaper-bit-reader-presence` give, presence for a presence-gated sensor read that way and the truthiness of the signal's value otherwise."
+    },
+    {
+      "id": "shaper-latch-callsite-state",
+      "description": "Each call site of the `latch` shaper keeps its own held bit, two in one chain included, and changes it only when sampled or reset. A call site samples only on the evaluations of its expression: in a child rule only on the thinks its parent fires, so a bit true only on thinks between two samples is never held."
+    },
+    {
+      "id": "shaper-latch-hold",
+      "description": "The `latch` shaper reads a bit and keeps a held bit, false after a reset: each sample sets the held bit to true when its bit is true, leaves it as it was when its bit is false, and gives the held bit. So it gives true from the first sample whose bit is true, the first sample after a reset included, and on every sample after it, whatever the bit, until a reset."
+    },
+    {
+      "id": "shaper-latch-reset",
+      "description": "The `latch` shaper's held bit resets to false at startup and whenever its call site's page becomes active from another page, so it holds again only from a true sample after the entry; a page restart resets nothing."
+    },
+    {
+      "id": "shaper-linger-window",
+      "description": "The `linger` shaper reads a bit and keeps the time of the last sample whose bit was true, none after a reset; times are the think's time in milliseconds. A sample whose bit is true keeps its own time. On a sample whose duration is a number other than not-a-number (`shaper-timing-duration` gives the rest): a sample whose bit is true gives true, and a sample whose bit is false gives true when a time is kept and its own time less the kept time is less than the duration (`<`), else false, and changes nothing. So every true sample starts the window again, a false first sample after a reset gives false, and with a duration of 0 or less only true samples give true."
+    },
+    {
+      "id": "shaper-nth-argument",
+      "description": "The `nth` shaper reads `n` on every sample, so a change between samples takes effect on the next. A slot left empty arrives as nil and `n` is 2. A value that is not a number, not-a-number included, makes the sample give false and count nothing; its bit is stored as the previous bit all the same, so a rise on that sample is lost and the next sample, if its bit stays true, is no rise."
+    },
+    {
+      "id": "shaper-nth-callsite-state",
+      "description": "Each call site of the `nth` shaper keeps its own count and previous bit, two in one chain included, and changes them only when sampled or reset. A call site samples only on the evaluations of its expression: in a child rule only on the thinks its parent fires, and it compares each sample's bit with the one before at that call site, so a rise that lies between two samples and is gone by the next is not counted."
+    },
+    {
+      "id": "shaper-nth-reset",
+      "description": "The `nth` shaper's count resets to 0 and its previous bit to false, both together, at startup and whenever its call site's page becomes active from another page, so a bit true on the first sample after an entry counts 1 though it was true when the page was left; a page restart resets neither."
+    },
+    {
+      "id": "shaper-nth-rising-edges",
+      "description": "The `nth` shaper reads a bit and a number `n` and keeps a count and a previous bit, 0 and false after a reset. Each sample first marks a rise where its bit is true and the previous bit is false, and stores its bit as the previous bit. Then, with `n` a number other than not-a-number (`shaper-nth-argument` gives the rest): a rise adds 1 to the count, and when the count is then `n` or more (`count >= n`, `n` compared as it is, not rounded, so 2.4 is met by the 3rd rise) the sample gives true and the count is set to 0; every other sample gives false. A slot left empty arrives as nil and `n` is 2. So with `n` at 1 or below every rise gives true, a bit held true counts once, and a bit true on the first sample after a reset is a rise."
+    },
+    {
       "id": "shaper-once-callsite-state",
       "description": "Each call site of the `once` shaper keeps its own previous bit, two in one chain included, and changes it only when sampled or reset: a call site in a child rule samples only on the thinks its parent fires and compares each sample with the one before it at that call site, however many thinks lie between."
     },
@@ -320,6 +364,10 @@
     {
       "id": "shaper-once-rising-edge",
       "description": "The `once` shaper gives true on a sample whose bit is true where its call site's previous bit is false -- the bit its sample before read, or false after a reset -- and false on every other sample, so a bit held true gives true once until it falls or the previous bit resets."
+    },
+    {
+      "id": "shaper-sustained-run",
+      "description": "The `sustained` shaper reads a bit and keeps the time the current run of true samples began, none after a reset; times are the think's time in milliseconds. A sample whose bit is false clears the kept time and gives false. On a sample whose duration is a number other than not-a-number (`shaper-timing-duration` gives the rest): a sample whose bit is true keeps its own time when none is kept, then gives true when its time less the kept time is the duration or more (`>=`), else false. So a run of a single sample is held for 0 ms and gives true only with a duration of 0 or less, and a bit true on the first sample after a reset begins a run there."
     },
     {
       "id": "shaper-threshold-callsite-state",
@@ -336,6 +384,30 @@
     {
       "id": "shaper-threshold-reset",
       "description": "The `threshold` shaper's held side resets to false at startup and whenever its call site's page becomes active from another page, so an input between the bounds on the first sample after an entry gives false; a page restart resets nothing."
+    },
+    {
+      "id": "shaper-timing-callsite-state",
+      "description": "Each call site of `sustained`, `linger` and `cooldown` keeps its own time, two in one chain included, and changes it only when sampled or reset. A call site samples only on the evaluations of its expression -- in a child rule only on the thinks its parent fires -- and the time between two samples counts whole, however many thinks lie between them: going unsampled restarts nothing, and samples are not counted."
+    },
+    {
+      "id": "shaper-timing-duration",
+      "description": "The timing shapers `sustained`, `linger` and `cooldown` read their duration, in seconds, on every sample, and compare times in milliseconds. A duration `d` that is a number other than not-a-number is round(1000 * d) milliseconds, where round is the profile's result rounding -- the identity at f64, to the nearest binary32 value at f32 -- applied to the exact product of 1000 and `d` as the profile holds it. The milliseconds keep any fraction and are not rounded to a whole millisecond: 0.0124 is 12.4 ms, which a sample 12 ms on has not reached; and 0.1, 0.2 and 0.3 are 100, 200 and 300 ms at either precision. The time between two samples is the exact difference of their think times, not rounded. A slot left empty arrives as nil and is 1 second. A duration that is not a number, not-a-number included, makes the sample give false: `sustained` and `linger` first change their state by the sample's bit as on any sample, and `cooldown` passes nothing and keeps nothing."
+    },
+    {
+      "id": "shaper-timing-reset",
+      "description": "The time each of `sustained`, `linger` and `cooldown` keeps -- the start of the current run, the last true sample, the last passed sample -- is cleared at startup and whenever its call site's page becomes active from another page; a page restart clears none."
+    },
+    {
+      "id": "shaper-toggle-callsite-state",
+      "description": "Each call site of the `toggle` shaper keeps its own held bit and previous bit, two in one chain included, and changes them only when sampled or reset. A call site samples only on the evaluations of its expression: in a child rule only on the thinks its parent fires, and it compares each sample's bit with the one before at that call site, so a rise and fall that both lie between two samples flip nothing."
+    },
+    {
+      "id": "shaper-toggle-reset",
+      "description": "The `toggle` shaper's held bit and previous bit both reset to false at startup and whenever its call site's page becomes active from another page, so a bit true on the first sample after an entry turns it on whatever it held and read when the page was left; a page restart resets neither."
+    },
+    {
+      "id": "shaper-toggle-rising-edge",
+      "description": "The `toggle` shaper reads a bit and keeps a held bit and a previous bit, both false after a reset. A sample whose bit is true where the previous bit is false flips the held bit; every sample then stores its bit as the previous bit and gives the held bit. So it flips once on each rise and not while the bit is held, and a bit true on the first sample after a reset is a rise and turns it on."
     },
     {
       "id": "shaper-value-reader-absent",
@@ -427,7 +499,7 @@
     },
     {
       "id": "timeout-sensor-period",
-      "description": "The timeout sensor arms its timer at its first read with its delay in seconds, one when its slot is empty, reads true on the first think whose time reaches the armed time, and re-arms from that think."
+      "description": "The timeout sensor arms its timer at its first read with its delay in seconds, one when its slot is empty, reads true on the first think whose time reaches the armed time, and re-arms from that think. The armed time is the exact sum, not rounded, of the read's think time and round(1000 * delay) milliseconds, where round is the profile's result rounding -- the identity at f64, to the nearest binary32 value at f32 -- applied to the exact product of 1000 and the delay as the profile holds it. The milliseconds keep any fraction and are not rounded to a whole millisecond: a delay of 0.0124 arms 12.4 ms on, which a think 12 ms on has not reached; a delay of 0.1 is 100 ms at either precision."
     },
     {
       "id": "timeout-sensor-reset",
@@ -455,7 +527,7 @@
     },
     {
       "id": "when-result-shaper-chain",
-      "description": "A rule whose WHEN side ends in a trailing chain of shapers fires on the chain's last bit, and its WHEN result is then the value of the signal before the chain, or nil when the signal's bit was false, never the chain's bit, set at the head of DO as the rule's own WHEN result: a child rule that captures none reads it, an enclosing rule's own WHEN result is left as it was, and a signal read asynchronously delivers the value its read resolved to."
+      "description": "A rule whose WHEN side ends in a trailing chain of shapers fires on the chain's last bit, and its WHEN result is then the value of the signal before the chain when the signal's bit was true, or nil when it was false, whatever the chain's shapers did with that bit -- an `invert` among them included -- and never the chain's bit, set at the head of DO as the rule's own WHEN result: a child rule that captures none reads it, an enclosing rule's own WHEN result is left as it was, and a signal read asynchronously delivers the value its read resolved to."
     }
   ]
 }

@@ -7,6 +7,7 @@ import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
   type BrainSyncFunctionEntry,
   CoreHostActions,
+  createF32ProfileNumerics,
   createF64ProfileNumerics,
   type ExecutionContext,
   extractNumberValue,
@@ -217,6 +218,28 @@ describe("timeout sensor", () => {
     ctx.time = 3000;
     ctx.currentTick = 3;
     assert.equal(fn.exec(ctx, args), TRUE_VALUE);
+  });
+
+  test("a delay of 0.1 seconds is 100 ms at either precision: it fires exactly 100 ms after it arms", () => {
+    // At f32, 0.1 is held as 0.100000001490116, whose unrounded product with
+    // 1000 lies just past 100; the delay is that product rounded by the
+    // profile, 100, as at f64.
+    const profiles = [
+      { precision: "f32", delay: Math.fround(0.1), numerics: createF32ProfileNumerics() },
+      { precision: "f64", delay: 0.1, numerics: createF64ProfileNumerics() },
+    ];
+    for (const { precision, delay, numerics } of profiles) {
+      const ctx = mkCtx({ currentCallSiteId: 1, services: __test__createPlatformServices({ app: { numerics } }) });
+      fn.onPageEntered!(ctx);
+      const args = mkArgs();
+      args.set(0, mkNumberValue(delay));
+      const fired = [0, 99, 100].map((time, tick) => {
+        ctx.time = time;
+        ctx.currentTick = tick;
+        return fn.exec(ctx, args) === TRUE_VALUE;
+      });
+      assert.deepEqual(fired, [false, false, true], precision);
+    }
   });
 });
 

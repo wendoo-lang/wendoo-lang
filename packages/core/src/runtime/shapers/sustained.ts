@@ -37,8 +37,10 @@ function onPageEntered(ctx: ExecutionContext) {
  * True on a sample whose bit is true when `ctx.time` is the duration or more
  * after the sample that began the current run of true samples; a sample whose
  * bit is true after a false one, or first after a reset, begins a run, and one
- * whose bit is false ends it and gives false. A duration that is not a number
- * gives false, though the bit begins or ends the run as on any sample.
+ * whose bit is false ends it and gives false. The duration `d` seconds is
+ * `round(d * 1000)` milliseconds by the profile's rounding. A duration that is
+ * not a number gives false, though the bit begins or ends the run as on any
+ * sample.
  */
 function execSustained(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
   const signal = args.get(kSignalSlotId);
@@ -53,7 +55,7 @@ function execSustained(ctx: ExecutionContext, args: ReadonlyList<Value>): Value 
     return FALSE_VALUE;
   }
   if (state.since === undefined) state.since = ctx.time;
-  const duration = timingDurationMs(args.get(kDurationSlotId));
+  const duration = timingDurationMs(ctx.services.app.numerics, args.get(kDurationSlotId));
   if (duration === undefined) return FALSE_VALUE;
   return ctx.time - state.since >= duration ? TRUE_VALUE : FALSE_VALUE;
 }

@@ -77,7 +77,7 @@ Place `tile:tile.shaper->invert` at the end of the **WHEN** side. It watches eve
 ```assistant
 - Acts on the level, not a change: true on every think the condition before it is false, false on every think it is true. It keeps no memory, so nothing resets it.
 - A sensor that reads something only when it finds it counts as false when it finds nothing, so invert is true then.
-- A chain holding invert anywhere gives DO no WHEN value: an action that needs it is refused on that rule's DO side and in child rules that read it.
+- After invert alone, DO reads nothing. With invert anywhere in the chain, an action that needs the WHEN value is refused on that rule's DO side and in child rules that read it.
 - invert applies to the whole condition before it, while the not operator applies to the value right after it: not a < b compares not a with b, and a < b invert is true when a is not less than b.
 - To fire once when a condition stops, put invert then once. It also fires on the first think after the page is entered if the condition is false then.
 - latch then invert is true until the condition is first true.

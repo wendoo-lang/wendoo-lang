@@ -1,0 +1,53 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 10 site 6 args 2 bool 0 number 0000000000000000 result bool 0
+action 406 site 9 args 0 result number 3ff0000000000000
+action 405 site c args 1 number 4000000000000000 result nil
+tick 2 time 4040000000000000 dt 4030000000000000
+action 410 site 2 args 0 result number 7ff8000000000000
+action 10 site 6 args 2 bool 1 number 7ff8000000000000 result bool 0
+action 406 site 9 args 0 result number 4000000000000000
+action 405 site c args 1 number 4000000000000000 result number 0000000000000000
+action 10 site d args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site f args 0 result bool 1
+tick 3 time 4048000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 1 number 4000000000000000 result bool 0
+action 406 site 9 args 0 result number 4008000000000000
+action 405 site c args 1 number 4000000000000000 result nil
+tick 4 time 4050000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 0 number 4000000000000000 result bool 0
+action 406 site 9 args 0 result number 4010000000000000
+action 405 site c args 1 number 4000000000000000 result number 0000000000000000
+action 10 site d args 2 bool 0 number 0000000000000000 result bool 0
+tick 5 time 4054000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 0 number 4000000000000000 result bool 0
+action 406 site 9 args 0 result number 4014000000000000
+action 405 site c args 1 number 4000000000000000 result nil
+tick 6 time 4058000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 1 number 4000000000000000 result bool 0
+action 406 site 9 args 0 result number 4018000000000000
+action 405 site c args 1 number 4000000000000000 result number 0000000000000000
+action 10 site d args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site f args 0 result bool 1
+tick 7 time 405c000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 1 number 4000000000000000 result bool 0
+action 406 site 9 args 0 result number 401c000000000000
+action 405 site c args 1 number 4000000000000000 result nil
+tick 8 time 4060000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 0 number 4000000000000000 result bool 0
+action 406 site 9 args 0 result number 4020000000000000
+action 405 site c args 1 number 4000000000000000 result number 0000000000000000
+action 10 site d args 2 bool 0 number 0000000000000000 result bool 0
+tick 9 time 4062000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 0 number 4000000000000000 result bool 0
+action 406 site 9 args 0 result number 4022000000000000
+action 405 site c args 1 number 4000000000000000 result nil
+tick a time 4064000000000000 dt 4030000000000000
+action 10 site 6 args 2 bool 1 number 4000000000000000 result bool 1
+action 418 site 8 args 0 result bool 1
+action 406 site 9 args 0 result number 4024000000000000
+action 405 site c args 1 number 4000000000000000 result number 0000000000000000
+action 10 site d args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site f args 0 result bool 1

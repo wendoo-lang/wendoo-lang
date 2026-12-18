@@ -1,0 +1,300 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 406 site 0 args 0 result number 3ff0000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 3ff0000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 3ff0000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 1
+action 418 site e args 0 result number 3ff0000000000000
+action 406 site f args 0 result number 3ff0000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site 13 args 0 result number 3ff0000000000000
+action 406 site 14 args 0 result number 3ff0000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 1
+action 418 site 18 args 0 result number 3ff0000000000000
+action 406 site 19 args 0 result number 3ff0000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 3ff0000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick 2 time 4040000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4000000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 4000000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4000000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4000000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4000000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4000000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4000000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick 3 time 4048000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4008000000000000
+action 10 site 2 args 2 bool 0 nil result bool 0
+action 406 site 5 args 0 result number 4008000000000000
+action 10 site 7 args 2 bool 0 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4008000000000000
+action 10 site c args 2 bool 0 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4008000000000000
+action 10 site 11 args 2 bool 0 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4008000000000000
+action 10 site 16 args 2 bool 0 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4008000000000000
+action 10 site 1b args 2 bool 0 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4008000000000000
+action 10 site 20 args 2 bool 0 number 4003333333333333 result bool 0
+tick 4 time 4050000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4010000000000000
+action 10 site 2 args 2 bool 1 nil result bool 1
+action 418 site 4 args 0 result number 3ff0000000000000
+action 406 site 5 args 0 result number 4010000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4010000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 1
+action 418 site e args 0 result number 3ff0000000000000
+action 406 site f args 0 result number 4010000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site 13 args 0 result number 3ff0000000000000
+action 406 site 14 args 0 result number 4010000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 1
+action 418 site 18 args 0 result number 3ff0000000000000
+action 406 site 19 args 0 result number 4010000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4010000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick 5 time 4054000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4014000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 4014000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4014000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4014000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4014000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4014000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4014000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick 6 time 4058000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4018000000000000
+action 10 site 2 args 2 bool 0 nil result bool 0
+action 406 site 5 args 0 result number 4018000000000000
+action 10 site 7 args 2 bool 0 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4018000000000000
+action 10 site c args 2 bool 0 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4018000000000000
+action 10 site 11 args 2 bool 0 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4018000000000000
+action 10 site 16 args 2 bool 0 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4018000000000000
+action 10 site 1b args 2 bool 0 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4018000000000000
+action 10 site 20 args 2 bool 0 number 4003333333333333 result bool 0
+tick 7 time 405c000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 401c000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 401c000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 1
+action 418 site 9 args 0 result number 3ff0000000000000
+action 406 site a args 0 result number 401c000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 1
+action 418 site e args 0 result number 3ff0000000000000
+action 406 site f args 0 result number 401c000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site 13 args 0 result number 3ff0000000000000
+action 406 site 14 args 0 result number 401c000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 1
+action 418 site 18 args 0 result number 3ff0000000000000
+action 406 site 19 args 0 result number 401c000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 1
+action 418 site 1d args 0 result number 3ff0000000000000
+action 406 site 1e args 0 result number 401c000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 1
+action 418 site 22 args 0 result number 3ff0000000000000
+tick 8 time 4060000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4020000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 4020000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4020000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4020000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4020000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4020000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4020000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick 9 time 4062000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4022000000000000
+action 10 site 2 args 2 bool 0 nil result bool 0
+action 406 site 5 args 0 result number 4022000000000000
+action 10 site 7 args 2 bool 0 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4022000000000000
+action 10 site c args 2 bool 0 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4022000000000000
+action 10 site 11 args 2 bool 0 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4022000000000000
+action 10 site 16 args 2 bool 0 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4022000000000000
+action 10 site 1b args 2 bool 0 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4022000000000000
+action 10 site 20 args 2 bool 0 number 4003333333333333 result bool 0
+tick a time 4064000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4024000000000000
+action 10 site 2 args 2 bool 1 nil result bool 1
+action 418 site 4 args 0 result number 3ff0000000000000
+action 406 site 5 args 0 result number 4024000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4024000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 1
+action 418 site e args 0 result number 3ff0000000000000
+action 406 site f args 0 result number 4024000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site 13 args 0 result number 3ff0000000000000
+action 406 site 14 args 0 result number 4024000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 1
+action 418 site 18 args 0 result number 3ff0000000000000
+action 406 site 19 args 0 result number 4024000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4024000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick b time 4066000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4026000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 4026000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4026000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4026000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4026000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4026000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4026000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick c time 4068000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4028000000000000
+action 10 site 2 args 2 bool 0 nil result bool 0
+action 406 site 5 args 0 result number 4028000000000000
+action 10 site 7 args 2 bool 0 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4028000000000000
+action 10 site c args 2 bool 0 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4028000000000000
+action 10 site 11 args 2 bool 0 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4028000000000000
+action 10 site 16 args 2 bool 0 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4028000000000000
+action 10 site 1b args 2 bool 0 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4028000000000000
+action 10 site 20 args 2 bool 0 number 4003333333333333 result bool 0
+tick d time 406a000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 402a000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 402a000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 402a000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 1
+action 418 site e args 0 result number 3ff0000000000000
+action 406 site f args 0 result number 402a000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site 13 args 0 result number 3ff0000000000000
+action 406 site 14 args 0 result number 402a000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 1
+action 418 site 18 args 0 result number 3ff0000000000000
+action 406 site 19 args 0 result number 402a000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 402a000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick e time 406c000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 402c000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 402c000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 402c000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 402c000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 402c000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 402c000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 402c000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick f time 406e000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 402e000000000000
+action 10 site 2 args 2 bool 0 nil result bool 0
+action 406 site 5 args 0 result number 402e000000000000
+action 10 site 7 args 2 bool 0 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 402e000000000000
+action 10 site c args 2 bool 0 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 402e000000000000
+action 10 site 11 args 2 bool 0 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 402e000000000000
+action 10 site 16 args 2 bool 0 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 402e000000000000
+action 10 site 1b args 2 bool 0 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 402e000000000000
+action 10 site 20 args 2 bool 0 number 4003333333333333 result bool 0
+tick 10 time 4070000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4030000000000000
+action 10 site 2 args 2 bool 1 nil result bool 1
+action 418 site 4 args 0 result number 3ff0000000000000
+action 406 site 5 args 0 result number 4030000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 1
+action 418 site 9 args 0 result number 3ff0000000000000
+action 406 site a args 0 result number 4030000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 1
+action 418 site e args 0 result number 3ff0000000000000
+action 406 site f args 0 result number 4030000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 1
+action 418 site 13 args 0 result number 3ff0000000000000
+action 406 site 14 args 0 result number 4030000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 1
+action 418 site 18 args 0 result number 3ff0000000000000
+action 406 site 19 args 0 result number 4030000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 1
+action 418 site 1d args 0 result number 3ff0000000000000
+action 406 site 1e args 0 result number 4030000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 1
+action 418 site 22 args 0 result number 3ff0000000000000
+tick 11 time 4071000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4031000000000000
+action 10 site 2 args 2 bool 1 nil result bool 0
+action 406 site 5 args 0 result number 4031000000000000
+action 10 site 7 args 2 bool 1 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4031000000000000
+action 10 site c args 2 bool 1 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4031000000000000
+action 10 site 11 args 2 bool 1 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4031000000000000
+action 10 site 16 args 2 bool 1 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4031000000000000
+action 10 site 1b args 2 bool 1 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4031000000000000
+action 10 site 20 args 2 bool 1 number 4003333333333333 result bool 0
+tick 12 time 4072000000000000 dt 4030000000000000
+action 406 site 0 args 0 result number 4032000000000000
+action 10 site 2 args 2 bool 0 nil result bool 0
+action 406 site 5 args 0 result number 4032000000000000
+action 10 site 7 args 2 bool 0 number 4008000000000000 result bool 0
+action 406 site a args 0 result number 4032000000000000
+action 10 site c args 2 bool 0 number 3ff0000000000000 result bool 0
+action 406 site f args 0 result number 4032000000000000
+action 10 site 11 args 2 bool 0 number 0000000000000000 result bool 0
+action 406 site 14 args 0 result number 4032000000000000
+action 10 site 16 args 2 bool 0 number c000000000000000 result bool 0
+action 406 site 19 args 0 result number 4032000000000000
+action 10 site 1b args 2 bool 0 number 4004000000000000 result bool 0
+action 406 site 1e args 0 result number 4032000000000000
+action 10 site 20 args 2 bool 0 number 4003333333333333 result bool 0

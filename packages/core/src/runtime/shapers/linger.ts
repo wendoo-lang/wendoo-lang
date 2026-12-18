@@ -36,9 +36,10 @@ function onPageEntered(ctx: ExecutionContext) {
 /**
  * True on a sample whose bit is true, which it keeps as the last true sample;
  * on a sample whose bit is false, true while `ctx.time` is less than the
- * duration after the last true sample since the reset, else false. A duration
- * that is not a number gives false, though a true bit is kept as on any
- * sample.
+ * duration after the last true sample since the reset, else false. The
+ * duration `d` seconds is `round(d * 1000)` milliseconds by the profile's
+ * rounding. A duration that is not a number gives false, though a true bit is
+ * kept as on any sample.
  */
 function execLinger(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
   const signal = args.get(kSignalSlotId);
@@ -49,7 +50,7 @@ function execLinger(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
     setCallSiteState(ctx, state);
   }
   if (bit) state.lastTrue = ctx.time;
-  const duration = timingDurationMs(args.get(kDurationSlotId));
+  const duration = timingDurationMs(ctx.services.app.numerics, args.get(kDurationSlotId));
   if (duration === undefined) return FALSE_VALUE;
   if (bit) return TRUE_VALUE;
   if (state.lastTrue === undefined) return FALSE_VALUE;

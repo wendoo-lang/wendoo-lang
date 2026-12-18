@@ -4,8 +4,9 @@
  * sample per call at one call site, each sample at a staged `ctx.time` in
  * milliseconds. Each reads a bit and an optional bare number, the duration in
  * seconds, 1 when left out (a nil slot); the duration is compared in
- * milliseconds (`d * 1000`) and read on every sample. A signal that is no
- * Boolean, which a compiled brain never hands, reads as false.
+ * milliseconds as `round(d * 1000)`, `round` the profile's result rounding,
+ * and read on every sample. A signal that is no Boolean, which a compiled
+ * brain never hands, reads as false.
  *
  * - `sustained` keeps when the current run of true samples began. On a true
  *   sample it gives true when the time since then is `d` or more; a false
@@ -36,11 +37,14 @@ import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
   type BrainSyncFunctionEntry,
   CoreHostActions,
+  createF32ProfileNumerics,
+  createF64ProfileNumerics,
   type ExecutionContext,
   FALSE_VALUE,
   mkNumberValue,
   NIL_VALUE,
   type PlatformServices,
+  type ProfileNumerics,
   TRUE_VALUE,
   type Value,
 } from "@wendoo/core/runtime";
@@ -69,6 +73,22 @@ function mkCtx(callSiteId: number, platform: PlatformServices = __test__createPl
 const [T, F] = [TRUE_VALUE, FALSE_VALUE];
 const LEFT_OUT = NIL_VALUE;
 const seconds = (d: number): Value => mkNumberValue(d);
+
+/**
+ * A duration of 0.1 seconds as each profile holds it, and a context over that
+ * profile's numerics. At f32, 0.1 is held as 0.100000001490116, so its
+ * unrounded product with 1000 lies just past 100; rounded by the profile it is
+ * 100, as at f64, and each boundary below falls on the sample at 100 ms.
+ */
+const tenthByPrecision = [
+  { precision: "f32", tenth: seconds(Math.fround(0.1)), ctx: () => mkCtxAt(createF32ProfileNumerics()) },
+  { precision: "f64", tenth: seconds(0.1), ctx: () => mkCtxAt(createF64ProfileNumerics()) },
+] as const;
+
+/** A context at call site 1 whose platform computes by `numerics`. */
+function mkCtxAt(numerics: ProfileNumerics): ExecutionContext {
+  return mkCtx(1, __test__createPlatformServices({ app: { numerics } }));
+}
 
 /** One sample: the time in milliseconds, the bit, and the duration slot (nil when left out). */
 type Sample = readonly [at: number, bit: Value, duration: Value];
@@ -169,6 +189,17 @@ describe("sustained", () => {
       [250, T],
     ]);
     assert.deepEqual(shaped(entry, samples), [false, false, true]);
+  });
+
+  test("0.1 seconds is 100 ms at either precision: true on the sample exactly 100 ms into the run", () => {
+    for (const { precision, tenth, ctx } of tenthByPrecision) {
+      const samples = at(tenth, [
+        [0, T],
+        [99, T],
+        [100, T],
+      ]);
+      assert.deepEqual(shaped(entry, samples, ctx()), [false, false, true], precision);
+    }
   });
 
   test("a duration that is not a number gives false, and the bit begins or ends the run as on any sample", () => {
@@ -306,6 +337,17 @@ describe("linger", () => {
     assert.deepEqual(shaped(entry, samples), [true, true, false]);
   });
 
+  test("0.1 seconds is 100 ms at either precision: false on the sample exactly 100 ms after the last true one", () => {
+    for (const { precision, tenth, ctx } of tenthByPrecision) {
+      const samples = at(tenth, [
+        [0, T],
+        [99, F],
+        [100, F],
+      ]);
+      assert.deepEqual(shaped(entry, samples, ctx()), [true, true, false], precision);
+    }
+  });
+
   test("a duration that is not a number gives false, and a true bit is kept as the last true sample", () => {
     for (const notANumber of [mkNumberValue(Number.NaN), FALSE_VALUE]) {
       assert.deepEqual(
@@ -434,6 +476,17 @@ describe("cooldown", () => {
       [250, T],
     ]);
     assert.deepEqual(shaped(entry, samples), [true, false, true]);
+  });
+
+  test("0.1 seconds is 100 ms at either precision: a sample exactly 100 ms after the last passed one passes", () => {
+    for (const { precision, tenth, ctx } of tenthByPrecision) {
+      const samples = at(tenth, [
+        [0, T],
+        [99, T],
+        [100, T],
+      ]);
+      assert.deepEqual(shaped(entry, samples, ctx()), [true, false, true], precision);
+    }
   });
 
   test("a duration that is not a number gives false and passes nothing", () => {

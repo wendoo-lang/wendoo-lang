@@ -1,0 +1,22 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 42480000 dt 00000000
+action 5 site 0 args 1 number 3dcccccd result bool 0
+tick 2 time 42c80000 dt 42480000
+action 5 site 0 args 1 number 3dcccccd result bool 0
+tick 3 time 43160000 dt 42480000
+action 5 site 0 args 1 number 3dcccccd result bool 1
+action 401 site 1 args 1 number 3f800000 result void
+tick 4 time 43480000 dt 42480000
+action 5 site 0 args 1 number 3dcccccd result bool 0
+tick 5 time 437a0000 dt 42480000
+action 5 site 0 args 1 number 3dcccccd result bool 1
+action 401 site 1 args 1 number 3f800000 result void
+tick 6 time 43960000 dt 42480000
+action 5 site 0 args 1 number 3dcccccd result bool 0
+tick 7 time 43af0000 dt 42480000
+action 5 site 0 args 1 number 3dcccccd result bool 1
+action 401 site 1 args 1 number 3f800000 result void
+tick 8 time 43c80000 dt 42480000
+action 5 site 0 args 1 number 3dcccccd result bool 0

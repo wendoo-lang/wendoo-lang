@@ -37,7 +37,9 @@ function onPageEntered(ctx: ExecutionContext) {
  * True on a sample whose bit is true when no sample has passed since the reset
  * or `ctx.time` is the duration or more after the last that did; that sample
  * passes, and its time is kept. False on every other sample, which keeps
- * nothing. A duration that is not a number gives false and passes nothing.
+ * nothing. The duration `d` seconds is `round(d * 1000)` milliseconds by the
+ * profile's rounding. A duration that is not a number gives false and passes
+ * nothing.
  */
 function execCooldown(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
   const signal = args.get(kSignalSlotId);
@@ -48,7 +50,7 @@ function execCooldown(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
     setCallSiteState(ctx, state);
   }
   if (!bit) return FALSE_VALUE;
-  const duration = timingDurationMs(args.get(kDurationSlotId));
+  const duration = timingDurationMs(ctx.services.app.numerics, args.get(kDurationSlotId));
   if (duration === undefined) return FALSE_VALUE;
   if (state.lastPassed !== undefined && ctx.time - state.lastPassed < duration) return FALSE_VALUE;
   state.lastPassed = ctx.time;
