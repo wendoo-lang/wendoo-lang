@@ -15,14 +15,21 @@
  * of a population's alphabet at every side walked is judged: a depth-first
  * search along the picker's offers over the same alphabet but the tiles a
  * search does not place, tried in the alphabet's order, looks for a side the
- * compiler accepts within `kFirstBound` tiles after the offer, and for an offer
- * that search does not settle, within `kDeepBound` tiles and `kDeepBudget`
- * sides searched. An offer with no accepted side found within the bound fails
- * the spec and is listed by its side, shortest first. A bound too small for an
- * offer the picker rightly makes shows as such a failure; the bound is raised,
- * never an offer excused. Since an offer that leads to an accepted side is not
- * followed by a side that is neither accepted nor offered a tile, the property
- * also holds every side reached after an offer of the alphabet to no silence.
+ * compiler accepts after the offer. It searches in up to three steps, each
+ * only for an offer the steps before it did not settle: within `kFirstBound`
+ * tiles and `kFirstBudget` sides searched; within `kDeepBound` tiles and
+ * `kDeepBudget` sides; and within `kFirstBound` tiles with no budget. Every
+ * step searches depth first. The deep step's larger bound reaches an accepted
+ * side further from the offer, and the last step finds one within
+ * `kFirstBound` tiles that both budgets ran out before reaching. An offer
+ * with no accepted side found in any step fails the spec and is listed by its
+ * side, shortest first: no accepted side lies within `kFirstBound` tiles of
+ * it, searched with no budget, and none is found within `kDeepBound` tiles in
+ * `kDeepBudget` sides. A bound too small for an offer the picker rightly
+ * makes shows as such a failure; the bound is raised, never an offer
+ * excused. Since an offer that leads to an accepted side is not followed by
+ * a side that is neither accepted nor offered a tile, the property also
+ * holds every side reached after an offer of the alphabet to no silence.
  * The heads, which no offer leads to, are held to it on their own: every walked
  * side the compiler does not accept is offered a tile, and each side that is
  * not is listed.
@@ -41,11 +48,13 @@ import { parseRule, TypeDiagCode } from "@wendoo/core/brain/compiler";
 
 import { type OfferWalk, offerWalk, type PopulationName } from "./__fixtures__/offer-walk";
 
-/** The most tiles the first search places after an offer it judges. */
+/** The most tiles the first and the last step place after an offer they judge. */
 const kFirstBound = 4;
-/** The most tiles the second search places after an offer the first did not settle. */
+/** The most sides the first step searches from one offer. */
+const kFirstBudget = 200;
+/** The most tiles the deep step places after an offer the first step did not settle. */
 const kDeepBound = 9;
-/** The most sides the second search searches from one offer. */
+/** The most sides the deep step searches from one offer. */
 const kDeepBudget = 20000;
 
 /** A short name of `tile` for a failure line. */
@@ -93,9 +102,12 @@ function judgeLive(walk: OfferWalk): LiveRun {
 
   // A side found live stays live; a side found dead within a bound is dead within every smaller bound.
   const searched = new Map<string, { live: boolean; left: number }>();
-  // The sides a second search may still search; one that runs out settles nothing and remembers no side as dead.
+  // The sides left to the running step; a side whose search the budget cuts short is not remembered as dead.
   let budget = Number.POSITIVE_INFINITY;
-  /** Whether a side the compiler accepts is found from `tiles` along the picker's offers within `left` tiles. */
+  /**
+   * Whether a side the compiler accepts is found from `tiles` along the picker's offers within `left` tiles and the
+   * sides `budget` has left.
+   */
   const live = (tiles: readonly IBrainTileDef[], side: RuleSide, left: number): boolean => {
     const key = keyOf(tiles, side);
     const known = searched.get(key);
@@ -114,6 +126,12 @@ function judgeLive(walk: OfferWalk): LiveRun {
     return found;
   };
 
+  /** One step of the search from `tiles`: `live` within `left` tiles and `sides` sides searched. */
+  const step = (tiles: readonly IBrainTileDef[], side: RuleSide, left: number, sides: number): boolean => {
+    budget = sides;
+    return live(tiles, side, left);
+  };
+
   let judged = 0;
   const silent: string[] = [];
   const unsettled: { tiles: IBrainTileDef[]; side: RuleSide }[] = [];
@@ -124,13 +142,17 @@ function judgeLive(walk: OfferWalk): LiveRun {
     for (const tile of offer.alphabet) {
       judged++;
       const next = [...tiles, tile];
-      if (!live(next, side, kFirstBound)) unsettled.push({ tiles: next, side });
+      if (!step(next, side, kFirstBound, kFirstBudget)) unsettled.push({ tiles: next, side });
     }
   }
   const dead: { tiles: IBrainTileDef[]; side: RuleSide }[] = [];
   for (const at of unsettled) {
-    budget = kDeepBudget;
-    if (!live(at.tiles, at.side, kDeepBound)) dead.push(at);
+    if (
+      !step(at.tiles, at.side, kDeepBound, kDeepBudget) &&
+      !step(at.tiles, at.side, kFirstBound, Number.POSITIVE_INFINITY)
+    ) {
+      dead.push(at);
+    }
   }
   dead.sort((a, b) => a.tiles.length - b.tiles.length);
   return {
