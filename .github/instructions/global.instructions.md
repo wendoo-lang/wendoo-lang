@@ -254,6 +254,20 @@ for that test, and the test states its exception where the reader meets
 it. A prose-pinning test without a stated exception is a defect in any
 suite, however old the test is.
 
+## Tests Are a Known Quantity
+
+A test's cases are a fixed list a reader can count: cases written out by hand,
+or generated from fixed lists the test file states. A programmatic walk -- a
+test that finds its own cases at run time by following the output of the code
+under test, so that its size depends on that code or on the size of a
+catalog -- is added only with a strong justification, stated where the walk is
+defined: the concrete class of defect it catches that no fixed list of cases
+catches. Without that justification, write the cases out.
+
+Test run time is reported, never managed toward a target. No time budget is set
+for a test file, and a test that has become slow is raised as a design question,
+not trimmed to fit a number.
+
 ## Report Every Issue With A Proposed Time
 
 When you notice a problem you are not fixing -- a defect adjacent to your change, a value that

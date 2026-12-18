@@ -23,27 +23,16 @@
  * class from it; `WalkHead.guards` names the class.
  */
 
-import { coreModule, createWendooEnvironment, List, type ReadonlyBitSet } from "@wendoo/core";
+import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
 import type { BrainServices, IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
-import { isActionTileDef, mkVariableTileId, RuleSide } from "@wendoo/core/brain";
-import { __test__removeCoreValueShapers } from "@wendoo/core/brain/__test__";
-import { __test__usageCorpus as corpus } from "@wendoo/core/brain/compiler/__test__";
+import { RuleSide } from "@wendoo/core/brain";
 import {
   buildInsertionContext,
   getTileOutputType,
   type ParseMeter,
   suggestTiles,
 } from "@wendoo/core/brain/language-service";
-import {
-  type BrainTileAccessorDef,
-  type BrainTileFactoryDef,
-  BrainTileLiteralDef,
-  type BrainTileOperatorDef,
-  type BrainTileSensorDef,
-  BrainTileShaperDef,
-  BrainTileVariableDef,
-  TileCatalog,
-} from "@wendoo/core/brain/tiles";
+import { type BrainTileAccessorDef, type BrainTileOperatorDef, BrainTileShaperDef } from "@wendoo/core/brain/tiles";
 import {
   type BrainActionCallSpec,
   bag,
@@ -83,8 +72,8 @@ export interface WalkHead {
   readonly guards?: string;
 }
 
-/** The name of a population: a family of the nested-call probe, `assignment`, `valueShaper` or `usageCorpus`. */
-export type PopulationName = ProbeFamily | "assignment" | "valueShaper" | "usageCorpus";
+/** The name of a population: a family of the nested-call probe, `assignment` or `valueShaper`. */
+export type PopulationName = ProbeFamily | "assignment" | "valueShaper";
 
 /** A population the walk walks; see the file header. */
 export interface WalkPopulation {
@@ -408,249 +397,13 @@ function valueShaperPopulation(): WalkPopulation {
   };
 }
 
-/** `bits` as the indices of its set bits. */
-function bitsKey(bits: ReadonlyBitSet): string {
-  if (bits.isEmpty()) return "";
-  const set: number[] = [];
-  for (let bit = 0; bit <= bits.msb(); bit++) if (bits.get(bit) !== 0) set.push(bit);
-  return set.join(",");
-}
-
-/**
- * Adds to `places` each place `spec` names an argument tile at, under `path`:
- * the path of its node in the call spec, every arg option of one choice at
- * one place.
- */
-function collectArgPlaces(spec: BrainActionCallSpec, path: string, places: Map<string, string[]>): void {
-  switch (spec.type) {
-    case "arg":
-      places.set(spec.tileId, [...(places.get(spec.tileId) ?? []), path]);
-      return;
-    case "choice":
-      spec.options.forEach((option, i) => {
-        collectArgPlaces(option, option.type === "arg" ? `${path}/c` : `${path}/c${i}`, places);
-      });
-      return;
-    case "seq":
-    case "bag":
-      spec.items.forEach((item, i) => {
-        collectArgPlaces(item, `${path}/${i}`, places);
-      });
-      return;
-    case "optional":
-    case "repeat":
-      collectArgPlaces(spec.item, `${path}/o`, places);
-      return;
-    case "conditional":
-      collectArgPlaces(spec.then, `${path}/t`, places);
-      if (spec.else !== undefined) collectArgPlaces(spec.else, `${path}/e`, places);
-      return;
-  }
-}
-
-/** Adds to `names` every name a `conditional` of `spec` refers to. */
-function collectConditionNames(spec: BrainActionCallSpec, names: Set<string>): void {
-  switch (spec.type) {
-    case "arg":
-      return;
-    case "choice":
-      for (const option of spec.options) collectConditionNames(option, names);
-      return;
-    case "seq":
-    case "bag":
-      for (const item of spec.items) collectConditionNames(item, names);
-      return;
-    case "optional":
-    case "repeat":
-      collectConditionNames(spec.item, names);
-      return;
-    case "conditional":
-      names.add(spec.condition);
-      collectConditionNames(spec.then, names);
-      if (spec.else !== undefined) collectConditionNames(spec.else, names);
-      return;
-  }
-}
-
-/**
- * `spec` as the parser and the picker read it: each argument without its
- * declared default, `derived`, range and unit, which the parser and the picker
- * do not read, and without its name unless a `conditional` of `spec` refers to
- * it, the one place the parser reads a name.
- */
-function matchedCallSpec(spec: BrainActionCallSpec): string {
-  const conditionNames = new Set<string>();
-  collectConditionNames(spec, conditionNames);
-  return JSON.stringify(spec, (key, value) => {
-    if (key === "default" || key === "derived" || key === "range" || key === "unit") return undefined;
-    if (key === "name" && !conditionNames.has(value)) return undefined;
-    return value;
-  });
-}
-
-/**
- * The twin classes of `tiles`: tiles of one class are ones the picker cannot
- * tell apart where it offers them. A value tile's class is its kind and type;
- * a modifier's, the places the call specs of `tiles` name it at
- * (`collectArgPlaces`); a sensor's, its result, placement, writable result,
- * capabilities, requirements, outputs, WHEN-result use and call spec; a
- * shaper's, its signature (what it reads and produces, and whether it
- * inverts), placement, `canRepeat`, capabilities, requirements, outputs,
- * WHEN-result use and call spec as the parser reads it (`matchedCallSpec`);
- * an operator's, its parse, placement and overloads (core's arithmetic
- * operators share a precedence no other operator has). Every other tile is a
- * class of its own.
- *
- * A shaper that cannot repeat is told apart from its twins once its run holds
- * it (invariant 26 of the tile picker): where the walked member of a class
- * stands in the run, its twins are offered there and the walk does not place
- * them. `tile-suggestions-shaper-repeat.spec.ts` and
- * `tile-suggestions-shaper-chain.spec.ts` hold those offers, the consistency
- * oracle audits core's bit shapers in chains of one another
- * (`shaperCorpus`), and the picker scenarios hold them in rules a person
- * writes.
- */
-function twinClasses(tiles: readonly IBrainTileDef[]): (tile: IBrainTileDef) => string {
-  const places = new Map<string, string[]>();
-  for (const tile of tiles) {
-    if (isActionTileDef(tile)) collectArgPlaces(tile.action.callDef.callSpec, tile.tileId, places);
-  }
-  return (tile) => {
-    if (tile.kind === "literal" || tile.kind === "variable") return `${tile.kind} ${getTileOutputType(tile)}`;
-    if (tile.kind === "modifier") return `modifier ${[...(places.get(tile.tileId) ?? [])].sort().join(" ")}`;
-    if (tile.kind === "sensor" && isActionTileDef(tile)) {
-      const sensor = tile as BrainTileSensorDef;
-      return [
-        "sensor",
-        sensor.outputType,
-        sensor.placement,
-        sensor.writableResult,
-        bitsKey(sensor.capabilities()),
-        bitsKey(sensor.requirements()),
-        sensor.providedOutputs().toArray().join(","),
-        sensor.consumesWhenResult(),
-        JSON.stringify(sensor.action.callDef.callSpec),
-      ].join(" ");
-    }
-    if (tile.kind === "shaper") {
-      const shaper = tile as BrainTileShaperDef;
-      return [
-        "shaper",
-        JSON.stringify(shaper.signature),
-        shaper.placement,
-        shaper.canRepeat,
-        bitsKey(shaper.capabilities()),
-        bitsKey(shaper.requirements()),
-        shaper.providedOutputs().toArray().join(","),
-        shaper.consumesWhenResult(),
-        matchedCallSpec(shaper.action.callDef.callSpec),
-      ].join(" ");
-    }
-    if (tile.kind === "operator") {
-      const op = (tile as BrainTileOperatorDef).op;
-      const overloads = op
-        .overloads()
-        .toArray()
-        .map((overload) => `${overload.argTypes.join(",")}>${overload.resultType}`)
-        .sort();
-      return `operator ${tile.placement} ${JSON.stringify(op.parse)} ${overloads.join(" ")}`;
-    }
-    return tile.tileId;
-  };
-}
-
-/** The rank of `tile` in the search order of the usage corpus alphabet. */
-function corpusRank(tile: IBrainTileDef): number {
-  if (tile.tileId === nestedCallProbe.closeParenId) return 0;
-  if (tile.kind === "accessor") return 1;
-  if (tile.kind === "modifier" || tile.kind === "parameter") return 2;
-  if (tile.kind === "literal") return 3;
-  if (tile.kind === "variable") return 4;
-  if (tile.kind === "output") return 5;
-  if (tile.kind === "operator") return 6 + (tile as BrainTileOperatorDef).op.parse.precedence / 1000;
-  if (tile.tileId === nestedCallProbe.openParenId) return 8;
-  return 9;
-}
-
-/**
- * The population `usageCorpus`, in an environment of core and the usage
- * corpus module, over one tile of each twin class of the catalog
- * (`twinClasses`), the first in `corpusRank` order. The catalog holds none of
- * core's value shapers, which the population `valueShaper` walks. A factory
- * stands in the alphabet as what it makes: one variable per type a variable
- * factory makes and one literal per type a literal factory makes, held in a
- * catalog of their own. Its heads are both empty sides and each action the
- * usage corpus module adds, alone on its side; core's own actions are no
- * heads, since the walk reaches them from the empty sides.
- */
-function usageCorpusPopulation(): WalkPopulation {
-  const services = __test__removeCoreValueShapers(
-    createWendooEnvironment({ modules: [coreModule(), corpus.module()] }).brainServices
-  );
-  const catalog = services.edit.tiles;
-  const types = services.runtime.types;
-  const made = new TileCatalog();
-  for (const tile of catalog.getAll().toArray()) {
-    if (tile.kind !== "factory") continue;
-    const type = (tile as BrainTileFactoryDef).producedDataType;
-    const name = types.get(type)?.name ?? String(type);
-    if (tile.tileId.includes("var.factory")) {
-      const id = `offerWalk.${name}`;
-      made.add(new BrainTileVariableDef(mkVariableTileId(id), id, type, id));
-    } else if (name === "number" || name === "string") {
-      made.add(new BrainTileLiteralDef(type, name === "number" ? 1 : "s", {}, services));
-    } else {
-      throw new Error(`no literal value for the factory ${tile.tileId}`);
-    }
-  }
-  const usable = (tile: IBrainTileDef) => tile.kind !== "factory" && !tile.hidden && !tile.deprecated;
-  const tiles = [...catalog.getAll().toArray(), ...made.getAll().toArray()]
-    .filter(usable)
-    .sort((a, b) => corpusRank(a) - corpusRank(b));
-  const twinClassOf = twinClasses(tiles);
-  const classes = new Set<string>();
-  const alphabet = tiles.filter((tile) => {
-    const twinClass = twinClassOf(tile);
-    if (classes.has(twinClass)) return false;
-    classes.add(twinClass);
-    return true;
-  });
-  const heads: WalkHead[] = [
-    { tiles: [], side: RuleSide.When },
-    { tiles: [], side: RuleSide.Do },
-  ];
-  const coreCatalog = createWendooEnvironment({ modules: [coreModule()] }).brainServices.edit.tiles;
-  for (const tile of catalog.getAll().toArray()) {
-    if (!usable(tile) || coreCatalog.has(tile.tileId)) continue;
-    if (tile.kind === "actuator") heads.push({ tiles: [tile], side: RuleSide.Do });
-    else if (tile.kind === "sensor") heads.push({ tiles: [tile], side: RuleSide.When });
-  }
-  return {
-    name: "usageCorpus",
-    guards:
-      "An offer over core's tiles other than its value shapers and the usage corpus's call shapes, from either empty side or an action alone, that leads to no side the compiler accepts.",
-    services,
-    catalogs: List.from<ITileCatalog>([catalog, made]),
-    heads,
-    alphabet,
-    walkOnly: new Set(),
-    depth: kWalkDepth,
-  };
-}
-
 /** Every population, in the order the specs walk them. */
-const kPopulations: readonly PopulationName[] = [
-  ...nestedCallProbe.families,
-  "assignment",
-  "valueShaper",
-  "usageCorpus",
-];
+const kPopulations: readonly PopulationName[] = [...nestedCallProbe.families, "assignment", "valueShaper"];
 
 /** Creates the population `name`, its environment included. */
 function createPopulation(name: PopulationName): WalkPopulation {
   if (name === "assignment") return assignmentPopulation();
   if (name === "valueShaper") return valueShaperPopulation();
-  if (name === "usageCorpus") return usageCorpusPopulation();
   return familyPopulation(name);
 }
 

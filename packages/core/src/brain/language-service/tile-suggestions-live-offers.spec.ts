@@ -8,9 +8,8 @@
  *
  * The sides are those the walk of the picker's own offers walks in each of its
  * populations (`__fixtures__/offer-walk.ts`: each family of the nested-call
- * probe with its targeted heads, the assignments over the probe's base calls,
- * and the catalog of core's tiles other than its value shapers and the usage
- * corpus, each two tiles from its heads; and core's and the probe's value
+ * probe with its targeted heads and the assignments over the probe's base
+ * calls, each two tiles from its heads; and core's and the probe's value
  * shapers over the probe's base calls, three tiles from its heads). Every offer
  * of a population's alphabet at every side walked is judged: a depth-first
  * search along the picker's offers over the same alphabet but the tiles a
@@ -204,5 +203,4 @@ const FLOORS: Record<PopulationName, { sides: number; judged: number }> = {
   heldValue: { sides: 2237, judged: 18388 },
   assignment: { sides: 392, judged: 2326 },
   valueShaper: { sides: 813, judged: 4255 },
-  usageCorpus: { sides: 10909, judged: 176296 },
 };

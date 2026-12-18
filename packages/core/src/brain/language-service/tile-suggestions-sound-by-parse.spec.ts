@@ -15,9 +15,8 @@
  * side, the sensor an inline sensor of the same spec. A second set of positions
  * is the sides the walk of the picker's own offers walks in each of its
  * populations (`__fixtures__/offer-walk.ts`: each family of the nested-call
- * probe with its targeted heads, the assignments over the probe's base calls,
- * and the catalog of core's tiles other than its value shapers and the usage
- * corpus, each two tiles from its heads; and core's and the probe's value
+ * probe with its targeted heads and the assignments over the probe's base
+ * calls, each two tiles from its heads; and core's and the probe's value
  * shapers over the probe's base calls, three tiles from its heads), the sides
  * `tile-suggestions-live-offers.spec.ts` judges; the offer the walk records at
  * each side is judged, so the picker is asked once per side.
@@ -325,7 +324,6 @@ const WALK_HELD_OPEN_CEILING: Record<PopulationName, number> = {
   heldValue: 60,
   assignment: 0,
   valueShaper: 0,
-  usageCorpus: 0,
 };
 
 /**
@@ -345,10 +343,4 @@ const WALK_COST: Record<PopulationName, Cost> = {
   heldValue: { questions: 2237, offered: 49537, parses: { median: 11, max: 28 }, trials: { median: 3, max: 19 } },
   assignment: { questions: 392, offered: 4849, parses: { median: 2, max: 5 }, trials: { median: 0, max: 0 } },
   valueShaper: { questions: 813, offered: 17244, parses: { median: 14, max: 28 }, trials: { median: 9, max: 23 } },
-  usageCorpus: {
-    questions: 10909,
-    offered: 239124,
-    parses: { median: 7, max: 58 },
-    trials: { median: 4, max: 52 },
-  },
 };
