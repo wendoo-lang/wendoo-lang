@@ -372,6 +372,23 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @scan &latch DO !glide toward ^found",
     "WHEN @leaning DO !reset\nOTHERWISE @near &toggle DO !halt",
     "WHEN @scan DO\n  WHEN @leaning &nth 1 &latch DO !reset",
+    // Core's `sustained`, `linger` and `cooldown`: each alone, with and without its seconds, the
+    // seconds an expression, the orders the shapers' docs name, a value chain before one, the WHEN
+    // result after one, under `otherwise` and in a child rule.
+    "WHEN @pressed &sustained DO !reset",
+    "WHEN @pressed &sustained 1 DO !reset",
+    "WHEN @near &linger DO !reset",
+    "WHEN @near &linger $number DO !reset",
+    "WHEN @pressed &cooldown DO !reset",
+    "WHEN @pressed &cooldown $number + 1 DO !reset",
+    "WHEN @pressed &sustained 1 &once DO !reset",
+    "WHEN @pressed &once &cooldown 1 DO !reset",
+    "WHEN @pressed &sustained 1 &linger 1 + 1 DO !reset",
+    "WHEN @pressed &nth 1 + 1 &linger 1 DO !reset",
+    "WHEN @jitter ~smoothed > 1 &sustained 1 DO !reset",
+    "WHEN @scan &sustained DO !glide toward ^found",
+    "WHEN @leaning DO !reset\nOTHERWISE @near &linger DO !halt",
+    "WHEN @scan DO\n  WHEN @leaning &cooldown 1 DO !reset",
   ],
   "value shapers": [
     // After a sensor, with and without its arguments; a bit reader; a struct read and given.
@@ -537,6 +554,9 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a sensor's value at the head", "number", "WHEN @within _ DO !reset"],
   ["a shaper's bare value", "number", "WHEN yes ~every _ DO !reset"],
   ["core's `nth`'s bare value", "number", "WHEN yes &nth _ DO !reset"],
+  ["core's `sustained`'s seconds", "number", "WHEN yes &sustained _ DO !reset"],
+  ["core's `linger`'s seconds", "number", "WHEN yes &linger _ DO !reset"],
+  ["core's `cooldown`'s seconds", "number", "WHEN yes &cooldown _ DO !reset"],
   ["a shaper's bare value before its word", "number", "WHEN yes ~every _ rounded DO !reset"],
   ["a shaper's parameter", "number", "WHEN yes ~steady reach _ &once DO !reset"],
   ["the second of two told apart by type in a shaper", "number", "WHEN yes ~sift $Seat _ DO !reset"],
@@ -757,6 +777,21 @@ const kRefusedCombinations: readonly { rule: string; problems: readonly string[]
   },
   {
     rule: "WHEN yes &nth $number ~smoothed DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes &sustained $number ~smoothed DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes &linger $number ~smoothed DO !reset",
+    problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
+    cause: kShaperAfterChain,
+  },
+  {
+    rule: "WHEN yes &cooldown $number ~smoothed DO !reset",
     problems: ["ValueShaperAfterChain", "UncompilableExpressionDropped"],
     cause: kShaperAfterChain,
   },

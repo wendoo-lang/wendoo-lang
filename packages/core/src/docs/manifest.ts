@@ -178,6 +178,24 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     category: "Shapers",
     contentKey: "shaper-nth",
   },
+  {
+    tileId: "tile.shaper->sustained",
+    tags: ["sustained", "hold", "long press", "time", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-sustained",
+  },
+  {
+    tileId: "tile.shaper->linger",
+    tags: ["linger", "extend", "stretch", "time", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-linger",
+  },
+  {
+    tileId: "tile.shaper->cooldown",
+    tags: ["cooldown", "rate", "limit", "time", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-cooldown",
+  },
 
   // -- Parameters & Modifiers ------------------------------------------------
   {

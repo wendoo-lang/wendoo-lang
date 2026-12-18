@@ -274,7 +274,7 @@ export interface IBrainRuntime {
   /**
    * Advance the brain by one tick.
    *
-   * @param currentTime - Monotonically increasing wall-clock time in seconds.
+   * @param currentTime - The host's own clock in milliseconds, never decreasing from one think to the next.
    */
   think(currentTime: number): void;
   /** Enable or disable the brain's tick loop. A disabled brain skips all execution in `think`. */

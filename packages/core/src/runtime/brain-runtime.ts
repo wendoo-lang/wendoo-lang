@@ -718,7 +718,7 @@ export class BrainRuntime implements IBrainRuntime {
   /**
    * Advance the brain by one tick.
    *
-   * @param currentTime - Monotonically increasing wall-clock time in seconds.
+   * @param currentTime - The host's own clock in milliseconds, never decreasing from one think to the next.
    */
   think(currentTime: number): void {
     if (!this.enabled || this.interrupted || !this.pageMetadata.size()) return;

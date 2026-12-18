@@ -3,11 +3,14 @@ import { CoreHostActions, type HostActionIds } from "../abi-ids";
 import type { HostActionBinding } from "../context";
 import type { BrainActionCallDef } from "../function-defs";
 import type { HostSyncFn } from "../vm-types";
+import fnCooldown from "./cooldown";
 import fnCount from "./count";
 import fnInvert from "./invert";
 import fnLatch from "./latch";
+import fnLinger from "./linger";
 import fnNth from "./nth";
 import fnOnce from "./once";
+import fnSustained from "./sustained";
 import fnThreshold from "./threshold";
 import fnToggle from "./toggle";
 
@@ -29,6 +32,9 @@ export function registerCoreShapers(services: BrainServices) {
     { ids: CoreHostActions.Latch, ...fnLatch },
     { ids: CoreHostActions.Toggle, ...fnToggle },
     { ids: CoreHostActions.Nth, ...fnNth },
+    { ids: CoreHostActions.Sustained, ...fnSustained },
+    { ids: CoreHostActions.Linger, ...fnLinger },
+    { ids: CoreHostActions.Cooldown, ...fnCooldown },
   ];
   for (const shaper of shapers) services.runtime.actions.register(shaper.binding);
   for (const shaper of shapers) {

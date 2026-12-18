@@ -199,6 +199,9 @@ export enum CoreFuncId {
   ShaperLatch = 113,
   ShaperToggle = 114,
   ShaperNth = 115,
+  ShaperSustained = 116,
+  ShaperLinger = 117,
+  ShaperCooldown = 118,
 }
 
 /**
@@ -240,4 +243,7 @@ export const CoreHostActions = {
   Latch: { key: "latch", actionId: 14, fnId: CoreFuncId.ShaperLatch },
   Toggle: { key: "toggle", actionId: 15, fnId: CoreFuncId.ShaperToggle },
   Nth: { key: "nth", actionId: 16, fnId: CoreFuncId.ShaperNth },
+  Sustained: { key: "sustained", actionId: 17, fnId: CoreFuncId.ShaperSustained },
+  Linger: { key: "linger", actionId: 18, fnId: CoreFuncId.ShaperLinger },
+  Cooldown: { key: "cooldown", actionId: 19, fnId: CoreFuncId.ShaperCooldown },
 } as const satisfies Record<string, HostActionIds>;

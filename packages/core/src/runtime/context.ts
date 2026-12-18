@@ -181,7 +181,7 @@ export interface ExecutionContext {
    */
   currentRuleFuncId?: number;
 
-  /** Current time in milliseconds since epoch. Updated before each think() call. */
+  /** The time `think()` was given for the current think: the host's own clock, in milliseconds. */
   time: number;
 
   /** Delta time in milliseconds since the last tick. Updated before each think() call. */

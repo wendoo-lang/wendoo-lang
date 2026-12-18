@@ -1759,8 +1759,27 @@ each name in one sentence the defect class they guard:
   and the opening parenthesis.
 - Core's and the usage corpus's catalog, from both empty sides and each
   action the usage corpus adds alone; core's own actions are reached from
-  the empty sides. Core's value shapers are left out of it: the value shapers'
-  population walks them.
+  the empty sides. Core's value shapers are left out of it: the value
+  shapers' population walks them. Its alphabet is one tile of each twin
+  class of the catalog, tiles the picker cannot tell apart where it offers
+  them: a value tile by its kind and type, a modifier by the places the call
+  specs name it at, a sensor by its result, placement, writable result,
+  capabilities, requirements, outputs, WHEN-result use and call spec, an
+  operator by its parse, placement and overloads, and a shaper by its
+  signature (what it reads and produces, and whether it inverts), placement,
+  `canRepeat`, capabilities, requirements, outputs, WHEN-result use and call
+  spec as the parser reads it: without what an argument declares of an empty
+  slot (a default or `derived`), units and ranges, and without an argument's
+  name unless a `conditional` of the spec refers to it. So `once`, `latch`
+  and `toggle` are one class, and `nth`, `sustained`, `linger` and
+  `cooldown`, each taking an optional bare number, another. A shaper that
+  cannot repeat is told apart from its twins once its run holds it
+  (invariant 26), so where the walked member of a class stands in the run
+  its twins are offered there and the walk does not place them;
+  `tile-suggestions-shaper-repeat.spec.ts` and
+  `tile-suggestions-shaper-chain.spec.ts` hold those offers, the consistency
+  oracle audits core's bit shapers in chains of one another, and the picker
+  scenarios hold them in rules a person writes.
 
 The spec asks of every offer of a population's alphabet that a side the
 compiler accepts is found along the picker's offers over that alphabet, but the

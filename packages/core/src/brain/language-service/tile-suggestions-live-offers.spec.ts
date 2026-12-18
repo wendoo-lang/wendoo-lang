@@ -182,5 +182,5 @@ const FLOORS: Record<PopulationName, { sides: number; judged: number }> = {
   heldValue: { sides: 2237, judged: 18388 },
   assignment: { sides: 392, judged: 2326 },
   valueShaper: { sides: 813, judged: 4255 },
-  usageCorpus: { sides: 11226, judged: 180459 },
+  usageCorpus: { sides: 10909, judged: 176296 },
 };

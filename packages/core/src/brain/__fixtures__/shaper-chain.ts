@@ -24,11 +24,17 @@
  *   the rising edges since its page was entered), `threshold` (Number to
  *   Boolean, with hysteresis between the numbers of its parameters `above` and
  *   `below`), `latch` (bit to bit, true from the first true bit on), `toggle`
- *   (bit to bit, a held bit flipped on each rising edge) and `nth` (bit to
- *   bit, true on every n-th rising edge, its optional bare number n, 2 when
- *   none is placed), whose state is reset when their page is entered from
- *   another; and `invert` (bit to bit, the bit inverted, keeping no state),
- *   which declares `inverts`: a chain holding it gives no WHEN result;
+ *   (bit to bit, a held bit flipped on each rising edge), `nth` (bit to bit,
+ *   true on every n-th rising edge, its optional bare number n, 2 when none is
+ *   placed), `sustained` (bit to bit, true once the bit has been true without a
+ *   break for its optional bare number of seconds, 1 when none is placed),
+ *   `linger` (bit to bit, true while the bit is true and for its number of
+ *   seconds after), `cooldown` (bit to bit, true on a true bit at most once per
+ *   its number of seconds) and `invert` (bit to bit, the bit inverted, keeping
+ *   no state), which declares `inverts`: a chain holding it gives no WHEN
+ *   result. Each but `invert` resets its state when its page is entered from
+ *   another, and the three timing shapers read the think time, which
+ *   `RunStaging.times` stages;
  * - bit to bit: `inv` (the bit inverted, declaring nothing, so a chain holding
  *   it gives its signal's WHEN result),
  *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
@@ -132,6 +138,8 @@ export interface RunStaging {
   readonly pageAt?: Readonly<Record<number, number>>;
   /** Thinks before which the page restarts. */
   readonly restartAt?: readonly number[];
+  /** The time, in milliseconds, of each think; absent, the thinks are 16 ms apart from 16 on. */
+  readonly times?: readonly number[];
 }
 
 /** The fixture: its tiles, its staging, and the build and run helpers. */
@@ -161,6 +169,9 @@ export interface ShaperChainFixture {
     readonly latch: BrainTileShaperDef;
     readonly toggle: BrainTileShaperDef;
     readonly nth: BrainTileShaperDef;
+    readonly sustained: BrainTileShaperDef;
+    readonly linger: BrainTileShaperDef;
+    readonly cooldown: BrainTileShaperDef;
     readonly above: IBrainTileDef;
     readonly below: IBrainTileDef;
     readonly inv: BrainTileShaperDef;
@@ -342,6 +353,9 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
   const latch = coreShaper(CoreHostActions.Latch.key);
   const toggle = coreShaper(CoreHostActions.Toggle.key);
   const nth = coreShaper(CoreHostActions.Nth.key);
+  const sustained = coreShaper(CoreHostActions.Sustained.key);
+  const linger = coreShaper(CoreHostActions.Linger.key);
+  const cooldown = coreShaper(CoreHostActions.Cooldown.key);
   const above = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Above))!;
   const below = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Below))!;
   const inv = shaper("inv", bitToBit, bag(), (_ctx, args) => (bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE));
@@ -537,7 +551,7 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       const page = staging.pageAt?.[now];
       if (page !== undefined) runtime.requestPageChange(page);
       if (staging.restartAt?.includes(now)) runtime.requestPageRestart();
-      runtime.think(16 * (now + 1));
+      runtime.think(staging.times?.[now] ?? 16 * (now + 1));
       out.push({ log, gates });
       for (const settle of pending.splice(0)) settle();
     }
@@ -571,6 +585,9 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       latch,
       toggle,
       nth,
+      sustained,
+      linger,
+      cooldown,
       above,
       below,
       inv,

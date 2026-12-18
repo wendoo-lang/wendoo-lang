@@ -448,15 +448,67 @@ function collectArgPlaces(spec: BrainActionCallSpec, path: string, places: Map<s
   }
 }
 
+/** Adds to `names` every name a `conditional` of `spec` refers to. */
+function collectConditionNames(spec: BrainActionCallSpec, names: Set<string>): void {
+  switch (spec.type) {
+    case "arg":
+      return;
+    case "choice":
+      for (const option of spec.options) collectConditionNames(option, names);
+      return;
+    case "seq":
+    case "bag":
+      for (const item of spec.items) collectConditionNames(item, names);
+      return;
+    case "optional":
+    case "repeat":
+      collectConditionNames(spec.item, names);
+      return;
+    case "conditional":
+      names.add(spec.condition);
+      collectConditionNames(spec.then, names);
+      if (spec.else !== undefined) collectConditionNames(spec.else, names);
+      return;
+  }
+}
+
+/**
+ * `spec` as the parser and the picker read it: each argument without its
+ * declared default, `derived`, range and unit, which the parser and the picker
+ * do not read, and without its name unless a `conditional` of `spec` refers to
+ * it, the one place the parser reads a name.
+ */
+function matchedCallSpec(spec: BrainActionCallSpec): string {
+  const conditionNames = new Set<string>();
+  collectConditionNames(spec, conditionNames);
+  return JSON.stringify(spec, (key, value) => {
+    if (key === "default" || key === "derived" || key === "range" || key === "unit") return undefined;
+    if (key === "name" && !conditionNames.has(value)) return undefined;
+    return value;
+  });
+}
+
 /**
  * The twin classes of `tiles`: tiles of one class are ones the picker cannot
  * tell apart where it offers them. A value tile's class is its kind and type;
  * a modifier's, the places the call specs of `tiles` name it at
  * (`collectArgPlaces`); a sensor's, its result, placement, writable result,
- * capabilities, requirements, outputs, WHEN-result use and call spec; an
- * operator's, its parse, placement and overloads (core's arithmetic operators
- * share a precedence no other operator has). Every other tile is a class of
- * its own.
+ * capabilities, requirements, outputs, WHEN-result use and call spec; a
+ * shaper's, its signature (what it reads and produces, and whether it
+ * inverts), placement, `canRepeat`, capabilities, requirements, outputs,
+ * WHEN-result use and call spec as the parser reads it (`matchedCallSpec`);
+ * an operator's, its parse, placement and overloads (core's arithmetic
+ * operators share a precedence no other operator has). Every other tile is a
+ * class of its own.
+ *
+ * A shaper that cannot repeat is told apart from its twins once its run holds
+ * it (invariant 26 of the tile picker): where the walked member of a class
+ * stands in the run, its twins are offered there and the walk does not place
+ * them. `tile-suggestions-shaper-repeat.spec.ts` and
+ * `tile-suggestions-shaper-chain.spec.ts` hold those offers, the consistency
+ * oracle audits core's bit shapers in chains of one another
+ * (`shaperCorpus`), and the picker scenarios hold them in rules a person
+ * writes.
  */
 function twinClasses(tiles: readonly IBrainTileDef[]): (tile: IBrainTileDef) => string {
   const places = new Map<string, string[]>();
@@ -478,6 +530,20 @@ function twinClasses(tiles: readonly IBrainTileDef[]): (tile: IBrainTileDef) => 
         sensor.providedOutputs().toArray().join(","),
         sensor.consumesWhenResult(),
         JSON.stringify(sensor.action.callDef.callSpec),
+      ].join(" ");
+    }
+    if (tile.kind === "shaper") {
+      const shaper = tile as BrainTileShaperDef;
+      return [
+        "shaper",
+        JSON.stringify(shaper.signature),
+        shaper.placement,
+        shaper.canRepeat,
+        bitsKey(shaper.capabilities()),
+        bitsKey(shaper.requirements()),
+        shaper.providedOutputs().toArray().join(","),
+        shaper.consumesWhenResult(),
+        matchedCallSpec(shaper.action.callDef.callSpec),
       ].join(" ");
     }
     if (tile.kind === "operator") {

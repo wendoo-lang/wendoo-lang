@@ -1,10 +1,13 @@
 import { Error } from "../../platform/error";
 import { type ActionDescriptor, mkShaperTileId, type ShaperSignature, shaperOutputType } from "../../runtime";
+import fnCooldown from "../../runtime/shapers/cooldown";
 import fnCount from "../../runtime/shapers/count";
 import fnInvert from "../../runtime/shapers/invert";
 import fnLatch from "../../runtime/shapers/latch";
+import fnLinger from "../../runtime/shapers/linger";
 import fnNth from "../../runtime/shapers/nth";
 import fnOnce from "../../runtime/shapers/once";
+import fnSustained from "../../runtime/shapers/sustained";
 import fnThreshold from "../../runtime/shapers/threshold";
 import fnToggle from "../../runtime/shapers/toggle";
 import { type BrainTileDefCreateOptions, TilePlacement } from "../interfaces";
@@ -97,6 +100,9 @@ export function registerCoreShaperTileDefs(services: BrainServices) {
     [fnLatch, "latch"],
     [fnToggle, "toggle"],
     [fnNth, "nth"],
+    [fnSustained, "sustained"],
+    [fnLinger, "linger"],
+    [fnCooldown, "cooldown"],
   ];
   for (const [shaper, label] of shapers) {
     services.edit.tiles.registerTileDef(new BrainTileShaperDef(shaper.key, shaper.descriptor, { metadata: { label } }));

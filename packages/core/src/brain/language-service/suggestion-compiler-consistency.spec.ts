@@ -1661,28 +1661,31 @@ function headOnlySensorCorpus(): CorpusEntry[] {
 }
 
 /**
- * Corpus brains for the trailing chain (`docs/devs/call-spec-matching.md`,
- * "The Trailing Chain"), each prefix of each side audited at its end. On the
- * WHEN side with `beep` on DO: core's `once` after a sensor, a sensor with a
- * word, a comparison, a closed group, a sensor with a value and a parameter,
- * a head-only struct sensor and its field, and a presence-gated head-only
- * sensor; `pulse` (`dial`'s spec) after `not` and a sensor, with a parameter;
- * chains of `once`, `pulse` and `need` (a
- * required bare number) with their arguments, a group and a nested sensor
- * among them; `gated`, which needs the capability `beacon` provides, after
- * `beacon`, and audited withheld after the sensors that provide nothing;
- * `redo`, which can repeat, after itself and again after `once`, where `once`
- * and every other shaper that cannot repeat is withheld once its run holds it
- * (`shaperRepeatsInItsRun`); core's `invert` before `once`, `latch` before
- * `invert` after a comparison, `toggle` and `nth` with its bare value before
- * `once`, and `nth` after a presence-gated head-only sensor. The
- * prefixes hold the places a shaper is refused: after an operator, an opening
- * parenthesis, a value inside a group, a lone word, a call missing its value,
- * and a head-only sensor off the head. Beside them: a chain on a DO side, a
- * child rule's chain under `beacon`, an `otherwise` rule's chain, the empty
- * DO side of `num invert`, which gives no WHEN result, and of `num latch`,
- * which gives a number, and an empty child rule under `num once invert`. The
- * value shapers are in the catalog, so every position audits an offer of each.
+ * Corpus brains for the trailing chain (`docs/devs/call-spec-matching.md`, "The
+ * Trailing Chain"), each prefix of each side audited at its end. On the WHEN
+ * side with `beep` on DO: core's `once` after a sensor, a sensor with a word, a
+ * comparison, a closed group, a sensor with a value and a parameter, a
+ * head-only struct sensor and its field, and a presence-gated head-only sensor;
+ * `pulse` (`dial`'s spec) after `not` and a sensor, with a parameter; chains of
+ * `once`, `pulse` and `need` (a required bare number) with their arguments, a
+ * group and a nested sensor among them; `gated`, which needs the capability
+ * `beacon` provides, after `beacon`, and audited withheld after the sensors
+ * that provide nothing; `redo`, which can repeat, after itself and again after
+ * `once`, where `once` and every other shaper that cannot repeat is withheld
+ * once its run holds it (`shaperRepeatsInItsRun`); core's `invert` before
+ * `once`, `latch` before `invert` after a comparison, `toggle` and `nth` with
+ * its bare value before `once`, and `nth` after a presence-gated head-only
+ * sensor; core's `sustained` before `once`, `cooldown` with its seconds after
+ * `once`, `sustained` with its seconds after a comparison and `linger` after
+ * it, `linger`'s seconds an arithmetic expression, and `linger` after a
+ * presence-gated head-only sensor. The prefixes hold the places a shaper is
+ * refused: after an operator, an opening parenthesis, a value inside a group, a
+ * lone word, a call missing its value, and a head-only sensor off the head.
+ * Beside them: a chain on a DO side, a child rule's chain under `beacon`, an
+ * `otherwise` rule's chain, the empty DO side of `num invert`, which gives no
+ * WHEN result, and of `num latch`, which gives a number, and an empty child
+ * rule under `num once invert`. The value shapers are in the catalog, so every
+ * position audits an offer of each.
  */
 function shaperCorpus(): CorpusEntry[] {
   const t = probeTiles;
@@ -1690,9 +1693,15 @@ function shaperCorpus(): CorpusEntry[] {
   const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
   const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
   const once = services.edit.tiles.get(mkShaperTileId("once"))!;
-  const [invert, latch, toggle, nth] = ["invert", "latch", "toggle", "nth"].map(
-    (key) => services.edit.tiles.get(mkShaperTileId(key))!
-  );
+  const [invert, latch, toggle, nth, sustained, linger, cooldown] = [
+    "invert",
+    "latch",
+    "toggle",
+    "nth",
+    "sustained",
+    "linger",
+    "cooldown",
+  ].map((key) => services.edit.tiles.get(mkShaperTileId(key))!);
   const [plus, gt, and, not] = [CoreOpId.Add, CoreOpId.GreaterThan, CoreOpId.And, CoreOpId.Not].map(op);
   const [sees, num, dial, gauge, blip, seven, yes] = [
     t.seesSensor,
@@ -1723,6 +1732,10 @@ function shaperCorpus(): CorpusEntry[] {
     [num, gt, seven, latch, invert],
     [yes, toggle, nth, seven, plus, seven, once],
     [blip, nth],
+    [sees, sustained, once],
+    [yes, once, cooldown, seven],
+    [num, gt, seven, sustained, seven, linger, seven, plus, seven],
+    [blip, linger],
     // Places a shaper is refused, audited at the end of the tiles before them.
     [seven, plus],
     [open, yes],

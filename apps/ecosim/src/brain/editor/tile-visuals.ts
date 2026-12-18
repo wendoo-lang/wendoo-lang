@@ -78,6 +78,9 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkShaperTileId(CoreHostActions.Latch.key), { iconUrl: `${ICON_BASE}/latch.svg` }],
   [mkShaperTileId(CoreHostActions.Toggle.key), { iconUrl: `${ICON_BASE}/toggle.svg` }],
   [mkShaperTileId(CoreHostActions.Nth.key), { iconUrl: `${ICON_BASE}/nth.svg` }],
+  [mkShaperTileId(CoreHostActions.Sustained.key), { iconUrl: `${ICON_BASE}/sustained.svg` }],
+  [mkShaperTileId(CoreHostActions.Linger.key), { iconUrl: `${ICON_BASE}/linger.svg` }],
+  [mkShaperTileId(CoreHostActions.Cooldown.key), { iconUrl: `${ICON_BASE}/cooldown.svg` }],
   // Actuators
   [mkActuatorTileId(CoreHostActions.SwitchPage.key), { iconUrl: `${ICON_BASE}/switch_page.svg` }],
   [mkActuatorTileId(CoreHostActions.RestartPage.key), { iconUrl: `${ICON_BASE}/restart-page.svg` }],
