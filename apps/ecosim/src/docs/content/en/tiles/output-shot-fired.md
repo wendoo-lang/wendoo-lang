@@ -5,19 +5,28 @@
 }
 ```
 
-# The shot fired
+# The Shot Fired
 
-True when the `shoot` call just made actually launched a blip, and false when it
-launched nothing because the rate cooldown was still running, the shooter could
-not pay the energy, or no blip was available.
+Returns true when the shoot tile of the rule above put a blip into flight on this frame, and false when it put no blip into flight.
 
 ---
 
-Place `tile:tile.out->boolean:<boolean>.shot fired` after the `shoot` call on the DO
-side of the rule that shoots, or anywhere in a rule nested under that rule, as in the
-example below. Every `shoot`
-call sets it, so a creature can count the blips it really sent instead of the times
-it tried.
+Place `tile:tile.out->boolean:<boolean>.shot fired` in a child rule of a rule whose **DO** side holds `tile:tile.actuator->actuator.shoot`, or in a child rule of that child rule, at any depth. It can go on either side of the child rule, wherever a true/false value can go. Anywhere else, the editor reports it as a problem: on the shooting rule's own sides, and in a rule that is not below a rule that shoots.
+
+## Output
+
+True or false: the result of the `tile:tile.actuator->actuator.shoot` above it, on the frame that `tile:tile.actuator->actuator.shoot` was evaluated.
+
+- True when it put a blip into flight.
+- False when it put no blip into flight. That happens when:
+  - the wait set by its rate has not passed: less than 1 divided by the rate seconds of simulation time have passed since it last fired;
+  - the actor has less than 5 energy;
+  - the target is the actor itself, or stands within 1 pixel of the actor's center;
+  - the world already holds 2000 blips in flight.
+
+A child rule is evaluated only on frames where its parent rule fires, and after the parent's **DO** side, so on those frames it reads the result of the shoot that has just been evaluated.
+
+Use it to count the blips an actor really fired, rather than the frames its rule fired.
 
 ## Example
 
@@ -40,17 +49,38 @@ it tried.
             "tile.out->boolean:<boolean>.shot fired"
           ],
           "do": [
-            "tile.actuator->actuator.turn",
-            "tile.modifier->modifier.turn.around"
+            "tile.var->xShots0000000001",
+            "tile.op->assign",
+            "tile.var->xShots0000000001",
+            "tile.op->add",
+            "tile.literal->number:<number>->1"
           ],
           "children": [],
-          "comment": "Turn around, but only on the frames where a blip was actually launched."
+          "comment": "On the frames a blip was put into flight, adds 1 to shots."
         }
       ],
-      "comment": "Shoot at every carnivore in sight."
+      "comment": "When a carnivore is in sight, shoots at the nearest one, up to 2 times per second."
     }
   ],
-  "catalog": []
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xShots0000000001",
+      "varName": "shots",
+      "varType": "number:<number>",
+      "uniqueId": "xShots0000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->1",
+      "valueType": "number:<number>",
+      "value": 1,
+      "valueLabel": "1",
+      "displayFormat": "default"
+    }
+  ]
 }
 ```
 
@@ -58,3 +88,4 @@ it tried.
 
 `tile:tile.actuator->actuator.shoot`
 `tile:tile.parameter->parameter.rate`
+`concept:rule-evaluation`

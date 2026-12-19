@@ -4,13 +4,38 @@
 
 # Shoot
 
-Launch a blip projectile.
+Fires a blip, a small projectile, at the target, or straight ahead when there is no target, at most 2 times per second unless a rate is placed after it. Each blip costs the actor 5 energy and takes 10 energy from the first actor it hits.
 
 ---
 
-Place `tile:tile.actuator->actuator.shoot` on the **DO** side of a rule to launch blips. Launching blips consumes energy. If the actor doesn't have enough energy, it will not be able to shoot.
+Place `tile:tile.actuator->actuator.shoot` on the **DO** side of a rule, with the actor to shoot at directly after it, or with no actor after it, to shoot at the rule's target. The rate goes after that.
 
-## Example
+## Parameters
+
+| Parameter                             | Type     | Description                                                                                                                                                                                                                                                     |
+| ------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (anonymous)                           | `Actor`  | The actor to shoot at. Optional. Default: the rule's target, the actor that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on the rule's **WHEN** side or on the WHEN side of a rule above it. With no target, the blip goes straight ahead, the way the actor faces. |
+| `tile:tile.parameter->parameter.rate` | `Number` | The most shots per second this tile fires. Optional. Default: `2`. A number above 5 counts as 5. With 0 or less, it fires once and then does not fire again.                                                                                                            |
+
+`tile:tile.literal->struct:<ActorRef>->it` stands for the rule's target, so placing it after shoot is the same as placing no actor. `tile:tile.actuator->actuator.move` describes the rule's target in full.
+
+## Output
+
+Each time it is evaluated, shoot sets `tile:tile.out->boolean:<boolean>.shot fired`, a true/false value that the child rules below the shooting rule can read. It is true when this shoot put a blip into flight on that frame, and false when it did not. The page for `tile:tile.out->boolean:<boolean>.shot fired` lists every case where it is false.
+
+## Behavior
+
+- **The rate.** After it fires, the same shoot tile does not fire again until 1 divided by the rate seconds of simulation time have passed: half a second at the default rate of 2, and a fifth of a second at the highest rate of 5. On frames where its rule fires in between, it fires no blip. Each placed shoot tile keeps its own wait, also when the brain goes to another page.
+- **The cost.** Each blip costs the actor 5 energy. An actor with less than 5 energy does not fire. An actor whose energy reaches 0 dies.
+- **The direction.** The blip goes toward where the target is on the frame it fires; it does not aim ahead of a target that is moving. It starts 16 pixels from the actor's center, on the way it goes.
+- **The blip.** A blip travels in a straight line at 360 pixels per second of simulation time. It disappears when it hits an actor other than the one that fired it, a wall or an obstacle, or after 3 seconds.
+- **A hit.** The first actor a blip hits loses 10 energy. That can be any actor but the one that fired it: one of the same kind included, and a plant included.
+- **Kickback.** Each shot pushes the actor a little backward, opposite the way the blip goes.
+- **Shooting at itself.** With `tile:tile.literal->struct:<ActorRef>->me` placed after it, shoot puts no blip into flight, yet it still costs 5 energy on every frame its rule fires.
+- If the actor placed after shoot, or the rate, is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, shoot does not act on that frame. `concept:nothing` has the details.
+- Every actor can shoot, plants included.
+
+## Examples
 
 ```brain
 {
@@ -28,7 +53,7 @@ Place `tile:tile.actuator->actuator.shoot` on the **DO** side of a rule to launc
         "tile.literal->number:<number>->3"
       ],
       "children": [],
-      "comment": "Shoot blips at the nearby carnivore at a rate of 3 per second."
+      "comment": "When a carnivore is within 100 pixels, shoots at the nearest one, up to 3 times per second."
     }
   ],
   "catalog": [
@@ -45,15 +70,9 @@ Place `tile:tile.actuator->actuator.shoot` on the **DO** side of a rule to launc
 }
 ```
 
-## Parameters
-
-| Parameter                             | Type   | Description                                              |
-| ------------------------------------- | ------ | -------------------------------------------------------- |
-| `tile:tile.parameter->parameter.rate` | Number | The per-second rate of fire. Maximum: `5`. Default: `2`. |
-
 ## See Also
 
+`tile:tile.out->boolean:<boolean>.shot fired`
+`tile:tile.parameter->parameter.rate`
 `tile:tile.sensor->sensor.see`
 `tile:tile.actuator->actuator.turn`
-`tile:tile.modifier->modifier.actor_kind.carnivore`
-`tile:tile.modifier->modifier.actor_kind.herbivore`

@@ -1,0 +1,85 @@
+```brain noframe
+{ "tile": "${tileId}" }
+```
+
+# It
+
+Stands for the rule's target: the actor that `see` or `bump` found, on the rule's WHEN side or on the WHEN side of a rule above it.
+
+---
+
+Place `tile:tile.literal->struct:<ActorRef>->it` wherever an actor can go, in a rule that has a target:
+
+- on the **DO** side of a rule whose **WHEN** side holds `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump`;
+- on that WHEN side, after the sensor, such as after `tile:tile.op->and`;
+- on either side of a child rule of such a rule, at any depth.
+
+In a rule with no `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` on its WHEN side or above it, and before the sensor on its WHEN side, the tile picker does not offer it, and the editor reports it as a problem.
+
+## Which Actor It Is
+
+- After `tile:tile.sensor->sensor.see`, the target is the nearest actor in sight that its modifiers allow.
+- After `tile:tile.sensor->sensor.bump`, the target is the actor it is touching that its modifier allows.
+- In a child rule whose WHEN side holds neither, the target is that of its parent rule, or of the nearest rule above it that has one.
+
+The target changes only on a frame where the sensor returns true. On a frame where it returns false, `it` still stands for the actor the sensor found last. That matters only in a rule that fires while the sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by `tile:tile.sensor->sensor.see`.
+
+## What It Is Used For
+
+- **After an action.** After toward, away from or avoid of `tile:tile.actuator->actuator.move`, toward or away from of `tile:tile.actuator->actuator.turn`, `tile:tile.actuator->actuator.eat`, and `tile:tile.actuator->actuator.shoot`, placing `it` is the same as placing no actor: each of them acts on the rule's target. One exception: `tile:tile.actuator->actuator.move` with away from, after `tile:tile.sensor->sensor.see`, moves away from the point midway between the two nearest actors seen when no actor is placed, and away from the target alone when `it` is placed.
+- **Reading the target's values.** Followed by `tile:tile.accessor->struct:<ActorRef>->energy pct`, `tile:tile.accessor->struct:<ActorRef>->position` or `tile:tile.accessor->struct:<ActorRef>->id`, it returns that value of the target.
+- **Remembering the target.** Assigned to an actor variable with `tile:tile.op->assign`, it stores that actor: the variable keeps holding it after the rule's target changes, and after it is out of sight.
+
+Placed where a number is expected, `it` is converted to the target's id; where a vector2 is expected, to its position.
+
+## Behavior
+
+- `it` is **nothing**, which means there is no value at all, while the sensor has not found an actor yet, and once the actor it stands for has died. A move, turn, eat or shoot with `it` placed after it then does not act, an accessor after it returns nothing, and a variable assigned it holds nothing. `concept:nothing` has the details.
+- `it` is read on each frame it is evaluated, so it follows the target as the target moves.
+
+## Example
+
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.sensor->sensor.see",
+        "tile.modifier->modifier.actor_kind.herbivore",
+        "tile.op->and",
+        "tile.literal->struct:<ActorRef>->it",
+        "tile.accessor->struct:<ActorRef>->energy pct",
+        "tile.op->lt",
+        "tile.literal->number:<number>->0.5"
+      ],
+      "do": [
+        "tile.actuator->actuator.move",
+        "tile.modifier->modifier.movement.toward",
+        "tile.literal->struct:<ActorRef>->it"
+      ],
+      "children": [],
+      "comment": "When the nearest herbivore in sight is less than half full, moves toward it."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->0.5",
+      "valueType": "number:<number>",
+      "value": 0.5,
+      "valueLabel": "0.5",
+      "displayFormat": "default"
+    }
+  ]
+}
+```
+
+## See Also
+
+`tile:tile.sensor->sensor.see`
+`tile:tile.sensor->sensor.bump`
+`tile:tile.literal->struct:<ActorRef>->me`
+`tile:tile.var.factory->struct:<ActorRef>`
+`tile:tile.actuator->actuator.move`

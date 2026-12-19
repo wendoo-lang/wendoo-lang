@@ -17,13 +17,13 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Sensors ---------------------------------------------------------------
   {
     tileId: "tile.sensor->sensor.see",
-    tags: ["vision", "detection", "perception"],
+    tags: ["vision", "sight", "target"],
     category: "Sensors",
     contentKey: "see",
   },
   {
     tileId: "tile.sensor->sensor.bump",
-    tags: ["contact", "collision", "perception"],
+    tags: ["touch", "contact", "collision", "target"],
     category: "Sensors",
     contentKey: "bump",
   },
@@ -31,31 +31,31 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Actuators -------------------------------------------------------------
   {
     tileId: "tile.actuator->actuator.move",
-    tags: ["movement", "locomotion", "action"],
+    tags: ["movement", "speed", "steering", "wander"],
     category: "Actuators",
     contentKey: "move",
   },
   {
     tileId: "tile.actuator->actuator.eat",
-    tags: ["feeding", "consumption", "action"],
+    tags: ["food", "bite", "energy"],
     category: "Actuators",
     contentKey: "eat",
   },
   {
     tileId: "tile.actuator->actuator.turn",
-    tags: ["rotation", "direction", "action"],
+    tags: ["rotation", "direction", "facing", "compass"],
     category: "Actuators",
     contentKey: "turn",
   },
   {
     tileId: "tile.actuator->actuator.say",
-    tags: ["speech", "display", "action"],
+    tags: ["speech bubble", "text", "message"],
     category: "Actuators",
     contentKey: "say",
   },
   {
     tileId: "tile.actuator->actuator.shoot",
-    tags: ["projectile", "attack", "action"],
+    tags: ["blip", "projectile", "energy"],
     category: "Actuators",
     contentKey: "shoot",
   },
@@ -63,27 +63,27 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Outputs ---------------------------------------------------------------
   {
     tileId: "tile.out->boolean:<boolean>.shot fired",
-    tags: ["projectile", "outcome", "output"],
+    tags: ["shoot", "blip", "output"],
     category: "Actuators",
     contentKey: "output-shot-fired",
   },
 
-  // -- Parameters & Modifiers: entity type modifiers -------------------------
+  // -- Parameters & Modifiers: kind modifiers ---------------------------------
   {
     tileId: "tile.modifier->modifier.actor_kind.carnivore",
-    tags: ["entity type", "carnivore", "filter"],
+    tags: ["kind", "carnivore", "actor"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-carnivore",
   },
   {
     tileId: "tile.modifier->modifier.actor_kind.herbivore",
-    tags: ["entity type", "herbivore", "filter"],
+    tags: ["kind", "herbivore", "actor"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-herbivore",
   },
   {
     tileId: "tile.modifier->modifier.actor_kind.plant",
-    tags: ["entity type", "plant", "filter"],
+    tags: ["kind", "plant", "actor"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-plant",
   },
@@ -91,13 +91,13 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Parameters & Modifiers: distance modifiers ----------------------------
   {
     tileId: "tile.modifier->modifier.distance.nearby",
-    tags: ["distance", "range", "filter"],
+    tags: ["distance", "range", "see"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-nearby",
   },
   {
     tileId: "tile.modifier->modifier.distance.faraway",
-    tags: ["distance", "range", "filter"],
+    tags: ["distance", "range", "see"],
     category: "Parameters & Modifiers",
     contentKey: "modifier-faraway",
   },
@@ -105,19 +105,19 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Parameters & Modifiers: parameters ------------------------------------
   {
     tileId: "tile.parameter->parameter.duration",
-    tags: ["time", "duration", "parameter"],
+    tags: ["time", "seconds", "speech bubble"],
     category: "Parameters & Modifiers",
     contentKey: "parameter-duration",
   },
   {
     tileId: "tile.parameter->parameter.priority",
-    tags: ["priority", "rules", "parameter"],
+    tags: ["priority", "steering", "weight"],
     category: "Parameters & Modifiers",
     contentKey: "parameter-priority",
   },
   {
     tileId: "tile.parameter->parameter.rate",
-    tags: ["rate", "frequency", "parameter"],
+    tags: ["rate", "shots per second", "shoot"],
     category: "Parameters & Modifiers",
     contentKey: "parameter-rate",
   },
@@ -125,13 +125,13 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Variables: app-type variable factories --------------------------------
   {
     tileId: "tile.var.factory->struct:<Vector2>",
-    tags: ["variables", "vector2", "position", "factory"],
+    tags: ["variable", "vector2", "vec2", "position", "place", "x", "y"],
     category: "Variables",
     contentKey: "var-factory-vector2",
   },
   {
     tileId: "tile.var.factory->struct:<ActorRef>",
-    tags: ["variables", "actor", "reference", "factory"],
+    tags: ["variable", "actor", "remember", "target"],
     category: "Variables",
     contentKey: "var-factory-actorRef",
   },
@@ -139,13 +139,13 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Accessors: Vector2 fields ---------------------------------------------
   {
     tileId: "tile.accessor->struct:<Vector2>->x",
-    tags: ["accessor", "vector2", "x", "position"],
+    tags: ["vector2", "position", "horizontal", "left", "right"],
     category: "Accessors",
     contentKey: "accessor-vector2-x",
   },
   {
     tileId: "tile.accessor->struct:<Vector2>->y",
-    tags: ["accessor", "vector2", "y", "position"],
+    tags: ["vector2", "position", "vertical", "up", "down"],
     category: "Accessors",
     contentKey: "accessor-vector2-y",
   },
@@ -153,19 +153,19 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Accessors: ActorRef fields --------------------------------------------
   {
     tileId: "tile.accessor->struct:<ActorRef>->id",
-    tags: ["accessor", "actor", "id", "identity"],
+    tags: ["actor", "number", "identity", "same actor"],
     category: "Accessors",
     contentKey: "accessor-actorRef-id",
   },
   {
     tileId: "tile.accessor->struct:<ActorRef>->position",
-    tags: ["accessor", "actor", "position", "location"],
+    tags: ["actor", "vector2", "location", "place", "move to", "teleport"],
     category: "Accessors",
     contentKey: "accessor-actorRef-position",
   },
   {
     tileId: "tile.accessor->struct:<ActorRef>->energy pct",
-    tags: ["accessor", "actor", "energy", "health"],
+    tags: ["actor", "energy", "health", "hungry", "percent"],
     category: "Accessors",
     contentKey: "accessor-actorRef-energy-pct",
   },
@@ -173,13 +173,13 @@ export const appTileDocs: readonly AppTileDocMeta[] = [
   // -- Literals: actor references --------------------------------------------
   {
     tileId: "tile.literal->struct:<ActorRef>->me",
-    tags: ["literal", "actor", "self", "reference"],
+    tags: ["actor", "self", "myself"],
     category: "Literals",
     contentKey: "literal-me",
   },
   {
     tileId: "tile.literal->struct:<ActorRef>->it",
-    tags: ["literal", "actor", "target", "reference"],
+    tags: ["actor", "target", "see", "bump"],
     category: "Literals",
     contentKey: "literal-it",
   },
@@ -193,21 +193,21 @@ export const appPatternDocs: readonly AppPatternDocMeta[] = [
   {
     id: "flee-predator",
     title: "Flee from Predators",
-    tags: ["movement", "survival", "avoidance"],
+    tags: ["herbivore", "carnivore", "run away", "priority", "survival"],
     category: "Survival",
     contentKey: "flee-predator",
   },
   {
     id: "hunt-and-eat",
     title: "Hunt and Eat",
-    tags: ["movement", "feeding", "hunting"],
+    tags: ["carnivore", "herbivore", "chase", "eat", "food", "priority"],
     category: "Hunting",
     contentKey: "hunt-and-eat",
   },
   {
     id: "wander-default",
     title: "Default Wandering",
-    tags: ["movement", "idle", "default"],
+    tags: ["wander", "explore", "else", "priority", "idle"],
     category: "Movement",
     contentKey: "wander-default",
   },

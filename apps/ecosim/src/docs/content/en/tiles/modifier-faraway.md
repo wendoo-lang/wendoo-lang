@@ -1,35 +1,37 @@
+```brain noframe when
+{
+  "tileId": "tile.modifier->modifier.distance.faraway",
+  "catalog": []
+}
+```
+
 # Far Away
 
-Limits a sensor to creatures AT LEAST a distance away and ignores every creature closer than that. It is a cutoff: when no creature is at least that far away, the sensor does not fire at all. One far away keeps creatures at least 300 pixels away, two at least about 424, three at least about 520 -- each extra tile multiplies the squared distance, so the distance itself grows by the square root of the count. Three is the most you can add, and sight reaches only 600 pixels, so with three, only creatures from about 520 to 600 pixels away can be seen.
+Makes `see` count only actors at least 300 pixels away, and ignore every actor closer than that. Two far away tiles lengthen the distance to 424.3 pixels, and three to 519.6 pixels.
 
 ---
 
-Attach `tile:tile.modifier->modifier.distance.faraway` to `tile:tile.sensor->sensor.see` to notice
-only the creatures that are off in the distance.
+Place `tile:tile.modifier->modifier.distance.faraway` after `tile:tile.sensor->sensor.see`. No other tile takes it. Up to three can be placed after one `tile:tile.sensor->sensor.see`, and it cannot be combined with `tile:tile.modifier->modifier.distance.nearby`: the editor reports a fourth far away, or far away and nearby together, as a problem.
 
-## It is a cutoff
+The distance is measured from the actor's center to the other actor's center.
 
-Far away does not mean "pick the most distant one you can find". It is a cutoff: creatures closer
-than the distance are ignored. If the only carnivore around is 200 pixels away and you added far
-away, the rule does not fire, because no carnivore is at least 300 pixels away.
+## It Is a Cutoff
 
-Among the creatures far enough away, the target is still the **nearest** of them: the nearest
-creature that is far enough away.
+Far away does not mean "the farthest one". It removes every actor closer than the distance from the ones that count. When no actor is at least that far away, `tile:tile.sensor->sensor.see` returns false. If the only carnivore in sight is 200 pixels away, `tile:tile.sensor->sensor.see` with carnivore and far away returns false, because no carnivore is at least 300 pixels away.
 
-## Adding more than one
+Among the actors far enough away, the target is the nearest one.
 
-| Far away tiles | Keeps creatures at least | Visible distances      |
-| -------------- | ------------------------ | ---------------------- |
-| 1              | 300 px                   | 300 to 600 px          |
-| 2              | about 424 px             | 424 to 600 px          |
-| 3              | about 520 px             | 520 to 600 px          |
+## More Than One
 
-A second far away does not double 300 to 600. The tile works on the **squared** distance and
-multiplies that by the number of tiles, so the distance you actually get is 300 times the square
-root of the count: 300, then 300 * sqrt(2) = 424.3, then 300 * sqrt(3) = 519.6.
+| Far away tiles | Counts actors at least | Distances that count |
+| -------------- | ---------------------- | -------------------- |
+| 1              | 300 px away            | 300 to 600 px        |
+| 2              | 424.3 px away          | 424.3 to 600 px      |
+| 3              | 519.6 px away          | 519.6 to 600 px      |
 
-Sight itself reaches only 600 pixels, so each extra tile narrows the range of distances at which a
-creature can be seen, instead of extending it.
+A second far away does not double 300 pixels to 600. The distance is 300 pixels times the square root of the number of far away tiles: 300, then 300 times the square root of 2, which is 424.3, then 300 times the square root of 3, which is 519.6.
+
+Sight reaches only 600 pixels, so each far away tile narrows the distances at which an actor can be seen, instead of reaching farther.
 
 ## Example
 
@@ -48,7 +50,7 @@ creature can be seen, instead of extending it.
         "tile.modifier->modifier.movement.awayfrom"
       ],
       "children": [],
-      "comment": "When a carnivore is seen far away, move away from it."
+      "comment": "When a carnivore is in sight at least 300 pixels away, moves away from it."
     }
   ],
   "catalog": []

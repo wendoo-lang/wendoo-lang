@@ -7,12 +7,13 @@
 
 # Herbivore
 
-Filters detection to herbivore actors only.
+Makes `see` or `bump` count only herbivores: the sensor returns true only when it finds a herbivore, and its target is a herbivore.
 
 ---
 
-Attach `tile:tile.modifier->modifier.actor_kind.herbivore` to a sensor or actuator
-to restrict it to herbivores. Herbivores eat plants and are eaten by carnivores.
+Place `tile:tile.modifier->modifier.actor_kind.herbivore` after `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump`. No other tile takes it. Only one of carnivore, herbivore and plant can be placed after one sensor: the editor reports a second one as a problem. Without any of them, the sensor counts actors of every kind.
+
+A herbivore is one of the three kinds of actor. It eats plants, and carnivores eat it.
 
 ## Example
 
@@ -31,7 +32,7 @@ to restrict it to herbivores. Herbivores eat plants and are eaten by carnivores.
         "tile.modifier->modifier.movement.toward"
       ],
       "children": [],
-      "comment": "Move toward a distant herbivore."
+      "comment": "When a herbivore is in sight at least 300 pixels away, moves toward the nearest such herbivore."
     }
   ],
   "catalog": []

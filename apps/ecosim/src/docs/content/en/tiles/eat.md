@@ -4,17 +4,40 @@
 
 # Eat
 
-Consume energy from the target actor.
+Takes a bite of the target: up to 30 energy moves from the target to the actor. A carnivore can eat only herbivores and a herbivore only plants, and after a bite the same eat tile waits 1 second before it can bite again.
 
 ---
 
-Place `tile:tile.actuator->actuator.eat` on the DO side to take a bite of another actor. This action consumes some of the target actor's energy. If the target's energy goes to zero, they will die.
+Place `tile:tile.actuator->actuator.eat` on the **DO** side of a rule, with the actor to eat directly after it, or with no actor after it, to eat the rule's target.
 
-**Eat** has a cooldown period. An actor won't be able to continuously eat every frame.
+## Parameters
 
-Carnivores may eat only herbivores; herbivores may eat only plants.
+| Parameter   | Type    | Description                                                                                                                                                                                                                  |
+| ----------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (anonymous) | `Actor` | The actor to take a bite of. Optional. Default: the rule's target, the actor that `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on the rule's **WHEN** side or on the WHEN side of a rule above it. |
 
-## Example
+`tile:tile.literal->struct:<ActorRef>->it` stands for the rule's target, so placing it after eat is the same as placing no actor. `tile:tile.actuator->actuator.move` describes the rule's target in full.
+
+## Who Eats Whom
+
+| Actor     | Can eat           |
+| --------- | ----------------- |
+| Carnivore | Herbivores        |
+| Herbivore | Plants            |
+| Plant     | No actor: on a plant, eat has no effect. |
+
+No actor can eat an actor of its own kind, and no actor can eat a carnivore.
+
+## Behavior
+
+- **A bite.** On a frame where it fires and can take a bite, eat takes 30 energy from the target, or all the target has when it has less than 30, and adds the same amount to the actor. An actor's energy is at most 100: energy the actor takes beyond 100 is lost.
+- **The wait.** After a bite, the same eat tile does not take another bite until 1 second of simulation time has passed. On frames where its rule fires in between, it has no effect. Each placed eat tile keeps its own wait, also when the brain goes to another page.
+- **Distance.** The target does not have to be touching the actor, or near it: eat takes a bite of the target wherever it is. With `tile:tile.sensor->sensor.see` on the WHEN side, that is anywhere in sight, up to 600 pixels away. To eat only what the actor touches, use `tile:tile.sensor->sensor.bump` on the WHEN side; to eat only what is close, place `tile:tile.modifier->modifier.distance.nearby` after `tile:tile.sensor->sensor.see`.
+- **A target that cannot be eaten.** When there is no target, or the target is not of a kind the actor can eat, eat has no effect, and its wait does not start.
+- **A target that is nothing.** If the actor placed after eat is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, eat does not act. `concept:nothing` has the details.
+- **Energy reaching 0.** An actor whose energy reaches 0 dies at the end of that frame. Every carnivore loses 4 energy per second and every herbivore 1 energy per second, so they need to eat to stay alive; a plant gains 2 energy per second.
+
+## Examples
 
 ```brain
 {
@@ -29,7 +52,41 @@ Carnivores may eat only herbivores; herbivores may eat only plants.
         "tile.actuator->actuator.eat"
       ],
       "children": [],
-      "comment": "Take a bite of the bumped plant."
+      "comment": "While touching a plant, takes a bite of it, at most once a second."
+    }
+  ],
+  "catalog": []
+}
+```
+
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.sensor->sensor.see",
+        "tile.modifier->modifier.actor_kind.herbivore"
+      ],
+      "do": [
+        "tile.actuator->actuator.move",
+        "tile.modifier->modifier.movement.toward"
+      ],
+      "children": [
+        {
+          "version": 1,
+          "when": [
+            "tile.sensor->sensor.bump",
+            "tile.modifier->modifier.actor_kind.herbivore"
+          ],
+          "do": [
+            "tile.actuator->actuator.eat"
+          ],
+          "children": [],
+          "comment": "While touching a herbivore, takes a bite of the one it touches."
+        }
+      ],
+      "comment": "When a herbivore is in sight, moves toward the nearest one."
     }
   ],
   "catalog": []

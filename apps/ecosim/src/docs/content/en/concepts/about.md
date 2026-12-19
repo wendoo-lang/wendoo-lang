@@ -1,12 +1,34 @@
-# Wendoo Ecosystem Sim
+# Ecosystem Simulator
 
-A living ecosystem where **carnivores**, **herbivores**, and **plants** compete to survive -- and you program their brains.
+A world of **carnivores**, **herbivores** and **plants**, each driven by a brain that you can edit. These pages call all three kinds **actors**: "the actor" on a tile's page is the one running the brain.
 
-Every creature runs a brain built from tiles -- visual blocks that sense the world, make decisions, and take actions. Edit any brain and watch your changes ripple through the ecosystem.
+Every actor of one kind runs the same brain, each with its own copy. A brain is a list of rules made of tiles: tiles that sense the world, such as `tile:tile.sensor->sensor.see`, and tiles that act, such as `tile:tile.actuator->actuator.move`. Edit a brain and watch how the actors of that kind behave.
 
-## What does a brain look like?
+## Getting Started
 
-A brain is a list of rules. Each rule has a **WHEN** side (conditions) and a **DO** side (actions). Here is a rule that makes a carnivore chase nearby herbivores:
+1. **Watch.** Let the world run and see how each kind behaves with the brain it starts with.
+2. **Edit a brain.** Select **Edit Brain** in the section of one kind. Add tiles to build a rule, then select **OK** to save: every actor of that kind starts the saved brain at once.
+3. **Change the world.** Move a kind's **Population** slider to change how many of that kind the world keeps, and the **Time Scale** slider to run the simulation slower or faster.
+
+## The Challenge
+
+Keep all three kinds alive at once. Carnivores eat herbivores, herbivores eat plants, and plants gain energy on their own. The longer carnivores and herbivores both live, the higher the **Liveliness** score, described below.
+
+## The World
+
+The world is 1024 pixels wide and 768 pixels tall, with walls around its edges. The obstacles (the gray rectangles) block movement and sight.
+
+| Kind      | Moves | Eats       | Energy at start | Energy over time                             |
+| --------- | ----- | ---------- | --------------- | -------------------------------------------- |
+| Carnivore | Yes   | Herbivores | 80 of 100       | Loses 4 per second, more while moving        |
+| Herbivore | Yes   | Plants     | 80 of 100       | Loses 1 per second, more while moving        |
+| Plant     | No    | No actor   | 60 of 100       | Gains 2 per second, up to 100                |
+
+An actor whose energy reaches 0 dies. A carnivore and a herbivore have to eat to stay alive; a plant does not. The bar above each actor shows its energy: the filled part is the share of 100 it has, and its color goes from green when full to red when nearly empty.
+
+## A Rule
+
+A rule has a **WHEN** side, a condition, and a **DO** side, an action. On each frame, the brain evaluates the rules of its active page from top to bottom, and every rule whose condition is true fires. `concept:rule-evaluation` has the details.
 
 ```brain
 {
@@ -22,34 +44,64 @@ A brain is a list of rules. Each rule has a **WHEN** side (conditions) and a **D
         "tile.actuator->actuator.move",
         "tile.modifier->modifier.movement.toward"
       ],
-      "children": []
+      "children": [],
+      "comment": "When a herbivore is within 100 pixels, moves toward the nearest one."
     }
   ],
   "catalog": []
 }
 ```
 
-And here is a rule that makes a herbivore flee when a carnivore gets close:
+Several rules can fire on the same frame. When more than one of them moves or turns the actor, their moves are combined by priority, not by their order on the page: `tile:tile.parameter->parameter.priority` has the details, and the patterns in these docs show it at work.
 
-```brain
-[{"when":["tile.sensor->sensor.see","tile.modifier->modifier.actor_kind.carnivore","tile.modifier->modifier.distance.nearby"],"do":["tile.actuator->actuator.move","tile.modifier->modifier.movement.awayfrom"]}]
-```
+## The Dashboard
 
-Rules are evaluated top-to-bottom. Place important rules (like fleeing) above less urgent ones (like wandering) so they take priority.
+The **Dashboard** panel beside the world holds the controls.
 
-## Getting started
+- **Liveliness**, at the top, is the score described below.
+- **Play/Pause** starts and stops the simulation.
+- **Time Scale** sets how fast the simulation runs, from 0.0x to 2.0x in steps of 0.1. At 1.0x, the default, a second of simulation time takes one second. Every time the docs give in seconds is in seconds of simulation time, apart from how long a speech bubble from `tile:tile.actuator->actuator.say` shows.
+- **Carnivore**, **Herbivore** and **Plant** each have a section, which the arrow beside the name folds and unfolds. Each shows how many of that kind are **alive** and:
+  - **avg**: the average lifespan, in seconds, of the actors of that kind that have died, and 0 until one has died;
+  - **best**: the longest any actor of that kind has lived, in seconds;
+  - **nrg**: the average energy of the living actors of that kind, as a whole number;
+  - **Population**: the number of actors of that kind the world keeps, from 0 to 100, described below;
+  - **Edit Brain**: opens the brain editor on that kind's brain.
+- Below the sections are the time the simulation has run, in minutes and seconds of simulation time, and the number of actors that have died.
+- **Debug Draw** draws extra markings over the world: the outline of every body, a grid shaded by how many actors are in each of its squares, an arrow on each actor whose length shows how hard it pushes forward, and a moving dashed line from each actor to the actor that its `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` found on that frame.
 
-1. **Watch.** Let the simulation run. The **Liveliness** score at the top of the sidebar measures overall ecosystem health -- higher is better.
-2. **Edit a brain.** Click **Edit Brain** on any creature type. Add tiles to build rules, then close the editor to apply your changes.
-3. **Adjust populations.** Use the sidebar sliders to change species counts and see how the balance shifts.
-4. **Control time.** The **Time Scale** slider speeds up or slows down the simulation.
+The buttons at the top of the panel open this page (**About**), the docs (**Documentation**), the **Libraries** of tiles the project uses, and the **Settings**. The Settings button is not shown when the app runs inside VS Code.
 
-## The challenge
+## Editing a Brain
 
-Keep all three species alive at once. Carnivores eat herbivores, herbivores eat plants, and plants just grow. If a species dies out, more will spawn -- but can you maximize their liveliness?
+**Edit Brain** opens the brain editor on the brain every actor of that kind runs. **OK** saves the brain: every living actor of that kind starts the saved brain at once, from its first page, with every variable at its starting value. **Cancel** closes the editor without saving, and asks first when the brain has changes.
 
-## Tips
+## Population
 
-- A herbivore that flees `tile:tile.modifier->modifier.actor_kind.carnivore` lives much longer than one that wanders blindly.
-- The **best** lifespan stat tracks the longest any individual has survived -- try to beat it.
-- Use the docs panel (the book icon) to learn about tiles and brain patterns.
+The world keeps the number of actors of each kind that its **Population** slider sets: 2 carnivores, 5 herbivores and 5 plants until you change them.
+
+- When an actor dies, a new actor of the same kind appears after a wait, as long as there are fewer than the Population: 8 seconds for a carnivore, 6 for a herbivore and 4 for a plant.
+- When you raise the Population, the new actors appear at once, up to 3 of a kind on each frame.
+- When you lower it, no actor is removed: the extra actors live on until they die, and none replaces them.
+
+A new actor appears at a random place clear of the obstacles, with its starting energy.
+
+## Liveliness
+
+The Liveliness score rewards carnivores and herbivores that live long at the same time. It is based on the average lifespan of each of the two kinds, in seconds of simulation time:
+
+- once at least one actor of a kind has died, its average lifespan is the average of the lifespans of all that kind's actors that have died;
+- before any has died, it is the total time all that kind's actors have lived, divided by the number alive.
+
+The score is found in three steps: add 1 to each of the two average lifespans and multiply the two results; take the square root of the product; subtract 1 and round to a whole number. Plants do not count. Because the two are multiplied, a kind that dies young holds the score down: when one kind's average lifespan is 0, an average lifespan of 99 seconds for the other makes a score of only 9.
+
+## Dragging Actors and Obstacles
+
+You can drag an actor or an obstacle with the mouse. Pulling an obstacle by a corner turns it, and the obstacles stay where you leave them: their places are saved in the project.
+
+## See Also
+
+`concept:rule-evaluation`
+`concept:pages`
+`concept:variables`
+`concept:vscode`

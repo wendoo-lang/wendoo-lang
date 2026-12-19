@@ -1,31 +1,54 @@
-# Authoring Tiles in VS Code
+# Connect VS Code
 
-Write custom brain tiles in TypeScript using **VS Code for the Web**. The Wendoo extension connects your editor to the sim so new sensors and actuators appear in the Brain Editor's Tile Palette as you code.
+You can write your own sensors and actuators in TypeScript in **VS Code for the Web** (vscode.dev), with the **Wendoo** extension. Once VS Code is connected to this app, the project's files appear in VS Code, and a sensor or actuator you write there appears in the brain editor's tile picker.
+
+The connection described here is made with a join code, and works in VS Code for the Web. In desktop VS Code, the extension works differently: it keeps the project in a folder on your computer and opens the app in a VS Code tab, with the **Wendoo: Open Project Folder**, **Wendoo: New Project** and **Wendoo: Import Project** commands.
 
 ## Setup
 
 ### 1. Install the extension
 
-1. Open [vscode.dev](https://vscode.dev)
-2. Switch to the Extensions panel
-3. Search for **wendoo** and install it
+1. Open [vscode.dev](https://vscode.dev).
+2. Open the **Extensions** view.
+3. Search for **Wendoo**, and install the extension named Wendoo.
 
-### 2. Start the bridge
+### 2. Turn on the bridge in the app
 
-1. In the sim, enable the **VS Code Bridge**
-2. Once it connects, copy the **join code** to your clipboard
+1. In the Dashboard panel, find the **Dev Panel**. If it is not there, open **Settings** and turn on **Show VS Code Bridge Panel**, which is on by default.
+2. Turn on the **VS Code Bridge** switch. Its status reads **connecting**, then **waiting for VS Code**.
+3. Below the status, the app shows the **join code**: three words joined by hyphens, such as `lumpy-space-unicorn`. Select the copy button beside it to copy it.
 
-### 3. Connect
+### 3. Connect VS Code
 
-1. Back in vscode.dev, open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`)
-2. Run `Wendoo: Connect`
-3. Paste the **join code** and press Enter
+1. In vscode.dev, open the Command Palette (Ctrl+Shift+P, or Cmd+Shift+P on a Mac) and run **Wendoo: Connect**. **Wendoo: Show** does the same, and also opens the **Wendoo** view in the Explorer.
+2. Paste the join code and press Enter.
 
-TypeScript files will now sync between the editor and the sim. Edits hot-reload immediately -- save a file and the updated tile is ready to use.
+When the two are connected, the app's status reads **connected**, the status bar of VS Code reads **Wendoo: Connected** (or, while the code has errors or warnings, how many), and the **Wendoo** view opens in the Explorer. The project's files appear in VS Code as a workspace folder.
 
-## Tips
+## Writing Tiles
 
-- The `Examples` folder in the Wendoo Explorer panel contains ready-made tiles. Copy one to your workspace and it will appear in the Brain Editor immediately.
-- Use `Create New Sensor` or `Create New Actuator` to scaffold an empty tile.
-- Once paired, the connection persists and reconnects automatically. A new join code is only needed if either side is manually disconnected.
+- **Create New Sensor** and **Create New Actuator**, in the **Wendoo** view or as **Wendoo: Create New Sensor** and **Wendoo: Create New Actuator** in the Command Palette, create a folder named `my-sensor` or `my-actuator` holding a starter file, `my-sensor.ts` or `my-actuator.ts`, and open the file. When a folder of that name already exists, the new folder is named `my-sensor-2`, `my-sensor-3` and so on, and the file inside keeps its name.
+- Each change you save in VS Code is sent to the app, which builds the project's TypeScript files again. A sensor or actuator that builds without problems appears in the tile picker of the brain editor.
+- Problems in your code are listed in the **Problems** panel of VS Code, counted in its status bar, and listed under **Build issues** in the app's Dev Panel.
 
+## Staying Connected
+
+VS Code and the app each remember that they are connected. When either one is reloaded while the **VS Code Bridge** switch is on, they connect again without a new join code.
+
+The connection ends when:
+
+- you run **Wendoo: Disconnect**, or select **Disconnect** in the **Wendoo** view and confirm. VS Code closes the project's files;
+- you turn off the **VS Code Bridge** switch in the app.
+
+After either one, connecting again needs a join code, as in the setup above.
+
+## The Bridge Service
+
+The app and VS Code reach each other through a bridge service on the internet. Both must use the same one:
+
+- in the app, **Settings**, **VS Code Bridge URL**, which defaults to `vscode-bridge.playwendoo.com`;
+- in VS Code, the **Wendoo** setting `wendoo.bridgeUrl`, which also defaults to `vscode-bridge.playwendoo.com`. **Wendoo: Open Settings** opens it.
+
+## See Also
+
+`concept:about`

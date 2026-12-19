@@ -1,31 +1,35 @@
+```brain noframe when
+{
+  "tileId": "tile.modifier->modifier.distance.nearby",
+  "catalog": []
+}
+```
+
 # Nearby
 
-Limits a sensor to creatures WITHIN a distance and ignores every creature farther away. It is a cutoff: when no creature is within the distance, the sensor does not fire at all. One nearby keeps creatures within 100 pixels, two within about 71, three within about 58 -- each extra tile divides the squared distance, so the distance itself shrinks by the square root of the count. Three is the most you can add.
+Makes `see` count only actors within 100 pixels, and ignore every actor farther away. Two nearby tiles shorten the distance to 70.7 pixels, and three to 57.7 pixels.
 
 ---
 
-Attach `tile:tile.modifier->modifier.distance.nearby` to `tile:tile.sensor->sensor.see` to notice
-only the creatures that are close by.
+Place `tile:tile.modifier->modifier.distance.nearby` after `tile:tile.sensor->sensor.see`. No other tile takes it. Up to three can be placed after one `tile:tile.sensor->sensor.see`, and it cannot be combined with `tile:tile.modifier->modifier.distance.faraway`: the editor reports a fourth nearby, or nearby and far away together, as a problem.
 
-## It is a cutoff
+The distance is measured from the actor's center to the other actor's center.
 
-Nearby does not mean "pick the closest one you can find". It is a cutoff: creatures farther than
-the distance are ignored. If the nearest carnivore is 150 pixels away and you added nearby, the
-rule does not fire, because no carnivore is within 100 pixels.
+## It Is a Cutoff
 
-Among the creatures within the distance, the target is the nearest of them.
+Nearby does not mean "the closest one". It removes every actor farther than the distance from the ones that count. When no actor is within the distance, `tile:tile.sensor->sensor.see` returns false. If the nearest carnivore is 150 pixels away, `tile:tile.sensor->sensor.see` with carnivore and nearby returns false, because no carnivore is within 100 pixels.
 
-## Adding more than one
+Among the actors within the distance, the target is the nearest one.
 
-| Nearby tiles | Keeps creatures within |
-| ------------ | ---------------------- |
-| 1            | 100 px                 |
-| 2            | about 71 px            |
-| 3            | about 58 px            |
+## More Than One
 
-A second nearby does not halve 100 to 50. The tile works on the **squared** distance and divides
-that by the number of tiles, so the distance you actually get is 100 divided by the square root of
-the count: 100, then 100 / sqrt(2) = 70.7, then 100 / sqrt(3) = 57.7.
+| Nearby tiles | Counts actors within |
+| ------------ | -------------------- |
+| 1            | 100 px               |
+| 2            | 70.7 px              |
+| 3            | 57.7 px              |
+
+A second nearby does not halve 100 pixels to 50. The distance is 100 pixels divided by the square root of the number of nearby tiles: 100, then 100 divided by the square root of 2, which is 70.7, then 100 divided by the square root of 3, which is 57.7.
 
 ## Example
 
@@ -44,7 +48,7 @@ the count: 100, then 100 / sqrt(2) = 70.7, then 100 / sqrt(3) = 57.7.
         "tile.modifier->modifier.movement.toward"
       ],
       "children": [],
-      "comment": "When a plant is close by, move toward it."
+      "comment": "When a plant is within 100 pixels, moves toward the nearest one."
     }
   ],
   "catalog": []
