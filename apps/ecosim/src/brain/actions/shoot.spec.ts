@@ -11,11 +11,23 @@ import {
 } from "@wendoo/assistant-bridge";
 import { mkModifierTileId } from "@wendoo/core/brain";
 import type { BrainRuleDef } from "@wendoo/core/brain/model";
-import { isDeclaredArgSlot } from "@wendoo/core/runtime";
+import {
+  type ExecutionContext,
+  FALSE_VALUE,
+  getSlotId,
+  isDeclaredArgSlot,
+  mkNumberValue,
+  mkParameterTileId,
+  NIL_VALUE,
+  TRUE_VALUE,
+  type Value,
+} from "@wendoo/core/runtime";
+import type { Actor } from "@/brain/actor";
 import { TileIds } from "@/brain/tileids";
+import { mkActorRefDirect } from "@/brain/type-system";
 import { createTargetAdapter } from "@/rehearsal/adapter";
 import { sourceRehearsalContent } from "@/rehearsal/source-content";
-import shootAction, { clampShootRate } from "./shoot";
+import shootAction, { clampShootRate, execShoot } from "./shoot";
 
 /** Tile id the shoot actuator is addressed by. */
 const SHOOT_TILE_ID = "tile.actuator->actuator.shoot";
@@ -142,4 +154,131 @@ describe("what shoot reports about the shot it just took", () => {
     assert.ok(fires < calls, `the cooldown refused most of them: ${fires} of ${calls}`);
     assert.equal(reports.size, 2, `the report reads both ways over the run: ${[...reports].join(", ")}`);
   });
+});
+
+/** How a {@link Shooter}'s engine answers a request to put a blip into flight. */
+type BlipPool = "open" | "exhausted";
+
+/** The herbivore a {@link Shooter} drives: at the origin facing +x, with 20 energy. */
+function shooterActor(clock: { now: number }, pool: BlipPool, launches: { count: number }) {
+  const actor = {
+    actorId: 1,
+    archetype: "herbivore",
+    isDying: false,
+    energy: 20,
+    sprite: {
+      x: 0,
+      y: 0,
+      rotation: 0,
+      body: { mass: 5, velocity: { x: 0, y: 0 } },
+      setVelocity(x: number, y: number) {
+        actor.sprite.body.velocity = { x, y };
+      },
+    },
+    engine: {
+      get simTime() {
+        return clock.now;
+      },
+      spawnBlip: () => {
+        if (pool === "exhausted") return undefined;
+        launches.count++;
+        return {};
+      },
+    },
+    drainEnergy(amount: number): number {
+      actor.energy -= amount;
+      return amount;
+    },
+  };
+  return actor;
+}
+
+/** One placed `shoot` tile on {@link shooterActor}'s herbivore, called as the host calls it. */
+class Shooter {
+  /** Sim time in ms of the next call. */
+  readonly clock = { now: 1000 };
+  /** Blips the engine put into flight. */
+  readonly launches = { count: 0 };
+  readonly actor: ReturnType<typeof shooterActor>;
+  private readonly state = { nextShootTime: 0 };
+  private readonly ctx: ExecutionContext;
+
+  constructor(pool: BlipPool) {
+    this.actor = shooterActor(this.clock, pool, this.launches);
+    this.ctx = {
+      data: this.actor,
+      currentCallSiteId: 0,
+      services: {
+        brain: {
+          callsite: { getHostState: () => this.state },
+          ruleVars: { getByName: () => NIL_VALUE, setByName: () => {} },
+        },
+      },
+    } as unknown as ExecutionContext;
+  }
+
+  /** The time the call site's wait runs until; 0 while no shot has started one. */
+  get waitUntil(): number {
+    return this.state.nextShootTime;
+  }
+
+  /** Call shoot with `rate` in its rate slot (the default when absent) and `target` in its actor slot. */
+  shoot(options: { rate?: number; target?: Actor } = {}): Value {
+    const callDef = shootAction.callDef;
+    const rateSlot = getSlotId(callDef, mkParameterTileId(TileIds.Parameter.Rate));
+    const targetSlot = getSlotId(callDef, mkParameterTileId(TileIds.Parameter.AnonymousActorRef));
+    const args = callDef.argSlots.map((_, index): Value => {
+      if (index === rateSlot && options.rate !== undefined) return mkNumberValue(options.rate);
+      if (index === targetSlot && options.target) return mkActorRefDirect(options.target);
+      return NIL_VALUE;
+    });
+    return execShoot(this.ctx, args);
+  }
+}
+
+describe("shoot pays for a shot only once a blip is in flight", () => {
+  test("a blip put into flight takes 5 energy, kicks the shooter back and starts the wait", () => {
+    const shooter = new Shooter("open");
+
+    assert.deepEqual(shooter.shoot(), TRUE_VALUE);
+    assert.equal(shooter.launches.count, 1);
+    assert.equal(shooter.actor.energy, 15);
+    assert.ok(shooter.actor.sprite.body.velocity.x < 0, "the kickback pushes the shooter back from the blip");
+    assert.equal(shooter.waitUntil, 1500, "the default rate of 2 per second waits half a second");
+  });
+
+  test("with the blip pool exhausted, shoot takes no energy, applies no kickback and starts no wait", () => {
+    const shooter = new Shooter("exhausted");
+
+    assert.deepEqual(shooter.shoot(), FALSE_VALUE);
+    assert.equal(shooter.actor.energy, 20);
+    assert.deepEqual(shooter.actor.sprite.body.velocity, { x: 0, y: 0 });
+    assert.equal(shooter.waitUntil, 0);
+  });
+
+  test("aimed at itself, shoot puts no blip into flight, takes no energy and starts no wait", () => {
+    const shooter = new Shooter("open");
+
+    assert.deepEqual(shooter.shoot({ target: shooter.actor as unknown as Actor }), FALSE_VALUE);
+    assert.equal(shooter.launches.count, 0);
+    assert.equal(shooter.actor.energy, 20);
+    assert.equal(shooter.waitUntil, 0);
+  });
+});
+
+describe("shoot at a rate of 0 or less does not fire", () => {
+  for (const rate of [0, -1]) {
+    test(`at a rate of ${rate}, shoot fires nothing and sets no wait, so a later rate of 2 fires`, () => {
+      const shooter = new Shooter("open");
+
+      assert.deepEqual(shooter.shoot({ rate }), FALSE_VALUE);
+      assert.equal(shooter.launches.count, 0);
+      assert.equal(shooter.actor.energy, 20);
+      assert.equal(shooter.waitUntil, 0);
+
+      shooter.clock.now += 16;
+      assert.deepEqual(shooter.shoot({ rate: 2 }), TRUE_VALUE, "the higher rate fires on the next frame");
+      assert.equal(shooter.launches.count, 1);
+    });
+  }
 });

@@ -60,9 +60,9 @@ The **Dashboard** panel beside the world holds the controls.
 
 - **Liveliness**, at the top, is the score described below.
 - **Play/Pause** starts and stops the simulation.
-- **Time Scale** sets how fast the simulation runs, from 0.0x to 2.0x in steps of 0.1. At 1.0x, the default, a second of simulation time takes one second. Every time the docs give in seconds is in seconds of simulation time, apart from how long a speech bubble from `tile:tile.actuator->actuator.say` shows.
+- **Time Scale** sets how fast the simulation runs, from 0.0x to 2.0x in steps of 0.1. At 1.0x, the default, a second of simulation time takes one second. Every time the docs give in seconds is in seconds of simulation time.
 - **Carnivore**, **Herbivore** and **Plant** each have a section, which the arrow beside the name folds and unfolds. Each shows how many of that kind are **alive** and:
-  - **avg**: the average lifespan, in seconds, of the actors of that kind that have died, and 0 until one has died;
+  - **avg**: the average lifespan of that kind, in seconds, the same one the Liveliness score uses (see Liveliness below for how it is found);
   - **best**: the longest any actor of that kind has lived, in seconds;
   - **nrg**: the average energy of the living actors of that kind, as a whole number;
   - **Population**: the number of actors of that kind the world keeps, from 0 to 100, described below;
@@ -88,10 +88,10 @@ A new actor appears at a random place clear of the obstacles, with its starting 
 
 ## Liveliness
 
-The Liveliness score rewards carnivores and herbivores that live long at the same time. It is based on the average lifespan of each of the two kinds, in seconds of simulation time:
+The Liveliness score rewards carnivores and herbivores that live long at the same time. It is based on the average lifespan of each of the two kinds, in seconds of simulation time, which the Dashboard shows as **avg**:
 
 - once at least one actor of a kind has died, its average lifespan is the average of the lifespans of all that kind's actors that have died;
-- before any has died, it is the total time all that kind's actors have lived, divided by the number alive.
+- before any has died, it is the total time all that kind's actors have lived, divided by the number alive, or 0 when none is alive.
 
 The score is found in three steps: add 1 to each of the two average lifespans and multiply the two results; take the square root of the product; subtract 1 and round to a whole number. Plants do not count. Because the two are multiplied, a kind that dies young holds the score down: when one kind's average lifespan is 0, an average lifespan of 99 seconds for the other makes a score of only 9.
 

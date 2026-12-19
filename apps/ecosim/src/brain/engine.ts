@@ -4,7 +4,7 @@ import type { Playground } from "@/game/scenes/Playground";
 import { heatColor } from "@/lib/color";
 import type { EcosimEnvironmentStore } from "@/services/ecosim-environment-store";
 import { Actor, type Archetype } from "./actor";
-import { ARCHETYPE_NAMES, ARCHETYPES, createArchetypeFallbackBrain } from "./archetypes";
+import { ARCHETYPE_NAMES, ARCHETYPES, actorBodyRadius, createArchetypeFallbackBrain } from "./archetypes";
 import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./blip";
 import type { MoverConfig } from "./movement";
 import { drawMovementIntent } from "./movement";
@@ -319,8 +319,7 @@ export class Engine {
       gfx.clear();
 
       const ratio = actor.maxEnergy > 0 ? actor.energy / actor.maxEnergy : 1;
-      const physCfg = ARCHETYPES[actor.archetype].physics;
-      const visualRadius = physCfg.radius * physCfg.scale;
+      const visualRadius = actorBodyRadius(actor.archetype);
 
       const cx = actor.sprite.x;
       const barBottom = actor.sprite.y - visualRadius - 5;
@@ -442,7 +441,7 @@ export class Engine {
    * @param self       The observing actor
    * @param range      Maximum sight distance in pixels
    * @param halfAngle  Half-angle of the vision cone in radians
-   * @returns          Visible actors sorted nearest-first
+   * @returns          Visible actors, unsorted
    */
   queryVisibleActors(self: Actor, range: number, halfAngle: number): SightResult[] {
     return queryVisibleActors(self, this.grid, range, halfAngle, this.precomputedObstacles, self.sightQueue);

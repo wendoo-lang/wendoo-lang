@@ -247,12 +247,19 @@ function Suite.run(world, expect)
 	-- Window 3: grazing. The herbivore bumps the plant, which fires the
 	-- bump-eat rule and, nested under it, the say rule. The eat actuator has no
 	-- explicit target argument, so a landed bite also proves the sensor's
-	-- targetActor rule variable reached the actuator.
+	-- targetActor rule variable reached the actuator. Eat bites only within
+	-- 10 px of the eater's body edge, so the plant is held touching the
+	-- herbivore: centers 22 px apart against radii of 15 and 7.5.
+	local function holdGrazeLayout()
+		holdLayout()
+		plant.sprite.x = 722
+	end
+
 	local plantDrainsBefore = #energy.plant.drains
 	local herbivoreGainsBefore = #energy.herbivore.gains
 	local herbivoreSpeechBefore = herbivore.visuals.speechSets
 	for _ = 1, GRAZE_FRAMES do
-		holdLayout()
+		holdGrazeLayout()
 		herbivore:enqueueBump(plant.actorId)
 		plant:enqueueBump(herbivore.actorId)
 		engine:step(FRAME_MS)
@@ -277,13 +284,20 @@ function Suite.run(world, expect)
 
 	-- Window 4: predation. The carnivore bumps the herbivore, which fires the
 	-- carnivore's own bump-eat plus child-say pair and the herbivore's
-	-- bump-carnivore flee rule with its quickly modifiers.
+	-- bump-carnivore flee rule with its quickly modifiers. The carnivore is
+	-- held touching the herbivore from behind: centers 29 px apart against
+	-- radii of 14.25 and 15.
+	local function holdPredationLayout()
+		holdGrazeLayout()
+		carnivore.sprite.x, carnivore.sprite.rotation = 671, 0
+	end
+
 	local carnivoreGainsBefore = #energy.carnivore.gains
 	local carnivoreSpeechBefore = carnivore.visuals.speechSets
 	local herbivoreSpeechMid = herbivore.visuals.speechSets
 	steering.herbivore.maxSpeedMultiplier = 0
 	for _ = 1, PREDATION_FRAMES do
-		holdLayout()
+		holdPredationLayout()
 		carnivore:enqueueBump(herbivore.actorId)
 		herbivore:enqueueBump(carnivore.actorId)
 		engine:step(FRAME_MS)

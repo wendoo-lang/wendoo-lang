@@ -22,7 +22,7 @@ In a rule with no `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bu
 - After `tile:tile.sensor->sensor.bump`, the target is the actor it is touching that its modifier allows.
 - In a child rule whose WHEN side holds neither, the target is that of its parent rule, or of the nearest rule above it that has one.
 
-The target changes only on a frame where the sensor returns true. On a frame where it returns false, `it` still stands for the actor the sensor found last. That matters only in a rule that fires while the sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by `tile:tile.sensor->sensor.see`.
+The sensor sets the target on every frame it is evaluated. On a frame where it returns true, the target is the actor it found; on a frame where it returns false, the rule has no target, and `it` is **nothing**, even if the sensor found an actor on the frame before. That matters only in a rule that fires while its sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by `tile:tile.sensor->sensor.see`, and in the child rules of such a rule. A child rule whose own WHEN side holds see or bump has its own target, so while its sensor returns false, `it` is nothing in it even when the rule above it has a target.
 
 ## What It Is Used For
 
@@ -34,7 +34,7 @@ Placed where a number is expected, `it` is converted to the target's id; where a
 
 ## Behavior
 
-- `it` is **nothing**, which means there is no value at all, while the sensor has not found an actor yet, and once the actor it stands for has died. A move, turn, eat or shoot with `it` placed after it then does not act, an accessor after it returns nothing, and a variable assigned it holds nothing. `concept:nothing` has the details.
+- `it` is **nothing**, which means there is no value at all, on a frame where the sensor returns false, and once the actor it stands for has died. A move, turn, eat or shoot with `it` placed after it then does not act, an accessor after it returns nothing, and a variable assigned it holds nothing. `concept:nothing` has the details.
 - `it` is read on each frame it is evaluated, so it follows the target as the target moves.
 
 ## Example

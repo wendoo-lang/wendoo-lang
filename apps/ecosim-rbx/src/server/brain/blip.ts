@@ -1,7 +1,7 @@
 /** How much energy a blip drains from an actor on impact. */
 export const BLIP_DAMAGE = 10;
 
-/** Speed in pixels per simulation step at which blips travel. */
+/** Speed of a blip in pixels per simulation step of 1/60 second (360 pixels per second). */
 export const BLIP_SPEED = 6;
 
 /** Maximum lifetime in ms before a blip self-destructs. */

@@ -494,7 +494,7 @@ export function Sidebar({
         {/* Per-archetype sections */}
         {ARCHETYPES_LIST.map((arch) => {
           const s = snapshot?.[arch];
-          const avgLife = s && s.deaths > 0 ? s.totalLifespan / s.deaths : 0;
+          const avgLife = s?.avgLifespan ?? 0;
           const avgEnergy = s && s.aliveCount > 0 ? s.totalEnergy / s.aliveCount : 0;
           const isCollapsed = collapsedArchetypes[arch] ?? false;
           const diagnostics = store.getBrainDiagnostics(arch);

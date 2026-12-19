@@ -40,7 +40,9 @@ src/
 - **DocsRegistry**: Pure data store with three collections (tiles, patterns, concepts),
   keyed by ID. Populated once at startup via `registry.register(entries)`.
 - **DocsSidebarContext**: React context with panel visibility, tab state, navigation,
-  and `openDocsForTile` (redirects variable/literal tiles to concept pages).
+  and `openDocsForTile`, which opens the page `docsPageForTile` names: the tile's own
+  entry when the registry holds one, else the Variables or Literals concept page for a
+  variable or literal tile.
 - **buildDocsRegistry**: Merges core docs (from `@wendoo/core/docs`) with optional
   app-specific entries. Apps supply `{ meta, content }` for tiles and patterns.
 - **DocsPage**: Full-page view with URL sync (`/docs/{tab}/{entryKey}`).

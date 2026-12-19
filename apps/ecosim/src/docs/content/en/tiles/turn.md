@@ -18,7 +18,7 @@ Place `tile:tile.actuator->actuator.turn` on the **DO** side of a rule, with its
 | `tile:tile.modifier->modifier.movement.awayfrom` | Turns to face directly away from the target.                                                                                        |
 | `tile:tile.modifier->modifier.turn.left`         | Turns counterclockwise at full turn speed.                                                                                          |
 | `tile:tile.modifier->modifier.turn.right`        | Turns clockwise at full turn speed. Turn does the same with no direction modifier.                                                 |
-| `tile:tile.modifier->modifier.turn.around`       | Turns toward the way opposite the one the actor faces on that frame. See "Turn Around" below.                                       |
+| `tile:tile.modifier->modifier.turn.around`       | Turns half a turn from the way the actor faced when its rule started to fire, then keeps facing that way. See "Turn Around" below.   |
 | `tile:tile.modifier->modifier.direction.north`   | Turns to face north: up the screen.                                                                                                 |
 | `tile:tile.modifier->modifier.direction.south`   | Turns to face south: down the screen.                                                                                               |
 | `tile:tile.modifier->modifier.direction.east`    | Turns to face east: to the right of the screen.                                                                                     |
@@ -63,7 +63,9 @@ One, two and three quickly multiply the turn speed by 1.5, 2 and 2.5; one, two a
 
 ### Turn Around
 
-Around aims for the way opposite the one the actor faces on the frame its rule fires. On the next frame, the actor faces a little differently, so the way opposite it has moved too. Around therefore does not stop after half a turn: on every frame its rule fires, the actor keeps turning, at up to its full turn speed, and which way it turns can change from one frame to the next. To face away from a target, use away from.
+Around turns the actor half a turn and stops. On the first frame its rule fires, around takes the way opposite the one the actor faces on that frame as its aim, and keeps that aim on every following frame the rule fires, one frame after another. It turns toward that aim as north, south, east and west turn toward theirs, and once the actor faces it, keeps facing that way for as long as the rule keeps firing. On the first frame the aim is exactly behind the actor, so it turns clockwise. With no speed modifier, a carnivore comes within 2 degrees of its aim after about 0.75 seconds of simulation time, and a herbivore after about 1.2 seconds, as it slows down while it lines up.
+
+A frame on which the rule does not fire ends the half turn. The next frame the rule fires starts a new one, from the way the actor faces on that frame. So a rule that fires on every frame turns the actor around once; a rule that fires again after a pause turns it around again. Each placed around tile keeps its own aim. To face away from a target, use away from.
 
 ## The Target
 
@@ -73,7 +75,7 @@ In a rule with no target, turn with toward or away from has no effect.
 
 ## Behavior
 
-- Turn acts only on frames its rule fires, and finishes on that frame.
+- Turn acts only on frames its rule fires. With around, it also remembers its aim from one frame to the next, as "Turn Around" describes; every other turn finishes on the frame it acts.
 - When a move or another turn fires on the same frame, they are combined, each counting by the square of its priority, as described for `tile:tile.parameter->parameter.priority`. A turn and a move forward at the same priority make the actor turn at half its turn speed and push forward half as hard.
 - If the actor placed after the modifier is a value that is **nothing**, which means there is no value at all, such as an actor variable holding nothing or an actor that has died, turn does not act on that frame. If the priority is nothing, turn does not act either. `concept:nothing` has the details.
 

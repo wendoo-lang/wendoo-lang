@@ -99,31 +99,30 @@ function initShoot(ctx: ExecutionContext): void {
 
 /**
  * Put one blip into flight, or decline to. Declines when there is no acting
- * actor, while the call-site's cooldown is still running, when the shooter
- * cannot pay the shot's energy, when the resolved target sits on top of the
- * shooter, and when the world's blip pool is exhausted.
+ * actor, when the call's rate is 0 or less, while the call-site's wait is
+ * still running, when the resolved target sits on top of the shooter, when
+ * the shooter cannot pay the shot's energy, and when the world's blip pool is
+ * exhausted. Only a blip put into flight takes the energy, applies the
+ * kickback and starts the wait.
  */
 function launchBlip(ctx: ExecutionContext, args: ReadonlyList<Value>): boolean {
   try {
     const self = getSelf(ctx);
     if (!self) return false;
 
+    let rate = DEFAULT_SHOOT_RATE;
+    const rateValue = args.at(kRateSlotId) as NumberValue | undefined;
+    if (rateValue && isNumberValue(rateValue)) {
+      rate = clampShootRate(rateValue.v);
+    }
+    if (rate <= 0) return false;
+
     const now = self.engine.simTime;
     const state = getCallSiteState<ShootState>(ctx)!;
 
     if (now < state.nextShootTime) return false;
 
-    let cooldown = 1000 / DEFAULT_SHOOT_RATE; // Default cooldown in ms
-    const rateValue = args.at(kRateSlotId) as NumberValue | undefined;
-    if (rateValue && isNumberValue(rateValue)) {
-      cooldown = 1000 / clampShootRate(rateValue.v);
-    }
-
     const target = resolveTargetActor(ctx, args, kAnonActorRefSlotId);
-
-    // Drain energy from the shooter to pay for the shot. If they can't afford it, abort.
-    if (self.energy < SHOOT_ENERGY_COST) return false;
-    self.drainEnergy(SHOOT_ENERGY_COST);
 
     // Compute direction: toward the target if one exists, otherwise shoot forward.
     let dirX: number;
@@ -141,9 +140,13 @@ function launchBlip(ctx: ExecutionContext, args: ReadonlyList<Value>): boolean {
       dirY = Math.sin(angle);
     }
 
+    if (self.energy < SHOOT_ENERGY_COST) return false;
+
     // Delegate the actual blip creation to the engine (may fail at cap)
     const blip = self.engine.spawnBlip(self.actorId, self.sprite.x, self.sprite.y, dirX, dirY);
     if (!blip) return false;
+
+    self.drainEnergy(SHOOT_ENERGY_COST);
 
     // Apply kickback: velocity impulse in the opposite direction of the blip.
     const body = self.sprite.body as MatterJS.BodyType | null;
@@ -160,7 +163,7 @@ function launchBlip(ctx: ExecutionContext, args: ReadonlyList<Value>): boolean {
       }
     }
 
-    state.nextShootTime = now + cooldown;
+    state.nextShootTime = now + 1000 / rate;
 
     return true;
   } catch (error) {

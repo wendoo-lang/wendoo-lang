@@ -21,7 +21,7 @@ Placed where a number is expected, `me` is converted to the actor's id; where a 
 ## Behavior
 
 - While the brain runs, the actor running it is alive, so `me` is never **nothing**.
-- An action aimed at the actor itself has no useful effect. `tile:tile.actuator->actuator.eat` followed by `me` has no effect, because no actor can eat an actor of its own kind. `tile:tile.actuator->actuator.shoot` followed by `me` puts no blip into flight, yet costs 5 energy on every frame its rule fires.
+- An action aimed at the actor itself has no useful effect. `tile:tile.actuator->actuator.eat` followed by `me` has no effect, because no actor can eat an actor of its own kind. `tile:tile.actuator->actuator.shoot` followed by `me` puts no blip into flight and costs no energy.
 
 ## Example
 

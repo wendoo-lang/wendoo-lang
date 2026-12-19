@@ -27,7 +27,7 @@ import {
 import { Lock, Menu, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import type { ArchetypeStats, ScoreSnapshot } from "@/brain/score";
+import type { ArchetypeScore, ScoreSnapshot } from "@/brain/score";
 import type { Archetype } from "./brain/actor";
 import { ARCHETYPES } from "./brain/archetypes";
 import type { BrainLoadFailure } from "./brain/brain-load-failure";
@@ -61,11 +61,12 @@ function statsEqual(
   b: ScoreSnapshot[keyof ScoreSnapshot & string]
 ): boolean {
   if (typeof a === "number") return a === b;
-  const sa = a as ArchetypeStats;
-  const sb = b as ArchetypeStats;
+  const sa = a as ArchetypeScore;
+  const sb = b as ArchetypeScore;
   return (
     sa.aliveCount === sb.aliveCount &&
     sa.deaths === sb.deaths &&
+    Math.round(sa.avgLifespan * 10) === Math.round(sb.avgLifespan * 10) &&
     Math.round(sa.totalEnergy) === Math.round(sb.totalEnergy) &&
     Math.round(sa.longestLife) === Math.round(sb.longestLife)
   );

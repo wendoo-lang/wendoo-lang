@@ -17,7 +17,7 @@ import {
   VOID_VALUE,
 } from "@wendoo/core/app";
 import { EcosimHostActions } from "../abi-ids";
-import { ARCHETYPES } from "../archetypes";
+import { ARCHETYPES, actorBodyRadius } from "../archetypes";
 import { getSelf } from "../execution-context-types";
 import { TileIds } from "../tileids";
 import { EcosimTypeIds } from "../type-system";
@@ -35,6 +35,12 @@ const kAnonActorRefSlotId = getSlotId(callDef, AnonActorRef);
 
 const EAT_COOLDOWN_MS = 1000; // 1 second cooldown between eats
 
+/** Energy one bite moves from the target to the eater, capped by what the target has. */
+const BITE_ENERGY = 30;
+
+/** Widest gap in pixels between the two bodies' edges at which a bite lands. */
+const EAT_REACH_PX = 10;
+
 type EatState = {
   nextEatTime: number; // Timestamp when the Actor can eat again (cooldown)
 };
@@ -45,7 +51,8 @@ function initEat(ctx: ExecutionContext): void {
 
 /**
  * Transfers energy from the resolved target to the acting animal when the
- * target's archetype is in the actor's prey list and the cooldown has elapsed.
+ * target is within reach, its archetype is in the actor's prey list, and the
+ * cooldown has elapsed.
  *
  * @param ctx - The execution context.
  * @param args - The action's argument list.
@@ -81,9 +88,16 @@ export function execEat(ctx: ExecutionContext, args: ReadonlyList<Value>): Value
       return FALSE_VALUE;
     }
 
+    // The gap between the two bodies: center distance less both radii.
+    const dx = actor.sprite.x - selfActor.sprite.x;
+    const dy = actor.sprite.y - selfActor.sprite.y;
+    const gap = math.sqrt(dx * dx + dy * dy) - actorBodyRadius(selfActor.archetype) - actorBodyRadius(actor.archetype);
+    if (gap > EAT_REACH_PX) {
+      return FALSE_VALUE;
+    }
+
     // Transfer energy from the target to the eater. The bite amount is capped by what
     // the target actually has, so over-eating can't fabricate energy.
-    const BITE_ENERGY = 30;
     const gained = actor.drainEnergy(BITE_ENERGY);
     selfActor.gainEnergy(gained);
 

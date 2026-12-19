@@ -21,8 +21,6 @@ import type { SightResult } from "./vision";
 /** The three kinds of creature the simulation supports. */
 export type Archetype = "carnivore" | "herbivore" | "plant";
 
-/** Default seconds a speech bubble stays up when `say` gives no duration. */
-
 /** True when any tile in the tile set carries the given capability bit. */
 function tileSetHasCapability(tileSet: IBrainTileSet, bit: number): boolean {
   const tiles = tileSet.tiles();
@@ -415,18 +413,17 @@ export class Actor {
   }
 
   /**
-   * Display a speech bubble with the given text above the actor.
-   * The bubble auto-dismisses after the given duration (default 5 seconds),
-   * or is replaced if displayString is called again before the timer expires.
-   * Repeating the same text only resets the timer.
+   * Display a speech bubble with the given text above the actor, closing after
+   * `durationSecs` of simulation time. A call with the text already showing
+   * sets the closing time from its own duration; other text replaces the
+   * bubble, and absent or empty text closes it.
    *
-   * @param text - The text to display, or undefined to dismiss the bubble.
-   * @param durationSecs - Duration in seconds before auto-dismiss. Defaults to 5.
+   * @param text - The text to display in the bubble.
+   * @param durationSecs - Seconds before auto-dismiss; {@link SAY_DEFAULT_DURATION_SECONDS} when absent.
    */
   displayString(text?: string, durationSecs?: number) {
     const dismissMs = (durationSecs ?? SAY_DEFAULT_DURATION_SECONDS) * 1000;
 
-    // If the same text is already displayed, just reset the timer
     if (this.speechText !== undefined && this.speechText === text) {
       this.speechExpiresAt = this.engine.simTime + dismissMs;
       return;
@@ -435,7 +432,7 @@ export class Actor {
     // Clear any existing bubble
     this.clearDisplayString();
 
-    if (text === undefined) {
+    if (text === undefined || text === "") {
       return;
     }
 

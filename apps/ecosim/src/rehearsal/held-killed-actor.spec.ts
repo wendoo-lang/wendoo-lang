@@ -39,6 +39,7 @@ import type { Actor } from "@/brain/actor";
 import { createEcosimModule } from "@/brain/index";
 import { TileIds } from "@/brain/tileids";
 import { EcosimTypeIds, mkActorRefDirect } from "@/brain/type-system";
+import { WORLD_WIDTH } from "@/brain/world-definition";
 import { sourceRehearsalContent } from "./source-content";
 import { createRehearsalWorld } from "./world";
 
@@ -130,7 +131,8 @@ interface HeldRun {
 /**
  * Stage the shipped world with every carnivore running {@link heldBrain}, hand
  * the first carnivore an `ActorRef` to the first herbivore -- killed by the
- * engine first when `kill` is set -- and run one more step.
+ * engine first when `kill` is set, and otherwise put beside the carnivore,
+ * within eat's reach -- and run one more step.
  */
 async function rehearseHolding(kill: boolean): Promise<HeldRun> {
   const next = createSeededRng(SEED);
@@ -154,6 +156,12 @@ async function rehearseHolding(kill: boolean): Promise<HeldRun> {
     if (kill) {
       target.drainEnergy(target.energy);
       world.step();
+    } else {
+      // Center to center 30 pixels toward the middle of the world: the bodies
+      // (radii 14.25 and 15) stand 0.75 pixels apart, within eat's 10.
+      const side = holder.sprite.x < WORLD_WIDTH / 2 ? 1 : -1;
+      target.sprite.setPosition(holder.sprite.x + side * 30, holder.sprite.y);
+      target.sprite.setVelocity(0, 0);
     }
     holder.brain.setVariable("held", mkActorRefDirect(target));
     const eats: (Value | undefined)[] = [];

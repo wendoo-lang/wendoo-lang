@@ -14,6 +14,6 @@ export const dataTypeNameMap = new Map<string, string>([
   [CoreTypeIds.Boolean, "boolean"],
   [CoreTypeIds.Number, "number"],
   [CoreTypeIds.String, "text"],
-  [EcosimTypeIds.Vector2, "vec2"],
+  [EcosimTypeIds.Vector2, "vector2"],
   [EcosimTypeIds.ActorRef, "actor"],
 ]);

@@ -150,7 +150,8 @@ export class Actor {
   readonly bumpQueue = new Set<number>(); // IDs of actors this one has bumped into
   sightQueue: SightResult[] = []; // Visible actors from the last vision check
   private chatBubble?: Phaser.GameObjects.Container;
-  private chatBubbleTimer?: Phaser.Time.TimerEvent;
+  /** Simulation time in ms at which the chat bubble closes. */
+  private chatBubbleExpiresAt = 0;
   private chatBubbleText?: string;
   readonly animalComp?: AnimalComp;
   readonly plantComp?: PlantComp;
@@ -260,10 +261,7 @@ export class Actor {
 
   tick(time: number, dt: number) {
     if (this.isBeingDragged) {
-      // Keep the chat bubble glued to the sprite while dragging.
-      if (this.chatBubble) {
-        this.chatBubble.setPosition(this.sprite.x, this.sprite.y - 20);
-      }
+      this.updateChatBubble();
       return;
     }
 
@@ -312,10 +310,7 @@ export class Actor {
     this.plantComp?.gameplayTick(time, dt);
     this.animalComp?.gameplayTick(time, dt);
 
-    // Update chat bubble position to follow sprite
-    if (this.chatBubble) {
-      this.chatBubble.setPosition(this.sprite.x, this.sprite.y - 20);
-    }
+    this.updateChatBubble();
 
     // Clear event queues (sightQueue is cleared at start of next
     // queryVisibleActors call. Due to phase staggering, we want to keep stale
@@ -360,20 +355,30 @@ export class Actor {
     this.bumpQueue.add(otherActorId);
   }
 
+  /** Close the chat bubble once its simulation time is up; otherwise keep it above the sprite. */
+  private updateChatBubble(): void {
+    if (!this.chatBubble) return;
+    if (this.engine.simTime >= this.chatBubbleExpiresAt) {
+      this.clearDisplayString();
+      return;
+    }
+    this.chatBubble.setPosition(this.sprite.x, this.sprite.y - 20);
+  }
+
   /**
-   * Display a chat bubble with the given text above the actor.
-   * The bubble auto-dismisses after the given duration, or is replaced if
-   * displayString is called again before the timer expires.
+   * Display a chat bubble with the given text above the actor, closing after
+   * `durationSecs` of simulation time. A call with the text already showing
+   * sets the closing time from its own duration; other text replaces the
+   * bubble, and absent or empty text closes it.
    *
    * @param text - The text to display in the bubble.
    * @param durationSecs - Seconds before auto-dismiss; {@link SAY_DEFAULT_DURATION_SECONDS} when absent.
    */
   displayString(text?: string, durationSecs?: number) {
-    // If the same text is already displayed, just reset the timer
+    const dismissMs = (durationSecs ?? SAY_DEFAULT_DURATION_SECONDS) * 1000;
+
     if (this.chatBubble && this.chatBubbleText === text) {
-      if (this.chatBubbleTimer) {
-        this.chatBubbleTimer.elapsed = 0;
-      }
+      this.chatBubbleExpiresAt = this.engine.simTime + dismissMs;
       return;
     }
 
@@ -436,11 +441,7 @@ export class Actor {
 
     this.chatBubble = container;
     this.chatBubbleText = text;
-
-    const dismissMs = (durationSecs ?? SAY_DEFAULT_DURATION_SECONDS) * 1000;
-    this.chatBubbleTimer = scene.time.delayedCall(dismissMs, () => {
-      this.clearDisplayString();
-    });
+    this.chatBubbleExpiresAt = this.engine.simTime + dismissMs;
   }
 
   /** Remove the current chat bubble, if any. */
@@ -450,13 +451,10 @@ export class Actor {
       this.chatBubble = undefined;
     }
     this.chatBubbleText = undefined;
-    if (this.chatBubbleTimer) {
-      this.chatBubbleTimer.remove(false);
-      this.chatBubbleTimer = undefined;
-    }
+    this.chatBubbleExpiresAt = 0;
   }
 
-  /** Clean up all owned resources (timers, graphics, bubbles). */
+  /** Clean up all owned resources (graphics, bubbles, brain). */
   destroy() {
     this.clearDisplayString();
     if (this.debugGraphics) {

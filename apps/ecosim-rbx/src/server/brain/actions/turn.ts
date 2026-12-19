@@ -7,6 +7,7 @@ import {
   conditional,
   type ExecutionContext,
   extractNumberValue,
+  getCallSiteState,
   getSlotId,
   logger,
   type ModifierTileInput,
@@ -18,6 +19,7 @@ import {
   param,
   type ReadonlyList,
   repeated,
+  setCallSiteState,
   type Value,
   VOID_VALUE,
 } from "@wendoo/core/app";
@@ -132,6 +134,43 @@ const ANGLE_WEST = math.pi; // left
 // Steering computation
 // ---------------------------------------------------------------------------
 
+/** Per-call-site state of `turn around`: the half turn under way. */
+type TurnState = {
+  /** Heading in radians the half turn aims at; undefined before the first one. */
+  aroundGoal: number | undefined;
+  /** Engine tick on which this call site last ran a half turn. */
+  aroundTick: number;
+};
+
+function initTurn(ctx: ExecutionContext): void {
+  setCallSiteState(ctx, { aroundGoal: undefined, aroundTick: -1 } satisfies TurnState);
+}
+
+/** Headings closer than this to exactly opposite count as exactly opposite. */
+const kOppositeTolerance = 1e-9;
+
+/**
+ * Steering for `turn around`. The first tick of an unbroken run of ticks on
+ * which this call site runs stores the heading opposite the actor's own; every
+ * tick of the run turns toward that heading and holds it once reached. A
+ * heading exactly opposite turns clockwise.
+ */
+function turnAround(ctx: ExecutionContext, selfActor: Actor, weight: number, speedMultiplier: number): Steering {
+  const state = getCallSiteState<TurnState>(ctx)!;
+  const tick = selfActor.engine.tickCount;
+  if (state.aroundGoal === undefined || tick - state.aroundTick > 1) {
+    state.aroundGoal = selfActor.sprite.rotation + math.pi;
+  }
+  state.aroundTick = tick;
+  const steering = turnToAngle(selfActor, state.aroundGoal, weight, speedMultiplier);
+  const offset = state.aroundGoal - selfActor.sprite.rotation;
+  const remaining = math.atan2(math.sin(offset), math.cos(offset));
+  if (math.pi - math.abs(remaining) < kOppositeTolerance) {
+    steering.turn = 1;
+  }
+  return steering;
+}
+
 function computeSteering(ctx: ExecutionContext, args: ReadonlyList<Value>, selfActor: Actor): Steering | undefined {
   const speedMultiplier = getSpeedMultiplier(args);
   const weight = getWeight(args);
@@ -147,9 +186,7 @@ function computeSteering(ctx: ExecutionContext, args: ReadonlyList<Value>, selfA
   }
 
   if (hasArg(args, kAroundSlotId)) {
-    // Turn 180 degrees from current facing
-    const oppositeAngle = selfActor.sprite.rotation + math.pi;
-    return turnToAngle(selfActor, oppositeAngle, weight, speedMultiplier);
+    return turnAround(ctx, selfActor, weight, speedMultiplier);
   }
 
   if (hasArg(args, kLeftSlotId)) {
@@ -198,7 +235,7 @@ function execTurn(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
 export default {
   ...EcosimHostActions.Turn,
   callDef,
-  fn: { exec: execTurn },
+  fn: { onInitialized: initTurn, exec: execTurn },
   isAsync: false,
   metadata: { label: "turn" },
 } satisfies CreateHostActuatorOptions;

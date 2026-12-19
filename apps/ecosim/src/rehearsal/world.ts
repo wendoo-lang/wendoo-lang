@@ -220,9 +220,6 @@ class HeadlessScene {
         destroy: () => undefined,
       }) as unknown as Phaser.GameObjects.Container,
   };
-  readonly time = {
-    delayedCall: () => ({ elapsed: 0, remove: () => undefined }) as unknown as Phaser.Time.TimerEvent,
-  };
 
   private readonly listeners = new Map<string, WorldListener[]>();
   private readonly random: WorldRandom;

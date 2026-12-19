@@ -19,6 +19,8 @@ True or false.
 
 When it returns true, it also sets the rule's **target**: the nearest of the actors it sees that its modifiers allow, by the distance between their centers. The **DO** side receives true. The target is the actor that `tile:tile.literal->struct:<ActorRef>->it` stands for, in the rule and in its child rules, and the actor that `tile:tile.actuator->actuator.move`, `tile:tile.actuator->actuator.turn`, `tile:tile.actuator->actuator.eat` and `tile:tile.actuator->actuator.shoot` act on when no actor is placed after them.
 
+When it returns false, the rule has no target, even if see found an actor on the frame before: `it` is **nothing**, and those actions, with no actor placed after them, act as they do with no target. That matters only in a rule that fires while see returns false, such as one whose WHEN side is `tile:tile.op->not` followed by see, and in its child rules.
+
 ## What an Actor Can See
 
 Sight is a cone that points the way the actor faces. It reaches 600 pixels, measured from the actor's center to the other actor's center. The world is 1024 pixels wide and 768 pixels tall.
@@ -54,7 +56,7 @@ The pages for `tile:tile.modifier->modifier.distance.nearby` and `tile:tile.modi
 
 - **Sight is updated every third frame.** Which actors are in sight, and how far away they are, is updated on one frame out of every three, and between updates `tile:tile.sensor->sensor.see` uses the last update. So the result can be up to two frames old: an actor right at the edge of a distance can seem to be seen on some frames and not on others. An actor that dies between two updates is not seen after it dies.
 - Sight is updated only while the active page holds a `tile:tile.sensor->sensor.see` tile. When the brain goes to a page that holds one, it can return false for up to two frames, until sight is next updated.
-- Apart from the last update of sight, it keeps no state: on each frame it is evaluated, it returns what that update holds.
+- Apart from the last update of sight, it keeps no state: on each frame it is evaluated, it returns what that update holds and sets the rule's target from it.
 - The target's position is read on the frame the rule fires, so a **DO** side that moves toward the target follows the target as it moves.
 
 ## Examples

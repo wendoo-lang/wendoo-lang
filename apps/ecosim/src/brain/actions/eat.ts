@@ -17,7 +17,7 @@ import {
   VOID_VALUE,
 } from "@wendoo/core/app";
 import { EcosimHostActions } from "@/brain/abi-ids";
-import { ARCHETYPES } from "@/brain/archetypes";
+import { ARCHETYPES, actorBodyRadius } from "@/brain/archetypes";
 import { getSelf } from "@/brain/execution-context-types";
 import { ICON_BASE } from "@/brain/icon-base";
 import { TileIds } from "@/brain/tileids";
@@ -35,6 +35,12 @@ const callDef = mkCallDef(bag(optional(AnonActorRef)));
 const kAnonActorRefSlotId = getSlotId(callDef, AnonActorRef);
 
 const EAT_COOLDOWN_MS = 1000; // 1 second cooldown between eats
+
+/** Energy one bite moves from the target to the eater, capped by what the target has. */
+const BITE_ENERGY = 30;
+
+/** Widest gap in pixels between the two bodies' edges at which a bite lands. */
+const EAT_REACH_PX = 10;
 
 type EatState = {
   nextEatTime: number; // Timestamp when the Actor can eat again (cooldown)
@@ -73,9 +79,16 @@ export function execEat(ctx: ExecutionContext, args: ReadonlyList<Value>): Value
       return FALSE_VALUE;
     }
 
+    // The gap between the two bodies: center distance less both radii.
+    const dx = actor.sprite.x - self.sprite.x;
+    const dy = actor.sprite.y - self.sprite.y;
+    const gap = Math.sqrt(dx * dx + dy * dy) - actorBodyRadius(self.archetype) - actorBodyRadius(actor.archetype);
+    if (gap > EAT_REACH_PX) {
+      return FALSE_VALUE;
+    }
+
     // Transfer energy from target to self. The bite amount is capped by what
     // the target actually has, so over-eating can't fabricate energy.
-    const BITE_ENERGY = 30;
     const gained = actor.drainEnergy(BITE_ENERGY);
     self.gainEnergy(gained);
 

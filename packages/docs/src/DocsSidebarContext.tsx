@@ -59,6 +59,47 @@ interface DocsSidebarContextValue {
   reportEditorMode: (mode: EditorMode | undefined) => void;
 }
 
+/** The tab and entry key of a docs page, as {@link DocsSidebarContextValue.navigateToEntry} takes them. */
+export interface DocsPageLocation {
+  tab: DocTab;
+  key: string;
+}
+
+/**
+ * The page the editor's docs action opens for a tile: the tile's own entry
+ * when the registry holds one under its tile id; otherwise the Variables or
+ * Literals concept page for a variable or literal tile, and the tile's id on
+ * the tiles tab for any other tile.
+ */
+export function docsPageForTile(
+  registry: DocsRegistry,
+  tileDef: Pick<IBrainTileDef, "kind" | "tileId">
+): DocsPageLocation {
+  if (registry.tiles.has(tileDef.tileId)) return { tab: "tiles", key: tileDef.tileId };
+  switch (tileDef.kind) {
+    case "variable":
+      return { tab: "concepts", key: "variables" };
+    case "literal":
+      return { tab: "concepts", key: "literals" };
+    case "undefined":
+    case "sensor":
+    case "actuator":
+    case "shaper":
+    case "parameter":
+    case "operator":
+    case "factory":
+    case "controlFlow":
+    case "modifier":
+    case "accessor":
+    case "page":
+    case "output":
+    case "missing":
+      return { tab: "tiles", key: tileDef.tileId };
+    default:
+      return assertUnreachable(tileDef.kind);
+  }
+}
+
 const DocsSidebarContext = createContext<DocsSidebarContextValue | null>(null);
 
 interface DocsSidebarProviderProps {
@@ -129,42 +170,16 @@ export function DocsSidebarProvider({
     setNavTab(null);
   }, []);
 
-  const openDocsForTile = useCallback((tileDef: IBrainTileDef) => {
-    setIsOpen(true);
-    // Variable and literal tiles are dynamic (one per variable/value) and
-    // don't have individual tile doc pages. Redirect to the relevant concept.
-    switch (tileDef.kind) {
-      case "variable":
-        setActiveTab("concepts");
-        setNavKey("variables");
-        setNavTab("concepts");
-        break;
-      case "literal":
-        setActiveTab("concepts");
-        setNavKey("literals");
-        setNavTab("concepts");
-        break;
-      case "undefined":
-      case "sensor":
-      case "actuator":
-      case "shaper":
-      case "parameter":
-      case "operator":
-      case "factory":
-      case "controlFlow":
-      case "modifier":
-      case "accessor":
-      case "page":
-      case "output":
-      case "missing":
-        setActiveTab("tiles");
-        setNavKey(tileDef.tileId);
-        setNavTab("tiles");
-        break;
-      default:
-        assertUnreachable(tileDef.kind);
-    }
-  }, []);
+  const openDocsForTile = useCallback(
+    (tileDef: IBrainTileDef) => {
+      const { tab, key } = docsPageForTile(registry, tileDef);
+      setIsOpen(true);
+      setActiveTab(tab);
+      setNavKey(key);
+      setNavTab(tab);
+    },
+    [registry]
+  );
 
   const handleSetTab = useCallback((tab: DocTab) => {
     setActiveTab(tab);

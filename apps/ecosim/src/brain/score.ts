@@ -16,18 +16,36 @@ export interface ArchetypeStats {
   totalEnergy: number;
 }
 
+/** One archetype's entry in a {@link ScoreSnapshot}: its statistics and the average lifespan found from them. */
+export interface ArchetypeScore extends ArchetypeStats {
+  /**
+   * Average lifespan in seconds of simulation time: the completed lifespans
+   * over the deaths once one has died, before that the survival time over the
+   * number alive, and 0 with neither. The ecosystem score and the Dashboard
+   * both read this value.
+   */
+  avgLifespan: number;
+}
+
 /** Snapshot of the full scoreboard, emitted to the UI each update. */
 export interface ScoreSnapshot {
-  carnivore: ArchetypeStats;
-  herbivore: ArchetypeStats;
-  plant: ArchetypeStats;
+  carnivore: ArchetypeScore;
+  herbivore: ArchetypeScore;
+  plant: ArchetypeScore;
   /** Composite ecosystem score -- rewards all species thriving together. */
   ecosystemScore: number;
-  /** Wall-clock seconds since the tracker started (for display). */
+  /** Seconds of simulation time since the tracker started or was reset. */
   elapsed: number;
 }
 
 const ARCHETYPE_KEYS: readonly Archetype[] = ["carnivore", "herbivore", "plant"];
+
+/** The average lifespan of one archetype, as {@link ArchetypeScore.avgLifespan} defines it. */
+function avgLifespan(s: ArchetypeStats): number {
+  if (s.deaths > 0) return s.totalLifespan / s.deaths;
+  if (s.aliveCount > 0) return s.totalSurvivalTime / s.aliveCount;
+  return 0;
+}
 
 function emptyStats(): ArchetypeStats {
   return {
@@ -97,32 +115,20 @@ export class ScoreTracker {
 
   /** Build a read-only snapshot of the current scores. */
   getSnapshot(): ScoreSnapshot {
-    const c = this.stats.carnivore;
-    const h = this.stats.herbivore;
-    const p = this.stats.plant;
-
-    // Average lifespan helper: uses recorded deaths if available,
-    // otherwise estimates from current survival time.
-    const avgLifespan = (s: ArchetypeStats): number => {
-      if (s.deaths > 0) return s.totalLifespan / s.deaths;
-      // No deaths yet -- use total survival time / alive count as estimate
-      if (s.aliveCount > 0) return s.totalSurvivalTime / s.aliveCount;
-      return 0;
-    };
-
-    const avgC = avgLifespan(c);
-    const avgH = avgLifespan(h);
+    const c: ArchetypeScore = { ...this.stats.carnivore, avgLifespan: avgLifespan(this.stats.carnivore) };
+    const h: ArchetypeScore = { ...this.stats.herbivore, avgLifespan: avgLifespan(this.stats.herbivore) };
+    const p: ArchetypeScore = { ...this.stats.plant, avgLifespan: avgLifespan(this.stats.plant) };
 
     // Geometric mean of animal archetypes only (plants excluded -- their
     // passive regen gives them very different lifespans that skew the score).
     // Adding 1 before the root avoids zero-product collapse when one species
     // has 0 average lifespan; the -1 at the end removes the offset.
-    const ecosystemScore = Math.round(((avgC + 1) * (avgH + 1)) ** (1 / 2) - 1);
+    const ecosystemScore = Math.round(((c.avgLifespan + 1) * (h.avgLifespan + 1)) ** (1 / 2) - 1);
 
     return {
-      carnivore: { ...c },
-      herbivore: { ...h },
-      plant: { ...p },
+      carnivore: c,
+      herbivore: h,
+      plant: p,
       ecosystemScore,
       elapsed: this.elapsed,
     };

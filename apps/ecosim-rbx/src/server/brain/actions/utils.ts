@@ -1,8 +1,19 @@
 import type { ExecutionContext, NumberValue, StructValue } from "@wendoo/core/app";
-import { getRuleVariable, isNilValue, type ReadonlyList, type Value, Vector2 } from "@wendoo/core/app";
+import {
+  getRuleVariable,
+  isNilValue,
+  List,
+  mkListValue,
+  mkNumberValue,
+  NIL_VALUE,
+  type ReadonlyList,
+  setRuleVariable,
+  type Value,
+  Vector2,
+} from "@wendoo/core/app";
 import type { Actor } from "../actor";
-import { getActor } from "../execution-context-types";
-import { EcosimTypeIds, extractVector2, resolveActor } from "../type-system";
+import { getActor, getSelf } from "../execution-context-types";
+import { EcosimTypeIds, extractVector2, mkVector2Value, resolveActor } from "../type-system";
 
 /** Steering weight contributed by a call that names no priority. */
 export const DEFAULT_STEERING_PRIORITY = 0.5;
@@ -95,4 +106,42 @@ export function resolveTargetActor(
   const targetActorVar = getRuleVariable<NumberValue>(ctx, "targetActor");
   const targetId = targetActorVar?.v;
   return targetId !== undefined ? getActor(ctx, targetId) : undefined;
+}
+
+/** The rule variables a sensor's target lives in, which `it` and an action's default target read. */
+const RULE_TARGET_VARIABLES = ["targetActor", "targetPos", "targetActors", "targetPositions"] as const;
+
+/**
+ * Store `target` as the rule's target, and `found` (which holds `target`) as
+ * every actor the sensor found. A sensor calls this when it returns true and
+ * {@link clearRuleTarget} on every path that returns false.
+ *
+ * @param ctx - The execution context of the sensor's call.
+ * @param target - The actor `it` names and actions aim at by default.
+ * @param found - Every actor the sensor found, read by `move away from`.
+ */
+export function setRuleTarget(ctx: ExecutionContext, target: Actor, found: readonly Actor[]): void {
+  const targetPos = new Vector2(target.sprite.x, target.sprite.y);
+  const live = found.filter((actor) => actor.sprite.body !== undefined);
+  setRuleVariable(ctx, "targetActors", mkListValue("", List.from(live.map((actor) => mkNumberValue(actor.actorId)))));
+  setRuleVariable(
+    ctx,
+    "targetPositions",
+    mkListValue("", List.from(live.map((actor) => mkVector2Value(new Vector2(actor.sprite.x, actor.sprite.y)))))
+  );
+  setRuleVariable(ctx, "targetActor", mkNumberValue(target.actorId));
+  setRuleVariable(ctx, "targetPos", mkVector2Value(targetPos));
+  getSelf(ctx)?.debugTargetPositions.set(target.actorId, targetPos);
+}
+
+/**
+ * Store nothing as the rule's target, so that `it` is nothing and an action
+ * with no actor placed has no target. See {@link setRuleTarget}.
+ *
+ * @param ctx - The execution context of the sensor's call.
+ */
+export function clearRuleTarget(ctx: ExecutionContext): void {
+  for (const name of RULE_TARGET_VARIABLES) {
+    setRuleVariable(ctx, name, NIL_VALUE);
+  }
 }

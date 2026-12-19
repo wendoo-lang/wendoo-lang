@@ -6,7 +6,7 @@ import { packedToColor3 } from "../world/color";
 import { spawnCreature } from "../world/creature";
 import { MS_PER_SIM_STEP, pixelsToStuds, SIM_WORLD_HEIGHT, SIM_WORLD_WIDTH, simToWorld } from "../world/scale";
 import { Actor, type Archetype } from "./actor";
-import { ARCHETYPE_NAMES, ARCHETYPES, createArchetypeFallbackBrain } from "./archetypes";
+import { ARCHETYPE_NAMES, ARCHETYPES, actorBodyRadius, createArchetypeFallbackBrain } from "./archetypes";
 import { BLIP_DAMAGE, BLIP_RADIUS, BLIP_SPEED, type Blip, BlipPool } from "./blip";
 import { ECOSIM_RBX_NAMESPACE, MAX_SPAWNS_PER_TICK } from "./engine-constants";
 import type { MoverConfig } from "./movement";
@@ -494,8 +494,7 @@ export class Engine {
 
       for (const actor of this.actorList) {
         if (actor.actorId === blip.shooterActorId || actor.isDying) continue;
-        const physCfg = ARCHETYPES[actor.archetype].physics;
-        const hitRadius = BLIP_RADIUS + physCfg.radius * physCfg.scale;
+        const hitRadius = BLIP_RADIUS + actorBodyRadius(actor.archetype);
         const dx = actor.sprite.x - blip.x;
         const dy = actor.sprite.y - blip.y;
         if (dx * dx + dy * dy <= hitRadius * hitRadius) {

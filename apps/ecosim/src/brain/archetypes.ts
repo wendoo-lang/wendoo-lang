@@ -84,7 +84,7 @@ export const ARCHETYPES: Record<string, ArchetypeConfig> = {
       maxEnergy: 100,
       initialEnergy: 80,
       regenRate: 0,
-      decayRate: 4, // loses 2 energy/sec -- must hunt to survive
+      decayRate: 4, // loses 4 energy/sec -- must hunt to survive
       movementCostPerForce: 500, // 0.002 thrust * 500 -> ~1 energy/sec at full throttle
       prey: ["herbivore"],
     },
@@ -116,7 +116,7 @@ export const ARCHETYPES: Record<string, ArchetypeConfig> = {
       initialEnergy: 80,
       regenRate: 0,
       decayRate: 1, // loses 1 energy/sec -- must graze to survive
-      movementCostPerForce: 250, // 0.01 thrust * 100 -> ~1 energy/sec at full throttle
+      movementCostPerForce: 250, // 0.01 thrust * 250 -> ~2.5 energy/sec at full throttle
       prey: ["plant"],
     },
     respawnDelay: 6000,
@@ -153,6 +153,17 @@ export const ARCHETYPES: Record<string, ArchetypeConfig> = {
     respawnDelay: 4000,
   },
 };
+
+/**
+ * The radius in pixels of an actor's body: its archetype's physics radius
+ * times its scale, the size the actor is drawn and collides at.
+ *
+ * @param archetype - The actor's archetype.
+ */
+export function actorBodyRadius(archetype: Archetype): number {
+  const physics = ARCHETYPES[archetype].physics;
+  return physics.radius * physics.scale;
+}
 
 export function createArchetypeFallbackBrain(env: WendooEnvironment, archetype: Archetype): BrainDef {
   return env.withServices((services) => BrainDef.emptyBrainDef(services, ARCHETYPES[archetype].brainName));

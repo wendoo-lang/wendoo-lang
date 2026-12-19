@@ -24,6 +24,8 @@ Only other actors count. Touching a wall or an obstacle does not make it true, a
 
 When it returns true, it also sets the rule's **target**: the actor it touches. The **DO** side receives true. The target is the actor that `tile:tile.literal->struct:<ActorRef>->it` stands for, in the rule and in its child rules, and the actor that `tile:tile.actuator->actuator.move`, `tile:tile.actuator->actuator.turn`, `tile:tile.actuator->actuator.eat` and `tile:tile.actuator->actuator.shoot` act on when no actor is placed after them.
 
+When it returns false, the rule has no target, even if bump found an actor on the frame before: `it` is **nothing**, and those actions, with no actor placed after them, act as they do with no target. That matters only in a rule that fires while bump returns false, such as one whose WHEN side is `tile:tile.op->not` followed by bump, and in its child rules.
+
 ## When Two Actors Touch
 
 Each actor's body is a circle: 14.25 pixels in radius for a carnivore, 15 pixels for a herbivore, and 7.5 pixels for a plant. Two actors touch when their circles overlap. Two herbivores held 27 pixels apart, center to center, touch; held 29.5 pixels apart, they do not.
@@ -42,7 +44,7 @@ With no modifier, actors of every kind count. At most one modifier can be placed
 
 ## Behavior
 
-- It keeps no state: on each frame it is evaluated, it returns whether the actor is touching another actor on that frame.
+- It keeps no state: on each frame it is evaluated, it returns whether the actor is touching another actor on that frame, and sets the rule's target from what it touches.
 - A plant does not move, but other actors can bump into it, so a plant's `tile:tile.sensor->sensor.bump` returns true too.
 
 ## Examples

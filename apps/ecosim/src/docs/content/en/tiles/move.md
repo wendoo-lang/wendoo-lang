@@ -61,7 +61,7 @@ Toward, away from and avoid act on a target. With an actor placed after the modi
 - the actor that `tile:tile.sensor->sensor.bump` on the rule's WHEN side is touching;
 - in a child rule whose WHEN side holds neither, the target of its parent rule, or of the nearest rule above it that has one.
 
-In a rule with no `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` on its WHEN side or above it, there is no target, and move with toward, away from or avoid has no effect. `tile:tile.literal->struct:<ActorRef>->it`, placed after the modifier, stands for the rule's target; the editor reports it as a problem in a rule with no target.
+In a rule with no `tile:tile.sensor->sensor.see` or `tile:tile.sensor->sensor.bump` on its WHEN side or above it, there is no target, and move with toward, away from or avoid has no effect. On a frame where the see or bump that sets the rule's target returns false, there is no target either, even if the sensor found an actor on the frame before; that matters in a rule that fires while its sensor returns false, such as one whose WHEN side is `tile:tile.op->not` followed by see. `tile:tile.literal->struct:<ActorRef>->it`, placed after the modifier, stands for the rule's target; the editor reports it as a problem in a rule with no target.
 
 **Away from with `see` and no actor placed** moves away from the point midway between the two nearest actors that `tile:tile.sensor->sensor.see` found, of those that its modifiers allowed, or from the one actor when it found only one. With `tile:tile.sensor->sensor.bump`, or with an actor placed after it, including `tile:tile.literal->struct:<ActorRef>->it`, it moves away from that one actor.
 

@@ -7,7 +7,7 @@
 
 # Per/Sec
 
-Sets the most shots per second that `shoot` fires: at most 5, and 2 by default.
+Sets the most shots per second that `shoot` fires: at most 5, and 2 by default. At 0 or less, shoot does not fire.
 
 ---
 
@@ -17,7 +17,7 @@ The number is a number of shots per second of simulation time. It is optional an
 
 - After a shot, that `tile:tile.actuator->actuator.shoot` does not fire again until 1 divided by the rate seconds have passed: half a second at 2, a fifth of a second at 5.
 - A number above 5 counts as 5.
-- With 0 or a negative number, `tile:tile.actuator->actuator.shoot` fires once and then does not fire again.
+- With 0 or a negative number, `tile:tile.actuator->actuator.shoot` does not fire, and it starts no wait: on a later frame where the rate is above 0, it fires again.
 - The rate is read each time `tile:tile.actuator->actuator.shoot` fires, and sets the wait before its next shot.
 - If the rate is a value that is **nothing**, which means there is no value at all, such as a variable holding nothing, `tile:tile.actuator->actuator.shoot` does not act on that frame.
 

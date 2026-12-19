@@ -19,6 +19,7 @@ True or false: the result of the `tile:tile.actuator->actuator.shoot` above it, 
 
 - True when it put a blip into flight.
 - False when it put no blip into flight. That happens when:
+  - its rate is 0 or less;
   - the wait set by its rate has not passed: less than 1 divided by the rate seconds of simulation time have passed since it last fired;
   - the actor has less than 5 energy;
   - the target is the actor itself, or stands within 1 pixel of the actor's center;

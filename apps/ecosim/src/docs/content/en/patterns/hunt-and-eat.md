@@ -74,7 +74,7 @@ What decides between chasing and wandering is the priority. The moves of every r
 
 ## Why Bump and Not See for Eating
 
-`tile:tile.actuator->actuator.eat` bites its target wherever the target is: it has no distance limit. With `tile:tile.sensor->sensor.see` on the WHEN side, a carnivore would bite a herbivore anywhere in sight, up to 600 pixels away. `tile:tile.sensor->sensor.bump` makes the target a herbivore the carnivore is touching.
+`tile:tile.actuator->actuator.eat` bites only a target within reach: one whose body is 10 pixels or less from the edge of the carnivore's body. `tile:tile.sensor->sensor.see` finds the nearest herbivore in sight, up to 600 pixels away, so with see on the WHEN side, eat would have no effect on every frame on which that herbivore is farther than 10 pixels, and would bite on the frames on which it is within reach. `tile:tile.sensor->sensor.bump` makes the target a herbivore the carnivore is touching, which is always within reach, so the rule reads as what it does: bite the herbivore it touches.
 
 ## Energy and Speed
 
