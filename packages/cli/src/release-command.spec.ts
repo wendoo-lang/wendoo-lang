@@ -1,12 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { after, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { PackagedVersionCheckCode, TARGET_PACKAGE_DIR_NAME } from "@wendoo/app-host/tooling";
+import { listRemoteTags } from "./git.js";
 import type { ReleaseCommandEffects } from "./release-command.js";
 import { ReleaseCommandErrorCode, runReleaseCommand } from "./release-command.js";
-import { makeScratchDir, runCliBin, writeProjectFiles } from "./test-support/publish-fixtures.js";
+import {
+  githubRewriteEnv,
+  initBareRemote,
+  initCheckoutProject,
+  makeScratchDir,
+  runCliBin,
+  runCliBinWithEnv,
+  runGit,
+  writeProjectFiles,
+} from "./test-support/publish-fixtures.js";
 
 const scratchDirs: string[] = [];
 
@@ -28,19 +39,33 @@ interface RecordedEffects extends ReleaseCommandEffects {
   readonly scripts: string[];
   /** One entry per package publish, holding the directory it was given. */
   readonly published: string[];
+  /** One entry per tag listing, holding the remote it was asked for. */
+  readonly listedRemotes: string[];
+}
+
+/** What the recorded effects report back to the stage. */
+interface EffectOutcomes {
+  /** Exit status of the app script; default 0. */
+  readonly status?: number;
+  /** Exit code of the publish; default 0. */
+  readonly publishCode?: number;
+  /** Tag names the package's repository lists, or the error listing them rejects with; default none. */
+  readonly tags?: readonly string[] | Error;
 }
 
 /**
- * Effects that record what they were asked to do and report `status` from the
- * app script and `publishCode` from the publish. They reach no build and no
- * remote.
+ * Effects that record what they were asked to do and report the given
+ * outcomes. They reach no build and no remote.
  */
-function recordEffects(appDir: string, status = 0, publishCode = 0): RecordedEffects {
+function recordEffects(appDir: string, outcomes: EffectOutcomes = {}): RecordedEffects {
+  const { status = 0, publishCode = 0, tags = [] } = outcomes;
   const scripts: string[] = [];
   const published: string[] = [];
+  const listedRemotes: string[] = [];
   return {
     scripts,
     published,
+    listedRemotes,
     runAppScript: (dir, script) => {
       assert.equal(dir, appDir);
       const manifest = JSON.parse(readFileSync(path.join(dir, "wendoo.json"), "utf8")) as { version: string };
@@ -51,8 +76,17 @@ function recordEffects(appDir: string, status = 0, publishCode = 0): RecordedEff
       published.push(packageDir);
       return publishCode;
     },
+    listRemoteTags: async (dir, remote) => {
+      assert.equal(dir, appDir);
+      listedRemotes.push(remote);
+      if (tags instanceof Error) throw tags;
+      return tags;
+    },
   };
 }
+
+/** The repository the example app's identity publishes its package to. */
+const EXAMPLE_REMOTE = "https://github.com/example-org/trg-example.git";
 
 const DECLARATION = {
   packageScript: "package",
@@ -142,7 +176,7 @@ describe("wendoo release prepare", () => {
   it("reports the package script's exit code when it fails", async () => {
     const app = await scratch();
     await writeApp(app, "0.1.7");
-    const effects = recordEffects(app, 3);
+    const effects = recordEffects(app, { status: 3 });
 
     const code = await runReleaseCommand(["prepare", "patch", "--dir", app], effects);
 
@@ -162,6 +196,152 @@ describe("wendoo release prepare", () => {
   });
 });
 
+describe("wendoo release prepare against published versions", () => {
+  /** Prepare `bump` for an app at `version` whose package repository lists `tags`; returns the version written. */
+  async function prepareWithTags(version: string, bump: string, tags: readonly string[]): Promise<string> {
+    const app = await scratch();
+    await writeApp(app, version);
+    const effects = recordEffects(app, { tags });
+
+    const code = await runReleaseCommand(["prepare", bump, "--dir", app], effects);
+
+    assert.equal(code, 0);
+    assert.deepEqual(effects.listedRemotes, [EXAMPLE_REMOTE]);
+    const written = await readVersion(app);
+    assert.deepEqual(effects.scripts, [`package@${written}`]);
+    return written;
+  }
+
+  it("bumps the source manifest's version when it is ahead of every published tag", async () => {
+    assert.equal(await prepareWithTags("0.1.12", "patch", ["v0.1.10", "v0.1.11"]), "0.1.13");
+  });
+
+  it("bumps the highest published version when it is ahead of the source manifest", async () => {
+    assert.equal(await prepareWithTags("0.1.8", "patch", ["v0.1.7", "v0.1.10", "v0.1.8"]), "0.1.11");
+  });
+
+  it("bumps the source manifest's version when nothing is published", async () => {
+    assert.equal(await prepareWithTags("0.1.8", "patch", []), "0.1.9");
+  });
+
+  it("bumps the source manifest's version when it equals the highest published version", async () => {
+    assert.equal(await prepareWithTags("0.1.10", "patch", ["v0.1.10"]), "0.1.11");
+  });
+
+  it("ignores every tag that is not exactly v<x>.<y>.<z>", async () => {
+    const others = ["latest", "v1.2", "v1.2.3-beta", "ecosim-v1.2.20"];
+    assert.equal(await prepareWithTags("0.1.8", "patch", others), "0.1.9");
+    assert.equal(await prepareWithTags("0.1.8", "patch", [...others, "v0.1.10"]), "0.1.11");
+  });
+
+  it("applies a minor or major bump to the higher version", async () => {
+    assert.equal(await prepareWithTags("0.1.8", "minor", ["v0.4.2"]), "0.5.0");
+    assert.equal(await prepareWithTags("0.1.8", "major", ["v2.0.1"]), "3.0.0");
+    assert.equal(await prepareWithTags("1.0.0", "minor", ["v0.9.9"]), "1.1.0");
+  });
+
+  it("orders versions by numeric component, not as text", async () => {
+    assert.equal(await prepareWithTags("0.1.9", "patch", ["v0.1.10"]), "0.1.11");
+    assert.equal(await prepareWithTags("0.1.10", "patch", ["v0.1.9"]), "0.1.11");
+  });
+
+  it("refuses without touching the manifest or running the script when the repository cannot be read", async () => {
+    const app = await scratch();
+    await writeApp(app, "0.1.8");
+    const before = await readFile(path.join(app, "wendoo.json"));
+    const effects = recordEffects(app, { tags: new Error("repository not found") });
+
+    const code = await runReleaseCommand(["prepare", "patch", "--dir", app], effects);
+
+    assert.equal(code, 1);
+    assert.deepEqual(await readFile(path.join(app, "wendoo.json")), before);
+    assert.deepEqual(effects.scripts, []);
+  });
+
+  it("refuses without touching the manifest when the source manifest records no identity", async () => {
+    const app = await scratch();
+    await writeProjectFiles(app, {
+      "package.json": JSON.stringify({ name: "@wendoo/example", wendooTarget: DECLARATION }),
+      "wendoo.json": JSON.stringify({ name: "Example", version: "0.1.8" }),
+    });
+    const before = await readFile(path.join(app, "wendoo.json"));
+    const effects = recordEffects(app);
+
+    assert.equal(await runReleaseCommand(["prepare", "patch", "--dir", app], effects), 1);
+    assert.deepEqual(effects.listedRemotes, []);
+    assert.deepEqual(effects.scripts, []);
+
+    const viaBin = await runCliBin(app, "release", "prepare", "patch");
+    assert.equal(viaBin.code, 1);
+    assert.match(viaBin.stderr, new RegExp(ReleaseCommandErrorCode.PUBLISHED_VERSIONS_UNREADABLE));
+    assert.deepEqual(await readFile(path.join(app, "wendoo.json")), before);
+  });
+});
+
+describe("wendoo release prepare with its real effects", () => {
+  /**
+   * A bare repository under `root` at the path the example identity's GitHub
+   * remote rewrites to, holding lightweight tags `tags` and annotated tags
+   * `annotated` on one commit.
+   */
+  async function publishedRepository(root: string, tags: readonly string[], annotated: readonly string[]) {
+    const owner = path.join(root, "example-org");
+    await mkdir(owner, { recursive: true });
+    const remote = await initBareRemote(owner, "trg-example.git");
+    const checkout = await initCheckoutProject(root, remote, { "wendoo.json": "{}" });
+    for (const tag of tags) await runGit(checkout, "tag", tag);
+    for (const tag of annotated) await runGit(checkout, "tag", "-a", "-m", tag, tag);
+    await runGit(checkout, "push", "--quiet", "origin", "--tags");
+    return remote;
+  }
+
+  it("lists a repository's tag names, annotated ones once and unpeeled", async () => {
+    const root = await scratch();
+    const remote = await publishedRepository(root, ["v0.1.9", "latest"], ["v0.1.10"]);
+
+    const tags = await listRemoteTags(root, pathToFileURL(remote).href);
+
+    assert.deepEqual([...tags].sort(), ["latest", "v0.1.10", "v0.1.9"]);
+  });
+
+  it("rejects when the repository cannot be read", async () => {
+    const root = await scratch();
+    await assert.rejects(listRemoteTags(root, pathToFileURL(path.join(root, "absent.git")).href));
+  });
+
+  it("reads the published versions from the repository the identity names", async () => {
+    const root = await scratch();
+    await publishedRepository(root, ["v0.1.9"], ["v0.1.10"]);
+    const app = path.join(root, "app");
+    await writeApp(app, "0.1.8");
+    await writeProjectFiles(app, {
+      "package.json": JSON.stringify({
+        name: "@wendoo/example",
+        scripts: { package: "node -e 0" },
+        wendooTarget: DECLARATION,
+      }),
+    });
+
+    const result = await runCliBinWithEnv(app, githubRewriteEnv(root), "release", "prepare", "patch");
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(await readVersion(app), "0.1.11");
+  });
+
+  it("refuses with the unreadable code when the identity's repository does not exist", async () => {
+    const root = await scratch();
+    const app = path.join(root, "app");
+    await writeApp(app, "0.1.8");
+    const before = await readFile(path.join(app, "wendoo.json"));
+
+    const result = await runCliBinWithEnv(app, githubRewriteEnv(root), "release", "prepare", "patch");
+
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, new RegExp(ReleaseCommandErrorCode.PUBLISHED_VERSIONS_UNREADABLE));
+    assert.deepEqual(await readFile(path.join(app, "wendoo.json")), before);
+  });
+});
+
 describe("wendoo release publish", () => {
   it("publishes the assembled package directory once it carries the source version", async () => {
     const app = await scratch();
@@ -177,7 +357,7 @@ describe("wendoo release publish", () => {
   it("reports the publish's exit code", async () => {
     const app = await scratch();
     await writeApp(app, "0.1.7", "0.1.7");
-    const effects = recordEffects(app, 0, 1);
+    const effects = recordEffects(app, { publishCode: 1 });
 
     assert.equal(await runReleaseCommand(["publish", "--dir", app], effects), 1);
   });

@@ -77,6 +77,7 @@ export {
   ExtensionPublishErrorCode,
   generatePublishedReadme,
   githubRemoteUrlForCoordinate,
+  highestPublishedVersion,
   publishExtensionVersion,
 } from "./extension-publish.js";
 export type {

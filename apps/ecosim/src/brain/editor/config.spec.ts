@@ -4,6 +4,7 @@ import type { IBrainActionTileDef } from "@wendoo/core/brain";
 import { BrainTileActuatorDef } from "@wendoo/core/brain/tiles";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import { bag, mkCallDef } from "@wendoo/core/runtime";
+import { createDefaultTelemetryProvider } from "@wendoo/core/telemetry";
 import type { EcosimEnvironmentStore } from "../../services/ecosim-environment-store";
 import { buildBrainEditorConfig } from "./config";
 
@@ -15,7 +16,12 @@ function actionTile(key: string): IBrainActionTileDef {
 /** A store stand-in exposing only what `buildBrainEditorConfig` reads. */
 function fakeStore(getTileCompileDiagnostics: (key: string) => unknown | undefined): EcosimEnvironmentStore {
   return {
-    env: { brainServices: {}, tileCatalogs: () => [], appServices: { localizer: createDefaultLocalizer() } },
+    env: {
+      brainServices: {},
+      tileCatalogs: () => [],
+      appServices: { localizer: createDefaultLocalizer() },
+      telemetry: createDefaultTelemetryProvider(),
+    },
     resolveVfsAssetUrl: (url: string) => url,
     activeProjectManifest: undefined,
     host: { installedLibraries: [], getTileCompileDiagnostics },
@@ -40,5 +46,15 @@ describe("buildBrainEditorConfig isBrokenTile", () => {
     const config = buildBrainEditorConfig({ store });
 
     assert.equal(config.isBrokenTile, undefined);
+  });
+});
+
+describe("buildBrainEditorConfig telemetry", () => {
+  test("hands the editor the environment's telemetry provider", () => {
+    const store = fakeStore(() => undefined);
+
+    const config = buildBrainEditorConfig({ store });
+
+    assert.equal(config.telemetry, store.env.telemetry);
   });
 });

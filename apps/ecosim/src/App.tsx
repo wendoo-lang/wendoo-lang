@@ -135,6 +135,10 @@ function DocsBrainEditorProvider({
     void brainId;
     setAssistantOpensByPerson(undefined);
   }, [brainId]);
+  // Each new count is one open the person made.
+  useEffect(() => {
+    if (assistantOpensByPerson !== undefined) store.track("assistant.open");
+  }, [assistantOpensByPerson, store]);
   const vfsRevision = useSyncExternalStore(store.subscribeToVfsRevision, store.getVfsRevisionSnapshot);
   // Rebuild the config (and thus the isBrokenTile predicate identity) after each
   // workspace compile so broken-tile badges appear/disappear as tiles change
@@ -250,6 +254,7 @@ function App() {
           ),
       }),
       connect: () => createWebSocketConnect(assistantSessionUrl(store.getAppSettings().assistantServiceUrl))(),
+      telemetry: store.env.telemetry,
     };
   }, [store]);
   const [isBrainEditorOpen, setIsBrainEditorOpen] = useState(false);
@@ -423,7 +428,9 @@ function App() {
 
   const unlockWorkspace = useCallback(
     async (projectCollectionId: string, pin: string): Promise<ProjectCollection> => {
-      return store.unlockProjectCollection(projectCollectionId, pin);
+      const collection = await store.unlockProjectCollection(projectCollectionId, pin);
+      store.track("workspace.unlock");
+      return collection;
     },
     [store]
   );
@@ -480,6 +487,8 @@ function App() {
         : store.switchProject(id);
       commit.then(
         () => {
+          if (workspace.createdByFlow) store.track("workspace.new");
+          store.track("project.select");
           finishPickerCommit();
         },
         (error: unknown) => {
@@ -500,9 +509,14 @@ function App() {
 
   const handleDeleteProject = useCallback(
     (id: string) => {
-      store.projectManager.delete(id).catch(() => {
-        toast.error("Failed to delete project");
-      });
+      store.projectManager.delete(id).then(
+        () => {
+          store.track("project.delete");
+        },
+        () => {
+          toast.error("Failed to delete project");
+        }
+      );
     },
     [store]
   );
@@ -522,6 +536,8 @@ function App() {
         newProjectCommitInProgressRef.current = true;
         store.switchProjectCollectionAndCreateProject(workspace.collection.projectCollectionId, name).then(
           () => {
+            if (workspace.createdByFlow) store.track("workspace.new");
+            store.track("project.new");
             finishPickerCommit();
           },
           () => {
@@ -534,6 +550,7 @@ function App() {
       }
       store.createProject(name).then(
         () => {
+          store.track("project.new");
           finishPickerCommit();
         },
         () => {
@@ -648,6 +665,7 @@ function App() {
             .replace(/^-+|-+$/g, "")
             .toLowerCase() || "project";
         downloadTextFile(json, `${safeName}.wendoo`);
+        store.track("project.export");
       } catch {
         toast.error("Failed to export project");
       }
@@ -673,6 +691,7 @@ function App() {
               toast.error(msg);
               return;
             }
+            store.track("project.import");
 
             const warnings = result.diagnostics.filter((d) => d.severity === "warning");
             if (warnings.length > 0) {
@@ -775,9 +794,13 @@ function App() {
     return () => clearInterval(id);
   }, [scene]);
 
-  const handleTogglePlay = useCallback((playing: boolean) => {
-    setIsPlaying(playing);
-  }, []);
+  const handleTogglePlay = useCallback(
+    (playing: boolean) => {
+      setIsPlaying(playing);
+      store.track(playing ? "sim.play" : "sim.pause");
+    },
+    [store]
+  );
 
   const handleTimeSpeedChange = useCallback(
     (speed: number) => {
@@ -787,10 +810,14 @@ function App() {
     [store]
   );
 
-  const handleEditBrain = useCallback((archetype: Archetype) => {
-    setEditingArchetype(archetype);
-    setIsBrainEditorOpen(true);
-  }, []);
+  const handleEditBrain = useCallback(
+    (archetype: Archetype) => {
+      store.track("brain.edit", { archetype });
+      setEditingArchetype(archetype);
+      setIsBrainEditorOpen(true);
+    },
+    [store]
+  );
 
   const handleDesiredCountChange = useCallback(
     (archetype: Archetype, count: number) => {
@@ -801,20 +828,20 @@ function App() {
   );
 
   const handleToggleDebug = useCallback(() => {
+    const next = !debugEnabled;
+    setDebugEnabled(next);
+    store.updateUiPreferences({ debugEnabled: next });
     scene?.toggleDebugMode();
-    setDebugEnabled((prev) => {
-      const next = !prev;
-      store.updateUiPreferences({ debugEnabled: next });
-      return next;
-    });
-  }, [scene, store]);
+    store.track("debug.toggle", { enabled: next });
+  }, [debugEnabled, scene, store]);
 
   const brainDefForEditing: BrainDef | undefined = editingArchetype ? scene?.getBrainDef(editingArchetype) : undefined;
 
   const handleBrainSubmit = (brainDef: BrainDef) => {
     if (editingArchetype) {
-      scene?.updateBrainDef(editingArchetype, brainDef);
-      void store.saveBrainForArchetype(editingArchetype, brainDef);
+      const archetype = editingArchetype;
+      scene?.updateBrainDef(archetype, brainDef);
+      void store.saveBrainForArchetype(archetype, brainDef).then(() => store.track("brain.submit", { archetype }));
     }
     setEditingArchetype(null);
     setIsBrainEditorOpen(false);
@@ -833,6 +860,7 @@ function App() {
       clientBuild={assistant.clientBuild}
       workspace={assistant.workspaces.workspaceFor}
       activity={assistant.activity}
+      telemetry={assistant.telemetry}
     >
       <DocsSidebarProvider
         registry={docsRegistry}

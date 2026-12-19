@@ -11,6 +11,7 @@ export {
   FOLDER_HOST_MODE_GLOBAL,
   FOLDER_HOST_MODE_URL_PARAM,
   FolderSessionErrorCode,
+  TELEMETRY_DISABLED_GLOBAL,
 } from "@wendoo/bridge-protocol";
 export type {
   AppBridge,
@@ -30,6 +31,7 @@ export { createAppBridge } from "./app-bridge.js";
 export type {
   AppEnvironmentHostOptions,
   CatalogMovesOutcome,
+  ExtensionChangeOrigin,
   WorkspaceCompileDiagnostic,
 } from "./app-environment-host.js";
 export { AppEnvironmentHost } from "./app-environment-host.js";

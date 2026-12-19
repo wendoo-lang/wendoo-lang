@@ -28,6 +28,7 @@ import {
   AddPageCommand,
   AddRuleCommand,
   AddTileCommand,
+  BrainChangeKind,
   type BrainCommand,
   BrainCommandHistory,
   BrainDef,
@@ -466,6 +467,66 @@ describe("BrainCommandHistory", () => {
     assert.equal(notifications, 4);
     history.clear();
     assert.equal(notifications, 5);
+  });
+
+  test("tells listeners the kind of each change", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const kinds: BrainChangeKind[] = [];
+    history.onChange((_origin, kind) => {
+      kinds.push(kind);
+    });
+
+    history.executeCommand(new CounterCommand(state));
+    history.recordCommand(new CounterCommand(state));
+    history.undo();
+    history.redo();
+    history.clear();
+
+    assert.deepEqual(kinds, [
+      BrainChangeKind.Execute,
+      BrainChangeKind.Execute,
+      BrainChangeKind.Undo,
+      BrainChangeKind.Redo,
+      BrainChangeKind.Clear,
+    ]);
+  });
+
+  test("a batch closing as an entry reports as executed, once past its gathered commands", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const seen: { kind: BrainChangeKind; batchOpen: boolean }[] = [];
+    history.onChange((_origin, kind) => {
+      seen.push({ kind, batchOpen: history.isBatchOpen() });
+    });
+
+    history.beginBatch("counting");
+    history.executeCommand(new CounterCommand(state));
+    history.executeCommand(new CounterCommand(state));
+    history.endBatch();
+
+    assert.deepEqual(seen, [
+      { kind: BrainChangeKind.Execute, batchOpen: true },
+      { kind: BrainChangeKind.Execute, batchOpen: true },
+      { kind: BrainChangeKind.Execute, batchOpen: false },
+    ]);
+  });
+
+  test("a batch closing with no entry reports as discarded, aborted or ended empty", () => {
+    const state = { value: 0 };
+    const history = new BrainCommandHistory();
+    const kinds: BrainChangeKind[] = [];
+    history.beginBatch("aborted");
+    history.executeCommand(new CounterCommand(state));
+    history.onChange((_origin, kind) => {
+      kinds.push(kind);
+    });
+
+    history.abortBatch();
+    history.beginBatch("empty");
+    history.endBatch();
+
+    assert.deepEqual(kinds, [BrainChangeKind.Discard, BrainChangeKind.Discard]);
   });
 
   test("notifies every registered callback, in registration order", () => {

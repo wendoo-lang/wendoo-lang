@@ -65,6 +65,7 @@ import {
 } from "./brain-clipboard";
 import { hasDiscardableEdits } from "./discard-guard";
 import { type EditedBrainPlace, EditedBrainProvider } from "./EditedBrainContext";
+import { createEditTelemetryBatcher } from "./edit-telemetry";
 import { kDialogChromeLayer } from "./editor-layers";
 import { deriveEditorMode, type EditorMode } from "./editor-mode";
 import {
@@ -156,7 +157,7 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
   const { isOpen, onOpenChange, srcBrainDef, onChange } = props;
   const onSubmit = props.continuous === true ? undefined : props.onSubmit;
   const chrome = brainEditorChrome(props);
-  const { getDefaultBrain, docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace } =
+  const { getDefaultBrain, docsIntegration, sidePanel, brainServices, tileCatalogs, projectNamespace, telemetry } =
     useBrainEditorConfig();
   const isDocsOpen = docsIntegration?.isOpen ?? false;
   const toggleDocs = docsIntegration?.toggle;
@@ -287,6 +288,13 @@ export function BrainEditorDialog(props: BrainEditorDialogProps | ContinuousBrai
       ),
     [commandHistory]
   );
+
+  // Counts the edits made while the editor stands open into `brain.edits`
+  // events; closing reports the burst still counting.
+  useEffect(() => {
+    if (!isOpen || telemetry === undefined) return;
+    return createEditTelemetryBatcher(commandHistory, telemetry);
+  }, [isOpen, telemetry, commandHistory]);
 
   // Read through a ref so the working copy resets only when the dialog opens
   // or the source brain changes. The host config (and with it this callback's

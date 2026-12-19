@@ -348,6 +348,7 @@ class FolderProjectSession implements ProjectSession {
       appBaseUri: webview.asWebviewUri(this.appRoot).toString(),
       cspSource: webview.cspSource,
       nonce: mintNonce(),
+      telemetryEnabled: vscode.env.isTelemetryEnabled,
     });
   }
 

@@ -43,6 +43,11 @@ npm test            # build:deps + build:headless, then tsx --test over src/**/*
 builds each in dependency order. Changes to `packages/core` require rebuilding it; the `predev`
 and `prebuild` scripts handle that.
 
+`npm run release` dispatches the "Release ecosim" workflow on the current branch as pushed to
+GitHub, and stops before dispatch when HEAD is detached or the branch on GitHub is missing or at
+a different commit than the local HEAD. Passing `--ref <ref>` (`npm run release -- --ref main`)
+releases that ref instead, without those checks.
+
 ## Adding New Sensors/Actuators
 
 1. Add the action's stable ids to `brain/abi-ids.ts`: a member of `EcosimFuncId` and a record in
@@ -151,3 +156,69 @@ session contract is in `bridge-app.instructions.md` and the host end in
   workspace menus, the Settings button and dialog, the Dev Panel (VS Code bridge and
   build-issues console), and the docs panel's links to standalone docs pages. The Libraries
   button, the project rename, and the simulation panels stay.
+
+## Analytics Events
+
+Usage events go through the environment's telemetry provider. `main.tsx` creates it once per page
+with `createUmamiTelemetryProvider()` from `analytics.ts`, hands it to `trackFirstInteraction`, and
+passes it to `EcosimEnvironmentStore.create({ telemetry })`, which forwards it as
+`AppEnvironmentHost`'s `telemetry` option; the host forwards that to core's
+`createWendooEnvironment` (`TelemetryProvider` from `@wendoo/core/telemetry`, a do-nothing provider
+when omitted), which exposes it as `env.telemetry`.
+
+Each package owns the catalog of the events it reports and reports them through the provider the app
+hands it. A catalog is an interface mapping each event name to its properties (`undefined` for
+none), and the package reports through a tracker that core's `createTelemetryTracker<Catalog>()`
+builds, so a name outside the catalog, or properties that do not match the event, do not compile.
+The app's own catalog is `EcosimEventProps` in `analytics.ts`; its call sites report with
+`store.track(name, props?)` (the store from `useEcosimEnvironment()`). The assistant panel's catalog is
+`AssistantEventProps` in `@wendoo/assistant-panel`'s `src/assistant-events.ts`; `App.tsx` hands the
+panel `env.telemetry` as `AssistantProvider`'s `telemetry` prop. `@wendoo/bridge-app`'s catalog is
+`HostEventProps` in its `src/host-events.ts`; `AppEnvironmentHost` reports it through `env.telemetry`
+(see "Usage Events" in `bridge-app.instructions.md`). `@wendoo/ui`'s catalog is `BrainEditorEventProps` in its
+`src/brain-editor/brain-editor-events.ts`; `buildBrainEditorConfig` hands the brain editor `env.telemetry` as the
+config's `telemetry` (see "Usage Events" in `ui.instructions.md`).
+
+On every host except a local one -- localhost, a name ending in `.localhost`, 127.0.0.1, [::1],
+0.0.0.0, and an empty host -- the Umami provider injects the Umami Cloud script and reports each
+event with exactly the properties it was given; on those local hosts it injects nothing and reports
+nothing. It also injects nothing and reports nothing when the host set the `TELEMETRY_DISABLED_GLOBAL`
+global (from `@wendoo/bridge-app`) to `true`, as the VS Code extension does when the person has
+turned VS Code telemetry off. It never throws. While the Umami tracker is absent it holds up to 50
+events (later ones are dropped) and delivers them in order when the script's `load` event fires or
+at the next event that finds the tracker present; a blocked script never loads, so the held events
+stay held. While events are held, a new event joins the end of the queue, and a held event leaves
+it only once the tracker accepts it, so a tracker that throws keeps the unsent events held. An
+event sent with nothing held that the tracker throws on is dropped. Properties hold machine values only -- archetype
+ids, extension coordinates, numbers, booleans, stable codes -- never project or workspace names, brain contents, what the
+person or the assistant said, file paths, join codes, or PINs. Events fire on success paths, never on
+a cancel or a failure, except `assistant.session.fail` and `bridge.fail`, which report a failure.
+
+| Event | Owner | Fires when | Properties |
+| --- | --- | --- | --- |
+| `session.interact` | ecosim | the first pointer press or key press on the page, once per page load | -- |
+| `sim.play` / `sim.pause` | ecosim | the Play/Pause switch turns the simulation on or off; the autoplay at load emits no `sim.play` | -- |
+| `sim.speed` | ecosim | the Time Scale slider settles on a value | `speed` |
+| `actor.count.change` | ecosim | an archetype's Population slider settles on a value | `archetype`, `count` |
+| `debug.toggle` | ecosim | the Debug Draw switch flips | `enabled` |
+| `brain.edit` | ecosim | Edit Brain opens the brain editor | `archetype` |
+| `brain.submit` | ecosim | a brain the editor saved is stored in the project | `archetype` |
+| `brain.edits` | ui | a burst of edits in the open brain editor ends: 60 seconds pass with no counted change, the page is hidden, or the editor closes; a burst counting nothing emits nothing | `userEdits` (history entries the user added, a batch once), `toolEdits` (entries the assistant's tool calls added), `undos` (entries either took back); redos, clears, and the editor's own changes count nothing |
+| `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
+| `assistant.send` | assistant-panel | the person sends an ask, once per ask; an empty intent box sends nothing | `via`: `typed`, `again` (asked again), or `answer` (an answer to the assistant) |
+| `assistant.session.fail` | assistant-panel | a brain's assistant session comes to stand failed, once each time | `code`: the service's refusal code for a refused open, including the open a running turn waited on; otherwise the failed turn's failure code (`not_connected`, `disconnected`, `tool_serving_failed`), `disconnected` for a turn that ended normally with its session gone, or `unavailable` for an open that reached no service |
+| `project.select` | ecosim | a project picked in the project picker opens | -- |
+| `project.delete` | ecosim | a project is deleted from the project picker | -- |
+| `project.new` | ecosim | a new project is created | -- |
+| `project.import` | ecosim | an imported project opens | -- |
+| `project.export` | ecosim | a project export downloads | -- |
+| `workspace.new` | ecosim | a new workspace is committed by opening or creating its first project; closing the picker instead discards it and emits nothing | -- |
+| `workspace.unlock` | ecosim | a workspace unlocks with its PIN, from the lock screen or the workspace menu | -- |
+| `workspace.lock` | ecosim | a workspace locks from the workspace menu | -- |
+| `vscode-bridge.enabled` | ecosim | the person turns the VS Code bridge switch on | -- |
+| `vscode-bridge.disabled` | ecosim | the person turns the VS Code bridge switch off, or saves Settings with the bridge panel hidden while the bridge is on; a project switch that resets the preference emits nothing | -- |
+| `bridge.paired` | bridge-app | the bridge is paired with VS Code for the first time, once per page load | -- |
+| `bridge.fail` | bridge-app | a failure comes to hold the bridge down, once per failure | `code`: the failure's stable bridge session code |
+| `extension.install` | bridge-app | a committed change adds an entry to the project's extensions map, by the person (`trigger` `user`) or by a `wendoo.json` edit from outside the app (`sync`); a dependency it pulls in emits nothing | `id` (coordinate), `source` (`embedded`, `catalog`, or `reference`), `trigger` |
+| `extension.uninstall` | bridge-app | a committed change removes an entry from the project's extensions map | `id`, `source`, `trigger` |
+| `extension.update` | bridge-app | a committed change gives an entry of the project's extensions map a different reference | `id`, `source`, `trigger` |

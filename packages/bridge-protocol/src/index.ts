@@ -34,6 +34,7 @@ export {
   FOLDER_SESSION_PROTOCOL_VERSION,
   FolderSessionErrorCode,
   INSTALLED_EXTENSIONS_METADATA_PATH,
+  TELEMETRY_DISABLED_GLOBAL,
 } from "./folder-session.js";
 export type {
   AppClientMessage,

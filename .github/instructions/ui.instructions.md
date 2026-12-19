@@ -43,6 +43,8 @@ src/
     BrainEditorDialog.tsx    Full editor (page nav, toolbar, undo/redo, save/load)
     editor-session.ts        What a host sees of a session: edit reporting, the brain it is handed, whole-brain loads, footer chrome
     discard-guard.ts         Whether closing a modal session would lose user work
+    edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
+    brain-editor-events.ts   BrainEditorEventProps, the editor's usage-event catalog, and trackBrainEditorEvent
     BrainEditorSidePanel.tsx The side region beside the rules, holding what the host put in it
     side-panel.ts            The side region's id, its lazy content latch, and the classes it lays out with
     BrainPageEditor.tsx      Page rules list with depth flattening
@@ -86,10 +88,10 @@ Host apps supply a `BrainEditorConfig` object with:
 | `isAppVariableFactoryTileId` | `(id: string) => boolean`     | Identifies app-specific variable factory tiles          |
 | `customLiteralTypes`         | `CustomLiteralType[]`         | Optional app-defined literal tile types (e.g., Vector2) |
 | `getDefaultBrain`            | `() => IBrainDef`             | Optional factory for creating new empty brains          |
-
 | `onTileDocs` | `(tileDef: IBrainTileDef) => void` | Optional callback opening a tile's documentation (docs integration) |
 | `docsIntegration` | `{ isOpen, toggle, close }` | Optional docs sidebar controls for the editor toolbar |
 | `sidePanel` | `{ isOpen, toggle, content, label? }` | Optional side region laid out beside the rules, holding host-supplied content; `label` is what the host calls the region, which its toggle takes its accessible name from |
+| `telemetry` | `TelemetryProvider` | Optional sink for the editor's usage events (see Usage Events below); absent, the editor reports none |
 
 ### CustomLiteralType
 
@@ -483,6 +485,33 @@ state: the history is cleared as the editor opens and standing the working
 copy up is not a command, so undo never reaches below it, and undoing back to
 it reads clean again -- `hasDiscardableEdits` compares the undo depth with the
 depth the editor opened at, and nothing else.
+
+## Usage Events
+
+The editor reports its usage events through the config's `telemetry`. The
+catalog is `BrainEditorEventProps` in `brain-editor/brain-editor-events.ts`,
+reported with `trackBrainEditorEvent`; the app's table of events with their
+owners is in `ecosim.instructions.md` ("Analytics Events").
+
+`createEditTelemetryBatcher(history, telemetry, options?)` in
+`brain-editor/edit-telemetry.ts` counts a history's changes in bursts and
+reports each as one `brain.edits { userEdits, toolEdits, undos }`:
+
+- It reads `BrainCommandHistory.onChange`'s origin and kind. An executed entry
+  counts as `userEdits` (Person) or `toolEdits` (Tool), an undo by either as
+  `undos`; a command joining an open batch counts nothing and the batch counts
+  once as it closes. Editor-origin changes, redos, clears and discarded batches
+  count nothing and neither start nor extend a burst.
+- A burst is reported when `kEditBurstIdleMs` (60 seconds) pass with no counted
+  change, when the page is hidden (`visibilitychange` to hidden, or
+  `pagehide`), or when the returned dispose runs; a burst counting nothing
+  reports nothing. Dispose also stops every listener and the timer.
+- `options.page` replaces the document and window as the source of the page
+  hiding; with neither present the batcher hears no page.
+
+`BrainEditorDialog` runs one over its history while it stands open with a
+config carrying `telemetry`, in modal and continuous sessions alike, and
+disposes it as it closes, so a closed editor holds no burst.
 
 ## Dialogs, Portals and Focus
 

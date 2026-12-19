@@ -40,6 +40,13 @@ export const FOLDER_HOST_MODE_FOLDER = "folder";
  */
 export const FOLDER_HOST_MODE_GLOBAL = "__wendooHostMode";
 
+/**
+ * Name of the global property a host defines in the embedded app's document,
+ * set to `true` when the person has turned telemetry off in the host. An app
+ * that finds it set reports no usage events.
+ */
+export const TELEMETRY_DISABLED_GLOBAL = "__wendooTelemetryDisabled";
+
 /** Stable identifiers for folder-session errors reported by the host. */
 export const FolderSessionErrorCode = {
   /**

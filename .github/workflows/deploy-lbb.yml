@@ -11,6 +11,9 @@ env:
   S3_BUCKET: lbb.mindcraft-lang.org
   AWS_REGION: us-east-1
   CLOUDFRONT_DISTRIBUTION_ID: EI6UTOW69ZKSR
+  # Installs in this workflow skip Playwright's browser download; no step
+  # runs a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
 
 jobs:
   build-and-deploy:
@@ -34,7 +37,7 @@ jobs:
         run: npm run build
 
       - name: Configure AWS credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}

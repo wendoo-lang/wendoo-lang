@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Installs in this workflow skip Playwright's browser download; no step
+  # runs a browser.
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
 concurrency:
   group: lockfiles-${{ github.ref }}
   cancel-in-progress: true

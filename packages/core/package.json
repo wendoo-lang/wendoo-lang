@@ -459,6 +459,26 @@
         "default": "./dist/esm/localization/index.js"
       }
     },
+    "./telemetry": {
+      "node": {
+        "import": {
+          "types": "./dist/node/telemetry/index.d.ts",
+          "default": "./dist/node/telemetry/index.js"
+        },
+        "require": {
+          "types": "./dist/node/telemetry/index.d.ts",
+          "default": "./dist/node/telemetry/index.js"
+        }
+      },
+      "browser": {
+        "types": "./dist/esm/telemetry/index.d.ts",
+        "default": "./dist/esm/telemetry/index.js"
+      },
+      "import": {
+        "types": "./dist/esm/telemetry/index.d.ts",
+        "default": "./dist/esm/telemetry/index.js"
+      }
+    },
     "./localization/*": {
       "node": {
         "import": {
