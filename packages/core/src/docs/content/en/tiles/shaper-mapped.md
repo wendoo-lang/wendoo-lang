@@ -131,6 +131,8 @@ Both `to` tiles read "to": the first `to` is the end of the input range, and the
 `tile:tile.shaper->threshold`
 `tile:tile.parameter->input-to`
 `tile:tile.parameter->output-to`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Two tiles read to: the input to (tile.parameter->input-to) ends the scale the number comes in on and must be placed; the output to (tile.parameter->output-to) ends the scale the answer goes out on. As and the output to are offered only once the input to has its number; after that the words go in any order.

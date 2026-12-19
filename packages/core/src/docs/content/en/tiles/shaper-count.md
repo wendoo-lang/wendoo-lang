@@ -15,7 +15,7 @@ Place `tile:tile.shaper->count` directly after a true/false value, such as a var
 
 ## Input
 
-A true/false value. A value of another type is treated as true or false: a number is false when it is 0, text is false when it is empty, and nothing is false. Directly after a sensor that returns a value only when it finds something, the input is true whenever the sensor finds something, even a 0, and false when it finds nothing.
+A true/false value. A value of another type is treated as true or false: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. Directly after a sensor that returns a value only when it finds something, the input is true whenever the sensor finds something, even a 0, and false when it finds nothing.
 
 ## Output
 
@@ -95,6 +95,8 @@ None.
 
 `tile:tile.shaper->once`
 `concept:pages`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Counts changes to true, not thinks: it adds 1 each time the value before it turns from false to true. A value that stays true adds nothing more.

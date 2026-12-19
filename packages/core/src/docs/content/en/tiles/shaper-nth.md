@@ -15,7 +15,7 @@ Place `tile:tile.shaper->nth` at the end of the **WHEN** side. Everything before
 
 ## Input
 
-The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
 
 ## Output
 
@@ -113,6 +113,8 @@ With 3, the rule fires on the 3rd, 6th, 9th and every later third change to true
 `tile:tile.shaper->once`
 `tile:tile.shaper->count`
 `concept:pages`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Acts on the change: it counts thinks the condition before it turns from false to true, not thinks it is true. On the change that brings the count to n or more it is true for one think and the count goes back to 0; else it is false.

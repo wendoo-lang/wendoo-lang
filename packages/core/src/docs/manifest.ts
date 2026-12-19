@@ -350,6 +350,18 @@ export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
     contentKey: "sequencing",
   },
   {
+    id: "shapers",
+    title: "Shapers",
+    tags: ["rules", "shapers", "once", "timing", "state", "fundamentals"],
+    contentKey: "shapers",
+  },
+  {
+    id: "combining-shapers",
+    title: "Combining Shapers",
+    tags: ["rules", "shapers", "combinations", "examples"],
+    contentKey: "combining-shapers",
+  },
+  {
     id: "pages",
     title: "Pages and Navigation",
     tags: ["pages", "navigation", "control flow", "fundamentals"],

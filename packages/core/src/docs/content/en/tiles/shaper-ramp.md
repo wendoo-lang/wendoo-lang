@@ -17,7 +17,7 @@ Use it to fade something in while a button is held, or to act once something has
 
 ## Input
 
-A true/false value. A value of another type is treated as true or false: a number is false when it is 0, text is false when it is empty, and nothing is false. Directly after a sensor that returns a value only when it finds something, the input is true whenever the sensor finds something, even a 0, and false when it finds nothing.
+A true/false value. A value of another type is treated as true or false: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. Directly after a sensor that returns a value only when it finds something, the input is true whenever the sensor finds something, even a 0, and false when it finds nothing.
 
 ## Output
 
@@ -161,6 +161,8 @@ At the end of the **WHEN** side, the rule fires on every frame where the output 
 `tile:tile.shaper->mapped`
 `tile:tile.shaper->sustained`
 `tile:tile.shaper->smoothed`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Returns a level: 0 on a think the value before it is false; while it is true, the share of the duration gone by since the think it turned true, exactly 1 from the end of the duration on. With 0 or less it returns 1 on every true think.

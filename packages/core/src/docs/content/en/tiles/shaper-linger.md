@@ -15,7 +15,7 @@ Place `tile:tile.shaper->linger` at the end of the **WHEN** side. Everything bef
 
 ## Input
 
-The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
 
 ## Output
 
@@ -115,6 +115,8 @@ The rule fires on every frame while the output is true.
 `tile:tile.shaper->cooldown`
 `tile:tile.shaper->latch`
 `concept:pages`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Stretches a level: true on a think the condition before it is true, and on a false think while less than the duration has passed since the last true think, else false.

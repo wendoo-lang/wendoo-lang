@@ -15,7 +15,7 @@ Place `tile:tile.shaper->once` at the end of the **WHEN** side. Everything befor
 
 ## Input
 
-The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: the number 0 counts as false, empty text counts as false, and so does **nothing**, which means there is no value at all. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
 
 ## Output
 
@@ -105,6 +105,8 @@ None.
 
 `tile:tile.sensor->on-page-entered`
 `concept:pages`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Acts on the change, not the level: true for one think each time the condition before it turns from false to true, false on every other think.

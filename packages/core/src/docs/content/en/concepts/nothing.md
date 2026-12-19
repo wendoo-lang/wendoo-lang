@@ -21,7 +21,7 @@ them like any other. Nothing is no value at all.
 - **Reading a field of nothing.** Some values have fields. A field of nothing is
   nothing.
 
-## Nothing Does Not Cause an Error
+## A Value That Is Nothing Does Not Cause an Error
 
 Reading a field of nothing produces nothing, and writing to a field of nothing has no
 effect. Neither one stops the brain or causes an error: the rule continues, and the
@@ -117,7 +117,7 @@ While `speed` is `0`, ten divided by `speed` is nothing, so the timer does not r
 ## 0, false and Empty Text Are Values
 
 `0`, `false` and `""` are never nothing, so they never keep a tile from running. A tile
-whose parameter is `0` runs, using `0`. Only nothing stops it.
+whose parameter is `0` runs, using `0`. Only a parameter whose value is nothing stops it.
 
 ## Checking for Nothing
 

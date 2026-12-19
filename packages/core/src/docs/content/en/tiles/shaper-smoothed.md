@@ -145,6 +145,8 @@ A longer duration makes the output change more slowly and steadily. An input tha
 `tile:tile.shaper->changed`
 `tile:tile.shaper->threshold`
 `tile:tile.shaper->ramp`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Returns a level: a number that moves in a straight line from its last output to its input and equals the input exactly one duration after the input last changed; a change on the way starts a new line from where the output stands. An input that changes on every think moves the output each think by the share of the duration the think took, which damps noise. With 0 or less it passes the input through.

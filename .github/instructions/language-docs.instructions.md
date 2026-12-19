@@ -232,7 +232,10 @@ sentences or `- ` lines, tiles named in plain words, no `tile:` or `concept:` re
   `packages/core/src/docs/content/{locale}/` and writes one module per locale straight into
   core's build output, at `dist/{node,esm}/docs/_generated/{locale}.js`, reached as
   `@wendoo/core/docs/{locale}`. Nothing under core's `src/` imports it, so a docs
-  edit needs only `npm run build:docs` -- no compiler pass.
+  edit needs only `npm run build:docs` -- no compiler pass. A change to the manifest
+  (`packages/core/src/docs/manifest.ts`: a page or entry added, removed or renamed) also needs
+  core's `npm run build:node` before the docs specs read it, because they import the manifest
+  from core's build output.
 - **App docs**: Loaded at build time via Vite `import.meta.glob` with `?raw`, passed to `buildDocsRegistry()`
 - **Manifests**: Map tile IDs to content keys, tags, and categories
 
@@ -288,6 +291,11 @@ ordinary words, with no baby talk and no invented simple-speak.
   "input", "optional" and "defaults to", and is not helped by a softer stand-in for them.
 - A page does not invent a name or an image for something that has an ordinary one: "upper
   threshold", not "the high line"; "nested rules", not "a staircase"; "parameter", not "slot".
+- The value nothing shares its name with an ordinary English word. A sentence where a reader
+  could take it as that word with a different meaning ("nothing is false", "only nothing stops
+  it") is worded to read one way only: "the number 0 counts as false, empty text counts as false,
+  and so does **nothing**, which means there is no value at all". A sentence where both readings
+  agree ("the DO side receives nothing") stays as it is. A page coins no other name for the value.
 - One run of a brain's rules is a "frame". A rule is evaluated on a frame, and fires when its
   condition is true.
 - An `assistant` fence is written for the model: it uses "true" and "false", "Boolean",

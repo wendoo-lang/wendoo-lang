@@ -157,6 +157,8 @@ At the end of the **WHEN** side, the rule fires only on the frames where the out
 `tile:tile.shaper->threshold`
 `tile:tile.shaper->once`
 `tile:tile.parameter->by`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Acts on a change: true on a think where its value differs from the think before, false while it stays the same. Reads a number, a Boolean, a string or an enum value, compared exactly; another kind is read where it converts to a number, a Boolean or a string; not-a-number is the same as not-a-number.

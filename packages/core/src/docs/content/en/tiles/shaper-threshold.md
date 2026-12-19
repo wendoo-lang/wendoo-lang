@@ -134,6 +134,8 @@ A number from the world, such as a distance or a light level, fluctuates. With a
 `tile:tile.shaper->count`
 `tile:tile.shaper->once`
 `concept:trigger-modes`
+`concept:shapers`
+`concept:combining-shapers`
 
 ```assistant
 - Returns a level, not a change: the rule fires on every think it returns true. Put once after it to act once each time it becomes true.
