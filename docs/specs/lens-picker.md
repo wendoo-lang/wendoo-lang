@@ -17,9 +17,11 @@ the hand can learn. The LENS is the navigation model on top of that: the
 focused element is always at the centre of the view, the bloom is always open
 there, and the user drags the brain underneath it.
 
-This spec covers the picker only: where tiles are offered, how one is chosen,
-and how the focus moves. The language model is fixed; the picker renders and
-edits it.
+This spec covers the picker -- where tiles are offered, how one is chosen,
+and how the focus moves -- and the brain editor changes that follow from it:
+every tile's FUNCTION CATEGORY and its theme, shown on the desk as in the
+picker, and help on every element (Part 5). The language model is fixed;
+the picker renders and edits it.
 
 ## Prerequisite
 
@@ -67,6 +69,10 @@ picker:
 - A rule is lifted by its gutter and dropped on an insertion line.
 - There is no bottom bar and no palette dock. The whole frame is rules.
 
+This spec adds two things to the desk (Part 5): a placed tile shows its
+function category, as it does in the picker, and every element on the desk
+gives help when the pointer rests on it.
+
 ## Part 1. Ghost and bloom
 
 ### At rest
@@ -88,14 +94,15 @@ Tapping a ghost opens the offering around that point, in one of two
 ORGANISATIONS of the same offering (see Part 3):
 
 - SMART: a ring of up to eight PETALS, the offering provider's leading tiles
-  for that slot, drawn as chips coloured by kind, on a 96px radius. Smart
-  reads the rule and the brain, and is free to differ from one position to
-  the next. A ninth petal, "more", opens stable at the same point.
-- STABLE: the full offering in a fixed shape -- fixed sections in fixed
-  places, each section's tiles in a fixed order -- so a tile stands where it
-  stood last time and the hand can learn it. Stable is sized to the room
-  around the point, scrolls inside itself, and carries a control back to
-  smart.
+  for that slot, drawn as chips that each show their function category
+  (Part 5), on a 96px radius. Smart reads the rule and the brain, and is
+  free to differ from one position to the next. A ninth petal, "more", opens
+  stable at the same point.
+- STABLE: the full offering in a fixed shape -- sections in a fixed order,
+  by function category unless the user picks another arrangement, each
+  section's tiles in a fixed order -- so a tile stands where it stood last
+  time and the hand can learn it. Stable is sized to the room around the
+  point, scrolls inside itself, and carries a control back to smart.
 
 Both show a CENTRE disc that reads the place ("after move", "speed"). A
 setting chooses which organisation a bloom opens in; the other is always one
@@ -185,6 +192,7 @@ without changing the chain's layout.
   same order; Up from the first section returns to smart.
 - In either: typing filters; Enter places; Escape clears a filter, then
   closes.
+- A key shows the help of the focused element (Part 5).
 - Space on a chip or gutter lifts it; arrows walk the lit places; Enter drops;
   Escape returns it.
 - Delete removes. Cmd+C, Cmd+X, Cmd+V and Cmd+Enter stay.
@@ -194,10 +202,13 @@ without changing the chain's layout.
 - The bloom is a dialog-less listbox named by its place and organisation
   ("smart tiles for speed in rule 2: 8 shown of 23", "all tiles for speed in
   rule 2, by category").
-- Petals and stable tiles are options read with kind and provenance ("move,
-  actuator, from Arcade"); in smart the tile's reason follows ("used in a
+- Petals and stable tiles are options read with category, kind and
+  provenance ("move, moving, actuator, from Arcade"). Each option's help,
+  the provider's reason included in smart, is its description ("used in a
   rule like this one"). In stable each section is read with its label and
   count, and a hinted tile is read as likely.
+- Placed chips are read with their category, and every element on the desk
+  carries its help as its description.
 - The status region reads counts, placements, and the reopened place ("now:
   speed").
 
@@ -205,7 +216,8 @@ without changing the chain's layout.
 
 Ghosts are 44px. Petals are 44px on a 96px radius, which keeps 44px of clear
 space between them. The pie gesture suits a thumb. Stable scrolls within
-itself. A long-press on a chip opens its menu.
+itself. A long-press on a chip opens its menu. Touch has no hover, so help
+has a gesture of its own (Part 5).
 
 ### Fit
 
@@ -218,7 +230,7 @@ Stable anchors to the point and flips above or below.
 
 - Smart shows eight tiles, so the provider's arrangement carries more weight
   than in a strip of twenty.
-- Smart's petals move between positions, so a practised slide belongs to
+- Smart's petals move between positions, so a habit of place belongs to
   stable; from smart, the full catalog is one step away.
 - Two organisations are two shapes to learn.
 - The pie gesture and the reopen-on-blank behaviour both need tuning.
@@ -320,9 +332,9 @@ Unchanged. Position on screen is not information.
 
 The oracle decides what is LEGAL at a position. Everything after it decides
 only where legal tiles stand, and never adds or removes one. Today's ranker
-(`categoryPriorityCandidateRanker`) orders by tile category, then provenance,
-then the order the oracle found the tiles in; it does not look at the slot
-being filled, the rest of the rule, or the brain.
+(`categoryPriorityCandidateRanker`) orders by a fixed priority of tile kinds,
+then provenance, then the order the oracle found the tiles in; it does not
+look at the slot being filled, the rest of the rule, or the brain.
 
 The picker splits that work in two. An OFFERING PROVIDER reads the brain and
 the position and arranges the candidates around the work in progress, as a
@@ -424,19 +436,32 @@ free to differ from one position to the next; it has no fixed arcs.
 - RUNS: a run stands on one petal with its tiles in sequence; choosing it
   places the steps in order, each only if the oracle offers it (see The
   offering provider).
-- REASONS: a focused petal shows its reason.
+- REASONS: a petal's help carries the provider's reason for offering it
+  (Part 5).
+- CATEGORIES: clusters may cut across function categories; each petal still
+  shows its own category inside any cluster.
 
 ### Stable
 
-The full offering in a fixed shape, on two levels: fixed SECTIONS in fixed
-places, then each section's tiles in a fixed order taken from the catalog,
-never from a score. A section or tile keeps its place wherever it is
-offered, and a newly installed library appends after what was there without
-moving anything.
+The full offering in a fixed shape, on two levels: SECTIONS, then each
+section's tiles, both in the order of Part 5's rule, never from a score.
+Both levels are ordered sequences in reading order that scroll. Which of two
+sections or tiles comes first is the same wherever they are offered and in
+every brain with the same sources, and installing, updating or removing a
+library leaves every other pair in its order (Part 5: What stable promises).
 
-- ARRANGEMENTS: stable may offer more than one fixed arrangement of its
-  sections -- by category, by the actuator or sensor a tile belongs to, or
-  by library. The user picks one and it stays.
+- ARRANGEMENTS: by default the sections are the FUNCTION CATEGORIES of Part
+  5, each showing its category. Stable may offer other fixed arrangements:
+  - BY ACTUATOR OR SENSOR: the category arrangement with each actuator or
+    sensor broken out into a section of its own, holding it and its
+    parameters; the category's other tiles keep a section at the category's
+    place.
+  - BY LIBRARY: core, then the app, then the project's own user
+    TypeScript, then each other source in order of its id; each source's
+    tiles in Part 5's order.
+
+  The user picks one and it stays. In every arrangement a tile still shows
+  its category.
 - REACHED THROUGH "MORE": the "more" petal of the smart ring opens stable at
   the same point, and stable carries a control back to smart. A setting
   chooses which organisation a bloom opens in.
@@ -458,6 +483,9 @@ showing, by tile name and alias.
   back.
 - FILTERED STABLE keeps its sections in their places and shows only the
   matches, in their fixed order.
+
+A result shows its category in either view, so the flat list still tells
+where each match lives in stable.
 
 ### Ownership
 
@@ -689,6 +717,185 @@ penalty is a small addition beside them. Completion and follow priors follow
 once those can be judged in use. The further levels of Part 3 follow as
 their open decision settles them.
 
+## Part 5. Categories and help in the brain editor
+
+The picker's stable sections, smart's petals, filtered results and the rules
+on the desk share one answer to "where does this tile live": its FUNCTION
+CATEGORY. This part defines categories and their theme, and the help every
+element gives. Both reach past the picker into the brain editor.
+
+### Function categories
+
+A tile's CATEGORY says what the tile is for -- moving, sensing, logic,
+numbers, memory, pages and flow -- not what KIND of tile it is (actuator,
+sensor, operator, literal). The category names here are illustrative.
+
+Core, the app and each library are SOURCES, each with an id unique among
+installed sources; the user TypeScript of a project is a source like a
+library. Any source may define categories, so the set of categories is open:
+it is whatever the installed sources define. Every authoring surface -- host
+code, user TypeScript, and pack code in the arcade target -- expresses the
+same few fields below.
+
+A CATEGORY DEFINITION gives:
+
+| Field | Meaning |
+| --- | --- |
+| id | unique within its source; the source's id and this id together are the category's IDENTITY |
+| name | what the user reads; display only, so it can be translated |
+| weight | optional; where the category stands (see Order) |
+| theme | optional, supplied by the definer; how any theme is realised is deferred (see Deferred) |
+
+A TILE gives at most two fields: the identity of its category, and an
+optional weight inside that category.
+
+- JOINING: a tile names its own source's category, or one defined by a
+  source it depends on -- core, the host it is written for, or a library it
+  depends on. A library tile joins a core category as readily as its own.
+- HOME: a tile that names no category, or one that is not installed, stands
+  in core's HOME category. Every tile therefore has exactly one category.
+- PARAMETERS AND OPTIONS of an actuator or sensor -- its modifiers, its
+  choice options, its value slots' named tiles -- name no category. Each
+  takes its owner's category at the point of use and stands right after its
+  owner, in the order the call spec lists them, so `quickly` and `toward`
+  stand with `move`. Some parameters are shared by calls in different
+  categories. Such a parameter shows the category of the call it is
+  attached to, and in stable it stands after each call that uses it.
+- SAME NAME, TWO CATEGORIES: identity is source and id, never the name. Two
+  libraries that each bring "Sound" bring two categories. Where two visible
+  categories share a name, each shows its source beside its name.
+- GUIDANCE, binding nobody: join a category that fits before defining a new
+  one, and give a category a weight when it belongs among core's.
+- STABLE AND SMART: stable's default arrangement is by category (Part 3).
+  Smart's clusters may cut across categories; a petal shows its own category
+  inside any cluster.
+
+### Order
+
+One rule orders the categories, and the tiles inside each category:
+
+1. EFFECTIVE WEIGHT, lowest first. The app's configuration sets it when it
+   names the category or tile; otherwise the definer's declared weight
+   applies; otherwise core's published DEFAULT WEIGHT.
+2. Ties break by source -- core, then the app, then the project's own user
+   TypeScript, then every other source in order of its id -- and then by
+   the order in which that source declares its categories or tiles. The
+   project is the user's own work, so in a tie it stands with the nearest
+   layers.
+
+Parameters and options are not ordered by this rule; they follow their
+owner, as above.
+
+Core publishes the weights of its own categories and tiles, spaced with
+room before the first and between each. Core also publishes the default
+weight, which is higher than every core category's weight but HOME's. HOME
+has the highest published weight, so it stands after every category that
+uses the default. A library category that gives no weight therefore stands
+after core's; one that should stand between two of core's gives a weight
+between theirs; and a tile that joins a core category without a weight
+stands after core's tiles there. A change to a published weight is a
+breaking change in core.
+
+The APP CONFIGURATION is the integrator's last word, keyed by identity:
+
+- WEIGHT: it sets the weight of any category or tile, without editing its
+  source.
+- MERGE: it merges one category into another. The merged category's tiles
+  join the target, which keeps its own name, weight and theme. A merge into
+  a merged category follows to the final target; a merge that would close a
+  cycle has no effect, nor does an entry that names something not installed.
+
+The design holds these properties:
+
+- PURE FUNCTION: order depends only on the installed sources and the app's
+  configuration, never on install or load order. The same sources give the
+  same order in every brain, project and machine.
+- NOTHING REORDERS OTHERS: installing, updating or removing a source inserts
+  or removes its own categories and tiles; every other pair keeps its
+  relative order. Only a source's change to its own weights or declarations,
+  or a change to the app's configuration, reorders anything.
+- NO VISIBLE TIES: weight, source and declaration order together tell any
+  two apart, and none of the three depends on load order.
+- EMPTY CATEGORIES HIDE: a category with no installed tiles has no section.
+  When a source is removed, a tile of another source that joined one of its
+  categories stands in HOME, by the rule above.
+
+### What stable promises
+
+- RELATIVE ORDER is what muscle memory relies on everywhere: which of two
+  categories comes first, or which of two tiles in a category, is the same
+  in every brain with those sources and stays so as other sources come and
+  go.
+- ABSOLUTE PLACE is the same for the same installed sources and
+  configuration, and the weights keep it as steady as an open set allows:
+  core's categories lead, a library's unweighted categories fall after them,
+  HOME stands last, and a joining tile falls after the tiles already in its
+  category. A later library moves core's sections only by choosing weights
+  among them.
+- FORM: an open, weighted set has no fixed count at either level, so
+  stable's sections, and each section's tiles, are ordered sequences in
+  reading order that scroll. Neither level is a ring. Their visual form
+  belongs to the brain editor's visual design.
+
+### Category theme
+
+Each category has a THEME, of which a colour and an icon are parts. A tile
+shows its category everywhere it appears: as a petal, in stable, in filtered
+results, and as a placed tile in a rule. A rule on the desk therefore shows
+where each of its tiles lives in the picker, and the same theme ties smart,
+stable and the rule together.
+
+Colour is never the only carrier: the icon and the category's name carry the
+category too, and the screen reader reads the name. How the theme is
+realised in the picker and on the desk is deferred (see Deferred).
+
+### Help on everything
+
+Every element of the picker, and every element of the editor it touches,
+gives HELP when the pointer rests on it:
+
+- petals, stable's sections and tiles, and filtered results;
+- ghosts and blanks;
+- placed tiles and the action bloom's petals;
+- the editor's controls: page tabs, undo, redo, docs, menu and gutters.
+
+For a tile, help says what the tile does and, in the picker, the provider's
+reason for offering it. For any other element, help says what the element
+does.
+
+- INFORMATION ONLY: help holds no control, so nothing is reachable by hover
+  alone, in line with the D-15 ruling.
+- WITHOUT HOVER: touch has no hover and the keyboard has focus instead, so
+  each has its own path to the same help: a touch gesture, and a key on the
+  focused element. The screen reader gets the same text as the element's
+  description.
+
+### Ownership
+
+- `packages/core` owns the category concept and the definition mechanism:
+  the category and weight fields on a tile definition, the category
+  definition, the ordering rule, the app configuration's weights and
+  merges, HOME, and the published weights of core's categories and tiles
+  with the default weight. Each authoring surface's declarations feed those
+  same fields.
+- Each definer -- core, an app, a library -- owns the categories it defines:
+  their id, name, weight, theme and declaration order.
+- The app owns its configuration.
+- Where a category theme's values live is part of the deferred theming
+  design (see Deferred).
+- `packages/ui/src/brain-editor` shows each tile's category in the picker and
+  on the desk, and shows help.
+
+### Testing
+
+A tile's category and the order the rule gives are identity, and tests may
+assert them, as relative order and never a whole list: `quickly` is in the
+category of `move`; a tile that names no category is in HOME; a library
+category weighted between two of core's stands between them; installing
+two libraries in either order gives the same order; an app weight overrides
+a declared one. A category's colour and icon, and any help text, are
+display, and no test asserts them.
+
 ## Where each piece of today's candidate strip goes
 
 | Today | Lens picker |
@@ -703,7 +910,7 @@ their open decision settles them.
 | The search toggle and the hidden filter box | typing filters smart or stable while the bloom is open |
 | Best-next band (6) | smart's eight petals, arranged by the offering provider |
 | Command chips edit / duplicate | leading petals of a literal's replace bloom |
-| Accordion sections split by provenance, counts | stable's fixed sections with counts, arranged by category, by actuator or sensor, or by library |
+| Accordion sections split by provenance, counts | stable's fixed sections with counts: by function category by default, or by the actuator or sensor a tile belongs to, or by library |
 | Chip drag to the armed card | the pie slide (press ghost, slide to petal, release); drag of placed chips between slots stays |
 | Append re-arms, insert and replace close | free canvas: every placement closes, the next ghost is selected, a blank reopens at once; lens: the bloom always reopens on the next place |
 | Unknown text state | gone with type-to-place |
@@ -738,6 +945,21 @@ their open decision settles them.
   other tile, whatever the provider. The 2026-12-02 ruling holds exactly at
   the tile level; a provider's cluster that mixes required and other tiles
   is split.
+- 2026-12-18 (function categories): tiles are organised into categories by
+  function or area -- what a tile is for -- not by tile kind.
+- 2026-12-18 (category definers): apps and libraries define their own
+  categories, as core does. The set is open; what stable fixes is the order
+  and place of categories for a given set of installed sources.
+- 2026-12-18 (category theme): each category has a theme, a colour and an
+  icon among its parts, and a tile shows its category everywhere it appears,
+  placed tiles in a rule included. Colour is never the only carrier. How the
+  theme is realised is deferred to the brain editor redesign.
+- 2026-12-18 (category weights): a category, and a tile inside a category,
+  may carry a weight, and display order comes from weights, never from load
+  or install order. The app's configuration can override any weight.
+- 2026-12-18 (help): every element of the picker and of the editor it
+  touches gives help when the pointer rests on it; for a tile, what it does
+  and, in the picker, the provider's reason for offering it.
 
 ## Open decisions
 
@@ -753,9 +975,19 @@ their open decision settles them.
   touch without raising a soft keyboard unasked.
 - ORDERING WEIGHTS: the feature weights and echo distances, and whether
   completion and follow priors earn their cost after role, type fit and echo.
-- STABLE SHAPE: what the fixed categories are and where they sit, and where
-  tiles that belong to no actuator or sensor sit in that arrangement; whether
-  the second level is a ring or a list.
+- ARRANGEMENT BY KIND: does stable also offer an arrangement by tile kind
+  (actuator, sensor, operator, literal) as an alternative, or only by
+  category, by actuator or sensor, and by library?
+- CORE CATEGORIES: which categories does core itself define, with what
+  published weights?
+- HELP WITHOUT HOVER: which touch gesture shows help, given that a
+  long-press already opens a chip's menu and press-and-hold lifts under the
+  lens -- a long-press on a petal only, a help petal, or a help mode? Which
+  key shows help for the focused element? How long does the pointer rest
+  before help shows?
+- HELP CONTENT: one line, or the tile's full docs page behind a "more" link?
+  Where does the provider's reason sit -- first, or after what the tile
+  does?
 - TILES THAT DO NOT FIT, in stable: hidden, or shown dimmed in their usual
   place? Dimmed keeps the shape constant and shows what exists; hidden is
   quieter.
@@ -770,3 +1002,16 @@ their open decision settles them.
 - MEASURING A PROVIDER: keep a measure of provider quality -- hide a tile in
   a real brain and see whether the provider puts it in the first eight -- as
   a tool apart from the test suite, or judge providers in use only?
+
+## Deferred
+
+- CATEGORY THEMING: how category theming is realised in the picker and on
+  the desk is designed with the brain editor redesign, a more fundamental
+  change than recolouring tiles. This spec fixes only what must be true of
+  the result: each function category has a theme, a colour and an icon among
+  its parts; a tile shows its category wherever it appears, so a rule on the
+  desk shows where its tiles live in the picker; colour is never the only
+  carrier of a category; a category whose definer supplies no theme, HOME
+  included, still has one; and categories shown together can be told apart
+  even when their definers chose alike themes, so telling them apart never
+  rests on definers coordinating with each other.
