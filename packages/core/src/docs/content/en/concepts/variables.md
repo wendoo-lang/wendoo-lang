@@ -1,24 +1,49 @@
 # Variables
 
-Variables let a brain store a value and read it back in a later rule or a later frame.
+A variable is a named value that a brain keeps from one frame to the next. Rules read a
+variable's value, and assign it a new one. Each variable has a data type, chosen when it is
+created, which sets the kind of value it holds: a number, a true/false value, text, or a type an
+app adds. `concept:data-types` describes the types.
 
 ## Creating a Variable
 
-To create a variable: select the tile that creates a variable of the data type you want from the tile picker, then give it a name, and your new variable will be added to the brain you're editing.
+1. In the tile picker, choose the tile that creates a variable of the type you want:
+   `tile:tile.var.factory->number` for a number, `tile:tile.var.factory->boolean` for a
+   true/false value, or `tile:tile.var.factory->string` for text. An app can add tiles that
+   create variables of its own types.
+2. In the dialog that opens, type the variable's name in the **Name** box and choose **Create**.
+   A name is required. Spaces at the start and end of the name are removed. **Cancel** closes the
+   dialog without creating a variable.
+3. The new variable's tile is placed where you were adding a tile. From then on, the tile picker
+   offers it by its name, on either side of any rule of the brain.
+
+If the brain already has a variable with the same name and the same data type, that variable is
+placed instead of a new one.
+
+To rename a variable, open the menu of one of its tiles (right-click the tile, press Shift+F10
+or the Menu key, or press and hold it on a touch screen) and choose **Rename...**. The variable
+is renamed everywhere it is placed.
 
 ## Starting Value
 
-A brand-new number, true/false or text variable already holds the default value for its data type:
-a number starts at `0`, a true/false starts at `false`, and a text variable starts at `""` (empty text).
-A variable of a data type with no default value starts out holding nothing until a rule assigns to
-it; `concept:nothing` has the details.
-You can read a variable straight away, before any rule has assigned to it -- a rule like
-"WHEN the count is under three" works from the very first frame.
+When the brain starts, each variable holds the starting value of its data type:
+
+| Data type      | Starting value     |
+| -------------- | ------------------ |
+| Number         | `0`                |
+| True/false     | `false`            |
+| Text           | `""` (empty text)  |
+
+A rule can read a variable on the very first frame, before any rule has assigned it, and reads
+its starting value. A variable of a type an app adds, when the type has no starting value,
+starts out holding **nothing**, which means there is no value at all, until a rule assigns
+it a value. `concept:nothing` has the details.
 
 ## Reading a Variable
 
-Once a variable tile is created, it appears as a named tile in the tile picker.
-Place the variable tile on the WHEN or DO side of any rule to read and make use of its current value.
+Place a variable's tile wherever a value of its type can go, on either side of a rule. The tile
+returns the value the variable holds at that moment, including a value a rule above assigned on
+the same frame.
 
 ```brain
 {
@@ -27,12 +52,16 @@ Place the variable tile on the WHEN or DO side of any rule to read and make use 
       "version": 1,
       "when": [
         "tile.var->nKFAPcyu3FGt4WXl",
-        "tile.op->eq",
+        "tile.op->ge",
         "tile.literal->number:<number>->42"
       ],
-      "do": [],
+      "do": [
+        "tile.var->xWon000000000001",
+        "tile.op->assign",
+        "tile.literal->boolean:<boolean>->true"
+      ],
       "children": [],
-      "comment": "\"foo == 42\" (checks if variable `foo`'s value is equal to `42`)"
+      "comment": "When score is 42 or more, sets won to true."
     }
   ],
   "catalog": [
@@ -40,9 +69,17 @@ Place the variable tile on the WHEN or DO side of any rule to read and make use 
       "version": 1,
       "kind": "variable",
       "tileId": "tile.var->nKFAPcyu3FGt4WXl",
-      "varName": "foo",
+      "varName": "score",
       "varType": "number:<number>",
       "uniqueId": "nKFAPcyu3FGt4WXl"
+    },
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xWon000000000001",
+      "varName": "won",
+      "varType": "boolean:<boolean>",
+      "uniqueId": "xWon000000000001"
     },
     {
       "version": 2,
@@ -57,10 +94,13 @@ Place the variable tile on the WHEN or DO side of any rule to read and make use 
 }
 ```
 
-## Writing to a Variable
+A true/false variable can be the whole WHEN side: the rule fires on the frames where it holds
+true.
 
-Use the `tile:tile.op->assign` operator to update a variable's value.
-Put the variable tile on the left and a value expression on the right.
+## Assigning a Variable
+
+To assign a variable a new value, place its tile on the **DO** side, then `tile:tile.op->assign`,
+then the value. The variable holds that value from then on, until a rule assigns it another one.
 
 ```brain
 {
@@ -71,10 +111,12 @@ Put the variable tile on the left and a value expression on the right.
       "do": [
         "tile.var->0M0QfSMfXmKR1IFT",
         "tile.op->assign",
-        "tile.literal->number:<number>->42"
+        "tile.var->0M0QfSMfXmKR1IFT",
+        "tile.op->add",
+        "tile.literal->number:<number>->1"
       ],
       "children": [],
-      "comment": "\"foo = 42\" (sets variable `foo` to `42`)"
+      "comment": "On every frame, adds 1 to count."
     }
   ],
   "catalog": [
@@ -82,36 +124,51 @@ Put the variable tile on the left and a value expression on the right.
       "version": 1,
       "kind": "variable",
       "tileId": "tile.var->0M0QfSMfXmKR1IFT",
-      "varName": "foo",
+      "varName": "count",
       "varType": "number:<number>",
       "uniqueId": "0M0QfSMfXmKR1IFT"
     },
     {
       "version": 2,
       "kind": "literal",
-      "tileId": "tile.literal->number:<number>->42",
+      "tileId": "tile.literal->number:<number>->1",
       "valueType": "number:<number>",
-      "value": 42,
-      "valueLabel": "42",
+      "value": 1,
+      "valueLabel": "1",
       "displayFormat": "default"
     }
   ]
 }
 ```
 
-## Variable Scope
+A value of another type is converted to the variable's type where it can be: text such as `"7"`
+assigned to a number variable stores the number 7. `concept:data-types` lists the conversions.
+Assigning **nothing** makes the variable hold nothing until it is assigned a value; it does not
+go back to its starting value.
 
-Variables belong to a single brain and are not shared between brains.
-Each brain instance has its own copy of every variable.
+## How Long a Value Lasts
 
-## Persistence
+A variable keeps its value:
 
-Variable values persist across frames. A value written in one frame is still there on the next frame,
-unless the variable is reassigned. A variable holding something that has since been removed, such
-as an object taken out of the world, reads as nothing.
+- from one frame to the next;
+- when the brain goes to another page, and when it restarts a page: every page of the brain reads
+  and assigns the same variables;
+- until a rule assigns it a new value.
 
-## Tips
+Each time the brain starts, every variable starts again at its starting value. To set a variable
+back to a value of your own when a page is entered, assign it in a rule with
+`tile:tile.sensor->on-page-entered`.
 
-- Use variables to count events (e.g., how many times an event has happened).
-- Use variables as flags -- assign `1` when something happens, check `> 0` in a later rule.
-- Reset variables by assigning `0` or `false` in an `tile:tile.sensor->on-page-entered` rule.
+## One Copy per Brain
+
+A variable belongs to one brain, and other brains cannot read or assign it. When the same brain
+runs for several characters or objects at once, each one runs its own copy of the brain, with its
+own copy of every variable: a rule assigning a variable changes it only for the one running that
+copy.
+
+## A Value That No Longer Exists
+
+A variable can hold a value that stands for something in the app's world, such as an object. Once
+that object no longer exists, for example because it has been removed from the world, the
+variable's value is treated as **nothing**, which means there is no value at all: a WHEN side made of it does not
+fire, reading one of its fields returns nothing, and a tile that has it as a parameter does not act.

@@ -1,0 +1,29 @@
+```brain noframe
+{ "tile": "${tileId}" }
+```
+
+# Create a Text Variable
+
+Opens a dialog for naming a new text variable, then creates the variable and places its tile where you were adding a tile.
+
+---
+
+## Steps
+
+1. In the tile picker, choose `tile:tile.var.factory->string`.
+2. In the dialog that opens, type the variable's name in the **Name** box. A name is required, and spaces at the start and end of it are removed.
+3. Choose **Create**. The variable's tile is placed where you were adding a tile. **Cancel** closes the dialog without creating a variable.
+
+From then on, the tile picker offers the new variable by its name, wherever a text value can go. If the brain already has a text variable with the same name, that variable is placed instead of a new one.
+
+## What the Variable Holds
+
+A text variable holds text, such as `"hello"`. When the brain starts, it holds empty text, `""`, until a rule assigns it another value with `tile:tile.op->assign`. It keeps its value from one frame to the next, and when the brain goes to another page or restarts a page.
+
+`concept:variables` has the details on reading, assigning and renaming variables.
+
+## See Also
+
+`tile:tile.op->assign`
+`concept:variables`
+`concept:data-types`

@@ -334,7 +334,7 @@ export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
   {
     id: "rule-evaluation",
     title: "How Rules Work",
-    tags: ["rules", "execution", "fundamentals"],
+    tags: ["rules", "frames", "order", "child rules", "fundamentals"],
     contentKey: "rule-evaluation",
   },
   {
@@ -363,7 +363,7 @@ export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
   },
   {
     id: "pages",
-    title: "Pages and Navigation",
+    title: "Pages",
     tags: ["pages", "navigation", "control flow", "fundamentals"],
     contentKey: "pages",
   },

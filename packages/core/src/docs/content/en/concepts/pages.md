@@ -1,35 +1,136 @@
-# Pages and Navigation
+# Pages
 
-A brain is organized into **pages**. Each page contains its own set of rules.
-Only one page is active at a time.
+A brain's rules are arranged on **pages**. One page at a time is the **active page**: on each
+frame, only the rules of the active page are evaluated, and the rules on every other page are
+not. When the brain starts, its first page is the active page.
 
-## Switching Pages
+Pages let a brain behave differently in different situations. Each page holds the rules for one
+situation, and a rule goes to another page when the situation changes. For example, a brain
+might have a "forage" page with rules for finding food, a "flee" page with rules for escaping,
+and an "idle" page with rules for resting, with rules on each page that go to one of the others.
 
-Use `tile:tile.actuator->switch-page` on the DO side to navigate to a different page.
-The current page stops executing and the new page begins on the next frame.
+## Going to Another Page
 
-## Restarting the current page
+`tile:tile.actuator->switch-page` goes to another page. Place it on the **DO** side, with the page
+directly after it. The page can be specified in three ways:
 
-If `tile:tile.sensor->current-page` is passed in, execution of the current page will be interrupted and will restart from the top on the next frame. This can be useful for conditionally skipping execution of rules below the current one.
+- **A page tile.** Each page of the brain has its own page tile, labelled with the page's name.
+  Renaming the page does not break the tile: it still goes to the same page.
+- **The page's name, as text,** exactly as written, capital letters included.
+- **The page's position, as a number,** counting from 1 for the first page.
 
-## Previous Page
+`tile:tile.sensor->current-page` and `tile:tile.sensor->previous-page` return a page in the same
+form a page tile does, so either can be placed after `tile:tile.actuator->switch-page` too.
 
-The `tile:tile.sensor->previous-page` sensor returns the `Page ID` of the page that was
-active before the most recent page switch. If no switch has occurred, it returns the
-current page. Use it to navigate back to the page you came from.
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.var->xFood00000000001",
+        "tile.op->lt",
+        "tile.literal->number:<number>->10"
+      ],
+      "do": [
+        "tile.actuator->switch-page",
+        "tile.page->pForage000000001"
+      ],
+      "children": [],
+      "comment": "When food is under 10, goes to the Forage page."
+    }
+  ],
+  "catalog": [
+    {
+      "version": 1,
+      "kind": "variable",
+      "tileId": "tile.var->xFood00000000001",
+      "varName": "food",
+      "varType": "number:<number>",
+      "uniqueId": "xFood00000000001"
+    },
+    {
+      "version": 2,
+      "kind": "literal",
+      "tileId": "tile.literal->number:<number>->10",
+      "valueType": "number:<number>",
+      "value": 10,
+      "valueLabel": "10",
+      "displayFormat": "default"
+    },
+    {
+      "version": 2,
+      "kind": "page",
+      "tileId": "tile.page->pForage000000001",
+      "pageId": "pForage000000001",
+      "label": "Forage"
+    }
+  ]
+}
+```
 
-## This Page Starts
+### When the Switch Happens
 
-The `tile:tile.sensor->on-page-entered` sensor fires once on the first frame after
-entering a page. Use it to run setup logic when arriving on a new page.
+On the frame `tile:tile.actuator->switch-page` fires:
 
-## When to Use Pages
+1. The active page stops for the rest of that frame. The child rules of the rule that fired it,
+   and every rule below that rule on the page, are not evaluated on that frame. The rules above it
+   have already been evaluated.
+2. Everything still in progress on the page is stopped. A rule that is waiting for an action that
+   takes time stops waiting, and the rest of that rule and its child rules are never evaluated
+   for that firing. A THEN rule that is waiting for the rule above it stops waiting.
 
-Pages are useful for organizing distinct behavioral states:
+On the next frame, the new page is the active page, and its rules are evaluated from the top.
 
-- A "forage" page with rules for finding and eating food
-- A "flee" page with rules for escaping predators
-- An "idle" page with wandering and resting behavior
+### Entering a Page
 
-Switch between pages based on environmental conditions to create complex behavior
-from simple per-page rules.
+When the brain enters a page from another page, the state of the tiles on that page resets:
+
+- `tile:tile.sensor->on-page-entered` returns true again, the first time it is evaluated.
+- `tile:tile.sensor->sensor.timeout` starts its time over, from the first frame it is evaluated.
+- Every shaper on the page resets, as `concept:shapers` describes.
+
+The page is entered again each time the brain comes back to it, so leaving a page and coming back
+later resets this state again. Starting the brain counts as entering its first page.
+
+### A Page That Does Not Exist
+
+If the page placed after `tile:tile.actuator->switch-page` does not exist, the tile has no effect:
+a number with no page at that position, text that is not the name of a page, and the page tile of a page
+that has been deleted. The active page stays active, and the rules below are evaluated as usual.
+
+If the page is a value that is **nothing** on that frame, which means there is no value
+at all, such as a variable holding nothing, the tile does not act, and the rules below are
+evaluated as usual. `concept:nothing` has the details.
+
+## Restarting the Page
+
+`tile:tile.actuator->switch-page` restarts the active page when the page placed after it is the
+active page, specified by `tile:tile.sensor->current-page` or by the active page's own page tile,
+name or number, and when no page is placed after it at all.
+
+A restart works like going to another page in two ways: the rest of the page is not evaluated on
+that frame, and everything still in progress on the page is stopped. On the next frame, the
+page's rules are evaluated from the top.
+
+A restart is not entering the page, so the tiles on the page keep their state:
+`tile:tile.sensor->on-page-entered` does not return true again, the timer keeps its time, and
+the shapers keep their state. `tile:tile.sensor->previous-page` does not change. A timer in a rule
+below the restarting rule still starts its time over, because it is not evaluated on the frame of
+the restart.
+
+A restart is useful to keep the rules below the restarting rule from being evaluated on a frame,
+and to stop what is in progress on the page.
+
+## Which Page Is Active
+
+`tile:tile.sensor->current-page` returns the active page. `tile:tile.sensor->previous-page`
+returns the page the brain was on before it last went to another page. To come back to a page
+later, store `tile:tile.sensor->current-page` in a text variable before going to another page,
+and later go to the page that variable holds.
+
+## Pages and Variables
+
+Variables belong to the whole brain, not to a page. Every page reads and assigns the same
+variables, and going to another page or restarting a page does not change them.
+`concept:variables` has the details.
