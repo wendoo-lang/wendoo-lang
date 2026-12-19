@@ -302,6 +302,18 @@
       "description": "A trailing chain whose signal is a bare presence-gated sensor hands its first shaper the signal's presence as the bit, so a falsy value that is present -- the number 0 -- reads true, and nil reads false."
     },
     {
+      "id": "shaper-changed-deadband",
+      "description": "With a `by` amount that is a number and a number input, the `changed` shaper's kept value is a reference. The first sample after a reset gives false and its input becomes the reference. Each later sample is judged in this order: first, when the reference is not-a-number, its input becomes the reference and it gives false, whatever the input and the amount, as a first sample does; else it computes, with `r` the profile's result rounding (the identity at f64, to the nearest binary32 value at f32), d = abs(r(input - reference)), and gives true when d > 0 and d >= amount, its input then becoming the reference; otherwise it gives false and the reference is kept. So the reference moves only on a sample that gives true, up or down, or away from not-a-number, and slow movement adds up until it reaches the amount; an amount of 0 or less gives true exactly when the input differs from the reference; a not-a-number amount, or a not-a-number input against a number reference, fails the comparisons, gives false and keeps the reference. A not-a-number reference arises from a not-a-number first sample, or from a value kept by the exact comparison while the `by` amount was not a number."
+    },
+    {
+      "id": "shaper-changed-exact",
+      "description": "The `changed` shaper reads a number, a Boolean, a string or an enum value and gives a Boolean from the value its call site keeps. The first sample after a reset gives false and its input is kept. Without a `by` amount (its slot left empty arrives as nil), or with one when the input is not a number, each later sample gives true when its input is not the same value as the kept one and false when it is, and its input is then kept either way. Two values are the same when they are of one kind and: two numbers that are equal or both not-a-number, so 0 and -0 are the same and not-a-number differs from every number; two Booleans that are equal; two strings that are equal, compared exactly; two enum values of one enum type and one member. A WHEN side ending in it gates on the truthiness of the Boolean, and the Boolean is the WHEN result; on the DO side it is an argument value."
+    },
+    {
+      "id": "shaper-changed-reset",
+      "description": "The `changed` shaper's kept value is cleared at startup and whenever its call site's page becomes active from another page, so the next sample is a first one and gives false, in either form; a page restart clears nothing."
+    },
+    {
       "id": "shaper-cooldown-rate",
       "description": "The `cooldown` shaper reads a bit and keeps the time of the last sample it passed, none after a reset; times are the think's time in milliseconds. On a sample whose duration is a number other than not-a-number (`shaper-timing-duration` gives the rest): a sample whose bit is true passes when no time is kept or its own time less the kept time is the duration or more (`>=`): it keeps its own time and gives true. Every other sample, a false one or a true one held back, gives false and changes nothing, so a held-back sample is dropped, not delayed, and does not restart the wait. With such a duration, a bit true on the first sample after a reset passes, and with a duration of 0 or less every true sample passes."
     },

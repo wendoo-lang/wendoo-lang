@@ -1,0 +1,53 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 15 site 6 args 2 number 00000000 nil result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+action 15 site a args 2 bool 0 nil result bool 0
+action 40a site b args 1 bool 0 result bool 0
+action 15 site c args 2 string "" nil result bool 0
+action 40a site d args 1 bool 0 result bool 0
+tick 2 time 42000000 dt 41800000
+action 15 site 6 args 2 number 40000000 nil result bool 1
+action 40a site 7 args 1 bool 1 result bool 1
+action 15 site a args 2 bool 0 nil result bool 0
+action 40a site b args 1 bool 0 result bool 0
+action 15 site c args 2 string "" nil result bool 0
+action 40a site d args 1 bool 0 result bool 0
+tick 3 time 42400000 dt 41800000
+action 15 site 6 args 2 number 40000000 nil result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+action 15 site a args 2 bool 1 nil result bool 1
+action 40a site b args 1 bool 1 result bool 1
+action 15 site c args 2 string "go" nil result bool 1
+action 40a site d args 1 bool 1 result bool 1
+action 15 site e args 2 enum "seek" nil result bool 0
+action 40a site f args 1 bool 0 result bool 0
+tick 4 time 42800000 dt 41800000
+action 15 site 6 args 2 number 40800000 nil result bool 1
+action 40a site 7 args 1 bool 1 result bool 1
+action 15 site a args 2 bool 0 nil result bool 1
+action 40a site b args 1 bool 1 result bool 1
+action 15 site c args 2 string "go" nil result bool 0
+action 40a site d args 1 bool 0 result bool 0
+action 15 site e args 2 enum "seek" nil result bool 0
+action 40a site f args 1 bool 0 result bool 0
+tick 5 time 42a00000 dt 41800000
+action 15 site 6 args 2 number 40800000 nil result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+action 15 site a args 2 bool 0 nil result bool 0
+action 40a site b args 1 bool 0 result bool 0
+action 15 site c args 2 string "Go" nil result bool 1
+action 40a site d args 1 bool 1 result bool 1
+action 15 site e args 2 enum "seek" nil result bool 0
+action 40a site f args 1 bool 0 result bool 0
+tick 6 time 42c00000 dt 41800000
+action 15 site 6 args 2 number 40c00000 nil result bool 1
+action 40a site 7 args 1 bool 1 result bool 1
+action 15 site a args 2 bool 1 nil result bool 1
+action 40a site b args 1 bool 1 result bool 1
+action 15 site c args 2 string "Go" nil result bool 0
+action 40a site d args 1 bool 0 result bool 0
+action 15 site e args 2 enum "seek" nil result bool 0
+action 40a site f args 1 bool 0 result bool 0

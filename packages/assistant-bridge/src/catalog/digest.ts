@@ -40,6 +40,7 @@ const CATALOG_TILE_FIELDS = [
   "assistant",
   "reads",
   "inputType",
+  "inputKinds",
   "produces",
   "outputType",
   "args",

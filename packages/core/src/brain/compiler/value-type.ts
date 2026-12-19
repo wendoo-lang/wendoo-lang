@@ -7,7 +7,7 @@
  * `docs/devs/call-spec-matching.md`.
  */
 
-import type { List } from "../../platform/list";
+import type { List, ReadonlyList } from "../../platform/list";
 import {
   type Conversion,
   CoreOpId,
@@ -358,23 +358,74 @@ export function typeAssignment(
   return typing.mismatch ? "failed" : typing;
 }
 
+/** The core type of `kind` when it is one a value of another kind may convert to for a shaper: number, boolean or string. */
+function kindConversionTarget(kind: NativeType): TypeId | undefined {
+  if (kind === NativeType.Number) return CoreTypeIds.Number;
+  if (kind === NativeType.Boolean) return CoreTypeIds.Boolean;
+  if (kind === NativeType.String) return CoreTypeIds.String;
+  return undefined;
+}
+
+/** The total cost of the conversions of `path`. */
+function pathCost(path: List<Conversion>): number {
+  let total = 0;
+  for (let i = 0; i < path.size(); i++) total += path.get(i).cost;
+  return total;
+}
+
+/**
+ * The conversion that lets a shaper reading the native kinds `kinds` read a
+ * value of type `operandType`: to the core type of a listed kind
+ * (`kindConversionTarget`) that a registered conversion reaches at the lowest
+ * total cost, the kind listed first on a tie. Undefined when none reaches one.
+ */
+function kindConversion(
+  operandType: TypeId,
+  kinds: ReadonlyList<NativeType>,
+  conversions: IConversionRegistry
+): ValueConversion | undefined {
+  let best: ValueConversion | undefined;
+  let bestCost = 0;
+  for (let i = 0; i < kinds.size(); i++) {
+    const target = kindConversionTarget(kinds.get(i));
+    if (target === undefined) continue;
+    const path = registeredConversionPath(operandType, target, conversions);
+    if (path === undefined) continue;
+    const cost = pathCost(path);
+    if (best === undefined || cost < bestCost) {
+      best = { conversion: path.get(0), from: operandType, to: target };
+      bestCost = cost;
+    }
+  }
+  return best;
+}
+
 /**
  * Type the operand of a shaper of `signature` by the rule of `kFailedType`:
  * `absorbed` when the operand has the failed type; else the conversion that
- * lets the shaper read it, undefined when it reads it as it is. A shaper that
- * reads a bit reads any operand as it is, and so does one that reads a value
- * when the operand is the nil literal (`operandIsNil`) or fits its
- * `inputType` as it is (`fitValueToTarget`); one reached by a registered
- * conversion converts; any other operand is `failed`.
+ * lets the shaper read it, undefined when it reads it as it is. A bit reader
+ * reads any operand as it is, and a value reader the nil literal
+ * (`operandIsNil`). One of an `inputType` reads an operand as
+ * `fitValueToTarget` fits it to that type. One of `inputKinds` reads as it is
+ * an operand whose type's native kind (in `types`; a nullable type is of its
+ * base type's kind) is listed, else converts it as `kindConversion` says. Any
+ * other operand is `failed`.
  */
 export function typeShaperOperand(
   signature: ShaperSignature,
   operandType: TypeId,
   operandIsNil: boolean,
-  conversions: IConversionRegistry
+  conversions: IConversionRegistry,
+  types: ITypeRegistry
 ): TypingOutcome<{ converted: ValueConversion | undefined }> {
   if (operandType === kFailedType) return "absorbed";
   if (signature.reads === "bit" || operandIsNil) return { converted: undefined };
+  if (signature.inputKinds !== undefined) {
+    const kind = types.get(operandType)?.coreType;
+    if (kind !== undefined && signature.inputKinds.contains(kind)) return { converted: undefined };
+    const converted = kindConversion(operandType, signature.inputKinds, conversions);
+    return converted !== undefined ? { converted } : "failed";
+  }
   const fit = fitValueToTarget(operandType, signature.inputType, conversions);
   if (fit === undefined) return "failed";
   if (fit.kind === "asIs") return { converted: undefined };
@@ -449,7 +500,7 @@ function inferredTypeOf(expr: Expr, conversions: IConversionRegistry, typeRegist
     case "shaper": {
       const operandType = inferredTypeOf(expr.signal, conversions, typeRegistry);
       const operandIsNil = isNilLiteral(expr.signal, typeRegistry);
-      const typing = typeShaperOperand(expr.tileDef.signature, operandType, operandIsNil, conversions);
+      const typing = typeShaperOperand(expr.tileDef.signature, operandType, operandIsNil, conversions, typeRegistry);
       return typing === "absorbed" || typing === "failed"
         ? kFailedType
         : (expr.tileDef.action.outputType ?? CoreTypeNames.Unknown);

@@ -266,6 +266,21 @@ than any page shows, so restraint is the default, and when in doubt a page says 
 - Do not document an extension mechanism, or an exception that behaves the way a reader would
   already expect.
 
+## The Voice of a Docs Page
+
+A docs page is written for a capable reader who is new to the subject, and it never talks
+down. It uses plain adult language a beginner can follow: short concrete sentences and
+ordinary words, with no baby talk and no invented simple-speak.
+
+- A condition's result is "true" or "false", with "yes" and "no" where they read better in
+  context, and a value of that type is a "true/false value". A string is "text"
+  (uncountable) or "a text value"; a number is "a number".
+- A tile, a number, a word or a value does not "say" anything: a shaper is true or gives
+  true, a number sets an amount, and a word on a control names or shows something.
+- "Check" names one run of the rules.
+- An `assistant` fence is written for the model: it uses "true" and "false", "Boolean",
+  "string" and "think".
+
 ## Consuming This Package
 
 1. Add to package.json: `"@wendoo/docs": "file:../../packages/docs"`

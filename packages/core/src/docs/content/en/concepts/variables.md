@@ -9,7 +9,7 @@ To create a variable: select the tile that creates a variable of the data type y
 ## Starting Value
 
 A brand-new number, true/false or text variable already holds the empty value for its data type:
-a number starts at `0`, a true/false starts at `false`, and a text starts at `""` (the empty text).
+a number starts at `0`, a true/false starts at `false`, and a text variable starts at `""` (empty text).
 A variable of a data type with no empty value starts out holding nothing until a rule assigns to
 it; `concept:nothing` has the details.
 You can read a variable straight away, before any rule has assigned to it -- a rule like

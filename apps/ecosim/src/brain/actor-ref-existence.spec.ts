@@ -5,10 +5,11 @@
  * none of them reaching the killed actor's destroyed sprite -- and a variable
  * assigned it through a conversion holds nothing, the conversion not called.
  * The `it` tile with no live target reads as nothing too: an action placing it
- * is not dispatched, and a variable assigned it holds nothing. These tests run
- * compiled brains on the VM in an environment carrying the ecosim module,
- * either with a held value written straight into the brain's variable or with
- * a target placed in sight, and call the type's hooks directly.
+ * is not dispatched, and a variable assigned it holds nothing. Core's
+ * `changed` after `me` reads the actor by its conversion to a number. These
+ * tests run compiled brains on the VM in an environment carrying the ecosim
+ * module, either with a held value written straight into the brain's variable
+ * or with a target placed in sight, and call the type's hooks directly.
  */
 
 import assert from "node:assert/strict";
@@ -17,10 +18,12 @@ import { coreModule, createWendooEnvironment } from "@wendoo/core";
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { mkAccessorTileId, mkLiteralTileId, mkOperatorTileId } from "@wendoo/core/brain";
 import { __test__appendTile } from "@wendoo/core/brain/__test__";
+import { TypeDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
 import { BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import {
+  CoreHostActions,
   CoreOpId,
   CoreTypeIds,
   type ErrorValue,
@@ -29,6 +32,7 @@ import {
   mkActuatorTileId,
   mkNumberValue,
   mkSensorTileId,
+  mkShaperTileId,
   NativeType,
   NIL_VALUE,
   type StructTypeDef,
@@ -309,5 +313,27 @@ describe("the it tile reads as nothing with no live target, and the it and me ti
     assert.deepEqual(run.faults, []);
     assert.equal(run.eats, 1);
     assert.deepEqual(run.id, mkNumberValue(kSelfId));
+  });
+});
+
+describe("core's changed reads an ActorRef by its conversion", () => {
+  test("WHEN [me changed] DO [eat me] builds with no problem, the actor converted to a number", () => {
+    const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
+    const tiles = environment.brainServices.edit.tiles;
+    const brainDef = BrainDef.emptyBrainDef(environment.brainServices, "Changed Target Brain");
+    const rule = (brainDef.pages().get(0) as BrainPageDef).children().get(0) as BrainRuleDef;
+    const me = tiles.get(mkLiteralTileId(EcosimTypeIds.ActorRef, "me"))!;
+    for (const tile of [me, tiles.get(mkShaperTileId(CoreHostActions.Changed.key))!]) {
+      __test__appendTile(rule.when(), tile);
+    }
+    for (const tile of [tiles.get(mkActuatorTileId(EcosimHostActions.Eat.key))!, me]) {
+      __test__appendTile(rule.do(), tile);
+    }
+
+    const diagnostics = environment.linkBrain(brainDef).diagnostics.toArray();
+    assert.deepEqual(
+      diagnostics.map((d) => d.code),
+      [TypeDiagCode.DataTypeConverted]
+    );
   });
 });

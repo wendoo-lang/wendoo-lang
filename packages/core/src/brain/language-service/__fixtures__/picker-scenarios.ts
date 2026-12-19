@@ -57,9 +57,10 @@
  *             anon(number))): a holder telling its values apart by type
  * Value shapers (`~key`), what each reads -> what it produces, beside core's
  * `&count` (bit -> number, no argument: it reads any operand), `&threshold`
- * (number -> boolean, optional p(&above) and p(&below), both numbers) and
+ * (number -> boolean, optional p(&above) and p(&below), both numbers),
  * `&mapped` (number -> number, optional p(&from), p(&input-to), and after it
- * optional p(&as) and p(&output-to), all numbers):
+ * optional p(&as) and p(&output-to), all numbers) and `&changed` (a number,
+ * boolean, string or enum value -> boolean, optional p(&by), a number):
  *   smoothed  number -> number, optional anon(number)
  *   capped    number -> number, anon(number): a required value
  *   beyond    number -> boolean, optional p(reach)

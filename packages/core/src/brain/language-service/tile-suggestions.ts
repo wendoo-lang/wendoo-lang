@@ -836,7 +836,8 @@ function holdsUnmendableTypingProblem(
     const operandType = typeOf(shaper.signal);
     if (operandType === undefined) return false;
     const operandIsNil = typeRule.isNilLiteral(shaper.signal, types);
-    return typeRule.typeShaperOperand(shaper.tileDef.signature, operandType, operandIsNil, conversions) === "failed";
+    const signature = shaper.tileDef.signature;
+    return typeRule.typeShaperOperand(signature, operandType, operandIsNil, conversions, types) === "failed";
   };
   const holds = (node: Expr): boolean => {
     switch (node.kind) {

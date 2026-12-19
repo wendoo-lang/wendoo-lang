@@ -1,0 +1,130 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 410 site 4 args 0 result number 7fc00000
+action 410 site e args 0 result number 7fc00000
+action 15 site 14 args 2 number 41100000 number 40800000 result bool 0
+action 40a site 15 args 1 bool 0 result bool 0
+action 15 site 18 args 2 number 00000000 number 00000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 00000000 number c0a00000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 41200000 number 7fc00000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 41200000 number 41700000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "" number 3f800000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 7fc00000 number 41700000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 2 time 42000000 dt 41800000
+action 15 site 14 args 2 number 40800000 number 40800000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 40000000 number 00000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 40000000 number c0a00000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 41a00000 number 41700000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 41a00000 number 41700000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "" number 3f800000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 41a00000 number 41700000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 3 time 42400000 dt 41800000
+action 410 site 4 args 0 result number 7fc00000
+action 410 site 9 args 0 result number 7fc00000
+action 15 site 14 args 2 number 3f800000 number 40800000 result bool 0
+action 40a site 15 args 1 bool 0 result bool 0
+action 15 site 18 args 2 number 40000000 number 00000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 40000000 number c0a00000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 41f00000 number 7fc00000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 7fc00000 number 41700000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3f800000 result bool 1
+action 40a site 24 args 1 bool 1 result bool 1
+action 15 site 25 args 2 number 41f00000 number 41700000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 4 time 42800000 dt 41800000
+action 15 site 14 args 2 number 00000000 number 40800000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 40800000 number 00000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 40800000 number c0a00000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 42200000 number 41700000 result bool 1
+action 40a site 20 args 1 bool 1 result bool 1
+action 15 site 21 args 2 number 42200000 number 41700000 result bool 1
+action 40a site 22 args 1 bool 1 result bool 1
+action 15 site 23 args 2 string "go" number 3f800000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 42200000 number 41700000 result bool 1
+action 40a site 26 args 1 bool 1 result bool 1
+tick 5 time 42a00000 dt 41800000
+action 410 site 4 args 0 result number 7fc00000
+action 15 site 14 args 2 number 3f800000 number 40800000 result bool 0
+action 40a site 15 args 1 bool 0 result bool 0
+action 15 site 18 args 2 number 40800000 number 00000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 40800000 number c0a00000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 42480000 number 7fc00000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 42480000 number 41700000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3f800000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 42480000 number 41700000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 6 time 42c00000 dt 41800000
+action 410 site 9 args 0 result number 7fc00000
+action 15 site 14 args 2 number 40800000 number 40800000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 40c00000 number 00000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 40c00000 number c0a00000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 42700000 number 41700000 result bool 1
+action 40a site 20 args 1 bool 1 result bool 1
+action 15 site 21 args 2 number 7fc00000 number 41700000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3f800000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 42700000 number 41700000 result bool 1
+action 40a site 26 args 1 bool 1 result bool 1
+tick 7 time 42e00000 dt 41800000
+action 410 site 4 args 0 result number 7fc00000
+action 15 site 14 args 2 number 41100000 number 40800000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 40c00000 number 00000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 40c00000 number c0a00000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 428c0000 number 7fc00000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 428c0000 number 41700000 result bool 1
+action 40a site 22 args 1 bool 1 result bool 1
+action 15 site 23 args 2 string "go" number 3f800000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 428c0000 number 41700000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 8 time 43000000 dt 41800000
+action 15 site 14 args 2 number 41800000 number 40800000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 41000000 number 00000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 41000000 number c0a00000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 42a00000 number 41700000 result bool 1
+action 40a site 20 args 1 bool 1 result bool 1
+action 15 site 21 args 2 number 42a00000 number 41700000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3f800000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 42a00000 number 41700000 result bool 1
+action 40a site 26 args 1 bool 1 result bool 1

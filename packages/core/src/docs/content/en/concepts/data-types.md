@@ -10,7 +10,7 @@ Number literals can be typed directly (e.g. `42`, `3.14`).
 ## Boolean
 
 True or false values used in conditions and logic.
-Boolean tiles represent yes/no states.
+Boolean tiles represent true/false states.
 
 ## String
 

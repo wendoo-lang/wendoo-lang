@@ -14,6 +14,7 @@ const servedTileSchema = z.looseObject({
   assistant: z.string().optional(),
   reads: z.enum(["bit", "value"]).optional(),
   inputType: z.string().optional(),
+  inputKinds: z.array(z.string()).optional(),
   produces: z.enum(["bit", "value"]).optional(),
   outputType: z.string().optional(),
   args: z.string().optional(),

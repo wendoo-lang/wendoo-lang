@@ -9,7 +9,11 @@
  * `read_catalog` lists its four words and the assistant section of its
  * documentation, `suggest_tiles` offers its output words only once its input
  * `to` is placed and its input `to` only before, and `propose_edit` places its
- * words in any order after the input `to`.
+ * words in any order after the input `to`. For `changed`, `read_catalog` lists
+ * the kinds of type it reads, its word `by` and the assistant section of its
+ * documentation, `suggest_tiles` offers it after a value and `by` after it,
+ * `propose_edit` places it with `by` on either side, and a rehearsal records
+ * its dispatches.
  *
  * The brain is the fake target's: `signal` a Boolean sensor of the WHEN side
  * the scenario holds on or off, which `threshold` reads as a number by the
@@ -43,6 +47,8 @@ const [kFrom, kInputTo, kAs, kOutputTo] = [
   CoreParameterId.As,
   CoreParameterId.OutputTo,
 ].map(mkParameterTileId);
+const kChanged = mkShaperTileId(CoreHostActions.Changed.key);
+const kBy = mkParameterTileId(CoreParameterId.By);
 const kSignal = `tile.sensor->${FakeActionKeys.Signal}`;
 const kEmit = `tile.actuator->${FakeActionKeys.Emit}`;
 const kStrength = mkParameterTileId(FakeTileIds.Strength);
@@ -197,5 +203,79 @@ describe("core's `mapped` through the assistant's tools", () => {
     const words = [kInputTo, kNumber(10), kOutputTo, kNumber(9), kAs, kNumber(0), kFrom, kNumber(1)];
     place(workspace, ruleId, "when", [kSignal, kMapped, ...words]);
     place(workspace, ruleId, "do", [kEmit, kStrength, kNumber(5), kMapped, kFrom, kNumber(0), ...words.slice(0, 6)]);
+  });
+});
+
+describe("core's `changed` through the assistant's tools", () => {
+  test("read_catalog lists it as a shaper of four kinds of type to Boolean on either side, with `by` and an assistant section", () => {
+    const { workspace } = freshWorkspace();
+    const tiles = catalogTiles(readCatalog(workspace, {}));
+    const changed = tiles.find((tile) => tile.tileId === kChanged);
+    assert.ok(changed, "the catalog lists changed");
+    assert.equal(changed.kind, "shaper");
+    assert.equal(changed.reads, "value");
+    assert.deepEqual(changed.inputKinds, ["number", "boolean", "string", "enum"]);
+    assert.equal(changed.inputType, undefined);
+    assert.equal(changed.produces, "value");
+    assert.equal(changed.outputType, CoreTypeIds.Boolean);
+    assert.deepEqual(changed.placement, ["when", "do"]);
+    // The catalog caps the section at its length limit; whole, it fits within it.
+    const section = assistantSectionFromMarkdown(tileContent["shaper-changed"]!);
+    assert.ok(section !== undefined, "the documentation carries an assistant section");
+    assert.equal(changed.assistant, section);
+    assert.equal(changed.args, `any-order(optional(${kBy}))`);
+    assert.equal(tiles.find((tile) => tile.tileId === kBy)?.kind, "parameter");
+  });
+
+  test("suggest_tiles offers it after a value on either side and `by` after it, and not where a value starts", () => {
+    const { workspace, ruleId } = freshWorkspace();
+    assert.ok(!offeredAtEnd(workspace, ruleId, "when").includes(kChanged), "an empty WHEN side");
+    place(workspace, ruleId, "when", [kSignal]);
+    place(workspace, ruleId, "do", [kEmit, kStrength, kNumber(5)]);
+    for (const side of ["when", "do"] as const) {
+      assert.ok(offeredAtEnd(workspace, ruleId, side).includes(kChanged), `after the ${side} side's value`);
+    }
+    place(workspace, ruleId, "when", [kChanged]);
+    assert.ok(offeredAtEnd(workspace, ruleId, "when").includes(kBy), "after changed");
+  });
+
+  test("propose_edit places it with `by` on either side", () => {
+    const { workspace, ruleId } = freshWorkspace();
+    place(workspace, ruleId, "when", [kSignal, kChanged, kBy, kNumber(1)]);
+    place(workspace, ruleId, "do", [kEmit, kStrength, kNumber(5), kChanged, kBy, kNumber(2)]);
+  });
+
+  test("a rehearsal records each dispatch of `changed`: false on its first think, then true on each change", async () => {
+    const { workspace, ruleId } = freshWorkspace();
+    place(workspace, ruleId, "when", [kSignal, kChanged]);
+    place(workspace, ruleId, "do", [kEmit]);
+    // The signal is on for thinks 1 to 2 and from think 4 on.
+    const run = await workspace.adapter.run({
+      brainDef: workspace.brainDef,
+      scenario: {
+        seed: 20261218,
+        subject: FAKE_SUBJECT,
+        inputs: [
+          { kind: FAKE_INPUT_KIND, at: 0, value: false },
+          { kind: FAKE_INPUT_KIND, at: 1, value: true },
+          { kind: FAKE_INPUT_KIND, at: 3, value: false },
+          { kind: FAKE_INPUT_KIND, at: 4, value: true },
+        ],
+      },
+      thinks: 6,
+    });
+    const answers = run.observations.map((think) =>
+      think.dispatches
+        .filter((d: DispatchObservation) => d.action === CoreHostActions.Changed.key)
+        .map((d) => `${d.args.join(",")}|${d.output}`)
+    );
+    assert.deepEqual(answers, [
+      ["signal=false|produced=false"],
+      ["signal=true|produced=true"],
+      ["signal=true|produced=false"],
+      ["signal=false|produced=true"],
+      ["signal=true|produced=true"],
+      ["signal=true|produced=false"],
+    ]);
   });
 });

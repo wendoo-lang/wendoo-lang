@@ -36,7 +36,7 @@ Place `tile:tile.shaper->invert` at the end of the **WHEN** side. It watches eve
         "tile.literal->boolean:<boolean>->true"
       ],
       "children": [],
-      "comment": "While score is below 10, practicing is yes."
+      "comment": "While score is below 10, practicing is true."
     }
   ],
   "catalog": [

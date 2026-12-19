@@ -1,5 +1,6 @@
 import { Error } from "../../platform/error";
 import { type ActionDescriptor, mkShaperTileId, type ShaperSignature, shaperOutputType } from "../../runtime";
+import fnChanged from "../../runtime/shapers/changed";
 import fnCooldown from "../../runtime/shapers/cooldown";
 import fnCount from "../../runtime/shapers/count";
 import fnInvert from "../../runtime/shapers/invert";
@@ -105,6 +106,7 @@ export function registerCoreShaperTileDefs(services: BrainServices) {
     [fnLinger, "linger"],
     [fnCooldown, "cooldown"],
     [fnMapped, "mapped"],
+    [fnChanged, "changed"],
   ];
   for (const [shaper, label] of shapers) {
     services.edit.tiles.registerTileDef(new BrainTileShaperDef(shaper.key, shaper.descriptor, { metadata: { label } }));

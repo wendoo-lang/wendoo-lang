@@ -147,4 +147,6 @@ export enum CoreParameterId {
   As = "as",
   /** `mapped`'s second `to`, placed after the first: the high end of the output range. */
   OutputTo = "output-to",
+  /** `changed`'s `by`: the amount a number must move to read as changed. */
+  By = "by",
 }

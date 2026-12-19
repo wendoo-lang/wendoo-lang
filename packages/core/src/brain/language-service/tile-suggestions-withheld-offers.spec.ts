@@ -633,6 +633,18 @@ withheldSuite("value shapers and the values around them (picker scenarios)", sce
   },
   {
     side: WHEN,
+    tiles: "$Spot",
+    withheld: ["&changed"],
+    why: "`changed` reads a value of the kinds number, Boolean, string or enum, or one a registered conversion turns into a number, Boolean or string, and a `Spot` is a struct that converts to a buffer alone (invariants 23 and 27, `typeShaperOperand`)",
+  },
+  {
+    side: DO,
+    tiles: "!take-flag $any",
+    withheld: ["&changed"],
+    why: "`changed` reads a value of the kinds number, Boolean, string or enum, or one a registered conversion turns into a number, Boolean or string, and the `any` type is of none of them and converts to none (invariants 23 and 27, `typeShaperOperand`)",
+  },
+  {
+    side: WHEN,
     tiles: "@level + #Spot",
     withheld: ["+", "and", "<"],
     why: "the `Spot` right operand of `add` waits for an accessor, and an operator after it takes the whole sum (invariant 19)",

@@ -11,7 +11,7 @@ Sets the high line of a threshold.
 
 ---
 
-Place `tile:tile.parameter->above` after `tile:tile.shaper->threshold`, followed by a number. That number is the high line: the answer turns yes when the number `tile:tile.shaper->threshold` reads is at or above it.
+Place `tile:tile.parameter->above` after `tile:tile.shaper->threshold`, followed by a number. That number is the high line: `tile:tile.shaper->threshold` becomes true when the number it reads is at or above it.
 
 ## See Also
 

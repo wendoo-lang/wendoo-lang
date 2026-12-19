@@ -1,6 +1,6 @@
 /**
- * How core's value shapers `count`, `threshold` and `mapped` run on the VM,
- * in rules built with the pipeline.
+ * How core's value shapers `count`, `threshold`, `mapped` and `changed` run on
+ * the VM, in rules built with the pipeline.
  *
  * - `count` reads the bit of its operand and gives the number of rising edges
  *   it has sampled since its page was entered; a bit already true on its first
@@ -18,6 +18,13 @@
  *   to `outTo`, 1 left out), an input past either end reading as that end. It
  *   keeps no state, is not called while its operand or an argument is
  *   nothing, and its number passes a presence-gated sensor's presence on.
+ * - `changed` reads a number, a Boolean, a string or an enum value and gives
+ *   true on a sample that differs from the one before, the first sample after
+ *   its page is entered false; with `by` over a number, true once the number
+ *   has moved the amount from where it last gave true. Its Boolean gates a
+ *   WHEN side as `threshold`'s does, and the DO side reads it. It is not
+ *   called while its operand or its `by` value is nothing, and keeps its
+ *   value per call site over a page restart.
  * - With the f32 numerics profile, the `below` bound `threshold` derives is
  *   the one a 32-bit target computes.
  *
@@ -308,6 +315,88 @@ describe("mapped", () => {
     assert.deepEqual(runRule("", "set src mapped inTo 10 mapped inTo 1 as 0 outTo 100", [5, 20]), [
       "set=50",
       "set=100",
+    ]);
+  });
+});
+
+describe("changed", () => {
+  test("over a Boolean the rule fires one think on each press and each release, and DO reads true", () => {
+    assert.deepEqual(runRule("flag changed", "rec", [0, 1, 1, 0, 0, 1]), [
+      ".",
+      "rec=true",
+      ".",
+      "rec=true",
+      ".",
+      "rec=true",
+    ]);
+  });
+
+  test("with `by` the rule fires once per amount of movement either way, from where it last fired", () => {
+    // From 0: 10 fires; from 10: 25 fires; from 25: 0 fires; from 0: -9 does not.
+    assert.deepEqual(runRule("src changed byAmount 10", "rec", [0, 5, 10, 19, 25, 0, -9]), [
+      ".",
+      ".",
+      "rec=true",
+      ".",
+      "rec=true",
+      "rec=true",
+      ".",
+    ]);
+  });
+
+  test("its amount may be a sum", () => {
+    const input = [0, 5, 10, 19, 25];
+    assert.deepEqual(
+      runRule("src changed byAmount 5 + 5", "rec", input),
+      runRule("src changed byAmount 10", "rec", input)
+    );
+  });
+
+  test("over a string and over an enum value it compares exactly", () => {
+    assert.deepEqual(runRule("word changed", "rec", [1, 1, 2, 2, 1]), [".", ".", "rec=true", ".", "rec=true"]);
+    // 1 and 2 both read `cross`.
+    assert.deepEqual(runRule("mood changed", "rec", [0, 0, 1, 2, 0]), [".", ".", "rec=true", ".", "rec=true"]);
+  });
+
+  test("`by` after a value that is not a number is ignored", () => {
+    assert.deepEqual(runRule("word changed byAmount 100", "rec", [1, 1, 2]), [".", ".", "rec=true"]);
+  });
+
+  test("on a DO side it gives its Boolean to the actuator", () => {
+    assert.deepEqual(runRule("", "set src changed", [1, 1, 2]), ["set=0", "set=0", "set=1"]);
+  });
+
+  test("while its operand is nothing it is not called and keeps its value; over a presence-gated sensor it gates on its Boolean", () => {
+    assert.deepEqual(runRule("src changed", "rec", [1, null, 1, 2]), [".", ".", ".", "rec=true"]);
+    assert.deepEqual(runRule("srcP changed", "rec", [0, null, 0, 1]), [".", ".", ".", "rec=true"]);
+  });
+
+  test("while its `by` value is nothing it is not called, and gives nothing", () => {
+    assert.deepEqual(runRule("src changed byAmount none", "rec", [1, 50]), [".", "."]);
+    assert.deepEqual(runRule("", "set src changed byAmount none", [1, 50]), [".", "."]);
+  });
+
+  test("arriving from another page starts it again; a page restart keeps its value", () => {
+    const pages = [[rule("src changed", "rec")], [rule("", "")]];
+    assert.deepEqual(logs(pages, { input: [1, 2, 2, 3, 3], pageAt: { 2: 1, 3: 0 } }), [".", "rec=true", ".", ".", "."]);
+    assert.deepEqual(logs([[rule("src changed", "rec")]], { input: [1, 2], restartAt: [1] }), [".", "rec=true"]);
+  });
+
+  test("before `once` the rule fires on a change that follows no change; before `linger` it fires on for a while, reading nothing once its Boolean is false", () => {
+    assert.deepEqual(runRule("flag changed once", "rec", [0, 1, 0, 0, 1]), [".", "rec=true", ".", ".", "rec=true"]);
+    assert.deepEqual(
+      logs([[rule("flag changed linger", "rec")]], { input: [0, 1, 1, 1], times: [0, 100, 200, 1500] }),
+      [".", "rec=true", "rec=nil", "."]
+    );
+  });
+
+  test("it reads the number of a value shaper before it", () => {
+    // 0 to 100 onto 0 to 1 gives 0.1, 0.15, 0.2, 0.25: `changed by 0.1` fires at 0.2.
+    assert.deepEqual(runRule("src mapped inTo 100 changed byAmount 0.1", "rec", [10, 15, 20, 25]), [
+      ".",
+      ".",
+      "rec=true",
+      ".",
     ]);
   });
 });

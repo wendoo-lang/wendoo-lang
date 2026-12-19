@@ -1,0 +1,130 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 410 site 4 args 0 result number 7ff8000000000000
+action 410 site e args 0 result number 7ff8000000000000
+action 15 site 14 args 2 number 4022000000000000 number 4010000000000000 result bool 0
+action 40a site 15 args 1 bool 0 result bool 0
+action 15 site 18 args 2 number 0000000000000000 number 0000000000000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 0000000000000000 number c014000000000000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 4024000000000000 number 7ff8000000000000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 4024000000000000 number 402e000000000000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "" number 3ff0000000000000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 7ff8000000000000 number 402e000000000000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 2 time 4040000000000000 dt 4030000000000000
+action 15 site 14 args 2 number 4010000000000000 number 4010000000000000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 4000000000000000 number 0000000000000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 4000000000000000 number c014000000000000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 4034000000000000 number 402e000000000000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 4034000000000000 number 402e000000000000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "" number 3ff0000000000000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 4034000000000000 number 402e000000000000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 3 time 4048000000000000 dt 4030000000000000
+action 410 site 4 args 0 result number 7ff8000000000000
+action 410 site 9 args 0 result number 7ff8000000000000
+action 15 site 14 args 2 number 3ff0000000000000 number 4010000000000000 result bool 0
+action 40a site 15 args 1 bool 0 result bool 0
+action 15 site 18 args 2 number 4000000000000000 number 0000000000000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 4000000000000000 number c014000000000000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 403e000000000000 number 7ff8000000000000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 7ff8000000000000 number 402e000000000000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3ff0000000000000 result bool 1
+action 40a site 24 args 1 bool 1 result bool 1
+action 15 site 25 args 2 number 403e000000000000 number 402e000000000000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 4 time 4050000000000000 dt 4030000000000000
+action 15 site 14 args 2 number 0000000000000000 number 4010000000000000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 4010000000000000 number 0000000000000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 4010000000000000 number c014000000000000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 4044000000000000 number 402e000000000000 result bool 1
+action 40a site 20 args 1 bool 1 result bool 1
+action 15 site 21 args 2 number 4044000000000000 number 402e000000000000 result bool 1
+action 40a site 22 args 1 bool 1 result bool 1
+action 15 site 23 args 2 string "go" number 3ff0000000000000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 4044000000000000 number 402e000000000000 result bool 1
+action 40a site 26 args 1 bool 1 result bool 1
+tick 5 time 4054000000000000 dt 4030000000000000
+action 410 site 4 args 0 result number 7ff8000000000000
+action 15 site 14 args 2 number 3ff0000000000000 number 4010000000000000 result bool 0
+action 40a site 15 args 1 bool 0 result bool 0
+action 15 site 18 args 2 number 4010000000000000 number 0000000000000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 4010000000000000 number c014000000000000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 4049000000000000 number 7ff8000000000000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 4049000000000000 number 402e000000000000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3ff0000000000000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 4049000000000000 number 402e000000000000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 6 time 4058000000000000 dt 4030000000000000
+action 410 site 9 args 0 result number 7ff8000000000000
+action 15 site 14 args 2 number 4010000000000000 number 4010000000000000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 4018000000000000 number 0000000000000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 4018000000000000 number c014000000000000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 404e000000000000 number 402e000000000000 result bool 1
+action 40a site 20 args 1 bool 1 result bool 1
+action 15 site 21 args 2 number 7ff8000000000000 number 402e000000000000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3ff0000000000000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 404e000000000000 number 402e000000000000 result bool 1
+action 40a site 26 args 1 bool 1 result bool 1
+tick 7 time 405c000000000000 dt 4030000000000000
+action 410 site 4 args 0 result number 7ff8000000000000
+action 15 site 14 args 2 number 4022000000000000 number 4010000000000000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 4018000000000000 number 0000000000000000 result bool 0
+action 40a site 19 args 1 bool 0 result bool 0
+action 15 site 1c args 2 number 4018000000000000 number c014000000000000 result bool 0
+action 40a site 1d args 1 bool 0 result bool 0
+action 15 site 1f args 2 number 4051800000000000 number 7ff8000000000000 result bool 0
+action 40a site 20 args 1 bool 0 result bool 0
+action 15 site 21 args 2 number 4051800000000000 number 402e000000000000 result bool 1
+action 40a site 22 args 1 bool 1 result bool 1
+action 15 site 23 args 2 string "go" number 3ff0000000000000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 4051800000000000 number 402e000000000000 result bool 0
+action 40a site 26 args 1 bool 0 result bool 0
+tick 8 time 4060000000000000 dt 4030000000000000
+action 15 site 14 args 2 number 4030000000000000 number 4010000000000000 result bool 1
+action 40a site 15 args 1 bool 1 result bool 1
+action 15 site 18 args 2 number 4020000000000000 number 0000000000000000 result bool 1
+action 40a site 19 args 1 bool 1 result bool 1
+action 15 site 1c args 2 number 4020000000000000 number c014000000000000 result bool 1
+action 40a site 1d args 1 bool 1 result bool 1
+action 15 site 1f args 2 number 4054000000000000 number 402e000000000000 result bool 1
+action 40a site 20 args 1 bool 1 result bool 1
+action 15 site 21 args 2 number 4054000000000000 number 402e000000000000 result bool 0
+action 40a site 22 args 1 bool 0 result bool 0
+action 15 site 23 args 2 string "go" number 3ff0000000000000 result bool 0
+action 40a site 24 args 1 bool 0 result bool 0
+action 15 site 25 args 2 number 4054000000000000 number 402e000000000000 result bool 1
+action 40a site 26 args 1 bool 1 result bool 1

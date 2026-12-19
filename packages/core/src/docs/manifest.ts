@@ -202,6 +202,12 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     category: "Shapers",
     contentKey: "shaper-mapped",
   },
+  {
+    tileId: "tile.shaper->changed",
+    tags: ["changed", "change", "edge", "difference", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-changed",
+  },
 
   // -- Parameters & Modifiers ------------------------------------------------
   {
@@ -239,6 +245,12 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     tags: ["mapped", "scale", "parameter"],
     category: "Parameters & Modifiers",
     contentKey: "parameter-output-to",
+  },
+  {
+    tileId: "tile.parameter->by",
+    tags: ["changed", "amount", "parameter"],
+    category: "Parameters & Modifiers",
+    contentKey: "parameter-by",
   },
 
   // -- Page sensors ----------------------------------------------------------

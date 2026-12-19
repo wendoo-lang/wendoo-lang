@@ -203,6 +203,7 @@ export enum CoreFuncId {
   ShaperLinger = 117,
   ShaperCooldown = 118,
   ShaperMapped = 119,
+  ShaperChanged = 120,
 }
 
 /**
@@ -248,4 +249,5 @@ export const CoreHostActions = {
   Linger: { key: "linger", actionId: 18, fnId: CoreFuncId.ShaperLinger },
   Cooldown: { key: "cooldown", actionId: 19, fnId: CoreFuncId.ShaperCooldown },
   Mapped: { key: "mapped", actionId: 20, fnId: CoreFuncId.ShaperMapped },
+  Changed: { key: "changed", actionId: 21, fnId: CoreFuncId.ShaperChanged },
 } as const satisfies Record<string, HostActionIds>;

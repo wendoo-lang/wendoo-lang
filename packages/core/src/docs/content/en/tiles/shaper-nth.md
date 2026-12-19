@@ -11,7 +11,7 @@ Fires each time a condition has turned true a set number of times.
 
 ---
 
-Place `tile:tile.shaper->nth` at the end of the **WHEN** side. A number after it says how many times to count; you can leave it out. It watches everything before it as one condition and counts the times that condition turns true. When the count reaches the number, the rule fires once and the count starts again from 0.
+Place `tile:tile.shaper->nth` at the end of the **WHEN** side. A number after it sets how many times to count; you can leave it out. It watches everything before it as one condition and counts the times that condition turns true. When the count reaches the number, the rule fires once and the count starts again from 0.
 
 - **It counts changes to true, not checks.** A condition that stays true counts once. It has to go false and turn true again to count again.
 - **It counts right away if the condition is already true.** A condition that holds from the start counts 1 on the first check.

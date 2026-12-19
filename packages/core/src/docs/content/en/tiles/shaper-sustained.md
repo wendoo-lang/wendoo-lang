@@ -11,7 +11,7 @@ Fires after a condition has stayed true for a while, and keeps firing while it s
 
 ---
 
-Place `tile:tile.shaper->sustained` at the end of the **WHEN** side. A number after it says how many seconds the condition has to stay true; you can leave it out. It watches everything before it as one condition. After that condition has been true for that long without a break, the rule fires on every check until the condition goes false.
+Place `tile:tile.shaper->sustained` at the end of the **WHEN** side. A number after it sets how many seconds the condition has to stay true; you can leave it out. It watches everything before it as one condition. After that condition has been true for that long without a break, the rule fires on every check until the condition goes false.
 
 - **A break starts it over.** When the condition goes false, the time starts again from the next check where it is true.
 - **Arriving at the page from another page starts it over.** Restarting the page with `tile:tile.actuator->restart-page` keeps the time.
@@ -38,7 +38,7 @@ The **DO** side reads the value of the condition, as it would without `tile:tile
         "tile.literal->boolean:<boolean>->true"
       ],
       "children": [],
-      "comment": "Once pressed has been yes for 2 seconds, charged turns yes."
+      "comment": "Once pressed has been true for 2 seconds, charged becomes true."
     }
   ],
   "catalog": [

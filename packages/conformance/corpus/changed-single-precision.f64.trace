@@ -1,0 +1,12 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 15 site 4 args 2 number 4008000000000000 number 4197d78400000000 result bool 0
+action 40a site 5 args 1 bool 0 result bool 0
+tick 2 time 4040000000000000 dt 4030000000000000
+action 15 site 4 args 2 number 4197d78400000000 number 4197d78400000000 result bool 0
+action 40a site 5 args 1 bool 0 result bool 0
+tick 3 time 4048000000000000 dt 4030000000000000
+action 15 site 4 args 2 number 41a7d783fa000000 number 4197d78400000000 result bool 1
+action 40a site 5 args 1 bool 1 result bool 1

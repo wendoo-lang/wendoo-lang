@@ -214,6 +214,96 @@
       "schedule": [16, 16, 16, 16]
     },
     {
+      "id": "changed-absent-signal",
+      "source": "packages/conformance/src/cases/changed-absent-signal.spec.ts",
+      "summary": "`changed` over an operand that is nothing on alternate thinks: no call there, and the value kept across the gap, so a sample equal to the one before the gap gives false; and a `by` amount that is nothing on alternate thinks: no call there.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "host-sync-action-call",
+        "rule-when-empty",
+        "shaper-changed-deadband",
+        "shaper-changed-exact",
+        "shaper-value-reader-absent"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "changed-deadband-reference",
+      "source": "packages/conformance/src/cases/changed-deadband-reference.spec.ts",
+      "summary": "`changed by` over numbers: the first sample the reference, true once the input is the amount away, up or down, the reference moving only then; amounts of 0 and below 0; a not-a-number amount and input reading false and keeping the reference; a not-a-number reference giving way to the next input, which reads false; and `by` over a string ignored.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "shaper-changed-deadband",
+        "shaper-changed-exact",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "changed-exact-kinds",
+      "source": "packages/conformance/src/cases/changed-exact-kinds.spec.ts",
+      "summary": "`changed` without `by` over a number, a Boolean, a string and an enum value: false on the first sample, then true on each sample not the same as the one before, strings compared exactly and an enum site not called while its variable holds nothing.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-changed-exact",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "changed-not-a-number-and-signed-zero",
+      "source": "packages/conformance/src/cases/changed-not-a-number-and-signed-zero.spec.ts",
+      "summary": "`changed` without `by` over not-a-number held, not-a-number alternating with 0, and 0 alternating with -0: not-a-number is the same as not-a-number and differs from every number, and 0 and -0 are the same.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "shaper-changed-exact",
+        "truthiness-not-a-number"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16]
+    },
+    {
+      "id": "changed-page-reentry",
+      "source": "packages/conformance/src/cases/changed-page-reentry.spec.ts",
+      "summary": "`changed` in both forms on a page that restarts itself and is left and entered again: the kept value survives the restart and is cleared on the entry, whose first sample gives false.",
+      "behaviors": [
+        "action-callsite-state",
+        "page-activation-hook",
+        "page-restart",
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-changed-deadband",
+        "shaper-changed-exact",
+        "shaper-changed-reset",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "changed-single-precision",
+      "source": "packages/conformance/src/cases/changed-single-precision.spec.ts",
+      "summary": "`changed by` with a difference that the f32 profile rounds up to the amount: true at f32 and false at f64.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "shaper-changed-deadband",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
       "id": "child-rule-cascade",
       "source": "packages/conformance/src/cases/child-rule-cascade.spec.ts",
       "summary": "A parent rule with two synchronous child rules beside a second root rule, pinning spawn order and cascade timing.",

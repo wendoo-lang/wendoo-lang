@@ -456,6 +456,18 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @jitter &mapped &input-to 1 &output-to 1 &as 1 > 1 DO !reset",
     "WHEN @distance $Spot &mapped &input-to $number + 1 &threshold &once DO !reset",
     "WHEN DO $number = @jitter &mapped &input-to 1 + 1",
+    // Core's `changed`: the spec's two rules, over a string and an enum value, `by` with a sum, before `linger`
+    // and `once`, after another value shaper, and on a DO side.
+    "WHEN @pressed &changed DO !reset",
+    "WHEN @jitter &changed &by 1 DO !reset",
+    "WHEN $string &changed DO !reset",
+    "WHEN $Phase &changed DO !reset",
+    "WHEN @jitter &changed &by $number + 1 DO !reset",
+    "WHEN @jitter &changed &by 1 &linger 1 DO !reset",
+    "WHEN @pressed &changed &once DO !reset",
+    "WHEN @jitter &mapped &input-to 1 &changed &by 1 DO !reset",
+    "WHEN $number ~smoothed &changed DO !reset",
+    "WHEN DO !take-flag $string &changed",
   ],
 };
 
@@ -580,6 +592,9 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["core's `mapped`'s input `to`", "number", "WHEN $number &mapped &input-to _ > 1 DO !reset"],
   ["core's `mapped`'s output `to`", "number", "WHEN DO !nudge $number &mapped &input-to 1 &output-to _"],
   ["the operand of core's `mapped`", "number", "WHEN _ &mapped &input-to 1 &as 1 > 1 DO !reset"],
+  ["core's `changed`'s `by`", "number", "WHEN $number &changed &by _ DO !reset"],
+  ["a text operand of core's `changed`", "string", "WHEN _ &changed DO !reset"],
+  ["a Boolean operand of core's `changed`", "boolean", "WHEN _ &changed DO !reset"],
   ["the operand of a value shaper", "number", "WHEN _ ~eased > 1 DO !reset"],
   ["the right of a comparison with a sensor at the head", "number", "WHEN @tilt first > _ DO !reset"],
   ["a sum with the result of a sensor at the head", "number", "WHEN @tilt + _ > 1 DO !reset"],
@@ -865,6 +880,11 @@ type ProblemRule = {
 };
 
 const kProblemRules: readonly ProblemRule[] = [
+  {
+    rule: "WHEN $Spot *&changed DO !reset",
+    code: TypeDiagCode.DataTypeMismatch,
+    why: "core's `changed` reads a value of the kinds number, Boolean, string and enum as it is, or one a registered conversion turns into a number, Boolean or string, and a `Spot` converts to a buffer alone",
+  },
   {
     rule: "WHEN DO !aim *1",
     code: TypeDiagCode.DataTypeMismatch,

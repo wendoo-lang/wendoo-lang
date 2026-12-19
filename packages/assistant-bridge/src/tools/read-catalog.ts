@@ -8,6 +8,7 @@ import {
   type BrainActionCallArgSpec,
   type BrainActionCallSpec,
   isDeclaredArgSlot,
+  nativeTypeToString,
   type ShaperDomain,
 } from "@wendoo/core/runtime";
 import { CATALOG_TEXT_LIMITS, sanitizeArgsText, sanitizeCatalogTile } from "../catalog/sanitize.js";
@@ -33,10 +34,18 @@ export interface CatalogTile {
    * long-form documentation this session withholds.
    */
   readonly assistant?: string;
-  /** For a shaper, what it reads: `bit`, the firing signal's truth, or `value`, a value of `inputType`. */
+  /**
+   * For a shaper, what it reads: `bit`, the firing signal's truth, or `value`,
+   * a value of `inputType`, or of a type of one of the kinds `inputKinds` names.
+   */
   readonly reads?: ShaperDomain;
-  /** Value type a shaper reading a value reads; absent on every other tile. */
+  /** Value type a shaper reading a value of one type reads; absent on every other tile. */
   readonly inputType?: string;
+  /**
+   * Kinds of type a shaper reading values of several types reads, each a lower-case
+   * kind name such as `number` or `enum`; absent on every other tile.
+   */
+  readonly inputKinds?: readonly string[];
   /** For a shaper, what it produces: `bit`, a Boolean signal, or `value`, a value of `outputType`. */
   readonly produces?: ShaperDomain;
   /** Value type the tile produces; absent for tiles that produce none. */
@@ -294,7 +303,10 @@ function describeTile(
     ...(description ? { description } : {}),
     ...(assistant ? { assistant } : {}),
     ...(shaper ? { reads: shaper.reads } : {}),
-    ...(shaper?.reads === "value" ? { inputType: shaper.inputType } : {}),
+    ...(shaper?.reads === "value" && shaper.inputType !== undefined ? { inputType: shaper.inputType } : {}),
+    ...(shaper?.reads === "value" && shaper.inputKinds !== undefined
+      ? { inputKinds: shaper.inputKinds.toArray().map((kind) => nativeTypeToString(kind)) }
+      : {}),
     ...(shaper ? { produces: shaper.produces } : {}),
     ...(action?.outputType ? { outputType: action.outputType } : {}),
     ...(args ? { args } : {}),

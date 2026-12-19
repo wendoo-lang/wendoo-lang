@@ -7,27 +7,27 @@
 
 # Threshold
 
-Turns a number into yes or no, without flickering.
+Turns a number into true or false, without flickering.
 
 ---
 
-Place `tile:tile.shaper->threshold` right after a number, such as a variable or a sensor. It gives yes or no: yes once the number goes high enough, and no once it comes back low enough.
+Place `tile:tile.shaper->threshold` right after a number, such as a variable or a sensor. It gives true or false: true once the number goes high enough, and false once it comes back low enough.
 
 ## Why two lines
 
-A number that comes from the world, such as a distance or a light level, wobbles. With one line at 50, a number that hovers around 50 crosses it back and forth, and the answer flips between yes and no again and again.
+A number that comes from the world, such as a distance or a light level, wobbles. With one line at 50, a number that hovers around 50 crosses it back and forth, and the result flips between true and false again and again.
 
-`tile:tile.shaper->threshold` uses two lines. Once the number reaches the high line the answer is yes, and it stays yes until the number falls all the way to the low line. A small wobble between the two lines changes nothing.
+`tile:tile.shaper->threshold` uses two lines. It becomes true once the number reaches the high line, and stays true until the number falls all the way to the low line. A small wobble between the two lines changes nothing.
 
-- **`tile:tile.parameter->above`** sets the high line: the answer turns yes when the number is at or above it.
-- **`tile:tile.parameter->below`** sets the low line: the answer turns no when the number is at or below it.
+- **`tile:tile.parameter->above`** sets the high line: `tile:tile.shaper->threshold` becomes true when the number is at or above it.
+- **`tile:tile.parameter->below`** sets the low line: `tile:tile.shaper->threshold` becomes false when the number is at or below it.
 - **Leave out `tile:tile.parameter->below`** and the low line sits a tenth of the high line's size under it: with the high line at 60, the low line is 54.
 - **Leave out `tile:tile.parameter->above`** for a number that runs from 0 to 1, such as `tile:tile.sensor->random`.
 
 The two words can go in either order.
 
-- **It starts at no.** On the first check, the answer is yes only if the number is already at or above the high line.
-- **Arriving at the page from another page starts it at no again.** Restarting the page with `tile:tile.actuator->restart-page` keeps its answer.
+- **It starts false.** On the first check, it is true only if the number is already at or above the high line.
+- **Arriving at the page from another page makes it false again.** Restarting the page with `tile:tile.actuator->restart-page` keeps its answer.
 - **Each `tile:tile.shaper->threshold` is separate.** Two of them each keep their own answer.
 
 ## Example
@@ -112,11 +112,11 @@ The two words can go in either order.
 `concept:trigger-modes`
 
 ```assistant
-- Gives a level, not a change: the rule fires on every think its answer is yes. Put once after threshold to act once each time its answer turns yes.
-- Yes when the number is at or above the high line, set by above; no when it is at or below the low line, set by below; between the lines it keeps its last answer.
+- Gives a level, not a change: the rule fires on every think it gives true. Put once after threshold to act once each time it becomes true.
+- True when the number is at or above the high line, set by above; false when it is at or below the low line, set by below; between the lines it keeps its last answer.
 - Left out, the low line is the high line less a tenth of the high line's size: 54 for a high line of 60.
-- It starts at no. Entering the page from another page sets it back to no; restart page keeps its answer.
-- A low line at or above the high line leaves one line: yes exactly when the number is at or above the high line.
-- After a sensor that reads a number only when it finds something: on a think it finds nothing, threshold is not run, gives nothing and keeps its answer, and the rule does not fire. Once after it fires again when the next answer is yes.
-- To rehearse it, stage the number past the high line, then back between the two lines, then down to the low line: expect yes, still yes, then no.
+- It starts false. Entering the page from another page sets it back to false; restart page keeps its answer.
+- A low line at or above the high line leaves one line: true exactly when the number is at or above the high line.
+- After a sensor that reads a number only when it finds something: on a think it finds nothing, threshold is not run, gives nothing and keeps its answer, and the rule does not fire. Once after it fires again when it next gives true.
+- To rehearse it, stage the number past the high line, then back between the two lines, then down to the low line: expect true, still true, then false.
 ```

@@ -610,9 +610,12 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       struct `$pair` whose only equal-to overload takes nil on the right;
     - a shaper that cannot read its operand (`typeShaperOperand`): a value reader over an
       operand other than the nil literal whose type its input type takes neither as it is
-      nor by a registered conversion, as in `$spot smoothed` for a struct `$spot` and a
-      shaper reading a number. The operand stands before the shaper's call, off the
-      spine, so no placed tile changes it;
+      nor by a registered conversion, or, for one declaring a list of native kinds of type
+      (`inputKinds`), whose type's native kind the list does not hold and that no
+      registered conversion turns into a listed number, boolean or string kind, as in
+      `$spot smoothed` for a struct `$spot` and a shaper reading a number, or
+      `$spot changed`. The operand stands before the shaper's call, off the spine, so no
+      placed tile changes it;
     - an accessor over a value of a known type other than its struct
       (`resolveFieldAccess`), as type checking reports `AccessorBaseTypeMismatch`, as
       in `!nudge $Piece .Chime.tone` of the picker scenarios, reached by replacing the
@@ -773,9 +776,12 @@ holds `n` a number, `flag` a boolean and `inner` an `Inner`, which holds `m` a n
       `!stow 1 @pick earliest nil`, `~seat-of` reads the nil literal `stow` turned away. In
       an actuator's argument, and in a group inside a sensor's argument, the level is an
       ordinary expression's.
-    - It reads its operand by the one typing rule (`typeShaperOperand`): a value reader as
-      it is, by a registered conversion, or the nil literal; a bit reader any operand. An
-      operand it cannot read is a problem of invariant 23 in the trial.
+    - It reads its operand by the one typing rule (`typeShaperOperand`): a value reader of
+      an input type as it is, by a registered conversion, or the nil literal; one of a list
+      of native kinds of type (`inputKinds`) as it is where the operand's type is of a
+      listed kind, else by the cheapest registered conversion to a listed number, boolean
+      or string kind, or the nil literal; a bit reader any operand. An operand it cannot read
+      is a problem of invariant 23 in the trial.
     - Its output is usable where it stands. Its call ends the trial's append spine, and the
       level enclosing the call is where its output stands, judged as any value standing
       there is (`acceptedTypesAt`, `carriedAt`, `fittingAt`, `classifyTypeCompatibility`):
@@ -949,8 +955,8 @@ arguments, a head-only boolean and a head-only number sensor, holders that tell 
 apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare value, a
 word, a parameter and values told apart by type, value shapers reading a number, a struct
 and a string and taking a bare value, a required value, a parameter or a word a value must
-precede, and one that can repeat, beside core's `count` reading a bit, `threshold` and
-`mapped`, and a host's overloads over structs) and the rule notation: `WHEN <side> DO
+precede, and one that can repeat, beside core's `count` reading a bit, `threshold`,
+`mapped` and `changed`, and a host's overloads over structs) and the rule notation: `WHEN <side> DO
 <side>` a line, `OTHERWISE` or `THEN` for those triggers, a child indented under its
 parent, sides in the usage corpus's side notation, which `__test__usageCorpus.sideTiles`
 reads. Each hand rule and generated rule is judged the same way: the whole brain builds
@@ -963,7 +969,7 @@ with one problem, each with its one parse or type diagnostic by code and, where 
 makes it, that tile, which the picker withholds there; and the stated limits, each
 withheld step listed exactly, a limit that disappears failing. To add a rule, write it
 under its feature, or add a form or a place, and list any combination the compiler refuses
-with its cause. The file runs in under five seconds.
+with its cause.
 
 ## Suggestion-Compiler Consistency Oracle
 
@@ -1035,7 +1041,8 @@ the places a shaper is refused. It holds value shapers too (`valueShaperCorpus`)
 reading a string a number converts to, one with a bare value, a parameter and a word, one
 requiring a value, one producing a struct, core's `count`, which reads a bit, core's
 `threshold` with its two words in either order, core's `mapped` with its output words
-before and after `from`, and one needing a provider, on both sides
+before and after `from`, core's `changed` with `by`, over a text, after `mapped` and over a
+struct it does not read, and one needing a provider, on both sides
 of a rule, after a sensor's argument value, reading the call, and in an actuator's
 argument, in a group under `not`, stacked before `once`, in an assignment, over a value its
 holder's tier turned away, and in a child rule; and one that can repeat, after itself and

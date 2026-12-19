@@ -3,6 +3,7 @@ import { CoreHostActions, type HostActionIds } from "../abi-ids";
 import type { HostActionBinding } from "../context";
 import type { BrainActionCallDef } from "../function-defs";
 import type { HostSyncFn } from "../vm-types";
+import fnChanged from "./changed";
 import fnCooldown from "./cooldown";
 import fnCount from "./count";
 import fnInvert from "./invert";
@@ -37,6 +38,7 @@ export function registerCoreShapers(services: BrainServices) {
     { ids: CoreHostActions.Linger, ...fnLinger },
     { ids: CoreHostActions.Cooldown, ...fnCooldown },
     { ids: CoreHostActions.Mapped, ...fnMapped },
+    { ids: CoreHostActions.Changed, ...fnChanged },
   ];
   for (const shaper of shapers) services.runtime.actions.register(shaper.binding);
   for (const shaper of shapers) {

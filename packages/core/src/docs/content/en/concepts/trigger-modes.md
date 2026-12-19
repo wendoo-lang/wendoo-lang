@@ -1,6 +1,6 @@
 # What Starts a Rule
 
-The capsule at the head of a rule's WHEN side is a switch, and the word on it says
+The capsule at the head of a rule's WHEN side is a switch, and the word on it names
 what starts the rule: **WHEN**, **ELSE**, or **THEN**. Click the capsule to step to
 the next word. WHEN is the ordinary setting -- the rule gets a turn every time the
 brain reaches it. ELSE gives a rule a turn only on the frames the rule above it did

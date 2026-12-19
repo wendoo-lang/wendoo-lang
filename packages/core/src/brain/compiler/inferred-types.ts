@@ -8,7 +8,9 @@ import {
   type IConversionRegistry,
   type ITypeRegistry,
   isDeclaredArgSlot,
+  nativeTypeToString,
   outermostChoiceHolding,
+  type ShaperSignature,
   type TypeId,
 } from "../../runtime";
 import type { IBrainTileDef, ITileCatalog } from "../interfaces";
@@ -46,6 +48,16 @@ import {
   typeUnaryOperator,
   type ValueConversion,
 } from "./value-type";
+
+/** What a shaper of `signature` reads, for a problem's message: its input type, its input kinds, or `bit`. */
+function shaperReadsText(signature: ShaperSignature): string {
+  if (signature.reads === "bit") return "bit";
+  if (signature.inputKinds === undefined) return signature.inputType;
+  return signature.inputKinds
+    .toArray()
+    .map((kind) => nativeTypeToString(kind))
+    .join(" or ");
+}
 
 class InferredTypeVisitor implements ExprVisitor<void> {
   diags = List.empty<TypeInfoDiag>();
@@ -464,8 +476,9 @@ class InferredTypeVisitor implements ExprVisitor<void> {
    * `typeShaperOperand` and checks its argument values as a sensor's are. An
    * operand a registered conversion reaches records it and reports
    * `DataTypeConverted`; one the shaper cannot read reports `DataTypeMismatch`
-   * on the shaper and gives it the failed type; an operand of the failed type
-   * gives it the failed type and reports nothing.
+   * on the shaper, naming its input type where it declares one, and gives it
+   * the failed type; an operand of the failed type gives it the failed type
+   * and reports nothing.
    */
   visitShaper(expr: ShaperExpr): void {
     const typeInfo = this.ensureTypeInfo(expr.nodeId);
@@ -475,18 +488,18 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     const operandType = operandTypeInfo.failed ? kFailedType : operandTypeInfo.inferred;
     const signature = expr.tileDef.signature;
     const operandIsNil = isNilLiteral(expr.signal, this.typeRegistry);
-    const typing = typeShaperOperand(signature, operandType, operandIsNil, this.conversions);
+    const typing = typeShaperOperand(signature, operandType, operandIsNil, this.conversions, this.typeRegistry);
     if (typing === "absorbed") {
       this.absorbFailure(typeInfo);
     } else if (typing === "failed") {
-      const inputType = signature.reads === "value" ? signature.inputType : CoreTypeNames.Unknown;
+      const inputType = signature.reads === "value" ? signature.inputType : undefined;
       this.failCheck(typeInfo, {
         code: TypeDiagCode.DataTypeMismatch,
         nodeId: expr.nodeId,
-        message: `Shaper ${expr.tileDef.shaperId} reads ${inputType}, not ${operandType}`,
+        message: `Shaper ${expr.tileDef.shaperId} reads ${shaperReadsText(signature)}, not ${operandType}`,
         params: {
           tileId: expr.tileDef.tileId,
-          expectedTypeIds: List.from([inputType]),
+          ...(inputType === undefined ? {} : { expectedTypeIds: List.from([inputType]) }),
           actualTypeIds: List.from([operandType]),
         },
       });

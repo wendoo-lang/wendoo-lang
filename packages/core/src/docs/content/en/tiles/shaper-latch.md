@@ -39,7 +39,7 @@ The **DO** side reads the value of the condition on the checks where the conditi
         "tile.literal->number:<number>->1"
       ],
       "children": [],
-      "comment": "From the first time started is yes, add 1 to time on every check, even after started goes back to no."
+      "comment": "From the first time started is true, add 1 to time on every check, even after started goes back to false."
     }
   ],
   "catalog": [

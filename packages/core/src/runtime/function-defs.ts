@@ -4,7 +4,7 @@ import { TypeUtils } from "../platform/types";
 import type { StableIdOwner } from "./abi-ids";
 import { CoreTypeIds } from "./core-types";
 import { parseTileId } from "./tile-ids";
-import type { TypeId } from "./type-defs";
+import type { NativeType, TypeId } from "./type-defs";
 import { isNumberValue, type Value } from "./value";
 import type { HostAsyncFn, HostFn, HostSyncFn } from "./vm-types";
 
@@ -310,16 +310,35 @@ export type ShaperDomain = "bit" | "value";
 
 /**
  * What a shaper reads and what it produces, each a {@link ShaperDomain}.
- * Reading a value declares `inputType`; producing a value declares
- * `outputType`; a bit-producing shaper produces a Boolean. A shaper that reads
- * a value produces a value. A bit-to-bit shaper declares `inverts` when it is
- * true on samples whose bit is false. A trailing chain holding one gives no
- * WHEN result (`whenExprResultType`).
+ * Reading a value declares either `inputType`, the one type it reads, or
+ * `inputKinds`, the native kinds of the types it reads; either reads a value
+ * of another type by a registered conversion (`typeShaperOperand`). Producing
+ * a value declares `outputType`; a bit-producing shaper produces a Boolean. A shaper
+ * that reads a value produces a value. A bit-to-bit shaper declares `inverts`
+ * when it is true on samples whose bit is false. A trailing chain holding one
+ * gives no WHEN result (`whenExprResultType`).
  */
 export type ShaperSignature =
   | { readonly reads: "bit"; readonly produces: "bit"; readonly inverts?: boolean }
   | { readonly reads: "bit"; readonly produces: "value"; readonly outputType: TypeId }
-  | { readonly reads: "value"; readonly inputType: TypeId; readonly produces: "value"; readonly outputType: TypeId };
+  | {
+      readonly reads: "value";
+      readonly inputType: TypeId;
+      readonly inputKinds?: undefined;
+      readonly produces: "value";
+      readonly outputType: TypeId;
+    }
+  | {
+      readonly reads: "value";
+      readonly inputType?: undefined;
+      /**
+       * The native kinds of the types the shaper reads: a value of a listed kind
+       * as it is, another converted to a listed number, boolean or string kind.
+       */
+      readonly inputKinds: ReadonlyList<NativeType>;
+      readonly produces: "value";
+      readonly outputType: TypeId;
+    };
 
 /**
  * One named, typed output a built-in action exposes. The `(type, name)` pair is

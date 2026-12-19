@@ -11,6 +11,10 @@
  *   nothing; `prov`: a Boolean sensor reading true that writes the Number
  *   output `level` (its output tile `level`) with the staged value.
  * - `par`: a Number sensor reading 77; `none`: a Number sensor reading nil.
+ * - `word`: a String sensor reading the staged number as text, or nothing;
+ *   `mood`: a sensor of the enum `ChainMood` reading `calm` for a staged 0
+ *   and `cross` for any other number, or nothing; `flag`: a Boolean sensor
+ *   reading whether the staged number is other than 0, or nothing.
  * - `sens`: a Number sensor taking an optional bare number, reading ten
  *   times it, or 0 when none is placed.
  *
@@ -32,11 +36,13 @@
  *   seconds after), `cooldown` (bit to bit, true on a true bit at most once per
  *   its number of seconds), `invert` (bit to bit, the bit inverted, keeping
  *   no state), which declares `inverts`: a chain holding it gives no WHEN
- *   result, and `mapped` (Number to Number, a linear remap keeping no state,
- *   with its parameters `from`, `inTo`, `as` and `outTo`, the last two valid
- *   only after `inTo`). Each but `invert` and `mapped` resets its state when
- *   its page is entered from another, and the three timing shapers read the
- *   think time, which `RunStaging.times` stages;
+ *   result, `mapped` (Number to Number, a linear remap keeping no state, with
+ *   its parameters `from`, `inTo`, `as` and `outTo`, the last two valid only
+ *   after `inTo`), and `changed` (a number, Boolean, string or enum value to
+ *   Boolean, true on a sample that differs from the one before, with its
+ *   parameter `byAmount`, core's `by`). Each but `invert` and `mapped` resets
+ *   its state when its page is entered from another, and the three timing
+ *   shapers read the think time, which `RunStaging.times` stages;
  * - bit to bit: `inv` (the bit inverted, declaring nothing, so a chain holding
  *   it gives its signal's WHEN result),
  *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
@@ -93,6 +99,7 @@ import {
   mkShaperActionDescriptor,
   mkShaperCallDef,
   mkShaperTileId,
+  mkStringValue,
   mod,
   NativeType,
   NIL_VALUE,
@@ -157,6 +164,9 @@ export interface ShaperChainFixture {
     readonly level: IBrainTileDef;
     readonly par: IBrainTileDef;
     readonly none: IBrainTileDef;
+    readonly word: IBrainTileDef;
+    readonly mood: IBrainTileDef;
+    readonly flag: IBrainTileDef;
     readonly sens: IBrainTileDef;
     readonly rec: IBrainTileDef;
     readonly child: IBrainTileDef;
@@ -175,12 +185,14 @@ export interface ShaperChainFixture {
     readonly linger: BrainTileShaperDef;
     readonly cooldown: BrainTileShaperDef;
     readonly mapped: BrainTileShaperDef;
+    readonly changed: BrainTileShaperDef;
     readonly above: IBrainTileDef;
     readonly below: IBrainTileDef;
     readonly from: IBrainTileDef;
     readonly inTo: IBrainTileDef;
     readonly as: IBrainTileDef;
     readonly outTo: IBrainTileDef;
+    readonly byAmount: IBrainTileDef;
     readonly inv: BrainTileShaperDef;
     readonly slow: BrainTileShaperDef;
     readonly gate: BrainTileShaperDef;
@@ -199,6 +211,8 @@ export interface ShaperChainFixture {
   };
   /** The struct type `pos` reads. */
   readonly pointTypeId: TypeId;
+  /** The enum type `mood` reads. */
+  readonly moodTypeId: TypeId;
   /** Build the brain whose pages hold `pages`' rules with the pipeline. */
   build(pages: readonly (readonly RuleSpec[])[]): { brain: BrainDef; built: BrainBuildResult };
   /** Build `pages` and run them as `staging` says, one observation per think. Throws when the build fails. */
@@ -326,6 +340,33 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
   services.edit.tiles.registerTileDef(level);
   const par = sensor("par", CoreTypeIds.Number, () => mkNumberValue(77));
   const none = sensor("none", CoreTypeIds.Number, () => NIL_VALUE);
+  const moodTypeId = services.runtime.types.addEnumType("ChainMood", {
+    atomId: 2312,
+    symbols: List.from([
+      { key: "calm", label: "calm", value: "calm" },
+      { key: "cross", label: "cross", value: "cross" },
+    ]),
+    defaultKey: "calm",
+  });
+  const stagedOr = (read: (v: number) => Value) => (): Value => {
+    const v = input[now];
+    return v === null || v === undefined ? NIL_VALUE : read(v);
+  };
+  const word = sensor(
+    "word",
+    CoreTypeIds.String,
+    stagedOr((v) => mkStringValue(String(v)))
+  );
+  const mood = sensor(
+    "mood",
+    moodTypeId,
+    stagedOr((v) => ({ t: NativeType.Enum, typeId: moodTypeId, v: v === 0 ? "calm" : "cross" }))
+  );
+  const flag = sensor(
+    "flag",
+    CoreTypeIds.Boolean,
+    stagedOr((v) => (v !== 0 ? TRUE_VALUE : FALSE_VALUE))
+  );
   const bareNumber = () => optional(param(CoreParameterId.AnonymousNumber, { anonymous: true }));
   const numberOf = (v: Value | undefined, otherwise: number): number => (v?.t === NativeType.Number ? v.v : otherwise);
   const sens = sensor("sens", CoreTypeIds.Number, (_ctx, args) => mkNumberValue(10 * numberOf(args.get(0), 0)), {
@@ -364,6 +405,7 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
   const linger = coreShaper(CoreHostActions.Linger.key);
   const cooldown = coreShaper(CoreHostActions.Cooldown.key);
   const mapped = coreShaper(CoreHostActions.Mapped.key);
+  const changed = coreShaper(CoreHostActions.Changed.key);
   const coreParameter = (id: CoreParameterId) => services.edit.tiles.get(mkParameterTileId(id))!;
   const above = coreParameter(CoreParameterId.Above);
   const below = coreParameter(CoreParameterId.Below);
@@ -371,6 +413,7 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
   const inTo = coreParameter(CoreParameterId.InputTo);
   const as = coreParameter(CoreParameterId.As);
   const outTo = coreParameter(CoreParameterId.OutputTo);
+  const byAmount = coreParameter(CoreParameterId.By);
   const inv = shaper("inv", bitToBit, bag(), (_ctx, args) => (bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE));
   const gate = shaper(
     "gate",
@@ -584,6 +627,9 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       level,
       par,
       none,
+      word,
+      mood,
+      flag,
       sens,
       rec,
       child,
@@ -602,12 +648,14 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       linger,
       cooldown,
       mapped,
+      changed,
       above,
       below,
       from,
       inTo,
       as,
       outTo,
+      byAmount,
       inv,
       slow,
       gate,
@@ -625,6 +673,7 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       strict,
     },
     pointTypeId,
+    moodTypeId,
     build: (pages) => {
       const { brain, built } = build(pages);
       return { brain, built };

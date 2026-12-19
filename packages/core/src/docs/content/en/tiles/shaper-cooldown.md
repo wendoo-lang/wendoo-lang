@@ -11,7 +11,7 @@ Lets a condition fire the rule at most once in a while.
 
 ---
 
-Place `tile:tile.shaper->cooldown` at the end of the **WHEN** side. A number after it says how many seconds to wait between firings; you can leave it out. It watches everything before it as one condition. When the condition is true, the rule fires, then stays quiet for that long, even if the condition stays true.
+Place `tile:tile.shaper->cooldown` at the end of the **WHEN** side. A number after it sets how many seconds to wait between firings; you can leave it out. It watches everything before it as one condition. When the condition is true, the rule fires, then stays quiet for that long, even if the condition stays true.
 
 - **A condition that stays true fires again each time the wait is over.**
 - **Arriving at the page from another page ends the wait.** Restarting the page with `tile:tile.actuator->restart-page` does not.
@@ -40,7 +40,7 @@ The **DO** side reads the value of the condition, as it would without `tile:tile
         "tile.literal->number:<number>->1"
       ],
       "children": [],
-      "comment": "While fire is yes, add 1 to shots, at most once every 2 seconds."
+      "comment": "While fire is true, add 1 to shots, at most once every 2 seconds."
     }
   ],
   "catalog": [

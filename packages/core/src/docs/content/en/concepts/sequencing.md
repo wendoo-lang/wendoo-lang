@@ -1,9 +1,9 @@
 # Putting Steps in Order
 
 Two rules, one after the other, is most of what a brain does. A rule side holds one
-action, so any plan with two steps in it takes two rules, and something has to say
-which one goes second. There are two ways to say it: indent the second rule under the
-first, or leave it where it is and give it THEN.
+action, so any plan with two steps in it takes two rules, and the brain needs to know
+which one goes second. There are two ways to set that order: indent the second rule
+under the first, or leave it where it is and give it THEN.
 
 Both of them wait, and neither one is quicker than the other. The difference is whose
 finish they wait for, and how much of that finish counts. An indented rule waits for

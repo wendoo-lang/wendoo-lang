@@ -68,6 +68,7 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkParameterTileId(CoreParameterId.InputTo), { iconUrl: `${ICON_BASE}/input-to.svg` }],
   [mkParameterTileId(CoreParameterId.As), { iconUrl: `${ICON_BASE}/as.svg` }],
   [mkParameterTileId(CoreParameterId.OutputTo), { iconUrl: `${ICON_BASE}/output-to.svg` }],
+  [mkParameterTileId(CoreParameterId.By), { iconUrl: `${ICON_BASE}/by.svg` }],
   // Sensors
   [mkSensorTileId(CoreHostActions.Random.key), { iconUrl: `${ICON_BASE}/random.svg` }],
   [mkSensorTileId(CoreHostActions.OnPageEntered.key), { iconUrl: `${ICON_BASE}/on-page-enter.svg` }],
@@ -86,6 +87,7 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkShaperTileId(CoreHostActions.Linger.key), { iconUrl: `${ICON_BASE}/linger.svg` }],
   [mkShaperTileId(CoreHostActions.Cooldown.key), { iconUrl: `${ICON_BASE}/cooldown.svg` }],
   [mkShaperTileId(CoreHostActions.Mapped.key), { iconUrl: `${ICON_BASE}/mapped.svg` }],
+  [mkShaperTileId(CoreHostActions.Changed.key), { iconUrl: `${ICON_BASE}/changed.svg` }],
   // Actuators
   [mkActuatorTileId(CoreHostActions.SwitchPage.key), { iconUrl: `${ICON_BASE}/switch_page.svg` }],
   [mkActuatorTileId(CoreHostActions.RestartPage.key), { iconUrl: `${ICON_BASE}/restart-page.svg` }],

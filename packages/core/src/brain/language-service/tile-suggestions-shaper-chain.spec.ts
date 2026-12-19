@@ -24,8 +24,11 @@
  *
  * The first suites use the shaper-chain fixture (`../__fixtures__/shaper-chain.ts`,
  * whose header lists its tiles), with the number literal `1`, core's `+`, `<`
- * and `not`, the parentheses, and two tiles this file adds: `capSrc`, a Boolean
- * sensor providing the probe capability, and `capped`, a bit shaper needing it.
+ * and `not`, the parentheses, and four tiles this file adds: `capSrc`, a Boolean
+ * sensor providing the probe capability; `capped`, a bit shaper needing it;
+ * `dial`, a sensor of the struct `Dial`, which a registered conversion turns
+ * into a number; and `note`, a sensor of the struct `Note`, which one turns
+ * into a string.
  * Each side is judged both ways: a bit shaper is offered exactly where the
  * editor's check accepts the side with `once` placed after it (`need` with its
  * number), and a value shaper exactly where it accepts the side with that
@@ -107,10 +110,28 @@ before(() => {
   );
   services.edit.tiles.registerTileDef(capSrc);
   services.edit.tiles.registerTileDef(capped);
+  const convertible = (key: string, typeName: string, atomId: number, toType: string, convId: number) => {
+    const typeId = services.runtime.types.addStructType(typeName, { atomId, fields: List.empty() });
+    services.shared.conversions.register({ id: convId, fromType: typeId, toType, cost: 1, fn: exec });
+    const outputType = typeId;
+    const sensor = new BrainTileSensorDef(key, {
+      key,
+      kind: "sensor",
+      callDef: mkCallDef(bag()),
+      isAsync: false,
+      outputType,
+    });
+    services.edit.tiles.registerTileDef(sensor);
+    return sensor;
+  };
+  const dial = convertible("dial", "Dial", 2321, CoreTypeIds.Number, 29710);
+  const note = convertible("note", "Note", 2322, CoreTypeIds.String, 29711);
   named = {
     ...fixture.tiles,
     capSrc,
     capped,
+    dial,
+    note,
     "1": new BrainTileLiteralDef(CoreTypeIds.Number, 1, {}, services),
     "+": core(mkOperatorTileId(CoreOpId.Add)),
     "<": core(mkOperatorTileId(CoreOpId.LessThan)),
@@ -118,8 +139,8 @@ before(() => {
     "(": core(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
     ")": core(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
   };
-  const { count, threshold, mapped, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
-  valueShapers = [count, threshold, mapped, ramp, smooth, plus, sum, slowV, big, bigN, passV].map(
+  const { count, threshold, mapped, changed, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
+  valueShapers = [count, threshold, mapped, changed, ramp, smooth, plus, sum, slowV, big, bigN, passV].map(
     (tile) => tile.tileId
   );
 });
@@ -325,8 +346,9 @@ describe("a value shaper is offered where it reads the operand before it and its
   // argument value, a call missing its value, and a shaper over an operand it
   // cannot read. Each is judged both ways: each value shaper is offered there
   // exactly where the editor's check accepts the side with it placed. `ramp`
-  // reads any bit; the others read a number, which a struct is not and a
-  // Boolean converts to.
+  // reads any bit; `changed` reads a number or a Boolean as it is, and `dial`
+  // and `note` by their conversions; the others read a number, which `pos` is
+  // not and a Boolean and `dial` convert to.
   test("each value shaper is offered exactly where the editor's check accepts the side with it placed", () => {
     for (const side of [
       "src",
@@ -342,6 +364,8 @@ describe("a value shaper is offered where it reads the operand before it and its
       "capSrc",
       "src smooth",
       "src gate ( 1",
+      "dial",
+      "note",
       "",
       "src +",
       "not",
@@ -353,10 +377,14 @@ describe("a value shaper is offered where it reads the operand before it and its
     ]) {
       assertValueShaperOffers(RuleSide.When, side);
     }
+    const changed = named.changed.tileId;
+    assert.ok(offered(RuleSide.When, "dial").includes(changed), "WHEN dial changed, by the conversion to a number");
+    assert.ok(offered(RuleSide.When, "note").includes(changed), "WHEN note changed, by the conversion to a string");
+    assert.ok(!offered(RuleSide.When, "pos").includes(changed), "WHEN pos changed: no conversion");
   });
 
   test("on a DO side: in an actuator's argument, never right after its tile", () => {
-    for (const side of ["set src", "set 1 + src", "set ( src", "set", "rec", "set src once"]) {
+    for (const side of ["set src", "set 1 + src", "set ( src", "set", "rec", "set src once", "set dial"]) {
       assertValueShaperOffers(RuleSide.Do, side);
     }
     assert.ok(offered(RuleSide.Do, "set src").includes(named.smooth.tileId), "DO set src smooth");

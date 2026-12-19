@@ -11,7 +11,7 @@ Counts how many times something has turned true.
 
 ---
 
-Place `tile:tile.shaper->count` right after a yes-or-no value, such as a variable or a sensor. It gives a number: how many times that value has turned true. Compare the number, show it, or store it, as you would any number.
+Place `tile:tile.shaper->count` right after a true/false value, such as a variable or a sensor. It gives a number: how many times that value has turned true. Compare the number, show it, or store it, as you would any number.
 
 To count a whole comparison, put `tile:tile.cf->open-paren` and `tile:tile.cf->close-paren` around it first.
 
@@ -40,7 +40,7 @@ To count a whole comparison, put `tile:tile.cf->open-paren` and `tile:tile.cf->c
         "tile.literal->boolean:<boolean>->true"
       ],
       "children": [],
-      "comment": "After three jumps, tired becomes yes. A long jump counts once."
+      "comment": "After three jumps, tired becomes true. A long jump counts once."
     }
   ],
   "catalog": [

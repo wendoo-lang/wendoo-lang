@@ -11,7 +11,7 @@ Keeps firing for a while after a condition stops being true.
 
 ---
 
-Place `tile:tile.shaper->linger` at the end of the **WHEN** side. A number after it says how many seconds to keep going; you can leave it out. It watches everything before it as one condition. The rule fires while that condition is true, and keeps firing for that long after it goes false.
+Place `tile:tile.shaper->linger` at the end of the **WHEN** side. A number after it sets how many seconds to keep going; you can leave it out. It watches everything before it as one condition. The rule fires while that condition is true, and keeps firing for that long after it goes false.
 
 - **Each time the condition is true starts the time again.** A condition that keeps coming back keeps the rule firing.
 - **Arriving at the page from another page forgets the condition.** Restarting the page with `tile:tile.actuator->restart-page` does not.
@@ -38,7 +38,7 @@ The **DO** side reads the value of the condition while the condition is true, an
         "tile.literal->boolean:<boolean>->true"
       ],
       "children": [],
-      "comment": "While bumped is yes, and for 3 seconds after, dizzy is yes."
+      "comment": "While bumped is true, and for 3 seconds after, dizzy is true."
     },
     {
       "version": 1,
@@ -50,7 +50,7 @@ The **DO** side reads the value of the condition while the condition is true, an
         "tile.literal->boolean:<boolean>->false"
       ],
       "children": [],
-      "comment": "Then dizzy goes back to no."
+      "comment": "Then dizzy goes back to false."
     }
   ],
   "catalog": [

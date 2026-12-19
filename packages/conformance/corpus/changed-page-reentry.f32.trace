@@ -1,0 +1,47 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 15 site 3 args 2 number 00000000 nil result bool 0
+action 40a site 4 args 1 bool 0 result bool 0
+action 15 site 6 args 2 number 41200000 number 41c80000 result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+tick 2 time 42000000 dt 41800000
+action 15 site 3 args 2 number 40000000 nil result bool 1
+action 40a site 4 args 1 bool 1 result bool 1
+action 15 site 6 args 2 number 41a00000 number 41c80000 result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+tick 3 time 42400000 dt 41800000
+action 15 site 3 args 2 number 40000000 nil result bool 0
+action 40a site 4 args 1 bool 0 result bool 0
+action 15 site 6 args 2 number 41f00000 number 41c80000 result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+action 1 site 9 args 0 result void
+tick 4 time 42800000 dt 41800000
+action 15 site 3 args 2 number 40800000 nil result bool 1
+action 40a site 4 args 1 bool 1 result bool 1
+action 15 site 6 args 2 number 42200000 number 41c80000 result bool 1
+action 40a site 7 args 1 bool 1 result bool 1
+tick 5 time 42a00000 dt 41800000
+action 15 site 3 args 2 number 40800000 nil result bool 0
+action 40a site 4 args 1 bool 0 result bool 0
+action 15 site 6 args 2 number 42480000 number 41c80000 result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+action 0 site b args 2 number 40000000 nil result void
+tick 6 time 42c00000 dt 41800000
+action 0 site d args 2 number 3f800000 nil result void
+tick 7 time 42e00000 dt 41800000
+action 15 site 3 args 2 number 40c00000 nil result bool 0
+action 40a site 4 args 1 bool 0 result bool 0
+action 15 site 6 args 2 number 428c0000 number 41c80000 result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+tick 8 time 43000000 dt 41800000
+action 15 site 3 args 2 number 41000000 nil result bool 1
+action 40a site 4 args 1 bool 1 result bool 1
+action 15 site 6 args 2 number 42a00000 number 41c80000 result bool 0
+action 40a site 7 args 1 bool 0 result bool 0
+tick 9 time 43100000 dt 41800000
+action 15 site 3 args 2 number 41000000 nil result bool 0
+action 40a site 4 args 1 bool 0 result bool 0
+action 15 site 6 args 2 number 42b40000 number 41c80000 result bool 0
+action 40a site 7 args 1 bool 0 result bool 0

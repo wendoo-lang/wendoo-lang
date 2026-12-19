@@ -349,6 +349,27 @@ export function coreMappedTiles(environment: WendooEnvironment): CoreMappedTiles
   };
 }
 
+/** The core `changed` shaper tile and the parameter tile of its amount. */
+export interface CoreChangedTiles {
+  /** Value shaper tile of `changed [by <amount>]`, reading a number, Boolean, string or enum value and producing a Boolean. */
+  readonly changed: IBrainTileDef;
+  /** Parameter tile naming the amount a number must move from the reference. */
+  readonly by: IBrainTileDef;
+}
+
+/**
+ * Looks up the core module's `changed` shaper tile and its `by` parameter tile
+ * in `environment`. The shaper binds to the operand directly before it.
+ *
+ * @param environment - Environment the core module is installed in.
+ */
+export function coreChangedTiles(environment: WendooEnvironment): CoreChangedTiles {
+  return {
+    changed: requireTile(environment, mkShaperTileId(CoreHostActions.Changed.key)),
+    by: requireTile(environment, mkParameterTileId(CoreParameterId.By)),
+  };
+}
+
 /**
  * Looks up the core module's `count` shaper tile in `environment`: a value
  * shaper that reads the bit of the operand directly before it and produces a
@@ -527,6 +548,21 @@ export function booleanVariable(brainDef: BrainDef, name: string): IBrainTileDef
  */
 export function stringVariable(brainDef: BrainDef, name: string): IBrainTileDef {
   const variable = new BrainTileVariableDef(`variable:conformance.${name}`, name, CoreTypeIds.String, name);
+  brainDef.catalog().registerTileDef(variable);
+  return variable;
+}
+
+/**
+ * Mints a brain-scoped `Mode`-typed variable tile and registers it in
+ * `brainDef`'s catalog. The variable holds nothing until a rule writes it. The
+ * tile id and the variable's unique id are derived from `name`, so one
+ * authored case always names one variable slot.
+ *
+ * @param brainDef - Document the variable belongs to.
+ * @param name - Variable name, as authored and as compiled into the slot pool.
+ */
+export function modeVariable(brainDef: BrainDef, name: string): IBrainTileDef {
+  const variable = new BrainTileVariableDef(`variable:conformance.${name}`, name, CONFORMANCE_MODE_TYPE_ID, name);
   brainDef.catalog().registerTileDef(variable);
   return variable;
 }

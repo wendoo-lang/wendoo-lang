@@ -12,7 +12,7 @@ them like any other. Nothing is no value at all.
 - **Dividing by zero.** `tile:tile.op->div` gives nothing when the number on its right
   is `0`, and so does `tile:tile.op->mod`.
 - **Math with nothing in it.** Adding, subtracting, multiplying or dividing with nothing
-  gives nothing, and so does joining a text to nothing.
+  gives nothing, and so does joining text to nothing.
 - **A variable that has not been given anything yet**, when its data type has no empty
   value to start at. A number, true/false or text variable always starts at its empty
   value instead; `concept:variables` has the details.
@@ -122,7 +122,7 @@ given `0` runs, with `0`. Only nothing stops it.
 
 ## Checking for Nothing
 
-Comparing nothing with a number, a true/false value or a text comes out false, whichever
+Comparing nothing with a number, a true/false value or a text value comes out false, whichever
 comparison you use -- `tile:tile.op->ne` included, and even when both sides are nothing.
 `tile:tile.op->not` gives true for nothing: when `ready` is nothing, not `ready` is true,
 while `ready` equal to `false` is false. To ask whether a number, a true/false value or a

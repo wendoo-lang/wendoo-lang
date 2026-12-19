@@ -574,12 +574,21 @@ the WHEN side to read. A bit reader (`count`) and a value reader (`smoothed`,
   value before it either: it starts the side's surplus, which reports
   `ShaperWithoutSignal`.
 - **V6. Types.** The shaper's type is its signature's output type. A value
-  reader takes its operand as an argument slot takes a value: as it is, by a
-  registered conversion (recorded on the operand and reported as
-  `DataTypeConverted`), or, for the nil literal, as placed; any other operand
-  reports `DataTypeMismatch` on the shaper, which has the failed type. A bit
-  reader takes any operand as it is. An operand of the failed type gives the
-  shaper the failed type and reports nothing. One function states the rule,
+  reader declares either one input type (`inputType`) or a list of native
+  kinds of type (`inputKinds`: `changed` reads Number, Boolean, String and
+  Enum). One of an input type takes its operand as an argument slot takes a
+  value: as it is, by a registered conversion (recorded on the operand and
+  reported as `DataTypeConverted`), or, for the nil literal, as placed. One of
+  a list of kinds takes an operand whose type's native kind the list holds as
+  it is (a nullable type is of its base type's kind), and the nil literal as
+  placed. Else, among the core types Number, Boolean and String whose kinds
+  the list holds, it converts the operand to the one a registered conversion
+  reaches at the lowest total cost, the kind listed first on a tie, recorded
+  and reported as for an input type. An operand of the `any` type or of the
+  unknown type, and one of a union, reach none of them. Any other
+  operand reports `DataTypeMismatch` on the shaper, which has the failed type.
+  A bit reader takes any operand as it is. An operand of the failed type gives
+  the shaper the failed type and reports nothing. One function states the rule,
   `typeShaperOperand` in `compiler/value-type.ts`; the reader the parser and
   the picker use (`inferredTypeOf`) and type inference both call it.
 - **V7. The WHEN result.** A value shaper is part of the expression a chain
