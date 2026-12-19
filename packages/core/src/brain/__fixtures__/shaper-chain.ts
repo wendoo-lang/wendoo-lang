@@ -30,11 +30,13 @@
  *   break for its optional bare number of seconds, 1 when none is placed),
  *   `linger` (bit to bit, true while the bit is true and for its number of
  *   seconds after), `cooldown` (bit to bit, true on a true bit at most once per
- *   its number of seconds) and `invert` (bit to bit, the bit inverted, keeping
+ *   its number of seconds), `invert` (bit to bit, the bit inverted, keeping
  *   no state), which declares `inverts`: a chain holding it gives no WHEN
- *   result. Each but `invert` resets its state when its page is entered from
- *   another, and the three timing shapers read the think time, which
- *   `RunStaging.times` stages;
+ *   result, and `mapped` (Number to Number, a linear remap keeping no state,
+ *   with its parameters `from`, `inTo`, `as` and `outTo`, the last two valid
+ *   only after `inTo`). Each but `invert` and `mapped` resets its state when
+ *   its page is entered from another, and the three timing shapers read the
+ *   think time, which `RunStaging.times` stages;
  * - bit to bit: `inv` (the bit inverted, declaring nothing, so a chain holding
  *   it gives its signal's WHEN result),
  *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
@@ -172,8 +174,13 @@ export interface ShaperChainFixture {
     readonly sustained: BrainTileShaperDef;
     readonly linger: BrainTileShaperDef;
     readonly cooldown: BrainTileShaperDef;
+    readonly mapped: BrainTileShaperDef;
     readonly above: IBrainTileDef;
     readonly below: IBrainTileDef;
+    readonly from: IBrainTileDef;
+    readonly inTo: IBrainTileDef;
+    readonly as: IBrainTileDef;
+    readonly outTo: IBrainTileDef;
     readonly inv: BrainTileShaperDef;
     readonly slow: BrainTileShaperDef;
     readonly gate: BrainTileShaperDef;
@@ -356,8 +363,14 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
   const sustained = coreShaper(CoreHostActions.Sustained.key);
   const linger = coreShaper(CoreHostActions.Linger.key);
   const cooldown = coreShaper(CoreHostActions.Cooldown.key);
-  const above = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Above))!;
-  const below = services.edit.tiles.get(mkParameterTileId(CoreParameterId.Below))!;
+  const mapped = coreShaper(CoreHostActions.Mapped.key);
+  const coreParameter = (id: CoreParameterId) => services.edit.tiles.get(mkParameterTileId(id))!;
+  const above = coreParameter(CoreParameterId.Above);
+  const below = coreParameter(CoreParameterId.Below);
+  const from = coreParameter(CoreParameterId.From);
+  const inTo = coreParameter(CoreParameterId.InputTo);
+  const as = coreParameter(CoreParameterId.As);
+  const outTo = coreParameter(CoreParameterId.OutputTo);
   const inv = shaper("inv", bitToBit, bag(), (_ctx, args) => (bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE));
   const gate = shaper(
     "gate",
@@ -588,8 +601,13 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       sustained,
       linger,
       cooldown,
+      mapped,
       above,
       below,
+      from,
+      inTo,
+      as,
+      outTo,
       inv,
       slow,
       gate,

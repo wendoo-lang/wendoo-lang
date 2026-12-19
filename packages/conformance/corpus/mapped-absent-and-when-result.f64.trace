@@ -1,0 +1,58 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 405 site 0 args 1 number 4000000000000000 result nil
+action 406 site 3 args 0 result number 3ff0000000000000
+action 405 site 4 args 1 number 4000000000000000 result nil
+action 406 site 7 args 0 result number 3ff0000000000000
+action 14 site 8 args 5 number 3ff0000000000000 nil number 4020000000000000 nil nil result number 3fc0000000000000
+action 418 site a args 0 result bool 1
+action 406 site b args 0 result number 3ff0000000000000
+action 405 site c args 1 number 4000000000000000 result nil
+action 406 site f args 0 result number 3ff0000000000000
+action 14 site 10 args 5 number 3ff0000000000000 number 0000000000000000 nil nil nil result nil
+tick 2 time 4040000000000000 dt 4030000000000000
+action 405 site 0 args 1 number 4000000000000000 result number 0000000000000000
+action 14 site 1 args 5 number 0000000000000000 nil number 4010000000000000 number 0000000000000000 number 4020000000000000 result number 0000000000000000
+action 418 site 2 args 0 result number 0000000000000000
+action 406 site 3 args 0 result number 4000000000000000
+action 405 site 4 args 1 number 4000000000000000 result number 0000000000000000
+action 14 site 5 args 5 number 4000000000000000 number 0000000000000000 number 4020000000000000 nil nil result number 3fd0000000000000
+action 418 site 6 args 0 result number 3fd0000000000000
+action 406 site 7 args 0 result number 4000000000000000
+action 14 site 8 args 5 number 4000000000000000 nil number 4020000000000000 nil nil result number 3fd0000000000000
+action 418 site a args 0 result bool 1
+action 406 site b args 0 result number 4000000000000000
+action 405 site c args 1 number 4000000000000000 result number 0000000000000000
+action 14 site d args 5 number 4000000000000000 nil number 4020000000000000 number 0000000000000000 nil result number 3fd0000000000000
+action 401 site e args 1 number 3fd0000000000000 result void
+action 406 site f args 0 result number 4000000000000000
+action 14 site 10 args 5 number 4000000000000000 number 0000000000000000 nil nil nil result nil
+tick 3 time 4048000000000000 dt 4030000000000000
+action 405 site 0 args 1 number 4000000000000000 result nil
+action 406 site 3 args 0 result number 4008000000000000
+action 405 site 4 args 1 number 4000000000000000 result nil
+action 406 site 7 args 0 result number 4008000000000000
+action 14 site 8 args 5 number 4008000000000000 nil number 4020000000000000 nil nil result number 3fd8000000000000
+action 418 site a args 0 result bool 1
+action 406 site b args 0 result number 4008000000000000
+action 405 site c args 1 number 4000000000000000 result nil
+action 406 site f args 0 result number 4008000000000000
+action 14 site 10 args 5 number 4008000000000000 number 0000000000000000 nil nil nil result nil
+tick 4 time 4050000000000000 dt 4030000000000000
+action 405 site 0 args 1 number 4000000000000000 result number 0000000000000000
+action 14 site 1 args 5 number 0000000000000000 nil number 4010000000000000 number 0000000000000000 number 4020000000000000 result number 0000000000000000
+action 418 site 2 args 0 result number 0000000000000000
+action 406 site 3 args 0 result number 4010000000000000
+action 405 site 4 args 1 number 4000000000000000 result number 0000000000000000
+action 14 site 5 args 5 number 4010000000000000 number 0000000000000000 number 4020000000000000 nil nil result number 3fe0000000000000
+action 418 site 6 args 0 result number 3fe0000000000000
+action 406 site 7 args 0 result number 4010000000000000
+action 14 site 8 args 5 number 4010000000000000 nil number 4020000000000000 nil nil result number 3fe0000000000000
+action 406 site b args 0 result number 4010000000000000
+action 405 site c args 1 number 4000000000000000 result number 0000000000000000
+action 14 site d args 5 number 4010000000000000 nil number 4020000000000000 number 0000000000000000 nil result number 3fe0000000000000
+action 401 site e args 1 number 3fe0000000000000 result void
+action 406 site f args 0 result number 4010000000000000
+action 14 site 10 args 5 number 4010000000000000 number 0000000000000000 nil nil nil result nil

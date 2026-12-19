@@ -139,4 +139,12 @@ export enum CoreParameterId {
   AnonymousString = "anon.string",
   Above = "above",
   Below = "below",
+  /** `mapped`'s `from`: the low end of the input range. */
+  From = "from",
+  /** `mapped`'s first `to`: the high end of the input range. */
+  InputTo = "input-to",
+  /** `mapped`'s `as`: the low end of the output range. */
+  As = "as",
+  /** `mapped`'s second `to`, placed after the first: the high end of the output range. */
+  OutputTo = "output-to",
 }

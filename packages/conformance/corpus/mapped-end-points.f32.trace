@@ -1,0 +1,82 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 406 site 0 args 0 result number 3f800000
+action 406 site 2 args 0 result number 3f800000
+action 406 site 4 args 0 result number 3f800000
+action 406 site 6 args 0 result number 3f800000
+action 406 site 8 args 0 result number 3f800000
+action 406 site b args 0 result number 3f800000
+action 14 site d args 5 number c0a00000 nil number 3f800000 number c0400000 number 3e99999a result number c0400000
+action 401 site e args 1 number c0400000 result void
+action 14 site f args 5 number c0a00000 nil number 3f800000 number 3f8ccccd number 3dcccccd result number 3f8ccccd
+action 401 site 10 args 1 number 3f8ccccd result void
+action 14 site 11 args 5 number c0a00000 number 3f800000 number 00000000 number c0400000 number 3e99999a result number 3e99999a
+action 401 site 12 args 1 number 3e99999a result void
+tick 2 time 42000000 dt 41800000
+action 406 site 0 args 0 result number 40000000
+action 406 site 2 args 0 result number 40000000
+action 406 site 4 args 0 result number 40000000
+action 406 site 6 args 0 result number 40000000
+action 406 site 8 args 0 result number 40000000
+action 406 site b args 0 result number 40000000
+action 14 site d args 5 number 00000000 nil number 3f800000 number c0400000 number 3e99999a result number c0400000
+action 401 site e args 1 number c0400000 result void
+action 14 site f args 5 number 00000000 nil number 3f800000 number 3f8ccccd number 3dcccccd result number 3f8ccccd
+action 401 site 10 args 1 number 3f8ccccd result void
+action 14 site 11 args 5 number 00000000 number 3f800000 number 00000000 number c0400000 number 3e99999a result number 3e99999a
+action 401 site 12 args 1 number 3e99999a result void
+tick 3 time 42400000 dt 41800000
+action 406 site 0 args 0 result number 40400000
+action 406 site 2 args 0 result number 40400000
+action 406 site 4 args 0 result number 40400000
+action 406 site 6 args 0 result number 40400000
+action 406 site 8 args 0 result number 40400000
+action 406 site b args 0 result number 40400000
+action 14 site d args 5 number 3f800000 nil number 3f800000 number c0400000 number 3e99999a result number 3e99999a
+action 401 site e args 1 number 3e99999a result void
+action 14 site f args 5 number 3f800000 nil number 3f800000 number 3f8ccccd number 3dcccccd result number 3dcccccd
+action 401 site 10 args 1 number 3dcccccd result void
+action 14 site 11 args 5 number 3f800000 number 3f800000 number 00000000 number c0400000 number 3e99999a result number c0400000
+action 401 site 12 args 1 number c0400000 result void
+tick 4 time 42800000 dt 41800000
+action 406 site 0 args 0 result number 40800000
+action 406 site 2 args 0 result number 40800000
+action 406 site 4 args 0 result number 40800000
+action 406 site 6 args 0 result number 40800000
+action 406 site 8 args 0 result number 40800000
+action 406 site b args 0 result number 40800000
+action 14 site d args 5 number 40c00000 nil number 3f800000 number c0400000 number 3e99999a result number 3e99999a
+action 401 site e args 1 number 3e99999a result void
+action 14 site f args 5 number 40c00000 nil number 3f800000 number 3f8ccccd number 3dcccccd result number 3dcccccd
+action 401 site 10 args 1 number 3dcccccd result void
+action 14 site 11 args 5 number 40c00000 number 3f800000 number 00000000 number c0400000 number 3e99999a result number c0400000
+action 401 site 12 args 1 number c0400000 result void
+tick 5 time 42a00000 dt 41800000
+action 406 site 0 args 0 result number 40a00000
+action 406 site 2 args 0 result number 40a00000
+action 406 site 4 args 0 result number 40a00000
+action 406 site 6 args 0 result number 40a00000
+action 406 site 8 args 0 result number 40a00000
+action 410 site a args 0 result number 7fc00000
+action 406 site b args 0 result number 40a00000
+action 14 site d args 5 number 7fc00000 nil number 3f800000 number c0400000 number 3e99999a result number 7fc00000
+action 401 site e args 1 number 7fc00000 result void
+action 14 site f args 5 number 7fc00000 nil number 3f800000 number 3f8ccccd number 3dcccccd result number 7fc00000
+action 401 site 10 args 1 number 7fc00000 result void
+action 14 site 11 args 5 number 7fc00000 number 3f800000 number 00000000 number c0400000 number 3e99999a result number 7fc00000
+action 401 site 12 args 1 number 7fc00000 result void
+tick 6 time 42c00000 dt 41800000
+action 406 site 0 args 0 result number 40c00000
+action 406 site 2 args 0 result number 40c00000
+action 406 site 4 args 0 result number 40c00000
+action 406 site 6 args 0 result number 40c00000
+action 406 site 8 args 0 result number 40c00000
+action 406 site b args 0 result number 40c00000
+action 14 site d args 5 number 00000000 nil number 3f800000 number c0400000 number 3e99999a result number c0400000
+action 401 site e args 1 number c0400000 result void
+action 14 site f args 5 number 00000000 nil number 3f800000 number 3f8ccccd number 3dcccccd result number 3f8ccccd
+action 401 site 10 args 1 number 3f8ccccd result void
+action 14 site 11 args 5 number 00000000 number 3f800000 number 00000000 number c0400000 number 3e99999a result number 3e99999a
+action 401 site 12 args 1 number 3e99999a result void

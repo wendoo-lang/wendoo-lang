@@ -196,6 +196,12 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     category: "Shapers",
     contentKey: "shaper-cooldown",
   },
+  {
+    tileId: "tile.shaper->mapped",
+    tags: ["mapped", "scale", "range", "numbers", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-mapped",
+  },
 
   // -- Parameters & Modifiers ------------------------------------------------
   {
@@ -209,6 +215,30 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     tags: ["threshold", "parameter"],
     category: "Parameters & Modifiers",
     contentKey: "parameter-below",
+  },
+  {
+    tileId: "tile.parameter->from",
+    tags: ["mapped", "scale", "parameter"],
+    category: "Parameters & Modifiers",
+    contentKey: "parameter-from",
+  },
+  {
+    tileId: "tile.parameter->input-to",
+    tags: ["mapped", "scale", "parameter"],
+    category: "Parameters & Modifiers",
+    contentKey: "parameter-input-to",
+  },
+  {
+    tileId: "tile.parameter->as",
+    tags: ["mapped", "scale", "parameter"],
+    category: "Parameters & Modifiers",
+    contentKey: "parameter-as",
+  },
+  {
+    tileId: "tile.parameter->output-to",
+    tags: ["mapped", "scale", "parameter"],
+    category: "Parameters & Modifiers",
+    contentKey: "parameter-output-to",
   },
 
   // -- Page sensors ----------------------------------------------------------

@@ -949,21 +949,21 @@ arguments, a head-only boolean and a head-only number sensor, holders that tell 
 apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare value, a
 word, a parameter and values told apart by type, value shapers reading a number, a struct
 and a string and taking a bare value, a required value, a parameter or a word a value must
-precede, and one that can repeat, beside core's `count` reading a bit and `threshold`, and
-a host's overloads over structs) and the rule notation: `WHEN <side> DO <side>` a line,
-`OTHERWISE` or `THEN` for those triggers, a child indented under its parent, sides in the
-usage corpus's side notation, which `__test__usageCorpus.sideTiles` reads. Each hand rule
-and generated rule is judged the same way: the whole brain builds with no diagnostic but
-`DataTypeConverted`, and at the index of each tile of each side the picker, asked as the
-editor asks (`buildInsertionContext` with the side, the tile's index and the rule), offers
-that tile, whichever list it lands in. The spec holds hand rules by feature; generated
-rules, every form of a type (`kForms`) in every place that takes one (`kPlaces`), the
-combinations the compiler refuses listed with their causes exactly; rules with one problem,
-each with its one parse or type diagnostic by code and, where one tile makes it, that tile,
-which the picker withholds there; and the stated limits, each withheld step listed exactly,
-a limit that disappears failing. To add a rule, write it under its feature, or add a form
-or a place, and list any combination the compiler refuses with its cause. The file runs in
-under five seconds.
+precede, and one that can repeat, beside core's `count` reading a bit, `threshold` and
+`mapped`, and a host's overloads over structs) and the rule notation: `WHEN <side> DO
+<side>` a line, `OTHERWISE` or `THEN` for those triggers, a child indented under its
+parent, sides in the usage corpus's side notation, which `__test__usageCorpus.sideTiles`
+reads. Each hand rule and generated rule is judged the same way: the whole brain builds
+with no diagnostic but `DataTypeConverted`, and at the index of each tile of each side the
+picker, asked as the editor asks (`buildInsertionContext` with the side, the tile's index
+and the rule), offers that tile, whichever list it lands in. The spec holds hand rules by
+feature; generated rules, every form of a type (`kForms`) in every place that takes one
+(`kPlaces`), the combinations the compiler refuses listed with their causes exactly; rules
+with one problem, each with its one parse or type diagnostic by code and, where one tile
+makes it, that tile, which the picker withholds there; and the stated limits, each
+withheld step listed exactly, a limit that disappears failing. To add a rule, write it
+under its feature, or add a form or a place, and list any combination the compiler refuses
+with its cause. The file runs in under five seconds.
 
 ## Suggestion-Compiler Consistency Oracle
 
@@ -1034,7 +1034,8 @@ DO side and a child rule under a chain holding `invert`, which gives no WHEN res
 the places a shaper is refused. It holds value shapers too (`valueShaperCorpus`): one
 reading a string a number converts to, one with a bare value, a parameter and a word, one
 requiring a value, one producing a struct, core's `count`, which reads a bit, core's
-`threshold` with its two words in either order, and one needing a provider, on both sides
+`threshold` with its two words in either order, core's `mapped` with its output words
+before and after `from`, and one needing a provider, on both sides
 of a rule, after a sensor's argument value, reading the call, and in an actuator's
 argument, in a group under `not`, stacked before `once`, in an assignment, over a value its
 holder's tier turned away, and in a child rule; and one that can repeat, after itself and

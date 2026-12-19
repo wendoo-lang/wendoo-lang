@@ -1,6 +1,6 @@
 /**
- * How core's value shapers `count` and `threshold` run on the VM, in rules
- * built with the pipeline.
+ * How core's value shapers `count`, `threshold` and `mapped` run on the VM,
+ * in rules built with the pipeline.
  *
  * - `count` reads the bit of its operand and gives the number of rising edges
  *   it has sampled since its page was entered; a bit already true on its first
@@ -9,10 +9,15 @@
  * - `threshold` reads a number and gives true from its `above` bound up until
  *   the number falls to its `below` bound; it is not called while its operand
  *   is nothing, and keeps its side.
- * - Each keeps its state per call site, starts it again when its page is
- *   entered from another page, and keeps it over a page restart. It samples
- *   only when the expression holding it evaluates, so on a DO side only when
- *   the rule fires.
+ * - `count` and `threshold` each keep their state per call site, start it
+ *   again when their page is entered from another page, and keep it over a
+ *   page restart. Each samples only when the expression holding it evaluates,
+ *   so on a DO side only when the rule fires.
+ * - `mapped` reads a number and remaps it linearly from its input range
+ *   (`from`, 0 left out, to `inTo`) onto its output range (`as`, 0 left out,
+ *   to `outTo`, 1 left out), an input past either end reading as that end. It
+ *   keeps no state, is not called while its operand or an argument is
+ *   nothing, and its number passes a presence-gated sensor's presence on.
  * - With the f32 numerics profile, the `below` bound `threshold` derives is
  *   the one a 32-bit target computes.
  *
@@ -52,6 +57,8 @@ function setup(numerics?: ProfileNumerics): {
     ...fixture.tiles,
     ">=": services.edit.tiles.get(mkOperatorTileId(CoreOpId.GreaterThanOrEqualTo))!,
     "+": services.edit.tiles.get(mkOperatorTileId(CoreOpId.Add))!,
+    "<": services.edit.tiles.get(mkOperatorTileId(CoreOpId.LessThan))!,
+    ">": services.edit.tiles.get(mkOperatorTileId(CoreOpId.GreaterThan))!,
   };
   const tiles = (side: string): IBrainTileDef[] =>
     side === ""
@@ -218,5 +225,89 @@ describe("threshold", () => {
       const observed = run.fixture.run(pages, { input: [rise, input] }).map((think) => think.log.join(",") || ".");
       assert.deepEqual(observed, expected);
     }
+  });
+});
+
+describe("mapped", () => {
+  test("on a DO side it gives the remapped number to the actuator, an input past either end reading as that end", () => {
+    assert.deepEqual(runRule("", "set src mapped from 0 inTo 100 as 0 outTo 9", [-10, 0, 20, 50, 100, 150]), [
+      "set=0",
+      "set=0",
+      "set=1.8",
+      "set=4.5",
+      "set=9",
+      "set=9",
+    ]);
+  });
+
+  test("its parameters go in any order once the input `to` is placed", () => {
+    const input = [-10, 20, 50, 150];
+    const expected = runRule("", "set src mapped from 0 inTo 100 as 0 outTo 9", input);
+    for (const side of [
+      "set src mapped inTo 100 as 0 from 0 outTo 9",
+      "set src mapped inTo 100 outTo 9 as 0 from 0",
+      "set src mapped from 0 inTo 100 outTo 9 as 0",
+    ]) {
+      assert.deepEqual(runRule("", side, input), expected, side);
+    }
+  });
+
+  test("on a WHEN side it reads as a number: compared, and the WHEN result the DO side reads", () => {
+    // 0 to 100 onto 0 to 9 reads 2.97 at 33 and 3.06 at 34.
+    assert.deepEqual(runRule("src mapped from 0 inTo 100 as 0 outTo 9 < 3", "rec", [33, 34]), ["rec=true", "."]);
+    assert.deepEqual(runRule("src mapped from 0 inTo 100 < 0.5", "rec", [49, 50]), ["rec=true", "."]);
+    assert.deepEqual(runRule("src mapped inTo 50 > 0.5", "rec", [25, 26]), [".", "rec=true"]);
+    assert.deepEqual(runRule("src mapped inTo 50 from 10 > 0.5", "rec", [30, 31]), [".", "rec=true"]);
+    assert.deepEqual(runRule("src mapped inTo 50", "rec", [10, 25, 100]), ["rec=0.2", "rec=0.5", "rec=1"]);
+  });
+
+  test("alone on a WHEN side its number gates by truthiness, and over a presence-gated sensor by presence", () => {
+    assert.deepEqual(runRule("src mapped inTo 10", "rec", [0, 5, null]), [".", "rec=0.5", "."]);
+    assert.deepEqual(runRule("srcP mapped inTo 10", "rec", [0, 5, null]), ["rec=0", "rec=0.5", "."]);
+  });
+
+  test("while its operand or an argument value is nothing it is not called, and gives nothing", () => {
+    assert.deepEqual(runRule("", "set src mapped inTo 10", [5, null, 10]), ["set=0.5", ".", "set=1"]);
+    assert.deepEqual(runRule("", "set src mapped inTo none", [5]), ["."]);
+    assert.deepEqual(runRule("", "set src mapped inTo 10 outTo none", [5]), ["."]);
+  });
+
+  test("with its input `to` not placed it gives nothing", () => {
+    assert.deepEqual(runRule("", "set src mapped", [5]), ["."]);
+    assert.deepEqual(runRule("", "set src mapped from 0", [5]), ["."]);
+  });
+
+  test("in a chain: `threshold` reads its number, and `once` the bit after it", () => {
+    // 0 to 100 onto 0 to 1 gives 0.4, 0.5, 0.47, 0.44, 0.6; `threshold` rises
+    // at 0.5 and falls at 0.45.
+    const input = [40, 50, 47, 44, 60];
+    assert.deepEqual(runRule("src mapped inTo 100 threshold", "rec", input), [
+      ".",
+      "rec=true",
+      "rec=true",
+      ".",
+      "rec=true",
+    ]);
+    assert.deepEqual(runRule("src mapped inTo 100 threshold once", "rec", input), [
+      ".",
+      "rec=true",
+      ".",
+      ".",
+      "rec=true",
+    ]);
+    assert.deepEqual(runRule("src mapped inTo 100 > 0.45 once", "rec", input), [".", "rec=true", ".", ".", "rec=true"]);
+  });
+
+  test("it reads `count`'s number, and a second `mapped` reads the first", () => {
+    assert.deepEqual(runRule("", "set src count mapped inTo 4 as 0 outTo 8", [1, 0, 1, 1]), [
+      "set=2",
+      "set=2",
+      "set=4",
+      "set=4",
+    ]);
+    assert.deepEqual(runRule("", "set src mapped inTo 10 mapped inTo 1 as 0 outTo 100", [5, 20]), [
+      "set=50",
+      "set=100",
+    ]);
   });
 });

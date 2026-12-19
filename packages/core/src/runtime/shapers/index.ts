@@ -8,6 +8,7 @@ import fnCount from "./count";
 import fnInvert from "./invert";
 import fnLatch from "./latch";
 import fnLinger from "./linger";
+import fnMapped from "./mapped";
 import fnNth from "./nth";
 import fnOnce from "./once";
 import fnSustained from "./sustained";
@@ -35,6 +36,7 @@ export function registerCoreShapers(services: BrainServices) {
     { ids: CoreHostActions.Sustained, ...fnSustained },
     { ids: CoreHostActions.Linger, ...fnLinger },
     { ids: CoreHostActions.Cooldown, ...fnCooldown },
+    { ids: CoreHostActions.Mapped, ...fnMapped },
   ];
   for (const shaper of shapers) services.runtime.actions.register(shaper.binding);
   for (const shaper of shapers) {

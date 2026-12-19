@@ -609,6 +609,30 @@ withheldSuite("value shapers and the values around them (picker scenarios)", sce
   },
   {
     side: WHEN,
+    tiles: "@level &mapped",
+    withheld: ["&as", "&output-to"],
+    why: "`mapped`'s output words are valid only once its input `to` is placed (the call spec's conditional on the input `to`)",
+  },
+  {
+    side: DO,
+    tiles: "!nudge @jitter &mapped &from 1",
+    withheld: ["&as", "&output-to"],
+    why: "`from` places no input `to`, so `mapped`'s output words stay invalid (the call spec's conditional on the input `to`)",
+  },
+  {
+    side: WHEN,
+    tiles: "@level &mapped &input-to 1",
+    withheld: ["&input-to"],
+    why: "`mapped` takes one input `to`, and after it the `to` on offer is the output `to` (the call spec's bag holds the input `to` once)",
+  },
+  {
+    side: DO,
+    tiles: "!nudge @jitter &mapped &input-to 1 &as 1",
+    withheld: ["&input-to"],
+    why: "`mapped` takes one input `to`, placed already before `as` (the call spec's bag holds the input `to` once)",
+  },
+  {
+    side: WHEN,
     tiles: "@level + #Spot",
     withheld: ["+", "and", "<"],
     why: "the `Spot` right operand of `add` waits for an accessor, and an operator after it takes the whole sum (invariant 19)",

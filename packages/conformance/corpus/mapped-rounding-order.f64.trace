@@ -1,0 +1,8 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 14 site 0 args 5 number 3ff0000000000000 nil number 4008000000000000 number 0000000000000000 number 401c000000000000 result number 4002aaaaaaaaaaaa
+action 401 site 1 args 1 number 4002aaaaaaaaaaaa result void
+action 14 site 2 args 5 number 4040800000000000 number 0000000000000000 number 4059000000000000 number 0000000000000000 number 4022000000000000 result number 4007c28f5c28f5c3
+action 401 site 3 args 1 number 4007c28f5c28f5c3 result void

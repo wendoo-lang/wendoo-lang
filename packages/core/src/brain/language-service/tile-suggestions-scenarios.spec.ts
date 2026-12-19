@@ -445,6 +445,17 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN DO !nudge @near &count",
     "WHEN DO !take-flag @jitter &threshold &above 1 &below 1",
     "WHEN DO $number = @near &count + 1",
+    // Core's `mapped`: the spec's five rules, its output words before `from` and before each other, before
+    // `threshold` and `once`, and in an assigned sum.
+    "WHEN @jitter &mapped &from 1 &input-to 1 &as 1 &output-to 1 < 1 DO !reset",
+    "WHEN DO !nudge @jitter &mapped &from 1 &input-to 1 &as 1 &output-to 1",
+    "WHEN @jitter &mapped &from 1 &input-to 1 < 1 DO !reset",
+    "WHEN @jitter &mapped &input-to 1 > 1 DO !reset",
+    "WHEN @jitter &mapped &input-to 1 &from 1 > 1 DO !reset",
+    "WHEN @jitter &mapped &input-to 1 &as 1 &from 1 &output-to 1 > 1 DO !reset",
+    "WHEN @jitter &mapped &input-to 1 &output-to 1 &as 1 > 1 DO !reset",
+    "WHEN @distance $Spot &mapped &input-to $number + 1 &threshold &once DO !reset",
+    "WHEN DO $number = @jitter &mapped &input-to 1 + 1",
   ],
 };
 
@@ -565,6 +576,10 @@ const kPlaces: readonly (readonly [place: string, type: string, rule: string])[]
   ["a value shaper's required value", "number", "WHEN DO !nudge $number ~capped _"],
   ["a value shaper's parameter", "number", "WHEN $number ~beyond reach _ DO !reset"],
   ["a value shaper's value before its word", "number", "WHEN DO !nudge ( 1 ~piece-at _ earliest ) .Piece.size"],
+  ["core's `mapped`'s `from`", "number", "WHEN DO !nudge $number &mapped &from _ &input-to 1"],
+  ["core's `mapped`'s input `to`", "number", "WHEN $number &mapped &input-to _ > 1 DO !reset"],
+  ["core's `mapped`'s output `to`", "number", "WHEN DO !nudge $number &mapped &input-to 1 &output-to _"],
+  ["the operand of core's `mapped`", "number", "WHEN _ &mapped &input-to 1 &as 1 > 1 DO !reset"],
   ["the operand of a value shaper", "number", "WHEN _ ~eased > 1 DO !reset"],
   ["the right of a comparison with a sensor at the head", "number", "WHEN @tilt first > _ DO !reset"],
   ["a sum with the result of a sensor at the head", "number", "WHEN @tilt + _ > 1 DO !reset"],
@@ -758,6 +773,11 @@ const kRefusedCombinations: readonly { rule: string; problems: readonly string[]
   {
     rule: "WHEN DO !nudge ( 1 ~piece-at $number ~smoothed earliest ) .Piece.size",
     problems: ["ActionCallParseFailure", "UnexpectedExpressionAfterExpression", "UncompilableExpressionDropped"],
+    cause: kShaperReadsCall,
+  },
+  {
+    rule: "WHEN DO !nudge $number &mapped &from $number ~smoothed &input-to 1",
+    problems: ["ActionCallParseFailure", "UnexpectedTokenKindInExpression", "UncompilableExpressionDropped"],
     cause: kShaperReadsCall,
   },
   {
@@ -1136,6 +1156,11 @@ const kStatedLimits: readonly { rule: string; missing: readonly string[]; why: s
   {
     rule: "WHEN @jitter ~smoothed ~smoothed 1 ~beyond DO !reset",
     missing: ["WHEN: @jitter ~smoothed >> ~smoothed"],
+    why: "invariant 26: a shaper that cannot repeat is not offered in the run of shapers it would join where that run holds it already",
+  },
+  {
+    rule: "WHEN $number &mapped &input-to 1 &mapped &input-to 1 &as 1 > 1 DO !reset",
+    missing: ["WHEN: $number &mapped &input-to 1 >> &mapped"],
     why: "invariant 26: a shaper that cannot repeat is not offered in the run of shapers it would join where that run holds it already",
   },
   {

@@ -46,8 +46,10 @@ export class BrainTileParameterDef extends BrainTileDefBase {
 
 /**
  * Register the built-in parameter tiles on `services`: the hidden anonymous
- * ones for boolean, number and string args, and the number parameters `above`
- * and `below` that core's `threshold` names.
+ * ones for boolean, number and string args, the number parameters `above` and
+ * `below` that core's `threshold` names, and the number parameters `from`,
+ * `to`, `as` and `to` that core's `mapped` names, its input `to` and its
+ * output `to` two tiles of one label.
  */
 export function registerCoreParameterTileDefs(services: BrainServices) {
   const tiles = services.edit.tiles;
@@ -60,4 +62,8 @@ export function registerCoreParameterTileDefs(services: BrainServices) {
   register(CoreParameterId.AnonymousString, CoreTypeIds.String, { hidden: true });
   register(CoreParameterId.Above, CoreTypeIds.Number, { metadata: { label: "above" } });
   register(CoreParameterId.Below, CoreTypeIds.Number, { metadata: { label: "below" } });
+  register(CoreParameterId.From, CoreTypeIds.Number, { metadata: { label: "from" } });
+  register(CoreParameterId.InputTo, CoreTypeIds.Number, { metadata: { label: "to" } });
+  register(CoreParameterId.As, CoreTypeIds.Number, { metadata: { label: "as" } });
+  register(CoreParameterId.OutputTo, CoreTypeIds.Number, { metadata: { label: "to" } });
 }

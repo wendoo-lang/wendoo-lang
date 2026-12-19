@@ -30,7 +30,9 @@
  * editor's check accepts the side with `once` placed after it (`need` with its
  * number), and a value shaper exactly where it accepts the side with that
  * shaper placed after it, its unclosed groups closed, with no diagnostic but
- * `DataTypeConverted`; every value shaper of the fixture is complete alone.
+ * `DataTypeConverted`; every value shaper of the fixture is complete alone but
+ * `mapped`, placed with its required input `to` and a number
+ * (`kRequiredWords`).
  * In both, a shaper the run it would join already holds is withheld
  * (`repeatsInItsRun`): no shaper of the fixture can repeat.
  */
@@ -73,6 +75,8 @@ let named: Record<string, IBrainTileDef>;
 let bitShapers: string[];
 /** The fixture's shapers that produce a value, by tile id. */
 let valueShapers: string[];
+/** The words and values a value shaper needs after it to be complete, by fixture name; absent for one complete alone. */
+const kRequiredWords: Record<string, readonly string[]> = { mapped: ["inTo", "1"] };
 
 before(() => {
   fixture = createShaperChainFixture();
@@ -114,8 +118,10 @@ before(() => {
     "(": core(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
     ")": core(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
   };
-  const { count, threshold, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
-  valueShapers = [count, threshold, ramp, smooth, plus, sum, slowV, big, bigN, passV].map((tile) => tile.tileId);
+  const { count, threshold, mapped, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
+  valueShapers = [count, threshold, mapped, ramp, smooth, plus, sum, slowV, big, bigN, passV].map(
+    (tile) => tile.tileId
+  );
 });
 
 /** The tiles a side spelled as space-separated tile names reads as. */
@@ -216,14 +222,16 @@ function accepts(when: string): boolean {
 /**
  * Asserts each value shaper of the fixture is offered on `side` after the tiles
  * `spelled` exactly where the editor's check accepts the side with it placed
- * after them, their unclosed groups closed, and its run does not hold it.
+ * after them, with the words it requires, their unclosed groups closed, and
+ * its run does not hold it.
  */
 function assertValueShaperOffers(side: RuleSide, spelled: string): void {
   const offer = offered(side, spelled);
   const names = spelled === "" ? [] : spelled.split(" ");
   const unclosed = names.filter((name) => name === "(").length - names.filter((name) => name === ")").length;
   for (const shaper of valueShapers) {
-    const placed = [...names, nameOf(shaper), ...Array(unclosed).fill(")")].join(" ");
+    const name = nameOf(shaper);
+    const placed = [...names, name, ...(kRequiredWords[name] ?? []), ...Array(unclosed).fill(")")].join(" ");
     assert.equal(
       offer.includes(shaper),
       acceptsOn(side, placed) && !repeatsInItsRun(side, placed, names.length),

@@ -1807,11 +1807,14 @@ function shaperCorpus(): CorpusEntry[] {
  * as a sum's right operand; `cap`, requiring a value, in a group under `not`;
  * two `smooth` stacked before `once`; core's `count` reading a bit, compared,
  * before `once`; core's `threshold` with `above` and `below` in either order,
- * and alone before `once`; `ease`, which can repeat, after itself and again
+ * and alone before `once`; core's `mapped` with its four words in the order
+ * the spec writes them and with the output words first after the input `to`,
+ * compared, and with the input `to` alone before `threshold` and `once`;
+ * `ease`, which can repeat, after itself and again
  * after `smooth`, compared; and `gated value` after `beacon`, which provides
  * what it needs, and after `yes and` and a number, which do not. On the DO
  * side, with `sees` on WHEN: `smooth` in `drive`'s argument before `drive`'s
- * parameter, `count` and `threshold` in `drive`'s argument, `vec of` read by an
+ * parameter, `count`, `threshold` and `mapped` in `drive`'s argument, `vec of` read by an
  * accessor in `tow`'s argument, `length` and `count` in an assigned value, and
  * `vec of` over the number `tally up` turned away, making it the struct it
  * takes. Beside them, `gated value` in a child rule's WHEN side under `beacon`.
@@ -1821,12 +1824,17 @@ function valueShaperCorpus(): CorpusEntry[] {
   const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
   const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
   const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
-  const [once, count, threshold] = ["once", "count", "threshold"].map(
+  const [once, count, threshold, mapped] = ["once", "count", "threshold", "mapped"].map(
     (key) => services.edit.tiles.get(mkShaperTileId(key))!
   );
-  const [above, below] = [CoreParameterId.Above, CoreParameterId.Below].map(
-    (id) => services.edit.tiles.get(mkParameterTileId(id))!
-  );
+  const [above, below, from, inTo, as, outTo] = [
+    CoreParameterId.Above,
+    CoreParameterId.Below,
+    CoreParameterId.From,
+    CoreParameterId.InputTo,
+    CoreParameterId.As,
+    CoreParameterId.OutputTo,
+  ].map((id) => services.edit.tiles.get(mkParameterTileId(id))!);
   const [plus, gt, and, not, assign] = [
     CoreOpId.Add,
     CoreOpId.GreaterThan,
@@ -1854,11 +1862,15 @@ function valueShaperCorpus(): CorpusEntry[] {
     [RuleSide.When, [num, threshold, above, seven, below, seven]],
     [RuleSide.When, [num, threshold, below, seven, above, seven]],
     [RuleSide.When, [num, threshold, once]],
+    [RuleSide.When, [num, mapped, from, seven, inTo, seven, as, seven, outTo, seven, gt, seven]],
+    [RuleSide.When, [num, mapped, inTo, seven, outTo, seven, as, seven, from, seven]],
+    [RuleSide.When, [num, mapped, inTo, seven, threshold, once]],
     [RuleSide.When, [t.beaconSensor, gatedValue, gt, seven]],
     [RuleSide.When, [yes, and, num]],
     [RuleSide.Do, [t.driveActuator, num, smooth, seven, t.drivePower, seven]],
     [RuleSide.Do, [t.driveActuator, t.seesSensor, count]],
     [RuleSide.Do, [t.driveActuator, num, threshold, above, seven]],
+    [RuleSide.Do, [t.driveActuator, num, mapped, inTo, seven, as, seven]],
     [RuleSide.Do, [t.towActuator, seven, vecOf, t.accX, t.softMod]],
     [RuleSide.Do, [t.numVar, assign, num, length]],
     [RuleSide.Do, [t.numVar, assign, t.seesSensor, count]],
@@ -4157,11 +4169,14 @@ interface Discrepancy {
 
 /**
  * Short readable name of a tile, for allowlist entries and the failure
- * report: its label, or its id from after the last `->`.
+ * report: its label, or its id from after the last `->`. A parameter is named
+ * by its id from after the last `->` alone, since two parameter words may
+ * share a label (core's `mapped` has two `to` words).
  */
 function tileName(tile: IBrainTileDef): string {
   const idSegments = tile.tileId.split("->");
-  return tile.metadata?.label ?? idSegments[idSegments.length - 1];
+  const idName = idSegments[idSegments.length - 1];
+  return tile.kind === "parameter" ? idName : (tile.metadata?.label ?? idName);
 }
 
 /**
@@ -4480,11 +4495,17 @@ describe("suggestion-compiler consistency", () => {
     if (failure !== undefined) assert.fail(failure);
   });
 
-  test("a tile is named by its label, or by the last segment of its id", () => {
+  test("a tile is named by its label, or by the last segment of its id; a parameter by the last segment of its id", () => {
     const t = probeTiles;
     assert.equal(tileName(t.driveActuator), "drive");
     assert.equal(tileName(t.numLit), "7");
     assert.equal(tileName(t.numVar), "probe.numVar");
+    assert.equal(tileName(t.paceParam), "probe.pace");
+    const [inTo, outTo] = [CoreParameterId.InputTo, CoreParameterId.OutputTo].map(
+      (id) => services.edit.tiles.get(mkParameterTileId(id))!
+    );
+    assert.equal(inTo.metadata?.label, outTo.metadata?.label);
+    assert.deepEqual([tileName(inTo), tileName(outTo)], [CoreParameterId.InputTo, CoreParameterId.OutputTo]);
   });
 
   test("two tiles of one kind sharing a short name are reported with their ids", () => {

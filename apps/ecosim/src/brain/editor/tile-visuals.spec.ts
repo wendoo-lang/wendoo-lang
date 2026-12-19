@@ -1,10 +1,9 @@
 /**
  * Pins the name every shipped tile goes by: each visible tile not named by its
  * own data authors a label, core's `tileLabel` reads every visible tile as its
- * chip shows it except where `tileVisuals` gives the label, no tile reads as a
- * fragment of its tile id, and no two visible catalog tiles share a label.
- * Sweeps the other direction too: every `tileVisuals` entry names a tile the
- * environment ships.
+ * chip shows it except where `tileVisuals` gives the label, and no tile reads as
+ * a fragment of its tile id. Sweeps the other direction too: every
+ * `tileVisuals` entry names a tile the environment ships.
  *
  * Pins the art as well: every tile the editor can show resolves to an icon file
  * the app serves from `public/assets/brain/icons`, and every file there is drawn
@@ -122,18 +121,6 @@ describe("ecosim tile visuals", () => {
       .filter((tileDef) => tileLabel(tileDef, localizer) !== chipLabel(tileDef))
       .map((tileDef) => `${tileDef.tileId}: ${tileLabel(tileDef, localizer)} / ${chipLabel(tileDef)}`);
     assert.deepEqual(disagreeing, [], `tiles whose name differs from their chip: ${disagreeing.join(", ")}`);
-  });
-
-  test("no two visible catalog tiles share a label", () => {
-    const byLabel = new Map<string, string[]>();
-    for (const tileDef of visibleCatalogTiles()) {
-      const label = chipLabel(tileDef);
-      byLabel.set(label, [...(byLabel.get(label) ?? []), tileDef.tileId]);
-    }
-    const shared = [...byLabel]
-      .filter(([, tileIds]) => tileIds.length > 1)
-      .map(([label, tileIds]) => `${label}: ${tileIds.join(", ")}`);
-    assert.deepEqual(shared, [], `labels more than one tile shows: ${shared.join("; ")}`);
   });
 
   test("every tile-visuals map entry targets a shipped catalog tile and carries an icon", () => {

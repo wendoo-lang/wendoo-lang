@@ -520,6 +520,68 @@
       "schedule": [16, 16, 16]
     },
     {
+      "id": "mapped-absent-and-when-result",
+      "source": "packages/conformance/src/cases/mapped-absent-and-when-result.spec.ts",
+      "summary": "`mapped` on an input or an argument that is nothing on alternate thinks: no call there and no firing; a present `0` over a presence-gated sensor firing with the remapped `0` as WHEN result; the remapped number and a comparison of it as the WHEN result `emit when` reads; a DO-side argument that is nothing skipping its actuator; and a call whose input `to` is not placed giving nothing on every think.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "rule-when-presence-gate",
+        "shaper-mapped-remap",
+        "shaper-value-reader-absent",
+        "when-result-capture"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16]
+    },
+    {
+      "id": "mapped-end-points",
+      "source": "packages/conformance/src/cases/mapped-end-points.spec.ts",
+      "summary": "`mapped` with output ranges whose ends the line through them misses by rounding: an input at, before, or past an end of the input range giving that end of the output range exactly as its literal reads, forwards and with either range written backwards, and a not-a-number input giving not-a-number.",
+      "behaviors": [
+        "host-sync-action-call",
+        "number-precision-profile",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-mapped-remap",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "mapped-remap-ranges",
+      "source": "packages/conformance/src/cases/mapped-remap-ranges.spec.ts",
+      "summary": "Seven call sites of `mapped` over one input: the remap with `from`, `as` and the output `to` left out, an input below the input range reading as its start, `as` alone above the default output `to`, the output words in either order, a reversed input range and a reversed output range giving the same line, and an input range of zero width giving `as` for every input.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-mapped-remap",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16]
+    },
+    {
+      "id": "mapped-rounding-order",
+      "source": "packages/conformance/src/cases/mapped-rounding-order.spec.ts",
+      "summary": "`mapped` on literal inputs where the order of its rounding steps shows: `t` rounded before it scales the output range, at f32 and at f64.",
+      "behaviors": [
+        "host-sync-action-call",
+        "number-precision-profile",
+        "rule-when-empty",
+        "shaper-mapped-remap"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
       "id": "modulo-operator",
       "source": "packages/conformance/src/cases/modulo-operator.spec.ts",
       "summary": "One rule per sign and fraction case of the core number modulo operator, emitting each truncated remainder (negative zero included), and a modulo by zero that evaluates nil and so gates its emit off.",

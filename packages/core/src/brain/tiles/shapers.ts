@@ -5,6 +5,7 @@ import fnCount from "../../runtime/shapers/count";
 import fnInvert from "../../runtime/shapers/invert";
 import fnLatch from "../../runtime/shapers/latch";
 import fnLinger from "../../runtime/shapers/linger";
+import fnMapped from "../../runtime/shapers/mapped";
 import fnNth from "../../runtime/shapers/nth";
 import fnOnce from "../../runtime/shapers/once";
 import fnSustained from "../../runtime/shapers/sustained";
@@ -103,6 +104,7 @@ export function registerCoreShaperTileDefs(services: BrainServices) {
     [fnSustained, "sustained"],
     [fnLinger, "linger"],
     [fnCooldown, "cooldown"],
+    [fnMapped, "mapped"],
   ];
   for (const [shaper, label] of shapers) {
     services.edit.tiles.registerTileDef(new BrainTileShaperDef(shaper.key, shaper.descriptor, { metadata: { label } }));

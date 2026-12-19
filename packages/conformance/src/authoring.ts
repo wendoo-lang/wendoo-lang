@@ -318,6 +318,37 @@ export function coreThresholdTiles(environment: WendooEnvironment): CoreThreshol
   };
 }
 
+/** The core `mapped` shaper tile and the parameter tiles of its two ranges. */
+export interface CoreMappedTiles {
+  /** Value shaper tile of `mapped [from <inLow>] to <inHigh> [as <outLow>] [to <outHigh>]`, reading and producing a number. */
+  readonly mapped: IBrainTileDef;
+  /** Parameter tile naming the low end of the input range. */
+  readonly from: IBrainTileDef;
+  /** Parameter tile naming the high end of the input range, the `to` placed first. */
+  readonly inputTo: IBrainTileDef;
+  /** Parameter tile naming the low end of the output range, valid once the input `to` is placed. */
+  readonly as: IBrainTileDef;
+  /** Parameter tile naming the high end of the output range, the second `to`, valid once the input `to` is placed. */
+  readonly outputTo: IBrainTileDef;
+}
+
+/**
+ * Looks up the core module's `mapped` shaper tile and its range parameter
+ * tiles in `environment`. The shaper binds to the operand directly before it.
+ *
+ * @param environment - Environment the core module is installed in.
+ */
+export function coreMappedTiles(environment: WendooEnvironment): CoreMappedTiles {
+  const parameter = (id: CoreParameterId) => requireTile(environment, mkParameterTileId(id));
+  return {
+    mapped: requireTile(environment, mkShaperTileId(CoreHostActions.Mapped.key)),
+    from: parameter(CoreParameterId.From),
+    inputTo: parameter(CoreParameterId.InputTo),
+    as: parameter(CoreParameterId.As),
+    outputTo: parameter(CoreParameterId.OutputTo),
+  };
+}
+
 /**
  * Looks up the core module's `count` shaper tile in `environment`: a value
  * shaper that reads the bit of the operand directly before it and produces a

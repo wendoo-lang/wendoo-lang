@@ -1,11 +1,15 @@
 /**
- * Core's value shapers `count` and `threshold` reach the assistant through the
- * tools every tile reaches it by, with no code of their own: `read_catalog`
- * lists them as shapers producing a value on either side, and `threshold`'s
- * words `above` and `below`; `suggest_tiles` offers them after a value on
- * either side, and `threshold`'s words after it; `propose_edit` places
+ * Core's value shapers `count`, `threshold` and `mapped` reach the assistant
+ * through the tools every tile reaches it by, with no code of their own:
+ * `read_catalog` lists them as shapers producing a value on either side, and
+ * `threshold`'s words `above` and `below`; `suggest_tiles` offers them after a
+ * value on either side, and `threshold`'s words after it; `propose_edit` places
  * `threshold` with its words in either order and refuses `count` where no value
- * stands before it; and a rehearsal records `count`'s dispatches.
+ * stands before it; and a rehearsal records `count`'s dispatches. For `mapped`,
+ * `read_catalog` lists its four words and the assistant section of its
+ * documentation, `suggest_tiles` offers its output words only once its input
+ * `to` is placed and its input `to` only before, and `propose_edit` places its
+ * words in any order after the input `to`.
  *
  * The brain is the fake target's: `signal` a Boolean sensor of the WHEN side
  * the scenario holds on or off, which `threshold` reads as a number by the
@@ -16,6 +20,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { ParseDiagCode } from "@wendoo/core/brain/compiler";
+import { tileContent } from "@wendoo/core/docs/en";
 import { CoreHostActions, CoreParameterId, CoreTypeIds, mkParameterTileId, mkShaperTileId } from "@wendoo/core/runtime";
 import type { DispatchObservation } from "../target/adapter.js";
 import { FakeActionKeys, FakeTileIds } from "../testing/fake-module.js";
@@ -23,6 +28,7 @@ import { createTargetAdapter, FAKE_INPUT_KIND, FAKE_SUBJECT, ruleIdAt } from "..
 import { proposeEdit } from "./propose-edit.js";
 import { catalogTiles, readCatalog } from "./read-catalog.js";
 import { type SuggestionView, suggestTiles } from "./suggest-tiles.js";
+import { assistantSectionFromMarkdown } from "./tile-descriptions.js";
 import type { TileRunEntry } from "./tool-schemas.js";
 import { type AuthoringWorkspace, createAuthoringWorkspace } from "./workspace.js";
 
@@ -30,6 +36,13 @@ const kCount = mkShaperTileId(CoreHostActions.Count.key);
 const kThreshold = mkShaperTileId(CoreHostActions.Threshold.key);
 const kAbove = mkParameterTileId(CoreParameterId.Above);
 const kBelow = mkParameterTileId(CoreParameterId.Below);
+const kMapped = mkShaperTileId(CoreHostActions.Mapped.key);
+const [kFrom, kInputTo, kAs, kOutputTo] = [
+  CoreParameterId.From,
+  CoreParameterId.InputTo,
+  CoreParameterId.As,
+  CoreParameterId.OutputTo,
+].map(mkParameterTileId);
 const kSignal = `tile.sensor->${FakeActionKeys.Signal}`;
 const kEmit = `tile.actuator->${FakeActionKeys.Emit}`;
 const kStrength = mkParameterTileId(FakeTileIds.Strength);
@@ -50,6 +63,12 @@ function place(workspace: AuthoringWorkspace, ruleId: string, side: "when" | "do
 /** The tile ids `suggest_tiles` offers at the end of `side` of `ruleId`. */
 function offeredAtEnd(workspace: AuthoringWorkspace, ruleId: string, side: "when" | "do"): string[] {
   const view = suggestTiles(workspace, { ruleId, side, mode: "insert" }) as SuggestionView;
+  return [...view.exact, ...view.withConversion].map((tile) => tile.tileId);
+}
+
+/** The tile ids `suggest_tiles` offers at `position` of `side` of `ruleId`, after the tiles before it. */
+function offeredAt(workspace: AuthoringWorkspace, ruleId: string, side: "when" | "do", position: number): string[] {
+  const view = suggestTiles(workspace, { ruleId, side, mode: "insert", position }) as SuggestionView;
   return [...view.exact, ...view.withConversion].map((tile) => tile.tileId);
 }
 
@@ -134,5 +153,49 @@ describe("core's `count` and `threshold` through the assistant's tools", () => {
       ["signal=true|produced=2"],
       ["signal=true|produced=2"],
     ]);
+  });
+});
+
+describe("core's `mapped` through the assistant's tools", () => {
+  test("read_catalog lists it as a Number to Number shaper on either side, with its four words and an assistant section", () => {
+    const { workspace } = freshWorkspace();
+    const tiles = catalogTiles(readCatalog(workspace, {}));
+    const mapped = tiles.find((tile) => tile.tileId === kMapped);
+    assert.ok(mapped, "the catalog lists mapped");
+    assert.equal(mapped.kind, "shaper");
+    assert.equal(mapped.reads, "value");
+    assert.equal(mapped.inputType, CoreTypeIds.Number);
+    assert.equal(mapped.produces, "value");
+    assert.equal(mapped.outputType, CoreTypeIds.Number);
+    assert.deepEqual(mapped.placement, ["when", "do"]);
+    // The catalog caps the section at its length limit; whole, it fits within it.
+    const section = assistantSectionFromMarkdown(tileContent["shaper-mapped"]!);
+    assert.ok(section !== undefined, "the documentation carries an assistant section");
+    assert.equal(mapped.assistant, section);
+    assert.equal(
+      mapped.args,
+      `any-order(optional(${kFrom}=0), ${kInputTo}, if-matched(inHigh, optional(${kAs}=0)), if-matched(inHigh, optional(${kOutputTo}=1)))`
+    );
+    for (const word of [kFrom, kInputTo, kAs, kOutputTo]) {
+      assert.equal(tiles.find((tile) => tile.tileId === word)?.kind, "parameter", word);
+    }
+  });
+
+  test("suggest_tiles offers the input `to` and not the output words before the input `to` is placed, and the reverse after", () => {
+    const { workspace, ruleId } = freshWorkspace();
+    place(workspace, ruleId, "when", [kSignal, kMapped, kInputTo, kNumber(10)]);
+    const before = offeredAt(workspace, ruleId, "when", 2);
+    assert.ok(before.includes(kFrom) && before.includes(kInputTo), "after mapped: from and the input to");
+    assert.ok(!before.includes(kAs) && !before.includes(kOutputTo), "after mapped: no output word");
+    const after = offeredAtEnd(workspace, ruleId, "when");
+    for (const word of [kFrom, kAs, kOutputTo]) assert.ok(after.includes(word), `after the input to: ${word}`);
+    assert.ok(!after.includes(kInputTo), "after the input to: no second input to");
+  });
+
+  test("propose_edit places its words in any order after the input `to`, on either side", () => {
+    const { workspace, ruleId } = freshWorkspace();
+    const words = [kInputTo, kNumber(10), kOutputTo, kNumber(9), kAs, kNumber(0), kFrom, kNumber(1)];
+    place(workspace, ruleId, "when", [kSignal, kMapped, ...words]);
+    place(workspace, ruleId, "do", [kEmit, kStrength, kNumber(5), kMapped, kFrom, kNumber(0), ...words.slice(0, 6)]);
   });
 });
