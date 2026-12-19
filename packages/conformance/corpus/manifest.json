@@ -187,6 +187,29 @@
       "schedule": [16, 16, 16, 16]
     },
     {
+      "id": "bit-shaper-compositions",
+      "source": "packages/conformance/src/cases/bit-shaper-compositions.spec.ts",
+      "summary": "Edge and memory shapers combined: the strict falling edge, a parent's `latch` with a child's `invert once`, firing on the falls alone; `latch once` firing once; `toggle once` on the 1st, 3rd and 5th rise; `once invert` on every think but the rises; and `count == 3` true from the third rise until the fourth, beside `count == 3 once`.",
+      "behaviors": [
+        "child-rule-spawn",
+        "operator-comparison-number",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-count-callsite-state",
+        "shaper-count-rising-edges",
+        "shaper-invert-level",
+        "shaper-latch-hold",
+        "shaper-once-callsite-state",
+        "shaper-once-rising-edge",
+        "shaper-toggle-rising-edge",
+        "variable-slot-storage",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "boolean-logic",
       "source": "packages/conformance/src/cases/boolean-logic.spec.ts",
       "summary": "The core boolean operators over literal operands: `and` and `or` as branches over a duplicated operand, `not` and boolean equality as host calls.",
@@ -885,6 +908,43 @@
       "schedule": [16, 16, 16]
     },
     {
+      "id": "page-switch-once-held",
+      "source": "packages/conformance/src/cases/page-switch-once-held.spec.ts",
+      "summary": "Two pages each switching to the other on a `once` over a condition held across the switch: entering a page resets its `once`, so the first sample of each visit is a rise and the pages hand back and forth on every think the condition stays true.",
+      "behaviors": [
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-once-reset",
+        "shaper-once-rising-edge",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "page-switch-once-per-press",
+      "source": "packages/conformance/src/cases/page-switch-once-per-press.spec.ts",
+      "summary": "Two pages each switching to the other once per rise of a condition held across the switch: a parent's `invert latch` keeps its child's `once` quiet on a newly entered page until the condition has fallen, so the child fires on the next rise.",
+      "behaviors": [
+        "child-rule-spawn",
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-invert-level",
+        "shaper-latch-hold",
+        "shaper-latch-reset",
+        "shaper-once-callsite-state",
+        "shaper-once-reset",
+        "shaper-once-rising-edge",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "page-switch-out-of-range",
       "source": "packages/conformance/src/cases/page-switch-out-of-range.spec.ts",
       "summary": "A one-page brain requesting a page it does not have on every think, pinning that the request is a no-op and the page it is on keeps running.",
@@ -1078,6 +1138,21 @@
       "source": "packages/conformance/src/cases/ramp-climb.spec.ts",
       "summary": "`ramp` climbing from each rise to exactly 1 at its duration and past it, dropping to 0 on a fall and climbing again from 0, and with the duration left out (1 second) from a bit true on the first sample.",
       "behaviors": ["host-sync-action-call", "rule-when-empty", "shaper-ramp-climb", "variable-slot-storage"],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "ramp-compositions",
+      "source": "packages/conformance/src/cases/ramp-compositions.spec.ts",
+      "summary": "A DO-side `ramp` scaled to 0 to 9 by `mapped` after its duration, arithmetic after its duration extending the duration, and a product with the ramp after it scaling its result.",
+      "behaviors": [
+        "host-sync-action-call",
+        "operator-arithmetic-number",
+        "rule-when-empty",
+        "shaper-mapped-remap",
+        "shaper-ramp-climb",
+        "variable-slot-storage"
+      ],
       "precisions": ["f32", "f64"],
       "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
     },
@@ -1834,6 +1909,26 @@
       "schedule": [100, 12, 1, 99]
     },
     {
+      "id": "timing-shaper-compositions",
+      "source": "packages/conformance/src/cases/timing-shaper-compositions.spec.ts",
+      "summary": "Timing shapers combined: `invert sustained` true once the signal has been false for the duration, from the first sample on, beside `sustained invert`; `sustained linger` from the duration into a run until the window after it; `nth linger` restarted by a pulse inside its window; `cooldown once` passing each of the pulses of a held signal, and only the first where the cooldown passes every think; and `sustained nth 2` beside `nth 2 sustained`, which never fires.",
+      "behaviors": [
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-cooldown-rate",
+        "shaper-invert-level",
+        "shaper-linger-window",
+        "shaper-nth-rising-edges",
+        "shaper-once-rising-edge",
+        "shaper-sustained-run",
+        "variable-slot-storage",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
       "id": "timing-shapers-chains",
       "source": "packages/conformance/src/cases/timing-shapers-chains.spec.ts",
       "summary": "`sustained` then `once` firing once per long enough run, `once` then `sustained` never firing, and `once` then `cooldown` dropping the rises within the duration of a passed one.",
@@ -1932,6 +2027,30 @@
       "behaviors": ["host-sync-action-call", "rule-when-empty", "string-constant-push"],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16]
+    },
+    {
+      "id": "value-shaper-compositions",
+      "source": "packages/conformance/src/cases/value-shaper-compositions.spec.ts",
+      "summary": "Value shapers combined: `smoothed changed by` ignoring jitter the bare `changed by` fires on and firing once per amount of the smoothed climb; a comparison of the smoothed number read by `sustained`; `changed by linger`; `smoothed` after the argument value of `mapped` reading the result of `mapped`; and `smoothed` after `threshold` reading its Boolean converted to 1 or 0.",
+      "behaviors": [
+        "implicit-conversion",
+        "operator-arithmetic-number",
+        "operator-comparison-number",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-changed-deadband",
+        "shaper-linger-window",
+        "shaper-mapped-remap",
+        "shaper-smoothed-line",
+        "shaper-sustained-run",
+        "shaper-threshold-hysteresis",
+        "variable-slot-storage",
+        "when-result-capture",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
     },
     {
       "id": "when-result-shaper-chain",

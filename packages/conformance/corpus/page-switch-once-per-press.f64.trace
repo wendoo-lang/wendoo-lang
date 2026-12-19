@@ -1,0 +1,60 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action d site 3 args 1 bool 0 result bool 1
+action e site 4 args 1 bool 1 result bool 1
+action a site 8 args 1 bool 0 result bool 0
+tick 2 time 4040000000000000 dt 4030000000000000
+action d site 3 args 1 bool 1 result bool 0
+action e site 4 args 1 bool 0 result bool 1
+action a site 8 args 1 bool 1 result bool 1
+action 0 site a args 2 number 4000000000000000 nil result void
+tick 3 time 4048000000000000 dt 4030000000000000
+action d site e args 1 bool 1 result bool 0
+action e site f args 1 bool 0 result bool 0
+tick 4 time 4050000000000000 dt 4030000000000000
+action d site e args 1 bool 1 result bool 0
+action e site f args 1 bool 0 result bool 0
+tick 5 time 4054000000000000 dt 4030000000000000
+action d site e args 1 bool 0 result bool 1
+action e site f args 1 bool 1 result bool 1
+action a site 13 args 1 bool 0 result bool 0
+tick 6 time 4058000000000000 dt 4030000000000000
+action d site e args 1 bool 0 result bool 1
+action e site f args 1 bool 1 result bool 1
+action a site 13 args 1 bool 0 result bool 0
+tick 7 time 405c000000000000 dt 4030000000000000
+action d site e args 1 bool 1 result bool 0
+action e site f args 1 bool 0 result bool 1
+action a site 13 args 1 bool 1 result bool 1
+action 0 site 15 args 2 number 3ff0000000000000 nil result void
+tick 8 time 4060000000000000 dt 4030000000000000
+action d site 3 args 1 bool 1 result bool 0
+action e site 4 args 1 bool 0 result bool 0
+tick 9 time 4062000000000000 dt 4030000000000000
+action d site 3 args 1 bool 1 result bool 0
+action e site 4 args 1 bool 0 result bool 0
+tick a time 4064000000000000 dt 4030000000000000
+action d site 3 args 1 bool 0 result bool 1
+action e site 4 args 1 bool 1 result bool 1
+action a site 8 args 1 bool 0 result bool 0
+tick b time 4066000000000000 dt 4030000000000000
+action d site 3 args 1 bool 0 result bool 1
+action e site 4 args 1 bool 1 result bool 1
+action a site 8 args 1 bool 0 result bool 0
+tick c time 4068000000000000 dt 4030000000000000
+action d site 3 args 1 bool 1 result bool 0
+action e site 4 args 1 bool 0 result bool 1
+action a site 8 args 1 bool 1 result bool 1
+action 0 site a args 2 number 4000000000000000 nil result void
+tick d time 406a000000000000 dt 4030000000000000
+action d site e args 1 bool 1 result bool 0
+action e site f args 1 bool 0 result bool 0
+tick e time 406c000000000000 dt 4030000000000000
+action d site e args 1 bool 1 result bool 0
+action e site f args 1 bool 0 result bool 0
+tick f time 406e000000000000 dt 4030000000000000
+action d site e args 1 bool 0 result bool 1
+action e site f args 1 bool 1 result bool 1
+action a site 13 args 1 bool 0 result bool 0
