@@ -4,17 +4,18 @@ status: Draft
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-10-14
-updated: 2026-12-02
+updated: 2026-12-18
 ---
 
 # Spec: Lens picker (ghost, bloom and lens)
 
 The tile picker of the redesigned brain editor. Instead of a candidate strip
 laid across the rules, the rule itself shows a GHOST of the next tile; tapping
-it opens the offering IN PLACE as a BLOOM, a ring of tiles around the insertion
-point. The LENS is the navigation model on top of that: the focused element is
-always at the centre of the view, the bloom is always open there, and the user
-drags the brain underneath it.
+it opens the offering IN PLACE as a BLOOM around the insertion point: a ring of
+the tiles that suit the work in progress, or the full offering in a fixed shape
+the hand can learn. The LENS is the navigation model on top of that: the
+focused element is always at the centre of the view, the bloom is always open
+there, and the user drags the brain underneath it.
 
 This spec covers the picker only: where tiles are offered, how one is chosen,
 and how the focus moves. The language model is fixed; the picker renders and
@@ -45,8 +46,11 @@ Searching).
 
 What the oracle accepts at a position is unchanged by this spec. The surface
 changes, and because a ring shows eight tiles where the strip shows twenty,
-the ORDERING of the offering carries far more weight than it does today; Part
-3 designs it, and has the oracle tag each suggestion with its role.
+how the offering is ARRANGED carries far more weight than it does today. Part
+3 designs it: the oracle tags each suggestion with its role and its
+attachment, a replaceable offering provider arranges the candidates, and the
+bloom shows them in one of two organisations, smart or stable. Part 4
+describes the provider that ships with the language.
 
 ## The desk the picker sits on
 
@@ -80,17 +84,25 @@ at rest.
 
 ### The bloom
 
-Tapping a ghost opens the offering around that point:
+Tapping a ghost opens the offering around that point, in one of two
+ORGANISATIONS of the same offering (see Part 3):
 
-- a ring of up to eight PETALS, the oracle's best next tiles for that slot,
-  drawn as chips coloured by kind, on a 96px radius;
-- a CENTRE disc that reads the place ("after move", "speed");
-- a ninth petal, "more", which opens the full offering as a panel anchored to
-  the same point (groups, provenance clusters, counts), sized
-  to the room around the point and scrolling inside itself.
+- SMART: a ring of up to eight PETALS, the offering provider's leading tiles
+  for that slot, drawn as chips coloured by kind, on a 96px radius. Smart
+  reads the rule and the brain, and is free to differ from one position to
+  the next. A ninth petal, "more", opens stable at the same point.
+- STABLE: the full offering in a fixed shape -- fixed sections in fixed
+  places, each section's tiles in a fixed order -- so a tile stands where it
+  stood last time and the hand can learn it. Stable is sized to the room
+  around the point, scrolls inside itself, and carries a control back to
+  smart.
+
+Both show a CENTRE disc that reads the place ("after move", "speed"). A
+setting chooses which organisation a bloom opens in; the other is always one
+step away.
 
 Near a frame edge the ring flattens into an arc on the open side. Tapping
-outside, or Escape, closes the bloom. Nothing changes until a petal is chosen.
+outside, or Escape, closes the bloom. Nothing changes until a tile is chosen.
 
 ### Choosing
 
@@ -98,18 +110,20 @@ outside, or Escape, closes the bloom. Nothing changes until a petal is chosen.
 - A press on the ghost, a slide toward a petal and a release also places it:
   the pie-menu gesture, one motion, no second tap, no distance to cross. The
   nearest petal by angle highlights as the finger moves.
+- In stable, a tap on a tile places it.
 
 ### Searching
 
-While a bloom is open, typing searches the position's full offering by tile
-name and alias. Search only narrows: a result is placed by choosing it, and
-typed text never mints a literal or a variable.
+While a bloom is open, typing filters whichever organisation is showing, by
+tile name and alias. Filtering only narrows: a result is placed by choosing
+it, and typed text never mints a literal or a variable.
 
-How results are shown is open (see Open decisions). One candidate: while a
-search is in progress the ring gives way to a flat list of results anchored
-at the same point, best match first, and clearing the search brings the ring
-back. A flat list reads top to bottom, holds more than eight results, and
-avoids petals jumping around the ring with every keystroke.
+- Filtered smart gives way to a flat list of the matches anchored at the same
+  point, most relevant first; clearing the filter brings the ring back.
+- Filtered stable keeps its sections in their places and shows only the
+  matches.
+
+Part 3 (Filter) gives the order of each.
 
 ### Continuing
 
@@ -155,9 +169,9 @@ without changing the chain's layout.
 - DELETE: the "remove" petal; Delete or Backspace on a selected chip; dragging
   a chip off the rules. Each is one undoable step.
 - CREATE A VARIABLE OR LITERAL: a factory petal ("new number variable", "a
-  number", "a text") turns the centre disc into a field for the name or the
-  value; Enter mints and places. A host literal type with fields opens its
-  dialog from the bloom.
+  number", "a text value") turns the centre disc into a field for the name or
+  the value; Enter mints and places. A host literal type with fields opens
+  its dialog from the bloom.
 - WHEN NOTHING FITS: a slot the oracle offers nothing at never shows a ghost.
 
 ### Keyboard
@@ -165,40 +179,48 @@ without changing the chain's layout.
 - One roving selection over gutters, trigger words, chips, gaps and ghosts.
 - Enter or Space on a ghost opens its bloom; Enter on a chip opens its replace
   bloom.
-- Inside a bloom: Left and Right walk the petals around the ring; Down opens
-  "more" (a listbox with groups walked by the arrows, Up returns to the ring);
-  typing searches; Enter places; Escape clears a search, then closes.
+- Inside smart: Left and Right walk the petals around the ring; Down opens
+  stable.
+- Inside stable: the arrows walk the sections and their tiles, always in the
+  same order; Up from the first section returns to smart.
+- In either: typing filters; Enter places; Escape clears a filter, then
+  closes.
 - Space on a chip or gutter lifts it; arrows walk the lit places; Enter drops;
   Escape returns it.
 - Delete removes. Cmd+C, Cmd+X, Cmd+V and Cmd+Enter stay.
 
 ### Screen reader
 
-- The bloom is a dialog-less listbox named by its place ("tiles for speed in
-  rule 2: 8 shown of 23").
-- Petals are options read with kind and provenance ("move, actuator, from
-  Arcade").
+- The bloom is a dialog-less listbox named by its place and organisation
+  ("smart tiles for speed in rule 2: 8 shown of 23", "all tiles for speed in
+  rule 2, by category").
+- Petals and stable tiles are options read with kind and provenance ("move,
+  actuator, from Arcade"); in smart the tile's reason follows ("used in a
+  rule like this one"). In stable each section is read with its label and
+  count, and a hinted tile is read as likely.
 - The status region reads counts, placements, and the reopened place ("now:
   speed").
 
 ### Touch
 
 Ghosts are 44px. Petals are 44px on a 96px radius, which keeps 44px of clear
-space between them. The pie gesture suits a thumb. The "more" panel scrolls
-within itself. A long-press on a chip opens its menu.
+space between them. The pie gesture suits a thumb. Stable scrolls within
+itself. A long-press on a chip opens its menu.
 
 ### Fit
 
 With no bottom bar the whole frame is rules: in the MakeCode tab (1014x620)
 about 572px of rules under a 48px toolbar. The bloom needs 96px of radius
-around a point, which the ring's edge arc and the desk's padding provide. The
-"more" panel anchors to the point and flips above or below.
+around a point, which the ring's edge arc and the desk's padding provide.
+Stable anchors to the point and flips above or below.
 
 ### Costs
 
-- A ring shows eight tiles, so the ordering carries more weight than in a
-  strip of twenty.
-- Discovery of the full catalog is behind "more".
+- Smart shows eight tiles, so the provider's arrangement carries more weight
+  than in a strip of twenty.
+- Smart's petals move between positions, so a practised slide belongs to
+  stable; from smart, the full catalog is one step away.
+- Two organisations are two shapes to learn.
 - The pie gesture and the reopen-on-blank behaviour both need tuning.
 - Blooms stack over neighbouring rules while open; they close on any outside
   tap.
@@ -239,7 +261,8 @@ rests on nothing. A tap on empty desk closes the bloom; Escape closes it.
 
 ### Choosing
 
-Unchanged from Part 1: tap a petal, or press the centre and slide.
+Unchanged from Part 1: tap a petal or a stable tile, or press the centre and
+slide.
 
 The lens is the cursor, so it never closes on its own. After a choice the next
 place glides to the centre and the bloom reopens on it at once, whatever it is:
@@ -255,7 +278,7 @@ moot under the lens.
 | Left, Right | walk the petals |
 | Up, Down | move the lens to the previous or next element |
 | Enter | choose |
-| Tab | open the full offering |
+| Tab | switch between smart and stable |
 | Escape | close |
 
 Bindings outside the lens are unchanged. Every selection move re-centres the
@@ -293,26 +316,197 @@ Unchanged. Position on screen is not information.
    per frame) and must not flicker between two elements near the centre (a
    dead zone around the current target).
 
-## Part 3. Ordering the offering
+## Part 3. Arranging the offering
 
-The oracle decides what is LEGAL at a position. Ordering decides only the
-order among legal tiles, and never adds or removes one. Today's ranker
-(`categoryPriorityCandidateRanker`) orders by category tier, then provenance,
+The oracle decides what is LEGAL at a position. Everything after it decides
+only where legal tiles stand, and never adds or removes one. Today's ranker
+(`categoryPriorityCandidateRanker`) orders by tile category, then provenance,
 then the order the oracle found the tiles in; it does not look at the slot
-being filled, the rest of the rule, or the brain. A ring of eight needs an
-ordering that reflects the rule being written.
+being filled, the rest of the rule, or the brain.
+
+The picker splits that work in two. An OFFERING PROVIDER reads the brain and
+the position and arranges the candidates around the work in progress, as a
+language model reading the whole brain would; every host still works when no
+model is available. Two ORGANISATIONS show the result: SMART, a ring tailored
+to the position and free to change from one position to the next, and
+STABLE, the full offering in a fixed shape that muscle memory can learn. One
+ring cannot be both adaptive and habit-forming, so each organisation does one
+of the two, and the other is always one step away.
 
 ### Pipeline
 
 1. ORACLE: `suggestTiles` returns the legal tiles, each tagged with its ROLE
-   at the position (see Role).
-2. FEATURES: each candidate gets a small set of numbers between 0 and 1,
+   at the position and its ATTACHMENT, what the tile attaches to there (Part
+   4: Role, and Clusters).
+2. PROVIDER: the active offering provider arranges the candidates into an
+   OFFERING PLAN. The built-in provider of Part 4 scores and clusters them.
+3. GUARD: the plan is laid over the oracle's candidates, so what is shown is
+   exactly what the oracle offered, and every tile that fills a required
+   slot is lifted to the front.
+4. ORGANISATION: smart shows the plan's leading clusters as petals; stable
+   shows the full offering in its fixed shape, with the plan's likely tiles
+   marked.
+5. FILTER: typing narrows whichever organisation is showing.
+
+### The offering provider
+
+A provider takes the brain, the position, and the oracle's legal candidates
+with their role and attachment. It returns an OFFERING PLAN: ordered,
+labelled CLUSTERS of those candidates, each tile carrying a short REASON it
+can show the user ("used in this rule", "finishes `move`").
+
+- CLUSTERS BY ANY MEASURE: a provider chooses what makes a cluster. The
+  built-in provider clusters by attachment; another may cluster by purpose,
+  such as "finish this move" or "things this rule already sees". A cluster's
+  label is what the user reads.
+- THE GUARD: a provider only arranges. The plan is laid over the oracle's
+  candidates: a tile the plan names that the oracle did not offer is
+  ignored, and a candidate the plan leaves out stands in a closing cluster.
+  No provider can drop a tile or produce an invalid rule. The guard also
+  applies the strict rule.
+- THE STRICT RULE: every tile that fills a required slot stands before every
+  tile that does not, whatever the provider. The guard lifts each such tile
+  out of the cluster the provider put it in and stands the lifted tiles
+  first, so the user has one predictable place for what the rule still
+  needs. The lifted tiles keep the provider's order and its cluster
+  boundaries among themselves: tiles lifted from one cluster stay together
+  under that cluster's label. The rest of the plan follows unchanged, minus
+  the lifted tiles. The cost: a provider's purpose cluster that mixes
+  required and other tiles, such as "finish this move", is split in two. In
+  the built-in provider nothing moves, because its required-tier clusters
+  already lead (Part 4).
+- RUNS: a plan's candidate may be a short RUN of tiles, such as `move`
+  `toward` `rock`, so an offering can propose where the rule is going. The
+  run's first tile is a candidate at the position; each later step is placed
+  only if the oracle offers it where the step before leaves the focus, and
+  the run stops at the first step it does not.
+
+### What a provider can draw on
+
+Five levels, cheapest first. Each degrades to the one before it, so a host
+without the later levels still opens a full, well-arranged bloom.
+
+1. FEATURES: the built-in provider's scores of the rule and the brain (Part
+   4).
+2. ANALOGY within the brain: a sibling rule of the same shape predicts this
+   one by substitution. Beside WHEN `see` `apple` DO `move` `toward` `apple`,
+   the rule WHEN `see` `rock` DO is offered `move`, then `toward`, then
+   `rock`, one tile at a time or as a run.
+3. CATALOG AFFINITY: which tiles go together, computed once when a catalog
+   or library is built and shipped with it as data. Runtime stays
+   deterministic and offline, and a pack author's library gets affinity
+   without the author writing anything.
+4. INTENT SUMMARY: computed away from the bloom when editing pauses -- the
+   brain's themes, its salient tiles with weights, its likely next rules --
+   and consumed as one more feature. The bloom never waits for it: it uses
+   the latest summary, or none.
+5. LIVE MODEL: a language model as the provider itself, with the same
+   inputs, the same plan and the same guard. When the model has not answered
+   by the time a bloom opens, the bloom opens on the plan of the level below.
+
+Levels 2 to 4 enter the built-in provider as further features, and analogy
+may also name a purpose cluster.
+
+### Smart
+
+The ring of Part 1. Smart shows the plan's leading clusters as petals and is
+free to differ from one position to the next; it has no fixed arcs.
+
+- SIDE BY SIDE: each cluster's petals stand together, in plan order, with
+  its tiles in their plan order. Which tiles make the eight follows the
+  guarded plan, so the tiles that fill a required slot come first.
+- DIVERSITY: while a position has more than one cluster, the eight petals
+  never all come from one; what a cluster cannot show is in stable.
+- FIXED WHILE OPEN: an open bloom never rearranges itself, whatever arrives
+  while it is open -- a newer intent summary, a late model answer. Smart is
+  fluid between positions and fixed while the user is looking; only the
+  user's own typing changes it.
+- RUNS: a run stands on one petal with its tiles in sequence; choosing it
+  places the steps in order, each only if the oracle offers it (see The
+  offering provider).
+- REASONS: a focused petal shows its reason.
+
+### Stable
+
+The full offering in a fixed shape, on two levels: fixed SECTIONS in fixed
+places, then each section's tiles in a fixed order taken from the catalog,
+never from a score. A section or tile keeps its place wherever it is
+offered, and a newly installed library appends after what was there without
+moving anything.
+
+- ARRANGEMENTS: stable may offer more than one fixed arrangement of its
+  sections -- by category, by the actuator or sensor a tile belongs to, or
+  by library. The user picks one and it stays.
+- REACHED THROUGH "MORE": the "more" petal of the smart ring opens stable at
+  the same point, and stable carries a control back to smart. A setting
+  chooses which organisation a bloom opens in.
+- SMART HINTS: the plan marks its likely tiles in stable without moving
+  anything. The strict rule orders in smart and marks in stable: every tile
+  the guard lifts is marked as needed, in its usual place.
+- TILES THAT DO NOT FIT the position are hidden, or shown dimmed in their
+  usual place (see Open decisions).
+
+### Filter
+
+Filtering is an axis of its own: typing narrows whichever organisation is
+showing, by tile name and alias.
+
+- FILTERED SMART is a flat list of the matches anchored at the same point,
+  most relevant first: match quality, then plan order. It reads top to
+  bottom, holds more than eight results, and keeps petals from jumping
+  around the ring with every keystroke. Clearing the filter brings the ring
+  back.
+- FILTERED STABLE keeps its sections in their places and shows only the
+  matches, in their fixed order.
+
+### Ownership
+
+- `packages/core/src/brain/language-service` owns the role and attachment
+  tags on `TileSuggestion`, the provider contract, the guard, and the
+  built-in provider with its scorer and clustering, and the shape of the
+  intent summary it reads. Catalog affinity comes from core's catalog build.
+  Features, analogy and affinity are facts about the grammar, the brain
+  model or the catalog, so every host arranges the same way at those levels.
+- A host may compute the intent summary, or plug in a live model as the
+  provider, through the same contract; whatever model it uses lives with the
+  host.
+- `packages/ui/src/brain-editor` owns layout only: the smart ring, the
+  stable layout with its hints, the filtered views and the setting. Its
+  `CandidateRanker` seam becomes the provider seam: it receives the guarded
+  plan from core, and the bloom decides which tiles become petals and where
+  they sit.
+
+### Testing
+
+- THE BUILT-IN PROVIDER: tests assert relative order in a named situation
+  ("after an actuator, a required modifier stands before any operator") or
+  that two tiles are neighbours or share a cluster ("the modifiers of `move`
+  stand together"), never a whole ordered list. The per-feature
+  contributions make an order explainable, both in a test failure and in a
+  developer overlay.
+- ANY PROVIDER: a test checks the guarded plan against the contract -- only
+  offered tiles, none dropped, the tiles that fill a required slot ahead of
+  every other tile -- never the provider's own order.
+
+## Part 4. The built-in provider
+
+The provider that ships with the language, and the first level of Part 3's
+list. It scores each candidate on features of the rule and the brain,
+clusters the candidates by attachment, and orders the clusters by score. A
+tile's reason is its largest feature contribution, put in words. Given the
+same inputs it returns the same plan, so every other level can degrade to
+it.
+
+### Steps
+
+1. FEATURES: each candidate gets a small set of numbers between 0 and 1,
    computed from the rule and the brain.
-3. SCORE: tiles that fill a required slot lead; every other tile follows in
-   one pool. Inside each of the two groups, order is by a weighted sum of the
-   features. Each score keeps its per-feature contributions beside the total.
-4. SELECTION: the ring takes its petals from the ordered list. The "more"
-   panel and search use the same scores.
+2. SCORE: each candidate's score is a weighted sum of its features, and keeps
+   its per-feature contributions beside the total.
+3. CLUSTERING: candidates with the same attachment form a cluster. Clusters
+   that fill a required slot (the REQUIRED TIER, see Role) lead all others;
+   inside each tier clusters order by their best member's score, and the
+   tiles inside a cluster by their own score.
 
 ### Role
 
@@ -329,17 +523,21 @@ tile.
 
 REQUIRED SLOT IS STRICT. A tile that fills a required slot stands before every
 tile that does not, whatever the other features say: the rule cannot stand
-without it, so no preference outranks it.
+without it, so no preference outranks it. The strict rule splits the
+candidates into two TIERS: the REQUIRED TIER and the POOL. Part 3's guard
+holds the same rule for every provider; the built-in provider meets it by
+construction, so the guard moves nothing here.
 
 THE OTHER THREE ROLES SHARE ONE POOL. They have no fixed order among
 themselves -- whether an optional modifier or an operator is the better next
 tile depends on the tiles -- so role is a weighted feature there, beside the
 others.
 
-When the focus is on a blank, every candidate fills that blank's slot and the
-strict rule has nothing to separate; the features alone order the ring. The
-strict rule does its work where roles mix: at the end of a side, and at a
-required choice between named tiles that no single blank stands for.
+When the focus is on a blank, every candidate fills that blank's slot: the
+strict rule has nothing to separate and the candidates form one cluster, so
+the features alone order the ring. The strict rule does its work where roles
+mix: at the end of a side, and at a required choice between named tiles that
+no single blank stands for.
 
 ### Features
 
@@ -363,10 +561,10 @@ brains.
 Ties break by provenance, then by the oracle's order, so one position always
 orders the same way.
 
-### Prior tiles inside a group
+### Prior tiles inside a tier
 
-The strict rule fixes only which group a tile is in. Order inside the
-required group, as inside the pool, comes from the features, and five of
+The strict rule fixes only which tier a tile is in. Order inside the
+required tier, as inside the pool, comes from the features, and five of
 them read the tiles already placed:
 
 - ECHO orders values by nearness. With `move` `toward` placed and the focus on
@@ -377,7 +575,6 @@ them read the tiles already placed:
   comparison a number literal leads, after `switch page` a page leads.
 - TYPE FIT changes with the operand already placed: after `health` and a
   comparison, tiles of health's type lead.
-
 - SLOT MEMORY is narrower and stronger evidence than echo, which only knows
   the tile was used somewhere. If the brain already holds `move` `toward`
   `apple`, then `apple` leads the next time `move` `toward` awaits its target,
@@ -390,22 +587,75 @@ them read the tiles already placed:
   variable still leads as the start of a longer value, such as a counter
   assigned itself plus one.
 
+### Clusters
+
+Beside its role, the oracle tags each suggestion with its ATTACHMENT: what
+the tile attaches to at the position. The call spec names each call's choice
+sets and bags, and the oracle already walks the open call and the expression
+at the position, so every path it takes knows the answer.
+
+| Attachment | Gathers | Example |
+| --- | --- | --- |
+| a choice set of the open call | the options of one choice | `toward`, `away from` |
+| a bag of the open call | the modifiers of one call | `quickly`, `slowly` |
+| a value slot of the open call | the values that fit one slot | `apple`, `rock` as the target of `toward` |
+| the expression at the position | the operators that continue it | `+`, `<` after `health` |
+| nothing | the tiles that start something new | `apple`, `rock`, `jump`, open parenthesis at the end of a side |
+
+Candidates with the same attachment form a CLUSTER: the tiles that relate to
+the same part of the rule. Tiles that attach to nothing split by what they
+start -- a value, a call, or bare structure (the tiles the structure penalty
+names) -- so a new value and an open parenthesis never share a cluster.
+
+Clusters and the tiles in them order in three steps:
+
+1. The strict rule holds: clusters that fill a required slot form the
+   required tier and lead every cluster of the pool. Every attachment lies
+   wholly in one tier, so each cluster does too, and the guard's lift finds
+   the required tiles already in front, in their own clusters.
+2. Inside each tier, clusters order by their best member's score. Clusters
+   whose best members tie order as those members do.
+3. Inside a cluster, tiles order by their own score.
+
+Scores alone sort one tile at a time, so related tiles sit together only when
+their scores happen to. At the end of WHEN `see` `apple` DO `move`, say the
+brain already holds `move` `quickly` elsewhere, so slot memory lifts
+`quickly` above `rock`, a value used on this page. Places count within the
+pool:
+
+| Candidate | Cluster | Score | By score alone | Clustered |
+| --- | --- | --- | --- | --- |
+| `apple` | new values | 0.70 | 1 | 1 |
+| `quickly` | `move`'s modifiers | 0.60 | 2 | 3 |
+| `rock` | new values | 0.52 | 3 | 2 |
+| `slowly` | `move`'s modifiers | 0.45 | 4 | 4 |
+
+By score alone, `rock` splits the two modifiers of `move`. Clustered, the
+values lead on `apple`'s score and the modifiers follow together, each
+cluster still in its own score order.
+
 ### Worked example
 
-The rule so far is WHEN `see` `apple` DO `move`, and the focus is on the end
-of the DO side. Tile names and values are illustrative.
+The rule so far is WHEN `see` `apple` DO `move`, the brain holds `move`
+`quickly` in another rule, and the focus is on the end of the DO side. Tile
+names and values are illustrative.
 
-| Candidate | Role | Type fit | Echo | Follow prior | Place |
-| --- | --- | --- | --- | --- | --- |
-| `toward` | required slot | 1.0 | 0 | high | 1 |
-| `away from` | required slot | 1.0 | 0 | medium | 2 |
-| `apple` | starts something new | 1.0 | 1.0 (the WHEN side) | medium | 3 |
-| `quickly` | optional slot | 1.0 | 0 | medium | 4 |
-| open parenthesis | starts something new | unchecked | 0 | low | last |
+| Candidate | Role | Attachment | Type fit | Echo | Follow prior | Place |
+| --- | --- | --- | --- | --- | --- | --- |
+| `toward` | required slot | `move`'s direction choice | 1.0 | 0 | high | 1 |
+| `away from` | required slot | `move`'s direction choice | 1.0 | 0 | medium | 2 |
+| `apple` | starts something new | nothing (a value) | 1.0 | 1.0 (the WHEN side) | medium | 3 |
+| `rock` | starts something new | nothing (a value) | 1.0 | 0.4 (this page) | medium | 4 |
+| `quickly` | optional slot | `move`'s modifiers | 1.0 | 0.2 (elsewhere) | medium | 5 |
+| `slowly` | optional slot | `move`'s modifiers | 1.0 | 0 | medium | 6 |
+| open parenthesis | starts something new | nothing (structure) | unchecked | 0 | low | last |
 
-`toward` and `away from` lead because they are required; the follow prior
-orders the two. The rest are one pool, where `apple` leads `quickly` on its
-echo and the open parenthesis falls to the structure penalty.
+`toward` and `away from` are the one cluster of the required tier, the options
+of `move`'s direction choice, and lead; the follow prior orders the two. The
+rest are the pool, in three clusters. The new values lead on `apple`'s echo,
+with `rock` beside it; `move`'s modifiers follow together, although
+`quickly` alone outscores `rock` on slot memory; the open parenthesis is a
+cluster of its own and falls last to the structure penalty.
 
 Once `toward` is placed the focus is on its target, and every candidate fills
 that required slot. With example weights of 0.3 for type fit, 0.3 for echo and
@@ -427,37 +677,17 @@ usage data and is the same for every user. Priors per tile, derived from the
 sample brains by a build step, are a later refinement if the kind level proves
 too coarse.
 
-### Ownership
-
-- `packages/core/src/brain/language-service` owns the role tag on
-  `TileSuggestion` and the scorer. Every feature is a fact about the grammar
-  or the brain model, so every host orders the same way.
-- `packages/ui/src/brain-editor` owns layout only. Its `CandidateRanker` seam
-  calls the core scorer; the bloom decides which ordered tiles become petals
-  and where they sit.
-
-### Selection for the ring
-
-- DIVERSITY: the eight petals are never all of one kind.
-- STABLE PLACES: a kind keeps its arc of the ring from one bloom to the next,
-  so the pie slide can become habit; ordering then picks the tiles inside
-  each arc.
-- SEARCH: results order by match quality first, and by this score among
-  equal matches.
-
-### Testing
-
-Tests assert relative order in a named situation ("after an actuator, a
-required modifier stands before any operator"), never a whole ordered list.
-The per-feature contributions make an ordering explainable, both in a test
-failure and in a developer overlay.
-
 ### Build order
 
-Role, type fit, echo and slot memory come first: the oracle already computes
-the first two, and echo and slot memory come from the same walk over the rule,
-its ancestors and the brain. The repeat penalty is a small addition beside
-them. Completion and follow priors follow once those can be judged in use.
+The provider contract, the guard and both organisations come with the
+built-in provider, so it is one provider among many from the start. Inside
+it, role, type fit, echo and slot memory come first: the oracle already
+computes the first two, and echo and slot memory come from the same walk
+over the rule, its ancestors and the brain. The attachment tag and the
+clustering come with the role, from the same oracle paths. The repeat
+penalty is a small addition beside them. Completion and follow priors follow
+once those can be judged in use. The further levels of Part 3 follow as
+their open decision settles them.
 
 ## Where each piece of today's candidate strip goes
 
@@ -466,14 +696,14 @@ them. Completion and follow priors follow once those can be judged in use.
 | The side's `+` add button | the end "+" ghost, and the blanks before it |
 | Tap a tile to arm "replace" | tap a chip: its action bloom; "replace" rings it with the tiles that fit |
 | The before / replace / after pivot | the action bloom's "insert before" (left), "replace" (above), "insert after" (right) petals; no hover gaps |
-| The panel laid across the rules below | the ring around the point; "more" as a panel anchored to the point |
+| The panel laid across the rules below | smart's ring around the point; stable, anchored to the same point |
 | The position row's place name | the centre disc's text |
 | The delete button in the position row | the "remove" petal; Delete on a selected chip |
-| The tile menu button | the "more" petal; long-press; right-click |
-| The search toggle and the hidden filter box | type-to-search while the bloom is open |
-| Best-next band (6) | the ring's eight petals |
+| The tile menu button | the action bloom's "more" petal; long-press; right-click |
+| The search toggle and the hidden filter box | typing filters smart or stable while the bloom is open |
+| Best-next band (6) | smart's eight petals, arranged by the offering provider |
 | Command chips edit / duplicate | leading petals of a literal's replace bloom |
-| Accordion sections, provenance clusters, counts | the "more" panel |
+| Accordion sections split by provenance, counts | stable's fixed sections with counts, arranged by category, by actuator or sensor, or by library |
 | Chip drag to the armed card | the pie slide (press ghost, slide to petal, release); drag of placed chips between slots stays |
 | Append re-arms, insert and replace close | free canvas: every placement closes, the next ghost is selected, a blank reopens at once; lens: the bloom always reopens on the next place |
 | Unknown text state | gone with type-to-place |
@@ -483,7 +713,7 @@ them. Completion and follow priors follow once those can be judged in use.
 | The composer's inline caret and sentence input | gone with the sentence builder |
 | Offering closes where nothing fits | no ghost and no bloom there |
 | Live region counts and placement announcements | the same lines, from the bloom |
-| Keyboard browsing (rows, headings, Up back to the box) | Left and Right around the ring, Down into "more", Up back to the ring, Escape closes |
+| Keyboard browsing (rows, headings, Up back to the box) | Left and Right around the ring, Down into stable, Up back to the ring, Escape closes |
 
 ## Rulings
 
@@ -498,6 +728,16 @@ them. Completion and follow priors follow once those can be judged in use.
   it reopens on the next place.
 - 2026-12-02 (ordering): a tile that fills a required slot always leads. The
   other roles are weighed with the other features in one pool.
+- 2026-12-18 (organisations): smart and stable are two organisations of one
+  offering. Smart is contextual and free to change between positions; stable
+  is a fixed shape that muscle memory can learn. Filtering is a separate
+  axis that applies to either. The smart ring's "more" petal opens stable,
+  and a setting chooses which organisation a bloom opens in.
+- 2026-12-18 (strict rule for every provider): the guard lifts every tile
+  that fills a required slot to the front of the offering, ahead of every
+  other tile, whatever the provider. The 2026-12-02 ruling holds exactly at
+  the tile level; a provider's cluster that mixes required and other tiles
+  is split.
 
 ## Open decisions
 
@@ -509,12 +749,24 @@ them. Completion and follow priors follow once those can be judged in use.
 - D-16 NAVIGATION: the lens (focus always centred, canvas pans under the open
   bloom, snap on release); the free canvas (the bloom opens where the element
   is); or the lens only in the MakeCode frame.
-- SEARCH RESULTS: how type-to-search shows its results -- a flat list in
-  place of the ring (the candidate described under Searching), petals
-  re-arranged within the ring, or the "more" panel opened and filtered. Also
-  where the typed text is shown, and how search starts on touch without
-  raising a soft keyboard unasked.
+- FILTER ENTRY: where the typed text is shown, and how filtering starts on
+  touch without raising a soft keyboard unasked.
 - ORDERING WEIGHTS: the feature weights and echo distances, and whether
   completion and follow priors earn their cost after role, type fit and echo.
-- RING PLACES: which kind owns which arc of the ring, and how many petals each
-  arc may take.
+- STABLE SHAPE: what the fixed categories are and where they sit, and where
+  tiles that belong to no actuator or sensor sit in that arrangement; whether
+  the second level is a ring or a list.
+- TILES THAT DO NOT FIT, in stable: hidden, or shown dimmed in their usual
+  place? Dimmed keeps the shape constant and shows what exists; hidden is
+  quieter.
+- DEFAULT ORGANISATION: does a new user's bloom open in smart or in stable?
+- PETAL SHARE, in smart: how many petals may one cluster take, so a large
+  cluster cannot crowd the others off the ring -- for example, each cluster a
+  minimum share before any takes its surplus, or a fixed cap per cluster?
+- SEARCH BY FIT: does a filter also find tiles that are not legal at the
+  position and say where they would fit, or only the position's offering?
+- PROVIDER LEVELS: which of the levels in Part 3 (analogy, catalog affinity,
+  intent summary, live model) are built, and in what order?
+- MEASURING A PROVIDER: keep a measure of provider quality -- hide a tile in
+  a real brain and see whether the provider puts it in the first eight -- as
+  a tool apart from the test suite, or judge providers in use only?
