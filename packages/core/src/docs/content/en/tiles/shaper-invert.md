@@ -7,15 +7,30 @@
 
 # Invert
 
-Fires while a condition is not true.
+Returns true on every frame where the condition before it is false, and false where it is true.
 
 ---
 
-Place `tile:tile.shaper->invert` at the end of the **WHEN** side. It watches everything before it as one condition, and the rule fires on every check where that condition is false.
+Place `tile:tile.shaper->invert` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates.
 
-- **It looks at each check on its own.** It remembers nothing from one check to the next.
-- **The DO side gets nothing from the condition.** The rule fires when the condition is false, so there is no value to pass on. A tile that needs the condition's value cannot go on the DO side.
-- **Put `tile:tile.shaper->once` after it to fire when a condition stops.** The rule then fires a single time each time the condition turns false, and also on the first check if the condition is false then.
+## Input
+
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0, so `tile:tile.shaper->invert` is true when the sensor finds nothing.
+
+## Output
+
+True or false: the opposite of the condition. The rule fires on every frame where the condition is false.
+
+## Parameters
+
+None.
+
+## Behavior
+
+- It keeps no state. Each frame stands on its own, so nothing resets it.
+- The **DO** side receives no value from the WHEN side, because the rule fires when the condition is false. A **DO** tile that needs the WHEN side's value is reported as a problem in this rule, and in child rules that use that value.
+- `tile:tile.shaper->invert` applies to the whole condition before it. `tile:tile.op->not` applies only to the value right after it.
+- To fire once when the condition becomes false, put `tile:tile.shaper->once` after it. The rule then also fires on the first frame after the page is entered if the condition is false then.
 
 ## Example
 

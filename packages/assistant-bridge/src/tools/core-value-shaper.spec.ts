@@ -13,7 +13,12 @@
  * the kinds of type it reads, its word `by` and the assistant section of its
  * documentation, `suggest_tiles` offers it after a value and `by` after it,
  * `propose_edit` places it with `by` on either side, and a rehearsal records
- * its dispatches.
+ * its dispatches. For `smoothed` and `ramp`, `read_catalog` lists each with
+ * its optional number of seconds, the default it declares and the assistant
+ * section of its documentation, `suggest_tiles` offers each after a value on
+ * either side, `propose_edit` places each with its number on either side, and
+ * a rehearsal records each moving from 0 to 1 over its duration after the
+ * signal turns on.
  *
  * The brain is the fake target's: `signal` a Boolean sensor of the WHEN side
  * the scenario holds on or off, which `threshold` reads as a number by the
@@ -48,6 +53,8 @@ const [kFrom, kInputTo, kAs, kOutputTo] = [
   CoreParameterId.OutputTo,
 ].map(mkParameterTileId);
 const kChanged = mkShaperTileId(CoreHostActions.Changed.key);
+const kSmoothed = mkShaperTileId(CoreHostActions.Smoothed.key);
+const kRamp = mkShaperTileId(CoreHostActions.Ramp.key);
 const kBy = mkParameterTileId(CoreParameterId.By);
 const kSignal = `tile.sensor->${FakeActionKeys.Signal}`;
 const kEmit = `tile.actuator->${FakeActionKeys.Emit}`;
@@ -277,5 +284,82 @@ describe("core's `changed` through the assistant's tools", () => {
       ["signal=true|produced=true"],
       ["signal=true|produced=false"],
     ]);
+  });
+});
+
+describe("core's `smoothed` and `ramp` through the assistant's tools", () => {
+  test("read_catalog lists each as a shaper giving a number on either side, with its seconds, their default and an assistant section", () => {
+    const { workspace } = freshWorkspace();
+    const tiles = catalogTiles(readCatalog(workspace, {}));
+    for (const [tileId, contentKey, reads, defaultSeconds] of [
+      [kSmoothed, "shaper-smoothed", "value", 0.5],
+      [kRamp, "shaper-ramp", "bit", 1],
+    ] as const) {
+      const tile = tiles.find((listed) => listed.tileId === tileId);
+      assert.ok(tile, `the catalog lists ${tileId}`);
+      assert.equal(tile.kind, "shaper");
+      assert.equal(tile.reads, reads);
+      assert.equal(tile.inputType, reads === "value" ? CoreTypeIds.Number : undefined);
+      assert.equal(tile.produces, "value");
+      assert.equal(tile.outputType, CoreTypeIds.Number);
+      assert.deepEqual(tile.placement, ["when", "do"]);
+      assert.equal(tile.args, `any-order(optional(seconds:${CoreTypeIds.Number}(seconds)=${defaultSeconds}))`);
+      // The catalog caps the section at its length limit; whole, it fits within it.
+      const section = assistantSectionFromMarkdown(tileContent[contentKey]!);
+      assert.ok(section !== undefined, `${contentKey} carries an assistant section`);
+      assert.equal(tile.assistant, section);
+    }
+  });
+
+  test("suggest_tiles offers each after a value on either side, and neither where a value starts", () => {
+    const { workspace, ruleId } = freshWorkspace();
+    const empty = offeredAtEnd(workspace, ruleId, "when");
+    assert.ok(!empty.includes(kSmoothed) && !empty.includes(kRamp), "an empty WHEN side");
+    place(workspace, ruleId, "when", [kSignal]);
+    place(workspace, ruleId, "do", [kEmit, kStrength, kNumber(5)]);
+    for (const side of ["when", "do"] as const) {
+      const offered = offeredAtEnd(workspace, ruleId, side);
+      assert.ok(offered.includes(kSmoothed) && offered.includes(kRamp), `after the ${side} side's value`);
+    }
+  });
+
+  test("propose_edit places each with its number on either side", () => {
+    const { workspace, ruleId } = freshWorkspace();
+    place(workspace, ruleId, "when", [kSignal, kRamp, kNumber(2), kSmoothed, kNumber(1)]);
+    place(workspace, ruleId, "do", [kEmit, kStrength, kNumber(5), kSmoothed, kNumber(2), kRamp]);
+  });
+
+  test("a rehearsal records each moving from 0 to 1 over its duration once the signal turns on", async () => {
+    // The signal is off for thinks 0 to 9 and on from think 10; the fake
+    // target thinks every sixtieth of a second, so half a second is thirty
+    // thinks and a second sixty. The assertions read thinks clear of the ends.
+    for (const [tileId, key, middle, after] of [
+      [kSmoothed, CoreHostActions.Smoothed.key, 25, 50],
+      [kRamp, CoreHostActions.Ramp.key, 40, 80],
+    ] as const) {
+      const { workspace, ruleId } = freshWorkspace();
+      place(workspace, ruleId, "when", [kSignal, tileId]);
+      place(workspace, ruleId, "do", [kEmit]);
+      const run = await workspace.adapter.run({
+        brainDef: workspace.brainDef,
+        scenario: {
+          seed: 20261219,
+          subject: FAKE_SUBJECT,
+          inputs: [
+            { kind: FAKE_INPUT_KIND, at: 0, value: false },
+            { kind: FAKE_INPUT_KIND, at: 10, value: true },
+          ],
+        },
+        thinks: 100,
+      });
+      const produced = run.observations.map((think) => {
+        const dispatches = think.dispatches.filter((d: DispatchObservation) => d.action === key);
+        assert.equal(dispatches.length, 1, `one ${key} dispatch a think`);
+        return Number(String(dispatches[0].output).replace("produced=", ""));
+      });
+      for (const think of [0, 9, 10]) assert.equal(produced[think], 0, `${key} think ${think}`);
+      assert.ok(produced[middle] > 0 && produced[middle] < 1, `${key} think ${middle}: ${produced[middle]}`);
+      for (const think of [after, 99]) assert.equal(produced[think], 1, `${key} think ${think}`);
+    }
   });
 });

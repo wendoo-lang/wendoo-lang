@@ -31,10 +31,10 @@ const TILE_ID_BY_CONTENT_KEY = new Map(coreTileDocs.map((meta) => [meta.contentK
 /**
  * Tile pages the core manifest names no entry for, so nothing registers them
  * and their tile-id placeholder resolves to nothing. Their fences are outside
- * this sweep. Shrink-only: a manifest entry for one of these takes it off the
- * list and puts its fences under the sweep.
+ * this sweep. The list stays empty: a tile page gets a manifest entry, which
+ * puts its fences under the sweep.
  */
-const UNREGISTERED_TILE_PAGES = ["cf-restart-page"];
+const UNREGISTERED_TILE_PAGES: readonly string[] = [];
 
 /** A ```brain fence, capturing the body inside its info line and its closing line. */
 const BRAIN_FENCE_RE = /^```brain[^\n]*\n([\s\S]*?)\n```$/gm;

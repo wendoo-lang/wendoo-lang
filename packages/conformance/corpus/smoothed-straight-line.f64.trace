@@ -1,0 +1,143 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4059000000000000 dt 0000000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 0000000000000000
+action 401 site 6 args 1 number 0000000000000000 result void
+action 16 site 7 args 2 number c008000000000000 number 3fc999999999999a result number c008000000000000
+action 401 site 8 args 1 number c008000000000000 result void
+action 406 site 9 args 0 result number 3ff0000000000000
+action 16 site c args 2 number 4020000000000000 number 3fd999999999999a result number 4020000000000000
+action 401 site d args 1 number 4020000000000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 0000000000000000
+action 401 site f args 1 number 0000000000000000 result void
+tick 2 time 4069000000000000 dt 4059000000000000
+action 16 site 5 args 2 number 4020000000000000 number 3fe999999999999a result number 0000000000000000
+action 401 site 6 args 1 number 0000000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number c008000000000000
+action 401 site 8 args 1 number c008000000000000 result void
+action 406 site 9 args 0 result number 4000000000000000
+action 16 site c args 2 number 0000000000000000 number 3fd999999999999a result number 4020000000000000
+action 401 site d args 1 number 4020000000000000 result void
+action 16 site e args 2 number 4020000000000000 nil result number 0000000000000000
+action 401 site f args 1 number 0000000000000000 result void
+tick 3 time 4072c00000000000 dt 4059000000000000
+action 16 site 5 args 2 number 4020000000000000 number 3fe999999999999a result number 3ff0000000000000
+action 401 site 6 args 1 number 3ff0000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number bff599999999999a
+action 401 site 8 args 1 number bff599999999999a result void
+action 406 site 9 args 0 result number 4008000000000000
+action 16 site c args 2 number 4020000000000000 number 3fd999999999999a result number 4018000000000000
+action 401 site d args 1 number 4018000000000000 result void
+action 16 site e args 2 number 4020000000000000 nil result number 3ff999999999999a
+action 401 site f args 1 number 3ff999999999999a result void
+tick 4 time 4079000000000000 dt 4059000000000000
+action 16 site 5 args 2 number 4020000000000000 number 3fe999999999999a result number 4000000000000000
+action 401 site 6 args 1 number 4000000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4010000000000000
+action 16 site c args 2 number 0000000000000000 number 3fd999999999999a result number 401a000000000000
+action 401 site d args 1 number 401a000000000000 result void
+action 16 site e args 2 number 4020000000000000 nil result number 400999999999999a
+action 401 site f args 1 number 400999999999999a result void
+tick 5 time 407f400000000000 dt 4059000000000000
+action 16 site 5 args 2 number 4020000000000000 number 3fe999999999999a result number 4008000000000000
+action 401 site 6 args 1 number 4008000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4014000000000000
+action 16 site c args 2 number 4020000000000000 number 3fd999999999999a result number 4013800000000000
+action 401 site d args 1 number 4013800000000000 result void
+action 16 site e args 2 number 4020000000000000 nil result number 4013333333333333
+action 401 site f args 1 number 4013333333333333 result void
+tick 6 time 4082c00000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 4010000000000000
+action 401 site 6 args 1 number 4010000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4018000000000000
+action 16 site c args 2 number 0000000000000000 number 3fd999999999999a result number 4016a00000000000
+action 401 site d args 1 number 4016a00000000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 401999999999999a
+action 401 site f args 1 number 401999999999999a result void
+tick 7 time 4085e00000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 400c000000000000
+action 401 site 6 args 1 number 400c000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 401c000000000000
+action 16 site c args 2 number 4020000000000000 number 3fd999999999999a result number 4010f80000000000
+action 401 site d args 1 number 4010f80000000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 40147ae147ae147b
+action 401 site f args 1 number 40147ae147ae147b result void
+tick 8 time 4089000000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 4008000000000000
+action 401 site 6 args 1 number 4008000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4020000000000000
+action 16 site c args 2 number 0000000000000000 number 3fd999999999999a result number 4014ba0000000000
+action 401 site d args 1 number 4014ba0000000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 400eb851eb851eb8
+action 401 site f args 1 number 400eb851eb851eb8 result void
+tick 9 time 408c200000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 4004000000000000
+action 401 site 6 args 1 number 4004000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4022000000000000
+action 16 site c args 2 number 4020000000000000 number 3fd999999999999a result number 400f170000000000
+action 401 site d args 1 number 400f170000000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 40047ae147ae147c
+action 401 site f args 1 number 40047ae147ae147c result void
+tick a time 408f400000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 4000000000000000
+action 401 site 6 args 1 number 4000000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4024000000000000
+action 16 site c args 2 number 0000000000000000 number 3fd999999999999a result number 4013a8a000000000
+action 401 site d args 1 number 4013a8a000000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 3ff47ae147ae1478
+action 401 site f args 1 number 3ff47ae147ae1478 result void
+tick b time 4091300000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 3ff8000000000000
+action 401 site 6 args 1 number 3ff8000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4026000000000000
+action 16 site c args 2 number 4020000000000000 number 3fd999999999999a result number 400d7cf000000000
+action 401 site d args 1 number 400d7cf000000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 0000000000000000
+action 401 site f args 1 number 0000000000000000 result void
+tick c time 4092c00000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 3ff0000000000000
+action 401 site 6 args 1 number 3ff0000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 4028000000000000
+action 16 site c args 2 number 0000000000000000 number 3fd999999999999a result number 40130eda00000000
+action 401 site d args 1 number 40130eda00000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 0000000000000000
+action 401 site f args 1 number 0000000000000000 result void
+tick d time 4094500000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 3fe0000000000000
+action 401 site 6 args 1 number 3fe0000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 402a000000000000
+action 16 site c args 2 number 4020000000000000 number 3fd999999999999a result number 400c964700000000
+action 401 site d args 1 number 400c964700000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 0000000000000000
+action 401 site f args 1 number 0000000000000000 result void
+tick e time 4095e00000000000 dt 4059000000000000
+action 16 site 5 args 2 number 0000000000000000 number 3fe999999999999a result number 0000000000000000
+action 401 site 6 args 1 number 0000000000000000 result void
+action 16 site 7 args 2 number 3fd3333333333333 number 3fc999999999999a result number 3fd3333333333333
+action 401 site 8 args 1 number 3fd3333333333333 result void
+action 406 site 9 args 0 result number 402c000000000000
+action 16 site c args 2 number 0000000000000000 number 3fd999999999999a result number 4012b85aa0000000
+action 401 site d args 1 number 4012b85aa0000000 result void
+action 16 site e args 2 number 0000000000000000 nil result number 0000000000000000
+action 401 site f args 1 number 0000000000000000 result void

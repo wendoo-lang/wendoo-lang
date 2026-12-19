@@ -7,18 +7,36 @@
 
 # Latch
 
-Once a condition has been true, keeps firing.
+Returns true from the first frame where the condition before it is true, and on every frame after that until it resets.
 
 ---
 
-Place `tile:tile.shaper->latch` at the end of the **WHEN** side. It watches everything before it as one condition. From the first check where that condition is true, the rule fires on every check, even after the condition goes false again.
+Place `tile:tile.shaper->latch` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates.
 
-- **It fires right away if the condition is already true.** A condition that holds from the start fires on the first check.
-- **Arriving at the page from another page lets go.** After a switch from another page, it waits for the condition again. Restarting the page with `tile:tile.actuator->restart-page` does not let go.
-- **Each `tile:tile.shaper->latch` is separate.** Two of them, in two rules or in one, each keep their own hold.
-- **It only sees the condition when its rule is checked.** In a child rule, it sees nothing while the parent rule does not fire.
+## Input
 
-The **DO** side reads the value of the condition on the checks where the condition is true, and nothing on the checks where it holds after the condition went false.
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
+
+## Output
+
+True or false.
+
+- False until the condition is true for the first time.
+- True from that frame on, whatever the condition does.
+
+The rule fires on every frame from the first true condition on, even after the condition becomes false again.
+
+## Parameters
+
+None.
+
+## Behavior
+
+- A condition that is already true on the first frame after the brain starts or the page is entered makes the output true at once.
+- Entering the page from another page resets it to false. It is then true again only from a frame where the condition is true. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not reset it, and no tile resets it within a page.
+- Each `tile:tile.shaper->latch` tile keeps its own state, even two in the same rule.
+- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. A condition that is true only between two evaluations is never caught.
+- The **DO** side receives the value of the condition on frames where the condition is true, and nothing on frames where it is false.
 
 ## Example
 
@@ -39,7 +57,7 @@ The **DO** side reads the value of the condition on the checks where the conditi
         "tile.literal->number:<number>->1"
       ],
       "children": [],
-      "comment": "From the first time started is true, add 1 to time on every check, even after started goes back to false."
+      "comment": "From the first time started is true, add 1 to time on every frame, even after started goes back to false."
     }
   ],
   "catalog": [

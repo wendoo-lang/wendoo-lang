@@ -1,23 +1,22 @@
-# Putting Steps in Order
+# Sequencing Rules
 
-Two rules, one after the other, is most of what a brain does. A rule side holds one
-action, so any plan with two steps in it takes two rules, and the brain needs to know
-which one goes second. There are two ways to set that order: indent the second rule
-under the first, or leave it where it is and give it THEN.
+A rule's DO side holds one action, so doing two things one after the other takes two
+rules, and the brain needs to know which one comes second. There are two ways to set
+that order: make the second rule a child rule of the first by indenting it, or leave it
+at the same level and set it to THEN.
 
-Both of them wait, and neither one is quicker than the other. The difference is whose
-finish they wait for, and how much of that finish counts. An indented rule waits for
-its parent's own action to be done. A THEN rule waits for everything the rule above it
-started to be done -- that rule's action, every rule indented under it, and anything
-those set going in turn.
+Both wait, and neither is faster than the other. They differ in what they wait for, and
+in how much of it. A child rule waits for its parent's own action to finish. A THEN rule
+waits for everything the rule above it started to finish: that rule's action, all of its
+child rules, and anything those started in turn.
 
-## Three Shapes a Sequence Comes In
+## Three Ways to Write a Sequence
 
-### A Staircase of Indents
+### Nested Rules
 
-A staircase puts steps in order without any THEN. Indent the second step under the
-first, the third under the second, and keep going down. Each step takes its turn once
-the step above it has finished its action.
+Nested rules put steps in order without THEN. Make the second step a child rule of the
+first, the third a child rule of the second, and so on. Each rule is evaluated once the
+rule above it has finished its action.
 
 ```brain
 {
@@ -57,7 +56,7 @@ the step above it has finished its action.
           "comment": "The second step, waiting on the first."
         }
       ],
-      "comment": "The page opens and the first step runs."
+      "comment": "When the page starts, the first step runs."
     }
   ],
   "catalog": [
@@ -100,14 +99,14 @@ the step above it has finished its action.
 }
 ```
 
-Going down the staircase is going forward in time, which is easy to read once you have
-seen it once. It also means a step that does not happen takes everything below it with
-it: an indented rule only gets a turn when the rule it sits under fires, so put a
-condition on the middle step and the bottom step is out of the running too.
+Each level of nesting is the next step in time. It also means that when one step does
+not happen, none of the steps nested under it happen either: a child rule is evaluated
+only when its parent fires, so if the middle rule has a condition that is false, the
+last rule is not evaluated.
 
-### A Flat THEN Chain
+### A Sequence of THEN Rules
 
-The same three steps, written without indenting anything:
+The same three steps, written without nesting:
 
 ```brain
 {
@@ -123,7 +122,7 @@ The same three steps, written without indenting anything:
         "tile.literal->number:<number>->1"
       ],
       "children": [],
-      "comment": "The page opens and the first step runs."
+      "comment": "When the page starts, the first step runs."
     },
     {
       "version": 1,
@@ -190,17 +189,17 @@ The same three steps, written without indenting anything:
 }
 ```
 
-The first rule starts things off and each THEN under it waits for the step above. The
-page reads as a list, top to bottom, and it stays a list however many steps you add.
+The first rule fires, and each THEN rule below it waits for the rule above it. The rules
+form a flat list, top to bottom, however many steps you add.
 
-These two programs do the same thing. For a plain straight line -- one step, then one
-step, then one step -- the staircase and the chain are the same, and which one you
-write is a question of what reads better to you.
+These two programs do the same thing. For a simple sequence, where each step follows a
+single step, nested rules and THEN rules behave the same, and you can write whichever
+reads more clearly.
 
-### A THEN Chain Tucked Inside a Rule
+### THEN Rules Inside a Parent Rule
 
-You can also mix them. One rule up top decides whether the sequence happens at all, and
-the steps live inside it as a short chain:
+You can also combine them. A parent rule decides whether the sequence happens at all,
+and the steps are its child rules, written as a sequence of THEN rules:
 
 ```brain
 {
@@ -239,10 +238,10 @@ the steps live inside it as a short chain:
             "tile.literal->number:<number>->3"
           ],
           "children": [],
-          "comment": "The chain carries on from there."
+          "comment": "The sequence continues with THEN."
         }
       ],
-      "comment": "Nothing inside happens unless this holds."
+      "comment": "No child rule runs unless this condition is true."
     }
   ],
   "catalog": [
@@ -293,14 +292,14 @@ the steps live inside it as a short chain:
 }
 ```
 
-The head rule owns the sequence. If its condition does not hold, none of the steps
-inside run. If it does, they take their turns in order. Indenting starts a fresh level
-and the first rule at any level is always a WHEN, so a chain inside a rule opens with
-WHEN and carries on with THEN.
+If the parent rule's condition is false, none of its child rules are evaluated. If it is
+true, they are evaluated in order. Indenting starts a new level, and the first rule at
+any level is always WHEN, so the sequence inside the parent starts with a WHEN rule and
+continues with THEN rules.
 
-## Where the Two Really Differ
+## Where the Two Differ
 
-They come apart as soon as one step sets more than one thing going.
+They differ as soon as one step starts more than one thing.
 
 ```brain
 {
@@ -325,7 +324,7 @@ They come apart as soon as one step sets more than one thing going.
             "tile.literal->number:<number>->0"
           ],
           "children": [],
-          "comment": "Part of the firing above."
+          "comment": "Runs as part of the parent rule's firing."
         },
         {
           "version": 1,
@@ -336,7 +335,7 @@ They come apart as soon as one step sets more than one thing going.
             "tile.literal->number:<number>->3"
           ],
           "children": [],
-          "comment": "Also part of it, and it does not wait for the rule above."
+          "comment": "Also part of that firing, and it does not wait for the rule above."
         }
       ]
     },
@@ -350,7 +349,7 @@ They come apart as soon as one step sets more than one thing going.
         "tile.literal->number:<number>->2"
       ],
       "children": [],
-      "comment": "Waits for the first rule and both of the rules under it."
+      "comment": "Waits for the first rule and both of its child rules."
     }
   ],
   "catalog": [
@@ -418,69 +417,69 @@ They come apart as soon as one step sets more than one thing going.
 }
 ```
 
-Rules 2 and 3 both belong to rule 1's firing. They do not wait for each other -- rule 2
-takes its turn, then rule 3 takes its turn, and if rule 2 starts something slow, rule 3
-does not stand around for it. Rule 4 is the one that waits for the lot: it has THEN, so
-it holds back until rule 1's action and both of the rules under it are done.
+Rules 2 and 3 are both child rules of rule 1, and both run as part of rule 1's firing.
+They do not wait for each other: rule 2 is evaluated, then rule 3, and if rule 2 starts
+a slow action, rule 3 does not wait for it. Rule 4 is set to THEN, so it waits for all of
+them: it is evaluated only after rule 1's action and both of its child rules are done.
 
-That is the whole difference in one picture. An indented rule waits for its parent's
-own action. A THEN waits for everything its neighbour above set going. In a straight
-line those come to the same thing; the moment a step branches into several, they do
-not. Either way, if a step fails outright, whatever was still to come is dropped rather
-than run on half-finished work.
+That is the whole difference. A child rule waits for its parent's own action. A THEN
+rule waits for everything the rule above it started. In a simple sequence those are the
+same; once a step starts more than one thing, they are not. In both cases, if a step
+fails, the steps still to come are dropped instead of running on half-finished work.
 
-## What Indenting Is Good For
+## What Nesting Is Good For
 
-**The rules travel together.** A parent and everything under it are one block on the
-page. Move the parent and the steps go with it, which is what you want when the steps
-only make sense as part of that one thing happening.
+**The rules move together.** A parent rule and its child rules are one block on the
+page. Move the parent and its child rules move with it, which is what you want when the
+steps only make sense as part of that one firing.
 
-**An indented rule can use what its parent found.** When the rule above spots something
--- an object, a reading, a number -- the rules underneath can work with the thing it
-found. A THEN rule cannot: all it learns is that the step above finished, not what came
-out of it.
+**A child rule can use what its parent found.** When the parent rule finds something,
+such as an object, a reading or a number, its child rules can use it. A THEN rule
+cannot: it is told only that the rule above it finished, not what that rule found.
 
-**Several conditions under one firing.** Indent a few rules under a parent and give each
-its own condition. They all get their turn from the one firing, and some fire while
-others do not. Nested levels of that read naturally as "if this, and inside it, if that".
+**Several conditions under one firing.** Nest several rules under a parent and give each
+its own condition. All of them are evaluated when the parent fires, and some fire while
+others do not. Several levels of nesting read as "if this, and inside it, if that".
 
-**The parent will not start over until the inside is done.** A rule cannot fire again
-while anything it started is still going, so a staircase gives you that for free.
+**The parent does not fire again until its child rules are done.** A rule cannot fire
+again while anything it started is still running, so nested rules always finish before
+their parent fires again.
 
-**It picks up the instant the action ends.** When the action above takes a while, an
-indented rule takes its turn the moment that action finishes; a THEN takes its turn on
-the next frame. On almost everything you will never notice.
+**The next step starts as soon as the action ends.** When the parent's action takes
+time, a child rule is evaluated as soon as that action finishes; a THEN rule is
+evaluated on the next frame. The delay of one frame is rarely noticeable.
 
 ## What THEN Is Good For
 
-**The page stays flat.** Six indented steps march off the right-hand edge. Six THEN
-steps are still a list you can read at a glance, and there is a limit to how many rules
-you can nest anyway.
+**The page stays flat.** Six nested steps are indented far to the right. Six THEN rules
+are still a list you can read at a glance, and there is a limit to how deeply rules can
+be nested.
 
-**One condition can shut off the rest of the line.** Put a condition on a THEN and a
-miss stops not only that step but every step below it, without indenting anything. That
-is worth knowing in both directions: it is a handy switch, and it is a common surprise.
+**One condition can stop the rest of the sequence.** Put a condition on a THEN rule, and
+when it is false, that rule and every rule below it in the sequence are skipped, without
+any nesting. Use this on purpose, and keep it in mind when you add a condition to a rule
+in the middle of a sequence.
 
-**ELSE fits in beside it.** An ELSE rule under a THEN takes the frames the THEN did not
-fire on, which includes every frame it is still waiting. That is the "meanwhile" branch,
-or the "it did not happen" branch, and it sits right next to the step it belongs to.
-`concept:trigger-modes` has the details.
+**An ELSE rule can go beside it.** An ELSE rule below a THEN rule is evaluated on the
+frames where the THEN rule did not fire, which includes every frame it is still waiting.
+This makes a "meanwhile" branch, or a "did not happen" branch, right below the step it
+belongs to. `concept:trigger-modes` has the details.
 
-**Each step checks its own condition at its own moment.** A link with a condition reads
-it fresh, at the moment the step above finishes -- not back when the sequence started.
+**Each step evaluates its own condition when it is reached.** A THEN rule with a
+condition evaluates it on the frame the rule above it finishes, not when the sequence
+started.
 
 ## Which One to Use
 
-Ask where the sequence belongs.
+Decide where the sequence belongs.
 
-If the steps are part of one thing happening -- one firing, going about its business
-from start to finish -- indent them. The block moves as a unit, it counts as a single
-piece of work to anything waiting on it, and nothing can restart it halfway through.
+If the steps are part of one firing, from start to finish, nest them. The block moves as
+a unit, it counts as a single piece of work to anything waiting on it, and it cannot be
+restarted halfway through.
 
-If the steps are a follow-on -- that finished, now do this -- give them THEN. The rule
-above is free to go again, the page stays readable however long the line gets, and you
-can hang an ELSE beside any step in it.
+If the steps follow on from something that has finished ("that is done, now do this"),
+use THEN. The rule above is free to fire again, the page stays readable however long the
+sequence gets, and you can put an ELSE rule beside any step.
 
-Past that, a fair amount of it is taste. Both forms handle an ordinary straight line of
-steps perfectly well, so pick whichever one reads more clearly to the next person who
-opens the page -- which is usually you, a week later.
+Otherwise the choice is a matter of preference. Both handle a simple sequence equally
+well, so use whichever reads more clearly to someone opening the page later.

@@ -955,8 +955,8 @@ arguments, a head-only boolean and a head-only number sensor, holders that tell 
 apart by type, a parameter declaring `optionalValue`, bit shapers taking a bare value, a
 word, a parameter and values told apart by type, value shapers reading a number, a struct
 and a string and taking a bare value, a required value, a parameter or a word a value must
-precede, and one that can repeat, beside core's `count` reading a bit, `threshold`,
-`mapped` and `changed`, and a host's overloads over structs) and the rule notation: `WHEN <side> DO
+precede, and one that can repeat, beside core's `count` and `ramp` reading a bit, `threshold`,
+`mapped`, `changed` and `smoothed`, and a host's overloads over structs) and the rule notation: `WHEN <side> DO
 <side>` a line, `OTHERWISE` or `THEN` for those triggers, a child indented under its
 parent, sides in the usage corpus's side notation, which `__test__usageCorpus.sideTiles`
 reads. Each hand rule and generated rule is judged the same way: the whole brain builds
@@ -1042,7 +1042,8 @@ reading a string a number converts to, one with a bare value, a parameter and a 
 requiring a value, one producing a struct, core's `count`, which reads a bit, core's
 `threshold` with its two words in either order, core's `mapped` with its output words
 before and after `from`, core's `changed` with `by`, over a text, after `mapped` and over a
-struct it does not read, and one needing a provider, on both sides
+struct it does not read, core's `smoothed` with its number, compared and before `changed by`,
+core's `ramp` with its number, compared and before `mapped`, and one needing a provider, on both sides
 of a rule, after a sensor's argument value, reading the call, and in an actuator's
 argument, in a group under `not`, stacked before `once`, in an assignment, over a value its
 holder's tier turned away, and in a child rule; and one that can repeat, after itself and

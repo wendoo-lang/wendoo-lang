@@ -139,10 +139,24 @@ before(() => {
     "(": core(mkControlFlowTileId(CoreControlFlowId.OpenParen)),
     ")": core(mkControlFlowTileId(CoreControlFlowId.CloseParen)),
   };
-  const { count, threshold, mapped, changed, ramp, smooth, plus, sum, slowV, big, bigN, passV } = fixture.tiles;
-  valueShapers = [count, threshold, mapped, changed, ramp, smooth, plus, sum, slowV, big, bigN, passV].map(
-    (tile) => tile.tileId
-  );
+  const { count, threshold, mapped, changed, smoothed, ramp, bitNumber, smooth, plus, sum, slowV, big, bigN, passV } =
+    fixture.tiles;
+  valueShapers = [
+    count,
+    threshold,
+    mapped,
+    changed,
+    smoothed,
+    ramp,
+    bitNumber,
+    smooth,
+    plus,
+    sum,
+    slowV,
+    big,
+    bigN,
+    passV,
+  ].map((tile) => tile.tileId);
 });
 
 /** The tiles a side spelled as space-separated tile names reads as. */
@@ -320,7 +334,7 @@ describe("a bit shaper is offered where the trailing chain takes it, and nowhere
   });
 
   test("not after a head-only sensor off the head, nor after the side's surplus", () => {
-    for (const side of ["1 + head", "src gate head", "src once ramp", "src src"]) {
+    for (const side of ["1 + head", "src gate head", "src once bitNumber", "src src"]) {
       assertChainOffer(side, false);
     }
   });
@@ -346,7 +360,7 @@ describe("a value shaper is offered where it reads the operand before it and its
   // argument value, a call missing its value, and a shaper over an operand it
   // cannot read. Each is judged both ways: each value shaper is offered there
   // exactly where the editor's check accepts the side with it placed. `ramp`
-  // reads any bit; `changed` reads a number or a Boolean as it is, and `dial`
+  // and `bitNumber` read any bit; `changed` reads a number or a Boolean as it is, and `dial`
   // and `note` by their conversions; the others read a number, which `pos` is
   // not and a Boolean and `dial` convert to.
   test("each value shaper is offered exactly where the editor's check accepts the side with it placed", () => {

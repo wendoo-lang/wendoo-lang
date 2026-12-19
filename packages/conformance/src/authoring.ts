@@ -381,6 +381,27 @@ export function coreCountTile(environment: WendooEnvironment): IBrainTileDef {
   return requireTile(environment, mkShaperTileId(CoreHostActions.Count.key));
 }
 
+/** The core value shapers that run on the clock, each taking an optional number of seconds. */
+export interface CoreClockValueShaperTiles {
+  /** Value shaper tile of `smoothed [<seconds>]`, reading and producing a number. */
+  readonly smoothed: IBrainTileDef;
+  /** Value shaper tile of `ramp [<seconds>]`, reading the bit of its operand and producing a number. */
+  readonly ramp: IBrainTileDef;
+}
+
+/**
+ * Looks up the core module's `smoothed` and `ramp` shaper tiles in
+ * `environment`. Each binds to the operand directly before it.
+ *
+ * @param environment - Environment the core module is installed in.
+ */
+export function coreClockValueShaperTiles(environment: WendooEnvironment): CoreClockValueShaperTiles {
+  return {
+    smoothed: requireTile(environment, mkShaperTileId(CoreHostActions.Smoothed.key)),
+    ramp: requireTile(environment, mkShaperTileId(CoreHostActions.Ramp.key)),
+  };
+}
+
 /**
  * Looks up the core module's `random number` sensor tile in `environment`: a
  * sensor taking no arguments, placeable on either side and inline.

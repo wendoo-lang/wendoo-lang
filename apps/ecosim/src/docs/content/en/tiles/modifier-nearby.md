@@ -1,21 +1,21 @@
 # Nearby
 
-Filters a sensor down to creatures WITHIN a distance and drops every creature farther out. It is a hard cut, not a preference: when nothing is inside the distance, the sensor does not fire at all. One nearby keeps creatures within 100 pixels, two within about 71, three within about 58 -- each extra tile divides the squared distance, so the distance itself shrinks by the square root of the count. Three is the most you can stack.
+Limits a sensor to creatures WITHIN a distance and ignores every creature farther away. It is a cutoff: when no creature is within the distance, the sensor does not fire at all. One nearby keeps creatures within 100 pixels, two within about 71, three within about 58 -- each extra tile divides the squared distance, so the distance itself shrinks by the square root of the count. Three is the most you can add.
 
 ---
 
 Attach `tile:tile.modifier->modifier.distance.nearby` to `tile:tile.sensor->sensor.see` to notice
 only the creatures that are close by.
 
-## It is a filter, not a preference
+## It is a cutoff
 
-Nearby does not mean "pick the closest one you can find". It draws a line and throws away
-everything past it. If the nearest carnivore is 150 pixels away and you asked for nearby, the rule
-does not fire -- there is nothing within 100 pixels for it to fire about.
+Nearby does not mean "pick the closest one you can find". It is a cutoff: creatures farther than
+the distance are ignored. If the nearest carnivore is 150 pixels away and you added nearby, the
+rule does not fire, because no carnivore is within 100 pixels.
 
-Among the creatures that do get through, the target is the nearest of them.
+Among the creatures within the distance, the target is the nearest of them.
 
-## Stacking is not linear
+## Adding more than one
 
 | Nearby tiles | Keeps creatures within |
 | ------------ | ---------------------- |
@@ -44,7 +44,7 @@ the count: 100, then 100 / sqrt(2) = 70.7, then 100 / sqrt(3) = 57.7.
         "tile.modifier->modifier.movement.toward"
       ],
       "children": [],
-      "comment": "When a plant is close by, walk over to it -- lunch within reach."
+      "comment": "When a plant is close by, move toward it."
     }
   ],
   "catalog": []

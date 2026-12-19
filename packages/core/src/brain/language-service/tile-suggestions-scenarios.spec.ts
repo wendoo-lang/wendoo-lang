@@ -468,6 +468,26 @@ const kHandRules: Record<string, readonly string[]> = {
     "WHEN @jitter &mapped &input-to 1 &changed &by 1 DO !reset",
     "WHEN $number ~smoothed &changed DO !reset",
     "WHEN DO !take-flag $string &changed",
+    // Core's `smoothed` and `ramp`: the spec's four rules; each with its number left out and with a sum; `smoothed`
+    // before `changed by` and before `threshold`, `ramp` before `mapped`; each on both sides.
+    "WHEN @distance $Spot &smoothed 1 < 1 DO !reset",
+    "WHEN DO !nudge @jitter &smoothed 1",
+    "WHEN @pressed &ramp 1 > 1 DO !reset",
+    "WHEN DO !nudge @near &ramp 1 &mapped &from 1 &input-to 1 &as 1 &output-to 1",
+    "WHEN @jitter &smoothed > 1 DO !reset",
+    "WHEN @jitter &smoothed $number + 1 < 1 DO !reset",
+    "WHEN DO !nudge @jitter &smoothed",
+    "WHEN DO $number = @jitter &smoothed 1 + 1",
+    "WHEN @jitter &smoothed 1 &changed &by 1 DO !reset",
+    "WHEN DO !take-flag @jitter &smoothed &changed &by 1",
+    "WHEN @jitter &smoothed 1 &threshold &above 1 DO !reset",
+    "WHEN DO !take-flag @jitter &smoothed &threshold",
+    "WHEN @pressed &ramp DO !reset",
+    "WHEN @pressed &ramp $number + 1 > 1 DO !reset",
+    "WHEN DO !nudge @near &ramp",
+    "WHEN DO $number = @near &ramp 1 + 1",
+    "WHEN @pressed &ramp &mapped &input-to 1 > 1 DO !reset",
+    "WHEN DO !nudge @near &ramp &mapped &input-to 1",
   ],
 };
 

@@ -9,7 +9,7 @@
 
 True when the `shoot` call just made actually launched a blip, and false when it
 launched nothing because the rate cooldown was still running, the shooter could
-not pay the energy, or the world had no blip to give.
+not pay the energy, or no blip was available.
 
 ---
 
@@ -44,7 +44,7 @@ it tried.
             "tile.modifier->modifier.turn.around"
           ],
           "children": [],
-          "comment": "Turn around, but only on the thinks a blip really went out."
+          "comment": "Turn around, but only on the frames where a blip was actually launched."
         }
       ],
       "comment": "Shoot at every carnivore in sight."

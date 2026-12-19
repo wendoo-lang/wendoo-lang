@@ -1074,12 +1074,150 @@
       "schedule": [16, 16, 16, 16]
     },
     {
+      "id": "ramp-climb",
+      "source": "packages/conformance/src/cases/ramp-climb.spec.ts",
+      "summary": "`ramp` climbing from each rise to exactly 1 at its duration and past it, dropping to 0 on a fall and climbing again from 0, and with the duration left out (1 second) from a bit true on the first sample.",
+      "behaviors": ["host-sync-action-call", "rule-when-empty", "shaper-ramp-climb", "variable-slot-storage"],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "ramp-duration-edges",
+      "source": "packages/conformance/src/cases/ramp-duration-edges.spec.ts",
+      "summary": "`ramp` with a duration of 0 and of -1, which give 1 on every true sample, not a number, which gives 0, and not a number for the first thinks of a climb, whose rise is kept through them.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-ramp-climb",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "ramp-presence-and-page-reentry",
+      "source": "packages/conformance/src/cases/ramp-presence-and-page-reentry.spec.ts",
+      "summary": "`ramp` over a bare presence-gated sensor, whose presence is its bit, over the same reading added to 0, whose truthiness is, over an operand that is nothing on the odd thinks, which reads false, on a page that restarts itself, which keeps the rise, and is left and entered again, which forgets it.",
+      "behaviors": [
+        "action-callsite-state",
+        "page-activation-hook",
+        "page-restart",
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-bit-reader-presence",
+        "shaper-ramp-climb",
+        "shaper-ramp-reset",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "ramp-single-precision",
+      "source": "packages/conformance/src/cases/ramp-single-precision.spec.ts",
+      "summary": "`ramp` where the profile's rounding shows: the time since the rise rounded before it is divided, 16777217 ms held as 16777216 at f32, and r(1 / 3).",
+      "behaviors": [
+        "host-sync-action-call",
+        "number-precision-profile",
+        "rule-when-empty",
+        "shaper-ramp-climb",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 1000, 16776216, 1]
+    },
+    {
       "id": "random-sensor",
       "source": "packages/conformance/src/cases/random-sensor.spec.ts",
       "summary": "One call site of the random sensor read on every think, each reading the next number of the profile's declared draw list, cycling past its end.",
       "behaviors": ["host-sync-action-call", "random-sensor-draw", "rule-when-empty"],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "smoothed-absent-and-page-reentry",
+      "source": "packages/conformance/src/cases/smoothed-absent-and-page-reentry.spec.ts",
+      "summary": "`smoothed` with an input that is nothing on the odd thinks, not called on them while its clock runs on, on a page that restarts itself, which keeps the line, and is left and entered again, which clears it.",
+      "behaviors": [
+        "action-callsite-state",
+        "page-activation-hook",
+        "page-restart",
+        "page-switch",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-smoothed-line",
+        "shaper-smoothed-reset",
+        "shaper-value-reader-absent",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "smoothed-duration-edges",
+      "source": "packages/conformance/src/cases/smoothed-duration-edges.spec.ts",
+      "summary": "`smoothed` with a duration of 0, of -1 and not a number, which pass the input through, and a duration that is not a number for one think, which starts the line at the input.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-smoothed-line",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "smoothed-not-a-number-input",
+      "source": "packages/conformance/src/cases/smoothed-not-a-number-input.spec.ts",
+      "summary": "`smoothed` reading not-a-number: a line toward it, the line gone not-a-number starting again at the input, and the next number given as it is.",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-smoothed-line",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100]
+    },
+    {
+      "id": "smoothed-single-precision",
+      "source": "packages/conformance/src/cases/smoothed-single-precision.spec.ts",
+      "summary": "`smoothed` where the profile's rounding shows: the time since the line began rounded before it is divided, 16777217 ms held as 16777216 at f32, and r(7 * r(1 / 3)).",
+      "behaviors": [
+        "host-sync-action-call",
+        "number-precision-profile",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-smoothed-line",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 1000, 16776216, 1]
+    },
+    {
+      "id": "smoothed-straight-line",
+      "source": "packages/conformance/src/cases/smoothed-straight-line.spec.ts",
+      "summary": "`smoothed` after a step and a step mid-line: a straight line from where the output stands, exactly the input one duration on, a line from -3 to 0.3 that arrives exactly, an input that changes on every sample, and the duration left out (0.5 seconds).",
+      "behaviors": [
+        "host-sync-action-call",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-smoothed-line",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
     },
     {
       "id": "string-operators",

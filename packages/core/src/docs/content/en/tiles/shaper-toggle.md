@@ -7,17 +7,37 @@
 
 # Toggle
 
-Turns on when a condition turns true and off the next time it does, like a light switch.
+Switches between false and true each time the condition before it turns from false to true.
 
 ---
 
-Place `tile:tile.shaper->toggle` at the end of the **WHEN** side. It watches everything before it as one condition. Each time that condition turns true, it switches between on and off, and the rule fires on every check while it is on.
+Place `tile:tile.shaper->toggle` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates.
 
-- **It starts off.** If the condition is already true on the first check, that counts as turning true, so it switches on.
-- **It switches on a change, not while the condition holds.** A condition that stays true switches it once. It has to go false and turn true again to switch again.
-- **Arriving at the page from another page switches it off.** Restarting the page with `tile:tile.actuator->restart-page` leaves it as it was.
-- **Each `tile:tile.shaper->toggle` is separate.** Two of them, in two rules or in one, each keep their own switch.
-- **It only sees the condition when its rule is checked.** In a child rule, it sees nothing while the parent rule does not fire.
+## Input
+
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
+
+## Output
+
+True or false.
+
+- It starts false.
+- Each frame where the condition is true and was false on the frame before switches it: from false to true, or from true to false.
+- A condition that stays true switches it once. The condition has to become false and turn true again to switch it again.
+
+While the output is true, the rule fires on every frame.
+
+## Parameters
+
+None.
+
+## Behavior
+
+- A condition that is already true on the first frame after the brain starts or the page is entered counts as a change to true, so the output becomes true.
+- Entering the page from another page resets it to false. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) leaves it as it is.
+- Each `tile:tile.shaper->toggle` tile keeps its own state, even two in the same rule.
+- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. A change to true and back that happens between two evaluations does not switch it.
+- The **DO** side receives the value of the condition on frames where the condition is true, and nothing on frames where it is false.
 
 ## Example
 

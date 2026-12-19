@@ -257,8 +257,8 @@ describe("what is left of a rule runs", () => {
   });
 
   test("a shaper the chain does not take is dropped and the chain runs", () => {
-    const { src, once, ramp, rec } = fixture.tiles;
-    assert.deepEqual(logs(rule({ when: [src, once, ramp], do: [rec] }), { input: [4, 4, 0, 5] }), [
+    const { src, once, bitNumber, rec } = fixture.tiles;
+    assert.deepEqual(logs(rule({ when: [src, once, bitNumber], do: [rec] }), { input: [4, 4, 0, 5] }), [
       "rec=4",
       ".",
       ".",

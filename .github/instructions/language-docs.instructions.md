@@ -245,26 +245,31 @@ resolves -- reading the markdown source, so an edit is swept before core's `buil
 runs. It resolves the `${tileId}` placeholder the way `DocsRegistry.register` does, and
 names the tile pages the core manifest registers no entry for, whose fences it skips.
 
-A tile doc never restates a default or a range its action declares on the argument
-slot: those are structure, read out of the call spec by the editor, the runtime's
-tests, and the assistant alike, and a second copy in prose drifts from the first. Doc
-prose says what a value MEANS -- what the thing it sets does, what picking a larger or
-smaller one gets you -- and leaves the number to the declaration. Units are the
-exception while no surface reads a declared unit out of the call spec: prose may name
-the unit, because the reader otherwise has no way to learn it; once a surface shows
-declared units, unit prose follows defaults and ranges out of the pages.
+A tile's docs page states every default, range and unit a reader needs to use the tile. The
+page is the only place a user learns them: no one reads the source to find what an argument is
+when it is left out. Wherever a page says an argument is optional, the same sentence or the next
+states the value the tile uses without it, with its unit ("The duration is optional and defaults
+to 1 second"). A range the tile enforces is stated the same way. When a declared default, range
+or unit changes, its page changes in the same change. An `assistant` fence is the exception: the
+assistant reads defaults, ranges and units from the argument grammar beside the fence, so the
+fence does not repeat them.
 
-## Audience and Restraint
+## Audience and Completeness
 
-The docs serve people learning the basics, many with no programming background. Clear and
-simple beats complete: a page says what a tile or idea does in the plain case, and readers meet
-the edge cases and the fuller feature set through play and example. The tile language is larger
-than any page shows, so restraint is the default, and when in doubt a page says less.
+The docs serve people learning to program, many with no background in it. A tile's page is
+reference documentation: it tells the reader everything needed to use the tile correctly. That
+is what the tile does, what it takes as input, what it returns, each argument with its type,
+whether it is optional, its default and its unit, and how it behaves over time (what it
+remembers, and what resets it). A page never leaves out a fact a reader needs in order to keep
+itself short.
 
-- When a claim on a page turns out false, prefer removing the overclaim to documenting the
-  fuller behavior.
-- Do not document an extension mechanism, or an exception that behaves the way a reader would
-  already expect.
+- Leave out how a tile is implemented, not what a user can observe it doing.
+- Leave out what a reader finds by using the editor and that explains nothing about the tile,
+  such as the order its arguments may be placed in.
+- When a claim on a page turns out false, correct the claim.
+- The rules for comments and developer prose in `global.instructions.md` (history and contrast
+  words, the length of a comment block, restating what is declared elsewhere, ASCII only) do
+  not apply to docs pages. A page uses whatever plain wording is clearest.
 
 ## The Voice of a Docs Page
 
@@ -275,9 +280,16 @@ ordinary words, with no baby talk and no invented simple-speak.
 - A condition's result is "true" or "false", with "yes" and "no" where they read better in
   context, and a value of that type is a "true/false value". A string is "text"
   (uncountable) or "a text value"; a number is "a number".
-- A tile, a number, a word or a value does not "say" anything: a shaper is true or gives
-  true, a number sets an amount, and a word on a control names or shows something.
-- "Check" names one run of the rules.
+- A tile, a number, a word or a value does not "say" anything, and a tile does not "give" a
+  value. Use the standard terms: a tile returns, produces or outputs a value from its input;
+  an argument is optional and defaults to a value; a tile keeps state and resets it; a number
+  sets an amount; a word on a control names or shows something.
+- The standard term is the plain word. A reader learning to program is helped by "returns",
+  "input", "optional" and "defaults to", and is not helped by a softer stand-in for them.
+- A page does not invent a name or an image for something that has an ordinary one: "upper
+  threshold", not "the high line"; "nested rules", not "a staircase"; "parameter", not "slot".
+- One run of a brain's rules is a "frame". A rule is evaluated on a frame, and fires when its
+  condition is true.
 - An `assistant` fence is written for the model: it uses "true" and "false", "Boolean",
   "string" and "think".
 

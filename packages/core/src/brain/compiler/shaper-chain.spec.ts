@@ -251,14 +251,14 @@ describe("what a shaper reports where it stands, the editor and the build agreei
   });
 
   test("after the chain, a shaper the chain does not take: the side's surplus", () => {
-    assertAgree("src once ramp", "rec", ["ValueShaperAfterChain@2-3"]);
+    assertAgree("src once bitNumber", "rec", ["ValueShaperAfterChain@2-3"]);
     assertAgree("src once smooth", "rec", ["ValueShaperAfterChain@2-3"]);
   });
 
   test("the codes are warnings, as a stray tile's and a surplus's are", () => {
     assert.deepEqual(buildDiags("once", "rec"), ["ShaperWithoutSignal/warning"]);
     assert.deepEqual(buildDiags("( src once ) and par", "rec"), ["ShaperOutsideChain/warning"]);
-    assert.deepEqual(buildDiags("src once ramp", "rec"), ["ValueShaperAfterChain/warning"]);
+    assert.deepEqual(buildDiags("src once bitNumber", "rec"), ["ValueShaperAfterChain/warning"]);
   });
 
   test("on a DO side the chain is taken and the placement check is its one report, an error", () => {
@@ -444,7 +444,7 @@ describe("the open-end parse of a side that holds a chain", () => {
   });
 
   test("a shaper the chain does not take is the side's surplus, as with the end closed", () => {
-    const open = parseOpen("src once ramp");
+    const open = parseOpen("src once bitNumber");
     assert.equal(open.exprs.size(), 2);
     assert.equal(term(open.exprs.get(1)), "error:ValueShaperAfterChain");
   });

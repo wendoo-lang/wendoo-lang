@@ -4,7 +4,7 @@
 
 # See
 
-Fires when this creature can see another one. Sight is a cone pointing wherever the creature faces, reaching 600 pixels: carnivores and herbivores see 234 degrees wide, plants see all the way around. When several creatures pass the modifiers, the target is the nearest of them. Sight refreshes every third tick, so the answer can be up to two ticks old. In the game world crates block the view; boundary walls never do, and a rehearsal arena holds no crates at all.
+Fires when this creature can see another one. Sight is a cone pointing wherever the creature faces, reaching 600 pixels: carnivores and herbivores see 234 degrees wide, plants see all the way around. When several creatures pass the modifiers, the target is the nearest of them. What a creature sees is updated every third frame, so the result can be up to two frames old. In the game world crates block the view; boundary walls never do, and a rehearsal arena holds no crates at all.
 
 ---
 
@@ -29,7 +29,7 @@ So a creature can be standing very close and still be invisible, if it is behind
 
 Several creatures can pass the modifiers at the same time. `tile:tile.sensor->sensor.see` picks the
 **nearest** of them as the target, and that is the one
-`tile:tile.modifier->modifier.movement.toward` steers at. The others are not thrown away:
+`tile:tile.modifier->modifier.movement.toward` steers at. The others are still used:
 `tile:tile.actuator->actuator.move` with `tile:tile.modifier->modifier.movement.awayfrom` backs off
 from the middle of the two nearest instead of just the one.
 
@@ -42,12 +42,12 @@ the world never block sight.
 A rehearsal arena holds no crates. If a rehearsal sees nothing, the reason is distance or facing --
 never a crate.
 
-## Sight refreshes every third tick
+## Sight updates every third frame
 
-A creature re-checks what it can see on every third tick, and reuses the last answer in between.
-A creature that dies in between drops out of that answer at once, so see never targets one that is
-gone. Right at the edge of a distance filter, that can make a rule look like it fires only some of the
-time. That is the refresh cadence showing through, not chance.
+A creature updates what it can see every third frame, and uses the last result in between. A
+creature that dies in between is removed from that result at once, so see never targets one that is
+gone. For a creature right at the edge of a distance cutoff, this can make a rule seem to fire only
+some of the time. The cause is the update every third frame, not chance.
 
 ## Example
 
@@ -80,10 +80,10 @@ time. That is the refresh cadence showing through, not chance.
 | `tile:tile.modifier->modifier.actor_kind.carnivore` | Only see carnivores                                                                                      |
 | `tile:tile.modifier->modifier.actor_kind.herbivore` | Only see herbivores                                                                                      |
 | `tile:tile.modifier->modifier.actor_kind.plant`     | Only see plants                                                                                          |
-| `tile:tile.modifier->modifier.distance.nearby`      | Keep only creatures within 100 px. Add up to three to tighten it: 100 px, then about 71, then about 58.   |
-| `tile:tile.modifier->modifier.distance.faraway`     | Keep only creatures at least 300 px out. Add up to three to push it out: 300 px, then about 424, then about 520. |
+| `tile:tile.modifier->modifier.distance.nearby`      | Keep only creatures within 100 px. Add up to three to shorten the distance: 100 px, then about 71, then about 58. |
+| `tile:tile.modifier->modifier.distance.faraway`     | Keep only creatures at least 300 px away. Add up to three to lengthen the distance: 300 px, then about 424, then about 520. |
 
-You may stack nearby or far away, but not both on the same `tile:tile.sensor->sensor.see`.
+You may add more than one nearby or more than one far away, but not both on the same `tile:tile.sensor->sensor.see`.
 
 ## See Also
 

@@ -14,7 +14,10 @@ import { mkShaperTileId } from "../tile-ids";
 import { FALSE_VALUE, isBooleanValue, TRUE_VALUE, type Value } from "../value";
 import { timingDurationArg, timingDurationMs } from "./duration";
 
-const Duration = timingDurationArg();
+/** The seconds the duration of `sustained` is when its number is left out. */
+const kDefaultSeconds = 1;
+
+const Duration = timingDurationArg(kDefaultSeconds);
 
 const callDef: BrainActionCallDef = mkShaperCallDef(bag(optional(Duration)));
 
@@ -55,7 +58,7 @@ function execSustained(ctx: ExecutionContext, args: ReadonlyList<Value>): Value 
     return FALSE_VALUE;
   }
   if (state.since === undefined) state.since = ctx.time;
-  const duration = timingDurationMs(ctx.services.app.numerics, args.get(kDurationSlotId));
+  const duration = timingDurationMs(ctx.services.app.numerics, args.get(kDurationSlotId), kDefaultSeconds);
   if (duration === undefined) return FALSE_VALUE;
   return ctx.time - state.since >= duration ? TRUE_VALUE : FALSE_VALUE;
 }

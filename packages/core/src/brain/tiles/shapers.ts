@@ -9,6 +9,8 @@ import fnLinger from "../../runtime/shapers/linger";
 import fnMapped from "../../runtime/shapers/mapped";
 import fnNth from "../../runtime/shapers/nth";
 import fnOnce from "../../runtime/shapers/once";
+import fnRamp from "../../runtime/shapers/ramp";
+import fnSmoothed from "../../runtime/shapers/smoothed";
 import fnSustained from "../../runtime/shapers/sustained";
 import fnThreshold from "../../runtime/shapers/threshold";
 import fnToggle from "../../runtime/shapers/toggle";
@@ -107,6 +109,8 @@ export function registerCoreShaperTileDefs(services: BrainServices) {
     [fnCooldown, "cooldown"],
     [fnMapped, "mapped"],
     [fnChanged, "changed"],
+    [fnSmoothed, "smoothed"],
+    [fnRamp, "ramp"],
   ];
   for (const [shaper, label] of shapers) {
     services.edit.tiles.registerTileDef(new BrainTileShaperDef(shaper.key, shaper.descriptor, { metadata: { label } }));

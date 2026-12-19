@@ -7,19 +7,36 @@
 
 # Once
 
-Turns a condition that stays true into a single firing.
+Returns true on the frame where the condition before it turns from false to true, and false on every other frame.
 
 ---
 
-Place `tile:tile.shaper->once` at the end of the **WHEN** side. It watches everything before it as one condition, and the rule fires only on the check where that condition turns true. While the condition stays true, the rule stays quiet.
+Place `tile:tile.shaper->once` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates.
 
-- **It fires right away if the condition is already true.** On the first check, the condition counts as having been false before, so a condition that holds from the start fires on that first check.
-- **The condition has to go false before it can fire again.** Only a new change from false to true fires the rule again.
-- **Arriving at the page from another page starts it over.** After a switch from another page, it fires again on the first check if the condition holds. Restarting the page with `tile:tile.actuator->restart-page` does not start it over.
-- **Each `tile:tile.shaper->once` is separate.** Two of them, in two rules or in one, each keep their own track of the condition.
-- **It only sees the condition when its rule is checked.** In a child rule, it sees nothing while the parent rule does not fire.
+## Input
 
-The **DO** side reads the value of the condition, as it would without `tile:tile.shaper->once`.
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
+
+## Output
+
+True or false.
+
+- True on a frame where the condition is true and was false on the frame before.
+- False on every other frame, including every later frame while the condition stays true.
+
+The rule fires only on the frames where the output is true. The condition has to become false before the rule can fire again.
+
+## Parameters
+
+None.
+
+## Behavior
+
+- On the first frame after the brain starts or the page is entered, the condition counts as having been false before. A condition that is already true then makes the output true, and the rule fires.
+- Entering the page from another page resets it. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not.
+- Each `tile:tile.shaper->once` tile keeps its own state, even two in the same rule.
+- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. A change to true and back that happens between two evaluations is missed.
+- The **DO** side receives the value of the condition, the same as it would without `tile:tile.shaper->once`.
 
 ## Example
 

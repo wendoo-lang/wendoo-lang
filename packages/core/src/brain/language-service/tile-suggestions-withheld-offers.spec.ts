@@ -645,6 +645,24 @@ withheldSuite("value shapers and the values around them (picker scenarios)", sce
   },
   {
     side: WHEN,
+    tiles: "$Spot",
+    withheld: ["&smoothed"],
+    why: "`smoothed` reads a number, and a `Spot` is a struct that converts to a buffer alone (invariants 23 and 27, `typeShaperOperand`)",
+  },
+  {
+    side: DO,
+    tiles: "!nudge $Spot",
+    withheld: ["&smoothed"],
+    why: "`smoothed` reads a number, and a `Spot` is a struct that converts to a buffer alone (invariants 23 and 27, `typeShaperOperand`)",
+  },
+  {
+    side: WHEN,
+    tiles: "@level &ramp #Spot",
+    withheld: ["<"],
+    why: "the `Spot` standing as the optional number of `ramp` waits for an accessor, and a comparison there ends the shaper's call with it unread (invariant 19)",
+  },
+  {
+    side: WHEN,
     tiles: "@level + #Spot",
     withheld: ["+", "and", "<"],
     why: "the `Spot` right operand of `add` waits for an accessor, and an operator after it takes the whole sum (invariant 19)",

@@ -59,8 +59,10 @@
  * `&count` (bit -> number, no argument: it reads any operand), `&threshold`
  * (number -> boolean, optional p(&above) and p(&below), both numbers),
  * `&mapped` (number -> number, optional p(&from), p(&input-to), and after it
- * optional p(&as) and p(&output-to), all numbers) and `&changed` (a number,
- * boolean, string or enum value -> boolean, optional p(&by), a number):
+ * optional p(&as) and p(&output-to), all numbers), `&changed` (a number,
+ * boolean, string or enum value -> boolean, optional p(&by), a number),
+ * `&smoothed` (number -> number, optional anon(number)) and `&ramp` (bit ->
+ * number, optional anon(number): it reads any operand):
  *   smoothed  number -> number, optional anon(number)
  *   capped    number -> number, anon(number): a required value
  *   beyond    number -> boolean, optional p(reach)

@@ -119,8 +119,8 @@ describe("an operand that is nothing skips a value reader's call", () => {
 
 describe("a bit reader is always called, with its operand's bit", () => {
   test("nothing reads as false, and a presence-gated sensor's 0 as true", () => {
-    assert.deepEqual(runRule("", "set src ramp", [1, null, 0]), ["set=1", "set=0", "set=0"]);
-    assert.deepEqual(runRule("", "set srcP ramp", [0]), ["set=1"]);
+    assert.deepEqual(runRule("", "set src bitNumber", [1, null, 0]), ["set=1", "set=0", "set=0"]);
+    assert.deepEqual(runRule("", "set srcP bitNumber", [0]), ["set=1"]);
   });
 });
 
@@ -187,15 +187,15 @@ describe("the WHEN gate", () => {
 
   test("a nullable Boolean output is a Boolean output", () => {
     assert.deepEqual(runRule("srcP bigN", "rec", [0, 4]), [".", "rec=true"]);
-    assert.deepEqual(runRule("", "set srcP bigN ramp", [0, 4]), ["set=0", "set=1"]);
+    assert.deepEqual(runRule("", "set srcP bigN bitNumber", [0, 4]), ["set=0", "set=1"]);
   });
 
   test("a bit reader makes its bit of the presence, and its number gates on truthiness", () => {
-    // Over a presence-gated sensor `ramp` gives 1 for a present value, a 0
+    // Over a presence-gated sensor `bitNumber` gives 1 for a present value, a 0
     // included, and 0 for nothing, which does not fire; over `src` a 0 is false.
-    assert.deepEqual(runRule("srcP ramp", "rec", [null, 0]), [".", "rec=1"]);
-    assert.deepEqual(runRule("", "set srcP smooth ramp", [0, null]), ["set=1", "set=0"]);
-    assert.deepEqual(runRule("", "set src smooth ramp", [0]), ["set=0"]);
+    assert.deepEqual(runRule("srcP bitNumber", "rec", [null, 0]), [".", "rec=1"]);
+    assert.deepEqual(runRule("", "set srcP smooth bitNumber", [0, null]), ["set=1", "set=0"]);
+    assert.deepEqual(runRule("", "set src smooth bitNumber", [0]), ["set=0"]);
   });
 
   test("a chain after a value reader reads the presence the reader passes on", () => {

@@ -204,6 +204,8 @@ export enum CoreFuncId {
   ShaperCooldown = 118,
   ShaperMapped = 119,
   ShaperChanged = 120,
+  ShaperSmoothed = 121,
+  ShaperRamp = 122,
 }
 
 /**
@@ -250,4 +252,6 @@ export const CoreHostActions = {
   Cooldown: { key: "cooldown", actionId: 19, fnId: CoreFuncId.ShaperCooldown },
   Mapped: { key: "mapped", actionId: 20, fnId: CoreFuncId.ShaperMapped },
   Changed: { key: "changed", actionId: 21, fnId: CoreFuncId.ShaperChanged },
+  Smoothed: { key: "smoothed", actionId: 22, fnId: CoreFuncId.ShaperSmoothed },
+  Ramp: { key: "ramp", actionId: 23, fnId: CoreFuncId.ShaperRamp },
 } as const satisfies Record<string, HostActionIds>;

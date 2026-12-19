@@ -8,9 +8,9 @@ To create a variable: select the tile that creates a variable of the data type y
 
 ## Starting Value
 
-A brand-new number, true/false or text variable already holds the empty value for its data type:
+A brand-new number, true/false or text variable already holds the default value for its data type:
 a number starts at `0`, a true/false starts at `false`, and a text variable starts at `""` (empty text).
-A variable of a data type with no empty value starts out holding nothing until a rule assigns to
+A variable of a data type with no default value starts out holding nothing until a rule assigns to
 it; `concept:nothing` has the details.
 You can read a variable straight away, before any rule has assigned to it -- a rule like
 "WHEN the count is under three" works from the very first frame.
@@ -74,7 +74,7 @@ Put the variable tile on the left and a value expression on the right.
         "tile.literal->number:<number>->42"
       ],
       "children": [],
-      "comment": "\"foo = 42\" (gives variable `foo` the value `42`)"
+      "comment": "\"foo = 42\" (sets variable `foo` to `42`)"
     }
   ],
   "catalog": [

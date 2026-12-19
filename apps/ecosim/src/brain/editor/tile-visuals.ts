@@ -88,6 +88,8 @@ export const tileVisuals = new Map<string, Partial<TileVisual>>([
   [mkShaperTileId(CoreHostActions.Cooldown.key), { iconUrl: `${ICON_BASE}/cooldown.svg` }],
   [mkShaperTileId(CoreHostActions.Mapped.key), { iconUrl: `${ICON_BASE}/mapped.svg` }],
   [mkShaperTileId(CoreHostActions.Changed.key), { iconUrl: `${ICON_BASE}/changed.svg` }],
+  [mkShaperTileId(CoreHostActions.Smoothed.key), { iconUrl: `${ICON_BASE}/smoothed.svg` }],
+  [mkShaperTileId(CoreHostActions.Ramp.key), { iconUrl: `${ICON_BASE}/ramp.svg` }],
   // Actuators
   [mkActuatorTileId(CoreHostActions.SwitchPage.key), { iconUrl: `${ICON_BASE}/switch_page.svg` }],
   [mkActuatorTileId(CoreHostActions.RestartPage.key), { iconUrl: `${ICON_BASE}/restart-page.svg` }],

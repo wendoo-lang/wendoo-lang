@@ -7,19 +7,37 @@
 
 # Count
 
-Counts how many times something has turned true.
+Returns the number of times its input has turned from false to true.
 
 ---
 
-Place `tile:tile.shaper->count` right after a true/false value, such as a variable or a sensor. It gives a number: how many times that value has turned true. Compare the number, show it, or store it, as you would any number.
+Place `tile:tile.shaper->count` directly after a true/false value, such as a variable or a sensor. It can stand on the **WHEN** side or the **DO** side. To count a whole comparison, put `tile:tile.cf->open-paren` and `tile:tile.cf->close-paren` around the comparison first.
 
-To count a whole comparison, put `tile:tile.cf->open-paren` and `tile:tile.cf->close-paren` around it first.
+## Input
 
-- **It starts at 0.** If the value is already true the first time it is checked, that counts as 1.
-- **It counts changes to true, not checks.** A value that stays true counts once. It has to go false and turn true again to count again.
-- **Arriving at the page from another page starts it at 0 again.** Restarting the page with `tile:tile.actuator->restart-page` keeps the count.
-- **Each `tile:tile.shaper->count` is separate.** Two of them, in two rules or in one, each keep their own count.
-- **It only sees the value when it is checked.** On the **DO** side, it is checked only when its rule fires, so a change in between can be missed.
+A true/false value. A value of another type is treated as true or false: a number is false when it is 0, text is false when it is empty, and nothing is false. Directly after a sensor that returns a value only when it finds something, the input is true whenever the sensor finds something, even a 0, and false when it finds nothing.
+
+## Output
+
+A whole number, 0 or more.
+
+- It starts at 0.
+- It goes up by 1 on each frame where the input is true and was false on the frame before.
+- It does not go up while the input stays true. The input has to become false and turn true again to count again.
+- It never returns nothing, even when the input is nothing.
+
+Use the number as you would any number: compare it, show it, or store it. At the end of the **WHEN** side, the rule fires on every frame where the count is not 0.
+
+## Parameters
+
+None.
+
+## Behavior
+
+- If the input is already true on the first frame after the brain starts or the page is entered, that counts as a change to true, and the count is 1.
+- Entering the page from another page resets the count to 0. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not. No tile sets the count back to 0 within a page.
+- Each `tile:tile.shaper->count` tile keeps its own count, even two in the same rule.
+- It evaluates its input only on frames where it runs. On the **DO** side, that is only when its rule fires. On the WHEN side of a child rule, it is only when the parent rule fires, and in an ELSE or THEN rule, only when that rule is evaluated. A change to true and back that happens between two evaluations is not counted.
 
 ## Example
 

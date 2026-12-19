@@ -14,7 +14,10 @@ import { mkShaperTileId } from "../tile-ids";
 import { FALSE_VALUE, isBooleanValue, TRUE_VALUE, type Value } from "../value";
 import { timingDurationArg, timingDurationMs } from "./duration";
 
-const Duration = timingDurationArg();
+/** The seconds the duration of `linger` is when its number is left out. */
+const kDefaultSeconds = 1;
+
+const Duration = timingDurationArg(kDefaultSeconds);
 
 const callDef: BrainActionCallDef = mkShaperCallDef(bag(optional(Duration)));
 
@@ -50,7 +53,7 @@ function execLinger(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
     setCallSiteState(ctx, state);
   }
   if (bit) state.lastTrue = ctx.time;
-  const duration = timingDurationMs(ctx.services.app.numerics, args.get(kDurationSlotId));
+  const duration = timingDurationMs(ctx.services.app.numerics, args.get(kDurationSlotId), kDefaultSeconds);
   if (duration === undefined) return FALSE_VALUE;
   if (bit) return TRUE_VALUE;
   if (state.lastTrue === undefined) return FALSE_VALUE;

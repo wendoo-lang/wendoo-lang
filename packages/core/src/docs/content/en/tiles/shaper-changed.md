@@ -7,19 +7,55 @@
 
 # Changed
 
-True when a value has just changed.
+Returns true on a frame where its input is different from the frame before, and false otherwise.
 
 ---
 
-Place `tile:tile.shaper->changed` right after a value, such as a variable or a sensor. It is true on a check where the value differs from the check before, and false while the value stays the same.
+Place `tile:tile.shaper->changed` directly after a value, such as a variable or a sensor. It can stand on the **WHEN** side or the **DO** side.
 
-It works with numbers, true/false values, text, and named choices such as a mood. Other kinds of value work too, as long as they can be converted to a number, a true/false value or text.
+## Input
 
-- **It is true once per change.** A value that changes and then holds steady gives one true, then false until it changes again.
-- **The first check is always false.** There is nothing yet to compare with.
-- **Add `tile:tile.parameter->by` and a number to ignore small changes.** `tile:tile.shaper->changed` is then true only once the number has moved at least that much, up or down, since the last time it was true. It measures from that point afterwards, so a slow drift is true once per step. `tile:tile.parameter->by` has an effect only when the value is a number.
-- **Entering the page from another page starts it over.** Restarting the page with `tile:tile.actuator->restart-page` does not.
-- **Each `tile:tile.shaper->changed` keeps its own memory.** Two of them track their values separately.
+A number, a true/false value, text, or an enum value (one of a fixed set of options). A value of another type is converted to a number, a true/false value or text where it can be. Otherwise the editor reports a problem.
+
+If the input is nothing on a frame, `tile:tile.shaper->changed` does not run on that frame. It returns nothing and keeps its state, so the next frame compares with the last value it evaluated. A WHEN side that ends with it does not fire on that frame. `concept:nothing` has the details.
+
+## Output
+
+True or false.
+
+Without `tile:tile.parameter->by`:
+
+- False on the first frame after the brain starts or the page is entered. There is nothing yet to compare with.
+- After that, true on a frame where the input is different from the input on the frame before, and false where it is the same.
+- Values are compared exactly: text that differs only in capital letters is different.
+
+With `tile:tile.parameter->by` and a number input:
+
+- The first frame after the brain starts or the page is entered returns false, and its number becomes the reference.
+- True on a frame where the number is at least the `by` amount away from the reference, up or down. That number becomes the new reference.
+- False on every other frame. The reference stays where it is.
+
+Because the reference moves only when the output is true, slow movement adds up: a number that drifts steadily returns true once each time it has moved the amount.
+
+At the end of the **WHEN** side, the rule fires only on the frames where the output is true.
+
+## Parameters
+
+| Parameter                  | Type     | Description                                                                                                                       |
+| -------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `tile:tile.parameter->by` | `Number` | The smallest change that counts, in the unit of the input. Optional. No default: without it, any change from the frame before counts. |
+
+- With 0 or a negative number, any change from the reference counts.
+- It applies only when the input is a number; with any other input, it is ignored.
+- It is evaluated every frame, so it can be a variable.
+
+## Behavior
+
+- Entering the page from another page resets it, so the next frame is a first frame and returns false. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not reset it.
+- Each `tile:tile.shaper->changed` tile keeps its own state, even two that use the same value.
+- It evaluates its input only on frames where it runs, and compares with the input from the last frame it ran. On the **DO** side, that is only when its rule fires.
+- If the `by` amount is a value that is nothing on a frame, such as a variable holding nothing, it does not run on that frame and returns nothing.
+- When it ends the WHEN side, the **DO** side receives its output.
 
 ## Example
 
@@ -124,8 +160,8 @@ It works with numbers, true/false values, text, and named choices such as a mood
 
 ```assistant
 - Acts on a change: true on a think where its value differs from the think before, false while it stays the same. Reads a number, a Boolean, a string or an enum value, compared exactly; another kind is read where it converts to a number, a Boolean or a string; not-a-number is the same as not-a-number.
-- The first think after a reset gives false and keeps its value. Entering the page from another resets it; restart page keeps it.
-- With by and a number: true once the number has moved at least the amount, up or down, from the value it was last true at (at first, the first value), which then becomes the new reference point. An amount of 0 or less gives true on any change. By after a value that is not a number is ignored: the comparison is exact.
-- After a sensor that reads a value only when it finds something: on a think it finds nothing, changed is not run, gives nothing and keeps its value; the rule does not fire.
+- The first think after a reset returns false and keeps its value. Entering the page from another resets it; restart page keeps it.
+- With by and a number: true once the number has moved at least the amount, up or down, from the value it was last true at (at first, the first value), which then becomes the new reference. An amount of 0 or less returns true on any change. By after a value that is not a number is ignored: the comparison is exact.
+- After a sensor that reads a value only when it finds something: on a think it finds nothing, changed is not run, returns nothing and keeps its value; the rule does not fire.
 - To rehearse it, stage one value, the same value, then another: expect false, false, then true.
 ```

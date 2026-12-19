@@ -1,0 +1,28 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4059000000000000 dt 0000000000000000
+action 16 site 3 args 2 number 0000000000000000 number 40d3880000000000 result number 0000000000000000
+action 401 site 4 args 1 number 0000000000000000 result void
+action 16 site 5 args 2 number 0000000000000000 number 4008000000000000 result number 0000000000000000
+action 401 site 6 args 1 number 0000000000000000 result void
+tick 2 time 4069000000000000 dt 4059000000000000
+action 16 site 3 args 2 number 3ff0000000000000 number 40d3880000000000 result number 0000000000000000
+action 401 site 4 args 1 number 0000000000000000 result void
+action 16 site 5 args 2 number 401c000000000000 number 4008000000000000 result number 0000000000000000
+action 401 site 6 args 1 number 0000000000000000 result void
+tick 3 time 4092c00000000000 dt 408f400000000000
+action 16 site 3 args 2 number 3ff0000000000000 number 40d3880000000000 result number 3f0a36e2eb1c432d
+action 401 site 4 args 1 number 3f0a36e2eb1c432d result void
+action 16 site 5 args 2 number 401c000000000000 number 4008000000000000 result number 4002aaaaaaaaaaaa
+action 401 site 6 args 1 number 4002aaaaaaaaaaaa result void
+tick 4 time 4170000c80000000 dt 416fff8300000000
+action 16 site 3 args 2 number 3ff0000000000000 number 40d3880000000000 result number 3fead7f29abcaf48
+action 401 site 4 args 1 number 3fead7f29abcaf48 result void
+action 16 site 5 args 2 number 401c000000000000 number 4008000000000000 result number 401c000000000000
+action 401 site 6 args 1 number 401c000000000000 result void
+tick 5 time 4170000c90000000 dt 3ff0000000000000
+action 16 site 3 args 2 number 3ff0000000000000 number 40d3880000000000 result number 3fead7f2b594a1e3
+action 401 site 4 args 1 number 3fead7f2b594a1e3 result void
+action 16 site 5 args 2 number 401c000000000000 number 4008000000000000 result number 401c000000000000
+action 401 site 6 args 1 number 401c000000000000 result void

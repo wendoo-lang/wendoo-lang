@@ -271,10 +271,10 @@ describe("beside the trailing chain", () => {
   });
 
   test("a value shaper after the chain starts the side's surplus", () => {
-    assertAgree("src once ramp", "rec", ["ValueShaperAfterChain@2-3"]);
+    assertAgree("src once bitNumber", "rec", ["ValueShaperAfterChain@2-3"]);
     assertAgree("src once smooth inv", "rec", ["ValueShaperAfterChain@2-4"]);
     assertAgree("src", "set once smooth", ["TilePlacementSideMismatch@1-2", "ValueShaperAfterChain@2-3"]);
-    assert.deepEqual(buildDiags("src once ramp", "rec"), ["ValueShaperAfterChain/warning"]);
+    assert.deepEqual(buildDiags("src once bitNumber", "rec"), ["ValueShaperAfterChain/warning"]);
   });
 });
 
@@ -297,7 +297,7 @@ describe("its type, and how it reads its operand", () => {
   test("its type is its output type", () => {
     assert.deepEqual(rootType("src smooth"), { inferred: CoreTypeIds.Number, failed: false });
     assert.deepEqual(rootType("src big"), { inferred: CoreTypeIds.Boolean, failed: false });
-    assert.deepEqual(rootType("src ramp"), { inferred: CoreTypeIds.Number, failed: false });
+    assert.deepEqual(rootType("src bitNumber"), { inferred: CoreTypeIds.Number, failed: false });
   });
 
   test("an operand a registered conversion reaches converts, recorded on the operand and reported as info", () => {
@@ -325,15 +325,15 @@ describe("its type, and how it reads its operand", () => {
   });
 
   test("a bit reader takes an operand of any type and converts nothing", () => {
-    assertAgree("pos ramp", "rec", []);
-    assertAgree("src big ramp", "rec", []);
+    assertAgree("pos bitNumber", "rec", []);
+    assertAgree("src big bitNumber", "rec", []);
   });
 
   test("over an operand of the failed type it has the failed type and reports nothing", () => {
     assertAgree("( pos + 1 ) smooth", "rec", ["NoOverloadForBinaryOp"]);
     assert.equal(rootType("( pos + 1 ) smooth").failed, true);
-    assertAgree("( pos + 1 ) ramp", "rec", ["NoOverloadForBinaryOp"]);
-    assert.equal(rootType("( pos + 1 ) ramp").failed, true);
+    assertAgree("( pos + 1 ) bitNumber", "rec", ["NoOverloadForBinaryOp"]);
+    assert.equal(rootType("( pos + 1 ) bitNumber").failed, true);
   });
 
   test("the parser's reader and type inference read one rule", () => {
@@ -345,10 +345,10 @@ describe("its type, and how it reads its operand", () => {
       "src big",
       "src big smooth",
       "nil smooth",
-      "pos ramp",
+      "pos bitNumber",
       "pos smooth",
       "( pos + 1 ) smooth",
-      "( pos + 1 ) ramp",
+      "( pos + 1 ) bitNumber",
     ]) {
       const { inferred, failed } = rootType(side);
       assert.equal(whenResult(side), failed ? undefined : inferred, `WHEN ${side}`);
@@ -360,12 +360,12 @@ describe("the WHEN result", () => {
   test("is the output of a value shaper that ends the WHEN side, a chain after it included", () => {
     assert.equal(whenResult("src big"), CoreTypeIds.Boolean);
     assert.equal(whenResult("src big once"), CoreTypeIds.Boolean);
-    assert.equal(whenResult("pos ramp once"), CoreTypeIds.Number);
+    assert.equal(whenResult("pos bitNumber once"), CoreTypeIds.Number);
   });
 
   test("a DO-side consumer is judged by that type", () => {
-    assertAgree("pos ramp", "needNum", []);
-    assertAgree("pos ramp", "needPoint", ["TileWhenResultUnavailable@0-1"]);
+    assertAgree("pos bitNumber", "needNum", []);
+    assertAgree("pos bitNumber", "needPoint", ["TileWhenResultUnavailable@0-1"]);
   });
 });
 

@@ -7,11 +7,13 @@
 
 # Above
 
-Sets the high line of a threshold.
+Sets the upper threshold of `tile:tile.shaper->threshold`.
 
 ---
 
-Place `tile:tile.parameter->above` after `tile:tile.shaper->threshold`, followed by a number. That number is the high line: `tile:tile.shaper->threshold` becomes true when the number it reads is at or above it.
+Place `tile:tile.parameter->above` after `tile:tile.shaper->threshold`, followed by a number.
+
+The number is in the same unit as the input of `tile:tile.shaper->threshold`. It is optional and defaults to 0.5. `tile:tile.shaper->threshold` becomes true when its input is at or above the upper threshold, and stays true until its input falls to the lower threshold set by `tile:tile.parameter->below`.
 
 ## See Also
 

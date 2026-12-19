@@ -208,6 +208,18 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
     category: "Shapers",
     contentKey: "shaper-changed",
   },
+  {
+    tileId: "tile.shaper->smoothed",
+    tags: ["smoothed", "smooth", "ease", "noise", "numbers", "time", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-smoothed",
+  },
+  {
+    tileId: "tile.shaper->ramp",
+    tags: ["ramp", "fade", "climb", "hold", "time", "shapers"],
+    category: "Shapers",
+    contentKey: "shaper-ramp",
+  },
 
   // -- Parameters & Modifiers ------------------------------------------------
   {
@@ -327,13 +339,13 @@ export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
   },
   {
     id: "trigger-modes",
-    title: "What Starts a Rule",
+    title: "Rule Triggers: WHEN, ELSE and THEN",
     tags: ["rules", "triggers", "else", "then", "sequencing", "fundamentals"],
     contentKey: "trigger-modes",
   },
   {
     id: "sequencing",
-    title: "Putting Steps in Order",
+    title: "Sequencing Rules",
     tags: ["rules", "sequencing", "children", "nesting", "then", "fundamentals"],
     contentKey: "sequencing",
   },

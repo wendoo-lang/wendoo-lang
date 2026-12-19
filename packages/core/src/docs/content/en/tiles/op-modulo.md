@@ -4,7 +4,7 @@
 
 # Modulo
 
-Gives the remainder left over when the left number is divided by the right number.
+Returns the remainder when the left number is divided by the right number.
 
 ---
 

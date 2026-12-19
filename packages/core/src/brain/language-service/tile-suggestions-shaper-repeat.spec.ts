@@ -176,7 +176,7 @@ describe("a shaper that cannot repeat is not offered in a run that holds it", ()
     // `count` reads a bit and gives a number, `threshold` reads that number.
     const after = shapersAfter("src count threshold");
     assert.ok(!after.includes("count") && !after.includes("threshold"), "src count threshold: neither");
-    assert.ok(after.includes("ramp") && after.includes("once"), "src count threshold: ramp and once");
+    assert.ok(after.includes("bitNumber") && after.includes("once"), "src count threshold: bitNumber and once");
     const chain = shapersAfter("src smooth threshold once");
     assert.ok(!chain.includes("once"), "src smooth threshold once: no once");
     assert.ok(chain.includes("inv"), "src smooth threshold once: inv");

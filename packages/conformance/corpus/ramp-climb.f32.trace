@@ -1,0 +1,63 @@
+mctrace 1
+profile 3e8
+precision f32
+tick 1 time 42c80000 dt 00000000
+action 17 site 3 args 2 bool 0 number 3e4ccccd result number 00000000
+action 401 site 4 args 1 number 00000000 result void
+action 17 site 6 args 2 bool 1 nil result number 00000000
+action 401 site 7 args 1 number 00000000 result void
+tick 2 time 43480000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 00000000
+action 401 site 4 args 1 number 00000000 result void
+action 17 site 6 args 2 bool 1 nil result number 3dcccccd
+action 401 site 7 args 1 number 3dcccccd result void
+tick 3 time 43960000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 3f000000
+action 401 site 4 args 1 number 3f000000 result void
+action 17 site 6 args 2 bool 1 nil result number 3e4ccccd
+action 401 site 7 args 1 number 3e4ccccd result void
+tick 4 time 43c80000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 3f800000
+action 401 site 4 args 1 number 3f800000 result void
+action 17 site 6 args 2 bool 1 nil result number 3e99999a
+action 401 site 7 args 1 number 3e99999a result void
+tick 5 time 43fa0000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 3f800000
+action 401 site 4 args 1 number 3f800000 result void
+action 17 site 6 args 2 bool 1 nil result number 3ecccccd
+action 401 site 7 args 1 number 3ecccccd result void
+tick 6 time 44160000 dt 42c80000
+action 17 site 3 args 2 bool 0 number 3e4ccccd result number 00000000
+action 401 site 4 args 1 number 00000000 result void
+action 17 site 6 args 2 bool 1 nil result number 3f000000
+action 401 site 7 args 1 number 3f000000 result void
+tick 7 time 442f0000 dt 42c80000
+action 17 site 3 args 2 bool 0 number 3e4ccccd result number 00000000
+action 401 site 4 args 1 number 00000000 result void
+action 17 site 6 args 2 bool 1 nil result number 3f19999a
+action 401 site 7 args 1 number 3f19999a result void
+tick 8 time 44480000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 00000000
+action 401 site 4 args 1 number 00000000 result void
+action 17 site 6 args 2 bool 1 nil result number 3f333333
+action 401 site 7 args 1 number 3f333333 result void
+tick 9 time 44610000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 3f000000
+action 401 site 4 args 1 number 3f000000 result void
+action 17 site 6 args 2 bool 1 nil result number 3f4ccccd
+action 401 site 7 args 1 number 3f4ccccd result void
+tick a time 447a0000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 3f800000
+action 401 site 4 args 1 number 3f800000 result void
+action 17 site 6 args 2 bool 1 nil result number 3f666666
+action 401 site 7 args 1 number 3f666666 result void
+tick b time 44898000 dt 42c80000
+action 17 site 3 args 2 bool 1 number 3e4ccccd result number 3f800000
+action 401 site 4 args 1 number 3f800000 result void
+action 17 site 6 args 2 bool 1 nil result number 3f800000
+action 401 site 7 args 1 number 3f800000 result void
+tick c time 44960000 dt 42c80000
+action 17 site 3 args 2 bool 0 number 3e4ccccd result number 00000000
+action 401 site 4 args 1 number 00000000 result void
+action 17 site 6 args 2 bool 1 nil result number 3f800000
+action 401 site 7 args 1 number 3f800000 result void

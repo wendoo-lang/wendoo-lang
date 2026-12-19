@@ -40,16 +40,20 @@
  *   its parameters `from`, `inTo`, `as` and `outTo`, the last two valid only
  *   after `inTo`), and `changed` (a number, Boolean, string or enum value to
  *   Boolean, true on a sample that differs from the one before, with its
- *   parameter `byAmount`, core's `by`). Each but `invert` and `mapped` resets
- *   its state when its page is entered from another, and the three timing
- *   shapers read the think time, which `RunStaging.times` stages;
+ *   parameter `byAmount`, core's `by`), `smoothed` (Number to Number, moving
+ *   in a straight line to its input over its optional bare number of seconds,
+ *   0.5 when none is placed) and `ramp` (bit to Number, from 0 to 1 over its
+ *   number of seconds while the bit is true, 1 when none is placed). Each but
+ *   `invert` and `mapped` resets its state when its page is entered from
+ *   another, and the timing shapers, `smoothed` and `ramp` read the think
+ *   time, which `RunStaging.times` stages;
  * - bit to bit: `inv` (the bit inverted, declaring nothing, so a chain holding
  *   it gives its signal's WHEN result),
  *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
  *   an optional bare number, the number parameter `by` and the modifier
  *   `strict`; logs `gate(<slots>)` and hands its bit on), `need` (requires a
  *   bare number; hands its bit on);
- * - bit to Number: `ramp`, 1 for a true bit and 0 for a false one;
+ * - bit to Number: `bitNumber`, 1 for a true bit and 0 for a false one;
  * - Number to Number: `smooth`, its value handed on; `plus` (an optional bare
  *   number and the number parameter `by`; logs `plus(<slots>)` and gives the
  *   value plus the bare number, 1 when none is placed, plus `by`'s value);
@@ -186,6 +190,8 @@ export interface ShaperChainFixture {
     readonly cooldown: BrainTileShaperDef;
     readonly mapped: BrainTileShaperDef;
     readonly changed: BrainTileShaperDef;
+    readonly smoothed: BrainTileShaperDef;
+    readonly ramp: BrainTileShaperDef;
     readonly above: IBrainTileDef;
     readonly below: IBrainTileDef;
     readonly from: IBrainTileDef;
@@ -197,7 +203,7 @@ export interface ShaperChainFixture {
     readonly slow: BrainTileShaperDef;
     readonly gate: BrainTileShaperDef;
     readonly need: BrainTileShaperDef;
-    readonly ramp: BrainTileShaperDef;
+    readonly bitNumber: BrainTileShaperDef;
     readonly smooth: BrainTileShaperDef;
     readonly plus: BrainTileShaperDef;
     readonly sum: BrainTileShaperDef;
@@ -406,6 +412,8 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
   const cooldown = coreShaper(CoreHostActions.Cooldown.key);
   const mapped = coreShaper(CoreHostActions.Mapped.key);
   const changed = coreShaper(CoreHostActions.Changed.key);
+  const smoothed = coreShaper(CoreHostActions.Smoothed.key);
+  const ramp = coreShaper(CoreHostActions.Ramp.key);
   const coreParameter = (id: CoreParameterId) => services.edit.tiles.get(mkParameterTileId(id))!;
   const above = coreParameter(CoreParameterId.Above);
   const below = coreParameter(CoreParameterId.Below);
@@ -436,8 +444,8 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
     bag(param(CoreParameterId.AnonymousNumber, { anonymous: true })),
     (_ctx, args) => args.get(0)
   );
-  const ramp = shaper(
-    "ramp",
+  const bitNumber = shaper(
+    "bitNumber",
     { reads: "bit", produces: "value", outputType: CoreTypeIds.Number },
     bag(),
     (_ctx, args) => mkNumberValue(bitOf(args.get(0)) ? 1 : 0)
@@ -649,6 +657,8 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       cooldown,
       mapped,
       changed,
+      smoothed,
+      ramp,
       above,
       below,
       from,
@@ -660,7 +670,7 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
       slow,
       gate,
       need,
-      ramp,
+      bitNumber,
       smooth,
       plus,
       sum,

@@ -7,18 +7,44 @@
 
 # Linger
 
-Keeps firing for a while after a condition stops being true.
+Returns true while the condition before it is true, and for a set time after it becomes false.
 
 ---
 
-Place `tile:tile.shaper->linger` at the end of the **WHEN** side. A number after it sets how many seconds to keep going; you can leave it out. It watches everything before it as one condition. The rule fires while that condition is true, and keeps firing for that long after it goes false.
+Place `tile:tile.shaper->linger` at the end of the **WHEN** side. Everything before it on the WHEN side is the condition it evaluates. The duration goes directly after it.
 
-- **Each time the condition is true starts the time again.** A condition that keeps coming back keeps the rule firing.
-- **Arriving at the page from another page forgets the condition.** Restarting the page with `tile:tile.actuator->restart-page` does not.
-- **Each `tile:tile.shaper->linger` is separate.** Two of them, in two rules or in one, each keep their own time.
-- **It only sees the condition when its rule is checked.** In a child rule, it sees nothing while the parent rule does not fire.
+## Input
 
-The **DO** side reads the value of the condition while the condition is true, and nothing in the time after it goes false.
+The condition before it, treated as true or false. A value that is not a true/false value counts the way any WHEN side counts it: a number is false when it is 0, text is false when it is empty, and nothing is false. When the condition is a single sensor that returns a value only when it finds something, the condition is true whenever the sensor finds something, even a 0.
+
+## Output
+
+True or false.
+
+- True on every frame where the condition is true.
+- After the condition becomes false, true until the duration has passed since the last frame where the condition was true, then false.
+- Each frame where the condition is true starts the time over, so a condition that keeps coming back keeps the output true.
+
+The rule fires on every frame while the output is true.
+
+## Parameters
+
+| Parameter   | Type     | Description                                                                                                  |
+| ----------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| (anonymous) | `Number` | How long the output stays true after the condition becomes false, in seconds. Optional. Default: `1`. |
+
+- With 0 or a negative number, the output is true only on frames where the condition is true.
+- The duration is evaluated every frame, so it can be a variable.
+
+## Behavior
+
+- Timing uses elapsed time, not the number of frames.
+- It evaluates the condition only on frames where its WHEN side is evaluated. In a child rule, that is only when the parent rule fires. In an ELSE or THEN rule, it is only when that rule is evaluated. Time keeps passing between two evaluations.
+- A condition that is false on the first frame after the brain starts or the page is entered makes the output false.
+- Entering the page from another page resets it, so the time since the condition was last true is forgotten. Restarting the page (`tile:tile.actuator->switch-page` with `tile:tile.sensor->current-page`) does not reset it.
+- Each `tile:tile.shaper->linger` tile keeps its own time, even two in the same rule.
+- If the duration is a value that is nothing on a frame, such as a variable holding nothing, it does not run on that frame: the output is false and the time is unchanged.
+- The **DO** side receives the value of the condition while the condition is true, and nothing during the extra time after it becomes false.
 
 ## Example
 
@@ -93,7 +119,7 @@ The **DO** side reads the value of the condition while the condition is true, an
 ```assistant
 - Stretches a level: true on a think the condition before it is true, and on a false think while less than the duration has passed since the last true think, else false.
 - It runs on the clock, not on a count of thinks: time passes while its WHEN side goes unread (a child rule whose parent is quiet, an unarmed otherwise or then rule), and the next read counts it all at once.
-- A false first think after the page is entered gives false. Entering the page from another page forgets the last true think; restart page keeps it. Each placed linger keeps its own. With 0 or less it is true only on thinks the condition is true.
+- A false first think after the page is entered returns false. Entering the page from another page forgets the last true think; restart page keeps it. Each placed linger keeps its own. With 0 or less it is true only on thinks the condition is true.
 - DO reads nothing on the thinks linger adds after the condition falls.
 - After a sensor that reads something only when it finds it, it keeps firing for the duration after the sensor loses it.
 - To rehearse it, stage the condition true, then false, and read its dispatch entries: the thinks its output stays true after the fall are the duration in thinks. Run well past them.

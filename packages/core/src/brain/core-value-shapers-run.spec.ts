@@ -1,6 +1,6 @@
 /**
- * How core's value shapers `count`, `threshold`, `mapped` and `changed` run on
- * the VM, in rules built with the pipeline.
+ * How core's value shapers `count`, `threshold`, `mapped`, `changed`,
+ * `smoothed` and `ramp` run on the VM, in rules built with the pipeline.
  *
  * - `count` reads the bit of its operand and gives the number of rising edges
  *   it has sampled since its page was entered; a bit already true on its first
@@ -25,6 +25,19 @@
  *   WHEN side as `threshold`'s does, and the DO side reads it. It is not
  *   called while its operand or its `by` value is nothing, and keeps its
  *   value per call site over a page restart.
+ * - `smoothed` reads a number and an optional number of seconds, 0.5 when
+ *   none is placed, and gives a number that moves in a straight line from
+ *   where it stands to its input, arriving one duration after the input last
+ *   changed. It is not called while its operand or its duration is nothing,
+ *   and keeps its line, the clock running on.
+ * - `ramp` reads its operand's bit and an optional number of seconds, 1 when
+ *   none is placed, and gives 0 while the bit is false and, while it is true,
+ *   the share of the duration gone by since it rose, 1 from the end on; over
+ *   a presence-gated sensor the bit is the presence. Its number gates a WHEN
+ *   side by truthiness.
+ * - `smoothed` and `ramp` run on the think time, which their tests stage; each
+ *   keeps its state per call site, starts it again when its page is entered
+ *   from another page, and keeps it over a page restart.
  * - With the f32 numerics profile, the `below` bound `threshold` derives is
  *   the one a 32-bit target computes.
  *
@@ -40,10 +53,13 @@ import { before, describe, test } from "node:test";
 import { type IBrainTileDef, mkOperatorTileId } from "@wendoo/core/brain";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
 import {
+  CoreFuncId,
+  CoreHostActions,
   CoreOpId,
   CoreTypeIds,
   createF32ProfileNumerics,
   createF64ProfileNumerics,
+  mkShaperTileId,
   type ProfileNumerics,
 } from "@wendoo/core/runtime";
 import {
@@ -99,6 +115,12 @@ function logs(pages: readonly (readonly RuleSpec[])[], staging: RunStaging): str
 /** What each think of the one-rule brain WHEN `when` DO `doSide` logged. */
 function runRule(when: string, doSide: string, input: (number | null)[]): string[] {
   return logs([[rule(when, doSide)]], { input });
+}
+
+/** What each think of the one-rule brain WHEN `when` DO `doSide` logged, with `input` staged at `times` (ms). */
+function runTimed(when: string, doSide: string, input: (number | null)[], times: number[]): string[] {
+  assert.equal(input.length, times.length);
+  return logs([[rule(when, doSide)]], { input, times });
 }
 
 describe("count", () => {
@@ -398,5 +420,158 @@ describe("changed", () => {
       "rec=true",
       ".",
     ]);
+  });
+});
+
+describe("smoothed", () => {
+  test("on a DO side it moves the actuator's number in a straight line, arriving one duration after the step", () => {
+    assert.deepEqual(runTimed("", "set src smoothed 1", [0, 10, 10, 10, 10], [0, 100, 600, 1100, 2000]), [
+      "set=0",
+      "set=0",
+      "set=5",
+      "set=10",
+      "set=10",
+    ]);
+  });
+
+  test("on a WHEN side it reads as a number: compared, and the comparison is the WHEN result", () => {
+    assert.deepEqual(runTimed("src smoothed 1 < 5", "rec", [10, 0, 0, 0, 0], [0, 100, 600, 850, 1100]), [
+      ".",
+      ".",
+      ".",
+      "rec=true",
+      "rec=true",
+    ]);
+  });
+
+  test("left out, the duration is half a second; a sum is the seconds", () => {
+    assert.deepEqual(runTimed("", "set src smoothed", [0, 10, 10], [0, 100, 350]), ["set=0", "set=0", "set=5"]);
+    assert.deepEqual(runTimed("", "set src smoothed 1 + 1", [0, 10, 10], [0, 100, 1100]), ["set=0", "set=0", "set=5"]);
+  });
+
+  test("alone on a WHEN side its number gates by truthiness, over a presence-gated sensor by presence, and DO reads it", () => {
+    assert.deepEqual(runTimed("src smoothed 1", "rec", [0, 10, 10], [0, 100, 600]), [".", ".", "rec=5"]);
+    assert.deepEqual(runTimed("srcP smoothed 1", "rec", [0, 10, null], [0, 100, 600]), ["rec=0", "rec=0", "."]);
+  });
+
+  test("while its operand is nothing it is not called and keeps its line, the clock running on", () => {
+    assert.deepEqual(runTimed("", "set src smoothed 1", [0, 10, null, 10], [0, 100, 600, 850]), [
+      "set=0",
+      "set=0",
+      ".",
+      "set=7.5",
+    ]);
+  });
+
+  test("while its duration value is nothing it is not called, and gives nothing", () => {
+    assert.deepEqual(runTimed("", "set src smoothed none", [5, 6], [0, 100]), [".", "."]);
+    assert.deepEqual(runTimed("src smoothed none", "rec", [5, 6], [0, 100]), [".", "."]);
+  });
+
+  test("before `changed by`, the rule fires once per amount the smoothed number moves", () => {
+    // `smoothed` gives 0, 0, 1, 2, 3 and 10; `changed by 2` fires at 2 and at 10.
+    assert.deepEqual(
+      runTimed("src smoothed 1 changed byAmount 2", "rec", [0, 10, 10, 10, 10, 10], [0, 100, 200, 300, 400, 1100]),
+      [".", ".", ".", "rec=true", ".", "rec=true"]
+    );
+  });
+
+  test("arriving from another page starts it again at its input; a page restart keeps its line", () => {
+    const pages = [[rule("", "set src smoothed 1")], [rule("", "")]];
+    assert.deepEqual(
+      logs(pages, { input: [0, 10, 10, 10, 10], times: [0, 100, 600, 700, 800], pageAt: { 3: 1, 4: 0 } }),
+      ["set=0", "set=0", "set=5", ".", "set=10"]
+    );
+    assert.deepEqual(
+      logs([[rule("", "set src smoothed 1")]], { input: [0, 10, 10], times: [0, 100, 600], restartAt: [2] }),
+      ["set=0", "set=0", "set=5"]
+    );
+  });
+});
+
+describe("ramp", () => {
+  test("compared on a WHEN side, the rule fires once the bit has been true past half the duration, until it falls", () => {
+    assert.deepEqual(runTimed("flag ramp 2 > 0.5", "rec", [0, 1, 1, 1, 1, 0], [0, 100, 1000, 1100, 1200, 1300]), [
+      ".",
+      ".",
+      ".",
+      ".",
+      "rec=true",
+      ".",
+    ]);
+  });
+
+  test("before `mapped` on a DO side, it climbs the mapped scale while the bit is true and drops to its start when it falls", () => {
+    assert.deepEqual(
+      runTimed("", "set flag ramp 2 mapped from 0 inTo 1 as 0 outTo 9", [1, 1, 1, 1, 0], [0, 500, 1000, 2000, 2100]),
+      ["set=0", "set=2.25", "set=4.5", "set=9", "set=0"]
+    );
+  });
+
+  test("left out, the duration is a second; a sum is the seconds", () => {
+    assert.deepEqual(runTimed("", "set flag ramp", [1, 1, 1], [0, 500, 1500]), ["set=0", "set=0.5", "set=1"]);
+    assert.deepEqual(runTimed("", "set flag ramp 1 + 1", [1, 1], [0, 1000]), ["set=0", "set=0.5"]);
+  });
+
+  test("alone on a WHEN side its number gates by truthiness, and DO reads it", () => {
+    assert.deepEqual(runTimed("flag ramp 1", "rec", [1, 1, 0], [0, 500, 600]), [".", "rec=0.5", "."]);
+  });
+
+  test("over a presence-gated sensor its bit is the presence: a present 0 climbs and nothing drops it to 0", () => {
+    const input = [0, 0, null, 0];
+    const times = [0, 500, 600, 700];
+    assert.deepEqual(runTimed("", "set srcP ramp 1", input, times), ["set=0", "set=0.5", "set=0", "set=0"]);
+    assert.deepEqual(runTimed("", "set src ramp 1", input, times), ["set=0", "set=0", "set=0", "set=0"]);
+  });
+
+  test("an operand that is nothing reads as false: it is called and gives 0", () => {
+    assert.deepEqual(runTimed("", "set src ramp 1", [5, 5, null, 5, 5], [0, 500, 600, 700, 1200]), [
+      "set=0",
+      "set=0.5",
+      "set=0",
+      "set=0",
+      "set=0.5",
+    ]);
+  });
+
+  test("while its duration value is nothing it is not called, and gives nothing", () => {
+    assert.deepEqual(runTimed("", "set flag ramp none", [1, 1], [0, 500]), [".", "."]);
+    assert.deepEqual(runTimed("flag ramp none", "rec", [1, 1], [0, 500]), [".", "."]);
+  });
+
+  test("on a DO side it samples only when the rule fires, and its climb counts the time between", () => {
+    // `src` and `flag` read the same staged number: the fall on the think the
+    // rule is quiet never reaches `ramp`, so the climb goes on from the rise.
+    assert.deepEqual(runTimed("src", "set flag ramp 1", [1, 0, 1], [0, 500, 750]), ["set=0", ".", "set=0.75"]);
+  });
+
+  test("arriving from another page forgets the rise; a page restart keeps it", () => {
+    const pages = [[rule("", "set flag ramp 1")], [rule("", "")]];
+    assert.deepEqual(logs(pages, { input: [1, 1, 1, 1], times: [0, 500, 600, 700], pageAt: { 2: 1, 3: 0 } }), [
+      "set=0",
+      "set=0.5",
+      ".",
+      "set=0",
+    ]);
+    assert.deepEqual(
+      logs([[rule("", "set flag ramp 1")]], { input: [1, 1, 1], times: [0, 500, 1000], restartAt: [2] }),
+      ["set=0", "set=0.5", "set=1"]
+    );
+  });
+});
+
+describe("the ids of `smoothed` and `ramp`", () => {
+  test("actions 22 and 23 and host functions 121 and 122", () => {
+    const { services } = fixture;
+    for (const [ids, key, actionId, fnId] of [
+      [CoreHostActions.Smoothed, "smoothed", 22, CoreFuncId.ShaperSmoothed],
+      [CoreHostActions.Ramp, "ramp", 23, CoreFuncId.ShaperRamp],
+    ] as const) {
+      assert.deepEqual(ids, { key, actionId, fnId });
+      assert.equal(services.edit.tiles.get(mkShaperTileId(key))?.kind, "shaper");
+      assert.equal(services.runtime.actions.getById(actionId)?.descriptor.key, key);
+      assert.equal(services.runtime.functions.getSyncById(fnId)?.name, key);
+    }
+    assert.deepEqual([CoreFuncId.ShaperSmoothed, CoreFuncId.ShaperRamp], [121, 122]);
   });
 });

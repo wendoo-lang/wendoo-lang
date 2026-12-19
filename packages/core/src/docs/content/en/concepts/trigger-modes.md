@@ -1,27 +1,29 @@
-# What Starts a Rule
+# Rule Triggers: WHEN, ELSE and THEN
 
-The capsule at the head of a rule's WHEN side is a switch, and the word on it names
-what starts the rule: **WHEN**, **ELSE**, or **THEN**. Click the capsule to step to
-the next word. WHEN is the ordinary setting -- the rule gets a turn every time the
-brain reaches it. ELSE gives a rule a turn only on the frames the rule above it did
-not fire. THEN holds a rule back until the rule above it has finished everything it
-started.
+The label at the start of a rule's WHEN side sets when the rule is evaluated: **WHEN**,
+**ELSE**, or **THEN**. Click the label to change it to the next setting.
 
-Whichever word the capsule shows, the tiles on the WHEN side do their usual job.
-The capsule decides whether the rule gets a turn at all; the tiles decide whether it
-fires once it has one. A rule with no WHEN tiles fires whenever it gets a turn.
+- **WHEN** is the default. The rule is evaluated every time the brain reaches it.
+- With **ELSE**, the rule is evaluated only on the frames where the rule above it did not
+  fire.
+- With **THEN**, the rule is evaluated only after the rule above it has finished
+  everything it started.
+
+Whichever setting the label shows, the tiles on the WHEN side work as usual. The label
+decides whether the rule is evaluated; the WHEN tiles decide whether it fires when it is
+evaluated. A rule with no WHEN tiles fires every time it is evaluated.
 
 ## The First Rule Is Always WHEN
 
-ELSE and THEN both talk about the rule directly above at the same level, so a rule
-with nothing above it cannot use them. The first rule in a list keeps WHEN and its
-capsule does not switch. Indenting starts a new level, and the first rule at that
-level is a WHEN too.
+ELSE and THEN both refer to the rule directly above at the same level, so a rule with
+nothing above it cannot use them. The first rule in a list is always WHEN, and its label
+cannot be changed. Indenting starts a new level, and the first rule at that level is
+always WHEN too.
 
-## ELSE: This Rule, or Else That One
+## ELSE
 
-Give a rule ELSE and it takes the frames the rule above it did not fire on. An ELSE
-rule with an empty WHEN side is the plain "the rest of the time" branch:
+An ELSE rule is evaluated on the frames where the rule above it did not fire. An ELSE
+rule with an empty WHEN side fires on every one of those frames:
 
 ```brain
 {
@@ -51,7 +53,7 @@ rule with an empty WHEN side is the plain "the rest of the time" branch:
         "tile.literal->number:<number>->0"
       ],
       "children": [],
-      "comment": "Takes every frame the rule above did not."
+      "comment": "Fires on every frame the rule above did not fire."
     }
   ],
   "catalog": [
@@ -102,7 +104,8 @@ rule with an empty WHEN side is the plain "the rest of the time" branch:
 }
 ```
 
-Put tiles on the ELSE rule's WHEN side and it becomes "or else, if ...":
+With tiles on its WHEN side, an ELSE rule fires on those frames only when its own
+condition is also true ("else, if ..."):
 
 ```brain
 {
@@ -214,27 +217,27 @@ Put tiles on the ELSE rule's WHEN side and it becomes "or else, if ...":
 }
 ```
 
-A run of ELSE rules under one WHEN reads top to bottom like a ladder. Each rung gets
-its turn only when no rung above it has fired this frame, so at most one rule of the
-group fires -- counting the WHEN rule at the top -- and it is the first one whose
-condition holds. A last ELSE with an empty WHEN side catches everything the rungs
-above it left.
+In a series of ELSE rules under one WHEN rule, read from top to bottom, each ELSE rule is
+evaluated only when no rule above it in the series has fired on this frame. So at most
+one rule in the series fires, counting the WHEN rule at the top, and it is the first one
+whose condition is true. A last ELSE rule with an empty WHEN side fires whenever no rule
+above it in the series fired.
 
-For choices a ladder does not express, indent instead. A rule's children are a fresh
-level with their own WHEN, ELSE and THEN.
+For choices a series of ELSE rules cannot express, use nested rules instead. A rule's
+child rules form a new level with their own WHEN, ELSE and THEN.
 
-### While the Rule Above Is Busy
+### While the Rule Above Is Still Running an Action
 
-An action can take time -- scrolling a message, playing a sound, moving somewhere.
-A rule that started one has already fired, and it counts as fired until that work
-finishes, so the ELSE rules below it stay quiet instead of cutting in halfway
-through. When the rule above checks its condition again, the group goes back to
-taking turns.
+An action can take time, such as scrolling a message, playing a sound, or moving
+somewhere. A rule that started one has fired, and it counts as fired until that action
+finishes. So the ELSE rules below it do not fire while the action runs, and cannot
+interrupt it. Once the rule above evaluates its condition again, the ELSE rules below it
+are evaluated as usual.
 
-## THEN: One Thing After Another
+## THEN
 
-A rule side holds one action, so doing two things in a row means two rules. Give the
-second one THEN and it waits for the first:
+A rule's DO side holds one action, so doing two things one after the other takes two
+rules. Set the second rule to THEN and it waits for the first:
 
 ```brain
 {
@@ -273,7 +276,7 @@ second one THEN and it waits for the first:
         "tile.literal->number:<number>->2"
       ],
       "children": [],
-      "comment": "Waits for the step above it in the same way."
+      "comment": "Waits for the rule above it in the same way."
     }
   ],
   "catalog": [
@@ -324,25 +327,24 @@ second one THEN and it waits for the first:
 }
 ```
 
-The page starts, the first rule runs, and each THEN below waits for the step above it.
-An action that takes time -- a message scrolling, a sound playing -- holds the rest of
-the line back until it is done.
+When the page starts, the first rule fires, and each THEN rule below it waits for the
+rule above it to finish. An action that takes time, such as a scrolling message or a
+playing sound, delays the rest of the sequence until it is done.
 
-"Finished" means more than the DO side. A rule is finished when everything that one
-firing started has finished: its own action, the child rules it spawned, their
-children, and any THEN rules still waiting inside them. Only then does the THEN below
-it get its turn.
+"Finished" covers more than the DO side. A rule is finished when everything that one
+firing started has finished: its own action, its child rules, their child rules, and any
+THEN rules still waiting inside them. Only then is the THEN rule below it evaluated.
 
-If the rule above never fires, the THEN below it never gets a turn, and nothing is
-saved up for later.
+If the rule above never fires, the THEN rule below it is never evaluated, and nothing is
+saved for later.
 
-## Where a Chain Breaks
+## A Skipped Step Skips the Rest
 
-A THEN rule points at the rule directly above it, so a run of THEN rules is a single
-line of steps. If a step does not run, every step below it is skipped too -- the rest
-of the line goes with it.
+A THEN rule follows the rule directly above it, so a run of THEN rules is a single
+sequence. If one rule in the sequence does not fire, every THEN rule below it is skipped
+too.
 
-That matters most when a THEN rule carries a condition of its own:
+This matters most when a THEN rule has a condition of its own:
 
 ```brain
 {
@@ -373,7 +375,7 @@ That matters most when a THEN rule carries a condition of its own:
         "tile.literal->number:<number>->1"
       ],
       "children": [],
-      "comment": "Skips the completion when the count is not under three."
+      "comment": "Does not fire when the count is not under three as the rule above finishes."
     },
     {
       "version": 1,
@@ -385,7 +387,7 @@ That matters most when a THEN rule carries a condition of its own:
         "tile.literal->number:<number>->2"
       ],
       "children": [],
-      "comment": "Skipped along with it, having nothing to wait for."
+      "comment": "Skipped too, because the rule above it did not fire."
     }
   ],
   "catalog": [
@@ -445,30 +447,30 @@ That matters most when a THEN rule carries a condition of its own:
 }
 ```
 
-A miss on the middle step means the last step is skipped too. A step cannot reach past
-the one above it to attach itself to the first rule. If you want the last step either
-way, take the condition off, reorder the steps, or move the conditional step off the
-line and indent it under the rule it belongs to.
+If the middle rule's condition is false, the last rule is skipped too. A THEN rule cannot
+skip past the rule above it to follow the first rule instead. To run the last rule either
+way, remove the condition, reorder the rules, or take the rule with the condition out of
+the sequence and make it a child rule of the rule it belongs to.
 
-## A THEN Condition Filters, It Does Not Wait
+## A THEN Condition Is Evaluated Once
 
-This is the part that surprises people. The tiles on a THEN rule's WHEN side are read
-once, at the moment the rule above finishes. If they do not hold right then, the THEN
-skips that completion.
+The tiles on a THEN rule's WHEN side are evaluated once, on the frame the rule above it
+finishes. If the condition is false on that frame, the THEN rule does not fire for that
+finish, and it does not wait for the condition to become true.
 
-Read "THEN when shaken, beep" as "when the scroll finishes, if it is being shaken
-right at that moment, beep" -- not as "when the scroll finishes, wait until it is
-shaken".
+Read "THEN when shaken, beep" as "when the scroll finishes, if it is being shaken at that
+moment, beep", not as "when the scroll finishes, wait until it is shaken".
 
-Nothing on the capsule makes a THEN wait for its own condition. To wait, use a
-variable as a flag: have the THEN set the flag, and write a separate WHEN rule that
-watches for the thing you are waiting for while the flag is set. Have that rule clear
-the flag when it fires, so the wait ends.
+No setting of the label makes a THEN rule wait for its own condition. To wait, use a
+variable as a flag: have the THEN rule set the flag, and write a separate WHEN rule whose
+condition is the flag being set together with the thing you are waiting for. Have that
+rule clear the flag when it fires, so the wait ends.
 
-## ELSE After a THEN: The While-Waiting Branch
+## ELSE After a THEN
 
-An ELSE rule under a THEN takes the frames the THEN did not fire on, and a THEN that
-is still waiting has not fired. That makes it a "while waiting" branch:
+An ELSE rule below a THEN rule is evaluated on the frames where the THEN rule did not
+fire, and a THEN rule that is still waiting has not fired. So the ELSE rule can act while
+the THEN rule waits:
 
 ```brain
 {
@@ -570,14 +572,14 @@ is still waiting has not fired. That makes it a "while waiting" branch:
 }
 ```
 
-The ELSE rule runs on any frame where the THEN above it did not fire and its own
-condition holds, including all the frames the first rule's action is still running.
-On the frame the THEN finally fires, the ELSE stays quiet.
+The ELSE rule fires on any frame where the THEN rule above it did not fire and its own
+condition is true, including all the frames while the first rule's action is still
+running. On the frame the THEN rule fires, the ELSE rule does not fire.
 
-## How Long a Chain Can Be
+## How Long a Sequence Can Be
 
-Each waiting THEN keeps a little of the device's memory busy for as long as it waits,
-so a very long line of steps can run a small device out of room. When that happens the
-brain stops with an error rather than quietly hanging, so a chain that is too long for
-its device shows up as a fault and not as a step that never arrives. Everyday chains
-are nowhere near the limit; how much room there is depends on the device.
+Each waiting THEN rule uses a small amount of the device's memory for as long as it
+waits, so a very long sequence of THEN rules can run a small device out of memory. When
+that happens, the brain stops with an error instead of hanging silently, so a sequence
+that is too long for its device shows up as an error and not as a rule that is never
+evaluated. Typical sequences are far below the limit; the limit depends on the device.

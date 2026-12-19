@@ -12,6 +12,8 @@ import fnLinger from "./linger";
 import fnMapped from "./mapped";
 import fnNth from "./nth";
 import fnOnce from "./once";
+import fnRamp from "./ramp";
+import fnSmoothed from "./smoothed";
 import fnSustained from "./sustained";
 import fnThreshold from "./threshold";
 import fnToggle from "./toggle";
@@ -39,6 +41,8 @@ export function registerCoreShapers(services: BrainServices) {
     { ids: CoreHostActions.Cooldown, ...fnCooldown },
     { ids: CoreHostActions.Mapped, ...fnMapped },
     { ids: CoreHostActions.Changed, ...fnChanged },
+    { ids: CoreHostActions.Smoothed, ...fnSmoothed },
+    { ids: CoreHostActions.Ramp, ...fnRamp },
   ];
   for (const shaper of shapers) services.runtime.actions.register(shaper.binding);
   for (const shaper of shapers) {

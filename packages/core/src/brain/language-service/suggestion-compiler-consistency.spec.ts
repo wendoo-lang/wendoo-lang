@@ -1811,11 +1811,13 @@ function shaperCorpus(): CorpusEntry[] {
  * the spec writes them and with the output words first after the input `to`,
  * compared, and with the input `to` alone before `threshold` and `once`;
  * core's `changed` over a number with `by`, over a text before `once`, after
- * `mapped`, and over a struct, which it does not read; `ease`, which can repeat, after itself and again
+ * `mapped`, and over a struct, which it does not read; core's `smoothed` with
+ * its number, compared, and before `changed by`; core's `ramp` reading a bit
+ * with its number, compared, and before `mapped`; `ease`, which can repeat, after itself and again
  * after `smooth`, compared; and `gated value` after `beacon`, which provides
  * what it needs, and after `yes and` and a number, which do not. On the DO
  * side, with `sees` on WHEN: `smooth` in `drive`'s argument before `drive`'s
- * parameter, `count`, `threshold`, `mapped` and `changed` in `drive`'s argument, `vec of` read by an
+ * parameter, `count`, `threshold`, `mapped`, `changed`, `smoothed` and `ramp` in `drive`'s argument, `vec of` read by an
  * accessor in `tow`'s argument, `length` and `count` in an assigned value, and
  * `vec of` over the number `tally up` turned away, making it the struct it
  * takes. Beside them, `gated value` in a child rule's WHEN side under `beacon`.
@@ -1825,9 +1827,15 @@ function valueShaperCorpus(): CorpusEntry[] {
   const op = (id: string) => services.edit.tiles.get(mkOperatorTileId(id))!;
   const open = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.OpenParen))!;
   const close = services.edit.tiles.get(mkControlFlowTileId(CoreControlFlowId.CloseParen))!;
-  const [once, count, threshold, mapped, changed] = ["once", "count", "threshold", "mapped", "changed"].map(
-    (key) => services.edit.tiles.get(mkShaperTileId(key))!
-  );
+  const [once, count, threshold, mapped, changed, smoothed, ramp] = [
+    "once",
+    "count",
+    "threshold",
+    "mapped",
+    "changed",
+    "smoothed",
+    "ramp",
+  ].map((key) => services.edit.tiles.get(mkShaperTileId(key))!);
   const [above, below, from, inTo, as, outTo, by] = [
     CoreParameterId.Above,
     CoreParameterId.Below,
@@ -1871,6 +1879,10 @@ function valueShaperCorpus(): CorpusEntry[] {
     [RuleSide.When, [t.strLit, changed, once]],
     [RuleSide.When, [num, mapped, inTo, seven, changed]],
     [RuleSide.When, [t.vecVar, changed]],
+    [RuleSide.When, [num, smoothed, seven, gt, seven]],
+    [RuleSide.When, [num, smoothed, seven, changed, by, seven]],
+    [RuleSide.When, [t.seesSensor, ramp, seven, gt, seven]],
+    [RuleSide.When, [t.seesSensor, ramp, seven, mapped, inTo, seven]],
     [RuleSide.When, [t.beaconSensor, gatedValue, gt, seven]],
     [RuleSide.When, [yes, and, num]],
     [RuleSide.Do, [t.driveActuator, num, smooth, seven, t.drivePower, seven]],
@@ -1878,6 +1890,8 @@ function valueShaperCorpus(): CorpusEntry[] {
     [RuleSide.Do, [t.driveActuator, num, threshold, above, seven]],
     [RuleSide.Do, [t.driveActuator, num, mapped, inTo, seven, as, seven]],
     [RuleSide.Do, [t.driveActuator, num, changed, by, seven]],
+    [RuleSide.Do, [t.driveActuator, num, smoothed, seven]],
+    [RuleSide.Do, [t.driveActuator, t.seesSensor, ramp, seven]],
     [RuleSide.Do, [t.towActuator, seven, vecOf, t.accX, t.softMod]],
     [RuleSide.Do, [t.numVar, assign, num, length]],
     [RuleSide.Do, [t.numVar, assign, t.seesSensor, count]],
