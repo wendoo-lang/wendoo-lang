@@ -273,3 +273,7 @@ The values a rule works with are numbers, true/false values, text, and the types
 `concept:variables`, which keep a value from one frame to the next, and from
 `concept:literals`, which are fixed values placed in the rule. `concept:shapers` change a
 condition or a value over time, for example so that a rule fires once instead of on every frame.
+
+## See Also
+
+`concept:operators`

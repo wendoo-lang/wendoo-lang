@@ -28,7 +28,9 @@ effect. Neither one stops the brain or causes an error: the rule continues, and 
 result of that step is nothing.
 
 A WHEN side whose result is nothing does not fire. `tile:tile.op->and` and
-`tile:tile.op->or` treat nothing the way they treat `false`.
+`tile:tile.op->or` count a value that is **nothing**, which means there is no value at all, as
+false. When that value decides the result, they return nothing, which a WHEN side counts as
+false.
 
 ## Nothing as a Parameter Value
 

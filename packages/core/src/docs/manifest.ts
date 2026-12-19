@@ -24,39 +24,59 @@ export interface CoreTileDocMeta {
 /** Documentation manifest for built-in core tiles. Pair each entry with the markdown content keyed by `contentKey`. */
 export const coreTileDocs: readonly CoreTileDocMeta[] = [
   // -- Operators: logic ------------------------------------------------------
-  { tileId: "tile.op->and", tags: ["logic", "boolean", "operators"], category: "Operators", contentKey: "op-and" },
-  { tileId: "tile.op->or", tags: ["logic", "boolean", "operators"], category: "Operators", contentKey: "op-or" },
-  { tileId: "tile.op->not", tags: ["logic", "boolean", "operators"], category: "Operators", contentKey: "op-not" },
+  {
+    tileId: "tile.op->and",
+    tags: ["and", "both", "logic", "boolean", "operators"],
+    category: "Operators",
+    contentKey: "op-and",
+  },
+  {
+    tileId: "tile.op->or",
+    tags: ["or", "either", "logic", "boolean", "operators"],
+    category: "Operators",
+    contentKey: "op-or",
+  },
+  {
+    tileId: "tile.op->not",
+    tags: ["not", "opposite", "reverse", "logic", "boolean", "operators"],
+    category: "Operators",
+    contentKey: "op-not",
+  },
 
   // -- Operators: arithmetic -------------------------------------------------
-  { tileId: "tile.op->add", tags: ["math", "arithmetic", "operators"], category: "Operators", contentKey: "op-add" },
+  {
+    tileId: "tile.op->add",
+    tags: ["plus", "add", "sum", "join", "text", "math", "arithmetic", "operators"],
+    category: "Operators",
+    contentKey: "op-add",
+  },
   {
     tileId: "tile.op->sub",
-    tags: ["math", "arithmetic", "operators"],
+    tags: ["minus", "subtract", "difference", "math", "arithmetic", "operators"],
     category: "Operators",
     contentKey: "op-subtract",
   },
   {
     tileId: "tile.op->mul",
-    tags: ["math", "arithmetic", "operators"],
+    tags: ["multiplied by", "multiply", "times", "math", "arithmetic", "operators"],
     category: "Operators",
     contentKey: "op-multiply",
   },
   {
     tileId: "tile.op->div",
-    tags: ["math", "arithmetic", "operators"],
+    tags: ["divided by", "divide", "division", "math", "arithmetic", "operators"],
     category: "Operators",
     contentKey: "op-divide",
   },
   {
     tileId: "tile.op->mod",
-    tags: ["math", "arithmetic", "operators"],
+    tags: ["modulo", "remainder", "even", "odd", "math", "arithmetic", "operators"],
     category: "Operators",
     contentKey: "op-modulo",
   },
   {
     tileId: "tile.op->neg",
-    tags: ["math", "arithmetic", "operators"],
+    tags: ["negative", "negate", "sign", "math", "arithmetic", "operators"],
     category: "Operators",
     contentKey: "op-negate",
   },
@@ -64,37 +84,37 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
   // -- Operators: comparison -------------------------------------------------
   {
     tileId: "tile.op->eq",
-    tags: ["comparison", "boolean", "operators"],
+    tags: ["equal to", "equals", "same", "comparison", "boolean", "operators"],
     category: "Operators",
     contentKey: "op-equal",
   },
   {
     tileId: "tile.op->ne",
-    tags: ["comparison", "boolean", "operators"],
+    tags: ["not equal to", "different", "comparison", "boolean", "operators"],
     category: "Operators",
     contentKey: "op-not-equal",
   },
   {
     tileId: "tile.op->lt",
-    tags: ["comparison", "boolean", "operators"],
+    tags: ["less than", "smaller", "comparison", "boolean", "operators"],
     category: "Operators",
     contentKey: "op-less-than",
   },
   {
     tileId: "tile.op->le",
-    tags: ["comparison", "boolean", "operators"],
+    tags: ["less than or equal to", "at most", "comparison", "boolean", "operators"],
     category: "Operators",
     contentKey: "op-less-equal",
   },
   {
     tileId: "tile.op->gt",
-    tags: ["comparison", "boolean", "operators"],
+    tags: ["greater than", "more than", "larger", "comparison", "boolean", "operators"],
     category: "Operators",
     contentKey: "op-greater-than",
   },
   {
     tileId: "tile.op->ge",
-    tags: ["comparison", "boolean", "operators"],
+    tags: ["greater than or equal to", "at least", "comparison", "boolean", "operators"],
     category: "Operators",
     contentKey: "op-greater-equal",
   },
@@ -102,9 +122,23 @@ export const coreTileDocs: readonly CoreTileDocMeta[] = [
   // -- Operators: assignment -------------------------------------------------
   {
     tileId: "tile.op->assign",
-    tags: ["assignment", "variables", "operators"],
+    tags: ["gets", "set", "assign", "store", "assignment", "variables", "operators"],
     category: "Operators",
     contentKey: "op-assign",
+  },
+
+  // -- Parentheses: two tiles, one page ---------------------------------------
+  {
+    tileId: "tile.cf->open-paren",
+    tags: ["parentheses", "brackets", "group", "order", "operators"],
+    category: "Operators",
+    contentKey: "cf-parentheses",
+  },
+  {
+    tileId: "tile.cf->close-paren",
+    tags: ["parentheses", "brackets", "group", "order", "operators"],
+    category: "Operators",
+    contentKey: "cf-parentheses",
   },
 
   // -- Control flow ----------------------------------------------------------
@@ -384,6 +418,12 @@ export const coreConceptDocs: readonly CoreConceptDocMeta[] = [
     title: "Literals",
     tags: ["literals", "values", "numbers", "fundamentals"],
     contentKey: "literals",
+  },
+  {
+    id: "operators",
+    title: "Operators",
+    tags: ["operators", "math", "comparison", "logic", "order", "parentheses", "fundamentals"],
+    contentKey: "operators",
   },
   {
     id: "nothing",
