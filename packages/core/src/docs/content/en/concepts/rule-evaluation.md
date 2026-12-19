@@ -277,3 +277,13 @@ condition or a value over time, for example so that a rule fires once instead of
 ## See Also
 
 `concept:operators`
+
+```assistant
+- Each think evaluates the rules of the active page once, top to bottom, and every rule is evaluated, not only the rules until one fires; any number may fire. A rule lower on the page reads the values the rules above it set on the same think.
+- Not evaluated on every think: a rule still busy (its action takes more than a think, or a child rule it started has not finished); a child rule; and the rules below a rule that goes to another page or restarts the page, on that think.
+- A child rule is evaluated only when its parent fires, after the parent's DO has finished: on the same think when the action takes no time, top to bottom, before the rule below the parent; once the action has finished when it takes time. Sibling child rules do not wait for each other. The parent is not evaluated again until all its child rules have finished.
+- A WHEN side whose value is not a Boolean counts as true when it is a number other than 0, a string other than the empty one, or any other value except an empty list and a value standing for an object that no longer exists. Nothing counts as false. A WHEN side that is a single sensor returning a value only when it finds something fires whenever it finds something, even a 0.
+- A child rule with an empty WHEN side fires every time its parent fires. A rule with an empty DO side fires without doing anything, and its child rules are evaluated.
+- DO receives the value of the WHEN side. A child rule with an empty WHEN side receives the value of its parent's WHEN side.
+- Only the rules of the active page are evaluated. The first page is active when the brain starts; go to page makes another page active from the next think.
+```

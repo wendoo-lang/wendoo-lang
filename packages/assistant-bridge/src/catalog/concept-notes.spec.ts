@@ -40,16 +40,18 @@ describe("the concept notes read from concept pages", () => {
     assert.ok(note?.note.endsWith(TRUNCATION_MARKER), note?.note);
   });
 
-  test("serves the shaper pages' notes whole, each from its own page", () => {
+  test("serves the note of every core concept page carrying one whole, under its page's title", () => {
     const served = new Map(coreConceptNotes().map((entry) => [entry.conceptId, entry]));
-    for (const id of ["shapers", "combining-shapers"]) {
-      const meta = coreConceptDocs.find((entry) => entry.id === id);
-      assert.ok(meta, `core registers the ${id} page`);
+    const carrying: string[] = [];
+    for (const meta of coreConceptDocs) {
       const section = assistantSectionFromMarkdown(conceptContent[meta.contentKey] ?? "");
-      assert.ok(section !== undefined, `${id} carries an assistant section`);
-      assert.ok(section.length <= CATALOG_TEXT_LIMITS.conceptNote, `${id}: ${section.length} characters`);
-      assert.equal(served.get(id)?.note, section);
-      assert.equal(served.get(id)?.title, meta.title);
+      if (section === undefined) continue;
+      carrying.push(meta.id);
+      assert.ok(section.length <= CATALOG_TEXT_LIMITS.conceptNote, `${meta.id}: ${section.length} characters`);
+      assert.equal(served.get(meta.id)?.note, section, meta.id);
+      assert.equal(served.get(meta.id)?.title, meta.title, meta.id);
     }
+    assert.ok(carrying.length > 0, "some core concept page carries a note");
+    assert.deepEqual([...served.keys()], carrying);
   });
 });

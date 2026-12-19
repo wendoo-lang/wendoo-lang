@@ -209,3 +209,13 @@ or next to `tile:tile.op->and` or `tile:tile.op->or`, is reported by the editor 
 `concept:nothing`
 `concept:rule-evaluation`
 `concept:shapers`
+
+```assistant
+- Operators are applied in this order, first to last: NOT and negative; multiplied by, divided by, modulo; plus, minus; less than, less than or equal to, greater than, greater than or equal to; equal to, not equal to; AND; OR; gets. Operators of one level apply left to right, except gets, which applies right to left: score gets bonus gets 0 sets bonus to 0, then score to 0. Parentheses group the tiles between them into one value, evaluated first.
+- NOT and negative apply to the one value directly after them: NOT score less than 3 is ( NOT score ) less than 3, which is true for every score. Write NOT ( score less than 3 ), or score greater than or equal to 3.
+- A field read from a value, and a shaper placed directly after a value, apply to that value before any operator.
+- A comparison goes on a WHEN side only, and gets on a DO side only. To keep a comparison's result in a Boolean variable, a rule with the comparison as its WHEN side sets the variable true, and an otherwise rule below it sets it false.
+- With two values of types the operator does not take as they are, the value on the right is converted to the type of the value on the left; failing that, the left to the type of the right; failing that, it is a problem. So the order changes the result: "Score: " plus 7 is "Score: 7"; 7 plus "Score: " is 7, since a string that does not start with a number becomes 0; "07" equal to 7 is false; 7 equal to "07" is true.
+- Arithmetic takes numbers, and plus also joins two strings. true plus true is a problem, and so are two strings with less than.
+- Nothing: arithmetic returns nothing when either value is nothing, and divided by and modulo return nothing when the number on the right is 0. Every comparison with nothing is false, not equal to included, even when both are nothing; to test for nothing, compare with the nil tile: ratio equal to nil. AND and OR count nothing as false and return nothing when it decides the result. NOT of nothing is true. The nil tile itself beside arithmetic, AND or OR is a problem.
+```
