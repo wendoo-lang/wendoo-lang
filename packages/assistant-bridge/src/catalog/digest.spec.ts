@@ -3,7 +3,8 @@ import { describe, test } from "node:test";
 import { mkLiteralTileId } from "@wendoo/core/brain";
 import { CoreTypeIds } from "@wendoo/core/runtime";
 import type { CatalogTile } from "../tools/read-catalog.js";
-import { catalogDigest } from "./digest.js";
+import { type ConceptNote, coreConceptNotes } from "./concept-notes.js";
+import { catalogDigest, languageGrammarLegend } from "./digest.js";
 import { CATALOG_TEXT_LIMITS } from "./sanitize.js";
 
 function tile(overrides: Partial<CatalogTile> & Pick<CatalogTile, "tileId">): CatalogTile {
@@ -200,5 +201,44 @@ describe("what the digest bounds in a tile's argument grammar", () => {
     const listed = parseLines(catalogDigest([tile({ tileId: "a", args })]).text)[0];
 
     assert.equal(listed?.args, args);
+  });
+});
+
+/**
+ * The grammar legend is the fixed rules of the tile language, a single block
+ * holding no blank line, followed by the notes of concept pages, each set off
+ * by a blank line and opened by a line naming its page. The notes here carry
+ * markers the test controls, so the checks read where a note stands and never
+ * what any note says.
+ */
+describe("the concept notes the grammar legend serves", () => {
+  const notes: readonly ConceptNote[] = [
+    { conceptId: "first", title: "FIRST-TITLE", note: "FIRST-NOTE-1\nFIRST-NOTE-2" },
+    { conceptId: "second", title: "SECOND-TITLE", note: "SECOND-NOTE" },
+  ];
+
+  test("is the fixed rules alone with no note to serve", () => {
+    const rules = languageGrammarLegend([]);
+
+    assert.ok(rules.length > 0);
+    assert.ok(!rules.includes("\n\n"), "the fixed rules are one block");
+  });
+
+  test("serves each note after the fixed rules, in the order given, under a line naming its page", () => {
+    const rules = languageGrammarLegend([]);
+    const legend = languageGrammarLegend(notes);
+
+    assert.ok(legend.startsWith(`${rules}\n\n`), "the fixed rules come first, whole");
+    const blocks = legend.slice(rules.length + 2).split("\n\n");
+    assert.equal(blocks.length, notes.length);
+    blocks.forEach((block, index) => {
+      const [heading, ...body] = block.split("\n");
+      assert.ok(heading?.includes(notes[index]!.title), `block ${index} opens with a line naming its page`);
+      assert.equal(body.join("\n"), notes[index]!.note);
+    });
+  });
+
+  test("serves core's concept notes when handed none", () => {
+    assert.equal(languageGrammarLegend(), languageGrammarLegend(coreConceptNotes()));
   });
 });

@@ -4,12 +4,18 @@ import { isPageTileId } from "@wendoo/core/brain";
 import { __test__mkShaperTileDef } from "@wendoo/core/brain/__test__";
 import { BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import {
+  type BrainActionCallSpec,
   bag,
   CoreHostActions,
   CoreParameterId,
   CoreTypeIds,
+  conditional,
   mkActuatorTileId,
   mkCallDef,
+  mkModifierTileId,
+  mkParameterTileId,
+  mod,
+  optional,
   param,
 } from "@wendoo/core/runtime";
 import { catalogDigest } from "../catalog/digest.js";
@@ -407,6 +413,65 @@ describe("the entry read_catalog gives a shaper", () => {
     assert.deepEqual(
       { kind: line.kind, reads: line.reads, inputType: line.inputType, produces: line.produces },
       { kind: "shaper", reads: "value", inputType: CoreTypeIds.Number, produces: "value" }
+    );
+  });
+});
+
+/**
+ * A conditional argument names another spec of its call spec, and the parser
+ * offers what it guards once that spec has matched. The model places tiles,
+ * not names, so the grammar renders the condition as what fills the named
+ * spec: an argument's tile id, an anonymous argument's `<name>:<type>`, or a
+ * group's own grammar. A name nothing in the call spec carries stays a name.
+ */
+describe("the condition a conditional argument renders", () => {
+  const kFrom = mkParameterTileId(CoreParameterId.From);
+  const kLeft = mkModifierTileId("catalog.left");
+  const kRight = mkModifierTileId("catalog.right");
+
+  /** The args `read_catalog` renders for a sensor whose call spec is `spec`. */
+  function argsOf(spec: BrainActionCallSpec): string | undefined {
+    const ws = workspace();
+    ws.environment.brainServices.edit.tiles.registerTileDef(
+      new BrainTileSensorDef("catalog.guarded", {
+        key: "catalog.guarded",
+        kind: "sensor",
+        callDef: mkCallDef(spec),
+        isAsync: false,
+        outputType: CoreTypeIds.Number,
+      })
+    );
+    return catalogTiles(readCatalog(ws, {})).find((tile) => tile.tileId === "tile.sensor->catalog.guarded")?.args;
+  }
+
+  test("renders a condition naming an anonymous argument as that argument's name and type", () => {
+    const amount = param(CoreParameterId.AnonymousNumber, { anonymous: true, name: "amount" });
+    const slot = `amount:${CoreTypeIds.Number}`;
+
+    assert.equal(
+      argsOf(bag(optional(amount), conditional("amount", optional(param(CoreParameterId.From))))),
+      `any-order(optional(${slot}), if-matched(${slot}, optional(${kFrom})))`
+    );
+  });
+
+  test("renders a condition naming a group of arguments as that group's grammar", () => {
+    const aim: BrainActionCallSpec = {
+      type: "choice",
+      name: "aim",
+      options: [mod("catalog.left"), mod("catalog.right")],
+    };
+    const group = `one-of(${kLeft} | ${kRight})`;
+
+    assert.equal(
+      argsOf(bag(optional(aim), conditional("aim", optional(param(CoreParameterId.From))))),
+      `any-order(optional(${group}), if-matched(${group}, optional(${kFrom})))`
+    );
+  });
+
+  test("renders a condition naming nothing in the call spec as the name", () => {
+    assert.equal(
+      argsOf(bag(optional(param(CoreParameterId.From)), conditional("absent", optional(mod("catalog.left"))))),
+      `any-order(optional(${kFrom}), if-matched(absent, optional(${kLeft})))`
     );
   });
 });

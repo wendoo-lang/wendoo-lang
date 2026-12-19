@@ -1730,3 +1730,18 @@ switches back. The brain switches pages once each time `pressed` turns from fals
   `tile:tile.shaper->once` and `tile:tile.shaper->nth` return true on single frames only, and
   `tile:tile.shaper->sustained` returns true only once its input has stayed true for the
   duration.
+
+```assistant
+X is a condition, v, a, c and k numbers, d and e durations in seconds above 0; a hold is a run of thinks on which X is true. Each line gives the order that works.
+- Fire once when X stops being true: X invert once, which also fires on a page's first think if X is false then. To fire only after X has been true: a parent rule X latch with a child rule X invert once.
+- Fire until X is first true: X latch invert. Fire once, the first time X is true after the page is entered: X latch once.
+- Fire while X has been false for d: X invert sustained d. X sustained d invert fires on every think except those at least d into a hold.
+- Keep firing for e after: put linger e last, as in X sustained d linger e, X nth n linger e, v changed by a linger e.
+- Rate: X cooldown d fires once every d while X stays true. X once cooldown d fires on a rise unless it fired within d. X cooldown d once fires as cooldown alone when d is longer than the time between thinks, and once per hold when it is not.
+- Every other rise: X nth 2. The 1st, 3rd and so on: X toggle once. Every other hold lasting d: X sustained d nth 2; X nth 2 sustained d never fires.
+- Counting: ( X ) count == 3 is true on every think from the third rise until the fourth; put once after it to fire on one think.
+- A number that fluctuates: v threshold above a below c in place of a comparison. Once v has stayed past a value: v smoothed d < k sustained e. v smoothed d changed by a fires once per a of smoothed movement, where v changed by a alone fires on every fluctuation of a or more.
+- v threshold above a smoothed d smooths the Boolean as 1 or 0, so the rule keeps firing for up to d after threshold turns false.
+- Switching pages: with a rule X once that switches pages on each of two pages, the pages swap on every think while X stays true, because entering a page resets its once. To switch once per rise, on each page a parent rule X invert latch with a child rule X once that switches.
+- These add nothing: once before or after nth, once before latch or toggle, invert twice.
+```

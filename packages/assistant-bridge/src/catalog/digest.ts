@@ -1,4 +1,5 @@
 import type { CatalogTile } from "../tools/read-catalog.js";
+import { type ConceptNote, coreConceptNotes } from "./concept-notes.js";
 import { sanitizeCatalogTile } from "./sanitize.js";
 
 /** The catalog serialized for a model's context. */
@@ -11,9 +12,8 @@ export interface CatalogDigest {
   readonly hash: string;
 }
 
-/** Render the rules of the tile language that hold for every target, as catalog-facing prose. */
-export function languageGrammarLegend(): string {
-  return `These rules hold whatever the tiles are:
+/** The rules of the tile language that hold whatever the tiles are. */
+const kGrammarRules = `These rules hold whatever the tiles are:
 - Every rule carries a trigger mode -- \`when\`, \`otherwise\`, or \`then\`, shown on the rule as WHEN, ELSE, and THEN. The mode says what arms the rule; the WHEN side stays an ordinary sensor expression, possibly empty, that gates firing once armed. The first rule at a level is always \`when\`; the other two read the rule above them at the same level. An empty WHEN side always fires, so a bare \`when\` rule fires every think it is scheduled.
 - A rule side holds exactly one statement; two actions on one trigger need two rules. Sequence them as siblings: give the second rule the \`then\` mode, and it runs once the rule above it completes as a cluster -- that rule's DO finished, and every rule its firing spawned finished with it. A run of \`then\` rules plays out one step after another.
 - A child rule is not sequencing: it elaborates one firing of the rule it sits under, running each time that rule finishes its DO, and it carries its own modes among its own siblings.
@@ -25,6 +25,17 @@ export function languageGrammarLegend(): string {
 - A shaper whose \`reads\` and \`produces\` are both \`bit\` goes only at the end of a WHEN side, after the whole condition, never at its start, inside parentheses or after an operator. It applies to everything before it as one true or false, never to one part of it. Several may follow one another, each reading the true or false the one before it gives, so their order matters. The rule fires on the last one's true or false; DO reads the value of the condition before the shapers, or nothing when that condition did not hold. A shaper's own modifiers, parameters and values follow its tile as a sensor's do, and after them only another bit shaper follows.
 - A shaper whose \`produces\` is \`value\` goes right after the one value it reads, on either side of a rule; after the arguments of a sensor or of another shaper it reads that call's result, and one whose \`reads\` is \`bit\` reads that one value as true or false. To shape a whole sum or comparison, put it in parentheses first. Its own modifiers, parameters and values follow its tile, and after them comes whatever may follow a value.
 - A new variable already holds its type's empty value -- a number starts at 0, a yes/no at no, a text at "" -- so a rule may read one before anything has written to it.`;
+
+/**
+ * Render the rules of the tile language that hold for every target, as
+ * catalog-facing prose: the fixed rules, then each of `notes` in the order
+ * given, under a line naming its page by title. With no notes it is the fixed
+ * rules alone.
+ *
+ * @param notes The concept notes to serve; core's concept pages' notes when left out.
+ */
+export function languageGrammarLegend(notes: readonly ConceptNote[] = coreConceptNotes()): string {
+  return [kGrammarRules, ...notes.map((entry) => `Notes on ${entry.title}:\n${entry.note}`)].join("\n\n");
 }
 
 /**

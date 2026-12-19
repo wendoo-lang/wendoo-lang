@@ -222,9 +222,12 @@ catalog.
 
 **Assistant fences**: a fence whose info string is `assistant` holds the notes the
 assistant reads beside a tile's name, description and argument grammar
-(`assistantSectionFromMarkdown` in `packages/assistant-bridge`). It is raw text: plain
-sentences or `- ` lines, tiles named in plain words, no `tile:` or `concept:` refs.
-`DocMarkdown` shows it closed under a toggle; `DocsPrintView` prints nothing for it.
+(`assistantSectionFromMarkdown` in `packages/assistant-bridge`). A core concept page may
+carry one too, at its end: `languageGrammarLegend` serves it after the language's fixed
+rules, under the page's registered title, so it holds what belongs to a group of tiles
+rather than to one. It is raw text: plain sentences or `- ` lines, tiles
+named in plain words, no `tile:` or `concept:` refs. `DocMarkdown` shows it closed under a
+toggle; `DocsPrintView` prints nothing for it.
 
 ## Doc Content Sources
 

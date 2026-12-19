@@ -1,3 +1,4 @@
+export type { ConceptNote } from "./catalog/concept-notes.js";
 export type { CatalogDigest } from "./catalog/digest.js";
 export { catalogDigest, languageGrammarLegend } from "./catalog/digest.js";
 export {

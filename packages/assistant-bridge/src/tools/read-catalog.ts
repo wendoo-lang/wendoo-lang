@@ -158,27 +158,74 @@ function renderArgDeclarations(spec: BrainActionCallArgSpec, values: ValueRender
 }
 
 /**
- * Render one call-spec node as a compact grammar string. A named argument reads
- * as the tile id to place, suffixed with `!` when required; an anonymous
- * argument takes no tile of its own and reads as `<name>:<typeId>`, the type of
- * the value expression that fills it, under the name the slot declares and
- * `value` when it declares none. Either carries what the slot declares of its
- * value; see {@link renderArgDeclarations}.
+ * What the model places to fill an argument: the tile id of a named argument,
+ * or for an anonymous one, which takes no tile of its own, `<name>:<typeId>`,
+ * the type of the value expression that fills it under the name the slot
+ * declares, `value` when it declares none.
  *
+ * @param slotType The value type an anonymous slot keyed by a parameter tile id takes.
+ */
+function argPlacement(spec: BrainActionCallArgSpec, slotType: (tileId: string) => string | undefined): string {
+  if (!spec.anonymous) return spec.tileId;
+  const slotName = sanitizeArgsText(spec.name ?? "value", CATALOG_TEXT_LIMITS.argName);
+  return `${slotName}:${slotType(spec.tileId) ?? "unknown"}`;
+}
+
+/** Visit `spec` and every spec nested in it, parents before their children. */
+function forEachSpec(spec: BrainActionCallSpec, visit: (item: BrainActionCallSpec) => void): void {
+  visit(spec);
+  switch (spec.type) {
+    case "arg":
+      return;
+    case "seq":
+    case "bag":
+      for (const item of spec.items) forEachSpec(item, visit);
+      return;
+    case "choice":
+      for (const option of spec.options) forEachSpec(option, visit);
+      return;
+    case "optional":
+    case "repeat":
+      forEachSpec(spec.item, visit);
+      return;
+    case "conditional":
+      forEachSpec(spec.then, visit);
+      if (spec.else) forEachSpec(spec.else, visit);
+      return;
+  }
+}
+
+/** Every spec of `spec` that carries a name, keyed by that name. */
+function namedSpecs(spec: BrainActionCallSpec): Map<string, BrainActionCallSpec> {
+  const named = new Map<string, BrainActionCallSpec>();
+  forEachSpec(spec, (item) => {
+    if (item.name !== undefined) named.set(item.name, item);
+  });
+  return named;
+}
+
+/**
+ * Render one call-spec node as a compact grammar string. An argument reads as
+ * {@link argPlacement} gives it, suffixed with `!` when required, and carries
+ * what the slot declares of its value; see {@link renderArgDeclarations}. A
+ * conditional reads `if-matched(<condition>, ...)`, its condition the placement
+ * of the argument its name resolves to in `named`, the grammar of any other
+ * spec it resolves to (whose own conditions read as their names), and the name
+ * itself when it resolves to none.
+ *
+ * @param named The specs of the whole call spec that carry a name, keyed by it.
  * @param slotType The value type an anonymous slot keyed by a parameter tile id takes.
  */
 function renderCallSpec(
   spec: BrainActionCallSpec,
+  named: ReadonlyMap<string, BrainActionCallSpec>,
   slotType: (tileId: string) => string | undefined,
   values: ValueRendering
 ): string {
-  const render = (item: BrainActionCallSpec) => renderCallSpec(item, slotType, values);
+  const render = (item: BrainActionCallSpec) => renderCallSpec(item, named, slotType, values);
   switch (spec.type) {
-    case "arg": {
-      const slotName = sanitizeArgsText(spec.name ?? "value", CATALOG_TEXT_LIMITS.argName);
-      const named = spec.anonymous ? `${slotName}:${slotType(spec.tileId) ?? "unknown"}` : spec.tileId;
-      return `${named}${spec.required ? "!" : ""}${renderArgDeclarations(spec, values)}`;
-    }
+    case "arg":
+      return `${argPlacement(spec, slotType)}${spec.required ? "!" : ""}${renderArgDeclarations(spec, values)}`;
     case "seq":
       return `seq(${spec.items.map(render).join(", ")})`;
     case "bag":
@@ -189,33 +236,21 @@ function renderCallSpec(
       return `optional(${render(spec.item)})`;
     case "repeat":
       return `repeat(${render(spec.item)}, ${spec.min ?? 0}..${spec.max ?? "many"})`;
-    case "conditional":
-      return `if-matched(${spec.condition}, ${render(spec.then)}${spec.else ? `, ${render(spec.else)}` : ""})`;
+    case "conditional": {
+      const target = named.get(spec.condition);
+      let condition = spec.condition;
+      if (target?.type === "arg") condition = argPlacement(target, slotType);
+      else if (target !== undefined) condition = renderCallSpec(target, new Map(), slotType, values);
+      return `if-matched(${condition}, ${render(spec.then)}${spec.else ? `, ${render(spec.else)}` : ""})`;
+    }
   }
 }
 
 /** Walk every arg node of `spec`, whether or not it is anonymous. */
 function forEachArgSpec(spec: BrainActionCallSpec, visit: (arg: BrainActionCallArgSpec) => void): void {
-  switch (spec.type) {
-    case "arg":
-      visit(spec);
-      return;
-    case "seq":
-    case "bag":
-      for (const item of spec.items) forEachArgSpec(item, visit);
-      return;
-    case "choice":
-      for (const option of spec.options) forEachArgSpec(option, visit);
-      return;
-    case "optional":
-    case "repeat":
-      forEachArgSpec(spec.item, visit);
-      return;
-    case "conditional":
-      forEachArgSpec(spec.then, visit);
-      if (spec.else) forEachArgSpec(spec.else, visit);
-      return;
-  }
+  forEachSpec(spec, (item) => {
+    if (item.type === "arg") visit(item);
+  });
 }
 
 /**
@@ -292,7 +327,7 @@ function describeTile(
   const action = isActionTileDef(tile) ? tile.action : undefined;
   const args =
     action && action.callDef.argSlots.findIndex(isDeclaredArgSlot) !== -1
-      ? renderCallSpec(action.callDef.callSpec, slotType, values)
+      ? renderCallSpec(action.callDef.callSpec, namedSpecs(action.callDef.callSpec), slotType, values)
       : undefined;
   const shaper = action?.shaper;
   const consumesWhenResult = tile.consumesWhenResult();

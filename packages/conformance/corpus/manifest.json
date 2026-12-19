@@ -777,6 +777,21 @@
       "schedule": [16, 16]
     },
     {
+      "id": "once-before-latch-toggle",
+      "source": "packages/conformance/src/cases/once-before-latch-toggle.spec.ts",
+      "summary": "`once` before `latch` or `toggle` changes nothing: over a signal true on the first think and rising four times, `once latch` fires on the same thinks as `latch` and `once toggle` as `toggle`, each pair with the same WHEN results.",
+      "behaviors": [
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy",
+        "shaper-latch-hold",
+        "shaper-once-rising-edge",
+        "shaper-toggle-rising-edge",
+        "when-result-shaper-chain"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "once-page-reentry",
       "source": "packages/conformance/src/cases/once-page-reentry.spec.ts",
       "summary": "A `once` on a page that restarts itself and is left and entered again, pinning that its previous bit resets when the page is entered from another page, though its signal never falls, and not on the restart.",

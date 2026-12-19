@@ -290,3 +290,11 @@ A parameter that is left out uses its default. A parameter whose value is nothin
 such as a variable holding nothing, keeps the shaper from running on that frame. A shaper at the
 end of the WHEN side then returns false and keeps its state; a shaper placed after a value
 returns nothing.
+
+```assistant
+- A shaper's number argument is arithmetic, so an operator placed after it joins the argument: b ramp 2 * 9 rises over 18 seconds. To scale the result, put the operator in front: 9 * b ramp 2. A comparison ends the argument: v smoothed 1 > 50 compares the smoothed number with 50.
+- A value shaper after a comparison or a sum reads only its last operand: a > b count counts the rises of b. Write ( a > b ) count. To shape an argument's value instead of the call's result, put the value and the shaper in parentheses: mapped to ( w smoothed 1 ).
+- A value shaper cannot follow the bit shapers at the end of a WHEN side: it is reported and dropped with every tile after it, so once then count cannot be written. To count the rises of a condition, write ( X ) count.
+- Every shaper's state belongs to its placed tile. It resets when the brain starts and when the page is entered from another page, and is kept when a page restarts itself (go to page with current page), so the first think after a page is entered is a first sample for every shaper on that page.
+- A shaper samples only on thinks its part of the rule is evaluated: in a child rule only when the parent fires, on a DO side only when the rule fires. A change that comes and goes between two samples is missed. The shapers with a duration count elapsed time, not thinks, so the time between two samples counts whole.
+```

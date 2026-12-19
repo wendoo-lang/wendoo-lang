@@ -187,7 +187,7 @@ describe("core's `mapped` through the assistant's tools", () => {
     assert.equal(mapped.assistant, section);
     assert.equal(
       mapped.args,
-      `any-order(optional(${kFrom}=0), ${kInputTo}, if-matched(inHigh, optional(${kAs}=0)), if-matched(inHigh, optional(${kOutputTo}=1)))`
+      `any-order(optional(${kFrom}=0), ${kInputTo}, if-matched(${kInputTo}, optional(${kAs}=0)), if-matched(${kInputTo}, optional(${kOutputTo}=1)))`
     );
     for (const word of [kFrom, kInputTo, kAs, kOutputTo]) {
       assert.equal(tiles.find((tile) => tile.tileId === word)?.kind, "parameter", word);

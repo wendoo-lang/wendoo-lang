@@ -9,6 +9,8 @@ export const CATALOG_TEXT_LIMITS = {
   description: 1024,
   /** The tile's model-facing teaching prose, from the assistant section of its documentation. */
   assistant: 1024,
+  /** A concept page's model-facing teaching prose, from its assistant section; the grammar legend serves it. */
+  conceptNote: 2048,
   /** The name an argument slot reads by, inside the rendered args string. */
   argName: 32,
   /** The unit an argument slot's value is measured in, inside the rendered args string. */
