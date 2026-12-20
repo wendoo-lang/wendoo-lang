@@ -28,8 +28,9 @@ export enum RuleFiringState {
 
 /**
  * Per-rule firing records keyed by rule funcId. A rule with no entry reads as
- * {@link RuleFiringState.DID_FIRE}: a rule with no WHEN condition emits no WHEN
- * boundary opcodes, never writes a record, and fires unconditionally.
+ * {@link RuleFiringState.DID_FIRE}: a rule whose trigger mode is `when` and
+ * whose WHEN side is empty emits no WHEN boundary opcodes, never writes a
+ * record, and fires unconditionally.
  */
 export type RuleFiringStates = Dict<number, RuleFiringState>;
 

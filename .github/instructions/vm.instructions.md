@@ -163,9 +163,12 @@ The reserved rule variable `__whenResult` is the rule's WHEN result: each WHEN g
 
 ## Brain.think() Loop
 
-1. Handle pending page restart (`restartPageRequested` flag). Fibers were already cancelled by `requestPageRestart()`; the flag is cleared here and `thinkPage()` detects and respawns them. Deactivate/activate is intentionally skipped so callsite state, action instances, and page events are preserved.
-2. Handle page change (deactivate current page, emit `page_deactivated` event, activate new page, emit `page_activated` event).
-3. `thinkPage()`: update `executionContext.time/dt/currentTick`, respawn any completed/faulted/cancelled root-rule fibers, call `scheduler.tick()`, then `scheduler.gc()`.
+1. Stamp the clock: `executionContext.time/dt/currentTick`, once per think, so a page hook and the rules of the same think read the same values. `startup()` sets `time`, `dt` and `currentTick` to 0.
+2. Handle pending page restart (`restartPageRequested` flag). Fibers were already cancelled by `requestPageRestart()`; the flag is cleared here and `thinkPage()` detects and respawns them. Deactivate/activate is intentionally skipped so callsite state, action instances, and page events are preserved.
+3. Handle page change (deactivate current page, emit `page_deactivated` event, activate new page, emit `page_activated` event).
+4. `thinkPage()`: respawn any completed/faulted/cancelled root-rule fibers, call `scheduler.tick()`, run the Systems' `think`, then `scheduler.gc()`.
+
+Leaving a page (`requestPageChange`, `requestPageRestart`, the deactivation in step 3, `shutdown`) cancels its fibers through `cancelActiveFibers`: the root-rule fibers, every child-rule fiber (`cancelChildRuleFibers`), and every fiber running an asynchronous bytecode action's body with its pending handle (`cancelActionBodyFibers`).
 
 Page activation calls `onPageEntered` for each `actionCallSites` entry (host-backed actions) and runs activation hooks for bytecode-backed actions, then spawns one fiber per `rootRuleFuncIds`.
 

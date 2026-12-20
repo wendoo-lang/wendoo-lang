@@ -106,6 +106,10 @@
       "description": "A fiber that spends its instruction budget mid-slice re-enqueues and resumes in the next round."
     },
     {
+      "id": "fiber-cancellation-action-body",
+      "description": "Leaving a page cancels every live fiber running the body of an asynchronous bytecode-bound action: a body dispatched and not yet started never starts, and a body waiting on a handle does not resume when the handle settles."
+    },
+    {
       "id": "fiber-cancellation-cascade",
       "description": "Deactivating, restarting, or switching away from a page cancels its root-rule fibers and every live child beneath them."
     },
@@ -208,6 +212,10 @@
     {
       "id": "page-activation-hook",
       "description": "An action's page-activation hook runs once per activation of the page its call site belongs to, before that page's root rules spawn, and does not run on a page restart."
+    },
+    {
+      "id": "page-hook-clock",
+      "description": "A page lifecycle hook reads the clock of the think it runs in: a pending page change is carried out after the think's time, dt and tick are stamped. The hooks that run when the brain starts read a time, a dt and a tick of 0."
     },
     {
       "id": "page-identity-read",

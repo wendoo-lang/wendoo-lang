@@ -223,8 +223,8 @@ static-allocation, no-GC implementation.
   hook dispatch; `undefined` outside those boundaries.
 - `currentRuleFuncId?: number` -- `undefined` means no active rule; `0` is
   a valid rule id.
-- `time`, `dt`, `currentTick` -- per-tick scalars stamped before each
-  `think()` call.
+- `time`, `dt`, `currentTick` -- per-tick scalars stamped at the start of
+  each think, before a pending page change is carried out.
 - `data?: unknown` -- opaque per-tick application payload. The
   reference VM exposes this as a TS field; ports may render it as a
   `void*` user-data slot, a generic parameter, or another idiomatic
@@ -1494,6 +1494,14 @@ optional host hook callbacks that the brain runtime dispatches at
 the same points. These hooks own all per-callsite state setup,
 re-setup on respawn, and teardown.
 
+A hook reads the clock of the think it runs in: a pending page change is
+carried out at the start of a think, after that think's `time`, `dt` and
+`currentTick` are stamped, so a deactivation or activation hook reads the
+values the rules of the same think read. The hooks that run when the brain
+starts, on every start, read a `time`, a `dt` and a `currentTick` of 0. The
+deactivation hooks that `shutdown` runs belong to no think and read the
+clock of the last think.
+
 ### Bytecode hook fields
 
 `BytecodeExecutableAction` carries:
@@ -1776,11 +1784,15 @@ reproduce it exactly.
 - **Cancellation cascade.** Deactivating, restarting, or switching away
   from the active page cancels its root-rule fibers and, via the cascade,
   every live child-rule fiber spawned beneath them -- including a child
-  still pending in the current tick's spawn drain. Exactly one page is
-  active, so every live child-rule fiber descends from one of its roots;
-  cancelling each removes it from the run queue, so the cascade is safe
-  when a host body triggers it mid-round or mid-drain. No child fiber is
-  orphaned.
+  still pending in the current tick's spawn drain. It also cancels every
+  live fiber running the body of an asynchronous bytecode action, and that
+  fiber's pending handle with it: a body dispatched and not yet started
+  never starts, and a body waiting on a handle does not resume. Exactly
+  one page is active, so every live child-rule fiber descends from one of
+  its roots and every live action-body fiber was dispatched beneath them;
+  a round skips a cancelled fiber still in its run queue, so the cascade is
+  safe when a host body triggers it mid-round or mid-drain. No child-rule
+  fiber and no action-body fiber is orphaned.
 - **Settle walk at terminal transitions.** Every fiber terminal
   transition -- `DONE`, `FAULT`, `CANCELLED` -- runs a settle walk: the
   scheduler takes the finishing fiber's rule and walks it and its

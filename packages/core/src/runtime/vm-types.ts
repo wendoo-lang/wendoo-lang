@@ -280,9 +280,10 @@ export interface Fiber {
   callsiteVars?: List<Value>;
   /**
    * The `HandleId` of the pending async-action result handle for a child fiber
-   * spawned by `ACTION_CALL_ASYNC`. Set on spawn by `spawnBytecodeActionFiber`;
-   * cleared by `resolveAsyncActionHandle`, `rejectAsyncActionHandle`, or
-   * `cancelAsyncActionHandle`. Never holds an authoring-object reference.
+   * spawned by `ACTION_CALL_ASYNC`, set by that dispatch and cleared by
+   * `resolveAsyncActionHandle`, `rejectAsyncActionHandle`, or
+   * `cancelAsyncActionHandle`; its presence marks a live action-body fiber.
+   * Never holds an authoring-object reference.
    */
   asyncResultHandleId?: HandleId;
   /**
@@ -638,13 +639,19 @@ export interface IFiberScheduler extends Scheduler {
   cancel(fiberId: number): void;
 
   /**
-   * Cancel every live child-rule fiber (those spawned via `SPAWN_RULE`). Used
-   * by the page-scoped cancellation cascade when the active page deactivates,
-   * restarts, or is switched away; exactly one page is active, so every live
-   * child-rule fiber belongs to it. Root-rule, async-action child, and hook
-   * fibers are left untouched.
+   * Cancel every live child-rule fiber (those spawned via `SPAWN_RULE`);
+   * exactly one page is active, so every live child-rule fiber belongs to it.
+   * Root-rule, action-body and hook fibers are left untouched.
    */
   cancelChildRuleFibers(): void;
+
+  /**
+   * Cancel every live fiber running the body of an asynchronous bytecode
+   * action (those spawned via `ACTION_CALL_ASYNC`), and with each its pending
+   * handle; only a rule of the active page dispatches one, so every live one
+   * belongs to it.
+   */
+  cancelActionBodyFibers(): void;
 
   /**
    * Returns true when a live (runnable or waiting) child-rule fiber belongs to

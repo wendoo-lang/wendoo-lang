@@ -32,6 +32,7 @@ import {
   CONFORMANCE_SPOT_LITERAL_LABEL,
   CONFORMANCE_SPOT_TYPE_ID,
   CONFORMANCE_TARGET_TYPE_ID,
+  ConformanceActionKeys,
   ConformanceHostActions,
   ConformanceOperators,
   ConformanceParameterId,
@@ -98,6 +99,10 @@ export interface ConformanceTiles {
   readonly deferDouble: IBrainTileDef;
   /** Inline synchronous sensor tile of `read when()`, returning the WHEN result a read at its position gets. */
   readonly readWhen: IBrainTileDef;
+  /** Inline sensor tile of `hook clock()`, returning the clock its call site's page hooks last read. */
+  readonly hookClock: IBrainTileDef;
+  /** DO-side asynchronous actuator tile of `slow tile`, whose body is a bytecode artifact linked into the program. */
+  readonly slowTile: IBrainTileDef;
   /** Head-only sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
   readonly pointOutputs: IBrainTileDef;
   /** Output tile reading the `open` `Point` output of `point outputs`, a value a field write may go through. */
@@ -200,6 +205,8 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     deferInvert: requireTile(environment, mkShaperTileId(ConformanceHostActions.DeferInvert.key)),
     deferDouble: requireTile(environment, mkShaperTileId(ConformanceHostActions.DeferDouble.key)),
     readWhen: requireTile(environment, mkSensorTileId(ConformanceHostActions.ReadWhen.key)),
+    hookClock: requireTile(environment, mkSensorTileId(ConformanceHostActions.HookClock.key)),
+    slowTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.SlowTile)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),
     pointOpen: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open)),
     pointSealed: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Sealed)),

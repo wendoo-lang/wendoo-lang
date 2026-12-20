@@ -2739,16 +2739,33 @@ export class FiberScheduler implements IFiberScheduler {
   }
 
   /**
-   * Cancels every live child-rule fiber (those carrying a `rootRuleFuncId`). The
-   * page-scoped cancellation cascade: exactly one page is active, so every live
-   * child-rule fiber descends from one of its root rules. Cancelling marks each
-   * `CANCELLED`; `tick` skips cancelled fibers still in the run queue, so the
-   * cascade is safe mid-round.
+   * Cancels every live child-rule fiber (those carrying a `rootRuleFuncId`).
+   * Exactly one page is active, so every live child-rule fiber descends from
+   * one of its root rules. Cancelling marks each `CANCELLED`; `tick` skips
+   * cancelled fibers still in the run queue, so the call is safe mid-round.
    */
   cancelChildRuleFibers(): void {
     for (const [, fiber] of this.fibers.entries().toArray()) {
       if (
         fiber.rootRuleFuncId !== undefined &&
+        (fiber.state === FiberState.RUNNABLE || fiber.state === FiberState.WAITING)
+      ) {
+        this.vm.cancelFiber(fiber, this);
+      }
+    }
+  }
+
+  /**
+   * Cancels every live fiber running the body of an asynchronous bytecode
+   * action (those holding an `asyncResultHandleId`), and with each its pending
+   * handle. Only a rule of the active page dispatches such a body, so every
+   * live one belongs to that page. `tick` skips a cancelled fiber still in the
+   * run queue, so the call is safe mid-round.
+   */
+  cancelActionBodyFibers(): void {
+    for (const [, fiber] of this.fibers.entries().toArray()) {
+      if (
+        fiber.asyncResultHandleId !== undefined &&
         (fiber.state === FiberState.RUNNABLE || fiber.state === FiberState.WAITING)
       ) {
         this.vm.cancelFiber(fiber, this);

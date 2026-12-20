@@ -12,6 +12,7 @@ import type {
 } from "@wendoo/core/app";
 import {
   BitSet,
+  BrainTileActuatorDef,
   BrainTileLiteralDef,
   bag,
   buildDescriptorOutputTiles,
@@ -55,11 +56,14 @@ import {
 } from "@wendoo/core/app";
 import { BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
 import {
+  BYTECODE_VERSION,
   CoreOpId,
   ErrorCode,
   FALSE_VALUE,
   mkBooleanValue,
   mkConstructedTypeName,
+  Op,
+  type ProgramArtifact,
   safeNumBinary,
   TARGET_TYPE_ATOM_BASE,
 } from "@wendoo/core/runtime";
@@ -365,6 +369,8 @@ export const ConformanceActionKeys = {
   DeferInvert: "shaper.conformance.defer-invert",
   DeferDouble: "shaper.conformance.defer-double",
   ReadWhen: "sensor.conformance.read-when",
+  HookClock: "sensor.conformance.hook-clock",
+  SlowTile: "actuator.conformance.slow-tile",
 } as const;
 
 /**
@@ -498,6 +504,11 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 27,
     fnId: TARGET_FUNC_ID_BASE + 30,
   },
+  HookClock: {
+    key: ConformanceActionKeys.HookClock,
+    actionId: TARGET_ACTION_ID_BASE + 28,
+    fnId: TARGET_FUNC_ID_BASE + 31,
+  },
 } as const;
 
 /**
@@ -559,6 +570,8 @@ const emitWhenCallDef = mkCallDef(bag());
 const deferInvertCallDef = mkShaperCallDef(bag());
 const deferDoubleCallDef = mkShaperCallDef(bag());
 const readWhenCallDef = mkCallDef(bag());
+const hookClockCallDef = mkCallDef(bag());
+const slowTileCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -1054,6 +1067,85 @@ function execWhenResult(ctx: ExecutionContext): Value {
   return getWhenResult(ctx);
 }
 
+/** What a `hook clock` call site keeps: the clock its activation hook and its deactivation hook last read. */
+interface HookClockState {
+  readonly entered?: readonly number[];
+  readonly exited?: readonly number[];
+}
+
+/** The clock on `ctx`: `time`, `dt` and `currentTick`, in that order. */
+function clockOf(ctx: ExecutionContext): readonly number[] {
+  return [ctx.time, ctx.dt, ctx.currentTick];
+}
+
+function hookClockPageEntered(ctx: ExecutionContext): void {
+  setCallSiteState(ctx, { ...getCallSiteState<HookClockState>(ctx), entered: clockOf(ctx) });
+}
+
+function hookClockPageExited(ctx: ExecutionContext): void {
+  setCallSiteState(ctx, { ...getCallSiteState<HookClockState>(ctx), exited: clockOf(ctx) });
+}
+
+function execHookClock(ctx: ExecutionContext): Value {
+  const state = getCallSiteState<HookClockState>(ctx);
+  const readings = [...(state?.entered ?? []), ...(state?.exited ?? [])];
+  return mkListValue(NUMBER_LIST_TYPE_ID, List.from(readings.map((reading) => mkNumberValue(reading))));
+}
+
+/** The numbers `slow tile` emits before and after its wait, and the wait's value and length in ticks. */
+export const CONFORMANCE_SLOW_TILE_BODY = { before: 1, waitValue: 7, waitTicks: 3, after: 2 } as const;
+
+/**
+ * The hand-assembled bytecode body of `slow tile`: emit
+ * {@link CONFORMANCE_SLOW_TILE_BODY}'s `before`, await `defer echo` of its
+ * `waitValue` over its `waitTicks`, emit its `after`. Number pool: 0
+ * `before`, 1 `waitValue`, 2 `waitTicks`, 3 `after`. Its two nested host calls
+ * carry call site 0, so they bind and trace under the brain's first call site
+ * wherever the tile stands; neither `emit` nor `defer echo` keeps call-site
+ * state.
+ */
+function slowTileArtifact(): ProgramArtifact {
+  return {
+    version: BYTECODE_VERSION,
+    functions: List.from([
+      {
+        code: List.from([
+          { op: Op.PUSH_CONST_NUM, a: 0 },
+          { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 0 },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_NUM, a: 1 },
+          { op: Op.PUSH_CONST_NUM, a: 2 },
+          { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferEcho.actionId, b: 2, c: 0 },
+          { op: Op.AWAIT },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_NUM, a: 3 },
+          { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 0 },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_VAL, a: 0 },
+          { op: Op.RET },
+        ]),
+        numParams: 0,
+        name: ConformanceActionKeys.SlowTile,
+      },
+    ]),
+    constantPools: {
+      numbers: List.from<number>([
+        CONFORMANCE_SLOW_TILE_BODY.before,
+        CONFORMANCE_SLOW_TILE_BODY.waitValue,
+        CONFORMANCE_SLOW_TILE_BODY.waitTicks,
+        CONFORMANCE_SLOW_TILE_BODY.after,
+      ]),
+      strings: List.empty<string>(),
+      values: List.from<Value>([NIL_VALUE]),
+    },
+    variableNames: List.empty<string>(),
+    entryFuncId: 0,
+    numStateSlots: 0,
+    isAsync: true,
+    revisionId: ConformanceActionKeys.SlowTile,
+  };
+}
+
 function execDestroyAnchor(ctx: ExecutionContext): Value {
   worldOf(ctx)?.destroyAnchor();
   return VOID_VALUE;
@@ -1474,6 +1566,17 @@ const readWhenSensor = {
   metadata: { label: "read when" },
 } satisfies CreateHostSensorOptions;
 
+const hookClockSensor = {
+  key: ConformanceHostActions.HookClock.key,
+  actionId: ConformanceHostActions.HookClock.actionId,
+  fnId: ConformanceHostActions.HookClock.fnId,
+  callDef: hookClockCallDef,
+  fn: { onPageEntered: hookClockPageEntered, onPageExited: hookClockPageExited, exec: execHookClock },
+  isAsync: false,
+  outputType: NUMBER_LIST_TYPE_ID,
+  metadata: { label: "hook clock" },
+} satisfies CreateHostSensorOptions;
+
 /**
  * The conformance host profile: the host surface every VM implements in its
  * test harness to replay the corpus.
@@ -1588,6 +1691,17 @@ const readWhenSensor = {
  *   declared to read a number, returning the WHEN result a read at its
  *   position gets (`getWhenResult`), so the value a tile on a WHEN side reads
  *   lands in the trace's result position.
+ * - `hook clock()` -- synchronous inline sensor taking no arguments,
+ *   returning a list of numbers: the `time`, `dt` and `currentTick` its call
+ *   site's page-activation hook last read, followed by the three its
+ *   page-deactivation hook last read once that hook has run. The readings
+ *   live in per-callsite host state, so the clock a hook read lands in the
+ *   trace's result position.
+ * - `slow tile` -- asynchronous actuator taking no arguments whose body is a
+ *   bytecode artifact the profile registers and the linker links into the
+ *   program: it emits 1, awaits `defer echo(7, ticks 3)`, then emits 2. A
+ *   dispatch is a `tile` line, and each step of its body an `action` line, so
+ *   whether the body started and whether it resumed land in the trace.
  * - `seek` -- literal tile carrying the `Mode` enum constant `seek`. `Mode`
  *   is the profile's program-local enum type (symbols `idle`, `seek`, `flee`,
  *   each valued by its own key), registered under the dynamic owner so its
@@ -1611,9 +1725,10 @@ const readWhenSensor = {
  *   value names, every gauge starting at 0, so a write to `level` changes
  *   world state and never the value's storage.
  *
- * Nothing here reads a clock, a random stream, or any state outside the
- * {@link ConformanceWorld} attached to the runtime, the think ordinal on the
- * execution context, and the per-callsite host state of `counter`.
+ * Nothing here reads a wall clock, a random stream, or any state outside the
+ * {@link ConformanceWorld} attached to the runtime, the think ordinal and the
+ * schedule-driven `time` and `dt` on the execution context, and the
+ * per-callsite host state of `counter` and `hook clock`.
  */
 export function conformanceModule(): WendooModule {
   return {
@@ -1819,6 +1934,24 @@ export function conformanceModule(): WendooModule {
       api.registerHostShaper(createHostShaper(deferInvertShaper));
       api.registerHostShaper(createHostShaper(deferDoubleShaper));
       api.registerHostSensor(createHostSensor(readWhenSensor));
+      api.registerHostSensor(createHostSensor(hookClockSensor));
+      const slowTileDescriptor = {
+        key: ConformanceActionKeys.SlowTile,
+        kind: "actuator" as const,
+        callDef: slowTileCallDef,
+        isAsync: true,
+      };
+      api.brainServices.runtime.actions.register({
+        binding: "bytecode",
+        descriptor: slowTileDescriptor,
+        artifact: slowTileArtifact(),
+        metadata: { key: ConformanceActionKeys.SlowTile, kind: "actuator", callDef: slowTileCallDef },
+      });
+      api.registerTile(
+        new BrainTileActuatorDef(ConformanceActionKeys.SlowTile, slowTileDescriptor, {
+          metadata: { label: "slow tile" },
+        })
+      );
       api.registerOperator({
         spec: {
           id: ConformanceOperators.DeferAdd.opId,

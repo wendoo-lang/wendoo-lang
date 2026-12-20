@@ -688,14 +688,18 @@ export class BrainRuntime implements IBrainRuntime {
   }
 
   /**
-   * Begin execution. Activates the first page and resets all FSM state.
-   * Must be called after construction and before `think`.
+   * Begin execution. Resets all FSM state and the clock (`time`, `dt`,
+   * `currentTick`) to 0, then activates the first page. Must be called after
+   * construction and before `think`.
    */
   startup(): void {
     this.currentPageIndex = this.desiredPageIndex = 0;
     this.previousPageIndex = -1;
     this.restartPageRequested = false;
     this.lastThinkTime = 0;
+    this.executionContext.time = 0;
+    this.executionContext.dt = 0;
+    this.executionContext.currentTick = 0;
     this.interrupted = false;
 
     this.runSystemInits();
@@ -718,12 +722,20 @@ export class BrainRuntime implements IBrainRuntime {
   }
 
   /**
-   * Advance the brain by one tick.
+   * Advance the brain by one tick. Stamps the clock (`time`, `dt`,
+   * `currentTick`) first, then carries out a pending page change with its
+   * hooks, then runs the current page's rules; a hook and the rules of one
+   * think read the same clock.
    *
    * @param currentTime - The host's own clock in milliseconds, never decreasing from one think to the next.
    */
   think(currentTime: number): void {
     if (!this.enabled || this.interrupted || !this.pageMetadata.size()) return;
+
+    const executionContext = this.executionContext;
+    executionContext.dt = this.lastThinkTime === 0 ? 0 : currentTime - this.lastThinkTime;
+    executionContext.time = currentTime;
+    executionContext.currentTick += 1;
 
     if (this.restartPageRequested) {
       this.restartPageRequested = false;
@@ -741,8 +753,7 @@ export class BrainRuntime implements IBrainRuntime {
     }
 
     if (this.isValidPageIndex(this.currentPageIndex)) {
-      const dt = this.lastThinkTime === 0 ? 0 : currentTime - this.lastThinkTime;
-      this.thinkPage(currentTime, dt);
+      this.thinkPage();
     }
 
     this.lastThinkTime = currentTime;
@@ -808,8 +819,10 @@ export class BrainRuntime implements IBrainRuntime {
   }
 
   /**
-   * Cancel all active fibers for the current page: every root-rule fiber and,
-   * via the cascade, every child-rule fiber spawned beneath them.
+   * Cancel all active fibers for the current page: every root-rule fiber, then
+   * every child-rule fiber spawned beneath them, then every fiber running the
+   * body of an asynchronous bytecode action those rules dispatched, whose
+   * pending handle is cancelled with it.
    */
   private cancelActiveFibers(): void {
     for (let i = 0; i < this.activeRuleFiberIds.size(); i++) {
@@ -819,6 +832,7 @@ export class BrainRuntime implements IBrainRuntime {
       }
     }
     this.scheduler.cancelChildRuleFibers();
+    this.scheduler.cancelActionBodyFibers();
   }
 
   /**
@@ -866,13 +880,11 @@ export class BrainRuntime implements IBrainRuntime {
   }
 
   /**
-   * Execute one frame of the current page's rules.
+   * Execute one frame of the current page's rules on the clock `think` has
+   * stamped: respawn each finished root rule, run one scheduler round, run the
+   * Systems' `think`, and collect finished fibers.
    */
-  private thinkPage(currentTime: number, dt: number): void {
-    this.executionContext.time = currentTime;
-    this.executionContext.dt = dt;
-    this.executionContext.currentTick += 1;
-
+  private thinkPage(): void {
     for (let i = 0; i < this.activeRuleFiberIds.size(); i++) {
       const entry = this.activeRuleFiberIds.get(i)!;
       // A root rule re-fires only once it is dead and no descendant child-rule

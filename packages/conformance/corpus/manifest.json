@@ -907,6 +907,24 @@
       "schedule": [16, 16]
     },
     {
+      "id": "page-hook-clock",
+      "source": "packages/conformance/src/cases/page-hook-clock.spec.ts",
+      "summary": "Two pages switching to each other every third think, each reading the clock its page hooks last read, pinning that a hook on a page change reads the clock of the think that carries the change out and a hook at startup reads time 0 and dt 0.",
+      "behaviors": [
+        "action-callsite-state",
+        "host-sync-sensor-result",
+        "list-value-render",
+        "page-activation-hook",
+        "page-hook-clock",
+        "page-lifecycle-hooks",
+        "page-switch",
+        "root-rule-respawn",
+        "rule-when-presence-gate"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "page-identity-read",
       "source": "packages/conformance/src/cases/page-identity-read.spec.ts",
       "summary": "Two pages switching to each other every think, each comparing the current-page and previous-page identity sensors.",
@@ -1314,6 +1332,42 @@
       "behaviors": ["host-sync-action-call", "random-sensor-draw", "rule-when-empty"],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "slow-tile-page-leave",
+      "source": "packages/conformance/src/cases/slow-tile-page-leave.spec.ts",
+      "summary": "An asynchronous bytecode-bound action whose page is left once while its body waits on a host handle and then each time before its body has started, pinning that the cancellation cascade cancels the body: the waiting body does not resume when its handle settles and no later body starts.",
+      "behaviors": [
+        "bytecode-action-call-async",
+        "fiber-await-park",
+        "fiber-cancellation-action-body",
+        "fiber-cancellation-cascade",
+        "host-async-action-dispatch",
+        "host-sync-action-call",
+        "page-switch",
+        "root-rule-respawn",
+        "rule-when-presence-gate"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "slow-tile-page-restart",
+      "source": "packages/conformance/src/cases/slow-tile-page-restart.spec.ts",
+      "summary": "An asynchronous bytecode-bound action whose page restarts each time its body waits on a host handle, pinning that the restart cancels the waiting body, which does not resume when its handle settles, and that the body the restarted rule dispatches is the only one that runs after it.",
+      "behaviors": [
+        "bytecode-action-call-async",
+        "fiber-await-park",
+        "fiber-cancellation-action-body",
+        "fiber-cancellation-cascade",
+        "host-async-action-dispatch",
+        "host-sync-action-call",
+        "page-restart",
+        "root-rule-respawn",
+        "rule-when-presence-gate"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
     },
     {
       "id": "smoothed-absent-and-page-reentry",

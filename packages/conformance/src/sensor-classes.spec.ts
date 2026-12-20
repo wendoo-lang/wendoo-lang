@@ -5,9 +5,9 @@
  * (`docs/specs/sensor-composition.md`). The profile's one head-only sensor is
  * `point outputs`, which writes outputs other tiles of its rule read. Presence
  * gating (`signal`), asynchrony (`defer read` and the other deferred reads)
- * and per-call-site state (`counter`) do not select a class; those sensors
- * declare none and are inline. The table names every sensor the profile registers, so
- * a sensor added without a class stated here fails it.
+ * and per-call-site state (`counter`, `hook clock`) do not select a class;
+ * those sensors declare none and are inline. The table names every sensor the
+ * profile registers, so a sensor added without a class stated here fails it.
  */
 
 import assert from "node:assert/strict";
@@ -34,6 +34,7 @@ const kSensorClasses: Record<string, "inline" | "head-only"> = {
   [ConformanceActionKeys.AnyEmptyText]: "inline",
   [ConformanceActionKeys.EmptyList]: "inline",
   [ConformanceActionKeys.ReadWhen]: "inline",
+  [ConformanceActionKeys.HookClock]: "inline",
 };
 
 describe("the class of every sensor the conformance profile registers", () => {
