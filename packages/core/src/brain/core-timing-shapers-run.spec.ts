@@ -238,11 +238,8 @@ describe("their ids", () => {
     }
   });
 
-  test("none can repeat, and none declares that it inverts", () => {
+  test("none can repeat", () => {
     const { sustained, linger, cooldown } = fixture.tiles;
-    for (const tile of [sustained, linger, cooldown]) {
-      assert.equal(tile.canRepeat, false, tile.tileId);
-      assert.equal(tile.signature.produces === "bit" && tile.signature.inverts === true, false, tile.tileId);
-    }
+    for (const tile of [sustained, linger, cooldown]) assert.equal(tile.canRepeat, false, tile.tileId);
   });
 });

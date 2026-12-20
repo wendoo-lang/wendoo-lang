@@ -215,9 +215,9 @@ a frame where the condition is false, for example under `tile:tile.shaper->latch
 condition becomes false, during the extra time `tile:tile.shaper->linger` adds, or under
 `tile:tile.shaper->invert`. On those frames the DO side receives nothing.
 
-With `tile:tile.shaper->invert` anywhere among the shapers at the end of the WHEN side, a DO
-tile that needs the WHEN side's value is reported as a problem, in that rule and in the child
-rules that use the value.
+When `tile:tile.shaper->invert` is the only shaper on the WHEN side, the rule fires only on
+frames where the condition is false. A DO tile that needs the WHEN side's value receives no value
+on any frame the rule fires, in that rule and in the child rules that use the value.
 
 ## State
 

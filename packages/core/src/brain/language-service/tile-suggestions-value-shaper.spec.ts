@@ -269,27 +269,33 @@ describe("on the picker scenarios", () => {
       );
     });
 
-    test("after a chain holding core's `invert` anywhere, a tile reading the WHEN result is offered nowhere that result reaches", () => {
-      // `invert` declares that it inverts, so its chain gives no WHEN result
-      // (`whenExprResultType`): not to its DO side, not to a child rule's WHEN
-      // side, not to the DO side of a child rule with no WHEN of its own. The
-      // build reports the tile on the rule's own DO side.
-      for (const chain of ["&invert", "&once &invert", "&invert &once", "&latch &invert &toggle"]) {
-        const when = `WHEN $number ${chain} DO`;
-        assert.ok(!offers(`${when} !nudge 1`, 1, "~result-reader"), `${when} !nudge 1 ~result-reader`);
-        assert.ok(!offers(`${when}\n  WHEN yes DO !reset`, 2, "~result-bit"), `${when} / WHEN yes ~result-bit`);
-        assert.ok(!offers(`${when}\n  WHEN DO !nudge 1`, 3, "~result-reader"), `${when} / DO !nudge 1 ~result-reader`);
-        assert.ok(
-          pickerScenarios
-            .buildProblems(scenes, `${when} !nudge 1 ~result-reader`)
-            .includes("TileWhenResultUnavailable"),
-          `${when} !nudge 1 ~result-reader is reported`
-        );
-      }
-      for (const chain of ["&once", "&latch", "&toggle", "&nth 1"]) {
+    test("after a bit chain, core's `invert` anywhere in it included, a tile reading the WHEN result is offered wherever that result reaches", () => {
+      // A chain's WHEN result is its signal's (`whenExprResultType`), a number
+      // here, whatever shapers it holds: it reaches the rule's DO side, a child
+      // rule's WHEN side, and the DO side of a child rule with no WHEN of its
+      // own, and the build does not report the tile's WHEN result there. The
+      // build of these rules fails on the scenario tiles' missing action
+      // bindings, so only the WHEN-result code is asserted absent.
+      for (const chain of [
+        "&invert",
+        "&once &invert",
+        "&invert &once",
+        "&latch &invert &toggle",
+        "&once",
+        "&latch",
+        "&toggle",
+        "&nth 1",
+      ]) {
         const when = `WHEN $number ${chain} DO`;
         assert.ok(offers(`${when} !nudge 1`, 1, "~result-reader"), `${when} !nudge 1 ~result-reader`);
+        assert.ok(offers(`${when}\n  WHEN yes DO !reset`, 2, "~result-bit"), `${when} / WHEN yes ~result-bit`);
         assert.ok(offers(`${when}\n  WHEN DO !nudge 1`, 3, "~result-reader"), `${when} / DO !nudge 1 ~result-reader`);
+        assert.ok(
+          !pickerScenarios
+            .buildProblems(scenes, `${when} !nudge 1 ~result-reader`)
+            .includes("TileWhenResultUnavailable"),
+          `${when} !nudge 1 ~result-reader is not reported`
+        );
       }
     });
 

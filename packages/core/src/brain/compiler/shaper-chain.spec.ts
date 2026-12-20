@@ -274,7 +274,7 @@ describe("what a shaper reports where it stands, the editor and the build agreei
   });
 });
 
-describe("a chain types as Boolean, and the WHEN result is its signal's, or none under an inverting shaper", () => {
+describe("a chain types as Boolean, and the WHEN result is its signal's whatever shapers it holds", () => {
   /** The type inference gives the root of `when`'s parse, and whether it failed. */
   function rootType(when: string) {
     const result = check(when, "rec");
@@ -306,27 +306,26 @@ describe("a chain types as Boolean, and the WHEN result is its signal's, or none
     assertAgree("src inv", "needNum", []);
   });
 
-  test("a chain holding core's `invert` anywhere gives no WHEN result, so a DO-side consumer is reported", () => {
-    // `invert` declares `inverts`, and a chain holding a shaper that declares
-    // it gives no WHEN result, wherever the shaper stands in the chain: the
-    // rule is declared, not derived from what the chain computes. The chain's
-    // own type, Boolean, does not change. The fixture's `inv` declares
-    // nothing, and its chain gives the signal's result (above).
+  test("a chain holding core's `invert` anywhere gives its signal's WHEN result, so a DO-side consumer builds", () => {
+    // The WHEN result is typed from the signal alone, wherever `invert`
+    // stands in the chain. Under `invert` alone, the DO side reads nothing on
+    // every firing at run time (core-bit-shapers-run.spec.ts); the
+    // type check does not judge what a chain computes.
     for (const when of ["src invert", "src invert once", "src once invert", "src latch invert", "src invert latch"]) {
-      assert.equal(whenResult(when), undefined, `the WHEN result of ${when}`);
-      assertAgree(when, "needNum", ["TileWhenResultUnavailable@0-1"]);
-      assertAgree(when, "rec", []);
+      assert.equal(whenResult(when), CoreTypeIds.Number, `the WHEN result of ${when}`);
+      assertAgree(when, "needNum", []);
+      assertAgree(when, "needPoint", ["TileWhenResultUnavailable@0-1"]);
       assert.deepEqual(rootType(when), { inferred: CoreTypeIds.Boolean, failed: false }, `the type of ${when}`);
     }
-    assert.equal(whenResult("src invert invert"), undefined);
-    assertAgree("pos once invert toggle nth", "needPoint", ["TileWhenResultUnavailable@0-1"]);
+    assert.equal(whenResult("src invert invert"), CoreTypeIds.Number);
+    assertAgree("pos once invert toggle nth", "needPoint", []);
     for (const when of ["src latch", "src toggle", "src nth", "src nth 2", "src once latch toggle nth"]) {
       assert.equal(whenResult(when), CoreTypeIds.Number, `the WHEN result of ${when}`);
       assertAgree(when, "needNum", []);
     }
   });
 
-  test("under a chain holding `invert`, a child rule reading its parent's WHEN result is reported", () => {
+  test("under a chain holding `invert`, a child rule reading its parent's WHEN result builds", () => {
     /** The editor's check of a child rule under a rule whose WHEN side is `parent`, as codes. */
     const childEditor = (parent: string, when: string, doSide: string): string[] => {
       const { services } = fixture;
@@ -353,19 +352,25 @@ describe("a chain types as Boolean, and the WHEN result is its signal's, or none
         .filter((d: BrainBuildDiagnostic) => d.code < 3000)
         .map((d) => codeName(d.code))
         .sort();
-    // A child with no WHEN of its own reads its parent's result; one with a
-    // WHEN side of its own reads that side's.
+    // A child with no WHEN of its own reads its parent's result, the parent
+    // signal's Number; one with a WHEN side of its own reads that side's.
     for (const parent of ["src invert", "src once invert", "src invert once"]) {
-      for (const [when, expected] of [
-        ["", ["TileWhenResultUnavailable"]],
-        ["src", []],
+      for (const [when, doSide, expected] of [
+        ["", "needNum", []],
+        ["", "needPoint", ["TileWhenResultUnavailable"]],
+        ["src", "needNum", []],
+        ["pos", "needPoint", []],
       ] as const) {
         assert.deepEqual(
-          childEditor(parent, when, "needNum"),
+          childEditor(parent, when, doSide),
           expected,
-          `the editor's check of WHEN ${when} under ${parent}`
+          `the editor's check of WHEN ${when} DO ${doSide} under ${parent}`
         );
-        assert.deepEqual(childBuild(parent, when, "needNum"), expected, `the build of WHEN ${when} under ${parent}`);
+        assert.deepEqual(
+          childBuild(parent, when, doSide),
+          expected,
+          `the build of WHEN ${when} DO ${doSide} under ${parent}`
+        );
       }
     }
     assert.deepEqual(childEditor("src once", "", "needNum"), []);

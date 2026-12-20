@@ -1036,7 +1036,7 @@ chains too (`shaperCorpus`): core's `once` and probe shapers with arguments, one
 provider, after each kind of signal and in chains, a probe shaper that can repeat, after
 itself and after `once`, core's `invert`, `latch`, `toggle`, `nth`, `sustained`, `linger`
 and `cooldown` in chains, a chain on a DO side, in a child rule and under `otherwise`, the
-DO side and a child rule under a chain holding `invert`, which gives no WHEN result, and
+DO side and a child rule under a chain holding `invert`, whose WHEN result is its signal's, and
 the places a shaper is refused. It holds value shapers too (`valueShaperCorpus`): one
 reading a string a number converts to, one with a bare value, a parameter and a word, one
 requiring a value, one producing a struct, core's `count`, which reads a bit, core's

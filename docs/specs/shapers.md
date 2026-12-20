@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-08-13
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # Spec: shapers (signal and value shapers)
@@ -101,7 +101,7 @@ Category properties:
 - **May be stateful** (per call site): `once`/`latch`/`toggle` keep a bit or two; `nth`
   keeps a count and a level; the timing shapers keep timestamps; `smoothed`, `changed`,
   `threshold`, `ramp`, and `count` keep a scalar or two; `invert` and `mapped` are
-  stateless. Every shaper's state resets on the same lifecycle (see State lifecycle).
+  stateless. Each shaper defines when its state resets (see State lifecycle).
 - **Synchronous unless declared asynchronous.** A synchronous shaper evaluates within the
   think it is sampled on and never parks. An asynchronous shaper parks its rule's fiber at
   its own position until its result settles; the rule then resumes at that point with the
@@ -158,9 +158,9 @@ For a trailing bit chain:
   is **absent**.
 - A bit-producing shaper therefore **preserves the upstream result type, weakened to
   maybe-absent**. A consumer that declares a required WHEN-result type is compatible
-  with a shaped WHEN exactly when it is compatible with the upstream type - except under
-  `invert`, which fires precisely when no value is present, so a required-type consumer
-  under `invert` is rejected.
+  with a shaped WHEN exactly when it is compatible with the upstream type. It receives
+  nothing on a firing tick with no upstream value; a chain of `invert` alone fires on no
+  other tick.
 
 For value-producing shapers:
 
@@ -198,19 +198,25 @@ asynchronous sensor compiles to, with the await's ordinary semantics: a result a
 settled continues in the same think, and a pending one parks the rule's fiber. No new
 opcode, for synchronous and asynchronous shapers alike. A VM provides each built-in
 shaper's host action and one core host function, which sets the running rule's WHEN
-result. The consumed signal rides the call's arg buffer ahead of the declared argument
-slots, so every evaluation's input is recorded wherever action dispatches are recorded,
-and a synchronous evaluation's output with it (see The assistant). A shaper's action
-descriptor declares its output, which is what lets the rehearsal summary record the
-signal a synchronous shaper produced. A value-producing shaper embeds in an expression
-exactly as a conversion does. Where a shaped rule's firing bit diverges from the
-truthiness of its final value - a trailing bit chain, or a presence-derived bit - the
-compiler lowers the bit into the WHEN expression and delivers the pass-through WHEN
-result at the head of the DO block through the core host function that sets the rule's
-WHEN result; the gate opcodes and their selection rule are untouched.
+result. A host or a target registers shapers of its own over the same convention (see
+Declaring a shaper); the VM that runs that target's brains provides their host actions,
+as it provides the target's sensors and actuators. The consumed signal rides the call's
+arg buffer ahead of the declared argument slots, so every evaluation's input is recorded
+wherever action dispatches are recorded, and a synchronous evaluation's output with it
+(see The assistant). A shaper's action descriptor declares its output, which is what
+lets the rehearsal summary record the signal a synchronous shaper produced. A
+value-producing shaper embeds in an expression exactly as a conversion does. Where a
+shaped rule's firing bit diverges from the truthiness of its final value - a trailing
+bit chain, or a presence-derived bit - the compiler lowers the bit into the WHEN
+expression and delivers the pass-through WHEN result at the head of the DO block through
+the core host function that sets the rule's WHEN result; the gate opcodes and their
+selection rule are untouched.
 
-Because the convention is bytecode-capable by construction, user-defined shapers are a
-future registration surface over the same convention (deferred; see Deferred).
+The built-ins hold no privilege. The compiler, the picker, the editor and the assistant
+read a shaper's declaration and never its name, so a shaper a host registers is placed,
+typed, lowered, offered, traced and documented exactly as a built-in is. Because the
+convention is bytecode-capable by construction, shapers defined in user code are a
+further registration surface over the same convention (deferred; see Deferred).
 
 ## Arguments
 
@@ -235,6 +241,70 @@ value, its own slot-indexed arg buffer, its per-call-site state, and `ctx`. Buil
 may take no arguments (`invert`, `count`) or some; the mechanism supports them
 uniformly.
 
+## Declaring a shaper
+
+Every surface that declares a shaper carries the same facts, and nothing else about a
+shaper selects its behavior in the language:
+
+| Fact | Values | Left out |
+| - | - | - |
+| what it reads | a bit, or a value | required |
+| the value it reads | one input type, or the kinds of type it reads (number, Boolean, string, enum) | required of a value reader; a bit reader declares none |
+| what it produces | a bit, or a value of a declared output type | required |
+| `canRepeat` | the picker offers it again in a run of shapers that already holds it | false |
+| its arguments | a call spec in the full grammar (see Arguments) | no arguments |
+| synchronous or asynchronous | declared as a sensor declares it | synchronous |
+| identity and presentation | a key, from which its tile id follows, and the label, icon, documentation and tags any tile carries | as for any tile |
+
+A shaper that reads a value produces a value. One that declares an input type reads a
+value as an argument slot of that type does. One that declares kinds reads a value of a
+listed kind as it is, and any other value through a registered conversion to a listed
+number, Boolean or string kind.
+
+A shaper tile declares no placement: its position follows from what it produces (see
+What a shaper is). It declares no named outputs, provides no capability to other tiles
+and requires none, and does not consume the WHEN result.
+
+- **Host registration** (`createHostShaper`, registered with `registerHostShaper`): a
+  host or a target declares the facts above with a body and the stable ids every host
+  action carries, an action id and a function id from the target's ranges, never changed
+  or reused. The body receives the context and the argument buffer. Element 0 of the
+  buffer is the signal: a Boolean for a bit reader, the value read for a value reader,
+  never nil. The declared slots follow it. The body returns a Boolean when the shaper
+  produces a bit, and a value of its output type, or nil for nothing, when it produces a
+  value; an asynchronous body settles its handle with the same result. The body may
+  carry the page hooks a host sensor's body carries.
+- **User code** (`Shaper({...})`; deferred, see Defining shapers in ts-code): the read
+  and produce domains follow from `input` and `output`, and `canRepeat` is a config
+  member written as a boolean literal.
+- **A tile catalog carried as data**: a shaper's tile entry carries what it reads and
+  produces, its input type or kinds, its output type, its argument grammar, and
+  `canRepeat`, written only when true.
+
+### What binds a registered shaper
+
+Every rule this spec states for the category binds a registered shaper as it binds a
+built-in, by its declaration:
+
+- **Position and binding**, by what it produces: a bit producer in the trailing chain of
+  a WHEN side, a value producer postfix after the operand it reads, on either side.
+- **The value read** converts to the declared input as an argument's value does. A value
+  reader is not invoked on nothing, and a bit reader reads nothing as false (see Absent
+  values).
+- **The WHEN result**: a bit chain passes the upstream value through on the samples where
+  its signal was true, whatever shapers it holds.
+- **Arguments** are parsed, typed and passed as a built-in's are: an omitted slot reaches
+  the body as nil, and an argument value that evaluates to nothing skips the call.
+- **State**: the shaper keeps its state at its call site and decides when it resets (see
+  State lifecycle).
+- **Cadence, asynchrony, enforcement, the picker, the assistant and the trace** are as
+  their sections say: the dispatch of a registered shaper is recorded as any shaper's
+  is, the signal it consumed first.
+
+Core provides the duration argument the timing built-ins take and its conversion to
+milliseconds. A registered shaper that takes a duration uses both, so a duration reads
+the same on every shaper: a number of seconds, converted by the same rounding.
+
 ## Built-in shapers
 
 The calling convention is the substance; each built-in is small. The core set has four
@@ -250,21 +320,22 @@ families.
   single-tick pulse on the rising edge, then false until the next rising edge. Converts a
   level into a fire-once edge. After a reset the previous level is false, so an input
   already true on the first sample is a rising edge and fires at once. Per-call-site
-  state (the previous input level).
+  state (the previous input level). The state resets when the page activates.
   ```
   WHEN button A pressed once DO switch-page 2   // one switch per press, however long held
   ```
 - **`latch`** - **hold**: true once its input has been true on any sample since the
-  reset, and stays true until the page (re-)activates (see State lifecycle); an input
+  reset, and stays true until the page next activates (see State lifecycle); an input
   already true on the first sample therefore holds at once. Per-call-site state (the
-  held bit).
+  held bit). The state resets when the page activates.
   ```
   WHEN see food latch DO walk     // from the first sighting on this page, walks every think
   ```
 - **`toggle`** - **alternate** a held bit on each rising edge (on, off, on, ...): a T
   flip-flop. The bit is off and the previous level is false after a reset, so an input
   already true on the first sample is a rising edge and flips the bit on. Per-call-site
-  state (the bit and the previous input level).
+  state (the bit and the previous input level). The state resets when the page
+  activates.
   ```
   WHEN button A pressed toggle DO glow    // 1st press: glows every think; 2nd press: stops
   ```
@@ -277,7 +348,7 @@ families.
   on the first sample is a rising edge and counts as the first. The pulse comes on a
   rising edge, a tick on which the upstream value is present, so the WHEN result
   delivers it, as for `once`. Per-call-site state (the count since the last pulse and
-  the previous input level).
+  the previous input level). The state resets when the page activates.
   ```
   WHEN button A pressed nth 3 DO switch-page 2     // the 3rd press on this page switches
   WHEN gesture shake nth DO glow                   // one think of glow on every other shake
@@ -292,8 +363,9 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   duration, and an input true on a single sample is held for no time, so it never
   satisfies a positive duration. An input true on the first sample after a reset starts
   the clock at that sample. The duration is in seconds, so a number with no unit is
-  seconds, and defaults to 1 second. Per-call-site state (the rising timestamp). This is
-  the general form of per-sensor "held" semantics.
+  seconds, and defaults to 1 second. Per-call-site state (the rising timestamp). The
+  state resets when the page activates. This is the general form of per-sensor "held"
+  semantics.
   ```
   WHEN logo pressed sustained 2s DO switch-page 2   // a long press switches; a tap does not
   WHEN logo pressed sustained DO glow               // glows once held a second, until release
@@ -305,7 +377,7 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   momentary events - an impact, a shake - actionable for a window. An input true on the
   first sample after a reset starts the window at that sample. The duration is in
   seconds, so a number with no unit is seconds, and defaults to 1 second. Per-call-site
-  state (the last-true timestamp).
+  state (the last-true timestamp). The state resets when the page activates.
   ```
   WHEN gesture shake linger 3s DO walk   // walks while shaken and for 3s after the shake stops
   WHEN gesture shake linger DO walk      // the same, for 1s after
@@ -317,7 +389,8 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   passed firing passes. An input that stays true therefore produces one single-sample
   pulse per duration. After a reset no firing has passed yet, so the first firing
   passes. The duration is in seconds, so a number with no unit is seconds, and defaults
-  to 1 second. Per-call-site state (the last-passed timestamp).
+  to 1 second. Per-call-site state (the last-passed timestamp). The state resets when the
+  page activates.
   ```
   WHEN button A pressed cooldown 2s DO glow        // held: one think of glow every 2s
   WHEN button A pressed once cooldown 2s DO glow   // presses within 2s of a passed one: dropped
@@ -355,7 +428,8 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   durations and a long gap between samples lands the output near the input rather than
   replaying the gap. The first sample after a reset starts the output exactly at its
   input. The duration is in seconds, so a number with no unit is seconds, and defaults
-  to 500 ms. Per-call-site state (the smoothed value and the last sample time).
+  to 500 ms. Per-call-site state (the smoothed value and the last sample time). The
+  state resets when the page activates.
   ```
   WHEN distance smoothed 500ms < 20 DO walk   // a brief noisy dip barely moves the value
   DO set-brightness light-level smoothed 2s   // brightness eases toward the light level
@@ -370,7 +444,7 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   then becomes the new reference - one firing per `<amount>` of accumulated movement,
   immune to the drift of a continuous signal. In this form too the first sample after a
   reset reads false, and its input is the reference. Per-call-site state (one scalar:
-  the previous sample, or the reference).
+  the previous sample, or the reference). The state resets when the page activates.
   ```
   WHEN button A pressed changed DO glow   // one think of glow on each press and each release
   WHEN distance changed by 10 DO glow     // one think of glow per 10 of movement either way
@@ -385,7 +459,8 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   at-or-above comparison. `below` may be given alone, with `<rise>` at its default. The
   rise check wins a sample both bounds claim, so bounds that cross degrade to a plain
   at-or-above-`<rise>` comparison. The first sample after a reset takes its side from
-  the rise check alone. Per-call-site state (the held bit).
+  the rise check alone. Per-call-site state (the held bit). The state resets when the
+  page activates.
   ```
   WHEN light-level threshold above 60 below 40 DO glow   // glows from 60 up until it falls to 40
   WHEN light-level threshold above 60 DO glow            // glows from 60 up until it falls to 54
@@ -399,7 +474,8 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   computed from the think time, that reads 1 once the time since the rising sample is at
   or past the duration. An input true on the first sample after a reset starts the
   climb at that sample. The duration is in seconds, so a number with no unit is
-  seconds, and defaults to 1 second. Per-call-site state (the rising timestamp).
+  seconds, and defaults to 1 second. Per-call-site state (the rising timestamp). The
+  state resets when the page activates.
   ```
   WHEN logo pressed ramp 2s > 0.5 DO glow   // glows once held past 1s, until release
   // climbs from 0 to 9 over two seconds of holding the logo; 0 on release
@@ -409,7 +485,8 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
 - **`count`** - the number of rising edges sampled since the last reset, starting at 0.
   The previous level is false after a reset, so an input already true on the first
   sample is a rising edge and is counted: the count reads 1 on that sample.
-  Per-call-site state (the count and the previous level).
+  Per-call-site state (the count and the previous level). The state resets when the page
+  activates.
   ```
   WHEN button A pressed count >= 3 DO glow     // glows every think from the third press on
   DO set-brightness button A pressed count     // shows the number of presses on this page
@@ -489,7 +566,7 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
   passed firing fires when the window ends, if the button is still held then.
 - `WHEN button A pressed count = 3` fires on every think from the third press until the
   fourth, not once; `count = 3 once` fires a single think, on the third press, and
-  `count >= 3` keeps firing until the page re-activates. A press held at activation
+  `count >= 3` keeps firing until the page next activates. A press held at activation
   counts as the first.
 - `once` before `count` changes nothing: `count` already counts rising edges.
 - `WHEN button A pressed nth 2` fires one think on the 2nd, 4th, 6th, ... press;
@@ -554,8 +631,8 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
   while it is present.
 - `WHEN see food latch DO walk-toward` keeps firing after the food leaves view, and
   `walk-toward` then receives nothing.
-- `WHEN see food invert DO walk-toward` is rejected when `walk-toward` requires its
-  value: `invert` fires exactly when no food is present.
+- `WHEN see food invert DO walk-toward` fires exactly when no food is present, so
+  `walk-toward` receives nothing on every firing.
 
 **Combinations that do nothing useful.**
 
@@ -569,18 +646,30 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
 
 ## State lifecycle
 
-**All per-call-site shaper state resets when the rule's page (re-)activates.** This is the
-one lifecycle rule for the category. What each shaper does with its first sample after a
-reset is part of that shaper's definition (see Built-in shapers).
+**Each shaper decides what state it keeps at its call site and when that state resets.**
+The reset is part of a shaper's definition, as what it does with its first sample after a
+reset is: a shaper may keep its state for as long as its brain runs, or clear it at any
+of the page hooks an action's body has. The category has no lifecycle rule of its own,
+and the reset one shaper has is no rule for another. Each built-in's entry states its
+own (see Built-in shapers), and a shaper's documentation says when its state resets (see
+The assistant).
 
-A `latch` therefore holds until page re-entry; a duration/clear parameter is deferred
-design (see Deferred). The same lifecycle rule binds user-defined shaper state (see
-Defining shapers in ts-code).
+A page activates when the brain starts on it and when the brain arrives at it from
+another page. Restarting the active page, which a switch to the page already active
+does, is not an activation: no page hook runs, so a shaper that resets when its page
+activates keeps its state across a restart.
+
+A shaper a host registers keeps its call-site state until its body clears it, as any
+host action does. A body that resets when its page activates clears its state in its
+page-entered hook.
+
+A `latch` holds until its page next activates; a duration/clear parameter is deferred
+design (see Deferred).
 
 Page exit cancels a rule parked on an asynchronous shaper exactly as it cancels any
 parked rule fiber, through the page's cancellation cascade; the shaper's later settlement
-reaches nobody, and re-entry starts the rule clean, with its shaper state reset by the
-lifecycle rule above.
+reaches nobody, and re-entry starts the rule clean, with the state of its shapers as each
+shaper's own reset leaves it.
 
 ## Evaluation cadence
 
@@ -641,8 +730,7 @@ compiler:
   but the trailing WHEN chain (the DO side, mid-expression, and the no-preceding-signal
   cases - the sole-WHEN-element and empty-WHEN-child cases); a value-producing shaper
   with no preceding operand or inside a trailing chain; a value-reading shaper whose
-  operand type does not match its declared input type, on either side; a
-  required-WHEN-result consumer whose result availability the shaper removes (`invert`).
+  operand type does not match its declared input type, on either side.
 - The picker offers a shaper tile only where the compiler accepts it - a bit-producing
   shaper after a complete WHEN signal, a value-producing shaper where the operand it
   binds to (see What a shaper is) is of its input type - and the suggestion-compiler
@@ -815,8 +903,8 @@ diagnostics**, never from per-shaper prose maintained by hand on the service sid
   enforces -- the read and produce domains, the input and output types, postfix or
   trailing placement, chainable with significant order, own modifiers, parameters, and
   bare values, with each parameter's declared `default` or `derived`, `unit`, and
-  `range` -- travel to the assistant through the same registration data that drives
-  the picker.
+  `range` -- travel to the assistant through the same registration data that drives the
+  picker.
   What the picker knows, the served catalog states; no shaper ships whose placement
   rules exist only as compiler behavior the assistant must discover by refusal.
 - **Validation parity extends to the assistant's tools.** Enforcement's "the picker
@@ -828,16 +916,16 @@ diagnostics**, never from per-shaper prose maintained by hand on the service sid
   position on either side.
 - **Refusals teach.** Each category diagnostic -- a bit shaper off the trailing chain, a
   value shaper with no operand or a mismatched input type, no preceding signal
-  (including the empty-WHEN child case), a required-WHEN-result consumer under `invert`,
-  an unresolvable shaper tile -- is a stable structured code, and a refused edit carries
-  the code with the offending rule and tile identified. The assistant repairs against
-  the code; it never has to rediscover a category rule by experiment.
+  (including the empty-WHEN child case), an unresolvable shaper tile -- is a stable
+  structured code, and a refused edit carries the code with the offending rule and tile
+  identified. The assistant repairs against the code; it never has to rediscover a
+  category rule by experiment.
 - **Descriptions carry the un-derivable facts.** A shaper's name does not reveal its
   semantics, so each built-in's documentation leads with the facts no reader can
   derive: what it reads and produces, whether it acts on edges or levels, that its
-  state is per call site, that all shaper state resets when the page (re-)activates,
-  what it does with its first sample after a reset, what each parameter measures and
-  what it means when left out, and that chain order matters. The composition idioms
+  state is per call site, when its state resets, what it does with its first sample
+  after a reset, what each parameter measures and what it means when left out, and that
+  chain order matters. The composition idioms
   (falling edge is `invert` then `once`; until is `latch` then `invert`; de-noised
   change per Compositions) are documented alongside the built-ins rather than
   left to be re-derived per session.
@@ -887,8 +975,9 @@ signal per sensor) as the north star.
 
 Core language, target-agnostic, and a shared-surface feature for **both product apps**
 (the micro:bit product and the sim/game product): brain compiler + language service +
-editor tile category + the built-in intrinsics on each platform's runtime. Independent of
-the device-surface work; sensors ship with their natural signal and shapers layer on.
+editor tile category + the built-in intrinsics on each platform's runtime + the
+registration surface through which a host adds its own. Independent of the
+device-surface work; sensors ship with their natural signal and shapers layer on.
 Inline action arguments (`docs/specs/inline-action-arguments.md`) is a prerequisite:
 value shapers' arguments parse by that grammar, so it lands first.
 
@@ -974,6 +1063,8 @@ export default Shaper({
 the auto-minted stable `id?`, `name`, and optional `label`, `icon`, `docs`, and `tags`,
 feeding the picker and the docs panel exactly as they do for sensors and actuators.
 
+- **`canRepeat`** is an optional config member, written as a boolean literal, with the
+  meaning Declaring a shaper gives it.
 - **`onSignal(ctx, signal, args)`.** The read domain picks the signal parameter's type -
   `boolean` for a bit-reading shaper, the declared input type for a value-reading one -
   and the produce domain picks the return type. A bit-to-bit body never sees the
@@ -995,12 +1086,10 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
   `Promise`-returning `onSignal` not declared `async` is rejected with a precise
   diagnostic.
 - **State** uses the established user-code scoping: module-level `let` is per-call-site,
-  which gives each chain position its own state with no new mechanism. The category's
-  lifecycle rule binds this state too: per-call-site module state in a shaper body
-  resets on page (re-)activation, and the shaper decides what its first sample after the
-  reset does through how it initializes and uses that state. Whether that reset arrives
-  through the general user-code lifecycle or a shaper-specific mechanism is the one open
-  design point, settled when this surface is built.
+  which gives each chain position its own state with no new mechanism. The shaper's
+  author decides when this state resets, as the author of a host shaper does. How a
+  user-code body resets its per-call-site state on a page event is settled when this
+  surface is built.
 - Declaration, extraction, ambient typing, and diagnostics follow the same conventions as
   the other user-code tile configs, including a precise diagnostic for any config the
   surface cannot support.
@@ -1011,10 +1100,11 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
 ## Deferred
 
 - **User-defined shapers** - the `Shaper({...})` surface above, covering all three
-  domain pairs; the built-ins ship first and the convention is bytecode-capable by
-  construction, so the surface is a registration feature when a real library consumer
-  needs it. `debounce` (pass changes only after the signal has held steady for a window)
-  is the canonical user-defined example and is deliberately not core.
+  domain pairs; the built-ins and host registration ship first and the convention is
+  bytecode-capable by construction, so the surface is a registration feature when a real
+  library consumer needs it. `debounce` (pass changes only after the signal has held
+  steady for a window) is the canonical user-defined example and is deliberately not
+  core.
 - **`sometimes` / probability** - pass a firing with probability p. High play value, but
   it requires a deterministic seeded random service in the VM contract (both VMs must
   produce identical traces), so it waits on that service existing. A `noise` signal
@@ -1029,9 +1119,9 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
   shift needs only timestamps if it holds one press in flight. On a number it needs a
   per-call-site buffer of past samples -- the category's first non-scalar state --
   sized by the duration over the think interval, or a fixed number of slots at the cost
-  of detail. A long duration or a large value cannot be held in shaper state at all,
-  since that state resets when the page (re-)activates (see State lifecycle); there the
-  history belongs to a source that keeps its own and can be read as of a past time.
+  of detail. A long duration or a large value cannot be held in the state of a shaper
+  that resets when its page activates (see State lifecycle); there the history belongs
+  to a source that keeps its own and can be read as of a past time.
   Open, and settled when this entry is taken up: whether one of the two subsumes the
   other, their names, and who holds the history.
 - **Context-derived ranges for `mapped`** - of `mapped`'s parameters, a value derived

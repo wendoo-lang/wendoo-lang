@@ -35,20 +35,19 @@
  *   `linger` (bit to bit, true while the bit is true and for its number of
  *   seconds after), `cooldown` (bit to bit, true on a true bit at most once per
  *   its number of seconds), `invert` (bit to bit, the bit inverted, keeping
- *   no state), which declares `inverts`: a chain holding it gives no WHEN
- *   result, `mapped` (Number to Number, a linear remap keeping no state, with
+ *   no state), `mapped` (Number to Number, a linear remap keeping no state, with
  *   its parameters `from`, `inTo`, `as` and `outTo`, the last two valid only
  *   after `inTo`), and `changed` (a number, Boolean, string or enum value to
  *   Boolean, true on a sample that differs from the one before, with its
  *   parameter `byAmount`, core's `by`), `smoothed` (Number to Number, moving
  *   in a straight line to its input over its optional bare number of seconds,
  *   0.5 when none is placed) and `ramp` (bit to Number, from 0 to 1 over its
- *   number of seconds while the bit is true, 1 when none is placed). Each but
- *   `invert` and `mapped` resets its state when its page is entered from
- *   another, and the timing shapers, `smoothed` and `ramp` read the think
- *   time, which `RunStaging.times` stages;
- * - bit to bit: `inv` (the bit inverted, declaring nothing, so a chain holding
- *   it gives its signal's WHEN result),
+ *   number of seconds while the bit is true, 1 when none is placed). `once`,
+ *   `count`, `threshold`, `latch`, `toggle`, `nth`, `sustained`, `linger`,
+ *   `cooldown`, `changed`, `smoothed` and `ramp` each reset their state when
+ *   their page is entered from another, and the timing shapers, `smoothed` and
+ *   `ramp` read the think time, which `RunStaging.times` stages;
+ * - bit to bit: `inv` (the bit inverted, as core's `invert` is),
  *   `slow` (asynchronous, hands its bit on when `settle` runs), `gate` (takes
  *   an optional bare number, the number parameter `by` and the modifier
  *   `strict`; logs `gate(<slots>)` and hands its bit on), `need` (requires a
@@ -57,7 +56,8 @@
  * - Number to Number: `smooth`, its value handed on; `plus` (an optional bare
  *   number and the number parameter `by`; logs `plus(<slots>)` and gives the
  *   value plus the bare number, 1 when none is placed, plus `by`'s value);
- *   `sum`, the running total of the values it was handed at its call site;
+ *   `sum`, the running total of the values it was handed at its call site,
+ *   which entering its page does not clear;
  *   `slowV` (asynchronous; logs `slowV(<value>)` and hands the value on when
  *   `settle` runs);
  * - Number to Boolean: `big`, true when the value is at least `by`'s value,

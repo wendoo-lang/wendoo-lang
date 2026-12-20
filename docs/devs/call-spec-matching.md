@@ -523,13 +523,12 @@ side only, after the side's first expression, whatever that expression is
 - **C6. The WHEN result.** The chain types as Boolean and the rule gates on
   its last bit; the WHEN result is its signal's (`chainSignalOf` in
   `compiler/when-result.ts`), and DO reads the signal's value when the
-  signal's bit was true, else nothing. A bit-to-bit shaper declares `inverts`
-  in its signature when it is true on samples whose bit is false (core's
-  `invert`). A chain holding one anywhere gives no WHEN result:
-  `whenExprResultType` answers none for it, so the editor's check and the
-  build report a tile needing the WHEN result (`TileWhenResultUnavailable`)
-  on that rule's DO side and in the rules under it that read the result, and
-  the picker does not offer it there.
+  signal's bit was true, else nothing. The WHEN result's type is the
+  signal's, whatever shapers the chain holds (`whenExprResultType`); the
+  editor's check, the build and the picker judge a tile needing the WHEN
+  result against it on that rule's DO side and in the rules under it that
+  read the result. Under a chain that is `invert` alone the rule fires only
+  when the signal's bit is false, so such a tile reads nothing there.
 
 With the end open, a shaper call keeps an attempt by E1 as any call does: a
 lone parameter word or a missing operand at the end of a shaper's arguments

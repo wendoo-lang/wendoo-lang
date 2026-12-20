@@ -26,30 +26,20 @@ export function chainSignalOf(expr: Expr): Expr {
   return signal;
 }
 
-/** Whether the trailing chain `expr` ends in holds a shaper whose signature declares `inverts`. */
-function chainInverts(expr: Expr): boolean {
-  for (let link = expr; isChainShaper(link); link = link.signal) {
-    const signature = link.tileDef.signature;
-    if (signature.produces === "bit" && signature.inverts === true) return true;
-  }
-  return false;
-}
-
 /**
  * The WHEN-result type a parsed WHEN expression produces: the type of the
  * value the DO side reads, by `valueTypeOf` with `conversions` and
  * `typeRegistry` of the expression before its trailing chain
- * (`chainSignalOf`). A value-bearing event sensor yields its `outputType` and
- * a comparison yields `Boolean`. Returns undefined when the value has no such
- * type or has the void type, in either spelling (see `isVoidType`), and when
- * the chain holds an inverting shaper anywhere (`ShaperSignature`'s `inverts`).
+ * (`chainSignalOf`), whatever shapers the chain holds. A value-bearing event
+ * sensor yields its `outputType` and a comparison yields `Boolean`. Returns
+ * undefined when the value has no such type or has the void type, in either
+ * spelling (see `isVoidType`).
  */
 export function whenExprResultType(
   expr: Expr,
   conversions: IConversionRegistry,
   typeRegistry: ITypeRegistry
 ): TypeId | undefined {
-  if (chainInverts(expr)) return undefined;
   const typeId = valueTypeOf(chainSignalOf(expr), conversions, typeRegistry);
   return typeId === undefined || isVoidType(typeId) ? undefined : typeId;
 }

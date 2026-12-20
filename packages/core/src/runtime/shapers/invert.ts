@@ -26,7 +26,7 @@ const fn = { exec: execInvert };
 
 const descriptor: ActionDescriptor = mkShaperActionDescriptor(
   { id: CoreHostActions.Invert.fnId, name: CoreHostActions.Invert.key, callDef, isAsync: false, fn },
-  { reads: "bit", produces: "bit", inverts: true }
+  { reads: "bit", produces: "bit" }
 );
 
 const binding: HostActionBinding = {

@@ -3,7 +3,8 @@
  * the VM, in rules built with the pipeline.
  *
  * - `invert` fires on every think its signal's bit is false; DO then reads
- *   nothing, since the signal's bit was false.
+ *   nothing, since the signal's bit was false, a tile that needs the WHEN
+ *   result included.
  * - `latch` fires from the first think the bit is true on; DO reads the
  *   signal's value on thinks the bit is true and nothing on those it holds
  *   after the bit fell.
@@ -82,6 +83,36 @@ describe("invert", () => {
   test("before `once`, the falling edge: it fires once when the signal ends, and on the first think if it is false then", () => {
     assert.deepEqual(runRule("src invert once", "rec", [5, 5, 0, 0, 5, 0]), [".", ".", "rec=nil", ".", ".", "rec=nil"]);
     assert.deepEqual(runRule("src invert once", "rec", [0, 0, 5, 0]), ["rec=nil", ".", ".", "rec=nil"]);
+  });
+
+  test("alone, a DO tile that needs the WHEN result builds under it and reads nothing on every firing", () => {
+    // The WHEN result is typed from the signal, a Number, so `needNum` builds;
+    // `invert` alone fires only on thinks the signal's bit is false, so the
+    // value it reads is always nil.
+    assert.deepEqual(runRule("src invert", "needNum", [0, 4, null, 0]), [
+      "needNum=nil",
+      ".",
+      "needNum=nil",
+      "needNum=nil",
+    ]);
+  });
+
+  test("before `latch`, DO reads the signal's value on a think the signal's bit is true", () => {
+    // `latch` holds from the first think the signal is false on, so the rule
+    // fires on later thinks where the signal's bit is true and DO reads it.
+    assert.deepEqual(runRule("src invert latch", "needNum", [5, 0, 4, 0, 6]), [
+      ".",
+      "needNum=nil",
+      "needNum=4",
+      "needNum=nil",
+      "needNum=6",
+    ]);
+  });
+
+  test("after `once`, DO reads the signal's value on the thinks the signal stays true", () => {
+    // `once` is true only on the rising think, so `invert` is true on every
+    // other think, the held ones included, where the signal's bit is true.
+    assert.deepEqual(runRule("src once invert", "needNum", [5, 5, 0, 5]), [".", "needNum=5", "needNum=nil", "."]);
   });
 });
 
@@ -251,12 +282,8 @@ describe("their ids", () => {
     }
   });
 
-  test("none can repeat, and only `invert` declares that it inverts", () => {
+  test("none can repeat", () => {
     const { invert, latch, toggle, nth } = fixture.tiles;
     for (const tile of [invert, latch, toggle, nth]) assert.equal(tile.canRepeat, false, tile.tileId);
-    const inverts = [invert, latch, toggle, nth].map((tile) =>
-      tile.signature.produces === "bit" ? tile.signature.inverts === true : false
-    );
-    assert.deepEqual(inverts, [true, false, false, false]);
   });
 });

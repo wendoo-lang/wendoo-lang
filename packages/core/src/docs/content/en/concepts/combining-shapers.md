@@ -74,7 +74,7 @@ returns true on that frame, and `tile:tile.shaper->once` counts a true input on 
 as a change to true.
 
 The DO side receives nothing, because `pressed` is false on every frame the rule fires. A DO
-tile that needs the WHEN side's value is reported as a problem.
+tile that needs the WHEN side's value receives no value there.
 
 To fire only after the condition has been true, use two rules: a parent rule with
 `tile:tile.shaper->latch`, and a child rule with `tile:tile.shaper->invert` then
@@ -1722,9 +1722,8 @@ switches back. The brain switches pages once each time `pressed` turns from fals
 
 - `tile:tile.shaper->once` before or after `tile:tile.shaper->nth`: the rule fires on the same
   frames as with `tile:tile.shaper->nth` alone.
-- `tile:tile.shaper->invert` twice: the rule fires on the same frames as with neither. A DO tile
-  that needs the WHEN side's value is still reported as a problem, as with any
-  `tile:tile.shaper->invert`.
+- `tile:tile.shaper->invert` twice: the rule fires on the same frames as with neither, and the
+  DO side receives the same value on each of them.
 - `tile:tile.shaper->once` then `tile:tile.shaper->sustained`, and `tile:tile.shaper->nth` then
   `tile:tile.shaper->sustained`, with a duration above 0: the rule never fires.
   `tile:tile.shaper->once` and `tile:tile.shaper->nth` return true on single frames only, and

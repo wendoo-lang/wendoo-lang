@@ -1682,9 +1682,9 @@ function headOnlySensorCorpus(): CorpusEntry[] {
  * refused: after an operator, an opening parenthesis, a value inside a group, a
  * lone word, a call missing its value, and a head-only sensor off the head.
  * Beside them: a chain on a DO side, a child rule's chain under `beacon`, an
- * `otherwise` rule's chain, the empty DO side of `num invert`, which gives no
- * WHEN result, and of `num latch`, which gives a number, and an empty child
- * rule under `num once invert`. The value shapers are in the catalog, so every
+ * `otherwise` rule's chain, the empty DO sides of `num invert` and `num latch`,
+ * each of which gives a number as its WHEN result, and an empty child rule
+ * under `num once invert`. The value shapers are in the catalog, so every
  * position audits an offer of each.
  */
 function shaperCorpus(): CorpusEntry[] {
@@ -1772,7 +1772,7 @@ function shaperCorpus(): CorpusEntry[] {
       return brain;
     },
   });
-  // The WHEN result under `invert`, which declares `inverts`, and under `latch`, which does not.
+  // The WHEN result under `invert` and under `latch`: the signal's, a number, under either.
   entries.push({ ...sideEntry("shaper-invert-when-result", RuleSide.Do, [], [num, invert]), appendOnly: true });
   entries.push({ ...sideEntry("shaper-latch-when-result", RuleSide.Do, [], [num, latch]), appendOnly: true });
   entries.push({

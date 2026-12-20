@@ -2,10 +2,10 @@
  * Core's bit shapers `invert`, `latch`, `toggle` and `nth` reach the
  * assistant through the tools every tile reaches it by, with no code of their
  * own. `read_catalog` lists each as a shaper that reads and produces a bit, on
- * the WHEN side. `propose_edit` refuses an action that needs the WHEN result
- * after a chain holding `invert` anywhere, with the code the editor reports,
- * because `invert` declares that it inverts and such a chain gives no WHEN
- * result; after `latch`, `toggle` and `nth` it places it. A rehearsal by
+ * the WHEN side. `propose_edit` places an action that needs the WHEN result
+ * after a chain of them, since a chain's WHEN result is its signal's whatever
+ * shapers it holds; under `invert` alone the action reads nothing on every
+ * firing, which the core run specs pin. A rehearsal by
  * staged changes shows `toggle` holding the rule on from one rise of the
  * signal to the next.
  *
@@ -17,7 +17,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { type CreateHostActuatorOptions, createHostActuator, type WendooModule } from "@wendoo/core/app";
-import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import {
   bag,
   CoreHostActions,
@@ -97,18 +96,17 @@ describe("core's bit shapers `invert`, `latch`, `toggle` and `nth` through the a
     }
   });
 
-  test("propose_edit refuses an action needing the WHEN result after `invert`, wherever it stands in the chain", () => {
-    for (const chain of [[kInvert], [kOnce, kInvert], [kInvert, kOnce], [kLatch, kInvert, kToggle]]) {
-      const { workspace, ruleId } = freshWorkspace();
-      place(workspace, ruleId, "when", [kSignal, ...chain]);
-      const refused = proposeEdit(workspace, { op: "placeTiles", ruleId, side: "do", tileIds: [kSay] });
-      assert.equal(refused.ok, false, chain.join(" "));
-      assert.equal("code" in refused && refused.code, ParseDiagCode.TileWhenResultUnavailable, chain.join(" "));
-    }
-  });
-
-  test("propose_edit places it after `latch`, `toggle` and `nth`, which give the signal's result", () => {
-    for (const chain of [[kLatch], [kToggle], [kNth], [kOnce, kLatch, kToggle, kNth]]) {
+  test("propose_edit places an action needing the WHEN result after any of them, `invert` anywhere in the chain included", () => {
+    for (const chain of [
+      [kInvert],
+      [kOnce, kInvert],
+      [kInvert, kOnce],
+      [kLatch, kInvert, kToggle],
+      [kLatch],
+      [kToggle],
+      [kNth],
+      [kOnce, kLatch, kToggle, kNth],
+    ]) {
       const { workspace, ruleId } = freshWorkspace();
       place(workspace, ruleId, "when", [kSignal, ...chain]);
       place(workspace, ruleId, "do", [kSay]);
