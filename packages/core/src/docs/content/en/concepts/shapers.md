@@ -226,8 +226,8 @@ as a count, a time or its last input. Each placed shaper tile keeps its own, eve
 shaper in one rule, or two that use the same value. `tile:tile.shaper->invert` and
 `tile:tile.shaper->mapped` keep no state: each frame stands on its own, and nothing resets them.
 
-A shaper's state resets when the brain starts and when the brain enters the page from another
-page. After a reset:
+The other shapers in the tables above reset their state when the brain starts and when the brain
+enters the page from another page. After a reset:
 
 - `tile:tile.shaper->once` counts the condition as having been false, so a condition that is
   already true on the first frame makes it true.
@@ -295,6 +295,6 @@ returns nothing.
 - A shaper's number argument is arithmetic, so an operator placed after it joins the argument: b ramp 2 * 9 rises over 18 seconds. To scale the result, put the operator in front: 9 * b ramp 2. A comparison ends the argument: v smoothed 1 > 50 compares the smoothed number with 50.
 - A value shaper after a comparison or a sum reads only its last operand: a > b count counts the rises of b. Write ( a > b ) count. To shape an argument's value instead of the call's result, put the value and the shaper in parentheses: mapped to ( w smoothed 1 ).
 - A value shaper cannot follow the bit shapers at the end of a WHEN side: it is reported and dropped with every tile after it, so once then count cannot be written. To count the rises of a condition, write ( X ) count.
-- Every shaper's state belongs to its placed tile. It resets when the brain starts and when the page is entered from another page, and is kept when a page restarts itself (go to page with current page), so the first think after a page is entered is a first sample for every shaper on that page.
+- A shaper's state belongs to its placed tile. Unless a shaper's own note says otherwise, it resets when the brain starts and when the page is entered from another page, and is kept when a page restarts itself (go to page with current page), so the first think after a page is entered is a first sample for the shapers on that page.
 - A shaper samples only on thinks its part of the rule is evaluated: in a child rule only when the parent fires, on a DO side only when the rule fires. A change that comes and goes between two samples is missed. The shapers with a duration count elapsed time, not thinks, so the time between two samples counts whole.
 ```

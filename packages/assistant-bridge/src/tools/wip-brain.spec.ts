@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { ReadonlyList } from "@wendoo/core";
+import {
+  bag,
+  CoreOpId,
+  CoreTypeIds,
+  createHostShaper,
+  type ExecutionContext,
+  mkShaperCallDef,
+  type ReadonlyList,
+  type ShaperSignature,
+  TARGET_ACTION_ID_BASE,
+  TARGET_FUNC_ID_BASE,
+  type Value,
+  type WendooModule,
+} from "@wendoo/core/app";
 import {
   CoreControlFlowId,
   mkControlFlowTileId,
@@ -12,20 +25,9 @@ import {
 import { CompilationDiagCode, ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainJson } from "@wendoo/core/brain/model";
 import { AddRuleCommand, AddTileCommand, BrainRuleDef } from "@wendoo/core/brain/model";
-import { BrainTileShaperDef } from "@wendoo/core/brain/tiles";
-import {
-  bag,
-  CoreOpId,
-  CoreTypeIds,
-  mkShaperActionDescriptor,
-  mkShaperCallDef,
-  type ShaperSignature,
-  TARGET_ACTION_ID_BASE,
-  TARGET_FUNC_ID_BASE,
-  type Value,
-} from "@wendoo/core/runtime";
 import { RehearsalRejection, RehearsalRejectionCode } from "../kit/index.js";
 import type { TraceSummary } from "../simulate/summarizer.js";
+import type { TargetAdapter } from "../target/adapter.js";
 import { createTargetAdapter, FAKE_SUBJECT, ruleIdAt } from "../testing/index.js";
 import type { CompileDiagnostic } from "./compile.js";
 import { compileBrain } from "./compile.js";
@@ -324,30 +326,37 @@ const kFlipTileId = mkShaperTileId("wip.flip");
 const kRampTileId = mkShaperTileId("wip.ramp");
 
 /**
- * Register on `workspace`'s environment two shapers on host bindings, as a
- * target's module would: `wip.flip`, bit to bit, and `wip.ramp`, bit to
- * Number, which no trailing chain takes.
+ * A module of two shapers, registered as a target registers its own:
+ * `wip.flip`, bit to bit, and `wip.ramp`, bit to Number, which no trailing
+ * chain takes.
  */
-function registerShapers(workspace: AuthoringWorkspace): void {
-  const services = workspace.environment.brainServices;
-  const signatures: [string, number, ShaperSignature][] = [
-    ["wip.flip", 60, { reads: "bit", produces: "bit" }],
-    ["wip.ramp", 61, { reads: "bit", produces: "value", outputType: CoreTypeIds.Number }],
-  ];
-  for (const [key, offset, signature] of signatures) {
-    const callDef = mkShaperCallDef(bag());
-    const exec = (_ctx: unknown, args: ReadonlyList<Value>): Value => args.get(0);
-    const fnEntry = { id: TARGET_FUNC_ID_BASE + offset, name: key, callDef, isAsync: false as const, fn: { exec } };
-    const descriptor = mkShaperActionDescriptor(fnEntry, signature);
-    services.runtime.functions.register(fnEntry.id, key, false, fnEntry.fn, callDef);
-    services.runtime.actions.register({
-      binding: "host",
-      descriptor,
-      id: TARGET_ACTION_ID_BASE + offset,
-      execSync: exec,
-    });
-    services.edit.tiles.registerTileDef(new BrainTileShaperDef(key, descriptor));
-  }
+const wipShaperModule: WendooModule = {
+  id: "wendoo.assistant-bridge.test.wip-shapers",
+  install(api) {
+    const signatures: [string, number, ShaperSignature][] = [
+      ["wip.flip", 60, { reads: "bit", produces: "bit" }],
+      ["wip.ramp", 61, { reads: "bit", produces: "value", outputType: CoreTypeIds.Number }],
+    ];
+    for (const [key, offset, signature] of signatures) {
+      api.registerHostShaper(
+        createHostShaper({
+          key,
+          actionId: TARGET_ACTION_ID_BASE + offset,
+          fnId: TARGET_FUNC_ID_BASE + offset,
+          callDef: mkShaperCallDef(bag()),
+          signature,
+          fn: { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => args.get(0) },
+        })
+      );
+    }
+  },
+};
+
+/** The work-in-progress document over the fake target with {@link wipShaperModule} installed beside its own module. */
+function wipWorkspaceWithShapers(): AuthoringWorkspace {
+  const base = createTargetAdapter();
+  const adapter: TargetAdapter = { ...base, modules: () => [...base.modules(), wipShaperModule] };
+  return createAuthoringWorkspace(adapter, "unused", { brainJson: wipBrainJson() });
 }
 
 describe("propose_edit weighs a surplus by its tiles", () => {
@@ -359,8 +368,7 @@ describe("propose_edit weighs a surplus by its tiles", () => {
 
   /** A work-in-progress session with a fourth rule whose WHEN side holds `when`; returns it and that rule's id. */
   function withWhen(when: string[]): { workspace: AuthoringWorkspace; ruleId: string } {
-    const workspace = wipWorkspace();
-    registerShapers(workspace);
+    const workspace = wipWorkspaceWithShapers();
     workspace.history.executeCommand(new AddRuleCommand(findPage(workspace.brainDef, 0)!));
     const ruleId = ruleIdAt(workspace.brainDef, "0/3");
     for (const tileId of when) place(workspace, ruleId, RuleSide.When, tileId);

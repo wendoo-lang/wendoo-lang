@@ -12,25 +12,26 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { ReadonlyList } from "@wendoo/core";
-import type { ExecutionContext, IBrainDef, WendooModule, WendooModuleApi } from "@wendoo/core/app";
-import type { IBrainTileDef } from "@wendoo/core/brain";
-import type { BrainDef, BrainRuleDef } from "@wendoo/core/brain/model";
-import { BrainTileShaperDef } from "@wendoo/core/brain/tiles";
 import {
   type AsyncHandle,
   bag,
+  createHostShaper,
+  type ExecutionContext,
   FALSE_VALUE,
-  type HostActionBinding,
-  mkShaperActionDescriptor,
+  type IBrainDef,
+  isBooleanValue,
   mkShaperCallDef,
-  NativeType,
+  type ReadonlyList,
   type ShaperSignature,
   TARGET_ACTION_ID_BASE,
   TARGET_FUNC_ID_BASE,
   TRUE_VALUE,
   type Value,
-} from "@wendoo/core/runtime";
+  type WendooModule,
+  type WendooModuleApi,
+} from "@wendoo/core/app";
+import type { IBrainTileDef } from "@wendoo/core/brain";
+import type { BrainDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { summarizeRun } from "../simulate/summarizer.js";
 import type { DispatchObservation, SimulationRun } from "../target/adapter.js";
 import { createFakeModule, FakeActionKeys } from "../testing/fake-module.js";
@@ -42,43 +43,40 @@ const kLater = "shaper.rehearsal.later";
 const kSubject = "shaper-subject";
 const kBitToBit: ShaperSignature = { reads: "bit", produces: "bit" };
 
-/** The module of the two shapers, registered on the environment's services as a host target's would be. */
+/** The module of the two shapers, registered as a host target registers its own. */
 function shaperModule(): WendooModule {
   return {
     id: "wendoo.assistant-bridge.shaper-test",
     install(api: WendooModuleApi): void {
-      const services = api.brainServices;
-      const register = (
-        key: string,
-        offset: number,
-        binding: Omit<HostActionBinding, "binding" | "id" | "descriptor">
-      ) => {
-        const callDef = mkShaperCallDef(bag());
-        const isAsync = binding.execAsync !== undefined;
-        const exec = (binding.execAsync ?? binding.execSync) as never;
-        const descriptor = mkShaperActionDescriptor(
-          { id: TARGET_FUNC_ID_BASE + offset, name: key, callDef, isAsync, fn: { exec } },
-          kBitToBit
-        );
-        services.runtime.functions.register(TARGET_FUNC_ID_BASE + offset, key, isAsync, { exec }, callDef);
-        services.runtime.actions.register({
-          ...binding,
-          binding: "host",
-          descriptor,
-          id: TARGET_ACTION_ID_BASE + offset,
-        });
-        services.edit.tiles.registerTileDef(new BrainTileShaperDef(key, descriptor));
-      };
-      const bitOf = (v: Value): boolean => v.t === NativeType.Boolean && v.v;
-      register(kFlip, 50, {
-        execSync: (_ctx: ExecutionContext, args: ReadonlyList<Value>) =>
-          bitOf(args.get(0)) ? FALSE_VALUE : TRUE_VALUE,
+      const identity = (key: string, offset: number) => ({
+        key,
+        actionId: TARGET_ACTION_ID_BASE + offset,
+        fnId: TARGET_FUNC_ID_BASE + offset,
+        callDef: mkShaperCallDef(bag()),
+        signature: kBitToBit,
       });
-      register(kLater, 51, {
-        execAsync: (_ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle) => {
-          handle.resolve(args.get(0));
-        },
-      });
+      api.registerHostShaper(
+        createHostShaper({
+          ...identity(kFlip, 50),
+          fn: {
+            exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>) => {
+              const signal = args.get(0);
+              return isBooleanValue(signal) && signal.v ? FALSE_VALUE : TRUE_VALUE;
+            },
+          },
+        })
+      );
+      api.registerHostShaper(
+        createHostShaper({
+          ...identity(kLater, 51),
+          isAsync: true,
+          fn: {
+            exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle) => {
+              handle.resolve(args.get(0));
+            },
+          },
+        })
+      );
     },
   };
 }
