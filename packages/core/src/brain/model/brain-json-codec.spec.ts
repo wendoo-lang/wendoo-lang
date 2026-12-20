@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 
-import { coreModule, createWendooEnvironment, List } from "@wendoo/core";
+import { coreModule, createHostShaper, createWendooEnvironment, List } from "@wendoo/core";
 import {
   type BrainServices,
   mkLiteralTileId,
@@ -36,16 +36,27 @@ import {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
-  type BrainTileShaperDef,
+  BrainTileShaperDef,
   BrainTileVariableDef,
 } from "@wendoo/core/brain/tiles";
 import {
+  bag,
+  CoreHostActions,
   CoreOpId,
   CoreTypeIds,
   linkedBrainProgramToBytes,
+  mkActionTileId,
   mkCallDef,
   mkPrivateArgId,
+  mkShaperActionDescriptor,
+  mkShaperCallDef,
+  mkShaperTileId,
   mkUserActionKey,
+  NIL_VALUE,
+  type ShaperSignature,
+  TARGET_ACTION_ID_BASE,
+  TARGET_FUNC_ID_BASE,
+  TRUE_VALUE,
   type TypeId,
 } from "@wendoo/core/runtime";
 
@@ -102,6 +113,25 @@ function userActuator(namespace: string, actionId: string): BrainTileActuatorDef
   return new BrainTileActuatorDef(
     key,
     { key, kind: "actuator", callDef: mkCallDef({ type: "bag", items: [] }), isAsync: false },
+    { userIdentity: { namespace, actionId } }
+  );
+}
+
+const kBitToBit: ShaperSignature = { reads: "bit", produces: "bit" };
+const kNumberToNumber: ShaperSignature = {
+  reads: "value",
+  inputType: CoreTypeIds.Number,
+  produces: "value",
+  outputType: CoreTypeIds.Number,
+};
+
+/** A shaper compiled from user code: its key and tile id follow from its namespace and stable id, as a user sensor's do. */
+function userShaper(namespace: string, actionId: string, signature: ShaperSignature): BrainTileShaperDef {
+  const key = mkUserActionKey(namespace, "shaper", actionId);
+  const callDef = mkShaperCallDef(bag());
+  return new BrainTileShaperDef(
+    key,
+    mkShaperActionDescriptor({ id: 0, name: key, callDef, isAsync: false, fn: { exec: () => NIL_VALUE } }, signature),
     { userIdentity: { namespace, actionId } }
   );
 }
@@ -233,6 +263,120 @@ describe("persisted brain JSON codec", () => {
     assert.equal(tile.tileId, "tile.shaper->codec.smoothed");
     assert.equal((tile as BrainTileMissingDef).originalKind, "shaper");
     assert.deepEqual(whenRefs(encodePersistedBrainJson(loaded, NS)), ["tile.shaper->codec.smoothed"]);
+  });
+
+  test("a user shaper's key and tile id follow from its namespace, the shaper kind and its stable id", () => {
+    assert.equal(mkUserActionKey(NS, "shaper", "sh1"), `${NS}:user.shaper.sh1`);
+    assert.equal(mkActionTileId("shaper", `${NS}:user.shaper.sh1`), `tile.shaper->${NS}:user.shaper.sh1`);
+    assert.equal(
+      userShaper(NS, "sh1", kBitToBit).tileId,
+      mkActionTileId("shaper", mkUserActionKey(NS, "shaper", "sh1"))
+    );
+  });
+
+  test("user shaper tile ids serialize as action refs of area shaper, the own namespace absent, and load back", () => {
+    // `scan` is the operand the value shaper reads; the bit shaper stands in the trailing chain after it.
+    const value = userShaper(NS, "val1", kNumberToNumber);
+    const bit = userShaper(NS, "bit1", kBitToBit);
+    const brainDef = brainWith([platformSensor("platform.scan"), value, bit]);
+    assert.deepEqual(whenRefs(encodePersistedBrainJson(brainDef, NS)), [
+      "tile.sensor->platform.scan",
+      { k: "action", area: "shaper", id: "val1", ns: undefined },
+      { k: "action", area: "shaper", id: "bit1", ns: undefined },
+    ]);
+    const loaded = roundTrip(brainDef, NS);
+    assert.deepEqual(whenTileIds(loaded), [
+      "tile.sensor->platform.scan",
+      `tile.shaper->${NS}:user.shaper.val1`,
+      `tile.shaper->${NS}:user.shaper.bit1`,
+    ]);
+    const tiles = loaded.pages().get(0)!.children().get(0)!.when().tiles();
+    assert.equal(tiles.get(1), value);
+    assert.equal(tiles.get(2), bit);
+  });
+
+  test("foreign user shaper tile ids carry their namespace and are preserved", () => {
+    const value = userShaper(FOREIGN_NS, "val2", kNumberToNumber);
+    const bit = userShaper(FOREIGN_NS, "bit2", kBitToBit);
+    const brainDef = brainWith([platformSensor("platform.scan"), value, bit]);
+    assert.deepEqual(whenRefs(encodePersistedBrainJson(brainDef, NS)), [
+      "tile.sensor->platform.scan",
+      { k: "action", area: "shaper", id: "val2", ns: FOREIGN_NS },
+      { k: "action", area: "shaper", id: "bit2", ns: FOREIGN_NS },
+    ]);
+    const loaded = roundTrip(brainDef, "p2");
+    assert.deepEqual(whenTileIds(loaded), [
+      "tile.sensor->platform.scan",
+      `tile.shaper->${FOREIGN_NS}:user.shaper.val2`,
+      `tile.shaper->${FOREIGN_NS}:user.shaper.bit2`,
+    ]);
+    const tiles = loaded.pages().get(0)!.children().get(0)!.when().tiles();
+    assert.equal(tiles.get(1), value);
+    assert.equal(tiles.get(2), bit);
+  });
+
+  test("a user shaper no catalog holds loads as a missing tile and saves again to the same ref", () => {
+    const persisted = {
+      version: 1,
+      id: "brain00000000004",
+      name: "Missing Shaper Brain",
+      catalog: [{ version: 2, kind: "page", pageId: "page000000000001" }],
+      pages: [
+        {
+          version: 2,
+          pageId: "page000000000001",
+          name: "Page 1",
+          rules: [
+            {
+              version: 1,
+              when: [
+                "tile.sensor->platform.scan",
+                { k: "action", area: "shaper", id: "own7" },
+                { k: "action", area: "shaper", id: "far7", ns: "ghost/ext" },
+              ],
+              do: [],
+              children: [],
+            },
+          ],
+        },
+      ],
+    };
+    const brainDef = deserializePersistedBrainJson(persisted, NS, services);
+    const tiles = brainDef.pages().get(0)!.children().get(0)!.when().tiles();
+    assert.equal(tiles.get(1)!.kind, "missing");
+    assert.equal(tiles.get(1)!.tileId, `tile.shaper->${NS}:user.shaper.own7`);
+    assert.equal(tiles.get(2)!.kind, "missing");
+    assert.equal(tiles.get(2)!.tileId, "tile.shaper->ghost/ext:user.shaper.far7");
+    assert.deepEqual(whenRefs(encodePersistedBrainJson(brainDef, NS)), [
+      "tile.sensor->platform.scan",
+      { k: "action", area: "shaper", id: "own7" },
+      { k: "action", area: "shaper", id: "far7", ns: "ghost/ext" },
+    ]);
+  });
+
+  test("a core shaper and a host shaper, which carry no user identity, keep plain string ids", () => {
+    const once = services.edit.tiles.get(mkShaperTileId(CoreHostActions.Once.key));
+    assert.ok(once instanceof BrainTileShaperDef);
+    const host = createHostShaper({
+      key: "codec.hostFlip",
+      actionId: TARGET_ACTION_ID_BASE + 1,
+      fnId: TARGET_FUNC_ID_BASE + 1,
+      callDef: mkShaperCallDef(bag()),
+      signature: kBitToBit,
+      fn: { exec: () => TRUE_VALUE },
+    }).tile;
+    assert.ok(host instanceof BrainTileShaperDef);
+    const brainDef = brainWith([platformSensor("platform.scan"), once, host]);
+    assert.deepEqual(whenRefs(encodePersistedBrainJson(brainDef, NS)), [
+      "tile.sensor->platform.scan",
+      mkShaperTileId(CoreHostActions.Once.key),
+      "tile.shaper->codec.hostFlip",
+    ]);
+    assert.deepEqual(whenTileIds(roundTrip(brainDef, "p2")), [
+      "tile.sensor->platform.scan",
+      mkShaperTileId(CoreHostActions.Once.key),
+      "tile.shaper->codec.hostFlip",
+    ]);
   });
 
   test("private arg tile ids serialize as arg refs", () => {

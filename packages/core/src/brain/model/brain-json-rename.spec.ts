@@ -90,6 +90,29 @@ describe("renameBrainNamespaces", () => {
     });
   });
 
+  it("rewrites a user shaper's action ref as it rewrites a sensor's", () => {
+    const fixture = fixtureBrain();
+    const page = fixture.pages[0];
+    const rule = page.rules[0];
+    const brain: PersistedBrainJson = {
+      ...fixture,
+      pages: [
+        {
+          ...page,
+          rules: [{ ...rule, when: [...rule.when, { k: "action", area: "shaper", id: "eee555", ns: SOURCE }] }],
+        },
+      ],
+    };
+    const result = renameBrainNamespaces(brain, renameSourceToTarget);
+    assert.equal(result.changed, true);
+    assert.deepStrictEqual(result.brain.pages[0].rules[0].when[1], {
+      k: "action",
+      area: "shaper",
+      id: "eee555",
+      ns: TARGET,
+    });
+  });
+
   it("reports no change and returns the same object when no referenced namespace matches", () => {
     const brain = fixtureBrain();
     const result = renameBrainNamespaces(brain, (ns) => (ns === "no-such/coordinate" ? "x/y" : ns));

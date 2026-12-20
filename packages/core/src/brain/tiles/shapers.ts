@@ -1,5 +1,11 @@
 import { Error } from "../../platform/error";
-import { type ActionDescriptor, mkShaperTileId, type ShaperSignature, shaperOutputType } from "../../runtime";
+import {
+  type ActionDescriptor,
+  mkShaperTileId,
+  type ShaperSignature,
+  shaperOutputType,
+  type UserActionIdentity,
+} from "../../runtime";
 import fnChanged from "../../runtime/shapers/changed";
 import fnCooldown from "../../runtime/shapers/cooldown";
 import fnCount from "../../runtime/shapers/count";
@@ -29,6 +35,8 @@ export type BrainTileShaperDefCreateOptions = Omit<BrainTileDefCreateOptions, "p
    * picker does not offer it in a run that already holds it.
    */
   canRepeat?: boolean;
+  /** Namespace and stable id of the compiled user action backing the tile. */
+  userIdentity?: UserActionIdentity;
 };
 
 /**
@@ -78,12 +86,15 @@ export class BrainTileShaperDef extends BrainActionTileBase {
   /** Whether the tile picker offers the shaper in a run of shapers that already holds it; false by default. */
   readonly canRepeat: boolean;
 
+  /** Namespace and stable id of the compiled user action backing this tile. Absent for a core or host shaper. */
+  readonly userIdentity?: UserActionIdentity;
+
   /**
    * Creates a shaper tile definition.
    *
    * @param shaperId - Unique identifier for this shaper
    * @param action - The shaper's action descriptor (see `mkShaperActionDescriptor`)
-   * @param opts - Optional display, capability and repeat configuration
+   * @param opts - Optional display, capability, repeat and user-identity configuration
    */
   constructor(shaperId: string, action: ActionDescriptor, opts: BrainTileShaperDefCreateOptions = {}) {
     const signature = validateShaperAction(shaperId, action);
@@ -91,6 +102,7 @@ export class BrainTileShaperDef extends BrainActionTileBase {
     this.shaperId = shaperId;
     this.signature = signature;
     this.canRepeat = opts.canRepeat ?? false;
+    this.userIdentity = opts.userIdentity;
   }
 }
 

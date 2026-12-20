@@ -269,6 +269,18 @@ describe("on the picker scenarios", () => {
       );
     });
 
+    test("a value shaper reading the WHEN result on a WHEN side: in a child rule under a WHEN side giving a number, not at the root", () => {
+      // A WHEN-side tile reads the WHEN result of the rule above, so a root
+      // rule's WHEN side has none, whatever its own WHEN side gives.
+      assert.ok(offers("WHEN $number DO !reset\n  WHEN $number DO !reset", 2, "~result-reader"));
+      assert.ok(!offers("WHEN $number DO !reset", 0, "~result-reader"));
+      assert.ok(
+        pickerScenarios
+          .buildProblems(scenes, "WHEN $number ~result-reader DO !reset")
+          .includes("TileWhenResultUnavailable")
+      );
+    });
+
     test("after a bit chain, core's `invert` anywhere in it included, a tile reading the WHEN result is offered wherever that result reaches", () => {
       // A chain's WHEN result is its signal's (`whenExprResultType`), a number
       // here, whatever shapers it holds: it reaches the rule's DO side, a child

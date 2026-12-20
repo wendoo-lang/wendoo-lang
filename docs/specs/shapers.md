@@ -261,6 +261,7 @@ shaper selects its behavior in the language:
 | the value it reads | one input type, or the kinds of type it reads (number, Boolean, string, enum) | required of a value reader; a bit reader declares none |
 | what it produces | a bit, or a value of a declared output type | required |
 | `canRepeat` | the picker offers it again in a run of shapers that already holds it | false |
+| `consumesWhenResult` | the type of WHEN result the shaper requires where it stands, as a sensor or an actuator declares it | requires none |
 | its arguments | a call spec in the full grammar (see Arguments) | no arguments |
 | synchronous or asynchronous | declared as a sensor declares it | synchronous |
 | identity and presentation | a key, from which its tile id follows, and the label, icon, documentation and tags any tile carries | as for any tile |
@@ -272,23 +273,25 @@ number, Boolean or string kind.
 
 A shaper tile declares no placement: its position follows from what it produces (see
 What a shaper is). It declares no named outputs, provides no capability to other tiles
-and requires none, and does not consume the WHEN result.
+and requires none.
 
 - **Host registration** (`createHostShaper`, registered with `registerHostShaper`): a
   host or a target declares the facts above with a body and the stable ids every host
   action carries, an action id and a function id from the target's ranges, never changed
-  or reused. The body receives the context and the argument buffer. Element 0 of the
-  buffer is the signal: a Boolean for a bit reader, the value read for a value reader,
-  never nil. The declared slots follow it. The body returns a Boolean when the shaper
-  produces a bit, and a value of its output type, or nil for nothing, when it produces a
-  value; an asynchronous body settles its handle with the same result. The body may
-  carry the page hooks a host sensor's body carries.
+  or reused. `consumesWhenResult` is an option of that name. The body receives the
+  context and the argument buffer. Element 0 of the buffer is the signal: a Boolean for
+  a bit reader, the value read for a value reader, never nil. The declared slots follow
+  it. The body returns a Boolean when the shaper produces a bit, and a value of its
+  output type, or nil for nothing, when it produces a value; an asynchronous body
+  settles its handle with the same result. The body may carry the page hooks a host
+  sensor's body carries.
 - **User code** (`Shaper({...})`; deferred, see Defining shapers in ts-code): the read
   and produce domains follow from `input` and `output`, and `canRepeat` is a config
   member written as a boolean literal.
 - **A tile catalog carried as data**: a shaper's tile entry carries what it reads and
-  produces, its input type or kinds, its output type, its argument grammar, and
-  `canRepeat`, written only when true.
+  produces, its input type or kinds, its output type, its argument grammar, the WHEN
+  result type it requires, written only when declared, and `canRepeat`, written only
+  when true.
 
 ### What binds a registered shaper
 

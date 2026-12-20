@@ -1,4 +1,4 @@
-import type { UserActionKind } from "../../runtime/function-defs";
+import type { TileActionKind } from "../../runtime/function-defs";
 import type { LiteralTileJson } from "../tiles/literals";
 import type { MissingTileJson } from "../tiles/missing";
 import type { PageTileJson } from "../tiles/pagetiles";
@@ -38,7 +38,7 @@ export type PersistedTypeRef =
  */
 export type PersistedTileRef =
   | string
-  | { k: "action"; area: Exclude<UserActionKind, "conversion">; id: string; ns?: string }
+  | { k: "action"; area: TileActionKind; id: string; ns?: string }
   | { k: "arg"; area: "parameter" | "modifier"; action: string; name: string; ns?: string }
   | { k: "anon"; name: string; ns?: string }
   | { k: "accessor"; type: PersistedTypeRef; field: string }

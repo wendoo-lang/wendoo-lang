@@ -52,6 +52,7 @@ export type {
   BrainActionCallChoiceSpec,
   BrainActionCallSpec,
   ShaperSignature,
+  TileActionKind,
   UserActionKind,
 } from "../runtime";
 export {

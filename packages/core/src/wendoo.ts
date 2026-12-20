@@ -197,8 +197,8 @@ type AsyncHostActionBody = {
   readonly isAsync: true;
 };
 
-type HostActionOptionsBase = HostActionIdentityOptions & {
-  readonly capabilities?: BrainTileDefCreateOptions["capabilities"];
+/** The option of a host sensor, actuator or shaper naming the WHEN result its tile requires. */
+type HostActionWhenResultOptions = {
   /**
    * Declares that this action's tile requires the rule's WHEN result, set to the
    * expected `TypeId`. The editor offers the tile only where a WHEN result of that
@@ -206,6 +206,11 @@ type HostActionOptionsBase = HostActionIdentityOptions & {
    */
   readonly consumesWhenResult?: BrainTileDefCreateOptions["consumesWhenResult"];
 };
+
+type HostActionOptionsBase = HostActionIdentityOptions &
+  HostActionWhenResultOptions & {
+    readonly capabilities?: BrainTileDefCreateOptions["capabilities"];
+  };
 
 type SyncHostActionOptions = HostActionOptionsBase & SyncHostActionBody;
 
@@ -264,6 +269,7 @@ export type CreateHostActuatorOptions = (SyncHostActionOptions | AsyncHostAction
  * (`getCallSiteState`, `setCallSiteState`) lives until the body clears it.
  */
 export type CreateHostShaperOptions = HostActionIdentityOptions &
+  HostActionWhenResultOptions &
   (SyncHostActionBody | AsyncHostActionBody) & {
     /** What the shaper reads and produces; its tile's placement follows from what it produces. */
     readonly signature: ShaperSignature;
@@ -353,7 +359,11 @@ export function createHostShaper(options: CreateHostShaperOptions): HostShaperDe
     actionId: options.actionId,
     function: fnEntry,
     actionFn: options.fn,
-    tile: new BrainTileShaperDef(options.key, descriptor, { metadata: options.metadata, canRepeat: options.canRepeat }),
+    tile: new BrainTileShaperDef(options.key, descriptor, {
+      metadata: options.metadata,
+      consumesWhenResult: options.consumesWhenResult,
+      canRepeat: options.canRepeat,
+    }),
   };
 }
 

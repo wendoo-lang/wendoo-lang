@@ -5,7 +5,9 @@
  * or a Boolean, producing a Boolean, with a parameter word of its own,
  * `margin`, and core's duration argument with a default of 2 seconds.
  * `read_catalog` lists it from that registration alone, and `propose_edit`
- * places it after a value of a kind it reads.
+ * places it after a value of a kind it reads. A second host module registers
+ * `onNumber`, a bit shaper requiring a Number WHEN result
+ * (`consumesWhenResult`), which `read_catalog` serves from its tile.
  *
  * The brain is the fake target's: `signal` a Boolean sensor of the WHEN side.
  */
@@ -79,10 +81,31 @@ const settledModule: WendooModule = {
   },
 };
 
-/** The fake target, with {@link settledModule} installed beside its own module. */
+const kOnNumberKey = "shaper.test.onNumber";
+const kOnNumber = mkShaperTileId(kOnNumberKey);
+
+/** `onNumber`: hands its bit on; it requires a Number WHEN result. */
+const onNumberModule: WendooModule = {
+  id: "wendoo.assistant-bridge.test.on-number",
+  install(api) {
+    api.registerHostShaper(
+      createHostShaper({
+        key: kOnNumberKey,
+        actionId: TARGET_ACTION_ID_BASE + 111,
+        fnId: TARGET_FUNC_ID_BASE + 111,
+        callDef: mkShaperCallDef(bag()),
+        signature: { reads: "bit", produces: "bit" },
+        consumesWhenResult: CoreTypeIds.Number,
+        fn: { exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => args.get(0) },
+      })
+    );
+  },
+};
+
+/** The fake target, with {@link settledModule} and {@link onNumberModule} installed beside its own module. */
 function adapterWithSettled(): TargetAdapter {
   const base = createTargetAdapter();
-  return { ...base, modules: () => [...base.modules(), settledModule] };
+  return { ...base, modules: () => [...base.modules(), settledModule, onNumberModule] };
 }
 
 describe("a shaper a host registers through the assistant's tools", () => {
@@ -109,5 +132,14 @@ describe("a shaper a host registers through the assistant's tools", () => {
       tileIds: [kSignal, kSettled, kMargin, kNumber(1), kNumber(3)],
     });
     assert.equal(edit.ok, true, JSON.stringify(edit));
+  });
+
+  test("read_catalog serves the WHEN result a shaper requires, and none for a shaper that requires none", () => {
+    const workspace = createAuthoringWorkspace(adapterWithSettled(), "host shaper brain");
+    const tiles = catalogTiles(readCatalog(workspace, {}));
+    const onNumber = tiles.find((tile) => tile.tileId === kOnNumber);
+    assert.ok(onNumber, "the catalog lists onNumber");
+    assert.equal(onNumber.consumesWhenResult, CoreTypeIds.Number);
+    assert.equal(tiles.find((tile) => tile.tileId === kSettled)?.consumesWhenResult, undefined);
   });
 });

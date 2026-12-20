@@ -302,6 +302,9 @@ export type ActionKey = string;
 /** The action kind. A `conversion` action backs a registered value conversion and has no tile surface. */
 export type ActionKind = "sensor" | "actuator" | "conversion" | "shaper";
 
+/** The action kinds that carry a tile: every {@link ActionKind} but `conversion`. */
+export type TileActionKind = Exclude<ActionKind, "conversion">;
+
 /** The action kinds user code declares, each through its own config constructor. */
 export type UserActionKind = Exclude<ActionKind, "shaper">;
 

@@ -9,7 +9,8 @@
  * The host module (`hostModule`) reads `input[now]`, the number staged for the
  * think being run, where `null` reads as nothing:
  * - sensors: `num` (Number, the staged number), `flag` (Boolean, whether the
- *   staged number is other than 0), `word` (String, the staged number as text);
+ *   staged number is other than 0), `word` (String, the staged number as text),
+ *   `blob` (Buffer, a type no conversion turns into a number; it reads nothing);
  * - actuators: `rec` logs `rec=<the WHEN result>`; `set` takes an optional
  *   bare number and logs `set=<its value>`;
  * - the parameter word `hostBy` (Number) and the modifier `hostStrict`;
@@ -25,7 +26,10 @@
  *   (the same slots as `probe`; logs `probeV(<slots>)` and hands the value
  *   on), `slowTwice` (asynchronous; settles with twice the value when `settle`
  *   runs);
- * - kinds to Number: `len` (`inputKinds` String, the length of the text read).
+ * - kinds to Number: `len` (`inputKinds` String, the length of the text read);
+ * - shapers declaring a Number WHEN result (`consumesWhenResult`): `peek`, bit
+ *   to bit, logs `peek=<the WHEN result it reads>` and hands its bit on;
+ *   `plusResult`, Number to Number, the value plus the WHEN result.
  *
  * The ids are the host's own, from the target's ranges, as a sensor's are.
  */
@@ -79,6 +83,7 @@ import {
 } from "@wendoo/core/app";
 import { type IBrainTileDef, RuleSide } from "@wendoo/core/brain";
 import { __test__appendTile } from "@wendoo/core/brain/__test__";
+import { ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
 import { buildInsertionContext, suggestTiles } from "@wendoo/core/brain/language-service";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef, BrainTileShaperDef } from "@wendoo/core/brain/tiles";
@@ -90,6 +95,7 @@ const kHostStrict = "host-shaper.strict";
 interface RuleSpec {
   readonly when: readonly string[];
   readonly do?: readonly string[];
+  readonly children?: readonly RuleSpec[];
 }
 
 /** How a run is staged: the number staged per think, and the thinks before which the page changes or restarts. */
@@ -108,6 +114,8 @@ interface HostShaperHarness {
   tile(name: string): IBrainTileDef;
   /** Build `pages` and run them as `staging` says; one entry per think, its log joined by commas, or `.` when empty. */
   run(pages: readonly (readonly RuleSpec[])[], staging: RunStaging): string[];
+  /** Build `pages` and return the codes of the build's diagnostics, less `DataTypeConverted`; empty when it builds clean. */
+  buildCodes(pages: readonly (readonly RuleSpec[])[]): number[];
 }
 
 function show(v: Value | undefined): string {
@@ -176,6 +184,7 @@ function createHarness(): HostShaperHarness {
         CoreTypeIds.String,
         staged((n) => mkStringValue(String(n)))
       );
+      sensor("blob", CoreTypeIds.Buffer, () => NIL_VALUE);
       api.registerHostActuator(
         createHostActuator({
           key: "rec",
@@ -329,6 +338,27 @@ function createHarness(): HostShaperHarness {
             },
           },
         }),
+        createHostShaper({
+          key: "peek",
+          ...ids(),
+          callDef: mkShaperCallDef(bag()),
+          signature: bitToBit,
+          consumesWhenResult: CoreTypeIds.Number,
+          fn: {
+            exec: (ctx, args) => {
+              log.push(`peek=${show(getWhenResult(ctx))}`);
+              return args.get(0);
+            },
+          },
+        }),
+        createHostShaper({
+          key: "plusResult",
+          ...ids(),
+          callDef: mkShaperCallDef(bag()),
+          signature: numberToNumber,
+          consumesWhenResult: CoreTypeIds.Number,
+          fn: { exec: (ctx, args) => mkNumberValue(numberOf(args.get(0)) + numberOf(getWhenResult(ctx))) },
+        }),
       ];
       for (const shaper of shapers) api.registerHostShaper(shaper);
     },
@@ -341,6 +371,7 @@ function createHarness(): HostShaperHarness {
     num: mkSensorTileId("num"),
     flag: mkSensorTileId("flag"),
     word: mkSensorTileId("word"),
+    blob: mkSensorTileId("blob"),
     rec: mkActuatorTileId("rec"),
     set: mkActuatorTileId("set"),
     hostBy: mkParameterTileId(kHostBy),
@@ -353,17 +384,32 @@ function createHarness(): HostShaperHarness {
     return found;
   };
 
-  const run = (pages: readonly (readonly RuleSpec[])[], staging: RunStaging): string[] => {
+  const fill = (rule: BrainRuleDef, spec: RuleSpec): void => {
+    for (const name of spec.when) __test__appendTile(rule.when(), tile(name));
+    for (const name of spec.do ?? []) __test__appendTile(rule.do(), tile(name));
+    for (const child of spec.children ?? []) fill(rule.appendNewRule(), child);
+  };
+  const brainOf = (pages: readonly (readonly RuleSpec[])[]): BrainDef => {
     const brainDef = BrainDef.emptyBrainDef(services);
     while (brainDef.pages().size() < pages.length) brainDef.appendNewPage();
     pages.forEach((rules, p) => {
       const page = brainDef.pages().get(p) as BrainPageDef;
       rules.forEach((spec, r) => {
-        const rule = (r === 0 ? page.children().get(0) : page.appendNewRule()) as BrainRuleDef;
-        for (const name of spec.when) __test__appendTile(rule.when(), tile(name));
-        for (const name of spec.do ?? []) __test__appendTile(rule.do(), tile(name));
+        fill((r === 0 ? page.children().get(0) : page.appendNewRule()) as BrainRuleDef, spec);
       });
     });
+    return brainDef;
+  };
+
+  const buildCodes = (pages: readonly (readonly RuleSpec[])[]): number[] =>
+    environment
+      .linkBrain(brainOf(pages))
+      .diagnostics.toArray()
+      .map((diag) => diag.code)
+      .filter((code) => code !== TypeDiagCode.DataTypeConverted);
+
+  const run = (pages: readonly (readonly RuleSpec[])[], staging: RunStaging): string[] => {
+    const brainDef = brainOf(pages);
     const built = environment.linkBrain(brainDef);
     assert.ok(built.program, `the brain builds: ${built.diagnostics.toArray().map((d) => d.code)}`);
     const brain = environment.createBrain(brainDef);
@@ -384,7 +430,7 @@ function createHarness(): HostShaperHarness {
     return out;
   };
 
-  return { environment, tile, run };
+  return { environment, tile, run, buildCodes };
 }
 
 /** One rule on one page. */
@@ -497,7 +543,20 @@ describe("the host shaper definition", () => {
     assert.equal(again.tile.canRepeat, true);
   });
 
-  test("the options take no capabilities, WHEN-result need, outputs, head-only class or placement", () => {
+  test("consumesWhenResult reaches the tile when declared, and the tile requires none when it is not", () => {
+    const base = { actionId: 5110, fnId: 6110, callDef: mkShaperCallDef(bag()), fn: { exec: () => TRUE_VALUE } };
+    const plain = createHostShaper({ key: "plainNeed", ...base, signature: { reads: "bit", produces: "bit" } });
+    const needing = createHostShaper({
+      key: "needing",
+      ...base,
+      signature: { reads: "bit", produces: "bit" },
+      consumesWhenResult: CoreTypeIds.Number,
+    });
+    assert.equal(plain.tile.consumesWhenResult(), undefined);
+    assert.equal(needing.tile.consumesWhenResult(), CoreTypeIds.Number);
+  });
+
+  test("the options take no capabilities, outputs, head-only class or placement", () => {
     // The pin is the type check of this file: each `@ts-expect-error` fails it if the option type
     // accepts the property below it. At run time each call only builds a definition, and
     // `createHostShaper` ignores a property its options do not name.
@@ -512,16 +571,6 @@ describe("the host shaper definition", () => {
       fn: { exec },
       // @ts-expect-error capabilities
       capabilities: new BitSet(),
-    });
-    createHostShaper({
-      key: "x2",
-      actionId: 5301,
-      fnId: 6301,
-      callDef: mkShaperCallDef(bag()),
-      signature,
-      fn: { exec },
-      // @ts-expect-error consumesWhenResult
-      consumesWhenResult: CoreTypeIds.Number,
     });
     createHostShaper({
       key: "x3",
@@ -553,6 +602,52 @@ describe("the host shaper definition", () => {
       // @ts-expect-error placement
       placement: TilePlacement.WhenSide,
     });
+  });
+});
+
+describe("a host shaper declaring the WHEN result it requires", () => {
+  // `peek` and `plusResult` each require a Number WHEN result. A tile on a WHEN
+  // side reads the WHEN result of the rule above, so a root rule's WHEN side
+  // has none; a DO side reads its own rule's. `blob`'s Buffer converts to no
+  // number, so a WHEN result of it is one neither shaper can read.
+  const refused = [ParseDiagCode.TileWhenResultUnavailable];
+
+  test("on a root rule's WHEN side it is refused, in the trailing chain and in a value position", () => {
+    const h = createHarness();
+    assert.deepEqual(h.buildCodes([[{ when: ["flag", "peek"] }]]), refused);
+    assert.deepEqual(h.buildCodes([[{ when: ["num", "plusResult"] }]]), refused);
+  });
+
+  test("on the WHEN side of a child of a rule whose WHEN result is a number it builds", () => {
+    const h = createHarness();
+    assert.deepEqual(h.buildCodes([[{ when: ["num"], children: [{ when: ["flag", "peek"], do: ["rec"] }] }]]), []);
+    assert.deepEqual(h.buildCodes([[{ when: ["num"], children: [{ when: ["num", "plusResult"], do: ["rec"] }] }]]), []);
+  });
+
+  test("on a DO side under a number WHEN, a value shaper builds", () => {
+    const h = createHarness();
+    assert.deepEqual(h.buildCodes([[{ when: ["num"], do: ["set", "num", "plusResult"] }]]), []);
+  });
+
+  test("under a WHEN result that does not convert to a number, or on a child of such a rule, it is refused", () => {
+    const h = createHarness();
+    assert.deepEqual(h.buildCodes([[{ when: ["blob"], do: ["set", "num", "plusResult"] }]]), refused);
+    assert.deepEqual(
+      h.buildCodes([[{ when: ["blob"], children: [{ when: ["flag", "peek"], do: ["rec"] }] }]]),
+      refused
+    );
+    assert.deepEqual(
+      h.buildCodes([[{ when: ["blob"], children: [{ when: ["num", "plusResult"], do: ["rec"] }] }]]),
+      refused
+    );
+  });
+
+  test("in a child rule's trailing chain it reads the parent's WHEN result of each think", () => {
+    const h = createHarness();
+    // The parent's WHEN result is `num`, the number staged for the think; the
+    // child's `flag` is true for each of them, so `peek` runs on every think.
+    const pages = [[{ when: ["num"], children: [{ when: ["flag", "peek"] }] }]];
+    assert.deepEqual(h.run(pages, { input: [3, 5, 8] }), ["peek=3", "peek=5", "peek=8"]);
   });
 });
 

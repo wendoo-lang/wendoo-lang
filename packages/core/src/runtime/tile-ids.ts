@@ -1,6 +1,6 @@
 import { assertUnreachable } from "../platform/assert";
 import { StringUtils as SU } from "../platform/string";
-import type { UserActionKind } from "./function-defs";
+import type { ActionKind, TileActionKind } from "./function-defs";
 
 /** Brain tile identifier. Build with {@link mkTileId} or domain-specific helpers (e.g. {@link mkSensorTileId}). */
 export type TileId = string;
@@ -38,7 +38,7 @@ export function mkSensorTileId(sensorId: string): string {
  * Action key of a compiled user tile or conversion: the owning project's
  * namespace, the action kind, and the action's stable id.
  */
-export function mkUserActionKey(namespace: string, kind: UserActionKind, actionId: string): string {
+export function mkUserActionKey(namespace: string, kind: ActionKind, actionId: string): string {
   return `${namespace}:user.${kind}.${actionId}`;
 }
 
@@ -95,13 +95,15 @@ export function mkShaperTileId(shaperId: string): string {
   return mkTileId("shaper", shaperId);
 }
 
-/** Tile id of a tile-bearing user action, dispatched on its {@link UserActionKind}. Conversions carry no tile surface and are excluded from the parameter type. */
-export function mkActionTileId(kind: Exclude<UserActionKind, "conversion">, actionId: string): string {
+/** Tile id of the action `actionId` of the tile-bearing kind `kind`: a sensor's, an actuator's or a shaper's. */
+export function mkActionTileId(kind: TileActionKind, actionId: string): string {
   switch (kind) {
     case "sensor":
       return mkSensorTileId(actionId);
     case "actuator":
       return mkActuatorTileId(actionId);
+    case "shaper":
+      return mkShaperTileId(actionId);
     default:
       return assertUnreachable(kind);
   }

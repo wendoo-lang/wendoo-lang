@@ -55,6 +55,7 @@ import type { BrainTileOutputDef } from "../tiles/outputs";
 import type { PageTileJson } from "../tiles/pagetiles";
 import type { BrainTileParameterDef } from "../tiles/parameters";
 import type { BrainTileSensorDef } from "../tiles/sensors";
+import type { BrainTileShaperDef } from "../tiles/shapers";
 import type {
   PersistedBrainJson,
   PersistedCatalogTileJson,
@@ -216,8 +217,9 @@ class BrainJsonEncoder {
     const kind = tileDef.kind;
     switch (kind) {
       case "sensor":
-      case "actuator": {
-        const identity = (tileDef as BrainTileSensorDef | BrainTileActuatorDef).userIdentity;
+      case "actuator":
+      case "shaper": {
+        const identity = (tileDef as BrainTileSensorDef | BrainTileActuatorDef | BrainTileShaperDef).userIdentity;
         if (identity) {
           return { k: "action", area: kind, id: identity.actionId, ns: this.nsField(identity.namespace) };
         }
@@ -291,7 +293,6 @@ class BrainJsonEncoder {
         if (preserved) return preserved as PersistedTileRef;
         return this.plainMissingId(tileDef.tileId);
       }
-      case "shaper":
       case "variable":
       case "page":
       case "operator":
