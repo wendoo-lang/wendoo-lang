@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-11-29
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Spec: inline action arguments
@@ -66,11 +66,14 @@ and neither does the end of the side. The rules below use this definition.
   there is closed by the operand, which offers itself outward -- to an enclosing call's
   spec, or, where no spec claims it, as the start of a second expression, which is a
   parse error. The value's type is not consulted, except among the alternatives of a
-  `choice`: the value goes to the first alternative whose anonymous leaf accepts its
-  type, and when none does, to the first alternative with an anonymous leaf, where type
-  checking converts the value or reports the mismatch. A call with several anonymous
-  leaves fills them in the order its spec matches them: in declaration order within a
-  `seq` or a `bag`.
+  `choice`. There the value goes to an anonymous leaf that accepts its type; when the
+  choice has none, to a leaf whose type a registered conversion reaches from the value's
+  type, where type checking converts it; and when it has neither, to any anonymous leaf
+  of the choice, where type checking reports the mismatch. Of the leaves that qualify
+  the value fills the first the grammar reaches, and a value none of them can take --
+  the leaf is filled, or its alternative does not match -- leaves the call incomplete or
+  is turned away. A call with several anonymous leaves fills them in the order its spec
+  matches them: in declaration order within a `seq` or a `bag`.
 - **A parameter word takes the next operand, or is lone.** A parameter word takes the
   next operand as its value whenever the next tile begins an operand. The word is
   **lone** when the next tile does not begin an operand or the side ends after the
@@ -113,11 +116,12 @@ and neither does the end of the side. The rules below use this definition.
   operator or accessor that takes the call's result as its operand, or a closing
   parenthesis. After an argument value, an arithmetic operator or an accessor extends
   the value instead (see the next bullet), so of the operators only a comparison or
-  logical operator takes the call's result there. After a lone parameter word there is
-  no argument value to extend, and every infix operator and accessor takes the call's
-  result (see the bullet before this one). A closed call does not reopen and takes no
-  further arguments; argument words and bare values after it bind to the innermost call
-  that is open.
+  logical operator closes the call there, taking its result, or the result of the
+  outermost sensor call it closes when calls are nested. After a lone parameter word
+  there is no argument value to extend, and every infix operator and accessor takes the
+  call's result (see the bullet before this one). A closed call does not reopen and
+  takes no further arguments; argument words and bare values after it bind to the
+  innermost call that is open.
 - **Argument values are arithmetic.** An argument value of a sensor call -- a
   parameter's value or a bare value, whatever the sensor's class -- is an arithmetic
   expression: one or more operands, each begun by a tile that begins an operand and
@@ -130,9 +134,20 @@ and neither does the end of the side. The rules below use this definition.
   compares the wave's result; `WHEN timeout $delay * 2` waits twice `$delay`.
   Arithmetic on a call's result after an argument value puts the other operand first
   or closes the call with parentheses: `1 + wave period 2s`, or `(wave period 2s) + 1`.
-  An actuator's argument values are ordinary expressions, comparisons and logic
-  included: an actuator produces no value, so nothing after its arguments competes for
-  those tiles.
+  A comparison or logical operator after the argument value of a nested sensor call ends
+  that value and the argument value of every sensor call around it, closing each of
+  those calls, and binds in the first enclosing expression that takes it: an actuator's
+  argument value, a group, or the side. `DO move speed wave period 2s > 0.5` compares
+  `wave`'s result, as the value of `speed`. An actuator's argument values are ordinary
+  expressions, comparisons and logic included: an actuator produces no value, so
+  nothing after its arguments competes for those tiles.
+- **An argument value holds no assignment.** An assignment operator inside an argument
+  value -- a bare value or a parameter's value, of a sensor or an actuator, at any depth
+  of parentheses, and inside the value of a call nested in it -- is reported on the
+  operator's own tile with `AssignmentInArgumentValue`, at warning severity, and the
+  picker does not offer the operator there. The assignment parses on as it does
+  anywhere, so the rule compiles and runs. An assignment at the root of a side, in a
+  group at the root, or on a call's result is in no argument value and reports nothing.
 - **Parentheses close a call.** A parenthesized inline call is complete: tiles after
   the closing parenthesis belong to the enclosing expression or call. This is the
   escape hatch when an enclosing call declares an argument word, or has an anonymous
@@ -286,20 +301,27 @@ compiler:
   `optionalValue` has no presence slot, so its slot positions and argument buffer are
   those of its declared slots alone.
 - The suggestion-compiler consistency oracle covers inline calls in both directions:
-  every offered argument position parses, and every parseable argument position is
-  offered. Its corpus holds a parameter that declares `optionalValue` and one that does
-  not, and it covers a lone word of each on a sensor and on an actuator, before each
-  kind of tile that does not begin an operand, a lone word of an inner call before an
-  enclosing call's argument word among them, and at the end of the side.
+  every tile the picker offers can be extended to a side the parser accepts, complete
+  and with no diagnostic, and every tile that can be is offered, within the limits
+  `docs/devs/call-spec-matching.md` states (The Tile Picker Against the Rules). Its
+  corpus holds a parameter that declares `optionalValue` and one that does not, and it
+  covers a lone word of each on a sensor and on an actuator, before each kind of tile
+  that does not begin an operand, a lone word of an inner call before an enclosing
+  call's argument word among them, and at the end of the side.
 
 ## Picker and suggestions
 
-At every position the picker offers every tile the parser accepts there, except a
-shaper that cannot repeat where the run it would join holds it already
-(`docs/specs/shapers.md`, Enforcement). The picker is led by validity alone: modifiers,
-parameters, values, and operators are often valid at the same position, and then all of
-them are offered.
+At every position the picker offers every tile that can be extended there to a side the
+parser accepts, complete and with no diagnostic, except a shaper that cannot repeat
+where the run it would join holds it already (`docs/specs/shapers.md`, Enforcement).
+The picker is led by validity alone: modifiers, parameters, values, and operators are
+often valid at the same position, and then all of them are offered.
 
+- **A position inside a side is judged by the tiles before it.** At a position inside a
+  side -- in place of a tile, or before one -- the picker offers what it offers where
+  the side ends just before that position. A tile placed there has to fit the tiles
+  before it only; what it makes of the tiles after it the parser reports, as it does
+  after any edit.
 - **Arguments of every open call.** The picker offers the argument tiles of every call
   open at the position -- the innermost inline call and each call enclosing it -- by
   each call's spec at its current match position, exactly as it does for an actuator's

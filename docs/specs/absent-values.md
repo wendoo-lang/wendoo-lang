@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-03
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Spec: absent values
@@ -107,8 +107,8 @@ each class:
 - **Comparison with nil**: `==` and `!=` between a number, boolean, or string and the nil
   literal, in either order, test presence: `$x == nil` is `true` exactly when `$x` is
   nothing, and `$x != nil` exactly when it is not. `nil == nil` is `true`, `nil != nil`
-  is `false`, and `not nil` is `true`. These are the one way to ask whether a value is
-  nothing.
+  is `false`, and `not nil` is `true`. For a number, a boolean or a string, these are the
+  one way to ask whether a value is nothing.
 - **Enum comparisons**: `==` and `!=` with an operand that is not an enum value of the
   same type are `false`.
 - **`and` and `or`** read each side as true or false: each operand that is not a boolean
