@@ -72,15 +72,17 @@ enum, or function value admits none of them, so its truthiness alone decides.
 | A suppressed call (see Arguments) | Nothing. |
 | An action that returns nil, and an output no call has written | Nothing. |
 | `and` / `or` whose deciding operand is nothing | Nothing (see Operators). |
+| An operator use no overload takes (a type problem) | Nothing, after its operands evaluate. |
 
 Not-a-number is not nothing: a sensor reading not-a-number delivers a value, and the
 nothing test passes it. It is an invalid operand for every arithmetic operator and
 comparison, so arithmetic on it yields nothing. It is falsy, as `0` is, wherever
 truthiness is tested: a WHEN side whose value is not-a-number does not fire under the
-truthiness gate, and `and` and `or` treat a not-a-number operand as they treat `0`, so
-`$n and $b` is `$n` and `$n or $b` is `$b` when `$n` is not-a-number. Falsy, it stays a
-value: the nothing test for a number is a test for nil, and for a value of static type
-`Any` or a union a falsy not-a-number passes because `TYPE_CHECK` finds it a number.
+truthiness gate, and `and` and `or` convert a not-a-number operand to `false`, as they
+convert `0`, so `$n and $b` is `false` and `$n or $b` is `$b` when `$n` is not-a-number
+and `$b` a boolean. Falsy, it stays a value: the nothing test for a number is a test
+for nil, and for a value of static type `Any` or a union a falsy not-a-number passes
+because `TYPE_CHECK` finds it a number.
 
 A conversion to boolean has the truthiness of its operand. A number converts to `false`
 when it is `0`, of either sign, or not-a-number, and to `true` otherwise, so in a tile
@@ -109,11 +111,18 @@ each class:
   nothing.
 - **Enum comparisons**: `==` and `!=` with an operand that is not an enum value of the
   same type are `false`.
-- **`and` and `or`** test truthiness and short-circuit, and their result is one of their
-  operands, not a fresh boolean: `a and b` is `a` when `a` is falsy and `b` otherwise;
-  `a or b` is `a` when `a` is truthy and `b` otherwise. Nothing is falsy, so `$a and $b`
-  is nothing when `$a` is nothing, and `$a or $b` is nothing when `$a` is falsy and `$b`
-  is nothing.
+- **`and` and `or`** read each side as true or false: each operand that is not a boolean
+  converts to a boolean on its own, by its implicit conversion (see Implicit conversions
+  below), then they test truthiness and short-circuit; their result is the converted
+  operand that decides it: `a and b` is `a` when `a` is falsy and `b` otherwise;
+  `a or b` is `a` when `a` is truthy and `b` otherwise, each converted, and the right
+  operand is not evaluated when the left decides. So `7 and 0` is `false`, `"" or "x"`
+  is `true`, and `$n or 7` is `true` when `$n` is not-a-number. Nothing is falsy and is
+  not converted, so `$a and $b` is nothing when `$a` is nothing, and `$a or $b` is
+  nothing when `$a` is falsy and `$b` is nothing. An `and` or `or` with an operand of a
+  type that has no conversion to a boolean, such as a struct type with none registered,
+  a value of the `any` type, or the nil literal, is a type problem and is nothing, as
+  every operator use no overload takes is.
 - **`not`, `==`, and `!=` on booleans**: an operand that is nothing or not a boolean
   (void, unknown, an error value, or a value of any other kind) makes `not` `true`, as
   `not nil` is, and makes `==` and `!=` `false`, `!=` included, when either operand or
@@ -305,8 +314,8 @@ either gate beyond the truthiness of not-a-number (see Contract text this spec o
   `!=` on an operand that is neither a boolean nor nothing.
 - **VM and compiler tests** pin not-a-number as falsy: `JMP_IF_FALSE` jumps on it and
   `JMP_IF_TRUE` does not, a WHEN side whose value is not-a-number does not fire under
-  `WHEN_END`, and `and` and `or` with a not-a-number left operand yield the operand and
-  the right operand respectively.
+  `WHEN_END`, and `and` with a not-a-number left operand yields `false` and `or` its
+  right operand.
 - **Conversion tests** pin the core conversions to boolean on present values: number to
   boolean converts `0` and not-a-number to `false` and another number to `true`, and
   string to boolean converts the empty string to `false` and a string of spaces and
@@ -390,7 +399,8 @@ When this spec is implemented, `docs/specs/contracts/vm-contract.md` gains:
   operand is nil; the comparisons with nil test presence; boolean `not` of a nil operand
   or one that is not a boolean is `true`, and boolean `==` and `!=` with a nil operand
   or one that is not a boolean are `false`. It states that `and` and `or` are compiler
-  lowering and never call a host function.
+  lowering, call no host function for the operator, and convert an operand that is not
+  a boolean by its implicit conversion first.
 - **The nothing test and the conversion guard as obligations on the compilers**, under
   Action calls beside the statement that there is no per-call presence map: the brain
   compiler evaluates a call's argument values in placement order, applies the nothing

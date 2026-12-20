@@ -5,7 +5,7 @@ superseded-by: docs/specs/rule-triggers.md
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-08-02
-updated: 2026-08-31
+updated: 2026-12-19
 ---
 
 # Spec: otherwise (the else signal)
@@ -199,16 +199,6 @@ The category rules are compile-time validations, and the picker agrees with the 
 - **Document edits need no special handling.** There is no stored reference, so nothing dangles:
   removing rules above an `otherwise` re-derives its subject on the next compile, and an
   `otherwise` left first at its level is caught by the diagnostic above.
-
-## Sentence composition
-
-- `otherwise` is **one word segment** carrying its tile's span, and it is the whole WHEN clause of
-  its rule: "When I see a carnivore, run. Otherwise, wander."
-- It renders through the ordinary sensor path with no negated-frame handling, since it negates a
-  rule's outcome rather than a clause's content.
-- In a larger WHEN expression it reads through the ordinary expression rendering, like any other
-  inline boolean sensor.
-- The word localizes under the tile-label context like every tile word.
 
 ## Runtime and conformance
 

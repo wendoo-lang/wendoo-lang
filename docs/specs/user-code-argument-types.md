@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-04
-updated: 2026-12-04
+updated: 2026-12-19
 ---
 
 # Spec: user-code argument types
@@ -52,7 +52,8 @@ action supplies its own default, as in `args.dist ?? 5`.
 The property names are the slot names the compiler binds `args.<name>` to, slot by slot
 in declaration order:
 
-- A parameter and a bare value take the parameter's name.
+- A parameter and a bare value take the last dot-separated segment of the parameter's
+  name: `param("parameter.count")` is `args.count`.
 - A modifier takes the last dot-separated segment of its id: `modifier("ns.fast")` is
   `args.fast`.
 - `optional`, `repeated`, `choice`, `seq`, and `conditional` add no name of their own:

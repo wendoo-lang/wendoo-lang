@@ -28,8 +28,8 @@ inline-call grammar and the argument rules this spec builds on.
 Both classes have one call grammar, the full sensor call grammar of the prerequisite,
 anonymous leaves included. The classes differ only in position. No sensor is
 statement-level under this spec: a head-only sensor is an expression primary confined
-to the head, and the prerequisite's statement-level adjacency rule applies to
-actuators alone.
+to the head, and the prerequisite's rule "An actuator's call terminates an adjacent
+expression" applies to actuators alone.
 
 Tile names in the samples are illustrative; `timeout` is a core tile.
 
@@ -182,25 +182,14 @@ parser accepts there.
 - **Nothing that leaves an incomplete call behind.** While a head call has unplaced
   required arguments, no tile that would take its result is offered.
 
-## Sentence composition
-
-Projection reads a WHEN side by its parsed root, with no new rendering machinery:
-
-- A side whose root is the head sensor's call, negated or not, reads through the
-  sensor's frame, with its arguments as the frame's object.
-- A side whose root is an operator or accessor taking the head sensor's result reads
-  as a subjectless condition, every tile rendering in tile order into the one slot,
-  exactly as a side headed by an inline sensor reads.
-
 ## User-code surface
 
 `Sensor({...})` accepts `headOnly: true` or `headOnly: false` as a boolean literal; a
 non-literal value is a descriptor diagnostic with a stable code. A config without
 `headOnly` declares an inline sensor. An `inline` member is reported as any unknown
-config member is. The ambient `SensorConfig` type documents `headOnly` with the
-reasons under Choosing the class and has no `inline` member. The same contract binds
-every surface that declares sensors, user-defined libraries and target tile catalogs
-included.
+config member is. The ambient `SensorConfig` type documents `headOnly` in one brief
+sentence and has no `inline` member. The same contract binds every surface that
+declares sensors, user-defined libraries and target tile catalogs included.
 
 ## Scope
 
@@ -208,9 +197,8 @@ A breaking change to every surface that declares a sensor, on every target: the 
 registration option, the user-code config and its ambient type, tile catalogs carried
 as data, and the core tile model. Every sensor receives its class in this change, and
 each sensor's author decides its class. Core language, target-agnostic: the brain
-parser (head continuation, the head-only position check), sentence projection, tile
-suggestions and the consistency oracle, the editor's picker, and registration. No
-compiler-emission, runtime, or VM change: a sensor call as an operand compiles as an
-inline call does, the WHEN gate follows the VM contract's root rule, and the action
-calling convention is untouched. The prerequisite is
-`docs/specs/inline-action-arguments.md`.
+parser (head continuation, the head-only position check), tile suggestions and the
+consistency oracle, the editor's picker, and registration. No compiler-emission,
+runtime, or VM change: a sensor call as an operand compiles as an inline call does, the
+WHEN gate follows the VM contract's root rule, and the action calling convention is
+untouched. The prerequisite is `docs/specs/inline-action-arguments.md`.

@@ -1647,10 +1647,18 @@ at both precisions:
   both, are `false`, `!=` included.
 
 `and` and `or` are compiler lowering over the stack and control-flow
-opcodes and never call a host function: each evaluates to the operand
+opcodes; no compiled rule calls the host functions core registers for
+boolean `and` and `or`. Each operand that is not a boolean is first
+converted to a boolean on its own, by the implicit conversion type
+inference chose for it, behind the nothing test, so an operand that is
+nil stays nil; the expression then evaluates to the converted operand
 that decides it under the truthiness rule (see
-[Control flow](#control-flow)). No compiled rule calls the host
-functions core registers for boolean `and` and `or`.
+[Control flow](#control-flow)), and the right operand, with its
+conversion, is not evaluated when the left decides. An `and` or `or`
+with an operand of a type that has no conversion to a boolean (a
+struct type with none registered, the `any` type, the nil literal) is
+a type problem; as for every operator use no overload takes, both
+operands evaluate and the expression evaluates to nil.
 
 ### Signed zero
 

@@ -9,31 +9,33 @@ updated: 2026-12-19
 
 # Spec: inline action arguments
 
-A core, target-agnostic parser, language-service, and compiler feature: an inline
-sensor may declare arguments -- modifiers, parameters and bare values -- so
-argument-bearing calls compose inside value expressions. Parameterized signal sources
-and shaper arguments are the motivating consumers; each is specified in its own spec,
-over this grammar. Some of its argument rules reach statement-level calls as well,
-actuators included; Scope names them.
+A core, target-agnostic parser, language-service, and compiler feature: a sensor may
+declare arguments -- modifiers, parameters and bare values -- so argument-bearing calls
+compose inside value expressions. Parameterized signal sources and shaper arguments are
+the motivating consumers; each is specified in its own spec, over this grammar. Some of
+its argument rules reach actuator calls as well; Scope names them.
 
 ## What an inline call is
 
-An **inline** tile (`TilePlacement.Inline`) is an expression primary: it embeds in
-value expressions, operators and accessors can follow its result, and it never
-terminates an enclosing expression the way a statement-level call does. An **inline
-call** is an inline sensor together with its arguments.
+Every sensor is an expression primary: operators and accessors can follow its result,
+and it never terminates an enclosing expression the way an actuator's call does. An
+**inline call** is a sensor together with its arguments. Where a sensor may stand is
+its class, which `docs/specs/sensor-composition.md` defines: an inline sensor
+(`TilePlacement.Inline`) stands wherever a value of its type is legal, a head-only
+sensor at the head of a WHEN side alone. The rules below hold for the calls of both
+classes.
 
-- **The full call grammar.** An inline sensor's call grammar is the core call-spec
-  grammar in full (`bag`/`choice`/`optional`/`repeat`/`conditional`, `mod`/`param`
-  leaves and anonymous leaves, slot-indexed via `mkCallDef`). A modifier is a word
-  tile, a parameter is a word tile followed by a value, and a bare value is a value
-  with no word before it, filling an anonymous leaf.
-- **Sensors only.** Actuators produce no value and have nothing to embed; they stay
-  statement-level calls. Output tiles are inline and carry no call grammar, so these
-  rules do not reach them.
-- **The compiled form is the ordinary call.** An inline call produces the same sensor
-  expression, typing, and action-convention dispatch as the equivalent statement-level
-  call. No new opcode and no VM-contract change.
+- **The full call grammar.** A sensor's call grammar is the core call-spec grammar in
+  full (`bag`/`choice`/`optional`/`repeat`/`conditional`, `mod`/`param` leaves and
+  anonymous leaves, slot-indexed via `mkCallDef`). A modifier is a word tile, a
+  parameter is a word tile followed by a value, and a bare value is a value with no
+  word before it, filling an anonymous leaf.
+- **Sensors only.** Actuators produce no value and have nothing to embed; they are the
+  language's statement-level calls. Output tiles are inline and carry no call grammar,
+  so these rules do not reach them.
+- **The compiled form is the ordinary call.** A sensor call produces the same sensor
+  expression, typing, and action-convention dispatch wherever it stands. No new opcode
+  and no VM-contract change.
 
 ```
 WHEN wave period 2s > 0.5          // an inline call's result as a comparison operand
@@ -44,20 +46,18 @@ WHEN (wave period 2s) > 0.5        // parentheses close the call explicitly
 ## Grammar and binding
 
 A tile **begins an operand** when it is a literal (the nil, boolean, and enum literals
-included), a page tile, a variable, an output, an inline sensor's tile, an opening
-parenthesis, or a prefix operator. No other tile begins an operand: an argument word,
-an infix operator, an accessor, a shaper, a closing parenthesis, and a statement-level
-call's tile do not, and neither does the end of the side. The rules below use this
-definition.
+included), a page tile, a variable, an output, a sensor's tile, an opening parenthesis,
+or a prefix operator. No other tile begins an operand: an argument word, an infix
+operator, an accessor, a shaper, a closing parenthesis, and an actuator's tile do not,
+and neither does the end of the side. The rules below use this definition.
 
 - **Argument words bind to the innermost call.** After an inline call's sensor tile,
-  its call spec matches the following tiles greedily, exactly as a statement-level
-  call's spec does. A modifier or parameter word binds to the innermost open call
-  whose spec, at its current match position, accepts it; a word the inner spec does
-  not accept closes that call and offers itself outward -- to an enclosing call's
-  spec, or, where no spec claims it, as the terminator of the enclosing expression.
-  Argument matching is by tile identity, so two argument words spelled alike are
-  distinct tiles.
+  its call spec matches the following tiles greedily, exactly as an actuator's spec
+  does. A modifier or parameter word binds to the innermost open call whose spec, at
+  its current match position, accepts it; a word the inner spec does not accept closes
+  that call and offers itself outward -- to an enclosing call's spec, or, where no spec
+  claims it, as the terminator of the enclosing expression. Argument matching is by
+  tile identity, so two argument words spelled alike are distinct tiles.
 - **Bare values bind to the innermost call.** An anonymous leaf takes the next tile as
   the start of a bare value only when that tile begins an operand. Directly after a
   parameter word no tile starts a bare value: an operand there is the word's value. A
@@ -80,9 +80,9 @@ definition.
   innermost-first rule: the lone word's call claims it when its spec accepts it, and
   otherwise the argument word closes that call and offers itself outward, so a lone
   word of an inner call leaves an enclosing call's argument word to the enclosing call.
-  The rule holds for the parameters of every action call: inline sensors,
-  statement-level sensors, and actuators. An actuator produces no result, so an infix
-  operator or accessor after an actuator's lone word does not parse.
+  The rule holds for the parameters of every action call, a sensor's or an actuator's.
+  An actuator produces no result, so an infix operator or accessor after an actuator's
+  lone word does not parse.
 - **A parameter declares whether its value is optional.** A parameter declares it with
   `optionalValue: true` in its own descriptor: the host argument spec and the user-code
   `param(...)` options. Position tells the two optional forms apart: `optional(...)`,
@@ -119,20 +119,20 @@ definition.
   further arguments; argument words and bare values after it bind to the innermost call
   that is open.
 - **Argument values are arithmetic.** An argument value of a sensor call -- a
-  parameter's value or a bare value, on an inline and a statement-level sensor alike --
-  is an arithmetic expression: one or more operands, each begun by a tile that begins
-  an operand and followed by any postfix accessors, joined by the arithmetic operators
-  add, subtract, multiply, divide, and modulo; a parameter whose word is lone has no
-  value. The value ends at the first tile that is not part of that expression: a
-  comparison operator, a logical operator, a shaper, an argument word or a further
-  operand (each binding by the innermost-first rules above), a closing parenthesis, or
-  the end of the side. `wave period 1s + 1s` is a wave with a two-second period;
-  `WHEN wave period 2s > 0.5` compares the wave's result; `WHEN timeout $delay * 2`
-  waits twice `$delay`. Arithmetic on a call's result after an argument value puts the
-  other operand first or closes the call with parentheses: `1 + wave period 2s`, or
-  `(wave period 2s) + 1`. An actuator's argument values are ordinary expressions,
-  comparisons and logic included: an actuator produces no value, so nothing after its
-  arguments competes for those tiles.
+  parameter's value or a bare value, whatever the sensor's class -- is an arithmetic
+  expression: one or more operands, each begun by a tile that begins an operand and
+  followed by any postfix accessors, joined by the arithmetic operators add, subtract,
+  multiply, divide, and modulo; a parameter whose word is lone has no value. The value
+  ends at the first tile that is not part of that expression: a comparison operator, a
+  logical operator, a shaper, an argument word or a further operand (each binding by
+  the innermost-first rules above), a closing parenthesis, or the end of the side.
+  `wave period 1s + 1s` is a wave with a two-second period; `WHEN wave period 2s > 0.5`
+  compares the wave's result; `WHEN timeout $delay * 2` waits twice `$delay`.
+  Arithmetic on a call's result after an argument value puts the other operand first
+  or closes the call with parentheses: `1 + wave period 2s`, or `(wave period 2s) + 1`.
+  An actuator's argument values are ordinary expressions, comparisons and logic
+  included: an actuator produces no value, so nothing after its arguments competes for
+  those tiles.
 - **Parentheses close a call.** A parenthesized inline call is complete: tiles after
   the closing parenthesis belong to the enclosing expression or call. This is the
   escape hatch when an enclosing call declares an argument word, or has an anonymous
@@ -147,11 +147,11 @@ definition.
   parameter word takes it as the word's value; no other reading follows from the rules
   above. The inner call is closed first by filling its leaf or giving its word a value,
   by placing one of the enclosing call's argument words after it, or by parentheses.
-- **A statement-level call terminates an adjacent expression.** A non-inline sensor or
-  actuator starts a primary and terminates an adjacent expression (`move forward` is an
-  action call followed by its argument, never a multiplication of neighbors). Inline
-  calls do not terminate enclosing expressions; their argument words and bare values
-  are claimed by spec matching before any termination applies.
+- **An actuator's call terminates an adjacent expression.** An actuator starts a primary
+  and terminates an adjacent expression (`move forward` is an action call followed by
+  its argument, never a multiplication of neighbors). Inline calls do not terminate
+  enclosing expressions; their argument words and bare values are claimed by spec
+  matching before any termination applies.
 - **Completeness gates like any call.** An inline call, like any action call, is
   incomplete while it has unplaced required arguments or a lone word of a parameter
   that does not declare `optionalValue`. The parser reports an incomplete call with
@@ -194,7 +194,7 @@ DO   spin wave period 2               // 2 is period's value, not spin's seconds
 ## Typing
 
 A parameter value or bare value type-checks against its declared slot type exactly as
-at statement level, conversions included. The inline call's result type is the sensor's
+an actuator's does, conversions included. The inline call's result type is the sensor's
 output type, and it feeds operator overload resolution and expected-type checking as
 any value's type does. A presence slot holds a boolean or nil; no tile fills it, so
 nothing type-checks into it and no conversion applies.
@@ -230,9 +230,9 @@ beside the value.
   group, even for a parameter inside a `choice`. A lookup by tile finds the value slot
   and never the presence slot, and every consumer that walks a call definition's slots
   by tile -- the parser's slot map, type validation, the editor's filled-slot
-  bookkeeping, sentence projection, argument declarations -- skips presence slots. A
-  second lookup, beside the lookup by tile, takes a parameter and returns its presence
-  slot, and fails for a parameter that does not declare `optionalValue`.
+  bookkeeping, argument declarations -- skips presence slots. A second lookup, beside
+  the lookup by tile, takes a parameter and returns its presence slot, and fails for a
+  parameter that does not declare `optionalValue`.
 - **Host actions** read the presence slot at its position in the argument buffer, found
   by that lookup, as they read every slot by its position.
 - **User-code actions** read the presence slot as `args.<name>Placed` beside
@@ -264,15 +264,15 @@ compiler:
 
 - The parser reports incomplete or malformed inline calls with the standard structured
   action-call diagnostics, surfaced like every rule diagnostic.
-- On every action call -- inline sensors, statement-level sensors, and actuators --
-  when the tile after a parameter word does not begin an operand, the parser ends the
-  word's value there, leaving the word lone with no value in its slot, and never
-  consumes that tile: the tile after a lone word is left to the call, an enclosing
-  call, or the side. A lone word is a parameter node with no value, so the tree keeps
-  the word's own node, with its tile and span, where a word with a value has the node
-  that pairs word and value; the rule editor reads that pairing for every parameter.
-  For a parameter that does not declare `optionalValue`, the parser reports
-  `ExpectedExpressionInSubExpr` at the word; for one that does, it reports nothing.
+- On every action call, a sensor's or an actuator's, when the tile after a parameter
+  word does not begin an operand, the parser ends the word's value there, leaving the
+  word lone with no value in its slot, and never consumes that tile: the tile after a
+  lone word is left to the call, an enclosing call, or the side. A lone word is a
+  parameter node with no value, so the tree keeps the word's own node, with its tile
+  and span, where a word with a value has the node that pairs word and value; the rule
+  editor reads that pairing for every parameter. For a parameter that does not declare
+  `optionalValue`, the parser reports `ExpectedExpressionInSubExpr` at the word; for
+  one that does, it reports nothing.
 - Registration rejects `optionalValue` on an anonymous slot, on a modifier, and on a
   parameter inside a `repeat`, each with a message that names the tile id and the
   reason: an anonymous slot has no word, a modifier has no value, and a repeated
@@ -288,10 +288,9 @@ compiler:
 - The suggestion-compiler consistency oracle covers inline calls in both directions:
   every offered argument position parses, and every parseable argument position is
   offered. Its corpus holds a parameter that declares `optionalValue` and one that does
-  not, and it covers a lone word of each on an inline sensor, a statement-level sensor,
-  and an actuator, before each kind of tile that does not begin an operand, a lone word
-  of an inner call before an enclosing call's argument word among them, and at the end
-  of the side.
+  not, and it covers a lone word of each on a sensor and on an actuator, before each
+  kind of tile that does not begin an operand, a lone word of an inner call before an
+  enclosing call's argument word among them, and at the end of the side.
 
 ## Picker and suggestions
 
@@ -303,15 +302,14 @@ them are offered.
 
 - **Arguments of every open call.** The picker offers the argument tiles of every call
   open at the position -- the innermost inline call and each call enclosing it -- by
-  each call's spec at its current match position, exactly as it does for a
-  statement-level call. A tile that two open calls both accept is offered once and
-  binds to the innermost of them. A closed call's arguments are not offered. Where an
-  open call's spec, at its current match position, has an anonymous leaf that accepts
-  a value, value tiles are valid and offered there, alongside argument words and
-  whatever operators are valid. After a parameter word that declares `optionalValue`,
-  on every action call -- inline sensors, statement-level sensors, and actuators -- a
-  value for the word and every tile valid after a complete argument are valid, and all
-  are offered.
+  each call's spec at its current match position, exactly as it does for an actuator's
+  call. A tile that two open calls both accept is offered once and binds to the
+  innermost of them. A closed call's arguments are not offered. Where an open call's
+  spec, at its current match position, has an anonymous leaf that accepts a value,
+  value tiles are valid and offered there, alongside argument words and whatever
+  operators are valid. After a parameter word that declares `optionalValue`, on every
+  action call, a sensor's or an actuator's, a value for the word and every tile valid
+  after a complete argument are valid, and all are offered.
 - **Expression continuations whenever valid.** Infix operators, accessors, and
   close-paren are offered after an inline call whenever the enclosing expression
   accepts them, alongside the arguments of every open call. An operator that would
@@ -324,55 +322,41 @@ them are offered.
   offered as usual. After a parameter word that does not declare `optionalValue`, on
   every action call, only a value for the word is offered, as for any parameter
   awaiting its value.
-- Inside anonymous slots of an enclosing statement-level call, inline calls with
-  arguments are offered wherever an inline sensor without arguments is offered; the
-  slot's type filters by the sensor's output type as usual.
-
-## Sentence composition
-
-An inline call's argument words and bare values follow its word in tile order, joined
-by the ordinary word glue, inside whatever slot the call renders in -- a frame's
-object, the subjectless condition, or an argument phrase. Word order equals tile
-order, the comma invariant is untouched, and an incomplete call reads with its bare
-completion (`language.bare`), the same mechanism statement-level calls use. No new
-rendering machinery exists.
+- Inside anonymous slots of an enclosing call, an inline sensor's call with arguments
+  is offered wherever that sensor without arguments is offered; the slot's type filters
+  by the sensor's output type as usual.
 
 ## User-code surface
 
-`createHostSensor` accepts `inline: true` together with any call definition. The same
-holds on every surface that declares inline sensors, user-defined libraries included.
-The host argument spec carries `optionalValue?: true`, declared as `derived` is, and
-the user-code `param(...)` options accept `optionalValue: true`, written as a boolean
-literal as `anonymous` is. A user-code action reads the presence slot as
-`args.<name>Placed` (see Detecting a lone parameter word).
+Any sensor takes any call definition, on every surface that declares sensors:
+`createHostSensor`, `Sensor({...})` and user-defined libraries. A sensor's class is
+declared as `docs/specs/sensor-composition.md` states. The host argument spec carries
+`optionalValue?: true`, declared as `derived` is, and the user-code `param(...)` options
+accept `optionalValue: true`, written as a boolean literal as `anonymous` is. A
+user-code action reads the presence slot as `args.<name>Placed` (see Detecting a lone
+parameter word).
 
 ## Scope
 
 Core language, target-agnostic: the brain parser, expected-type checking, tile
-suggestions and the consistency oracle, sentence projection, the editor's picker,
-registration of `optionalValue` on the host argument spec and the user-code
-`param(...)` options, the compiler's emission into presence slots, user-code lowering
-of `args.<name>Placed`, the building of a user-code call definition from `param(...)`
-options, which carries a parameter's `optionalValue` into it, and the assistant
-catalog. What changes: a call definition gains a presence slot for each parameter that
-declares `optionalValue`, so such an action's argument buffer and dispatch lines carry
-one more value per such parameter, and the compiler emits `true` into it when the word
-is placed; and the assistant catalog renders a parameter's `optionalValue` with the
-argument (see Enforcement). What does not change: the VM, the opcode set, and the
-action calling convention; the slot positions, argument buffers, and trace lines of
-every action without such a parameter; and the compiled form of a lone word of a
-parameter that does not declare `optionalValue`, which leaves its slot unfilled as an
-unplaced parameter does. The argument-value rule reaches statement-level sensor calls
-too, so inline and statement-level sensor calls parse their argument values alike.
-The rule "After a call's sensor tile, a modifier, or a lone parameter word no value is
-open" reaches statement-level sensor calls as well. The lone parameter word reaches
-the parameters of every action call: inline sensors, statement-level sensors, and
-actuators.
+suggestions and the consistency oracle, the editor's picker, registration of
+`optionalValue` on the host argument spec and the user-code `param(...)` options, the
+compiler's emission into presence slots, user-code lowering of `args.<name>Placed`, the
+building of a user-code call definition from `param(...)` options, which carries a
+parameter's `optionalValue` into it, and the assistant catalog. What changes: a call
+definition gains a presence slot for each parameter that declares `optionalValue`, so
+such an action's argument buffer and dispatch lines carry one more value per such
+parameter, and the compiler emits `true` into it when the word is placed; and the
+assistant catalog renders a parameter's `optionalValue` with the argument (see
+Enforcement). What does not change: the VM, the opcode set, and the action calling
+convention; the slot positions, argument buffers, and trace lines of every action
+without such a parameter; and the compiled form of a lone word of a parameter that does
+not declare `optionalValue`, which leaves its slot unfilled as an unplaced parameter
+does. The argument-value rule and the rule "After a call's sensor tile, a modifier, or a
+lone parameter word no value is open" hold for every sensor call. The lone parameter
+word reaches the parameters of every action call, a sensor's or an actuator's.
 
 ## Deferred
 
 - **Inline actuators** - actuators produce no value; nothing to embed. Revisit only if
   a value-returning actuator form ever exists.
-- **Migrating non-inline sensors** - a sensor that is non-inline only because it takes
-  arguments may become inline under this grammar; which ones do is a per-sensor
-  product decision, made sensor by sensor, not a blanket flip.

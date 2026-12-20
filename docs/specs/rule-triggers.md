@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-08-31
-updated: 2026-09-01
+updated: 2026-12-19
 ---
 
 # Spec: rule trigger modes (WHEN / OTHERWISE / THEN)
@@ -58,8 +58,6 @@ instead:
   expression). A mode makes them unrepresentable.
 - "The sibling completed" is a relation between rules, not a reading from the
   world; a rule header is its natural home.
-- Sentence composition improves: the mode is the connective word, and the
-  expression renders through the ordinary WHEN path.
 
 ## Adjacency
 
@@ -311,19 +309,6 @@ Ordinary rules apply, plus the pre-wait write from trigger case 1:
   placeholder preserving the id, and the rule compiles with the diagnostic
   that tile kind carries.
 
-## Sentence composition
-
-- The mode contributes the connective; the expression renders through the
-  ordinary WHEN path. The `otherwise` mode's sentence connective is
-  "Otherwise", and the expression clause after either connective keeps the
-  ordinary "when" ("Otherwise, when I see food, eat." -- never "if"):
-  - "Otherwise, wander."
-  - "Otherwise, when I see food, eat."
-  - "Then, beep."
-  - "Then, when shaken, scroll 'bye'."
-- The connective words localize as sentence template strings under the
-  sentence contexts, not as tile words.
-
 ## UI
 
 - The WHEN affordance on the rule header is switchable among the modes legal
@@ -348,13 +333,11 @@ Ordinary rules apply, plus the pre-wait write from trigger case 1:
   never INTO one, and the accessible name states the mismatch. The invalid
   state is marked visually with the same error badge tiles carry.
 - **Capsule display labels**: WHEN, ELSE, THEN -- all short enough for the
-  editor's stacked-upright-letters capsule treatment. The `otherwise` mode
-  deliberately splits its display label (ELSE, the term MakeCode and Scratch
-  present) from its sentence connective ("Otherwise"); the DO capsule has no
-  sentence word at all, so the split has precedent. The internal mode key is
-  `"otherwise"`. Labels localize like tile words, and ELSE-equivalents are
-  short function words in most locales, preserving the stacked treatment
-  cross-locale.
+  editor's stacked-upright-letters capsule treatment. The `otherwise` mode's
+  display label is ELSE, the term MakeCode and Scratch present, and its
+  internal mode key is `"otherwise"`. Labels localize like tile words, and
+  ELSE-equivalents are short function words in most locales, preserving the
+  stacked treatment cross-locale.
 - The assistant panel's compact rule bands use the same display labels
   (WHEN / ELSE / THEN) as their band-opening capsule chips, and a trigger
   band renders its mode capsule even when the expression is empty -- a bare
