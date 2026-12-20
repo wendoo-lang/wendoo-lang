@@ -5,13 +5,11 @@
  */
 
 export const MathOps = {
-  ceil: (n: number) => {
-    const floored = n | 0;
-    return n > floored ? floored + 1 : floored;
-  },
-  floor: (n: number) => n | 0,
+  ceil: (n: number) => math.ceil(n),
+  floor: (n: number) => math.floor(n),
+  // JavaScript rounding: a half rounds toward positive infinity, so -2.5 gives -2.
   round: (n: number) => {
-    const floored = n | 0;
+    const floored = math.floor(n);
     return n - floored >= 0.5 ? floored + 1 : floored;
   },
   fround: (n: number) => {

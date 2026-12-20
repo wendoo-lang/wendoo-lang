@@ -17,7 +17,7 @@
     "prewatch": "npm run build:deps",
     "watch": "rbxtsc --type game -w",
     "pretest": "npm run build:deps",
-    "test": "tsx --tsconfig test/tsconfig.json --test test/abi-parity.spec.ts",
+    "test": "tsx --tsconfig test/tsconfig.json --test test/abi-parity.spec.ts test/core-math-table.spec.ts",
     "pretest:luau": "npm run build",
     "test:luau": "lune run test-luau/run.luau",
     "pretest:place": "npm run build",

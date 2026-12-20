@@ -12,12 +12,14 @@ local process = require("@lune/process")
 local Expect = require("./lib/expect")
 local World = require("./lib/world")
 local coreSentinels = require("./suites/core-sentinels")
+local coreMath = require("./suites/core-math")
 local brainRuntime = require("./suites/brain-runtime")
 
 local expect = Expect.new()
 local world = World.build()
 
 coreSentinels.run(world, expect)
+coreMath.run(world, expect)
 local run = brainRuntime.run(world, expect)
 
 print(

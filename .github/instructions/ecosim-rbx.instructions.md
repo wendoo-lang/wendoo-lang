@@ -95,8 +95,10 @@ What it covers: the three shipped brains deserialized through
 `deserializeBrainJsonFromPlain`, 660 scripted frames across four stimulus
 windows, and assertions that a bump landed a bite, that a child rule raised a
 speech bubble, that vision-gated rules queued steering, and that a plant fired a
-blip -- plus zero fiber faults, zero logged errors, and direct sentinels for
-each Luau-only core defect found so far.
+blip -- plus zero fiber faults, zero logged errors, direct sentinels for
+each Luau-only core defect found so far, and core's `MathOps.floor`, `ceil` and
+`round` against a fixed table of Node results (`suites/core-math.luau`, whose
+expected columns `test/core-math-table.spec.ts` checks against Node).
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares

@@ -123,7 +123,10 @@ predation window. Assertions are behavioural -- energy transferred by a bite,
 steering queued by a movement rule, a blip spawned by the plant, a speech
 bubble raised by a child rule -- plus zero fiber faults and zero logged errors.
 `test-luau/suites/core-sentinels.luau` adds direct checks for each Luau-only
-core defect found so far.
+core defect found so far, and `test-luau/suites/core-math.luau` checks core's
+`MathOps.floor`, `ceil` and `round` against a fixed table of Node results.
+`test/core-math-table.spec.ts`, run by `npm test`, checks that table's expected
+columns against the Node implementation.
 
 Run it after any change to `packages/core` and before trusting a Studio
 session. Neither Node suite can see this class of defect: JavaScript tolerates
@@ -200,9 +203,9 @@ faults. Walk your character into a creature to shove it.
 - `src/shared` -- code used by both, mounted at `ReplicatedStorage.TS`. Includes
   `src/shared/brains/*.json`, byte-identical copies of the ecosim brain assets.
 
-- `test` -- the Node-side ABI parity test and its tsconfig. It sits outside
-  `src/`, which is the only directory `tsconfig.json` includes, so `rbxtsc`
-  never sees it.
+- `test` -- the Node-side ABI parity test, the rounding-table check, and their
+  tsconfig. It sits outside `src/`, which is the only directory
+  `tsconfig.json` includes, so `rbxtsc` never sees it.
 - `test-luau` -- the Lune harness: `run.luau` (entry point), `lib/` (the
   virtual instance tree, the module loader, the assertion recorder), `stubs/`
   (the headless host), and `suites/`; and `compile-place.luau`, the place
