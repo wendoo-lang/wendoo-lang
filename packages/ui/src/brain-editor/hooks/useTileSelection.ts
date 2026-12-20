@@ -7,6 +7,7 @@ import type { LiteralCreationSeed } from "../ArmedTargetContext";
 import { useBrainEditorConfig } from "../BrainEditorContext";
 import { tileDefersToCreateDialog } from "../candidate-strip-model";
 import { resolveTileVisual } from "../tile-visual-utils";
+import { createdVariableNameClash } from "../variable-naming";
 
 interface UseTileSelectionOptions {
   ruleDef: BrainRuleDef;
@@ -139,6 +140,15 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
     [pendingFactoryTile, pendingTileAction, completeCreation]
   );
 
+  /** The variable refusing `varName` for the variable being named, as the create dialog's `nameClash`. */
+  const variableNameClash = useCallback(
+    (varName: string) =>
+      pendingFactoryTile
+        ? createdVariableNameClash(ruleDefRef.current.brain()?.catalog(), varName, pendingFactoryTile.producedDataType)
+        : undefined,
+    [pendingFactoryTile]
+  );
+
   /** Abandons the variable being named: nothing is placed, and the selection ends. */
   const handleVariableDialogClose = useCallback(() => {
     setShowCreateVariableDialog(false);
@@ -206,6 +216,7 @@ export function useTileSelection({ ruleDef, onComplete, onCreated }: UseTileSele
     literalSeed,
     handleTileSelected,
     handleVariableNameSubmit,
+    variableNameClash,
     handleVariableDialogClose,
     handleLiteralValueSubmit,
     handleLiteralDialogClose,

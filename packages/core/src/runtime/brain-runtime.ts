@@ -2,6 +2,7 @@ import { Dict } from "../platform/dict";
 import { Error } from "../platform/error";
 import { EventEmitter, type EventEmitterConsumer } from "../platform/event-emitter";
 import { List } from "../platform/list";
+import { MathOps } from "../platform/math";
 import { UniqueSet } from "../platform/uniqueset";
 import { createCallsiteStore, type ICallsiteStore } from "./callsite-store";
 import type { BytecodeExecutableAction, ExecutionContext } from "./context";
@@ -627,11 +628,12 @@ export class BrainRuntime implements IBrainRuntime {
 
   /**
    * Request a page change by zero-based page index. If `pageIndex` equals the
-   * current page, triggers a restart instead. An index outside the brain's
-   * pages is a no-op: the current page stays active and no request is pending.
+   * current page, triggers a restart instead. An index that names no page --
+   * outside the brain's pages, or not a whole number -- is a no-op: the
+   * current page stays active and no request is pending.
    */
   requestPageChange(pageIndex: number): void {
-    if (pageIndex < 0 || pageIndex >= this.pageMetadata.size()) {
+    if (!this.isValidPageIndex(pageIndex)) {
       return;
     }
     if (pageIndex === this.currentPageIndex) {
@@ -956,8 +958,9 @@ export class BrainRuntime implements IBrainRuntime {
     return fiber.state === FiberState.DONE || fiber.state === FiberState.FAULT || fiber.state === FiberState.CANCELLED;
   }
 
+  /** True when `pageIndex` names a page: a whole number inside the brain's pages. */
   private isValidPageIndex(pageIndex: number): boolean {
-    return pageIndex >= 0 && pageIndex < this.pageMetadata.size();
+    return pageIndex >= 0 && pageIndex < this.pageMetadata.size() && MathOps.floor(pageIndex) === pageIndex;
   }
 }
 

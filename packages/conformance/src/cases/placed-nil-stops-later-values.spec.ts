@@ -104,8 +104,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     assert.equal(traceLines(variant.trace, "fault ").length, 0);
     assert.deepEqual(traceEventsByTick(variant.trace).map(eventKinds), perThink);
 
-    // No suppressed call took a draw, so the five reads carry the stream's five draws in order.
-    const draws = CONFORMANCE_RANDOM_DRAWS.map(token);
+    // No suppressed call took a draw, so the five reads carry the stream's first five draws in order.
+    const draws = CONFORMANCE_RANDOM_DRAWS.slice(0, 5).map(token);
     assert.deepEqual(
       traceLines(variant.trace, `${randomEvent} `).map(argsTail),
       draws.map((draw) => `args 0 result ${draw}`)

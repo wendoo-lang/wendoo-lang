@@ -880,6 +880,21 @@
       "schedule": [16, 16, 16, 16]
     },
     {
+      "id": "page-switch-between-pages",
+      "source": "packages/conformance/src/cases/page-switch-between-pages.spec.ts",
+      "summary": "A two-page brain whose first page requests page 1.5, a number between its pages, on every think, pinning that a page number that is not a whole number names no page: the request is a no-op and the first page keeps running.",
+      "behaviors": [
+        "page-activation-hook",
+        "page-switch-not-whole-number",
+        "root-rule-respawn",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
       "id": "page-switch-cancellation",
       "source": "packages/conformance/src/cases/page-switch-cancellation.spec.ts",
       "summary": "A page switched away from while a grandchild rule fiber is parked on an unsettled handle, so only the cancellation cascade reaches it.",
@@ -914,6 +929,22 @@
         "page-activation-hook",
         "page-restart",
         "page-switch-missing-argument",
+        "root-rule-respawn",
+        "rule-when-empty",
+        "rule-when-gate-falsy",
+        "rule-when-gate-truthy"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
+      "id": "page-switch-not-a-number",
+      "source": "packages/conformance/src/cases/page-switch-not-a-number.spec.ts",
+      "summary": "A one-page brain requesting the page a not-a-number sensor reading names on every think, pinning that a page number that is not a number names no page: the switch dispatches with the reading, the request is a no-op, and the page keeps running.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "page-activation-hook",
+        "page-switch-not-whole-number",
         "root-rule-respawn",
         "rule-when-empty",
         "rule-when-gate-falsy",

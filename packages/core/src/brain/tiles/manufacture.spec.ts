@@ -16,6 +16,7 @@ import { BrainDef, mintDocumentId } from "@wendoo/core/brain/model";
 import {
   BrainTileFactoryDef,
   BrainTileLiteralDef,
+  findVariableNamed,
   manufactureLiteralTile,
   manufactureVariableTile,
   TileCatalog,
@@ -308,6 +309,48 @@ describe("manufactureVariableTile", () => {
 
     assert.equal(manufactureVariableTile(numberVariableFactory(), catalog, "   "), undefined);
     assert.deepEqual(mintedTileIds(catalog), []);
+  });
+});
+
+/**
+ * The one comparison a variable's name is matched by: the name asked for is
+ * trimmed, the stored name is taken as it stands, and letter case counts. The
+ * variable mint above reuses through it, so the two cannot disagree on what
+ * "the same name" is.
+ */
+describe("findVariableNamed", () => {
+  const stringVariableFactory = () => factory(mkVariableFactoryTileId(CoreVariableFactoryId.String));
+
+  test("finds a variable by its name with the blanks around the name dropped", () => {
+    const catalog = BrainDef.emptyBrainDef(services, "find variable trimmed").catalog();
+    const score = manufactureVariableTile(numberVariableFactory(), catalog, "score");
+    assert.ok(score);
+
+    assert.equal(findVariableNamed(catalog, "score"), score);
+    assert.equal(findVariableNamed(catalog, "  score "), score);
+  });
+
+  test("finds nothing under a name differing in letter case", () => {
+    const catalog = BrainDef.emptyBrainDef(services, "find variable case").catalog();
+    manufactureVariableTile(numberVariableFactory(), catalog, "score");
+
+    assert.equal(findVariableNamed(catalog, "Score"), undefined);
+  });
+
+  test("finds only a variable the predicate accepts", () => {
+    const catalog = BrainDef.emptyBrainDef(services, "find variable accepts").catalog();
+    const asNumber = manufactureVariableTile(numberVariableFactory(), catalog, "level");
+    const asString = manufactureVariableTile(stringVariableFactory(), catalog, "level");
+    assert.ok(asNumber && asString);
+
+    assert.equal(
+      findVariableNamed(catalog, "level", (v) => v.varType === CoreTypeIds.String),
+      asString
+    );
+    assert.equal(
+      findVariableNamed(catalog, "level", (v) => v.varType === CoreTypeIds.Boolean),
+      undefined
+    );
   });
 });
 

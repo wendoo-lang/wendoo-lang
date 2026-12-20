@@ -399,6 +399,7 @@ function BrainRuleEditorCard({
     literalSeed,
     handleTileSelected: handleTileSelectedWithVariable,
     handleVariableNameSubmit,
+    variableNameClash,
     handleVariableDialogClose,
     handleLiteralValueSubmit,
     handleLiteralDialogClose,
@@ -1135,6 +1136,7 @@ function BrainRuleEditorCard({
             }}
             onCloseAutoFocus={handleCreateDialogCloseAutoFocus}
             onSubmit={handleVariableNameSubmit}
+            nameClash={variableNameClash}
           />
         )}
         {showCreateLiteralDialog && (

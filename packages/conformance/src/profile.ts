@@ -256,10 +256,11 @@ export const CONFORMANCE_TARGET_READING = { first: 1.5, second: 8.5 } as const;
 /**
  * The numbers a conformance run's random stream yields, in order, starting
  * over from the first once the last has been drawn. Every draw lies in
- * `[0, 1)` and is exactly representable at f32, so it reads as the same
- * number at either precision.
+ * `[0, 1)`. All but the last are exactly representable at f32, so they read
+ * as the same number at either precision; the last, `1 - 2^-26`, rounds to 1
+ * at f32, where the random sensor reads it as the largest f32 number below 1.
  */
-export const CONFORMANCE_RANDOM_DRAWS = [0.25, 0.875, 0, 0.5, 0.0625] as const;
+export const CONFORMANCE_RANDOM_DRAWS = [0.25, 0.875, 0, 0.5, 0.0625, 1 - 2 ** -26] as const;
 
 /**
  * Names of the two `Point` outputs `point outputs` declares: `open`, declared

@@ -1,8 +1,11 @@
+import type { BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { kStripPopupAttribute } from "./BrainCandidateStrip";
+import { useBrainEditorConfig } from "./BrainEditorContext";
+import { variableNameClashNotice } from "./variable-naming";
 
 interface RenameVariableDialogProps {
   isOpen: boolean;
@@ -15,13 +18,18 @@ interface RenameVariableDialogProps {
    */
   onCloseAutoFocus?: (event: Event) => void;
   onSubmit: (newName: string) => void;
+  /**
+   * The variable refusing the name typed so far, or undefined while the name
+   * is accepted. A refused name is not submitted, and the dialog says why.
+   */
+  nameClash?: (newName: string) => BrainTileVariableDef | undefined;
 }
 
 /**
- * Dialog that prompts for a new name for an existing variable and submits via
- * `onSubmit`. Its content carries {@link kStripPopupAttribute}, so the keyboard
- * landing in it counts as staying in the candidate strip the tile's menu was
- * opened from.
+ * Dialog that prompts for a new name for an existing variable and submits the
+ * trimmed name via `onSubmit`, refusing a name `nameClash` refuses. Its content
+ * carries {@link kStripPopupAttribute}, so the keyboard landing in it counts as
+ * staying in the candidate strip the tile's menu was opened from.
  */
 export function RenameVariableDialog({
   isOpen,
@@ -29,8 +37,11 @@ export function RenameVariableDialog({
   onOpenChange,
   onCloseAutoFocus,
   onSubmit,
+  nameClash,
 }: RenameVariableDialogProps) {
+  const { dataTypeNames } = useBrainEditorConfig();
   const [variableName, setVariableName] = useState(initialName);
+  const clash = variableName.trim() ? nameClash?.(variableName) : undefined;
 
   useEffect(() => {
     if (isOpen) {
@@ -41,7 +52,7 @@ export function RenameVariableDialog({
   const handleSubmit = () => {
     const newName = variableName.trim();
     setVariableName(newName);
-    if (newName) {
+    if (newName && !clash) {
       onSubmit(newName);
     }
   };
@@ -81,8 +92,15 @@ export function RenameVariableDialog({
               className="col-span-3"
               placeholder="myVariable"
               autoComplete="off"
+              aria-invalid={clash !== undefined}
+              aria-describedby={clash ? "variableNameClash" : undefined}
               autoFocus
             />
+            {clash && (
+              <p id="variableNameClash" role="alert" className="col-span-3 col-start-2 text-sm text-destructive">
+                {variableNameClashNotice(clash, dataTypeNames)}
+              </p>
+            )}
           </div>
         </div>
         <DialogFooter className="gap-2 pt-4 border-t border-border">
@@ -92,7 +110,7 @@ export function RenameVariableDialog({
           <Button
             className="rounded-lg"
             onClick={handleSubmit}
-            disabled={!variableName.trim() || variableName.trim() === initialName}
+            disabled={!variableName.trim() || variableName.trim() === initialName || clash !== undefined}
             aria-label="Rename variable"
           >
             Rename

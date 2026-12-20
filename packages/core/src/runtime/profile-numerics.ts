@@ -23,6 +23,12 @@ export interface ProfileNumerics {
    */
   round: (x: number) => number;
 
+  /**
+   * The largest number below 1 the profile holds: `1 - 2^-53` at f64,
+   * `1 - 2^-24` at f32.
+   */
+  largestBelowOne: number;
+
   /** Power function at the profile's precision. */
   pow: (base: number, exponent: number) => number;
 
@@ -74,6 +80,7 @@ export interface ProfileNumerics {
 export function createF64ProfileNumerics(): ProfileNumerics {
   return {
     round: (x: number) => x,
+    largestBelowOne: 1 - 2 ** -53,
     pow: (base: number, exponent: number) => MathOps.pow(base, exponent),
     sin: (x: number) => MathOps.sin(x),
     cos: (x: number) => MathOps.cos(x),
@@ -109,6 +116,7 @@ export function createF32ProfileNumerics(): ProfileNumerics {
   const fround = MathOps.fround;
   return {
     round: (x: number) => fround(x),
+    largestBelowOne: 1 - 2 ** -24,
     pow: (base: number, exponent: number) => f32.pow(base, exponent),
     sin: (x: number) => f32.sin(x),
     cos: (x: number) => f32.cos(x),

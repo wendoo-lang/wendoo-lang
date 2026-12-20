@@ -43,6 +43,40 @@ describe("applyDisplayFormat", () => {
     test("negative value", () => {
       assert.equal(applyDisplayFormat(-0.25, "percent"), "-25%");
     });
+
+    // 0.07 * 100 is 7.000000000000001 and 0.57 * 100 is 56.99999999999999 in
+    // binary floating point; the format shows the decimal the value itself
+    // shows, with the point moved two places, so neither carries that noise.
+    test("0.07 becomes 7%", () => {
+      assert.equal(applyDisplayFormat(0.07, "percent"), "7%");
+    });
+
+    test("0.57 becomes 57%", () => {
+      assert.equal(applyDisplayFormat(0.57, "percent"), "57%");
+    });
+
+    test("negative value with multiplication noise", () => {
+      assert.equal(applyDisplayFormat(-0.07, "percent"), "-7%");
+    });
+
+    test("a fraction of a percent keeps its decimals", () => {
+      assert.equal(applyDisplayFormat(0.125, "percent"), "12.5%");
+      assert.equal(applyDisplayFormat(0.0005, "percent"), "0.05%");
+    });
+
+    test("one third keeps every digit the value shows", () => {
+      assert.equal(applyDisplayFormat(1 / 3, "percent"), "33.33333333333333%");
+    });
+
+    test("a value shown with an exponent keeps it, raised by two", () => {
+      assert.equal(applyDisplayFormat(1e-7, "percent"), "1e-5%");
+      assert.equal(applyDisplayFormat(-2.5e21, "percent"), "-2.5e+23%");
+    });
+
+    test("not a number and infinity show as the default format shows them", () => {
+      assert.equal(applyDisplayFormat(Number.NaN, "percent"), "NaN%");
+      assert.equal(applyDisplayFormat(Number.POSITIVE_INFINITY, "percent"), "Infinity%");
+    });
   });
 
   describe("percent:N", () => {
@@ -153,16 +187,6 @@ describe("applyDisplayFormat", () => {
   });
 
   describe("edge cases -- floating point exposure", () => {
-    // Without N, `percent` passes value*100 raw to toString, which exposes
-    // IEEE 754 artifacts. These tests document the current behavior.
-    test("percent: 0.07 exposes floating-point multiplication artifact", () => {
-      assert.equal(applyDisplayFormat(0.07, "percent"), "7.000000000000001%");
-    });
-
-    test("percent: 0.57 exposes floating-point artifact below 57", () => {
-      assert.equal(applyDisplayFormat(0.57, "percent"), "56.99999999999999%");
-    });
-
     // The :N variant runs through toFixed, which normalizes the FP artifact.
     test("percent:N cleans up floating-point artifact for 0.07", () => {
       assert.equal(applyDisplayFormat(0.07, "percent:2"), "7.00%");

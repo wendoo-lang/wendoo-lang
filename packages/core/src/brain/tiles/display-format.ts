@@ -4,6 +4,12 @@ import { TypeUtils } from "../../platform/types";
 import { type LiteralDisplayFormat, LiteralDisplayFormats, parseDisplayFormat } from "../interfaces";
 
 const DOT_CHAR_CODE = 46; // "."
+const MINUS_CHAR_CODE = 45; // "-"
+const PLUS_CHAR_CODE = 43; // "+"
+const ZERO_CHAR_CODE = 48; // "0"
+const NINE_CHAR_CODE = 57; // "9"
+const LOWER_E_CHAR_CODE = 101; // "e"
+const UPPER_E_CHAR_CODE = 69; // "E"
 
 /** Find the index of the decimal point in a numeric string, or -1. */
 function findDot(str: string): number {
@@ -15,19 +21,13 @@ function findDot(str: string): number {
 }
 
 /**
- * Apply a display format to a numeric value, returning the formatted string.
- * This function is cross-platform safe -- it does not use Intl or toLocaleString.
- *
- * Supported formats:
- * - "default" -- plain number toString
- * - "percent" -- value * 100 + "%"
- * - "percent:N" -- value * 100 with N decimal places + "%"
- * - "fixed:N" -- N decimal places
- * - "thousands" -- comma-separated thousands groups
- * - "time_seconds" -- rounded to 2 decimal places with "s" suffix
- * - "time_seconds:N" -- N decimal places with "s" suffix
- * - "time_ms" -- value * 1000 rounded to integer with "ms" suffix
- * - "time_ms:N" -- value * 1000 with N decimal places and "ms" suffix
+ * Applies a display format to a number and returns its text. "default" is the
+ * number's string form; "percent" is that form with its decimal point moved two
+ * places right, and "percent:N" is value * 100 to N decimals, each with "%";
+ * "fixed:N" has N decimals; "thousands" groups digits with commas;
+ * "time_seconds" (2 decimals) and "time_seconds:N" end in "s"; "time_ms"
+ * (value * 1000, whole) and "time_ms:N" end in "ms". Uses no Intl or
+ * toLocaleString, so it runs on every target.
  */
 export function applyDisplayFormat(value: number, format: LiteralDisplayFormat): string {
   if (!format || format === LiteralDisplayFormats.Default) {
@@ -37,11 +37,10 @@ export function applyDisplayFormat(value: number, format: LiteralDisplayFormat):
   const parsed = parseDisplayFormat(format);
 
   if (parsed.kind === "percent") {
-    const pctValue = value * 100;
     if (TypeUtils.isNumber(parsed.decimals)) {
-      return `${toFixed(pctValue, parsed.decimals)}%`;
+      return `${toFixed(value * 100, parsed.decimals)}%`;
     }
-    return `${SU.toString(pctValue)}%`;
+    return `${shiftDecimalPoint(SU.toString(value), 2)}%`;
   }
 
   if (parsed.kind === "fixed") {
@@ -69,6 +68,70 @@ export function applyDisplayFormat(value: number, format: LiteralDisplayFormat):
   }
 
   return SU.toString(value);
+}
+
+function isDigitCode(code: number): boolean {
+  return code >= ZERO_CHAR_CODE && code <= NINE_CHAR_CODE;
+}
+
+/**
+ * Moves the decimal point of a number's string form `places` places to the
+ * right, digit by digit: "0.07" becomes "7", "0.125" becomes "12.5". A form
+ * with an exponent ("1e-7") keeps its digits and raises the exponent ("1e-5").
+ * Returns any other text, such as "NaN" or "Infinity", unchanged.
+ */
+function shiftDecimalPoint(str: string, places: number): string {
+  const len = SU.length(str);
+  let pos = 0;
+  const isNegative = len > 0 && SU.charCodeAt(str, 0) === MINUS_CHAR_CODE;
+  if (isNegative) pos = 1;
+
+  const intStart = pos;
+  while (pos < len && isDigitCode(SU.charCodeAt(str, pos))) pos++;
+  const intDigits = SU.substring(str, intStart, pos);
+  if (intDigits === "") return str;
+
+  let fracDigits = "";
+  if (pos < len && SU.charCodeAt(str, pos) === DOT_CHAR_CODE) {
+    const fracStart = pos + 1;
+    pos = fracStart;
+    while (pos < len && isDigitCode(SU.charCodeAt(str, pos))) pos++;
+    fracDigits = SU.substring(str, fracStart, pos);
+  }
+  const sign = isNegative ? "-" : "";
+
+  if (pos < len) {
+    const marker = SU.charCodeAt(str, pos);
+    if (marker !== LOWER_E_CHAR_CODE && marker !== UPPER_E_CHAR_CODE) return str;
+    pos++;
+    let exponentSign = 1;
+    if (pos < len && SU.charCodeAt(str, pos) === MINUS_CHAR_CODE) {
+      exponentSign = -1;
+      pos++;
+    } else if (pos < len && SU.charCodeAt(str, pos) === PLUS_CHAR_CODE) {
+      pos++;
+    }
+    if (pos >= len) return str;
+    let exponent = 0;
+    while (pos < len) {
+      const code = SU.charCodeAt(str, pos);
+      if (!isDigitCode(code)) return str;
+      exponent = exponent * 10 + (code - ZERO_CHAR_CODE);
+      pos++;
+    }
+    const shifted = exponentSign * exponent + places;
+    const mantissa = fracDigits === "" ? intDigits : `${intDigits}.${fracDigits}`;
+    return `${sign}${mantissa}e${shifted >= 0 ? "+" : ""}${SU.toString(shifted)}`;
+  }
+
+  const fracLen = SU.length(fracDigits);
+  const digits = fracLen < places ? intDigits + fracDigits + SU.rep("0", places - fracLen) : intDigits + fracDigits;
+  const point = SU.length(intDigits) + places;
+  let wholeStart = 0;
+  while (wholeStart < point - 1 && SU.charCodeAt(digits, wholeStart) === ZERO_CHAR_CODE) wholeStart++;
+  const whole = SU.substring(digits, wholeStart, point);
+  const fraction = SU.substring(digits, point);
+  return fraction === "" ? `${sign}${whole}` : `${sign}${whole}.${fraction}`;
 }
 
 /**

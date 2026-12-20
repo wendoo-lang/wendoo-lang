@@ -50,12 +50,27 @@ export function manufactureVariableTile(
   const newTileDef = factoryTileDef.manufacture(factoryTileDef, { name }) as BrainTileVariableDef | undefined;
   if (!newTileDef) return undefined;
   if (!catalog) return newTileDef;
-  const existingDef = catalog.find((td: IBrainTileDef) => {
-    if (td.kind !== "variable") return false;
-    const varTileDef = td as BrainTileVariableDef;
-    return varTileDef.varName === name && varTileDef.varType === newTileDef.varType;
-  }) as BrainTileVariableDef | undefined;
+  const existingDef = findVariableNamed(catalog, name, (variableDef) => variableDef.varType === newTileDef.varType);
   if (existingDef) return existingDef;
   catalog.registerTileDef(newTileDef);
   return newTileDef;
+}
+
+/**
+ * The first variable `catalog` holds under `varName`, with the blanks around
+ * that name dropped, that `accepts` takes; any variable of that name when
+ * `accepts` is omitted. Names compare exactly, so letter case counts. Returns
+ * undefined when no variable qualifies.
+ */
+export function findVariableNamed(
+  catalog: ITileCatalog,
+  varName: string,
+  accepts?: (variableDef: BrainTileVariableDef) => boolean
+): BrainTileVariableDef | undefined {
+  const name = SU.trim(varName);
+  return catalog.find((td: IBrainTileDef) => {
+    if (td.kind !== "variable") return false;
+    const variableDef = td as BrainTileVariableDef;
+    return variableDef.varName === name && (accepts === undefined || accepts(variableDef));
+  }) as BrainTileVariableDef | undefined;
 }

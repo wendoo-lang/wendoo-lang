@@ -7,6 +7,7 @@ import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import {
   CoreFuncId,
   createF32ProfileNumerics,
+  createF64ProfileNumerics,
   type ExecutionContext,
   FALSE_VALUE,
   mkNumberValue,
@@ -165,4 +166,19 @@ describe("f64 profile numerics -- native double semantics unchanged", () => {
     assert.equal(callNumeric(f64Services, CoreFuncId.OpDivideNumber, 1, 0), NIL_VALUE);
     assert.equal(callNumeric(f64Services, CoreFuncId.OpAddNumber, Number.NaN, 1), NIL_VALUE);
   });
+});
+
+describe("largestBelowOne -- the largest number below 1 each precision holds", () => {
+  for (const [precision, numerics] of [
+    ["f32", createF32ProfileNumerics()],
+    ["f64", createF64ProfileNumerics()],
+  ] as const) {
+    test(`${precision}: a number of the profile, below 1, with no number of the profile between it and 1`, () => {
+      const largest = numerics.largestBelowOne;
+      assert.ok(largest < 1);
+      assert.equal(numerics.round(largest), largest);
+      // The midpoint of the gap rounds to one of its ends, so the profile holds nothing inside the gap.
+      assert.ok([largest, 1].includes(numerics.round((largest + 1) / 2)));
+    });
+  }
 });

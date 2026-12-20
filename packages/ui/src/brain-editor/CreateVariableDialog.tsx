@@ -1,8 +1,11 @@
+import type { BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { useState } from "react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { kStripPopupAttribute } from "./BrainCandidateStrip";
+import { useBrainEditorConfig } from "./BrainEditorContext";
+import { variableNameClashNotice } from "./variable-naming";
 
 interface CreateVariableDialogProps {
   isOpen: boolean;
@@ -15,13 +18,18 @@ interface CreateVariableDialogProps {
    */
   onCloseAutoFocus?: (event: Event) => void;
   onSubmit: (variableName: string) => void;
+  /**
+   * The variable refusing the name typed so far, or undefined while the name
+   * is accepted. A refused name is not submitted, and the dialog says why.
+   */
+  nameClash?: (variableName: string) => BrainTileVariableDef | undefined;
 }
 
 /**
  * Dialog that prompts for a new variable name and submits the trimmed value via
- * `onSubmit`. Its content carries {@link kStripPopupAttribute}, so the keyboard
- * landing in it counts as staying in the candidate strip the dialog was opened
- * from.
+ * `onSubmit`, refusing a name `nameClash` refuses. Its content carries
+ * {@link kStripPopupAttribute}, so the keyboard landing in it counts as staying
+ * in the candidate strip the dialog was opened from.
  */
 export function CreateVariableDialog({
   isOpen,
@@ -29,13 +37,16 @@ export function CreateVariableDialog({
   onOpenChange,
   onCloseAutoFocus,
   onSubmit,
+  nameClash,
 }: CreateVariableDialogProps) {
+  const { dataTypeNames } = useBrainEditorConfig();
   const [variableName, setVariableName] = useState("");
+  const clash = variableName.trim() ? nameClash?.(variableName) : undefined;
 
   const handleSubmit = () => {
     const varName = variableName.trim();
     setVariableName(varName);
-    if (varName) {
+    if (varName && !clash) {
       onSubmit(varName);
       setVariableName("");
     }
@@ -76,15 +87,27 @@ export function CreateVariableDialog({
               className="col-span-3"
               placeholder="myVariable"
               autoComplete="off"
+              aria-invalid={clash !== undefined}
+              aria-describedby={clash ? "variableNameClash" : undefined}
               autoFocus
             />
+            {clash && (
+              <p id="variableNameClash" role="alert" className="col-span-3 col-start-2 text-sm text-destructive">
+                {variableNameClashNotice(clash, dataTypeNames)}
+              </p>
+            )}
           </div>
         </div>
         <DialogFooter className="gap-2 pt-4 border-t border-border">
           <Button variant="cancel" className="rounded-lg" onClick={handleCancel} aria-label="Cancel creating variable">
             Cancel
           </Button>
-          <Button className="rounded-lg" onClick={handleSubmit} disabled={!variableName} aria-label="Create variable">
+          <Button
+            className="rounded-lg"
+            onClick={handleSubmit}
+            disabled={!variableName || clash !== undefined}
+            aria-label="Create variable"
+          >
             Create
           </Button>
         </DialogFooter>

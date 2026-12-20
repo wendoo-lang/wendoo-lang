@@ -118,6 +118,9 @@ describe("BrainRuntime", () => {
     for (const request of [
       () => runtime.requestPageChange(-1),
       () => runtime.requestPageChange(pages.size()),
+      // An index between two pages, or not a number at all, names no page either.
+      () => runtime.requestPageChange(0.5),
+      () => runtime.requestPageChange(Number.NaN),
       () => runtime.requestPageChangeByName("no-such-page"),
       () => runtime.requestPageChangeByPageId("no-such-page-id"),
     ]) {

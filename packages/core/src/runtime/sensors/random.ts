@@ -21,9 +21,15 @@ const descriptor: ActionDescriptor = {
   outputType: CoreTypeIds.Number,
 };
 
+/**
+ * Reads the next draw of the brain's random stream at the profile's precision.
+ * A draw that rounds up to 1 reads as the largest number below 1 the profile
+ * holds, so every reading is 0 or more and less than 1.
+ */
 function fnRandom(ctx: ExecutionContext): Value {
-  const { app } = ctx.services;
-  return { t: NativeType.Number, v: app.numerics.round(app.rng.next()) };
+  const { numerics, rng } = ctx.services.app;
+  const draw = numerics.round(rng.next());
+  return { t: NativeType.Number, v: draw === 1 ? numerics.largestBelowOne : draw };
 }
 
 const binding: HostActionBinding = {

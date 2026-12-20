@@ -16,6 +16,7 @@ import {
   mkNumberValue,
   NativeType,
   NIL_VALUE,
+  type ProfileNumerics,
   TRUE_VALUE,
   type Value,
 } from "@wendoo/core/runtime";
@@ -320,5 +321,22 @@ describe("random sensor", () => {
 
     assert.equal(extractNumberValue(fn.exec(ctx, args)), 0.1);
     assert.equal(extractNumberValue(fn.exec(ctx, args)), 0.9);
+  });
+
+  // 1 - 2^-26 lies between the largest binary32 number below 1 (1 - 2^-24) and 1,
+  // nearer to 1, so rounding it to single precision gives exactly 1.
+  const drawNearOne = 1 - 2 ** -26;
+
+  function readAt(numerics: ProfileNumerics): number {
+    const ctx = mkCtx({ services: { app: { rng: { next: () => drawNearOne }, numerics } } as never });
+    return extractNumberValue(fn.exec(ctx, mkArgs()))!;
+  }
+
+  test("a draw that rounds to 1 at single precision reads the largest binary32 number below 1", () => {
+    assert.equal(readAt(createF32ProfileNumerics()), 1 - 2 ** -24);
+  });
+
+  test("the same draw reads as itself at double precision", () => {
+    assert.equal(readAt(createF64ProfileNumerics()), drawNearOne);
   });
 });

@@ -56,6 +56,7 @@ src/
     editor-layers.ts         The editor's stacking steps: rule content, card chrome, offering, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
     CreateVariableDialog.tsx   Dialog for naming a new variable
+    variable-naming.ts       Which names the create and rename variable dialogs refuse
     CreateLiteralDialog.tsx    Dialog for app-specific custom literal types
     BrainPrintDialog.tsx     Print preview dialog (visual + text modes)
     BrainPrintView.tsx       Visual print layout

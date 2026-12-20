@@ -4,7 +4,6 @@ import { RenameVariableCommand, ReplaceTileCommand } from "@wendoo/core/brain/mo
 import { BrainTileLiteralDef, type BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { BookOpen, MoreHorizontal } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
-import { toast } from "sonner";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { kStripPopupAttribute } from "./BrainCandidateStrip";
@@ -23,6 +22,7 @@ import {
   type TileMenuEntry,
   TileMenuEntryKeys,
 } from "./tile-menu-model";
+import { renamedVariableNameClash } from "./variable-naming";
 
 /** `MouseEvent.button` of the press a right-click reports. */
 const kSecondaryMouseButton = 2;
@@ -81,21 +81,14 @@ function useTileMenu(
     if (!variableDef) return;
     const brainDef = ruleDef.brain();
     if (!brainDef) return;
-
-    const catalog = brainDef.catalog();
-    const conflict = catalog.find((td) => {
-      if (td.kind !== "variable") return false;
-      const vd = td as BrainTileVariableDef;
-      return vd.varName === newName && vd.varType === variableDef.varType && vd.uniqueId !== variableDef.uniqueId;
-    });
-    if (conflict) {
-      toast.error("Variable already exists");
-      return;
-    }
-
     commandHistory.executeCommand(new RenameVariableCommand(brainDef, variableDef, newName));
     setShowRenameVariableDialog(false);
   };
+
+  // The variable refusing a name for the variable being renamed: any other
+  // variable of the brain holding that name, whatever its type.
+  const renameNameClash = (newName: string) =>
+    variableDef && renamedVariableNameClash(ruleDef.brain()?.catalog(), variableDef, newName);
 
   const handleEditFormatSubmit = (newFormat: LiteralDisplayFormat) => {
     if (!literalDef) return;
@@ -214,6 +207,7 @@ function useTileMenu(
           }}
           onCloseAutoFocus={handleCloseAutoFocus}
           onSubmit={handleRenameVariableSubmit}
+          nameClash={renameNameClash}
         />
       )}
     </>

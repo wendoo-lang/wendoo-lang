@@ -230,6 +230,10 @@
       "description": "A switch-page call reading nil in every argument slot, the buffer an unsupplied argument leaves behind, restarts the active page rather than changing to another one."
     },
     {
+      "id": "page-switch-not-whole-number",
+      "description": "A page change request whose page index is not a whole number -- a number between two pages, or not a number at all -- names no page and is a no-op: the active page stays active, keeps running, and loses no fiber."
+    },
+    {
       "id": "page-switch-out-of-range",
       "description": "A page change request naming no page -- an index outside the program's pages, or an id no page carries -- is a no-op: the active page stays active, keeps running, and loses no fiber."
     },

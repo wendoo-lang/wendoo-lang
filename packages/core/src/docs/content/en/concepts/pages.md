@@ -96,8 +96,9 @@ later resets this state again. Starting the brain counts as entering its first p
 ### A Page That Does Not Exist
 
 If the page placed after `tile:tile.actuator->switch-page` does not exist, the tile has no effect:
-a number with no page at that position, text that is not the name of a page, and the page tile of a page
-that has been deleted. The active page stays active, and the rules below are evaluated as usual.
+a number with no page at that position, a number that is not a whole number, such as 1.5, text that is
+not the name of a page, and the page tile of a page that has been deleted. The active page stays active,
+and the rules below are evaluated as usual.
 
 If the page is a value that is **nothing** on that frame, which means there is no value
 at all, such as a variable holding nothing, the tile does not act, and the rules below are

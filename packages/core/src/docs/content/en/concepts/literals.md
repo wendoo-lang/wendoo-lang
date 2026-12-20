@@ -27,7 +27,7 @@ A display format changes how a number tile shows its value, not the value itself
 | Format          | What the tile shows                                                      | Example                         |
 | --------------- | ------------------------------------------------------------------------ | ------------------------------- |
 | Default         | The number as it is.                                                     | `0.5` shows as `0.5`            |
-| Percent         | The number multiplied by 100, followed by `%`.                           | `0.5` shows as `50%`            |
+| Percent         | The number multiplied by 100, followed by `%`.                           | `0.125` shows as `12.5%`        |
 | Percent (1 dp)  | The number multiplied by 100, with one decimal place, followed by `%`.   | `0.425` shows as `42.5%`        |
 | Percent (2 dp)  | The number multiplied by 100, with two decimal places, followed by `%`.  | `0.425` shows as `42.50%`       |
 | Integer         | The number rounded to a whole number.                                    | `3.7` shows as `4`              |

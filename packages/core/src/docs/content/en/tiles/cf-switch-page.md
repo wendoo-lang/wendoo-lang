@@ -37,7 +37,7 @@ A restart does not enter the page again, so its tiles keep their state: `tile:ti
 
 ## When There Is No Such Page
 
-- If the page does not exist, the tile has no effect, and the rules below are evaluated as usual. That is the case for a number with no page at that position, text that is not the name of a page, and the page tile of a deleted page.
+- If the page does not exist, the tile has no effect, and the rules below are evaluated as usual. That is the case for a number with no page at that position, a number that is not a whole number, such as 1.5, text that is not the name of a page, and the page tile of a deleted page.
 - If the page is a value that is **nothing** on that frame, which means there is no value at all, such as a variable holding nothing, the tile does not act, and the rules below are evaluated as usual. `concept:nothing` has the details.
 - Placing `tile:tile.literal->nil:<nil>->nil` after it counts the same as placing no page: it restarts the active page.
 

@@ -18,11 +18,16 @@ app adds. `concept:data-types` describes the types.
    offers it by its name, on either side of any rule of the brain.
 
 If the brain already has a variable with the same name and the same data type, that variable is
-placed instead of a new one.
+placed instead of a new one. If the brain already has a variable with that name and a different
+data type, the name is not accepted: the dialog says so, and **Create** cannot be chosen until you
+type another name. Letter case counts when names are compared, so `Score` and `score` are
+different names.
 
 To rename a variable, open the menu of one of its tiles (right-click the tile, press Shift+F10
 or the Menu key, or press and hold it on a touch screen) and choose **Rename...**. The variable
-is renamed everywhere it is placed.
+is renamed everywhere it is placed. A name another variable of the brain already has, of any data
+type, is not accepted: the dialog says so, and **Rename** cannot be chosen until you type another
+name.
 
 ## Starting Value
 
