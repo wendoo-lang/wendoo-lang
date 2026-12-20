@@ -65,6 +65,13 @@
  *   output.
  * Two bytecode-backed shapers hand on what they read: `pass`, bit to bit, and
  * `passV`, Number to Number.
+ *
+ * `addWhenSideReaders` registers three more tiles, which log
+ * `<name>=<the WHEN result they read>` where they run, for a read on a WHEN
+ * side: the Number sensor `peekS`, reading 1; the shapers `peekV`, Number to
+ * Number, and `peekB`, bit to bit, each handing on what it reads. They are
+ * registered only on that call, so a fixture that never makes it, as the tile
+ * picker's specs do not, holds none of them in its catalog.
  */
 
 import { BitSet, Dict, List, type ReadonlyList } from "@wendoo/core";
@@ -155,6 +162,13 @@ export interface RunStaging {
   readonly times?: readonly number[];
 }
 
+/** The tiles `ShaperChainFixture.addWhenSideReaders` registers. */
+export interface WhenSideReaders {
+  readonly peekS: IBrainTileDef;
+  readonly peekV: BrainTileShaperDef;
+  readonly peekB: BrainTileShaperDef;
+}
+
 /** The fixture: its tiles, its staging, and the build and run helpers. */
 export interface ShaperChainFixture {
   readonly services: ReturnType<typeof __test__createBrainServices>;
@@ -219,6 +233,8 @@ export interface ShaperChainFixture {
   readonly pointTypeId: TypeId;
   /** The enum type `mood` reads. */
   readonly moodTypeId: TypeId;
+  /** Register `peekS`, `peekV` and `peekB` (see the header) on this fixture and return them. */
+  addWhenSideReaders(): WhenSideReaders;
   /** Build the brain whose pages hold `pages`' rules with the pipeline. */
   build(pages: readonly (readonly RuleSpec[])[]): { brain: BrainDef; built: BrainBuildResult };
   /** Build `pages` and run them as `staging` says, one observation per think. Throws when the build fails. */
@@ -623,6 +639,25 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
     return out;
   };
 
+  const addWhenSideReaders = (): WhenSideReaders => {
+    const peek = (key: string, ctx: ExecutionContext): void => {
+      log.push(`${key}=${show(getWhenResult(ctx))}`);
+    };
+    const peekS = sensor("peekS", CoreTypeIds.Number, (ctx) => {
+      peek("peekS", ctx);
+      return mkNumberValue(1);
+    });
+    const peekV = shaper("peekV", numberToNumber, bag(), (ctx, args) => {
+      peek("peekV", ctx);
+      return args.get(0);
+    });
+    const peekB = shaper("peekB", bitToBit, bag(), (ctx, args) => {
+      peek("peekB", ctx);
+      return args.get(0);
+    });
+    return { peekS, peekV, peekB };
+  };
+
   return {
     services,
     catalogs,
@@ -684,6 +719,7 @@ export function createShaperChainFixture(numerics?: ProfileNumerics): ShaperChai
     },
     pointTypeId,
     moodTypeId,
+    addWhenSideReaders,
     build: (pages) => {
       const { brain, built } = build(pages);
       return { brain, built };

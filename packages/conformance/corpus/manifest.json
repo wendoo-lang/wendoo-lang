@@ -2176,6 +2176,28 @@
       ],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "when-result-when-side",
+      "source": "packages/conformance/src/cases/when-result-when-side.spec.ts",
+      "summary": "What a tile on a WHEN side reads as the WHEN result: in a child rule, the parent's value of the firing that spawned it, on each think the child runs and, for a child parked inside its WHEN section, on the think it resumes; through a rule with no WHEN side, the value of the rule above it; in a root rule, nil.",
+      "behaviors": [
+        "async-handle-resolve",
+        "child-rule-spawn",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-sync-sensor-result",
+        "operator-arithmetic-number",
+        "operator-logical-short-circuit",
+        "root-rule-respawn",
+        "rule-when-empty",
+        "rule-when-gate-truthy",
+        "shaper-async-value-reader",
+        "when-result-capture",
+        "when-result-when-side"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16]
     }
   ]
 }

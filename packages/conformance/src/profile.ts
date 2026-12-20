@@ -364,6 +364,7 @@ export const ConformanceActionKeys = {
   EmitWhen: "actuator.conformance.emit-when",
   DeferInvert: "shaper.conformance.defer-invert",
   DeferDouble: "shaper.conformance.defer-double",
+  ReadWhen: "sensor.conformance.read-when",
 } as const;
 
 /**
@@ -492,6 +493,11 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 26,
     fnId: TARGET_FUNC_ID_BASE + 29,
   },
+  ReadWhen: {
+    key: ConformanceActionKeys.ReadWhen,
+    actionId: TARGET_ACTION_ID_BASE + 27,
+    fnId: TARGET_FUNC_ID_BASE + 30,
+  },
 } as const;
 
 /**
@@ -552,6 +558,7 @@ const emptyListCallDef = mkCallDef(bag());
 const emitWhenCallDef = mkCallDef(bag());
 const deferInvertCallDef = mkShaperCallDef(bag());
 const deferDoubleCallDef = mkShaperCallDef(bag());
+const readWhenCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -1042,7 +1049,8 @@ function execEmitFlag(_ctx: ExecutionContext, args: ReadonlyList<Value>): Value 
   return args.get(kEmitFlagValueSlotId);
 }
 
-function execEmitWhen(ctx: ExecutionContext): Value {
+/** The body of `emit when` and `read when`: the WHEN result a read at the call gets. */
+function execWhenResult(ctx: ExecutionContext): Value {
   return getWhenResult(ctx);
 }
 
@@ -1315,7 +1323,7 @@ const emitWhenActuator = {
   actionId: ConformanceHostActions.EmitWhen.actionId,
   fnId: ConformanceHostActions.EmitWhen.fnId,
   callDef: emitWhenCallDef,
-  fn: { exec: execEmitWhen },
+  fn: { exec: execWhenResult },
   isAsync: false,
   metadata: { label: "emit when" },
 } satisfies CreateHostActuatorOptions;
@@ -1455,6 +1463,17 @@ const deferDoubleShaper = {
   metadata: { label: "defer double" },
 } satisfies CreateHostShaperOptions;
 
+const readWhenSensor = {
+  key: ConformanceHostActions.ReadWhen.key,
+  actionId: ConformanceHostActions.ReadWhen.actionId,
+  fnId: ConformanceHostActions.ReadWhen.fnId,
+  callDef: readWhenCallDef,
+  fn: { exec: execWhenResult },
+  isAsync: false,
+  outputType: CoreTypeIds.Number,
+  metadata: { label: "read when" },
+} satisfies CreateHostSensorOptions;
+
 /**
  * The conformance host profile: the host surface every VM implements in its
  * test harness to replay the corpus.
@@ -1565,6 +1584,10 @@ const deferDoubleShaper = {
  *   number, placed after the operand it reads: its handle resolves to twice
  *   the number in its signal slot, rounded at the profile's precision, exactly
  *   one tick after its dispatch. It takes no arguments and keeps no state.
+ * - `read when()` -- synchronous inline sensor taking no arguments,
+ *   declared to read a number, returning the WHEN result a read at its
+ *   position gets (`getWhenResult`), so the value a tile on a WHEN side reads
+ *   lands in the trace's result position.
  * - `seek` -- literal tile carrying the `Mode` enum constant `seek`. `Mode`
  *   is the profile's program-local enum type (symbols `idle`, `seek`, `flee`,
  *   each valued by its own key), registered under the dynamic owner so its
@@ -1795,6 +1818,7 @@ export function conformanceModule(): WendooModule {
       api.registerHostSensor(createHostSensor(emptyListSensor));
       api.registerHostShaper(createHostShaper(deferInvertShaper));
       api.registerHostShaper(createHostShaper(deferDoubleShaper));
+      api.registerHostSensor(createHostSensor(readWhenSensor));
       api.registerOperator({
         spec: {
           id: ConformanceOperators.DeferAdd.opId,

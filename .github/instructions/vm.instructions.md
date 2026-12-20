@@ -152,6 +152,8 @@ Name-keyed access is available to host code via `Brain` / `IBrain`: `getVariable
 
 Rule-level variables are separate from brain variables and are stored per-rule in `Brain.ruleVariableStores`. They are accessed through `PlatformServices.ruleVars` (`IRuleVariableServices`). Reads walk the ancestor chain declared in `Program.ruleAncestors` -- a read on a child rule resolves up through parent rules until a value is found or all ancestors are exhausted.
 
+The reserved rule variable `__whenResult` is the rule's WHEN result: each WHEN gate writes it and `WHEN_START` deletes it (a delete, never a stored nil, which would end the walk), so a read in a WHEN section reaches the enclosing rule's ("The WHEN result" in the VM contract).
+
 ## FiberScheduler
 
 - `tick()` -- dequeues up to `maxFibersPerTick` RUNNABLE fibers, sets `instrBudget = defaultBudget`, calls `vm.runFiber`; re-enqueues on YIELDED

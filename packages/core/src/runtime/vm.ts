@@ -1433,9 +1433,14 @@ export class VM implements IVM {
   private execWhenStart(fiber: Fiber, ins: Instr, frame: Frame): undefined {
     // The WHEN section leaves the value the gate reads on top of the operand
     // stack; the gate at its end pops it. The rule's firing record reads
-    // EVALUATING from here until that gate writes the outcome.
+    // EVALUATING from here until that gate writes the outcome, and the rule
+    // holds no `__whenResult` of its own until the gate captures one, so a
+    // read in the section reaches the enclosing rule's. A delete, not a nil:
+    // a stored nil would stop the read's walk up to the enclosing rule.
     const ruleFuncId = this.resolveFrameRuleFuncId(fiber.executionContext, frame);
-    fiber.executionContext.services.brain.ruleFiring.set(ruleFuncId, RuleFiringState.EVALUATING);
+    const brain = fiber.executionContext.services.brain;
+    brain.ruleFiring.set(ruleFuncId, RuleFiringState.EVALUATING);
+    brain.ruleVars.clearByName(ruleFuncId, "__whenResult");
 
     frame.pc++;
     return undefined;

@@ -33,6 +33,7 @@ const kSensorClasses: Record<string, "inline" | "head-only"> = {
   [ConformanceActionKeys.AnyFalse]: "inline",
   [ConformanceActionKeys.AnyEmptyText]: "inline",
   [ConformanceActionKeys.EmptyList]: "inline",
+  [ConformanceActionKeys.ReadWhen]: "inline",
 };
 
 describe("the class of every sensor the conformance profile registers", () => {

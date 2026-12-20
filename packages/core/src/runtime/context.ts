@@ -241,14 +241,12 @@ export function setSensorOutput(ctx: ExecutionContext, typeId: TypeId, name: str
 }
 
 /**
- * Read the WHEN result of the current rule: the value its WHEN side last
- * evaluated to, which the VM captures into the reserved `__whenResult` rule
- * variable at the WHEN gate, whichever of the four it is. Under a trailing
- * chain it is the chain's signal's value, or nil when the signal's bit was
- * false, which the head of the DO section sets with {@link setWhenResult}
- * over the captured bit. Where the rule has captured none, returns the
- * nearest enclosing rule's; returns `NIL_VALUE` when no enclosing rule has
- * one or execution is not inside any rule.
+ * Read the WHEN result, the reserved `__whenResult` rule variable: the current
+ * rule's own where it holds one, else the nearest enclosing rule's that holds
+ * one, else `NIL_VALUE`. A rule holds one from its WHEN gate to its next
+ * `WHEN_START`. So a read in a DO section gets the rule's own; a read in a WHEN
+ * section gets the enclosing rule's, the value of the firing that spawned the
+ * rule, and nil in a root rule; a rule with no WHEN section passes the read on.
  *
  * @param ctx - The execution context
  */
@@ -257,9 +255,9 @@ export function getWhenResult(ctx: ExecutionContext): Value {
 }
 
 /**
- * Set the WHEN result of the current rule, the value {@link getWhenResult}
- * reads in that rule and in rules below it that capture none. No-op when
- * execution is not inside any rule.
+ * Set the current rule's own WHEN result, which {@link getWhenResult} then
+ * reads in that rule's DO section and in the rules below it that hold none of
+ * their own. No-op when execution is not inside any rule.
  *
  * @param ctx - The execution context
  * @param value - The value to store

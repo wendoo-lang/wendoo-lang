@@ -856,7 +856,9 @@ effect.
 
 `WHEN_START` opens the WHEN section. It has no stack effect, but it is
 not a pure marker: it writes the current rule's firing record as
-`Evaluating`.
+`Evaluating`, and it clears the current rule's `__whenResult` rule
+variable, so the rule holds no WHEN result of its own from here until
+its gate writes one.
 
 **The firing record.** Every rule carries one three-state value --
 `Evaluating`, `DidFire`, `DidNotFire` -- held in
@@ -868,12 +870,12 @@ compute that outcome, so the record stores it and never re-derives it
 from the WHEN value: the captured value is the pre-gate value, and
 re-deriving would report the wrong answer for a presence-gated sensor
 delivering a present-but-falsy value. A rule with no record reads
-`DidFire`, which is what an empty-WHEN rule observes -- such a rule
-emits no WHEN boundary opcodes and never writes a record, and an empty
-WHEN means always. The store is allocated with the brain instance and
-lives exactly as long as it; a brain re-initialization rebuilds it at
-that initial value. Records are runtime-internal: not serialized and not
-traced.
+`DidFire`, which is what a rule whose trigger mode is `when` and whose
+WHEN side is empty observes -- such a rule emits no WHEN boundary
+opcodes and never writes a record, and an empty WHEN means always. The
+store is allocated with the brain instance and lives exactly as long as
+it; a brain re-initialization rebuilds it at that initial value. Records
+are runtime-internal: not serialized and not traced.
 
 `WHEN_END` is the conditional gate. It pops the result of the
 WHEN expression block and writes it into the current rule's reserved
@@ -923,15 +925,25 @@ is what makes a flat run of `otherwise` rules an if / else-if / else
 ladder. Conforming VMs implement both variants.
 
 **The WHEN result.** The `__whenResult` rule variable the four gates
-write is the rule's WHEN result. Core host function 101
-(`ContextGetWhenResult`) reads it, from the nearest enclosing rule where
-the running rule has captured none. Core host function 109
-(`ContextSetWhenResult`), called by `HOST_CALL` with one argument, sets
-the running rule's own to that argument and returns nil. The compiler
-calls 109 at the head of the DO section of a rule whose WHEN side ends
-in a trailing chain of shapers, with the value the chain's signal left
-on the operand stack, or nil where the signal's bit was false. It is no
-method of `Context`: only compiled rules call it.
+write is the rule's WHEN result. A rule holds one from its gate to its
+next `WHEN_START`, which clears it; a rule whose trigger mode is `when`
+and whose WHEN side is empty emits no boundary opcodes and holds none.
+Core host function 101 (`ContextGetWhenResult`) reads the running
+rule's own where the rule holds one, else that of the nearest enclosing
+rule that holds one, else nil. A read made while the running rule's
+WHEN section is being evaluated, a rule parked inside its WHEN section
+included, therefore reads the WHEN result of the nearest enclosing rule
+that holds one -- where that is the rule's parent, the value of the
+parent's firing that spawned the running rule -- and nil in a root
+rule. A read made in a DO section reads the running rule's own, or, in
+a rule that holds none, that of the nearest enclosing rule that holds
+one. Core host function 109 (`ContextSetWhenResult`), called by
+`HOST_CALL` with one argument, sets the running rule's own to that
+argument and returns nil. The compiler calls 109 at the head of the DO
+section of a rule whose WHEN side ends in a trailing chain of shapers,
+with the value the chain's signal left on the operand stack, or nil
+where the signal's bit was false. It is no method of `Context`: only
+compiled rules call it.
 
 ### Frame locals
 

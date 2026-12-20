@@ -580,6 +580,10 @@
     {
       "id": "when-result-shaper-chain-park",
       "description": "Across an asynchronous shaper in a trailing chain, the value of the signal before the chain is kept below the chain's bit while the rule is parked: on the think the rule resumes and fires, its WHEN result is that value as it was sampled before the park, or nil when the signal's bit was false."
+    },
+    {
+      "id": "when-result-when-side",
+      "description": "WHEN_START clears the running rule's own WHEN result, so a call of core host function 101 made while the running rule's WHEN section is being evaluated, a rule parked inside its WHEN section included, reads the WHEN result of the nearest enclosing rule that holds one, walking up through any rule that holds none -- where that is the rule's parent, the value of the parent's firing that spawned the running rule -- and nil in a root rule."
     }
   ]
 }
