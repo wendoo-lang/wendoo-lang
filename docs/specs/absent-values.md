@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-03
-updated: 2026-12-17
+updated: 2026-12-19
 ---
 
 # Spec: absent values
@@ -244,9 +244,10 @@ DO wait for $t                         // $t is nothing: the rule does not park
 What a WHEN side's value does to its rule is the VM contract's (`docs/specs/contracts/
 vm-contract.md`, Section boundary markers): `WHEN_END` fires on truthiness, and nothing
 and not-a-number are falsy; `WHEN_END_PRESENT`, chosen only for a rule whose WHEN side
-is exactly a presence-gated sensor's call, fires on any value but nothing, not-a-number
-included. This spec adds nothing to either gate beyond the truthiness of not-a-number
-(see Contract text this spec owes).
+is exactly a presence-gated sensor's call (or that call followed only by value-reading
+shapers with no Boolean output; `docs/specs/shapers.md`, The firing bit of a shaped
+WHEN), fires on any value but nothing, not-a-number included. This spec adds nothing to
+either gate beyond the truthiness of not-a-number (see Contract text this spec owes).
 
 ## Enforcement and testing
 

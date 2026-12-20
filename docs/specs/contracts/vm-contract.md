@@ -893,11 +893,12 @@ in the gate condition: the DO block runs when the WHEN result is *present*
 or empty collection), and is skipped by `endRel` only when the result is nil
 (absent). Both gate modes are static, compile-time properties of the rule:
 the compiler emits `WHEN_END_PRESENT` only when a rule's WHEN root
-expression is exactly a sensor whose tile declares the `PresenceGated`
-capability, and `WHEN_END` for every other rule. A presence-gated sensor
-used inside an expression (e.g. `(sensor) > 100`) is not the bare root, so
-that rule emits `WHEN_END` and gates on truthiness of the expression
-result.
+expression is a sensor whose tile declares the `PresenceGated`
+capability, alone or followed only by value-reading shapers, none of
+them with a Boolean output, and `WHEN_END` for every other rule. A
+presence-gated sensor used inside an expression (e.g. `(sensor) > 100`)
+is not the bare root, so that rule emits `WHEN_END` and gates on
+truthiness of the expression result.
 
 `WHEN_END_CHAIN` and `WHEN_END_PRESENT_CHAIN` are the chain-gate
 variants, emitted in place of their base gates for a rule whose
@@ -919,9 +920,7 @@ through `services.brain.program.getPrecedingSiblingRuleFuncId`. With
 Read down a run of chain-gated rules, `DidNotFire` therefore means "no
 rule in the run up to and including this one fired this think", which
 is what makes a flat run of `otherwise` rules an if / else-if / else
-ladder. Conforming VMs implement both variants; the reference
-implementations land in a subsequent change built to the numbers
-recorded above.
+ladder. Conforming VMs implement both variants.
 
 **The WHEN result.** The `__whenResult` rule variable the four gates
 write is the rule's WHEN result. Core host function 101
@@ -930,9 +929,9 @@ the running rule has captured none. Core host function 109
 (`ContextSetWhenResult`), called by `HOST_CALL` with one argument, sets
 the running rule's own to that argument and returns nil. The compiler
 calls 109 at the head of the DO section of a rule whose WHEN side ends
-in a trailing chain of shapers, with the value that waits on the operand
-stack below the chain's bit. It is no method of `Context`: only compiled
-rules call it.
+in a trailing chain of shapers, with the value the chain's signal left
+on the operand stack, or nil where the signal's bit was false. It is no
+method of `Context`: only compiled rules call it.
 
 ### Frame locals
 

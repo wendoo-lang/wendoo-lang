@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-11-29
-updated: 2026-12-03
+updated: 2026-12-19
 ---
 
 # Spec: inline action arguments
@@ -295,9 +295,11 @@ compiler:
 
 ## Picker and suggestions
 
-At every position the picker offers every tile the parser accepts there. The picker
-is led by validity alone: modifiers, parameters, values, and operators are often valid
-at the same position, and then all of them are offered.
+At every position the picker offers every tile the parser accepts there, except a
+shaper that cannot repeat where the run it would join holds it already
+(`docs/specs/shapers.md`, Enforcement). The picker is led by validity alone: modifiers,
+parameters, values, and operators are often valid at the same position, and then all of
+them are offered.
 
 - **Arguments of every open call.** The picker offers the argument tiles of every call
   open at the position -- the innermost inline call and each call enclosing it -- by

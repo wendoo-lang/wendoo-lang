@@ -48,9 +48,9 @@ DO set-brightness light-level mapped from 0 to 255 as 0 to 9   // an actuator ar
 Category properties:
 
 - **Declared domains.** A shaper's read domain and produce domain are declared, not
-  inferred. A value-reading shaper declares its input type and a value-producing shaper
-  its output type, and the two may differ: `changed` and `threshold` read a number and
-  produce a Boolean.
+  inferred. A value-reading shaper declares its input, one type or the kinds of type it
+  reads, and a value-producing shaper its output type, and the two may differ:
+  `threshold` reads a number and produces a Boolean.
 - **Position legality derives from the domains.** A bit-producing shaper transforms the
   rule's firing signal, so it is valid only as the trailing chain of a WHEN. A
   value-producing shaper transforms a value, so it is legal wherever a value of its input
@@ -82,6 +82,8 @@ Category properties:
   `DO set-brightness light-level smoothed 2s` smooths `light-level`, the actuator's
   anonymous argument, and the same holds for a parameter's value. An argument value is
   shaped through a variable set in an earlier rule, or with parentheses.
+- **Conversion.** A value-reading shaper takes its operand as an argument takes a value:
+  as it is, or by a registered conversion to its input.
 - **Transforms, does not originate.** A shaper operates on the signal or value it is
   given; with no preceding signal or operand it is invalid (it cannot be the sole WHEN
   element). This includes a child rule whose WHEN holds only a shaper: the empty-WHEN
@@ -99,9 +101,10 @@ Category properties:
   two `toggle` shapers in one chain hold two independent bits, and two `count` call
   sites count independently.
 - **May be stateful** (per call site): `once`/`latch`/`toggle` keep a bit or two; `nth`
-  keeps a count and a level; the timing shapers keep timestamps; `smoothed`, `changed`,
-  `threshold`, `ramp`, and `count` keep a scalar or two; `invert` and `mapped` are
-  stateless. Each shaper defines when its state resets (see State lifecycle).
+  keeps a count and a level; the timing shapers keep timestamps; `changed`, `threshold`,
+  `ramp`, and `count` keep a scalar or two, and `smoothed` three numbers; `invert` and
+  `mapped` are stateless. Each shaper defines when its state resets (see State
+  lifecycle).
 - **Synchronous unless declared asynchronous.** A synchronous shaper evaluates within the
   think it is sampled on and never parks. An asynchronous shaper parks its rule's fiber at
   its own position until its result settles; the rule then resumes at that point with the
@@ -133,10 +136,12 @@ output at the ordinary WHEN gate:
 - A **Boolean output** (`changed`, `threshold`) is a computed condition and gates on
   truthiness, with an absent output reading as not firing -- exactly as a comparison
   does.
-- A **non-Boolean output** on a WHEN root that is a bare presence-gated sensor plus
-  postfix shapers (no operators) keeps the sensor's presence gating, applied to the
-  output. Everywhere else a non-Boolean output gates on truthiness, exactly as the
-  unshaped value would.
+- A **non-Boolean output** gates on truthiness, as an unshaped value would, with one
+  exception: when the WHEN root is a bare presence-gated sensor followed only by
+  value-reading shapers, none of them with a Boolean output, the sensor's presence
+  gating applies to the final output. A bit-reading shaper (`count`, `ramp`) uses the
+  sensor's presence to form its bit, and its number gates on truthiness:
+  `WHEN see food count` does not fire while the count is 0.
 
 The gate runs where the final signal or output becomes available: on the think the WHEN
 is sampled, or, when an asynchronous shaper parked the WHEN, on the think the rule
@@ -146,21 +151,22 @@ resumes. The gating rules above are the same in both cases.
 
 For a trailing bit chain:
 
-- On a firing tick where the upstream value is **present as the chain sampled it**, the
-  upstream value passes through unchanged as the rule's WHEN result. (`once` fires on the
-  rising edge - a tick on which the value is present - so the value is delivered.)
+- On a firing tick where the upstream signal was **true as the chain sampled it** --
+  present for a presence-gated upstream, truthy for any other -- the upstream value
+  passes through unchanged as the rule's WHEN result. (`once` fires on the rising edge,
+  a tick on which the signal is true, so the value is delivered.)
 - Across an asynchronous shaper in the chain, the pass-through value is the upstream
   value as sampled before the rule parked. A parked fiber keeps its operand stack, where
   the upstream value waits below the chain's bit, so the value survives the park, and
   nothing upstream re-samples on resume; no other value exists to deliver.
-- On a firing tick with **no upstream value in the chain's sample** - a held `latch`
-  after the input fell, an `invert` firing because nothing is there - the WHEN result
-  is **absent**.
+- On any other firing tick the WHEN result is **absent**: a held `latch` after the input
+  fell, or `invert`. `WHEN distance invert` at distance 0 fires, since 0 is not truthy,
+  and delivers nothing.
 - A bit-producing shaper therefore **preserves the upstream result type, weakened to
   maybe-absent**. A consumer that declares a required WHEN-result type is compatible
   with a shaped WHEN exactly when it is compatible with the upstream type. It receives
-  nothing on a firing tick with no upstream value; a chain of `invert` alone fires on no
-  other tick.
+  nothing on a firing tick where the upstream signal was not true; a chain of `invert`
+  alone fires on no other tick.
 
 For value-producing shapers:
 
@@ -169,7 +175,8 @@ For value-producing shapers:
   judged against that type.
 - The output is absent exactly when the shaper's input value is absent (see Absent
   values), so the result weakens to maybe-absent exactly when the operand's value does.
-  A bit-reading value producer (`ramp`, `count`) always produces a value.
+  A bit-reading value producer (`ramp`, `count`) produces a value on every sample it is
+  called on; a call an argument skips produces nothing (see Arguments).
 - A trailing bit chain after value shapers applies the bit-chain rules above to the
   expression's final value, as with any expression.
 
@@ -206,11 +213,10 @@ wherever action dispatches are recorded, and a synchronous evaluation's output w
 (see The assistant). A shaper's action descriptor declares its output, which is what
 lets the rehearsal summary record the signal a synchronous shaper produced. A
 value-producing shaper embeds in an expression exactly as a conversion does. Where a
-shaped rule's firing bit diverges from the truthiness of its final value - a trailing
-bit chain, or a presence-derived bit - the compiler lowers the bit into the WHEN
-expression and delivers the pass-through WHEN result at the head of the DO block through
-the core host function that sets the rule's WHEN result; the gate opcodes and their
-selection rule are untouched.
+WHEN side ends in a trailing bit chain, the compiler lowers the chain's bit into the
+WHEN expression and delivers the pass-through WHEN result at the head of the DO block
+through the core host function that sets the rule's WHEN result; the gate opcodes are
+untouched.
 
 The built-ins hold no privilege. The compiler, the picker, the editor and the assistant
 read a shaper's declaration and never its name, so a shaper a host registers is placed,
@@ -236,10 +242,13 @@ bare value. An optional parameter declares in its call spec what an empty slot m
 either the `default` the shaper acts on, or that the value is `derived` as the shaper
 runs. Nothing substitutes a value into the call: an omitted slot reaches the body as
 nil, renders as `nil` in the observable trace, and is left out of the rehearsal
-summary's dispatch entry. A shaper's full runtime inputs are: the upstream signal or
-value, its own slot-indexed arg buffer, its per-call-site state, and `ctx`. Built-ins
-may take no arguments (`invert`, `count`) or some; the mechanism supports them
-uniformly.
+summary's dispatch entry. An argument value that is not a literal and evaluates to
+nothing skips the shaper on that sample, as it skips any action: nothing is dispatched,
+a bit-producing shaper's bit is false, a value-producing shaper's result is nothing, and
+the call site's state is untouched. A shaper's full runtime inputs are: the upstream
+signal or value, its own slot-indexed arg buffer, its per-call-site state, and `ctx`.
+Built-ins may take no arguments (`invert`, `count`) or some; the mechanism supports
+them uniformly.
 
 ## Declaring a shaper
 
@@ -347,15 +356,20 @@ families.
   count is zero and the previous level is false after a reset, so an input already true
   on the first sample is a rising edge and counts as the first. The pulse comes on a
   rising edge, a tick on which the upstream value is present, so the WHEN result
-  delivers it, as for `once`. Per-call-site state (the count since the last pulse and
-  the previous input level). The state resets when the page activates.
+  delivers it, as for `once`. An `<n>` that is not a number gives false on that sample
+  and counts nothing; the sample's bit is stored as the previous level all the same.
+  Per-call-site state (the count since the last pulse and the previous input level).
+  The state resets when the page activates.
   ```
   WHEN button A pressed nth 3 DO switch-page 2     // the 3rd press on this page switches
   WHEN gesture shake nth DO glow                   // one think of glow on every other shake
   ```
 
 **Timing** (bit to bit) - each takes a single optional duration and samples the current
-time; the three are orthogonal (require-before / extend-after / suppress-after):
+time; the three are orthogonal (require-before / extend-after / suppress-after). A
+duration `d` is round(1000 * d) milliseconds, round being the profile's result rounding,
+so 0.1 is 100 ms at either precision; the milliseconds keep any fraction. A duration
+that is not a number gives false on that sample:
 
 - **`sustained [<duration>]`** - true only after the input has been **continuously true for
   the duration** (a long-press / held-steady detector): time held is measured from the
@@ -422,14 +436,16 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   WHEN distance mapped to 50 > 0.5 DO walk                   // 0 to 50 onto 0-1: walks past 25
   WHEN distance mapped to 50 from 10 > 0.5 DO walk           // 10 to 50 onto 0-1: walks past 30
   ```
-- **`smoothed [<duration>]`** - exponential smoothing over elapsed think time with
-  time constant `<duration>`: each sample moves the output toward the input by the share
-  of the time constant the elapsed time represents, so a step input settles over a few
-  durations and a long gap between samples lands the output near the input rather than
-  replaying the gap. The first sample after a reset starts the output exactly at its
-  input. The duration is in seconds, so a number with no unit is seconds, and defaults
-  to 500 ms. Per-call-site state (the smoothed value and the last sample time). The
-  state resets when the page activates.
+- **`smoothed [<duration>]`** - a straight line toward its input over elapsed think time:
+  when the input changes, the output moves steadily from where it stands and equals the
+  input exactly `<duration>` later, so a step input is reached in one duration and a
+  long gap between samples lands the output on the input rather than replaying the gap.
+  A change of the input on the way starts a new line from where the output stands, and
+  a duration of zero or below passes the input through. The first sample after a reset
+  starts the output exactly at its input. The duration is in seconds, so a number with
+  no unit is seconds, and defaults to 500 ms. Per-call-site state (where the line
+  starts, where it ends, and when it started). The state resets when the page
+  activates.
   ```
   WHEN distance smoothed 500ms < 20 DO walk   // a brief noisy dip barely moves the value
   DO set-brightness light-level smoothed 2s   // brightness eases toward the light level
@@ -438,13 +454,16 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
 - **`changed`** - produces Boolean: true on a sample whose input differs from the
   previous sample's input, false otherwise, including the first sample after a reset.
   Input is any scalar type (number, Boolean, string, enum), compared exactly, which
-  suits discrete values. With the optional **`by <amount>`** parameter (numeric input
-  only) the comparison is a deadband against the value last reported true: a sample
-  reads true when the input has moved at least `<amount>` from that reference, which
-  then becomes the new reference - one firing per `<amount>` of accumulated movement,
-  immune to the drift of a continuous signal. In this form too the first sample after a
-  reset reads false, and its input is the reference. Per-call-site state (one scalar:
-  the previous sample, or the reference). The state resets when the page activates.
+  suits discrete values. A value of any other type is read through a registered
+  conversion to a number, a Boolean or a string. With the optional **`by <amount>`**
+  parameter (numeric input only) the comparison is a deadband against the value last
+  reported true: a sample reads true when the input has moved at least `<amount>` from
+  that reference, which then becomes the new reference - one firing per `<amount>` of
+  accumulated movement, immune to the drift of a continuous signal. In this form too
+  the first sample after a reset reads false, and its input is the reference. A
+  reference that is not a number is replaced by the next sample's input. Per-call-site
+  state (one scalar: the previous sample, or the reference). The state resets when the
+  page activates.
   ```
   WHEN button A pressed changed DO glow   // one think of glow on each press and each release
   WHEN distance changed by 10 DO glow     // one think of glow per 10 of movement either way
@@ -467,7 +486,8 @@ time; the three are orthogonal (require-before / extend-after / suppress-after):
   WHEN distance mapped to 100 threshold DO walk          // walks from 50 up until it falls to 45
   ```
 
-**Bit to value** - read the upstream bit, produce a number; the output is never absent:
+**Bit to value** - read the upstream bit, produce a number on every sample they are
+called on:
 
 - **`ramp [<duration>]`** - 0 while the input is false; from a rising sample, the
   fraction of `<duration>` elapsed since it, clamped to 1: a 0-to-1 climb over wall time,
@@ -500,8 +520,9 @@ The set is kept small by composition; these idioms are part of the design, not a
 
 - **Falling edge**: `invert` then `once` fires once when the signal *ends*
   (`WHEN button A pressed invert once` - on release). It also fires once at activation
-  when the signal is absent then: `invert` is true on that first sample, and `once`
-  fires on it. The strict form, which fires only on a release, is two rules:
+  when the signal is false then, whatever the false value: `invert` is true on that
+  first sample, and `once` fires on it. The strict form, which fires only on a release,
+  is two rules:
   ```
   WHEN button A pressed latch
       WHEN button A pressed invert once DO ...
@@ -550,7 +571,9 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
 - `WHEN button A pressed once cooldown 2s` passes a press and drops the presses in the
   two seconds after it; a dropped press does not extend the window. Reversed,
   `cooldown 2s once` keeps firing every two seconds while the button is held: `cooldown`
-  already emits single-sample pulses and `once` passes each.
+  already emits single-sample pulses and `once` passes each. This holds for a duration
+  longer than the time between two thinks; at or below it `cooldown` passes every think
+  and `once` fires on the first think of each hold only.
 
 **Stretching pulses.**
 
@@ -564,11 +587,10 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
 - `WHEN button A pressed cooldown 2s` fires one think when a press begins and one more
   every two seconds while it is held. A press that begins inside the two seconds after a
   passed firing fires when the window ends, if the button is still held then.
-- `WHEN button A pressed count = 3` fires on every think from the third press until the
-  fourth, not once; `count = 3 once` fires a single think, on the third press, and
+- `WHEN button A pressed count == 3` fires on every think from the third press until the
+  fourth, not once; `count == 3 once` fires a single think, on the third press, and
   `count >= 3` keeps firing until the page next activates. A press held at activation
   counts as the first.
-- `once` before `count` changes nothing: `count` already counts rising edges.
 - `WHEN button A pressed nth 2` fires one think on the 2nd, 4th, 6th, ... press;
   `toggle once` fires on the other half, the 1st, 3rd, 5th, ... (see Order matters).
 - `WHEN button A pressed sustained 1s nth 2` fires one think on every other long
@@ -589,8 +611,7 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
   distance, not `light-level`: both readings type-check, and a shaper after a parameter
   value applies to the call's result (see What a shaper is). By the same rule, in
   `WHEN distance threshold above light-level smoothed 1s` the `smoothed` applies to
-  `threshold`'s Boolean output and is rejected as a type mismatch; it does not smooth
-  `light-level`.
+  `threshold`'s Boolean output, converted to 1 or 0; it does not smooth `light-level`.
 - `DO set-brightness logo pressed ramp 2s * 9` climbs from 0 to 1 over 18 seconds:
   `* 9` extends the bare duration, so it lengthens the duration and does not scale the
   ramp. Scaling is written with the other operand first,
@@ -642,7 +663,7 @@ definitions above; `walk-toward` stands for any actuator that reads the WHEN res
   single samples with a false sample between any two, so `once` passes each.
 - `WHEN button A pressed once invert` fires on every think except the one think of each
   press.
-- `once sustained <duration>` never fires (see Order matters).
+- `once sustained <duration>` never fires for a duration above 0 (see Order matters).
 
 ## State lifecycle
 
@@ -723,166 +744,28 @@ position in that rule:
 
 ## Enforcement
 
-The category rules are compile-time validations, and the picker agrees with the
-compiler:
+The category rules are compile-time validations, and the picker offers a shaper only
+where the compiler accepts it:
 
-- The compiler rejects, with error-severity diagnostics: a bit-producing shaper anywhere
-  but the trailing WHEN chain (the DO side, mid-expression, and the no-preceding-signal
-  cases - the sole-WHEN-element and empty-WHEN-child cases); a value-producing shaper
-  with no preceding operand or inside a trailing chain; a value-reading shaper whose
-  operand type does not match its declared input type, on either side.
+- The compiler reports each of these with a stable code, at the severity the same kind
+  of problem has for any other tile: a bit-producing shaper anywhere but the trailing
+  WHEN chain (the DO side, mid-expression, and the no-preceding-signal cases - the
+  sole-WHEN-element and empty-WHEN-child cases); a value-producing shaper with no
+  preceding operand or inside a trailing chain; a value-reading shaper whose operand is
+  neither of its declared input nor converts to it by a registered conversion, on either
+  side.
 - The picker offers a shaper tile only where the compiler accepts it - a bit-producing
   shaper after a complete WHEN signal, a value-producing shaper where the operand it
-  binds to (see What a shaper is) is of its input type - and the suggestion-compiler
-  consistency oracle covers the category in both directions on both sides.
-- **Degraded documents:** degradation is fail-safe for this category only. A rule
-  containing an unresolvable (missing-placeholder) or unparseable shaper tile anywhere
-  in the rule - WHEN side or DO side - is rejected with an error-severity diagnostic --
-  surfaced like every rule diagnostic -- and neither fires nor acts; a shaper silently
-  dropping out of a chain or an expression would change semantics, so the category never
-  degrades pass-through. Other tile kinds keep the platform's degrade-and-run
-  placeholder semantics. Shaper identity is part of the tile id, so a placeholder
-  remains recognizable as a former shaper; that is what scopes the escalation to the
-  category. A WHEN side left without a compilable signal never evaluates: the rule
-  compiles to not fire, not to a partial evaluation.
-
-## Sentence composition
-
-Shapers are first-class in both of the editor's projections: the tile row and the
-sentence. The sentence system's invariants bind the category's wording and rendering.
-Correct projection is the requirement: each shaper projects as its own word, in tile
-order, carrying its span, under the comma invariant, with the forms listed below as its
-wordings. Wording quality beyond those forms is not a goal of this spec.
-
-### Word and span
-
-- **Each shaper is one word segment** in the sentence, carrying its tile's span. Its
-  label is its name (`sustained`, `cooldown`, `threshold`, ...), which is what its
-  candidate chip shows. Its sentence word is its `language.form`, authored separately
-  and defaulting to the label, as for any tile. A form may contain spaces ("just once"
-  is one segment) but a shaper never owns two segments. Parameter tiles follow the
-  same split: the label is the parameter's name (`by`, `above`, `below`, `from`, `to`,
-  `as`), and a form is authored only where the sentence word differs.
-- A shaper's arguments are their own tiles and their own words, following the shaper's
-  word in tile order. On any shaper, a bare value - a duration, or `nth`'s count -
-  therefore follows its form directly: the form **ends where the value begins**, and
-  the value literal is the next word ("held for" + "1s" reads "held for 1s";
-  "smoothed over" + "500ms" reads "smoothed over 500ms"). A keyword parameter is a
-  parameter word followed by its value, each its own tile and its own word, as sensors'
-  parameters are ("mapped" + "from" + "0" + "to" + "255" + "as" + "0" + "to" + "9").
-  Wordings that would place an argument inside a form are not expressible and are not
-  used.
-- Word order always equals tile order within the side; the caret and change-highlight
-  layers depend on it. A value shaper's postfix tile position is exactly its word
-  position, so the invariant needs no special case.
-
-### Rendering (clauses with shapers)
-
-- The WHEN projection **splits structurally at the first trailing shaper tile** - the
-  first bit-producing shaper: everything before it renders exactly as an unshaped rule
-  does (the sensor call through its frame template, or a bare condition), and the
-  trailing chain renders after it as suffix words -- each shaper's form plus its
-  argument words -- joined by the sentence-shaper glue entry: "When I see a carnivore
-  just once, walk." This applies identically to the child-rule (subordinate-clause)
-  projection.
-- **Value shapers read in place, not as suffixes.** A value-producing shaper's word
-  follows its operand's words directly, joined by the ordinary word glue, inside
-  whatever slot its operand renders in: a sensor frame's object, the subjectless
-  condition, or a DO-side argument phrase. "When distance smoothed over 500ms is less
-  than 20, glow." reads the WHEN example above; "..., set the brightness to light-level
-  mapped from 0 to 255 as 0 to 9." reads the DO example. No new rendering machinery
-  exists for them: they are ordinary words at their tile positions.
-- **The comma invariant.** In the sentence, a comma marks a clause boundary and nothing
-  else: the trigger/action pivot and the subordinate-clause connective. The typed comma
-  is the composer's pivot gesture, and every rendered comma must keep that one meaning.
-  Shaper glue is intra-clause: in English it is a space, and no locale's sentence-shaper
-  glue entry may introduce a comma; value-shaper joining is the ordinary intra-clause
-  word glue under the same rule. Shaper forms are worded to read as adverbial or
-  participial phrases so space-joining scans.
-- **Negation reads inside the clause, not as a suffix.** `invert` carries a `negates`
-  marker in its language metadata. When an invert-class shaper is the FIRST tile of the
-  trailing chain, template selection uses the frame's negated variant, and the
-  `{negation}` slot is filled by the tile's own word -- so the tile keeps its word
-  segment and its span: "When I do not see a carnivore, walk." An invert-class shaper
-  NOT at the head of the chain falls back to the suffix reading (negating the whole base
-  clause there would misread the semantics -- the `latch invert` "until" idiom);
-  plain-but-faithful beats clever-but-wrong.
-- Built-in forms ship in the tiles' registration metadata. The built-in wordings are:
-
-  | label (the shaper's name) | form (sentence word) |
-  | - | - |
-  | `invert` | "not" (routed into the negated frame at chain head; suffix word otherwise) |
-  | `once` | "just once" |
-  | `toggle` | "on and off" |
-  | `latch` | "and stay" |
-  | `nth` | "every" (+ count word) |
-  | `sustained` | "held for" (+ duration word) |
-  | `linger` | "kept for" (+ duration word) |
-  | `cooldown` | "at most every" (+ duration word) |
-  | `mapped` | "mapped" (+ "to" and any of "from", "as", "to" given, each + its value word) |
-  | `smoothed` | "smoothed over" (+ duration word) |
-  | `changed` | "changed" (+ optional "by" and amount words) |
-  | `threshold` | "rising" (+ optional "above" + bound word, optional "until below" + bound word) |
-  | `ramp` | "ramping over" (+ duration word) |
-  | `count` | "counted" |
-
-  `threshold`'s `below` parameter is the one parameter whose sentence form differs from
-  its tile label: the label is "below" and the form is "until below", so the WHEN example
-  in its entry reads "When light-level rising above 60 until below 40, glow."
-
-- Forms carry no leading articles.
-- A shaper whose optional bare value is left out reads with its bare completion
-  (`language.bare`, e.g. "held for a moment", "every other time" for `nth`, "smoothed"
-  for `smoothed`, "ramping" for `ramp`), the same mechanism argument-taking sensors
-  use; the rule is complete, not unfinished: "When distance smoothed is less than 20,
-  walk." A value-producing shaper's omitted optional keyword parameter contributes no
-  word ("When light-level rising, glow."). A required parameter not yet placed
-  (`mapped`'s input `to`) leaves the rule incomplete, and the shaper reads with its bare
-  completion until it is placed.
-
-### Input (composing a shaped rule)
-
-- The candidate strip is oracle-driven, so shapers are offered exactly where the
-  compiler accepts them: a bit-producing shaper after a complete signal on the WHEN
-  side, and a value-producing shaper wherever the operand it binds to is complete and of
-  its input type, on either side -- at append, insert, and replace positions, including
-  mid-chain.
-  Shapers group under their own "Shapers" heading, ordered after Sensors.
-- A shaper is typed by its name: the composer matches typed text against the label its
-  chip shows, as for every tile, never against the form. It commits like any word
-  (Enter takes the top candidate; Space takes an exact or unique-prefix match); tapping
-  the chip is the same commit. Chains compose by typing successive shaper names, and a
-  parameter is typed by its name the same way. A duration, when given, is
-  typed as a formatted number ("1s", "500ms"), minting the literal that reads back as
-  typed.
-- While shapers are offerable on the WHEN side the composition stays there; the comma
-  pivots to DO as usual, and the period settles the sentence. Both gate on the completed
-  rule parsing cleanly, so a complete shaper chain parses with zero diagnostics.
-
-### Selection and editing
-
-- Each shaper word is a caret element; the gap before it inserts, tapping the word arms
-  replace (the strip opens filtered to that position's valid tiles), and
-  backspace/delete remove the tile through the normal command path. Chained shapers are
-  individually selectable and replaceable; nothing special-cases repeats.
-- Diagnostics do not render in the sentence; they surface on the tile row as badges. A
-  missing (unresolvable) shaper reads by its fallback label in the sentence while the
-  rule, per Enforcement, neither fires nor acts.
-
-### Localization
-
-Shaper forms localize under the tile-label context like every tile word; the
-sentence-shaper glue and any negated-variant selection reuse the existing sentence
-template entries. No shaper-specific localization machinery exists.
-
-Negation localizes at two levels. The head-of-chain reading is a whole per-locale
-negated template with a movable `{negation}` slot, so each language places (or
-circumfixes) its negation freely -- glue may carry a fixed part (French "ne" in glue,
-"pas" in the slot), and a language whose negation is morphological renders the negated
-template periphrastically. The non-head suffix reading is a program marker in every
-locale, not grammatical negation; a locale for which the trailing marker would mislead
-(not merely read stiffly) resolves it through a projection-side reading for that
-position, the same seam that separates typed handles from rendered readings elsewhere.
+  binds to (see What a shaper is) is of its input or converts to it - and the
+  suggestion-compiler consistency oracle covers the category in both directions on both
+  sides.
+- **Repeats.** Each shaper declares whether it can repeat; by default it cannot. The
+  picker does not offer a shaper that cannot repeat where the run of shapers it would
+  join, each reading the one before it, holds it already. The rule is the picker's
+  alone: the compiler takes a repeated shaper and reports nothing. No built-in can
+  repeat.
+- **Broken rules:** a rule holding a shaper tile that cannot be resolved or read behaves
+  as a rule holding any other such tile does. The category adds no behavior of its own.
 
 ## The assistant (client-side considerations)
 
@@ -895,8 +778,8 @@ diagnostics**, never from per-shaper prose maintained by hand on the service sid
 - **A first-class tile kind in the served catalog.** Shapers carry their own tile kind,
   and every client surface that switches over tile kinds treats it exhaustively: the
   catalog digest renders shaper tiles with their registration-sourced grammar (call
-  spec, read/produce domains, sentence form) under their own category, the description
-  extraction serves their docs like any tile's, and each app's tile visuals map the kind
+  spec, read/produce domains) under their own category, the description extraction
+  serves their docs like any tile's, and each app's tile visuals map the kind
   deliberately. A shaper tile rendering through a default or fallback arm is a defect,
   not a degradation.
 - **Grammar reaches the assistant from registration.** The position rules the compiler
@@ -907,19 +790,19 @@ diagnostics**, never from per-shaper prose maintained by hand on the service sid
   picker.
   What the picker knows, the served catalog states; no shaper ships whose placement
   rules exist only as compiler behavior the assistant must discover by refusal.
-- **Validation parity extends to the assistant's tools.** Enforcement's "the picker
-  agrees with the compiler" binds three surfaces, not two: the candidate strip, the
-  tile suggestions served to the assistant, and proposed edits are all judged by the
-  same oracle and the same compile-time validations, so they cannot disagree about
-  where a shaper is legal. No shaper-specific proposal operation exists: shapers
-  place, replace, and delete through the ordinary tile edit operations, at any chain
-  position on either side.
+- **Validation parity extends to the assistant's tools.** Enforcement's rule that the
+  picker offers a shaper only where the compiler accepts it binds three surfaces, not
+  two: the candidate strip, the tile suggestions served to the assistant, and proposed
+  edits are all judged by the same oracle and the same compile-time validations, so they
+  cannot disagree about where a shaper is legal. No shaper-specific proposal operation
+  exists: shapers place, replace, and delete through the ordinary tile edit operations,
+  at any chain position on either side.
 - **Refusals teach.** Each category diagnostic -- a bit shaper off the trailing chain, a
-  value shaper with no operand or a mismatched input type, no preceding signal
-  (including the empty-WHEN child case), an unresolvable shaper tile -- is a stable
-  structured code, and a refused edit carries the code with the offending rule and tile
-  identified. The assistant repairs against the code; it never has to rediscover a
-  category rule by experiment.
+  value shaper with no operand or with an input that neither fits nor converts, no
+  preceding signal (including the empty-WHEN child case) -- is a stable structured code,
+  and a refused edit carries the code with the offending rule and tile identified. The
+  assistant repairs against the code; it never has to rediscover a category rule by
+  experiment.
 - **Descriptions carry the un-derivable facts.** A shaper's name does not reveal its
   semantics, so each built-in's documentation leads with the facts no reader can
   derive: what it reads and produces, whether it acts on edges or levels, that its
@@ -981,13 +864,13 @@ device-surface work; sensors ship with their natural signal and shapers layer on
 Inline action arguments (`docs/specs/inline-action-arguments.md`) is a prerequisite:
 value shapers' arguments parse by that grammar, so it lands first.
 
-State size on the micro:bit runtime: every core shaper holds at most a scalar or two per
-call site (`smoothed` a value and a timestamp, `count` a number and a level, `nth` a
-count and a level, `threshold` a bit, `ramp` a timestamp, `mapped` nothing). `changed`
-holds one previous sample - in its `by` form, one reference value - which is why its
-input is limited to scalar types: the sample stays bounded and its comparison
-well-defined. The first non-scalar state the category would take on is the buffer of
-past samples that shifting a number later needs, and it is deferred (see Deferred).
+State size on the micro:bit runtime: every core shaper holds at most three numbers per
+call site (`smoothed` three numbers, `count` a number and a level, `nth` a count and a
+level, `threshold` a bit, `ramp` a timestamp, `mapped` nothing). `changed` holds one
+previous sample - in its `by` form, one reference value - which is why its input is
+limited to scalar types: the sample stays bounded and its comparison well-defined. The
+first non-scalar state the category would take on is the buffer of past samples that
+shifting a number later needs, and it is deferred (see Deferred).
 
 A pending asynchronous shaper holds an async handle, which counts against the
 `maxHandles` cap the VM contract places on the handle table (see Limits); at the cap its
@@ -1093,9 +976,6 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
 - Declaration, extraction, ambient typing, and diagnostics follow the same conventions as
   the other user-code tile configs, including a precise diagnostic for any config the
   surface cannot support.
-- `language?: TileLanguageConfig` (the `form`/`frame`/`bare` group the other configs
-  carry) is part of the surface, wired explicitly into the extractor with the same
-  per-member diagnostics -- a user-defined shaper names its own sentence word.
 
 ## Deferred
 

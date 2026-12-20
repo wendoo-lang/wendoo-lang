@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-19
 ---
 
 # Spec: sensor composition
@@ -109,10 +109,12 @@ WHEN not button A pressed        DO show frown    // a prefix operator before th
   a lone parameter word no value is open", on inline and head-only sensors alike.
 - **Gate selection follows from the root.** The WHEN gate is chosen by the VM
   contract's gate rule (`docs/specs/contracts/vm-contract.md`, `WHEN_END_PRESENT`):
-  a rule whose WHEN root expression is exactly a presence-gated sensor's call gates
-  on presence, and every other rule gates on truthiness. A presence-gated sensor
-  followed by an operator or accessor is not the root, so `WHEN received number > 5`
-  gates on the truthiness of the comparison.
+  a rule whose WHEN root expression is exactly a presence-gated sensor's call (or that
+  call followed only by value-reading shapers with no Boolean output;
+  `docs/specs/shapers.md`, The firing bit of a shaped WHEN) gates on presence, and
+  every other rule gates on truthiness. A presence-gated sensor followed by an operator
+  or accessor is not the root, so `WHEN received number > 5` gates on the truthiness of
+  the comparison.
 
 ## Declaring a sensor
 
