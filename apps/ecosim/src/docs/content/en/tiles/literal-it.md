@@ -30,7 +30,7 @@ The sensor sets the target on every frame it is evaluated. On a frame where it r
 - **Reading the target's values.** Followed by `tile:tile.accessor->struct:<ActorRef>->energy pct`, `tile:tile.accessor->struct:<ActorRef>->position` or `tile:tile.accessor->struct:<ActorRef>->id`, it returns that value of the target.
 - **Remembering the target.** Assigned to an actor variable with `tile:tile.op->assign`, it stores that actor: the variable keeps holding it after the rule's target changes, and after it is out of sight.
 
-Placed where a number is expected, `it` is converted to the target's id; where a vector2 is expected, to its position.
+Placed where a number is expected, `it` is converted to the target's id; where a vector2 is expected, to its position; and where text is expected, to its kind and its id, separated by a space, such as `herbivore 12`. So `tile:tile.actuator->actuator.say` followed by `it` shows which actor the rule's target is.
 
 ## Behavior
 

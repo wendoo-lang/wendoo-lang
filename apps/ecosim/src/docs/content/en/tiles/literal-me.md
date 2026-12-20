@@ -15,8 +15,9 @@ Place `tile:tile.literal->struct:<ActorRef>->me` wherever an actor can go, on ei
 - **Reading the actor's own values.** Followed by `tile:tile.accessor->struct:<ActorRef>->energy pct`, `tile:tile.accessor->struct:<ActorRef>->position` or `tile:tile.accessor->struct:<ActorRef>->id`, it returns that value of the actor running the brain.
 - **Moving the actor to a place.** `me`, `tile:tile.accessor->struct:<ActorRef>->position`, `tile:tile.op->assign`, then a vector2 moves the actor there at once, as `tile:tile.accessor->struct:<ActorRef>->position` describes. The x or the y of its position cannot be assigned alone: the editor does not offer `tile:tile.op->assign` after them.
 - **Storing the actor in an actor variable,** with `tile:tile.op->assign`, for example to compare its id with the id of another actor later.
+- **Showing which actor it is.** `tile:tile.actuator->actuator.say` followed by `me` shows the actor's kind and id, such as `herbivore 12`, in a speech bubble above it.
 
-Placed where a number is expected, `me` is converted to the actor's id; where a vector2 is expected, to its position.
+Placed where a number is expected, `me` is converted to the actor's id; where a vector2 is expected, to its position; and where text is expected, to its kind and its id, separated by a space, such as `herbivore 12`.
 
 ## Behavior
 

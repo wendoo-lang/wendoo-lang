@@ -37,6 +37,7 @@ export enum EcosimFuncId {
   ActuatorSay = 1047,
   ActuatorShoot = 1048,
   ActuatorTurn = 1049,
+  ConvActorRefToString = 1050,
 }
 
 /**

@@ -18,7 +18,7 @@ Two actors are the same actor when their ids are equal, so comparing ids tells w
 
 The id is read only: the editor does not offer `tile:tile.op->assign` after it.
 
-An actor placed where a number is expected, without `tile:tile.accessor->struct:<ActorRef>->id`, is converted to its id.
+An actor placed where a number is expected, without `tile:tile.accessor->struct:<ActorRef>->id`, is converted to its id. Placed where text is expected, such as after `tile:tile.actuator->actuator.say`, it is converted to its kind followed by its id, such as `herbivore 12`.
 
 ## Behavior
 

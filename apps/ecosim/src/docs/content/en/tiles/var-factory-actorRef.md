@@ -38,7 +38,7 @@ Place the variable wherever an actor can go, on either side of a rule:
 
 As the whole **WHEN** side, the variable is true while it holds an actor that is alive, and false while it holds nothing or an actor that has died.
 
-Placed where a number is expected, the actor is converted to its id, the number `tile:tile.accessor->struct:<ActorRef>->id` returns. Placed where a vector2 is expected, it is converted to its position, the vector2 `tile:tile.accessor->struct:<ActorRef>->position` returns. An actor is not converted to text: placed after `tile:tile.actuator->actuator.say`, the editor reports it as a problem.
+Placed where a number is expected, the actor is converted to its id, the number `tile:tile.accessor->struct:<ActorRef>->id` returns. Placed where a vector2 is expected, it is converted to its position, the vector2 `tile:tile.accessor->struct:<ActorRef>->position` returns. Placed where text is expected, such as after `tile:tile.actuator->actuator.say`, it is converted to text: its kind (carnivore, herbivore or plant) and its id, separated by a space, such as `herbivore 12`.
 
 ## When the Actor Dies
 

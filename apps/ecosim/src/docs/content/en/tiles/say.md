@@ -14,7 +14,7 @@ Place `tile:tile.actuator->actuator.say` on the **DO** side of a rule, with the 
 
 | Parameter                                 | Type     | Description                                                                                                                                                                     |
 | ----------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| (anonymous)                               | `Text`   | The text to show. A number or a true/false value is converted to text, as `concept:data-types` describes. Optional. Default: no text, which closes the bubble the actor is showing. |
+| (anonymous)                               | `Text`   | The text to show. A number or a true/false value is converted to text, as `concept:data-types` describes. An actor, such as `tile:tile.literal->struct:<ActorRef>->me`, is converted to its kind and its id, such as `herbivore 12`, and a vector2 to its x and y, such as `(512.00, 384.00)`. Optional. Default: no text, which closes the bubble the actor is showing. |
 | `tile:tile.parameter->parameter.duration` | `Number` | How long the bubble shows, in seconds of simulation time. Optional. Default: `5`.                                                                                               |
 
 - The text can be any value that returns text, such as a text variable or text joined with `tile:tile.op->add`.
@@ -109,9 +109,29 @@ Place `tile:tile.actuator->actuator.say` on the **DO** side of a rule, with the 
 }
 ```
 
+```brain
+{
+  "ruleJsons": [
+    {
+      "version": 1,
+      "when": [
+        "tile.sensor->sensor.bump"
+      ],
+      "do": [
+        "tile.actuator->actuator.say",
+        "tile.literal->struct:<ActorRef>->me"
+      ],
+      "children": [],
+      "comment": "While touching another actor, shows its own kind and id, such as herbivore 12."
+    }
+  ]
+}
+```
+
 ## See Also
 
 `tile:tile.parameter->parameter.duration`
+`tile:tile.literal->struct:<ActorRef>->me`
 `tile:tile.var.factory->string`
 `tile:tile.lit.factory->string`
 `tile:tile.sensor->sensor.bump`

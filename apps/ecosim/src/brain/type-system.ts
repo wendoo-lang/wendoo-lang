@@ -300,6 +300,21 @@ export function registerTypes(api: WendooModuleApi) {
       },
     },
   });
+  // The actor's kind and id, as "herbivore 12". Costs more than the conversion
+  // to a number, so a reader taking the cheapest conversion reads an actor as its id.
+  api.registerConversion({
+    id: EcosimFuncId.ConvActorRefToString,
+    fromType: EcosimTypeIds.ActorRef,
+    toType: CoreTypeIds.String,
+    cost: 3,
+    fn: {
+      exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
+        const value = args.get(0) as StructValue;
+        const actor = resolveActor(value, ctx);
+        return { t: NativeType.String, v: actor ? `${actor.archetype} ${actor.actorId}` : "" };
+      },
+    },
+  });
   api.registerConversion({
     id: EcosimFuncId.ConvVector2ToString,
     fromType: EcosimTypeIds.Vector2,
