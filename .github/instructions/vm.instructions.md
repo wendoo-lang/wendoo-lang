@@ -15,6 +15,7 @@ The brain VM (`packages/core/src/runtime/`) is a stack-based bytecode virtual ma
 - **Stack-based** bytecode VM with **fibers** (lightweight coroutines)
 - **Budget-limited** execution: each fiber has `instrBudget` decremented per instruction
 - Single-threaded -- one fiber runs at a time
+- **One execution context per brain**: a root rule, a child rule, an asynchronous action's body and a System function all run on the brain's one `ExecutionContext`; a bytecode page hook runs on a copy made for the hook. The VM binds `currentRuleFuncId` and `currentCallSiteId` from the running fiber's frames at the start of each slice and after each host or action call, and binds `currentCallSiteId` to a call's own site before the call.
 
 ## Key Files
 
@@ -163,7 +164,7 @@ The reserved rule variable `__whenResult` is the rule's WHEN result: each WHEN g
 
 ## Brain.think() Loop
 
-1. Stamp the clock: `executionContext.time/dt/currentTick`, once per think, so a page hook and the rules of the same think read the same values. `startup()` sets `time`, `dt` and `currentTick` to 0.
+1. Stamp the clock: `executionContext.time/dt/currentTick`, once per think, so a page hook, the rules and the action bodies of the same think read the same values. `startup()` sets `time`, `dt` and `currentTick` to 0.
 2. Handle pending page restart (`restartPageRequested` flag). Fibers were already cancelled by `requestPageRestart()`; the flag is cleared here and `thinkPage()` detects and respawns them. Deactivate/activate is intentionally skipped so callsite state, action instances, and page events are preserved.
 3. Handle page change (deactivate current page, emit `page_deactivated` event, activate new page, emit `page_activated` event).
 4. `thinkPage()`: respawn any completed/faulted/cancelled root-rule fibers, call `scheduler.tick()`, run the Systems' `think`, then `scheduler.gc()`.

@@ -9,16 +9,17 @@
  * page 2: DO [switch page 1]
  * ```
  *
- * `slow tile`'s body emits 1, awaits `defer echo 7 ticks 3`, then emits 2. A
- * body dispatched by `ACTION_CALL_ASYNC` first runs in the round after its
- * dispatch. On think 1 the first rule dispatches the body; on think 2 the body
- * emits 1 and parks on its wait, and the second rule switches page 2, whose
- * rule switches back on think 3. From then on page 1 is entered on every even
- * think, and its first rule dispatches a body that the second rule's switch,
- * later in the same round, leaves before it starts. The cancellation cascade
- * cancels each body with its page: the parked one does not resume when its
- * wait settles, and no later one starts. The trace pins one emit of 1, no emit
- * of 2, a single wait dispatched, and no fault.
+ * `slow tile`'s body emits 1, awaits `defer echo 7 ticks 3`, emits 2, awaits
+ * the same again, then emits 3. A body dispatched by `ACTION_CALL_ASYNC` first
+ * runs in the round after its dispatch. On think 1 the first rule dispatches
+ * the body; on think 2 the body emits 1 and parks on its first wait, and the
+ * second rule switches page 2, whose rule switches back on think 3. From then
+ * on page 1 is entered on every even think, and its first rule dispatches a
+ * body that the second rule's switch, later in the same round, leaves before
+ * it starts. The cancellation cascade cancels each body with its page: the
+ * parked one does not resume when its wait settles, and no later one starts.
+ * The trace pins one emit of 1, no emit of 2, a single wait dispatched, and no
+ * fault.
  */
 
 import assert from "node:assert/strict";

@@ -94,9 +94,9 @@ export interface BytecodeExecutableAction {
  *
  * Provides id-keyed and slot-indexed access to per-tick scalar anchors
  * (`time`, `dt`, `currentTick`), the currently-executing call site / rule,
- * and program-global variable slot storage. All other state previously
- * reachable as object references (brain, rule, action instance, callsite
- * map) lives behind {@link PlatformServices} ops on `services`.
+ * and program-global variable slot storage. Brain, rule and per-call-site
+ * state is reached by id through the {@link PlatformServices} ops on
+ * `services`.
  *
  * Apps may extend this interface (e.g. sim's `ActorExecutionContext`) to
  * carry app-specific payloads through the `data` field; the base shape
@@ -165,29 +165,41 @@ export interface ExecutionContext {
   data?: unknown;
 
   /**
-   * Current call-site ID being executed.
-   * Set by the VM before invoking a host function via HOST_CALL/HOST_CALL_ASYNC
-   * or a host-backed action via ACTION_CALL/ACTION_CALL_ASYNC.
-   * Host functions can use this with {@link PlatformServices.callsite} to
-   * access per-call-site host state.
+   * The call site being executed. Before each host call, action call and
+   * lifecycle hook the VM binds it to that call's site; at the start of each
+   * fiber slice and after each host or action call returns, to the call site
+   * of the innermost action body the fiber runs, or `undefined` when it runs
+   * none; a lifecycle hook leaves it as it found it. Host functions use it
+   * with `ctx.services.brain.callsite` to reach per-call-site host state.
    */
   currentCallSiteId?: number;
 
   /**
-   * The funcId of the rule currently being executed, or `undefined` when
-   * execution is not inside any rule. Set by the VM before host or action
-   * calls based on the current frame's `ruleFuncId`. Resolve associated
-   * metadata via {@link PlatformServices.program.getRuleFuncIdForFunc}.
+   * The funcId of the rule being executed, or `undefined` outside any rule
+   * and in a lifecycle hook; for an action body, the rule that dispatched it.
+   * The VM binds it from the running fiber's frames at the start of each fiber
+   * slice and around each host or action call.
    */
   currentRuleFuncId?: number;
 
-  /** The time `think()` was given for the current think: the host's own clock, in milliseconds. */
+  /**
+   * The time `think()` was given for the current think: the host's own clock,
+   * in milliseconds. Stamped at the start of each think; `startup()` sets it
+   * to 0.
+   */
   time: number;
 
-  /** Delta time in milliseconds since the last tick. Updated before each think() call. */
+  /**
+   * Milliseconds from the previous think's `time` to this one's, 0 on the
+   * first think after startup. Stamped at the start of each think; `startup()`
+   * sets it to 0.
+   */
   dt: number;
 
-  /** Current tick number. Incremented on each think() call. */
+  /**
+   * Ordinal of the current think, counted from 1 after startup. Stamped at the
+   * start of each think; `startup()` sets it to 0.
+   */
   currentTick: number;
 }
 
@@ -272,16 +284,13 @@ export function setWhenResult(ctx: ExecutionContext, value: Value): void {
 
 /**
  * Read the host-owned state attached to the current call site, or
- * `undefined` if no state has been written. The call site is taken from
- * {@link ExecutionContext.currentCallSiteId}, which the VM binds before
- * dispatching to a host function via `HOST_CALL` / `HOST_CALL_ASYNC` /
- * `ACTION_CALL` / `ACTION_CALL_ASYNC`.
- *
- * The optional type parameter `T` narrows the return type for callers that
- * know the stored shape; the runtime does not validate the cast.
- *
- * Throws when invoked outside a host-call dispatch (i.e.
- * `currentCallSiteId` is `undefined`).
+ * `undefined` if no state has been written. The call site is
+ * {@link ExecutionContext.currentCallSiteId}, which the VM binds during a
+ * `HOST_CALL`, `HOST_CALL_ASYNC`, `HOST_ACTION_CALL` or
+ * `HOST_ACTION_CALL_ASYNC` and during a host lifecycle hook. Call it only
+ * there: with `currentCallSiteId` `undefined` the read is keyed to no call
+ * site and its result is not defined. `T` narrows the return type; the
+ * runtime does not validate the cast.
  *
  * @param ctx - The execution context
  */
@@ -290,13 +299,12 @@ export function getCallSiteState<T>(ctx: ExecutionContext): T | undefined {
 }
 
 /**
- * Write the host-owned state attached to the current call site. The state
- * persists for the lifetime of the brain instance and survives page
- * deactivation/reactivation. Use {@link clearCallSiteState} from an
- * `onPageExited` hook to opt out of survival.
- *
- * Throws when invoked outside a host-call dispatch (i.e.
- * `currentCallSiteId` is `undefined`).
+ * Write the host-owned state attached to the current call site, bound as
+ * {@link getCallSiteState} says. The state persists for the lifetime of the
+ * brain instance and survives page deactivation/reactivation; use
+ * {@link clearCallSiteState} from an `onPageExited` hook to drop it. Call it
+ * only where a call site is bound: with `currentCallSiteId` `undefined` the
+ * write is keyed to no call site and its effect is not defined.
  *
  * @param ctx - The execution context
  * @param value - The host-owned state to store
@@ -306,12 +314,11 @@ export function setCallSiteState(ctx: ExecutionContext, value: unknown): void {
 }
 
 /**
- * Drop the host-owned state attached to the current call site. Subsequent
- * {@link getCallSiteState} calls return `undefined` until the next
- * {@link setCallSiteState}.
- *
- * Throws when invoked outside a host-call dispatch (i.e.
- * `currentCallSiteId` is `undefined`).
+ * Drop the host-owned state attached to the current call site, bound as
+ * {@link getCallSiteState} says. Subsequent {@link getCallSiteState} calls
+ * return `undefined` until the next {@link setCallSiteState}. Call it only
+ * where a call site is bound: with `currentCallSiteId` `undefined` it is keyed
+ * to no call site and its effect is not defined.
  *
  * @param ctx - The execution context
  */

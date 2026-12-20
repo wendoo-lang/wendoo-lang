@@ -50,6 +50,10 @@
       "description": "A WHEN section suspends on an asynchronous sensor and resumes at the same point once the handle settles."
     },
     {
+      "id": "bytecode-action-body-clock",
+      "description": "The body of an asynchronous bytecode-bound action reads the clock of the think each of its slices runs in: a body that first runs in the think after its dispatch reads that think's time, dt and tick, and a body that resumes after a wait reads those of the think it resumes in."
+    },
+    {
       "id": "bytecode-action-call",
       "description": "A bytecode-bound action -- a compiled tile -- dispatches through the program's action table and returns its result."
     },

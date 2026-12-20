@@ -1092,14 +1092,15 @@ function execHookClock(ctx: ExecutionContext): Value {
   return mkListValue(NUMBER_LIST_TYPE_ID, List.from(readings.map((reading) => mkNumberValue(reading))));
 }
 
-/** The numbers `slow tile` emits before and after its wait, and the wait's value and length in ticks. */
-export const CONFORMANCE_SLOW_TILE_BODY = { before: 1, waitValue: 7, waitTicks: 3, after: 2 } as const;
+/** The numbers `slow tile` emits before, between and after its two waits, and each wait's value and length in ticks. */
+export const CONFORMANCE_SLOW_TILE_BODY = { before: 1, waitValue: 7, waitTicks: 3, between: 2, after: 3 } as const;
 
 /**
  * The hand-assembled bytecode body of `slow tile`: emit
  * {@link CONFORMANCE_SLOW_TILE_BODY}'s `before`, await `defer echo` of its
- * `waitValue` over its `waitTicks`, emit its `after`. Number pool: 0
- * `before`, 1 `waitValue`, 2 `waitTicks`, 3 `after`. Its two nested host calls
+ * `waitValue` over its `waitTicks`, emit its `between`, await the same
+ * `defer echo` again, emit its `after`. Number pool: 0 `before`, 1
+ * `waitValue`, 2 `waitTicks`, 3 `between`, 4 `after`. Its nested host calls
  * carry call site 0, so they bind and trace under the brain's first call site
  * wherever the tile stands; neither `emit` nor `defer echo` keeps call-site
  * state.
@@ -1121,6 +1122,14 @@ function slowTileArtifact(): ProgramArtifact {
           { op: Op.PUSH_CONST_NUM, a: 3 },
           { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 0 },
           { op: Op.POP },
+          { op: Op.PUSH_CONST_NUM, a: 1 },
+          { op: Op.PUSH_CONST_NUM, a: 2 },
+          { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferEcho.actionId, b: 2, c: 0 },
+          { op: Op.AWAIT },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_NUM, a: 4 },
+          { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 0 },
+          { op: Op.POP },
           { op: Op.PUSH_CONST_VAL, a: 0 },
           { op: Op.RET },
         ]),
@@ -1133,6 +1142,7 @@ function slowTileArtifact(): ProgramArtifact {
         CONFORMANCE_SLOW_TILE_BODY.before,
         CONFORMANCE_SLOW_TILE_BODY.waitValue,
         CONFORMANCE_SLOW_TILE_BODY.waitTicks,
+        CONFORMANCE_SLOW_TILE_BODY.between,
         CONFORMANCE_SLOW_TILE_BODY.after,
       ]),
       strings: List.empty<string>(),
@@ -1699,9 +1709,10 @@ const hookClockSensor = {
  *   trace's result position.
  * - `slow tile` -- asynchronous actuator taking no arguments whose body is a
  *   bytecode artifact the profile registers and the linker links into the
- *   program: it emits 1, awaits `defer echo(7, ticks 3)`, then emits 2. A
- *   dispatch is a `tile` line, and each step of its body an `action` line, so
- *   whether the body started and whether it resumed land in the trace.
+ *   program: it emits 1, awaits `defer echo(7, ticks 3)`, emits 2, awaits
+ *   `defer echo(7, ticks 3)` again, then emits 3. A dispatch is a `tile` line,
+ *   and each step of its body an `action` line, so whether the body started,
+ *   each time it resumed, and the think each step ran in land in the trace.
  * - `seek` -- literal tile carrying the `Mode` enum constant `seek`. `Mode`
  *   is the profile's program-local enum type (symbols `idle`, `seek`, `flee`,
  *   each valued by its own key), registered under the dynamic owner so its

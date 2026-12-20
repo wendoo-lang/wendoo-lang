@@ -7,15 +7,15 @@
  *         WHEN [signal period 2] DO [switch page 1]
  * ```
  *
- * `slow tile`'s body emits 1, awaits `defer echo 7 ticks 3`, then emits 2. A
- * `switch page` to the current page restarts it. On each odd think the first
- * rule dispatches a body; on the even think after it the body emits 1 and
- * parks on its wait, and the second rule restarts the page later in the same
- * round. The cancellation cascade cancels the parked body with the page's
- * rules, so it does not resume when its wait settles, and the body the
- * restarted rule dispatches is the only one that runs after the restart. No
- * body runs past its wait. The trace pins three emits of 1, no emit of 2, three
- * waits dispatched, and no fault.
+ * `slow tile`'s body emits 1, awaits `defer echo 7 ticks 3`, emits 2, awaits
+ * the same again, then emits 3. A `switch page` to the current page restarts
+ * it. On each odd think the first rule dispatches a body; on the even think
+ * after it the body emits 1 and parks on its first wait, and the second rule
+ * restarts the page later in the same round. The cancellation cascade cancels
+ * the parked body with the page's rules, so it does not resume when its wait
+ * settles, and the body the restarted rule dispatches is the only one that
+ * runs after the restart. No body runs past its first wait. The trace pins
+ * three emits of 1, no emit of 2, three waits dispatched, and no fault.
  */
 
 import assert from "node:assert/strict";

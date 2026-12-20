@@ -219,8 +219,9 @@ static-allocation, no-GC implementation.
   slot-indexed access to the brain-global System store; back
   `LOAD_SYSTEM_VAR` / `STORE_SYSTEM_VAR`. The setter writes by reference (no
   deep-copy); reads of an unwritten slot return `NIL_VALUE`.
-- `currentCallSiteId?: number` -- bound before every host call and lifecycle
-  hook dispatch; `undefined` outside those boundaries.
+- `currentCallSiteId?: number` -- the call site being executed: a call's or a
+  lifecycle hook's own site during it, otherwise the site of the innermost
+  action body the running fiber runs, or `undefined`.
 - `currentRuleFuncId?: number` -- `undefined` means no active rule; `0` is
   a valid rule id.
 - `time`, `dt`, `currentTick` -- per-tick scalars stamped at the start of
@@ -299,6 +300,14 @@ keyed by `ctx.currentCallSiteId`; accessing host state when
 `currentCallSiteId` is `undefined` is an error. Host functions never
 dereference an authoring-graph object.
 
+At the start of every fiber slice, and after each host call and action call
+returns, the VM binds `currentRuleFuncId` from the running fiber's frames and
+`currentCallSiteId` to the call site of the innermost action body the fiber
+runs, or `undefined` when it runs none; a lifecycle hook leaves both as it
+found them. A fiber therefore reads its own bindings for the length of its
+slice; a host function that keeps the context past its call reads those of
+whichever fiber runs then.
+
 ### Action call state model
 
 `ACTION_CALL` and `ACTION_CALL_ASYNC` both route per-callsite state-slot
@@ -317,6 +326,14 @@ A synchronous throw is rolled back (the host opcode frees the handle in a
 `try/catch`); a silent drop leaves it pending indefinitely unless the host
 later resolves, rejects, or cancels it. `HandleTable.gc()` only reclaims
 terminal handles that have no waiters.
+
+The child fiber of `ACTION_CALL_ASYNC` runs on the execution context of the
+fiber that dispatched it, the context the brain's rules run on, so the body
+reads the `time`, `dt` and `currentTick` of the think each of its slices runs
+in. Its entry frame carries the dispatching rule and the call site of the
+dispatch, which the VM binds at the start of each of the body's slices (see
+[Callsite-id binding discipline](#callsite-id-binding-discipline)), so a body
+that resumes after another fiber ran reads its own.
 
 **Backpressure on handle exhaustion.** When an async dispatch
 (`HOST_CALL_ASYNC`, `ACTION_CALL_ASYNC`, `HOST_ACTION_CALL_ASYNC`) cannot
@@ -1497,10 +1514,10 @@ re-setup on respawn, and teardown.
 A hook reads the clock of the think it runs in: a pending page change is
 carried out at the start of a think, after that think's `time`, `dt` and
 `currentTick` are stamped, so a deactivation or activation hook reads the
-values the rules of the same think read. The hooks that run when the brain
-starts, on every start, read a `time`, a `dt` and a `currentTick` of 0. The
-deactivation hooks that `shutdown` runs belong to no think and read the
-clock of the last think.
+values the rules and the action bodies of the same think read. The hooks
+that run when the brain starts, on every start, read a `time`, a `dt` and a
+`currentTick` of 0. The deactivation hooks that `shutdown` runs belong to no
+think and read the clock of the last think.
 
 ### Bytecode hook fields
 

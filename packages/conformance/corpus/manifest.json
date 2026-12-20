@@ -1334,6 +1334,20 @@
       "schedule": [16, 16, 16, 16, 16, 16, 16]
     },
     {
+      "id": "slow-tile-clock",
+      "source": "packages/conformance/src/cases/slow-tile-clock.spec.ts",
+      "summary": "An asynchronous bytecode-bound action whose body runs uninterrupted through two waits, pinning that each slice of the body reads the clock of the think it runs in: each wait counts from the tick of the think whose slice dispatched it, the first from the think after the dispatch and the second from the think the body resumed in.",
+      "behaviors": [
+        "bytecode-action-body-clock",
+        "bytecode-action-call-async",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-sync-action-call"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "slow-tile-page-leave",
       "source": "packages/conformance/src/cases/slow-tile-page-leave.spec.ts",
       "summary": "An asynchronous bytecode-bound action whose page is left once while its body waits on a host handle and then each time before its body has started, pinning that the cancellation cascade cancels the body: the waiting body does not resume when its handle settles and no later body starts.",

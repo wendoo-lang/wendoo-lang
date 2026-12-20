@@ -2146,6 +2146,11 @@ export class VM implements IVM {
     });
   }
 
+  /**
+   * Spawn the fiber that runs an asynchronous bytecode action's body. The body
+   * runs on the dispatching fiber's execution context; its entry frame carries
+   * the dispatching rule and the call site of the dispatch.
+   */
   private spawnBytecodeActionFiber(
     parentFiber: Fiber,
     action: BytecodeExecutableAction,
@@ -2153,13 +2158,11 @@ export class VM implements IVM {
     callSiteId: number,
     actionSlot: number
   ): Fiber {
-    const childContext: ExecutionContext = { ...parentFiber.executionContext };
-    const childFiber = this.spawnFiber(this.nextInternalFiberId--, action.entryFuncId, args, childContext);
-    const ruleFuncId = this.resolveFrameRuleFuncId(parentFiber.executionContext, this.topFrame(parentFiber));
+    const executionContext = parentFiber.executionContext;
+    const childFiber = this.spawnFiber(this.nextInternalFiberId--, action.entryFuncId, args, executionContext);
+    const ruleFuncId = this.resolveFrameRuleFuncId(executionContext, this.topFrame(parentFiber));
     const childFrame = this.topFrame(childFiber)!;
 
-    childContext.currentCallSiteId = callSiteId;
-    childContext.currentRuleFuncId = ruleFuncId;
     childFrame.ruleFuncId = ruleFuncId;
     childFiber.ruleFuncId = ruleFuncId;
     childFrame.actionBinding = {
