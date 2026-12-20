@@ -58,7 +58,7 @@ One, two and three quickly multiply the turn speed by 1.5, 2 and 2.5; one, two a
 ## How It Turns
 
 - **Left, right, and no direction modifier** turn at full turn speed on every frame the rule fires, without stopping.
-- **Toward, away from, north, south, east and west** aim for a direction. They turn the shorter way round, at full turn speed while that direction is 90 degrees or more to one side, and more slowly as the actor lines up with it. Once the actor faces that way, it stops turning and keeps facing that way while the rule fires.
+- **Toward, away from, north, south, east and west** aim for a direction. They turn the shorter way round, at full turn speed while that direction is 90 degrees or more to one side, and more slowly as the actor lines up with it. When that direction is exactly behind the actor, neither way round is shorter, and they turn clockwise. Once the actor faces that way, it stops turning and keeps facing that way while the rule fires.
 - Turn does not move the actor forward, and turning costs no energy.
 
 ### Turn Around

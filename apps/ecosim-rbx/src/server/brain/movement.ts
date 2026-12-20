@@ -258,14 +258,20 @@ export class Mover {
   }
 }
 
+/** Radians within which a difference of headings counts as exactly half a turn. */
+const HALF_TURN_TOLERANCE = 1e-9;
+
 /**
- * Helper: compute angular difference in [-PI, PI] range.
+ * Signed angle in radians from heading `from` to heading `to` the shorter way
+ * round, in -PI..PI; positive is clockwise. A `to` exactly behind `from`
+ * (within `HALF_TURN_TOLERANCE`) returns +PI, so every steering helper turns
+ * clockwise toward an aim exactly behind the actor.
  */
 function angleDiff(from: number, to: number): number {
   let diff = to - from;
   while (diff > math.pi) diff -= 2 * math.pi;
   while (diff < -math.pi) diff += 2 * math.pi;
-  return diff;
+  return math.pi - math.abs(diff) < HALF_TURN_TOLERANCE ? math.pi : diff;
 }
 
 /**
@@ -377,19 +383,14 @@ export function steerAvoid(
   // Proximity in [0,1]: 0 at outerRadius, 1 at innerRadius and below.
   const linearT = clamp((outerRadius - dist) / (outerRadius - innerRadius), 0, 1);
 
-  const angleToTarget = math.atan2(dy, dx);
-  const diff = angleDiff(selfActor.sprite.rotation, angleToTarget);
-
-  // Turn away: negate the angular difference direction
-  // If target is to the left (diff < 0), turn right (+1), and vice versa
-  const turnAway = diff >= 0 ? -1 : 1;
+  // Turn toward the direction directly away from the target, at full proximity strength
+  const awayAngle = math.atan2(-dy, -dx);
+  const awayDiff = angleDiff(selfActor.sprite.rotation, awayAngle);
+  const turnAway = awayDiff >= 0 ? 1 : -1;
   const turn = turnAway * linearT; // keep turn on the steeper linear curve so it reacts early
 
   // Inside innerRadius, add a "back away" forward component so the actor
-  // doesn't just spin in place but actually retreats. The forward vector
-  // is computed from the repulsion direction (away from target).
-  const awayAngle = math.atan2(-dy, -dx);
-  const awayDiff = angleDiff(selfActor.sprite.rotation, awayAngle);
+  // doesn't just spin in place but actually retreats.
   // forward > 0 only when roughly facing away from the target
   const forwardEscape = dist < innerRadius ? clamp(1 - math.abs(awayDiff) / math.pi, 0, 1) * linearT : 0;
 

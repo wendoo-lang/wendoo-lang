@@ -146,9 +146,6 @@ function initTurn(ctx: ExecutionContext): void {
   setCallSiteState(ctx, { aroundGoal: undefined, aroundTick: -1 } satisfies TurnState);
 }
 
-/** Headings closer than this to exactly opposite count as exactly opposite. */
-const kOppositeTolerance = 1e-9;
-
 /**
  * Steering for `turn around`. The first tick of an unbroken run of ticks on
  * which this call site runs stores the heading opposite the actor's own; every
@@ -162,13 +159,7 @@ function turnAround(ctx: ExecutionContext, selfActor: Actor, weight: number, spe
     state.aroundGoal = selfActor.sprite.rotation + math.pi;
   }
   state.aroundTick = tick;
-  const steering = turnToAngle(selfActor, state.aroundGoal, weight, speedMultiplier);
-  const offset = state.aroundGoal - selfActor.sprite.rotation;
-  const remaining = math.atan2(math.sin(offset), math.cos(offset));
-  if (math.pi - math.abs(remaining) < kOppositeTolerance) {
-    steering.turn = 1;
-  }
-  return steering;
+  return turnToAngle(selfActor, state.aroundGoal, weight, speedMultiplier);
 }
 
 function computeSteering(ctx: ExecutionContext, args: ReadonlyList<Value>, selfActor: Actor): Steering | undefined {

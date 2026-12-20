@@ -69,8 +69,8 @@ The target's position is read on each frame the rule fires, so the actor follows
 
 ## How It Steers
 
-- **Toward** and **away from** turn at the actor's full turn speed while the direction they aim for is 90 degrees or more to one side, and more slowly as the actor lines up with it. The farther the actor has to turn, the more slowly it moves forward; with the direction it aims for straight behind it, it turns without moving forward.
-- **Avoid** turns the actor away more strongly the closer the target is: not at all at 120 pixels, and fully at 40 pixels and closer.
+- **Toward** and **away from** turn the shorter way round toward the direction they aim for. When that direction is exactly behind the actor, neither way round is shorter, and they turn clockwise. They turn at the actor's full turn speed while that direction is 90 degrees or more to one side, and more slowly as the actor lines up with it. The farther the actor has to turn, the more slowly it moves forward; with the direction it aims for straight behind it, it turns without moving forward.
+- **Avoid** turns the actor toward the direction straight away from the target, the same way round as toward and away from, and more strongly the closer the target is: not at all at 120 pixels, and fully at 40 pixels and closer.
 - **Wander** chooses a place at least 40 pixels from the edges of the world and clear of the obstacles, and moves toward it as toward does. When the time it chose, from 2 to 7 seconds of simulation time, has passed, it chooses a new place the next time it is evaluated, whether or not the actor got there. Each wander keeps its own place, also when the brain goes to another page.
 
 ## Priority
