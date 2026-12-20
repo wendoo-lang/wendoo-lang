@@ -35,7 +35,7 @@ All files below are under `packages/core/src/runtime/` unless noted otherwise.
 - `type-system.ts` - `TypeRegistry`
 - `value.ts` - `Value` tagged-union and singleton constants
 - `context-types.ts` - Context, SelfContext, EngineContext struct type registration
-- `callsite-store.ts` - Per-call-site state store (`ICallsiteStore`)
+- `callsite-store.ts` - Per-call-site state store (`ICallsiteStore`); its host-state methods raise on an undefined call site
 - `runtime-services.ts` / `rule-services.ts` - Factory helpers that build the `PlatformServices` adapters
 - `tree-shaker.ts` - `treeshakeProgram` (dead-code elimination on linked programs)
 - `action-registry.ts` - Action registration helpers

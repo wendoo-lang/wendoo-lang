@@ -96,13 +96,16 @@ What it covers: the three shipped brains deserialized through
 windows, and assertions that a bump landed a bite, that a child rule raised a
 speech bubble, that vision-gated rules queued steering, and that a plant fired a
 blip -- plus zero fiber faults, zero logged errors, direct sentinels for
-each Luau-only core defect found so far, and core's `MathOps.floor`, `ceil` and
+each Luau-only core defect found so far, core's `MathOps.floor`, `ceil` and
 `round` against a fixed table of Node results (`suites/core-math.luau`, whose
-expected columns `test/core-math-table.spec.ts` checks against Node).
+expected columns `test/core-math-table.spec.ts` checks against Node), and core's
+call-site store raising on a nil call site for each host-state read, write and
+clear, by the store and by the context helpers, with bound call sites, id 0
+included, keeping their state (`suites/core-callsite-store.luau`).
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares
-registrations and never executes brain code, and core's own 1454 tests run on
+registrations and never executes brain code, and core's own tests run on
 JavaScript, where module-init cycles are tolerated, element access never becomes
 string arithmetic, colon and dot calls are the same thing, and shift counts wrap
 instead of flushing to zero.

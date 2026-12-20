@@ -207,22 +207,25 @@ export interface ICallsiteServices {
   /**
    * Read the host-owned opaque cell at `callSiteId`. Returns
    * `undefined` when the call site has not been allocated or the cell
-   * has not been written.
+   * has not been written. Raises when `callSiteId` is `undefined`: no
+   * call site is bound.
    */
-  getHostState(callSiteId: number): unknown;
+  getHostState(callSiteId: number | undefined): unknown;
 
   /**
    * Write the host-owned opaque cell at `callSiteId`. Allocates the
-   * call-site record if absent.
+   * call-site record if absent. Raises when `callSiteId` is `undefined`,
+   * and writes nothing.
    */
-  setHostState(callSiteId: number, state: unknown): void;
+  setHostState(callSiteId: number | undefined, state: unknown): void;
 
   /**
    * Drop the host-owned cell at `callSiteId` while leaving any
    * allocated slot list intact. After this call, {@link getHostState}
-   * returns `undefined` until the next {@link setHostState}.
+   * returns `undefined` until the next {@link setHostState}. Raises when
+   * `callSiteId` is `undefined`, and drops nothing.
    */
-  clearHostState(callSiteId: number): void;
+  clearHostState(callSiteId: number | undefined): void;
 }
 
 /**

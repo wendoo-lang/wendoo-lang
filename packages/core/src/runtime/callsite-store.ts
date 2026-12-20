@@ -1,4 +1,5 @@
 import { Dict } from "../platform/dict";
+import { Error } from "../platform/error";
 import { List } from "../platform/list";
 import type { ICallsiteServices } from "./services";
 import { NIL_VALUE, type Value } from "./value";
@@ -61,6 +62,14 @@ export function createCallsiteStore(): ICallsiteStore {
     return allocate(callSiteId);
   }
 
+  /** Returns `callSiteId`, raising when it is `undefined`: no call site is bound. */
+  function boundCallSiteId(callSiteId: number | undefined): number {
+    if (callSiteId === undefined) {
+      throw new Error("call-site host state reached with no call site bound");
+    }
+    return callSiteId;
+  }
+
   function padSlotsTo(slots: List<Value>, length: number): void {
     while (slots.size() < length) {
       slots.push(NIL_VALUE);
@@ -90,14 +99,14 @@ export function createCallsiteStore(): ICallsiteStore {
       padSlotsTo(record.slots, slotIdx + 1);
       record.slots.set(slotIdx, value);
     },
-    getHostState(callSiteId: number): unknown {
-      return records.get(callSiteId)?.hostState;
+    getHostState(callSiteId: number | undefined): unknown {
+      return records.get(boundCallSiteId(callSiteId))?.hostState;
     },
-    setHostState(callSiteId: number, state: unknown): void {
-      ensureRecord(callSiteId).hostState = state;
+    setHostState(callSiteId: number | undefined, state: unknown): void {
+      ensureRecord(boundCallSiteId(callSiteId)).hostState = state;
     },
-    clearHostState(callSiteId: number): void {
-      const record = records.get(callSiteId);
+    clearHostState(callSiteId: number | undefined): void {
+      const record = records.get(boundCallSiteId(callSiteId));
       if (record) {
         record.hostState = undefined;
       }

@@ -69,6 +69,20 @@ function Expect:atLeast(name, actual, bound)
 end
 
 --[[
+	Records a pass when calling `fn` raises an error, whatever the error value.
+	Returns whether it passed and the raised value (nil when `fn` returned).
+]]
+function Expect:raises(name, fn)
+	local ok, result = pcall(fn)
+	if not ok then
+		self.passed += 1
+		return true, result
+	end
+	fail(self, name, string.format("expected a raise, returned %s", tostring(result)))
+	return false, nil
+end
+
+--[[
 	Prints one summary line plus every failure, and returns the process exit
 	code (0 when every check passed).
 ]]

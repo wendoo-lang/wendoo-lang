@@ -285,43 +285,40 @@ export function setWhenResult(ctx: ExecutionContext, value: Value): void {
 /**
  * Read the host-owned state attached to the current call site, or
  * `undefined` if no state has been written. The call site is
- * {@link ExecutionContext.currentCallSiteId}, which the VM binds during a
+ * {@link ExecutionContext.currentCallSiteId}, which the runtime binds during a
  * `HOST_CALL`, `HOST_CALL_ASYNC`, `HOST_ACTION_CALL` or
- * `HOST_ACTION_CALL_ASYNC` and during a host lifecycle hook. Call it only
- * there: with `currentCallSiteId` `undefined` the read is keyed to no call
- * site and its result is not defined. `T` narrows the return type; the
+ * `HOST_ACTION_CALL_ASYNC` and during a host lifecycle hook. Raises when
+ * `currentCallSiteId` is `undefined`. `T` narrows the return type; the
  * runtime does not validate the cast.
  *
  * @param ctx - The execution context
  */
 export function getCallSiteState<T>(ctx: ExecutionContext): T | undefined {
-  return ctx.services.brain.callsite.getHostState(ctx.currentCallSiteId!) as T | undefined;
+  return ctx.services.brain.callsite.getHostState(ctx.currentCallSiteId) as T | undefined;
 }
 
 /**
  * Write the host-owned state attached to the current call site, bound as
  * {@link getCallSiteState} says. The state persists for the lifetime of the
  * brain instance and survives page deactivation/reactivation; use
- * {@link clearCallSiteState} from an `onPageExited` hook to drop it. Call it
- * only where a call site is bound: with `currentCallSiteId` `undefined` the
- * write is keyed to no call site and its effect is not defined.
+ * {@link clearCallSiteState} from an `onPageExited` hook to drop it. Raises
+ * when `currentCallSiteId` is `undefined`, and writes nothing.
  *
  * @param ctx - The execution context
  * @param value - The host-owned state to store
  */
 export function setCallSiteState(ctx: ExecutionContext, value: unknown): void {
-  ctx.services.brain.callsite.setHostState(ctx.currentCallSiteId!, value);
+  ctx.services.brain.callsite.setHostState(ctx.currentCallSiteId, value);
 }
 
 /**
  * Drop the host-owned state attached to the current call site, bound as
  * {@link getCallSiteState} says. Subsequent {@link getCallSiteState} calls
- * return `undefined` until the next {@link setCallSiteState}. Call it only
- * where a call site is bound: with `currentCallSiteId` `undefined` it is keyed
- * to no call site and its effect is not defined.
+ * return `undefined` until the next {@link setCallSiteState}. Raises when
+ * `currentCallSiteId` is `undefined`, and drops nothing.
  *
  * @param ctx - The execution context
  */
 export function clearCallSiteState(ctx: ExecutionContext): void {
-  ctx.services.brain.callsite.clearHostState(ctx.currentCallSiteId!);
+  ctx.services.brain.callsite.clearHostState(ctx.currentCallSiteId);
 }

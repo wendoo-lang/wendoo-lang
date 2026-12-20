@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 
+import { Error as PlatformError } from "@wendoo/core";
 import { createCallsiteStore, mkNumberValue, mkStringValue, NIL_VALUE } from "@wendoo/core/runtime";
 
 describe("createCallsiteStore -- allocate / reset", () => {
@@ -111,5 +112,54 @@ describe("createCallsiteStore -- host state", () => {
     store.setHostState(71, "b");
     assert.equal(store.getHostState(70), "a");
     assert.equal(store.getHostState(71), "b");
+  });
+
+  // Call site 0 is the first id the compiler assigns, so it is a call site
+  // like any other; only an undefined id is refused.
+  test("call site 0 round-trips host state", () => {
+    const store = createCallsiteStore();
+    store.setHostState(0, "zero");
+    assert.equal(store.getHostState(0), "zero");
+    store.clearHostState(0);
+    assert.equal(store.getHostState(0), undefined);
+  });
+});
+
+// The VM contract makes host state with no call site bound an error, so each
+// host-state method raises on an undefined id before it reads or changes a
+// record.
+describe("createCallsiteStore -- host state with no call site", () => {
+  test("getHostState(undefined) raises", () => {
+    const store = createCallsiteStore();
+    assert.throws(() => store.getHostState(undefined), PlatformError);
+  });
+
+  test("setHostState(undefined, state) raises", () => {
+    const store = createCallsiteStore();
+    assert.throws(() => store.setHostState(undefined, "late"), PlatformError);
+  });
+
+  test("clearHostState(undefined) raises", () => {
+    const store = createCallsiteStore();
+    assert.throws(() => store.clearHostState(undefined), PlatformError);
+  });
+
+  // `ensure` reports whether it allocated a record for the id, so `true` for
+  // `undefined` shows that the refused write allocated none: the check runs
+  // before the store looks up or allocates the record.
+  test("a refused write allocates no record", () => {
+    const store = createCallsiteStore();
+    assert.throws(() => store.setHostState(undefined, "late"), PlatformError);
+    assert.equal(store.ensure(undefined as never), true);
+  });
+
+  test("a refused write and a refused clear leave a bound call site's host state as it was", () => {
+    const store = createCallsiteStore();
+    const payload = { count: 3 };
+    store.setHostState(80, payload);
+    assert.throws(() => store.setHostState(undefined, { count: 99 }));
+    assert.throws(() => store.clearHostState(undefined), PlatformError);
+    assert.equal(store.getHostState(80), payload);
+    assert.deepEqual(payload, { count: 3 });
   });
 });

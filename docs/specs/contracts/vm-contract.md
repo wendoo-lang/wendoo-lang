@@ -296,9 +296,12 @@ Before dispatching `HOST_CALL`, `HOST_CALL_ASYNC`, `HOST_ACTION_CALL`,
 `currentCallSiteId` and `currentRuleFuncId` on `ExecutionContext`. Host
 functions reach per-callsite host state through
 `services.brain.callsite.{getHostState, setHostState, clearHostState}`,
-keyed by `ctx.currentCallSiteId`; accessing host state when
-`currentCallSiteId` is `undefined` is an error. Host functions never
-dereference an authoring-graph object.
+keyed by `ctx.currentCallSiteId`. Given an `undefined` id, each of the
+three raises an error and reads or changes no state. A raise made during
+a host function call or a host action call faults the calling fiber with
+`ScriptError`, as any raise from a host body does; made anywhere else, a
+lifecycle hook included, it propagates to the host code that made the
+access. Host functions never dereference an authoring-graph object.
 
 At the start of every fiber slice, and after each host call and action call
 returns, the VM binds `currentRuleFuncId` from the running fiber's frames and
