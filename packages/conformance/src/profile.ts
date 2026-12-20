@@ -2,6 +2,7 @@ import type {
   AsyncHandle,
   CreateHostActuatorOptions,
   CreateHostSensorOptions,
+  CreateHostShaperOptions,
   ExecutionContext,
   IRngServices,
   ReadonlyList,
@@ -19,10 +20,12 @@ import {
   CoreTypeIds,
   createHostActuator,
   createHostSensor,
+  createHostShaper,
   Dict,
   getCallSiteState,
   getSlotId,
   getWhenResult,
+  isBooleanValue,
   isNumberValue,
   isStructValue,
   List,
@@ -32,6 +35,7 @@ import {
   mkListValue,
   mkNativeStructValue,
   mkNumberValue,
+  mkShaperCallDef,
   mkStringValue,
   mkTypeId,
   NativeType,
@@ -358,6 +362,8 @@ export const ConformanceActionKeys = {
   AnyEmptyText: "sensor.conformance.any-empty-text",
   EmptyList: "sensor.conformance.empty-list",
   EmitWhen: "actuator.conformance.emit-when",
+  DeferInvert: "shaper.conformance.defer-invert",
+  DeferDouble: "shaper.conformance.defer-double",
 } as const;
 
 /**
@@ -476,6 +482,16 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 24,
     fnId: TARGET_FUNC_ID_BASE + 27,
   },
+  DeferInvert: {
+    key: ConformanceActionKeys.DeferInvert,
+    actionId: TARGET_ACTION_ID_BASE + 25,
+    fnId: TARGET_FUNC_ID_BASE + 28,
+  },
+  DeferDouble: {
+    key: ConformanceActionKeys.DeferDouble,
+    actionId: TARGET_ACTION_ID_BASE + 26,
+    fnId: TARGET_FUNC_ID_BASE + 29,
+  },
 } as const;
 
 /**
@@ -534,6 +550,8 @@ const anyFalseCallDef = mkCallDef(bag());
 const anyEmptyTextCallDef = mkCallDef(bag());
 const emptyListCallDef = mkCallDef(bag());
 const emitWhenCallDef = mkCallDef(bag());
+const deferInvertCallDef = mkShaperCallDef(bag());
+const deferDoubleCallDef = mkShaperCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -549,6 +567,12 @@ const kEmitFlagValueSlotId = getSlotId(emitFlagCallDef, AnonFlag);
 /** Whole-tick count a deferred call waits, or a signal's period, when the argument carries none. */
 const DEFAULT_WHOLE_TICKS = 1;
 
+/** Whole ticks between a `defer invert` dispatch and its handle resolving. */
+const DEFER_INVERT_TICKS = 2;
+
+/** Whole ticks between a `defer double` dispatch and its handle resolving. */
+const DEFER_DOUBLE_TICKS = 1;
+
 /** Value `signal` delivers on a tick it is present: falsy, so only a presence gate fires on it. */
 const SIGNAL_VALUE = mkNumberValue(0);
 
@@ -563,6 +587,9 @@ const DEFER_ADD_PRECEDENCE = 120;
 
 /** Binding strength `point plus` parses at. */
 const POINT_ADD_PRECEDENCE = 120;
+
+/** Arg-buffer slot of the signal a shaper reads. */
+const kShaperSignalSlotId = 0;
 
 /** Arg-buffer slot of the left operand of a binary operator overload. */
 const kOperatorLhsSlotId = 0;
@@ -1109,6 +1136,32 @@ function execDeferAdd(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: 
   });
 }
 
+function execDeferInvert(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void {
+  const signal = args.get(kShaperSignalSlotId);
+  const inverted = mkBooleanValue(!(isBooleanValue(signal) && signal.v));
+  const world = worldOf(ctx);
+  if (!world) {
+    handle.resolve(inverted);
+    return;
+  }
+  world.defer(ctx.currentTick, DEFER_INVERT_TICKS, () => {
+    handle.resolve(inverted);
+  });
+}
+
+function execDeferDouble(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void {
+  const signal = args.get(kShaperSignalSlotId);
+  const doubled = isNumberValue(signal) ? mkNumberValue(ctx.services.app.numerics.round(signal.v * 2)) : NIL_VALUE;
+  const world = worldOf(ctx);
+  if (!world) {
+    handle.resolve(doubled);
+    return;
+  }
+  world.defer(ctx.currentTick, DEFER_DOUBLE_TICKS, () => {
+    handle.resolve(doubled);
+  });
+}
+
 const echoSensor = {
   key: ConformanceHostActions.Echo.key,
   actionId: ConformanceHostActions.Echo.actionId,
@@ -1380,6 +1433,28 @@ const emitAllActuator = {
   metadata: { label: "emit all" },
 } satisfies CreateHostActuatorOptions;
 
+const deferInvertShaper = {
+  key: ConformanceHostActions.DeferInvert.key,
+  actionId: ConformanceHostActions.DeferInvert.actionId,
+  fnId: ConformanceHostActions.DeferInvert.fnId,
+  callDef: deferInvertCallDef,
+  fn: { exec: execDeferInvert },
+  isAsync: true,
+  signature: { reads: "bit", produces: "bit" },
+  metadata: { label: "defer invert" },
+} satisfies CreateHostShaperOptions;
+
+const deferDoubleShaper = {
+  key: ConformanceHostActions.DeferDouble.key,
+  actionId: ConformanceHostActions.DeferDouble.actionId,
+  fnId: ConformanceHostActions.DeferDouble.fnId,
+  callDef: deferDoubleCallDef,
+  fn: { exec: execDeferDouble },
+  isAsync: true,
+  signature: { reads: "value", inputType: CoreTypeIds.Number, produces: "value", outputType: CoreTypeIds.Number },
+  metadata: { label: "defer double" },
+} satisfies CreateHostShaperOptions;
+
 /**
  * The conformance host profile: the host surface every VM implements in its
  * test harness to replay the corpus.
@@ -1482,6 +1557,14 @@ const emitAllActuator = {
  *   number `0`, the number not-a-number, `false`, and the empty string.
  * - `empty list()` -- synchronous inline sensor declared to read a list of
  *   numbers, returning an empty list.
+ * - `defer invert` -- asynchronous shaper reading a bit and producing a bit,
+ *   placed in the trailing chain of a WHEN side: its handle resolves to the
+ *   opposite of the bit in its signal slot exactly two ticks after its
+ *   dispatch. It takes no arguments and keeps no state.
+ * - `defer double` -- asynchronous shaper reading a number and producing a
+ *   number, placed after the operand it reads: its handle resolves to twice
+ *   the number in its signal slot, rounded at the profile's precision, exactly
+ *   one tick after its dispatch. It takes no arguments and keeps no state.
  * - `seek` -- literal tile carrying the `Mode` enum constant `seek`. `Mode`
  *   is the profile's program-local enum type (symbols `idle`, `seek`, `flee`,
  *   each valued by its own key), registered under the dynamic owner so its
@@ -1710,6 +1793,8 @@ export function conformanceModule(): WendooModule {
       api.registerHostSensor(createHostSensor(anyEmptyTextSensor));
       api.brainServices.runtime.types.instantiate("List", List.from([CoreTypeIds.Number]));
       api.registerHostSensor(createHostSensor(emptyListSensor));
+      api.registerHostShaper(createHostShaper(deferInvertShaper));
+      api.registerHostShaper(createHostShaper(deferDoubleShaper));
       api.registerOperator({
         spec: {
           id: ConformanceOperators.DeferAdd.opId,

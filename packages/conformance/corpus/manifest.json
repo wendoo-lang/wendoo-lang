@@ -187,6 +187,62 @@
       "schedule": [16, 16, 16, 16]
     },
     {
+      "id": "async-shaper-chain-park",
+      "source": "packages/conformance/src/cases/async-shaper-chain-park.spec.ts",
+      "summary": "Two rules whose trailing chain holds an asynchronous bit shaper, one ending in it and one following it with `invert`: each parks at the shaper on the bit of a counting signal, resumes two thinks later at the shaper's position with the settled bit without reading the signal again, samples once every three thinks, and delivers as its WHEN result the signal's value sampled before the park, or nil when its bit was false.",
+      "behaviors": [
+        "async-handle-resolve",
+        "fiber-await-park",
+        "handle-resume-next-round",
+        "host-async-action-dispatch",
+        "root-rule-respawn",
+        "shaper-async-chain-park",
+        "shaper-invert-level",
+        "when-result-shaper-chain",
+        "when-result-shaper-chain-park"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "async-shaper-firing-record",
+      "source": "packages/conformance/src/cases/async-shaper-firing-record.spec.ts",
+      "summary": "A rule parked in its WHEN on an asynchronous bit shaper ending its trailing chain, beside an `otherwise` rule below it that stays quiet for the whole wait and reads the gate's outcome on the think the rule resumes.",
+      "behaviors": [
+        "async-handle-resolve",
+        "fiber-await-park",
+        "handle-resume-next-round",
+        "host-async-action-dispatch",
+        "root-rule-respawn",
+        "rule-firing-record",
+        "rule-firing-record-when-park",
+        "rule-trigger-otherwise",
+        "rule-trigger-otherwise-chain-gate",
+        "shaper-async-chain-park"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "async-shaper-value-reader",
+      "source": "packages/conformance/src/cases/async-shaper-value-reader.spec.ts",
+      "summary": "An asynchronous number shaper parking its rule inside a WHEN expression and in an actuator's argument and going on with the settled value, and after a presence-gated sensor that is nothing on most thinks, where it is not dispatched and the rule does not park.",
+      "behaviors": [
+        "async-handle-resolve",
+        "fiber-await-park",
+        "handle-resume-next-round",
+        "host-async-action-dispatch",
+        "operator-arithmetic-number",
+        "root-rule-respawn",
+        "rule-when-empty",
+        "rule-when-presence-gate",
+        "shaper-async-value-reader",
+        "shaper-value-reader-absent"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "bit-shaper-compositions",
       "source": "packages/conformance/src/cases/bit-shaper-compositions.spec.ts",
       "summary": "Edge and memory shapers combined: the strict falling edge, a parent's `latch` with a child's `invert once`, firing on the falls alone; `latch once` firing once; `toggle once` on the 1st, 3rd and 5th rise; `once invert` on every think but the rises; and `count == 3` true from the third rise until the fourth, beside `count == 3 once`.",

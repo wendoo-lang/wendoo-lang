@@ -92,6 +92,10 @@ export interface ConformanceTiles {
   readonly anyEmptyText: IBrainTileDef;
   /** Inline synchronous sensor tile of `empty list()`, declared to read a list of numbers, returning an empty list. */
   readonly emptyList: IBrainTileDef;
+  /** Asynchronous bit-to-bit shaper tile of `defer invert`, placed in the trailing chain of a WHEN side. */
+  readonly deferInvert: IBrainTileDef;
+  /** Asynchronous number-to-number shaper tile of `defer double`, binding to the operand directly before it. */
+  readonly deferDouble: IBrainTileDef;
   /** Head-only sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
   readonly pointOutputs: IBrainTileDef;
   /** Output tile reading the `open` `Point` output of `point outputs`, a value a field write may go through. */
@@ -191,6 +195,8 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     anyFalse: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyFalse.key)),
     anyEmptyText: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyEmptyText.key)),
     emptyList: requireTile(environment, mkSensorTileId(ConformanceHostActions.EmptyList.key)),
+    deferInvert: requireTile(environment, mkShaperTileId(ConformanceHostActions.DeferInvert.key)),
+    deferDouble: requireTile(environment, mkShaperTileId(ConformanceHostActions.DeferDouble.key)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),
     pointOpen: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open)),
     pointSealed: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Sealed)),

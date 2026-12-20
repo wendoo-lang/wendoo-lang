@@ -258,6 +258,10 @@
       "description": "A rule's WHEN evaluation records Evaluating, DidFire, or DidNotFire for the rules that read it."
     },
     {
+      "id": "rule-firing-record-when-park",
+      "description": "A rule parked in its WHEN section has not reached its gate, so its firing record reads Evaluating for the whole wait and an `otherwise` rule below it does not fire on those thinks. The gate runs on the think the rule resumes and writes DidFire or DidNotFire there, and an `otherwise` rule below it, which runs after the resumed rule in that think's round, reads that outcome."
+    },
+    {
       "id": "rule-trigger-otherwise",
       "description": "An `otherwise` rule fires on a think when no earlier rule at its own level fired."
     },
@@ -292,6 +296,14 @@
     {
       "id": "rule-when-presence-gate",
       "description": "The presence-gated WHEN boundary runs DO on any non-nil WHEN result and skips only on nil."
+    },
+    {
+      "id": "shaper-async-chain-park",
+      "description": "An asynchronous bit shaper in a trailing chain is dispatched with the bit before it in its signal slot, and a pending result parks its rule at the shaper's position: no position of the rule evaluates while it waits, upstream of the shaper, after it, or on the DO side, and it resumes in the first round after the result settles, never in the think it parked. On the resume the chain goes on from that position with the settled bit, computed from the bit handed in at the call: the next shaper of the chain reads it in its signal slot, or the gate reads it when the shaper is last. Nothing before the shaper is evaluated again on the resume."
+    },
+    {
+      "id": "shaper-async-value-reader",
+      "description": "An asynchronous value shaper is dispatched with its operand's value in its signal slot, and a pending result parks its rule where the shaper stands -- inside an expression on a WHEN side, or in an actuator's argument on a DO side. On the resume the enclosing expression goes on with the settled value, and a WHEN root that is a bare presence-gated sensor followed by the shaper gates on the presence of the settled value, so a settled 0 fires. On a sample whose operand is nothing the shaper is not dispatched, takes no handle and does not park its rule; its result is nothing, as `shaper-value-reader-absent` states."
     },
     {
       "id": "shaper-bit-reader-presence",
@@ -564,6 +576,10 @@
     {
       "id": "when-result-shaper-chain",
       "description": "A rule whose WHEN side ends in a trailing chain of shapers fires on the chain's last bit, and its WHEN result is then the value of the signal before the chain when the signal's bit was true, or nil when it was false, whatever the chain's shapers did with that bit -- an `invert` among them included -- and never the chain's bit, set at the head of DO as the rule's own WHEN result: a child rule that captures none reads it, an enclosing rule's own WHEN result is left as it was, and a signal read asynchronously delivers the value its read resolved to."
+    },
+    {
+      "id": "when-result-shaper-chain-park",
+      "description": "Across an asynchronous shaper in a trailing chain, the value of the signal before the chain is kept below the chain's bit while the rule is parked: on the think the rule resumes and fires, its WHEN result is that value as it was sampled before the park, or nil when the signal's bit was false."
     }
   ]
 }
