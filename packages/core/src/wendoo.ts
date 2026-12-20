@@ -18,6 +18,7 @@ import { TileCatalog } from "./brain/tiles/catalog";
 import { BrainTileModifierDef } from "./brain/tiles/modifiers";
 import { BrainTileParameterDef } from "./brain/tiles/parameters";
 import { BrainTileSensorDef } from "./brain/tiles/sensors";
+import { BrainTileShaperDef } from "./brain/tiles/shapers";
 import { registerVariableFactoryTileDef } from "./brain/tiles/variables";
 import type { Localizer } from "./localization/localizer";
 import { Dict } from "./platform/dict";
@@ -30,6 +31,7 @@ import type {
   AppServices,
   BrainActionCallDef,
   BrainActionResolver,
+  BrainFunctionEntry,
   BrainLinkEnvironment,
   Conversion,
   EnumTypeDef,
@@ -50,6 +52,7 @@ import type {
   OpSpec,
   ProfileNumerics,
   ResolvedAction,
+  ShaperSignature,
   StructTypeDef,
   StructTypeShape,
   TypeDef,
@@ -59,7 +62,7 @@ import type {
   UserActionArtifact,
   VmEvents,
 } from "./runtime";
-import { NativeType } from "./runtime";
+import { mkShaperActionDescriptor, NativeType } from "./runtime";
 import type { ExecutionContext, HostActionBinding } from "./runtime/context";
 import type { AsyncHandle, Value } from "./runtime/value";
 import { createDefaultTelemetryProvider, type TelemetryProvider } from "./telemetry/telemetry-provider";
@@ -136,7 +139,20 @@ export interface HostActuatorDefinition {
   readonly tile: IBrainActionTileDef;
 }
 
-/** Sync action exec shape used by sensors and actuators registered through {@link createHostSensor}. */
+/** A host-implemented shaper: descriptor + function + action exec + shaper tile. Build with {@link createHostShaper}. */
+export interface HostShaperDefinition {
+  readonly descriptor: ActionDescriptor;
+  /**
+   * Author-assigned stable host-action id. Once assigned, never changed or
+   * reused.
+   */
+  readonly actionId: number;
+  readonly function: HostFunctionDefinition;
+  readonly actionFn: SyncHostActionFn | AsyncHostActionFn;
+  readonly tile: IBrainActionTileDef;
+}
+
+/** Sync action exec shape of a host sensor, actuator or shaper ({@link createHostSensor}, {@link createHostActuator}, {@link createHostShaper}). */
 export type SyncHostActionFn = {
   onInitialized?: (ctx: ExecutionContext) => void;
   onPageEntered?: (ctx: ExecutionContext) => void;
@@ -152,7 +168,8 @@ export type AsyncHostActionFn = {
   exec: (ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle) => void;
 };
 
-type HostActionOptionsBase = {
+/** The options every host action carries: its key, its stable ids, its call definition and its tile metadata. */
+type HostActionIdentityOptions = {
   readonly key: string;
   /**
    * Author-assigned stable host-action id. Once assigned, never changed or
@@ -166,6 +183,21 @@ type HostActionOptionsBase = {
   readonly fnId: number;
   readonly callDef: BrainActionCallDef;
   readonly metadata?: ITileMetadata;
+};
+
+/** A host action's synchronous body. */
+type SyncHostActionBody = {
+  readonly fn: SyncHostActionFn;
+  readonly isAsync?: false;
+};
+
+/** A host action's asynchronous body, which settles the handle it is given. */
+type AsyncHostActionBody = {
+  readonly fn: AsyncHostActionFn;
+  readonly isAsync: true;
+};
+
+type HostActionOptionsBase = HostActionIdentityOptions & {
   readonly capabilities?: BrainTileDefCreateOptions["capabilities"];
   /**
    * Declares that this action's tile requires the rule's WHEN result, set to the
@@ -175,15 +207,9 @@ type HostActionOptionsBase = {
   readonly consumesWhenResult?: BrainTileDefCreateOptions["consumesWhenResult"];
 };
 
-type SyncHostActionOptions = HostActionOptionsBase & {
-  readonly fn: SyncHostActionFn;
-  readonly isAsync?: false;
-};
+type SyncHostActionOptions = HostActionOptionsBase & SyncHostActionBody;
 
-type AsyncHostActionOptions = HostActionOptionsBase & {
-  readonly fn: AsyncHostActionFn;
-  readonly isAsync: true;
-};
+type AsyncHostActionOptions = HostActionOptionsBase & AsyncHostActionBody;
 
 function adaptSyncActionFn(fn: SyncHostActionFn): HostSyncFn {
   return {
@@ -227,6 +253,23 @@ export type CreateHostActuatorOptions = (SyncHostActionOptions | AsyncHostAction
   /** Named, typed outputs this actuator exposes as inline output value-tiles. */
   readonly outputs?: readonly ActionOutputSpec[];
 };
+
+/**
+ * Options for {@link createHostShaper}. `callDef` comes from `mkShaperCallDef`.
+ * The body's `exec` receives the argument buffer: element 0 is the signal (a
+ * Boolean for a bit reader, the value read for a value reader, never nil), the
+ * declared slots follow, and an omitted slot is nil. It returns, or settles its
+ * handle with, a Boolean when the shaper produces a bit, and a value of the
+ * output type or nil when it produces a value. The shaper's call-site state
+ * (`getCallSiteState`, `setCallSiteState`) lives until the body clears it.
+ */
+export type CreateHostShaperOptions = HostActionIdentityOptions &
+  (SyncHostActionBody | AsyncHostActionBody) & {
+    /** What the shaper reads and produces; its tile's placement follows from what it produces. */
+    readonly signature: ShaperSignature;
+    /** True for a shaper the tile picker offers again in a run of shapers that already holds it. Defaults to false. */
+    readonly canRepeat?: boolean;
+  };
 
 /** Build a {@link HostSensorDefinition} from `options`. */
 export function createHostSensor(options: CreateHostSensorOptions): HostSensorDefinition {
@@ -280,6 +323,37 @@ export function createHostActuator(options: CreateHostActuatorOptions): HostActu
       capabilities: options.capabilities,
       consumesWhenResult: options.consumesWhenResult,
     }),
+  };
+}
+
+/**
+ * Build a {@link HostShaperDefinition} from `options`. Its tile id is
+ * `mkShaperTileId(options.key)`. Throws when `options.callDef` has no signal
+ * slot at 0.
+ */
+export function createHostShaper(options: CreateHostShaperOptions): HostShaperDefinition {
+  const fnEntry: BrainFunctionEntry = options.isAsync
+    ? {
+        id: options.fnId,
+        name: options.key,
+        callDef: options.callDef,
+        isAsync: true,
+        fn: adaptAsyncActionFn(options.fn),
+      }
+    : {
+        id: options.fnId,
+        name: options.key,
+        callDef: options.callDef,
+        isAsync: false,
+        fn: adaptSyncActionFn(options.fn as SyncHostActionFn),
+      };
+  const descriptor = mkShaperActionDescriptor(fnEntry, options.signature);
+  return {
+    descriptor,
+    actionId: options.actionId,
+    function: fnEntry,
+    actionFn: options.fn,
+    tile: new BrainTileShaperDef(options.key, descriptor, { metadata: options.metadata, canRepeat: options.canRepeat }),
   };
 }
 
@@ -347,6 +421,12 @@ export interface WendooModuleApi {
   defineType(def: WendooTypeDefinition): string;
   registerHostSensor(def: HostSensorDefinition): void;
   registerHostActuator(def: HostActuatorDefinition): void;
+  /**
+   * Register a host shaper built with {@link createHostShaper}: its host
+   * function, its host action and its tile. Throws when the descriptor or the
+   * tile is not a shaper's, or when an id is outside the target's range.
+   */
+  registerHostShaper(def: HostShaperDefinition): void;
   registerFunction(def: HostFunctionDefinition): void;
   registerTile(def: TileDefinitionInput): string;
   registerModifiers(defs: readonly ModifierTileInput[]): void;
@@ -525,6 +605,18 @@ function ensureFunctionRegistered(services: BrainServices, definition: HostFunct
     definition.fn,
     definition.callDef
   );
+}
+
+/** Register a host action definition's host function, its host action binding and its tile on `services`. */
+function registerHostActionDefinition(
+  services: BrainServices,
+  definition: HostSensorDefinition | HostActuatorDefinition | HostShaperDefinition
+): void {
+  ensureFunctionRegistered(services, definition.function);
+  services.runtime.actions.register(
+    buildHostActionBinding(definition.descriptor, definition.actionId, definition.actionFn)
+  );
+  services.edit.tiles.registerTileDef(definition.tile);
 }
 
 function assertRegisteredTypeId(actual: string, expected: string, name: string): string {
@@ -859,9 +951,7 @@ class EnvironmentModuleApi implements WendooModuleApi {
       throw new Error(`Host sensor registration requires a sensor descriptor and sensor tile`);
     }
 
-    ensureFunctionRegistered(this.brainServices, def.function);
-    this.brainServices.runtime.actions.register(buildHostActionBinding(def.descriptor, def.actionId, def.actionFn));
-    this.brainServices.edit.tiles.registerTileDef(def.tile);
+    registerHostActionDefinition(this.brainServices, def);
   }
 
   registerHostActuator(def: HostActuatorDefinition): void {
@@ -869,9 +959,15 @@ class EnvironmentModuleApi implements WendooModuleApi {
       throw new Error(`Host actuator registration requires an actuator descriptor and actuator tile`);
     }
 
-    ensureFunctionRegistered(this.brainServices, def.function);
-    this.brainServices.runtime.actions.register(buildHostActionBinding(def.descriptor, def.actionId, def.actionFn));
-    this.brainServices.edit.tiles.registerTileDef(def.tile);
+    registerHostActionDefinition(this.brainServices, def);
+  }
+
+  registerHostShaper(def: HostShaperDefinition): void {
+    if (def.descriptor.kind !== "shaper" || def.tile.kind !== "shaper") {
+      throw new Error(`Host shaper registration requires a shaper descriptor and shaper tile`);
+    }
+
+    registerHostActionDefinition(this.brainServices, def);
   }
 
   registerFunction(def: HostFunctionDefinition): void {

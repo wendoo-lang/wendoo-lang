@@ -29,6 +29,7 @@ export * from "./rng";
 export * from "./rule-services";
 export * from "./runtime-services";
 export * from "./services";
+export { timingDurationArg, timingDurationMs } from "./shapers/duration";
 export * from "./string-builtins";
 export * from "./tile-ids";
 export * from "./type-defs";

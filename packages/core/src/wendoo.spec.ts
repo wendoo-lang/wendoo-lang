@@ -82,6 +82,7 @@ test("coreModule installs through WendooModuleApi with brainServices", () => {
     defineType: fail,
     registerHostSensor: fail,
     registerHostActuator: fail,
+    registerHostShaper: fail,
     registerFunction: fail,
     registerTile: fail,
     registerOperator: fail,

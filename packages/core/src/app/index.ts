@@ -13,6 +13,7 @@ export type {
   CreateBrainOptions,
   CreateHostActuatorOptions,
   CreateHostSensorOptions,
+  CreateHostShaperOptions,
   HydratedTileMetadataSnapshot,
   ModifierTileInput,
   ParameterTileInput,
@@ -22,7 +23,7 @@ export type {
   WendooModule,
   WendooModuleApi,
 } from "../wendoo";
-export { coreModule, createHostActuator, createHostSensor, createWendooEnvironment } from "../wendoo";
+export { coreModule, createHostActuator, createHostSensor, createHostShaper, createWendooEnvironment } from "../wendoo";
 
 // -- Brain model ----------------------------------------------------------------
 
@@ -46,8 +47,26 @@ export {
 
 // -- Call-spec builders ---------------------------------------------------------
 
-export type { ActionKind, BrainActionCallChoiceSpec, BrainActionCallSpec, UserActionKind } from "../runtime";
-export { bag, choice, conditional, mkCallDef, mod, optional, param, repeated } from "../runtime";
+export type {
+  ActionKind,
+  BrainActionCallChoiceSpec,
+  BrainActionCallSpec,
+  ShaperSignature,
+  UserActionKind,
+} from "../runtime";
+export {
+  bag,
+  choice,
+  conditional,
+  mkCallDef,
+  mkShaperCallDef,
+  mod,
+  optional,
+  param,
+  repeated,
+  timingDurationArg,
+  timingDurationMs,
+} from "../runtime";
 
 // -- Tile definitions -----------------------------------------------------------
 
