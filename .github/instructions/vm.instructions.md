@@ -26,7 +26,7 @@ All files below are under `packages/core/src/runtime/` unless noted otherwise.
 - `bytecode.ts` - `Op` enum, `FunctionBytecode`, `ConstantPools`, instruction encoding
 - `program.ts` - `Program` and `ProgramArtifact` interfaces
 - `host-bindings.ts` - `UnlinkedBrainProgram`, `LinkedBrainProgram`, `PageMetadata`, `IBrain`, `BrainEvents`, `ActionCallSiteEntry`
-- `linker.ts` - `linkBrainProgram` (splices action artifacts into a compiled program)
+- `packages/core/src/brain/compiler/linker.ts` - `linkBrainProgram` (splices action artifacts into a compiled program)
 - `context.ts` - `ExecutionContext`, `HostActionBinding`, `BytecodeExecutableAction`, `ExecutableAction`
 - `services.ts` - `PlatformServices` aggregate and sub-service interfaces (`IProgramServices`, `IBrainVariableServices`, `IRuleVariableServices`, etc.)
 - `functions.ts` - `FunctionRegistry` for host functions
@@ -37,7 +37,7 @@ All files below are under `packages/core/src/runtime/` unless noted otherwise.
 - `context-types.ts` - Context, SelfContext, EngineContext struct type registration
 - `callsite-store.ts` - Per-call-site state store (`ICallsiteStore`); its host-state methods raise on an undefined call site
 - `runtime-services.ts` / `rule-services.ts` - Factory helpers that build the `PlatformServices` adapters
-- `tree-shaker.ts` - `treeshakeProgram` (dead-code elimination on linked programs)
+- `packages/core/src/brain/compiler/tree-shaker.ts` - `treeshakeProgram` (dead-code elimination on linked programs)
 - `action-registry.ts` - Action registration helpers
 - `sensors/` / `actuators/` / `shapers/` - Core sensor, actuator and shaper implementations
 - `packages/core/src/brain/brain.ts` - `Brain` class: page/rule orchestration, variable storage, think() loop

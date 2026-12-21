@@ -1,16 +1,20 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { List, runtime } from "@wendoo/core";
-import type { BrainServices } from "@wendoo/core/brain";
-import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { type BrainServices, mkVariableTileId } from "@wendoo/core/brain";
+import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
+import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
+import { BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import type { ExecutionContext } from "@wendoo/core/runtime";
 import {
   type BooleanValue,
   ContextTypeIds,
   CoreTypeIds,
   type EnumValue,
+  extractNumberValue,
   HandleTable,
   isEnumValue,
+  isFunctionValue,
   isListValue,
   isMapValue,
   isStructValue,
@@ -33,6 +37,8 @@ import {
   VmStatus,
 } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
+import { registerUserTile } from "../runtime/registration-bridge.js";
+import { buildUserTileMetadata } from "../runtime/user-tile-metadata.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { buildCallDef } from "./call-def-builder.js";
@@ -187,6 +193,61 @@ export default Sensor({
       assert.equal(runResult.result!.t, NativeType.Number);
       assert.equal((runResult.result as NumberValue).v, 12);
     }
+  });
+
+  test("a named function passed as a value runs in a brain whose rules' functions are linked before the tile's", () => {
+    // `double` reaches `apply` as a function-value constant. The brain linker
+    // places the tile's functions after the rules' own and offsets the
+    // constant's funcId with them, so the indirect call reaches `double`.
+    const source = `
+import { Sensor, type Context } from "wendoo";
+
+function double(n: number): number {
+  return n * 2;
+}
+
+function apply(fn: (n: number) => number, x: number): number {
+  return fn(x);
+}
+
+export default Sensor({
+  name: "test-fn-ref-in-brain",
+  onExecute(ctx: Context): number {
+    return apply(double, 5);
+  },
+});
+`;
+    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.deepStrictEqual(result.diagnostics, [], `Unexpected diagnostics: ${JSON.stringify(result.diagnostics)}`);
+    assert.ok(result.program, "expected program to be produced");
+    assert.ok(
+      result.program.constantPools.values.toArray().some(isFunctionValue),
+      "the program holds a function-value constant"
+    );
+    registerUserTile(result.program, services);
+    const metadata = buildUserTileMetadata(result.program, (name) => services.runtime.types.resolveByName(name));
+    assert.ok(metadata, "expected tile metadata");
+
+    const out = new BrainTileVariableDef(
+      mkVariableTileId("fn-ref-in-brain"),
+      "fn-ref-in-brain",
+      CoreTypeIds.Number,
+      "fn-ref-in-brain"
+    );
+    const brainDef = new BrainDef(services);
+    const pageResult = brainDef.appendNewPage();
+    assert.ok(pageResult.success);
+    // DO fn-ref-in-brain = test-fn-ref-in-brain
+    const rule = pageResult.value!.page.children().get(0) as BrainRuleDef;
+    for (const tile of [out, new BrainTileOperatorDef("assign", {}, services), metadata.actionTile]) {
+      __test__appendTile(rule.do(), tile as never);
+    }
+
+    const brain = brainDef.compile();
+    brain.initialize();
+    brain.startup();
+    brain.think(16);
+    assert.equal(extractNumberValue(brain.getVariable("fn-ref-in-brain")), 10);
   });
 });
 

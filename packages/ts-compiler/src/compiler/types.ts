@@ -1,5 +1,5 @@
 import type { BrainServices, DiagnosticSeverity } from "@wendoo/core/brain";
-import type { ConstantOffsets, TypeId, UserActionArtifact, UserActionKind } from "@wendoo/core/runtime";
+import type { TypeId, UserActionArtifact, UserActionKind } from "@wendoo/core/runtime";
 import type ts from "typescript";
 import type { TsDiagCode } from "./diag-codes.js";
 import type { DependencyMount, ProjectDependency } from "./extension-mounts.js";
@@ -92,15 +92,6 @@ export interface ArtifactStructTypeInfo {
   variables: boolean;
   /** Declared fields in storage order. */
   fields: { name: string; typeId: string }[];
-}
-
-/** A {@link UserAuthoredProgram} plus the offsets at which the linker placed its functions, constants, and variables in the merged brain program. */
-export interface LinkedUserProgram {
-  program: UserAuthoredProgram;
-  functionOffset: number;
-  constantOffsets: ConstantOffsets;
-  variableOffset: number;
-  linkedDebugMetadata?: DebugMetadata;
 }
 
 /** Ambient declaration file supplied to the user-tile compiler. */

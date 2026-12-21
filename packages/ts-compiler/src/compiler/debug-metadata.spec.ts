@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { Dict, List } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { PageMetadata, UnlinkedBrainProgram } from "@wendoo/core/runtime";
-import { BYTECODE_VERSION, type FunctionBytecode, mkNumberValue, Op, type Value } from "@wendoo/core/runtime";
-import { linkUserPrograms } from "../linker/linker.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { compileUserTile } from "./compile.js";
@@ -22,30 +18,6 @@ function compileProject(files: Record<string, string>) {
   });
   project.setFiles(new Map(Object.entries(files)));
   return project.compileAll();
-}
-
-function mkEmptyBrainProgram(): UnlinkedBrainProgram {
-  const emptyPage: PageMetadata = {
-    pageIndex: 0,
-    pageId: "page-0",
-    pageName: "Page 0",
-    rootRuleFuncIds: List.empty(),
-    actionCallSites: List.empty(),
-  };
-  return {
-    version: BYTECODE_VERSION,
-    functions: List.empty(),
-    constantPools: {
-      numbers: List.empty<number>(),
-      strings: List.empty<string>(),
-      values: List.empty(),
-    },
-    variableNames: List.empty(),
-    entryPoint: 0,
-    ruleIndex: Dict.empty(),
-    actionRefs: List.empty(),
-    pages: List.from([emptyPage]),
-  };
 }
 
 describe("debug metadata assembly", () => {
@@ -240,60 +212,6 @@ export default Sensor({
       paths.some((p) => p.includes("calc.ts")),
       "expected sensors/calc.ts in files"
     );
-  });
-
-  test("linked program debug metadata has correctly offset compiledFuncId values", () => {
-    const source = `
-import { Sensor, type Context } from "wendoo";
-
-export default Sensor({
-  name: "test",
-  onExecute(ctx: Context): number {
-    return 1;
-  },
-});
-`;
-    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.deepStrictEqual(result.diagnostics, []);
-    assert.ok(result.program);
-    assert.ok(result.program!.debugMetadata);
-
-    const brainProgram = mkEmptyBrainProgram();
-    const stubFn: FunctionBytecode = {
-      code: List.from([{ op: Op.PUSH_CONST_VAL, a: 0 }, { op: Op.RET }]),
-      numParams: 0,
-      numLocals: 0,
-      name: "brain-stub",
-    };
-    const brainWithStub: UnlinkedBrainProgram = {
-      ...brainProgram,
-      functions: List.from([stubFn, stubFn, stubFn]),
-      constantPools: {
-        ...brainProgram.constantPools,
-        values: List.from([mkNumberValue(0) as Value]),
-      },
-    };
-
-    const linkResult = linkUserPrograms(brainWithStub, [result.program!]);
-    assert.equal(linkResult.linkedArtifacts.length, 1);
-
-    const link = linkResult.linkedArtifacts[0];
-    assert.ok(link.linkedDebugMetadata);
-
-    const funcOffset = 3;
-    const originalDm = result.program!.debugMetadata!;
-    const linkedDm = link.linkedDebugMetadata!;
-
-    assert.equal(linkedDm.functions.length, originalDm.functions.length);
-    for (let i = 0; i < linkedDm.functions.length; i++) {
-      assert.equal(
-        linkedDm.functions[i].compiledFuncId,
-        originalDm.functions[i].compiledFuncId + funcOffset,
-        `function ${i}: expected compiledFuncId ${originalDm.functions[i].compiledFuncId + funcOffset} but got ${linkedDm.functions[i].compiledFuncId}`
-      );
-    }
-
-    assert.deepStrictEqual(linkedDm.files, originalDm.files, "files should be unchanged after linking");
   });
 
   test("closure functions have parentName in debugFunctionId", () => {
