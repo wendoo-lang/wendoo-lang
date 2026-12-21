@@ -105,7 +105,7 @@ function runActivation(prog: UserAuthoredProgram, handles: HandleTable, callsite
     runFn(prog.activationFuncId);
   }
 }
-describe("function references and CALL_INDIRECT", () => {
+describe("function references and indirect calls", () => {
   before(() => {
     services = __test__createBrainServices();
   });

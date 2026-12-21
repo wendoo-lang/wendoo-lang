@@ -910,8 +910,15 @@ function resolveVariableDeclarationTargetTypeId(decl: ts.VariableDeclaration, ct
   return tsTypeToTypeId(targetType, ctx.checker, ctx.services, ctx.projectNamespace);
 }
 
+/**
+ * The type an argument at `argIndex` of `callExpr` is converted to: its
+ * parameter's type in the resolved signature (the rest parameter's for an index
+ * past the last), with `undefined` added for a parameter that has a default,
+ * which the call may give nothing. Undefined when the call has no resolved
+ * signature or no parameter takes the index.
+ */
 function resolveCallArgumentTargetTypeId(
-  callExpr: ts.CallExpression,
+  callExpr: ts.CallExpression | ts.NewExpression,
   argIndex: number,
   ctx: LowerContext
 ): TypeId | undefined {
@@ -936,9 +943,13 @@ function resolveCallArgumentTargetTypeId(
   }
 
   const parameter = parameters[parameterIndex];
-  const parameterLocation = parameter.valueDeclaration ?? parameter.declarations?.[0] ?? callExpr.expression;
-  const parameterType = ctx.checker.getTypeOfSymbolAtLocation(parameter, parameterLocation);
-  return tsTypeToTypeId(parameterType, ctx.checker, ctx.services, ctx.projectNamespace);
+  const declaration = parameter.valueDeclaration ?? parameter.declarations?.[0];
+  const parameterType = ctx.checker.getTypeOfSymbolAtLocation(parameter, declaration ?? callExpr.expression);
+  const targetType =
+    declaration && ts.isParameter(declaration) && declaration.initializer
+      ? ctx.checker.getNullableType(parameterType, ts.TypeFlags.Undefined)
+      : parameterType;
+  return tsTypeToTypeId(targetType, ctx.checker, ctx.services, ctx.projectNamespace);
 }
 
 interface RestParamInfo {
@@ -946,7 +957,10 @@ interface RestParamInfo {
   listTypeId: string;
 }
 
-function resolveRestParamInfo(callExpr: ts.CallExpression, ctx: LowerContext): RestParamInfo | undefined {
+function resolveRestParamInfo(
+  callExpr: ts.CallExpression | ts.NewExpression,
+  ctx: LowerContext
+): RestParamInfo | undefined {
   const signature = ctx.checker.getResolvedSignature(callExpr);
   if (!signature) return undefined;
 
@@ -971,21 +985,35 @@ function resolveRestParamInfo(callExpr: ts.CallExpression, ctx: LowerContext): R
   return { restIndex: parameters.length - 1, listTypeId };
 }
 
-function lowerCallArgumentsWithTargetTypes(callExpr: ts.CallExpression, ctx: LowerContext): number {
+/**
+ * Lowers the arguments of `callExpr` against its resolved signature: each
+ * argument converted to its parameter's type, the arguments from the rest
+ * parameter's position on gathered into one list. With `omitted` "pad", a
+ * parameter the call gives no argument is passed nothing and a rest parameter
+ * an empty list; "leave" passes the call's own arguments, and an empty rest
+ * list when they end exactly at the rest parameter. Returns how many values it
+ * pushed, or the call's argument count after reporting a misplaced spread.
+ */
+function lowerCallArgumentsWithTargetTypes(
+  callExpr: ts.CallExpression | ts.NewExpression,
+  ctx: LowerContext,
+  omitted: "pad" | "leave" = "pad"
+): number {
   const restInfo = resolveRestParamInfo(callExpr, ctx);
+  const args: readonly ts.Expression[] = callExpr.arguments ?? [];
 
-  const spreadIndex = callExpr.arguments.findIndex((arg) => ts.isSpreadElement(arg));
+  const spreadIndex = args.findIndex((arg) => ts.isSpreadElement(arg));
 
   if (spreadIndex >= 0) {
-    if (spreadIndex < callExpr.arguments.length - 1) {
+    if (spreadIndex < args.length - 1) {
       ctx.diagnostics.push(
         makeDiag(
           LoweringDiagCode.SpreadMustBeLastArgument,
           "Spread argument must be the last argument",
-          callExpr.arguments[spreadIndex]
+          args[spreadIndex]
         )
       );
-      return callExpr.arguments.length;
+      return args.length;
     }
 
     if (!restInfo) {
@@ -993,22 +1021,40 @@ function lowerCallArgumentsWithTargetTypes(callExpr: ts.CallExpression, ctx: Low
         makeDiag(
           LoweringDiagCode.SpreadRequiresRestTarget,
           "Spread in function call requires target to have a rest parameter",
-          callExpr.arguments[spreadIndex]
+          args[spreadIndex]
         )
       );
-      return callExpr.arguments.length;
+      return args.length;
     }
 
-    const spreadElement = callExpr.arguments[spreadIndex] as ts.SpreadElement;
+    const spreadElement = args[spreadIndex] as ts.SpreadElement;
 
     for (let argIndex = 0; argIndex < Math.min(restInfo.restIndex, spreadIndex); argIndex++) {
-      const argument = callExpr.arguments[argIndex];
+      const argument = args[argIndex];
       const expectedTypeId = resolveCallArgumentTargetTypeId(callExpr, argIndex, ctx);
       lowerExpressionWithExpectedType(argument, expectedTypeId, `function argument ${argIndex + 1}`, argument, ctx);
     }
 
     if (spreadIndex === restInfo.restIndex) {
       lowerExpression(spreadElement.expression, ctx);
+    } else if (spreadIndex < restInfo.restIndex) {
+      // The spread list's first elements fill the parameters before the rest
+      // one (an index past its end reads nothing); the rest list holds the
+      // elements after them.
+      const spreadLocal = ctx.scopeStack.allocLocal();
+      lowerExpression(spreadElement.expression, ctx);
+      ctx.ir.push({ kind: "StoreLocal", index: spreadLocal });
+      const fixedCount = restInfo.restIndex - spreadIndex;
+      for (let offset = 0; offset < fixedCount; offset++) {
+        ctx.ir.push({ kind: "LoadLocal", index: spreadLocal });
+        ctx.ir.push({ kind: "PushConst", value: mkNumberValue(offset) });
+        ctx.ir.push({ kind: "ListGet" });
+      }
+      const restListLocal = ctx.scopeStack.allocLocal();
+      ctx.ir.push({ kind: "ListNew", typeId: restInfo.listTypeId });
+      ctx.ir.push({ kind: "StoreLocal", index: restListLocal });
+      emitPushListElementsFrom(spreadLocal, fixedCount, restListLocal, ctx, callExpr);
+      ctx.ir.push({ kind: "LoadLocal", index: restListLocal });
     } else {
       const restListLocal = ctx.scopeStack.allocLocal();
       ctx.ir.push({ kind: "ListNew", typeId: restInfo.listTypeId });
@@ -1016,7 +1062,7 @@ function lowerCallArgumentsWithTargetTypes(callExpr: ts.CallExpression, ctx: Low
 
       for (let argIndex = restInfo.restIndex; argIndex < spreadIndex; argIndex++) {
         ctx.ir.push({ kind: "LoadLocal", index: restListLocal });
-        lowerExpression(callExpr.arguments[argIndex], ctx);
+        lowerExpression(args[argIndex], ctx);
         ctx.ir.push({ kind: "ListPush" });
         ctx.ir.push({ kind: "StoreLocal", index: restListLocal });
       }
@@ -1028,28 +1074,35 @@ function lowerCallArgumentsWithTargetTypes(callExpr: ts.CallExpression, ctx: Low
     return restInfo.restIndex + 1;
   }
 
-  if (!restInfo || callExpr.arguments.length <= restInfo.restIndex) {
-    for (let argIndex = 0; argIndex < callExpr.arguments.length; argIndex++) {
-      const argument = callExpr.arguments[argIndex];
+  if (!restInfo || args.length <= restInfo.restIndex) {
+    for (let argIndex = 0; argIndex < args.length; argIndex++) {
+      const argument = args[argIndex];
       const expectedTypeId = resolveCallArgumentTargetTypeId(callExpr, argIndex, ctx);
       lowerExpressionWithExpectedType(argument, expectedTypeId, `function argument ${argIndex + 1}`, argument, ctx);
     }
-    if (restInfo && callExpr.arguments.length === restInfo.restIndex) {
+    const padTo =
+      omitted === "pad"
+        ? (restInfo?.restIndex ?? ctx.checker.getResolvedSignature(callExpr)?.getParameters().length ?? 0)
+        : args.length;
+    for (let argIndex = args.length; argIndex < padTo; argIndex++) {
+      ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
+    }
+    if (restInfo && Math.max(args.length, padTo) === restInfo.restIndex) {
       ctx.ir.push({ kind: "ListNew", typeId: restInfo.listTypeId });
       return restInfo.restIndex + 1;
     }
-    return callExpr.arguments.length;
+    return Math.max(args.length, padTo);
   }
 
   for (let argIndex = 0; argIndex < restInfo.restIndex; argIndex++) {
-    const argument = callExpr.arguments[argIndex];
+    const argument = args[argIndex];
     const expectedTypeId = resolveCallArgumentTargetTypeId(callExpr, argIndex, ctx);
     lowerExpressionWithExpectedType(argument, expectedTypeId, `function argument ${argIndex + 1}`, argument, ctx);
   }
 
   ctx.ir.push({ kind: "ListNew", typeId: restInfo.listTypeId });
-  for (let argIndex = restInfo.restIndex; argIndex < callExpr.arguments.length; argIndex++) {
-    const argument = callExpr.arguments[argIndex];
+  for (let argIndex = restInfo.restIndex; argIndex < args.length; argIndex++) {
+    const argument = args[argIndex];
     lowerExpression(argument, ctx);
     ctx.ir.push({ kind: "ListPush" });
   }
@@ -1848,7 +1901,7 @@ function lowerProgramBody(
           binding.name,
           binding.localSlot,
           binding.userThinkFuncId,
-          binding.thinkNode.parameters.length > 0
+          binding.thinkNode.parameters.length
         )
       );
     }
@@ -1953,6 +2006,8 @@ function lowerOnPageEnteredBody(
     };
   }
 
+  if (ctxParam && ts.isIdentifier(ctxParam.name)) lowerParameterPrologueEntry(ctxParam, 0, ctx);
+  lowerEntryExtraParameters(funcNode.parameters, 1, ctx);
   lowerStatements(body.statements, ctx);
 
   ir.push({ kind: "PushConst", value: NIL_VALUE });
@@ -2046,6 +2101,8 @@ function lowerOnPageExitedBody(
     };
   }
 
+  if (ctxParam && ts.isIdentifier(ctxParam.name)) lowerParameterPrologueEntry(ctxParam, 0, ctx);
+  lowerEntryExtraParameters(funcNode.parameters, 1, ctx);
   lowerStatements(body.statements, ctx);
 
   ir.push({ kind: "PushConst", value: NIL_VALUE });
@@ -2904,6 +2961,12 @@ function carriedFunctionKey(fileName: string, name: string): string {
  * diagnosed; when false those references are left alone (they resolve normally in
  * an ordinary fiber).
  */
+/** Passes `enqueue` the code of `fnDecl` that reads names: its parameters' defaults and its body. */
+function enqueueFunctionCode(fnDecl: ts.FunctionDeclaration, enqueue: (node: ts.Node) => void): void {
+  forEachParameterDefault(fnDecl.parameters, enqueue);
+  if (fnDecl.body) enqueue(fnDecl.body);
+}
+
 function walkSystemBindingClosure(
   seedNodes: ts.Node[],
   checker: ts.TypeChecker,
@@ -2965,7 +3028,7 @@ function collectCoLocatedSystemConsts(
     true,
     entryFile,
     (fnDecl, _symbol, enqueue) => {
-      if (fnDecl.body) enqueue(fnDecl.body);
+      enqueueFunctionCode(fnDecl, enqueue);
     },
     (constDecl, symbol, enqueue) => {
       if (!constsToInline.has(constDecl) && constDecl.initializer) {
@@ -3009,7 +3072,7 @@ export function collectSystemModuleBindings(
 
   for (const moduleFile of visitedModuleFiles) {
     const systemConfigs: ts.ObjectLiteralExpression[] = [];
-    const exportedFunctionBodies: ts.Node[] = [];
+    const exportedFunctionCode: ts.Node[] = [];
     for (const stmt of moduleFile.statements) {
       if (ts.isVariableStatement(stmt) && hasExportModifierNode(stmt)) {
         for (const decl of stmt.declarationList.declarations) {
@@ -3017,10 +3080,10 @@ export function collectSystemModuleBindings(
           if (config) systemConfigs.push(config);
         }
       } else if (ts.isFunctionDeclaration(stmt) && hasExportModifierNode(stmt) && stmt.body) {
-        exportedFunctionBodies.push(stmt.body);
+        enqueueFunctionCode(stmt, (node) => exportedFunctionCode.push(node));
       }
     }
-    if (systemConfigs.length === 0 && exportedFunctionBodies.length === 0) continue;
+    if (systemConfigs.length === 0 && exportedFunctionCode.length === 0) continue;
 
     const fnsToCarry = new Set<ts.FunctionDeclaration>();
     const constsToCarry = new Set<ts.VariableDeclaration>();
@@ -3030,15 +3093,16 @@ export function collectSystemModuleBindings(
       enqueue: (node: ts.Node) => void
     ): void => {
       // An exported function is already collected by the import walker; traverse
-      // its body so consts it reaches still resolve, without re-carrying it.
+      // its defaults and body so consts it reaches still resolve, without
+      // re-carrying it.
       if (hasExportModifierNode(fnDecl)) {
-        if (fnDecl.body) enqueue(fnDecl.body);
+        enqueueFunctionCode(fnDecl, enqueue);
         return;
       }
       if (!fnsToCarry.has(fnDecl) && fnDecl.body) {
         fnsToCarry.add(fnDecl);
         privateFunctions.push({ symbol, node: fnDecl });
-        enqueue(fnDecl.body);
+        enqueueFunctionCode(fnDecl, enqueue);
       }
     };
     const carryConst = (
@@ -3058,7 +3122,7 @@ export function collectSystemModuleBindings(
     // Exported-function roots: lenient -- carry only the non-exported bindings a
     // re-lowered function needs; exported consts keep their callsite-var backing.
     walkSystemBindingClosure(
-      exportedFunctionBodies,
+      exportedFunctionCode,
       checker,
       diagnostics,
       false,
@@ -3146,14 +3210,7 @@ function lowerSystemFnEntry(
     nonSuspendableContext: "a System method (System `init`, `think`, and methods cannot suspend)",
   };
 
-  for (let i = 0; i < userParamCount; i++) {
-    const p = params[i];
-    if (ts.isObjectBindingPattern(p.name)) {
-      lowerObjectBindingPattern(p.name, i + 1, ctx);
-    } else if (ts.isArrayBindingPattern(p.name)) {
-      lowerArrayBindingPattern(p.name, i + 1, ctx);
-    }
-  }
+  lowerParameterPrologue(params, 1, ctx);
 
   const body = fnNode.body;
   if (body && ts.isBlock(body)) {
@@ -3185,7 +3242,9 @@ function lowerSystemFnEntry(
 /**
  * Generate the ctx-injected init wrapper the runtime calls once at startup: it
  * builds the initial state struct from the `state` literal, stores it into the
- * System slot, then calls the user `init` (if any) with `(state, ctx)`.
+ * System slot, then calls the user `init` (if any), which declares its
+ * parameters after the state, with the state and the arguments
+ * {@link pushSystemLifecycleArguments} pushes.
  */
 function generateSystemInitWrapper(
   binding: SystemBinding,
@@ -3245,10 +3304,9 @@ function generateSystemInitWrapper(
   ir.push({ kind: "StoreSystemVar", index: binding.localSlot });
 
   if (binding.userInitFuncId !== undefined) {
-    const hasCtx = (binding.initNode?.parameters.length ?? 0) > 0;
     ir.push({ kind: "LoadSystemVar", index: binding.localSlot });
-    if (hasCtx) ir.push({ kind: "LoadLocal", index: 0 });
-    ir.push({ kind: "Call", funcIndex: binding.userInitFuncId, argc: hasCtx ? 2 : 1 });
+    pushSystemLifecycleArguments(ir, binding.initNode?.parameters.length ?? 0);
+    ir.push({ kind: "Call", funcIndex: binding.userInitFuncId, argc: 1 + (binding.initNode?.parameters.length ?? 0) });
     ir.push({ kind: "Pop" });
   }
 
@@ -3269,19 +3327,32 @@ function generateSystemInitWrapper(
 }
 
 /**
+ * Pushes the arguments after the state that a wrapper passes a System's user
+ * `init` or `think` declaring `paramCount` parameters: ctx for the first, and
+ * nothing for each parameter after it.
+ */
+function pushSystemLifecycleArguments(ir: IrNode[], paramCount: number): void {
+  for (let i = 0; i < paramCount; i++) {
+    ir.push(i === 0 ? { kind: "LoadLocal", index: 0 } : { kind: "PushConst", value: NIL_VALUE });
+  }
+}
+
+/**
  * Generate the ctx-injected think wrapper the runtime calls every think: it
- * loads the System's state and calls the user `think` with `(state, ctx)`.
+ * loads the System's state and calls the user `think`, which declares
+ * `paramCount` parameters after the state, with the state and the arguments
+ * {@link pushSystemLifecycleArguments} pushes.
  */
 function generateSystemThinkWrapper(
   name: string,
   localSlot: number,
   userThinkFuncId: number,
-  hasCtx: boolean
+  paramCount: number
 ): FunctionEntry {
   const ir: IrNode[] = [];
   ir.push({ kind: "LoadSystemVar", index: localSlot });
-  if (hasCtx) ir.push({ kind: "LoadLocal", index: 0 });
-  ir.push({ kind: "Call", funcIndex: userThinkFuncId, argc: hasCtx ? 2 : 1 });
+  pushSystemLifecycleArguments(ir, paramCount);
+  ir.push({ kind: "Call", funcIndex: userThinkFuncId, argc: 1 + paramCount });
   ir.push({ kind: "Pop" });
   ir.push({ kind: "PushConst", value: NIL_VALUE });
   ir.push({ kind: "Return" });
@@ -3387,6 +3458,7 @@ function lowerConvertBody(
       severity: "error",
     });
   } else {
+    if (valueParam && ts.isIdentifier(valueParam.name)) lowerParameterPrologueEntry(valueParam, 0, ctx);
     lowerStatements(body.statements, ctx);
     ir.push({ kind: "PushConst", value: NIL_VALUE });
     ir.push({ kind: "Return" });
@@ -3587,6 +3659,18 @@ function lowerOnExecuteBody(
     };
   }
 
+  // The context and a shaper's signal sit in one local each; the arguments
+  // object is read slot by slot. A parameter after the arguments object's
+  // position gets a local of its own holding nothing, its default, or for a
+  // rest parameter an empty list.
+  for (const [param, local] of [
+    [ctxParam, 0],
+    [signalParam, 1],
+  ] as const) {
+    if (param && ts.isIdentifier(param.name)) lowerParameterPrologueEntry(param, local, ctx);
+  }
+  lowerEntryExtraParameters(funcNode.parameters, 2 + firstSlotId, ctx);
+
   if (ts.isBlock(body)) {
     lowerStatements(body.statements, ctx);
     ir.push({ kind: "PushConst", value: NIL_VALUE });
@@ -3608,6 +3692,95 @@ function lowerOnExecuteBody(
     sourceFileName: funcNode.getSourceFile()?.fileName,
     functionSpan: spanFromNode(funcNode),
   };
+}
+
+/**
+ * Lowers the prologue of `params`, held in consecutive locals from
+ * `firstLocal`, in declaration order (see {@link lowerParameterPrologueEntry})
+ * into `ctx`, the function's own context, before its body is lowered.
+ */
+function lowerParameterPrologue(
+  params: readonly ts.ParameterDeclaration[],
+  firstLocal: number,
+  ctx: LowerContext
+): void {
+  for (let i = 0; i < params.length; i++) {
+    lowerParameterPrologueEntry(params[i], firstLocal + i, ctx);
+  }
+}
+
+/**
+ * Lowers the prologue of one parameter held in `local`: when it has a default
+ * and holds nothing, the default is evaluated, converted to the parameter's
+ * type and stored in it; a binding-pattern parameter is then destructured. An
+ * explicit `this` parameter is refused with `ThisParameterNotSupported`.
+ */
+function lowerParameterPrologueEntry(param: ts.ParameterDeclaration, local: number, ctx: LowerContext): void {
+  if (ts.isIdentifier(param.name) && param.name.text === "this") {
+    pushDiagnosticOnce(
+      makeDiag(
+        LoweringDiagCode.ThisParameterNotSupported,
+        "A `this` parameter is not supported. Remove it; inside a method, `this` is the instance.",
+        param
+      ),
+      ctx
+    );
+    return;
+  }
+  if (param.initializer) {
+    const keepLabel = allocLabel(ctx);
+    ctx.ir.push({ kind: "LoadLocal", index: local });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: keepLabel });
+    const paramTypeId = tsTypeToTypeId(
+      ctx.checker.getTypeAtLocation(param.name),
+      ctx.checker,
+      ctx.services,
+      ctx.projectNamespace
+    );
+    lowerExpressionWithExpectedType(param.initializer, paramTypeId, "parameter default", param.initializer, ctx);
+    ctx.ir.push({ kind: "StoreLocal", index: local });
+    ctx.ir.push({ kind: "Label", labelId: keepLabel });
+  }
+  if (ts.isObjectBindingPattern(param.name)) {
+    lowerObjectBindingPattern(param.name, local, ctx);
+  } else if (ts.isArrayBindingPattern(param.name)) {
+    lowerArrayBindingPattern(param.name, local, ctx);
+  }
+}
+
+/**
+ * Declares a local for each parameter of an entry function from `firstExtra`
+ * on, which the runtime does not pass, and lowers its prologue: the local holds
+ * nothing, the parameter's default, or for a rest parameter an empty list.
+ */
+function lowerEntryExtraParameters(
+  params: readonly ts.ParameterDeclaration[],
+  firstExtra: number,
+  ctx: LowerContext
+): void {
+  for (let i = firstExtra; i < params.length; i++) {
+    const param = params[i];
+    const local = ts.isIdentifier(param.name)
+      ? ctx.scopeStack.declareLocal(param.name.text)
+      : ctx.scopeStack.allocLocal();
+    if (param.dotDotDotToken) {
+      const listTypeId = resolveListTypeId(ctx.checker.getTypeAtLocation(param), ctx);
+      if (!listTypeId) {
+        ctx.diagnostics.push(
+          makeDiag(
+            LoweringDiagCode.CannotResolveRestParamListType,
+            "Cannot resolve list type for rest parameter",
+            param
+          )
+        );
+        continue;
+      }
+      ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
+      ctx.ir.push({ kind: "StoreLocal", index: local });
+    }
+    lowerParameterPrologueEntry(param, local, ctx);
+  }
 }
 
 function lowerHelperFunction(
@@ -3672,14 +3845,7 @@ function lowerHelperFunction(
     carriedFunctionKeys,
   };
 
-  for (let i = 0; i < numParams; i++) {
-    const p = funcNode.parameters[i];
-    if (ts.isObjectBindingPattern(p.name)) {
-      lowerObjectBindingPattern(p.name, i, ctx);
-    } else if (ts.isArrayBindingPattern(p.name)) {
-      lowerArrayBindingPattern(p.name, i, ctx);
-    }
-  }
+  lowerParameterPrologue(funcNode.parameters, 0, ctx);
 
   const body = funcNode.body;
   if (!body) {
@@ -3899,7 +4065,6 @@ function nestedFuncNeedsCaptures(
     if (ts.isIdentifier(node) && isIdentifierReference(node)) {
       const name = node.text;
       if (name === "undefined" || ownParamNames.has(name) || siblingFuncNames.has(name)) return;
-      if (ctx.functionTable.has(name) || ctx.callsiteVars.has(name)) return;
 
       const sym = ctx.checker.getSymbolAtLocation(node);
       if (!sym) return;
@@ -3915,8 +4080,53 @@ function nestedFuncNeedsCaptures(
     if (!result) ts.forEachChild(node, visit);
   }
 
+  forEachParameterDefault(func.parameters, visit);
   if (func.body) ts.forEachChild(func.body, visit);
   return result;
+}
+
+/**
+ * Calls `visit` on each default in `params`, in source order: a parameter's own
+ * default and the defaults of the elements of a binding-pattern parameter.
+ */
+function forEachParameterDefault(
+  params: readonly ts.ParameterDeclaration[],
+  visit: (node: ts.Expression) => void
+): void {
+  const visitPattern = (name: ts.BindingName): void => {
+    if (ts.isIdentifier(name)) return;
+    for (const element of name.elements) {
+      if (ts.isOmittedExpression(element)) continue;
+      visitPattern(element.name);
+      if (element.initializer) visit(element.initializer);
+    }
+  };
+  for (const param of params) {
+    visitPattern(param.name);
+    if (param.initializer) visit(param.initializer);
+  }
+}
+
+/** The function-table key of a function declaration nested in a function body, one per declaration. */
+function nestedFunctionKey(decl: ts.FunctionDeclaration): string {
+  return `<nested-fn:${decl.name?.text ?? ""}@${decl.getSourceFile().fileName}:${decl.getStart()}>`;
+}
+
+/**
+ * The function-table key of the function declaration `id` names, when that
+ * declaration has an entry: a module-level, imported or carried function, or a
+ * hoisted nested function. Undefined when `id` names anything else (a
+ * parameter, a local, a loop variable, a destructured name), whatever function
+ * shares its name.
+ */
+function functionDeclarationKey(id: ts.Identifier, ctx: LowerContext): string | undefined {
+  const symbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(id), ctx.checker);
+  const decl = symbol
+    ?.getDeclarations()
+    ?.find((d): d is ts.FunctionDeclaration => ts.isFunctionDeclaration(d) && d.body !== undefined);
+  if (!decl) return undefined;
+  const key = ts.isSourceFile(decl.parent) ? (resolveCarriedFunctionKey(id, ctx) ?? id.text) : nestedFunctionKey(decl);
+  return ctx.functionTable.has(key) ? key : undefined;
 }
 
 function hoistNestedFunctionDeclarations(stmts: ts.NodeArray<ts.Statement>, ctx: LowerContext): void {
@@ -3944,13 +4154,13 @@ function hoistNestedFunctionDeclarations(stmts: ts.NodeArray<ts.Statement>, ctx:
   }
 
   for (const func of hoistable) {
-    const name = func.name!.text;
-    ctx.functionTable.set(name, ctx.funcIdCounter.value++);
+    ctx.functionTable.set(nestedFunctionKey(func), ctx.funcIdCounter.value++);
   }
 
   for (const func of hoistable) {
     const name = func.name!.text;
-    const funcId = ctx.functionTable.get(name)!;
+    const key = nestedFunctionKey(func);
+    const funcId = ctx.functionTable.get(key)!;
     const localIdx = ctx.scopeStack.declareLocal(name);
     const entry = lowerHelperFunction(
       func,
@@ -3968,7 +4178,7 @@ function hoistNestedFunctionDeclarations(stmts: ts.NodeArray<ts.Statement>, ctx:
       ctx.carriedFunctionKeys ?? new Map<ts.Symbol, string>()
     );
     ctx.closureFunctions.set(funcId, entry);
-    ctx.ir.push({ kind: "PushFunctionRef", funcName: name });
+    ctx.ir.push({ kind: "PushFunctionRef", funcName: key });
     ctx.ir.push({ kind: "StoreLocal", index: localIdx });
     ctx.scopeStack.setLocalIrStart(localIdx, ctx.ir.length);
     if (!ctx.hoistedFunctionNodes) ctx.hoistedFunctionNodes = new Set();
@@ -5013,11 +5223,104 @@ function lowerContinueStatement(stmt: ts.ContinueStatement, ctx: LowerContext): 
   ctx.ir.push({ kind: "Jump", labelId: loop.continueLabel });
 }
 
+/**
+ * When `expr` is an argument of a call whose callee declares that parameter's
+ * type as a type parameter, the type parameter's constraint: the type the
+ * callee calls the argument through. Undefined otherwise.
+ */
+function declaredTypeParameterConstraintOfArgument(expr: ts.Expression, ctx: LowerContext): ts.Type | undefined {
+  let argument: ts.Node = expr;
+  while (ts.isParenthesizedExpression(argument.parent)) argument = argument.parent;
+  const call = argument.parent;
+  if (!(ts.isCallExpression(call) || ts.isNewExpression(call)) || !call.arguments) return undefined;
+  const index = call.arguments.indexOf(argument as ts.Expression);
+  if (index < 0) return undefined;
+  const params = ctx.checker
+    .getResolvedSignature(call)
+    ?.getDeclaration()
+    ?.parameters.filter((p) => !(ts.isIdentifier(p.name) && p.name.text === "this"));
+  const param = params?.[index];
+  if (!param || param.dotDotDotToken) return undefined;
+  const declared = ctx.checker.getTypeAtLocation(param.name);
+  return declared.isTypeParameter() ? ctx.checker.getBaseConstraintOfType(declared) : undefined;
+}
+
+/** The index of `signature`'s rest parameter, or -1 when it has none. */
+function restParameterIndex(signature: ts.Signature): number {
+  const parameters = signature.getParameters();
+  const last = parameters[parameters.length - 1];
+  const declaration = last?.valueDeclaration ?? last?.declarations?.[0];
+  return declaration && ts.isParameter(declaration) && declaration.dotDotDotToken ? parameters.length - 1 : -1;
+}
+
+/**
+ * Refuses, with `RestParameterMisaligned`, a function value `expr` whose one
+ * call signature takes a rest parameter at another position than a function
+ * type it is used as does, or takes a single value at or after that type's
+ * rest position without a rest parameter of its own. The types are its
+ * contextual type and, for a call argument, the constraint of a type parameter
+ * its parameter is declared with, each with `undefined` and `null` removed.
+ * Reports one diagnostic per source location. Returns true when it refused.
+ */
+function refuseMisalignedRestParameter(expr: ts.Expression, ctx: LowerContext): boolean {
+  if (
+    !ts.isIdentifier(expr) &&
+    !ts.isArrowFunction(expr) &&
+    !ts.isFunctionExpression(expr) &&
+    !ts.isPropertyAccessExpression(expr) &&
+    !ts.isElementAccessExpression(expr) &&
+    !ts.isCallExpression(expr) &&
+    !ts.isAsExpression(expr) &&
+    !ts.isTypeAssertionExpression(expr) &&
+    !ts.isSatisfiesExpression(expr)
+  ) {
+    return false;
+  }
+  const sourceSignatures = ctx.checker.getTypeAtLocation(expr).getCallSignatures();
+  if (sourceSignatures.length !== 1) return false;
+  const source = sourceSignatures[0];
+  const sourceRest = restParameterIndex(source);
+  const isMisaligned = (target: ts.Signature): boolean => {
+    const targetRest = restParameterIndex(target);
+    return sourceRest >= 0 ? sourceRest !== targetRest : targetRest >= 0 && source.getParameters().length > targetRest;
+  };
+  const target = [ctx.checker.getContextualType(expr), declaredTypeParameterConstraintOfArgument(expr, ctx)]
+    .map((type) => (type ? ctx.checker.getNonNullableType(type).getCallSignatures() : []))
+    .find((signatures) => signatures.length === 1 && isMisaligned(signatures[0]))?.[0];
+  if (!target) return false;
+  const targetRest = restParameterIndex(target);
+  const sourceName = (index: number): string => source.getParameters()[index].getName();
+  const targetRestName = targetRest >= 0 ? target.getParameters()[targetRest].getName() : "";
+  let message: string;
+  if (targetRest < 0) {
+    message = `This function gathers its arguments from position ${sourceRest + 1} on into its rest parameter '...${sourceName(sourceRest)}', but the function type it is used as has no rest parameter and passes each argument on its own. Wrap it in an arrow that takes the parameters that type declares and calls the function with them.`;
+  } else if (sourceRest >= 0) {
+    message = `This function's rest parameter '...${sourceName(sourceRest)}' is at position ${sourceRest + 1}, but the function type it is used as has its rest parameter '...${targetRestName}' at position ${targetRest + 1}. Wrap it in an arrow that takes the parameters that type declares, its rest parameter included, and calls the function with them.`;
+  } else {
+    message = `This function takes '${sourceName(targetRest)}' on its own at position ${targetRest + 1}, but the function type it is used as gathers the arguments from that position on into its rest parameter '...${targetRestName}', one list. Wrap it in an arrow that takes '...${targetRestName}' and passes its elements to the function one by one.`;
+  }
+  pushDiagnosticOnce(makeDiag(LoweringDiagCode.RestParameterMisaligned, message, expr), ctx);
+  return true;
+}
+
+/** Pushes `diag` unless a diagnostic of its code at its position is already pushed. */
+function pushDiagnosticOnce(diag: CompileDiagnostic, ctx: LowerContext): void {
+  if (!ctx.diagnostics.some((d) => d.code === diag.code && d.line === diag.line && d.column === diag.column)) {
+    ctx.diagnostics.push(diag);
+  }
+}
+
 function lowerExpression(expr: ts.Expression, ctx: LowerContext): void {
   const irStart = ctx.ir.length;
 
   if (ctx.optionalChainSubstitution?.targetExpr === expr) {
     ctx.ir.push({ kind: "LoadLocal", index: ctx.optionalChainSubstitution.localIndex });
+    annotateFirstNode(ctx.ir, irStart, expr, false);
+    return;
+  }
+
+  if (refuseMisalignedRestParameter(expr, ctx)) {
+    ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
     annotateFirstNode(ctx.ir, irStart, expr, false);
     return;
   }
@@ -5162,14 +5465,9 @@ function lowerIdentifier(expr: ts.Identifier, ctx: LowerContext): void {
     return;
   }
 
-  const carriedKey = resolveCarriedFunctionKey(expr, ctx);
-  if (carriedKey !== undefined) {
-    ctx.ir.push({ kind: "PushFunctionRef", funcName: carriedKey });
-    return;
-  }
-
-  if (ctx.functionTable.has(expr.text)) {
-    ctx.ir.push({ kind: "PushFunctionRef", funcName: expr.text });
+  const functionKey = functionDeclarationKey(expr, ctx);
+  if (functionKey !== undefined) {
+    ctx.ir.push({ kind: "PushFunctionRef", funcName: functionKey });
     return;
   }
 
@@ -5314,11 +5612,8 @@ function lowerNewExpression(expr: ts.NewExpression, ctx: LowerContext): void {
     return;
   }
 
-  const args = expr.arguments ?? [];
-  for (const arg of args) {
-    lowerExpression(arg, ctx);
-  }
-  ctx.ir.push({ kind: "Call", funcIndex: funcId, argc: args.length });
+  const argc = lowerCallArgumentsWithTargetTypes(expr, ctx);
+  ctx.ir.push({ kind: "Call", funcIndex: funcId, argc });
 }
 
 function lowerCallExpression(expr: ts.CallExpression, ctx: LowerContext): void {
@@ -5348,7 +5643,7 @@ function lowerOptionalChainCall(expr: ts.CallExpression, ctx: LowerContext): voi
     lowerExpression(expr.expression, ctx);
     const { endLabel } = emitNilGuard(ctx);
     const argc = lowerCallArgumentsWithTargetTypes(expr, ctx);
-    ctx.ir.push({ kind: "CallIndirect", argc });
+    ctx.ir.push({ kind: "CallIndirectArgs", argc });
     ctx.ir.push({ kind: "Label", labelId: endLabel });
     return;
   }
@@ -5503,8 +5798,8 @@ function lowerCallExpressionCore(expr: ts.CallExpression, ctx: LowerContext): vo
   }
 
   if (ts.isIdentifier(expr.expression)) {
-    const carriedKey = resolveCarriedFunctionKey(expr.expression, ctx);
-    const funcId = ctx.functionTable.get(carriedKey ?? expr.expression.text);
+    const key = functionDeclarationKey(expr.expression, ctx);
+    const funcId = key === undefined ? undefined : ctx.functionTable.get(key);
     if (funcId !== undefined) {
       const argc = lowerCallArgumentsWithTargetTypes(expr, ctx);
       ctx.ir.push({ kind: "Call", funcIndex: funcId, argc });
@@ -5593,8 +5888,10 @@ function lowerCallExpressionCore(expr: ts.CallExpression, ctx: LowerContext): vo
     if (ctx.ir.length === irLenBefore) {
       return;
     }
+    // The function value's own parameter count is not known here: the lenient
+    // call drops surplus arguments and passes nothing for missing ones.
     const argc = lowerCallArgumentsWithTargetTypes(expr, ctx);
-    ctx.ir.push({ kind: "CallIndirect", argc });
+    ctx.ir.push({ kind: "CallIndirectArgs", argc });
     return;
   }
 
@@ -5935,7 +6232,7 @@ function lowerStructMethodCall(
   }
 
   lowerExpression(propAccess.expression, ctx);
-  const argc = lowerCallArgumentsWithTargetTypes(expr, ctx) + 1;
+  const argc = lowerCallArgumentsWithTargetTypes(expr, ctx, "leave") + 1;
   if (fnEntry.isAsync) {
     emitHostCallAsync(ctx, expr, fnName, argc);
   } else {
@@ -6033,6 +6330,7 @@ function findCapturedVariables(
     ts.forEachChild(node, visit);
   }
 
+  forEachParameterDefault(closureNode.parameters, visit);
   if (closureNode.body) {
     visit(closureNode.body);
   }
@@ -6126,14 +6424,7 @@ function lowerClosureExpression(
     systemBindings: ctx.systemBindings,
   };
 
-  for (let i = 0; i < numParams; i++) {
-    const p = expr.parameters[i];
-    if (ts.isObjectBindingPattern(p.name)) {
-      lowerObjectBindingPattern(p.name, i, closureCtx);
-    } else if (ts.isArrayBindingPattern(p.name)) {
-      lowerArrayBindingPattern(p.name, i, closureCtx);
-    }
-  }
+  lowerParameterPrologue(expr.parameters, 0, closureCtx);
 
   const body = expr.body;
   if (!body) {
@@ -9197,7 +9488,7 @@ function lowerListSort(expr: ts.CallExpression, propAccess: ts.PropertyAccessExp
   ctx.ir.push({ kind: "JumpIfTrue", labelId: loopInnerEnd });
 
   // cmp = callback(arr[j-1], arr[j])
-  // CallIndirect expects stack bottom-to-top: [callback, arg0, arg1]
+  // CallIndirectArgs expects stack bottom-to-top: [callback, arg0, arg1]
   ctx.ir.push({ kind: "LoadLocal", index: callbackLocal });
 
   // arg0: arr[j - 1]
@@ -9212,7 +9503,7 @@ function lowerListSort(expr: ts.CallExpression, propAccess: ts.PropertyAccessExp
   ctx.ir.push({ kind: "LoadLocal", index: jLocal });
   ctx.ir.push({ kind: "ListGet" });
 
-  ctx.ir.push({ kind: "CallIndirect", argc: 2 });
+  ctx.ir.push({ kind: "CallIndirectArgs", argc: 2 });
 
   // if (cmp <= 0) goto INNER_END
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
@@ -9984,17 +10275,31 @@ function lowerListConcat(
 }
 
 function emitPushAllFromList(srcExpr: ts.Expression, resultLocal: number, ctx: LowerContext, diagNode: ts.Node): void {
+  const srcLocal = ctx.scopeStack.allocLocal();
+  lowerExpression(srcExpr, ctx);
+  ctx.ir.push({ kind: "StoreLocal", index: srcLocal });
+  emitPushListElementsFrom(srcLocal, 0, resultLocal, ctx, diagNode);
+}
+
+/**
+ * Pushes onto the list in `resultLocal` each element of the list in `srcLocal`
+ * from index `start` on, in order. A diagnostic at `diagNode` reports an
+ * operator that does not resolve.
+ */
+function emitPushListElementsFrom(
+  srcLocal: number,
+  start: number,
+  resultLocal: number,
+  ctx: LowerContext,
+  diagNode: ts.Node
+): void {
   const loopStart = allocLabel(ctx);
   const loopEnd = allocLabel(ctx);
 
-  const srcLocal = ctx.scopeStack.allocLocal();
   const idxLocal = ctx.scopeStack.allocLocal();
   const lenLocal = ctx.scopeStack.allocLocal();
 
-  lowerExpression(srcExpr, ctx);
-  ctx.ir.push({ kind: "StoreLocal", index: srcLocal });
-
-  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
+  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(start) });
   ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
 
   ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
@@ -13073,6 +13378,9 @@ function lowerClassDeclaration(
     ctorIr.push({ kind: "StoreLocal", index: thisLocal });
   }
 
+  if (ctor) {
+    lowerParameterPrologue(ctor.parameters, 0, ctorCtx);
+  }
   if (ctor?.body) {
     lowerStatements(ctor.body.statements, ctorCtx);
   }
@@ -13145,14 +13453,7 @@ function lowerClassDeclaration(
       classInfos,
     };
 
-    for (let i = 0; i < userParamCount; i++) {
-      const p = member.parameters[i];
-      if (ts.isObjectBindingPattern(p.name)) {
-        lowerObjectBindingPattern(p.name, i + 1, methodCtx);
-      } else if (ts.isArrayBindingPattern(p.name)) {
-        lowerArrayBindingPattern(p.name, i + 1, methodCtx);
-      }
-    }
+    lowerParameterPrologue(member.parameters, 1, methodCtx);
 
     if (member.body) {
       lowerStatements(member.body.statements, methodCtx);
@@ -13235,14 +13536,7 @@ function lowerClassDeclaration(
       classInfos,
     };
 
-    for (let i = 0; i < userParamCount; i++) {
-      const p = member.parameters[i];
-      if (ts.isObjectBindingPattern(p.name)) {
-        lowerObjectBindingPattern(p.name, i, methodCtx);
-      } else if (ts.isArrayBindingPattern(p.name)) {
-        lowerArrayBindingPattern(p.name, i, methodCtx);
-      }
-    }
+    lowerParameterPrologue(member.parameters, 0, methodCtx);
 
     if (member.body) {
       lowerStatements(member.body.statements, methodCtx);
@@ -13416,6 +13710,7 @@ function lowerClassDeclaration(
         classInfos,
       };
 
+      lowerParameterPrologue(member.parameters, 0, setterCtx);
       if (member.body) {
         lowerStatements(member.body.statements, setterCtx);
       }
@@ -13482,6 +13777,7 @@ function lowerClassDeclaration(
         classInfos,
       };
 
+      lowerParameterPrologue(member.parameters, 1, setterCtx);
       if (member.body) {
         lowerStatements(member.body.statements, setterCtx);
       }

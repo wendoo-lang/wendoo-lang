@@ -105,6 +105,12 @@ export const WORKS: readonly string[] = [
   "nested-function-without-captures-called-above-declaration",
   "narrowed-enum-tostring-reads-member-value",
   "list-callback-declares-unread-list-parameter",
+  "call-leaves-out-optional-and-default-parameters",
+  "imported-helper-called-without-default-parameter",
+  "function-value-called-through-wider-function-type",
+  "default-parameter-given-undefined",
+  "call-through-parameter-named-like-module-function",
+  "spread-argument-before-rest-parameter",
 ];
 
 /** Corpus entries pinned as failing with the recorded diagnostic code. */
@@ -149,6 +155,8 @@ export const BLOCKED: Readonly<Record<string, number>> = {
   "list-callback-declares-list-parameter": LoweringDiagCode.CallbackParameterNotPassed,
   "capturing-nested-function-called-above-declaration": LoweringDiagCode.CapturingFunctionUsedBeforeDeclaration,
   "sort-comparator-one-parameter": LoweringDiagCode.SortComparatorParameterCount,
+  "rest-parameter-misaligned-with-function-type": LoweringDiagCode.RestParameterMisaligned,
+  "explicit-this-parameter": LoweringDiagCode.ThisParameterNotSupported,
 };
 
 /**

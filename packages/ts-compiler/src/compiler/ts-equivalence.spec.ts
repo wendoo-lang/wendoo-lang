@@ -2472,6 +2472,81 @@ export default Sensor({
     files: { "entry.ts": numberSensor("let base = 3; const r = g(); function g() { return base + 1; } return r;") },
     entry: "entry.ts",
   },
+  {
+    name: "call-leaves-out-optional-and-default-parameters",
+    files: {
+      "entry.ts": numberSensor(
+        "return f() + f(1) * 10 + f(1, 2) * 100;",
+        "function f(a?: number, b = 7): number { return (a ?? 0) + b; }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(7 + 80 + 300),
+  },
+  {
+    name: "imported-helper-called-without-default-parameter",
+    files: {
+      "helpers.ts": "export function f(p = 7): number {\n  return p;\n}\n",
+      "entry.ts": numberSensor("return f() + f(1) * 10;", 'import { f } from "./helpers";'),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(17),
+  },
+  {
+    name: "function-value-called-through-wider-function-type",
+    files: {
+      "entry.ts": numberSensor(
+        "return apply((a) => a * 10) + apply(() => 9);",
+        "function apply(f: (a: number, b: number) => number): number { return f(1, 2); }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(19),
+  },
+  {
+    name: "default-parameter-given-undefined",
+    files: {
+      "entry.ts": numberSensor("return f(undefined);", "function f(p = 7): number { return p; }"),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(7),
+  },
+  {
+    name: "call-through-parameter-named-like-module-function",
+    files: {
+      "entry.ts": numberSensor(
+        "return use((x) => x + 1);",
+        "function twice(a: number): number { return a * 2; }\nfunction use(twice: (x: number) => number): number { return twice(5); }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(6),
+  },
+  {
+    name: "spread-argument-before-rest-parameter",
+    files: {
+      "entry.ts": numberSensor(
+        "const xs = [7, 8]; return g(...xs);",
+        "function g(a = 1, ...rest: number[]): number { return a + rest.length * 1000; }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(1007),
+  },
+  {
+    name: "explicit-this-parameter",
+    files: { "entry.ts": numberSensor("return f();", "function f(this: void): number { return 7; }") },
+    entry: "entry.ts",
+  },
+  {
+    name: "rest-parameter-misaligned-with-function-type",
+    files: {
+      "entry.ts": numberSensor(
+        "const f: (a: number, b: number) => number = (...ps: number[]) => ps.length; return f(1, 2);"
+      ),
+    },
+    entry: "entry.ts",
+  },
 ];
 
 /** Every error-severity diagnostic across all per-file results. */

@@ -136,6 +136,35 @@ adds write-back only where a link is a Wendoo hooked field.
   hooks) stays assignable-through: `readonly` is shallow, so `a.ro.x = v`
   stores into the value `a.ro` holds.
 
+## Call Argument Counts
+
+The compiler emits every strict `CALL` with the callee's own parameter count.
+
+- A direct call is made only to the declaration its callee resolves to by
+  symbol: a function declaration (module-level, imported, carried or nested),
+  a method, a static method, a constructor, a System method, or a wrapper
+  calling a user `init` or `think`. A name that resolves to anything else (a
+  parameter, a local, a loop variable, a destructured name) is called as a
+  function value, whatever function shares its name.
+- A direct call passes nothing for each parameter it leaves out and an empty
+  list for a rest parameter given no element. A spread placed before the rest
+  parameter fills the parameters before it with its first elements (nothing
+  past its end) and the rest list with the others.
+- A call of a function value emits `CallIndirectArgs`: the callee may declare
+  fewer or more parameters than the call gives.
+- A parameter's default runs in the function's own prologue whenever the
+  parameter holds nothing. Every function kind the lowering builds lowers its
+  parameters through that one prologue; a new kind does too. An entry
+  function's own parameter after those the runtime passes holds nothing, its
+  default, or for a rest parameter an empty list.
+- An explicit `this` parameter of a function with a body, in any module, is
+  refused by the parameter prologue with `ThisParameterNotSupported`, so a
+  function's parameters are the ones a call passes.
+- The caller builds a rest list from the function type it sees. A function
+  value that takes a rest parameter at another position than that type, or a
+  single value at or after the type's rest position, is refused with
+  `RestParameterMisaligned`.
+
 ## Probe Before Believing
 
 Claims about current behavior come from compiled probes, not from reading the

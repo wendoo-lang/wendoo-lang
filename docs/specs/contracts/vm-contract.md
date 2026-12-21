@@ -1073,10 +1073,13 @@ yield `false`.
 the new frame.
 
 `CALL_INDIRECT_ARGS` is the lenient variant: it accepts any
-positive `argc`, truncates excess args, and nil-pads missing args
-to match the callee's declared `numParams`. Used when the call site
-cannot statically prove an exact arity (e.g. variadic-style
-internal helpers).
+`argc`, zero included, truncates excess args, and nil-pads missing
+args to match the callee's declared `numParams`. It is used where
+the call site cannot prove the callee's arity: a compiled
+TypeScript call of a function value, whose callee may declare fewer
+or more parameters than the call gives, and a callback the compiled
+code calls itself (a list method's, a map's `forEach`, the map
+function of `Array.from`).
 
 ### Closures
 

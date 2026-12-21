@@ -137,6 +137,40 @@ export default Sensor({
     assert.equal(num(brain, v.varName), 102, "init-once + think-per-tick");
   });
 
+  test("init and think declaring a parameter of their own after ctx get it as nothing, or its default", () => {
+    const [readCount] = compileTiles(
+      {
+        "defaults.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+const Counter = System({
+  name: "counter with defaults",
+  state: { count: 0 },
+  init(ctx: Context, start = 100) { this.count = start; },
+  think(ctx: Context, step?: number) { this.count = this.count + (step ?? 1); },
+});
+
+export default Sensor({
+  name: "read count with defaults",
+  onExecute(ctx: Context): number { return Counter.count; },
+});
+`,
+      },
+      ["defaults.ts"]
+    );
+
+    const v = mkVar("defaults-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), readCount as never);
+    const brain = runBrain(brainDef, 3);
+    // The generated wrappers pass init and think the state, ctx, and nothing for
+    // each later parameter: `start` takes its default and `step` is nothing.
+    // think1 reads 100, think3 reads 102.
+    assert.equal(num(brain, v.varName), 102, "init's default applies and think's optional parameter is nothing");
+  });
+
   test("a method mutates persistent state that latches and accumulates across thinks", () => {
     // One tile reaches the System at two callsites in its body: a method write
     // (`add`) and a field read (`count`). The store persists across thinks, so a

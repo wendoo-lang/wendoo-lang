@@ -538,6 +538,10 @@ export enum LoweringDiagCode {
   CapturingFunctionUsedBeforeDeclaration = 3203,
   /** A comparator passed to a list's `sort` declares other than two parameters */
   SortComparatorParameterCount = 3204,
+  /** A function value takes a rest parameter at another position than the function type it is used as, or takes a single value at or after that type's rest position */
+  RestParameterMisaligned = 3205,
+  /** A function with a body declares an explicit `this` parameter */
+  ThisParameterNotSupported = 3206,
 }
 
 /**

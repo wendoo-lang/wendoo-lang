@@ -35,12 +35,21 @@ export function userSourceAmbient(): string {
  * over the shared services and ambient declaration, and return the result.
  */
 export function compileUserSource(source: string): ProjectCompileResult {
+  return compileUserSources({ "entry.ts": source });
+}
+
+/**
+ * Compile `files` (path to source; the entry is `entry.ts`, the others are
+ * modules it imports) as a fresh `UserTileProject` over the shared services and
+ * ambient declaration, and return the result.
+ */
+export function compileUserSources(files: Readonly<Record<string, string>>): ProjectCompileResult {
   const project = new UserTileProject({
     projectNamespace: TEST_PROJECT_NAMESPACE,
     ambientFiles: [{ path: "ambient.d.ts", content: userSourceAmbient() }],
     services: services(),
   });
-  project.setFiles(new Map([["entry.ts", source]]));
+  project.setFiles(new Map(Object.entries(files)));
   return project.compileAll();
 }
 
@@ -121,9 +130,18 @@ function runProgram(prog: UserAuthoredProgram): UserSourceOutcome {
  * way the source can end as an outcome; never throws.
  */
 export function runUserSource(source: string): UserSourceOutcome {
+  return runUserSources({ "entry.ts": source });
+}
+
+/**
+ * Compile `files` (see `compileUserSources`) and, when `entry.ts` compiles
+ * clean with no diagnostic of any severity, run it (see `UserSourceOutcome`).
+ * Reports each way the sources can end as an outcome; never throws.
+ */
+export function runUserSources(files: Readonly<Record<string, string>>): UserSourceOutcome {
   let result: ProjectCompileResult;
   try {
-    result = compileUserSource(source);
+    result = compileUserSources(files);
   } catch (e) {
     return { kind: "fault", detail: `compile threw: ${e instanceof Error ? e.message : String(e)}` };
   }
