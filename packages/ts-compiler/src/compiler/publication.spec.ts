@@ -575,6 +575,122 @@ export const Secret = StructType({
     assert.match(diags[0].message, /does not publish/);
   });
 
+  // A type the compiler derives from an alias that is not a type literal (an
+  // intersection, a mapped type) is structural: the closure walks its fields
+  // and never asks for the alias itself to be published.
+  const derivedAliasCases: { label: string; declaration: string; value: string }[] = [
+    {
+      label: "an intersection alias",
+      declaration: "export type AB = { a: number } & { b: number };",
+      value: "{ a: 1, b: 2 }",
+    },
+    {
+      label: "a mapped alias",
+      declaration: 'interface Spot {\n  x: number;\n  y: number;\n}\nexport type AB = Pick<Spot, "x">;',
+      value: "{ x: 1 }",
+    },
+  ];
+  for (const { label, declaration, value } of derivedAliasCases) {
+    test(`a tile returning ${label} imported from a dependency's entry publishes`, () => {
+      const { session } = newSession();
+      const libNs = "acme/lib";
+      const hostNs = "host-1";
+      session.setRoots([
+        {
+          namespace: libNs,
+          files: files({ "box.ts": `${declaration}\n`, "index.ts": `export type { AB } from "./box";\n` }),
+        },
+        {
+          namespace: hostNs,
+          files: files({
+            "probe.ts": `import { Sensor, type Context } from "wendoo";
+import type { AB } from "@lib/acme/lib";
+
+export default Sensor({
+  name: "ab probe",
+  id: "abProbe000000001",
+  onExecute(ctx: Context): AB {
+    return ${value};
+  },
+});
+`,
+            "index.ts": `export {};\n`,
+          }),
+          dependencies: [dep(libNs)],
+        },
+      ]);
+      const { roots } = session.compile();
+      assertClean(roots.get(libNs)!, libNs);
+      assertClean(roots.get(hostNs)!, hostNs);
+    });
+  }
+
+  test("a publishing project's tile returning an intersection alias it does not export publishes", () => {
+    const { session } = newSession();
+    const ns = "acme/own-alias";
+    session.setRoots([
+      {
+        namespace: ns,
+        files: files({
+          "probe.ts": `import { Sensor, type Context } from "wendoo";
+
+type AB = { a: number } & { b: number };
+
+export default Sensor({
+  name: "own alias probe",
+  id: "ownAliasProbe001",
+  onExecute(ctx: Context): AB {
+    return { a: 1, b: 2 };
+  },
+});
+`,
+          "index.ts": `export {};\n`,
+        }),
+      },
+    ]);
+    assertClean(session.compile().roots.get(ns)!, ns);
+  });
+
+  test("a tile returning an intersection alias whose field is an unpublished own type is rejected at the tile", () => {
+    const { session } = newSession();
+    const ns = "acme/alias-field";
+    session.setRoots([
+      {
+        namespace: ns,
+        files: files({
+          "vec.ts": `import { NumberType, StructType, type StructOf } from "wendoo";
+
+export const Vec = StructType({
+  name: "vec",
+  fields: { x: NumberType },
+});
+export type Vec = StructOf<typeof Vec>;
+`,
+          "probe.ts": `import { Sensor, type Context } from "wendoo";
+import { Vec } from "./vec";
+
+type Wrap = { v: Vec } & { k: number };
+
+export default Sensor({
+  name: "wrap probe",
+  id: "wrapProbe0000001",
+  onExecute(ctx: Context): Wrap {
+    return { v: Vec({ x: 1 }), k: 2 };
+  },
+});
+`,
+          "index.ts": `export {};\n`,
+        }),
+      },
+    ]);
+    const diags = diagnosticsOf(session.compile().roots.get(ns)!, "probe.ts");
+    assert.deepEqual(
+      diags.map((d) => d.code),
+      [CompileDiagCode.UnpublishedTypeReference]
+    );
+    assert.match(diags[0].message, /'Vec'/);
+  });
+
   test("a deep extension import is rejected with the entry-surface fix", () => {
     const { session } = newSession();
     const consumerNs = "acme/deep";

@@ -634,6 +634,56 @@ describe("getOrCreateFunctionType", () => {
   });
 });
 
+describe("getOrCreateStructType", () => {
+  before(() => {
+    services = __test__createBrainServices();
+  });
+
+  const pointShape = () => ({
+    fields: List.from([
+      { name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 },
+      { name: "y", typeId: CoreTypeIds.Number, fieldIndex: 1 },
+    ]),
+  });
+
+  test("registers an auto-instantiated struct with the shape's fields and no atom id", () => {
+    const registry = services.runtime.types;
+    const id = registry.getOrCreateStructType("{x:number,y:number}", pointShape());
+    assert.equal(id, mkTypeId(NativeType.Struct, "{x:number,y:number}"));
+    const def = registry.get(id) as StructTypeDef;
+    assert.equal(def.coreType, NativeType.Struct);
+    assert.equal(def.autoInstantiated, true);
+    assert.equal(def.atomId, undefined);
+    assert.deepEqual(
+      def.fields.toArray().map((f) => [f.name, f.typeId, f.fieldIndex]),
+      [
+        ["x", CoreTypeIds.Number, 0],
+        ["y", CoreTypeIds.Number, 1],
+      ]
+    );
+  });
+
+  test("returns the registered struct for a name it already holds, keeping its shape", () => {
+    const registry = services.runtime.types;
+    const first = registry.getOrCreateStructType("Pair<number>", pointShape());
+    const second = registry.getOrCreateStructType("Pair<number>", {
+      fields: List.from([{ name: "z", typeId: CoreTypeIds.String, fieldIndex: 0 }]),
+    });
+    assert.equal(second, first);
+    assert.deepEqual(
+      (registry.get(first) as StructTypeDef).fields.toArray().map((f) => f.name),
+      ["x", "y"]
+    );
+  });
+
+  test("its nullable form is auto-instantiated too", () => {
+    const registry = services.runtime.types;
+    const id = registry.getOrCreateStructType("Opt<number>", pointShape());
+    const nullableId = registry.addNullableType(id);
+    assert.equal(registry.get(nullableId)?.autoInstantiated, true);
+  });
+});
+
 describe("struct field optional flag", () => {
   before(() => {
     services = __test__createBrainServices();

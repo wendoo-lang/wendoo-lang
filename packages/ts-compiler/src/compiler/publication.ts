@@ -232,7 +232,8 @@ interface ClosureViolation {
  * members, list elements, map keys and values, function signatures, nullable
  * bases) and yields every name-keyed type that is not published: an own-
  * namespace type missing from the published set, or another root's type
- * missing from the session's published set.
+ * missing from the session's published set. A struct the compiler derived
+ * (auto-instantiated) is no name-keyed type; the walk goes through its fields.
  */
 class ClosureChecker {
   constructor(
@@ -268,7 +269,9 @@ class ClosureChecker {
       this.check((def as NullableTypeDef).baseTypeId, visited, found);
       return;
     }
-    const parts = parseQualifiedClassName(def.name);
+    // An auto-instantiated struct is derived from structure: its fields are
+    // walked, whatever its name.
+    const parts = def.autoInstantiated ? undefined : parseQualifiedClassName(def.name);
     if (parts) {
       const published =
         parts.namespace === this.namespace ? this.ownPublished.has(typeId) : this.sessionPublished.has(typeId);

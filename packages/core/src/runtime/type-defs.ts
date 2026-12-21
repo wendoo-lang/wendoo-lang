@@ -309,9 +309,9 @@ export interface TypeConstructor {
  * owner scope set by {@link withOwner}: `core` and `target` owners must supply
  * one in their partition of the atom space, `dynamic` owners must not supply
  * one. Auto-instantiated structural types (`instantiate`,
- * `getOrCreateUnionType`, `getOrCreateFunctionType`, `addNullableType`) and
- * program-local structs (`reserveStructType`/`finalizeStructType`) never
- * carry an atom id.
+ * `getOrCreateUnionType`, `getOrCreateFunctionType`, `getOrCreateStructType`,
+ * `addNullableType`) and program-local structs
+ * (`reserveStructType`/`finalizeStructType`) never carry an atom id.
  */
 export interface ITypeRegistry {
   withOwner<T>(owner: StableIdOwner, body: () => T): T;
@@ -347,6 +347,13 @@ export interface ITypeRegistry {
   instantiate(constructorName: string, args: List<TypeId>): TypeId;
   getOrCreateUnionType(memberTypeIds: List<TypeId>): TypeId;
   getOrCreateFunctionType(shape: FunctionTypeShape): TypeId;
+  /**
+   * Return the struct type registered under `name`, or register it from
+   * `shape` as an auto-instantiated struct: the type a compiler derives from
+   * a structural type (an object literal, an intersection, an instance of a
+   * generic declaration) and keys by a name it derives from that structure.
+   */
+  getOrCreateStructType(name: string, shape: StructTypeShape): TypeId;
   isStructurallyCompatible(sourceTypeId: TypeId, targetTypeId: TypeId): boolean;
   /**
    * Remove user-registered struct and enum types (module-qualified names

@@ -6,6 +6,7 @@ import {
   CoreTypeIds,
   conversionFnName,
   type EnumTypeDef,
+  type ITypeRegistry,
   isBytecodeConversion,
   isSharedHostFnConversion,
   mkNumberValue,
@@ -459,7 +460,7 @@ function resolveRegisteredEnumTypeIdFromSymbol(
   if (!resolvedSym) return undefined;
 
   const registry = services.runtime.types;
-  const typeId = registry.resolveByName(resolveRegistryName(resolvedSym, services, projectNamespace, checker));
+  const typeId = registry.resolveByName(resolveRegistryName(resolvedSym, projectNamespace, checker));
   if (!typeId) return undefined;
 
   const typeDef = registry.get(typeId);
@@ -10826,22 +10827,37 @@ function lowerPropertyAccess(expr: ts.PropertyAccessExpression, ctx: LowerContex
   ctx.diagnostics.push(makeDiag(LoweringDiagCode.UnsupportedPropertyAccess, "Unsupported property access", expr));
 }
 
-function resolveRegistryName(
-  sym: ts.Symbol,
-  services: BrainServices,
-  projectNamespace: string,
-  checker?: ts.TypeChecker
-): string {
+/**
+ * Registry name of the type a symbol declares: the name qualified by its
+ * declaring module for a declaration in user source, the bare symbol name for
+ * a declaration outside it (the ambient `wendoo` module, the library).
+ */
+function resolveRegistryName(sym: ts.Symbol, projectNamespace: string, checker?: ts.TypeChecker): string {
   const resolvedSym = resolveAliasedSymbol(sym, checker) ?? sym;
   const name = resolvedSym.getName();
   const decls = resolvedSym.getDeclarations();
   if (decls && decls.length > 0 && isUserSourceDecl(decls[0])) {
-    const qualName = qualifiedDeclarationName(projectNamespace, decls[0].getSourceFile().fileName, name);
-    if (services.runtime.types.resolveByName(qualName)) {
-      return qualName;
-    }
+    return qualifiedDeclarationName(projectNamespace, decls[0].getSourceFile().fileName, name);
   }
   return name;
+}
+
+/**
+ * Registry name of the struct derived from an instance of the declaration
+ * `sym` names: the declaration's registry name, followed by the type ids of
+ * the instance's type arguments when it has any.
+ */
+function derivedStructName(
+  sym: ts.Symbol,
+  typeArgs: readonly ts.Type[] | undefined,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): string {
+  const baseName = resolveRegistryName(sym, projectNamespace);
+  if (!typeArgs || typeArgs.length === 0) return baseName;
+  const argIds = typeArgs.map((ta) => tsTypeToTypeId(ta, checker, services, projectNamespace) ?? "?");
+  return `${baseName}<${argIds.join(",")}>`;
 }
 
 function resolveStructType(
@@ -10867,7 +10883,7 @@ function resolveStructType(
   }
   const sym = type.aliasSymbol ?? type.getSymbol();
   if (!sym) return undefined;
-  const resolvedName = resolveRegistryName(sym, services, projectNamespace);
+  const resolvedName = resolveRegistryName(sym, projectNamespace);
   let typeId = registry.resolveByName(resolvedName);
   if (!typeId && checker) {
     typeId = tsTypeToTypeId(type, checker, services, projectNamespace) ?? undefined;
@@ -11850,7 +11866,7 @@ function tsTypeToTypeId(
       }
     }
 
-    const typeId = registry.resolveByName(resolveRegistryName(sym, services, projectNamespace));
+    const typeId = registry.resolveByName(resolveRegistryName(sym, projectNamespace));
     if (typeId) return typeId;
 
     if (checker) {
@@ -11878,10 +11894,13 @@ function autoRegisterIntersectionType(
   services: BrainServices,
   projectNamespace: string
 ): string | undefined {
+  const registry = services.runtime.types;
   const aliasSym = type.aliasSymbol;
-  if (aliasSym) {
-    const aliasName = resolveRegistryName(aliasSym, services, projectNamespace);
-    const existing = services.runtime.types.resolveByName(aliasName);
+  const aliasName = aliasSym
+    ? derivedStructName(aliasSym, type.aliasTypeArguments, checker, services, projectNamespace)
+    : undefined;
+  if (aliasName) {
+    const existing = registry.resolveByName(aliasName);
     if (existing) return existing;
   }
 
@@ -11910,10 +11929,8 @@ function autoRegisterIntersectionType(
     });
   }
 
-  let structName: string;
-  if (aliasSym) {
-    structName = resolveRegistryName(aliasSym, services, projectNamespace);
-  } else {
+  let structName = aliasName;
+  if (structName === undefined) {
     const constituentNames: string[] = [];
     for (const t of type.types) {
       const id = tsTypeToTypeId(t, checker, services, projectNamespace);
@@ -11921,14 +11938,9 @@ function autoRegisterIntersectionType(
       constituentNames.push(id);
     }
     structName = constituentNames.join("&");
-    const existing = services.runtime.types.resolveByName(structName);
-    if (existing) return existing;
   }
 
-  const registry = services.runtime.types;
-  const typeId = registry.reserveStructType(structName);
-  registry.finalizeStructType(typeId, { fields });
-  return typeId;
+  return registry.getOrCreateStructType(structName, { fields });
 }
 
 function autoRegisterAnonymousStruct(
@@ -11966,17 +11978,8 @@ function autoRegisterAnonymousStruct(
     nameParts.push(`${prop.name}:${fieldTypeId}`);
   }
 
-  const structName = `{${nameParts.join(",")}}`;
   const registry = services.runtime.types;
-  const existing = registry.resolveByName(structName);
-  if (existing) {
-    const def = registry.get(existing);
-    if (def && def.coreType === NativeType.Struct) return def as StructTypeDef;
-    return undefined;
-  }
-
-  const typeId = registry.reserveStructType(structName);
-  registry.finalizeStructType(typeId, { fields });
+  const typeId = registry.getOrCreateStructType(`{${nameParts.join(",")}}`, { fields });
   const def = registry.get(typeId);
   if (def && def.coreType === NativeType.Struct) return def as StructTypeDef;
   return undefined;
@@ -12038,28 +12041,12 @@ function autoRegisterObjectType(
     });
   }
 
-  const baseName = resolveRegistryName(sym, services, projectNamespace);
   const typeArgs =
     type.aliasTypeArguments ??
     (type as ts.TypeReference).typeArguments ??
     checker.getTypeArguments(type as ts.TypeReference);
-  let structName = baseName;
-  if (typeArgs && typeArgs.length > 0) {
-    const argIds: string[] = [];
-    for (const ta of typeArgs) {
-      const argId = tsTypeToTypeId(ta, checker, services, projectNamespace);
-      argIds.push(argId ?? "?");
-    }
-    structName = `${baseName}<${argIds.join(",")}>`;
-  }
-
-  const registry = services.runtime.types;
-  const existing = registry.resolveByName(structName);
-  if (existing) return existing;
-
-  const typeId = registry.reserveStructType(structName);
-  registry.finalizeStructType(typeId, { fields });
-  return typeId;
+  const structName = derivedStructName(sym, typeArgs, checker, services, projectNamespace);
+  return services.runtime.types.getOrCreateStructType(structName, { fields });
 }
 
 function hasStaticModifier(node: ts.ClassElement): boolean {
@@ -12223,6 +12210,15 @@ function finalizeClassStructType(
   services.runtime.types.finalizeStructType(typeId, { fields, methods });
 }
 
+/**
+ * Whether the bare identifier `name` names a type the host registered. An
+ * auto-instantiated type a compile derived under a bare name is no host type.
+ */
+function isHostRegisteredTypeName(registry: ITypeRegistry, name: string): boolean {
+  const typeId = registry.resolveByName(name);
+  return typeId !== undefined && registry.get(typeId)?.autoInstantiated !== true;
+}
+
 function reserveInterfaceStructType(
   ii: InterfaceInfo,
   checker: ts.TypeChecker,
@@ -12233,7 +12229,7 @@ function reserveInterfaceStructType(
   const registry = services.runtime.types;
   const qualName = qualifiedDeclarationName(projectNamespace, ii.sourceFile.fileName, ii.name);
 
-  if (registry.resolveByName(ii.name)) {
+  if (isHostRegisteredTypeName(registry, ii.name)) {
     diagnostics.push(
       makeDiag(
         LoweringDiagCode.InterfaceCollidesWithAmbientType,
@@ -12282,7 +12278,7 @@ function reserveTypeAliasStructType(
   const registry = services.runtime.types;
   const qualName = qualifiedDeclarationName(projectNamespace, tai.sourceFile.fileName, tai.name);
 
-  if (registry.resolveByName(tai.name)) {
+  if (isHostRegisteredTypeName(registry, tai.name)) {
     diagnostics.push(
       makeDiag(
         LoweringDiagCode.TypeAliasCollidesWithAmbientType,

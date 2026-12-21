@@ -157,8 +157,13 @@ first two:
   recursion is legal (a nullable self-reference is the linked-node pattern),
   and every reservation precedes any finalization so cross-kind fields
   resolve in any order.
-- Checker-derived structural types (object literals, intersections, instance
-  types): registered on demand during lowering, deduplicated by name.
+- Checker-derived structural types (object literals, intersections, instances
+  of generic declarations, aliases that are not type literals): registered on
+  demand during lowering as auto-instantiated structs
+  (`getOrCreateStructType`), deduplicated by name, and never declared in the
+  ambient declaration or taken for a host type. One derived from a
+  declaration in user source is keyed under its declaring module, as a
+  declared type is, so a recompile derives it again from the current source.
   Instance types of `StructType` declarations resolve to the declared struct,
   never to a parallel structural registration.
 

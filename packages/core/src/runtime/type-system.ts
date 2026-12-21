@@ -742,6 +742,17 @@ export class TypeRegistry implements ITypeRegistry {
     return typeId;
   }
 
+  getOrCreateStructType(name: string, shape: StructTypeShape): TypeId {
+    const typeId = mkTypeId(NativeType.Struct, name);
+    if (this.defs.has(typeId)) {
+      return typeId;
+    }
+    this.reserveStructType(name);
+    this.defs.get(typeId)!.autoInstantiated = true;
+    this.finalizeStructType(typeId, shape);
+    return typeId;
+  }
+
   get(id: TypeId): TypeDef | undefined {
     return this.defs.get(id);
   }

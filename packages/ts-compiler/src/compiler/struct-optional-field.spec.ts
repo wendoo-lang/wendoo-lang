@@ -29,6 +29,7 @@ import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { compileUserTile } from "./compile.js";
 import { UserTileProject } from "./project.js";
+import { qualifiedClassName } from "./symbol-keys.js";
 
 let services: BrainServices;
 let nextAtomId = 7000;
@@ -363,9 +364,11 @@ export default Sensor({
       -1,
       "the omitted optional field of a generic struct reads as nil"
     );
+    // The struct derived from `Box<number>` is keyed under its declaring module.
+    const boxPrefix = `${qualifiedClassName(TEST_PROJECT_NAMESPACE, "/user-code.ts", "Box")}<`;
     let found = false;
     for (const [, def] of services.runtime.types.entries()) {
-      if (def.coreType === NativeType.Struct && def.name.startsWith("Box<")) {
+      if (def.coreType === NativeType.Struct && def.name.startsWith(boxPrefix)) {
         const sd = def as StructTypeDef;
         if (fieldOf(sd, "extra").optional === true && fieldOf(sd, "value").optional === undefined) found = true;
       }
