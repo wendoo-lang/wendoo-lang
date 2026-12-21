@@ -86,9 +86,49 @@ with its lowering and a test. A call or read of a member of such a receiver
 that no lowerer takes, whether written as a property, with `?.()`, through
 `[...]` or by destructuring, is refused with `BuiltinMethodCallNotSupported` or
 `BuiltinMemberReadNotSupported`, never left to the generic call path or field
-read. Adding or removing a member of the declaration, or a parameter a call of
+read; so is a member of a value typed by the ambient `ConcatArray`, `Iterator`
+or `IterableIterator`. A member's lowerer evaluates the receiver and each
+argument once, in source order, before the member changes the receiver.
+Adding or removing a member of the declaration, or a parameter a call of
 one can leave out, changes its entry in the member manifest
 (`src/testsupport/builtin-member-manifest.ts`) in the same change.
+
+## Root Cause Before a Fix in Lowering
+
+A defect in `src/compiler/lowering.ts` is fixed only once its root cause is
+understood and stated: why the defect exists, not where it shows. This is
+required for every change to that file.
+
+- A fix is written against the cause. A guard, a check, a special case or a
+  diagnostic added where the symptom appears, without that understanding,
+  does not count as a fix.
+- When a fix would add a guard to protect a decision the same change made,
+  the decision is examined first. A second guard for one decision means the
+  decision is wrong.
+- The work summary states the root cause of each defect the change fixes.
+
+## Silent-Failure Audit of Lowering Changes
+
+A change to `src/compiler/lowering.ts` is not done until its final diff has
+been audited for silent failure paths: a path that returns without emitting
+the code the construct needs and without pushing a diagnostic, so the program
+compiles clean and then faults, gives another value, or drops what the author
+wrote. The audit runs after the last edit, by a reader who did not write the
+change, and covers every control-flow exit the change adds or alters:
+
+- every `return`, `continue` and `break`, and every `default` or `else` that
+  does nothing;
+- every helper that reports failure by its return value, with every caller
+  checked, callers outside the diff included;
+- every condition that is narrowed or widened: the cases that leave a branch
+  are followed to where they go;
+- every diagnostic that is removed, moved, or put behind a condition;
+- every optional chain or default that can stand in for a missing value;
+- IR emitted on one branch and not on its sibling.
+
+Each exit is read and, where user source can reach it, run through the
+project harness. A silent path is fixed, or refused with its own diagnostic,
+before the change is done. The work summary states the audit's result.
 
 ## Definition of Done: the Interaction Sweep
 

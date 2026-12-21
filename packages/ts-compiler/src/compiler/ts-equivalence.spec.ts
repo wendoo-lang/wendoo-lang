@@ -2534,6 +2534,92 @@ export default Sensor({
     expectWorks: runsToNumber(1007),
   },
   {
+    name: "array-like-parameter-given-an-object-with-a-length",
+    files: {
+      "entry.ts": numberSensor(
+        "const o = { length: 1 }; return size(o);",
+        "function size(a: ArrayLike<number>): number { return a.length; }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(1),
+  },
+  {
+    name: "array-literal-where-object-type-is-expected",
+    files: { "entry.ts": numberSensor("const x: { length: number } = [1, 2, 3]; return x.length;") },
+    entry: "entry.ts",
+  },
+  {
+    name: "spread-of-a-string",
+    files: { "entry.ts": numberSensor('return [..."abc"].length;') },
+    entry: "entry.ts",
+  },
+  {
+    name: "readonly-list-interface-field",
+    files: {
+      "entry.ts": numberSensor(
+        "const b: Box = { xs: [1, 2, 3] }; return b.xs.slice(-1)[0] * 10 + b.xs.length;",
+        "interface Box { xs: readonly number[] }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(33),
+  },
+  {
+    name: "list-member-receiver-call-evaluated-once",
+    files: {
+      "entry.ts": numberSensor(
+        "const n = make().unshift(0); make().reverse(); return n * 100 + held[0] * 10 + count;",
+        "let count = 0;\nconst held = [1, 2, 3];\nfunction make(): number[] { count += 1; return held; }"
+      ),
+    },
+    entry: "entry.ts",
+    // unshift gives 4 and leaves [0, 1, 2, 3]; reverse leaves [3, 2, 1, 0]; make runs twice.
+    expectWorks: runsToNumber(432),
+  },
+  {
+    name: "list-type-alias-receiver-and-field",
+    files: {
+      "entry.ts": numberSensor(
+        "const xs: Nums = [1, 2, 3]; xs.reverse(); const b: Box = { v: [4, 5] }; b.v.push(6); return xs[0] * 10 + b.v.length;",
+        "type Nums = number[];\ninterface Box { v: Nums }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(33),
+  },
+  {
+    name: "user-generic-interface-named-readonly-array",
+    files: {
+      "entry.ts": numberSensor(
+        "const r: ReadonlyArray<number> = { first: 1, count: 2 }; return r.first + r.count;",
+        "interface ReadonlyArray<T> { first: T; count: number }"
+      ),
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(3),
+  },
+  {
+    name: "iterator-member-call",
+    files: {
+      "entry.ts": numberSensor(
+        "return 1;",
+        "function step(it: Iterator<number>): number { const r = it.next(); return r.done ? 0 : r.value; }"
+      ),
+    },
+    entry: "entry.ts",
+  },
+  {
+    name: "concat-array-member-call",
+    files: {
+      "entry.ts": numberSensor(
+        "const xs = [4, 5]; return first(xs);",
+        "function first(c: ConcatArray<number>): number { return c.slice(1)[0]; }"
+      ),
+    },
+    entry: "entry.ts",
+  },
+  {
     name: "explicit-this-parameter",
     files: { "entry.ts": numberSensor("return f();", "function f(this: void): number { return 7; }") },
     entry: "entry.ts",

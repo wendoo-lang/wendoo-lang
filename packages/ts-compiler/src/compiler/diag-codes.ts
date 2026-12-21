@@ -542,6 +542,8 @@ export enum LoweringDiagCode {
   RestParameterMisaligned = 3205,
   /** A function with a body declares an explicit `this` parameter */
   ThisParameterNotSupported = 3206,
+  /** The operand of a spread in a call argument, a `concat` item or an array literal is not a list by its static type */
+  SpreadOperandNotList = 3207,
 }
 
 /**

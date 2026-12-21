@@ -36,8 +36,10 @@ import { CompileDiagCode, LoweringDiagCode, ValidatorDiagCode } from "../compile
  *   only when a divergence is found.
  *
  * A member's key holds its read, or its call with only the parameters every
- * call gives, and a use for each result the spec's table names that this use
- * does not show. A parameter's key holds the uses that give the parameter; for
+ * call gives, a use for each result the spec's table names that this use
+ * does not show, and a use for each divergence found and settled under it
+ * (such as a receiver evaluated once, a negative start, a count past the
+ * end). A parameter's key holds the uses that give the parameter; for
  * a rest parameter, the forms other than the member's own use (one, several).
  * A callback's own parameters (the index, the list) and a further overload
  * with the same parameters get a use under the member's key. Operands are
@@ -112,14 +114,8 @@ function diverges(
 /** The spec's table: the `prototype` members are not declared, so TypeScript rejects a use. */
 const NOT_DECLARED: UseRefusal = { refused: true, code: CompileDiagCode.TypeScriptError };
 
-/** "The rule", second paragraph: a declaration kept for typing whose direct use is refused precisely. */
-const KEPT_REFUSAL: UseRefusal = { refused: true };
-
 /** What a declared global's use does where the compiler does not know the global. */
 const UNDEFINED_VARIABLE = "is refused as an undefined variable";
-
-/** What an array literal given where a `ConcatArray` is expected does. */
-const LIST_TYPE_UNKNOWN = "is refused as a list whose type cannot be determined";
 
 const ASYNC_ONE = "async function one(): Promise<number> { return 1; }";
 
@@ -201,7 +197,7 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
       "call",
       "number",
       "return 1;",
-      LoweringDiagCode.CannotResolveRestParamListType,
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
       "function step(it: Iterator<number>): number { const r = it.next(); return r.done ? 0 : r.value; }"
     ),
   ],
@@ -210,47 +206,43 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
       "a value",
       "number",
       "return 1;",
-      LoweringDiagCode.CannotResolveRestParamListType,
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
       "function step(it: Iterator<number>): number { const r = it.next(5); return r.done ? 0 : r.value; }"
     ),
   ],
   "Iterator.return": [
-    diverges(
+    refusedKept(
       "call",
       "number",
       "return 1;",
-      KEPT_REFUSAL,
-      "compiles with no diagnostic",
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
       "function stop(it: Iterator<number>): number { const r = it.return?.(); return 1; }"
     ),
   ],
   "Iterator.return(value)": [
-    diverges(
+    refusedKept(
       "a value",
       "number",
       "return 1;",
-      KEPT_REFUSAL,
-      "compiles with no diagnostic",
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
       "function stop(it: Iterator<number>): number { const r = it.return?.(5); return 1; }"
     ),
   ],
   "Iterator.throw": [
-    diverges(
+    refusedKept(
       "call",
       "number",
       "return 1;",
-      KEPT_REFUSAL,
-      "compiles with no diagnostic",
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
       "function fail(it: Iterator<number>): number { const r = it.throw?.(); return 1; }"
     ),
   ],
   "Iterator.throw(e)": [
-    diverges(
+    refusedKept(
       "a value",
       "number",
       "return 1;",
-      KEPT_REFUSAL,
-      "compiles with no diagnostic",
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
       "function fail(it: Iterator<number>): number { const r = it.throw?.(5); return 1; }"
     ),
   ],
@@ -477,12 +469,12 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
     ),
   ],
   "ConcatArray.length": [
-    diverges(
+    refusedInterim(
       "read",
       "number",
       "const xs = [1, 2, 3]; const c: ConcatArray<number> = xs; return c.length;",
-      3,
-      "returns nothing"
+      LoweringDiagCode.BuiltinMemberReadNotSupported,
+      3
     ),
   ],
   "ConcatArray.[index]": [
@@ -495,48 +487,48 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
     ),
   ],
   "ConcatArray.join": [
-    diverges(
+    refusedInterim(
       "no separator",
       "string",
       "const xs = [1, 2, 3]; const c: ConcatArray<number> = xs; return c.join();",
-      "1,2,3",
-      "faults"
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
+      "1,2,3"
     ),
   ],
   "ConcatArray.join(separator)": [
-    diverges(
+    refusedInterim(
       "a separator",
       "string",
       'const xs = [1, 2, 3]; const c: ConcatArray<number> = xs; return c.join("-");',
-      "1-2-3",
-      "faults"
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
+      "1-2-3"
     ),
   ],
   "ConcatArray.slice": [
-    diverges(
+    refusedInterim(
       "no argument",
       "string",
       "const xs = [1, 2, 3]; const c: ConcatArray<number> = xs; return c.slice().join();",
-      "1,2,3",
-      "faults"
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
+      "1,2,3"
     ),
   ],
   "ConcatArray.slice(start)": [
-    diverges(
+    refusedInterim(
       "a start",
       "string",
       "const xs = [1, 2, 3]; const c: ConcatArray<number> = xs; return c.slice(1).join();",
-      "2,3",
-      "faults"
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
+      "2,3"
     ),
   ],
   "ConcatArray.slice(end)": [
-    diverges(
+    refusedInterim(
       "a start and an end",
       "string",
       "const xs = [1, 2, 3]; const c: ConcatArray<number> = xs; return c.slice(1, 2).join();",
-      "2",
-      "faults"
+      LoweringDiagCode.BuiltinMethodCallNotSupported,
+      "2"
     ),
   ],
   "ReadonlyArray.length": [
@@ -555,26 +547,18 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
       "const xs: ReadonlyArray<number> = [1, 2, 3]; const ys = [4]; return xs.concat(ys).join();",
       "1,2,3,4"
     ),
-    diverges(
+    works(
       "a list literal",
       "string",
       "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.concat([4]).join();",
-      "1,2,3,4",
-      LIST_TYPE_UNKNOWN
+      "1,2,3,4"
     ),
-    diverges(
-      "a value",
-      "string",
-      "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.concat(4).join();",
-      "1,2,3,4",
-      "faults"
-    ),
-    diverges(
+    works("a value", "string", "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.concat(4).join();", "1,2,3,4"),
+    works(
       "a list and a value",
       "string",
       "const xs: ReadonlyArray<number> = [1, 2, 3]; const ys = [4]; return xs.concat(ys, 5).join();",
-      "1,2,3,4,5",
-      "faults"
+      "1,2,3,4,5"
     ),
   ],
   "ReadonlyArray.join": [
@@ -588,12 +572,11 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
   ],
   "ReadonlyArray.slice(start)": [
     works("a start", "string", "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.slice(1).join();", "2,3"),
-    diverges(
+    works(
       "a negative start",
       "string",
       "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.slice(-2).join();",
-      "2,3",
-      "gives other elements"
+      "2,3"
     ),
   ],
   "ReadonlyArray.slice(end)": [
@@ -602,6 +585,18 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
       "string",
       "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.slice(1, 2).join();",
       "2"
+    ),
+    works(
+      "a negative end",
+      "string",
+      "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.slice(0, -1).join();",
+      "1,2"
+    ),
+    works(
+      "an end past the length",
+      "string",
+      "const xs: ReadonlyArray<number> = [1, 2, 3]; return xs.slice(1, 100).join();",
+      "2,3"
     ),
   ],
   "ReadonlyArray.indexOf": [
@@ -902,7 +897,7 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
     ),
   ],
   "Array.push(items)": [
-    diverges("one item", "number", "const xs = [1, 2, 3]; return xs.push(4);", 4, "returns the list"),
+    works("one item", "number", "const xs = [1, 2, 3]; return xs.push(4);", 4),
     refusedInterim(
       "several items",
       "number",
@@ -928,6 +923,13 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
   ],
   "Array.unshift(items)": [
     works("one item", "number", "const xs = [1, 2, 3]; return xs.unshift(0);", 4),
+    works(
+      "a receiver evaluated once",
+      "number",
+      "return f().unshift(0) * 10 + calls;",
+      41,
+      "let calls = 0;\nconst xs = [1, 2, 3];\nfunction f(): number[] { calls += 1; return xs; }"
+    ),
     refusedInterim(
       "several items",
       "number",
@@ -939,47 +941,35 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
   "Array.concat": [works("no item", "string", "const xs = [1, 2, 3]; return xs.concat().join();", "1,2,3")],
   "Array.concat(items)": [
     works("a list variable", "string", "const xs = [1, 2, 3]; const ys = [4]; return xs.concat(ys).join();", "1,2,3,4"),
-    diverges(
-      "a list literal",
-      "string",
-      "const xs = [1, 2, 3]; return xs.concat([4]).join();",
-      "1,2,3,4",
-      LIST_TYPE_UNKNOWN
-    ),
-    diverges("a value", "string", "const xs = [1, 2, 3]; return xs.concat(4).join();", "1,2,3,4", "faults"),
-    diverges(
+    works("a list literal", "string", "const xs = [1, 2, 3]; return xs.concat([4]).join();", "1,2,3,4"),
+    works("a value", "string", "const xs = [1, 2, 3]; return xs.concat(4).join();", "1,2,3,4"),
+    works(
       "a list and a value",
       "string",
       "const xs = [1, 2, 3]; const ys = [4]; return xs.concat(ys, 5).join();",
-      "1,2,3,4,5",
-      "faults"
+      "1,2,3,4,5"
     ),
   ],
   "Array.join": [works("no separator", "string", "const xs = [1, 2, 3]; return xs.join();", "1,2,3")],
   "Array.join(separator)": [works("a separator", "string", 'const xs = [1, 2, 3]; return xs.join("-");', "1-2-3")],
   "Array.reverse": [
-    // user-code-builtins.md: `reverse` reverses the receiver in place and returns it.
-    diverges(
+    works(
       "reverses the receiver and returns it",
       "string",
       'const xs = [1, 2, 3]; const r = xs.reverse(); return r.join() + "|" + xs.join();',
-      "3,2,1|3,2,1",
-      "returns the reversed elements and leaves the receiver as it is"
+      "3,2,1|3,2,1"
     ),
   ],
   "Array.slice": [works("no argument", "string", "const xs = [1, 2, 3]; return xs.slice().join();", "1,2,3")],
   "Array.slice(start)": [
     works("a start", "string", "const xs = [1, 2, 3]; return xs.slice(1).join();", "2,3"),
-    diverges(
-      "a negative start",
-      "string",
-      "const xs = [1, 2, 3]; return xs.slice(-2).join();",
-      "2,3",
-      "gives other elements"
-    ),
+    works("a negative start", "string", "const xs = [1, 2, 3]; return xs.slice(-2).join();", "2,3"),
+    works("a start between -1 and 0", "string", "const xs = [1, 2, 3]; return xs.slice(-0.5).join();", "1,2,3"),
   ],
   "Array.slice(end)": [
     works("a start and an end", "string", "const xs = [1, 2, 3]; return xs.slice(1, 2).join();", "2"),
+    works("a negative end", "string", "const xs = [1, 2, 3]; return xs.slice(0, -1).join();", "1,2"),
+    works("an end past the length", "string", "const xs = [1, 2, 3]; return xs.slice(1, 100).join();", "2,3"),
   ],
   "Array.sort": [
     // user-code-builtins.md: with no comparator, elements order by their conversion to a string.
@@ -1006,6 +996,12 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
       'const xs = [1, 2, 3]; const r = xs.splice(1); return r.join() + "|" + xs.join();',
       "2,3|1"
     ),
+    works(
+      "a negative start",
+      "string",
+      'const xs = [1, 2, 3]; const r = xs.splice(-2); return r.join() + "|" + xs.join();',
+      "2,3|1"
+    ),
   ],
   "Array.splice(deleteCount)": [
     works(
@@ -1013,6 +1009,20 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
       "string",
       'const xs = [1, 2, 3, 4]; const r = xs.splice(1, 2); return r.join() + "|" + xs.join();',
       "2,3|1,4"
+    ),
+    works(
+      "a count past the end",
+      "string",
+      'const xs = [1, 2, 3]; const r = xs.splice(1, 10); return r.join() + "|" + xs.join();',
+      "2,3|1"
+    ),
+    // user-code-builtins.md, "Optional argument": a count that is nothing removes to the end.
+    works(
+      "a count that is nothing",
+      "string",
+      'const xs = [1, 2, 3]; const r = xs.splice(1, none()); return r.join() + "|" + xs.join();',
+      "2,3|1",
+      "function none(): number | undefined { return undefined; }"
     ),
   ],
   "Array.splice(items)": [
@@ -1310,19 +1320,17 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
   ],
   "Map.has": [works("plain", "boolean", 'const m = new Map<string, number>([["a", 1]]); return m.has("a");', true)],
   "Map.delete": [
-    diverges(
+    works(
       "a key the map holds",
       "boolean",
       'const m = new Map<string, number>([["a", 1]]); return m.delete("a");',
-      true,
-      "returns the map"
+      true
     ),
-    diverges(
+    works(
       "a key the map does not hold",
       "boolean",
       'const m = new Map<string, number>([["a", 1]]); return m.delete("z");',
-      false,
-      "returns the map"
+      false
     ),
   ],
   "Map.clear": [

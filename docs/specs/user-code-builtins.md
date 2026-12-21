@@ -90,7 +90,9 @@ departure.
   that is nothing runs no iteration. TypeScript throws.
 - **Optional argument.** An argument that is nothing in an optional parameter acts as
   the omitted argument, as `undefined` does in TypeScript: `xs.join(sep)` with `sep`
-  nothing reads `1,2`, and `xs.slice(start)` with `start` nothing is a copy.
+  nothing reads `1,2`, and `xs.slice(start)` with `start` nothing is a copy. The delete
+  count of `xs.splice(start, count)` follows this rule and removes to the end of the
+  list, where a count of `undefined` removes nothing in TypeScript.
 - **Required operand.** An argument that is nothing in a required parameter the built-in
   computes with -- a position, a count, a code, a search text, a text to parse, a `Math`
   argument -- makes the result nothing, and a mutating member changes nothing:

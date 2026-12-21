@@ -1028,6 +1028,7 @@ function lowerCallArgumentsWithTargetTypes(
     }
 
     const spreadElement = args[spreadIndex] as ts.SpreadElement;
+    if (refuseSpreadOfNonList(spreadElement, ctx)) return args.length;
 
     for (let argIndex = 0; argIndex < Math.min(restInfo.restIndex, spreadIndex); argIndex++) {
       const argument = args[argIndex];
@@ -4661,17 +4662,33 @@ function lowerArrayBindingPattern(pattern: ts.ArrayBindingPattern, srcLocal: num
   }
 }
 
-function lowerArrayRestElement(
+/**
+ * Stores in `resultLocal` a list of the elements from index `restIndex` on of
+ * the list in `srcLocal`, typed as the rest element `element`. Reports
+ * `CannotDetermineListType` when that list type does not resolve.
+ */
+function emitArrayRestList(
   element: ts.BindingElement,
   restIndex: number,
   srcLocal: number,
+  resultLocal: number,
   ctx: LowerContext
 ): void {
   const restType = ctx.checker.getTypeAtLocation(element.name);
   let listTypeId = tsTypeToTypeId(restType, ctx.checker, ctx.services, ctx.projectNamespace);
   if (!listTypeId) {
     const srcType = ctx.checker.getTypeAtLocation(element.parent);
-    listTypeId = tsTypeToTypeId(srcType, ctx.checker, ctx.services, ctx.projectNamespace) ?? "list:any";
+    listTypeId = tsTypeToTypeId(srcType, ctx.checker, ctx.services, ctx.projectNamespace);
+  }
+  if (!listTypeId) {
+    ctx.diagnostics.push(
+      makeDiag(
+        LoweringDiagCode.CannotDetermineListType,
+        `Cannot determine the list type of the rest element: its type '${ctx.checker.typeToString(restType)}' does not resolve to a list of a known type.`,
+        element
+      )
+    );
+    return;
   }
 
   const ltFn = resolveOperator(CoreOpId.LessThan, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
@@ -4689,7 +4706,6 @@ function lowerArrayRestElement(
     return;
   }
 
-  const resultLocal = ctx.scopeStack.allocLocal();
   const idxLocal = ctx.scopeStack.allocLocal();
   const endLocal = ctx.scopeStack.allocLocal();
   const loopStart = allocLabel(ctx);
@@ -4726,6 +4742,16 @@ function lowerArrayRestElement(
   ctx.ir.push({ kind: "Jump", labelId: loopStart });
 
   ctx.ir.push({ kind: "Label", labelId: loopEnd });
+}
+
+function lowerArrayRestElement(
+  element: ts.BindingElement,
+  restIndex: number,
+  srcLocal: number,
+  ctx: LowerContext
+): void {
+  const resultLocal = ctx.scopeStack.allocLocal();
+  emitArrayRestList(element, restIndex, srcLocal, resultLocal, ctx);
 
   if (ts.isIdentifier(element.name)) {
     const localIdx = ctx.scopeStack.declareLocal(element.name.text);
@@ -5597,8 +5623,9 @@ function lowerNewExpression(expr: ts.NewExpression, ctx: LowerContext): void {
   }
 
   const className = expr.expression.text;
+  const classSymbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(expr.expression), ctx.checker);
 
-  if (className === "Map") {
+  if (className === "Map" && !(classSymbol?.getDeclarations() ?? []).every(isUserSourceDecl)) {
     lowerNewMapExpression(expr, ctx);
     return;
   }
@@ -8533,17 +8560,53 @@ function isListLikeType(type: ts.Type, checker: ts.TypeChecker): boolean {
 }
 
 /**
+ * True when every value of `type`, nothing aside, is a list: a list type (see
+ * {@link isListLikeType}) or a union of list types.
+ */
+function isAlwaysList(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const present = checker.getNonNullableType(constraintOrSelf(type, checker));
+  return present.isUnion() ? present.types.every((t) => isAlwaysList(t, checker)) : isListLikeType(present, checker);
+}
+
+/**
+ * Refuses `spread` with `SpreadOperandNotList` when the static type of its
+ * operand is not always a list (see {@link isAlwaysList}). Returns true when
+ * it refused.
+ */
+function refuseSpreadOfNonList(spread: ts.SpreadElement, ctx: LowerContext): boolean {
+  const type = ctx.checker.getTypeAtLocation(spread.expression);
+  if (isAlwaysList(type, ctx.checker)) return false;
+  ctx.diagnostics.push(
+    makeDiag(
+      LoweringDiagCode.SpreadOperandNotList,
+      `'...' can only spread a list here, and this value is of type '${ctx.checker.typeToString(type)}'.`,
+      spread
+    )
+  );
+  return true;
+}
+
+/** Ambient interfaces that type a built-in and whose own members no lowerer takes. */
+const TYPING_ONLY_INTERFACES = ["ConcatArray", "Iterator", "IterableIterator"];
+
+/** True when `type` is one of the {@link TYPING_ONLY_INTERFACES}. */
+function isTypingOnlyInterfaceType(type: ts.Type): boolean {
+  return TYPING_ONLY_INTERFACES.some((name) => isAmbientInterfaceType(type, name));
+}
+
+/**
  * True when a value of `type` is a number, a boolean, a string, an enum member,
- * a list, a map or a buffer: also a type parameter constrained to one, a union
- * of such types, and a branded primitive (an intersection of one primitive
- * with object types that are not built-in).
+ * a list, a map, a buffer or one of the {@link TYPING_ONLY_INTERFACES}: also a
+ * type parameter constrained to one, a union of such types, and a branded
+ * primitive (an intersection of one primitive with object types that are not
+ * built-in).
  */
 function isBuiltinValueType(type: ts.Type, checker: ts.TypeChecker): boolean {
   const resolved = constraintOrSelf(type, checker);
   if (resolved !== type) return isBuiltinValueType(resolved, checker);
   if ((type.flags & BUILTIN_PRIMITIVE_FLAGS) !== 0) return true;
   if (isListLikeType(type, checker)) return true;
-  if (isAmbientInterfaceType(type, "Map") || isBufferType(type)) return true;
+  if (isAmbientInterfaceType(type, "Map") || isBufferType(type) || isTypingOnlyInterfaceType(type)) return true;
   if (type.isUnion()) return type.types.every((t) => isBuiltinValueType(t, checker));
   if (type.isIntersection()) {
     const builtins = type.types.filter((t) => isBuiltinValueType(t, checker));
@@ -8863,9 +8926,23 @@ function lowerMapMethodCall(
         );
         return true;
       }
+      // The value is whether the map held the key before the delete.
+      const mapLocal = ctx.scopeStack.allocLocal();
+      const keyLocal = ctx.scopeStack.allocLocal();
+      const heldLocal = ctx.scopeStack.allocLocal();
       lowerExpression(propAccess.expression, ctx);
+      ctx.ir.push({ kind: "StoreLocal", index: mapLocal });
       lowerExpression(expr.arguments[0], ctx);
+      ctx.ir.push({ kind: "StoreLocal", index: keyLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: mapLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: keyLocal });
+      ctx.ir.push({ kind: "MapHas" });
+      ctx.ir.push({ kind: "StoreLocal", index: heldLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: mapLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: keyLocal });
       ctx.ir.push({ kind: "MapDelete" });
+      ctx.ir.push({ kind: "Pop" });
+      ctx.ir.push({ kind: "LoadLocal", index: heldLocal });
       return true;
     }
     case "set": {
@@ -9185,7 +9262,7 @@ function lowerListMethodCall(
       lowerListJoin(expr, propAccess, ctx);
       return true;
     case "reverse":
-      lowerListReverse(expr, propAccess, listTypeId, ctx);
+      lowerListReverse(expr, propAccess, ctx);
       return true;
     case "slice":
       lowerListSlice(expr, propAccess, listTypeId, ctx);
@@ -9235,6 +9312,142 @@ function lowerListMethodCall(
   }
 }
 
+/** The number operators the list member lowerers compute indexes with, by host function name. */
+interface ListIndexOperators {
+  lt: string;
+  gt: string;
+  ge: string;
+  add: string;
+  sub: string;
+}
+
+/**
+ * Resolves the {@link ListIndexOperators}. When one does not resolve, pushes
+ * `CannotResolveOperatorForArrayMethod` at `diagNode` for `.member()` and
+ * returns undefined.
+ */
+function resolveListIndexOperators(
+  member: string,
+  diagNode: ts.Node,
+  ctx: LowerContext
+): ListIndexOperators | undefined {
+  const wanted: [keyof ListIndexOperators, string, string][] = [
+    ["lt", CoreOpId.LessThan, "<"],
+    ["gt", CoreOpId.GreaterThan, ">"],
+    ["ge", CoreOpId.GreaterThanOrEqualTo, ">="],
+    ["add", CoreOpId.Add, "+"],
+    ["sub", CoreOpId.Subtract, "-"],
+  ];
+  const ops: Partial<ListIndexOperators> = {};
+  for (const [key, opId, symbol] of wanted) {
+    const fnName = resolveOperator(opId, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
+    if (!fnName) {
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.CannotResolveOperatorForArrayMethod,
+          `Cannot resolve ${symbol} operator for .${member}()`,
+          diagNode
+        )
+      );
+      return undefined;
+    }
+    ops[key] = fnName;
+  }
+  return ops as ListIndexOperators;
+}
+
+/**
+ * Resolves the index in `local` as `slice` and `splice` take an index, and
+ * stores it back: nothing becomes `omitted` (0, or the length in `lenLocal`);
+ * the index is truncated toward zero, not-a-number becoming 0; a negative
+ * truncated index counts from the end; the result is clamped to between 0
+ * and the length.
+ */
+function emitResolveListIndex(
+  local: number,
+  lenLocal: number,
+  omitted: "zero" | "length",
+  ops: ListIndexOperators,
+  ctx: LowerContext
+): void {
+  const presentLabel = allocLabel(ctx);
+  const notNonNegativeLabel = allocLabel(ctx);
+  const notANumberLabel = allocLabel(ctx);
+  const truncatedLabel = allocLabel(ctx);
+  const nonNegativeLabel = allocLabel(ctx);
+  const doneLabel = allocLabel(ctx);
+  const store = (): void => {
+    ctx.ir.push({ kind: "StoreLocal", index: local });
+  };
+  const load = (index: number): void => {
+    ctx.ir.push({ kind: "LoadLocal", index });
+  };
+  const zero = (): void => {
+    ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
+  };
+  const jump = (labelId: number): void => {
+    ctx.ir.push({ kind: "Jump", labelId });
+  };
+
+  load(local);
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: presentLabel });
+  if (omitted === "zero") zero();
+  else load(lenLocal);
+  store();
+  jump(doneLabel);
+
+  // Truncate toward zero: floor a non-negative index, ceil a negative one.
+  ctx.ir.push({ kind: "Label", labelId: presentLabel });
+  load(local);
+  zero();
+  ctx.ir.push({ kind: "HostCall", fnName: ops.ge, argc: 2 });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: notNonNegativeLabel });
+  load(local);
+  ctx.ir.push({ kind: "HostCall", fnName: "$$math_floor", argc: 1 });
+  store();
+  jump(truncatedLabel);
+  ctx.ir.push({ kind: "Label", labelId: notNonNegativeLabel });
+  load(local);
+  zero();
+  ctx.ir.push({ kind: "HostCall", fnName: ops.lt, argc: 2 });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: notANumberLabel });
+  load(local);
+  ctx.ir.push({ kind: "HostCall", fnName: "$$math_ceil", argc: 1 });
+  store();
+  jump(truncatedLabel);
+  ctx.ir.push({ kind: "Label", labelId: notANumberLabel });
+  zero();
+  store();
+  jump(doneLabel);
+
+  // A negative index counts from the end, at least 0; any other is at most the length.
+  ctx.ir.push({ kind: "Label", labelId: truncatedLabel });
+  load(local);
+  zero();
+  ctx.ir.push({ kind: "HostCall", fnName: ops.lt, argc: 2 });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: nonNegativeLabel });
+  load(local);
+  load(lenLocal);
+  ctx.ir.push({ kind: "HostCall", fnName: ops.add, argc: 2 });
+  store();
+  load(local);
+  zero();
+  ctx.ir.push({ kind: "HostCall", fnName: ops.lt, argc: 2 });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: doneLabel });
+  zero();
+  store();
+  jump(doneLabel);
+  ctx.ir.push({ kind: "Label", labelId: nonNegativeLabel });
+  load(local);
+  load(lenLocal);
+  ctx.ir.push({ kind: "HostCall", fnName: ops.gt, argc: 2 });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: doneLabel });
+  load(lenLocal);
+  store();
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
 function lowerListPush(expr: ts.CallExpression, propAccess: ts.PropertyAccessExpression, ctx: LowerContext): void {
   if (expr.arguments.length !== 1) {
     ctx.diagnostics.push(makeDiag(LoweringDiagCode.PushRequiresOneArg, ".push() requires exactly 1 argument", expr));
@@ -9243,6 +9456,7 @@ function lowerListPush(expr: ts.CallExpression, propAccess: ts.PropertyAccessExp
   lowerExpression(propAccess.expression, ctx);
   lowerExpression(expr.arguments[0], ctx);
   ctx.ir.push({ kind: "ListPush" });
+  ctx.ir.push({ kind: "ListLen" });
 }
 
 function lowerListPop(expr: ts.CallExpression, propAccess: ts.PropertyAccessExpression, ctx: LowerContext): void {
@@ -9270,11 +9484,14 @@ function lowerListUnshift(expr: ts.CallExpression, propAccess: ts.PropertyAccess
     );
     return;
   }
+  const listLocal = ctx.scopeStack.allocLocal();
   lowerExpression(propAccess.expression, ctx);
+  ctx.ir.push({ kind: "StoreLocal", index: listLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
   lowerExpression(expr.arguments[0], ctx);
   ctx.ir.push({ kind: "ListInsert" });
-  lowerExpression(propAccess.expression, ctx);
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
   ctx.ir.push({ kind: "ListLen" });
 }
 
@@ -9285,76 +9502,94 @@ function lowerListSplice(
   ctx: LowerContext
 ): void {
   /**
-   * Equivalent TS:
+   * Equivalent TS, with `resolve` as {@link emitResolveListIndex} and `clamp`
+   * as {@link emitClampSpliceCount}:
    * @example
+   *   if (start === undefined) return undefined;
+   *   const s = resolve(start);
+   *   const count = deleteCount === undefined ? arr.length - s : clamp(deleteCount, arr.length - s);
    *   const removed: T[] = [];
-   *   for (let i = 0; i < deleteCount; i++) {
-   *     removed.push(arr.splice(start, 1)[0]);
-   *   }
-   *   for (const item of insertItems) {
-   *     arr.splice(start, 0, item); start++;
-   *   }
+   *   for (let i = 0; i < count; i++) removed.push(arr.splice(s, 1)[0]);
+   *   items.forEach((item, k) => arr.splice(s + k, 0, item));
    *   return removed;
    */
-
   if (expr.arguments.length < 1) {
     ctx.diagnostics.push(
       makeDiag(LoweringDiagCode.SpliceRequiresAtLeastOneArg, ".splice() requires at least 1 argument (start)", expr)
     );
     return;
   }
+  const ops = resolveListIndexOperators("splice", expr, ctx);
+  if (!ops) return;
 
   const loopStart = allocLabel(ctx);
   const loopEnd = allocLabel(ctx);
 
+  const listLocal = ctx.scopeStack.allocLocal();
   const startLocal = ctx.scopeStack.allocLocal();
   const countLocal = ctx.scopeStack.allocLocal();
+  const lenLocal = ctx.scopeStack.allocLocal();
   const resultLocal = ctx.scopeStack.allocLocal();
   const iLocal = ctx.scopeStack.allocLocal();
 
-  lowerExpression(expr.arguments[0], ctx);
+  // The receiver and every argument are evaluated once, in order, before the list changes.
+  lowerExpression(propAccess.expression, ctx);
+  ctx.ir.push({ kind: "StoreLocal", index: listLocal });
+  const [startArg, countArg, ...itemArgs] = expr.arguments;
+  lowerExpression(startArg, ctx);
   ctx.ir.push({ kind: "StoreLocal", index: startLocal });
-
-  if (expr.arguments.length >= 2) {
-    lowerExpression(expr.arguments[1], ctx);
-  } else {
-    lowerExpression(propAccess.expression, ctx);
-    ctx.ir.push({ kind: "ListLen" });
-    ctx.ir.push({ kind: "LoadLocal", index: startLocal });
-    const subFn = resolveOperator(CoreOpId.Subtract, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
-    if (!subFn) {
-      ctx.diagnostics.push(
-        makeDiag(LoweringDiagCode.CannotResolveOperatorForArrayMethod, "Cannot resolve - operator for .splice()", expr)
-      );
-      return;
-    }
-    ctx.ir.push({ kind: "HostCall", fnName: subFn, argc: 2 });
+  if (countArg) {
+    lowerExpression(countArg, ctx);
+    ctx.ir.push({ kind: "StoreLocal", index: countLocal });
   }
-  ctx.ir.push({ kind: "StoreLocal", index: countLocal });
+  const itemLocals = itemArgs.map((item) => {
+    const local = ctx.scopeStack.allocLocal();
+    lowerExpression(item, ctx);
+    ctx.ir.push({ kind: "StoreLocal", index: local });
+    return local;
+  });
+
+  // A start that is nothing changes nothing, and the value is nothing.
+  const startPresentLabel = allocLabel(ctx);
+  const doneLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "LoadLocal", index: startLocal });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: startPresentLabel });
+  ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
+  ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  ctx.ir.push({ kind: "Label", labelId: startPresentLabel });
+
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
+  ctx.ir.push({ kind: "ListLen" });
+  ctx.ir.push({ kind: "StoreLocal", index: lenLocal });
+  emitResolveListIndex(startLocal, lenLocal, "zero", ops, ctx);
+
+  // At most the elements after the start; an omitted count or one that is nothing takes them all.
+  const countMaxLocal = ctx.scopeStack.allocLocal();
+  ctx.ir.push({ kind: "LoadLocal", index: lenLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: startLocal });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.sub, argc: 2 });
+  ctx.ir.push({ kind: "StoreLocal", index: countMaxLocal });
+  if (countArg) {
+    emitClampSpliceCount(countLocal, countMaxLocal, ops, ctx);
+  } else {
+    ctx.ir.push({ kind: "LoadLocal", index: countMaxLocal });
+    ctx.ir.push({ kind: "StoreLocal", index: countLocal });
+  }
 
   ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
   ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
-
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
   ctx.ir.push({ kind: "StoreLocal", index: iLocal });
 
-  const ltFn = resolveOperator(CoreOpId.LessThan, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
-  if (!ltFn) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.CannotResolveOperatorForArrayMethod, "Cannot resolve < operator for .splice()", expr)
-    );
-    return;
-  }
-
   ctx.ir.push({ kind: "Label", labelId: loopStart });
-
   ctx.ir.push({ kind: "LoadLocal", index: iLocal });
   ctx.ir.push({ kind: "LoadLocal", index: countLocal });
-  ctx.ir.push({ kind: "HostCall", fnName: ltFn, argc: 2 });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.lt, argc: 2 });
   ctx.ir.push({ kind: "JumpIfFalse", labelId: loopEnd });
 
   ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
-  lowerExpression(propAccess.expression, ctx);
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
   ctx.ir.push({ kind: "LoadLocal", index: startLocal });
   ctx.ir.push({ kind: "ListRemove" });
   ctx.ir.push({ kind: "ListPush" });
@@ -9362,32 +9597,62 @@ function lowerListSplice(
 
   ctx.ir.push({ kind: "LoadLocal", index: iLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
-  const addFn = resolveOperator(CoreOpId.Add, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
-  if (!addFn) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.CannotResolveOperatorForArrayMethod, "Cannot resolve + operator for .splice()", expr)
-    );
-    return;
-  }
-  ctx.ir.push({ kind: "HostCall", fnName: addFn, argc: 2 });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.add, argc: 2 });
   ctx.ir.push({ kind: "StoreLocal", index: iLocal });
-
   ctx.ir.push({ kind: "Jump", labelId: loopStart });
   ctx.ir.push({ kind: "Label", labelId: loopEnd });
 
-  for (let argIdx = 2; argIdx < expr.arguments.length; argIdx++) {
-    lowerExpression(propAccess.expression, ctx);
+  for (const itemLocal of itemLocals) {
+    ctx.ir.push({ kind: "LoadLocal", index: listLocal });
     ctx.ir.push({ kind: "LoadLocal", index: startLocal });
-    lowerExpression(expr.arguments[argIdx], ctx);
+    ctx.ir.push({ kind: "LoadLocal", index: itemLocal });
     ctx.ir.push({ kind: "ListInsert" });
 
     ctx.ir.push({ kind: "LoadLocal", index: startLocal });
     ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
-    ctx.ir.push({ kind: "HostCall", fnName: addFn, argc: 2 });
+    ctx.ir.push({ kind: "HostCall", fnName: ops.add, argc: 2 });
     ctx.ir.push({ kind: "StoreLocal", index: startLocal });
   }
 
   ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
+/**
+ * Resolves the delete count of `splice` in `countLocal` and stores it back:
+ * nothing becomes the count in `maxLocal`, as an omitted count does; any
+ * other count is floored and clamped to between 0 and that count, a
+ * negative count and not-a-number becoming 0.
+ */
+function emitClampSpliceCount(countLocal: number, maxLocal: number, ops: ListIndexOperators, ctx: LowerContext): void {
+  const presentLabel = allocLabel(ctx);
+  const zeroLabel = allocLabel(ctx);
+  const doneLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "LoadLocal", index: countLocal });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: presentLabel });
+  ctx.ir.push({ kind: "LoadLocal", index: maxLocal });
+  ctx.ir.push({ kind: "StoreLocal", index: countLocal });
+  ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  ctx.ir.push({ kind: "Label", labelId: presentLabel });
+  ctx.ir.push({ kind: "LoadLocal", index: countLocal });
+  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.gt, argc: 2 });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: zeroLabel });
+  ctx.ir.push({ kind: "LoadLocal", index: countLocal });
+  ctx.ir.push({ kind: "HostCall", fnName: "$$math_floor", argc: 1 });
+  ctx.ir.push({ kind: "StoreLocal", index: countLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: countLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: maxLocal });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.gt, argc: 2 });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: doneLabel });
+  ctx.ir.push({ kind: "LoadLocal", index: maxLocal });
+  ctx.ir.push({ kind: "StoreLocal", index: countLocal });
+  ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  ctx.ir.push({ kind: "Label", labelId: zeroLabel });
+  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
+  ctx.ir.push({ kind: "StoreLocal", index: countLocal });
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
 }
 
 function lowerListSort(expr: ts.CallExpression, propAccess: ts.PropertyAccessExpression, ctx: LowerContext): void {
@@ -10257,21 +10522,89 @@ function lowerListConcat(
   /**
    * Equivalent TS:
    * @example
-   *   const result: T[] = [...arr, ...args[0], ...args[1], ...];
+   *   const result: T[] = [...arr];
+   *   for (const item of [args[0], args[1], ...]) {
+   *     if (Array.isArray(item)) result.push(...item); else result.push(item);
+   *   }
    *   return result;
    */
-  const resultLocal = ctx.scopeStack.allocLocal();
+  const refusedSpreads = expr.arguments.filter((arg) => ts.isSpreadElement(arg) && refuseSpreadOfNonList(arg, ctx));
+  if (refusedSpreads.length > 0) return;
+  const ops = resolveListIndexOperators("concat", expr, ctx);
+  if (!ops) return;
 
+  const receiverLocal = ctx.scopeStack.allocLocal();
+  lowerExpression(propAccess.expression, ctx);
+  ctx.ir.push({ kind: "StoreLocal", index: receiverLocal });
+  const argLocals = expr.arguments.map((arg) => {
+    const local = ctx.scopeStack.allocLocal();
+    const item = ts.isSpreadElement(arg) ? arg.expression : arg;
+    const unwrapped = skipParenthesesAndNonNull(item);
+    // An array literal is a list of the receiver's list type.
+    if (ts.isArrayLiteralExpression(unwrapped)) lowerArrayLiteral(unwrapped, ctx, listTypeId);
+    else lowerExpression(item, ctx);
+    ctx.ir.push({ kind: "StoreLocal", index: local });
+    return local;
+  });
+
+  const resultLocal = ctx.scopeStack.allocLocal();
   ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
   ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
+  emitPushListElementsFrom(receiverLocal, 0, resultLocal, ctx, expr);
 
-  emitPushAllFromList(propAccess.expression, resultLocal, ctx, expr);
-
-  for (const arg of expr.arguments) {
-    emitPushAllFromList(arg, resultLocal, ctx, expr);
-  }
+  expr.arguments.forEach((arg, i) => {
+    if (!ts.isSpreadElement(arg)) {
+      emitConcatItem(argLocals[i], resultLocal, ctx, expr);
+      return;
+    }
+    // `...items`: each element of the spread list is an item.
+    const loopStart = allocLabel(ctx);
+    const loopEnd = allocLabel(ctx);
+    const idxLocal = ctx.scopeStack.allocLocal();
+    const itemLocal = ctx.scopeStack.allocLocal();
+    ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
+    ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
+    ctx.ir.push({ kind: "Label", labelId: loopStart });
+    ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
+    ctx.ir.push({ kind: "LoadLocal", index: argLocals[i] });
+    ctx.ir.push({ kind: "ListLen" });
+    ctx.ir.push({ kind: "HostCall", fnName: ops.lt, argc: 2 });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: loopEnd });
+    ctx.ir.push({ kind: "LoadLocal", index: argLocals[i] });
+    ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
+    ctx.ir.push({ kind: "ListGet" });
+    ctx.ir.push({ kind: "StoreLocal", index: itemLocal });
+    emitConcatItem(itemLocal, resultLocal, ctx, expr);
+    ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
+    ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
+    ctx.ir.push({ kind: "HostCall", fnName: ops.add, argc: 2 });
+    ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
+    ctx.ir.push({ kind: "Jump", labelId: loopStart });
+    ctx.ir.push({ kind: "Label", labelId: loopEnd });
+  });
 
   ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
+}
+
+/**
+ * Adds the `concat` item in `itemLocal` to the list in `resultLocal`: the
+ * elements of an item that is a list when the call runs, any other item as
+ * one element.
+ */
+function emitConcatItem(itemLocal: number, resultLocal: number, ctx: LowerContext, diagNode: ts.Node): void {
+  const singleLabel = allocLabel(ctx);
+  const doneLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "LoadLocal", index: itemLocal });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.List });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: singleLabel });
+  emitPushListElementsFrom(itemLocal, 0, resultLocal, ctx, diagNode);
+  ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  ctx.ir.push({ kind: "Label", labelId: singleLabel });
+  ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: itemLocal });
+  ctx.ir.push({ kind: "ListPush" });
+  ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
 }
 
 function emitPushAllFromList(srcExpr: ts.Expression, resultLocal: number, ctx: LowerContext, diagNode: ts.Node): void {
@@ -10488,80 +10821,61 @@ function emitToStringForJoinElement(ctx: LowerContext, diagNode: ts.Node): void 
   emitSingleStepConversion(conversion.fnName, ctx);
 }
 
-function lowerListReverse(
-  expr: ts.CallExpression,
-  propAccess: ts.PropertyAccessExpression,
-  listTypeId: string,
-  ctx: LowerContext
-): void {
+function lowerListReverse(expr: ts.CallExpression, propAccess: ts.PropertyAccessExpression, ctx: LowerContext): void {
   /**
    * Equivalent TS:
    * @example
-   *   const result: T[] = [];
-   *   for (let i = arr.length - 1; i >= 0; i--) result.push(arr[i]);
-   *   return result;
+   *   for (let i = 0, j = arr.length - 1; i < j; i++, j--) [arr[i], arr[j]] = [arr[j], arr[i]];
+   *   return arr;
    */
   if (expr.arguments.length !== 0) {
     ctx.diagnostics.push(makeDiag(LoweringDiagCode.ReverseTakesNoArgs, ".reverse() takes no arguments", expr));
     return;
   }
+  const ops = resolveListIndexOperators("reverse", expr, ctx);
+  if (!ops) return;
 
   const loopStart = allocLabel(ctx);
   const loopEnd = allocLabel(ctx);
 
-  const srcListLocal = ctx.scopeStack.allocLocal();
-  const resultLocal = ctx.scopeStack.allocLocal();
-  const idxLocal = ctx.scopeStack.allocLocal();
+  const listLocal = ctx.scopeStack.allocLocal();
+  const iLocal = ctx.scopeStack.allocLocal();
+  const jLocal = ctx.scopeStack.allocLocal();
 
   lowerExpression(propAccess.expression, ctx);
-  ctx.ir.push({ kind: "StoreLocal", index: srcListLocal });
+  ctx.ir.push({ kind: "StoreLocal", index: listLocal });
 
-  ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
-  ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
-
-  ctx.ir.push({ kind: "LoadLocal", index: srcListLocal });
+  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
+  ctx.ir.push({ kind: "StoreLocal", index: iLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
   ctx.ir.push({ kind: "ListLen" });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
-  const subFn = resolveOperator(CoreOpId.Subtract, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
-  if (!subFn) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.CannotResolveOperatorForArrayMethod, "Cannot resolve - operator for .reverse()", expr)
-    );
-    return;
-  }
-  ctx.ir.push({ kind: "HostCall", fnName: subFn, argc: 2 });
-  ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
-
-  const geqFn = resolveOperator(CoreOpId.GreaterThanOrEqualTo, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
-  if (!geqFn) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.CannotResolveOperatorForArrayMethod, "Cannot resolve >= operator for .reverse()", expr)
-    );
-    return;
-  }
+  ctx.ir.push({ kind: "HostCall", fnName: ops.sub, argc: 2 });
+  ctx.ir.push({ kind: "StoreLocal", index: jLocal });
 
   ctx.ir.push({ kind: "Label", labelId: loopStart });
-
-  ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
-  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
-  ctx.ir.push({ kind: "HostCall", fnName: geqFn, argc: 2 });
+  ctx.ir.push({ kind: "LoadLocal", index: iLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: jLocal });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.lt, argc: 2 });
   ctx.ir.push({ kind: "JumpIfFalse", labelId: loopEnd });
 
-  ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
-  ctx.ir.push({ kind: "LoadLocal", index: srcListLocal });
-  ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
-  ctx.ir.push({ kind: "ListGet" });
-  ctx.ir.push({ kind: "ListPush" });
-  ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: iLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: jLocal });
+  ctx.ir.push({ kind: "ListSwap" });
 
-  ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: iLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
-  ctx.ir.push({ kind: "HostCall", fnName: subFn, argc: 2 });
-  ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.add, argc: 2 });
+  ctx.ir.push({ kind: "StoreLocal", index: iLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: jLocal });
+  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.sub, argc: 2 });
+  ctx.ir.push({ kind: "StoreLocal", index: jLocal });
   ctx.ir.push({ kind: "Jump", labelId: loopStart });
 
   ctx.ir.push({ kind: "Label", labelId: loopEnd });
-  ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
 }
 
 function lowerListSlice(
@@ -10571,10 +10885,11 @@ function lowerListSlice(
   ctx: LowerContext
 ): void {
   /**
-   * Equivalent TS:
+   * Equivalent TS, with `resolve` as {@link emitResolveListIndex}:
    * @example
+   *   const s = resolve(start ?? 0), e = resolve(end ?? arr.length);
    *   const result: T[] = [];
-   *   for (let i = start ?? 0; i < (end ?? arr.length); i++) result.push(arr[i]);
+   *   for (let i = s; i < e; i++) result.push(arr[i]);
    *   return result;
    */
   if (expr.arguments.length > 2) {
@@ -10583,6 +10898,8 @@ function lowerListSlice(
     );
     return;
   }
+  const ops = resolveListIndexOperators("slice", expr, ctx);
+  if (!ops) return;
 
   const loopStart = allocLabel(ctx);
   const loopEnd = allocLabel(ctx);
@@ -10591,49 +10908,44 @@ function lowerListSlice(
   const resultLocal = ctx.scopeStack.allocLocal();
   const idxLocal = ctx.scopeStack.allocLocal();
   const endLocal = ctx.scopeStack.allocLocal();
+  const lenLocal = ctx.scopeStack.allocLocal();
 
   lowerExpression(propAccess.expression, ctx);
   ctx.ir.push({ kind: "StoreLocal", index: srcListLocal });
+  const [startArg, endArg] = expr.arguments;
+  if (startArg) {
+    lowerExpression(startArg, ctx);
+    ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
+  }
+  if (endArg) {
+    lowerExpression(endArg, ctx);
+    ctx.ir.push({ kind: "StoreLocal", index: endLocal });
+  }
+
+  ctx.ir.push({ kind: "LoadLocal", index: srcListLocal });
+  ctx.ir.push({ kind: "ListLen" });
+  ctx.ir.push({ kind: "StoreLocal", index: lenLocal });
+  if (startArg) {
+    emitResolveListIndex(idxLocal, lenLocal, "zero", ops, ctx);
+  } else {
+    ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
+    ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
+  }
+  if (endArg) {
+    emitResolveListIndex(endLocal, lenLocal, "length", ops, ctx);
+  } else {
+    ctx.ir.push({ kind: "LoadLocal", index: lenLocal });
+    ctx.ir.push({ kind: "StoreLocal", index: endLocal });
+  }
 
   ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
   ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
-
-  if (expr.arguments.length >= 1) {
-    lowerExpression(expr.arguments[0], ctx);
-  } else {
-    ctx.ir.push({ kind: "PushConst", value: mkNumberValue(0) });
-  }
-  ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
-
-  if (expr.arguments.length >= 2) {
-    lowerExpression(expr.arguments[1], ctx);
-  } else {
-    ctx.ir.push({ kind: "LoadLocal", index: srcListLocal });
-    ctx.ir.push({ kind: "ListLen" });
-  }
-  ctx.ir.push({ kind: "StoreLocal", index: endLocal });
-
-  const ltFn = resolveOperator(CoreOpId.LessThan, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
-  if (!ltFn) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.CannotResolveOperatorForArrayMethod, "Cannot resolve < operator for .slice()", expr)
-    );
-    return;
-  }
-
-  const addFn = resolveOperator(CoreOpId.Add, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
-  if (!addFn) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.CannotResolveOperatorForArrayMethod, "Cannot resolve + operator for .slice()", expr)
-    );
-    return;
-  }
 
   ctx.ir.push({ kind: "Label", labelId: loopStart });
 
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "LoadLocal", index: endLocal });
-  ctx.ir.push({ kind: "HostCall", fnName: ltFn, argc: 2 });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.lt, argc: 2 });
   ctx.ir.push({ kind: "JumpIfFalse", labelId: loopEnd });
 
   ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
@@ -10645,7 +10957,7 @@ function lowerListSlice(
 
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
-  ctx.ir.push({ kind: "HostCall", fnName: addFn, argc: 2 });
+  ctx.ir.push({ kind: "HostCall", fnName: ops.add, argc: 2 });
   ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
   ctx.ir.push({ kind: "Jump", labelId: loopStart });
 
@@ -12326,28 +12638,10 @@ function resolveMapTypeId(type: ts.Type, ctx: LowerContext): string | undefined 
     return undefined;
   }
 
-  const sym = type.aliasSymbol ?? type.getSymbol();
-  if (sym) {
-    const name = sym.getName();
-
-    if (name === "Map") {
-      const typeArgs =
-        (type as ts.TypeReference).typeArguments ?? ctx.checker.getTypeArguments(type as ts.TypeReference);
-      if (typeArgs && typeArgs.length >= 2) {
-        const keyTypeId =
-          tsTypeToTypeId(typeArgs[0], ctx.checker, ctx.services, ctx.projectNamespace) ?? CoreTypeIds.String;
-        const valueTypeId = tsTypeToTypeId(typeArgs[1], ctx.checker, ctx.services, ctx.projectNamespace);
-        if (valueTypeId) {
-          return registry.instantiate("Map", List.from([keyTypeId, valueTypeId]));
-        }
-      }
-    }
-
-    const typeId = registry.resolveByName(name);
-    if (typeId) {
-      const def = registry.get(typeId);
-      if (def && def.coreType === NativeType.Map) return def.typeId;
-    }
+  const registered = registeredContainerTypeId(type, NativeType.Map, ctx);
+  if (registered) return registered;
+  if (isAmbientInterfaceType(type, "Map")) {
+    return builtinContainerTypeId(type, ctx.checker, ctx.services, ctx.projectNamespace);
   }
 
   const indexType = type.getStringIndexType();
@@ -12358,6 +12652,22 @@ function resolveMapTypeId(type: ts.Type, ctx: LowerContext): string | undefined 
     }
   }
 
+  return undefined;
+}
+
+/**
+ * The registered list or map type (by `coreType`) that an ambient declaration
+ * of `type`, or of the alias naming it, names, such as a host list type;
+ * undefined for any other type.
+ */
+function registeredContainerTypeId(type: ts.Type, coreType: NativeType, ctx: LowerContext): string | undefined {
+  const registry = ctx.services.runtime.types;
+  for (const sym of [type.aliasSymbol, type.getSymbol()]) {
+    if (!sym || (sym.getDeclarations() ?? []).every(isUserSourceDecl)) continue;
+    const typeId = registry.resolveByName(sym.getName());
+    const def = typeId ? registry.get(typeId) : undefined;
+    if (def && def.coreType === coreType) return def.typeId;
+  }
   return undefined;
 }
 
@@ -12372,34 +12682,29 @@ function resolveListTypeId(arrayType: ts.Type, ctx: LowerContext): string | unde
     return undefined;
   }
 
-  const sym = arrayType.aliasSymbol ?? arrayType.getSymbol();
-  if (sym) {
-    const name = sym.getName();
-    const typeId = registry.resolveByName(name);
-    if (typeId) {
-      const def = registry.get(typeId);
-      if (def && def.coreType === NativeType.List) return def.typeId;
-    }
-    if (name !== "Array" && name !== "ReadonlyArray") return undefined;
-  }
-
   const checker = ctx.checker;
-  const typeArgs =
-    (arrayType as ts.TypeReference).typeArguments ?? checker.getTypeArguments(arrayType as ts.TypeReference);
-  if (!typeArgs || typeArgs.length === 0) return undefined;
+  const registered = registeredContainerTypeId(arrayType, NativeType.List, ctx);
+  if (registered) return registered;
 
-  const elementType = typeArgs[0];
+  if (!checker.isArrayType(arrayType) && !checker.isTupleType(arrayType)) return undefined;
+  const elementType = checker.getTypeArguments(arrayType as ts.TypeReference)[0];
+  if (!elementType) return undefined;
   const elementTypeId = tsTypeToTypeId(elementType, ctx.checker, ctx.services, ctx.projectNamespace);
   if (!elementTypeId) return undefined;
 
   return registry.instantiate("List", List.from([elementTypeId]));
 }
 
-function lowerArrayLiteral(expr: ts.ArrayLiteralExpression, ctx: LowerContext): void {
+/**
+ * Lowers an array literal as a list of `givenListTypeId`, or, when none is
+ * given, of its contextual type or, without one, its own type. Reports
+ * `CannotDetermineListType` when that is not a list type.
+ */
+function lowerArrayLiteral(expr: ts.ArrayLiteralExpression, ctx: LowerContext, givenListTypeId?: string): void {
   const contextualType = ctx.checker.getContextualType(expr);
   const resolvedType = contextualType ?? ctx.checker.getTypeAtLocation(expr);
 
-  const listTypeId = resolveListTypeId(resolvedType, ctx);
+  const listTypeId = givenListTypeId ?? resolveListTypeId(resolvedType, ctx);
   if (!listTypeId) {
     ctx.diagnostics.push(
       makeDiag(
@@ -12428,6 +12733,7 @@ function lowerArrayLiteral(expr: ts.ArrayLiteralExpression, ctx: LowerContext): 
 
   for (const element of expr.elements) {
     if (ts.isSpreadElement(element)) {
+      if (refuseSpreadOfNonList(element, ctx)) continue;
       emitPushAllFromList(element.expression, resultLocal, ctx, expr);
     } else {
       ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
@@ -12681,31 +12987,20 @@ function tsTypeToTypeId(
   const sym = type.aliasSymbol ?? type.getSymbol();
   if (sym) {
     const registry = services.runtime.types;
-    const symName = sym.getName();
-
-    if (symName === "Array" && checker) {
-      const typeArgs = (type as ts.TypeReference).typeArguments ?? checker.getTypeArguments(type as ts.TypeReference);
-      if (typeArgs && typeArgs.length > 0) {
-        const elementTypeId = tsTypeToTypeId(typeArgs[0], checker, services, projectNamespace);
-        if (elementTypeId) {
-          return registry.instantiate("List", List.from([elementTypeId]));
-        }
-      }
-    }
-
-    if (symName === "Map" && checker) {
-      const typeArgs = (type as ts.TypeReference).typeArguments ?? checker.getTypeArguments(type as ts.TypeReference);
-      if (typeArgs && typeArgs.length >= 2) {
-        const keyTypeId = tsTypeToTypeId(typeArgs[0], checker, services, projectNamespace) ?? CoreTypeIds.String;
-        const valueTypeId = tsTypeToTypeId(typeArgs[1], checker, services, projectNamespace);
-        if (valueTypeId) {
-          return registry.instantiate("Map", List.from([keyTypeId, valueTypeId]));
-        }
-      }
+    // A type alias naming a registered type keeps that type; any other alias of
+    // a list or map type is that list or map type.
+    if (checker && !type.aliasSymbol) {
+      const containerTypeId = builtinContainerTypeId(type, checker, services, projectNamespace);
+      if (containerTypeId) return containerTypeId;
     }
 
     const typeId = registry.resolveByName(resolveRegistryName(sym, projectNamespace));
     if (typeId) return typeId;
+
+    if (checker && type.aliasSymbol) {
+      const containerTypeId = builtinContainerTypeId(type, checker, services, projectNamespace);
+      if (containerTypeId) return containerTypeId;
+    }
 
     if (checker) {
       const autoId = autoRegisterObjectType(type, sym, checker, services, projectNamespace);
@@ -12723,6 +13018,39 @@ function tsTypeToTypeId(
     }
   }
 
+  return undefined;
+}
+
+/**
+ * The list type of `type` when the checker takes it for an array or a readonly
+ * array, the map type when it is the ambient `Map`; undefined for any other
+ * type, or when an element or value type, or a key type that is an object
+ * type, does not resolve. Any other key type that does not resolve, such as
+ * `unknown` or a branded string, is keyed as a string.
+ */
+function builtinContainerTypeId(
+  type: ts.Type,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): string | undefined {
+  const registry = services.runtime.types;
+  if (checker.isArrayType(type)) {
+    const elementType = checker.getTypeArguments(type as ts.TypeReference)[0];
+    const elementTypeId = elementType && tsTypeToTypeId(elementType, checker, services, projectNamespace);
+    return elementTypeId ? registry.instantiate("List", List.from([elementTypeId])) : undefined;
+  }
+  if (isAmbientInterfaceType(type, "Map")) {
+    const typeArgs = checker.getTypeArguments(type as ts.TypeReference);
+    if (typeArgs.length < 2) return undefined;
+    let keyTypeId = tsTypeToTypeId(typeArgs[0], checker, services, projectNamespace);
+    if (!keyTypeId) {
+      if ((typeArgs[0].flags & ts.TypeFlags.Object) !== 0) return undefined;
+      keyTypeId = CoreTypeIds.String;
+    }
+    const valueTypeId = tsTypeToTypeId(typeArgs[1], checker, services, projectNamespace);
+    return valueTypeId ? registry.instantiate("Map", List.from([keyTypeId, valueTypeId])) : undefined;
+  }
   return undefined;
 }
 

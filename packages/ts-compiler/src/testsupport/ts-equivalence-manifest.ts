@@ -111,6 +111,11 @@ export const WORKS: readonly string[] = [
   "default-parameter-given-undefined",
   "call-through-parameter-named-like-module-function",
   "spread-argument-before-rest-parameter",
+  "array-like-parameter-given-an-object-with-a-length",
+  "readonly-list-interface-field",
+  "list-member-receiver-call-evaluated-once",
+  "list-type-alias-receiver-and-field",
+  "user-generic-interface-named-readonly-array",
 ];
 
 /** Corpus entries pinned as failing with the recorded diagnostic code. */
@@ -157,6 +162,10 @@ export const BLOCKED: Readonly<Record<string, number>> = {
   "sort-comparator-one-parameter": LoweringDiagCode.SortComparatorParameterCount,
   "rest-parameter-misaligned-with-function-type": LoweringDiagCode.RestParameterMisaligned,
   "explicit-this-parameter": LoweringDiagCode.ThisParameterNotSupported,
+  "iterator-member-call": LoweringDiagCode.BuiltinMethodCallNotSupported,
+  "concat-array-member-call": LoweringDiagCode.BuiltinMethodCallNotSupported,
+  "array-literal-where-object-type-is-expected": LoweringDiagCode.CannotDetermineListType,
+  "spread-of-a-string": LoweringDiagCode.SpreadOperandNotList,
 };
 
 /**
