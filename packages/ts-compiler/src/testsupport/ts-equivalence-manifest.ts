@@ -28,6 +28,9 @@ import { CompileDiagCode, DescriptorDiagCode, LoweringDiagCode, ValidatorDiagCod
  *
  * Compiler changes that add or change construct support ship their corpus
  * classifications in the same change.
+ *
+ * The members of the built-in types and globals are classified in
+ * `builtin-member-manifest.ts`, beside this file.
  */
 
 /** Corpus entries pinned as compiling clean with TypeScript semantics. */

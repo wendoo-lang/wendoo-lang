@@ -145,13 +145,16 @@ the number the profile holds and rounds a numeric result to the profile's precis
 
 ## Enforcement and testing
 
-- **Agreement test.** A test reads every member the ambient declarations offer from the
-  declaration source and requires each to have an entry in the TS-equivalence manifest:
-  a WORKS entry that compiles a use of the member through the project harness, runs it,
-  and compares the value with the value TypeScript computes for the same source, or a
-  BLOCKED entry for a declaration The rule keeps for TypeScript's typing. A declared
-  member with no entry, and an entry naming a member that is not declared, fail the
-  test.
+- **Agreement test.** A test reads from the declaration source every member the
+  ambient declarations offer and every parameter a call of a member can leave out,
+  and requires each to have an entry in the member manifest. An entry holds uses
+  that compile through the project harness. A use either runs and returns the value
+  TypeScript computes for the same source (this spec's value where it states a
+  departure), or, for a declaration The rule keeps for TypeScript's typing, is
+  refused with its diagnostic. A use that does neither is recorded in the manifest
+  with its right outcome, and the test fails when the use reaches that outcome
+  until its entry says so. A declared member or parameter with no entry, and an
+  entry naming one that is not declared, fail the test.
 - **Compiler tests** pin every edge case in the table on the f64 and the f32 profile,
   each rule of Receivers and arguments that are nothing for a string, list, map, buffer,
   number, and boolean receiver, and every departure. They include `get`, `has`,

@@ -86,7 +86,9 @@ with its lowering and a test. A call or read of a member of such a receiver
 that no lowerer takes, whether written as a property, with `?.()`, through
 `[...]` or by destructuring, is refused with `BuiltinMethodCallNotSupported` or
 `BuiltinMemberReadNotSupported`, never left to the generic call path or field
-read.
+read. Adding or removing a member of the declaration, or a parameter a call of
+one can leave out, changes its entry in the member manifest
+(`src/testsupport/builtin-member-manifest.ts`) in the same change.
 
 ## Definition of Done: the Interaction Sweep
 

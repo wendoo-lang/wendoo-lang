@@ -22,39 +22,23 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { List, runtime } from "@wendoo/core";
-import type { BrainServices } from "@wendoo/core/brain";
+import { List } from "@wendoo/core";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { ExecutionContext, Scheduler } from "@wendoo/core/runtime";
 import {
   type BooleanValue,
   CoreTypeIds,
-  HandleTable,
   NativeType,
-  NIL_VALUE,
   type NumberValue,
   type StringValue,
   type Value,
-  VmStatus,
 } from "@wendoo/core/runtime";
-import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { expectDiagnostic } from "../testsupport/diag-coverage.js";
+import { compileUserSource, runUserSource } from "../testsupport/run-user-source.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { CompileDiagCode, LoweringDiagCode } from "./diag-codes.js";
-import { type ProjectCompileResult, UserTileProject } from "./project.js";
+import { UserTileProject } from "./project.js";
 import type { CompileDiagnostic } from "./types.js";
-
-let sharedServices: BrainServices | undefined;
-let ambientContent = "";
-
-function services(): BrainServices {
-  if (!sharedServices) {
-    sharedServices = __test__createBrainServices();
-    ambientContent = buildAmbientDeclarations(sharedServices.runtime.types);
-  }
-  return sharedServices;
-}
 
 /** A sensor returning `retType` whose onExecute body is `body`; `above` precedes the declaration. */
 function sensor(retType: string, body: string, above = ""): string {
@@ -69,20 +53,9 @@ export default Sensor({
 `;
 }
 
-function compile(source: string): ProjectCompileResult {
-  const svc = services();
-  const project = new UserTileProject({
-    projectNamespace: TEST_PROJECT_NAMESPACE,
-    ambientFiles: [{ path: "ambient.d.ts", content: ambientContent }],
-    services: svc,
-  });
-  project.setFiles(new Map([["entry.ts", source]]));
-  return project.compileAll();
-}
-
 /** TypeScript errors and compile diagnostics of `source`, in one list. */
 function diagnosticsOf(source: string): CompileDiagnostic[] {
-  const result = compile(source);
+  const result = compileUserSource(source);
   return [...[...result.tsErrors.values()].flat(), ...(result.results.get("entry.ts")?.diagnostics ?? [])];
 }
 
@@ -91,53 +64,12 @@ function expectTypeScriptError(source: string): void {
   assert.ok(codes.includes(CompileDiagCode.TypeScriptError), `expected a TypeScript error, got ${codes.join(",")}`);
 }
 
-function mkCtx(b: BrainServices): ExecutionContext {
-  return {
-    services: __test__createPlatformServices({ runtime: { functions: b.runtime.functions, types: b.runtime.types } }),
-    getVariableBySlot: () => NIL_VALUE,
-    setVariableBySlot: () => {},
-    getSystemVarBySlot: () => NIL_VALUE,
-    setSystemVarBySlot: () => {},
-    time: 0,
-    dt: 0,
-    currentTick: 0,
-  };
-}
-
-function mkScheduler(): Scheduler {
-  return { onHandleCompleted: () => {}, enqueueRunnable: () => {}, getFiber: () => undefined };
-}
-
 /** Compile `source` clean, run its onExecute once, and return the result. */
 function run(source: string): Value {
-  const result = compile(source);
-  const tsErrors = [...result.tsErrors.values()].flat();
-  assert.deepEqual(tsErrors, [], `TypeScript errors: ${JSON.stringify(tsErrors)}`);
-  const compiled = result.results.get("entry.ts");
-  assert.ok(compiled, "expected a compile result");
-  assert.deepEqual(compiled.diagnostics, [], `diagnostics: ${JSON.stringify(compiled.diagnostics)}`);
-  assert.ok(compiled.program, "expected a program");
-  const prog = compiled.program;
-  const b = services();
-  const vmServices = __test__createPlatformServices({
-    runtime: { functions: b.runtime.functions, types: b.runtime.types },
-  }).runtime;
-  const handles = new HandleTable(100);
-  const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => NIL_VALUE));
-  const runFn = (funcId: number): Value | undefined => {
-    const vm = new runtime.VM(prog, vmServices, { handles });
-    const fiber = vm.spawnFiber(1, funcId, List.empty<Value>(), mkCtx(b));
-    fiber.callsiteVars = callsiteVars;
-    fiber.instrBudget = 10000;
-    const r = vm.runFiber(fiber, mkScheduler());
-    assert.equal(r.status, VmStatus.DONE, `fiber did not finish: ${JSON.stringify(r)}`);
-    return r.status === VmStatus.DONE ? r.result : undefined;
-  };
-  if (prog.initializerFuncId !== undefined) runFn(prog.initializerFuncId);
-  if (prog.activationFuncId !== undefined) runFn(prog.activationFuncId);
-  const value = runFn(prog.entryFuncId);
-  assert.ok(value, "expected a return value");
-  return value;
+  const outcome = runUserSource(source);
+  assert.equal(outcome.kind, "value", `expected a value: ${JSON.stringify(outcome)}`);
+  assert.ok(outcome.kind === "value" && outcome.value, "expected a return value");
+  return outcome.value;
 }
 
 function runString(body: string, above = ""): string {
