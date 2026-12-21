@@ -303,6 +303,29 @@ a host function call or a host action call faults the calling fiber with
 lifecycle hook included, it propagates to the host code that made the
 access. Host functions never dereference an authoring-graph object.
 
+The call site of a call instruction (`HOST_CALL`, `HOST_CALL_ASYNC`,
+`ACTION_CALL`, `ACTION_CALL_ASYNC`, `HOST_ACTION_CALL`,
+`HOST_ACTION_CALL_ASYNC`) is its `callSiteId` operand `c` when the fiber runs
+no action body. Inside an action body it is `S * (p + 1) + c`, where `p` is
+the call site of the innermost action body the fiber runs and `S` is the
+program's call-site count: one more than the largest `callSiteId` operand of
+any call instruction in the program, and 0 when the program holds none. The
+call site is the id the VM binds as `currentCallSiteId` for the call, the id
+an action-return event reports, and, for an action call, the call site of the
+body it enters. A call made inside an action body therefore has one call site
+for each call site of that body: two rules that place one bytecode action
+keep separate host state for each call in its body, in a function the body
+calls and in its lifecycle hooks as in its entry function, as they keep
+separate state slots. Within one call site of the body, an instruction
+reached again, in a loop or by a second call of its function, is the same
+call site. A call made under no action body, in a rule or in a System's
+`init` or `think`, binds `c`.
+
+No two call instructions of a linked program carry the same `callSiteId`
+operand. A compiler counts the operands of an artifact from 0 across its
+functions, and the linker adds to each the call-site count of what it links
+before the artifact: the rules, then the artifacts before it.
+
 At the start of every fiber slice, and after each host call and action call
 returns, the VM binds `currentRuleFuncId` from the running fiber's frames and
 `currentCallSiteId` to the call site of the innermost action body the fiber
@@ -1373,11 +1396,13 @@ Operands:
   `argc == fnEntry.callDef.argSlots.size()` is true by construction
   for compiler-emitted call sites. Carried as an operand to avoid the
   registry indirection on the hot dispatch path.
-- `callSiteId` is the unique call-site id used by the host to key
-  per-call-site state (e.g. timer carry, accumulator state).
+- `callSiteId` is the instruction's call-site operand. The call site a host
+  keys per-call-site state by (e.g. timer carry, accumulator state) is
+  derived from it; see
+  [Callsite-id binding discipline](#callsite-id-binding-discipline).
 
 Before invoking the host, the dispatcher sets
-`fiber.executionContext.currentCallSiteId = callSiteId`.
+`fiber.executionContext.currentCallSiteId` to the call's call site.
 
 **Arg buffer.** The compiler reserves `argc` operand-stack slots
 immediately preceding the call by emitting `argc` `PUSH_CONST_VAL`
@@ -1439,7 +1464,9 @@ positional buffer shape as host calls. The compiler pushes one
 argument expression, and stores it into the slot with
 `STACK_SET_REL argc-1-slotId`. Operand `a` is the bytecode action
 slot (`ACTION_CALL`) or the stable host action id (`HOST_ACTION_CALL`),
-operand `b` is `argc`, and operand `c` is the call-site id.
+operand `b` is `argc`, and operand `c` is the call-site operand, from
+which the VM derives the call's call site (see
+[Callsite-id binding discipline](#callsite-id-binding-discipline)).
 
 Host-bound sync actions receive a transient
 `ReadonlyList<Value>` stack view and host-bound async actions receive
@@ -1602,6 +1629,10 @@ brain runtime itself) to discard callsite state explicitly:
 - `services.brain.callsite.clearHostState(callSiteId)` -- clears the
   host-side state cell for the callsite without affecting bytecode
   state slots.
+
+Each acts on the record of the id it is given. A call made inside an action
+body has a call site of its own, so resetting the body's call site leaves
+the host state of the calls made inside it.
 
 These primitives are the only sanctioned way to force a re-init
 short of tearing down the whole brain.

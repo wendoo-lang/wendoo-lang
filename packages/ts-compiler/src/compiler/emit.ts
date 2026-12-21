@@ -31,7 +31,11 @@ export interface EmitResult {
 /**
  * Emit bytecode for one function from its IR, resolving labels, host function
  * names, and call/suspend site metadata. Records source spans and PC mappings
- * for debug inspection.
+ * for debug inspection. The function's call instructions take the call-site
+ * operands `firstCallSiteId`, `firstCallSiteId + 1`, ... in emission order, one
+ * per entry of the result's `callSites`. Pass the number of call sites the
+ * program's earlier functions took, so no two call instructions of a program
+ * share an operand.
  */
 export function emitFunction(
   ir: readonly IrNode[],
@@ -43,7 +47,8 @@ export function emitFunction(
   injectCtxTypeId: TypeId | undefined,
   scopeMetadata: readonly ScopeMetadata[] | undefined,
   localMetadata: readonly LocalMetadata[] | undefined,
-  hostFunctions: IFunctionRegistry
+  hostFunctions: IFunctionRegistry,
+  firstCallSiteId = 0
 ): EmitResult {
   const emitter = new compiler.BytecodeEmitter();
   const diagnostics: CompileDiagnostic[] = [];
@@ -58,7 +63,7 @@ export function emitFunction(
 
   const callSites: CallSiteInfo[] = [];
   const suspendSites: SuspendSiteInfo[] = [];
-  let nextCallSiteId = 0;
+  let nextCallSiteId = firstCallSiteId;
   const emittableIr = normalizeHostCallArgBuffers(ir);
 
   function getOrCreateSpanIndex(irSpan: IrSourceSpan, isStatementBoundary: boolean): number {

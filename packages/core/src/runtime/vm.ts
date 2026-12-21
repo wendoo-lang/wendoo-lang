@@ -7,7 +7,7 @@ import { StringUtils as SU } from "../platform/string";
 import { Time } from "../platform/time";
 import { UniqueSet } from "../platform/uniqueset";
 import type { FunctionBytecode, Instr } from "./bytecode";
-import { Op } from "./bytecode";
+import { callSiteCount, Op } from "./bytecode";
 import type { BytecodeExecutableAction, ExecutionContext, HostActionBinding } from "./context";
 import type { VmEvents } from "./events";
 import { HandleOutcome } from "./events";
@@ -288,6 +288,8 @@ export class VM implements IVM {
   private runtime: RuntimeLangServices;
   private events?: VmEvents;
   private nextInternalFiberId = -1;
+  /** The program's call-site count ({@link callSiteCount}), the `S` of {@link callSiteOf}. */
+  private readonly programCallSiteCount: number;
   public handles: HandleTable;
 
   constructor(
@@ -296,6 +298,7 @@ export class VM implements IVM {
     options?: VmOptions
   ) {
     this.runtime = services;
+    this.programCallSiteCount = callSiteCount(prog.functions);
     const events = options?.events;
     const injectedHandles = options?.handles;
     const configOverrides: Partial<VmConfig> = {};
@@ -991,7 +994,7 @@ export class VM implements IVM {
   private execHostCall(fiber: Fiber, ins: Instr, frame: Frame): undefined {
     const fnId = ins.a ?? 0;
     const argc = ins.b ?? 0;
-    const callSiteId = ins.c ?? 0;
+    const callSiteId = this.callSiteOf(fiber, ins.c ?? 0);
 
     const fnEntry = this.runtime.functions.getSyncById(fnId);
     if (!fnEntry) {
@@ -1045,7 +1048,7 @@ export class VM implements IVM {
 
     const fnId = ins.a ?? 0;
     const argc = ins.b ?? 0;
-    const callSiteId = ins.c ?? 0;
+    const callSiteId = this.callSiteOf(fiber, ins.c ?? 0);
 
     const fnEntry = this.runtime.functions.getAsyncById(fnId);
     if (!fnEntry) {
@@ -1118,7 +1121,7 @@ export class VM implements IVM {
   private execActionCall(fiber: Fiber, ins: Instr, frame: Frame): undefined {
     const actionSlot = ins.a ?? 0;
     const argc = ins.b ?? 0;
-    const callSiteId = ins.c ?? 0;
+    const callSiteId = this.callSiteOf(fiber, ins.c ?? 0);
 
     const stackSize = fiber.vstack.size();
     if (argc < 0 || argc > stackSize) {
@@ -1146,7 +1149,7 @@ export class VM implements IVM {
 
     const actionSlot = ins.a ?? 0;
     const argc = ins.b ?? 0;
-    const callSiteId = ins.c ?? 0;
+    const callSiteId = this.callSiteOf(fiber, ins.c ?? 0);
 
     const stackSize = fiber.vstack.size();
     if (argc < 0 || argc > stackSize) {
@@ -1252,7 +1255,7 @@ export class VM implements IVM {
   private execHostActionCall(fiber: Fiber, ins: Instr, frame: Frame): undefined {
     const actionId = ins.a ?? 0;
     const argc = ins.b ?? 0;
-    const callSiteId = ins.c ?? 0;
+    const callSiteId = this.callSiteOf(fiber, ins.c ?? 0);
 
     const stackSize = fiber.vstack.size();
     if (argc < 0 || argc > stackSize) {
@@ -1288,7 +1291,7 @@ export class VM implements IVM {
 
     const actionId = ins.a ?? 0;
     const argc = ins.b ?? 0;
-    const callSiteId = ins.c ?? 0;
+    const callSiteId = this.callSiteOf(fiber, ins.c ?? 0);
 
     const stackSize = fiber.vstack.size();
     if (argc < 0 || argc > stackSize) {
@@ -2049,6 +2052,7 @@ export class VM implements IVM {
     );
   }
 
+  /** Binds the context for a call made from `frame`: its call site ({@link callSiteOf}) and the frame's rule. */
   private bindExecutionContext(fiber: Fiber, frame: Frame, callSiteId: number): void {
     fiber.executionContext.currentCallSiteId = callSiteId;
     fiber.executionContext.currentRuleFuncId = this.resolveFrameRuleFuncId(fiber.executionContext, frame);
@@ -2065,6 +2069,17 @@ export class VM implements IVM {
     const actionBinding = this.getCurrentActionBinding(fiber);
     fiber.executionContext.currentCallSiteId = actionBinding?.callSiteId;
     fiber.executionContext.currentRuleFuncId = this.resolveFrameRuleFuncId(fiber.executionContext, topFrame);
+  }
+
+  /**
+   * The call site of a call instruction whose call-site operand is `c`: `c`
+   * when no frame of `fiber` runs an action body, else `S * (p + 1) + c`, where
+   * `p` is the call site of the innermost action body and `S` the program's
+   * call-site count. See "Callsite-id binding discipline" of the VM contract.
+   */
+  private callSiteOf(fiber: Fiber, c: number): number {
+    const actionBinding = this.getCurrentActionBinding(fiber);
+    return actionBinding ? this.programCallSiteCount * (actionBinding.callSiteId + 1) + c : c;
   }
 
   private getCurrentActionBinding(fiber: Fiber) {

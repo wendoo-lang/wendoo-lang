@@ -149,7 +149,8 @@ export interface IBytecodeEmitter {
    *
    * @param hostId - The host function ID from FunctionRegistry
    * @param argc - Width of the arg buffer on the stack (== `callDef.argSlots.size()`)
-   * @param callSiteId - Unique ID for this call site (for per-call-site state)
+   * @param callSiteId - The call-site operand `c`, unique among the program's call instructions; the VM
+   *   derives the call's call site from it
    */
   hostCall(hostId: number, argc: number, callSiteId: number): void;
 
@@ -160,7 +161,8 @@ export interface IBytecodeEmitter {
    *
    * @param hostId - The host function ID from FunctionRegistry
    * @param argc - Width of the arg buffer on the stack (== `callDef.argSlots.size()`)
-   * @param callSiteId - Unique ID for this call site (for per-call-site state)
+   * @param callSiteId - The call-site operand `c`, unique among the program's call instructions; the VM
+   *   derives the call's call site from it
    */
   hostCallAsync(hostId: number, argc: number, callSiteId: number): void;
 
@@ -169,7 +171,8 @@ export interface IBytecodeEmitter {
    * Consumes `argc` positional values from the operand stack.
    * @param actionSlot - The action slot index in BrainProgram.actionRefs
    * @param argc - Width of the arg buffer on the stack
-   * @param callSiteId - Unique ID for this call site (for per-call-site state)
+   * @param callSiteId - The call-site operand `c`, unique among the program's call instructions; the VM
+   *   derives the call's call site from it
    */
   actionCall(actionSlot: number, argc: number, callSiteId: number): void;
 
@@ -178,7 +181,8 @@ export interface IBytecodeEmitter {
    * Consumes `argc` positional values from the operand stack.
    * @param actionSlot - The action slot index in BrainProgram.actionRefs
    * @param argc - Width of the arg buffer on the stack
-   * @param callSiteId - Unique ID for this call site (for per-call-site state)
+   * @param callSiteId - The call-site operand `c`, unique among the program's call instructions; the VM
+   *   derives the call's call site from it
    */
   actionCallAsync(actionSlot: number, argc: number, callSiteId: number): void;
 
@@ -187,7 +191,8 @@ export interface IBytecodeEmitter {
    * Consumes `argc` positional values from the operand stack.
    * @param actionId - The stable action id from the brain action registry
    * @param argc - Width of the arg buffer on the stack
-   * @param callSiteId - Unique ID for this call site (for per-call-site state)
+   * @param callSiteId - The call-site operand `c`, unique among the program's call instructions; the VM
+   *   derives the call's call site from it
    */
   hostActionCall(actionId: number, argc: number, callSiteId: number): void;
 
@@ -196,7 +201,8 @@ export interface IBytecodeEmitter {
    * Consumes `argc` positional values from the operand stack.
    * @param actionId - The stable action id from the brain action registry
    * @param argc - Width of the arg buffer on the stack
-   * @param callSiteId - Unique ID for this call site (for per-call-site state)
+   * @param callSiteId - The call-site operand `c`, unique among the program's call instructions; the VM
+   *   derives the call's call site from it
    */
   hostActionCallAsync(actionId: number, argc: number, callSiteId: number): void;
 

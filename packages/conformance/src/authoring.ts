@@ -107,6 +107,8 @@ export interface ConformanceTiles {
   readonly asyncFault: IBrainTileDef;
   /** DO-side asynchronous actuator tile of `slow tile`, whose body is a bytecode artifact linked into the program. */
   readonly slowTile: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `tally tile`, whose body is a bytecode artifact linked into the program. */
+  readonly tallyTile: IBrainTileDef;
   /** Head-only sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
   readonly pointOutputs: IBrainTileDef;
   /** Output tile reading the `open` `Point` output of `point outputs`, a value a field write may go through. */
@@ -213,6 +215,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     hookClock: requireTile(environment, mkSensorTileId(ConformanceHostActions.HookClock.key)),
     asyncFault: requireTile(environment, mkActuatorTileId(ConformanceHostActions.AsyncFault.key)),
     slowTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.SlowTile)),
+    tallyTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.TallyTile)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),
     pointOpen: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open)),
     pointSealed: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Sealed)),

@@ -372,6 +372,7 @@ export const ConformanceActionKeys = {
   HookClock: "sensor.conformance.hook-clock",
   SlowTile: "actuator.conformance.slow-tile",
   AsyncFault: "actuator.conformance.async-fault",
+  TallyTile: "actuator.conformance.tally-tile",
 } as const;
 
 /**
@@ -542,6 +543,18 @@ export const ConformanceOperatorOverloads = {
   PointEqual: { opId: CoreOpId.EqualTo, fnId: TARGET_FUNC_ID_BASE + 20 },
 } as const;
 
+/**
+ * Host functions the conformance host profile registers that back no action
+ * or operator, each with its registered name and stable funcId. The funcIds
+ * continue the target partition offsets {@link ConformanceHostActions},
+ * {@link ConformanceOperators} and {@link ConformanceOperatorOverloads} use,
+ * and serialized programs record them verbatim: append new records at the next
+ * free offset and never renumber or reuse one.
+ */
+export const ConformanceHostFunctions = {
+  Tally: { name: "conformance.tally", fnId: TARGET_FUNC_ID_BASE + 34 },
+} as const;
+
 const AnonValue = param(CoreParameterId.AnonymousNumber, { name: "value", anonymous: true });
 const AnonText = param(CoreParameterId.AnonymousString, { name: "value", anonymous: true });
 const AnonFlag = param(CoreParameterId.AnonymousBoolean, { name: "value", anonymous: true });
@@ -579,6 +592,8 @@ const deferDoubleCallDef = mkShaperCallDef(bag());
 const readWhenCallDef = mkCallDef(bag());
 const hookClockCallDef = mkCallDef(bag());
 const slowTileCallDef = mkCallDef(bag());
+const tallyTileCallDef = mkCallDef(bag());
+const tallyCallDef = mkCallDef(bag());
 const asyncFaultCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
@@ -1111,10 +1126,9 @@ export const CONFORMANCE_SLOW_TILE_BODY = { before: 1, waitValue: 7, waitTicks: 
  * {@link CONFORMANCE_SLOW_TILE_BODY}'s `before`, await `defer echo` of its
  * `waitValue` over its `waitTicks`, emit its `between`, await the same
  * `defer echo` again, emit its `after`. Number pool: 0 `before`, 1
- * `waitValue`, 2 `waitTicks`, 3 `between`, 4 `after`. Its nested host calls
- * carry call site 0, so they bind and trace under the brain's first call site
- * wherever the tile stands; neither `emit` nor `defer echo` keeps call-site
- * state.
+ * `waitValue`, 2 `waitTicks`, 3 `between`, 4 `after`. Its five host action
+ * calls take the call-site operands 0 to 4 in order; neither `emit` nor
+ * `defer echo` keeps call-site state.
  */
 function slowTileArtifact(): ProgramArtifact {
   return {
@@ -1127,19 +1141,19 @@ function slowTileArtifact(): ProgramArtifact {
           { op: Op.POP },
           { op: Op.PUSH_CONST_NUM, a: 1 },
           { op: Op.PUSH_CONST_NUM, a: 2 },
-          { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferEcho.actionId, b: 2, c: 0 },
+          { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferEcho.actionId, b: 2, c: 1 },
           { op: Op.AWAIT },
           { op: Op.POP },
           { op: Op.PUSH_CONST_NUM, a: 3 },
-          { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 0 },
+          { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 2 },
           { op: Op.POP },
           { op: Op.PUSH_CONST_NUM, a: 1 },
           { op: Op.PUSH_CONST_NUM, a: 2 },
-          { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferEcho.actionId, b: 2, c: 0 },
+          { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferEcho.actionId, b: 2, c: 3 },
           { op: Op.AWAIT },
           { op: Op.POP },
           { op: Op.PUSH_CONST_NUM, a: 4 },
-          { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 0 },
+          { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: 4 },
           { op: Op.POP },
           { op: Op.PUSH_CONST_VAL, a: 0 },
           { op: Op.RET },
@@ -1164,6 +1178,58 @@ function slowTileArtifact(): ProgramArtifact {
     numStateSlots: 0,
     isAsync: true,
     revisionId: ConformanceActionKeys.SlowTile,
+  };
+}
+
+/** Adds one to the count its call site keeps, from 0, and returns the count. */
+function execTally(ctx: ExecutionContext): Value {
+  const count = (getCallSiteState<number>(ctx) ?? 0) + 1;
+  setCallSiteState(ctx, count);
+  return mkNumberValue(count);
+}
+
+/**
+ * The hand-assembled bytecode body of `tally tile`: its entry function calls
+ * `tally` and emits the count, then calls its second function, which does the
+ * same. Its four calls, `tally` and `emit` in each function, take the
+ * call-site operands 0 to 3 in order.
+ */
+function tallyTileArtifact(): ProgramArtifact {
+  const tallyAndEmit = (c: number) => [
+    { op: Op.HOST_CALL, a: ConformanceHostFunctions.Tally.fnId, b: 0, c },
+    { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: c + 1 },
+    { op: Op.POP },
+  ];
+  return {
+    version: BYTECODE_VERSION,
+    functions: List.from([
+      {
+        code: List.from([
+          ...tallyAndEmit(0),
+          { op: Op.CALL, a: 1, b: 0 },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_VAL, a: 0 },
+          { op: Op.RET },
+        ]),
+        numParams: 0,
+        name: ConformanceActionKeys.TallyTile,
+      },
+      {
+        code: List.from([...tallyAndEmit(2), { op: Op.PUSH_CONST_VAL, a: 0 }, { op: Op.RET }]),
+        numParams: 0,
+        name: `${ConformanceActionKeys.TallyTile}.again`,
+      },
+    ]),
+    constantPools: {
+      numbers: List.empty<number>(),
+      strings: List.empty<string>(),
+      values: List.from<Value>([NIL_VALUE]),
+    },
+    variableNames: List.empty<string>(),
+    entryFuncId: 0,
+    numStateSlots: 0,
+    isAsync: false,
+    revisionId: ConformanceActionKeys.TallyTile,
   };
 }
 
@@ -1750,6 +1816,11 @@ const hookClockSensor = {
  *   `defer echo(7, ticks 3)` again, then emits 3. A dispatch is a `tile` line,
  *   and each step of its body an `action` line, so whether the body started,
  *   each time it resumed, and the think each step ran in land in the trace.
+ * - `tally tile` -- synchronous actuator taking no arguments whose body is a
+ *   bytecode artifact the profile registers and the linker links into the
+ *   program: its entry function and a second function it calls each call the
+ *   host function `tally` and emit the count it returns. `tally` adds one to
+ *   the count its call site keeps in per-callsite host state, from 0.
  * - `seek` -- literal tile carrying the `Mode` enum constant `seek`. `Mode`
  *   is the profile's program-local enum type (symbols `idle`, `seek`, `flee`,
  *   each valued by its own key), registered under the dynamic owner so its
@@ -1776,7 +1847,7 @@ const hookClockSensor = {
  * Nothing here reads a wall clock, a random stream, or any state outside the
  * {@link ConformanceWorld} attached to the runtime, the think ordinal and the
  * schedule-driven `time` and `dt` on the execution context, and the
- * per-callsite host state of `counter` and `hook clock`.
+ * per-callsite host state of `counter`, `hook clock` and `tally`.
  */
 export function conformanceModule(): WendooModule {
   return {
@@ -1998,6 +2069,30 @@ export function conformanceModule(): WendooModule {
       api.registerTile(
         new BrainTileActuatorDef(ConformanceActionKeys.SlowTile, slowTileDescriptor, {
           metadata: { label: "slow tile" },
+        })
+      );
+      api.registerFunction({
+        id: ConformanceHostFunctions.Tally.fnId,
+        name: ConformanceHostFunctions.Tally.name,
+        isAsync: false,
+        fn: { exec: execTally },
+        callDef: tallyCallDef,
+      });
+      const tallyTileDescriptor = {
+        key: ConformanceActionKeys.TallyTile,
+        kind: "actuator" as const,
+        callDef: tallyTileCallDef,
+        isAsync: false,
+      };
+      api.brainServices.runtime.actions.register({
+        binding: "bytecode",
+        descriptor: tallyTileDescriptor,
+        artifact: tallyTileArtifact(),
+        metadata: { key: ConformanceActionKeys.TallyTile, kind: "actuator", callDef: tallyTileCallDef },
+      });
+      api.registerTile(
+        new BrainTileActuatorDef(ConformanceActionKeys.TallyTile, tallyTileDescriptor, {
+          metadata: { label: "tally tile" },
         })
       );
       api.registerOperator({

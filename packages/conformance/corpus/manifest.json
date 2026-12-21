@@ -1923,6 +1923,14 @@
       "schedule": [100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100, 100]
     },
     {
+      "id": "tally-tile-call-sites",
+      "source": "packages/conformance/src/cases/tally-tile-call-sites.spec.ts",
+      "summary": "A synchronous bytecode-bound action placed in two rules whose entry function and a second function it calls each count in per-callsite host state through a host function and emit the count, pinning that each call in the body has a call site of its own for each placement: all four counts of a think are equal.",
+      "behaviors": ["bytecode-action-body-call-site", "bytecode-action-call", "host-sync-action-call"],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16]
+    },
+    {
       "id": "then-trigger-abandoned",
       "source": "packages/conformance/src/cases/then-trigger-abandoned.spec.ts",
       "summary": "A `then` rule armed on a subject whose cluster then loses a child fiber to a fault, so the settle walk resolves the parked arming handle false.",

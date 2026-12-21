@@ -1,4 +1,4 @@
-import type { List } from "../platform/list";
+import type { List, ReadonlyList } from "../platform/list";
 import type { Value } from "./value";
 
 ///////////////////////////
@@ -339,6 +339,45 @@ export interface FunctionBytecode {
    * context.
    */
   injectCtxTypeIdx?: number;
+}
+
+/**
+ * Whether `op` is a call instruction: `HOST_CALL`, `HOST_CALL_ASYNC`,
+ * `ACTION_CALL`, `ACTION_CALL_ASYNC`, `HOST_ACTION_CALL` or
+ * `HOST_ACTION_CALL_ASYNC`. Operand `c` of a call instruction is its
+ * call-site operand.
+ */
+export function isCallInstruction(op: Op): boolean {
+  return (
+    op === Op.HOST_CALL ||
+    op === Op.HOST_CALL_ASYNC ||
+    op === Op.ACTION_CALL ||
+    op === Op.ACTION_CALL_ASYNC ||
+    op === Op.HOST_ACTION_CALL ||
+    op === Op.HOST_ACTION_CALL_ASYNC
+  );
+}
+
+/**
+ * The call-site count of `functions`: one more than the largest call-site
+ * operand of any call instruction ({@link isCallInstruction}) they hold, and 0
+ * when they hold none.
+ */
+export function callSiteCount(functions: ReadonlyList<FunctionBytecode>): number {
+  let count = 0;
+  for (let i = 0; i < functions.size(); i++) {
+    const code = functions.get(i)!.code;
+    for (let j = 0; j < code.size(); j++) {
+      const instr = code.get(j)!;
+      if (isCallInstruction(instr.op)) {
+        const instrCount = (instr.c ?? 0) + 1;
+        if (instrCount > count) {
+          count = instrCount;
+        }
+      }
+    }
+  }
+  return count;
 }
 
 /**

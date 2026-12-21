@@ -1758,15 +1758,17 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
       },
       mkCallDef({ type: "bag", items: [] })
     );
+    // The host function resets the call site of the action's one placement,
+    // named by the page's action call sites. A host call made inside the hook
+    // binds a call site of its own, not the placement's.
+    let placementSite: number | undefined;
     const resetFn = services.runtime.functions.register(
       4009,
       "test-page-deact-reset-reset-fn",
       false,
       {
         exec: (ctx: ExecutionContext) => {
-          if (ctx.currentCallSiteId !== undefined) {
-            ctx.services.brain.callsite.reset(ctx.currentCallSiteId);
-          }
+          ctx.services.brain.callsite.reset(placementSite!);
           return NIL_VALUE;
         },
       },
@@ -1787,7 +1789,7 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
             name: "init",
           },
           {
-            code: List.from([{ op: Op.HOST_CALL, a: resetFn.id, b: 0, c: 0 }, { op: Op.RET }]),
+            code: List.from([{ op: Op.HOST_CALL, a: resetFn.id, b: 0, c: 1 }, { op: Op.RET }]),
             name: "deact",
           },
         ]),
@@ -1798,6 +1800,9 @@ describe("Brain behavioral -- page lifecycle hooks", () => {
     );
 
     brain.initialize();
+    const callSites = brain.getPages().get(0)!.actionCallSites;
+    assert.equal(callSites.size(), 1, "the action has one placement");
+    placementSite = callSites.get(0)!.callSiteId;
     brain.startup();
     brain.think(16);
     assert.equal(initCount, 1);

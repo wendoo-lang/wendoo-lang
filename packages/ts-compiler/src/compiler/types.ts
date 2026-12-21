@@ -362,9 +362,10 @@ export interface LocalInfo {
   typeHint: string | null;
 }
 
-/** Identifies a `Call` instruction at PC `pc`, with the target function (when known) and async flag. */
+/** Identifies a host call instruction at PC `pc`, with the target function (when known) and async flag. */
 export interface CallSiteInfo {
   pc: number;
+  /** The instruction's call-site operand `c`, unique among the call instructions of the program. */
   callSiteId: number;
   targetDebugFunctionId: string | null;
   isAsync: boolean;

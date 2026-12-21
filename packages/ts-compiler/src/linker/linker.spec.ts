@@ -117,6 +117,26 @@ function mkBrainProgramWithStubFunction(): UnlinkedBrainProgram {
   };
 }
 
+const CALL_OPS = new Set<number>([
+  Op.HOST_CALL,
+  Op.HOST_CALL_ASYNC,
+  Op.ACTION_CALL,
+  Op.ACTION_CALL_ASYNC,
+  Op.HOST_ACTION_CALL,
+  Op.HOST_ACTION_CALL_ASYNC,
+]);
+
+/** The call-site operands of the call instructions of `functions`, in order. */
+function callOperands(functions: readonly FunctionBytecode[]): number[] {
+  const operands: number[] = [];
+  for (const fn of functions) {
+    for (const ins of fn.code.toArray()) {
+      if (CALL_OPS.has(ins.op)) operands.push(ins.c ?? 0);
+    }
+  }
+  return operands;
+}
+
 function resolveLinkedFuncId(linkInfo: { functionOffset: number }, localFuncId: number): number {
   return linkInfo.functionOffset + localFuncId;
 }
@@ -406,6 +426,84 @@ export default Sensor({
     if (runResult.status === VmStatus.DONE) {
       assert.equal((runResult.result as NumberValue).v, 99);
     }
+  });
+
+  test("each user program's call-site operands are offset by the call-site count before it", () => {
+    // The base program's two rule-level calls take operands 0 and 1, so its
+    // count is 2. Each user program counts its operands from 0; the first is
+    // offset by 2, the second by 2 plus the first's count (1 + its largest
+    // operand), so the linked program's operands are disjoint.
+    const ruleFn: FunctionBytecode = {
+      code: List.from([
+        { op: Op.HOST_CALL, a: 0, b: 0, c: 0 },
+        { op: Op.HOST_ACTION_CALL, a: 0, b: 0, c: 1 },
+        { op: Op.RET },
+      ]),
+      numParams: 0,
+      numLocals: 0,
+      name: "rule",
+    };
+    const brainProg: UnlinkedBrainProgram = { ...mkEmptyBrainProgram(), functions: List.from([ruleFn]) };
+    const sourceOf = (name: string) => `
+import { Sensor, param, type Context } from "wendoo";
+
+function twice(x: number): number {
+  return x + x;
+}
+
+export default Sensor({
+  name: "${name}",
+  args: [
+    param("val", { type: "number" }),
+  ],
+  onExecute(ctx: Context, args: { val: number }): number {
+    return twice(args.val) * 3 - 1;
+  },
+});
+`;
+    const first = compileUserTile(sourceOf("operands-a"), { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    const second = compileUserTile(sourceOf("operands-b"), { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.ok(first.program && second.program);
+    const firstOperands = callOperands(first.program.functions.toArray());
+    const secondOperands = callOperands(second.program.functions.toArray());
+    assert.ok(firstOperands.length >= 3, "each user program makes several host calls");
+
+    const { linkedProgram, linkedArtifacts } = linkUserPrograms(brainProg, [first.program, second.program]);
+
+    const linked = linkedProgram.functions.toArray();
+    const firstCount = 1 + Math.max(...firstOperands);
+    assert.deepEqual(callOperands(linked.slice(0, 1)), [0, 1], "the base program's operands are untouched");
+    assert.deepEqual(
+      callOperands(linked.slice(1, 1 + first.program.functions.size())),
+      firstOperands.map((c) => c + 2)
+    );
+    assert.deepEqual(
+      callOperands(linked.slice(1 + first.program.functions.size())),
+      secondOperands.map((c) => c + 2 + firstCount)
+    );
+    const all = callOperands(linked);
+    assert.equal(new Set(all).size, all.length, `operands: ${JSON.stringify(all)}`);
+
+    // Each linked program's debug call sites carry the linked operands of the
+    // instructions they name.
+    let checked = 0;
+    for (const artifact of linkedArtifacts) {
+      for (const fn of artifact.linkedDebugMetadata!.functions) {
+        for (const site of fn.callSites) {
+          assert.equal(
+            site.callSiteId,
+            linked[fn.compiledFuncId]!.code.get(site.pc).c,
+            `${fn.prettyName} pc ${site.pc}`
+          );
+          checked += 1;
+        }
+      }
+    }
+    assert.equal(
+      checked,
+      firstOperands.length + secondOperands.length,
+      "every call instruction has its debug call site"
+    );
   });
 
   test("FunctionValue constants have funcId remapped after linking", () => {

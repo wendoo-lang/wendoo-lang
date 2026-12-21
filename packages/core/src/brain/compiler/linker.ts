@@ -2,7 +2,7 @@ import { Dict } from "../../platform/dict";
 import { Error } from "../../platform/error";
 import { List, type ReadonlyList } from "../../platform/list";
 import type { ConstantOffsets, FunctionBytecode, Instr } from "../../runtime/bytecode";
-import { Op } from "../../runtime/bytecode";
+import { callSiteCount, isCallInstruction, Op } from "../../runtime/bytecode";
 import type { BytecodeExecutableAction } from "../../runtime/context";
 import type { IConversionRegistry } from "../../runtime/conversion-defs";
 import { isBytecodeConversion } from "../../runtime/conversion-defs";
@@ -209,8 +209,12 @@ function remapInstruction(
   constOffsets: ConstantOffsets,
   typeOffset: number,
   variableOffset: number,
+  callSiteOffset: number,
   systemSlotRemap: Dict<number, number>
 ): Instr {
+  if (isCallInstruction(instr.op)) {
+    return callSiteOffset === 0 ? instr : { ...instr, c: (instr.c ?? 0) + callSiteOffset };
+  }
   switch (instr.op) {
     case Op.LOAD_SYSTEM_VAR:
     case Op.STORE_SYSTEM_VAR:
@@ -273,13 +277,22 @@ function remapInstructions(
   constOffsets: ConstantOffsets,
   typeOffset: number,
   variableOffset: number,
+  callSiteOffset: number,
   systemSlotRemap: Dict<number, number>
 ): List<Instr> {
   const remapped = List.empty<Instr>();
 
   for (let i = 0; i < code.size(); i++) {
     remapped.push(
-      remapInstruction(code.get(i)!, funcOffset, constOffsets, typeOffset, variableOffset, systemSlotRemap)
+      remapInstruction(
+        code.get(i)!,
+        funcOffset,
+        constOffsets,
+        typeOffset,
+        variableOffset,
+        callSiteOffset,
+        systemSlotRemap
+      )
     );
   }
 
@@ -311,6 +324,7 @@ function appendArtifactTables(
   };
   const typeOffset = types.size();
   const variableOffset = variableNames.size();
+  const callSiteOffset = callSiteCount(functions);
 
   // Resolve this artifact's local System slots to brain-global slots by
   // identity, registering each System once (the first artifact that wins).
@@ -360,7 +374,15 @@ function appendArtifactTables(
   for (let i = 0; i < artifact.functions.size(); i++) {
     const fn = artifact.functions.get(i)!;
     functions.push({
-      code: remapInstructions(fn.code, funcOffset, constOffsets, typeOffset, variableOffset, systemSlotRemap),
+      code: remapInstructions(
+        fn.code,
+        funcOffset,
+        constOffsets,
+        typeOffset,
+        variableOffset,
+        callSiteOffset,
+        systemSlotRemap
+      ),
       numParams: fn.numParams,
       numLocals: fn.numLocals,
       name: fn.name,
@@ -383,10 +405,13 @@ function appendArtifactTables(
 
 /**
  * Link an {@link UnlinkedBrainProgram} into a {@link LinkedBrainProgram} by
- * resolving every action reference through `resolver` and inlining bytecode-backed
- * action artifacts into the program's function/constant/variable tables. The
- * returned program carries the executable action bindings on `Program.actions`;
- * brain-side rule-to-function and page metadata are returned alongside.
+ * resolving every action reference through `resolver` and appending each
+ * bytecode-backed action artifact after the program's own tables. An
+ * artifact's function, constant, type, variable and call-site operands are
+ * offset by what is linked before it (its call-site operands by the
+ * {@link callSiteCount} of the functions before it), and its System slots map
+ * to brain-global slots. The returned program carries the executable action
+ * bindings on `Program.actions`; rule and page metadata are returned alongside.
  */
 export function linkBrainProgram(
   program: UnlinkedBrainProgram,

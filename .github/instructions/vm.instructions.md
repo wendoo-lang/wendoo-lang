@@ -15,7 +15,7 @@ The brain VM (`packages/core/src/runtime/`) is a stack-based bytecode virtual ma
 - **Stack-based** bytecode VM with **fibers** (lightweight coroutines)
 - **Budget-limited** execution: each fiber has `instrBudget` decremented per instruction
 - Single-threaded -- one fiber runs at a time
-- **One execution context per brain**: a root rule, a child rule, an asynchronous action's body and a System function all run on the brain's one `ExecutionContext`; a bytecode page hook runs on a copy made for the hook. The VM binds `currentRuleFuncId` and `currentCallSiteId` from the running fiber's frames at the start of each slice and after each host or action call, and binds `currentCallSiteId` to a call's own site before the call.
+- **One execution context per brain**: a root rule, a child rule, an asynchronous action's body and a System function all run on the brain's one `ExecutionContext`; a bytecode page hook runs on a copy made for the hook. The VM binds `currentRuleFuncId` and `currentCallSiteId` from the running fiber's frames at the start of each slice and after each host or action call, and binds `currentCallSiteId` to a call's own site before the call: the call's operand `c` under no action body, and inside one a site per placement of the innermost body, as "Callsite-id binding discipline" of `docs/specs/contracts/vm-contract.md` states.
 
 ## Key Files
 

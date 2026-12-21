@@ -50,6 +50,10 @@
       "description": "A WHEN section suspends on an asynchronous sensor and resumes at the same point once the handle settles."
     },
     {
+      "id": "bytecode-action-body-call-site",
+      "description": "A call made inside the body of a bytecode-bound action binds a call site of its own for each call site of the body, S * (p + 1) + c, where p is the body's call site, c the call's call-site operand and S one more than the largest call-site operand of the program: two call sites of one action keep separate per-callsite host state for each call in its body, in a function the body calls as in its entry function, and the trace's action lines report that call site."
+    },
+    {
       "id": "bytecode-action-body-clock",
       "description": "The body of an asynchronous bytecode-bound action reads the clock of the think each of its slices runs in: a body that first runs in the think after its dispatch reads that think's time, dt and tick, and a body that resumes after a wait reads those of the think it resumes in."
     },

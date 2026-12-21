@@ -166,11 +166,13 @@ export interface ExecutionContext {
 
   /**
    * The call site being executed. Before each host call, action call and
-   * lifecycle hook the VM binds it to that call's site; at the start of each
-   * fiber slice and after each host or action call returns, to the call site
-   * of the innermost action body the fiber runs, or `undefined` when it runs
-   * none; a lifecycle hook leaves it as it found it. Host functions use it
-   * with `ctx.services.brain.callsite` to reach per-call-site host state.
+   * lifecycle hook the VM binds it to that call's site, which inside an action
+   * body is one per placement of the body ("Callsite-id binding discipline" of
+   * the VM contract); at the start of each fiber slice and after each host or
+   * action call returns, to the call site of the innermost action body the
+   * fiber runs, or `undefined` when it runs none; a lifecycle hook leaves it as
+   * it found it. Host functions use it with `ctx.services.brain.callsite` to
+   * reach per-call-site host state.
    */
   currentCallSiteId?: number;
 

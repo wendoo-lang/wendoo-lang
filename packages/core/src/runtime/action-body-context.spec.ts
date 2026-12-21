@@ -60,11 +60,21 @@ const BODY_FUNC_ID = 3;
 const DISPATCH_SITE_A = 5;
 const DISPATCH_SITE_B = 6;
 
-/** Call sites of the calls the body and rule C make (operand `c` of each call). */
+/** Call-site operands (`c`) of the calls the body and rule C make. */
 const BODY_INC_SITE = 40;
 const BODY_SEE_SITE = 41;
 const BODY_HOLD_SITE = 42;
 const RULE_C_SEE_SITE = 9;
+
+/**
+ * The call site a call with operand `c` binds inside the body placed at `p`:
+ * `S * (p + 1) + c`, where `S` is the program's call-site count, one more than
+ * its largest operand `BODY_HOLD_SITE` ("Callsite-id binding discipline" of the
+ * VM contract).
+ */
+function boundSite(p: number, c: number): number {
+  return (BODY_HOLD_SITE + 1) * (p + 1) + c;
+}
 
 /** Stable registry ids of the host actions `see` and `hold`, and of the host function `inc`. */
 const SEE_ACTION_ID = 4311;
@@ -346,18 +356,20 @@ describe("two bodies that interleave each read their own rule, call site and cal
 
   test("a host call from each body sees that body's rule and the call's own call site, at start and after the wait", () => {
     const h = runInterleaved();
-    // A host call binds the call site of the call being made (operand `c`), so
-    // both bodies' `see` report the body's `see` call site; the rule is the one
-    // that dispatched the body, carried by the body's entry frame.
+    // A host call binds the call site of the call being made, inside a body
+    // `S * (p + 1) + c` for the body's placement `p` and the call's operand `c`
+    // (`boundSite`), so each body's `see` reports a call site of its own; the
+    // rule is the one that dispatched the body, carried by the body's entry
+    // frame.
     const sites = (ruleFuncId: number) =>
       readingsOf(h, "see", ruleFuncId).map(({ n, callSiteId, think }) => ({ n, callSiteId, think }));
     assert.deepEqual(sites(RULE_A), [
-      { n: 1, callSiteId: BODY_SEE_SITE, think: 2 },
-      { n: 2, callSiteId: BODY_SEE_SITE, think: 5 },
+      { n: 1, callSiteId: boundSite(DISPATCH_SITE_A, BODY_SEE_SITE), think: 2 },
+      { n: 2, callSiteId: boundSite(DISPATCH_SITE_A, BODY_SEE_SITE), think: 5 },
     ]);
     assert.deepEqual(sites(RULE_B), [
-      { n: 1, callSiteId: BODY_SEE_SITE, think: 2 },
-      { n: 2, callSiteId: BODY_SEE_SITE, think: 4 },
+      { n: 1, callSiteId: boundSite(DISPATCH_SITE_B, BODY_SEE_SITE), think: 2 },
+      { n: 2, callSiteId: boundSite(DISPATCH_SITE_B, BODY_SEE_SITE), think: 4 },
     ]);
   });
 

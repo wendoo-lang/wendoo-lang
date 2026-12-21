@@ -10,6 +10,10 @@ import { BrainTileActuatorDef } from "@wendoo/core/brain/tiles";
 import {
   type ActionDescriptor,
   BYTECODE_VERSION,
+  callSiteCount,
+  type FunctionBytecode,
+  type Instr,
+  isCallInstruction,
   mkCallDef,
   mkNumberValue,
   Op,
@@ -148,5 +152,104 @@ describe("linkBrainProgram", () => {
     const activationFn = executable.functions.get(linkedAction.activationFuncId!)!;
     assert.equal(activationFn.code.get(0)!.op, Op.PUSH_CONST_VAL);
     assert.equal(activationFn.code.get(0)!.a, constOffset);
+  });
+
+  test("offsets each artifact's call-site operands by the call-site count linked before it", () => {
+    // Three rules: DO [a], DO [b], DO [c]. Artifact `a` makes calls with
+    // operands 0 and 1, `b` makes none, `c` makes calls with operands 0, 1 and
+    // 2. The rules' own operands count R; `a` is offset by R, `b` shifts
+    // nothing, so `c` is offset by R + 2.
+    const mkDescriptor = (key: string): ActionDescriptor => ({
+      key,
+      kind: "actuator",
+      callDef: mkCallDef({ type: "bag", items: [] }),
+      isAsync: false,
+    });
+    const mkArtifact = (descriptor: ActionDescriptor, code: Instr[]): UserActionArtifact => ({
+      version: BYTECODE_VERSION,
+      functions: List.from([{ code: List.from(code), numParams: 0, numLocals: 0, name: `${descriptor.key}-entry` }]),
+      constantPools: { numbers: List.empty<number>(), strings: List.empty<string>(), values: List.empty() },
+      variableNames: List.empty(),
+      key: descriptor.key,
+      kind: descriptor.kind,
+      callDef: descriptor.callDef,
+      isAsync: false,
+      numStateSlots: 0,
+      entryFuncId: 0,
+      revisionId: `${descriptor.key}-rev`,
+    });
+    const keys = ["test-link-calls-a", "test-link-calls-b", "test-link-calls-c"];
+    const descriptors = keys.map(mkDescriptor);
+    const artifacts = new Map<string, UserActionArtifact>([
+      [
+        keys[0]!,
+        mkArtifact(descriptors[0]!, [
+          { op: Op.HOST_CALL, a: 0, b: 0, c: 0 },
+          { op: Op.HOST_ACTION_CALL, a: 0, b: 0, c: 1 },
+          { op: Op.RET },
+        ]),
+      ],
+      [keys[1]!, mkArtifact(descriptors[1]!, [{ op: Op.PUSH_CONST_NUM, a: 0 }, { op: Op.RET }])],
+      [
+        keys[2]!,
+        mkArtifact(descriptors[2]!, [
+          { op: Op.HOST_CALL_ASYNC, a: 0, b: 0, c: 0 },
+          { op: Op.ACTION_CALL, a: 0, b: 0, c: 1 },
+          { op: Op.HOST_ACTION_CALL_ASYNC, a: 0, b: 0, c: 2 },
+          { op: Op.RET },
+        ]),
+      ],
+    ]);
+
+    const brainDef = new BrainDef(services);
+    const pageResult = brainDef.appendNewPage();
+    assert.ok(pageResult.success);
+    const page = pageResult.value!.page;
+    for (let i = 0; i < keys.length; i++) {
+      const rule = i === 0 ? page.children().get(0)! : page.appendNewRule();
+      rule.do().appendTile(new BrainTileActuatorDef(`${keys[i]}-tile`, descriptors[i]!));
+    }
+    const catalogs = List.from([services.edit.tiles, brainDef.catalog()]);
+    const resolver = {
+      resolveAction(candidate: ActionDescriptor) {
+        const artifact = artifacts.get(candidate.key);
+        if (!artifact) return undefined;
+        return {
+          binding: "bytecode" as const,
+          descriptor: candidate,
+          artifact,
+          metadata: { key: artifact.key, kind: artifact.kind, callDef: artifact.callDef },
+        };
+      },
+    };
+    const compiled = compileBrain(brainDef, catalogs, services.shared.conversions, resolver, services.runtime.types)
+      .program!;
+    const ruleCount = callSiteCount(compiled.functions);
+    assert.equal(ruleCount, 3, "the rules' three action calls take operands 0, 1 and 2");
+
+    const linked = linkBrainProgram(compiled, brainDef, catalogs, resolver, services.shared.conversions);
+    const functions = linked.program!.program.functions;
+
+    const operandsOf = (f: FunctionBytecode): number[] =>
+      f.code
+        .toArray()
+        .filter((ins) => isCallInstruction(ins.op))
+        .map((ins) => ins.c ?? 0);
+    for (let i = 0; i < compiled.functions.size(); i++) {
+      assert.deepEqual(functions.get(i), compiled.functions.get(i), `rule function ${i} is untouched`);
+    }
+    const names = functions
+      .toArray()
+      .slice(compiled.functions.size())
+      .map((f) => f.name);
+    assert.deepEqual(
+      names,
+      keys.map((k) => `${k}-entry`),
+      "the artifacts are appended in placement order"
+    );
+    const base = compiled.functions.size();
+    assert.deepEqual(operandsOf(functions.get(base)!), [ruleCount, ruleCount + 1]);
+    assert.deepEqual(operandsOf(functions.get(base + 1)!), []);
+    assert.deepEqual(operandsOf(functions.get(base + 2)!), [ruleCount + 2, ruleCount + 3, ruleCount + 4]);
   });
 });

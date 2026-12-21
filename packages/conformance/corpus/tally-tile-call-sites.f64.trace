@@ -1,0 +1,24 @@
+mctrace 1
+profile 3e8
+precision f64
+tick 1 time 4030000000000000 dt 0000000000000000
+action 401 site 9 args 1 number 3ff0000000000000 result void
+action 401 site b args 1 number 3ff0000000000000 result void
+tile 0 site 0 args 0 result nil
+action 401 site f args 1 number 3ff0000000000000 result void
+action 401 site 11 args 1 number 3ff0000000000000 result void
+tile 0 site 1 args 0 result nil
+tick 2 time 4040000000000000 dt 4030000000000000
+action 401 site 9 args 1 number 4000000000000000 result void
+action 401 site b args 1 number 4000000000000000 result void
+tile 0 site 0 args 0 result nil
+action 401 site f args 1 number 4000000000000000 result void
+action 401 site 11 args 1 number 4000000000000000 result void
+tile 0 site 1 args 0 result nil
+tick 3 time 4048000000000000 dt 4030000000000000
+action 401 site 9 args 1 number 4008000000000000 result void
+action 401 site b args 1 number 4008000000000000 result void
+tile 0 site 0 args 0 result nil
+action 401 site f args 1 number 4008000000000000 result void
+action 401 site 11 args 1 number 4008000000000000 result void
+tile 0 site 1 args 0 result nil

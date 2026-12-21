@@ -6,7 +6,15 @@ import type {
   ProgramTypeEntry,
   UnlinkedBrainProgram,
 } from "@wendoo/core/runtime";
-import { isFunctionValue, NativeType, Op, remapProgramTypeEntry, type Value } from "@wendoo/core/runtime";
+import {
+  callSiteCount,
+  isCallInstruction,
+  isFunctionValue,
+  NativeType,
+  Op,
+  remapProgramTypeEntry,
+  type Value,
+} from "@wendoo/core/runtime";
 import type { DebugMetadata, LinkedUserProgram, UserAuthoredProgram } from "../compiler/types.js";
 
 /** Output of {@link linkUserPrograms}: the merged brain program and per-program offset metadata. */
@@ -15,7 +23,11 @@ export interface LinkResult {
   linkedArtifacts: LinkedUserProgram[];
 }
 
-/** Append each user program's bytecode, constants, and variable names to a base brain program, fixing up cross-table indices. */
+/**
+ * Append each user program's bytecode, constants, and variable names to a base
+ * brain program, fixing up cross-table indices. A user program's call-site
+ * operands are offset by the {@link callSiteCount} of the functions before it.
+ */
 export function linkUserPrograms(brainProgram: UnlinkedBrainProgram, userPrograms: UserAuthoredProgram[]): LinkResult {
   const linkedFunctions: FunctionBytecode[] = brainProgram.functions.toArray();
   const linkedValues: Value[] = brainProgram.constantPools.values.toArray();
@@ -34,6 +46,7 @@ export function linkUserPrograms(brainProgram: UnlinkedBrainProgram, userProgram
     };
     const typeOffset = linkedTypes.length;
     const variableOffset = linkedVariableNames.length;
+    const callSiteOffset = callSiteCount(List.from(linkedFunctions));
 
     const userTypes = userProg.types ?? List.empty<ProgramTypeEntry>();
     for (let i = 0; i < userTypes.size(); i++) {
@@ -63,7 +76,14 @@ export function linkUserPrograms(brainProgram: UnlinkedBrainProgram, userProgram
 
     for (let i = 0; i < userProg.functions.size(); i++) {
       const fn = userProg.functions.get(i);
-      const remappedCode = remapInstructions(fn.code, funcOffset, constantOffsets, typeOffset, variableOffset);
+      const remappedCode = remapInstructions(
+        fn.code,
+        funcOffset,
+        constantOffsets,
+        typeOffset,
+        variableOffset,
+        callSiteOffset
+      );
       linkedFunctions.push({
         code: remappedCode,
         numParams: fn.numParams,
@@ -79,7 +99,7 @@ export function linkUserPrograms(brainProgram: UnlinkedBrainProgram, userProgram
       functionOffset: funcOffset,
       constantOffsets,
       variableOffset,
-      linkedDebugMetadata: remapDebugMetadata(userProg.debugMetadata, funcOffset),
+      linkedDebugMetadata: remapDebugMetadata(userProg.debugMetadata, funcOffset, callSiteOffset),
     });
   }
 
@@ -102,20 +122,24 @@ export function linkUserPrograms(brainProgram: UnlinkedBrainProgram, userProgram
   return { linkedProgram, linkedArtifacts };
 }
 
-// Post-link instruction remapping: after merging a user program's functions and
-// constants into the brain program's tables, all references to function IDs and
-// constant indices must be offset by the merge point.
+// Post-link instruction remapping: after a user program's tables are appended
+// to the brain program's, its function, constant, type and variable references
+// are offset by the size of each table before it, and its call-site operands by
+// the call-site count of the functions before it.
 function remapInstructions(
   code: List<Instr>,
   funcOffset: number,
   constOffsets: ConstantOffsets,
   typeOffset: number,
-  variableOffset: number
+  variableOffset: number,
+  callSiteOffset: number
 ): List<Instr> {
   const remapped: Instr[] = [];
   for (let i = 0; i < code.size(); i++) {
     const instr = code.get(i);
-    if (instr.op === Op.CALL && instr.a !== undefined) {
+    if (isCallInstruction(instr.op) && callSiteOffset !== 0) {
+      remapped.push({ ...instr, c: (instr.c ?? 0) + callSiteOffset });
+    } else if (instr.op === Op.CALL && instr.a !== undefined) {
       remapped.push({ ...instr, a: instr.a + funcOffset });
     } else if (instr.op === Op.MAKE_CLOSURE && instr.a !== undefined) {
       remapped.push({ ...instr, a: instr.a + funcOffset });
@@ -144,13 +168,18 @@ function remapInstructions(
   return List.from(remapped);
 }
 
-function remapDebugMetadata(metadata: DebugMetadata | undefined, funcOffset: number): DebugMetadata | undefined {
+function remapDebugMetadata(
+  metadata: DebugMetadata | undefined,
+  funcOffset: number,
+  callSiteOffset: number
+): DebugMetadata | undefined {
   if (!metadata) return undefined;
   return {
     files: metadata.files,
     functions: metadata.functions.map((fn) => ({
       ...fn,
       compiledFuncId: fn.compiledFuncId + funcOffset,
+      callSites: fn.callSites.map((site) => ({ ...site, callSiteId: site.callSiteId + callSiteOffset })),
     })),
   };
 }

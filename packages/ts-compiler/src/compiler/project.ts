@@ -763,6 +763,7 @@ export class UserTileProject {
     const pool = new compiler.ConstantPool(services.runtime.types);
     const emittedFunctions: ReturnType<typeof emitFunction>["bytecode"][] = [];
     const functionDebugInfo: FunctionDebugInfo[] = [];
+    let nextCallSiteId = 0;
 
     for (let funcIdx = 0; funcIdx < programResult.functions.length; funcIdx++) {
       const func = programResult.functions[funcIdx];
@@ -776,11 +777,13 @@ export class UserTileProject {
         func.injectCtxTypeId,
         func.scopeMetadata,
         func.localMetadata,
-        services.runtime.functions
+        services.runtime.functions,
+        nextCallSiteId
       );
       if (emitResult.diagnostics.length > 0) {
         return { diagnostics: emitResult.diagnostics };
       }
+      nextCallSiteId += emitResult.callSites.length;
       emittedFunctions.push(emitResult.bytecode);
       functionDebugInfo.push({
         funcIndex: funcIdx,
