@@ -14,6 +14,7 @@ local World = require("./lib/world")
 local coreSentinels = require("./suites/core-sentinels")
 local coreMath = require("./suites/core-math")
 local coreCallsiteStore = require("./suites/core-callsite-store")
+local coreVmAsyncFault = require("./suites/core-vm-async-fault")
 local brainRuntime = require("./suites/brain-runtime")
 
 local expect = Expect.new()
@@ -22,6 +23,7 @@ local world = World.build()
 coreSentinels.run(world, expect)
 coreMath.run(world, expect)
 coreCallsiteStore.run(world, expect)
+coreVmAsyncFault.run(world, expect)
 local run = brainRuntime.run(world, expect)
 
 print(

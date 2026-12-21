@@ -73,6 +73,8 @@ export interface ConformanceTiles {
   readonly deferAdd: IBrainTileDef;
   /** Operator tile of the synchronous infix `lhs point plus rhs`, over two `Point` operands. */
   readonly pointAdd: IBrainTileDef;
+  /** Operator tile of the asynchronous infix `lhs defer fault rhs`, whose host function raises on every dispatch. */
+  readonly deferFault: IBrainTileDef;
   /** Inline asynchronous sensor tile of `defer point()`, returning a `Point` struct reading. */
   readonly deferPoint: IBrainTileDef;
   /** Inline asynchronous sensor tile of `defer anchor()`, returning an `Anchor` native struct value. */
@@ -101,6 +103,8 @@ export interface ConformanceTiles {
   readonly readWhen: IBrainTileDef;
   /** Inline sensor tile of `hook clock()`, returning the clock its call site's page hooks last read. */
   readonly hookClock: IBrainTileDef;
+  /** DO-side asynchronous actuator tile of `async fault()`, whose `execAsync` raises on every dispatch. */
+  readonly asyncFault: IBrainTileDef;
   /** DO-side asynchronous actuator tile of `slow tile`, whose body is a bytecode artifact linked into the program. */
   readonly slowTile: IBrainTileDef;
   /** Head-only sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
@@ -192,6 +196,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     destroyAnchor: requireTile(environment, mkActuatorTileId(ConformanceHostActions.DestroyAnchor.key)),
     deferAdd: requireTile(environment, mkOperatorTileId(ConformanceOperators.DeferAdd.opId)),
     pointAdd: requireTile(environment, mkOperatorTileId(ConformanceOperators.PointAdd.opId)),
+    deferFault: requireTile(environment, mkOperatorTileId(ConformanceOperators.DeferFault.opId)),
     deferPoint: requireTile(environment, mkSensorTileId(ConformanceHostActions.DeferPoint.key)),
     deferAnchor: requireTile(environment, mkSensorTileId(ConformanceHostActions.DeferAnchor.key)),
     deferTarget: requireTile(environment, mkSensorTileId(ConformanceHostActions.DeferTarget.key)),
@@ -206,6 +211,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     deferDouble: requireTile(environment, mkShaperTileId(ConformanceHostActions.DeferDouble.key)),
     readWhen: requireTile(environment, mkSensorTileId(ConformanceHostActions.ReadWhen.key)),
     hookClock: requireTile(environment, mkSensorTileId(ConformanceHostActions.HookClock.key)),
+    asyncFault: requireTile(environment, mkActuatorTileId(ConformanceHostActions.AsyncFault.key)),
     slowTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.SlowTile)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),
     pointOpen: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open)),

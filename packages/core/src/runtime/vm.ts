@@ -1020,7 +1020,8 @@ export class VM implements IVM {
   /**
    * Builds the {@link AsyncHandle} handed to an async host body for `id`. Each
    * settle method is a no-op when the handle is no longer pending (already
-   * settled, cancelled with its fiber, or cleared on shutdown).
+   * settled, cancelled with its fiber, cleared on shutdown, or freed by a
+   * dispatch that faulted).
    */
   private makeAsyncHandle(id: HandleId): AsyncHandle {
     const handles = this.handles;
@@ -1074,12 +1075,17 @@ export class VM implements IVM {
       fiber.vstack.pop();
     }
 
+    // A raise after the allocation and before the body returns frees the
+    // handle and goes on to fault the fiber; a body that returns owns its handle.
     const hid = this.handles.createPending();
-    this.push(fiber, V.handle(hid));
-
-    this.bindExecutionContext(fiber, frame, callSiteId);
-
-    fnEntry.fn.exec(fiber.executionContext, args, this.makeAsyncHandle(hid));
+    try {
+      this.push(fiber, V.handle(hid));
+      this.bindExecutionContext(fiber, frame, callSiteId);
+      fnEntry.fn.exec(fiber.executionContext, args, this.makeAsyncHandle(hid));
+    } catch (e) {
+      this.handles.delete(hid);
+      throw e;
+    }
     frame.pc++;
     this.syncExecutionContextFromTopFrame(fiber);
     return undefined;
@@ -1175,9 +1181,9 @@ export class VM implements IVM {
 
     try {
       scheduler.addFiber(childFiber);
-    } catch (error) {
+    } catch (e) {
       this.handles.delete(hid);
-      throw error;
+      throw e;
     }
 
     this.push(fiber, V.handle(hid));
@@ -1201,12 +1207,6 @@ export class VM implements IVM {
   }
 
   /**
-   * Resolve a host action by its stable registry id and validate it against the
-   * opcode. Faults (surfacing as a `ScriptError`) when no action holds the id,
-   * the resolved action is not host-backed, or its sync/async-ness does not
-   * match the opcode that issued the call.
-   */
-  /**
    * Records that the dispatch at `frame.pc` found no free async handle and
    * returns the fiber's yield result. Faults `ErrorCode.StackOverflow` once the
    * same dispatch has backpressured {@link HANDLE_BACKPRESSURE_FAULT_ROUNDS}
@@ -1228,6 +1228,12 @@ export class VM implements IVM {
     fiber.handleBackpressureRounds = 0;
   }
 
+  /**
+   * Resolve a host action by its stable registry id and validate it against the
+   * opcode. Faults (surfacing as a `ScriptError`) when no action holds the id,
+   * the resolved action is not host-backed, or its sync/async-ness does not
+   * match the opcode that issued the call.
+   */
   private resolveHostAction(actionId: number, wantAsync: boolean, opName: string): HostActionBinding {
     const action = this.runtime.actions.getById(actionId);
     if (!action) {
@@ -1314,22 +1320,22 @@ export class VM implements IVM {
       fiber.vstack.pop();
     }
 
+    // A raise after the allocation and before the body returns frees the
+    // handle and goes on to fault the fiber; a body that returns owns its handle.
     const hid = this.handles.createPending(action.descriptor.key, capped);
-    this.push(fiber, V.handle(hid));
-
-    this.bindExecutionContext(fiber, frame, callSiteId);
-
-    this.events?.onHostActionDispatch?.({
-      descriptor: action.descriptor,
-      args,
-      ruleFuncId: fiber.executionContext.currentRuleFuncId,
-      handleId: hid,
-    });
     try {
+      this.push(fiber, V.handle(hid));
+      this.bindExecutionContext(fiber, frame, callSiteId);
+      this.events?.onHostActionDispatch?.({
+        descriptor: action.descriptor,
+        args,
+        ruleFuncId: fiber.executionContext.currentRuleFuncId,
+        handleId: hid,
+      });
       action.execAsync(fiber.executionContext, args, this.makeAsyncHandle(hid));
-    } catch (error) {
+    } catch (e) {
       this.handles.delete(hid);
-      throw error;
+      throw e;
     }
     this.events?.onHostActionReturn?.({ binding: "host", actionId, callSiteId, args, result: undefined });
     frame.pc++;

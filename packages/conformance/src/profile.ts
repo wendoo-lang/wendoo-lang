@@ -371,6 +371,7 @@ export const ConformanceActionKeys = {
   ReadWhen: "sensor.conformance.read-when",
   HookClock: "sensor.conformance.hook-clock",
   SlowTile: "actuator.conformance.slow-tile",
+  AsyncFault: "actuator.conformance.async-fault",
 } as const;
 
 /**
@@ -509,6 +510,11 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 28,
     fnId: TARGET_FUNC_ID_BASE + 31,
   },
+  AsyncFault: {
+    key: ConformanceActionKeys.AsyncFault,
+    actionId: TARGET_ACTION_ID_BASE + 29,
+    fnId: TARGET_FUNC_ID_BASE + 33,
+  },
 } as const;
 
 /**
@@ -521,6 +527,7 @@ export const ConformanceHostActions = {
 export const ConformanceOperators = {
   DeferAdd: { opId: "conformance.defer-add", fnId: TARGET_FUNC_ID_BASE + 9 },
   PointAdd: { opId: "conformance.point-add", fnId: TARGET_FUNC_ID_BASE + 17 },
+  DeferFault: { opId: "conformance.defer-fault", fnId: TARGET_FUNC_ID_BASE + 32 },
 } as const;
 
 /**
@@ -572,6 +579,7 @@ const deferDoubleCallDef = mkShaperCallDef(bag());
 const readWhenCallDef = mkCallDef(bag());
 const hookClockCallDef = mkCallDef(bag());
 const slowTileCallDef = mkCallDef(bag());
+const asyncFaultCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -607,6 +615,9 @@ const DEFER_ADD_PRECEDENCE = 120;
 
 /** Binding strength `point plus` parses at. */
 const POINT_ADD_PRECEDENCE = 120;
+
+/** Binding strength `defer fault` parses at. */
+const DEFER_FAULT_PRECEDENCE = 120;
 
 /** Arg-buffer slot of the signal a shaper reads. */
 const kShaperSignalSlotId = 0;
@@ -1246,6 +1257,14 @@ function execDeferAdd(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: 
   });
 }
 
+function execDeferFault(): void {
+  throw new Error("conformance defer fault");
+}
+
+function execAsyncFault(): void {
+  throw new Error("conformance async fault");
+}
+
 function execDeferInvert(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void {
   const signal = args.get(kShaperSignalSlotId);
   const inverted = mkBooleanValue(!(isBooleanValue(signal) && signal.v));
@@ -1543,6 +1562,16 @@ const emitAllActuator = {
   metadata: { label: "emit all" },
 } satisfies CreateHostActuatorOptions;
 
+const asyncFaultActuator = {
+  key: ConformanceHostActions.AsyncFault.key,
+  actionId: ConformanceHostActions.AsyncFault.actionId,
+  fnId: ConformanceHostActions.AsyncFault.fnId,
+  callDef: asyncFaultCallDef,
+  fn: { exec: execAsyncFault },
+  isAsync: true,
+  metadata: { label: "async fault" },
+} satisfies CreateHostActuatorOptions;
+
 const deferInvertShaper = {
   key: ConformanceHostActions.DeferInvert.key,
   actionId: ConformanceHostActions.DeferInvert.actionId,
@@ -1628,6 +1657,10 @@ const hookClockSensor = {
  *   to the sum one tick after its dispatch, so the expression containing it
  *   suspends until then. An operand carrying no number, and a sum that is not
  *   a number, both resolve nil.
+ * - `lhs defer fault rhs` -- asynchronous infix operator over two numbers
+ *   whose host function raises on every dispatch before it returns, so the
+ *   dispatch faults the calling fiber with `ScriptError` and frees the handle
+ *   it allocated.
  * - `lhs point plus rhs` -- synchronous infix operator over two `Point`
  *   operands, evaluating to a fresh closed `Point` carrying the fieldwise sums
  *   at the profile's precision. An operand carrying no `Point` reading
@@ -1707,6 +1740,10 @@ const hookClockSensor = {
  *   page-deactivation hook last read once that hook has run. The readings
  *   live in per-callsite host state, so the clock a hook read lands in the
  *   trace's result position.
+ * - `async fault()` -- asynchronous actuator taking no arguments whose
+ *   `execAsync` raises on every dispatch before it returns, so the dispatch
+ *   faults the calling fiber with `ScriptError` and frees the handle it
+ *   allocated.
  * - `slow tile` -- asynchronous actuator taking no arguments whose body is a
  *   bytecode artifact the profile registers and the linker links into the
  *   program: it emits 1, awaits `defer echo(7, ticks 3)`, emits 2, awaits
@@ -2016,6 +2053,29 @@ export function conformanceModule(): WendooModule {
         { exec: execPointEqual },
         false
       );
+      api.registerOperator({
+        spec: {
+          id: ConformanceOperators.DeferFault.opId,
+          parse: { fixity: "infix", precedence: DEFER_FAULT_PRECEDENCE, assoc: "left" },
+        },
+        overloads: [
+          {
+            argTypes: [CoreTypeIds.Number, CoreTypeIds.Number],
+            resultType: CoreTypeIds.Number,
+            fnId: ConformanceOperators.DeferFault.fnId,
+            fn: { exec: execDeferFault },
+            isAsync: true,
+          },
+        ],
+      });
+      api.registerTile(
+        new BrainTileOperatorDef(
+          ConformanceOperators.DeferFault.opId,
+          { placement: TilePlacement.EitherSide, metadata: { label: "defer fault" } },
+          api.brainServices
+        )
+      );
+      api.registerHostActuator(createHostActuator(asyncFaultActuator));
     },
   };
 }

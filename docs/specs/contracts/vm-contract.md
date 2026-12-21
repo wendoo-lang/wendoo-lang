@@ -324,9 +324,14 @@ the host-owned cell.
 fiber; `HOST_ACTION_CALL_ASYNC` (host) allocates a `HandleId` and calls
 `execAsync(ctx, args, handleId)`. Both paths resolve through
 `handles.events.on("completed", ...)`. **Host obligation:** every
-`execAsync` call must eventually resolve, reject, or cancel the `HandleId`.
-A synchronous throw is rolled back (the host opcode frees the handle in a
-`try/catch`); a silent drop leaves it pending indefinitely unless the host
+asynchronous host body that returns -- the `execAsync` of a
+`HOST_ACTION_CALL_ASYNC` and the host function of a `HOST_CALL_ASYNC` --
+must eventually resolve, reject, or cancel the handle it is given. A
+`HOST_CALL_ASYNC` or `HOST_ACTION_CALL_ASYNC` dispatch that faults after its
+handle is allocated and before its body has returned, a body that raises
+included, frees that handle: the fault holds no slot of `maxHandles`, and a
+later settle through the handle the body was given does nothing. A body that
+returns and drops its handle leaves it pending indefinitely unless the host
 later resolves, rejects, or cancels it. `HandleTable.gc()` only reclaims
 terminal handles that have no waiters.
 
@@ -734,7 +739,7 @@ quiescence, and cancellation rules.
 | Mnemonic          | Numeric | Operands                                          | Stack effect                                | Faults |
 | ----------------- | ------- | ------------------------------------------------- | ------------------------------------------- | ------ |
 | `HOST_CALL`       | 40      | `fnId` (`a`), `argc` (`b`), `callSiteId` (`c`)    | `[arg0, ..., arg(argc-1)] -> [result]`      | `ScriptError` if `fnId` is out of bounds; host-thrown errors propagate as `ScriptError`. |
-| `HOST_CALL_ASYNC` | 41      | `fnId` (`a`), `argc` (`b`), `callSiteId` (`c`)    | `[arg0, ..., arg(argc-1)] -> [handle]`      | Same as `HOST_CALL`; a full handle table backpressures (parks and retries next think), it does not fault. |
+| `HOST_CALL_ASYNC` | 41      | `fnId` (`a`), `argc` (`b`), `callSiteId` (`c`)    | `[arg0, ..., arg(argc-1)] -> [handle]`      | Same as `HOST_CALL`; a full handle table backpressures (parks and retries next think), faulting `StackOverflow` only after `HANDLE_BACKPRESSURE_FAULT_ROUNDS` starved rounds. |
 
 Both opcodes bind `currentCallSiteId` and `currentRuleFuncId` on
 `ExecutionContext` before dispatch; see

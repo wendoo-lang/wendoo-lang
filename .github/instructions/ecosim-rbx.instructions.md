@@ -101,7 +101,12 @@ each Luau-only core defect found so far, core's `MathOps.floor`, `ceil` and
 expected columns `test/core-math-table.spec.ts` checks against Node), and core's
 call-site store raising on a nil call site for each host-state read, write and
 clear, by the store and by the context helpers, with bound call sites, id 0
-included, keeping their state (`suites/core-callsite-store.luau`).
+included, keeping their state (`suites/core-callsite-store.luau`), and core's
+VM on hand-assembled programs when an asynchronous dispatch faults after
+allocating its handle: a raising host function or host action faults with
+`ScriptError` and the raised value as the fault's detail, a handle push over a
+full operand stack and a refused `ACTION_CALL_ASYNC` child fault with
+`StackOverflow`, and no handle stays live (`suites/core-vm-async-fault.luau`).
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares

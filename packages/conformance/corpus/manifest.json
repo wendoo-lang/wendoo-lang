@@ -156,6 +156,40 @@
       "schedule": [16, 16]
     },
     {
+      "id": "async-action-fault-frees-handle",
+      "source": "packages/conformance/src/cases/async-action-fault-frees-handle.spec.ts",
+      "summary": "An asynchronous host action that raises on every think, for more thinks than the handle cap, beside a rule that needs a handle each time it runs: the raising rule faults every think and the other rule's dispatches go on to the end.",
+      "behaviors": [
+        "async-handle-resolve",
+        "fault-isolation",
+        "fault-script-error",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-async-fault-frees-handle",
+        "root-rule-respawn",
+        "rule-when-empty"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
+      "id": "async-function-fault-frees-handle",
+      "source": "packages/conformance/src/cases/async-function-fault-frees-handle.spec.ts",
+      "summary": "An asynchronous host function that raises on every think, for more thinks than the handle cap, beside a rule that needs a handle each time it runs: the raising rule faults every think and the other rule's dispatches go on to the end.",
+      "behaviors": [
+        "async-handle-resolve",
+        "fault-isolation",
+        "fault-script-error",
+        "fiber-await-park",
+        "host-async-action-dispatch",
+        "host-async-fault-frees-handle",
+        "root-rule-respawn",
+        "rule-when-empty"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16]
+    },
+    {
       "id": "async-operator-await",
       "source": "packages/conformance/src/cases/async-operator-await.spec.ts",
       "summary": "An asynchronous operator overload parking its rule mid-expression, beside a synchronous operator whose rule emits every think.",
