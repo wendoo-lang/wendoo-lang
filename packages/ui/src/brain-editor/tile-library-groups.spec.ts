@@ -7,8 +7,9 @@ import {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
 } from "@wendoo/core/brain/tiles";
-import { CoreTypeIds, mkCallDef } from "@wendoo/core/runtime";
+import { bag, CoreTypeIds, mkCallDef, mkShaperCallDef } from "@wendoo/core/runtime";
 import {
   groupTilesByLibrary,
   isProjectAuthoredActionTile,
@@ -30,6 +31,22 @@ function sensor(key: string, namespace?: string): BrainTileSensorDef {
   return new BrainTileSensorDef(
     key,
     { key, kind: "sensor", callDef: emptyCallDef(), isAsync: false, outputType: CoreTypeIds.Number },
+    namespace !== undefined ? { userIdentity: { namespace, actionId: key } } : {}
+  );
+}
+
+/** A bit to bit shaper tile, carrying a user identity in `namespace` when one is given. */
+function shaper(key: string, namespace?: string): BrainTileShaperDef {
+  return new BrainTileShaperDef(
+    key,
+    {
+      key,
+      kind: "shaper",
+      callDef: mkShaperCallDef(bag()),
+      isAsync: false,
+      outputType: CoreTypeIds.Boolean,
+      shaper: { reads: "bit", produces: "bit" },
+    },
     namespace !== undefined ? { userIdentity: { namespace, actionId: key } } : {}
   );
 }
@@ -62,6 +79,11 @@ describe("tileSourceNamespace", () => {
     );
   });
 
+  test("reads the identity namespace of a user shaper and none of a shaper without one", () => {
+    assert.equal(tileSourceNamespace(shaper("sh", "owner/lib-a")), "owner/lib-a");
+    assert.equal(tileSourceNamespace(shaper("host-shaper")), undefined);
+  });
+
   test("returns undefined for platform tiles and identity-less kinds", () => {
     assert.equal(tileSourceNamespace(actuator("platform")), undefined);
     assert.equal(tileSourceNamespace(sensor("platform")), undefined);
@@ -75,6 +97,12 @@ describe("isProjectAuthoredActionTile", () => {
   test("matches sensors and actuators whose identity namespace equals the project namespace", () => {
     assert.equal(isProjectAuthoredActionTile(actuator("a", "project-store-id"), "project-store-id"), true);
     assert.equal(isProjectAuthoredActionTile(sensor("s", "project-store-id"), "project-store-id"), true);
+  });
+
+  test("matches the project's own shaper and rejects a library's", () => {
+    assert.equal(isProjectAuthoredActionTile(shaper("sh", "project-store-id"), "project-store-id"), true);
+    assert.equal(isProjectAuthoredActionTile(shaper("sh", LIB_A.coordinate), "project-store-id"), false);
+    assert.equal(isProjectAuthoredActionTile(shaper("host-shaper"), "project-store-id"), false);
   });
 
   test("rejects library tiles, platform tiles, and an undefined project namespace", () => {
@@ -148,6 +176,18 @@ describe("groupTilesByLibrary", () => {
     assert.deepEqual(groups.clusters[0].items, [alphaTile, alphaTile2]);
     assert.deepEqual(groups.clusters[1].items, [betaTile]);
     assert.deepEqual(groups.clusters[2].items, [gammaTile]);
+  });
+
+  test("a library's shaper clusters under that library", () => {
+    const libraryShaper = shaper("sh", LIB_B.coordinate);
+    const hostShaper = shaper("host-shaper");
+    const groups = groupTilesByLibrary([hostShaper, libraryShaper], identity, [LIB_A, LIB_B]);
+    assert.deepEqual(groups.unattributed, [hostShaper]);
+    assert.deepEqual(
+      groups.clusters.map((cluster) => cluster.library.coordinate),
+      [LIB_B.coordinate]
+    );
+    assert.deepEqual(groups.clusters[0].items, [libraryShaper]);
   });
 
   test("libraries without tiles produce no cluster", () => {

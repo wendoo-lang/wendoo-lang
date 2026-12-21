@@ -9,6 +9,7 @@ describe("PROJECT_ACTIONS", () => {
       [
         "wendoo.createSensor",
         "wendoo.createActuator",
+        "wendoo.createShaper",
         "wendoo.importProject",
         "wendoo.openEditor",
         "wendoo.openSettings",
@@ -19,7 +20,7 @@ describe("PROJECT_ACTIONS", () => {
   it("assigns each action its codicon", () => {
     assert.deepStrictEqual(
       PROJECT_ACTIONS.map((action) => action.icon),
-      ["eye", "zap", "cloud-download", "window", "settings-gear"]
+      ["eye", "zap", "pulse", "cloud-download", "window", "settings-gear"]
     );
   });
 

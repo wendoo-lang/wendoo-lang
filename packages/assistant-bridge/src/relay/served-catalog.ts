@@ -20,6 +20,7 @@ const servedTileSchema = z.looseObject({
   args: z.string().optional(),
   placement: z.array(z.string()),
   headOnly: z.boolean().optional(),
+  canRepeat: z.boolean().optional(),
   requires: z.array(z.string()),
   provides: z.array(z.string()),
   outputs: z.array(z.string()),

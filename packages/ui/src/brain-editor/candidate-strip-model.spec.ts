@@ -41,6 +41,7 @@ import {
   type BrainTileFactoryDef,
   BrainTileModifierDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
   type BrainTileVariableDef,
   manufactureLiteralTile,
   manufactureVariableTile,
@@ -55,6 +56,7 @@ import {
   mkActuatorTileId,
   mkCallDef,
   mkSensorTileId,
+  mkShaperTileId,
   mod,
   optional,
   type ShaperSignature,
@@ -469,6 +471,12 @@ const kValueToValueShaper: ShaperSignature = {
   produces: "value",
   outputType: CoreTypeIds.Number,
 };
+
+/** A bit to bit shaper compiled from TypeScript in `namespace`: it carries that namespace as its identity. */
+function compiledShaper(shaperId: string, namespace: string): BrainTileShaperDef {
+  const plain = __test__mkShaperTileDef(shaperId, kBitToBitShaper);
+  return new BrainTileShaperDef(shaperId, plain.action, { userIdentity: { namespace, actionId: shaperId } });
+}
 
 const notTileId = mkOperatorTileId(CoreOpId.Not);
 const negTileId = mkOperatorTileId(CoreOpId.Negate);
@@ -948,6 +956,41 @@ describe("the strip's shaper section", () => {
   test("bands a shaper outside core's host actions as an application tile", () => {
     const shaper = __test__mkShaperTileDef("section.host", kBitToBitShaper);
     assert.equal(candidateProvenanceBand(shaper, provenanceContext), "application");
+  });
+
+  test("bands a compiled shaper by its identity namespace and a core shaper as core", () => {
+    assert.equal(
+      candidateProvenanceBand(compiledShaper("section.lib", kLibraryCoordinate), provenanceContext),
+      "library"
+    );
+    assert.equal(
+      candidateProvenanceBand(compiledShaper("section.own", kProjectNamespace), provenanceContext),
+      "application"
+    );
+    assert.equal(
+      candidateProvenanceBand(coreTile(mkShaperTileId(CoreHostActions.Once.key)), provenanceContext),
+      "core"
+    );
+  });
+
+  test("files a library's shaper under its library's cluster", () => {
+    const libraryShaper = candidateOf(compiledShaper("section.lib", kLibraryCoordinate));
+    const ownShaper = candidateOf(compiledShaper("section.own", kProjectNamespace));
+    const coreShaper = candidateOf(coreTile(mkShaperTileId(CoreHostActions.Once.key)));
+    const clusters = arrangeCandidateSubcategories(
+      toCandidateEntries([coreShaper, libraryShaper, ownShaper]),
+      provenanceContext,
+      installedLibraries
+    );
+
+    assert.deepEqual(
+      clusters.map((cluster) => cluster.key),
+      ["application", `library:${kLibraryCoordinate}`, "core"]
+    );
+    assert.deepEqual(
+      clusters.map((cluster) => cluster.entries.map((entry) => entry.candidate.key)),
+      [[ownShaper.key], [libraryShaper.key], [coreShaper.key]]
+    );
   });
 });
 

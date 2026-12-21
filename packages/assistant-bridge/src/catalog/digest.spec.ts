@@ -177,6 +177,54 @@ describe("the order a digest line writes a tile's fields in", () => {
     assert.equal(spelledBackwards.hash, declared.hash);
   });
 
+  test("writes a shaper's repeat mark after its placement, whatever order the tile spells them in", () => {
+    const declared = catalogDigest([
+      {
+        tileId: "a",
+        label: "again",
+        kind: "shaper",
+        reads: "bit",
+        produces: "bit",
+        outputType: "boolean",
+        placement: ["when"],
+        canRepeat: true,
+        requires: [],
+        provides: [],
+        outputs: [],
+      },
+    ]);
+    const spelledBackwards = catalogDigest([
+      {
+        outputs: [],
+        provides: [],
+        requires: [],
+        canRepeat: true,
+        placement: ["when"],
+        outputType: "boolean",
+        produces: "bit",
+        reads: "bit",
+        kind: "shaper",
+        label: "again",
+        tileId: "a",
+      },
+    ]);
+
+    assert.deepEqual(Object.keys(JSON.parse(declared.text) as object), [
+      "tileId",
+      "label",
+      "kind",
+      "reads",
+      "produces",
+      "outputType",
+      "placement",
+      "canRepeat",
+      "requires",
+      "provides",
+      "outputs",
+    ]);
+    assert.equal(spelledBackwards.text, declared.text);
+  });
+
   test("carries a field the catalog does not declare, after the ones it does and in name order", () => {
     const richer = { ...tile({ tileId: "a" }), zebra: 2, alpha: 1 } as CatalogTile;
     const digest = catalogDigest([richer]);

@@ -44,7 +44,13 @@ import {
   TargetUpdateOutcome,
   targetUpdateChoices,
 } from "../services/target-update";
-import { ACTUATOR_SCAFFOLD, findUniqueFolderName, SENSOR_SCAFFOLD, type TileScaffold } from "../services/tile-scaffold";
+import {
+  ACTUATOR_SCAFFOLD,
+  findUniqueFolderName,
+  SENSOR_SCAFFOLD,
+  SHAPER_SCAFFOLD,
+  type TileScaffold,
+} from "../services/tile-scaffold";
 import { WENDOO_JSON } from "../wendoo-json";
 
 /** Register the desktop project-folder commands. */
@@ -70,6 +76,9 @@ export function registerFolderCommands(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand("wendoo.createActuator", async () => {
       await createTileFile(ACTUATOR_SCAFFOLD);
+    }),
+    vscode.commands.registerCommand("wendoo.createShaper", async () => {
+      await createTileFile(SHAPER_SCAFFOLD);
     }),
     vscode.commands.registerCommand("wendoo.updateTarget", async () => updateTarget(context))
   );

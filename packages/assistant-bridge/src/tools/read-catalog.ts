@@ -2,7 +2,7 @@ import type { ReadonlyBitSet } from "@wendoo/core";
 import type { Value } from "@wendoo/core/app";
 import type { IBrainTileDef } from "@wendoo/core/brain";
 import { isActionTileDef, isHeadOnlyTileDef, TilePlacement } from "@wendoo/core/brain";
-import { type BrainTileParameterDef, tileLabel } from "@wendoo/core/brain/tiles";
+import { type BrainTileParameterDef, type BrainTileShaperDef, tileLabel } from "@wendoo/core/brain/tiles";
 import type { Localizer } from "@wendoo/core/localization";
 import {
   type BrainActionCallArgSpec,
@@ -61,6 +61,11 @@ export interface CatalogTile {
    * legal, on either side.
    */
   readonly headOnly?: boolean;
+  /**
+   * `true` for a shaper that may stand again in a run of shapers already
+   * holding it; absent on every other tile.
+   */
+  readonly canRepeat?: boolean;
   /**
    * Capability bits the tile needs a tile to provide before it in its rule (on
    * its own side once that tile's call ends, or on the WHEN side for a DO-side
@@ -347,6 +352,7 @@ function describeTile(
     ...(args ? { args } : {}),
     placement: placementNames(tile),
     ...(isHeadOnlyTileDef(tile) ? { headOnly: true } : {}),
+    ...(tile.kind === "shaper" && (tile as BrainTileShaperDef).canRepeat ? { canRepeat: true } : {}),
     requires: capabilityNames(tile.requirements()),
     provides: capabilityNames(tile.capabilities()),
     outputs: outputKeys(tile),

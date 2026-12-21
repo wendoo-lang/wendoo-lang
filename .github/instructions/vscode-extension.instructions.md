@@ -68,7 +68,7 @@ src/
   services/
     project-session.ts                 # ProjectSession: the Disposable each mode provides
     diagnostics-manager.ts             # DiagnosticCollection for compile errors (both modes)
-    tile-scaffold.ts                   # sensor/actuator starter files (both modes)
+    tile-scaffold.ts                   # sensor/actuator/shaper starter files (both modes)
     bridge-session.ts                  # bridge-mode activation: filesystem, views, commands
     project-manager.ts                 # bridge mode: central orchestrator
     bridge-pairing.ts                  # bridge mode: paired state + token saving from session signals
@@ -128,8 +128,8 @@ Command Palette and each mode's explorer view (`wendoo.sessions` on web,
 | Settings read | `wendoo.bridgeUrl` | `wendoo.devTarget` |
 
 Shared: `DiagnosticsManager`, `tile-scaffold.ts`, `WENDOO_JSON`, `state/context.ts`, and
-the `wendoo.openSettings` command. `wendoo.createSensor` and `wendoo.createActuator`
-exist in both modes under the same ids with separate registrations
+the `wendoo.openSettings` command. `wendoo.createSensor`, `wendoo.createActuator` and
+`wendoo.createShaper` exist in both modes under the same ids with separate registrations
 (`commands/index.ts` writes through the bridge; `commands/folder-commands.ts` writes to
 disk).
 

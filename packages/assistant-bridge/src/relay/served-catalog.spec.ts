@@ -65,6 +65,21 @@ describe("a catalog read off the wire", () => {
     assert.equal(readServedCatalog({ groups: [{ scope: CatalogScope.Environment, tiles: [marked] }] }), undefined);
   });
 
+  test("agrees on a shaper's repeat mark, and reads no catalog where the mark is not a boolean", () => {
+    const tiles = servedTiles();
+    const shaper = tiles.find((entry) => entry.kind === "shaper");
+    assert.ok(shaper, "the target lists a shaper");
+    const marked = tiles.map((entry) => (entry === shaper ? { ...entry, canRepeat: true } : entry));
+    const declared = catalogDigest(marked);
+
+    const served = catalogDigest(readBack(overTheWire(marked)));
+
+    assert.ok(declared.text.includes('"canRepeat":true'), "the client writes the mark");
+    assert.equal(served.text, declared.text);
+    const misMarked = { ...shaper, canRepeat: "yes" };
+    assert.equal(readServedCatalog({ groups: [{ scope: CatalogScope.Environment, tiles: [misMarked] }] }), undefined);
+  });
+
   test("reads no catalog out of an answer that is not one", () => {
     const tiles = servedTiles();
     const [first] = tiles;

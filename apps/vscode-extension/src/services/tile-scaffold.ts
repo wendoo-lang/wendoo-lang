@@ -37,6 +37,22 @@ export default Actuator({
 `,
 };
 
+/** Starter scaffold for a new shaper tile. */
+export const SHAPER_SCAFFOLD: TileScaffold = {
+  baseName: "my-shaper",
+  content: `import { Shaper } from "wendoo";
+
+export default Shaper({
+  name: "my shaper",
+  // icon: "./my-shaper.svg",
+  // docs: "./my-shaper.md",
+  onSignal(ctx, signal, params) {
+    return signal;
+  },
+});
+`,
+};
+
 /**
  * The first folder name derived from `baseName` that is absent from
  * `existing`: the base name itself, then `<baseName>-2`, `<baseName>-3`, and

@@ -1,7 +1,7 @@
 {
   "name": "wendoo-vscode-extension",
   "displayName": "Wendoo",
-  "description": "Program sensors and actuators for Wendoo apps in TypeScript using VS Code",
+  "description": "Program sensors, actuators and shapers for Wendoo apps in TypeScript using VS Code",
   "keywords": [
     "visual-programming",
     "visual-coding",
@@ -63,6 +63,10 @@
       {
         "command": "wendoo.createActuator",
         "title": "Wendoo: Create New Actuator"
+      },
+      {
+        "command": "wendoo.createShaper",
+        "title": "Wendoo: Create New Shaper"
       },
       {
         "command": "wendoo.hide",

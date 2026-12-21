@@ -37,6 +37,7 @@ export class WendooSessionsProvider implements vscode.TreeDataProvider<SessionIt
     return [
       new SessionItem("Create new sensor", vscode.TreeItemCollapsibleState.None, "wendoo.createSensor", "eye"),
       new SessionItem("Create new actuator", vscode.TreeItemCollapsibleState.None, "wendoo.createActuator", "zap"),
+      new SessionItem("Create new shaper", vscode.TreeItemCollapsibleState.None, "wendoo.createShaper", "pulse"),
       new SessionItem(
         "Disconnect",
         vscode.TreeItemCollapsibleState.None,

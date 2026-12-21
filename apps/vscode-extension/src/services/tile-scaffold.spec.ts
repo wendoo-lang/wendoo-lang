@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ACTUATOR_SCAFFOLD, findUniqueFolderName, SENSOR_SCAFFOLD } from "./tile-scaffold";
+import { ACTUATOR_SCAFFOLD, findUniqueFolderName, SENSOR_SCAFFOLD, SHAPER_SCAFFOLD } from "./tile-scaffold";
 
 describe("findUniqueFolderName", () => {
   it("uses the base name when free and counts up from 2 on collisions", () => {
@@ -16,5 +16,7 @@ describe("tile scaffolds", () => {
     assert.match(SENSOR_SCAFFOLD.content, /export default Sensor\(/);
     assert.equal(ACTUATOR_SCAFFOLD.baseName, "my-actuator");
     assert.match(ACTUATOR_SCAFFOLD.content, /export default Actuator\(/);
+    assert.equal(SHAPER_SCAFFOLD.baseName, "my-shaper");
+    assert.match(SHAPER_SCAFFOLD.content, /export default Shaper\(/);
   });
 });

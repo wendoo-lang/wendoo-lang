@@ -3,7 +3,13 @@ import { addManifestFilesEntry, removeManifestFilesEntry } from "@wendoo/bridge-
 import * as vscode from "vscode";
 import { isBuildMembershipPath } from "../services/build-membership-tracker";
 import type { ProjectManager } from "../services/project-manager";
-import { ACTUATOR_SCAFFOLD, findUniqueFolderName, SENSOR_SCAFFOLD, type TileScaffold } from "../services/tile-scaffold";
+import {
+  ACTUATOR_SCAFFOLD,
+  findUniqueFolderName,
+  SENSOR_SCAFFOLD,
+  SHAPER_SCAFFOLD,
+  type TileScaffold,
+} from "../services/tile-scaffold";
 import { WENDOO_SCHEME } from "../services/wendoo-fs-provider";
 import { isWendooEnabled, setWendooEnabled } from "../state/context";
 import { WENDOO_JSON } from "../wendoo-json";
@@ -65,6 +71,10 @@ export function registerCommands(context: vscode.ExtensionContext, projectManage
 
     vscode.commands.registerCommand("wendoo.createActuator", async () => {
       await createFileFromScaffold(projectManager, ACTUATOR_SCAFFOLD);
+    }),
+
+    vscode.commands.registerCommand("wendoo.createShaper", async () => {
+      await createFileFromScaffold(projectManager, SHAPER_SCAFFOLD);
     }),
 
     vscode.commands.registerCommand("wendoo.sync", async () => {

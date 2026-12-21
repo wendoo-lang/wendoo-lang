@@ -1,6 +1,6 @@
 # Connect VS Code
 
-You can write your own sensors and actuators in TypeScript in **VS Code for the Web** (vscode.dev), with the **Wendoo** extension. Once VS Code is connected to this app, the project's files appear in VS Code, and a sensor or actuator you write there appears in the brain editor's tile picker.
+You can write your own Wendoo tiles in TypeScript in **VS Code for the Web** (vscode.dev), with the **Wendoo** extension. Once VS Code is connected to this app, the project's files appear in VS Code, and a sensor, actuator or shaper you write there appears in the brain editor's tile picker.
 
 The connection described here is made with a join code, and works in VS Code for the Web. In desktop VS Code, the extension works differently: it keeps the project in a folder on your computer and opens the app in a VS Code tab, with the **Wendoo: Open Project Folder**, **Wendoo: New Project** and **Wendoo: Import Project** commands.
 
@@ -27,8 +27,8 @@ When the two are connected, the app's status reads **connected**, the status bar
 
 ## Writing Tiles
 
-- **Create New Sensor** and **Create New Actuator**, in the **Wendoo** view or as **Wendoo: Create New Sensor** and **Wendoo: Create New Actuator** in the Command Palette, create a folder named `my-sensor` or `my-actuator` holding a starter file, `my-sensor.ts` or `my-actuator.ts`, and open the file. When a folder of that name already exists, the new folder is named `my-sensor-2`, `my-sensor-3` and so on, and the file inside keeps its name.
-- Each change you save in VS Code is sent to the app, which builds the project's TypeScript files again. A sensor or actuator that builds without problems appears in the tile picker of the brain editor.
+- **Create new sensor**, **Create new actuator** and **Create new shaper**, in the **Wendoo** view or as **Wendoo: Create New Sensor**, **Wendoo: Create New Actuator** and **Wendoo: Create New Shaper** in the Command Palette, create a folder named `my-sensor`, `my-actuator` or `my-shaper` holding a starter file, `my-sensor.ts`, `my-actuator.ts` or `my-shaper.ts`, and open the file. When a folder of that name already exists, the new folder is named `my-sensor-2`, `my-sensor-3` and so on, and the file inside keeps its name.
+- Each change you save in VS Code is sent to the app, which builds the project's TypeScript files again. A sensor, actuator or shaper that builds without problems appears in the tile picker of the brain editor.
 - Problems in your code are listed in the **Problems** panel of VS Code, counted in its status bar, and listed under **Build issues** in the app's Dev Panel.
 
 ## Staying Connected

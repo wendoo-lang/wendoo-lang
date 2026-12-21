@@ -24,6 +24,7 @@ const kGrammarRules = `These rules hold whatever the tiles are:
 - A sensor's call, with its modifiers and parameters, gives a value: operators and field accessors may read it, and it stands wherever a value of its type fits, on either side. A sensor the catalog marks \`headOnly\` only starts a WHEN side -- its first tile, or after nothing but prefix operators such as \`not\` and opening parentheses -- and its result is read there the same way. A further condition reads more clearly as a child rule than joined on with \`and\`, and parentheses are rarely needed.
 - A shaper whose \`reads\` and \`produces\` are both \`bit\` goes only at the end of a WHEN side, after the whole condition, never at its start, inside parentheses or after an operator. It applies to everything before it as one true or false, never to one part of it. Several may follow one another, each reading the true or false the one before it gives, so their order matters. The rule fires on the last one's true or false; DO reads the value of the condition before the shapers, or nothing when that condition did not hold. A shaper's own modifiers, parameters and values follow its tile as a sensor's do, and after them only another bit shaper follows.
 - A shaper whose \`produces\` is \`value\` goes right after the one value it reads, on either side of a rule; after the arguments of a sensor or of another shaper it reads that call's result, and one whose \`reads\` is \`bit\` reads that one value as true or false. To shape a whole sum or comparison, put it in parentheses first. Its own modifiers, parameters and values follow its tile, and after them comes whatever may follow a value.
+- Shapers that follow one another, each reading the one before it, form a run. Place a shaper again in a run that already holds it only when the catalog marks it \`canRepeat\`; \`suggest_tiles\` offers it again only then, though an edit that repeats any shaper is accepted.
 - A new variable already holds its type's empty value -- a number starts at 0, a yes/no at no, a text at "" -- so a rule may read one before anything has written to it.`;
 
 /**
@@ -57,6 +58,7 @@ const CATALOG_TILE_FIELDS = [
   "args",
   "placement",
   "headOnly",
+  "canRepeat",
   "requires",
   "provides",
   "outputs",

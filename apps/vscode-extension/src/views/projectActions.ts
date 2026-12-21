@@ -12,6 +12,7 @@ export interface ProjectAction {
 export const PROJECT_ACTIONS: readonly ProjectAction[] = [
   { label: "Create new sensor", commandId: "wendoo.createSensor", icon: "eye" },
   { label: "Create new actuator", commandId: "wendoo.createActuator", icon: "zap" },
+  { label: "Create new shaper", commandId: "wendoo.createShaper", icon: "pulse" },
   { label: "Import project", commandId: "wendoo.importProject", icon: "cloud-download" },
   { label: "Open editor", commandId: "wendoo.openEditor", icon: "window" },
   { label: "Open settings", commandId: "wendoo.openSettings", icon: "settings-gear" },

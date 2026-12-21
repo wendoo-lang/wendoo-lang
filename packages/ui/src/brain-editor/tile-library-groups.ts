@@ -6,6 +6,7 @@ import type {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
 } from "@wendoo/core/brain/tiles";
 
 /** An installed library whose tiles the editor subgroups: its coordinate identity and manifest display name. */
@@ -31,21 +32,22 @@ export interface LibraryTileGroups<T> {
 /**
  * The project namespace of the compiled user action, argument, or output
  * backing a tile: a host project's store id or an installed library's
- * `<owner>/<repo>` coordinate. Undefined for platform tiles and for tile kinds
- * that carry no identity namespace.
+ * `<owner>/<repo>` coordinate. A sensor, actuator or shaper carries it in its
+ * user identity. Undefined for platform, host and core tiles, and for tile
+ * kinds that carry no identity namespace.
  */
 export function tileSourceNamespace(tileDef: IBrainTileDef): string | undefined {
   switch (tileDef.kind) {
     case "actuator":
     case "sensor":
-      return (tileDef as BrainTileActuatorDef | BrainTileSensorDef).userIdentity?.namespace;
+    case "shaper":
+      return (tileDef as BrainTileActuatorDef | BrainTileSensorDef | BrainTileShaperDef).userIdentity?.namespace;
     case "output":
       return (tileDef as BrainTileOutputDef).namespace;
     case "parameter":
       return (tileDef as BrainTileParameterDef).userArg?.namespace;
     case "modifier":
       return (tileDef as BrainTileModifierDef).userArg?.namespace;
-    case "shaper":
     case "undefined":
     case "operator":
     case "variable":
@@ -62,13 +64,16 @@ export function tileSourceNamespace(tileDef: IBrainTileDef): string | undefined 
 }
 
 /**
- * True when the tile is a sensor or actuator compiled from the active
+ * True when the tile is a sensor, actuator or shaper compiled from the active
  * project's own TypeScript: its identity namespace equals `projectNamespace`.
  * False for library tiles, platform tiles, other tile kinds, and when
  * `projectNamespace` is undefined.
  */
 export function isProjectAuthoredActionTile(tileDef: IBrainTileDef, projectNamespace: string | undefined): boolean {
-  if (projectNamespace === undefined || (tileDef.kind !== "sensor" && tileDef.kind !== "actuator")) {
+  if (
+    projectNamespace === undefined ||
+    (tileDef.kind !== "sensor" && tileDef.kind !== "actuator" && tileDef.kind !== "shaper")
+  ) {
     return false;
   }
   return tileSourceNamespace(tileDef) === projectNamespace;

@@ -25,7 +25,7 @@ _Example: Authoring a "teleport" actuator in TypeScript:_
 1. Open [vscode.dev](https://vscode.dev) and install the **Wendoo** extension.
 2. Launch your Wendoo app and enable the VS Code Bridge. Make note of the generated **join code**.
 3. In VS Code, open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run **Wendoo: Connect**, entering your join code.
-4. Scaffold a new tile with **Wendoo: Create New Sensor** or **Wendoo: Create New Actuator**.
+4. Scaffold a new tile with **Wendoo: Create New Sensor**, **Wendoo: Create New Actuator** or **Wendoo: Create New Shaper**.
 5. Edit the generated TypeScript file -- save it and the tile is instantly available in the brain editor.
 
 Once your editor is paired to your app, the connection persists and reconnects automatically. A new join code is only needed if either side is manually disconnected.
@@ -37,7 +37,7 @@ On desktop, the extension hosts a Wendoo app inside a VS Code editor tab. Which 
 1. Open the folder you want the project to live in.
 2. Run **Wendoo: New Project** and pick a target from the list (or **Wendoo: Open Project Folder** for an existing project).
 3. The Wendoo editor opens in a tab. Brains you build there and tiles you author in TypeScript all save to the project folder.
-4. Use the **Wendoo** panel in the Explorer sidebar for the common actions: create a sensor, create an actuator, open the editor, open settings. Closing the editor tab is fine -- **Wendoo: Open Editor** brings it back.
+4. Use the **Wendoo** panel in the Explorer sidebar for the common actions: create a sensor, create an actuator, create a shaper, open the editor, open settings. Closing the editor tab is fine -- **Wendoo: Open Editor** brings it back.
 5. Run **Wendoo: Update Target** to move the project to the latest published build of its target.
 
 New projects include a generated `tsconfig.json` and a `.libraries` folder so tile sources get full type information and error checking in the editor, plus a `.gitignore` that keeps the generated files out of version control.
@@ -75,6 +75,7 @@ For targets whose hardware is programmed by copying a firmware file to a USB dri
 | `Wendoo: Update Target` | Desktop | Move the project to the latest published build of its target app |
 | `Wendoo: Create New Sensor` | Both | Scaffold a new, empty sensor tile |
 | `Wendoo: Create New Actuator` | Both | Scaffold a new, empty actuator tile |
+| `Wendoo: Create New Shaper` | Both | Scaffold a new shaper tile that passes its signal through |
 | `Wendoo: Open Settings` | Both | Open VS Code Settings filtered to Wendoo options |
 
 ## Settings
