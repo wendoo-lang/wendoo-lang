@@ -74,8 +74,19 @@ Every new or changed failure branch in lowering, descriptor extraction, or
 emission pushes its own precise diagnostic and has a test asserting that
 emission. The suite-level ratchet in `src/testsupport/` enforces that every
 `LoweringDiagCode` is asserted-emitted or allowlisted, and the allowlist only
-shrinks. Diagnostic codes are append-only: new codes take the next id, retired
-codes become `UnusedN` free slots, and ids are never renumbered.
+shrinks. Diagnostic ids are stable: a new code takes the lowest free `UnusedN`
+slot of its enum, and the enum grows past its last id only when no slot is
+free; a retired code becomes an `UnusedN` free slot, and ids are never
+renumbered.
+
+A member the ambient declaration offers on a number, boolean, string, enum,
+list, map or buffer (or on a type parameter constrained to one) works only
+through a lowerer that takes it, so a member added to the declaration lands
+with its lowering and a test. A call or read of a member of such a receiver
+that no lowerer takes, whether written as a property, with `?.()`, through
+`[...]` or by destructuring, is refused with `BuiltinMethodCallNotSupported` or
+`BuiltinMemberReadNotSupported`, never left to the generic call path or field
+read.
 
 ## Definition of Done: the Interaction Sweep
 

@@ -300,6 +300,14 @@ interface LowerContext {
   sensorOutputNames?: Set<string>;
   hoistedFunctionNodes?: Set<ts.Node>;
   /**
+   * Locals of the capturing nested function declarations hoisted in this body
+   * whose closure is not stored yet: each is added when its declaration is
+   * hoisted and removed once its declaration statement stores the closure. A
+   * reference to one in between is refused with
+   * `CapturingFunctionUsedBeforeDeclaration`.
+   */
+  pendingFunctionLocals?: Set<number>;
+  /**
    * Defining-module `const` bindings an imported System body references, keyed by
    * declaration symbol. A reference resolving to such a symbol re-lowers the
    * const's initializer inline; the per-callsite slot backing a module-level
@@ -3968,8 +3976,28 @@ function hoistNestedFunctionDeclarations(stmts: ts.NodeArray<ts.Statement>, ctx:
   }
 
   for (const func of capturing) {
-    ctx.scopeStack.declareLocal(func.name!.text);
+    const localIdx = ctx.scopeStack.declareLocal(func.name!.text);
+    if (!ctx.pendingFunctionLocals) ctx.pendingFunctionLocals = new Set();
+    ctx.pendingFunctionLocals.add(localIdx);
   }
+}
+
+/**
+ * Refuses `reference`, a read of local `localIdx`, with
+ * `CapturingFunctionUsedBeforeDeclaration` when the local holds a capturing
+ * nested function whose closure is not stored yet (see
+ * {@link LowerContext.pendingFunctionLocals}). The read happens either directly
+ * or as a capture of a closure created at that point.
+ */
+function refuseIfFunctionPending(reference: ts.Identifier, localIdx: number, ctx: LowerContext): void {
+  if (!ctx.pendingFunctionLocals?.has(localIdx)) return;
+  ctx.diagnostics.push(
+    makeDiag(
+      LoweringDiagCode.CapturingFunctionUsedBeforeDeclaration,
+      `Function '${reference.text}' uses variables of the function around it, so it can be used only below its declaration. Declare '${reference.text}' above this use and above any function or arrow that contains it.`,
+      reference
+    )
+  );
 }
 
 function lowerStatement(stmt: ts.Statement, ctx: LowerContext): void {
@@ -4041,6 +4069,7 @@ function lowerStatement(stmt: ts.Statement, ctx: LowerContext): void {
       lowerClosureExpression(stmt, ctx);
       ctx.ir.push({ kind: "StoreLocal", index: localIdx });
       ctx.scopeStack.setLocalIrStart(localIdx, ctx.ir.length);
+      ctx.pendingFunctionLocals?.delete(localIdx);
     }
   } else {
     ctx.diagnostics.push(
@@ -4142,6 +4171,20 @@ function lowerObjectDestructuring(
 }
 
 function lowerObjectBindingPattern(pattern: ts.ObjectBindingPattern, srcLocal: number, ctx: LowerContext): void {
+  const sourceTypeText = builtinTypeText(ctx.checker.getTypeAtLocation(pattern), ctx);
+  if (sourceTypeText !== undefined) {
+    ctx.diagnostics.push(
+      makeDiag(
+        LoweringDiagCode.BuiltinMemberReadNotSupported,
+        `Destructuring a value of type '${sourceTypeText}' is not supported. Read each member where it is used, as 'value.member'.`,
+        pattern
+      )
+    );
+    for (const name of collectBindingNames(pattern)) {
+      ctx.scopeStack.declareLocal(name);
+    }
+    return;
+  }
   const hasRest = pattern.elements.some((e) => e.dotDotDotToken);
   const computedKeyLocals = new Map<ts.BindingElement, number>();
   for (const element of pattern.elements) {
@@ -5090,6 +5133,7 @@ function lowerIdentifier(expr: ts.Identifier, ctx: LowerContext): void {
 
   const localIdx = ctx.scopeStack.resolveLocal(expr.text);
   if (localIdx !== undefined) {
+    refuseIfFunctionPending(expr, localIdx, ctx);
     ctx.ir.push({ kind: "LoadLocal", index: localIdx });
     return;
   }
@@ -5287,6 +5331,20 @@ function lowerCallExpression(expr: ts.CallExpression, ctx: LowerContext): void {
 
 function lowerOptionalChainCall(expr: ts.CallExpression, ctx: LowerContext): void {
   if (expr.questionDotToken) {
+    const callee = skipParenthesesAndNonNull(expr.expression);
+    if (
+      ts.isPropertyAccessExpression(callee) &&
+      refuseBuiltinMethodCall(expr, callee.expression, callee.name.text, ctx, "optionalCall")
+    ) {
+      return;
+    }
+    if (
+      ts.isElementAccessExpression(callee) &&
+      ts.isStringLiteralLike(callee.argumentExpression) &&
+      refuseBuiltinMethodCall(expr, callee.expression, callee.argumentExpression.text, ctx, "optionalElementAccess")
+    ) {
+      return;
+    }
     lowerExpression(expr.expression, ctx);
     const { endLabel } = emitNilGuard(ctx);
     const argc = lowerCallArgumentsWithTargetTypes(expr, ctx);
@@ -5454,49 +5512,77 @@ function lowerCallExpressionCore(expr: ts.CallExpression, ctx: LowerContext): vo
     }
   }
 
-  if (ts.isPropertyAccessExpression(expr.expression)) {
-    if (lowerPromiseMethodCall(expr, expr.expression, ctx)) {
+  // `(x.m)()` and `x.m!()` call the method as `x.m()` does; a built-in receiver
+  // is lowered through the same lowerers.
+  const unwrappedCallee = skipParenthesesAndNonNull(expr.expression);
+  const propCallee = ts.isPropertyAccessExpression(expr.expression)
+    ? expr.expression
+    : ts.isPropertyAccessExpression(unwrappedCallee) && builtinReceiverTypeText(unwrappedCallee.expression, ctx)
+      ? unwrappedCallee
+      : undefined;
+  if (propCallee) {
+    if (lowerPromiseMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerArrayFromCall(expr, expr.expression, ctx)) {
+    if (lowerArrayFromCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerArrayIsArrayCall(expr, expr.expression, ctx)) {
+    if (lowerArrayIsArrayCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerBufferIsBufferCall(expr, expr.expression, ctx)) {
+    if (lowerBufferIsBufferCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerBufferConstructorCall(expr, expr.expression, ctx)) {
+    if (lowerBufferConstructorCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerMathCall(expr, expr.expression, ctx)) {
+    if (lowerMathCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerStringMethodCall(expr, expr.expression, ctx)) {
+    if (lowerValueMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerBufferMethodCall(expr, expr.expression, ctx)) {
+    if (lowerStringMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerThisStaticMethodCall(expr, expr.expression, ctx)) {
+    if (lowerBufferMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerStaticMethodCall(expr, expr.expression, ctx)) {
+    if (lowerThisStaticMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerSystemMethodCall(expr, expr.expression, ctx)) {
+    if (lowerStaticMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerStructMethodCall(expr, expr.expression, ctx)) {
+    if (lowerSystemMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerListMethodCall(expr, expr.expression, ctx)) {
+    if (lowerStructMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerMapMethodCall(expr, expr.expression, ctx)) {
+    if (lowerListMethodCall(expr, propCallee, ctx)) {
       return;
     }
+    if (lowerMapMethodCall(expr, propCallee, ctx)) {
+      return;
+    }
+    if (refuseBuiltinMethodCall(expr, propCallee.expression, propCallee.name.text, ctx)) {
+      return;
+    }
+  }
+
+  if (
+    ts.isElementAccessExpression(unwrappedCallee) &&
+    ts.isStringLiteralLike(unwrappedCallee.argumentExpression) &&
+    refuseBuiltinMethodCall(
+      expr,
+      unwrappedCallee.expression,
+      unwrappedCallee.argumentExpression.text,
+      ctx,
+      "elementAccess"
+    )
+  ) {
+    return;
   }
 
   const calleeSym = ctx.checker.getSymbolAtLocation(expr.expression);
@@ -5929,6 +6015,7 @@ function findCapturedVariables(
       const localIdx = ctx.scopeStack.resolveLocal(name);
       if (localIdx !== undefined) {
         seen.add(name);
+        refuseIfFunctionPending(node, localIdx, ctx);
         captures.push({ name, source: "local", index: localIdx });
         return;
       }
@@ -6309,6 +6396,25 @@ function emitFieldStore(links: readonly FieldWriteBackLink[], fieldIndex: number
 }
 
 function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
+  const lengthTarget = ts.isPropertyAccessExpression(expr.left)
+    ? expr.left.name.text === "length"
+    : ts.isElementAccessExpression(expr.left) &&
+      ts.isStringLiteralLike(expr.left.argumentExpression) &&
+      expr.left.argumentExpression.text === "length";
+  if (
+    lengthTarget &&
+    isListLikeType(ctx.checker.getTypeAtLocation((expr.left as ts.AccessExpression).expression), ctx.checker)
+  ) {
+    ctx.diagnostics.push(
+      makeDiag(
+        LoweringDiagCode.ListLengthAssignment,
+        "Assigning to a list's 'length' is not supported. To shorten a list, use '.splice(n)'; to add elements, use '.push()'.",
+        expr.left
+      )
+    );
+    return;
+  }
+
   if (ts.isElementAccessExpression(expr.left)) {
     lowerElementAccessAssignment(expr, ctx);
     return;
@@ -7695,7 +7801,16 @@ function lowerNullishCoalescing(expr: ts.BinaryExpression, ctx: LowerContext): v
 }
 
 function emitToStringIfNeeded(exprNode: ts.Expression, ctx: LowerContext): void {
-  const typeId = resolveExpressionTypeId(exprNode, ctx);
+  emitConversionToString(resolveExpressionTypeId(exprNode, ctx), exprNode, ctx);
+}
+
+/**
+ * Converts the value on top of the stack, of type `typeId`, to a string as a
+ * template-literal part of that type is converted. A string stays as it is; a
+ * type with no conversion to a string, or an unknown `typeId`, is diagnosed at
+ * `exprNode`.
+ */
+function emitConversionToString(typeId: string | undefined, exprNode: ts.Expression, ctx: LowerContext): void {
   if (!typeId) {
     ctx.diagnostics.push(
       makeDiag(
@@ -8054,6 +8169,170 @@ function lowerCompoundElementAccessAssignment(
   ctx.ir.push({ kind: "LoadLocal", index: keyLocal });
   ctx.ir.push({ kind: "Swap" });
   emitElementStore(setKind, ctx);
+}
+
+/**
+ * Lowers `toString()` and `valueOf()` with no argument on a receiver whose
+ * resolved type is the number type, the boolean type or an enum type, as a
+ * template-literal part of that type resolves. `toString()` converts the
+ * receiver as such a part is converted; `valueOf()` gives a number or a
+ * boolean as it is and an enum member's value. An enum whose values have no
+ * conversion to a number is refused with `BuiltinMethodCallNotSupported`.
+ * Returns false for any other call, which goes on to the next lowerer.
+ */
+function lowerValueMethodCall(
+  expr: ts.CallExpression,
+  propAccess: ts.PropertyAccessExpression,
+  ctx: LowerContext
+): boolean {
+  const methodName = propAccess.name.text;
+  if ((methodName !== "toString" && methodName !== "valueOf") || expr.arguments.length !== 0) return false;
+  const registry = ctx.services.runtime.types;
+  let typeId = resolveExpressionTypeId(propAccess.expression, ctx);
+  const resolvedDef = typeId ? registry.get(typeId) : undefined;
+  // Inside an optional chain the receiver's type includes nothing, but the
+  // chain has already stopped on a receiver that is nothing.
+  if (resolvedDef?.nullable && ts.isOptionalChain(expr)) {
+    typeId = (resolvedDef as NullableTypeDef).baseTypeId;
+  }
+  if (!typeId) return false;
+  const typeDef = registry.get(typeId);
+  const isEnum = typeDef?.coreType === NativeType.Enum;
+  if (!isEnum && typeId !== CoreTypeIds.Number && typeId !== CoreTypeIds.Boolean) return false;
+
+  lowerExpression(propAccess.expression, ctx);
+  if (!isEnum) {
+    if (methodName === "toString") emitConversionToString(typeId, propAccess.expression, ctx);
+    return true;
+  }
+  const symbols = (typeDef as EnumTypeDef).symbols;
+  const isNumberEnum = symbols.size() > 0 && typeof symbols.get(0).value === "number";
+  if (methodName === "toString" || !isNumberEnum) {
+    emitConversionToString(typeId, propAccess.expression, ctx);
+    return true;
+  }
+  const conversion = resolveSingleStepConversion(typeId, CoreTypeIds.Number, ctx.services);
+  if (!conversion) {
+    ctx.diagnostics.push(
+      makeDiag(
+        LoweringDiagCode.BuiltinMethodCallNotSupported,
+        `'.valueOf()' on a value of enum type '${(typeDef as EnumTypeDef).name}' is not supported: its values have no conversion to a number.`,
+        expr
+      )
+    );
+    return true;
+  }
+  emitSingleStepConversion(conversion.fnName, ctx);
+  return true;
+}
+
+const BUILTIN_PRIMITIVE_FLAGS =
+  ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.StringLike | ts.TypeFlags.EnumLike;
+
+/** The base constraint of a type parameter, or `type` itself for any other type. */
+function constraintOrSelf(type: ts.Type, checker: ts.TypeChecker): ts.Type {
+  if ((type.flags & ts.TypeFlags.TypeParameter) === 0) return type;
+  return checker.getBaseConstraintOfType(type) ?? type;
+}
+
+/** True when a value of `type` is a list: an array, a readonly array or a tuple, behind a type parameter too. */
+function isListLikeType(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const resolved = checker.getNonNullableType(constraintOrSelf(type, checker));
+  return checker.isArrayType(resolved) || checker.isTupleType(resolved);
+}
+
+/**
+ * True when a value of `type` is a number, a boolean, a string, an enum member,
+ * a list, a map or a buffer: also a type parameter constrained to one, a union
+ * of such types, and a branded primitive (an intersection of one primitive
+ * with object types that are not built-in).
+ */
+function isBuiltinValueType(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const resolved = constraintOrSelf(type, checker);
+  if (resolved !== type) return isBuiltinValueType(resolved, checker);
+  if ((type.flags & BUILTIN_PRIMITIVE_FLAGS) !== 0) return true;
+  if (isListLikeType(type, checker)) return true;
+  if (isAmbientInterfaceType(type, "Map") || isBufferType(type)) return true;
+  if (type.isUnion()) return type.types.every((t) => isBuiltinValueType(t, checker));
+  if (type.isIntersection()) {
+    const builtins = type.types.filter((t) => isBuiltinValueType(t, checker));
+    return builtins.length === 1 && (builtins[0].flags & BUILTIN_PRIMITIVE_FLAGS) !== 0;
+  }
+  return false;
+}
+
+/**
+ * The text of `type` for a diagnostic when its value is of a built-in type
+ * (see {@link isBuiltinValueType}), nothing aside and literal types widened;
+ * undefined for any other type.
+ */
+function builtinTypeText(type: ts.Type, ctx: LowerContext): string | undefined {
+  const present = ctx.checker.getNonNullableType(type);
+  if (!isBuiltinValueType(present, ctx.checker)) return undefined;
+  return ctx.checker.typeToString(ctx.checker.getBaseTypeOfLiteralType(present));
+}
+
+/** {@link builtinTypeText} of the type of `receiver`. */
+function builtinReceiverTypeText(receiver: ts.Expression, ctx: LowerContext): string | undefined {
+  return builtinTypeText(ctx.checker.getTypeAtLocation(receiver), ctx);
+}
+
+/**
+ * Refuses with `BuiltinMethodCallNotSupported` a call of method `name` on
+ * `receiver` when the receiver is of a built-in type (see
+ * {@link isBuiltinValueType}). It is called once every lowerer has declined the
+ * call (`form` "declined"), and for a call written `x.m?.()`, `x["m"]()` or
+ * `x["m"]?.()`, which is refused whatever the method. Returns true when it refused; false
+ * leaves the call to the generic path.
+ */
+function refuseBuiltinMethodCall(
+  expr: ts.CallExpression,
+  receiver: ts.Expression,
+  name: string,
+  ctx: LowerContext,
+  form: "declined" | "optionalCall" | "elementAccess" | "optionalElementAccess" = "declined"
+): boolean {
+  const typeText = builtinReceiverTypeText(receiver, ctx);
+  if (typeText === undefined) return false;
+  const receiverType = ctx.checker.getNonNullableType(ctx.checker.getTypeAtLocation(receiver));
+  const unresolved = unresolvedContainerReason(receiverType, ctx);
+  let message = `'.${name}()' on a value of type '${typeText}' is not supported.`;
+  if (form === "optionalCall") {
+    message = `Calling '.${name}' with '?.()' on a value of type '${typeText}' is not supported.`;
+  } else if (form === "elementAccess") {
+    message = `Calling '${name}' through '[...]' on a value of type '${typeText}' is not supported.`;
+  } else if (form === "optionalElementAccess") {
+    message = `Calling '${name}' through '[...]' with '?.()' on a value of type '${typeText}' is not supported.`;
+  } else if (unresolved) {
+    message = `'.${name}()' cannot be called on a value of type '${typeText}': ${unresolved}.`;
+  }
+  ctx.diagnostics.push(makeDiag(LoweringDiagCode.BuiltinMethodCallNotSupported, message, expr));
+  return true;
+}
+
+/**
+ * The reason a member of a list or map receiver of `type` cannot be lowered
+ * when the list's element type, or the map's key or value type, does not
+ * resolve; undefined for any other receiver, a type parameter included.
+ */
+function unresolvedContainerReason(type: ts.Type, ctx: LowerContext): string | undefined {
+  if ((type.flags & ts.TypeFlags.TypeParameter) !== 0) return undefined;
+  if (isListLikeType(type, ctx.checker) && !resolveListTypeId(type, ctx)) {
+    return "its element type does not resolve to a known type";
+  }
+  if (isAmbientInterfaceType(type, "Map") && !resolveMapTypeId(type, ctx)) {
+    return "its key or value type does not resolve to a known type";
+  }
+  return undefined;
+}
+
+/** `expr` with any parentheses and non-null assertions around it removed. */
+function skipParenthesesAndNonNull(expr: ts.Expression): ts.Expression {
+  let current = expr;
+  while (ts.isParenthesizedExpression(current) || ts.isNonNullExpression(current)) {
+    current = current.expression;
+  }
+  return current;
 }
 
 function isStringType(type: ts.Type): boolean {
@@ -8437,6 +8716,132 @@ function lowerMapForEach(expr: ts.CallExpression, propAccess: ts.PropertyAccessE
   ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
 }
 
+/**
+ * The callback-taking list methods other than `sort`, each mapped to what it
+ * passes its callback, in order. A parameter after these receives nothing.
+ */
+const LIST_CALLBACK_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["map", ["the element", "its index"]],
+  ["filter", ["the element", "its index"]],
+  ["forEach", ["the element", "its index"]],
+  ["some", ["the element", "its index"]],
+  ["every", ["the element", "its index"]],
+  ["find", ["the element", "its index"]],
+  ["findIndex", ["the element", "its index"]],
+  ["reduce", ["the accumulated value", "the element", "its index"]],
+]);
+
+/**
+ * The declaration of the function `expr` evaluates to, when it is visible: an
+ * arrow or function expression written in place, or an identifier naming a
+ * function declaration or a `const` initialized with one. Undefined for any
+ * other expression, such as a parameter of function type.
+ */
+function visibleFunctionDeclaration(expr: ts.Expression, ctx: LowerContext): ts.SignatureDeclaration | undefined {
+  const callee = skipParenthesesAndNonNull(expr);
+  if (ts.isArrowFunction(callee) || ts.isFunctionExpression(callee)) return callee;
+  if (!ts.isIdentifier(callee)) return undefined;
+  const symbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(callee), ctx.checker);
+  for (const decl of symbol?.getDeclarations() ?? []) {
+    if (ts.isFunctionDeclaration(decl) && decl.body) return decl;
+    if (
+      ts.isVariableDeclaration(decl) &&
+      decl.initializer &&
+      ts.isVariableDeclarationList(decl.parent) &&
+      (decl.parent.flags & ts.NodeFlags.Const) !== 0
+    ) {
+      const init = skipParenthesesAndNonNull(decl.initializer);
+      if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) return init;
+    }
+  }
+  return undefined;
+}
+
+/** True when the body or another parameter of `decl` reads `param`; a destructured parameter always reads. */
+function isParameterRead(param: ts.ParameterDeclaration, decl: ts.SignatureDeclaration, ctx: LowerContext): boolean {
+  if (!ts.isIdentifier(param.name)) return true;
+  const paramSymbol = ctx.checker.getSymbolAtLocation(param.name);
+  if (!paramSymbol) return false;
+  let read = false;
+  const visit = (node: ts.Node): void => {
+    if (read) return;
+    if (ts.isIdentifier(node) && node !== param.name) {
+      const symbol =
+        ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+          ? ctx.checker.getShorthandAssignmentValueSymbol(node.parent)
+          : ctx.checker.getSymbolAtLocation(node);
+      if (symbol === paramSymbol) {
+        read = true;
+        return;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(decl, visit);
+  return read;
+}
+
+/**
+ * Refuses, with `CallbackParameterNotPassed`, a callback argument of a list
+ * method in {@link LIST_CALLBACK_ARGUMENTS} whose visible declaration (see
+ * {@link visibleFunctionDeclaration}) reads a parameter after those the method
+ * passes, or declares a rest parameter. A callback with no visible declaration
+ * is not checked. Returns true when it refused.
+ */
+function refuseCallbackParameterNotPassed(expr: ts.CallExpression, methodName: string, ctx: LowerContext): boolean {
+  const passed = LIST_CALLBACK_ARGUMENTS.get(methodName);
+  const callback = expr.arguments[0];
+  if (passed === undefined || callback === undefined) return false;
+  const decl = visibleFunctionDeclaration(callback, ctx);
+  if (!decl) return false;
+  const offending = decl.parameters.find(
+    (p, i) => p.dotDotDotToken !== undefined || (i >= passed.length && isParameterRead(p, decl, ctx))
+  );
+  if (!offending) return false;
+  const inPlace = decl === skipParenthesesAndNonNull(callback);
+  ctx.diagnostics.push(
+    makeDiag(
+      LoweringDiagCode.CallbackParameterNotPassed,
+      `'.${methodName}()' passes its callback ${passed.slice(0, -1).join(", ")} and ${passed[passed.length - 1]}, and nothing more, so a parameter after them, or a rest parameter, gets no value. Remove it; to use the list in the callback, keep the list in a variable the callback can see.`,
+      inPlace ? offending : callback
+    )
+  );
+  return true;
+}
+
+/**
+ * Refuses, with `SortComparatorParameterCount`, a comparator passed to `sort`
+ * that does not declare exactly two parameters: its visible declaration's
+ * parameters (see {@link visibleFunctionDeclaration}), else those its type
+ * declares. A rest parameter counts as other than two. Returns true when it
+ * refused.
+ */
+function refuseSortComparatorParameterCount(expr: ts.CallExpression, ctx: LowerContext): boolean {
+  const comparator = expr.arguments[0];
+  if (comparator === undefined) return false;
+  const twoParameters = (params: readonly ts.ParameterDeclaration[]): boolean =>
+    params.length === 2 && params.every((p) => p.dotDotDotToken === undefined);
+  const decl = visibleFunctionDeclaration(comparator, ctx);
+  const fits = decl
+    ? twoParameters(decl.parameters)
+    : ctx.checker
+        .getTypeAtLocation(comparator)
+        .getCallSignatures()
+        .every((sig) => {
+          const params = sig.getDeclaration()?.parameters;
+          return params ? twoParameters(params) : sig.getParameters().length === 2;
+        });
+  if (fits) return false;
+  ctx.diagnostics.push(
+    makeDiag(
+      LoweringDiagCode.SortComparatorParameterCount,
+      "'.sort()' calls its comparator with exactly two elements to compare, so the comparator must declare exactly two parameters.",
+      comparator
+    )
+  );
+  return true;
+}
+
 function lowerListMethodCall(
   expr: ts.CallExpression,
   propAccess: ts.PropertyAccessExpression,
@@ -8447,6 +8852,12 @@ function lowerListMethodCall(
   if (!listTypeId) return false;
 
   const methodName = propAccess.name.text;
+  if (refuseCallbackParameterNotPassed(expr, methodName, ctx)) {
+    return true;
+  }
+  if (methodName === "sort" && refuseSortComparatorParameterCount(expr, ctx)) {
+    return true;
+  }
 
   switch (methodName) {
     case "push":
@@ -10574,8 +10985,13 @@ function isBufferGlobal(expr: ts.Expression, ctx: LowerContext): boolean {
 }
 
 function isBufferType(type: ts.Type): boolean {
+  return isAmbientInterfaceType(type, "Buffer");
+}
+
+/** True when `type` is the interface named `name` that a declaration file declares, such as the ambient `Map`. */
+function isAmbientInterfaceType(type: ts.Type, name: string): boolean {
   const sym = type.getSymbol();
-  if (!sym || sym.name !== "Buffer") return false;
+  if (!sym || sym.name !== name) return false;
   const decls = sym.getDeclarations();
   if (!decls || decls.length === 0) return false;
   for (const d of decls) {
@@ -10845,6 +11261,19 @@ function lowerPropertyAccess(expr: ts.PropertyAccessExpression, ctx: LowerContex
   }
 
   const fieldName = expr.name.text;
+  const receiverTypeText = builtinReceiverTypeText(expr.expression, ctx);
+  if (receiverTypeText !== undefined) {
+    const memberType = ctx.checker.getNonNullableType(ctx.checker.getTypeAtLocation(expr));
+    const unresolved = unresolvedContainerReason(objType, ctx);
+    const message = unresolved
+      ? `'.${fieldName}' cannot be read on a value of type '${receiverTypeText}': ${unresolved}.`
+      : memberType.getCallSignatures().length > 0
+        ? `Method '.${fieldName}' of a value of type '${receiverTypeText}' is read as a value. A built-in method can only be called.`
+        : `Reading '.${fieldName}' of a value of type '${receiverTypeText}' is not supported.`;
+    ctx.diagnostics.push(makeDiag(LoweringDiagCode.BuiltinMemberReadNotSupported, message, expr));
+    return;
+  }
+
   const tsProps = objType.getProperties();
   if (tsProps.length > 0 && tsProps.some((p) => p.getName() === fieldName)) {
     lowerExpression(expr.expression, ctx);

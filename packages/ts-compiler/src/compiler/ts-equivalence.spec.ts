@@ -1885,6 +1885,12 @@ export default Sensor({
     entry: "entry.ts",
     tsError: /not assignable/,
   },
+  {
+    name: "number-tofixed-not-declared",
+    files: { "entry.ts": numberSensor('return (1.5).toFixed(1) === "1.5" ? 1 : 0;') },
+    entry: "entry.ts",
+    tsError: /toFixed/,
+  },
   // -- statements and class members ------------------------------------------
   {
     name: "switch-statement",
@@ -1931,6 +1937,78 @@ export default Sensor({
     },
     entry: "entry.ts",
     expectWorks: runsToNumber(1),
+  },
+  // -- members of built-in types and nested functions ----------------------------
+  {
+    name: "number-tostring-converts",
+    files: { "entry.ts": numberSensor('const n = 1.5; return n.toString() === "1.5" ? 1 : 0;') },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(1),
+  },
+  {
+    name: "boolean-tostring-converts",
+    files: { "entry.ts": numberSensor('const b = 2 > 1; return b.toString() === "true" ? 1 : 0;') },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(1),
+  },
+  {
+    name: "enum-tostring-reads-member-value",
+    files: {
+      "defs.ts": MODE_ENUM,
+      "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
+
+export default Sensor({
+  name: "mode probe",
+  onExecute(ctx: Context): number {
+    return Mode.Go.toString() === "2" ? 1 : 0;
+  },
+});
+`,
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(1),
+  },
+  {
+    name: "number-and-boolean-valueof-give-receiver",
+    files: { "entry.ts": numberSensor("const n = 5; const b = n > 1; return b.valueOf() ? n.valueOf() : 0;") },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(5),
+  },
+  {
+    name: "narrowed-enum-tostring-reads-member-value",
+    files: {
+      "defs.ts": MODE_ENUM,
+      "entry.ts": `${SENSOR_IMPORT}import { Mode } from "./defs";
+
+function show(m: Mode): string {
+  if (m !== Mode.Stop) {
+    return m.toString();
+  }
+  return "stop";
+}
+
+export default Sensor({
+  name: "mode probe",
+  onExecute(ctx: Context): number {
+    return show(Mode.Go) === "2" ? 1 : 0;
+  },
+});
+`,
+    },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(1),
+  },
+  {
+    name: "list-callback-declares-unread-list-parameter",
+    files: { "entry.ts": numberSensor("return [5, 6].map((x, i, _a) => x + i)[1];") },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(7),
+  },
+  {
+    name: "nested-function-without-captures-called-above-declaration",
+    files: { "entry.ts": numberSensor("const r = g(); function g() { return 4; } return r;") },
+    entry: "entry.ts",
+    expectWorks: runsToNumber(4),
   },
   // -- blocked: forbidden syntax ---------------------------------------------
   {
@@ -2358,6 +2436,41 @@ export default Sensor({
     ],
     observe: "corpus-deep-app",
     entry: "main.ts",
+  },
+  {
+    name: "builtin-method-declared-without-lowering",
+    files: {
+      "entry.ts": numberSensor(
+        'return (1.5).toFixed(1) === "1.5" ? 1 : 0;',
+        "declare global {\n  interface Number {\n    toFixed(digits?: number): string;\n  }\n}\n"
+      ),
+    },
+    entry: "entry.ts",
+  },
+  {
+    name: "builtin-method-read-as-value",
+    files: { "entry.ts": numberSensor("const n = 1.5; const f = n.toString; return f().length;") },
+    entry: "entry.ts",
+  },
+  {
+    name: "list-length-assignment",
+    files: { "entry.ts": numberSensor("const xs = [1, 2, 3]; xs.length = 1; return xs.length;") },
+    entry: "entry.ts",
+  },
+  {
+    name: "list-callback-declares-list-parameter",
+    files: { "entry.ts": numberSensor("const xs = [1, 2]; return xs.map((x, i, a) => x + a.length)[0];") },
+    entry: "entry.ts",
+  },
+  {
+    name: "sort-comparator-one-parameter",
+    files: { "entry.ts": numberSensor("const xs = [3, 1]; xs.sort((a) => -1); return xs.length;") },
+    entry: "entry.ts",
+  },
+  {
+    name: "capturing-nested-function-called-above-declaration",
+    files: { "entry.ts": numberSensor("let base = 3; const r = g(); function g() { return base + 1; } return r;") },
+    entry: "entry.ts",
   },
 ];
 

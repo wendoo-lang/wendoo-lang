@@ -95,6 +95,13 @@ export const WORKS: readonly string[] = [
   "separate-statement-export-class",
   "re-export-from-barrel",
   "entry-publishes-re-exported-type",
+  "number-tostring-converts",
+  "boolean-tostring-converts",
+  "enum-tostring-reads-member-value",
+  "number-and-boolean-valueof-give-receiver",
+  "nested-function-without-captures-called-above-declaration",
+  "narrowed-enum-tostring-reads-member-value",
+  "list-callback-declares-unread-list-parameter",
 ];
 
 /** Corpus entries pinned as failing with the recorded diagnostic code. */
@@ -132,6 +139,13 @@ export const BLOCKED: Readonly<Record<string, number>> = {
   "entry-publishes-declaration-under-two-aliases": CompileDiagCode.MultiplePublishedNames,
   "published-type-references-unpublished-type": CompileDiagCode.UnpublishedTypeReference,
   "extension-deep-import": CompileDiagCode.ExtensionDeepImport,
+  "number-tofixed-not-declared": CompileDiagCode.TypeScriptError,
+  "builtin-method-declared-without-lowering": LoweringDiagCode.BuiltinMethodCallNotSupported,
+  "builtin-method-read-as-value": LoweringDiagCode.BuiltinMemberReadNotSupported,
+  "list-length-assignment": LoweringDiagCode.ListLengthAssignment,
+  "list-callback-declares-list-parameter": LoweringDiagCode.CallbackParameterNotPassed,
+  "capturing-nested-function-called-above-declaration": LoweringDiagCode.CapturingFunctionUsedBeforeDeclaration,
+  "sort-comparator-one-parameter": LoweringDiagCode.SortComparatorParameterCount,
 };
 
 /**

@@ -438,12 +438,12 @@ export enum LoweringDiagCode {
   UnresolvableInterfaceFieldType = 3150,
   /** Interface has unsupported members (index signatures, call signatures, etc.) */
   UnsupportedInterfaceMember = 3151,
-  /** Free slot -- available for reuse. */
-  Unused3152 = 3152,
+  /** A method of a number, boolean, string, enum, list, map or buffer is called in a form no lowering takes */
+  BuiltinMethodCallNotSupported = 3152,
   /** User interface name collides with an ambient (runtime-registered) type */
   InterfaceCollidesWithAmbientType = 3153,
-  /** Free slot -- available for reuse. */
-  Unused3154 = 3154,
+  /** A member of a number, boolean, string, enum, list, map or buffer is read in a form no lowering takes, such as a method read as a value */
+  BuiltinMemberReadNotSupported = 3154,
   /** User type alias name collides with an ambient (runtime-registered) type */
   TypeAliasCollidesWithAmbientType = 3155,
   /** Class objects cannot be used as runtime values; only property access and `new` are supported */
@@ -530,6 +530,14 @@ export enum LoweringDiagCode {
   StructTypeConfigNotObjectLiteral = 3199,
   /** A `StructType({...})` field contains its own struct type, directly or through other struct fields */
   StructTypeRecursiveField = 3200,
+  /** A list's `length` is the target of an assignment */
+  ListLengthAssignment = 3201,
+  /** A callback passed to a list method reads a parameter the method does not pass, such as the list itself, or declares a rest parameter */
+  CallbackParameterNotPassed = 3202,
+  /** A nested function that uses variables of its enclosing function is used before its declaration runs */
+  CapturingFunctionUsedBeforeDeclaration = 3203,
+  /** A comparator passed to a list's `sort` declares other than two parameters */
+  SortComparatorParameterCount = 3204,
 }
 
 /**

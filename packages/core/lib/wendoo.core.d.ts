@@ -126,6 +126,7 @@ interface BufferConstructor {
 declare var Buffer: BufferConstructor;
 
 interface Boolean {
+  toString(): string;
   valueOf(): boolean;
 }
 
@@ -136,8 +137,7 @@ interface BooleanConstructor {
 declare var Boolean: BooleanConstructor;
 
 interface Number {
-  toString(radix?: number): string;
-  toFixed(fractionDigits?: number): string;
+  toString(): string;
   valueOf(): number;
 }
 
