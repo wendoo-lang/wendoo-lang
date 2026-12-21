@@ -803,7 +803,15 @@ function resolveSignatureReturnTypeId(
  * resolves to; a body not declared `async` may not return a `Promise`, alone
  * or in a union. Returns one diagnostic per problem.
  */
-export function checkShaperBodyTypes(
+export function checkShaperBodyTypes(...args: Parameters<typeof checkShaperBodyTypesBody>): CompileDiagnostic[] {
+  const derivationDiags: CompileDiagnostic[] = [];
+  const diagnostics = withDerivationDiagnostics(derivationDiags, args[0].getSourceFile(), () =>
+    checkShaperBodyTypesBody(...args)
+  );
+  return [...diagnostics, ...derivationDiags];
+}
+
+function checkShaperBodyTypesBody(
   funcNode: ts.FunctionExpression | ts.MethodDeclaration | ts.ArrowFunction,
   isAsync: boolean,
   signature: ShaperSignature,
@@ -1149,7 +1157,14 @@ function emitBinaryOperatorForNodes(
 }
 
 /** Lower a validated descriptor's TS source to IR functions, producing a {@link ProgramLoweringResult}. */
-export function lowerProgram(
+export function lowerProgram(...args: Parameters<typeof lowerProgramBody>): ProgramLoweringResult {
+  const derivationDiags: CompileDiagnostic[] = [];
+  const result = withDerivationDiagnostics(derivationDiags, args[0], () => lowerProgramBody(...args));
+  result.diagnostics.push(...derivationDiags);
+  return result;
+}
+
+function lowerProgramBody(
   sourceFile: ts.SourceFile,
   descriptor: ExtractedDescriptor,
   checker: ts.TypeChecker,
@@ -2602,9 +2617,24 @@ export interface GatheredRegistrationResult {
  * (gather-then-register in dependency order), enums, then reserve-all /
  * finalize-all classes, interfaces, and type aliases, then System state
  * structs. Registration is register-if-absent throughout, so a declaration a
- * tile compile already registered resolves to its existing id.
+ * tile compile already registered resolves to its existing id. A derivation
+ * problem carries a position only when it lies in `entryFile`, the file the
+ * declarations were gathered from.
  */
 export function registerGatheredNamedDeclarations(
+  gathered: GatheredNamedDeclarations,
+  entryFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string,
+  diagnostics: CompileDiagnostic[]
+): GatheredRegistrationResult {
+  return withDerivationDiagnostics(diagnostics, entryFile, () =>
+    registerGatheredNamedDeclarationsBody(gathered, checker, services, projectNamespace, diagnostics)
+  );
+}
+
+function registerGatheredNamedDeclarationsBody(
   gathered: GatheredNamedDeclarations,
   checker: ts.TypeChecker,
   services: BrainServices,
@@ -10844,8 +10874,10 @@ function resolveRegistryName(sym: ts.Symbol, projectNamespace: string, checker?:
 
 /**
  * Registry name of the struct derived from an instance of the declaration
- * `sym` names: the declaration's registry name, followed by the type ids of
- * the instance's type arguments when it has any.
+ * `sym` names: the declaration's registry name, followed by the keys of the
+ * instance's type arguments when it has any. Undefined when an argument is an
+ * anonymous object type; that argument is reported as
+ * `DerivedTypeArgumentNotNamed`.
  */
 function derivedStructName(
   sym: ts.Symbol,
@@ -10853,11 +10885,83 @@ function derivedStructName(
   checker: ts.TypeChecker,
   services: BrainServices,
   projectNamespace: string
-): string {
+): string | undefined {
   const baseName = resolveRegistryName(sym, projectNamespace);
   if (!typeArgs || typeArgs.length === 0) return baseName;
-  const argIds = typeArgs.map((ta) => tsTypeToTypeId(ta, checker, services, projectNamespace) ?? "?");
-  return `${baseName}<${argIds.join(",")}>`;
+  const argKeys: string[] = [];
+  for (const arg of typeArgs) {
+    const key = typeArgumentKey(arg, checker, services, projectNamespace);
+    if (key === undefined) {
+      const at = arg.getSymbol()?.getDeclarations()?.[0] ?? sym.getDeclarations()?.[0];
+      if (at) {
+        reportDerivationDiag(
+          LoweringDiagCode.DerivedTypeArgumentNotNamed,
+          `Type argument '${checker.typeToString(arg)}' of '${sym.getName()}' must be a named type`,
+          ts.getNameOfDeclaration(at) ?? at
+        );
+      }
+      return undefined;
+    }
+    argKeys.push(key);
+  }
+  return `${baseName}<${argKeys.join(",")}>`;
+}
+
+/**
+ * Key of a type argument in a derived struct name. A literal type is keyed by
+ * its literal text (an enum member by its enum's type id and member name), a
+ * union holding literal types by its members' keys in sorted order, `any` and
+ * `unknown` by the any type's id, and any other type by its type id, or else
+ * by the checker's text of it. Undefined for an anonymous object type.
+ */
+function typeArgumentKey(
+  arg: ts.Type,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): string | undefined {
+  if (arg.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return CoreTypeIds.Any;
+  if (checker.getBaseTypeOfLiteralType(arg) === arg) {
+    return nonLiteralTypeKey(arg, checker, services, projectNamespace);
+  }
+  const keys: string[] = [];
+  for (const member of arg.isUnion() ? arg.types : [arg]) {
+    const key = literalTypeKey(member, checker, services, projectNamespace);
+    if (key === undefined) return undefined;
+    keys.push(key);
+  }
+  return keys.sort().join("|");
+}
+
+/** Literal text of `type` when it is a literal type, otherwise its {@link nonLiteralTypeKey}. */
+function literalTypeKey(
+  type: ts.Type,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): string | undefined {
+  if (type.flags & ts.TypeFlags.EnumLiteral) {
+    const enumTypeId = tsTypeToTypeId(type, checker, services, projectNamespace);
+    return enumTypeId === undefined ? checker.typeToString(type) : `${enumTypeId}.${type.getSymbol()?.getName() ?? ""}`;
+  }
+  if (type.isStringLiteral()) return JSON.stringify(type.value);
+  if (type.isNumberLiteral()) return `${type.value}`;
+  if (type.flags & ts.TypeFlags.BooleanLiteral) return checker.typeToString(type);
+  return nonLiteralTypeKey(type, checker, services, projectNamespace);
+}
+
+/** Type id of `type`, or else the checker's text of it; undefined for an anonymous object type. */
+function nonLiteralTypeKey(
+  type: ts.Type,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): string | undefined {
+  const typeId = tsTypeToTypeId(type, checker, services, projectNamespace);
+  if (typeId !== undefined) return typeId;
+  const objectFlags = type.flags & ts.TypeFlags.Object ? (type as ts.ObjectType).objectFlags : 0;
+  if (objectFlags & (ts.ObjectFlags.Anonymous | ts.ObjectFlags.ObjectLiteral)) return undefined;
+  return checker.typeToString(type);
 }
 
 function resolveStructType(
@@ -11888,33 +11992,71 @@ function tsTypeToTypeId(
   return undefined;
 }
 
-function autoRegisterIntersectionType(
-  type: ts.IntersectionType,
+/** Fields of a derived struct, in the shape the registry takes. */
+type DerivedStructFields = List<{ name: string; typeId: TypeId; fieldIndex: number; optional?: boolean }>;
+
+/**
+ * Most instances of one generic declaration whose derivations may be in
+ * progress at once. A generic whose instance names an instance with new type
+ * arguments (`interface X<T> { n: X<T[]> | null }`) reaches it.
+ */
+const MAX_NESTED_INSTANCE_DERIVATIONS = 10;
+
+/** Instance derivations in progress, per declaration symbol. */
+const instanceDerivationsInProgress = new Map<ts.Symbol, number>();
+
+/** Where a derivation reports a problem: the innermost open compile step's diagnostics and the file it compiles. */
+let derivationSink: { diagnostics: CompileDiagnostic[]; file: ts.SourceFile } | undefined;
+
+/**
+ * Run `body` with `diagnostics` receiving the problems a type derivation
+ * reports while compiling `file`. Every exported compile step that resolves
+ * types runs inside it.
+ */
+function withDerivationDiagnostics<T>(diagnostics: CompileDiagnostic[], file: ts.SourceFile, body: () => T): T {
+  const outer = derivationSink;
+  derivationSink = { diagnostics, file };
+  try {
+    return body();
+  } finally {
+    derivationSink = outer;
+  }
+}
+
+/**
+ * Report a derivation problem at `node` to the open compile step, once per
+ * code, position and message. The diagnostic carries a position only when
+ * `node` lies in the file the step compiles. Throws when no step is open.
+ */
+function reportDerivationDiag(code: LoweringDiagCode, message: string, node: ts.Node): void {
+  const sink = derivationSink;
+  if (!sink) {
+    throw new Error(`A type derivation reported ${code} outside a compile step: ${message}`);
+  }
+  const diag: CompileDiagnostic =
+    node.getSourceFile() === sink.file ? makeDiag(code, message, node) : { code, message, severity: "error" };
+  const seen = sink.diagnostics.some(
+    (d) => d.code === diag.code && d.line === diag.line && d.column === diag.column && d.message === diag.message
+  );
+  if (!seen) sink.diagnostics.push(diag);
+}
+
+/**
+ * Field list of a derived struct from the properties of `type`, or undefined
+ * when a property type does not resolve. `widenLiterals` resolves a literal
+ * property type as its declared type. Check {@link hasNoStructShape} first.
+ */
+function deriveStructFields(
+  type: ts.Type,
   checker: ts.TypeChecker,
   services: BrainServices,
-  projectNamespace: string
-): string | undefined {
-  const registry = services.runtime.types;
-  const aliasSym = type.aliasSymbol;
-  const aliasName = aliasSym
-    ? derivedStructName(aliasSym, type.aliasTypeArguments, checker, services, projectNamespace)
-    : undefined;
-  if (aliasName) {
-    const existing = registry.resolveByName(aliasName);
-    if (existing) return existing;
-  }
-
-  const callSigs = type.getCallSignatures();
-  if (callSigs.length > 0) return undefined;
-  const constructSigs = type.getConstructSignatures();
-  if (constructSigs.length > 0) return undefined;
-  const props = type.getProperties();
-  if (props.length === 0) return undefined;
-
-  const fields = new List<{ name: string; typeId: TypeId; fieldIndex: number; optional?: boolean }>();
-  for (const prop of props) {
-    const propType = checker.getTypeOfSymbol(prop);
-    if (propType.getCallSignatures().length > 0) return undefined;
+  projectNamespace: string,
+  widenLiterals: boolean
+): DerivedStructFields | undefined {
+  const fields: DerivedStructFields = new List();
+  for (const prop of type.getProperties()) {
+    const declaredType = checker.getTypeOfSymbol(prop);
+    const propType = widenLiterals ? checker.getBaseTypeOfLiteralType(declaredType) : declaredType;
     let fieldTypeId = tsTypeToTypeId(propType, checker, services, projectNamespace);
     if (!fieldTypeId) return undefined;
     const isOptional = (prop.flags & ts.SymbolFlags.Optional) !== 0;
@@ -11928,9 +12070,75 @@ function autoRegisterIntersectionType(
       optional: isOptional ? true : undefined,
     });
   }
+  return fields;
+}
 
-  let structName = aliasName;
-  if (structName === undefined) {
+/**
+ * Derive the struct `structName` from the properties of `type`, reserved
+ * under that name while its fields resolve so a field naming it resolves to
+ * it. `declSym`, the generic declaration `type` instantiates, bounds how many
+ * of its instances derive inside one another.
+ */
+function deriveNamedStruct(
+  structName: string,
+  type: ts.Type,
+  declSym: ts.Symbol | undefined,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): TypeId | undefined {
+  const registry = services.runtime.types;
+  const existing = registry.resolveByName(structName);
+  if (existing) return existing;
+  const depth = declSym ? (instanceDerivationsInProgress.get(declSym) ?? 0) : 0;
+  if (declSym && depth >= MAX_NESTED_INSTANCE_DERIVATIONS) {
+    const decl = declSym.getDeclarations()?.[0];
+    if (decl) {
+      reportDerivationDiag(
+        LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
+        `Type '${declSym.getName()}' expands without end: each instance names an instance with new type arguments`,
+        ts.getNameOfDeclaration(decl) ?? decl
+      );
+    }
+    return undefined;
+  }
+  if (declSym) instanceDerivationsInProgress.set(declSym, depth + 1);
+  try {
+    return registry.getOrCreateStructType(structName, () => {
+      const fields = deriveStructFields(type, checker, services, projectNamespace, false);
+      return fields ? { fields } : undefined;
+    });
+  } finally {
+    if (declSym) {
+      if (depth === 0) instanceDerivationsInProgress.delete(declSym);
+      else instanceDerivationsInProgress.set(declSym, depth);
+    }
+  }
+}
+
+/**
+ * Whether `type` cannot be a derived struct: it has no properties, a call or
+ * construct signature, or a property whose type is callable.
+ */
+function hasNoStructShape(type: ts.Type, checker: ts.TypeChecker): boolean {
+  if (type.getCallSignatures().length > 0 || type.getConstructSignatures().length > 0) return true;
+  const props = type.getProperties();
+  return props.length === 0 || props.some((prop) => checker.getTypeOfSymbol(prop).getCallSignatures().length > 0);
+}
+
+function autoRegisterIntersectionType(
+  type: ts.IntersectionType,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): string | undefined {
+  if (hasNoStructShape(type, checker)) return undefined;
+  const aliasSym = type.aliasSymbol;
+  let structName: string | undefined;
+  if (aliasSym) {
+    structName = derivedStructName(aliasSym, type.aliasTypeArguments, checker, services, projectNamespace);
+    if (structName === undefined) return undefined;
+  } else {
     const constituentNames: string[] = [];
     for (const t of type.types) {
       const id = tsTypeToTypeId(t, checker, services, projectNamespace);
@@ -11939,8 +12147,7 @@ function autoRegisterIntersectionType(
     }
     structName = constituentNames.join("&");
   }
-
-  return registry.getOrCreateStructType(structName, { fields });
+  return deriveNamedStruct(structName, type, aliasSym, checker, services, projectNamespace);
 }
 
 function autoRegisterAnonymousStruct(
@@ -11949,38 +12156,19 @@ function autoRegisterAnonymousStruct(
   services: BrainServices,
   projectNamespace: string
 ): StructTypeDef | undefined {
-  const callSigs = type.getCallSignatures();
-  if (callSigs.length > 0) return undefined;
-  const constructSigs = type.getConstructSignatures();
-  if (constructSigs.length > 0) return undefined;
-  const props = type.getProperties();
-  if (props.length === 0) return undefined;
-
-  const fields = new List<{ name: string; typeId: TypeId; fieldIndex: number; optional?: boolean }>();
+  if (hasNoStructShape(type, checker)) return undefined;
+  // Literal field types widen to their declared types (an enum member
+  // becomes its enum), matching the object type TypeScript itself infers.
+  const fields = deriveStructFields(type, checker, services, projectNamespace, true);
+  if (!fields) return undefined;
   const nameParts: string[] = [];
-  for (const prop of props) {
-    // Literal field types widen to their declared types (an enum member
-    // becomes its enum), matching the object type TypeScript itself infers.
-    const propType = checker.getBaseTypeOfLiteralType(checker.getTypeOfSymbol(prop));
-    if (propType.getCallSignatures().length > 0) return undefined;
-    let fieldTypeId = tsTypeToTypeId(propType, checker, services, projectNamespace);
-    if (!fieldTypeId) return undefined;
-    const isOptional = (prop.flags & ts.SymbolFlags.Optional) !== 0;
-    if (isOptional && fieldTypeId !== CoreTypeIds.Nil) {
-      fieldTypeId = services.runtime.types.addNullableType(fieldTypeId);
-    }
-    fields.push({
-      name: prop.name,
-      typeId: fieldTypeId,
-      fieldIndex: fields.size(),
-      optional: isOptional ? true : undefined,
-    });
-    nameParts.push(`${prop.name}:${fieldTypeId}`);
-  }
+  fields.forEach((field) => {
+    nameParts.push(`${field.name}:${field.typeId}`);
+  });
 
   const registry = services.runtime.types;
-  const typeId = registry.getOrCreateStructType(`{${nameParts.join(",")}}`, { fields });
-  const def = registry.get(typeId);
+  const typeId = registry.getOrCreateStructType(`{${nameParts.join(",")}}`, () => ({ fields }));
+  const def = typeId === undefined ? undefined : registry.get(typeId);
   if (def && def.coreType === NativeType.Struct) return def as StructTypeDef;
   return undefined;
 }
@@ -12016,37 +12204,15 @@ function autoRegisterObjectType(
     if (hasPrimitive) return undefined;
   }
 
-  const callSigs = type.getCallSignatures();
-  if (callSigs.length > 0) return undefined;
-  const constructSigs = type.getConstructSignatures();
-  if (constructSigs.length > 0) return undefined;
-  const props = type.getProperties();
-  if (props.length === 0) return undefined;
-
-  const fields = new List<{ name: string; typeId: TypeId; fieldIndex: number; optional?: boolean }>();
-  for (const prop of props) {
-    const propType = checker.getTypeOfSymbol(prop);
-    if (propType.getCallSignatures().length > 0) return undefined;
-    let fieldTypeId = tsTypeToTypeId(propType, checker, services, projectNamespace);
-    if (!fieldTypeId) return undefined;
-    const isOptional = (prop.flags & ts.SymbolFlags.Optional) !== 0;
-    if (isOptional && fieldTypeId !== CoreTypeIds.Nil) {
-      fieldTypeId = services.runtime.types.addNullableType(fieldTypeId);
-    }
-    fields.push({
-      name: prop.name,
-      typeId: fieldTypeId,
-      fieldIndex: fields.size(),
-      optional: isOptional ? true : undefined,
-    });
-  }
+  if (hasNoStructShape(type, checker)) return undefined;
 
   const typeArgs =
     type.aliasTypeArguments ??
     (type as ts.TypeReference).typeArguments ??
     checker.getTypeArguments(type as ts.TypeReference);
   const structName = derivedStructName(sym, typeArgs, checker, services, projectNamespace);
-  return services.runtime.types.getOrCreateStructType(structName, { fields });
+  if (structName === undefined) return undefined;
+  return deriveNamedStruct(structName, type, resolvedSym, checker, services, projectNamespace);
 }
 
 function hasStaticModifier(node: ts.ClassElement): boolean {

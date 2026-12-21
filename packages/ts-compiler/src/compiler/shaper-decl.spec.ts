@@ -677,7 +677,10 @@ export default Shaper({
       ])
     );
     assert.ok(project.compileAll().results.get("shape.ts")?.program, "expected the first program");
-    project.setFiles(new Map([["shape.ts", SHAPE]]));
+    // The host clears the user types between two passes, so the pass removes
+    // no Mood to register again for the blocked shaper's last good program.
+    services.runtime.types.removeUserTypes();
+    project.updateFile("shape.ts", `${SHAPE}\nconst bad: number = "s";\n`);
     const result = project.compileAll().results.get("shape.ts");
     assert.equal(result?.program, undefined);
   });

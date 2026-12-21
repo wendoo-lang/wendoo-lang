@@ -25,7 +25,12 @@ import ts from "typescript";
 import { collectParams } from "./arg-spec-utils.js";
 import { CompileDiagCode } from "./diag-codes.js";
 import { qualifiedDeclarationName } from "./extension-mounts.js";
-import { type GatheredNamedDeclarations, registerGatheredNamedDeclarations, systemConfigObject } from "./lowering.js";
+import {
+  type GatheredNamedDeclarations,
+  type GatheredRegistrationResult,
+  registerGatheredNamedDeclarations,
+  systemConfigObject,
+} from "./lowering.js";
 import { parseQualifiedClassName, publicSymbolKey } from "./symbol-keys.js";
 import { structTypeCallExpression } from "./type-ref.js";
 import type { CompileDiagnostic, UserAuthoredProgram } from "./types.js";
@@ -34,6 +39,23 @@ import type { CompileDiagnostic, UserAuthoredProgram } from "./types.js";
 export const ENTRY_MODULE_COMPILER_PATH = "/index.ts";
 
 const ENTRY_MODULE_WORKSPACE_PATH = "index.ts";
+
+/** Inputs to {@link registerEntryModuleDeclarations}. */
+export interface RegisterEntryArgs {
+  tsProgram: ts.Program;
+  checker: ts.TypeChecker;
+  services: BrainServices;
+  projectNamespace: string;
+  /** Gathers the name-keyed declarations reachable from the entry module. */
+  gatherEntryDeclarations: (entry: ts.SourceFile) => GatheredNamedDeclarations;
+}
+
+/** The entry module's name-keyed declarations as {@link registerEntryModuleDeclarations} registered them. */
+export interface EntryModuleRegistration {
+  registration: GatheredRegistrationResult;
+  /** Problems registering the declarations reported. */
+  diagnostics: CompileDiagnostic[];
+}
 
 /** Inputs to {@link publishEntryModule}. */
 export interface PublishEntryArgs {
@@ -45,8 +67,6 @@ export interface PublishEntryArgs {
   programsByFile: ReadonlyMap<string, UserAuthoredProgram>;
   /** Type ids published by roots compiled earlier in the session. */
   sessionPublishedTypeIds?: ReadonlySet<TypeId>;
-  /** Gathers the name-keyed declarations reachable from the entry module. */
-  gatherEntryDeclarations: (entry: ts.SourceFile) => GatheredNamedDeclarations;
 }
 
 /** Result of {@link publishEntryModule}. */
@@ -66,16 +86,39 @@ interface PublishedDecl {
 }
 
 /**
- * Publish the project's entry-module surface into the live registry: classify
- * the entry's exports, register the reachable name-keyed declarations, add a
- * public-key alias for each published declaration's type, and run the
- * single-published-name and type-closure checks. A project with no entry
- * module publishes nothing and is untouched.
+ * Register the name-keyed declarations reachable from the project's entry
+ * module into the live registry, register-if-absent. Undefined, registering
+ * nothing, for a project with no entry module. Pass the result to
+ * {@link publishEntryModule}.
  */
-export function publishEntryModule(args: PublishEntryArgs): PublicationResult {
+export function registerEntryModuleDeclarations(args: RegisterEntryArgs): EntryModuleRegistration | undefined {
+  const entry = args.tsProgram.getSourceFile(ENTRY_MODULE_COMPILER_PATH);
+  if (!entry || !args.checker.getSymbolAtLocation(entry)) return undefined;
+  const diagnostics: CompileDiagnostic[] = [];
+  const registration = registerGatheredNamedDeclarations(
+    args.gatherEntryDeclarations(entry),
+    entry,
+    args.checker,
+    args.services,
+    args.projectNamespace,
+    diagnostics
+  );
+  return { registration, diagnostics };
+}
+
+/**
+ * Publish the project's entry-module surface, whose declarations `registered`
+ * holds: classify the entry's exports, add a public-key alias for each
+ * published declaration's type, and run the single-published-name and
+ * type-closure checks. A project with no entry module publishes nothing.
+ */
+export function publishEntryModule(
+  args: PublishEntryArgs,
+  registered: EntryModuleRegistration | undefined
+): PublicationResult {
   const result: PublicationResult = { publishedTypes: new Map(), diagnosticsByFile: new Map() };
   const entry = args.tsProgram.getSourceFile(ENTRY_MODULE_COMPILER_PATH);
-  if (!entry) return result;
+  if (!entry || !registered) return result;
   const moduleSymbol = args.checker.getSymbolAtLocation(entry);
   if (!moduleSymbol) return result;
 
@@ -110,16 +153,8 @@ export function publishEntryModule(args: PublishEntryArgs): PublicationResult {
     });
   }
 
-  const registrationDiags: CompileDiagnostic[] = [];
-  const gathered = args.gatherEntryDeclarations(entry);
-  const registration = registerGatheredNamedDeclarations(
-    gathered,
-    args.checker,
-    args.services,
-    args.projectNamespace,
-    registrationDiags
-  );
-  for (const diag of registrationDiags) {
+  const registration = registered.registration;
+  for (const diag of registered.diagnostics) {
     pushDiag(ENTRY_MODULE_WORKSPACE_PATH, diag);
   }
 

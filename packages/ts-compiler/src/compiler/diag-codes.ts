@@ -260,8 +260,8 @@ export enum LoweringDiagCode {
   ContinueOutsideLoop = 3012,
   /** Destructuring declaration is missing an initializer */
   DestructuringMissingInitializer = 3020,
-  /** Free slot -- available for reuse. */
-  Unused3021 = 3021,
+  /** A generic declaration's instance names an instance with new type arguments, without end */
+  DerivedTypeExpandsWithoutEnd = 3021,
   /** Destructuring in onExecute parameter position is not supported */
   DestructuringInOnExecuteNotSupported = 3024,
   /** Rest element must be the last element in an array destructuring pattern */
@@ -416,8 +416,8 @@ export enum LoweringDiagCode {
   UnsupportedBufferMethod = 3135,
   /** Buffer constructor or method called with wrong number of arguments */
   BufferMethodWrongArgCount = 3136,
-  /** Free slot -- available for reuse. */
-  Unused3140 = 3140,
+  /** A type argument of a derived generic instance is not a named type, so the instance has no name */
+  DerivedTypeArgumentNotNamed = 3140,
   /** Cannot resolve the type of a class field */
   UnresolvableClassFieldType = 3141,
   /** `this` keyword used outside of a class constructor or method */

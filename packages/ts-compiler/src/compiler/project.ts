@@ -1,7 +1,20 @@
 import { List } from "@wendoo/core";
 import { type BrainServices, compiler } from "@wendoo/core/brain";
 import type { BrainTileParameterDef } from "@wendoo/core/brain/tiles";
-import type { ITypeRegistry, ListTypeDef, ShaperSignature, TypeId } from "@wendoo/core/runtime";
+import type {
+  EnumTypeDef,
+  FunctionTypeDef,
+  ITypeRegistry,
+  ListTypeDef,
+  MapTypeDef,
+  NullableTypeDef,
+  ShaperSignature,
+  StructTypeDef,
+  StructTypeShape,
+  TypeDef,
+  TypeId,
+  UnionTypeDef,
+} from "@wendoo/core/runtime";
 import {
   CoreTypeIds,
   isBytecodeConversion,
@@ -54,7 +67,7 @@ import {
   systemConfigObject,
 } from "./lowering.js";
 import { isMountedPath, type Mount } from "./mounts.js";
-import { ENTRY_MODULE_COMPILER_PATH, publishEntryModule } from "./publication.js";
+import { ENTRY_MODULE_COMPILER_PATH, publishEntryModule, registerEntryModuleDeclarations } from "./publication.js";
 import { userActionKey } from "./symbol-keys.js";
 import { resolveTypeNameExpression, structTypeCallExpression } from "./type-ref.js";
 import type {
@@ -250,8 +263,8 @@ export class UserTileProject {
   private _dependencyMounts: readonly DependencyMount[];
   /** Extension namespaces this project mounted at its last compile; a namespace dropped since then has its registrations torn down. */
   private _mountedNamespaces = new Set<string>();
-  /** Each declaration's last successfully compiled program, keyed by its stable action id; a failed recompile keeps contributing it while its types resolve. */
-  private readonly _lastGoodPrograms = new Map<string, UserAuthoredProgram>();
+  /** Each declaration's last successfully compiled program, keyed by its stable action id, with the type definitions it was compiled with; a failed recompile keeps contributing it while its types resolve. */
+  private readonly _lastGoodPrograms = new Map<string, { program: UserAuthoredProgram; types: TypeSnapshot }>();
 
   constructor(options: UserTileProjectOptions) {
     this._ambientFiles = options.ambientFiles ?? [
@@ -526,7 +539,19 @@ export class UserTileProject {
       );
 
     const services = this._services;
+    // The last good programs' types this pass's own removal drops: the only
+    // types a kept program may register again.
+    const presentBefore = new Set<TypeId>();
+    for (const lastGood of this._lastGoodPrograms.values()) {
+      for (const typeId of lastGood.types.defs.keys()) {
+        if (services.runtime.types.get(typeId)) presentBefore.add(typeId);
+      }
+    }
     services.runtime.types.removeUserTypes(this._projectNamespace);
+    const removedThisPass = new Set<TypeId>();
+    for (const typeId of presentBefore) {
+      if (!services.runtime.types.get(typeId)) removedThisPass.add(typeId);
+    }
 
     // A dependency mount dropped since the last compile (a re-resolution that
     // removed an extension) leaves no type registrations behind: clear each
@@ -603,7 +628,10 @@ export class UserTileProject {
         resolveExtensionBase
       );
       if (result.program) {
-        this._lastGoodPrograms.set(result.program.id, result.program);
+        this._lastGoodPrograms.set(result.program.id, {
+          program: result.program,
+          types: snapshotArtifactTypes(result.program, services),
+        });
         results.set(vfsPath, result);
         continue;
       }
@@ -615,12 +643,6 @@ export class UserTileProject {
         lastGoodCandidates.push({ vfsPath, id: extractionResult.descriptor.id });
       }
     }
-
-    this._attachLastGoodPrograms(results, lastGoodCandidates, services);
-
-    reconcileSharedUserTiles(results, services, sessionContext);
-    reconcileConversionPairs(results, services, sessionContext);
-    reconcileStableIds(results);
 
     let publishedTypes: ReadonlyMap<string, TypeId> | undefined;
     // The entry module is a compiling unit like any other: when it is failed,
@@ -641,21 +663,42 @@ export class UserTileProject {
     }
     const entryPublishable =
       !entryFailed && (entryFailedImports === undefined || entryFailedImports.paths.length === 0);
-    if (this._publishEntry && entryPublishable) {
+    const publishesEntry = this._publishEntry && entryPublishable;
+    // Every type this pass registers is registered before a last good program
+    // takes back the types it was compiled with.
+    const entryRegistration = publishesEntry
+      ? registerEntryModuleDeclarations({
+          tsProgram,
+          checker,
+          services,
+          projectNamespace: this._projectNamespace,
+          gatherEntryDeclarations: (entry) =>
+            gatherEntryNamedDeclarations(entry, checker, tsProgram, compilerFiles, resolveExtensionBase),
+        })
+      : undefined;
+
+    this._attachLastGoodPrograms(results, lastGoodCandidates, services, removedThisPass);
+
+    reconcileSharedUserTiles(results, services, sessionContext);
+    reconcileConversionPairs(results, services, sessionContext);
+    reconcileStableIds(results);
+
+    if (publishesEntry) {
       const programsByFile = new Map<string, UserAuthoredProgram>();
       for (const [path, result] of results) {
         if (result.program) programsByFile.set(path, result.program);
       }
-      const publication = publishEntryModule({
-        tsProgram,
-        checker,
-        services,
-        projectNamespace: this._projectNamespace,
-        programsByFile,
-        sessionPublishedTypeIds: sessionContext?.publishedTypeIds,
-        gatherEntryDeclarations: (entry) =>
-          gatherEntryNamedDeclarations(entry, checker, tsProgram, compilerFiles, resolveExtensionBase),
-      });
+      const publication = publishEntryModule(
+        {
+          tsProgram,
+          checker,
+          services,
+          projectNamespace: this._projectNamespace,
+          programsByFile,
+          sessionPublishedTypeIds: sessionContext?.publishedTypeIds,
+        },
+        entryRegistration
+      );
       for (const [path, diagnostics] of publication.diagnosticsByFile) {
         const existing = results.get(path);
         if (existing) {
@@ -1165,19 +1208,24 @@ export class UserTileProject {
   /**
    * Attach each failed entry's last successfully compiled program: the entry
    * keeps executing its last-good program while the file is broken. An entry
-   * is eligible only when the cached program's referenced types still resolve
-   * and no OTHER entry of this compile claims the same stable id (a duplicate
-   * id must never adopt another declaration's program). The attached program
-   * supersedes the entry's surface definition.
+   * is eligible only when no OTHER entry of this compile claims the same
+   * stable id (a duplicate id must never adopt another declaration's program),
+   * its referenced types resolve once the types `removedThisPass` holds are
+   * registered again from its snapshot (see {@link restoreArtifactTypes}), and
+   * every enum it was compiled with still has its members (see
+   * {@link enumsKeepTheirMembers}). The attached program supersedes the
+   * entry's surface definition.
    */
   private _attachLastGoodPrograms(
     results: Map<string, CompileResult>,
     candidates: readonly { vfsPath: string; id: string }[],
-    services: BrainServices
+    services: BrainServices,
+    removedThisPass: ReadonlySet<TypeId>
   ): void {
     for (const candidate of candidates) {
-      const lastGood = this._lastGoodPrograms.get(candidate.id);
-      if (!lastGood || !artifactTypesResolvable(lastGood, services)) continue;
+      const kept = this._lastGoodPrograms.get(candidate.id);
+      if (!kept) continue;
+      const lastGood = kept.program;
 
       let claimedElsewhere = false;
       for (const [path, result] of results) {
@@ -1189,6 +1237,10 @@ export class UserTileProject {
         }
       }
       if (claimedElsewhere) continue;
+
+      restoreArtifactTypes(lastGood, kept.types, services, removedThisPass);
+      if (!artifactTypesResolvable(lastGood, services)) continue;
+      if (!enumsKeepTheirMembers(kept.types, services)) continue;
 
       const entry = results.get(candidate.vfsPath);
       if (entry) {
@@ -1432,37 +1484,207 @@ function collectFailedImports(
 }
 
 /**
- * True when every type a compiled artifact references still resolves in the
- * live registry: its constant-pool type entries, declared struct types,
- * surface types, a shaper's input type, conversion pair, and parameter and
- * output type names.
+ * The types a compiled artifact references: by type id, its type-table
+ * entries, declared struct types and their fields, surface types, a shaper's
+ * input type and its conversion pair; by registry name, its parameter and
+ * output types.
  */
+function artifactTypeReferences(program: UserAuthoredProgram): { typeIds: TypeId[]; typeNames: string[] } {
+  const typeIds: TypeId[] = [];
+  program.types?.forEach((entry) => {
+    typeIds.push(entry.typeId);
+  });
+  for (const structType of program.structTypes ?? []) {
+    typeIds.push(structType.typeId);
+    for (const field of structType.fields) typeIds.push(field.typeId);
+  }
+  if (program.outputType !== undefined) typeIds.push(program.outputType);
+  if (program.shaper?.reads === "value" && program.shaper.inputType !== undefined) {
+    typeIds.push(program.shaper.inputType);
+  }
+  if (program.consumesWhenResult !== undefined) typeIds.push(program.consumesWhenResult);
+  if (program.conversion) typeIds.push(program.conversion.fromType, program.conversion.toType);
+  const typeNames = collectParams(program.args).map((param) => param.type);
+  for (const output of program.outputs ?? []) {
+    if (output.type !== undefined) typeNames.push(output.type);
+  }
+  return { typeIds, typeNames };
+}
+
+/** True when every type a compiled artifact references (see {@link artifactTypeReferences}) resolves in the live registry. */
 function artifactTypesResolvable(program: UserAuthoredProgram, services: BrainServices): boolean {
   const types = services.runtime.types;
-  let poolResolvable = true;
-  program.types?.forEach((entry) => {
-    if (!types.get(entry.typeId)) poolResolvable = false;
-  });
-  if (!poolResolvable) return false;
-  for (const structType of program.structTypes ?? []) {
-    if (!types.get(structType.typeId)) return false;
-    for (const field of structType.fields) {
-      if (!types.get(field.typeId)) return false;
+  const { typeIds, typeNames } = artifactTypeReferences(program);
+  return (
+    typeIds.every((typeId) => types.get(typeId) !== undefined) &&
+    typeNames.every((name) => types.resolveByName(name) !== undefined)
+  );
+}
+
+/** The definitions of the types a program references, taken from the registry it compiled against. */
+interface TypeSnapshot {
+  /** Each referenced type's definition, and each definition's referenced types', by type id. */
+  defs: Map<TypeId, TypeDef>;
+  /** The type id each registry name the program references resolved to. */
+  idsByName: Map<string, TypeId>;
+}
+
+/** Ids of the types `def` refers to: field, method, nullable base, element, key, value, member, parameter and return types. */
+function typeDefReferences(def: TypeDef): TypeId[] {
+  const refs: TypeId[] = [];
+  if (def.nullable) {
+    refs.push((def as NullableTypeDef).baseTypeId);
+    return refs;
+  }
+  switch (def.coreType) {
+    case NativeType.Struct: {
+      const struct = def as StructTypeDef;
+      struct.fields.forEach((field) => {
+        refs.push(field.typeId);
+      });
+      struct.methods?.forEach((method) => {
+        method.params.forEach((param) => {
+          refs.push(param.typeId);
+        });
+        refs.push(method.returnTypeId);
+      });
+      break;
     }
+    case NativeType.List:
+      refs.push((def as ListTypeDef).elementTypeId);
+      break;
+    case NativeType.Map:
+      refs.push((def as MapTypeDef).keyTypeId, (def as MapTypeDef).valueTypeId);
+      break;
+    case NativeType.Union:
+      (def as UnionTypeDef).memberTypeIds.forEach((member) => {
+        refs.push(member);
+      });
+      break;
+    case NativeType.Function:
+      if ("paramTypeIds" in def) {
+        (def as FunctionTypeDef).paramTypeIds.forEach((param) => {
+          refs.push(param);
+        });
+        refs.push((def as FunctionTypeDef).returnTypeId);
+      }
+      break;
   }
-  if (program.outputType !== undefined && !types.get(program.outputType)) return false;
-  if (program.shaper?.reads === "value" && program.shaper.inputType !== undefined) {
-    if (!types.get(program.shaper.inputType)) return false;
+  return refs;
+}
+
+/**
+ * Snapshot the definitions of every type `program` references, and of every
+ * type those definitions refer to, from the registry it just compiled
+ * against.
+ */
+function snapshotArtifactTypes(program: UserAuthoredProgram, services: BrainServices): TypeSnapshot {
+  const types = services.runtime.types;
+  const snapshot: TypeSnapshot = { defs: new Map(), idsByName: new Map() };
+  const visit = (typeId: TypeId): void => {
+    if (snapshot.defs.has(typeId)) return;
+    const def = types.get(typeId);
+    if (!def) return;
+    snapshot.defs.set(typeId, def);
+    for (const ref of typeDefReferences(def)) visit(ref);
+  };
+  const { typeIds, typeNames } = artifactTypeReferences(program);
+  for (const typeId of typeIds) visit(typeId);
+  for (const name of typeNames) {
+    const typeId = types.resolveByName(name);
+    if (typeId === undefined) continue;
+    snapshot.idsByName.set(name, typeId);
+    visit(typeId);
   }
-  if (program.consumesWhenResult !== undefined && !types.get(program.consumesWhenResult)) return false;
-  if (program.conversion) {
-    if (!types.get(program.conversion.fromType) || !types.get(program.conversion.toType)) return false;
+  return snapshot;
+}
+
+/**
+ * Register again each type `program` references that is absent from the
+ * registry, with its definition in `snapshot`: an enum with its symbols, a
+ * declared struct with its fields and methods, a derived struct as derived,
+ * a nullable form over its base. A type present is left as it is. Registers
+ * nothing unless every absent type the program reaches is a struct or enum
+ * of the snapshot that `removedThisPass` holds.
+ */
+function restoreArtifactTypes(
+  program: UserAuthoredProgram,
+  snapshot: TypeSnapshot,
+  services: BrainServices,
+  removedThisPass: ReadonlySet<TypeId>
+): void {
+  const types = services.runtime.types;
+  const { typeIds, typeNames } = artifactTypeReferences(program);
+  const roots = [...typeIds];
+  for (const name of typeNames) {
+    const typeId = types.resolveByName(name) ?? snapshot.idsByName.get(name);
+    if (typeId === undefined) return;
+    roots.push(typeId);
   }
-  for (const param of collectParams(program.args)) {
-    if (types.resolveByName(param.type) === undefined) return false;
-  }
-  for (const output of program.outputs ?? []) {
-    if (output.type !== undefined && types.resolveByName(output.type) === undefined) return false;
+
+  const absent = new Map<TypeId, TypeDef>();
+  const seen = new Set<TypeId>();
+  const reachable = (typeId: TypeId): boolean => {
+    if (seen.has(typeId)) return true;
+    seen.add(typeId);
+    const live = types.get(typeId);
+    const def = live ?? snapshot.defs.get(typeId);
+    if (!def) return false;
+    if (!live) {
+      if (def.coreType !== NativeType.Struct && def.coreType !== NativeType.Enum) return false;
+      if (!removedThisPass.has(typeId)) return false;
+      absent.set(typeId, def);
+    }
+    return typeDefReferences(def).every(reachable);
+  };
+  if (!roots.every(reachable) || absent.size === 0) return;
+
+  const restore = (typeId: TypeId): void => {
+    if (types.get(typeId)) return;
+    const def = absent.get(typeId);
+    if (!def) return;
+    if (def.nullable) {
+      const baseTypeId = (def as NullableTypeDef).baseTypeId;
+      restore(baseTypeId);
+      types.addNullableType(baseTypeId);
+      return;
+    }
+    if (def.coreType === NativeType.Enum) {
+      const enumDef = def as EnumTypeDef;
+      types.withOwner("dynamic", () =>
+        types.addEnumType(enumDef.name, { symbols: enumDef.symbols, defaultKey: enumDef.defaultKey })
+      );
+      return;
+    }
+    const struct = def as StructTypeDef;
+    const shape = (): StructTypeShape => {
+      for (const ref of typeDefReferences(struct)) restore(ref);
+      return { fields: struct.fields, methods: struct.methods };
+    };
+    if (struct.autoInstantiated) {
+      types.getOrCreateStructType(struct.name, shape);
+    } else {
+      types.finalizeStructType(types.reserveStructType(struct.name), shape());
+    }
+  };
+  for (const typeId of absent.keys()) restore(typeId);
+}
+
+/**
+ * Whether every enum of `snapshot` is registered with each member it was
+ * compiled with, under the same value. A member added since keeps it true.
+ */
+function enumsKeepTheirMembers(snapshot: TypeSnapshot, services: BrainServices): boolean {
+  for (const [typeId, def] of snapshot.defs) {
+    if (def.coreType !== NativeType.Enum || def.nullable) continue;
+    const live = services.runtime.types.get(typeId);
+    if (!live || live.coreType !== NativeType.Enum) return false;
+    const liveSymbols = (live as EnumTypeDef).symbols;
+    const kept = (def as EnumTypeDef).symbols.toArray().every((symbol) => {
+      const match = liveSymbols.find((candidate) => candidate.key === symbol.key);
+      return match !== undefined && match.value === symbol.value;
+    });
+    if (!kept) return false;
   }
   return true;
 }

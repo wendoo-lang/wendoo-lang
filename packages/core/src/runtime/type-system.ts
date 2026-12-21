@@ -104,6 +104,8 @@ export class TypeRegistry implements ITypeRegistry {
   private compatCache = new Dict<string, boolean>();
   private services_?: BrainServices;
   private owner: StableIdOwner = "target";
+  /** Ids added since the innermost open {@link getOrCreateStructType} reserved its struct. */
+  private derivationLog?: List<TypeId>;
 
   setServices(services: BrainServices): void {
     this.services_ = services;
@@ -128,6 +130,34 @@ export class TypeRegistry implements ITypeRegistry {
     if (def.atomId !== undefined) {
       this.atomToId.set(def.atomId, def.typeId);
     }
+    this.derivationLog?.push(def.typeId);
+  }
+
+  /** Remove the types `typeIds` names, their enum artifacts, and every alias left resolving to nothing. */
+  private removeDefs(typeIds: List<TypeId>): void {
+    if (typeIds.size() === 0) return;
+    typeIds.forEach((typeId) => {
+      const def = this.defs.get(typeId);
+      if (!def) return;
+      if (def.coreType === NativeType.Enum) {
+        this.unregisterEnumArtifacts(typeId);
+      }
+      this.nameToId.delete(def.name);
+      if (def.atomId !== undefined) {
+        this.atomToId.delete(def.atomId);
+      }
+      this.defs.delete(typeId);
+    });
+    const deadAliases = new List<string>();
+    this.aliasToId.forEach((typeId, alias) => {
+      if (!this.defs.has(typeId)) {
+        deadAliases.push(alias);
+      }
+    });
+    deadAliases.forEach((alias) => {
+      this.aliasToId.delete(alias);
+    });
+    this.compatCache = new Dict<string, boolean>();
   }
 
   /**
@@ -742,15 +772,34 @@ export class TypeRegistry implements ITypeRegistry {
     return typeId;
   }
 
-  getOrCreateStructType(name: string, shape: StructTypeShape): TypeId {
+  getOrCreateStructType(name: string, resolveShape: () => StructTypeShape | undefined): TypeId | undefined {
     const typeId = mkTypeId(NativeType.Struct, name);
     if (this.defs.has(typeId)) {
       return typeId;
     }
-    this.reserveStructType(name);
-    this.defs.get(typeId)!.autoInstantiated = true;
-    this.finalizeStructType(typeId, shape);
-    return typeId;
+    const outerLog = this.derivationLog;
+    const log = new List<TypeId>();
+    this.derivationLog = log;
+    let finalized = false;
+    try {
+      this.reserveStructType(name);
+      this.defs.get(typeId)!.autoInstantiated = true;
+      const shape = resolveShape();
+      if (shape) {
+        this.finalizeStructType(typeId, shape);
+        finalized = true;
+      }
+    } finally {
+      this.derivationLog = outerLog;
+      if (finalized) {
+        log.forEach((id) => {
+          outerLog?.push(id);
+        });
+      } else {
+        this.removeDefs(log);
+      }
+    }
+    return finalized ? typeId : undefined;
   }
 
   get(id: TypeId): TypeDef | undefined {
@@ -788,30 +837,7 @@ export class TypeRegistry implements ITypeRegistry {
       if (namespaceMarker !== undefined && SU.indexOf(def.name, namespaceMarker) < 0) return;
       toRemove.push(def.typeId);
     });
-    toRemove.forEach((typeId) => {
-      const def = this.defs.get(typeId);
-      if (def?.coreType === NativeType.Enum) {
-        this.unregisterEnumArtifacts(typeId);
-      }
-      if (def) {
-        this.nameToId.delete(def.name);
-      }
-      this.defs.delete(typeId);
-    });
-    if (toRemove.size() > 0) {
-      // Aliases follow their aliased type: an alias whose target was removed
-      // resolves to nothing and is dropped.
-      const deadAliases = new List<string>();
-      this.aliasToId.forEach((typeId, alias) => {
-        if (!this.defs.has(typeId)) {
-          deadAliases.push(alias);
-        }
-      });
-      deadAliases.forEach((alias) => {
-        this.aliasToId.delete(alias);
-      });
-      this.compatCache = new Dict<string, boolean>();
-    }
+    this.removeDefs(toRemove);
   }
 
   isStructurallyCompatible(sourceTypeId: TypeId, targetTypeId: TypeId): boolean {

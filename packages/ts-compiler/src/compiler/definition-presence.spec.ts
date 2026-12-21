@@ -247,16 +247,17 @@ export default Actuator({
     assert.equal(placed.linked, true, "the brain links and can run the last-good program");
   });
 
-  test("a last-good program whose types no longer resolve is not offered, and the surface blocks with it", () => {
-    const env = createWendooEnvironment({ modules: [coreModule()] });
-    const project = newProject(env);
-    const VEC_SENSOR_CLEAN = `import { Sensor, StructType, NumberType, type Context, type StructOf } from "wendoo";
+  const VEC_TYPE = `import { StructType, NumberType, type StructOf } from "wendoo";
 
 export const Vec = StructType({
   name: "Vec",
   fields: { x: NumberType },
 });
 export type Vec = StructOf<typeof Vec>;
+`;
+
+  const VEC_SENSOR_CLEAN = `import { Sensor, type Context } from "wendoo";
+import { Vec } from "./vec-type";
 
 export default Sensor({
   id: "snvec00000000001",
@@ -267,16 +268,44 @@ export default Sensor({
   },
 });
 `;
-    project.setFiles(new Map([["vec.ts", VEC_SENSOR_CLEAN]]));
-    const clean = project.compileAll();
-    assert.ok(clean.results.get("vec.ts")?.program, "the struct sensor compiles clean");
 
-    // Break the file: its struct type deregisters with the failed recompile,
-    // so neither the last-good program nor the fresh surface can resolve Vec.
-    project.updateFile(
-      "vec.ts",
-      VEC_SENSOR_CLEAN.replace("return Vec({ x: 1 });", "const wrong: string = 1;\n    return Vec({ x: 1 });")
-    );
+  const VEC_SENSOR_ONE_FILE = `${VEC_TYPE}\n${VEC_SENSOR_CLEAN.replace('import { Vec } from "./vec-type";\n', "")}`;
+
+  const VEC_SENSOR_ONE_FILE_BROKEN = VEC_SENSOR_ONE_FILE.replace(
+    "return Vec({ x: 1 });",
+    "const wrong: string = 1;\n    return Vec({ x: 1 });"
+  );
+
+  test("a broken recompile keeps the last-good program with the struct type it was compiled with", () => {
+    const env = createWendooEnvironment({ modules: [coreModule()] });
+    const project = newProject(env);
+    project.setFiles(new Map([["vec.ts", VEC_SENSOR_ONE_FILE]]));
+    const cleanProgram = project.compileAll().results.get("vec.ts")?.program;
+    assert.ok(cleanProgram, "the struct sensor compiles clean");
+
+    // The broken file is not lowered, so the pass registers no Vec; the
+    // last-good program registers it again with the definition it was
+    // compiled with.
+    project.updateFile("vec.ts", VEC_SENSOR_ONE_FILE_BROKEN);
+    const broken = project.compileAll();
+    assert.ok((broken.tsErrors.get("vec.ts") ?? []).some((diag) => diag.severity === "error"));
+    const entry = broken.results.get("vec.ts");
+    assert.equal(entry?.program?.revisionId, cleanProgram.revisionId, "the last-good program is offered");
+    assert.equal(entry.definition, undefined, "the program supersedes the surface definition");
+    assert.ok(cleanProgram.outputType && env.brainServices.runtime.types.get(cleanProgram.outputType), "Vec resolves");
+  });
+
+  test("a last-good program whose types no longer resolve is not offered, and the surface blocks with it", () => {
+    const env = createWendooEnvironment({ modules: [coreModule()] });
+    const project = newProject(env);
+    project.setFiles(new Map([["vec.ts", VEC_SENSOR_ONE_FILE]]));
+    assert.ok(project.compileAll().results.get("vec.ts")?.program, "the struct sensor compiles clean");
+
+    // The host clears the user types between two passes: this pass removes
+    // no Vec, so none is registered again, and neither the last-good program
+    // nor the fresh surface can resolve it.
+    env.brainServices.runtime.types.removeUserTypes();
+    project.updateFile("vec.ts", VEC_SENSOR_ONE_FILE_BROKEN);
     const broken = project.compileAll();
     const entry = broken.results.get("vec.ts");
     assert.ok(entry, "the file carries its blocking diagnostics");

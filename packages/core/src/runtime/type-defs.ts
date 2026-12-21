@@ -348,12 +348,16 @@ export interface ITypeRegistry {
   getOrCreateUnionType(memberTypeIds: List<TypeId>): TypeId;
   getOrCreateFunctionType(shape: FunctionTypeShape): TypeId;
   /**
-   * Return the struct type registered under `name`, or register it from
-   * `shape` as an auto-instantiated struct: the type a compiler derives from
-   * a structural type (an object literal, an intersection, an instance of a
-   * generic declaration) and keys by a name it derives from that structure.
+   * Return the struct type registered under `name`, or derive it as an
+   * auto-instantiated struct: the type a compiler derives from a structural
+   * type (an object literal, an intersection, an instance of a generic
+   * declaration) and keys by a name it derives from that structure. The
+   * struct is reserved under `name` before `resolveShape` runs, so a field
+   * type that names it resolves to it. When `resolveShape` returns undefined
+   * or throws, every type registered since the reservation is removed, the
+   * struct included, and the result is undefined.
    */
-  getOrCreateStructType(name: string, shape: StructTypeShape): TypeId;
+  getOrCreateStructType(name: string, resolveShape: () => StructTypeShape | undefined): TypeId | undefined;
   isStructurallyCompatible(sourceTypeId: TypeId, targetTypeId: TypeId): boolean;
   /**
    * Remove user-registered struct and enum types (module-qualified names

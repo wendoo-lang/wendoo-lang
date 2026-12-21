@@ -648,9 +648,9 @@ describe("getOrCreateStructType", () => {
 
   test("registers an auto-instantiated struct with the shape's fields and no atom id", () => {
     const registry = services.runtime.types;
-    const id = registry.getOrCreateStructType("{x:number,y:number}", pointShape());
+    const id = registry.getOrCreateStructType("{x:number,y:number}", pointShape);
     assert.equal(id, mkTypeId(NativeType.Struct, "{x:number,y:number}"));
-    const def = registry.get(id) as StructTypeDef;
+    const def = registry.get(id!) as StructTypeDef;
     assert.equal(def.coreType, NativeType.Struct);
     assert.equal(def.autoInstantiated, true);
     assert.equal(def.atomId, undefined);
@@ -665,22 +665,94 @@ describe("getOrCreateStructType", () => {
 
   test("returns the registered struct for a name it already holds, keeping its shape", () => {
     const registry = services.runtime.types;
-    const first = registry.getOrCreateStructType("Pair<number>", pointShape());
-    const second = registry.getOrCreateStructType("Pair<number>", {
-      fields: List.from([{ name: "z", typeId: CoreTypeIds.String, fieldIndex: 0 }]),
+    const first = registry.getOrCreateStructType("Pair<number>", pointShape);
+    let resolvedAgain = false;
+    const second = registry.getOrCreateStructType("Pair<number>", () => {
+      resolvedAgain = true;
+      return { fields: List.from([{ name: "z", typeId: CoreTypeIds.String, fieldIndex: 0 }]) };
     });
     assert.equal(second, first);
+    assert.equal(resolvedAgain, false, "the shape of a held name is not resolved again");
     assert.deepEqual(
-      (registry.get(first) as StructTypeDef).fields.toArray().map((f) => f.name),
+      (registry.get(first!) as StructTypeDef).fields.toArray().map((f) => f.name),
       ["x", "y"]
     );
   });
 
   test("its nullable form is auto-instantiated too", () => {
     const registry = services.runtime.types;
-    const id = registry.getOrCreateStructType("Opt<number>", pointShape());
-    const nullableId = registry.addNullableType(id);
+    const id = registry.getOrCreateStructType("Opt<number>", pointShape);
+    const nullableId = registry.addNullableType(id!);
     assert.equal(registry.get(nullableId)?.autoInstantiated, true);
+  });
+
+  test("a field resolved while the shape resolves can name the struct itself", () => {
+    const registry = services.runtime.types;
+    const name = "Node<number>";
+    const id = registry.getOrCreateStructType(name, () => {
+      const selfId = registry.resolveByName(name);
+      assert.ok(selfId, "the struct is reserved before its shape resolves");
+      assert.equal(registry.get(selfId)?.autoInstantiated, true, "the reservation is auto-instantiated");
+      return {
+        fields: List.from([
+          { name: "v", typeId: CoreTypeIds.Number, fieldIndex: 0 },
+          { name: "next", typeId: registry.addNullableType(selfId), fieldIndex: 1 },
+        ]),
+      };
+    });
+    assert.ok(id);
+    const next = (registry.get(id) as StructTypeDef).fields.find((f) => f.name === "next");
+    assert.equal((registry.get(next!.typeId) as NullableTypeDef).baseTypeId, id);
+    assert.equal(registry.get(next!.typeId)?.autoInstantiated, true);
+  });
+
+  test("a shape that does not resolve leaves nothing registered since the reservation", () => {
+    const registry = services.runtime.types;
+    const before = registry.resolveByName("Broken<number>");
+    assert.equal(before, undefined);
+    let innerId: string | undefined;
+    const id = registry.getOrCreateStructType("Broken<number>", () => {
+      const selfId = registry.resolveByName("Broken<number>")!;
+      registry.addNullableType(selfId);
+      innerId = registry.getOrCreateStructType("Inner<number>", () => ({
+        fields: List.from([{ name: "back", typeId: registry.addNullableType(selfId), fieldIndex: 0 }]),
+      }));
+      return undefined;
+    });
+    assert.equal(id, undefined);
+    assert.ok(innerId, "the inner struct derived while the outer one resolved");
+    for (const name of ["Broken<number>", "Broken<number>?", "Inner<number>"]) {
+      assert.equal(registry.resolveByName(name), undefined, `${name} is not registered`);
+    }
+    assert.equal(registry.get(innerId), undefined);
+  });
+
+  test("an inner shape that does not resolve leaves the outer struct and what it registered", () => {
+    const registry = services.runtime.types;
+    const id = registry.getOrCreateStructType("Outer<number>", () => {
+      const inner = registry.getOrCreateStructType("Failed<number>", () => {
+        registry.addNullableType(registry.resolveByName("Failed<number>")!);
+        return undefined;
+      });
+      assert.equal(inner, undefined);
+      return pointShape();
+    });
+    assert.ok(id);
+    assert.ok(registry.get(id), "the outer struct is registered");
+    assert.equal(registry.resolveByName("Failed<number>"), undefined);
+    assert.equal(registry.resolveByName("Failed<number>?"), undefined);
+  });
+
+  test("a shape that throws leaves nothing registered since the reservation", () => {
+    const registry = services.runtime.types;
+    assert.throws(() =>
+      registry.getOrCreateStructType("Throws<number>", () => {
+        registry.addNullableType(registry.resolveByName("Throws<number>")!);
+        throw new Error("shape failed");
+      })
+    );
+    assert.equal(registry.resolveByName("Throws<number>"), undefined);
+    assert.equal(registry.resolveByName("Throws<number>?"), undefined);
   });
 });
 

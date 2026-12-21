@@ -19,13 +19,18 @@
  */
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { List, runtime } from "@wendoo/core";
+import { Dict, List, runtime } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { ExecutionContext, Scheduler } from "@wendoo/core/runtime";
 import {
   CoreTypeIds,
   HandleTable,
+  type LinkedBrainProgram,
+  linkedBrainProgramFromBytes,
+  linkedBrainProgramFromJson,
+  linkedBrainProgramToBytes,
+  linkedBrainProgramToJson,
   NativeType,
   NIL_VALUE,
   type NumberValue,
@@ -35,10 +40,12 @@ import {
 } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import ts from "typescript";
+import { expectDiagnostic } from "../testsupport/diag-coverage.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { compileUserTile } from "./compile.js";
+import { LoweringDiagCode } from "./diag-codes.js";
 import { type CompileResult, UserTileProject } from "./project.js";
-import type { UserAuthoredProgram } from "./types.js";
+import type { CompileDiagnostic, UserAuthoredProgram } from "./types.js";
 import { createVirtualCompilerHost } from "./virtual-host.js";
 
 function mkCtx(): ExecutionContext {
@@ -429,6 +436,540 @@ describe("derived types: aliases that are not type literals", () => {
     }
     assert.deepEqual(vFieldTypes.sort(), [CoreTypeIds.Number, CoreTypeIds.String].sort());
   });
+});
+
+/** Registered non-nullable struct types whose name contains `fragment`. */
+function structsNamedLike(services: BrainServices, fragment: string): StructTypeDef[] {
+  const found: StructTypeDef[] = [];
+  for (const [, def] of services.runtime.types.entries()) {
+    if (def.coreType !== NativeType.Struct || def.nullable) continue;
+    if (def.name.includes(fragment)) found.push(def as StructTypeDef);
+  }
+  return found;
+}
+
+/**
+ * A derived type is reserved under its name before its fields resolve, so a
+ * field that refers back to the type being derived finds the reservation, as
+ * a declared interface's field finds its declared type. A derivation whose
+ * fields do not resolve leaves nothing registered, and a generic whose
+ * instances name ever new instances fails with its own diagnostic.
+ */
+describe("derived types: recursive instances", () => {
+  const NULLABLE_SELF_REFERENCES: readonly { label: string; prelude: string; type: string }[] = [
+    { label: "a generic interface", prelude: "interface L<T> { v: T; next: L<T> | null }", type: "L<number>" },
+    { label: "a generic type alias", prelude: "type L<T> = { v: T; next: L<T> | null };", type: "L<number>" },
+    { label: "an intersection alias", prelude: "type L = { v: number } & { next: L | null };", type: "L" },
+    {
+      label: "a generic intersection alias",
+      prelude: "type L<T> = { v: T } & { next: L<T> | null };",
+      type: "L<number>",
+    },
+  ];
+  for (const c of NULLABLE_SELF_REFERENCES) {
+    test(`${c.label} whose field names the type itself compiles and runs`, () => {
+      const services = __test__createBrainServices();
+      const result = compileAsProject(
+        services,
+        "recursive-project",
+        sensor(
+          c.prelude,
+          `const tail: ${c.type} = { v: 5, next: null };\n    const l: ${c.type} = { v: 4, next: tail };\n    return l.v + (l.next?.v ?? 0);`
+        )
+      );
+      assert.equal(runNumber(services, assertCompiledClean(result, c.label)), 9);
+      const derived = structsNamedLike(services, "::L");
+      assert.equal(derived.length, 1, "one struct for the instance");
+      const next = derived[0].fields.find((f) => f.name === "next");
+      assert.ok(next, "a next field");
+      assert.equal(services.runtime.types.get(next.typeId)?.nullable, true, "next is nullable");
+      assert.equal(
+        (services.runtime.types.get(next.typeId) as { baseTypeId?: string }).baseTypeId,
+        derived[0].typeId,
+        "next holds the instance's own type"
+      );
+    });
+  }
+
+  test("an intersection of declared interfaces whose field names the intersection compiles and runs", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "recursive-project",
+      sensor(
+        "interface A { x: (A & B) | null }\ninterface B { y: number }",
+        "const inner: A & B = { x: null, y: 3 };\n    const v: A & B = { x: inner, y: 4 };\n    return v.y + (v.x?.y ?? 0);"
+      )
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "intersection")), 7);
+  });
+
+  // A declared interface whose field holds its own type, not nullable,
+  // registers with that field typed as itself; a derived instance of the
+  // same shape does the same. Such a value can only be made by an assertion.
+  const NON_NULLABLE: readonly { label: string; prelude: string; type: string }[] = [
+    { label: "a declared interface", prelude: "interface L { v: number; next: L }", type: "L" },
+    { label: "a generic interface", prelude: "interface L<T> { v: T; next: L<T> }", type: "L<number>" },
+  ];
+  for (const c of NON_NULLABLE) {
+    test(`${c.label} whose field holds its own type, not nullable, registers that field as itself`, () => {
+      const services = __test__createBrainServices();
+      const result = compileAsProject(
+        services,
+        "recursive-project",
+        sensor(c.prelude, `const l = { v: 4 } as ${c.type};\n    return l.v;`)
+      );
+      assert.equal(runNumber(services, assertCompiledClean(result, c.label)), 4);
+      const registered = structsNamedLike(services, "::L");
+      assert.equal(registered.length, 1, "one struct");
+      assert.equal(registered[0].fields.find((f) => f.name === "next")?.typeId, registered[0].typeId);
+    });
+  }
+
+  test("two generic interfaces that name each other compile and run", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "recursive-project",
+      sensor(
+        "interface A<T> { v: T; b: B<T> | null }\ninterface B<T> { w: T; a: A<T> | null }",
+        "const a: A<number> = { v: 1, b: { w: 2, a: { v: 4, b: null } } };\n    return a.v + (a.b?.w ?? 0) + (a.b?.a?.v ?? 0);"
+      )
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "mutual")), 7);
+    assert.equal(structsNamedLike(services, "::A<").length, 1, "one struct for A<number>");
+    assert.equal(structsNamedLike(services, "::B<").length, 1, "one struct for B<number>");
+  });
+
+  const EXPANDING: readonly { label: string; prelude: string; type: string }[] = [
+    { label: "a generic interface", prelude: "interface X<T> { n: X<T[]> | null; v: number }", type: "X<number>" },
+    {
+      label: "a generic intersection alias",
+      prelude: "type X<T> = { v: number } & { n: X<T[]> | null };",
+      type: "X<number>",
+    },
+  ];
+  for (const c of EXPANDING) {
+    test(`${c.label} whose instances name ever new instances fails with its own diagnostic`, () => {
+      const services = __test__createBrainServices();
+      const result = compileAsProject(
+        services,
+        "expanding-project",
+        sensor(c.prelude, `const x: ${c.type} = { n: null, v: 2 };\n    return x.v;`)
+      );
+      expectDiagnostic(result.diagnostics, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+      assert.equal(structsNamedLike(services, "::X").length, 0, "no instance stays registered");
+    });
+  }
+
+  test("a derivation whose fields do not resolve leaves no instance and no nullable of it registered", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "failing-project",
+      sensor(
+        "interface L<T> { v: T; next: L<T> | null; o: { x: number } }",
+        "const l: L<number> = { v: 4, next: null, o: { x: 1 } };\n    return l.v;"
+      )
+    );
+    assert.deepEqual(
+      result.diagnostics.map((d) => d.code),
+      [LoweringDiagCode.ObjectLiteralTypeUnresolvable]
+    );
+    for (const [, def] of services.runtime.types.entries()) {
+      assert.ok(!def.name.includes("::L<"), `no type derived from L stays registered (${def.name})`);
+    }
+  });
+});
+
+/**
+ * The derived name of an instance tells apart every two instances whose
+ * fields can differ: a literal type argument, or a union of literal types, is
+ * keyed by its literal text (a union in a fixed order), never widened to its
+ * base type. A type argument the name cannot key -- an anonymous object type
+ * -- is refused with its own diagnostic, never keyed by a placeholder.
+ */
+describe("derived types: instances that differ in a literal argument", () => {
+  const TWO_INSTANCES: readonly { label: string; prelude: string; body: string; expected: number; base: string }[] = [
+    {
+      label: "Pick of two keys",
+      prelude: "interface Spot { x: number; y: number }",
+      body: 'const a: Pick<Spot, "x"> = { x: 1 };\n    const b: Pick<Spot, "y"> = { y: 5 };\n    return a.x + b.y;',
+      expected: 6,
+      base: "Pick<",
+    },
+    {
+      label: "Record of two key unions",
+      prelude: "",
+      body: 'const a: Record<"a" | "b", number> = { a: 1, b: 2 };\n    const c: Record<"c" | "d", number> = { c: 3, d: 4 };\n    return a.a + a.b + c.c + c.d;',
+      expected: 10,
+      base: "Record<",
+    },
+    {
+      label: "Record of two string enum members",
+      prelude: 'enum K { A = "a", B = "b" }',
+      body: "const a: Record<K.A, number> = { a: 1 };\n    const b: Record<K.B, number> = { b: 2 };\n    return a.a + b.b;",
+      expected: 3,
+      base: "Record<",
+    },
+    {
+      label: "a generic interface of two number literals",
+      prelude: "interface Tag<K> { k: K; n: number }",
+      body: "const t1: Tag<1> = { k: 1, n: 2 };\n    const t2: Tag<2> = { k: 2, n: 3 };\n    return t1.k + t1.n + t2.k + t2.n;",
+      expected: 8,
+      base: "::Tag<",
+    },
+  ];
+  for (const c of TWO_INSTANCES) {
+    test(`${c.label} are two types that each compile and run`, () => {
+      const services = __test__createBrainServices();
+      const result = compileAsProject(services, "literal-project", sensor(c.prelude, c.body));
+      assert.equal(runNumber(services, assertCompiledClean(result, c.label)), c.expected);
+      assert.equal(structsNamedLike(services, c.base).length, 2, "two derived structs");
+    });
+  }
+
+  test("two projects on the same services each run with their own Record of a key union", () => {
+    const services = __test__createBrainServices();
+    const first = compileAsProject(
+      services,
+      "first-project",
+      sensor("", 'const r: Record<"a" | "b", number> = { a: 1, b: 3 };\n    return r.a + r.b;')
+    );
+    const second = compileAsProject(
+      services,
+      "second-project",
+      sensor("", 'const r: Record<"c" | "d", number> = { c: 2, d: 3 };\n    return r.c * r.d;')
+    );
+    assert.equal(runNumber(services, assertCompiledClean(first, "first project")), 4);
+    assert.equal(runNumber(services, assertCompiledClean(second, "second project")), 6);
+  });
+
+  // Each compile builds its own checker, so the union written `"b" | "a"`
+  // holds its members in another order than the one written `"a" | "b"`.
+  test("a key union written in two orders is one type", () => {
+    const services = __test__createBrainServices();
+    const first = compileAsProject(
+      services,
+      "first-project",
+      sensor("", 'const r: Record<"a" | "b", number> = { a: 1, b: 3 };\n    return r.a + r.b;')
+    );
+    const second = compileAsProject(
+      services,
+      "second-project",
+      sensor("", 'const r: Record<"b" | "a", number> = { a: 2, b: 5 };\n    return r.a + r.b;')
+    );
+    assert.equal(runNumber(services, assertCompiledClean(first, "first project")), 4);
+    assert.equal(runNumber(services, assertCompiledClean(second, "second project")), 7);
+    assert.equal(structsNamedLike(services, "Record<").length, 1, "one struct for both spellings");
+  });
+
+  test("an anonymous object type argument is refused with its own diagnostic", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "anonymous-project",
+      sensor("interface Box<T> { v: T }", "const b: Box<{ x: number }> = { v: { x: 1 } };\n    return b.v.x;")
+    );
+    expectDiagnostic(result.diagnostics, LoweringDiagCode.DerivedTypeArgumentNotNamed);
+    assert.equal(structsNamedLike(services, "::Box").length, 0, "no instance registered");
+  });
+
+  test("an anonymous object type argument no field holds is refused too", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "anonymous-project",
+      sensor("interface Tagged<T> { n: number }", "const t: Tagged<{ x: number }> = { n: 1 };\n    return t.n;")
+    );
+    expectDiagnostic(result.diagnostics, LoweringDiagCode.DerivedTypeArgumentNotNamed);
+  });
+
+  // An argument with no type id of its own is keyed by the checker's text of
+  // it (`any` and `unknown` by the any type's id); only an anonymous object
+  // type is refused.
+  const KEYED_BY_TEXT: readonly { label: string; prelude: string; body: string }[] = [
+    {
+      label: "a defaulted unknown argument",
+      prelude: "interface Ev<T = unknown> { n: number }",
+      body: "const e: Ev = { n: 2 };\n    return e.n;",
+    },
+    ...["any", "never", "[number, string]", "1n", "Promise<number>"].map((arg) => ({
+      label: `the argument ${arg}`,
+      prelude: "interface Tagged<T> { n: number }",
+      body: `const t: Tagged<${arg}> = { n: 2 };\n    return t.n;`,
+    })),
+  ];
+  for (const c of KEYED_BY_TEXT) {
+    test(`${c.label} no field holds compiles and runs`, () => {
+      const services = __test__createBrainServices();
+      const result = compileAsProject(services, "keyed-project", sensor(c.prelude, c.body));
+      assert.equal(runNumber(services, assertCompiledClean(result, c.label)), 2);
+    });
+  }
+
+  test("a string literal argument and the same digits as a number are two types", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "literal-project",
+      sensor(
+        "interface Tag<K> { k: K; n: number }",
+        'const a: Tag<"1"> = { k: "1", n: 2 };\n    const b: Tag<1> = { k: 1, n: 3 };\n    return a.n + b.n + b.k;'
+      )
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "string and number")), 6);
+    assert.equal(structsNamedLike(services, "::Tag<").length, 2, "two derived structs");
+  });
+
+  test("string literals holding a comma or a bar are not taken for two arguments or a union", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "literal-project",
+      sensor(
+        "interface Tag<K> { k: K; n: number }",
+        'const a: Tag<"a,b"> = { k: "a,b", n: 1 };\n    const b: Tag<"a|b"> = { k: "a|b", n: 2 };\n    const c: Tag<"a" | "b"> = { k: "a", n: 4 };\n    return a.n + b.n + c.n;'
+      )
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "comma and bar")), 7);
+    assert.equal(structsNamedLike(services, "::Tag<").length, 3, "three derived structs");
+  });
+
+  test("the same member name of two enums keys two types", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "literal-project",
+      sensor(
+        'enum E1 { A = "a", B = "b" }\nenum E2 { A = "x", B = "y" }',
+        "const a: Record<E1.A, number> = { a: 1 };\n    const x: Record<E2.A, number> = { x: 2 };\n    return a.a + x.x;"
+      )
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "two enums")), 3);
+    assert.equal(structsNamedLike(services, "Record<").length, 2, "two derived structs");
+  });
+
+  test("more than ten sibling instances of one generic in one file each derive", () => {
+    const services = __test__createBrainServices();
+    const decls: string[] = [];
+    const terms: string[] = [];
+    for (let i = 1; i <= 12; i++) {
+      decls.push(`const t${i}: Tag<${i}> = { k: ${i}, n: 1 };`);
+      terms.push(`t${i}.n`);
+    }
+    const result = compileAsProject(
+      services,
+      "sibling-project",
+      sensor("interface Tag<K> { k: K; n: number }", `${decls.join("\n    ")}\n    return ${terms.join(" + ")};`)
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "twelve instances")), 12);
+    assert.equal(structsNamedLike(services, "::Tag<").length, 12, "twelve derived structs");
+  });
+
+  test("a generic whose instances nest a finite number of other instances through their fields compiles and runs", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "nesting-project",
+      sensor(
+        "interface R<A, B> { a: A; next: R<B, A> | null }",
+        'const r: R<number, string> = { a: 1, next: { a: "s", next: { a: 2, next: null } } };\n    return r.a + (r.next?.next?.a ?? 0);'
+      )
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "finite nesting")), 3);
+    assert.equal(structsNamedLike(services, "::R<").length, 2, "R<number, string> and R<string, number>");
+  });
+
+  // Two instances that differ in a literal argument are two structs; an
+  // object literal against a union of two structs is refused, as it is for
+  // two declared interfaces of the same shapes.
+  test("an object literal against a union of two literal instances is refused as against two declared structs", () => {
+    const services = __test__createBrainServices();
+    const result = compileAsProject(
+      services,
+      "union-project",
+      sensor(
+        'interface Msg<K extends string> { kind: K; n: number }\ntype M = Msg<"a"> | Msg<"b">;',
+        'const m: M = { kind: "a", n: 4 };\n    return m.n;'
+      )
+    );
+    assert.deepEqual(
+      result.diagnostics.map((d) => d.code),
+      [LoweringDiagCode.ObjectLiteralTypeUnresolvable]
+    );
+  });
+
+  test("no registered name holds a placeholder for a type argument", () => {
+    const services = __test__createBrainServices();
+    compileAsProject(
+      services,
+      "anonymous-project",
+      sensor("interface Tagged<T> { n: number }", "const t: Tagged<{ x: number }> = { n: 1 };\n    return t.n;")
+    );
+    for (const [, def] of services.runtime.types.entries()) {
+      assert.ok(!def.name.includes("?>") && !def.name.includes("<?") && !def.name.includes(",?"), def.name);
+    }
+  });
+
+  test("a program holding a struct keyed by literal arguments round-trips through the JSON and binary codecs", () => {
+    const services = __test__createBrainServices();
+    const program = assertCompiledClean(
+      compileAsProject(
+        services,
+        "codec-project",
+        sensor(
+          'interface Spot { x: number; y: number }\nenum K { A = "a", B = "b" }',
+          'const a: Pick<Spot, "x"> = { x: 1 };\n    const r: Record<"p" | "q", number> = { p: 2, q: 3 };\n    const e: Record<K.A, number> = { a: 4 };\n    return a.x + r.p + r.q + e.a;'
+        )
+      ),
+      "codec project"
+    );
+    const linked: LinkedBrainProgram = { program, ruleIndex: new Dict<string, number>(), pages: List.empty() };
+    const json = linkedBrainProgramToJson(linked);
+    const structNames = (json.program.types ?? [])
+      .filter((t) => t.tag === "struct")
+      .map((t) => (t as { name: string }).name)
+      .sort();
+    assert.equal(structNames.length, 3, `three derived structs (${structNames.join(" | ")})`);
+    for (const key of [',"x">', '<"p"|"q",', "::K>.A,"]) {
+      assert.ok(
+        structNames.some((name) => name.includes(key)),
+        `a struct name keys an argument as ${key} (${structNames.join(" | ")})`
+      );
+    }
+    const fromJson = linkedBrainProgramToJson(linkedBrainProgramFromJson(json));
+    assert.deepEqual(fromJson.program.types, json.program.types, "JSON round-trip");
+    const typeRegistry = services.runtime.types;
+    const bytes = linkedBrainProgramToBytes(linked, { profileId: 1, precision: "f64", typeRegistry });
+    const fromBytes = linkedBrainProgramToJson(
+      linkedBrainProgramFromBytes(bytes, { precision: "f64", typeRegistry }).program
+    );
+    assert.deepEqual(fromBytes.program.types, json.program.types, "binary round-trip");
+  });
+});
+
+/**
+ * A derivation reports its problem to the compile step that resolved the
+ * type. The diagnostic carries a line and column only when the declaration it
+ * names is in the file that step compiles; two diagnostics are one only when
+ * their code, position and message agree.
+ */
+describe("derived types: derivation diagnostics", () => {
+  const ENDLESS = "export interface X<T> { n: X<T[]> | null; v: number }\n";
+
+  /** The diagnostics a project's compile reports for `path`, with the TypeScript errors left out. */
+  function diagnosticsAt(files: Record<string, string>, path: string, publishEntry = false): CompileDiagnostic[] {
+    const services = __test__createBrainServices();
+    const project = new UserTileProject({
+      projectNamespace: "diag-project",
+      ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+      services,
+      publishEntry,
+    });
+    for (const [file, source] of Object.entries(files)) project.updateFile(file, source);
+    return project.compileAll().results.get(path)?.diagnostics ?? [];
+  }
+
+  test("an endless generic declared in the compiled file is reported at its declaration", () => {
+    const diags = diagnosticsAt(
+      { "probe.ts": sensor(ENDLESS, "const x: X<number> = { n: null, v: 2 };\n    return x.v;") },
+      "probe.ts"
+    );
+    const diag = expectDiagnostic(diags, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+    assert.notEqual(diag.line, undefined, "a position in the compiled file");
+  });
+
+  test("an endless generic declared in an imported file is reported without a position", () => {
+    const diags = diagnosticsAt(
+      {
+        "helpers/x.ts": ENDLESS,
+        "probe.ts": sensor(
+          'import type { X } from "./helpers/x";',
+          "const x: X<number> = { n: null, v: 2 };\n    return x.v;"
+        ),
+      },
+      "probe.ts"
+    );
+    const diag = expectDiagnostic(diags, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+    assert.equal(diag.line, undefined, "no position from another file");
+    assert.equal(diag.column, undefined);
+  });
+
+  test("two endless generics in two imported files are two diagnostics", () => {
+    const diags = diagnosticsAt(
+      {
+        "a.ts": ENDLESS,
+        "b.ts": ENDLESS.replace(/X/g, "Y"),
+        "probe.ts": sensor(
+          'import type { X } from "./a";\nimport type { Y } from "./b";',
+          "const x: X<number> = { n: null, v: 2 };\n    const y: Y<number> = { n: null, v: 3 };\n    return x.v + y.v;"
+        ),
+      },
+      "probe.ts"
+    );
+    assert.equal(diags.filter((d) => d.code === LoweringDiagCode.DerivedTypeExpandsWithoutEnd).length, 2);
+  });
+
+  test("an anonymous object argument written in an imported file is reported without a position", () => {
+    const diags = diagnosticsAt(
+      {
+        "holder.ts":
+          "export interface Box<T> { v: T }\nexport interface Holder { b: Box<{ x: number }> | null; n: number }\n",
+        "probe.ts": sensor(
+          'import type { Holder } from "./holder";',
+          "const h: Holder = { b: null, n: 1 };\n    return h.n;"
+        ),
+      },
+      "probe.ts"
+    );
+    const diag = expectDiagnostic(diags, LoweringDiagCode.DerivedTypeArgumentNotNamed);
+    assert.equal(diag.line, undefined, "no position from another file");
+  });
+
+  const SHAPER = (prelude: string, valueType: string) => `import { Shaper, NumberType, type Context } from "wendoo";
+${prelude}
+export default Shaper({
+  id: "diag-shaper",
+  name: "diag",
+  input: NumberType,
+  output: NumberType,
+  onSignal(ctx: Context, value: number | ${valueType}): number {
+    return 1;
+  },
+});
+`;
+  const THROUGH: readonly { label: string; code: LoweringDiagCode; prelude: string; type: string }[] = [
+    {
+      label: "an endless generic",
+      code: LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
+      prelude: ENDLESS,
+      type: "X<number>",
+    },
+    {
+      label: "an anonymous object argument",
+      code: LoweringDiagCode.DerivedTypeArgumentNotNamed,
+      prelude: "interface Box<T> { v: T }",
+      type: "Box<{ x: number }>",
+    },
+  ];
+  for (const c of THROUGH) {
+    test(`${c.label} in a shaper's signal type is reported`, () => {
+      expectDiagnostic(diagnosticsAt({ "shape.ts": SHAPER(c.prelude, c.type) }, "shape.ts"), c.code);
+    });
+
+    test(`${c.label} in a type the entry module publishes is reported`, () => {
+      const diags = diagnosticsAt(
+        {
+          "index.ts": `${c.prelude}\nexport interface Holder { h: ${c.type} | null; n: number }\n`,
+          "probe.ts": PLAIN_SENSOR,
+        },
+        "index.ts",
+        true
+      );
+      expectDiagnostic(diags, c.code);
+    });
+  }
 });
 
 describe("derived types: no ambient type", () => {

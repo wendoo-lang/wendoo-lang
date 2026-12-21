@@ -161,11 +161,32 @@ first two:
   of generic declarations, aliases that are not type literals): registered on
   demand during lowering as auto-instantiated structs
   (`getOrCreateStructType`), deduplicated by name, and never declared in the
-  ambient declaration or taken for a host type. One derived from a
+  ambient declaration or taken for a host type. The name comes first: the
+  struct is reserved under it while its fields resolve, so a field naming the
+  type being derived resolves to the reservation, as with the declared kinds;
+  a derivation whose fields do not resolve leaves nothing registered, and a
+  generic whose instances name ever new instances fails with
+  `DerivedTypeExpandsWithoutEnd`. An instance's name keys each type argument:
+  a literal type, or a union holding literal types, by its literal text (a
+  union in sorted order), any other type by its type id; an argument with
+  neither, such as an anonymous object type, is refused with
+  `DerivedTypeArgumentNotNamed`. One derived from a
   declaration in user source is keyed under its declaring module, as a
   declared type is, so a recompile derives it again from the current source.
   Instance types of `StructType` declarations resolve to the declared struct,
   never to a parallel structural registration.
+
+A project compile pass removes the project's types before it lowers any
+entry. An entry that compiles no program in the pass (a TypeScript error
+blocks it, or its lowering fails) keeps its last good program, with the
+definitions of the types it references snapshotted when it compiled. A type
+of the snapshot that this pass's own removal dropped and the pass left
+absent is registered again from the snapshot, after every registration of
+the pass (entry lowering and the entry module's publication), so no
+registration step sees a kept type; a type absent for any other reason is
+not, and the program is then not kept. Nor is it kept when an enum it was
+compiled with is registered without one of its members or with another
+value for one.
 
 A new named-type kind joins reserve/finalize or gather-then-register; a
 single-pass resolve-at-extraction scheme is not an option, because it leaks
