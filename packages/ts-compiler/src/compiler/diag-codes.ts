@@ -64,17 +64,17 @@ export enum ValidatorDiagCode {
 /**
  * Descriptor extraction diagnostic codes (2000-2099)
  *
- * Emitted when the default export does not conform to the
- * expected Sensor({...}) or Actuator({...}) structure.
+ * Emitted when the default export does not conform to the expected
+ * Sensor({...}), Actuator({...}), Shaper({...}) or Conversion({...}) structure.
  */
 export enum DescriptorDiagCode {
-  /** No default export found; expected Sensor({...}) or Actuator({...}) */
+  /** No default export found; expected Sensor({...}), Actuator({...}), Shaper({...}) or Conversion({...}) */
   MissingDefaultExport = 2000,
-  /** Default export is not a call to Sensor or Actuator */
+  /** Default export is not a call to Sensor, Actuator, Shaper or Conversion */
   InvalidDefaultExport = 2001,
-  /** Sensor() or Actuator() called with wrong number of arguments */
+  /** Sensor(), Actuator(), Shaper() or Conversion() called with wrong number of arguments */
   InvalidCalleeArgumentCount = 2002,
-  /** Sensor() or Actuator() argument is not an object literal */
+  /** Sensor(), Actuator(), Shaper() or Conversion() argument is not an object literal */
   CalleeArgumentNotObjectLiteral = 2003,
   /** name property value is not a string literal */
   NameMustBeStringLiteral = 2004,
@@ -82,7 +82,7 @@ export enum DescriptorDiagCode {
   OutputOnlyValidForSensors = 2005,
   /** output property value is not a string literal */
   OutputMustBeStringLiteral = 2006,
-  /** onExecute property is not a function */
+  /** the body member (`onExecute`, or a shaper's `onSignal`) is not a function */
   OnExecuteMustBeFunction = 2007,
   /** onPageEntered property is not a function */
   OnPageEnteredMustBeFunction = 2008,
@@ -90,7 +90,7 @@ export enum DescriptorDiagCode {
   NamePropertyRequired = 2009,
   /** Required output property is missing for sensors */
   OutputPropertyRequired = 2010,
-  /** Required onExecute method is missing */
+  /** The required body member (`onExecute`, or a shaper's `onSignal`) is missing */
   OnExecuteRequired = 2011,
   /** params value is not an object literal */
   ParamsMustBeObjectLiteral = 2012,
@@ -211,14 +211,14 @@ export enum DescriptorDiagCode {
   ConfigMemberNotInline = 2073,
   /** a shorthand config member does not resolve to a declared value */
   ShorthandMemberUnresolvable = 2074,
-  /** Free slot -- available for reuse. */
-  Unused2075 = 2075,
+  /** a shaper config declares `input` with no `output`; a shaper that reads a value produces a value */
+  ShaperInputWithoutOutput = 2075,
   /** a sensor config's `presenceGated` value is not a boolean literal */
   PresenceGatedMustBeBoolean = 2076,
-  /** Free slot -- available for reuse. */
-  Unused2077 = 2077,
-  /** Free slot -- available for reuse. */
-  Unused2078 = 2078,
+  /** a shaper config's `canRepeat` value is not a boolean literal */
+  CanRepeatMustBeBoolean = 2077,
+  /** a shaper config's `input` or `output` value is neither a type name string literal nor a type reference */
+  ShaperTypeMustBeNameOrRef = 2078,
   /** Free slot -- available for reuse. */
   Unused2079 = 2079,
   /** Free slot -- available for reuse. */
@@ -578,14 +578,14 @@ export enum CompileDiagCode {
   ConversionTypeUnresolved = 5010,
   /** A Conversion declares a `(from, to)` pair that another registration already holds */
   DuplicateConversionPair = 5011,
-  /** A `returnType`, output `type`, param `type`, or `consumesWhenResult` reference does not name a known type */
+  /** A `returnType`, output `type`, param `type`, `consumesWhenResult`, or a shaper's `input` or `output` reference does not name a known type */
   UnresolvedTypeReference = 5012,
   /** A Conversion's `from` and `to` name the same type */
   ConversionSameType = 5013,
   /** Two declarations carry the same stable `id` */
   DuplicateActionId = 5014,
-  /** An action reads the WHEN result (`ctx.getWhenResult()`) but does not declare `consumesWhenResult` (warning) */
-  WhenResultReadWithoutDeclaration = 5015,
+  /** A shaper's `onSignal` declares a `signal` parameter of a type other than the one the shaper reads */
+  ShaperSignalTypeMismatch = 5015,
   /** `consumesWhenResult` resolves to the top type (`any`), which no concrete WHEN result is exactly-or-convertible to, so the tile could never be offered */
   ConsumesWhenResultIsAny = 5016,
   /** A param `type` name does not resolve to a registered type, so the tile's parameter tiles cannot be built */
@@ -602,6 +602,12 @@ export enum CompileDiagCode {
   ExtensionDeclarationMissingId = 5022,
   /** A module this file imports, directly or transitively, has compile errors, so this file cannot compile */
   ImportedFileHasErrors = 5023,
+  /** A shaper's `onSignal` returns a type other than the one the shaper produces */
+  ShaperReturnTypeMismatch = 5024,
+  /** A shaper's `onSignal` returns a `Promise` but is not declared `async` */
+  ShaperPromiseWithoutAsync = 5025,
+  /** A shaper's `input` or `output` names a type no `onSignal` can read or return: `any`, `void`, the nil type, or a list of `any` */
+  ShaperTypeUnusable = 5026,
 }
 
 /**

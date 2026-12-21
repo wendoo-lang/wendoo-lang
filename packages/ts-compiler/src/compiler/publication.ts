@@ -326,11 +326,17 @@ function closureDiagnostic(subject: string, violation: ClosureViolation): Compil
   return { code: CompileDiagCode.UnpublishedTypeReference, message, severity: "error" };
 }
 
-/** The registered type ids standing on a compiled tile's surface: return, WHEN-result, conversion pair, params, and outputs. */
+/**
+ * The registered type ids standing on a compiled tile's surface: return,
+ * a shaper's input, WHEN-result, conversion pair, params, and outputs.
+ */
 function tileSurfaceTypes(program: UserAuthoredProgram, services: BrainServices): TypeId[] {
   const types = services.runtime.types;
   const surface: TypeId[] = [];
   if (program.outputType !== undefined) surface.push(program.outputType);
+  if (program.shaper?.reads === "value" && program.shaper.inputType !== undefined) {
+    surface.push(program.shaper.inputType);
+  }
   if (program.consumesWhenResult !== undefined) surface.push(program.consumesWhenResult);
   if (program.conversion) {
     surface.push(program.conversion.fromType, program.conversion.toType);

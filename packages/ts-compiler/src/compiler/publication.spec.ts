@@ -438,6 +438,56 @@ export default Sensor({
     assert.match(diags[0].message, /'Vec'/);
   });
 
+  // A shaper's input and output stand on its tile's surface as a sensor's
+  // return type does.
+  const shaperClosureRoot = (members: string, entry: string): ProjectRoot => ({
+    namespace: "acme/shaper-closure",
+    files: files({
+      "vec.ts": `import { NumberType, StructType, type StructOf } from "wendoo";
+
+export const Vec = StructType({
+  name: "vec",
+  fields: { x: NumberType },
+});
+export type Vec = StructOf<typeof Vec>;
+`,
+      "shape.ts": `import { Shaper, NumberType } from "wendoo";
+import { Vec } from "./vec";
+
+export default Shaper({
+  name: "vec shaper",
+  id: "vecShaper0000001",
+  ${members}
+});
+`,
+      "index.ts": entry,
+    }),
+  });
+  const shaperClosureCases: { surface: string; members: string }[] = [
+    { surface: "input", members: "input: Vec,\n  output: NumberType,\n  onSignal(ctx, v) { return v.x; }," },
+    { surface: "output", members: "output: Vec,\n  onSignal(ctx, s) { return Vec({ x: 1 }); }," },
+  ];
+  for (const { surface, members } of shaperClosureCases) {
+    test(`a publishing project's shaper whose ${surface} is an unpublished own type is rejected at the tile`, () => {
+      const { session } = newSession();
+      session.setRoots([shaperClosureRoot(members, "export {};\n")]);
+      const { roots } = session.compile();
+      const diags = diagnosticsOf(roots.get("acme/shaper-closure")!, "shape.ts");
+      assert.deepEqual(
+        diags.map((d) => d.code),
+        [CompileDiagCode.UnpublishedTypeReference]
+      );
+    });
+
+    test(`a publishing project's shaper whose ${surface} is a published own type publishes`, () => {
+      const { session } = newSession();
+      session.setRoots([shaperClosureRoot(members, `export { Vec } from "./vec";\n`)]);
+      const { roots } = session.compile();
+      assertClean(roots.get("acme/shaper-closure")!, `a shaper ${surface} of a published type`);
+      assert.equal(compiledProgram(roots.get("acme/shaper-closure")!, "shape.ts").kind, "shaper");
+    });
+  }
+
   test("a published System whose state references an unpublished type is rejected; exporting the type fixes it", () => {
     const ns = "acme/system-closure";
     const stateSource = (exportHidden: string) => `import { NumberType, StructType, System } from "wendoo";

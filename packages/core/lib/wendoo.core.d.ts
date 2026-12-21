@@ -390,21 +390,9 @@ declare module "wendoo" {
   }
   type ArgSpec = ModifierSpec | ParamSpec | ChoiceSpec | OptionalSpec | RepeatedSpec | ConditionalSpec | SeqSpec;
 
-  /**
-   * Declares a modifier word of an action. `onExecute` reads it as the
-   * `args` property named by the last dot-separated segment of `id`:
-   * `modifier.turn.left` is `args.left`. Give each param and modifier of
-   * an action its own `args` property; two that would share one are
-   * reported as a problem.
-   */
+  /** Declares a modifier word of an action, which its body reads as the `args` property named by the last dot-separated segment of `id` (`modifier.turn.left` is `args.left`). */
   export function modifier(id: string, opts?: { label: string; icon?: string }): ModifierSpec;
-  /**
-   * Declares a typed parameter of an action, read in `onExecute` as
-   * `args.<name>`, or for a dotted name as `args` of its last segment
-   * (`parameter.count` is `args.count`). Give each param and modifier of
-   * an action its own `args` property, whatever its type and whether or not
-   * it is anonymous; two that would share one are reported as a problem.
-   */
+  /** Declares a typed parameter of an action, which its body reads as `args.<name>`, or for a dotted name as `args` of its last segment (`parameter.count` is `args.count`). */
   export function param(
     name: string,
     opts: { type: WendooType | TypeRef<unknown> | EnumTypeRef; default?: unknown; anonymous?: boolean }
@@ -464,12 +452,7 @@ declare module "wendoo" {
     presenceGated?: boolean;
     /** Return value type, named by TypeRef token (preferred) or type name; defaults to the `onExecute` return annotation. */
     returnType?: WendooType | TypeRef<unknown> | EnumTypeRef;
-    /**
-     * Declares that this sensor consumes the rule's WHEN result, named by TypeRef
-     * token (preferred) or type name. The editor uses it to offer and validate the
-     * tile against the WHEN-result type. Declare it when `onExecute` reads
-     * `ctx.getWhenResult()`.
-     */
+    /** The type of WHEN result this tile requires, named by TypeRef token (preferred) or type name; the editor offers and accepts the tile only where the WHEN result it reads is of that type. */
     consumesWhenResult?: WendooType | TypeRef<unknown> | EnumTypeRef;
     args?: ArgSpec[];
     /** Named, typed outputs this sensor exposes; each surfaces downstream as an inline value-tile written via `setOutput`. */
@@ -487,12 +470,7 @@ declare module "wendoo" {
     icon?: string;
     docs?: string;
     tags?: string[];
-    /**
-     * Declares that this actuator consumes the rule's WHEN result, named by TypeRef
-     * token (preferred) or type name. The editor uses it to offer and validate the
-     * tile against the WHEN-result type. Declare it when `onExecute` reads
-     * `ctx.getWhenResult()`.
-     */
+    /** The type of WHEN result this tile requires, named by TypeRef token (preferred) or type name; the editor offers and accepts the tile only where the WHEN result it reads is of that type. */
     consumesWhenResult?: WendooType | TypeRef<unknown> | EnumTypeRef;
     args?: ArgSpec[];
     onExecute(ctx: Context, args: Record<string, unknown>): void | Promise<void>;
@@ -500,8 +478,32 @@ declare module "wendoo" {
     onPageExited?(ctx: Context): void;
   }
 
+  export interface ShaperConfig<I, O> {
+    /** Stable identifier for this action, assigned automatically on first compile. Treat as opaque; do not edit or reuse. */
+    id?: string;
+    name: string;
+    label?: string;
+    icon?: string;
+    docs?: string;
+    tags?: string[];
+    /** When true, the tile picker offers this shaper again in a chain of shapers that already holds it. */
+    canRepeat?: boolean;
+    /** The type of WHEN result this tile requires, named by TypeRef token (preferred) or type name; the editor offers and accepts the tile only where the WHEN result it reads is of that type. */
+    consumesWhenResult?: WendooType | TypeRef<unknown> | EnumTypeRef;
+    args?: ArgSpec[];
+    /** The type of the value this shaper reads, named by TypeRef token (preferred) or type name; absent, it reads the signal's true or false. */
+    input?: TypeRef<I> | WendooType | EnumTypeRef;
+    /** The type of the value this shaper produces, named by TypeRef token (preferred) or type name; absent, it produces true or false. */
+    output?: TypeRef<O> | WendooType | EnumTypeRef;
+    onSignal(ctx: Context, signal: I, args: Record<string, unknown>): O | undefined | Promise<O | undefined>;
+    onPageEntered?(ctx: Context): void;
+    onPageExited?(ctx: Context): void;
+  }
+
   export function Sensor(config: SensorConfig): unknown;
   export function Actuator(config: ActuatorConfig): unknown;
+  /** Declares a shaper: a tile that transforms the signal or value standing before it. */
+  export function Shaper<I = boolean, O = boolean>(config: ShaperConfig<I, O>): unknown;
 
   /**
    * Write one of the enclosing sensor's declared outputs for this evaluation.

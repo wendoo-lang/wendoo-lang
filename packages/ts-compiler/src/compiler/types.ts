@@ -1,5 +1,5 @@
 import type { BrainServices, DiagnosticSeverity } from "@wendoo/core/brain";
-import type { TypeId, UserActionArtifact, UserActionKind } from "@wendoo/core/runtime";
+import type { ShaperSignature, TypeId, UserActionArtifact, UserActionKind } from "@wendoo/core/runtime";
 import type ts from "typescript";
 import type { TsDiagCode } from "./diag-codes.js";
 import type { DependencyMount, ProjectDependency } from "./extension-mounts.js";
@@ -38,6 +38,10 @@ export interface UserAuthoredProgram extends UserActionArtifact {
   consumesWhenResult?: TypeId;
   /** Named, typed outputs declared on a sensor; each surfaces as a derived inline output value-tile. */
   outputs?: ExtractedOutput[];
+  /** What a shaper reads and produces (shapers only), from its `input` and `output` members. */
+  shaper?: ShaperSignature;
+  /** When true (shapers only), the tile picker offers the shaper again in a run of shapers that holds it. */
+  canRepeat?: boolean;
   /** Struct types this program declares or imports; accessor and variable-factory tiles derive from them at registration. */
   structTypes?: ArtifactStructTypeInfo[];
 }
@@ -70,6 +74,8 @@ export type UserTileDefinition = Pick<
   | "tags"
   | "headOnly"
   | "presenceGated"
+  | "shaper"
+  | "canRepeat"
   | "revisionId"
 >;
 
@@ -158,7 +164,7 @@ export interface SourceSpan {
   endColumn: number;
 }
 
-/** Descriptor extracted from a `Sensor({...})`, `Actuator({...})`, or `Conversion({...})` default export. */
+/** Descriptor extracted from a `Sensor({...})`, `Actuator({...})`, `Shaper({...})`, or `Conversion({...})` default export. */
 export interface ExtractedDescriptor {
   kind: UserActionKind;
   /** Stable id from the source `id` field, or `undefined` when the declaration omits it (the compiler then mints one). */
@@ -177,6 +183,7 @@ export interface ExtractedDescriptor {
   consumesWhenResultNode?: ts.Expression;
   args: ExtractedArgSpec[];
   execIsAsync: boolean;
+  /** The body: `onExecute`, a shaper's `onSignal`, or a conversion's `convert`. */
   onExecuteNode: ts.FunctionExpression | ts.MethodDeclaration | ts.ArrowFunction;
   onPageEnteredNode: ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction | null;
   onPageExitedNode: ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction | null;
@@ -194,6 +201,23 @@ export interface ExtractedDescriptor {
   outputs?: ExtractedOutput[];
   /** Conversion members from a `Conversion({...})` config (conversions only). `onExecuteNode` is the `convert` function. */
   conversion?: ExtractedConversionParts;
+  /** Shaper members from a `Shaper({...})` config (shapers only). `onExecuteNode` is the `onSignal` function. */
+  shaper?: ExtractedShaperParts;
+}
+
+/**
+ * The `input`, `output` and `canRepeat` members of a `Shaper({...})` config.
+ * Each type is a type name, resolved from its node during compilation as a
+ * sensor's `returnType` is; absent when the config omits the member.
+ */
+export interface ExtractedShaperParts {
+  inputType?: string;
+  /** Unresolved `input` config reference; resolves to `inputType` during compilation. */
+  inputTypeNode?: ts.Expression;
+  outputType?: string;
+  /** Unresolved `output` config reference; resolves to `outputType` during compilation. */
+  outputTypeNode?: ts.Expression;
+  canRepeat: boolean;
 }
 
 /**

@@ -207,7 +207,7 @@ function emitSyntheticHostCallBuffer(
     "$$emit_host_call_matrix",
     op === Op.HOST_CALL_ASYNC,
     op === Op.HOST_CALL_ASYNC ? { exec: () => {} } : { exec: () => NIL_VALUE },
-    buildCallDef(TEST_PROJECT_NAMESPACE, "emit-host-call-matrix", [])
+    buildCallDef(TEST_PROJECT_NAMESPACE, "emit-host-call-matrix", [], "sensor")
   );
 
   const rawArgc = argSlotIds?.length ?? argc;

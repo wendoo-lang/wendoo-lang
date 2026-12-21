@@ -345,7 +345,8 @@ the host-owned cell.
 
 `ACTION_CALL_ASYNC` (bytecode) allocates a `HandleId` and spawns a child
 fiber; `HOST_ACTION_CALL_ASYNC` (host) allocates a `HandleId` and calls
-`execAsync(ctx, args, handleId)`. Both paths resolve through
+`execAsync(ctx, args, handle)`, where `handle` is the `AsyncHandle` bound
+to that id. Both paths resolve through
 `handles.events.on("completed", ...)`. **Host obligation:** every
 asynchronous host body that returns -- the `execAsync` of a
 `HOST_ACTION_CALL_ASYNC` and the host function of a `HOST_CALL_ASYNC` --
@@ -369,8 +370,9 @@ that resumes after another fiber ran reads its own.
 **Backpressure on handle exhaustion.** When an async dispatch
 (`HOST_CALL_ASYNC`, `ACTION_CALL_ASYNC`, `HOST_ACTION_CALL_ASYNC`) cannot
 allocate a handle because the `HandleTable` is at `maxHandles`, the fiber
-parks and retries the same dispatch on a later think; it does not fault. The
-op checks handle capacity BEFORE any side effect -- before snapshotting or
+parks and retries the same dispatch on a later think, and faults only as
+"Starvation faults", below, says. The op checks handle capacity BEFORE any
+side effect -- before snapshotting or
 popping args, before allocating the handle, before spawning a child fiber or
 calling `execAsync`, and before advancing the pc -- and, when full, returns
 the fiber to the run queue for the next round with its pc unchanged. Because
@@ -1440,7 +1442,7 @@ have different lifetime contracts:
   ephemeral; the sync host must read what it needs into locals and
   return. Individual `Value` heap objects retrieved through
   `args.get(i)` are always safe to retain.
-- `HostAsyncFn.exec(ctx, args: ReadonlyList<Value>, handleId)` --
+- `HostAsyncFn.exec(ctx, args: ReadonlyList<Value>, handle: AsyncHandle)` --
   `args` is an owned snapshot allocated by the dispatcher (a fresh
   `List<Value>`). The async host may close over the wrapper and
   individual values across the async boundary, then resolve or

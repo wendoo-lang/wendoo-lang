@@ -4,32 +4,46 @@ import {
   type BrainActionCallSpec,
   bag,
   mkCallDef,
+  mkShaperCallDef,
   mod,
   param,
   conditional as specConditional,
   optional as specOptional,
   repeated as specRepeated,
   seq as specSeq,
+  type UserActionKind,
 } from "@wendoo/core/runtime";
 import { privateArgTileId } from "./symbol-keys.js";
 import type { ExtractedArgSpec } from "./types.js";
 
+/** The core flattener of an action of `kind`'s call spec: a shaper's leads with its signal slot. */
+function flattenerFor(kind: UserActionKind): (callSpec: BrainActionCallSpec) => BrainActionCallDef {
+  return kind === "shaper" ? mkShaperCallDef : mkCallDef;
+}
+
 /**
- * Build the runtime {@link BrainActionCallDef} for a user tile from the
- * descriptor's extracted arg specs. `actionId` is the tile's stable id; private
- * (bare) arg ids are scoped by it under `projectNamespace`, matching the ids
- * registration mints for the same tile.
+ * Build the runtime {@link BrainActionCallDef} for a user tile of `kind` from
+ * the descriptor's extracted arg specs. `actionId` is the tile's stable id;
+ * private (bare) arg ids are scoped by it under `projectNamespace`, matching
+ * the ids registration mints for the same tile.
  */
 export function buildCallDef(
   projectNamespace: string,
   actionId: string,
-  args: readonly ExtractedArgSpec[]
+  args: readonly ExtractedArgSpec[],
+  kind: UserActionKind
 ): BrainActionCallDef {
-  if (args.length === 0) {
-    return mkCallDef(bag());
-  }
   const items = args.map((spec) => lowerArgSpec(projectNamespace, actionId, spec));
-  return mkCallDef(bag(...items));
+  return flattenerFor(kind)(bag(...items));
+}
+
+/**
+ * The slot id of the first declared argument in the call definition
+ * {@link buildCallDef} gives an action of `kind`: the number of slots ahead of
+ * the declared ones.
+ */
+export function firstDeclaredSlotId(kind: UserActionKind): number {
+  return flattenerFor(kind)(bag()).argSlots.size();
 }
 
 function lowerArgSpec(projectNamespace: string, actionId: string, spec: ExtractedArgSpec): BrainActionCallSpec {

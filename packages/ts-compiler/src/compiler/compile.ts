@@ -56,7 +56,7 @@ export function compileUserTile(
       {
         code: DescriptorDiagCode.MissingDefaultExport,
         message:
-          "Missing default export. Expected `export default Sensor({...})`, `Actuator({...})`, or `Conversion({...})`.",
+          "Missing default export. Expected `export default Sensor({...})`, `Actuator({...})`, `Shaper({...})`, or `Conversion({...})`.",
         severity: "error" as const,
         line: 1,
         column: 1,

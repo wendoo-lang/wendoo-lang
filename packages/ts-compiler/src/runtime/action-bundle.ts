@@ -237,6 +237,7 @@ export function buildMultiRootActionBundle(
         continue;
       case "sensor":
       case "actuator":
+      case "shaper":
         break;
       default:
         assertUnreachable(program.kind);

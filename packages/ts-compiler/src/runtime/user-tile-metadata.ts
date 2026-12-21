@@ -6,6 +6,7 @@ import {
   BrainTileOutputDef,
   BrainTileParameterDef,
   BrainTileSensorDef,
+  BrainTileShaperDef,
   createAccessorTileDef,
   createVariableFactoryTileDef,
 } from "@wendoo/core/brain/tiles";
@@ -84,7 +85,7 @@ export function buildStructTypeTiles(
 /** Output of {@link buildUserTileMetadata}: the tile metadata pieces a brain needs to register a user tile. */
 export interface BuiltUserTileMetadata {
   actionDescriptor: ActionDescriptor;
-  actionTile: BrainTileActuatorDef | BrainTileSensorDef;
+  actionTile: BrainTileActuatorDef | BrainTileSensorDef | BrainTileShaperDef;
   parameterTiles: readonly BrainTileParameterDef[];
   /** Modifier tiles the tile's call spec places: private ones keyed `<namespace>:user.<id>.<modifier>`, shared ones by their unscoped `modifier.` id. */
   modifierTiles: readonly BrainTileModifierDef[];
@@ -99,6 +100,7 @@ function buildActionDescriptor(program: UserTileSurface): ActionDescriptor {
     callDef: program.callDef,
     isAsync: program.isAsync,
     outputType: program.outputType,
+    shaper: program.shaper,
   };
 }
 
@@ -256,7 +258,7 @@ export function buildUserTileMetadata(
 
   const providedOutputs = List.from(outputTiles.map((tile) => tile.outputKey));
   const userIdentity = { namespace: program.projectNamespace, actionId: program.id };
-  let actionTile: BrainTileSensorDef | BrainTileActuatorDef;
+  let actionTile: BrainTileSensorDef | BrainTileActuatorDef | BrainTileShaperDef;
   switch (program.kind) {
     case "sensor":
       actionTile = new BrainTileSensorDef(program.key, actionDescriptor, {
@@ -273,6 +275,15 @@ export function buildUserTileMetadata(
         metadata,
         capabilities: userTileCaps,
         consumesWhenResult: program.consumesWhenResult,
+        userIdentity,
+      });
+      break;
+    case "shaper":
+      actionTile = new BrainTileShaperDef(program.key, actionDescriptor, {
+        metadata,
+        capabilities: userTileCaps,
+        consumesWhenResult: program.consumesWhenResult,
+        canRepeat: program.canRepeat === true,
         userIdentity,
       });
       break;

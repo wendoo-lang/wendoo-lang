@@ -14,6 +14,7 @@ import {
   NativeType,
   NIL_VALUE,
   type NullableTypeDef,
+  type ShaperSignature,
   type StructFieldDef,
   type StructTypeDef,
   type TypeId,
@@ -22,11 +23,12 @@ import {
 } from "@wendoo/core/runtime";
 import ts from "typescript";
 import { argPropertyName, collectArgSlots } from "./arg-spec-utils.js";
+import { firstDeclaredSlotId } from "./call-def-builder.js";
 import { CompileDiagCode, LoweringDiagCode } from "./diag-codes.js";
 import { qualifiedDeclarationName } from "./extension-mounts.js";
 import type { IrNode, IrSourceSpan } from "./ir.js";
 import { type LocalMetadata, type ScopeMetadata, ScopeStack } from "./scope.js";
-import { scopedOutputName } from "./symbol-keys.js";
+import { parseQualifiedClassName, scopedOutputName } from "./symbol-keys.js";
 import {
   ambientTypeTokenName,
   isWendooModuleDeclaration,
@@ -788,6 +790,102 @@ function resolveSignatureReturnTypeId(
   }
 
   return tsTypeToTypeId(checker.getReturnTypeOfSignature(signature), checker, services, projectNamespace);
+}
+
+/**
+ * Check a shaper's `onSignal` against its signature, by the annotated or
+ * inferred types: the `signal` parameter must be of the type the shaper reads
+ * (Boolean for a bit), compared with `undefined` and `null` removed. A bit
+ * producer must return Boolean as written; a value producer its output type or
+ * `undefined`, compared with `undefined` and `null` removed. A body returning
+ * no value is reported. An `async` body is judged by what its `Promise`
+ * resolves to; a body not declared `async` may not return a `Promise`, alone
+ * or in a union. Returns one diagnostic per problem.
+ */
+export function checkShaperBodyTypes(
+  funcNode: ts.FunctionExpression | ts.MethodDeclaration | ts.ArrowFunction,
+  isAsync: boolean,
+  signature: ShaperSignature,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): CompileDiagnostic[] {
+  const diagnostics: CompileDiagnostic[] = [];
+  const typeName = (typeId: TypeId): string => {
+    const name = services.runtime.types.get(typeId)?.name ?? typeId;
+    return parseQualifiedClassName(name)?.binding ?? name;
+  };
+  const presentTypeId = (type: ts.Type): TypeId | undefined =>
+    tsTypeToTypeId(checker.getNonNullableType(type), checker, services, projectNamespace);
+
+  const readTypeId = signature.reads === "bit" ? CoreTypeIds.Boolean : signature.inputType;
+  const signalParam = funcNode.parameters[1];
+  if (signalParam && readTypeId !== undefined) {
+    const signalType = checker.getTypeAtLocation(signalParam.name);
+    if (presentTypeId(signalType) !== readTypeId) {
+      let advice = "Name the type in `input` with a type token, or annotate `signal` with the input type.";
+      if (signature.reads === "bit") {
+        advice = "A shaper with no `input` reads the signal's true or false; declare `input` to read a value.";
+      } else if (services.runtime.types.get(readTypeId)?.coreType === NativeType.Enum) {
+        advice = `Annotate \`signal\` with the enum type \`${typeName(readTypeId)}\`.`;
+      }
+      diagnostics.push(
+        makeCompileDiag(
+          CompileDiagCode.ShaperSignalTypeMismatch,
+          `\`onSignal\` reads \`${typeName(readTypeId)}\`, but its \`signal\` parameter is \`${checker.typeToString(signalType)}\`. ${advice}`,
+          signalParam
+        )
+      );
+    }
+  }
+
+  const tsSignature = checker.getSignatureFromDeclaration(funcNode);
+  if (!tsSignature) return diagnostics;
+  const returnType = checker.getReturnTypeOfSignature(tsSignature);
+  const anchor = funcNode.type ?? funcNode.name ?? funcNode;
+  if (!isAsync && holdsPromise(returnType)) {
+    diagnostics.push(
+      makeCompileDiag(
+        CompileDiagCode.ShaperPromiseWithoutAsync,
+        "`onSignal` returns a `Promise` but is not declared `async`. Declare it `async onSignal(...)` to make the shaper asynchronous, or return the value itself.",
+        anchor
+      )
+    );
+    return diagnostics;
+  }
+  const resultType = isAsync ? (checker.getAwaitedType(returnType) ?? returnType) : returnType;
+  const returned = checker.typeToString(resultType);
+  if (signature.produces === "bit") {
+    if (tsTypeToTypeId(resultType, checker, services, projectNamespace) !== CoreTypeIds.Boolean) {
+      diagnostics.push(
+        makeCompileDiag(
+          CompileDiagCode.ShaperReturnTypeMismatch,
+          `\`onSignal\` must return \`boolean\`, but it returns \`${returned}\`. A shaper with no \`output\` produces true or false; declare \`output\` to produce a value.`,
+          anchor
+        )
+      );
+    }
+    return diagnostics;
+  }
+  const returnsNoValue = (resultType.flags & ts.TypeFlags.Void) !== 0;
+  if (!returnsNoValue && checker.getNonNullableType(resultType).flags & ts.TypeFlags.Never) return diagnostics;
+  if (returnsNoValue || presentTypeId(resultType) !== signature.outputType) {
+    diagnostics.push(
+      makeCompileDiag(
+        CompileDiagCode.ShaperReturnTypeMismatch,
+        `\`onSignal\` must return \`${typeName(signature.outputType)}\` or \`undefined\`, but it returns \`${returned}\`.`,
+        anchor
+      )
+    );
+  }
+  return diagnostics;
+}
+
+/** Whether `type` is a `Promise` or a `PromiseLike`, or a union holding one. */
+function holdsPromise(type: ts.Type): boolean {
+  if (type.isUnion()) return type.types.some(holdsPromise);
+  const name = type.getSymbol()?.getName();
+  return name === "Promise" || name === "PromiseLike";
 }
 
 function resolveVariableDeclarationTargetTypeId(decl: ts.VariableDeclaration, ctx: LowerContext): TypeId | undefined {
@@ -3299,15 +3397,22 @@ function lowerOnExecuteBody(
       );
     case "sensor":
     case "actuator":
+    case "shaper":
       break;
     default:
       assertUnreachable(descriptor.kind);
   }
 
   const ir: IrNode[] = [];
-  const argSlots = collectArgSlots(descriptor.args);
+  // Slot `n` of the call definition is local `1 + n`; a shaper's slot 0 is
+  // its signal, read by the body's second parameter.
+  const firstSlotId = firstDeclaredSlotId(descriptor.kind);
+  const argSlots = collectArgSlots(descriptor.args, firstSlotId);
   const hasArgs = argSlots.length > 0;
   const funcNode = descriptor.onExecuteNode;
+  const bodyName = descriptor.kind === "shaper" ? "onSignal" : "onExecute";
+  const funcName = `${descriptor.name}.${bodyName}`;
+  const numParams = 1 + firstSlotId + argSlots.length;
 
   const paramLocals = new Map<string, number>();
 
@@ -3316,27 +3421,31 @@ function lowerOnExecuteBody(
       sharedDiagnostics.push(
         makeDiag(
           LoweringDiagCode.DestructuringInOnExecuteNotSupported,
-          "Destructuring in onExecute parameters is not supported",
+          `Destructuring in ${bodyName} parameters is not supported`,
           param
         )
       );
     }
   }
 
-  // Local 0 is always the injected context struct. When the tile has args,
-  // locals 1..N hold the positional action arguments.
-  const nextLocal = 1 + argSlots.length;
+  // Local 0 is always the injected context struct; locals 1..N hold the
+  // call definition's slots.
+  const nextLocal = numParams;
 
   const ctxParam = funcNode.parameters[0];
   if (ctxParam && ts.isIdentifier(ctxParam.name)) {
     paramLocals.set(ctxParam.name.text, 0);
+  }
+  const signalParam = descriptor.kind === "shaper" ? funcNode.parameters[1] : undefined;
+  if (signalParam && ts.isIdentifier(signalParam.name)) {
+    paramLocals.set(signalParam.name.text, 1);
   }
 
   const argLocals = new Map<string, number>();
   let paramsSymbol: ts.Symbol | undefined;
   const nextLabelId = 0;
   if (hasArgs) {
-    const paramsParam = funcNode.parameters.length >= 2 ? funcNode.parameters[1] : undefined;
+    const paramsParam = funcNode.parameters[1 + firstSlotId];
     if (paramsParam) {
       paramsSymbol = checker.getSymbolAtLocation(paramsParam.name);
     }
@@ -3371,10 +3480,13 @@ function lowerOnExecuteBody(
   }
 
   const scopeStack = new ScopeStack(nextLocal);
-  const funcScopeId = scopeStack.initFunctionScope(0, `${descriptor.name}.onExecute`);
+  const funcScopeId = scopeStack.initFunctionScope(0, funcName);
 
   if (ctxParam && ts.isIdentifier(ctxParam.name)) {
     scopeStack.addParameterMetadata(ctxParam.name.text, 0, funcScopeId);
+  }
+  if (signalParam && ts.isIdentifier(signalParam.name)) {
+    scopeStack.addParameterMetadata(signalParam.name.text, 1, funcScopeId);
   }
   if (hasArgs) {
     for (const slot of argSlots) {
@@ -3403,7 +3515,7 @@ function lowerOnExecuteBody(
     functionTable,
     funcIdCounter,
     closureFunctions,
-    currentFunctionName: `${descriptor.name}.onExecute`,
+    currentFunctionName: funcName,
     currentReturnTypeId: resolveSignatureReturnTypeId(funcNode, checker, services, projectNamespace),
     classInfos,
     systemBindings,
@@ -3411,22 +3523,22 @@ function lowerOnExecuteBody(
     sensorOutputNames,
     nonSuspendableContext: descriptor.execIsAsync
       ? undefined
-      : "a synchronous `onExecute`. Declare `onExecute` as `async` and `await` the call",
+      : `a synchronous \`${bodyName}\`. Declare \`${bodyName}\` as \`async\` and \`await\` the call`,
   };
 
   const body = funcNode.body;
-  if (!body || !ts.isBlock(body)) {
+  if (!body) {
     sharedDiagnostics.push({
       code: LoweringDiagCode.OnExecuteHasNoBody,
-      message: "onExecute function has no body",
+      message: `${bodyName} function has no body`,
       severity: "error",
     });
     scopeStack.finalizeFunctionScope(ir.length);
     return {
       ir,
-      numParams: 1 + argSlots.length,
+      numParams,
       numLocals: scopeStack.nextLocal,
-      name: `${descriptor.name}.onExecute`,
+      name: funcName,
       injectCtxTypeId: ContextTypeIds.Context,
       scopeMetadata: [...scopeStack.scopeMetadata],
       localMetadata: [...scopeStack.localMetadata],
@@ -3436,17 +3548,20 @@ function lowerOnExecuteBody(
     };
   }
 
-  lowerStatements(body.statements, ctx);
-
-  ir.push({ kind: "PushConst", value: NIL_VALUE });
+  if (ts.isBlock(body)) {
+    lowerStatements(body.statements, ctx);
+    ir.push({ kind: "PushConst", value: NIL_VALUE });
+  } else {
+    lowerExpressionWithExpectedType(body, ctx.currentReturnTypeId, "return statement", body, ctx);
+  }
   ir.push({ kind: "Return" });
 
   scopeStack.finalizeFunctionScope(ir.length);
   return {
     ir,
-    numParams: 1 + argSlots.length,
+    numParams,
     numLocals: scopeStack.nextLocal,
-    name: `${descriptor.name}.onExecute`,
+    name: funcName,
     injectCtxTypeId: ContextTypeIds.Context,
     scopeMetadata: [...scopeStack.scopeMetadata],
     localMetadata: [...scopeStack.localMetadata],

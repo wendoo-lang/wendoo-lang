@@ -306,7 +306,7 @@ export type ActionKind = "sensor" | "actuator" | "conversion" | "shaper";
 export type TileActionKind = Exclude<ActionKind, "conversion">;
 
 /** The action kinds user code declares, each through its own config constructor. */
-export type UserActionKind = Exclude<ActionKind, "shaper">;
+export type UserActionKind = ActionKind;
 
 /** A domain a shaper reads or produces: `bit`, the firing signal's truth, or `value`, a typed value. */
 export type ShaperDomain = "bit" | "value";

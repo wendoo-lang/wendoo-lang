@@ -68,6 +68,7 @@ export function registerUserTile(program: UserAuthoredProgram, services: BrainSe
       return;
     case "sensor":
     case "actuator":
+    case "shaper":
       break;
     default:
       assertUnreachable(program.kind);

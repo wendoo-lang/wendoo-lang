@@ -32,7 +32,7 @@ import {
   coreModule,
   createEntropySeededRng,
   mkActionTileId,
-  type UserActionKind,
+  type TileActionKind,
   type WendooEnvironment,
 } from "@wendoo/core/app";
 import { createDefaultLocalizer } from "@wendoo/core/localization";
@@ -820,9 +820,10 @@ export class EcosimEnvironmentStore {
 }
 
 /** Docs category label for each tile-bearing user-action kind. */
-const kUserTileDocCategories: Record<Exclude<UserActionKind, "conversion">, string> = {
+const kUserTileDocCategories: Record<TileActionKind, string> = {
   sensor: "Sensors",
   actuator: "Actuators",
+  shaper: "Shapers",
 };
 
 function buildDocEntries(metadata: readonly UserTileMetadata[]): DocsTileEntry[] {

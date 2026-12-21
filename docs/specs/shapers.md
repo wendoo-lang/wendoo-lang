@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-08-13
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Spec: shapers (signal and value shapers)
@@ -222,7 +222,7 @@ The built-ins hold no privilege. The compiler, the picker, the editor and the as
 read a shaper's declaration and never its name, so a shaper a host registers is placed,
 typed, lowered, offered, traced and documented exactly as a built-in is. Because the
 convention is bytecode-capable by construction, shapers defined in user code are a
-further registration surface over the same convention (deferred; see Deferred).
+further registration surface over the same convention (see Defining shapers in ts-code).
 
 ## Arguments
 
@@ -285,9 +285,11 @@ and requires none.
   output type, or nil for nothing, when it produces a value; an asynchronous body
   settles its handle with the same result. The body may carry the page hooks a host
   sensor's body carries.
-- **User code** (`Shaper({...})`; deferred, see Defining shapers in ts-code): the read
-  and produce domains follow from `input` and `output`, and `canRepeat` is a config
-  member written as a boolean literal.
+- **User code** (`Shaper({...})`; see Defining shapers in ts-code): the read and
+  produce domains follow from `input` and `output`, each naming one type; `canRepeat`
+  is a config member written as a boolean literal; `consumesWhenResult` is a config
+  member of that name; and the body is `onSignal`, with the page hooks a sensor's
+  config has. The shaper's key follows from its stable `id`.
 - **A tile catalog carried as data**: a shaper's tile entry carries what it reads and
   produces, its input type or kinds, its output type, its argument grammar, the WHEN
   result type it requires, written only when declared, and `canRepeat`, written only
@@ -687,13 +689,19 @@ A shaper a host registers keeps its call-site state until its body clears it, as
 host action does. A body that resets when its page activates clears its state in its
 page-entered hook.
 
+A shaper written in user code keeps its call-site state until its body assigns it. A
+body that resets when its page activates assigns its state in `onPageEntered`.
+
 A `latch` holds until its page next activates; a duration/clear parameter is deferred
 design (see Deferred).
 
 Page exit cancels a rule parked on an asynchronous shaper exactly as it cancels any
 parked rule fiber, through the page's cancellation cascade; the shaper's later settlement
 reaches nobody, and re-entry starts the rule clean, with the state of its shapers as each
-shaper's own reset leaves it.
+shaper's own reset leaves it. The bytecode body of an asynchronous shaper that is still
+running when its page is left is cancelled with its rule and writes nothing afterwards.
+A cancelled body runs no `finally`, so a body that must clean up does it in
+`onPageExited`.
 
 ## Evaluation cadence
 
@@ -862,8 +870,8 @@ signal per sensor) as the north star.
 Core language, target-agnostic, and a shared-surface feature for **both product apps**
 (the micro:bit product and the sim/game product): brain compiler + language service +
 editor tile category + the built-in intrinsics on each platform's runtime + the
-registration surface through which a host adds its own. Independent of the
-device-surface work; sensors ship with their natural signal and shapers layer on.
+registration surfaces through which a host and user code add their own. Independent of
+the device-surface work; sensors ship with their natural signal and shapers layer on.
 Inline action arguments (`docs/specs/inline-action-arguments.md`) is a prerequisite:
 value shapers' arguments parse by that grammar, so it lands first.
 
@@ -881,43 +889,48 @@ dispatch backpressures, parking the rule to retry on a later think, as any async
 does. An asynchronous shaper with a bytecode body also runs that body in a fiber while
 pending, which counts against the profile's `maxFibers` cap.
 
-## Defining shapers in ts-code (deferred surface; shape specified now)
+## Defining shapers in ts-code
 
 User code defines a shaper the way it defines sensors, actuators, and conversions: a
 `Shaper({...})` config, registered over the same action convention as the built-ins. The
 read and produce domains follow from the declared types: a config declaring neither
 `input` nor `output` is bit-to-bit, a config declaring `output` alone is bit-to-value,
-and a config declaring both is value-reading. One example per domain pair:
+and a config declaring both is value-reading. One example per domain pair follows;
+`debounce`, the first, is deliberately not a core shaper:
 
 ```ts
-// bit -> bit
+// bit -> bit: passes the signal once it has held steady for the window, in seconds
 let lastSignal = false;
 let settled = false;
 let changedAt = 0;
 
 export default Shaper({
   name: "debounce",
-  icon: "wave-square",
-  docs: "Passes the signal only after it has held steady for the window.",
-  args: [param("window", { type: NumberType })],
-  onSignal(ctx: Context, signal: boolean, args): boolean {
+  icon: "./debounce.svg",
+  docs: "./debounce.md",
+  args: [optional(param("window", { type: NumberType, anonymous: true }))],
+  onSignal(ctx: Context, signal: boolean, args: { window?: number }): boolean {
     if (signal !== lastSignal) {
       lastSignal = signal;
       changedAt = ctx.time;
     }
-    if (ctx.time - changedAt >= (args.window ?? 0)) {
+    if (ctx.time - changedAt >= (args.window ?? 0) * 1000) {
       settled = signal;
     }
     return settled;
+  },
+  onPageEntered(): void {
+    lastSignal = false;
+    settled = false;
   },
 });
 ```
 
 ```ts
-// value -> value
+// value -> value: the value rounded to the nearest whole number
 export default Shaper({
   name: "rounded",
-  docs: "The value rounded to the nearest whole number.",
+  docs: "./rounded.md",
   input: NumberType,
   output: NumberType,
   onSignal(ctx: Context, value: number): number {
@@ -927,12 +940,12 @@ export default Shaper({
 ```
 
 ```ts
-// bit -> value
+// bit -> value: seconds the signal has stayed true, 0 while it is false
 let risingAt: number | undefined;
 
 export default Shaper({
   name: "held-time",
-  docs: "Seconds the signal has stayed true; 0 while it is false.",
+  docs: "./held-time.md",
   output: NumberType,
   onSignal(ctx: Context, signal: boolean): number {
     if (!signal) {
@@ -940,10 +953,14 @@ export default Shaper({
       return 0;
     }
     risingAt ??= ctx.time;
-    return ctx.time - risingAt;
+    return (ctx.time - risingAt) / 1000;
   },
 });
 ```
+
+`icon` and `docs` are paths to files beside the source, as on a sensor. `ctx.time` is
+in milliseconds; `debounce` takes its window as an unnamed number of seconds, so a
+rule reads `debounce 0.5` as it reads a built-in timing shaper.
 
 `Shaper` carries the same identity and presentation members as the other tile configs:
 the auto-minted stable `id?`, `name`, and optional `label`, `icon`, `docs`, and `tags`,
@@ -951,6 +968,18 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
 
 - **`canRepeat`** is an optional config member, written as a boolean literal, with the
   meaning Declaring a shaper gives it.
+- **`input` and `output`** each name one type, written as a sensor's `returnType` is.
+  A config that declares `input` and no `output` is reported: a shaper that reads a
+  value produces a value. The `signal` parameter of `onSignal` is of the type the
+  shaper reads. The body returns the type it produces: a bit producer a boolean, and a
+  value producer its output type or `undefined`, for nothing. A parameter or a return
+  of another type is reported, and so is an `input` or `output` naming a type a shaper
+  cannot read or produce, such as `any` or `void`.
+- **`onPageEntered(ctx)` and `onPageExited(ctx)`** are optional and synchronous, as on
+  a sensor or an actuator.
+- **`consumesWhenResult`** is optional, with the meaning it has on a sensor or an
+  actuator. A body may read the WHEN result without declaring it, and reads nothing
+  where the rule has none.
 - **`onSignal(ctx, signal, args)`.** The read domain picks the signal parameter's type -
   `boolean` for a bit-reading shaper, the declared input type for a value-reading one -
   and the produce domain picks the return type. A bit-to-bit body never sees the
@@ -960,7 +989,8 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
   value parameter is never nil. `args` is typed from the shaper's declared arguments, as
   `docs/specs/user-code-argument-types.md` says: every slot is possibly undefined, so the
   author writes no annotation and supplies a default with `??`, as `args.window ?? 0`
-  does.
+  does. Until that derived type is built, an author annotates `args` by hand, as the
+  `debounce` example does.
 - **Synchronous or asynchronous.** A shaper is asynchronous exactly when `onSignal` is
   declared `async` -- the declaration `async onExecute` makes for a sensor or actuator;
   no other config member declares it. A synchronous `onSignal` returns its output
@@ -971,23 +1001,20 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
   rejected with the diagnostic a synchronous `onExecute` gets for the same call, and a
   `Promise`-returning `onSignal` not declared `async` is rejected with a precise
   diagnostic.
-- **State** uses the established user-code scoping: module-level `let` is per-call-site,
-  which gives each chain position its own state with no new mechanism. The shaper's
-  author decides when this state resets, as the author of a host shaper does. How a
-  user-code body resets its per-call-site state on a page event is settled when this
-  surface is built.
+- **State** uses the established user-code scoping: module-level `let` is
+  per-call-site, which gives each chain position its own state with no new mechanism.
+  An initializer runs once for a call site, the first time its page activates. Nothing
+  else assigns the state: the body keeps it for as long as its brain runs, or assigns
+  it in `onPageEntered` or `onPageExited`, as the shaper's design calls for (see State
+  lifecycle). A hook that runs when the brain starts, before the first think, reads a
+  time of 0, so a body that measures time takes its starting time from its first
+  sample.
 - Declaration, extraction, ambient typing, and diagnostics follow the same conventions as
   the other user-code tile configs, including a precise diagnostic for any config the
   surface cannot support.
 
 ## Deferred
 
-- **User-defined shapers** - the `Shaper({...})` surface above, covering all three
-  domain pairs; the built-ins and host registration ship first and the convention is
-  bytecode-capable by construction, so the surface is a registration feature when a real
-  library consumer needs it. `debounce` (pass changes only after the signal has held
-  steady for a window) is the canonical user-defined example and is deliberately not
-  core.
 - **`sometimes` / probability** - pass a firing with probability p. High play value, but
   it requires a deterministic seeded random service in the VM contract (both VMs must
   produce identical traces), so it waits on that service existing. A `noise` signal

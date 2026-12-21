@@ -92,6 +92,32 @@ describe("collectMetadataFromCompile", () => {
     assert.equal(metadata[0].key, `${TEST_PROJECT_NAMESPACE}:user.sensor.snstick`);
   });
 
+  test("a compiled shaper contributes metadata of kind shaper carrying the type it produces", () => {
+    const env = createWendooEnvironment({ modules: [coreModule()] });
+    const result = compile(env, {
+      "rounded.ts": `
+import { Shaper, NumberType } from "wendoo";
+
+export default Shaper({
+  id: "shround",
+  name: "rounded",
+  input: NumberType,
+  output: NumberType,
+  onSignal(ctx, value) {
+    return Math.round(value);
+  },
+});
+`,
+    });
+    const metadata = collectMetadataFromCompile(result);
+    assert.equal(metadata.length, 1);
+    const shaper = metadata[0];
+    assert.equal(shaper.key, `${TEST_PROJECT_NAMESPACE}:user.shaper.shround`);
+    assert.equal(shaper.kind, "shaper");
+    assert.equal(shaper.outputType, CoreTypeIds.Number);
+    assert.equal(shaper.isAsync, false);
+  });
+
   test("headOnly and presenceGated flow onto the tile metadata", () => {
     const env = createWendooEnvironment({ modules: [coreModule()] });
     const result = compile(env, { "sensor.ts": HEAD_ONLY_PRESENCE_SENSOR });

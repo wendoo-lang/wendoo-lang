@@ -18,10 +18,13 @@ export function argPropertyName(spec: ExtractedParam | ExtractedModifier): strin
   return declared.slice(declared.lastIndexOf(".") + 1);
 }
 
-/** Flatten an arg spec tree into the ordered list of positional {@link ArgSlot}s. */
-export function collectArgSlots(args: readonly ExtractedArgSpec[]): ArgSlot[] {
+/**
+ * Flatten an arg spec tree into the ordered list of positional {@link ArgSlot}s,
+ * numbering the first `firstSlotId` (see `firstDeclaredSlotId`).
+ */
+export function collectArgSlots(args: readonly ExtractedArgSpec[], firstSlotId: number): ArgSlot[] {
   const result: ArgSlot[] = [];
-  const counter = { value: 0 };
+  const counter = { value: firstSlotId };
   for (const spec of args) collectArgSlotsFromSpec(spec, result, counter);
   return result;
 }

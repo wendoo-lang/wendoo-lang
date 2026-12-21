@@ -1,4 +1,4 @@
-import type { BrainActionCallSpec, UserActionKind, WendooEnvironment } from "@wendoo/core/app";
+import type { BrainActionCallSpec, TileActionKind, WendooEnvironment } from "@wendoo/core/app";
 import { logger, mkActionTileId } from "@wendoo/core/app";
 import type { ActionKey } from "@wendoo/core/runtime";
 import type {
@@ -10,7 +10,7 @@ import type {
   WorkspaceCompileResult,
 } from "@wendoo/ts-compiler";
 
-/** Metadata describing a user-authored sensor or actuator tile. */
+/** Metadata describing a user-authored sensor, actuator or shaper tile. */
 export interface UserTileMetadata {
   /** Stable key used to identify the tile across compiles. */
   key: string;
@@ -22,14 +22,14 @@ export interface UserTileMetadata {
   /** Opaque stable id from the source declaration. */
   id: string;
   /** The tile-bearing user action kind; conversions surface no tile and are excluded. */
-  kind: Exclude<UserActionKind, "conversion">;
+  kind: TileActionKind;
   /** Display name of the user's action. */
   name: string;
   /** Brain-action call signature derived from the source. */
   callSpec: BrainActionCallSpec;
   /** Argument descriptors derived from the source. */
   args: ExtractedArgSpec[];
-  /** For sensors, the typeId of the value the tile produces. */
+  /** For a sensor or a shaper, the typeId of the value the tile produces. */
   outputType?: string;
   /** For sensors, the declared named outputs surfaced as inline output value-tiles. */
   outputs?: ExtractedOutput[];

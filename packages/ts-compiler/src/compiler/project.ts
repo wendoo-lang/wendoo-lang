@@ -1,15 +1,15 @@
 import { List } from "@wendoo/core";
 import { type BrainServices, compiler } from "@wendoo/core/brain";
 import type { BrainTileParameterDef } from "@wendoo/core/brain/tiles";
-import type { FunctionBytecode, ITypeRegistry, TypeId } from "@wendoo/core/runtime";
+import type { ITypeRegistry, ListTypeDef, ShaperSignature, TypeId } from "@wendoo/core/runtime";
 import {
-  CoreFuncId,
   CoreTypeIds,
   isBytecodeConversion,
   mkActionTileId,
   mkModifierTileId,
   mkParameterTileId,
-  Op,
+  NativeType,
+  shaperOutputType,
 } from "@wendoo/core/runtime";
 import type { FileContent } from "@wendoo/service-api";
 import { fileContentText } from "@wendoo/service-api";
@@ -46,6 +46,7 @@ import type {
   ProgramLoweringResult,
 } from "./lowering.js";
 import {
+  checkShaperBodyTypes,
   collectSystemModuleBindings,
   type GatheredNamedDeclarations,
   lowerProgram,
@@ -68,6 +69,7 @@ import type {
   ExtractedArgSpec,
   ExtractedDescriptor,
   ExtractedParam,
+  ExtractedShaperParts,
   LocalInfo,
   ScopeInfo,
   StdlibSourceFile,
@@ -818,10 +820,23 @@ export class UserTileProject {
     if ("diagnostics" in surface) {
       return { diagnostics: surface.diagnostics };
     }
-    const { qualifiedArgs, outputType, consumesWhenResultType } = surface;
+    const { qualifiedArgs, outputType, consumesWhenResultType, shaperSignature } = surface;
+    if (shaperSignature) {
+      const bodyDiags = checkShaperBodyTypes(
+        descriptor.onExecuteNode,
+        descriptor.execIsAsync,
+        shaperSignature,
+        checker,
+        services,
+        this._projectNamespace
+      );
+      if (bodyDiags.length > 0) {
+        return { diagnostics: bodyDiags };
+      }
+    }
 
     const actionId = descriptor.id ?? this._generateActionId();
-    const callDef = buildCallDef(this._projectNamespace, actionId, qualifiedArgs);
+    const callDef = buildCallDef(this._projectNamespace, actionId, qualifiedArgs, descriptor.kind);
 
     const funcs = programResult.functions;
     for (const func of funcs) {
@@ -877,20 +892,12 @@ export class UserTileProject {
       presenceGated: descriptor.presenceGated,
       consumesWhenResult: consumesWhenResultType,
       outputs: descriptor.outputs,
+      shaper: shaperSignature,
+      canRepeat: descriptor.shaper?.canRepeat,
     };
 
-    const whenResultDiags: CompileDiagnostic[] = [];
-    if (descriptor.consumesWhenResult === undefined && actionReadsWhenResult(emittedFunctions)) {
-      whenResultDiags.push({
-        code: CompileDiagCode.WhenResultReadWithoutDeclaration,
-        message:
-          "This action reads the WHEN result but does not declare `consumesWhenResult`; declare it so the editor can offer and validate the tile.",
-        severity: "warning",
-      });
-    }
-
     return {
-      diagnostics: [...lowerWarnings, ...metaDiags, ...whenResultDiags],
+      diagnostics: [...lowerWarnings, ...metaDiags],
       program,
       descriptor,
       functionDebugInfo,
@@ -899,8 +906,9 @@ export class UserTileProject {
 
   /**
    * Resolve a tile descriptor's declared surface types against the live
-   * registry: the qualified arg specs, the sensor return type, and the
-   * WHEN-result type. Returns the resolved pieces, or the diagnostics of the
+   * registry: the qualified arg specs, the type the action returns (a sensor's
+   * return type, or what a shaper produces), the WHEN-result type, and a
+   * shaper's signature. Returns the resolved pieces, or the diagnostics of the
    * first unresolvable member.
    */
   private _resolveSurfaceTypes(
@@ -910,7 +918,12 @@ export class UserTileProject {
     services: BrainServices
   ):
     | { diagnostics: CompileDiagnostic[] }
-    | { qualifiedArgs: ExtractedArgSpec[]; outputType?: TypeId; consumesWhenResultType?: TypeId } {
+    | {
+        qualifiedArgs: ExtractedArgSpec[];
+        outputType?: TypeId;
+        consumesWhenResultType?: TypeId;
+        shaperSignature?: ShaperSignature;
+      } {
     const qualifiedArgs = qualifyArgSpecTypes(
       descriptor.args,
       sourceFile,
@@ -986,7 +999,65 @@ export class UserTileProject {
       };
     }
 
+    if (descriptor.shaper) {
+      const resolved = this._resolveShaperSignature(sourceFile, descriptor.shaper, services);
+      if ("diagnostics" in resolved) {
+        return resolved;
+      }
+      return {
+        qualifiedArgs,
+        outputType: shaperOutputType(resolved.signature),
+        consumesWhenResultType,
+        shaperSignature: resolved.signature,
+      };
+    }
+
     return { qualifiedArgs, outputType, consumesWhenResultType };
+  }
+
+  /**
+   * The signature a shaper's `input` and `output` declare: neither is bit to
+   * bit, `output` alone bit to value, both value to value. Returns a
+   * diagnostic for each member whose type does not resolve, or names a type
+   * no `onSignal` can read or return.
+   */
+  private _resolveShaperSignature(
+    sourceFile: ts.SourceFile,
+    parts: ExtractedShaperParts,
+    services: BrainServices
+  ): { diagnostics: CompileDiagnostic[] } | { signature: ShaperSignature } {
+    const types = services.runtime.types;
+    const diagnostics: CompileDiagnostic[] = [];
+    const resolveMember = (typeName: string | undefined, member: string): TypeId | undefined => {
+      if (typeName === undefined) return undefined;
+      const typeId = types.resolveByName(qualifyDescriptorType(typeName, sourceFile, types, this._projectNamespace));
+      if (typeId === undefined) {
+        diagnostics.push({
+          code: CompileDiagCode.UnresolvedTypeReference,
+          message: `\`${member}\` reference "${typeName}" does not name a known type.`,
+          severity: "error",
+        });
+      } else if (isUnshapeableType(typeId, types)) {
+        diagnostics.push({
+          code: CompileDiagCode.ShaperTypeUnusable,
+          message: `\`${member}\` names "${typeName}", a type no \`onSignal\` can ${member === "input" ? "read" : "return"}. Name a concrete type, such as \`NumberType\`.`,
+          severity: "error",
+        });
+      }
+      return typeId;
+    };
+    const inputType = resolveMember(parts.inputType, "input");
+    const outputType = resolveMember(parts.outputType, "output");
+    if (diagnostics.length > 0) {
+      return { diagnostics };
+    }
+    if (outputType === undefined) {
+      return { signature: { reads: "bit", produces: "bit" } };
+    }
+    if (inputType === undefined) {
+      return { signature: { reads: "bit", produces: "value", outputType } };
+    }
+    return { signature: { reads: "value", inputType, produces: "value", outputType } };
   }
 
   /** Resolve a descriptor's icon and docs references to served metadata, with a warning for each missing file. */
@@ -1071,7 +1142,7 @@ export class UserTileProject {
       key: actionKey,
       kind: descriptor.kind,
       name: descriptor.name,
-      callDef: buildCallDef(this._projectNamespace, actionId, surface.qualifiedArgs),
+      callDef: buildCallDef(this._projectNamespace, actionId, surface.qualifiedArgs, descriptor.kind),
       isAsync: descriptor.execIsAsync,
       outputType: surface.outputType,
       consumesWhenResult: surface.consumesWhenResultType,
@@ -1083,6 +1154,8 @@ export class UserTileProject {
       tags: descriptor.tags,
       headOnly: descriptor.headOnly,
       presenceGated: descriptor.presenceGated,
+      shaper: surface.shaperSignature,
+      canRepeat: descriptor.shaper?.canRepeat,
       revisionId: generateRevisionId(),
     };
 
@@ -1200,7 +1273,7 @@ export class UserTileProject {
     }
 
     const args: ExtractedArgSpec[] = [{ kind: "param", name: "value", type: fromType.name, anonymous: true }];
-    const callDef = buildCallDef(this._projectNamespace, actionId, args);
+    const callDef = buildCallDef(this._projectNamespace, actionId, args, "conversion");
 
     const funcs = programResult.functions;
     for (const func of funcs) {
@@ -1361,7 +1434,8 @@ function collectFailedImports(
 /**
  * True when every type a compiled artifact references still resolves in the
  * live registry: its constant-pool type entries, declared struct types,
- * surface types, conversion pair, and parameter and output type names.
+ * surface types, a shaper's input type, conversion pair, and parameter and
+ * output type names.
  */
 function artifactTypesResolvable(program: UserAuthoredProgram, services: BrainServices): boolean {
   const types = services.runtime.types;
@@ -1377,6 +1451,9 @@ function artifactTypesResolvable(program: UserAuthoredProgram, services: BrainSe
     }
   }
   if (program.outputType !== undefined && !types.get(program.outputType)) return false;
+  if (program.shaper?.reads === "value" && program.shaper.inputType !== undefined) {
+    if (!types.get(program.shaper.inputType)) return false;
+  }
   if (program.consumesWhenResult !== undefined && !types.get(program.consumesWhenResult)) return false;
   if (program.conversion) {
     if (!types.get(program.conversion.fromType) || !types.get(program.conversion.toType)) return false;
@@ -1768,16 +1845,14 @@ function sharedModifierLabelConflictDiagnostic(
 }
 
 /**
- * Resolve the descriptor's type-reference members (`returnType`, output
- * `type`, param `type` written as identifiers) to their canonical registry
- * names, rewriting each member in place. A reference that names no type
- * yields an {@link CompileDiagCode.UnresolvedTypeReference} diagnostic.
- *
- * Each `typeNode` is a transient `ts.Expression` that only guides this
- * resolution; it is a live AST node whose `parent` chain cannot be serialized.
- * Once its `type` string is resolved, the node is dropped so the extracted
- * param and output specs the compiler emits into a program artifact stay
- * JSON-serializable for the tile metadata cache.
+ * Resolve the descriptor's type-reference members written as identifiers
+ * (`returnType`, `consumesWhenResult`, a shaper's `input` and `output`, output
+ * `type`, param `type`) to their canonical registry names, rewriting each in
+ * place. A reference that names no type yields an
+ * {@link CompileDiagCode.UnresolvedTypeReference} diagnostic. Each output's and
+ * param's `typeNode`, a live AST node, is dropped once resolved, so the specs
+ * the compiler emits into a program artifact stay JSON-serializable for the
+ * tile metadata cache.
  */
 function resolveDescriptorTypeRefs(
   descriptor: ExtractedDescriptor,
@@ -1812,6 +1887,20 @@ function resolveDescriptorTypeRefs(
     const name = resolveNode(descriptor.consumesWhenResultNode, "consumesWhenResult");
     if (name !== undefined) {
       descriptor.consumesWhenResult = name;
+    }
+  }
+
+  const shaper = descriptor.shaper;
+  if (shaper?.inputTypeNode) {
+    const name = resolveNode(shaper.inputTypeNode, "input");
+    if (name !== undefined) {
+      shaper.inputType = name;
+    }
+  }
+  if (shaper?.outputTypeNode) {
+    const name = resolveNode(shaper.outputTypeNode, "output");
+    if (name !== undefined) {
+      shaper.outputType = name;
     }
   }
 
@@ -1859,22 +1948,11 @@ function resolveDescriptorTypeRefs(
   return diagnostics;
 }
 
-/**
- * Whether any emitted function issues a HOST_CALL to `Context.getWhenResult` --
- * that is, the action reads the rule's WHEN result. Scans emitted bytecode, so
- * it catches the read wherever it occurs, including through helper functions.
- */
-function actionReadsWhenResult(functions: readonly FunctionBytecode[]): boolean {
-  for (const fn of functions) {
-    let reads = false;
-    fn.code.forEach((instr) => {
-      if (instr.op === Op.HOST_CALL && instr.a === CoreFuncId.ContextGetWhenResult) {
-        reads = true;
-      }
-    });
-    if (reads) return true;
-  }
-  return false;
+/** Whether `typeId` is a type no `onSignal` can read or return: `any`, `void`, the nil type, or a list of `any`. */
+function isUnshapeableType(typeId: TypeId, types: ITypeRegistry): boolean {
+  if (typeId === CoreTypeIds.Any || typeId === CoreTypeIds.Void || typeId === CoreTypeIds.Nil) return true;
+  const def = types.get(typeId);
+  return def?.coreType === NativeType.List && (def as ListTypeDef).elementTypeId === CoreTypeIds.Any;
 }
 
 function qualifyDescriptorType(

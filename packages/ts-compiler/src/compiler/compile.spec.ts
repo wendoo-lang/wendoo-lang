@@ -82,27 +82,6 @@ function doStuff(ctx: Context): void {
       "expected diagnostic about missing default export"
     );
   });
-
-  // A shaper is an action kind user code cannot declare: `Shaper` names no
-  // config constructor, so it is refused exactly as a made-up name is.
-  test("a Shaper config is refused as an unknown config constructor is", () => {
-    const configSource = (callee: string) => `
-import { type Context } from "wendoo";
-
-export default ${callee}({
-  name: "rounded",
-  onExecute(ctx: Context): number { return 0; },
-});
-`;
-    const codesOf = (callee: string) =>
-      compileUserTile(configSource(callee), { projectNamespace: TEST_PROJECT_NAMESPACE, services }).diagnostics.map(
-        (d) => d.code
-      );
-    const shaper = compileUserTile(configSource("Shaper"), { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.equal(shaper.descriptor, undefined);
-    assert.ok(shaper.diagnostics.some((d) => d.code === DescriptorDiagCode.InvalidDefaultExport));
-    assert.deepStrictEqual(codesOf("Shaper"), codesOf("Gadget"));
-  });
 });
 
 describe("AST validation", () => {
@@ -335,6 +314,117 @@ export default Sensor({
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
     assert.ok(!result.diagnostics.some((d) => d.code === ValidatorDiagCode.UnsupportedTypeReference));
+  });
+
+  // A member name names a member of a type or an object; it references no
+  // variable, so a member may share its name with a forbidden global or an
+  // unsupported type. Each case declares members named `window` and
+  // `RegExp` in one position.
+  const memberNamePositions: { position: string; declaration: string }[] = [
+    { position: "a type literal's property", declaration: "let o: { window: number; RegExp: number } | undefined;" },
+    { position: "a type literal's method", declaration: "let o: { window(): number; RegExp(): number } | undefined;" },
+    { position: "an interface's property", declaration: "interface Pane { window: number; RegExp: number }" },
+    { position: "an interface's method", declaration: "interface Pane { window(): number; RegExp(): number }" },
+    {
+      position: "a class's field and accessors",
+      declaration:
+        "class Pane { window = 1; get RegExp(): number { return this.window; } set RegExp(v: number) { this.window = v; } }",
+    },
+    {
+      position: "an object literal's accessors",
+      declaration: "const o = { get window(): number { return 1; }, set RegExp(v: number) {} };",
+    },
+    { position: "an enum member", declaration: "enum Pane { window, RegExp }" },
+    {
+      position: "a binding pattern's property name",
+      declaration: "const { window: w, RegExp: r } = { window: 1, RegExp: 2 };",
+    },
+    { position: "a named tuple member", declaration: "type Pair = [window: number, RegExp: number];" },
+    {
+      position: "the right side of a qualified type name",
+      declaration: "enum Pane { window, RegExp }\nlet v: Pane.window | Pane.RegExp | undefined;",
+    },
+    {
+      position: "the right side of a type query's qualified name",
+      declaration: "const o = { window: 1, RegExp: 2 };\ntype T = typeof o.window | typeof o.RegExp;",
+    },
+  ];
+  for (const { position, declaration } of memberNamePositions) {
+    test(`a member named after a forbidden global or an unsupported type in ${position} is not reported as either`, () => {
+      const source = `
+import { Sensor, type Context } from "wendoo";
+
+${declaration}
+
+export default Sensor({
+  name: "test",
+  onExecute(ctx: Context): boolean { return true; },
+});
+`;
+      const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+      const validatorCodes = result.diagnostics
+        .map((d) => d.code)
+        .filter(
+          (code) =>
+            code === ValidatorDiagCode.ForbiddenGlobalAccess || code === ValidatorDiagCode.UnsupportedTypeReference
+        );
+      assert.deepStrictEqual(validatorCodes, []);
+    });
+  }
+
+  test("an args annotation declaring a member named window compiles", () => {
+    const source = `
+import { Sensor, param, type Context } from "wendoo";
+
+export default Sensor({
+  name: "test",
+  args: [param("step", { type: "number" }), param("window", { type: "number" })],
+  onExecute(ctx: Context, args: { step: number; window?: number }): number {
+    return args.step + (args.window ?? 0);
+  },
+});
+`;
+    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.deepStrictEqual(result.diagnostics, []);
+  });
+
+  // A binding element without a property name declares a local of its own
+  // name, as a variable declaration does; with one, the name after the colon
+  // is the local.
+  test("a binding element declaring a local named after a forbidden global is accepted", () => {
+    const source = `
+import { Sensor, type Context } from "wendoo";
+
+const o = { Symbol: 1, x: 2 };
+const { Symbol } = o;
+const { x: Promise } = o;
+
+export default Sensor({
+  name: "test",
+  onExecute(ctx: Context): boolean { return true; },
+});
+`;
+    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.ok(!result.diagnostics.some((d) => d.code === ValidatorDiagCode.ForbiddenGlobalAccess));
+  });
+
+  // A shorthand property reads the variable it names, so it is a reference,
+  // and the validator judges a reference by its name: a shorthand named after
+  // a forbidden global is refused even where it reads a local of that name.
+  test("a shorthand property named window is refused as a forbidden global reference", () => {
+    const source = `
+import { Sensor, type Context } from "wendoo";
+
+const window = 1;
+const o = { window };
+
+export default Sensor({
+  name: "test",
+  onExecute(ctx: Context): boolean { return true; },
+});
+`;
+    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+    assert.ok(result.diagnostics.some((d) => d.code === ValidatorDiagCode.ForbiddenGlobalAccess));
   });
 });
 

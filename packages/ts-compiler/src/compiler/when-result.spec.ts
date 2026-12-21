@@ -141,6 +141,17 @@ export default Actuator({
 });
 `;
 
+const SHAPER_READER_WITHOUT_DECLARATION = `
+import { Shaper, type Context } from "wendoo";
+
+export default Shaper({
+  name: "when-shaper-undeclared",
+  onSignal(ctx: Context, signal: boolean): boolean {
+    return signal && typeof ctx.getWhenResult() === "number";
+  },
+});
+`;
+
 const DECLARATION_UNKNOWN_TYPE = `
 import { Sensor, type Context } from "wendoo";
 
@@ -174,44 +185,47 @@ describe("consumesWhenResult declaration", () => {
     return diagnostics.some((d) => d.code === code);
   }
 
-  test("warns when getWhenResult is read but consumesWhenResult is not declared", () => {
+  // `consumesWhenResult` is a requirement the editor and the tile picker
+  // enforce, which an author opts into. A body that reads the WHEN result
+  // without declaring it reads it as an optional fallback: nil where no WHEN
+  // result is set.
+  test("a sensor that reads getWhenResult without declaring consumesWhenResult compiles with no diagnostic", () => {
     const compiled = compileUserTile(READER_WITHOUT_DECLARATION, {
       projectNamespace: TEST_PROJECT_NAMESPACE,
       services,
     });
-    const warning = compiled.diagnostics.find((d) => d.code === CompileDiagCode.WhenResultReadWithoutDeclaration);
-    assert.ok(warning, "expected the missing-declaration warning");
-    assert.equal(warning.severity, "warning");
-    assert.ok(compiled.program, "compilation still succeeds -- the warning does not block it");
+    assert.deepStrictEqual(compiled.diagnostics, []);
+    assert.ok(compiled.program, "expected a compiled program");
   });
 
-  test("warns for an actuator that reads getWhenResult without declaring consumesWhenResult", () => {
+  test("an actuator that reads getWhenResult without declaring consumesWhenResult compiles with no diagnostic", () => {
     const compiled = compileUserTile(ACTUATOR_READER_WITHOUT_DECLARATION, {
       projectNamespace: TEST_PROJECT_NAMESPACE,
       services,
     });
-    assert.ok(
-      hasCode(compiled.diagnostics, CompileDiagCode.WhenResultReadWithoutDeclaration),
-      "an undeclared actuator reader must warn too"
-    );
+    assert.deepStrictEqual(compiled.diagnostics, []);
+    assert.ok(compiled.program, "expected a compiled program");
   });
 
-  test("does not warn when consumesWhenResult is declared", () => {
+  test("a shaper that reads getWhenResult without declaring consumesWhenResult compiles with no diagnostic", () => {
+    const compiled = compileUserTile(SHAPER_READER_WITHOUT_DECLARATION, {
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      services,
+    });
+    assert.deepStrictEqual(compiled.diagnostics, []);
+    assert.ok(compiled.program, "expected a compiled program");
+  });
+
+  test("a reader that declares consumesWhenResult compiles with no diagnostic", () => {
     const compiled = compileUserTile(READER_WITH_DECLARATION, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.ok(compiled.program);
-    assert.ok(
-      !hasCode(compiled.diagnostics, CompileDiagCode.WhenResultReadWithoutDeclaration),
-      "a declared reader must not warn"
-    );
+    assert.deepStrictEqual(compiled.diagnostics, []);
+    assert.ok(compiled.program, "expected a compiled program");
   });
 
-  test("does not warn when consumesWhenResult is declared but getWhenResult is not read", () => {
+  test("a declaration with no read of getWhenResult compiles with no diagnostic", () => {
     const compiled = compileUserTile(DECLARATION_WITHOUT_READ, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.ok(compiled.program);
-    assert.ok(
-      !hasCode(compiled.diagnostics, CompileDiagCode.WhenResultReadWithoutDeclaration),
-      "a declaration without a read is allowed and must not warn"
-    );
+    assert.deepStrictEqual(compiled.diagnostics, []);
+    assert.ok(compiled.program, "expected a compiled program");
   });
 
   test("errors when consumesWhenResult names a type that does not resolve", () => {

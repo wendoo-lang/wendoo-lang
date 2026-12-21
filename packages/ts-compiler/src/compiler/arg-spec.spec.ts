@@ -768,7 +768,12 @@ export default Actuator({
 
 describe("buildCallDef grammar shapes", () => {
   test("modifier lowers to mod tile id", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "walk", [{ kind: "modifier", id: "fast", label: "Fast" }]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "walk",
+      [{ kind: "modifier", id: "fast", label: "Fast" }],
+      "sensor"
+    );
     assert.equal(callDef.callSpec.type, "bag");
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.items.length, 1);
@@ -779,9 +784,12 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("param lowers to parameter tile id", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "chase", [
-      { kind: "param", name: "speed", type: "number", anonymous: false },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "chase",
+      [{ kind: "param", name: "speed", type: "number", anonymous: false }],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.items[0].type, "arg");
     assert.equal(bag.items[0].tileId, `tile.parameter->${TEST_PROJECT_NAMESPACE}:user.chase.speed`);
@@ -792,24 +800,32 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("anonymous param uses anon tile id", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "chase", [
-      { kind: "param", name: "target", type: "number", anonymous: true },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "chase",
+      [{ kind: "param", name: "target", type: "number", anonymous: true }],
+      "sensor"
+    );
     assert.equal(declaredArgSlot(callDef, 0).argSpec.tileId, "tile.parameter->anon.number");
     assert.equal(declaredArgSlot(callDef, 0).argSpec.anonymous, true);
   });
 
   test("choice lowers to choice spec with options", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "move", [
-      {
-        kind: "choice",
-        name: "direction",
-        items: [
-          { kind: "param", name: "left", type: "number", anonymous: false },
-          { kind: "param", name: "right", type: "number", anonymous: false },
-        ],
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "move",
+      [
+        {
+          kind: "choice",
+          name: "direction",
+          items: [
+            { kind: "param", name: "left", type: "number", anonymous: false },
+            { kind: "param", name: "right", type: "number", anonymous: false },
+          ],
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.items.length, 1);
     const choiceSpec = bag.items[0] as BrainActionCallChoiceSpec;
@@ -827,15 +843,20 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("choice without name produces unnamed choice spec", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "test", [
-      {
-        kind: "choice",
-        items: [
-          { kind: "param", name: "a", type: "number", anonymous: false },
-          { kind: "param", name: "b", type: "number", anonymous: false },
-        ],
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "test",
+      [
+        {
+          kind: "choice",
+          items: [
+            { kind: "param", name: "a", type: "number", anonymous: false },
+            { kind: "param", name: "b", type: "number", anonymous: false },
+          ],
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     const choiceSpec = bag.items[0] as BrainActionCallChoiceSpec;
     assert.equal(choiceSpec.type, "choice");
@@ -843,12 +864,17 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("optional lowers to optional spec", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "fly", [
-      {
-        kind: "optional",
-        item: { kind: "param", name: "altitude", type: "number", defaultValue: 10, anonymous: false },
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "fly",
+      [
+        {
+          kind: "optional",
+          item: { kind: "param", name: "altitude", type: "number", defaultValue: 10, anonymous: false },
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.items.length, 1);
     const optSpec = bag.items[0] as BrainActionCallOptionalSpec;
@@ -864,14 +890,19 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("repeated lowers to repeat spec with bounds", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "patrol", [
-      {
-        kind: "repeated",
-        item: { kind: "modifier", id: "wp", label: "Waypoint" },
-        min: 1,
-        max: 5,
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "patrol",
+      [
+        {
+          kind: "repeated",
+          item: { kind: "modifier", id: "wp", label: "Waypoint" },
+          min: 1,
+          max: 5,
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     const repSpec = bag.items[0] as BrainActionCallRepeatSpec;
     assert.equal(repSpec.type, "repeat");
@@ -882,12 +913,17 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("repeated without bounds omits min/max", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "patrol", [
-      {
-        kind: "repeated",
-        item: { kind: "modifier", id: "stop", label: "Stop" },
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "patrol",
+      [
+        {
+          kind: "repeated",
+          item: { kind: "modifier", id: "stop", label: "Stop" },
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     const repSpec = bag.items[0] as BrainActionCallRepeatSpec;
     assert.equal(repSpec.type, "repeat");
@@ -896,13 +932,18 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("conditional lowers to conditional spec", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "react", [
-      {
-        kind: "conditional",
-        condition: "mode",
-        thenItem: { kind: "param", name: "speed", type: "number", anonymous: false },
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "react",
+      [
+        {
+          kind: "conditional",
+          condition: "mode",
+          thenItem: { kind: "param", name: "speed", type: "number", anonymous: false },
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     const condSpec = bag.items[0] as BrainActionCallConditionalSpec;
     assert.equal(condSpec.type, "conditional");
@@ -921,14 +962,19 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("conditional with else lowers both branches", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "react", [
-      {
-        kind: "conditional",
-        condition: "mode",
-        thenItem: { kind: "param", name: "fast-speed", type: "number", anonymous: false },
-        elseItem: { kind: "param", name: "slow-speed", type: "number", anonymous: false },
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "react",
+      [
+        {
+          kind: "conditional",
+          condition: "mode",
+          thenItem: { kind: "param", name: "fast-speed", type: "number", anonymous: false },
+          elseItem: { kind: "param", name: "slow-speed", type: "number", anonymous: false },
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     const condSpec = bag.items[0] as BrainActionCallConditionalSpec;
     assert.equal(condSpec.type, "conditional");
@@ -949,15 +995,20 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("seq lowers to seq spec preserving order", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "combo", [
-      {
-        kind: "seq",
-        items: [
-          { kind: "modifier", id: "warm-up", label: "Warm Up" },
-          { kind: "param", name: "power", type: "number", anonymous: false },
-        ],
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "combo",
+      [
+        {
+          kind: "seq",
+          items: [
+            { kind: "modifier", id: "warm-up", label: "Warm Up" },
+            { kind: "param", name: "power", type: "number", anonymous: false },
+          ],
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.items.length, 1);
     const seqSpec = bag.items[0] as BrainActionCallSeqSpec;
@@ -972,19 +1023,24 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("deeply nested: optional choice of params", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "deep", [
-      {
-        kind: "optional",
-        item: {
-          kind: "choice",
-          name: "style",
-          items: [
-            { kind: "param", name: "fast", type: "boolean", anonymous: false },
-            { kind: "param", name: "slow", type: "boolean", anonymous: false },
-          ],
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "deep",
+      [
+        {
+          kind: "optional",
+          item: {
+            kind: "choice",
+            name: "style",
+            items: [
+              { kind: "param", name: "fast", type: "boolean", anonymous: false },
+              { kind: "param", name: "slow", type: "boolean", anonymous: false },
+            ],
+          },
         },
-      },
-    ]);
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     const optSpec = bag.items[0] as BrainActionCallOptionalSpec;
     assert.equal(optSpec.type, "optional");
@@ -999,18 +1055,23 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("optional(choice(anon_A, anon_B)) has correct argSlots", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "teleport", [
-      {
-        kind: "optional",
-        item: {
-          kind: "choice",
-          items: [
-            { kind: "param", name: "destPos", type: "Vector2", anonymous: true },
-            { kind: "param", name: "destActor", type: "ActorRef", anonymous: true },
-          ],
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "teleport",
+      [
+        {
+          kind: "optional",
+          item: {
+            kind: "choice",
+            items: [
+              { kind: "param", name: "destPos", type: "Vector2", anonymous: true },
+              { kind: "param", name: "destActor", type: "ActorRef", anonymous: true },
+            ],
+          },
         },
-      },
-    ]);
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.items.length, 1);
     const optSpec = bag.items[0] as BrainActionCallOptionalSpec;
@@ -1033,20 +1094,25 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("seq containing repeated modifier and param", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "attack", [
-      {
-        kind: "seq",
-        items: [
-          {
-            kind: "repeated",
-            item: { kind: "modifier", id: "charge", label: "Charge" },
-            min: 1,
-            max: 3,
-          },
-          { kind: "param", name: "damage", type: "number", anonymous: false },
-        ],
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "attack",
+      [
+        {
+          kind: "seq",
+          items: [
+            {
+              kind: "repeated",
+              item: { kind: "modifier", id: "charge", label: "Charge" },
+              min: 1,
+              max: 3,
+            },
+            { kind: "param", name: "damage", type: "number", anonymous: false },
+          ],
+        },
+      ],
+      "sensor"
+    );
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     const seqSpec = bag.items[0] as BrainActionCallSeqSpec;
     assert.equal(seqSpec.type, "seq");
@@ -1061,40 +1127,45 @@ describe("buildCallDef grammar shapes", () => {
   });
 
   test("all grammar shapes together in one callDef", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "mega", [
-      { kind: "modifier", id: "sprint", label: "Sprint" },
-      { kind: "param", name: "target", type: "number", anonymous: false },
-      {
-        kind: "choice",
-        name: "style",
-        items: [
-          { kind: "param", name: "aggressive", type: "boolean", anonymous: false },
-          { kind: "param", name: "cautious", type: "boolean", anonymous: false },
-        ],
-      },
-      {
-        kind: "optional",
-        item: { kind: "param", name: "duration", type: "number", defaultValue: 10, anonymous: false },
-      },
-      {
-        kind: "repeated",
-        item: { kind: "modifier", id: "checkpoint", label: "CP" },
-        min: 0,
-        max: 3,
-      },
-      {
-        kind: "conditional",
-        condition: "style",
-        thenItem: { kind: "param", name: "rage", type: "number", anonymous: false },
-      },
-      {
-        kind: "seq",
-        items: [
-          { kind: "modifier", id: "begin", label: "Begin" },
-          { kind: "param", name: "intensity", type: "number", anonymous: false },
-        ],
-      },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "mega",
+      [
+        { kind: "modifier", id: "sprint", label: "Sprint" },
+        { kind: "param", name: "target", type: "number", anonymous: false },
+        {
+          kind: "choice",
+          name: "style",
+          items: [
+            { kind: "param", name: "aggressive", type: "boolean", anonymous: false },
+            { kind: "param", name: "cautious", type: "boolean", anonymous: false },
+          ],
+        },
+        {
+          kind: "optional",
+          item: { kind: "param", name: "duration", type: "number", defaultValue: 10, anonymous: false },
+        },
+        {
+          kind: "repeated",
+          item: { kind: "modifier", id: "checkpoint", label: "CP" },
+          min: 0,
+          max: 3,
+        },
+        {
+          kind: "conditional",
+          condition: "style",
+          thenItem: { kind: "param", name: "rage", type: "number", anonymous: false },
+        },
+        {
+          kind: "seq",
+          items: [
+            { kind: "modifier", id: "begin", label: "Begin" },
+            { kind: "param", name: "intensity", type: "number", anonymous: false },
+          ],
+        },
+      ],
+      "sensor"
+    );
 
     const bag = callDef.callSpec as BrainActionCallBagSpec;
     assert.equal(bag.type, "bag");

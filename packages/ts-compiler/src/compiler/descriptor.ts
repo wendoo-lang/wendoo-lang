@@ -11,6 +11,7 @@ import type {
   ExtractedModifier,
   ExtractedOutput,
   ExtractedParam,
+  ExtractedShaperParts,
   SourceSpan,
 } from "./types.js";
 
@@ -18,6 +19,7 @@ import type {
 const kActionConstructorNames: Record<UserActionKind, string> = {
   sensor: "Sensor",
   actuator: "Actuator",
+  shaper: "Shaper",
   conversion: "Conversion",
 };
 
@@ -27,7 +29,7 @@ export interface ExtractionResult {
   diagnostics: CompileDiagnostic[];
 }
 
-/** Walk the source file's default export and extract a {@link ExtractedDescriptor} from a `Sensor({...})`, `Actuator({...})`, or `Conversion({...})` call. */
+/** Walk the source file's default export and extract a {@link ExtractedDescriptor} from a `Sensor({...})`, `Actuator({...})`, `Shaper({...})`, or `Conversion({...})` call. */
 export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChecker): ExtractionResult {
   const diagnostics: CompileDiagnostic[] = [];
 
@@ -68,7 +70,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
     diagnostics.push({
       code: DescriptorDiagCode.MissingDefaultExport,
       message:
-        "Missing default export. Expected `export default Sensor({...})`, `Actuator({...})`, or `Conversion({...})`.",
+        "Missing default export. Expected `export default Sensor({...})`, `Actuator({...})`, `Shaper({...})`, or `Conversion({...})`.",
       severity: "error",
       line: 1,
       column: 1,
@@ -81,7 +83,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
     addDiag(
       DescriptorDiagCode.InvalidDefaultExport,
       expr,
-      "Default export must be a call to `Sensor({...})`, `Actuator({...})`, or `Conversion({...})`."
+      "Default export must be a call to `Sensor({...})`, `Actuator({...})`, `Shaper({...})`, or `Conversion({...})`."
     );
     return { diagnostics };
   }
@@ -90,7 +92,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
     addDiag(
       DescriptorDiagCode.InvalidDefaultExport,
       expr.expression,
-      "Default export must be a call to `Sensor({...})`, `Actuator({...})`, or `Conversion({...})`."
+      "Default export must be a call to `Sensor({...})`, `Actuator({...})`, `Shaper({...})`, or `Conversion({...})`."
     );
     return { diagnostics };
   }
@@ -103,7 +105,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
     addDiag(
       DescriptorDiagCode.InvalidDefaultExport,
       expr.expression,
-      "Default export must be a call to `Sensor({...})`, `Actuator({...})`, or `Conversion({...})`."
+      "Default export must be a call to `Sensor({...})`, `Actuator({...})`, `Shaper({...})`, or `Conversion({...})`."
     );
     return { diagnostics };
   }
@@ -131,7 +133,9 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
     return extractConversionDescriptor(sourceFile, checker, arg, addDiag, diagnostics);
   }
 
-  const kind: "sensor" | "actuator" = matchedKind;
+  const kind: "sensor" | "actuator" | "shaper" = matchedKind;
+  // The member holding the body: a shaper's is `onSignal`.
+  const bodyName = kind === "shaper" ? "onSignal" : "onExecute";
 
   let id: string | undefined;
   let name: string | undefined;
@@ -153,11 +157,12 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
   let headOnly = false;
   let presenceGated = false;
   let outputs: ExtractedOutput[] | undefined;
+  const shaperParts: ExtractedShaperParts = { canRepeat: false };
 
   for (const prop of arg.properties) {
     const methodName = ts.isMethodDeclaration(prop) ? memberNameText(prop.name) : undefined;
     if (ts.isMethodDeclaration(prop) && methodName !== undefined) {
-      if (methodName === "onExecute") {
+      if (methodName === bodyName) {
         onExecuteNode = prop;
         execIsAsync = prop.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ?? false;
       } else if (methodName === "onPageEntered") {
@@ -222,11 +227,47 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
         break;
 
       case "onExecute":
+      case "onSignal":
+        if (member.name !== bodyName) break;
         if (ts.isFunctionExpression(value) || ts.isArrowFunction(value)) {
           onExecuteNode = value;
           execIsAsync = value.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) ?? false;
         } else {
-          addDiag(DescriptorDiagCode.OnExecuteMustBeFunction, value, "`onExecute` must be a function.");
+          addDiag(DescriptorDiagCode.OnExecuteMustBeFunction, value, `\`${bodyName}\` must be an inline function.`);
+        }
+        break;
+
+      case "input":
+      case "output": {
+        if (kind !== "shaper") break;
+        const typeName = ts.isStringLiteral(value) || ts.isIdentifier(value) ? value.text : undefined;
+        if (typeName === undefined) {
+          addDiag(
+            DescriptorDiagCode.ShaperTypeMustBeNameOrRef,
+            value,
+            `\`${member.name}\` must be a type name string literal or a type reference.`
+          );
+          break;
+        }
+        const node = ts.isIdentifier(value) ? value : undefined;
+        if (member.name === "input") {
+          shaperParts.inputType = typeName;
+          shaperParts.inputTypeNode = node;
+        } else {
+          shaperParts.outputType = typeName;
+          shaperParts.outputTypeNode = node;
+        }
+        break;
+      }
+
+      case "canRepeat":
+        if (kind !== "shaper") break;
+        if (value.kind === ts.SyntaxKind.TrueKeyword) {
+          shaperParts.canRepeat = true;
+        } else if (value.kind === ts.SyntaxKind.FalseKeyword) {
+          shaperParts.canRepeat = false;
+        } else {
+          addDiag(DescriptorDiagCode.CanRepeatMustBeBoolean, value, "`canRepeat` must be a boolean literal.");
         }
         break;
 
@@ -321,7 +362,14 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
     addDiag(DescriptorDiagCode.NamePropertyRequired, arg, "`name` property is required.");
   }
   if (onExecuteNode === undefined) {
-    addDiag(DescriptorDiagCode.OnExecuteRequired, arg, "`onExecute` method is required.");
+    addDiag(DescriptorDiagCode.OnExecuteRequired, arg, `\`${bodyName}\` method is required.`);
+  }
+  if (kind === "shaper" && shaperParts.inputType !== undefined && shaperParts.outputType === undefined) {
+    addDiag(
+      DescriptorDiagCode.ShaperInputWithoutOutput,
+      arg,
+      "A shaper that declares `input` reads a value, and a shaper that reads a value produces one: declare its `output` too, or remove `input` to read the signal."
+    );
   }
 
   let returnType: string | undefined;
@@ -364,7 +412,8 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
       tags,
       headOnly: kind === "sensor" ? headOnly : undefined,
       presenceGated: kind === "sensor" ? presenceGated : undefined,
-      outputs,
+      outputs: kind === "sensor" ? outputs : undefined,
+      shaper: kind === "shaper" ? shaperParts : undefined,
     },
     diagnostics: [],
   };

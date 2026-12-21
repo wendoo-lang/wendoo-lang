@@ -170,20 +170,49 @@ function isUnsupportedTypeReference(node: ts.Identifier): boolean {
   return false;
 }
 
+/**
+ * Whether `node` is the name of a member: the property a property access
+ * reads (`o.window`) or a qualified name's right side names (`E.Proxy`,
+ * `typeof o.eval`); a property or method of a type literal, an interface, a
+ * class or an object literal; an accessor; an enum member; a named tuple
+ * member; or the property a binding pattern reads. A member name references
+ * no variable. A shorthand property is not one: it reads the variable it
+ * names.
+ */
+function isMemberName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isQualifiedName(parent)) return parent.right === node;
+  if (
+    ts.isPropertyAccessExpression(parent) ||
+    ts.isPropertyAssignment(parent) ||
+    ts.isPropertySignature(parent) ||
+    ts.isMethodSignature(parent) ||
+    ts.isPropertyDeclaration(parent) ||
+    ts.isMethodDeclaration(parent) ||
+    ts.isGetAccessorDeclaration(parent) ||
+    ts.isSetAccessorDeclaration(parent) ||
+    ts.isEnumMember(parent) ||
+    ts.isNamedTupleMember(parent)
+  ) {
+    return parent.name === node;
+  }
+  if (ts.isBindingElement(parent)) return parent.propertyName === node;
+  return false;
+}
+
 // An identifier matching a forbidden global is only actually forbidden when it
 // appears as a standalone reference (e.g. `eval(...)` or `const x = Promise`).
-// The same name is allowed in non-reference positions like property names,
+// The same name is allowed in non-reference positions like member names,
 // parameter names, type references, import specifiers, etc.
 function isForbiddenGlobalReference(node: ts.Identifier): boolean {
   const parent = node.parent;
   if (!parent) return false;
 
-  if (ts.isPropertyAccessExpression(parent) && parent.name === node) return false;
-  if (ts.isPropertyAssignment(parent) && parent.name === node) return false;
+  if (isMemberName(node)) return false;
   if (ts.isParameter(parent) && parent.name === node) return false;
   if (ts.isVariableDeclaration(parent) && parent.name === node) return false;
+  if (ts.isBindingElement(parent) && parent.name === node) return false;
   if (ts.isFunctionDeclaration(parent) && parent.name === node) return false;
-  if (ts.isMethodDeclaration(parent) && parent.name === node) return false;
   if (ts.isImportSpecifier(parent)) return false;
   if (ts.isExportSpecifier(parent)) return false;
   if (ts.isTypeReferenceNode(parent)) return false;

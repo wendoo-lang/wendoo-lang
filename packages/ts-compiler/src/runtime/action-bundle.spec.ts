@@ -3,12 +3,21 @@ import { before, describe, test } from "node:test";
 import { coreModule, createWendooEnvironment, type HydratedTileMetadataSnapshot } from "@wendoo/core";
 import { type BrainServices, CoreCapabilityBits } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import { BrainDef } from "@wendoo/core/brain/model";
-import { CoreTypeIds, mkActuatorTileId, mkParameterTileId, mkSensorTileId, Op } from "@wendoo/core/runtime";
+import { BrainDef, decodePersistedBrainJson, encodePersistedBrainJson } from "@wendoo/core/brain/model";
+import { BrainTileShaperDef } from "@wendoo/core/brain/tiles";
+import {
+  CoreTypeIds,
+  extractNumberValue,
+  mkActionTileId,
+  mkActuatorTileId,
+  mkParameterTileId,
+  mkSensorTileId,
+  Op,
+} from "@wendoo/core/runtime";
 import { UserTileProject } from "../compiler/compile.js";
 import type { ExtractedParam } from "../compiler/types.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
-import { buildCompiledActionBundle } from "./action-bundle.js";
+import { buildCompiledActionBundle, buildMultiRootActionBundle } from "./action-bundle.js";
 
 function resolveCoreTypeId(typeName: string): string | undefined {
   switch (typeName) {
@@ -312,5 +321,102 @@ export default Sensor({
 
     const brain = environment.createBrain(restored);
     assert.equal(brain.status, "active");
+  });
+
+  test("a compiled shaper rides the bundle: a brain using it builds, runs, and loads again with its tile found", () => {
+    // WHEN [three] [plus-one] DO [keep]: `three` reads 3, `plus-one` gives 4,
+    // and `keep` stores the WHEN result in the brain variable `seen`.
+    const result = compileProject(
+      new Map([
+        [
+          "three.ts",
+          `
+import { Sensor, type Context } from "wendoo";
+
+export default Sensor({
+  id: "snthree",
+  name: "three",
+  onExecute(ctx: Context): number {
+    return 3;
+  },
+});
+`,
+        ],
+        [
+          "plus-one.ts",
+          `
+import { Shaper, NumberType } from "wendoo";
+
+export default Shaper({
+  id: "shplus",
+  name: "plus-one",
+  input: NumberType,
+  output: NumberType,
+  onSignal(ctx, value) {
+    return value + 1;
+  },
+});
+`,
+        ],
+        [
+          "keep.ts",
+          `
+import { Actuator, type Context } from "wendoo";
+
+export default Actuator({
+  id: "ackeep",
+  name: "keep",
+  onExecute(ctx: Context): void {
+    const result = ctx.getWhenResult();
+    if (typeof result === "number") {
+      ctx.brain.setVariable("seen", result);
+    }
+  },
+});
+`,
+        ],
+      ])
+    );
+    const bundle = buildMultiRootActionBundle([result], { resolveTypeId: resolveCoreTypeId, services });
+    assert.ok(bundle, "expected a bundle");
+    const tileOf = (tileId: string) => {
+      const tile = bundle.tiles.find((t) => t.tileId === tileId);
+      assert.ok(tile, `tile ${tileId}`);
+      return tile;
+    };
+    const shaperKey = `${TEST_PROJECT_NAMESPACE}:user.shaper.shplus`;
+    const shaperTile = tileOf(mkActionTileId("shaper", shaperKey));
+    assert.ok(bundle.actions.get(shaperKey), "the shaper's program rides the action table");
+
+    const brainDef = BrainDef.emptyBrainDef(services, "Shaper Brain");
+    const rule = brainDef.pages().get(0)!.children().get(0)!;
+    rule.when().appendTile(tileOf(mkSensorTileId(`${TEST_PROJECT_NAMESPACE}:user.sensor.snthree`)));
+    rule.when().appendTile(shaperTile);
+    rule.do().appendTile(tileOf(mkActuatorTileId(`${TEST_PROJECT_NAMESPACE}:user.actuator.ackeep`)));
+    // Saved, the shaper is an action reference of area shaper, named by its
+    // stable id within the project's namespace.
+    const persisted = encodePersistedBrainJson(brainDef, TEST_PROJECT_NAMESPACE);
+    assert.deepStrictEqual(persisted.pages[0]?.rules[0]?.when[1], {
+      k: "action",
+      area: "shaper",
+      id: "shplus",
+      ns: undefined,
+    });
+    const json = decodePersistedBrainJson(JSON.parse(JSON.stringify(persisted)), TEST_PROJECT_NAMESPACE).json;
+
+    const environment = createWendooEnvironment({ modules: [coreModule()] });
+    environment.hydrateTileMetadata({ revision: bundle.revision, tiles: bundle.tiles });
+    environment.replaceActionBundle(bundle);
+
+    const restored = environment.deserializeBrainJson(json);
+    const restoredShaper = restored.pages().get(0)!.children().get(0)!.when().tiles().get(1)!;
+    assert.ok(restoredShaper instanceof BrainTileShaperDef, "the saved shaper tile is found again");
+    assert.deepStrictEqual(restoredShaper.userIdentity, { namespace: TEST_PROJECT_NAMESPACE, actionId: "shplus" });
+
+    const brain = environment.createBrain(restored);
+    assert.equal(brain.status, "active");
+    brain.startup();
+    brain.think(1000);
+    assert.equal(extractNumberValue(brain.getVariable("seen")), 4);
   });
 });

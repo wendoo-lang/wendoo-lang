@@ -958,12 +958,14 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.FunctionHasNoBody);
   });
 
-  test("OnExecuteHasNoBody: onExecute as an arrow with an expression body", () => {
+  test("OnExecuteHasNoBody: a conversion's convert as an arrow with an expression body", () => {
     const source = `
-import { Sensor, type Context } from "wendoo";
-export default Sensor({
-  name: "t",
-  onExecute: (ctx: Context): number => 1,
+import { Conversion } from "wendoo";
+export default Conversion({
+  from: "number",
+  to: "buffer",
+  cost: 1,
+  convert: (value: number): Buffer => Buffer.from([value]),
 });
 `;
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.OnExecuteHasNoBody);

@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-04
-updated: 2026-12-19
+updated: 2026-12-20
 ---
 
 # Spec: user-code argument types
@@ -183,8 +183,7 @@ for two slots with one property name and for a parameter whose type name the typ
 does not know; and in the user-code compiler's lowering of `!` on a value of every type,
 plain or possibly undefined: a truthiness test for a boolean, number, or string, the
 nothing test for a list, map, buffer, struct or class instance, or function, and the
-nothing test then the member value's truthiness for an enum. The `Shaper({...})`
-surface, deferred in `docs/specs/shapers.md`, declares `onSignal` under the same rule
-when it is built, and the annotation tests run for it then. The falsiness of
-not-a-number is VM behavior, specified and carried out under
-`docs/specs/absent-values.md`.
+nothing test then the member value's truthiness for an enum. The `Shaper({...})` surface
+(`docs/specs/shapers.md`) declares `onSignal` under the same rule, and the annotation
+tests cover it with the sensor and actuator configs. The falsiness of not-a-number is VM
+behavior, specified and carried out under `docs/specs/absent-values.md`.

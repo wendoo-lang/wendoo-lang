@@ -3,13 +3,7 @@ import { before, describe, test } from "node:test";
 import { type BrainServices, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
-import {
-  type BrainTileActuatorDef,
-  BrainTileLiteralDef,
-  BrainTileOperatorDef,
-  type BrainTileSensorDef,
-  BrainTileVariableDef,
-} from "@wendoo/core/brain/tiles";
+import { BrainTileLiteralDef, BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import { CoreTypeIds, extractNumberValue, type IBrain, type Value } from "@wendoo/core/runtime";
 import { registerUserTile } from "../runtime/registration-bridge.js";
 import { buildUserTileMetadata } from "../runtime/user-tile-metadata.js";
@@ -27,7 +21,7 @@ before(() => {
   opAssign = new BrainTileOperatorDef("assign", {}, services);
 });
 
-type ActionTile = BrainTileActuatorDef | BrainTileSensorDef;
+type ActionTile = NonNullable<ReturnType<typeof buildUserTileMetadata>>["actionTile"];
 
 /**
  * Compile a multi-file user-tile project, register every default-export tile,

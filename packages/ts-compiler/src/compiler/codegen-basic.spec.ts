@@ -400,15 +400,18 @@ describe("buildCallDef", () => {
   });
 
   test("empty params produces empty bag", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "test-tile", []);
+    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "test-tile", [], "sensor");
     assert.equal(callDef.callSpec.type, "bag");
     assert.equal(callDef.argSlots.size(), 0);
   });
 
   test("one required param produces correct callDef", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "my-sensor", [
-      { kind: "param", name: "range", type: "number", anonymous: false },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "my-sensor",
+      [{ kind: "param", name: "range", type: "number", anonymous: false }],
+      "sensor"
+    );
     assert.equal(callDef.callSpec.type, "bag");
     assert.equal(callDef.argSlots.size(), 1);
     const slot = declaredArgSlot(callDef, 0);
@@ -417,9 +420,12 @@ describe("buildCallDef", () => {
   });
 
   test("one optional param is wrapped in optional", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "my-sensor", [
-      { kind: "optional", item: { kind: "param", name: "range", type: "number", defaultValue: 5, anonymous: false } },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "my-sensor",
+      [{ kind: "optional", item: { kind: "param", name: "range", type: "number", defaultValue: 5, anonymous: false } }],
+      "sensor"
+    );
     assert.equal(callDef.callSpec.type, "bag");
     assert.equal(callDef.argSlots.size(), 1);
     const slot = declaredArgSlot(callDef, 0);
@@ -428,9 +434,12 @@ describe("buildCallDef", () => {
   });
 
   test("anonymous param uses anon tile id", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "chase", [
-      { kind: "param", name: "target", type: "ActorRef", anonymous: true },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "chase",
+      [{ kind: "param", name: "target", type: "ActorRef", anonymous: true }],
+      "sensor"
+    );
     assert.equal(callDef.argSlots.size(), 1);
     const slot = declaredArgSlot(callDef, 0);
     assert.equal(slot.argSpec.tileId, "tile.parameter->anon.ActorRef");
@@ -438,10 +447,15 @@ describe("buildCallDef", () => {
   });
 
   test("mixed required, optional, and anonymous params", () => {
-    const callDef = buildCallDef(TEST_PROJECT_NAMESPACE, "chase", [
-      { kind: "param", name: "target", type: "ActorRef", anonymous: true },
-      { kind: "optional", item: { kind: "param", name: "speed", type: "number", defaultValue: 1, anonymous: false } },
-    ]);
+    const callDef = buildCallDef(
+      TEST_PROJECT_NAMESPACE,
+      "chase",
+      [
+        { kind: "param", name: "target", type: "ActorRef", anonymous: true },
+        { kind: "optional", item: { kind: "param", name: "speed", type: "number", defaultValue: 1, anonymous: false } },
+      ],
+      "sensor"
+    );
     assert.equal(callDef.argSlots.size(), 2);
 
     const slot0 = declaredArgSlot(callDef, 0);
