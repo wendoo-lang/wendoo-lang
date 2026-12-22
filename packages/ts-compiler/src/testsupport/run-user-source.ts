@@ -2,23 +2,35 @@ import { List, runtime } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { ExecutionContext, Scheduler, Value } from "@wendoo/core/runtime";
-import { HandleTable, NIL_VALUE, VmStatus } from "@wendoo/core/runtime";
+import { errorCodeName, HandleTable, NIL_VALUE, VmStatus } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import { buildAmbientDeclarations } from "../compiler/ambient.js";
 import { type ProjectCompileResult, UserTileProject } from "../compiler/project.js";
 import type { CompileDiagnostic, UserAuthoredProgram } from "../compiler/types.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 
-let sharedServices: BrainServices | undefined;
-let sharedAmbient = "";
+/** What user sources compile and run against: brain services, and the ambient declaration of their type registry. */
+export interface UserSourceHost {
+  services: BrainServices;
+  ambient: string;
+}
 
-/** The brain services every compile and run of this module shares, created on first use. */
-function services(): BrainServices {
-  if (!sharedServices) {
-    sharedServices = __test__createBrainServices();
-    sharedAmbient = buildAmbientDeclarations(sharedServices.runtime.types);
-  }
-  return sharedServices;
+/**
+ * A host over fresh brain services. `register`, when given, adds the types and
+ * functions of the host to them before the ambient declaration is built.
+ */
+export function mkUserSourceHost(register?: (services: BrainServices) => void): UserSourceHost {
+  const services = __test__createBrainServices();
+  register?.(services);
+  return { services, ambient: buildAmbientDeclarations(services.runtime.types) };
+}
+
+let shared: UserSourceHost | undefined;
+
+/** The host every call of this module that names none shares, created on first use. */
+function sharedHost(): UserSourceHost {
+  shared ??= mkUserSourceHost();
+  return shared;
 }
 
 /**
@@ -26,8 +38,7 @@ function services(): BrainServices {
  * `buildAmbientDeclarations` of the shared registry.
  */
 export function userSourceAmbient(): string {
-  services();
-  return sharedAmbient;
+  return sharedHost().ambient;
 }
 
 /**
@@ -40,14 +51,17 @@ export function compileUserSource(source: string): ProjectCompileResult {
 
 /**
  * Compile `files` (path to source; the entry is `entry.ts`, the others are
- * modules it imports) as a fresh `UserTileProject` over the shared services and
- * ambient declaration, and return the result.
+ * modules it imports) as a fresh `UserTileProject` over `host`, the shared one
+ * by default, and return the result.
  */
-export function compileUserSources(files: Readonly<Record<string, string>>): ProjectCompileResult {
+export function compileUserSources(
+  files: Readonly<Record<string, string>>,
+  host: UserSourceHost = sharedHost()
+): ProjectCompileResult {
   const project = new UserTileProject({
     projectNamespace: TEST_PROJECT_NAMESPACE,
-    ambientFiles: [{ path: "ambient.d.ts", content: userSourceAmbient() }],
-    services: services(),
+    ambientFiles: [{ path: "ambient.d.ts", content: host.ambient }],
+    services: host.services,
   });
   project.setFiles(new Map(Object.entries(files)));
   return project.compileAll();
@@ -59,14 +73,15 @@ export function compileUserSources(files: Readonly<Record<string, string>>): Pro
  * - `typescript-error`: TypeScript rejects the source; `diagnostics` are its errors.
  * - `diagnostics`: TypeScript accepts it and the compile reports diagnostics.
  * - `fault`: the program compiles clean and its run faults, stops before it
- *   completes, or throws; `detail` says how.
+ *   completes, or throws; `detail` says how, and `message` says it in one
+ *   line without the place in the program.
  * - `value`: the program compiles clean and its `onExecute` returns `value`
  *   (`undefined` when it completes without a value).
  */
 export type UserSourceOutcome =
   | { kind: "typescript-error"; diagnostics: CompileDiagnostic[] }
   | { kind: "diagnostics"; diagnostics: CompileDiagnostic[] }
-  | { kind: "fault"; detail: string }
+  | { kind: "fault"; detail: string; message: string }
   | { kind: "value"; value: Value | undefined };
 
 function mkCtx(b: BrainServices): ExecutionContext {
@@ -86,6 +101,27 @@ function mkScheduler(): Scheduler {
   return { onHandleCompleted: () => {}, enqueueRunnable: () => {}, getFiber: () => undefined };
 }
 
+/** The fault whose whole account is `text`. */
+function faultOf(text: string): Extract<UserSourceOutcome, { kind: "fault" }> {
+  return { kind: "fault", detail: text, message: text };
+}
+
+/** What a run of a program is given beyond the program. */
+export interface ProgramRun {
+  /** The host the program compiled against; the shared one by default. */
+  host?: UserSourceHost;
+  /** The declared arguments the entry is called with; none by default. */
+  args?: readonly Value[];
+  /**
+   * Settles every asynchronous host call in flight, and answers whether there
+   * was one. Called each time the program waits; without it, or when it answers
+   * false, a program that waits ends in a fault.
+   */
+  settle?: () => boolean;
+  /** Given the number of instructions of each function that completes. */
+  onRun?: (instructions: number) => void;
+}
+
 /** The instructions a run of one function may take. */
 const INSTRUCTION_BUDGET = 10000;
 
@@ -95,8 +131,10 @@ const INSTRUCTION_BUDGET = 10000;
  */
 export function instructionsOf(prog: UserAuthoredProgram): number {
   let used = 0;
-  const outcome = runProgram(prog, (count) => {
-    used = count;
+  const outcome = runProgram(prog, {
+    onRun: (count) => {
+      used = count;
+    },
   });
   if (outcome.kind !== "value") throw new Error(`the program ends in ${JSON.stringify(outcome)}`);
   return used;
@@ -104,28 +142,33 @@ export function instructionsOf(prog: UserAuthoredProgram): number {
 
 /**
  * Run the initializer, the activation and then the entry function of `prog`
- * once each, in a VM whose context holds the shared type registry the program
- * compiled against. Returns the entry's outcome; never throws. `onRun` is given
- * the number of instructions of each function that completes.
+ * once each, in a VM whose context holds the type registry the program compiled
+ * against (see `ProgramRun`). Returns the entry's outcome; never throws.
  */
-function runProgram(prog: UserAuthoredProgram, onRun?: (instructions: number) => void): UserSourceOutcome {
-  const b = services();
+export function runProgram(prog: UserAuthoredProgram, run: ProgramRun = {}): UserSourceOutcome {
+  const b = (run.host ?? sharedHost()).services;
   const vmServices = __test__createPlatformServices({
     runtime: { functions: b.runtime.functions, types: b.runtime.types },
   }).runtime;
   const handles = new HandleTable(100);
   const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => NIL_VALUE));
-  const runFn = (funcId: number): UserSourceOutcome => {
+  const runFn = (funcId: number, args: readonly Value[] = []): UserSourceOutcome => {
     const vm = new runtime.VM(prog, vmServices, { handles });
-    const fiber = vm.spawnFiber(1, funcId, List.empty<Value>(), mkCtx(b));
+    const fiber = vm.spawnFiber(1, funcId, List.from(args), mkCtx(b));
     fiber.callsiteVars = callsiteVars;
     fiber.instrBudget = INSTRUCTION_BUDGET;
-    const r = vm.runFiber(fiber, mkScheduler());
+    const scheduler = mkScheduler();
+    let r = vm.runFiber(fiber, scheduler);
+    while (r.status === VmStatus.WAITING && run.settle?.()) {
+      vm.resumeFiberFromHandle(fiber, r.handleId, scheduler);
+      r = vm.runFiber(fiber, scheduler);
+    }
     if (r.status === VmStatus.DONE) {
-      onRun?.(INSTRUCTION_BUDGET - fiber.instrBudget);
+      run.onRun?.(INSTRUCTION_BUDGET - fiber.instrBudget);
       return { kind: "value", value: r.result };
     }
-    return { kind: "fault", detail: JSON.stringify(r) };
+    const message = r.status === VmStatus.FAULT ? `${errorCodeName(r.error.code)}: ${r.error.message}` : r.status;
+    return { kind: "fault", detail: JSON.stringify(r), message };
   };
   try {
     for (const funcId of [prog.initializerFuncId, prog.activationFuncId]) {
@@ -136,9 +179,9 @@ function runProgram(prog: UserAuthoredProgram, onRun?: (instructions: number) =>
         }
       }
     }
-    return runFn(prog.entryFuncId);
+    return runFn(prog.entryFuncId, run.args);
   } catch (e) {
-    return { kind: "fault", detail: `thrown: ${e instanceof Error ? e.message : String(e)}` };
+    return faultOf(`thrown: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
@@ -151,31 +194,53 @@ export function runUserSource(source: string): UserSourceOutcome {
   return runUserSources({ "entry.ts": source });
 }
 
+/** A compile of `files` that gives a program, with the diagnostics that do not stop it, or the outcome it ends in. */
+export type CompiledEntry =
+  | { kind: "program"; program: UserAuthoredProgram; diagnostics: CompileDiagnostic[] }
+  | Exclude<UserSourceOutcome, { kind: "value" }>;
+
 /**
- * Compile `files` (see `compileUserSources`) and, when `entry.ts` compiles
- * clean with no diagnostic of any severity, run it (see `UserSourceOutcome`).
- * Reports each way the sources can end as an outcome; never throws.
+ * Compile `files` (see `compileUserSources`) and return the program of
+ * `entry.ts`, or how the compile ends without one. Throws what the compiler
+ * throws.
  */
-export function runUserSources(files: Readonly<Record<string, string>>): UserSourceOutcome {
-  let result: ProjectCompileResult;
-  try {
-    result = compileUserSources(files);
-  } catch (e) {
-    return { kind: "fault", detail: `compile threw: ${e instanceof Error ? e.message : String(e)}` };
-  }
+export function compileEntry(files: Readonly<Record<string, string>>, host?: UserSourceHost): CompiledEntry {
+  const result = compileUserSources(files, host);
   const tsErrors = [...result.tsErrors.values()].flat();
   if (tsErrors.length > 0) {
     return { kind: "typescript-error", diagnostics: tsErrors };
   }
   const compiled = result.results.get("entry.ts");
   if (compiled === undefined) {
-    return { kind: "fault", detail: "the compile produced no result for entry.ts" };
+    return faultOf("the compile produced no result for entry.ts");
   }
-  if (compiled.diagnostics.length > 0) {
-    return { kind: "diagnostics", diagnostics: [...compiled.diagnostics] };
+  const diagnostics = [...compiled.diagnostics];
+  if (compiled.program && diagnostics.every((d) => d.severity !== "error")) {
+    return { kind: "program", program: compiled.program, diagnostics };
   }
-  if (!compiled.program) {
-    return { kind: "fault", detail: "the compile reported no diagnostic and produced no program" };
+  if (diagnostics.length > 0) {
+    return { kind: "diagnostics", diagnostics };
   }
-  return runProgram(compiled.program);
+  return faultOf("the compile reported no diagnostic and produced no program");
+}
+
+/**
+ * Compile `files` (see `compileUserSources`) and, when `entry.ts` compiles
+ * clean with no diagnostic of any severity, run it (see `UserSourceOutcome`).
+ * Reports each way the sources can end as an outcome; never throws.
+ */
+export function runUserSources(files: Readonly<Record<string, string>>): UserSourceOutcome {
+  let entry: CompiledEntry;
+  try {
+    entry = compileEntry(files);
+  } catch (e) {
+    return faultOf(`compile threw: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (entry.kind !== "program") {
+    return entry;
+  }
+  if (entry.diagnostics.length > 0) {
+    return { kind: "diagnostics", diagnostics: entry.diagnostics };
+  }
+  return runProgram(entry.program);
 }

@@ -138,6 +138,13 @@ the change is done. A silent path older than the change, in code it touches, is
 reported with a proposed time and left to its own change. The work summary
 states the audit's result.
 
+The audit, and any review of the change, compares it with a base build by
+running generated sources on both, as `docs/devs/lowering-comparison.md`
+describes; that document also holds the readers' briefs. A fix made after an
+audit changes the file again, so its delta is audited the same way before the
+change is done. Keep a copy of the file before each such fix: the delta is
+read, and run, against that copy.
+
 ## Definition of Done: the Interaction Sweep
 
 A type-system construct is not done when its own happy path works; it is done
