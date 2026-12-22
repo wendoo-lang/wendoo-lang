@@ -35,6 +35,7 @@ import {
   FiberState,
   type FunctionBytecode,
   type FunctionValue,
+  getAddedField,
   HandleState,
   HandleTable,
   type HostActionBinding,
@@ -54,6 +55,7 @@ import {
   type Program,
   type ProgramTypeEntry,
   type StructValue,
+  setAddedField,
   TRUE_VALUE,
   type Value,
   ValueDict,
@@ -653,7 +655,7 @@ describe("VM -- added struct fields", () => {
     assert.deepEqual(read(read(copy, "a"), "left"), n(3), "a struct in an added field is itself copied");
   });
 
-  test("a deep copy through a cycle of added fields ends", () => {
+  test("a deep copy through a cycle of added fields ends, and the cycle closes on the copy", () => {
     const value = pair(1, 2);
     const other = store(pair(3, 4), ["back", value]);
     store(value, ["other", other]);
@@ -663,6 +665,7 @@ describe("VM -- added struct fields", () => {
     const copiedOther = read(copy, "other");
     assert.notEqual(copiedOther, other);
     assert.deepEqual(read(copiedOther, "left"), n(3), "the copy holds the added field");
+    assert.equal(read(copiedOther, "back"), copy, "the cycle closes on the copy");
   });
 
   test("STORE_VAR_SLOT stores a copy that has the added fields", () => {
@@ -749,6 +752,167 @@ describe("VM -- added struct fields", () => {
       assert.equal(result.error.code, ErrorCode.ScriptError);
     }
   });
+});
+
+/**
+ * A deep copy has the shape of its source: a struct reached more than once from
+ * the copied value, through slots or added fields, is copied once, and every
+ * reference to it in the copy is to that one copy. Each rule is checked for both
+ * opcodes that deep-copy, listed in {@link kCopies}. A list is shared by the
+ * copy and its source, so it holds the source's structs in both.
+ *
+ * `CopyShape` is known to no registry; its values hold what the test puts in
+ * them. `CopySnapped` is registered and native-backed, and its `snapshotNative`
+ * hook returns a handle of its own and logs it.
+ */
+describe("VM -- the shape of a deep copy", () => {
+  const kShapeId = mkTypeId(NativeType.Struct, "CopyShape");
+  const kSnappedId = mkTypeId(NativeType.Struct, "CopySnapped");
+  const kListId = mkTypeId(NativeType.List, "CopyShapes");
+  const snapshots: { snapshotOf: unknown }[] = [];
+
+  before(() => {
+    services.runtime.types.addStructType("CopySnapped", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+      snapshotNative: (source) => {
+        const snapshot = { snapshotOf: source.native };
+        snapshots.push(snapshot);
+        return snapshot;
+      },
+    });
+  });
+
+  /** Runs `code`, then `RET`, over the one constant `value`, and returns the struct it leaves. */
+  function structOf(code: Instr[], value: Value): StructValue {
+    const prog = mkProgram([mkFunc([...code, { op: Op.RET }])], [value], ["kept"]);
+    const vm = new VM(prog, toVmServices(services), { handles: new HandleTable(100) });
+    const fiber = vm.spawnFiber(1, 0, List.empty(), mkCtx());
+    fiber.instrBudget = 100;
+    const result = vm.runFiber(fiber, mkSchedulerCallbacks());
+    assert.equal(result.status, VmStatus.DONE);
+    return (result.status === VmStatus.DONE ? result.result : undefined) as StructValue;
+  }
+
+  const push: Instr = { op: Op.PUSH_CONST_VAL, a: 0 };
+  const kCopies: [string, (value: Value) => StructValue][] = [
+    ["STRUCT_DEEP_COPY", (value) => structOf([push, { op: Op.STRUCT_DEEP_COPY }], value)],
+    [
+      "STORE_VAR_SLOT",
+      (value) => structOf([push, { op: Op.STORE_VAR_SLOT, a: 0 }, { op: Op.LOAD_VAR_SLOT, a: 0 }], value),
+    ],
+  ];
+
+  const shape = (...slots: Value[]): StructValue => ({
+    t: NativeType.Struct,
+    typeId: kShapeId,
+    v: List.from<Value>(slots),
+  });
+  const slot = (value: Value | undefined, index: number): Value | undefined => (value as StructValue).v?.at(index);
+  const added = (value: Value | undefined, name: string): Value | undefined =>
+    getAddedField(value as StructValue, name);
+
+  for (const [opcode, copyOf] of kCopies) {
+    test(`${opcode}: a struct in two slots is one struct in the copy, and not the source's`, () => {
+      const shared = shape(mkNumberValue(1));
+      const copy = copyOf(shape(shared, shared));
+      assert.notEqual(slot(copy, 0), shared);
+      assert.equal(slot(copy, 1), slot(copy, 0));
+      assert.deepEqual(slot(slot(copy, 1), 0), mkNumberValue(1));
+    });
+
+    test(`${opcode}: a struct in two added fields, or in a slot and an added field, is one struct in the copy`, () => {
+      const shared = shape(mkNumberValue(1));
+      const inAdded = shape();
+      setAddedField(inAdded, "a", shared);
+      setAddedField(inAdded, "b", shared);
+      const addedCopy = copyOf(inAdded);
+      assert.notEqual(added(addedCopy, "a"), shared);
+      assert.equal(added(addedCopy, "b"), added(addedCopy, "a"));
+
+      const inBoth = shape(shared);
+      setAddedField(inBoth, "a", shared);
+      const bothCopy = copyOf(inBoth);
+      assert.notEqual(slot(bothCopy, 0), shared);
+      assert.equal(added(bothCopy, "a"), slot(bothCopy, 0));
+    });
+
+    test(`${opcode}: a struct that holds itself copies to a struct that holds itself`, () => {
+      const value = shape(NIL_VALUE);
+      value.v?.set(0, value);
+      setAddedField(value, "self", value);
+      const copy = copyOf(value);
+      assert.notEqual(copy, value);
+      assert.equal(slot(copy, 0), copy);
+      assert.equal(added(copy, "self"), copy);
+    });
+
+    test(`${opcode}: a cycle of two structs copies to a cycle of two structs`, () => {
+      const value = shape(NIL_VALUE);
+      const other = shape(value);
+      value.v?.set(0, other);
+      const copy = copyOf(value);
+      const copiedOther = slot(copy, 0);
+      assert.notEqual(copy, value);
+      assert.notEqual(copiedOther, other);
+      assert.notEqual(copiedOther, copy);
+      assert.equal(slot(copiedOther, 0), copy);
+    });
+
+    test(`${opcode}: a store into the copy's shared struct does not reach the source`, () => {
+      const shared = shape(mkNumberValue(1));
+      const copy = copyOf(shape(shared, shared));
+      (slot(copy, 1) as StructValue).v?.set(0, mkNumberValue(9));
+      assert.deepEqual(slot(shared, 0), mkNumberValue(1));
+      assert.deepEqual(slot(slot(copy, 0), 0), mkNumberValue(9), "the copy's other reference sees the store");
+    });
+
+    test(`${opcode}: the copy holds the handle snapshotNative returns, called once for each copied struct`, () => {
+      const snapped = (name: string): StructValue => ({
+        t: NativeType.Struct,
+        typeId: kSnappedId,
+        v: List.empty<Value>(),
+        native: name,
+      });
+      const shared = snapped("shared");
+      setAddedField(shared, "self", shared);
+      snapshots.length = 0;
+      const copy = copyOf(shape(shared, snapped("other"), shared));
+      assert.deepEqual(snapshots, [{ snapshotOf: "shared" }, { snapshotOf: "other" }]);
+      assert.equal((slot(copy, 0) as StructValue).native, snapshots[0]);
+      assert.equal((slot(copy, 1) as StructValue).native, snapshots[1]);
+      assert.equal(slot(copy, 2), slot(copy, 0));
+    });
+
+    test(`${opcode}: a struct only a list holds is the same struct in the copy`, () => {
+      const held = shape(mkNumberValue(1));
+      const list: Value = { t: NativeType.List, typeId: kListId, v: List.from<Value>([held]) };
+      const copy = copyOf(shape(list));
+      assert.equal(slot(copy, 0), list);
+      assert.equal(list.v.get(0), held);
+    });
+
+    test(`${opcode}: a struct that holds itself only through a list copies to one whose list holds the source`, () => {
+      const items = List.empty<Value>();
+      const list: Value = { t: NativeType.List, typeId: kListId, v: items };
+      const value = shape(list);
+      items.push(value);
+      const copy = copyOf(value);
+      assert.notEqual(copy, value);
+      assert.equal(slot(copy, 0), list);
+      assert.equal(items.get(0), value);
+    });
+
+    test(`${opcode}: a struct held directly and in a list is copied where it is held directly`, () => {
+      const held = shape(mkNumberValue(1));
+      const list: Value = { t: NativeType.List, typeId: kListId, v: List.from<Value>([held]) };
+      const copy = copyOf(shape(held, list));
+      assert.notEqual(slot(copy, 0), held);
+      assert.deepEqual(slot(slot(copy, 0), 0), mkNumberValue(1));
+      assert.equal(slot(copy, 1), list);
+      assert.equal(list.v.get(0), held);
+    });
+  }
 });
 
 describe("VM -- stack operations", () => {

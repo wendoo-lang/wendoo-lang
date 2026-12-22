@@ -174,53 +174,47 @@ const V = {
 };
 
 /**
- * Deep-copy a Value for assignment semantics.
- * Struct values are recursively deep-copied: a new StructValue is created with a cloned field list
- * and cloned added fields. Every other value is returned as-is: primitives are immutable, and lists
- * and maps are shared by reference. For native structs, if a `snapshotNative` hook is registered on the
- * type, it is called to materialize the native handle (e.g., resolve a lazy resolver to a concrete
- * value). Otherwise the native handle is copied by reference.
- * A `visited` list prevents infinite loops from circular references.
+ * Deep-copy a Value for assignment semantics. A struct copies to a new struct with
+ * recursively copied slots and added fields, and the native handle its type's
+ * `snapshotNative` hook returns, or without the hook the same handle. Every other
+ * value is returned as is, so a list or a map is shared by reference. The copy has
+ * the shape of its source: a struct reached more than once, a cycle included, is
+ * copied once, and every reference to it in the copy is to that one copy. `copies`
+ * maps each struct entered so far to its copy; omit it in the outermost call.
  */
-function deepCopyValue(v: Value, types: ITypeRegistry, ctx: ExecutionContext, visited?: List<Value>): Value {
+function deepCopyValue(
+  v: Value,
+  types: ITypeRegistry,
+  ctx: ExecutionContext,
+  copies?: Dict<StructValue, StructValue>
+): Value {
   if (!isStructValue(v)) {
-    // Primitives, enums, nil, void, unknown, handles, errors, functions -- all immutable or VM-internal
     return v;
   }
-
-  // Guard against circular references (linear scan; nesting depth is expected to be very shallow)
-  if (!visited) {
-    visited = List.empty<Value>();
+  const existing = copies?.get(v);
+  if (existing !== undefined) {
+    return existing;
   }
-  for (let i = 0; i < visited.size(); i++) {
-    if (visited.get(i) === v) {
-      // Circular reference detected -- return the original to avoid infinite recursion.
-      return v;
+  const entered = copies ?? new Dict<StructValue, StructValue>();
+
+  // Registered before its contents are copied, so a reference back to `v` inside them finds it.
+  const slots = List.empty<Value>();
+  const copy: StructValue = { t: NativeType.Struct, typeId: v.typeId, v: slots, native: v.native };
+  entered.set(v, copy);
+
+  if (v.v !== undefined) {
+    for (let i = 0; i < v.v.size(); i++) {
+      slots.push(deepCopyValue(v.v.get(i), types, ctx, entered));
     }
   }
-  visited.push(v);
-
-  // Deep-copy the field list.
-  const oldFields = v.v;
-  const newFields = List.empty<Value>();
-  if (oldFields && oldFields.size() > 0) {
-    for (let i = 0; i < oldFields.size(); i++) {
-      newFields.push(deepCopyValue(oldFields.get(i), types, ctx, visited));
-    }
-  }
-
-  // Snapshot the native handle if the type has a snapshotNative hook
-  let nativeHandle = v.native;
-  if (nativeHandle !== undefined) {
+  if (v.native !== undefined) {
     const typeDef = types.get(v.typeId) as StructTypeDef | undefined;
     if (typeDef?.snapshotNative) {
-      nativeHandle = typeDef.snapshotNative(v, ctx);
+      copy.native = typeDef.snapshotNative(v, ctx);
     }
   }
-
-  const copy: StructValue = { t: NativeType.Struct, typeId: v.typeId, v: newFields, native: nativeHandle };
   v.added?.forEach((field) => {
-    setAddedField(copy, field.name, deepCopyValue(field.value, types, ctx, visited));
+    setAddedField(copy, field.name, deepCopyValue(field.value, types, ctx, entered));
   });
   return copy;
 }

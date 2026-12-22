@@ -217,6 +217,112 @@ describe("rendering a dispatched value", () => {
   });
 });
 
+describe("rendering a value that reaches itself", () => {
+  const holder = (...slots: Value[]) => mkClosedStructValue(kToneTypeId, List.from<Value>(slots)) as StructValue;
+
+  /** A tone holding a tone whose one slot holds itself. */
+  function innerLoop(): Value {
+    const inner = holder(NIL_VALUE);
+    inner.v?.set(0, inner);
+    return holder(inner);
+  }
+
+  /** A tone holding a tone whose one slot holds the outer one. */
+  function outerLoop(): Value {
+    const inner = holder(NIL_VALUE);
+    const outer = holder(inner);
+    inner.v?.set(0, outer);
+    return outer;
+  }
+
+  /** A tone whose added field holds it, backed by a host object when `live`. */
+  function addedLoop(live: boolean): Value {
+    const value = live ? mkNativeStructValue(kToneTypeId, kOtherSource) : holder();
+    return withAdded(value, "self", value);
+  }
+
+  /** A tone whose one slot holds a list holding it. */
+  function listLoop(): Value {
+    const value = holder(NIL_VALUE);
+    value.v?.set(0, mkListValue(kToneListTypeId, List.from<Value>([value])));
+    return value;
+  }
+
+  test("ends inside the bound, the same way every time, and tells apart where the loops close", () => {
+    const builders = [
+      () => withAdded(holder(), "self", NIL_VALUE),
+      innerLoop,
+      outerLoop,
+      () => addedLoop(false),
+      () => addedLoop(true),
+      listLoop,
+    ];
+    const texts = builders.map((build) => rendered(build()));
+    assert.deepEqual(
+      builders.map((build) => rendered(build())),
+      texts
+    );
+    assert.equal(new Set(texts).size, texts.length, texts.join(" | "));
+    for (const text of texts) assert.ok(text.length <= maxLength, text);
+  });
+
+  test("tells apart a struct held twice from one that holds itself", () => {
+    const shared = holder(mkNumberValue(1));
+    const twice = holder(shared, shared);
+    const looped = holder(shared, NIL_VALUE);
+    looped.v?.set(1, looped);
+    assert.notEqual(rendered(twice), rendered(looped));
+  });
+
+  test("tells apart what a reference points at when the contents render as a digest", () => {
+    /** Five numbered tones in one, the last one holding the tone at `target`. */
+    const pointingAt = (target: number): Value => {
+      const parts = Array.from({ length: 5 }, (_, i) => holder(mkNumberValue(i)));
+      parts[4].v?.push(parts[target]);
+      return holder(...parts);
+    };
+    const texts = [0, 1, 4].map((target) => rendered(pointingAt(target)));
+    assert.equal(new Set(texts).size, texts.length, texts.join(" | "));
+    for (const text of texts) {
+      assert.ok(text.length <= maxLength, text);
+      assert.ok(text.includes("#"), text);
+    }
+  });
+
+  test("ends inside the bound for twelve structs that each hold every other one, labeled or not", () => {
+    const structs = Array.from({ length: 12 }, () => holder());
+    for (const value of structs) {
+      for (const other of structs) {
+        if (other !== value) value.v?.push(other);
+      }
+    }
+    assert.ok(renderValue(structs[0], numberText, () => undefined).length <= maxLength);
+    assert.ok(rendered(structs[0]).length <= maxLength);
+  });
+
+  test("names a struct by the tile baking equal contents, whether its parts are one struct or two equal ones", () => {
+    const part = () => holder(mkNumberValue(1));
+    const shared = part();
+    for (const baked of [holder(shared, shared), holder(part(), part())]) {
+      for (const dispatched of [holder(shared, shared), holder(part(), part())]) {
+        const text = renderedWithDocument(dispatched, (services, catalog) => {
+          catalog.registerTileDef(
+            new BrainTileLiteralDef(kToneTypeId, baked, { uniqueId: kDrawnLiteralId, displayName: "rock" }, services)
+          );
+        });
+        assert.equal(text, "rock");
+      }
+    }
+  });
+
+  test("shows the label again where a struct a tile names is met again", () => {
+    const high = tone(2, "00ff");
+    const text = rendered(mkListValue(kToneListTypeId, List.from<Value>([high, high])));
+    assert.equal(text.split("high").length - 1, 2, text);
+    assert.notEqual(text, rendered(mkListValue(kToneListTypeId, List.from<Value>([high, tone(2, "00ff")]))));
+  });
+});
+
 describe("rendering a value the document's own catalog bakes", () => {
   test("names it by the word its literal reads by, not by the literal's minted identity", () => {
     const drawn = tone(7, "0f0f");

@@ -29,6 +29,7 @@ import {
   CONFORMANCE_POINT_TYPE_ID,
   CONFORMANCE_RIG_LITERAL_LABEL,
   CONFORMANCE_RIG_TYPE_ID,
+  CONFORMANCE_RING_TYPE_ID,
   CONFORMANCE_SPOT_LITERAL_LABEL,
   CONFORMANCE_SPOT_TYPE_ID,
   CONFORMANCE_TARGET_TYPE_ID,
@@ -85,6 +86,8 @@ export interface ConformanceTiles {
   readonly notANumber: IBrainTileDef;
   /** Inline synchronous sensor tile of `marker()`, returning a `Marker` native struct value over the world's anchor. */
   readonly marker: IBrainTileDef;
+  /** Inline synchronous sensor tile of `ring()`, returning a `Ring` struct value that reaches itself. */
+  readonly ring: IBrainTileDef;
   /** Inline synchronous sensor tile of `any zero()`, declared to read `Any`, returning the number `0`. */
   readonly anyZero: IBrainTileDef;
   /** Inline synchronous sensor tile of `any not a number()`, declared to read `Any`, returning not-a-number. */
@@ -125,6 +128,10 @@ export interface ConformanceTiles {
   readonly anchorY: IBrainTileDef;
   /** Accessor tile on the `at` field of an `Anchor` value: a `Point` snapshot its field getter hands out. */
   readonly anchorAt: IBrainTileDef;
+  /** Accessor tile on the `x` field of a `Ring` struct value. */
+  readonly ringX: IBrainTileDef;
+  /** Accessor tile on the `next` field of a `Ring` struct value. */
+  readonly ringNext: IBrainTileDef;
   /** Accessor tile on the `anchor` field of a `Rig` value. */
   readonly rigAnchor: IBrainTileDef;
   /** Accessor tile on the `x` field of a `Spot` struct value. */
@@ -204,6 +211,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     deferTarget: requireTile(environment, mkSensorTileId(ConformanceHostActions.DeferTarget.key)),
     notANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.NotANumber.key)),
     marker: requireTile(environment, mkSensorTileId(ConformanceHostActions.Marker.key)),
+    ring: requireTile(environment, mkSensorTileId(ConformanceHostActions.Ring.key)),
     anyZero: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyZero.key)),
     anyNotANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyNotANumber.key)),
     anyFalse: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyFalse.key)),
@@ -224,6 +232,8 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     anchorX: requireTile(environment, mkAccessorTileId(CONFORMANCE_ANCHOR_TYPE_ID, "x")),
     anchorY: requireTile(environment, mkAccessorTileId(CONFORMANCE_ANCHOR_TYPE_ID, "y")),
     anchorAt: requireTile(environment, mkAccessorTileId(CONFORMANCE_ANCHOR_TYPE_ID, "at")),
+    ringX: requireTile(environment, mkAccessorTileId(CONFORMANCE_RING_TYPE_ID, "x")),
+    ringNext: requireTile(environment, mkAccessorTileId(CONFORMANCE_RING_TYPE_ID, "next")),
     rigAnchor: requireTile(environment, mkAccessorTileId(CONFORMANCE_RIG_TYPE_ID, "anchor")),
     spotX: requireTile(environment, mkAccessorTileId(CONFORMANCE_SPOT_TYPE_ID, "x")),
     spotY: requireTile(environment, mkAccessorTileId(CONFORMANCE_SPOT_TYPE_ID, "y")),
@@ -609,6 +619,21 @@ export function stringVariable(brainDef: BrainDef, name: string): IBrainTileDef 
  */
 export function modeVariable(brainDef: BrainDef, name: string): IBrainTileDef {
   const variable = new BrainTileVariableDef(`variable:conformance.${name}`, name, CONFORMANCE_MODE_TYPE_ID, name);
+  brainDef.catalog().registerTileDef(variable);
+  return variable;
+}
+
+/**
+ * Mints a brain-scoped `Ring`-typed variable tile and registers it in
+ * `brainDef`'s catalog. The variable holds nothing until a rule writes it. The
+ * tile id and the variable's unique id are derived from `name`, so one
+ * authored case always names one variable slot.
+ *
+ * @param brainDef - Document the variable belongs to.
+ * @param name - Variable name, as authored and as compiled into the slot pool.
+ */
+export function ringVariable(brainDef: BrainDef, name: string): IBrainTileDef {
+  const variable = new BrainTileVariableDef(`variable:conformance.${name}`, name, CONFORMANCE_RING_TYPE_ID, name);
   brainDef.catalog().registerTileDef(variable);
   return variable;
 }

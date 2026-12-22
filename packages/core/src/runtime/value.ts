@@ -462,37 +462,32 @@ export function isErrValue(v: Value | undefined): v is { t: "err"; e: ErrorValue
 
 /**
  * Invoke `cb` with the {@link TypeId} of `value` and of every value nested
- * inside it (list elements, map values, struct fields, added fields). Values
- * that carry no type identity (numbers, strings, booleans, nil, functions,
- * handles) are skipped.
+ * inside it (list elements, map values, struct fields, added fields). A list,
+ * map or struct met more than once, inside itself included, is visited once.
+ * Values that carry no type identity (numbers, strings, booleans, nil,
+ * functions, handles) are skipped.
  */
 export function forEachValueTypeId(value: Value, cb: (typeId: TypeId) => void): void {
-  switch (value.t) {
-    case NativeType.Enum:
-      cb(value.typeId);
+  const entered = new Dict<Value, true>();
+  const visit = (item: Value): void => {
+    if (item.t === NativeType.Enum) {
+      cb(item.typeId);
       return;
-    case NativeType.List:
-      cb(value.typeId);
-      value.v.forEach((item) => {
-        forEachValueTypeId(item, cb);
+    }
+    if (item.t !== NativeType.List && item.t !== NativeType.Map && item.t !== NativeType.Struct) {
+      return;
+    }
+    if (entered.has(item)) {
+      return;
+    }
+    entered.set(item, true);
+    cb(item.typeId);
+    item.v?.forEach(visit);
+    if (item.t === NativeType.Struct) {
+      item.added?.forEach((field) => {
+        visit(field.value);
       });
-      return;
-    case NativeType.Map:
-      cb(value.typeId);
-      value.v.forEach((item) => {
-        forEachValueTypeId(item, cb);
-      });
-      return;
-    case NativeType.Struct:
-      cb(value.typeId);
-      value.v?.forEach((item) => {
-        forEachValueTypeId(item, cb);
-      });
-      value.added?.forEach((field) => {
-        forEachValueTypeId(field.value, cb);
-      });
-      return;
-    default:
-      return;
-  }
+    }
+  };
+  visit(value);
 }

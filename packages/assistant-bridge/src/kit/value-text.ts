@@ -1,4 +1,4 @@
-import type { BrainTileLiteralDef, ReadonlyList, StructValue, Value } from "@wendoo/core/app";
+import type { BrainTileLiteralDef, ListValue, ReadonlyList, StructValue, Value } from "@wendoo/core/app";
 import { NativeType } from "@wendoo/core/app";
 import type { ITileCatalog } from "@wendoo/core/brain";
 import { tileLabel } from "@wendoo/core/brain/tiles";
@@ -22,9 +22,6 @@ export type NumberText = (value: number) => string;
  * literal tile mints. Build one with {@link createValueLabeler}.
  */
 export type ValueLabel = (value: Value) => string | undefined;
-
-/** Names no value, for rendering that must not consult labels. */
-const namesNothing: ValueLabel = () => undefined;
 
 /** Cut `text` to {@link maxLength}, marking the cut. */
 function bound(text: string): string {
@@ -52,10 +49,32 @@ function readable(text: string): RenderedValue {
   return { text, opaque: false };
 }
 
+/** One rendering of one value and everything inside it. */
+interface Rendering {
+  readonly numberText: NumberText;
+  readonly labelOf: ValueLabel;
+  /**
+   * Whether a struct or list met again after its own rendering renders the same
+   * text again, so that equal contents read the same whether they share values or
+   * not. When false it renders as a reference.
+   */
+  readonly repeatsContents: boolean;
+  /** What the next meeting of each struct and list met so far renders as. */
+  readonly met: Map<Value, RenderedValue>;
+}
+
+/**
+ * Render `value` by its contents alone, consulting no label. Two values of equal
+ * contents that do not reach themselves render the same.
+ */
+function renderContents(value: Value, numberText: NumberText): RenderedValue {
+  return render(value, { numberText, labelOf: () => undefined, repeatsContents: true, met: new Map() });
+}
+
 /** Render every entry of `values`, in order. */
-function renderEach(values: ReadonlyList<Value>, numberText: NumberText, labelOf: ValueLabel): RenderedValue[] {
+function renderEach(values: ReadonlyList<Value>, rendering: Rendering): RenderedValue[] {
   const parts: RenderedValue[] = [];
-  for (let i = 0; i < values.size(); i++) parts.push(render(values.get(i), numberText, labelOf));
+  for (let i = 0; i < values.size(); i++) parts.push(render(values.get(i), rendering));
   return parts;
 }
 
@@ -63,27 +82,21 @@ function renderEach(values: ReadonlyList<Value>, numberText: NumberText, labelOf
  * Render the added fields of `value` as `{"<name>":<value>,...}`, in the order
  * it holds them; empty for a value that has none.
  */
-function renderAdded(value: StructValue, numberText: NumberText, labelOf: ValueLabel): RenderedValue {
+function renderAdded(value: StructValue, rendering: Rendering): RenderedValue {
   const { added } = value;
   if (added === undefined) return readable("");
   const parts: string[] = [];
   let opaque = false;
   added.forEach((field) => {
-    const rendered = render(field.value, numberText, labelOf);
+    const rendered = render(field.value, rendering);
     parts.push(`${JSON.stringify(field.name)}:${rendered.text}`);
     opaque = opaque || rendered.opaque;
   });
   return { text: `{${parts.join(",")}}`, opaque };
 }
 
-/**
- * Render `value` within {@link maxLength}, distinguishing values that differ. A
- * container whose contents fit renders as its type id carrying those contents;
- * one whose contents do not fit renders as its type id and a digest of them. A
- * native-backed struct renders as its label, or its type id marked opaque,
- * followed by its added fields or, when they do not fit, a digest of them.
- */
-function render(value: Value, numberText: NumberText, labelOf: ValueLabel): RenderedValue {
+/** Render `value` within {@link maxLength}, distinguishing values that differ; a struct or list as {@link renderContainer} does. */
+function render(value: Value, rendering: Rendering): RenderedValue {
   switch (value.t) {
     case NativeType.Nil:
       return readable("nil");
@@ -94,7 +107,7 @@ function render(value: Value, numberText: NumberText, labelOf: ValueLabel): Rend
     case NativeType.Boolean:
       return readable(value.v ? "true" : "false");
     case NativeType.Number:
-      return readable(numberText(value.v));
+      return readable(rendering.numberText(value.v));
     case NativeType.String:
       return readable(bound(JSON.stringify(value.v)));
     case NativeType.Enum:
@@ -105,39 +118,67 @@ function render(value: Value, numberText: NumberText, labelOf: ValueLabel): Rend
       return readable(`fn#${value.funcId}`);
     case NativeType.Map:
       return readable(`${value.typeId}{${value.v.size()}}`);
-    case NativeType.List: {
-      const label = labelOf(value);
-      if (label !== undefined) return readable(label);
-      const parts = renderEach(value.v, numberText, labelOf);
-      const listed = `${value.typeId}[${parts.map((part) => part.text).join(",")}]`;
-      return {
-        text: listed.length <= maxLength ? listed : `${value.typeId}[${value.v.size()}]#${digest(listed)}`,
-        opaque: parts.some((part) => part.opaque),
-      };
-    }
-    case NativeType.Struct: {
-      const label = labelOf(value);
-      const added = renderAdded(value, numberText, labelOf);
-      if (value.native !== undefined) {
-        // The label names the host object; the added fields are the value's own.
-        const host = label ?? `${value.typeId}(opaque)`;
-        const listed = `${host}${added.text}`;
-        return {
-          text: added.text === "" || listed.length <= maxLength ? listed : `${host}#${digest(added.text)}`,
-          opaque: label === undefined || added.opaque,
-        };
-      }
-      if (label !== undefined) return readable(label);
-      const parts = value.v ? renderEach(value.v, numberText, labelOf) : [];
-      const listed = `${value.typeId}(${parts.map((part) => part.text).join(",")})${added.text}`;
-      return {
-        text: listed.length <= maxLength ? listed : `${value.typeId}#${digest(listed)}`,
-        opaque: added.opaque || parts.some((part) => part.opaque),
-      };
-    }
+    case NativeType.List:
+    case NativeType.Struct:
+      return renderContainer(value, rendering);
     default:
       return readable(String(value.t));
   }
+}
+
+/**
+ * Render a struct or list once per rendering. A value met again renders as a
+ * reference: its label, when it has one, then `^` and its number, the structs and
+ * lists being numbered from 0 in the order they are first met.
+ */
+function renderContainer(value: StructValue | ListValue, rendering: Rendering): RenderedValue {
+  const { met } = rendering;
+  const again = met.get(value);
+  if (again !== undefined) return again;
+  const label = rendering.labelOf(value);
+  met.set(value, readable(`${label ?? ""}^${met.size}`));
+  const rendered =
+    value.t === NativeType.List ? renderList(value, label, rendering) : renderStruct(value, label, rendering);
+  if (rendering.repeatsContents) met.set(value, rendered);
+  return rendered;
+}
+
+/** Render a list as its label, else its type id carrying its elements or, when they do not fit, a digest of them. */
+function renderList(value: ListValue, label: string | undefined, rendering: Rendering): RenderedValue {
+  if (label !== undefined) return readable(label);
+  const parts = renderEach(value.v, rendering);
+  const listed = `${value.typeId}[${parts.map((part) => part.text).join(",")}]`;
+  return {
+    text: listed.length <= maxLength ? listed : `${value.typeId}[${value.v.size()}]#${digest(listed)}`,
+    opaque: parts.some((part) => part.opaque),
+  };
+}
+
+/**
+ * Render a struct as its label, else its type id carrying its slots and added
+ * fields or, when they do not fit, a digest of them. A native-backed struct
+ * renders as its label, or its type id marked opaque, followed by its added
+ * fields or, when they do not fit, a digest of them.
+ */
+function renderStruct(value: StructValue, label: string | undefined, rendering: Rendering): RenderedValue {
+  if (value.native !== undefined) {
+    // The label names the host object; the added fields are the value's own.
+    const host = label ?? `${value.typeId}(opaque)`;
+    const added = renderAdded(value, rendering);
+    const listed = `${host}${added.text}`;
+    return {
+      text: added.text === "" || listed.length <= maxLength ? listed : `${host}#${digest(added.text)}`,
+      opaque: label === undefined || added.opaque,
+    };
+  }
+  if (label !== undefined) return readable(label);
+  const parts = value.v ? renderEach(value.v, rendering) : [];
+  const added = renderAdded(value, rendering);
+  const listed = `${value.typeId}(${parts.map((part) => part.text).join(",")})${added.text}`;
+  return {
+    text: listed.length <= maxLength ? listed : `${value.typeId}#${digest(listed)}`,
+    opaque: added.opaque || parts.some((part) => part.opaque),
+  };
 }
 
 /**
@@ -146,14 +187,15 @@ function render(value: Value, numberText: NumberText, labelOf: ValueLabel): Rend
  * it, else its type id carrying its contents, a struct's being its slots then
  * its added fields by name; a struct backed by a host object as its name, else
  * its type id marked opaque, then its added fields. Contents or added fields
- * that do not fit render as a digest.
+ * that do not fit render as a digest. A struct or list met again inside `value`
+ * renders as a short reference.
  *
  * @param value - The runtime value to render.
  * @param numberText - How a number renders; see {@link NumberText}.
  * @param labelOf - The name of a struct or list value; see {@link ValueLabel}.
  */
 export function renderValue(value: Value, numberText: NumberText, labelOf: ValueLabel): string {
-  return render(value, numberText, labelOf).text;
+  return render(value, { numberText, labelOf, repeatsContents: false, met: new Map() }).text;
 }
 
 /** The struct or list `tile` bakes; `undefined` when it carries a plain scalar. */
@@ -195,14 +237,14 @@ export function createValueLabeler(
             if (!byHostObject.has(baked.native)) byHostObject.set(baked.native, tileLabel(literal, localizer));
             continue;
           }
-          const contents = render(baked, numberText, namesNothing);
+          const contents = renderContents(baked, numberText);
           if (contents.opaque || byContents.has(contents.text)) continue;
           byContents.set(contents.text, tileLabel(literal, localizer));
         }
       }
     }
     if (value.t === NativeType.Struct && value.native !== undefined) return byHostObject.get(value.native);
-    const contents = render(value, numberText, namesNothing);
+    const contents = renderContents(value, numberText);
     return contents.opaque ? undefined : byContents.get(contents.text);
   };
 }

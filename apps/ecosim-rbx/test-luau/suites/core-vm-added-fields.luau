@@ -3,12 +3,17 @@
 	with a name the value's type lacks stores the value under that name on the
 	struct value itself, the names keep the order of their first store, and
 	`STRUCT_DEEP_COPY` and `STORE_VAR_SLOT` give the copy added fields of its
-	own. `STRUCT_COPY_EXCEPT` carries the added fields it does not exclude.
+	own. `STRUCT_COPY_EXCEPT` carries the added fields it does not exclude. A
+	copy also has the shape of its source: a struct held twice is one struct in
+	the copy, and a struct that holds itself, or a cycle of two, copies to the
+	same loop. `forEachValueTypeId` ends on a value that reaches itself.
 
-	The hand-assembled programs run over a `Pair` value, a struct type the
+	The hand-assembled programs run over `Pair` values, of a struct type the
 	program type table holds with the one field `left`. The first stores `z`,
 	`a`, then `z` again, so the order of first store differs from both the
-	alphabetical order and the order of last store.
+	alphabetical order and the order of last store. The value holding one struct
+	twice has a second slot the type does not declare: a deep copy copies slots
+	without consulting the type's fields.
 ]]
 
 local Suite = {}
@@ -155,6 +160,59 @@ function Suite.run(world, expect)
 		expect:equal("added fields: STRUCT_COPY_EXCEPT copies the slot", read(excepted, "left"), 1)
 	end
 	expect:equal("added fields: the store reached the original", read(pair, "a"), 0)
+
+	local shared = value.mkClosedStructValue(PAIR_TYPE_ID, List:from({ value.mkNumberValue(1) }))
+	local holder = value.mkClosedStructValue(PAIR_TYPE_ID, List:from({ shared, shared }))
+	value.setAddedField(holder, "again", shared)
+	local loop = value.mkClosedStructValue(PAIR_TYPE_ID, List:from({ value.NIL_VALUE }))
+	loop.v:set(0, loop)
+	value.setAddedField(loop, "self", loop)
+	local near = value.mkClosedStructValue(PAIR_TYPE_ID, List:from({ value.NIL_VALUE }))
+	local far = value.mkClosedStructValue(PAIR_TYPE_ID, List:from({ near }))
+	near.v:set(0, far)
+
+	local function deepCopy(source)
+		return run({ push(0), { op = Op.STRUCT_DEEP_COPY } }, { source })
+	end
+	local function storeVar(source)
+		run({ push(0), push(0), { op = Op.STORE_VAR_SLOT, a = 0 } }, { source })
+		return variable
+	end
+	for opcode, copyOf in { STRUCT_DEEP_COPY = deepCopy, STORE_VAR_SLOT = storeVar } do
+		local held = copyOf(holder)
+		local first = held.v:get(0)
+		expect:ok(`copy shape: {opcode} copies a struct in two slots`, first ~= shared)
+		expect:ok(`copy shape: {opcode} copies a struct in two slots once`, held.v:get(1) == first)
+		expect:ok(
+			`copy shape: {opcode} gives an added field the copy the slots hold`,
+			value.getAddedField(held, "again") == first
+		)
+
+		local looped = copyOf(loop)
+		expect:ok(`copy shape: {opcode} copies a struct that holds itself`, looped ~= loop)
+		expect:ok(`copy shape: {opcode} closes a slot's loop on the copy`, looped.v:get(0) == looped)
+		expect:ok(
+			`copy shape: {opcode} closes an added field's loop on the copy`,
+			value.getAddedField(looped, "self") == looped
+		)
+
+		local nearCopy = copyOf(near)
+		local farCopy = nearCopy.v:get(0)
+		expect:ok(
+			`copy shape: {opcode} copies both structs of a cycle of two`,
+			nearCopy ~= near and farCopy ~= far and farCopy ~= nearCopy
+		)
+		expect:ok(`copy shape: {opcode} closes a cycle of two on the copy`, farCopy.v:get(0) == nearCopy)
+	end
+
+	local visits = 0
+	local ended = pcall(function()
+		value.forEachValueTypeId(near, function()
+			visits += 1
+		end)
+	end)
+	expect:ok("type ids: the walk of a cycle of two ends", ended)
+	expect:equal("type ids: the walk visits each struct of the cycle once", visits, 2)
 end
 
 return Suite

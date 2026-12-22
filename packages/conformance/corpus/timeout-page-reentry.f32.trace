@@ -1,4 +1,4 @@
-mctrace 2
+mctrace 3
 profile 3e8
 precision f32
 tick 1 time 42480000 dt 00000000

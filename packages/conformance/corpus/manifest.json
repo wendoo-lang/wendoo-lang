@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "traceFormatVersion": 2,
+  "traceFormatVersion": 3,
   "profileId": 1000,
   "cases": [
     {
@@ -1873,6 +1873,25 @@
         "struct-constant-push",
         "struct-literal-routed-field-write",
         "struct-native-field-hooks"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
+      "id": "struct-self-reference",
+      "source": "packages/conformance/src/cases/struct-self-reference.spec.ts",
+      "summary": "A struct value that holds itself in a field, and in two added fields one second struct holding the first, emitted, copied through two variables and stored into through the copy's own loop, pinning that each struct is printed once and referenced by its number after, that every copy closes its loops on itself, and that the store reaches the copy alone.",
+      "behaviors": [
+        "child-rule-spawn",
+        "child-rule-synchronous-cascade",
+        "host-sync-action-call",
+        "host-sync-sensor-result",
+        "struct-added-field-render",
+        "struct-copy-shape",
+        "struct-field-access",
+        "struct-reference-render",
+        "struct-value-render",
+        "variable-slot-storage"
       ],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16]

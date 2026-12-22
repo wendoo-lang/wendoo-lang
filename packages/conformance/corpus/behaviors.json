@@ -502,6 +502,10 @@
       "description": "PUSH_CONST_VAL pushes a closed-struct constant decoded from the residual pool, its field values encoded recursively."
     },
     {
+      "id": "struct-copy-shape",
+      "description": "A deep copy has the shape of its source: a struct reached more than once through slots or added fields is copied once, so a struct that holds itself copies to one that holds itself, and a store through any reference inside the copy stays inside the copy."
+    },
+    {
       "id": "struct-deep-copy-asymmetry",
       "description": "STORE_VAR_SLOT deep-copies a struct on store while STRUCT_SET_FIELD writes the stored struct's field slot in place, so a variable copy does not alias its source."
     },
@@ -564,6 +568,10 @@
     {
       "id": "struct-native-snapshot-on-copy",
       "description": "A deep copy of a struct whose type registers snapshotNative materializes the lazy native handle once at the copy, pinning the host object it resolved to."
+    },
+    {
+      "id": "struct-reference-render",
+      "description": "Within one top-level value every struct and list is printed once and numbered from 0 in the order it is first printed; every later meeting, inside its own token or after it, renders as the word ref and that number in minimal hex."
     },
     {
       "id": "struct-value-render",

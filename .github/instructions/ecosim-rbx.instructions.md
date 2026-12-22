@@ -113,7 +113,10 @@ call-site state through the context helpers keeps a count per placement, the
 body's call binding `S * (p + 1) + c` and a call outside the body its operand
 (`suites/core-vm-call-site.luau`). And it checks that a struct value's added
 fields keep the order of their first store, and that a deep copy has added
-fields of its own (`suites/core-vm-added-fields.luau`).
+fields of its own and the shape of its source: a struct held twice is one struct
+in the copy, and a struct that holds itself, or a cycle of two, copies to the
+same loop; and that `forEachValueTypeId` ends on a value that reaches itself
+(`suites/core-vm-added-fields.luau`).
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares

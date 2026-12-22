@@ -1210,9 +1210,17 @@ think.
 copies struct values recursively (a new `StructValue` with a cloned
 field list, cloned added fields, and a snapshotted native handle when
 the type registers `snapshotNative`); lists, maps, and primitives pass
-through unchanged (reference/immutable). It is the explicit primitive
-a front-end emits before `STRUCT_SET_FIELD` or `SET_FIELD` when it
-wants struct *value* semantics on assignment.
+through unchanged (reference/immutable). A struct reached more than
+once from the copied value, through slots or added fields, is copied
+once, and every reference to it in the copy is to that one copy: a
+copy has the shape of its source, a struct that holds itself included.
+`snapshotNative` is called once for each copied struct that has a
+native handle and whose type registers the hook. A list or a map is
+shared by the copy and its source, so a struct held in one is not
+copied: a struct that holds itself only through a list copies to a
+struct whose list still holds the source. `STRUCT_DEEP_COPY` is the
+explicit primitive a front-end emits before `STRUCT_SET_FIELD` or
+`SET_FIELD` when it wants struct *value* semantics on assignment.
 
 ### Generic field access
 

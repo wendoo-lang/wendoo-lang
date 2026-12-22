@@ -1,0 +1,17 @@
+mctrace 3
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 41e site 0 args 0 result struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1
+action 401 site 1 args 1 struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1 result void
+action 41e site 2 args 0 result struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1
+action 401 site 3 args 1 number 41080000 result void
+action 401 site 4 args 1 struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1 result void
+action 401 site 5 args 1 struct 2 added 2 number 41080000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1 result void
+tick 2 time 42000000 dt 41800000
+action 41e site 0 args 0 result struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1
+action 401 site 1 args 1 struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1 result void
+action 41e site 2 args 0 result struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1
+action 401 site 3 args 1 number 41080000 result void
+action 401 site 4 args 1 struct 2 added 2 number 3fc00000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1 result void
+action 401 site 5 args 1 struct 2 added 2 number 41080000 ref 0 "held" struct 2 number 40100000 ref 0 "again" ref 1 result void

@@ -28,6 +28,7 @@ const kSensorClasses: Record<string, "inline" | "head-only"> = {
   [ConformanceActionKeys.NotANumber]: "inline",
   [ConformanceActionKeys.PointOutputs]: "head-only",
   [ConformanceActionKeys.Marker]: "inline",
+  [ConformanceActionKeys.Ring]: "inline",
   [ConformanceActionKeys.AnyZero]: "inline",
   [ConformanceActionKeys.AnyNotANumber]: "inline",
   [ConformanceActionKeys.AnyFalse]: "inline",

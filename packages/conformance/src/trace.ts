@@ -10,11 +10,11 @@
  * committed trace.
  */
 
-import { NativeType, type ReadonlyList, type StructValue, type Value } from "@wendoo/core/app";
+import { type ListValue, NativeType, type ReadonlyList, type StructValue, type Value } from "@wendoo/core/app";
 import { bufferToHex, type NumberPrecision, type VmEvents } from "@wendoo/core/runtime";
 
 /** Current observable trace format version. */
-export const OBSERVABLE_TRACE_FORMAT_VERSION = 2;
+export const OBSERVABLE_TRACE_FORMAT_VERSION = 3;
 
 /** Construction options for {@link ObservableTraceWriter}. */
 export interface ObservableTraceOptions {
@@ -70,15 +70,20 @@ function addedCountPart(value: StructValue): string {
 }
 
 /** The ` "<name>" <value>` part of each added field of `value`, in order. */
-function addedFieldsPart(value: StructValue, precision: NumberPrecision): string {
+function addedFieldsPart(value: StructValue, precision: NumberPrecision, numbers: Map<Value, number>): string {
   let text = "";
   value.added?.forEach((field) => {
-    text += ` ${quoted(field.name)} ${valueToken(field.value, precision)}`;
+    text += ` ${quoted(field.name)} ${valueToken(field.value, precision, numbers)}`;
   });
   return text;
 }
 
-function valueToken(value: Value, precision: NumberPrecision): string {
+/**
+ * The value token of `value`. `numbers` holds the number of each struct and list
+ * printed so far within one top-level value, in print order, and gains the ones
+ * this token prints; omit it for the top-level value.
+ */
+function valueToken(value: Value, precision: NumberPrecision, numbers = new Map<Value, number>()): string {
   switch (value.t) {
     case NativeType.Void:
       return "void";
@@ -94,31 +99,38 @@ function valueToken(value: Value, precision: NumberPrecision): string {
       return `enum ${quoted(value.v)}`;
     case NativeType.Buffer:
       return `buffer ${bufferToHex(value)}`;
-    case NativeType.Struct: {
-      if (value.native !== undefined) {
-        return OPAQUE_VALUE_TOKEN + addedCountPart(value) + addedFieldsPart(value, precision);
-      }
-      const fields = value.v;
-      if (fields === undefined) {
-        return OPAQUE_VALUE_TOKEN;
-      }
-      let text = `struct ${hexU32(fields.size())}${addedCountPart(value)}`;
-      for (let i = 0; i < fields.size(); i++) {
-        text += ` ${valueToken(fields.get(i), precision)}`;
-      }
-      return text + addedFieldsPart(value, precision);
-    }
+    case NativeType.Struct:
     case NativeType.List: {
-      const items = value.v;
-      let text = `list ${hexU32(items.size())}`;
-      for (let i = 0; i < items.size(); i++) {
-        text += ` ${valueToken(items.get(i), precision)}`;
+      const printed = numbers.get(value);
+      if (printed !== undefined) {
+        return `ref ${hexU32(printed)}`;
       }
-      return text;
+      numbers.set(value, numbers.size);
+      return containerToken(value, precision, numbers);
     }
     default:
       return OPAQUE_VALUE_TOKEN;
   }
+}
+
+/** The token of a struct or list printed for the first time: its head, its slots or elements, its added fields. */
+function containerToken(
+  value: StructValue | ListValue,
+  precision: NumberPrecision,
+  numbers: Map<Value, number>
+): string {
+  const items = value.t === NativeType.Struct && value.native !== undefined ? undefined : value.v;
+  let text = OPAQUE_VALUE_TOKEN;
+  if (items !== undefined) {
+    text = `${value.t === NativeType.List ? "list" : "struct"} ${hexU32(items.size())}`;
+  }
+  if (value.t === NativeType.Struct) {
+    text += addedCountPart(value);
+  }
+  items?.forEach((item) => {
+    text += ` ${valueToken(item, precision, numbers)}`;
+  });
+  return value.t === NativeType.Struct ? text + addedFieldsPart(value, precision, numbers) : text;
 }
 
 /**

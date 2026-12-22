@@ -54,7 +54,8 @@ A value token is one of:
 | `buffer <hex>` | A buffer: two lowercase hex digits per byte, no separators; empty for an empty buffer. |
 | `struct <fieldCount> <value>...` | A struct: the field count in hex, then one value token per field slot, in slot order. A struct with added fields writes `added <count>`, the count of added fields in hex, between the field count and the slot tokens, and after the slot tokens, for each added field in its order, its name quoted as a string and its value token: `struct <fieldCount> added <count> <value>... "<name>" <value>...`. |
 | `list <count> <value>...` | A list: the element count in hex, then one value token per element, in order; empty for an empty list. |
-| `opaque` | Every other value kind, and any value whose contents the renderer cannot reach (a native-backed struct, or a heap-allocated value with no heap bound). A native-backed struct with added fields continues with `added <count>`, the count in hex, and for each added field in its order its name quoted as a string and its value token: `opaque added <count> "<name>" <value>...`. |
+| `ref <index>` | A struct or a list this value has already printed, met again. Within one top-level value (an argument or a result) every struct value and every list value is printed once and numbered from `0` in the order it is first printed, whatever token it prints; `<index>` in hex is that number. Every later meeting of the value, inside its own token or after it, is a `ref`. |
+| `opaque` | Every other value kind, and any value whose contents the renderer cannot reach (a native-backed struct, or a heap-allocated value with no heap bound). A struct that renders `opaque` and has added fields continues with `added <count>`, the count in hex, and for each added field in its order its name quoted as a string and its value token: `opaque added <count> "<name>" <value>...`. |
 
 Rendering a value never fails.
 
@@ -63,7 +64,7 @@ Rendering a value never fails.
 A three-line header, then the events in emission order:
 
 ```
-mctrace 2
+mctrace 3
 profile <profileId>
 precision f32|f64
 tick <ordinal> time <bits> dt <bits>
@@ -124,7 +125,7 @@ line whether it is called or skipped.
 
 `OBSERVABLE_TRACE_FORMAT_VERSION` in `packages/conformance/src/trace.ts` is the
 single version of the core grammar, and it is the number the `mctrace` header
-line carries. Version 2 is LOCKED: any change to a lexical rule, a value token,
+line carries. Version 3 is LOCKED: any change to a lexical rule, a value token,
 a header line, or a core line kind bumps the version and regenerates every
 committed trace. Adding a value-token kind for a value that previously rendered
 `opaque` is such a change.

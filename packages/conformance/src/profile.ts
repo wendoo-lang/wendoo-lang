@@ -54,7 +54,7 @@ import {
   TypeUtils,
   VOID_VALUE,
 } from "@wendoo/core/app";
-import { BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
+import { BrainTileAccessorDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
 import {
   BYTECODE_VERSION,
   CoreOpId,
@@ -65,6 +65,7 @@ import {
   Op,
   type ProgramArtifact,
   safeNumBinary,
+  setAddedField,
   TARGET_TYPE_ATOM_BASE,
 } from "@wendoo/core/runtime";
 
@@ -95,49 +96,104 @@ export const CONFORMANCE_SCHEDULER_CONFIG = {
 /** Type name of the conformance profile's struct type; its typeId derives from it. */
 const POINT_TYPE_NAME = "Point";
 
-/** TypeId of the conformance `Point` struct type. */
+/**
+ * TypeId of the conformance `Point` struct type: a closed struct type (atom
+ * id 1024, fields `x` and `y`, accessor tiles registered).
+ */
 export const CONFORMANCE_POINT_TYPE_ID = mkTypeId(NativeType.Struct, POINT_TYPE_NAME);
 
 /** Type name of the profile's aliasing-pinned native struct type. */
 const ANCHOR_TYPE_NAME = "Anchor";
 
-/** TypeId of the conformance `Anchor` native-backed struct type. */
+/**
+ * TypeId of the conformance `Anchor` struct type (atom id 1025, fields `x`, `y`
+ * and `at`). It is native-backed: its registered field getter and setter read
+ * and write the host object behind the value, and a deep copy shares that
+ * object by reference, so every copy aliases one anchor. `at` reads a fresh
+ * `Point` snapshot of the object's `x` and `y`, and a `Point` written to it
+ * sets both, so a field write through the snapshot reaches the object only by
+ * being written back.
+ */
 export const CONFORMANCE_ANCHOR_TYPE_ID = mkTypeId(NativeType.Struct, ANCHOR_TYPE_NAME);
 
 /** Type name of the profile's snapshot-pinned native struct type. */
 const TARGET_TYPE_NAME = "Target";
 
-/** TypeId of the conformance `Target` native-backed struct type. */
+/**
+ * TypeId of the conformance `Target` native-backed struct type (atom id 1026,
+ * field `value`). Its native handle is a lazy resolver until `snapshotNative`
+ * runs: an assignment materializes the resolver to the concrete host object it
+ * resolves to, while the field getter resolves on every read of an unassigned
+ * value.
+ */
 export const CONFORMANCE_TARGET_TYPE_ID = mkTypeId(NativeType.Struct, TARGET_TYPE_NAME);
 
 /** Type name of the profile's existence-hooked native struct type. */
 const MARKER_TYPE_NAME = "Marker";
 
-/** TypeId of the conformance `Marker` native-backed struct type. */
+/**
+ * TypeId of the conformance `Marker` struct type (atom id 1027, field `x`,
+ * read-only): a second native-backed view of the anchor host object, and the
+ * profile's one type declaring an existence hook. The hook reports whether the
+ * world has destroyed the object, so after `destroy anchor` every `Marker`
+ * value is falsy. Its field getter reads `x` off the object whether or not it
+ * was destroyed, so a nil read of a `Marker` field can only come from the hook.
+ */
 export const CONFORMANCE_MARKER_TYPE_ID = mkTypeId(NativeType.Struct, MARKER_TYPE_NAME);
 
 /** Type name of the profile's program-local container struct type. */
 const RIG_TYPE_NAME = "Rig";
 
-/** TypeId of the conformance `Rig` struct type. */
+/**
+ * TypeId of the conformance `Rig` struct type (field `anchor`, an `Anchor`):
+ * the profile's program-local plain container struct type, registered under the
+ * dynamic owner like `Mode`.
+ */
 export const CONFORMANCE_RIG_TYPE_ID = mkTypeId(NativeType.Struct, RIG_TYPE_NAME);
 
 /** Type name of the profile's storage-backed struct type whose writable field routes through its field setter. */
 const GAUGE_TYPE_NAME = "Gauge";
 
-/** TypeId of the conformance `Gauge` struct type. */
+/**
+ * TypeId of the conformance `Gauge` struct type (atom id 1028, fields `index`,
+ * read-only, and `level`). It keeps `index` in the value's own storage, and its
+ * field getter and setter route `level` to the world's level of the gauge the
+ * value names, so a write to `level` changes world state and never the value's
+ * storage.
+ */
 export const CONFORMANCE_GAUGE_TYPE_ID = mkTypeId(NativeType.Struct, GAUGE_TYPE_NAME);
+
+/** Type name of the profile's struct type whose values reach themselves. */
+const RING_TYPE_NAME = "Ring";
+
+/**
+ * TypeId of the conformance `Ring` struct type: a closed struct type (atom id
+ * 1029, fields `x`, a number, and `next`, a `Ring`), whose values can hold
+ * themselves.
+ */
+export const CONFORMANCE_RING_TYPE_ID = mkTypeId(NativeType.Struct, RING_TYPE_NAME);
 
 /** Type name of the profile's program-local struct type declaring a starting value. */
 const SPOT_TYPE_NAME = "Spot";
 
-/** TypeId of the conformance `Spot` struct type. */
+/**
+ * TypeId of the conformance `Spot` struct type (fields `x` and `y`, accessor
+ * tiles registered): the profile's program-local struct type declaring a
+ * starting value, {@link CONFORMANCE_SPOT_ZERO}, which every `Spot` variable
+ * holds a fresh copy of from program load. It is registered under the dynamic
+ * owner like `Mode`.
+ */
 export const CONFORMANCE_SPOT_TYPE_ID = mkTypeId(NativeType.Struct, SPOT_TYPE_NAME);
 
 /** Type name of the profile's program-local enum type; its typeId derives from it. */
 const MODE_TYPE_NAME = "Mode";
 
-/** TypeId of the conformance `Mode` enum type. */
+/**
+ * TypeId of the conformance `Mode` enum type: the profile's program-local enum
+ * type (symbols `idle`, `seek`, `flee`, each valued by its own key), registered
+ * under the dynamic owner so its symbols embed in each program's type table
+ * instead of referencing a type atom.
+ */
 export const CONFORMANCE_MODE_TYPE_ID = mkTypeId(NativeType.Enum, MODE_TYPE_NAME);
 
 /** TypeId of the list-of-numbers type `empty list` is declared to read, instantiated from core's `List` constructor. */
@@ -199,6 +255,7 @@ export const ConformanceTypeAtomIds = {
   Target: TARGET_TYPE_ATOM_BASE + 2,
   Marker: TARGET_TYPE_ATOM_BASE + 3,
   Gauge: TARGET_TYPE_ATOM_BASE + 4,
+  Ring: TARGET_TYPE_ATOM_BASE + 5,
 } as const;
 
 /** Field ids (also storage slots) of the `Point` struct. Wire-stable; never renumber. */
@@ -240,6 +297,25 @@ export const ConformanceGaugeField = {
   Index: 0,
   Level: 1,
 } as const;
+
+/** Field ids (also storage slots) of the `Ring` struct. Wire-stable; never renumber. */
+export const ConformanceRingField = {
+  X: 0,
+  Next: 1,
+} as const;
+
+/** Names of the two added fields of every `ring` reading, in their order; both hold its second `Ring` value. */
+export const ConformanceRingAddedName = {
+  Held: "held",
+  Again: "again",
+} as const;
+
+/**
+ * `x` fields of the two `Ring` values of every `ring` reading: `outer` of the
+ * value read, `held` of the one in its added fields. Both are exactly
+ * representable at f32.
+ */
+export const CONFORMANCE_RING_READING = { outer: 1.5, held: 2.25 } as const;
 
 /**
  * Field values of every settled `defer point` reading. Both are exactly
@@ -373,6 +449,7 @@ export const ConformanceActionKeys = {
   SlowTile: "actuator.conformance.slow-tile",
   AsyncFault: "actuator.conformance.async-fault",
   TallyTile: "actuator.conformance.tally-tile",
+  Ring: "sensor.conformance.ring",
 } as const;
 
 /**
@@ -516,6 +593,11 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 29,
     fnId: TARGET_FUNC_ID_BASE + 33,
   },
+  Ring: {
+    key: ConformanceActionKeys.Ring,
+    actionId: TARGET_ACTION_ID_BASE + 30,
+    fnId: TARGET_FUNC_ID_BASE + 35,
+  },
 } as const;
 
 /**
@@ -595,6 +677,7 @@ const slowTileCallDef = mkCallDef(bag());
 const tallyTileCallDef = mkCallDef(bag());
 const tallyCallDef = mkCallDef(bag());
 const asyncFaultCallDef = mkCallDef(bag());
+const ringCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -1122,13 +1205,15 @@ function execHookClock(ctx: ExecutionContext): Value {
 export const CONFORMANCE_SLOW_TILE_BODY = { before: 1, waitValue: 7, waitTicks: 3, between: 2, after: 3 } as const;
 
 /**
- * The hand-assembled bytecode body of `slow tile`: emit
- * {@link CONFORMANCE_SLOW_TILE_BODY}'s `before`, await `defer echo` of its
- * `waitValue` over its `waitTicks`, emit its `between`, await the same
- * `defer echo` again, emit its `after`. Number pool: 0 `before`, 1
- * `waitValue`, 2 `waitTicks`, 3 `between`, 4 `after`. Its five host action
- * calls take the call-site operands 0 to 4 in order; neither `emit` nor
- * `defer echo` keeps call-site state.
+ * The hand-assembled bytecode body of `slow tile`, an asynchronous actuator
+ * taking no arguments: emit {@link CONFORMANCE_SLOW_TILE_BODY}'s `before`,
+ * await `defer echo` of its `waitValue` over its `waitTicks`, emit its
+ * `between`, await the same `defer echo` again, emit its `after`. In the trace,
+ * a dispatch is a `tile` line and each step an `action` line, so the trace shows
+ * the think each step ran in. Number pool: 0 `before`, 1 `waitValue`, 2
+ * `waitTicks`, 3 `between`, 4 `after`. Its five host action calls take the
+ * call-site operands 0 to 4 in order; neither `emit` nor `defer echo` keeps
+ * call-site state.
  */
 function slowTileArtifact(): ProgramArtifact {
   return {
@@ -1189,10 +1274,10 @@ function execTally(ctx: ExecutionContext): Value {
 }
 
 /**
- * The hand-assembled bytecode body of `tally tile`: its entry function calls
- * `tally` and emits the count, then calls its second function, which does the
- * same. Its four calls, `tally` and `emit` in each function, take the
- * call-site operands 0 to 3 in order.
+ * The hand-assembled bytecode body of `tally tile`, a synchronous actuator
+ * taking no arguments: its entry function calls `tally` and emits the count,
+ * then calls its second function, which does the same. Its four calls, `tally`
+ * and `emit` in each function, take the call-site operands 0 to 3 in order.
  */
 function tallyTileArtifact(): ProgramArtifact {
   const tallyAndEmit = (c: number) => [
@@ -1242,6 +1327,18 @@ function execMarker(ctx: ExecutionContext): Value {
   return mkNativeStructValue(CONFORMANCE_MARKER_TYPE_ID, worldOf(ctx)?.anchor());
 }
 
+/** The reading of `ring()`, built fresh on every call. */
+function execRing(): Value {
+  const ringOf = (x: number, next: Value) =>
+    mkClosedStructValue(CONFORMANCE_RING_TYPE_ID, List.from<Value>([mkNumberValue(x), next]));
+  const ring = ringOf(CONFORMANCE_RING_READING.outer, NIL_VALUE);
+  ring.v?.set(ConformanceRingField.Next, ring);
+  const held = ringOf(CONFORMANCE_RING_READING.held, ring);
+  setAddedField(ring, ConformanceRingAddedName.Held, held);
+  setAddedField(ring, ConformanceRingAddedName.Again, held);
+  return ring;
+}
+
 function execNotANumber(): Value {
   return mkNumberValue(Number.NaN);
 }
@@ -1283,6 +1380,11 @@ function pointFieldNumber(operand: Value | undefined, fieldId: number): number |
   return field !== undefined && isNumberValue(field) ? field.v : undefined;
 }
 
+/**
+ * `lhs point plus rhs` -- synchronous infix operator over two `Point` operands,
+ * evaluating to a fresh closed `Point` carrying the fieldwise sums at the
+ * profile's precision. An operand carrying no `Point` reading evaluates nil.
+ */
 function execPointAdd(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
   const lhs = args.get(kOperatorLhsSlotId);
   const rhs = args.get(kOperatorRhsSlotId);
@@ -1297,6 +1399,14 @@ function execPointAdd(ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
   return mkPointValue(ctx, numerics.round(lhsX + rhsX), numerics.round(lhsY + rhsY));
 }
 
+/**
+ * `lhs == rhs` over two `Point` operands -- a synchronous overload the profile
+ * adds to the core `eq` operator, which keeps its own tile, so no tile of the
+ * profile's own stands for it. True exactly when both operands carry `Point`
+ * readings whose `x` fields are equal numbers and whose `y` fields are equal
+ * numbers; an operand carrying no `Point` reading, nil included, compares
+ * false.
+ */
 function execPointEqual(_ctx: ExecutionContext, args: ReadonlyList<Value>): Value {
   const lhs = args.get(kOperatorLhsSlotId);
   const rhs = args.get(kOperatorRhsSlotId);
@@ -1310,6 +1420,12 @@ function execPointEqual(_ctx: ExecutionContext, args: ReadonlyList<Value>): Valu
   return mkBooleanValue(lhsX === rhsX && lhsY === rhsY);
 }
 
+/**
+ * `lhs defer plus rhs` -- asynchronous infix operator whose handle resolves to
+ * the sum one tick after its dispatch, so the expression containing it suspends
+ * until then. An operand carrying no number, and a sum that is not a number,
+ * both resolve nil.
+ */
 function execDeferAdd(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void {
   const numerics = ctx.services.app.numerics;
   const sum = safeNumBinary(args, (a, b) => numerics.round(a + b));
@@ -1323,6 +1439,12 @@ function execDeferAdd(ctx: ExecutionContext, args: ReadonlyList<Value>, handle: 
   });
 }
 
+/**
+ * `lhs defer fault rhs` -- asynchronous infix operator over two numbers whose
+ * host function raises on every dispatch before it returns, so the dispatch
+ * faults the calling fiber with `ScriptError` and frees the handle it
+ * allocated.
+ */
 function execDeferFault(): void {
   throw new Error("conformance defer fault");
 }
@@ -1357,6 +1479,7 @@ function execDeferDouble(ctx: ExecutionContext, args: ReadonlyList<Value>, handl
   });
 }
 
+/** `echo(value)` -- synchronous sensor returning its argument unchanged. */
 const echoSensor = {
   key: ConformanceHostActions.Echo.key,
   actionId: ConformanceHostActions.Echo.actionId,
@@ -1368,6 +1491,7 @@ const echoSensor = {
   metadata: { label: "echo" },
 } satisfies CreateHostSensorOptions;
 
+/** `emit(value)` -- synchronous actuator returning void, the corpus's observable output channel. */
 const emitActuator = {
   key: ConformanceHostActions.Emit.key,
   actionId: ConformanceHostActions.Emit.actionId,
@@ -1378,6 +1502,10 @@ const emitActuator = {
   metadata: { label: "emit" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `defer echo(value, ticks)` -- asynchronous actuator whose handle resolves to
+ * `value` exactly `ticks` ticks after its dispatch.
+ */
 const deferEchoActuator = {
   key: ConformanceHostActions.DeferEcho.key,
   actionId: ConformanceHostActions.DeferEcho.actionId,
@@ -1388,6 +1516,10 @@ const deferEchoActuator = {
   metadata: { label: "defer echo" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `defer fail(ticks)` -- asynchronous actuator whose handle rejects with
+ * `HostError` exactly `ticks` ticks after its dispatch.
+ */
 const deferFailActuator = {
   key: ConformanceHostActions.DeferFail.key,
   actionId: ConformanceHostActions.DeferFail.actionId,
@@ -1398,6 +1530,7 @@ const deferFailActuator = {
   metadata: { label: "defer fail" },
 } satisfies CreateHostActuatorOptions;
 
+/** `fault()` -- synchronous actuator that faults the calling fiber with `ScriptError`. */
 const faultActuator = {
   key: ConformanceHostActions.Fault.key,
   actionId: ConformanceHostActions.Fault.actionId,
@@ -1408,6 +1541,11 @@ const faultActuator = {
   metadata: { label: "fault" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `signal(period)` -- synchronous presence-gated sensor delivering the number
+ * `0` on every think whose ordinal is a multiple of `period`, and nil on every
+ * other think.
+ */
 const signalSensor = {
   key: ConformanceHostActions.Signal.key,
   actionId: ConformanceHostActions.Signal.actionId,
@@ -1420,6 +1558,13 @@ const signalSensor = {
   metadata: { label: "signal" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `counter()` -- synchronous sensor returning how many times it has been read
+ * at its own call site since that call site's page was last activated. The
+ * count lives in per-callsite host state and its page-activation hook resets
+ * it, so two call sites count independently and a page restart, which runs no
+ * activation hook, leaves the count standing.
+ */
 const counterSensor = {
   key: ConformanceHostActions.Counter.key,
   actionId: ConformanceHostActions.Counter.actionId,
@@ -1431,6 +1576,10 @@ const counterSensor = {
   metadata: { label: "counter" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `defer cancel(ticks)` -- asynchronous actuator whose handle is cancelled
+ * exactly `ticks` ticks after its dispatch.
+ */
 const deferCancelActuator = {
   key: ConformanceHostActions.DeferCancel.key,
   actionId: ConformanceHostActions.DeferCancel.actionId,
@@ -1441,6 +1590,11 @@ const deferCancelActuator = {
   metadata: { label: "defer cancel" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `defer read(value, ticks)` -- asynchronous sensor whose handle resolves to
+ * `value` exactly `ticks` ticks after its dispatch, so a section reading it
+ * suspends until then.
+ */
 const deferReadSensor = {
   key: ConformanceHostActions.DeferRead.key,
   actionId: ConformanceHostActions.DeferRead.actionId,
@@ -1452,6 +1606,11 @@ const deferReadSensor = {
   metadata: { label: "defer read" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `emit text(value)` -- synchronous actuator whose argument slot is
+ * String-typed, returning its argument, so a string value lands in the trace's
+ * argument and result positions.
+ */
 const emitTextActuator = {
   key: ConformanceHostActions.EmitText.key,
   actionId: ConformanceHostActions.EmitText.actionId,
@@ -1462,6 +1621,12 @@ const emitTextActuator = {
   metadata: { label: "emit text" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `defer point()` -- asynchronous inline sensor whose handle resolves to a
+ * fresh `Point` struct reading `{x: 1.5, y: 2.25}` exactly one tick after its
+ * dispatch. The struct is constructed at settle time, immediately before the
+ * handle resolves.
+ */
 const deferPointSensor = {
   key: ConformanceHostActions.DeferPoint.key,
   actionId: ConformanceHostActions.DeferPoint.actionId,
@@ -1473,6 +1638,11 @@ const deferPointSensor = {
   metadata: { label: "defer point" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `defer anchor()` -- asynchronous inline sensor whose handle resolves to a
+ * fresh `Anchor` value exactly one tick after its dispatch, constructed at
+ * settle time over the world's one anchor host object.
+ */
 const deferAnchorSensor = {
   key: ConformanceHostActions.DeferAnchor.key,
   actionId: ConformanceHostActions.DeferAnchor.actionId,
@@ -1484,6 +1654,11 @@ const deferAnchorSensor = {
   metadata: { label: "defer anchor" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `defer target()` -- asynchronous inline sensor whose handle resolves to a
+ * fresh `Target` value exactly one tick after its dispatch, backed by a lazy
+ * resolver over the world's call-counting target resolution.
+ */
 const deferTargetSensor = {
   key: ConformanceHostActions.DeferTarget.key,
   actionId: ConformanceHostActions.DeferTarget.actionId,
@@ -1495,6 +1670,11 @@ const deferTargetSensor = {
   metadata: { label: "defer target" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `emit flag(value)` -- synchronous actuator whose argument slot is
+ * Boolean-typed, returning its argument, so a boolean value lands in the
+ * trace's argument and result positions.
+ */
 const emitFlagActuator = {
   key: ConformanceHostActions.EmitFlag.key,
   actionId: ConformanceHostActions.EmitFlag.actionId,
@@ -1505,6 +1685,12 @@ const emitFlagActuator = {
   metadata: { label: "emit flag" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `emit when()` -- synchronous actuator taking no arguments and returning the
+ * WHEN result of its rule, or, when that rule captures none, of the nearest
+ * enclosing rule that has one, nil when none has (`getWhenResult`), so the
+ * value a rule's DO receives lands in the trace's result position.
+ */
 const emitWhenActuator = {
   key: ConformanceHostActions.EmitWhen.key,
   actionId: ConformanceHostActions.EmitWhen.actionId,
@@ -1515,6 +1701,13 @@ const emitWhenActuator = {
   metadata: { label: "emit when" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `destroy anchor()` -- synchronous actuator returning void, destroying the
+ * world's one anchor host object. Every `Anchor` value handed out before the
+ * call keeps fronting that object, and from then on the type's field hooks
+ * designate nothing: reads return absent, which the VM renders nil, and writes
+ * are rejected. Every `Marker` value over the object is falsy from then on.
+ */
 const destroyAnchorActuator = {
   key: ConformanceHostActions.DestroyAnchor.key,
   actionId: ConformanceHostActions.DestroyAnchor.actionId,
@@ -1525,6 +1718,7 @@ const destroyAnchorActuator = {
   metadata: { label: "destroy anchor" },
 } satisfies CreateHostActuatorOptions;
 
+/** `not a number()` -- synchronous inline sensor returning the number not-a-number (NaN). */
 const notANumberSensor = {
   key: ConformanceHostActions.NotANumber.key,
   actionId: ConformanceHostActions.NotANumber.actionId,
@@ -1536,6 +1730,14 @@ const notANumberSensor = {
   metadata: { label: "not a number" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `point outputs()` -- synchronous head-only sensor returning `true`, which on
+ * every run first writes two fresh `Point` structs to its two declared `Point`
+ * outputs: `{x: 5.5, y: -1.5}` to `open`, declared `writableResult`, so a brain
+ * may write a field through its tile, and `{x: 6.25, y: 0.75}` to `sealed`,
+ * whose value is read-only. Each output's tile reads the struct in the sensor's
+ * rule and the rules below it.
+ */
 const pointOutputsSensor = {
   key: ConformanceHostActions.PointOutputs.key,
   actionId: ConformanceHostActions.PointOutputs.actionId,
@@ -1552,6 +1754,10 @@ const pointOutputsSensor = {
   metadata: { label: "point outputs" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `marker()` -- synchronous inline sensor returning a fresh `Marker` value over
+ * the world's one anchor host object.
+ */
 const markerSensor = {
   key: ConformanceHostActions.Marker.key,
   actionId: ConformanceHostActions.Marker.actionId,
@@ -1563,6 +1769,24 @@ const markerSensor = {
   metadata: { label: "marker" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `ring()` -- synchronous inline sensor returning a fresh `Ring` value. Its `x`
+ * is 1.5 and its `next` is the value itself. It has two added fields, `held` and
+ * then `again`, both holding one second `Ring` value, whose `x` is 2.25 and whose
+ * `next` is the first.
+ */
+const ringSensor = {
+  key: ConformanceHostActions.Ring.key,
+  actionId: ConformanceHostActions.Ring.actionId,
+  fnId: ConformanceHostActions.Ring.fnId,
+  callDef: ringCallDef,
+  fn: { exec: execRing },
+  isAsync: false,
+  outputType: CONFORMANCE_RING_TYPE_ID,
+  metadata: { label: "ring" },
+} satisfies CreateHostSensorOptions;
+
+/** `any zero()` -- synchronous inline sensor declared to read `Any`, returning the number `0`. */
 const anyZeroSensor = {
   key: ConformanceHostActions.AnyZero.key,
   actionId: ConformanceHostActions.AnyZero.actionId,
@@ -1574,6 +1798,7 @@ const anyZeroSensor = {
   metadata: { label: "any zero" },
 } satisfies CreateHostSensorOptions;
 
+/** `any not a number()` -- synchronous inline sensor declared to read `Any`, returning the number not-a-number. */
 const anyNotANumberSensor = {
   key: ConformanceHostActions.AnyNotANumber.key,
   actionId: ConformanceHostActions.AnyNotANumber.actionId,
@@ -1585,6 +1810,7 @@ const anyNotANumberSensor = {
   metadata: { label: "any not a number" },
 } satisfies CreateHostSensorOptions;
 
+/** `any false()` -- synchronous inline sensor declared to read `Any`, returning `false`. */
 const anyFalseSensor = {
   key: ConformanceHostActions.AnyFalse.key,
   actionId: ConformanceHostActions.AnyFalse.actionId,
@@ -1596,6 +1822,7 @@ const anyFalseSensor = {
   metadata: { label: "any false" },
 } satisfies CreateHostSensorOptions;
 
+/** `any empty text()` -- synchronous inline sensor declared to read `Any`, returning the empty string. */
 const anyEmptyTextSensor = {
   key: ConformanceHostActions.AnyEmptyText.key,
   actionId: ConformanceHostActions.AnyEmptyText.actionId,
@@ -1607,6 +1834,7 @@ const anyEmptyTextSensor = {
   metadata: { label: "any empty text" },
 } satisfies CreateHostSensorOptions;
 
+/** `empty list()` -- synchronous inline sensor declared to read a list of numbers, returning an empty list. */
 const emptyListSensor = {
   key: ConformanceHostActions.EmptyList.key,
   actionId: ConformanceHostActions.EmptyList.actionId,
@@ -1618,6 +1846,12 @@ const emptyListSensor = {
   metadata: { label: "empty list" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `emit all(value...)` -- synchronous actuator returning void, whose one
+ * argument slot is a repeated Any-typed value slot: compiled brain code gathers
+ * the tiles filling it, in source order, into one list value and passes the
+ * list in the dispatch's argument position.
+ */
 const emitAllActuator = {
   key: ConformanceHostActions.EmitAll.key,
   actionId: ConformanceHostActions.EmitAll.actionId,
@@ -1628,6 +1862,12 @@ const emitAllActuator = {
   metadata: { label: "emit all" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `async fault()` -- asynchronous actuator taking no arguments whose
+ * `execAsync` raises on every dispatch before it returns, so the dispatch
+ * faults the calling fiber with `ScriptError` and frees the handle it
+ * allocated.
+ */
 const asyncFaultActuator = {
   key: ConformanceHostActions.AsyncFault.key,
   actionId: ConformanceHostActions.AsyncFault.actionId,
@@ -1638,6 +1878,12 @@ const asyncFaultActuator = {
   metadata: { label: "async fault" },
 } satisfies CreateHostActuatorOptions;
 
+/**
+ * `defer invert` -- asynchronous shaper reading a bit and producing a bit,
+ * placed in the trailing chain of a WHEN side: its handle resolves to the
+ * opposite of the bit in its signal slot exactly two ticks after its dispatch.
+ * It takes no arguments and keeps no state.
+ */
 const deferInvertShaper = {
   key: ConformanceHostActions.DeferInvert.key,
   actionId: ConformanceHostActions.DeferInvert.actionId,
@@ -1649,6 +1895,12 @@ const deferInvertShaper = {
   metadata: { label: "defer invert" },
 } satisfies CreateHostShaperOptions;
 
+/**
+ * `defer double` -- asynchronous shaper reading a number and producing a
+ * number, placed after the operand it reads: its handle resolves to twice the
+ * number in its signal slot, rounded at the profile's precision, exactly one
+ * tick after its dispatch. It takes no arguments and keeps no state.
+ */
 const deferDoubleShaper = {
   key: ConformanceHostActions.DeferDouble.key,
   actionId: ConformanceHostActions.DeferDouble.actionId,
@@ -1660,6 +1912,12 @@ const deferDoubleShaper = {
   metadata: { label: "defer double" },
 } satisfies CreateHostShaperOptions;
 
+/**
+ * `read when()` -- synchronous inline sensor taking no arguments, declared to
+ * read a number, returning the WHEN result a read at its position gets
+ * (`getWhenResult`), so the value a tile on a WHEN side reads lands in the
+ * trace's result position.
+ */
 const readWhenSensor = {
   key: ConformanceHostActions.ReadWhen.key,
   actionId: ConformanceHostActions.ReadWhen.actionId,
@@ -1671,6 +1929,13 @@ const readWhenSensor = {
   metadata: { label: "read when" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `hook clock()` -- synchronous inline sensor taking no arguments, returning a
+ * list of numbers: the `time`, `dt` and `currentTick` its call site's
+ * page-activation hook last read, followed by the three its page-deactivation
+ * hook last read once that hook has run. The readings live in per-callsite host
+ * state, so the clock a hook read lands in the trace's result position.
+ */
 const hookClockSensor = {
   key: ConformanceHostActions.HookClock.key,
   actionId: ConformanceHostActions.HookClock.actionId,
@@ -1684,165 +1949,9 @@ const hookClockSensor = {
 
 /**
  * The conformance host profile: the host surface every VM implements in its
- * test harness to replay the corpus.
- *
- * - `echo(value)` -- synchronous sensor returning its argument unchanged.
- * - `emit(value)` -- synchronous actuator returning void, the corpus's
- *   observable output channel.
- * - `defer echo(value, ticks)` -- asynchronous actuator whose handle resolves
- *   to `value` exactly `ticks` ticks after its dispatch.
- * - `defer fail(ticks)` -- asynchronous actuator whose handle rejects with
- *   `HostError` exactly `ticks` ticks after its dispatch.
- * - `fault()` -- synchronous actuator that faults the calling fiber with
- *   `ScriptError`.
- * - `signal(period)` -- synchronous presence-gated sensor delivering the
- *   number `0` on every think whose ordinal is a multiple of `period`, and
- *   nil on every other think.
- * - `counter()` -- synchronous sensor returning how many times it has been
- *   read at its own call site since that call site's page was last activated.
- *   The count lives in per-callsite host state and its page-activation hook
- *   resets it, so two call sites count independently and a page restart, which
- *   runs no activation hook, leaves the count standing.
- * - `defer cancel(ticks)` -- asynchronous actuator whose handle is cancelled
- *   exactly `ticks` ticks after its dispatch.
- * - `defer read(value, ticks)` -- asynchronous sensor whose handle resolves to
- *   `value` exactly `ticks` ticks after its dispatch, so a section reading it
- *   suspends until then.
- * - `emit text(value)` -- synchronous actuator whose argument slot is
- *   String-typed, returning its argument, so a string value lands in the
- *   trace's argument and result positions.
- * - `emit flag(value)` -- synchronous actuator whose argument slot is
- *   Boolean-typed, returning its argument, so a boolean value lands in the
- *   trace's argument and result positions.
- * - `emit when()` -- synchronous actuator taking no arguments and returning
- *   the WHEN result of its rule, or, when that rule captures none, of the
- *   nearest enclosing rule that has one, nil when none has
- *   (`getWhenResult`), so the value a rule's DO receives lands in the trace's
- *   result position.
- * - `lhs defer plus rhs` -- asynchronous infix operator whose handle resolves
- *   to the sum one tick after its dispatch, so the expression containing it
- *   suspends until then. An operand carrying no number, and a sum that is not
- *   a number, both resolve nil.
- * - `lhs defer fault rhs` -- asynchronous infix operator over two numbers
- *   whose host function raises on every dispatch before it returns, so the
- *   dispatch faults the calling fiber with `ScriptError` and frees the handle
- *   it allocated.
- * - `lhs point plus rhs` -- synchronous infix operator over two `Point`
- *   operands, evaluating to a fresh closed `Point` carrying the fieldwise sums
- *   at the profile's precision. An operand carrying no `Point` reading
- *   evaluates nil.
- * - `lhs == rhs` over two `Point` operands -- a synchronous overload the
- *   profile adds to the core `eq` operator, which keeps its own tile, so no
- *   tile of the profile's own stands for it. True exactly when both operands
- *   carry `Point` readings whose `x` fields are equal numbers and whose `y`
- *   fields are equal numbers; an operand carrying no `Point` reading, nil
- *   included, compares false.
- * - `defer point()` -- asynchronous inline sensor whose handle resolves to a
- *   fresh `Point` struct reading `{x: 1.5, y: 2.25}` exactly one tick after
- *   its dispatch. The struct is constructed at settle time, immediately
- *   before the handle resolves. `Point` is the profile's closed struct type
- *   (atom id 1024, fields `x` and `y`, accessor tiles registered).
- * - `defer anchor()` -- asynchronous inline sensor whose handle resolves to a
- *   fresh `Anchor` value exactly one tick after its dispatch, constructed at
- *   settle time over the world's one anchor host object. `Anchor` (atom id
- *   1025, fields `x`, `y` and `at`) is native-backed: its registered field
- *   getter and setter read and write the host object behind the value, and a
- *   deep copy shares that object by reference, so every copy aliases one
- *   anchor. `at` reads a fresh `Point` snapshot of the object's `x` and `y`,
- *   and a `Point` written to it sets both, so a field write through the
- *   snapshot reaches the object only by being written back.
- * - `destroy anchor()` -- synchronous actuator returning void, destroying the
- *   world's one anchor host object. Every `Anchor` value handed out before the
- *   call keeps fronting that object, and from then on the type's field hooks
- *   designate nothing: reads return absent, which the VM renders nil, and
- *   writes are rejected. Every `Marker` value over the object is falsy from
- *   then on.
- * - `defer target()` -- asynchronous inline sensor whose handle resolves to a
- *   fresh `Target` value exactly one tick after its dispatch, backed by a
- *   lazy resolver over the world's call-counting target resolution. `Target`
- *   (atom id 1026, field `value`) registers `snapshotNative`: an assignment
- *   materializes the resolver to the concrete host object it resolves to,
- *   while the field getter resolves on every read of an unassigned value.
- * - `emit all(value...)` -- synchronous actuator returning void, whose one
- *   argument slot is a repeated Any-typed value slot: compiled brain code
- *   gathers the tiles filling it, in source order, into one list value and
- *   passes the list in the dispatch's argument position.
- * - `not a number()` -- synchronous inline sensor returning the number
- *   not-a-number (NaN).
- * - `point outputs()` -- synchronous head-only sensor returning `true`, which
- *   on every run first writes two fresh `Point` structs to its two declared
- *   `Point` outputs: `{x: 5.5, y: -1.5}` to `open`, declared `writableResult`,
- *   so a brain may write a field through its tile, and `{x: 6.25, y: 0.75}` to
- *   `sealed`, whose value is read-only. Each output's tile reads the struct in
- *   the sensor's rule and the rules below it.
- * - `marker()` -- synchronous inline sensor returning a fresh `Marker` value
- *   over the world's one anchor host object. `Marker` (atom id 1027, field
- *   `x`, read-only) is a second native-backed view of that object, and the
- *   profile's one type declaring an existence hook: the hook reports whether
- *   the world has destroyed the object, so after `destroy anchor` every
- *   `Marker` value is falsy. Its field getter reads `x` off the object whether
- *   or not it was destroyed, so a nil read of a `Marker` field can only come
- *   from the hook.
- * - `any zero()`, `any not a number()`, `any false()`, and `any empty text()`
- *   -- synchronous inline sensors declared to read `Any`, returning the
- *   number `0`, the number not-a-number, `false`, and the empty string.
- * - `empty list()` -- synchronous inline sensor declared to read a list of
- *   numbers, returning an empty list.
- * - `defer invert` -- asynchronous shaper reading a bit and producing a bit,
- *   placed in the trailing chain of a WHEN side: its handle resolves to the
- *   opposite of the bit in its signal slot exactly two ticks after its
- *   dispatch. It takes no arguments and keeps no state.
- * - `defer double` -- asynchronous shaper reading a number and producing a
- *   number, placed after the operand it reads: its handle resolves to twice
- *   the number in its signal slot, rounded at the profile's precision, exactly
- *   one tick after its dispatch. It takes no arguments and keeps no state.
- * - `read when()` -- synchronous inline sensor taking no arguments,
- *   declared to read a number, returning the WHEN result a read at its
- *   position gets (`getWhenResult`), so the value a tile on a WHEN side reads
- *   lands in the trace's result position.
- * - `hook clock()` -- synchronous inline sensor taking no arguments,
- *   returning a list of numbers: the `time`, `dt` and `currentTick` its call
- *   site's page-activation hook last read, followed by the three its
- *   page-deactivation hook last read once that hook has run. The readings
- *   live in per-callsite host state, so the clock a hook read lands in the
- *   trace's result position.
- * - `async fault()` -- asynchronous actuator taking no arguments whose
- *   `execAsync` raises on every dispatch before it returns, so the dispatch
- *   faults the calling fiber with `ScriptError` and frees the handle it
- *   allocated.
- * - `slow tile` -- asynchronous actuator taking no arguments whose body is a
- *   bytecode artifact the profile registers and the linker links into the
- *   program: it emits 1, awaits `defer echo(7, ticks 3)`, emits 2, awaits
- *   `defer echo(7, ticks 3)` again, then emits 3. A dispatch is a `tile` line,
- *   and each step of its body an `action` line, so whether the body started,
- *   each time it resumed, and the think each step ran in land in the trace.
- * - `tally tile` -- synchronous actuator taking no arguments whose body is a
- *   bytecode artifact the profile registers and the linker links into the
- *   program: its entry function and a second function it calls each call the
- *   host function `tally` and emit the count it returns. `tally` adds one to
- *   the count its call site keeps in per-callsite host state, from 0.
- * - `seek` -- literal tile carrying the `Mode` enum constant `seek`. `Mode`
- *   is the profile's program-local enum type (symbols `idle`, `seek`, `flee`,
- *   each valued by its own key), registered under the dynamic owner so its
- *   symbols embed in each program's type table instead of referencing a type
- *   atom.
- * - `waypoint` -- literal tile carrying the closed `Point` struct constant
- *   `{x: 3.5, y: -4.25}`.
- * - `bare rig` -- literal tile carrying a `Rig` struct constant whose
- *   `anchor` field holds nil. `Rig` (field `anchor`, an `Anchor`) is the
- *   profile's program-local plain container struct type, registered under the
- *   dynamic owner like `Mode`.
- * - `home` -- literal tile carrying a `Spot` struct constant `{x: 0, y:
- *   -2.5}`. `Spot` (fields `x` and `y`, accessor tiles registered) is the
- *   profile's program-local struct type declaring a starting value, the same
- *   `{x: 0, y: -2.5}`, so every `Spot` variable holds a fresh copy of it from
- *   program load; registered under the dynamic owner like `Mode`.
- * - `gauge one` -- literal tile carrying a `Gauge` struct constant whose
- *   `index` field holds 1. `Gauge` (atom id 1028, fields `index`, read-only,
- *   and `level`) keeps `index` in the value's own storage, and its field
- *   getter and setter route `level` to the world's level of the gauge the
- *   value names, every gauge starting at 0, so a write to `level` changes
- *   world state and never the value's storage.
+ * test harness to replay the corpus. Each action, operator, type and literal
+ * tile is documented in this file, on the declaration or the host function that
+ * defines it.
  *
  * Nothing here reads a wall clock, a random stream, or any state outside the
  * {@link ConformanceWorld} attached to the runtime, the think ordinal and the
@@ -1915,6 +2024,20 @@ export function conformanceModule(): WendooModule {
         fieldSetter: gaugeFieldSetter,
         accessors: true,
       });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: CONFORMANCE_RING_TYPE_ID,
+        name: RING_TYPE_NAME,
+        atomId: ConformanceTypeAtomIds.Ring,
+        fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: ConformanceRingField.X }]),
+        accessors: true,
+      });
+      // A field's type must be registered before the field, so `next` is added to the registered `Ring`.
+      api.brainServices.runtime.types.addStructFields(
+        CONFORMANCE_RING_TYPE_ID,
+        List.from([{ name: "next", typeId: CONFORMANCE_RING_TYPE_ID, fieldIndex: ConformanceRingField.Next }])
+      );
+      api.registerTile(new BrainTileAccessorDef(CONFORMANCE_RING_TYPE_ID, "next", CONFORMANCE_RING_TYPE_ID));
       // The dynamic owner makes `Mode`, `Rig` and `Spot` program-local types:
       // each compiles as a type-table entry carrying its symbols or fields.
       api.brainServices.runtime.types.withOwner("dynamic", () => {
@@ -2044,6 +2167,7 @@ export function conformanceModule(): WendooModule {
         api.registerTile(outputTile);
       }
       api.registerHostSensor(createHostSensor(markerSensor));
+      api.registerHostSensor(createHostSensor(ringSensor));
       api.registerHostSensor(createHostSensor(anyZeroSensor));
       api.registerHostSensor(createHostSensor(anyNotANumberSensor));
       api.registerHostSensor(createHostSensor(anyFalseSensor));
