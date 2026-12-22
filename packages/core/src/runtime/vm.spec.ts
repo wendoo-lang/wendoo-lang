@@ -53,6 +53,7 @@ import {
   Op,
   type Program,
   type ProgramTypeEntry,
+  type StructValue,
   TRUE_VALUE,
   type Value,
   ValueDict,
@@ -236,6 +237,47 @@ describe("VM -- closed struct field opcodes", () => {
       assert.equal((result.result as NumberValue).v, 77);
     }
   });
+
+  test("SET_FIELD stores the reference, so a later change to the stored struct is seen through the field", () => {
+    const mkPlain = (name: string, field: string, value: Value): Value => {
+      const typeId = mkTypeId(NativeType.Struct, name);
+      if (!services.runtime.types.get(typeId)) {
+        services.runtime.types.addStructType(name, {
+          atomId: mkTestAtomId(),
+          fields: List.from([{ name: field, typeId: CoreTypeIds.Any, fieldIndex: 0 }]),
+        });
+      }
+      return { t: NativeType.Struct, typeId, v: List.from<Value>([value]) };
+    };
+    const inner = mkPlain("SetFieldInner", "n", mkNumberValue(7));
+    const outer = mkPlain("SetFieldOuter", "held", NIL_VALUE);
+    const prog = mkProgram(
+      [
+        mkFunc([
+          { op: Op.PUSH_CONST_VAL, a: 0 },
+          { op: Op.PUSH_CONST_VAL, a: 1 },
+          { op: Op.PUSH_CONST_VAL, a: 2 },
+          { op: Op.SET_FIELD }, // outer.held = inner -> [outer]
+          { op: Op.PUSH_CONST_VAL, a: 2 },
+          { op: Op.PUSH_CONST_VAL, a: 3 },
+          { op: Op.STRUCT_SET_FIELD, a: 0 }, // inner.n = 99 -> [outer, inner]
+          { op: Op.POP },
+          { op: Op.STRUCT_GET_FIELD, a: 0 },
+          { op: Op.STRUCT_GET_FIELD, a: 0 }, // outer.held.n
+          { op: Op.RET },
+        ]),
+      ],
+      [outer, mkStringValue("held"), inner, mkNumberValue(99)]
+    );
+    const vm = new VM(prog, toVmServices(services), { handles: new HandleTable(100) });
+    const fiber = vm.spawnFiber(1, 0, List.empty(), mkCtx());
+    fiber.instrBudget = 100;
+    const result = vm.runFiber(fiber, mkSchedulerCallbacks());
+    assert.equal(result.status, VmStatus.DONE);
+    if (result.status === VmStatus.DONE) {
+      assert.equal((result.result as NumberValue).v, 99);
+    }
+  });
 });
 
 describe("VM -- native struct dispatch by field id", () => {
@@ -370,6 +412,341 @@ describe("VM -- native struct dispatch by field id", () => {
     assert.equal(result.status, VmStatus.DONE);
     if (result.status === VmStatus.DONE) {
       assert.equal((result.result as NumberValue).v, 5);
+    }
+  });
+});
+
+/**
+ * A struct value holds, beside the slots of its type, added fields: a name and
+ * a value each, in the order the names were first stored. `SET_FIELD` with a
+ * name the value's type lacks stores one, and `GET_FIELD` with such a name
+ * reads one, or nil when the value has none. A value holding none carries no
+ * `added` member.
+ *
+ * Fixture types: `Pair` (registered, fields `left` = 0 and `right` = 1),
+ * `Wide` (registered, fields `tag` = 0 and `left` = 2, so slot 1 is a hole),
+ * `Hooked` (registered, native-backed, field `x` = 0 routed through hooks that
+ * log each call), `Fading` (registered, native-backed, whose `exists` hook
+ * reads the host object) and `Local` (field `n` = 0, held by the program type
+ * table alone). Type-table indices follow {@link kTypes}.
+ */
+describe("VM -- added struct fields", () => {
+  const kPairId = mkTypeId(NativeType.Struct, "AddedPair");
+  const kWideId = mkTypeId(NativeType.Struct, "AddedWide");
+  const kHookedId = mkTypeId(NativeType.Struct, "AddedHooked");
+  const kFadingId = mkTypeId(NativeType.Struct, "AddedFading");
+  const kLocalId = mkTypeId(NativeType.Struct, "AddedLocal");
+  const kPairIdx = 0;
+  const kWideIdx = 1;
+  const kLocalIdx = 2;
+  const hookCalls: string[] = [];
+
+  /** Program type-table entry of a struct type whose fields are `[name, id]` pairs. */
+  const structEntry = (typeId: string, name: string, fields: [string, number][]): ProgramTypeEntry => ({
+    tag: "struct",
+    typeId,
+    name,
+    maxFieldId: Math.max(...fields.map(([, id]) => id)),
+    fields: List.from(fields.map(([fieldName, fieldIndex]) => ({ name: fieldName, fieldIndex }))),
+  });
+  const kTypes = [
+    structEntry(kPairId, "AddedPair", [
+      ["left", 0],
+      ["right", 1],
+    ]),
+    structEntry(kWideId, "AddedWide", [
+      ["tag", 0],
+      ["left", 2],
+    ]),
+    structEntry(kLocalId, "AddedLocal", [["n", 0]]),
+  ];
+
+  before(() => {
+    const types = services.runtime.types;
+    const number = (name: string, fieldIndex: number) => ({ name, typeId: CoreTypeIds.Number, fieldIndex });
+    types.addStructType("AddedPair", {
+      atomId: mkTestAtomId(),
+      fields: List.from([number("left", 0), number("right", 1)]),
+    });
+    types.addStructType("AddedWide", {
+      atomId: mkTestAtomId(),
+      fields: List.from([number("tag", 0), number("left", 2)]),
+    });
+    types.addStructType("AddedHooked", {
+      atomId: mkTestAtomId(),
+      fields: List.from([number("x", 0)]),
+      fieldGetter: (source, fieldId) => {
+        hookCalls.push(`get ${fieldId}`);
+        return mkNumberValue((source.native as { x: number }).x);
+      },
+      fieldSetter: (source, fieldId, value) => {
+        hookCalls.push(`set ${fieldId}`);
+        (source.native as { x: number }).x = (value as NumberValue).v;
+        return true;
+      },
+    });
+    types.addStructType("AddedFading", {
+      atomId: mkTestAtomId(),
+      fields: List.from([number("x", 0)]),
+      exists: (source) => (source.native as { alive: boolean }).alive,
+    });
+  });
+
+  const n = mkNumberValue;
+  const struct = (typeId: string, ...slots: Value[]): StructValue => ({
+    t: NativeType.Struct,
+    typeId,
+    v: List.from<Value>(slots),
+  });
+  const pair = (left: number, right: number): StructValue => struct(kPairId, n(left), n(right));
+  const push = (constant: number): Instr => ({ op: Op.PUSH_CONST_VAL, a: constant });
+  const get: Instr = { op: Op.GET_FIELD };
+  const set: Instr = { op: Op.SET_FIELD };
+
+  /** Runs `code`, then `RET`, over `constants` and the fixture's type table. */
+  function run(code: Instr[], constants: Value[], ctx = mkCtx()): VmRunResult {
+    const prog = mkProgram([mkFunc([...code, { op: Op.RET }])], constants, ["kept"]);
+    prog.types = List.from(kTypes);
+    const vm = new VM(prog, toVmServices(services), { handles: new HandleTable(100) });
+    const fiber = vm.spawnFiber(1, 0, List.empty(), ctx);
+    fiber.instrBudget = 100;
+    return vm.runFiber(fiber, mkSchedulerCallbacks());
+  }
+
+  /** The value `code` leaves on top of the stack. Fails the test when the fiber does not finish. */
+  function valueOf(code: Instr[], constants: Value[], ctx = mkCtx()): Value | undefined {
+    const result = run(code, constants, ctx);
+    assert.equal(result.status, VmStatus.DONE);
+    return result.status === VmStatus.DONE ? result.result : undefined;
+  }
+
+  /** The value `GET_FIELD` reads from `source` under `name`. */
+  const read = (source: Value | undefined, name: string): Value | undefined =>
+    valueOf([push(0), push(1), get], [source!, mkStringValue(name)]);
+
+  /** Stores each `[name, value]` into `target` with `SET_FIELD`, in order, and returns `target`. */
+  function store<T extends Value>(target: T, ...fields: [string, Value][]): T {
+    for (const [name, value] of fields) {
+      const left = valueOf([push(0), push(1), push(2), set], [target, mkStringValue(name), value]);
+      assert.equal(left, target, "SET_FIELD leaves the struct it stored into");
+    }
+    return target;
+  }
+
+  /** The added fields of `value` as `[name, value]` pairs, in order. */
+  const addedOf = (value: Value | undefined): [string, Value][] =>
+    (value as StructValue).added?.toArray().map((field) => [field.name, field.value]) ?? [];
+
+  /** The result of `STRUCT_COPY_EXCEPT` over `source`, typed by table entry `typeIdx` when given. */
+  const copyExcept = (source: Value, exclude: string[], typeIdx?: number): StructValue =>
+    valueOf(
+      [push(0), ...exclude.map((_, i) => push(i + 1)), { op: Op.STRUCT_COPY_EXCEPT, a: exclude.length, b: typeIdx }],
+      [source, ...exclude.map(mkStringValue)]
+    ) as StructValue;
+
+  test("a name the type lacks reads back the value stored under it, and nil before a store", () => {
+    const value = pair(1, 2);
+    assert.deepEqual(read(value, "tag"), NIL_VALUE);
+    store(value, ["tag", n(7)]);
+    assert.deepEqual(read(value, "tag"), n(7));
+    assert.deepEqual(read(value, "other"), NIL_VALUE, "another name the type lacks stays absent");
+    assert.deepEqual(value.v, pair(1, 2).v, "the slots of the type are untouched");
+  });
+
+  test("added fields keep the order of first store, and a second store replaces the value in place", () => {
+    const value = store(pair(1, 2), ["z", n(1)], ["a", n(2)], ["z", n(3)]);
+    assert.deepEqual(addedOf(value), [
+      ["z", n(3)],
+      ["a", n(2)],
+    ]);
+  });
+
+  test("a stored nil keeps the field, holding nil", () => {
+    const value = store(pair(1, 2), ["first", n(1)], ["tag", n(7)], ["first", NIL_VALUE], ["fresh", NIL_VALUE]);
+    assert.deepEqual(read(value, "first"), NIL_VALUE);
+    assert.deepEqual(addedOf(value), [
+      ["first", NIL_VALUE],
+      ["tag", n(7)],
+      ["fresh", NIL_VALUE],
+    ]);
+  });
+
+  test("a store is a pure store: a struct is held by reference", () => {
+    const held = pair(1, 2);
+    const value = store(pair(3, 4), ["held", held]);
+    assert.equal(addedOf(value)[0]?.[1], held);
+  });
+
+  test("a name the type has goes to its slot, and the value carries no `added` member", () => {
+    const value = store(pair(1, 2), ["right", n(9)]);
+    assert.deepEqual(value.v, pair(1, 9).v);
+    assert.equal("added" in value, false);
+    assert.equal("added" in (valueOf([push(0), { op: Op.STRUCT_DEEP_COPY }], [value]) as StructValue), false);
+    assert.equal("added" in copyExcept(value, [], kPairIdx), false);
+  });
+
+  test("a struct type the program type table alone holds resolves its names the same way", () => {
+    const value = valueOf(
+      [{ op: Op.STRUCT_NEW, b: kLocalIdx }, push(0), push(1), set, push(2), push(3), set],
+      [mkStringValue("n"), n(5), mkStringValue("tag"), n(6)]
+    ) as StructValue;
+    assert.equal(value.typeId, kLocalId);
+    assert.deepEqual(value.v?.toArray(), [n(5)]);
+    assert.deepEqual(addedOf(value), [["tag", n(6)]]);
+    assert.deepEqual(read(value, "tag"), n(6));
+  });
+
+  test("a host-backed value keeps an added field itself, and no hook is called for the name", () => {
+    const native = { x: 1 };
+    const value: StructValue = { ...struct(kHookedId), native };
+    hookCalls.length = 0;
+    store(value, ["tag", n(7)]);
+    assert.deepEqual(read(value, "tag"), n(7));
+    assert.deepEqual(read(value, "other"), NIL_VALUE);
+    assert.deepEqual(hookCalls, []);
+    assert.deepEqual(native, { x: 1 }, "the host object is untouched");
+
+    store(value, ["x", n(4)]);
+    assert.deepEqual(read(value, "x"), n(4));
+    assert.deepEqual(hookCalls, ["set 0", "get 0"], "a declared name goes through the hooks");
+    assert.deepEqual(addedOf(value), [["tag", n(7)]]);
+  });
+
+  test("STRUCT_GET_FIELD and STRUCT_SET_FIELD neither read nor write an added field", () => {
+    const value = store(pair(1, 2), ["tag", n(7)]);
+    // The id one past the type's last slot reaches no added field.
+    assert.deepEqual(valueOf([push(0), { op: Op.STRUCT_GET_FIELD, a: 2 }], [value]), NIL_VALUE);
+    valueOf([push(0), push(1), { op: Op.STRUCT_SET_FIELD, a: 1 }], [value, n(8)]);
+    assert.deepEqual(value.v, pair(1, 8).v);
+    assert.deepEqual(addedOf(value), [["tag", n(7)]]);
+  });
+
+  test("an added field changes neither the type, INSTANCE_OF, nor truthiness", () => {
+    const value = store(pair(1, 2), ["tag", n(7)]);
+    assert.deepEqual(addedOf(value), [["tag", n(7)]]);
+    assert.equal(value.typeId, kPairId);
+    assert.deepEqual(valueOf([push(0), { op: Op.INSTANCE_OF, a: kPairIdx }], [value]), TRUE_VALUE);
+    assert.deepEqual(valueOf([push(0), { op: Op.INSTANCE_OF, a: kWideIdx }], [value]), FALSE_VALUE);
+
+    const truthy = (tested: Value): Value | undefined =>
+      valueOf(
+        [push(0), { op: Op.JMP_IF_FALSE, a: 3 }, push(1), { op: Op.RET }, push(2)],
+        [tested, TRUE_VALUE, FALSE_VALUE]
+      );
+    assert.deepEqual(truthy(value), TRUE_VALUE);
+    const gone: StructValue = { ...struct(kFadingId, n(0)), native: { alive: false } };
+    assert.deepEqual(truthy(store(gone, ["tag", n(7)])), FALSE_VALUE, "the exists hook alone decides");
+  });
+
+  test("STRUCT_DEEP_COPY copies added fields: a later store into the original does not reach the copy", () => {
+    const value = store(pair(1, 2), ["b", n(7)], ["a", pair(3, 4)]);
+    const copy = valueOf([push(0), { op: Op.STRUCT_DEEP_COPY }], [value]) as StructValue;
+    assert.deepEqual(
+      addedOf(copy).map(([name]) => name),
+      ["b", "a"]
+    );
+
+    store(value, ["b", n(8)], ["late", n(9)]);
+    store(addedOf(value)[1]?.[1] as StructValue, ["left", n(5)]);
+    assert.deepEqual(read(copy, "b"), n(7));
+    assert.deepEqual(read(copy, "late"), NIL_VALUE);
+    assert.deepEqual(read(read(copy, "a"), "left"), n(3), "a struct in an added field is itself copied");
+  });
+
+  test("a deep copy through a cycle of added fields ends", () => {
+    const value = pair(1, 2);
+    const other = store(pair(3, 4), ["back", value]);
+    store(value, ["other", other]);
+    const copy = valueOf([push(0), { op: Op.STRUCT_DEEP_COPY }], [value]);
+    assert.notEqual(copy, value);
+    assert.deepEqual(read(copy, "left"), n(1));
+    const copiedOther = read(copy, "other");
+    assert.notEqual(copiedOther, other);
+    assert.deepEqual(read(copiedOther, "left"), n(3), "the copy holds the added field");
+  });
+
+  test("STORE_VAR_SLOT stores a copy that has the added fields", () => {
+    const value = store(pair(1, 2), ["tag", n(7)]);
+    const ctx = mkCtx();
+    const kept = valueOf(
+      [push(0), { op: Op.STORE_VAR_SLOT, a: 0 }, { op: Op.LOAD_VAR_SLOT, a: 0 }],
+      [value],
+      ctx
+    ) as StructValue;
+    assert.notEqual(kept, value);
+    store(value, ["tag", n(8)]);
+    assert.deepEqual(addedOf(kept), [["tag", n(7)]]);
+  });
+
+  test("STRUCT_COPY_EXCEPT with no replacement type carries added fields but the excluded ones", () => {
+    const value = store(pair(1, 2), ["b", n(7)], ["a", n(8)], ["c", n(9)]);
+    const copy = copyExcept(value, ["right", "a"]);
+    assert.equal(copy.typeId, kPairId);
+    assert.deepEqual(copy.v?.toArray(), [n(1), NIL_VALUE]);
+    assert.deepEqual(addedOf(copy), [
+      ["b", n(7)],
+      ["c", n(9)],
+    ]);
+    store(value, ["b", n(0)]);
+    assert.deepEqual(read(copy, "b"), n(7), "the copy's added fields are its own");
+  });
+
+  test("STRUCT_COPY_EXCEPT puts each field in the slot the result's type gives its name, else in an added field", () => {
+    const value = store(pair(1, 2), ["b", n(7)], ["tag", n(8)], ["a", n(9)]);
+    const copy = copyExcept(value, ["a"], kWideIdx);
+    assert.equal(copy.typeId, kWideId);
+    assert.deepEqual(copy.v?.toArray(), [n(8), NIL_VALUE, n(1)], "`tag` and `left` land in their slots");
+    assert.deepEqual(addedOf(copy), [
+      ["right", n(2)],
+      ["b", n(7)],
+    ]);
+    assert.deepEqual(addedOf(copyExcept(value, ["right", "b", "a"], kWideIdx)), []);
+  });
+
+  test("STRUCT_COPY_EXCEPT leaves the result's slot nil when it excludes the added field of that name", () => {
+    const copy = copyExcept(store(pair(1, 2), ["tag", n(8)]), ["tag"], kWideIdx);
+    assert.deepEqual(copy.v?.toArray(), [NIL_VALUE, NIL_VALUE, n(1)]);
+    assert.deepEqual(addedOf(copy), [["right", n(2)]]);
+  });
+
+  test("a field of the type takes precedence over an added field of its name", () => {
+    // A value held while its type is defined again with one more field, `left`, is in this state.
+    const value: StructValue = {
+      ...pair(1, 2),
+      added: List.from([
+        { name: "left", value: n(99) },
+        { name: "b", value: n(7) },
+      ]),
+    };
+    assert.deepEqual(read(value, "left"), n(1));
+    for (const typeIdx of [undefined, kPairIdx]) {
+      const copy = copyExcept(value, [], typeIdx);
+      assert.deepEqual(copy.v?.toArray(), [n(1), n(2)]);
+      assert.deepEqual(addedOf(copy), [["b", n(7)]]);
+    }
+    assert.deepEqual(copyExcept(value, [], kWideIdx).v?.toArray(), [NIL_VALUE, NIL_VALUE, n(1)]);
+
+    // The result's type has no `left`: the field of the source's type becomes the added one.
+    const local = copyExcept(value, ["right"], kLocalIdx);
+    assert.deepEqual(addedOf(local), [
+      ["left", n(1)],
+      ["b", n(7)],
+    ]);
+  });
+
+  test("STRUCT_COPY_EXCEPT that takes a host-backed source's type keeps the source's added fields", () => {
+    const value = store({ ...struct(kHookedId), native: { x: 1 } }, ["b", n(7)], ["a", n(8)]);
+    const copy = copyExcept(value, ["x", "a"]);
+    assert.equal(copy.typeId, kHookedId);
+    assert.deepEqual(addedOf(copy), [["b", n(7)]]);
+  });
+
+  test("GET_FIELD on a value that is not a struct reads nil, and SET_FIELD on one faults", () => {
+    assert.deepEqual(read(n(1), "tag"), NIL_VALUE);
+    const result = run([push(0), push(1), push(2), set], [n(1), mkStringValue("tag"), n(7)]);
+    assert.equal(result.status, VmStatus.FAULT);
+    if (result.status === VmStatus.FAULT) {
+      assert.equal(result.error.code, ErrorCode.ScriptError);
     }
   });
 });

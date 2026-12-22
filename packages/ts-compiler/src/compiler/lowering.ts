@@ -582,7 +582,7 @@ function resolveExpressionTypeId(exprNode: ts.Expression, ctx: LowerContext): st
   }
 
   if (ts.isPropertyAccessExpression(exprNode)) {
-    const enumAccess = resolveEnumPropertyAccess(exprNode, ctx);
+    const enumAccess = resolveEnumPropertyAccess(exprNode.expression, exprNode.name.text, ctx);
     if (enumAccess?.kind === "member" && enumAccess.value.t === NativeType.Enum) {
       return enumAccess.value.typeId;
     }
@@ -4378,26 +4378,45 @@ function lowerObjectDestructuring(
   const srcLocal = ctx.scopeStack.allocLocal();
   lowerExpression(decl.initializer, ctx);
   ctx.ir.push({ kind: "StoreLocal", index: srcLocal });
-  lowerObjectBindingPattern(pattern, srcLocal, ctx);
+  lowerObjectBindingPattern(pattern, srcLocal, ctx, decl.initializer);
 }
 
-function lowerObjectBindingPattern(pattern: ts.ObjectBindingPattern, srcLocal: number, ctx: LowerContext): void {
-  const sourceTypeText = builtinTypeText(ctx.checker.getTypeAtLocation(pattern), ctx);
-  if (sourceTypeText !== undefined) {
+/**
+ * Lowers the destructuring by `pattern` of the value in `srcLocal`, declaring a
+ * local for each name it binds. A property whose name is known at compile time,
+ * written or given by a computed key (see {@link keyName}), is the member read
+ * `source.name`, lowered or refused as that read is, and one under any other key
+ * is read by {@link lowerKeyedBinding}. `source` is the expression that gave the
+ * value, when there is one.
+ */
+function lowerObjectBindingPattern(
+  pattern: ts.ObjectBindingPattern,
+  srcLocal: number,
+  ctx: LowerContext,
+  source?: ts.Expression
+): void {
+  const sourceType = ctx.checker.getTypeAtLocation(pattern);
+  if (isNeverStruct(sourceType, ctx.checker)) {
+    const sourceTypeText = builtinTypeText(sourceType, ctx);
     ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.BuiltinMemberReadNotSupported,
-        `Destructuring a value of type '${sourceTypeText}' is not supported. Read each member where it is used, as 'value.member'.`,
-        pattern
-      )
+      sourceTypeText !== undefined
+        ? makeDiag(
+            LoweringDiagCode.BuiltinMemberReadNotSupported,
+            `Destructuring a value of type '${sourceTypeText}' is not supported. Read each member where it is used, as 'value.member'.`,
+            pattern
+          )
+        : makeDiag(
+            LoweringDiagCode.PropertyOfNonStructNotSupported,
+            `Destructuring a value of type '${ctx.checker.typeToString(sourceType)}' is not supported: only an object has properties that can be read.`,
+            pattern
+          )
     );
     for (const name of collectBindingNames(pattern)) {
       ctx.scopeStack.declareLocal(name);
     }
     return;
   }
-  const hasRest = pattern.elements.some((e) => e.dotDotDotToken);
-  const computedKeyLocals = new Map<ts.BindingElement, number>();
+  const keys = new Map<ts.BindingElement, MemberKey>();
   for (const element of pattern.elements) {
     if (element.dotDotDotToken) {
       if (element !== pattern.elements[pattern.elements.length - 1]) {
@@ -4406,143 +4425,161 @@ function lowerObjectBindingPattern(pattern: ts.ObjectBindingPattern, srcLocal: n
         );
         continue;
       }
-      lowerObjectRestElement(element, pattern, srcLocal, computedKeyLocals, ctx);
+      lowerObjectRestElement(element, pattern, srcLocal, keys, ctx);
       continue;
     }
 
-    const isComputed = element.propertyName && ts.isComputedPropertyName(element.propertyName);
-
-    if (isComputed) {
-      let keyLocal: number | undefined;
-      if (hasRest) {
-        keyLocal = ctx.scopeStack.allocLocal();
-        lowerExpression(element.propertyName!.expression, ctx);
-        ctx.ir.push({ kind: "StoreLocal", index: keyLocal });
-        computedKeyLocals.set(element, keyLocal);
-      }
-
-      if (ts.isIdentifier(element.name)) {
-        const localIdx = ctx.scopeStack.declareLocal(element.name.text);
-        ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
-        if (keyLocal !== undefined) {
-          ctx.ir.push({ kind: "LoadLocal", index: keyLocal });
-        } else {
-          lowerExpression(element.propertyName!.expression, ctx);
-        }
-        ctx.ir.push({ kind: "GetFieldDynamic" });
-        ctx.ir.push({ kind: "StoreLocal", index: localIdx });
-        lowerDestructuringDefault(element, localIdx, ctx);
-      } else if (ts.isObjectBindingPattern(element.name) || ts.isArrayBindingPattern(element.name)) {
-        const tempLocal = ctx.scopeStack.allocLocal();
-        ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
-        if (keyLocal !== undefined) {
-          ctx.ir.push({ kind: "LoadLocal", index: keyLocal });
-        } else {
-          lowerExpression(element.propertyName!.expression, ctx);
-        }
-        ctx.ir.push({ kind: "GetFieldDynamic" });
-        ctx.ir.push({ kind: "StoreLocal", index: tempLocal });
-        lowerDestructuringDefault(element, tempLocal, ctx);
-        if (ts.isObjectBindingPattern(element.name)) {
-          lowerObjectBindingPattern(element.name, tempLocal, ctx);
-        } else {
-          lowerArrayBindingPattern(element.name, tempLocal, ctx);
-        }
-      }
-      continue;
-    }
-
-    let propertyName: string;
-    if (element.propertyName) {
-      if (!ts.isIdentifier(element.propertyName)) {
-        ctx.diagnostics.push(
-          makeDiag(LoweringDiagCode.UnsupportedBindingPattern, "Unsupported binding pattern", element)
-        );
-        continue;
-      }
-      propertyName = element.propertyName.text;
-    } else if (ts.isIdentifier(element.name)) {
-      propertyName = element.name.text;
-    } else {
+    const computed = computedBindingKey(element);
+    const name = computed ? keyName(computed, ctx) : writtenBindingName(element);
+    const key = lowerBindingKey(element, name, ctx);
+    if (!key) {
       ctx.diagnostics.push(
         makeDiag(LoweringDiagCode.UnsupportedBindingPattern, "Unsupported binding pattern", element)
       );
       continue;
     }
+    keys.set(element, key);
 
-    if (ts.isIdentifier(element.name)) {
-      const localIdx = ctx.scopeStack.declareLocal(element.name.text);
-      ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
-      ctx.ir.push({ kind: "GetField", fieldName: propertyName });
-      ctx.ir.push({ kind: "StoreLocal", index: localIdx });
-      lowerDestructuringDefault(element, localIdx, ctx);
-    } else if (ts.isObjectBindingPattern(element.name) || ts.isArrayBindingPattern(element.name)) {
-      const tempLocal = ctx.scopeStack.allocLocal();
-      ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
-      ctx.ir.push({ kind: "GetField", fieldName: propertyName });
-      ctx.ir.push({ kind: "StoreLocal", index: tempLocal });
-      lowerDestructuringDefault(element, tempLocal, ctx);
-      if (ts.isObjectBindingPattern(element.name)) {
-        lowerObjectBindingPattern(element.name, tempLocal, ctx);
-      } else {
-        lowerArrayBindingPattern(element.name, tempLocal, ctx);
-      }
+    const local = ts.isIdentifier(element.name)
+      ? ctx.scopeStack.declareLocal(element.name.text)
+      : ctx.scopeStack.allocLocal();
+    if (name !== undefined) {
+      lowerDestructuredMember(name, element, sourceType, srcLocal, source, ctx);
+    } else {
+      lowerKeyedBinding(element, key, sourceType, srcLocal, ctx);
+    }
+    ctx.ir.push({ kind: "StoreLocal", index: local });
+    lowerDestructuringDefault(element, local, ctx);
+    if (ts.isObjectBindingPattern(element.name)) {
+      lowerObjectBindingPattern(element.name, local, ctx);
+    } else if (ts.isArrayBindingPattern(element.name)) {
+      lowerArrayBindingPattern(element.name, local, ctx);
     }
   }
 }
 
+/** The expression `key` of a property bound as `{ [key]: z }`. */
+function computedBindingKey(element: ts.BindingElement): ts.Expression | undefined {
+  const property = element.propertyName;
+  return property && ts.isComputedPropertyName(property) ? property.expression : undefined;
+}
+
+/**
+ * Evaluates the computed key of `element`, if it has one that is no literal, and
+ * returns the key of the property it binds: `name` when that is known at compile
+ * time, the value of the computed key, or the number of `{ 0: z }`. Undefined,
+ * with nothing emitted, for a property written in any other way.
+ */
+function lowerBindingKey(
+  element: ts.BindingElement,
+  name: string | undefined,
+  ctx: LowerContext
+): MemberKey | undefined {
+  const computed = computedBindingKey(element);
+  if (name !== undefined) {
+    if (computed && literalKeyText(computed) === undefined) {
+      lowerExpression(computed, ctx);
+      ctx.ir.push({ kind: "Pop" });
+    }
+    const push = () => ctx.ir.push({ kind: "PushConst", value: mkStringValue(name) });
+    return { node: element, push, pushName: push };
+  }
+  if (computed) {
+    const keyLocal = ctx.scopeStack.allocLocal();
+    lowerExpression(computed, ctx);
+    ctx.ir.push({ kind: "StoreLocal", index: keyLocal });
+    const push = () => ctx.ir.push({ kind: "LoadLocal", index: keyLocal });
+    return {
+      node: computed,
+      push,
+      // A key whose type has no conversion to a string is taken as the name it holds.
+      pushName: () => {
+        push();
+        const typeId = resolveExpressionTypeId(computed, ctx);
+        const conversion = typeId && resolveSingleStepConversion(typeId, CoreTypeIds.String, ctx.services);
+        if (conversion) emitSingleStepConversion(conversion.fnName, ctx);
+      },
+    };
+  }
+  const property = element.propertyName;
+  if (!property || !ts.isNumericLiteral(property)) return undefined;
+  return {
+    node: property,
+    push: () => ctx.ir.push({ kind: "PushConst", value: mkNumberValue(Number(property.text)) }),
+    pushName: () => ctx.ir.push({ kind: "PushConst", value: mkStringValue(property.text) }),
+  };
+}
+
+/**
+ * The name of the property `element` binds when the pattern writes it: `g` of
+ * `{ g }`, `{ g: z }` or `{ "g": z }`. Undefined for a computed or numeric key.
+ */
+function writtenBindingName(element: ts.BindingElement): string | undefined {
+  const property = element.propertyName ?? element.name;
+  return ts.isIdentifier(property) || ts.isStringLiteralLike(property) ? property.text : undefined;
+}
+
+/**
+ * Lowers the read of member `name`, which `element` binds, of the value in
+ * `srcLocal`, of type `sourceType` (see {@link lowerObjectBindingPattern}). A
+ * name the type does not declare, as every name of an `any`, is read as a field.
+ */
+function lowerDestructuredMember(
+  name: string,
+  element: ts.BindingElement,
+  sourceType: ts.Type,
+  srcLocal: number,
+  source: ts.Expression | undefined,
+  ctx: LowerContext
+): void {
+  const classified = classifyMember(sourceType, source, name, ctx);
+  const member: MemberAccess = classified.kind === "unknownMember" ? { kind: "structField" } : classified;
+  const lowerObject = () => ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
+  lowerMemberRead(member, { name, node: element, objectType: sourceType, lowerObject }, ctx);
+}
+
+/**
+ * Lowers the read of the property `element` binds under `key`, whose name is not
+ * known at compile time, of the value in `srcLocal`, of type `sourceType`: the
+ * element read `source[key]` where that is a read, else a field.
+ */
+function lowerKeyedBinding(
+  element: ts.BindingElement,
+  key: MemberKey,
+  sourceType: ts.Type,
+  srcLocal: number,
+  ctx: LowerContext
+): void {
+  const access = classifyElementAccess(sourceType, undefined, ctx);
+  // On any other object the key gives the name of a field, found in the value: a
+  // value that is no struct, or has no such field, gives nothing.
+  const member: MemberAccess =
+    access.kind === "notAnElement" || access.kind === "accessorOrMethod"
+      ? { kind: "computedField", storable: false }
+      : access;
+  const lowerObject = () => ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
+  lowerMemberRead(member, { name: key.node.getText(), node: element, objectType: sourceType, lowerObject, key }, ctx);
+}
+
+/**
+ * Lowers the object rest `element` of `pattern`: a new value of every property
+ * of the one in `srcLocal` but those the other elements bind, whose keys are
+ * `keys`. The rest of a record is a record (see {@link lowerRecordRest}), any
+ * other rest a struct.
+ */
 function lowerObjectRestElement(
   element: ts.BindingElement,
   pattern: ts.ObjectBindingPattern,
   srcLocal: number,
-  computedKeyLocals: Map<ts.BindingElement, number>,
+  keys: ReadonlyMap<ts.BindingElement, MemberKey>,
   ctx: LowerContext
 ): void {
-  const restType = ctx.checker.getTypeAtLocation(element.name);
-  const typeId = tsTypeToTypeId(restType, ctx.checker, ctx.services, ctx.projectNamespace);
-
-  let hasComputedKeys = false;
-  for (const other of pattern.elements) {
-    if (other !== element && computedKeyLocals.has(other)) {
-      hasComputedKeys = true;
-    }
-  }
-  const restDef = typeId === undefined ? undefined : ctx.services.runtime.types.get(typeId);
-  const restStruct =
-    restDef !== undefined && restDef.coreType === NativeType.Struct ? (restDef as StructTypeDef) : undefined;
-  const sourceTypeId = tsTypeToTypeId(
-    ctx.checker.getTypeAtLocation(pattern),
-    ctx.checker,
-    ctx.services,
-    ctx.projectNamespace
-  );
-  const sourceDef = sourceTypeId === undefined ? undefined : ctx.services.runtime.types.get(sourceTypeId);
-  const sourceStruct =
-    sourceDef !== undefined && sourceDef.coreType === NativeType.Struct ? (sourceDef as StructTypeDef) : undefined;
-
-  if (!hasComputedKeys && (restStruct !== undefined || sourceStruct !== undefined)) {
-    lowerStaticRestCopy(restStruct, sourceStruct, element, pattern, srcLocal, ctx);
+  const sourceType = ctx.checker.getTypeAtLocation(pattern);
+  const recordTypeId = recordTypeIdOf(sourceType, ctx);
+  if (recordTypeId !== undefined) {
+    lowerRecordRest(element, recordTypeId, srcLocal, [...keys.values()], ctx);
   } else {
-    // Dynamic fallback: the excluded keys (or the rest type itself) are only
-    // known at runtime, so the copy stays name-keyed via STRUCT_COPY_EXCEPT.
-    ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
-
-    let numExclude = 0;
-    for (const other of pattern.elements) {
-      if (other === element) continue;
-      const computedKeyLocal = computedKeyLocals.get(other);
-      if (computedKeyLocal !== undefined) {
-        ctx.ir.push({ kind: "LoadLocal", index: computedKeyLocal });
-        numExclude++;
-      } else if (other.propertyName && ts.isIdentifier(other.propertyName)) {
-        ctx.ir.push({ kind: "PushConst", value: mkStringValue(other.propertyName.text) });
-        numExclude++;
-      } else if (ts.isIdentifier(other.name)) {
-        ctx.ir.push({ kind: "PushConst", value: mkStringValue(other.name.text) });
-        numExclude++;
-      }
-    }
-    ctx.ir.push({ kind: "StructCopyExcept", numExclude, typeId });
+    lowerStructRest(element, pattern, sourceType, srcLocal, keys, ctx);
   }
 
   if (ts.isIdentifier(element.name)) {
@@ -4559,12 +4596,98 @@ function lowerObjectRestElement(
   }
 }
 
+/** Pushes a struct of the fields of the struct in `srcLocal`, of type `sourceType`, but those named by `keys`. */
+function lowerStructRest(
+  element: ts.BindingElement,
+  pattern: ts.ObjectBindingPattern,
+  sourceType: ts.Type,
+  srcLocal: number,
+  keys: ReadonlyMap<ts.BindingElement, MemberKey>,
+  ctx: LowerContext
+): void {
+  const structOf = (type: ts.Type): StructTypeDef | undefined => {
+    const typeId = tsTypeToTypeId(type, ctx.checker, ctx.services, ctx.projectNamespace);
+    const def = typeId === undefined ? undefined : ctx.services.runtime.types.get(typeId);
+    return def?.coreType === NativeType.Struct ? (def as StructTypeDef) : undefined;
+  };
+  const restStruct = structOf(ctx.checker.getTypeAtLocation(element.name));
+  const sourceStruct = structOf(sourceType);
+  const namesAreWritten = pattern.elements.every((e) => e === element || writtenBindingName(e) !== undefined);
+  if (namesAreWritten && (restStruct !== undefined || sourceStruct !== undefined)) {
+    lowerStaticRestCopy(restStruct, sourceStruct, element, pattern, srcLocal, ctx);
+    return;
+  }
+  // The names left out, or the fields of the value, are known when the program
+  // runs. With no struct type of its own the copy is of the value's type.
+  ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
+  for (const key of keys.values()) {
+    key.pushName();
+  }
+  ctx.ir.push({ kind: "StructCopyExcept", numExclude: keys.size, typeId: restStruct?.typeId });
+}
+
 /**
- * Build a statically-keyed rest struct by field id: construct the result
- * type, then copy each kept field from the source by id. The result type is
- * the resolved rest type when the checker produced one, else the source type
- * (matching the dynamic fallback's typing, with excluded fields left unset).
- * Leaves the rest struct on the stack.
+ * The map type of the value of `type`, nothing aside, when every value of it is
+ * a record, whose properties are its entries; undefined for any other type. A
+ * union of records has the map type that holds the values of them all.
+ */
+function recordTypeIdOf(type: ts.Type, ctx: LowerContext): string | undefined {
+  const present = presentType(type, ctx.checker);
+  if (!present.isUnion()) {
+    return isAmbientInterfaceType(present, "Map") ? undefined : resolveMapTypeId(present, ctx);
+  }
+  if (present.types.some((member) => recordTypeIdOf(member, ctx) === undefined)) return undefined;
+  const valueType = present.getStringIndexType();
+  const valueTypeId = valueType && tsTypeToTypeId(valueType, ctx.checker, ctx.services, ctx.projectNamespace);
+  return valueTypeId && ctx.services.runtime.types.instantiate("Map", List.from([CoreTypeIds.String, valueTypeId]));
+}
+
+/** Pushes a record of type `typeId` holding every entry of the record in `srcLocal` but those under `keys`. */
+function lowerRecordRest(
+  element: ts.BindingElement,
+  typeId: string,
+  srcLocal: number,
+  keys: readonly MemberKey[],
+  ctx: LowerContext
+): void {
+  const resultLocal = ctx.scopeStack.allocLocal();
+  const entryKeysLocal = ctx.scopeStack.allocLocal();
+  const entryKeyLocal = ctx.scopeStack.allocLocal();
+  ctx.ir.push({ kind: "MapNew", typeId });
+  ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
+  ctx.ir.push({ kind: "HostCall", fnName: "$$map_keys", argc: 1 });
+  ctx.ir.push({ kind: "StoreLocal", index: entryKeysLocal });
+  emitListLoop(
+    element,
+    entryKeysLocal,
+    0,
+    (pushEntryKey) => {
+      pushEntryKey();
+      ctx.ir.push({ kind: "StoreLocal", index: entryKeyLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: entryKeyLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: entryKeyLocal });
+      ctx.ir.push({ kind: "MapGet" });
+      ctx.ir.push({ kind: "MapSet" });
+      ctx.ir.push({ kind: "Pop" });
+    },
+    ctx
+  );
+  ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
+  for (const key of keys) {
+    key.push();
+    ctx.ir.push({ kind: "MapDelete" });
+  }
+}
+
+/**
+ * Build a statically-keyed rest struct: construct the result type, then copy
+ * each kept field from the source, read by name and stored by id. The result
+ * type is the resolved rest type when the checker produced one, else the source
+ * type (matching the dynamic fallback's typing, with excluded fields left
+ * unset). Leaves the rest struct on the stack.
  */
 function lowerStaticRestCopy(
   restStruct: StructTypeDef | undefined,
@@ -4577,11 +4700,8 @@ function lowerStaticRestCopy(
   const excluded = new Set<string>();
   for (const other of pattern.elements) {
     if (other === element) continue;
-    if (other.propertyName && ts.isIdentifier(other.propertyName)) {
-      excluded.add(other.propertyName.text);
-    } else if (ts.isIdentifier(other.name)) {
-      excluded.add(other.name.text);
-    }
+    const name = writtenBindingName(other);
+    if (name !== undefined) excluded.add(name);
   }
 
   const resultStruct = restStruct ?? (sourceStruct as StructTypeDef);
@@ -4592,13 +4712,8 @@ function lowerStaticRestCopy(
     if (restStruct === undefined && excluded.has(field.name)) return;
     const dstFieldIndex = resultStruct.fieldIndexByName.get(field.name);
     if (dstFieldIndex === undefined) return;
-    const srcFieldIndex = sourceStruct?.fieldIndexByName.get(field.name);
     ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
-    if (srcFieldIndex !== undefined) {
-      ctx.ir.push({ kind: "GetField", fieldName: field.name, fieldIndex: srcFieldIndex });
-    } else {
-      ctx.ir.push({ kind: "GetField", fieldName: field.name });
-    }
+    ctx.ir.push({ kind: "GetField", fieldName: field.name });
     ctx.ir.push({ kind: "StructSet", fieldIndex: dstFieldIndex });
   });
 }
@@ -4691,6 +4806,34 @@ function emitArrayRestList(
     return;
   }
 
+  ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
+  ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
+  emitListLoop(
+    element,
+    srcLocal,
+    restIndex,
+    (pushElement) => {
+      ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
+      pushElement();
+      ctx.ir.push({ kind: "ListPush" });
+      ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
+    },
+    ctx
+  );
+}
+
+/**
+ * Emits a loop over the elements from index `from` on of the list in
+ * `listLocal`, for the rest element `element`. `emitBody` emits what is done
+ * with each; the function it is given pushes the element.
+ */
+function emitListLoop(
+  element: ts.BindingElement,
+  listLocal: number,
+  from: number,
+  emitBody: (pushElement: () => void) => void,
+  ctx: LowerContext
+): void {
   const ltFn = resolveOperator(CoreOpId.LessThan, [CoreTypeIds.Number, CoreTypeIds.Number], ctx.services);
   if (!ltFn) {
     ctx.diagnostics.push(
@@ -4711,13 +4854,10 @@ function emitArrayRestList(
   const loopStart = allocLabel(ctx);
   const loopEnd = allocLabel(ctx);
 
-  ctx.ir.push({ kind: "ListNew", typeId: listTypeId });
-  ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
-
-  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(restIndex) });
+  ctx.ir.push({ kind: "PushConst", value: mkNumberValue(from) });
   ctx.ir.push({ kind: "StoreLocal", index: idxLocal });
 
-  ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: listLocal });
   ctx.ir.push({ kind: "ListLen" });
   ctx.ir.push({ kind: "StoreLocal", index: endLocal });
 
@@ -4728,12 +4868,11 @@ function emitArrayRestList(
   ctx.ir.push({ kind: "HostCall", fnName: ltFn, argc: 2 });
   ctx.ir.push({ kind: "JumpIfFalse", labelId: loopEnd });
 
-  ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
-  ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
-  ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
-  ctx.ir.push({ kind: "ListGet" });
-  ctx.ir.push({ kind: "ListPush" });
-  ctx.ir.push({ kind: "StoreLocal", index: resultLocal });
+  emitBody(() => {
+    ctx.ir.push({ kind: "LoadLocal", index: listLocal });
+    ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
+    ctx.ir.push({ kind: "ListGet" });
+  });
 
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
@@ -5372,8 +5511,8 @@ function lowerExpression(expr: ts.Expression, ctx: LowerContext): void {
     } else {
       lowerBinaryExpression(expr, ctx);
     }
-  } else if (ts.isPropertyAccessExpression(expr)) {
-    lowerPropertyAccess(expr, ctx);
+  } else if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) {
+    lowerMemberAccess(expr, ctx);
   } else if (ts.isParenthesizedExpression(expr)) {
     lowerExpression(expr.expression, ctx);
   } else if (ts.isPrefixUnaryExpression(expr)) {
@@ -5388,8 +5527,6 @@ function lowerExpression(expr: ts.Expression, ctx: LowerContext): void {
     lowerObjectLiteral(expr, ctx);
   } else if (ts.isArrayLiteralExpression(expr)) {
     lowerArrayLiteral(expr, ctx);
-  } else if (ts.isElementAccessExpression(expr)) {
-    lowerElementAccess(expr, ctx);
   } else if (ts.isArrowFunction(expr)) {
     lowerClosureExpression(expr, ctx);
   } else if (ts.isFunctionExpression(expr)) {
@@ -5936,7 +6073,7 @@ function lowerThisStaticMethodCall(
   propAccess: ts.PropertyAccessExpression,
   ctx: LowerContext
 ): boolean {
-  const thisStatic = resolveThisStaticAccess(propAccess, ctx);
+  const thisStatic = resolveThisStaticAccess(propAccess.expression, propAccess.name.text, ctx);
   if (!thisStatic) return false;
 
   if (thisStatic.kind === "method") {
@@ -5986,7 +6123,7 @@ function lowerStaticMethodCall(
   propAccess: ts.PropertyAccessExpression,
   ctx: LowerContext
 ): boolean {
-  const staticAccess = resolveStaticMemberAccess(propAccess, ctx);
+  const staticAccess = resolveStaticMemberAccess(propAccess.expression, propAccess.name.text, ctx);
   if (!staticAccess) return false;
 
   if (staticAccess.kind === "method") {
@@ -6604,405 +6741,481 @@ function lowerLogicalAssignment(
   }
 }
 
-/** One link of a member chain a field store writes back through: the struct field it reads. */
-interface FieldWriteBackLink {
-  /** Name of the field the link reads. */
-  readonly fieldName: string;
-  /** Storage slot of the field the link reads. */
-  readonly fieldIndex: number;
+/** A link of a member chain that reads a struct field, as {@link structFieldOfLink} resolves it. */
+interface StructFieldLink {
+  /** Name of the field the link reads, when it is known at compile time (see {@link memberName}). */
+  readonly name: string | undefined;
+  /** The key of a link written `o[key]` that is no string literal; it gives the field's name. */
+  readonly key: ts.Expression | undefined;
+  /** True when the link is part of a `?.` chain, which stops at an object that is nothing. */
+  readonly optional: boolean;
+  /**
+   * The hooked struct types of the link's object (see {@link hookedStructTypes}).
+   * When there is one the link is hooked: it reads a copy, and a store through
+   * it is written back into the object.
+   */
+  readonly hookedTypes: readonly StructTypeDef[];
 }
 
-/**
- * The struct field `link` reads, when lowering it reads one by numeric id from
- * the struct its object evaluates to: not a parameter read, a static member,
- * or a class accessor. Undefined otherwise.
- */
-function structFieldOfLink(
-  link: ts.PropertyAccessExpression,
-  ctx: LowerContext
-): { readonly structDef: StructTypeDef; readonly field: StructFieldDef } | undefined {
-  if (
-    ctx.paramsSymbol !== undefined &&
-    ts.isIdentifier(link.expression) &&
-    ctx.checker.getSymbolAtLocation(link.expression) === ctx.paramsSymbol
-  ) {
-    return undefined;
+/** The name of a field: known at compile time, or the string in local `index`. */
+type FieldName =
+  | { readonly kind: "name"; readonly fieldName: string }
+  | { readonly kind: "local"; readonly index: number };
+
+/** How {@link emitFieldStore} takes a link's value off the stack: dropped, or stored back under a name. */
+type LinkWriteBack = { readonly kind: "drop" } | FieldName;
+
+/** Reads field `name` of the struct on top of the stack. */
+function emitGetFieldNamed(name: FieldName, ctx: LowerContext): void {
+  if (name.kind === "name") {
+    ctx.ir.push({ kind: "GetField", fieldName: name.fieldName });
+  } else {
+    ctx.ir.push({ kind: "LoadLocal", index: name.index });
+    ctx.ir.push({ kind: "GetFieldDynamic" });
   }
-  if (resolveStaticMemberAccess(link, ctx) || resolveThisStaticAccess(link, ctx)) return undefined;
-  const structDef = resolveThisReceiverStructDef(link.expression, ctx);
-  if (!structDef || !isIndexedStruct(structDef)) return undefined;
-  const fieldName = link.name.text;
-  const ci = ctx.classInfos.find((c) => c.name === bareClassName(structDef.name));
-  if (ci?.getterFuncIds.has(fieldName)) return undefined;
-  const field = findStructField(structDef, fieldName);
-  return field ? { structDef, field } : undefined;
+}
+
+/** Stores the value on top of the stack into field `name` of the struct beneath it, which stays on the stack. */
+function emitSetFieldNamed(name: FieldName, ctx: LowerContext): void {
+  if (name.kind === "name") {
+    ctx.ir.push({ kind: "SetField", fieldName: name.fieldName });
+  } else {
+    ctx.ir.push({ kind: "LoadLocal", index: name.index });
+    ctx.ir.push({ kind: "Swap" });
+    ctx.ir.push({ kind: "SetFieldDynamic" });
+  }
+}
+
+/** The name `access` writes: `k` of `o.k`, or a string literal key of `o["k"]`, also behind `( )`, `!` or `as`. */
+function writtenName(access: ts.AccessExpression): string | undefined {
+  if (ts.isPropertyAccessExpression(access)) return access.name.text;
+  return literalKeyText(access.argumentExpression);
+}
+
+/** The text of `key` when it is a string literal, also behind `( )`, `!` or `as`. */
+function literalKeyText(key: ts.Expression): string | undefined {
+  const literal = unwrapTransparentExpression(key);
+  return ts.isStringLiteralLike(literal) ? literal.text : undefined;
+}
+
+/** The key of `access`, written `o[key]`, when it is no string literal. */
+function nonLiteralKey(access: ts.AccessExpression): ts.Expression | undefined {
+  return writtenName(access) === undefined ? (access as ts.ElementAccessExpression).argumentExpression : undefined;
 }
 
 /**
- * Lowers `object`, the object a field store writes into, as a chain of
- * struct field reads that keeps every intermediate on the stack: a nil result
- * slot is pushed, the chain's root -- the first expression down `object` that
- * is not a struct field read by numeric id -- evaluates, then each link reads
- * its field from the intermediate below it, outermost first. The walk down
- * `object` passes through parentheses, `as` casts, and non-null assertions
- * around any link, and a link written as an optional access inside one of
- * those reads its field like any other link. Returns the links
- * innermost first, the order {@link emitFieldStore} writes them back in; an
- * object that is no such read returns no links and lowers as itself.
- *
- * A link through a read-only field of a struct type with field hooks refuses
- * the store: it reports {@link LoweringDiagCode.ReadOnlyFieldAssignment} and
- * returns undefined with nothing lowered.
- *
- * Stack effect: `[] -> [result, root, i1, ..., iN]`, `result` being the slot
- * {@link emitFieldStore} fills with the stored value and `iN` being
- * `object`'s value.
+ * The name the computed key `key` gives when it is known at compile time: the
+ * text of a string literal (see {@link literalKeyText}), or of the one string
+ * literal type the key has. Undefined for any other key, an enum member included.
  */
-function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): FieldWriteBackLink[] | undefined {
-  const links: FieldWriteBackLink[] = [];
+function keyName(key: ts.Expression, ctx: LowerContext): string | undefined {
+  const literal = literalKeyText(key);
+  if (literal !== undefined) return literal;
+  const keyType = presentType(ctx.checker.getTypeAtLocation(key), ctx.checker);
+  return keyType.isStringLiteral() && (keyType.flags & ts.TypeFlags.EnumLiteral) === 0 ? keyType.value : undefined;
+}
+
+/** The name `access` reads or stores when it is known at compile time: `k` of `o.k`, or its key's {@link keyName}. */
+function memberName(access: ts.AccessExpression, ctx: LowerContext): string | undefined {
+  return ts.isPropertyAccessExpression(access) ? access.name.text : keyName(access.argumentExpression, ctx);
+}
+
+/** Evaluates and drops the key of `access` when a member is reached without it and it is no string literal. */
+function lowerUnusedKey(access: ts.AccessExpression | undefined, ctx: LowerContext): void {
+  const key = access && nonLiteralKey(access);
+  if (!key) return;
+  lowerExpression(key, ctx);
+  ctx.ir.push({ kind: "Pop" });
+}
+
+/**
+ * The struct types with field hooks (`fieldGetter` or `fieldSetter`) of which
+ * every value of `type`, nothing aside, is one: `type` itself; those of each
+ * member of a union, when every member has one; those of any member of an
+ * intersection. A generic type is read by its constraint. Empty when `type`
+ * admits a value that is of no such struct type.
+ */
+function hookedStructTypes(type: ts.Type, ctx: LowerContext): StructTypeDef[] {
+  const present = presentType(type, ctx.checker);
+  if (present.isUnionOrIntersection()) {
+    const perMember = present.types.map((member) => hookedStructTypes(member, ctx));
+    return present.isUnion() && perMember.some((defs) => defs.length === 0) ? [] : perMember.flat();
+  }
+  const def = resolveStructType(present, ctx.services, ctx.projectNamespace);
+  return def && (def.fieldGetter !== undefined || def.fieldSetter !== undefined) ? [def] : [];
+}
+
+/** True when one of `hookedTypes` (see {@link hookedStructTypes}) declares its field `fieldName` read-only. */
+function isReadOnlyHookedField(hookedTypes: readonly StructTypeDef[], fieldName: string): boolean {
+  return hookedTypes.some((def) => findStructField(def, fieldName)?.readOnly === true);
+}
+
+/** The struct field `link` reads from the value of its object; undefined when what it reads is no struct field. */
+function structFieldOfLink(link: ts.AccessExpression, ctx: LowerContext): StructFieldLink | undefined {
+  const { kind } = classifyMemberAccess(link, ctx);
+  if (kind !== "structField" && kind !== "computedField") return undefined;
+  return {
+    name: memberName(link, ctx),
+    key: nonLiteralKey(link),
+    optional: ts.isOptionalChain(link),
+    hookedTypes: hookedStructTypes(ctx.checker.getTypeAtLocation(link.expression), ctx),
+  };
+}
+
+/**
+ * Lowers `object`, the object a field store writes into, as a chain of struct
+ * field reads that keeps every intermediate on the stack: a nil result slot,
+ * then the chain's root (the first expression down `object` that is not an
+ * access {@link structFieldOfLink} resolves), then each link's value. A computed
+ * key is evaluated once before its link reads, and not at all when a `?.` chain
+ * has stopped. Returns how {@link emitFieldStore} takes each link's value off,
+ * innermost first; undefined, with the reason reported and nothing lowered, when
+ * a link names a read-only field of a hooked struct type or the root is a member
+ * whose value is never a struct.
+ *
+ * Stack effect: `[] -> [result, root, i1, ..., iN]`, `iN` being `object`'s value.
+ */
+function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): LinkWriteBack[] | undefined {
+  const links: StructFieldLink[] = [];
   let root = unwrapTransparentExpression(object);
-  while (ts.isPropertyAccessExpression(root)) {
-    const resolved = structFieldOfLink(root, ctx);
-    if (!resolved) break;
-    const { structDef, field } = resolved;
-    if (field.readOnly && (structDef.fieldGetter !== undefined || structDef.fieldSetter !== undefined)) {
+  while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) {
+    const link = structFieldOfLink(root, ctx);
+    if (!link) break;
+    const { name, hookedTypes } = link;
+    if (name !== undefined && isReadOnlyHookedField(hookedTypes, name)) {
       ctx.diagnostics.push(
         makeDiag(
           LoweringDiagCode.ReadOnlyFieldAssignment,
-          `Cannot assign through read-only field '${field.name}': its value is a copy that cannot be written back`,
+          `Cannot assign through read-only field '${name}': its value is a copy that cannot be written back`,
           root
         )
       );
       return undefined;
     }
-    links.push({ fieldName: field.name, fieldIndex: field.fieldIndex });
+    links.push(link);
     root = unwrapTransparentExpression(root.expression);
+  }
+  if (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) {
+    const nonStruct = nonStructMemberText(classifyMemberAccess(root, ctx));
+    if (nonStruct !== undefined) {
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.PropertyOfNonStructNotSupported,
+          `Storing a property on '${root.getText()}' is not supported: it is ${nonStruct}, and only an object has properties that can be stored.`,
+          root
+        )
+      );
+      return undefined;
+    }
   }
   ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
   lowerExpression(root, ctx);
-  for (let i = links.length - 1; i >= 0; i--) {
+  const writeBacks: LinkWriteBack[] = [];
+  for (const { name, key, optional, hookedTypes } of links.reverse()) {
+    const hooked = hookedTypes.length > 0;
     ctx.ir.push({ kind: "Dup" });
-    ctx.ir.push({ kind: "GetField", fieldName: links[i].fieldName, fieldIndex: links[i].fieldIndex });
+    if (key === undefined) {
+      const fieldName = name!;
+      ctx.ir.push({ kind: "GetField", fieldName });
+      writeBacks.unshift(hooked ? { kind: "name", fieldName } : { kind: "drop" });
+      continue;
+    }
+    const guard = optional ? emitNilGuard(ctx) : undefined;
+    lowerExpression(key, ctx);
+    emitToStringIfNeeded(key, ctx);
+    if (hooked) {
+      const index = ctx.scopeStack.allocLocal();
+      ctx.ir.push({ kind: "Dup" });
+      ctx.ir.push({ kind: "StoreLocal", index });
+      writeBacks.unshift({ kind: "local", index });
+    } else {
+      writeBacks.unshift({ kind: "drop" });
+    }
+    ctx.ir.push({ kind: "GetFieldDynamic" });
+    if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
   }
-  return links;
+  return writeBacks;
 }
 
 /**
- * Stores the value on top of the stack into the innermost intermediate
- * {@link lowerFieldStoreObject} left on the stack, then writes each
- * intermediate back into the field of its parent it was read from, innermost
- * first, leaving the stored value as the assignment's result. Every
- * write-back runs: a field of a struct type with a field setter routes the
- * updated intermediate to the host state behind the parent, and a plain field
- * re-stores the reference it read, which changes nothing.
+ * Stores the value on top of the stack into field `target` of the innermost
+ * intermediate {@link lowerFieldStoreObject} left on the stack, then takes the
+ * intermediates off as `writeBacks` says, innermost first, leaving the stored
+ * value as the assignment's result. The intermediate of a hooked link is stored
+ * back into the field of its parent it was read from; any other is dropped.
  *
- * `fieldIndex` is the stored field's slot in an indexed struct type; undefined
- * stores by name, with the field-name string beneath the value.
- *
- * Stack effect: `[result, root, i1, ..., iN, value] -> [value]`, or
- * `[result, root, i1, ..., iN, name, value] -> [value]` when storing by name.
+ * Stack effect: `[result, root, i1, ..., iN, value] -> [value]`.
  */
-function emitFieldStore(links: readonly FieldWriteBackLink[], fieldIndex: number | undefined, ctx: LowerContext): void {
-  const storeOperands = fieldIndex === undefined ? 2 : 1;
+function emitFieldStore(writeBacks: readonly LinkWriteBack[], target: FieldName, ctx: LowerContext): void {
   ctx.ir.push({ kind: "Dup" });
-  ctx.ir.push({ kind: "StackSetRel", d: links.length + 1 + storeOperands });
-  ctx.ir.push(fieldIndex === undefined ? { kind: "SetField" } : { kind: "SetField", fieldIndex });
-  for (const link of links) {
-    ctx.ir.push({ kind: "SetField", fieldIndex: link.fieldIndex });
+  ctx.ir.push({ kind: "StackSetRel", d: writeBacks.length + 2 });
+  emitSetFieldNamed(target, ctx);
+  for (const writeBack of writeBacks) {
+    if (writeBack.kind === "drop") {
+      ctx.ir.push({ kind: "Pop" });
+    } else {
+      emitSetFieldNamed(writeBack, ctx);
+    }
   }
   ctx.ir.push({ kind: "Pop" });
 }
 
-function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
-  const lengthTarget = ts.isPropertyAccessExpression(expr.left)
-    ? expr.left.name.text === "length"
-    : ts.isElementAccessExpression(expr.left) &&
-      ts.isStringLiteralLike(expr.left.argumentExpression) &&
-      expr.left.argumentExpression.text === "length";
-  if (
-    lengthTarget &&
-    isListLikeType(ctx.checker.getTypeAtLocation((expr.left as ts.AccessExpression).expression), ctx.checker)
-  ) {
-    ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.ListLengthAssignment,
-        "Assigning to a list's 'length' is not supported. To shorten a list, use '.splice(n)'; to add elements, use '.push()'.",
-        expr.left
-      )
-    );
-    return;
-  }
+/** Reports that the `length` of a list, stored into at `target`, cannot be assigned. */
+function refuseListLengthStore(target: ts.Expression, ctx: LowerContext): void {
+  ctx.diagnostics.push(
+    makeDiag(
+      LoweringDiagCode.ListLengthAssignment,
+      "Assigning to a list's 'length' is not supported. To shorten a list, use '.splice(n)'; to add elements, use '.push()'.",
+      target
+    )
+  );
+}
 
-  if (ts.isElementAccessExpression(expr.left)) {
-    lowerElementAccessAssignment(expr, ctx);
-    return;
-  }
-
-  if (ts.isPropertyAccessExpression(expr.left) && expr.left.expression.kind === ts.SyntaxKind.ThisKeyword) {
-    const thisStatic = resolveThisStaticAccess(expr.left, ctx);
-    if (thisStatic) {
-      lowerStaticFieldAssignment(expr, expr.left, thisStatic, ctx);
+/**
+ * Refuses a store into `target`, whose `member` is of a kind that cannot be
+ * stored into or is an accessor with no setter, saying what the member is.
+ */
+function refuseMemberStore(
+  target: ts.AccessExpression,
+  name: string,
+  member: Exclude<MemberAccess, { kind: "staticMember" | "structField" | "mapEntry" | "listElement" }>,
+  ctx: LowerContext
+): void {
+  switch (member.kind) {
+    case "actionParameter":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.UnsupportedPropertyAccess,
+          `'${name}' is an argument of the action and cannot be assigned. Assign to a variable instead.`,
+          target
+        )
+      );
       return;
-    }
-    lowerThisFieldAssignment(expr, ctx);
-    return;
-  }
-
-  if (ts.isPropertyAccessExpression(expr.left)) {
-    const staticAccess = resolveStaticMemberAccess(expr.left, ctx);
-    if (staticAccess) {
-      lowerStaticFieldAssignment(expr, expr.left, staticAccess, ctx);
+    case "systemMethod":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.SystemMethodNotAssignable,
+          `System method '${name}' cannot be assigned: a System's methods are the ones it declares.`,
+          target
+        )
+      );
       return;
-    }
-
-    const lhsObjType = ctx.checker.getTypeAtLocation(expr.left.expression);
-    const lhsStruct = resolveStructType(lhsObjType, ctx.services, ctx.projectNamespace, ctx.checker);
-    if (lhsStruct) {
-      const fName = expr.left.name.text;
-      const clsName = bareClassName(lhsStruct.name);
-      const ci = ctx.classInfos.find((c) => c.name === clsName);
-      if (ci?.setterFuncIds.has(fName)) {
-        if (expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) {
-          const getterFuncName = `${clsName}$get_${fName}`;
-          const getterFuncId = ctx.functionTable.get(getterFuncName);
-          if (!ci.getterFuncIds.has(fName) || getterFuncId === undefined) {
-            ctx.diagnostics.push(
-              makeDiag(
-                LoweringDiagCode.CompoundAssignRequiresGetterAndSetter,
-                `Compound assignment on '${fName}' requires both a getter and a setter`,
-                expr.operatorToken
-              )
-            );
-            return;
-          }
-          const opId = compoundAssignmentToOpId(expr.operatorToken.kind);
-          if (!opId) {
-            ctx.diagnostics.push(
-              makeDiag(
-                LoweringDiagCode.UnsupportedCompoundAssignOperator,
-                "Unsupported compound assignment operator",
-                expr.operatorToken
-              )
-            );
-            return;
-          }
-          const lhsType = ctx.checker.getTypeAtLocation(expr.left);
-          const rhsType = ctx.checker.getTypeAtLocation(expr.right);
-          const lhsTypeId = tsTypeToTypeId(lhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-          const rhsTypeId = tsTypeToTypeId(rhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-          if (!lhsTypeId || !rhsTypeId) {
-            ctx.diagnostics.push(
-              makeDiag(
-                LoweringDiagCode.CannotDetermineTypesForCompoundAssign,
-                "Cannot determine types for compound assignment",
-                expr
-              )
-            );
-            return;
-          }
-          const opFnName = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
-          if (!opFnName) {
-            ctx.diagnostics.push(
-              makeDiag(
-                LoweringDiagCode.NoOperatorOverload,
-                `No operator overload for ${opId}(${lhsTypeId}, ${rhsTypeId})`,
-                expr
-              )
-            );
-            return;
-          }
-          const setterFuncName = `${clsName}$set_${fName}`;
-          const setterFuncId = ctx.functionTable.get(setterFuncName);
-          if (setterFuncId !== undefined) {
-            const tempLocal = ctx.scopeStack.allocLocal();
-            lowerExpression(expr.left.expression, ctx);
-            ctx.ir.push({ kind: "StoreLocal", index: tempLocal });
-            ctx.ir.push({ kind: "LoadLocal", index: tempLocal });
-            ctx.ir.push({ kind: "Call", funcIndex: getterFuncId, argc: 1 });
-            lowerExpression(expr.right, ctx);
-            ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
-            ctx.ir.push({ kind: "Dup" });
-            ctx.ir.push({ kind: "LoadLocal", index: tempLocal });
-            ctx.ir.push({ kind: "Swap" });
-            ctx.ir.push({ kind: "Call", funcIndex: setterFuncId, argc: 2 });
-            ctx.ir.push({ kind: "Pop" });
-            return;
-          }
-        }
-        const setterFuncName = `${clsName}$set_${fName}`;
-        const funcId = ctx.functionTable.get(setterFuncName);
-        if (funcId !== undefined) {
-          lowerExpression(expr.right, ctx);
-          ctx.ir.push({ kind: "Dup" });
-          lowerExpression(expr.left.expression, ctx);
-          ctx.ir.push({ kind: "Swap" });
-          ctx.ir.push({ kind: "Call", funcIndex: funcId, argc: 2 });
-          ctx.ir.push({ kind: "Pop" });
-          return;
-        }
-      }
-
-      const field = findStructField(lhsStruct, fName);
-      if (field?.readOnly) {
-        ctx.diagnostics.push(
-          makeDiag(LoweringDiagCode.ReadOnlyFieldAssignment, `Cannot assign to read-only field '${fName}'`, expr.left)
-        );
-        return;
-      }
-      if (field) {
-        if (expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-          const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx);
-          if (writeBacks === undefined) {
-            return;
-          }
-          if (!isIndexedStruct(lhsStruct)) {
-            ctx.ir.push({ kind: "PushConst", value: mkStringValue(fName) });
-          }
-          lowerExpression(expr.right, ctx);
-          emitFieldStore(writeBacks, isIndexedStruct(lhsStruct) ? field.fieldIndex : undefined, ctx);
-          return;
-        }
-
-        const opId = compoundAssignmentToOpId(expr.operatorToken.kind);
-        if (!opId) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.UnsupportedCompoundAssignOperator,
-              "Unsupported compound assignment operator",
-              expr.operatorToken
-            )
-          );
-          return;
-        }
-
-        const lhsType = ctx.checker.getTypeAtLocation(expr.left);
-        const rhsType = ctx.checker.getTypeAtLocation(expr.right);
-        const lhsTypeId = tsTypeToTypeId(lhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-        const rhsTypeId = tsTypeToTypeId(rhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-        if (!lhsTypeId || !rhsTypeId) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.CannotDetermineTypesForCompoundAssign,
-              "Cannot determine types for compound assignment",
-              expr
-            )
-          );
-          return;
-        }
-
-        const opFnName = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
-        if (!opFnName) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.NoOperatorOverload,
-              `No operator overload for ${opId}(${lhsTypeId}, ${rhsTypeId})`,
-              expr
-            )
-          );
-          return;
-        }
-
-        const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx);
-        if (writeBacks === undefined) {
-          return;
-        }
-        const tempObj = ctx.scopeStack.allocLocal();
-        ctx.ir.push({ kind: "StoreLocal", index: tempObj });
-        ctx.ir.push({ kind: "LoadLocal", index: tempObj });
-        if (!isIndexedStruct(lhsStruct)) {
-          ctx.ir.push({ kind: "PushConst", value: mkStringValue(fName) });
-        }
-        ctx.ir.push({ kind: "LoadLocal", index: tempObj });
-        ctx.ir.push(
-          isIndexedStruct(lhsStruct)
-            ? { kind: "GetField", fieldName: fName, fieldIndex: field.fieldIndex }
-            : { kind: "GetField", fieldName: fName }
-        );
-        lowerExpression(expr.right, ctx);
-        ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
-        emitFieldStore(writeBacks, isIndexedStruct(lhsStruct) ? field.fieldIndex : undefined, ctx);
-        return;
-      }
-
+    case "mathConstant":
+    case "mathMember":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.AssignmentTargetNotVariable,
+          `'Math.${name}' is a member of the built-in 'Math' and cannot be assigned`,
+          target
+        )
+      );
+      return;
+    case "enumMember":
+    case "enumObject":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.AssignmentTargetNotVariable,
+          `'${target.getText()}' is a member of an enum and cannot be assigned`,
+          target
+        )
+      );
+      return;
+    case "listLength":
+      refuseListLengthStore(target, ctx);
+      return;
+    case "accessor":
       ctx.diagnostics.push(
         makeDiag(
           LoweringDiagCode.PropertyNotOnStruct,
-          `Property '${fName}' is not an assignable field on '${lhsStruct.name}'`,
-          expr.left
+          `'${name}' has a getter and no setter, so it cannot be assigned`,
+          target
+        )
+      );
+      return;
+    case "noSuchField":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.PropertyNotOnStruct,
+          `Property '${name}' is not an assignable field on '${member.structDef.name}'`,
+          target
+        )
+      );
+      return;
+    case "stringLength":
+    case "mapSize":
+    case "builtinMember":
+    case "nonStructMember": {
+      const receiverType = ctx.checker.typeToString(ctx.checker.getTypeAtLocation(target.expression));
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.PropertyOfNonStructNotSupported,
+          `Storing '.${name}' on a value of type '${receiverType}' is not supported: only an object has properties that can be stored.`,
+          target
         )
       );
       return;
     }
+    case "unknownMember":
+      ctx.diagnostics.push(
+        makeDiag(LoweringDiagCode.AssignmentTargetNotVariable, "Assignment target must be a variable", target)
+      );
+      return;
+    case "computedField":
+    case "accessorOrMethod":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.ElementAccessAssignOnNonListType,
+          `'${name}' may name a getter, a setter or a method, so it cannot be assigned. Assign to each field by its own name instead.`,
+          target
+        )
+      );
+      return;
+    case "stringElement":
+    case "notAnElement":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.ElementAccessAssignOnNonListType,
+          "Element access assignment is only supported on list, map, and struct types",
+          target
+        )
+      );
+      return;
+    default:
+      member satisfies never;
   }
+}
 
-  if (ts.isPropertyAccessExpression(expr.left)) {
-    const lhsObjType2 = ctx.checker.getTypeAtLocation(expr.left.expression);
-    const fName2 = expr.left.name.text;
-    const tsProps = lhsObjType2.getProperties();
-    if (tsProps.length > 0 && tsProps.some((p) => p.getName() === fName2)) {
-      if (expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-        lowerExpression(expr.left.expression, ctx);
-        ctx.ir.push({ kind: "PushConst", value: mkStringValue(fName2) });
-        lowerExpression(expr.right, ctx);
-        ctx.ir.push({ kind: "SetField" });
-        return;
-      }
+/**
+ * Evaluates the key of `target`, a field a store names, and returns the field's
+ * name: the string the key gives when `isComputed`, `name` otherwise.
+ */
+function lowerStoredFieldName(
+  target: ts.AccessExpression,
+  name: string,
+  isComputed: boolean,
+  ctx: LowerContext
+): FieldName {
+  if (!isComputed) {
+    lowerUnusedKey(target, ctx);
+    return { kind: "name", fieldName: name };
+  }
+  const key = (target as ts.ElementAccessExpression).argumentExpression;
+  const index = ctx.scopeStack.allocLocal();
+  lowerExpression(key, ctx);
+  emitToStringIfNeeded(key, ctx);
+  ctx.ir.push({ kind: "StoreLocal", index });
+  return { kind: "local", index };
+}
 
-      const opId = compoundAssignmentToOpId(expr.operatorToken.kind);
-      if (!opId) {
-        ctx.diagnostics.push(
-          makeDiag(
-            LoweringDiagCode.UnsupportedCompoundAssignOperator,
-            "Unsupported compound assignment operator",
-            expr.operatorToken
-          )
-        );
-        return;
-      }
-
-      const lhsType = ctx.checker.getTypeAtLocation(expr.left);
-      const rhsType = ctx.checker.getTypeAtLocation(expr.right);
-      const lhsTypeId = tsTypeToTypeId(lhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-      const rhsTypeId = tsTypeToTypeId(rhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-      if (!lhsTypeId || !rhsTypeId) {
-        ctx.diagnostics.push(
-          makeDiag(
-            LoweringDiagCode.CannotDetermineTypesForCompoundAssign,
-            "Cannot determine types for compound assignment",
-            expr
-          )
-        );
-        return;
-      }
-
-      const opFnName = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
-      if (!opFnName) {
-        ctx.diagnostics.push(
-          makeDiag(
-            LoweringDiagCode.NoOperatorOverload,
-            `No operator overload for ${opId}(${lhsTypeId}, ${rhsTypeId})`,
-            expr
-          )
-        );
-        return;
-      }
-
-      const tempObj = ctx.scopeStack.allocLocal();
-      lowerExpression(expr.left.expression, ctx);
-      ctx.ir.push({ kind: "StoreLocal", index: tempObj });
-      ctx.ir.push({ kind: "LoadLocal", index: tempObj });
-      ctx.ir.push({ kind: "PushConst", value: mkStringValue(fName2) });
-      ctx.ir.push({ kind: "LoadLocal", index: tempObj });
-      ctx.ir.push({ kind: "GetField", fieldName: fName2 });
-      lowerExpression(expr.right, ctx);
-      ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
-      ctx.ir.push({ kind: "SetField" });
+function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
+  if (ts.isPropertyAccessExpression(expr.left) || ts.isElementAccessExpression(expr.left)) {
+    const member = classifyMemberAccess(expr.left, ctx);
+    if (member.kind === "mapEntry" || member.kind === "listElement") {
+      lowerElementStore(expr, expr.left, member.kind, ctx);
+      return;
+    }
+    const fName = memberName(expr.left, ctx) ?? expr.left.getText();
+    if (member.kind === "staticMember") {
+      lowerUnusedKey(expr.left, ctx);
+      lowerStaticFieldAssignment(expr, expr.left, fName, member.access, ctx);
+      return;
+    }
+    if (expr.left.expression.kind === ts.SyntaxKind.ThisKeyword && ctx.thisLocalIndex === undefined) {
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.ThisOutsideClassContext,
+          "'this' can only be used inside a class constructor or method",
+          expr.left.expression
+        )
+      );
+      return;
+    }
+    if (member.kind === "accessor" && member.setterFuncId !== undefined) {
+      lowerUnusedKey(expr.left, ctx);
+      lowerAccessorStore(expr, expr.left, fName, member.getterFuncId, member.setterFuncId, ctx);
+      return;
+    }
+    const isComputed = member.kind === "computedField" && member.storable;
+    if (member.kind !== "structField" && !isComputed) {
+      refuseMemberStore(expr.left, fName, member, ctx);
+      return;
+    }
+    if (!isComputed && expr.left.expression.kind === ts.SyntaxKind.ThisKeyword) {
+      lowerUnusedKey(expr.left, ctx);
+      lowerThisFieldAssignment(expr, fName, ctx);
+      return;
+    }
+    const hookedTypes = hookedStructTypes(ctx.checker.getTypeAtLocation(expr.left.expression), ctx);
+    if (isReadOnlyHookedField(hookedTypes, fName)) {
+      ctx.diagnostics.push(
+        makeDiag(LoweringDiagCode.ReadOnlyFieldAssignment, `Cannot assign to read-only field '${fName}'`, expr.left)
+      );
       return;
     }
 
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.AssignmentTargetNotVariable, "Assignment target must be a variable", expr.left)
-    );
+    if (expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+      const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx);
+      if (writeBacks === undefined) {
+        return;
+      }
+      const target = lowerStoredFieldName(expr.left, fName, isComputed, ctx);
+      lowerExpression(expr.right, ctx);
+      emitFieldStore(writeBacks, target, ctx);
+      return;
+    }
+
+    const opId = compoundAssignmentToOpId(expr.operatorToken.kind);
+    if (!opId) {
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.UnsupportedCompoundAssignOperator,
+          "Unsupported compound assignment operator",
+          expr.operatorToken
+        )
+      );
+      return;
+    }
+
+    const lhsType = ctx.checker.getTypeAtLocation(expr.left);
+    const rhsType = ctx.checker.getTypeAtLocation(expr.right);
+    const lhsTypeId = tsTypeToTypeId(lhsType, ctx.checker, ctx.services, ctx.projectNamespace);
+    const rhsTypeId = tsTypeToTypeId(rhsType, ctx.checker, ctx.services, ctx.projectNamespace);
+    if (!lhsTypeId || !rhsTypeId) {
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.CannotDetermineTypesForCompoundAssign,
+          "Cannot determine types for compound assignment",
+          expr
+        )
+      );
+      return;
+    }
+
+    const opFnName = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
+    if (!opFnName) {
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.NoOperatorOverload,
+          `No operator overload for ${opId}(${lhsTypeId}, ${rhsTypeId})`,
+          expr
+        )
+      );
+      return;
+    }
+
+    const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx);
+    if (writeBacks === undefined) {
+      return;
+    }
+    const target = lowerStoredFieldName(expr.left, fName, isComputed, ctx);
+    const tempObj = ctx.scopeStack.allocLocal();
+    ctx.ir.push({ kind: "StoreLocal", index: tempObj });
+    ctx.ir.push({ kind: "LoadLocal", index: tempObj });
+    ctx.ir.push({ kind: "LoadLocal", index: tempObj });
+    emitGetFieldNamed(target, ctx);
+    lowerExpression(expr.right, ctx);
+    ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
+    emitFieldStore(writeBacks, target, ctx);
     return;
   }
 
@@ -7089,112 +7302,92 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
   emitStore(target, ctx);
 }
 
-function lowerThisFieldAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
-  const propAccess = expr.left as ts.PropertyAccessExpression;
-  const fieldName = propAccess.name.text;
-
-  if (ctx.thisLocalIndex === undefined) {
+/**
+ * Lowers a store through an accessor of a class: the setter `setterFuncId` is
+ * called with the receiver and the value, which is the assignment's result. A
+ * compound store first reads through the getter, and is refused with
+ * `CompoundAssignRequiresGetterAndSetter` when there is none.
+ */
+function lowerAccessorStore(
+  expr: ts.BinaryExpression,
+  target: ts.AccessExpression,
+  name: string,
+  getterFuncId: number | undefined,
+  setterFuncId: number,
+  ctx: LowerContext
+): void {
+  if (expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+    lowerExpression(expr.right, ctx);
+    ctx.ir.push({ kind: "Dup" });
+    lowerExpression(target.expression, ctx);
+    ctx.ir.push({ kind: "Swap" });
+    ctx.ir.push({ kind: "Call", funcIndex: setterFuncId, argc: 2 });
+    ctx.ir.push({ kind: "Pop" });
+    return;
+  }
+  if (getterFuncId === undefined) {
     ctx.diagnostics.push(
       makeDiag(
-        LoweringDiagCode.ThisOutsideClassContext,
-        "'this' can only be used inside a class constructor or method",
-        propAccess.expression
+        LoweringDiagCode.CompoundAssignRequiresGetterAndSetter,
+        `Compound assignment on '${name}' requires both a getter and a setter`,
+        expr.operatorToken
       )
     );
     return;
   }
-
-  const structDef = resolveThisReceiverStructDef(propAccess.expression, ctx);
-  if (structDef) {
-    const className = bareClassName(structDef.name);
-    const ci = ctx.classInfos.find((c) => c.name === className);
-    if (ci?.setterFuncIds.has(fieldName)) {
-      if (expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) {
-        const getterFuncName = `${className}$get_${fieldName}`;
-        const getterFuncId = ctx.functionTable.get(getterFuncName);
-        if (!ci.getterFuncIds.has(fieldName) || getterFuncId === undefined) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.CompoundAssignRequiresGetterAndSetter,
-              `Compound assignment on '${fieldName}' requires both a getter and a setter`,
-              expr.operatorToken
-            )
-          );
-          return;
-        }
-        const opId = compoundAssignmentToOpId(expr.operatorToken.kind);
-        if (!opId) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.UnsupportedCompoundAssignOperator,
-              "Unsupported compound assignment operator",
-              expr.operatorToken
-            )
-          );
-          return;
-        }
-        const lhsType = ctx.checker.getTypeAtLocation(expr.left);
-        const rhsType = ctx.checker.getTypeAtLocation(expr.right);
-        const lhsTypeId = tsTypeToTypeId(lhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-        const rhsTypeId = tsTypeToTypeId(rhsType, ctx.checker, ctx.services, ctx.projectNamespace);
-        if (!lhsTypeId || !rhsTypeId) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.CannotDetermineTypesForCompoundAssign,
-              "Cannot determine types for compound assignment",
-              expr
-            )
-          );
-          return;
-        }
-        const fnName = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
-        if (!fnName) {
-          ctx.diagnostics.push(
-            makeDiag(
-              LoweringDiagCode.NoOperatorOverload,
-              `No operator overload for ${opId}(${lhsTypeId}, ${rhsTypeId})`,
-              expr
-            )
-          );
-          return;
-        }
-        const setterFuncName = `${className}$set_${fieldName}`;
-        const setterFuncId = ctx.functionTable.get(setterFuncName);
-        if (setterFuncId !== undefined) {
-          ctx.ir.push({ kind: "LoadLocal", index: ctx.thisLocalIndex });
-          ctx.ir.push({ kind: "Call", funcIndex: getterFuncId, argc: 1 });
-          lowerExpression(expr.right, ctx);
-          ctx.ir.push({ kind: "HostCall", fnName, argc: 2 });
-          ctx.ir.push({ kind: "Dup" });
-          ctx.ir.push({ kind: "LoadLocal", index: ctx.thisLocalIndex });
-          ctx.ir.push({ kind: "Swap" });
-          ctx.ir.push({ kind: "Call", funcIndex: setterFuncId, argc: 2 });
-          ctx.ir.push({ kind: "Pop" });
-          return;
-        }
-      }
-      const funcName = `${className}$set_${fieldName}`;
-      const funcId = ctx.functionTable.get(funcName);
-      if (funcId !== undefined) {
-        lowerExpression(expr.right, ctx);
-        ctx.ir.push({ kind: "Dup" });
-        ctx.ir.push({ kind: "LoadLocal", index: ctx.thisLocalIndex });
-        ctx.ir.push({ kind: "Swap" });
-        ctx.ir.push({ kind: "Call", funcIndex: funcId, argc: 2 });
-        ctx.ir.push({ kind: "Pop" });
-        return;
-      }
-    }
-  }
-
-  const field = structDef ? findStructField(structDef, fieldName) : undefined;
-  if (!field) {
+  const opId = compoundAssignmentToOpId(expr.operatorToken.kind);
+  if (!opId) {
     ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.PropertyNotOnStruct, `Cannot resolve field id for '${fieldName}'`, expr.left)
+      makeDiag(
+        LoweringDiagCode.UnsupportedCompoundAssignOperator,
+        "Unsupported compound assignment operator",
+        expr.operatorToken
+      )
     );
     return;
   }
-  const fieldIndex = field.fieldIndex;
+  const lhsType = ctx.checker.getTypeAtLocation(target);
+  const rhsType = ctx.checker.getTypeAtLocation(expr.right);
+  const lhsTypeId = tsTypeToTypeId(lhsType, ctx.checker, ctx.services, ctx.projectNamespace);
+  const rhsTypeId = tsTypeToTypeId(rhsType, ctx.checker, ctx.services, ctx.projectNamespace);
+  if (!lhsTypeId || !rhsTypeId) {
+    ctx.diagnostics.push(
+      makeDiag(
+        LoweringDiagCode.CannotDetermineTypesForCompoundAssign,
+        "Cannot determine types for compound assignment",
+        expr
+      )
+    );
+    return;
+  }
+  const fnName = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
+  if (!fnName) {
+    ctx.diagnostics.push(
+      makeDiag(
+        LoweringDiagCode.NoOperatorOverload,
+        `No operator overload for ${opId}(${lhsTypeId}, ${rhsTypeId})`,
+        expr
+      )
+    );
+    return;
+  }
+  const receiverLocal = ctx.scopeStack.allocLocal();
+  lowerExpression(target.expression, ctx);
+  ctx.ir.push({ kind: "StoreLocal", index: receiverLocal });
+  ctx.ir.push({ kind: "LoadLocal", index: receiverLocal });
+  ctx.ir.push({ kind: "Call", funcIndex: getterFuncId, argc: 1 });
+  lowerExpression(expr.right, ctx);
+  ctx.ir.push({ kind: "HostCall", fnName, argc: 2 });
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "LoadLocal", index: receiverLocal });
+  ctx.ir.push({ kind: "Swap" });
+  ctx.ir.push({ kind: "Call", funcIndex: setterFuncId, argc: 2 });
+  ctx.ir.push({ kind: "Pop" });
+}
+
+/** Lowers a store into field `fieldName` of `this`, inside a class or a System, where `ctx.thisLocalIndex` holds `this`. */
+function lowerThisFieldAssignment(expr: ts.BinaryExpression, fieldName: string, ctx: LowerContext): void {
+  const thisLocal = ctx.thisLocalIndex!;
 
   if (expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) {
     const opId = compoundAssignmentToOpId(expr.operatorToken.kind);
@@ -7237,53 +7430,53 @@ function lowerThisFieldAssignment(expr: ts.BinaryExpression, ctx: LowerContext):
       return;
     }
 
-    ctx.ir.push({ kind: "LoadLocal", index: ctx.thisLocalIndex });
-    ctx.ir.push({ kind: "GetField", fieldName, fieldIndex });
+    ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
+    ctx.ir.push({ kind: "GetField", fieldName });
     lowerExpression(expr.right, ctx);
     ctx.ir.push({ kind: "HostCall", fnName, argc: 2 });
     ctx.ir.push({ kind: "Dup" });
-    ctx.ir.push({ kind: "LoadLocal", index: ctx.thisLocalIndex });
+    ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
     ctx.ir.push({ kind: "Swap" });
-    ctx.ir.push({ kind: "StructSet", fieldIndex });
-    ctx.ir.push({ kind: "StoreLocal", index: ctx.thisLocalIndex });
+    ctx.ir.push({ kind: "SetField", fieldName });
+    ctx.ir.push({ kind: "StoreLocal", index: thisLocal });
     return;
   }
 
   lowerExpression(expr.right, ctx);
   ctx.ir.push({ kind: "Dup" });
-  ctx.ir.push({ kind: "LoadLocal", index: ctx.thisLocalIndex });
+  ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
   ctx.ir.push({ kind: "Swap" });
-  ctx.ir.push({ kind: "StructSet", fieldIndex });
-  ctx.ir.push({ kind: "StoreLocal", index: ctx.thisLocalIndex });
+  ctx.ir.push({ kind: "SetField", fieldName });
+  ctx.ir.push({ kind: "StoreLocal", index: thisLocal });
 }
 
 function lowerStaticFieldAssignment(
   expr: ts.BinaryExpression,
-  propAccess: ts.PropertyAccessExpression,
-  staticAccess: NonNullable<StaticMemberAccessResolution>,
+  target: ts.AccessExpression,
+  memberName: string,
+  staticAccess: StaticMemberAccess,
   ctx: LowerContext
 ): void {
   if (staticAccess.kind === "method") {
-    const lhsText = ts.isIdentifier(propAccess.expression) ? propAccess.expression.text : "this";
+    const lhsText = ts.isIdentifier(target.expression) ? target.expression.text : "this";
     ctx.diagnostics.push(
       makeDiag(
         LoweringDiagCode.AssignmentTargetNotVariable,
-        `'${lhsText}.${propAccess.name.text}' is a static method, not an assignable field`,
-        propAccess
+        `'${lhsText}.${memberName}' is a static method, not an assignable field`,
+        target
       )
     );
     return;
   }
   if (staticAccess.kind === "getter") {
-    const memberName = propAccess.name.text;
     let setterFuncName: string | undefined;
-    if (propAccess.expression.kind === ts.SyntaxKind.ThisKeyword) {
+    if (target.expression.kind === ts.SyntaxKind.ThisKeyword) {
       const ci = ctx.staticClassInfo;
       if (ci?.staticSetterFuncIds.has(memberName)) {
         setterFuncName = `${ci.name}$set_${memberName}`;
       }
-    } else if (ts.isIdentifier(propAccess.expression)) {
-      const sym = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(propAccess.expression), ctx.checker);
+    } else if (ts.isIdentifier(target.expression)) {
+      const sym = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(target.expression), ctx.checker);
       const classDecl = sym ? resolveClassDeclaration(sym, ctx.checker) : undefined;
       const className = classDecl?.name?.text;
       if (className) {
@@ -7352,12 +7545,12 @@ function lowerStaticFieldAssignment(
         return;
       }
     }
-    const lhsText = ts.isIdentifier(propAccess.expression) ? propAccess.expression.text : "this";
+    const lhsText = ts.isIdentifier(target.expression) ? target.expression.text : "this";
     ctx.diagnostics.push(
       makeDiag(
         LoweringDiagCode.AssignmentTargetNotVariable,
-        `'${lhsText}.${propAccess.name.text}' is a getter, not an assignable field`,
-        propAccess
+        `'${lhsText}.${memberName}' is a getter, not an assignable field`,
+        target
       )
     );
     return;
@@ -7367,7 +7560,7 @@ function lowerStaticFieldAssignment(
       ctx.diagnostics.push(
         makeDiag(
           LoweringDiagCode.CompoundAssignRequiresGetterAndSetter,
-          `Compound assignment on '${propAccess.name.text}' requires both a getter and a setter`,
+          `Compound assignment on '${memberName}' requires both a getter and a setter`,
           expr.operatorToken
         )
       );
@@ -7384,19 +7577,19 @@ function lowerStaticFieldAssignment(
     ctx.diagnostics.push(
       makeDiag(
         LoweringDiagCode.NoSuchStaticMember,
-        `No static member '${propAccess.name.text}' exists on class '${ts.isIdentifier(propAccess.expression) ? propAccess.expression.text : "this"}'`,
-        propAccess
+        `No static member '${memberName}' exists on class '${ts.isIdentifier(target.expression) ? target.expression.text : "this"}'`,
+        target
       )
     );
     return;
   }
   if (staticAccess.kind === "no-such-member") {
-    const lhsText = ts.isIdentifier(propAccess.expression) ? propAccess.expression.text : "this";
+    const lhsText = ts.isIdentifier(target.expression) ? target.expression.text : "this";
     ctx.diagnostics.push(
       makeDiag(
         LoweringDiagCode.NoSuchStaticMember,
-        `No static member '${propAccess.name.text}' exists on class '${lhsText}'`,
-        propAccess
+        `No static member '${memberName}' exists on class '${lhsText}'`,
+        target
       )
     );
     return;
@@ -7405,11 +7598,11 @@ function lowerStaticFieldAssignment(
   const slot = staticAccess.callsiteVarIndex;
 
   if (expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-    const lhsText = ts.isIdentifier(propAccess.expression) ? propAccess.expression.text : "this";
+    const lhsText = ts.isIdentifier(target.expression) ? target.expression.text : "this";
     lowerExpressionWithExpectedType(
       expr.right,
-      resolveExpressionTypeId(propAccess, ctx),
-      `assignment to '${lhsText}.${propAccess.name.text}'`,
+      resolveExpressionTypeId(target, ctx),
+      `assignment to '${lhsText}.${memberName}'`,
       expr.right,
       ctx
     );
@@ -7664,21 +7857,16 @@ function lowerPostfixIncDecStaticGetterSetter(
 }
 
 /**
- * Resolve a `this.field` operand to its System state-struct field id when
- * lowering inside a System body. Returns `undefined` outside a System body or
- * when the field is not on the state struct.
+ * The name of the System state field a `this.field` operand names when lowering
+ * inside a System body. Returns `undefined` outside a System body or when the
+ * field is not on the state struct.
  */
-function resolveSystemThisField(
-  operand: ts.PropertyAccessExpression,
-  ctx: LowerContext
-): { fieldName: string; fieldIndex: number } | undefined {
+function resolveSystemThisField(operand: ts.PropertyAccessExpression, ctx: LowerContext): string | undefined {
   if (operand.expression.kind !== ts.SyntaxKind.ThisKeyword) return undefined;
   if (ctx.thisStructTypeId === undefined || ctx.thisLocalIndex === undefined) return undefined;
   const structDef = resolveThisReceiverStructDef(operand.expression, ctx);
   if (!structDef) return undefined;
-  const field = findStructField(structDef, operand.name.text);
-  if (!field) return undefined;
-  return { fieldName: operand.name.text, fieldIndex: field.fieldIndex };
+  return findStructField(structDef, operand.name.text) ? operand.name.text : undefined;
 }
 
 function resolveInstanceGetterSetterPair(
@@ -7812,7 +8000,9 @@ function lowerPrefixIncDec(expr: ts.PrefixUnaryExpression, ctx: LowerContext): v
   let storeEmit: () => void;
 
   if (ts.isPropertyAccessExpression(expr.operand)) {
-    const staticAccess = resolveStaticMemberAccess(expr.operand, ctx) ?? resolveThisStaticAccess(expr.operand, ctx);
+    const { expression: receiver, name: member } = expr.operand;
+    const staticAccess =
+      resolveStaticMemberAccess(receiver, member.text, ctx) ?? resolveThisStaticAccess(receiver, member.text, ctx);
     if (staticAccess) {
       if (staticAccess.kind === "getter") {
         lowerPrefixIncDecStaticGetterSetter(expr, expr.operand, staticAccess, ctx);
@@ -7842,17 +8032,17 @@ function lowerPrefixIncDec(expr: ts.PrefixUnaryExpression, ctx: LowerContext): v
       loadEmit = () => ctx.ir.push({ kind: "LoadCallsiteVar", index });
       storeEmit = () => ctx.ir.push({ kind: "StoreCallsiteVar", index });
     } else {
-      const sysField = resolveSystemThisField(expr.operand, ctx);
-      if (sysField) {
+      const fieldName = resolveSystemThisField(expr.operand, ctx);
+      if (fieldName !== undefined) {
         const thisLocal = ctx.thisLocalIndex!;
         loadEmit = () => {
           ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
-          ctx.ir.push({ kind: "GetField", fieldName: sysField.fieldName, fieldIndex: sysField.fieldIndex });
+          ctx.ir.push({ kind: "GetField", fieldName });
         };
         storeEmit = () => {
           ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
           ctx.ir.push({ kind: "Swap" });
-          ctx.ir.push({ kind: "StructSet", fieldIndex: sysField.fieldIndex });
+          ctx.ir.push({ kind: "SetField", fieldName });
           ctx.ir.push({ kind: "Pop" });
         };
       } else {
@@ -7912,7 +8102,9 @@ function lowerPostfixIncDec(expr: ts.PostfixUnaryExpression, ctx: LowerContext):
   let storeEmit: () => void;
 
   if (ts.isPropertyAccessExpression(expr.operand)) {
-    const staticAccess = resolveStaticMemberAccess(expr.operand, ctx) ?? resolveThisStaticAccess(expr.operand, ctx);
+    const { expression: receiver, name: member } = expr.operand;
+    const staticAccess =
+      resolveStaticMemberAccess(receiver, member.text, ctx) ?? resolveThisStaticAccess(receiver, member.text, ctx);
     if (staticAccess) {
       if (staticAccess.kind === "getter") {
         lowerPostfixIncDecStaticGetterSetter(expr, expr.operand, staticAccess, ctx);
@@ -7942,17 +8134,17 @@ function lowerPostfixIncDec(expr: ts.PostfixUnaryExpression, ctx: LowerContext):
       loadEmit = () => ctx.ir.push({ kind: "LoadCallsiteVar", index });
       storeEmit = () => ctx.ir.push({ kind: "StoreCallsiteVar", index });
     } else {
-      const sysField = resolveSystemThisField(expr.operand, ctx);
-      if (sysField) {
+      const fieldName = resolveSystemThisField(expr.operand, ctx);
+      if (fieldName !== undefined) {
         const thisLocal = ctx.thisLocalIndex!;
         loadEmit = () => {
           ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
-          ctx.ir.push({ kind: "GetField", fieldName: sysField.fieldName, fieldIndex: sysField.fieldIndex });
+          ctx.ir.push({ kind: "GetField", fieldName });
         };
         storeEmit = () => {
           ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
           ctx.ir.push({ kind: "Swap" });
-          ctx.ir.push({ kind: "StructSet", fieldIndex: sysField.fieldIndex });
+          ctx.ir.push({ kind: "SetField", fieldName });
           ctx.ir.push({ kind: "Pop" });
         };
       } else {
@@ -8128,7 +8320,7 @@ function emitToStringIfNeeded(exprNode: ts.Expression, ctx: LowerContext): void 
  * type with no conversion to a string, or an unknown `typeId`, is diagnosed at
  * `exprNode`.
  */
-function emitConversionToString(typeId: string | undefined, exprNode: ts.Expression, ctx: LowerContext): void {
+function emitConversionToString(typeId: string | undefined, exprNode: ts.Node, ctx: LowerContext): void {
   if (!typeId) {
     ctx.diagnostics.push(
       makeDiag(
@@ -8303,74 +8495,35 @@ function lowerInstanceOf(expr: ts.BinaryExpression, ctx: LowerContext): void {
   ctx.ir.push({ kind: "InstanceOf", typeId });
 }
 
-function lowerElementAccess(expr: ts.ElementAccessExpression, ctx: LowerContext): void {
-  const isOptChain = ts.isOptionalChain(expr);
-  const rawObjType = ctx.checker.getTypeAtLocation(expr.expression);
-  const objType = isOptChain ? ctx.checker.getNonNullableType(rawObjType) : rawObjType;
-  if (isStringType(objType)) {
-    lowerExpression(expr.expression, ctx);
-    const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-    lowerExpression(expr.argumentExpression, ctx);
-    ctx.ir.push({ kind: "HostCall", fnName: "$$str_get_js", argc: 2 });
-    if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
-    return;
+/**
+ * Pushes the key of an entry or element access: the member's name as a string
+ * for `o.k`, the value of the key for `o[key]`.
+ */
+function lowerElementKey(access: ts.AccessExpression, ctx: LowerContext): void {
+  if (ts.isPropertyAccessExpression(access)) {
+    ctx.ir.push({ kind: "PushConst", value: mkStringValue(access.name.text) });
+  } else {
+    lowerExpression(access.argumentExpression, ctx);
   }
-  if (resolveMapTypeId(objType, ctx)) {
-    lowerExpression(expr.expression, ctx);
-    const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-    lowerExpression(expr.argumentExpression, ctx);
-    ctx.ir.push({ kind: "MapGet" });
-    if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
-    return;
-  }
-  if (resolveStructType(objType, ctx.services, ctx.projectNamespace, ctx.checker)) {
-    lowerExpression(expr.expression, ctx);
-    const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-    lowerExpression(expr.argumentExpression, ctx);
-    emitToStringIfNeeded(expr.argumentExpression, ctx);
-    ctx.ir.push({ kind: "GetFieldDynamic" });
-    if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
-    return;
-  }
-  if (!resolveListTypeId(objType, ctx)) {
-    ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.ElementAccessOnNonListType,
-        "Element access is only supported on list, map, struct, and string types",
-        expr
-      )
-    );
-    return;
-  }
-  lowerExpression(expr.expression, ctx);
-  const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-  lowerExpression(expr.argumentExpression, ctx);
-  ctx.ir.push({ kind: "HostCall", fnName: "$$list_get_js", argc: 2 });
-  if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
 }
 
-function lowerElementAccessAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
-  const elemAccess = expr.left as ts.ElementAccessExpression;
-  const objType = ctx.checker.getTypeAtLocation(elemAccess.expression);
-
-  const mapTypeId = resolveMapTypeId(objType, ctx);
-  if (mapTypeId) {
-    lowerElementAccessAssignmentForMap(expr, elemAccess, ctx);
+/** Lowers a store into the map entry or list element `target` names, `kind` saying which it is. */
+function lowerElementStore(
+  expr: ts.BinaryExpression,
+  target: ts.AccessExpression,
+  kind: "mapEntry" | "listElement",
+  ctx: LowerContext
+): void {
+  const setKind = kind === "mapEntry" ? "MapSet" : "ListSet";
+  if (expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) {
+    lowerCompoundElementAccessAssignment(expr, target, kind === "mapEntry" ? "MapGet" : "ListGet", setKind, ctx);
     return;
   }
-
-  const listTypeId = resolveListTypeId(objType, ctx);
-  if (!listTypeId) {
-    ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.ElementAccessAssignOnNonListType,
-        "Element access assignment is only supported on list and map types",
-        expr.left
-      )
-    );
-    return;
-  }
-  lowerElementAccessAssignmentForList(expr, elemAccess, ctx);
+  ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
+  lowerExpression(target.expression, ctx);
+  lowerElementKey(target, ctx);
+  lowerExpression(expr.right, ctx);
+  emitElementStore(setKind, ctx);
 }
 
 /**
@@ -8387,41 +8540,9 @@ function emitElementStore(setKind: "ListSet" | "MapSet", ctx: LowerContext): voi
   ctx.ir.push({ kind: "Pop" });
 }
 
-function lowerElementAccessAssignmentForList(
-  expr: ts.BinaryExpression,
-  elemAccess: ts.ElementAccessExpression,
-  ctx: LowerContext
-): void {
-  if (expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) {
-    lowerCompoundElementAccessAssignment(expr, elemAccess, "ListGet", "ListSet", ctx);
-    return;
-  }
-  ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
-  lowerExpression(elemAccess.expression, ctx);
-  lowerExpression(elemAccess.argumentExpression, ctx);
-  lowerExpression(expr.right, ctx);
-  emitElementStore("ListSet", ctx);
-}
-
-function lowerElementAccessAssignmentForMap(
-  expr: ts.BinaryExpression,
-  elemAccess: ts.ElementAccessExpression,
-  ctx: LowerContext
-): void {
-  if (expr.operatorToken.kind !== ts.SyntaxKind.EqualsToken) {
-    lowerCompoundElementAccessAssignment(expr, elemAccess, "MapGet", "MapSet", ctx);
-    return;
-  }
-  ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
-  lowerExpression(elemAccess.expression, ctx);
-  lowerExpression(elemAccess.argumentExpression, ctx);
-  lowerExpression(expr.right, ctx);
-  emitElementStore("MapSet", ctx);
-}
-
 function lowerCompoundElementAccessAssignment(
   expr: ts.BinaryExpression,
-  elemAccess: ts.ElementAccessExpression,
+  elemAccess: ts.AccessExpression,
   getKind: "ListGet" | "MapGet",
   setKind: "ListSet" | "MapSet",
   ctx: LowerContext
@@ -8472,7 +8593,7 @@ function lowerCompoundElementAccessAssignment(
   lowerExpression(elemAccess.expression, ctx);
   ctx.ir.push({ kind: "StoreLocal", index: containerLocal });
 
-  lowerExpression(elemAccess.argumentExpression, ctx);
+  lowerElementKey(elemAccess, ctx);
   ctx.ir.push({ kind: "StoreLocal", index: keyLocal });
 
   ctx.ir.push({ kind: "LoadLocal", index: containerLocal });
@@ -8547,15 +8668,23 @@ function lowerValueMethodCall(
 const BUILTIN_PRIMITIVE_FLAGS =
   ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.StringLike | ts.TypeFlags.EnumLike;
 
-/** The base constraint of a type parameter, or `type` itself for any other type. */
+/**
+ * The base constraint of a generic type, such as a type parameter `T`, an
+ * indexed access `T["k"]` or a union holding one, or `type` itself for a type
+ * that is not generic or has no constraint.
+ */
 function constraintOrSelf(type: ts.Type, checker: ts.TypeChecker): ts.Type {
-  if ((type.flags & ts.TypeFlags.TypeParameter) === 0) return type;
   return checker.getBaseConstraintOfType(type) ?? type;
+}
+
+/** The type a value of `type` is read by: its constraint (see {@link constraintOrSelf}), nothing aside. */
+function presentType(type: ts.Type, checker: ts.TypeChecker): ts.Type {
+  return checker.getNonNullableType(constraintOrSelf(type, checker));
 }
 
 /** True when a value of `type` is a list: an array, a readonly array or a tuple, behind a type parameter too. */
 function isListLikeType(type: ts.Type, checker: ts.TypeChecker): boolean {
-  const resolved = checker.getNonNullableType(constraintOrSelf(type, checker));
+  const resolved = presentType(type, checker);
   return checker.isArrayType(resolved) || checker.isTupleType(resolved);
 }
 
@@ -8564,7 +8693,7 @@ function isListLikeType(type: ts.Type, checker: ts.TypeChecker): boolean {
  * {@link isListLikeType}) or a union of list types.
  */
 function isAlwaysList(type: ts.Type, checker: ts.TypeChecker): boolean {
-  const present = checker.getNonNullableType(constraintOrSelf(type, checker));
+  const present = presentType(type, checker);
   return present.isUnion() ? present.types.every((t) => isAlwaysList(t, checker)) : isListLikeType(present, checker);
 }
 
@@ -8621,9 +8750,20 @@ function isBuiltinValueType(type: ts.Type, checker: ts.TypeChecker): boolean {
  * undefined for any other type.
  */
 function builtinTypeText(type: ts.Type, ctx: LowerContext): string | undefined {
-  const present = ctx.checker.getNonNullableType(type);
-  if (!isBuiltinValueType(present, ctx.checker)) return undefined;
-  return ctx.checker.typeToString(ctx.checker.getBaseTypeOfLiteralType(present));
+  if (!isBuiltinValueType(presentType(type, ctx.checker), ctx.checker)) return undefined;
+  return ctx.checker.typeToString(ctx.checker.getBaseTypeOfLiteralType(ctx.checker.getNonNullableType(type)));
+}
+
+/**
+ * True when no value of `type`, nothing aside, is a struct: a type with a call
+ * signature, a built-in type (see {@link isBuiltinValueType}), a type parameter
+ * constrained to one, or a union of such types. False for a union that also
+ * holds any other type.
+ */
+function isNeverStruct(type: ts.Type, checker: ts.TypeChecker): boolean {
+  const present = presentType(type, checker);
+  if (present.isUnion()) return present.types.every((t) => isNeverStruct(t, checker));
+  return present.getCallSignatures().length > 0 || isBuiltinValueType(present, checker);
 }
 
 /** {@link builtinTypeText} of the type of `receiver`. */
@@ -8648,8 +8788,7 @@ function refuseBuiltinMethodCall(
 ): boolean {
   const typeText = builtinReceiverTypeText(receiver, ctx);
   if (typeText === undefined) return false;
-  const receiverType = ctx.checker.getNonNullableType(ctx.checker.getTypeAtLocation(receiver));
-  const unresolved = unresolvedContainerReason(receiverType, ctx);
+  const unresolved = unresolvedContainerReason(ctx.checker.getTypeAtLocation(receiver), ctx);
   let message = `'.${name}()' on a value of type '${typeText}' is not supported.`;
   if (form === "optionalCall") {
     message = `Calling '.${name}' with '?.()' on a value of type '${typeText}' is not supported.`;
@@ -8667,10 +8806,11 @@ function refuseBuiltinMethodCall(
 /**
  * The reason a member of a list or map receiver of `type` cannot be lowered
  * when the list's element type, or the map's key or value type, does not
- * resolve; undefined for any other receiver, a type parameter included.
+ * resolve; undefined for any other receiver. A generic type is read by its
+ * constraint.
  */
-function unresolvedContainerReason(type: ts.Type, ctx: LowerContext): string | undefined {
-  if ((type.flags & ts.TypeFlags.TypeParameter) !== 0) return undefined;
+function unresolvedContainerReason(receiverType: ts.Type, ctx: LowerContext): string | undefined {
+  const type = presentType(receiverType, ctx.checker);
   if (isListLikeType(type, ctx.checker) && !resolveListTypeId(type, ctx)) {
     return "its element type does not resolve to a known type";
   }
@@ -11689,218 +11829,532 @@ function lowerBufferMethodCall(
   return true;
 }
 
-function lowerPropertyAccess(expr: ts.PropertyAccessExpression, ctx: LowerContext): void {
-  if (ts.isIdentifier(expr.expression) && ctx.paramsSymbol) {
-    const objSymbol = ctx.checker.getSymbolAtLocation(expr.expression);
-    if (objSymbol === ctx.paramsSymbol) {
-      const paramName = expr.name.text;
-      const localIdx = ctx.argLocals?.get(paramName);
-      if (localIdx !== undefined) {
-        ctx.ir.push({ kind: "LoadLocal", index: localIdx });
-        return;
-      }
+/**
+ * What a member access, `o.k` or `o[key]`, reads, as
+ * {@link classifyMemberAccess} decides it. The read, a destructured name, a
+ * store and a link of a store's chain each act on the kind.
+ */
+type MemberAccess =
+  /** An argument of the action, held in local `index`. */
+  | { readonly kind: "actionParameter"; readonly index: number }
+  | { readonly kind: "systemMethod" }
+  | { readonly kind: "mathConstant"; readonly value: number }
+  /** Any other member of `Math`. */
+  | { readonly kind: "mathMember" }
+  | { readonly kind: "enumMember"; readonly value: Value }
+  /** A member of an enum object that is no member of the enum. */
+  | { readonly kind: "enumObject" }
+  /** A static member of a class, written `K.k` or, in a static method, `this.k`. */
+  | { readonly kind: "staticMember"; readonly access: StaticMemberAccess }
+  | { readonly kind: "stringLength" }
+  /** `resolved` is false when the list's element type does not resolve. */
+  | { readonly kind: "listLength"; readonly resolved: boolean }
+  | { readonly kind: "mapSize" }
+  /** A field found by its name in the struct value of the object. */
+  | { readonly kind: "structField" }
+  /** A getter, a setter, or both, of the class of the object. */
+  | {
+      readonly kind: "accessor";
+      readonly getterFuncId: number | undefined;
+      readonly setterFuncId: number | undefined;
     }
-  }
+  /** The object's struct type has no such field or accessor; a method of a class is one. */
+  | { readonly kind: "noSuchField"; readonly structDef: StructTypeDef }
+  /** Any other member of a value of a built-in type. */
+  | { readonly kind: "builtinMember" }
+  /** A member of another value that is never a struct, such as a function. */
+  | { readonly kind: "nonStructMember" }
+  /** The object's type declares no such property. */
+  | { readonly kind: "unknownMember" }
+  /** An entry of a map or a record, under the member's name or a key. */
+  | { readonly kind: "mapEntry" }
+  /** A field of a struct under a key that is no one name; `storable` when the key names no accessor or method. */
+  | { readonly kind: "computedField"; readonly storable: boolean }
+  | { readonly kind: "stringElement" }
+  | { readonly kind: "listElement" }
+  /** `o[key]` on an object that has no elements. */
+  | { readonly kind: "notAnElement" }
+  /** `o[key]` on an object of more than one struct type, or of one that registers none, whose key may name an accessor or a method. */
+  | { readonly kind: "accessorOrMethod" };
 
-  // A System method name in a non-call position is read as a value; a method has
-  // no value representation. A call routes through `lowerSystemMethodCall`.
+/** The methods, by name, of the System `receiver` is: `this`, or one named, also behind `( )`, `!` or `as`. */
+function systemMethodsOf(receiver: ts.Expression, ctx: LowerContext): ReadonlyMap<string, number> | undefined {
+  const system = unwrapTransparentExpression(receiver);
+  if (system.kind === ts.SyntaxKind.ThisKeyword) return ctx.thisSystemMethodFuncIds;
+  return ts.isIdentifier(system) ? resolveSystemBinding(system, ctx)?.methodFuncIds : undefined;
+}
+
+/** True when `type` declares property `name` itself, not through an index signature. */
+function declaresProperty(type: ts.Type, name: string): boolean {
+  return type.getProperties().some((p) => p.getName() === name);
+}
+
+/**
+ * Decides what `access` reads. Emits nothing. A key that names a member the
+ * object's type declares (see {@link memberName}) is that member, as `o.k` is; a
+ * field so named is refused where {@link classifyElementAccess} refuses the
+ * object. Any other key, an index such as `"0"` included, is an entry, an element
+ * or a field chosen when the program runs.
+ */
+function classifyMemberAccess(access: ts.AccessExpression, ctx: LowerContext): MemberAccess {
+  const receiverType = ctx.checker.getTypeAtLocation(access.expression);
+  const name = memberName(access, ctx);
+  const isIndex = name !== undefined && /^\d+$/.test(name);
   if (
-    expr.expression.kind === ts.SyntaxKind.ThisKeyword
-      ? ctx.thisSystemMethodFuncIds?.has(expr.name.text)
-      : ts.isIdentifier(expr.expression) &&
-        resolveSystemBinding(expr.expression, ctx)?.methodFuncIds.has(expr.name.text)
+    name !== undefined &&
+    (ts.isPropertyAccessExpression(access) ||
+      (!isIndex && declaresProperty(presentType(receiverType, ctx.checker), name)))
   ) {
-    ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.SystemMethodUsedAsValue,
-        `System method '${expr.name.text}' must be called, not read as a value.`,
-        expr
-      )
+    const member = classifyMember(receiverType, access.expression, name, ctx);
+    if (member.kind !== "structField" || ts.isPropertyAccessExpression(access)) return member;
+    const element = classifyElementAccess(receiverType, [name], ctx);
+    return element.kind === "notAnElement" || element.kind === "accessorOrMethod" ? element : member;
+  }
+  const { argumentExpression: key } = access as ts.ElementAccessExpression;
+  return classifyElementAccess(receiverType, namesOfKey(key, ctx), ctx);
+}
+
+/** Every name the computed key `key` can give, when its type is a string or number literal type or a union of them. */
+function namesOfKey(key: ts.Expression, ctx: LowerContext): readonly string[] | undefined {
+  const keyType = presentType(ctx.checker.getTypeAtLocation(key), ctx.checker);
+  const names: string[] = [];
+  for (const type of keyType.isUnion() ? keyType.types : [keyType]) {
+    if (!type.isStringLiteral() && !type.isNumberLiteral()) return undefined;
+    names.push(String(type.value));
+  }
+  return names;
+}
+
+/**
+ * Decides what `o[key]` reads on an object of `receiverType` when the key names
+ * no declared member. `names` is every name the key can give, when they are known.
+ */
+function classifyElementAccess(
+  receiverType: ts.Type,
+  names: readonly string[] | undefined,
+  ctx: LowerContext
+): MemberAccess {
+  const objType = presentType(receiverType, ctx.checker);
+  if (isStringType(objType)) return { kind: "stringElement" };
+  if (resolveMapTypeId(objType, ctx)) return { kind: "mapEntry" };
+  if (isAlwaysStruct(objType, ctx)) {
+    if (mayReachAccessorOrMethod(objType, names, ctx)) return { kind: "accessorOrMethod" };
+    return { kind: "computedField", storable: !mayNameAccessorOrMethod(objType, names) };
+  }
+  return { kind: resolveListTypeId(objType, ctx) ? "listElement" : "notAnElement" };
+}
+
+/**
+ * True when `o[key]` may name an accessor or a method (see
+ * {@link mayNameAccessorOrMethod}) on an object of `receiverType`, a type that
+ * is not one struct type. A by-name read of either finds no field in the value.
+ */
+function mayReachAccessorOrMethod(
+  receiverType: ts.Type,
+  names: readonly string[] | undefined,
+  ctx: LowerContext
+): boolean {
+  const objType = presentType(receiverType, ctx.checker);
+  return (
+    resolveStructType(objType, ctx.services, ctx.projectNamespace, ctx.checker) === undefined &&
+    mayNameAccessorOrMethod(objType, names)
+  );
+}
+
+/**
+ * True when a key may name an accessor or a method of a value of `type`: one of
+ * `names`, every name the key can give, or any property when they are not known.
+ */
+function mayNameAccessorOrMethod(type: ts.Type, names: readonly string[] | undefined): boolean {
+  return (type.isUnion() ? type.types : [type]).some((member) =>
+    (names ?? member.getProperties().map((property) => property.getName())).some((name) => {
+      const declarations = member.getProperty(name)?.getDeclarations() ?? [];
+      return declarations.some((d) => ts.isAccessor(d) || ts.isMethodDeclaration(d) || ts.isMethodSignature(d));
+    })
+  );
+}
+
+/**
+ * True when every value of `type`, nothing aside, is a struct, whose fields are
+ * found by name in the value: a struct type, an object type that registers none,
+ * a union of such types, or an intersection holding one. False for a type that
+ * also admits a value of another kind, and for `any`, an enum object, a class
+ * object and a namespace.
+ */
+function isAlwaysStruct(type: ts.Type, ctx: LowerContext): boolean {
+  const present = presentType(type, ctx.checker);
+  if (present.isUnion()) return present.types.every((member) => isAlwaysStruct(member, ctx));
+  if (resolveMapTypeId(present, ctx)) return false;
+  if (resolveStructType(present, ctx.services, ctx.projectNamespace, ctx.checker)) return true;
+  if (isNeverStruct(present, ctx.checker) || isAmbientNonStruct(present, ctx)) return false;
+  if (present.isIntersection()) {
+    return (
+      present.types.some((member) => isAlwaysStruct(member, ctx)) &&
+      !present.types.some((member) => isNeverStruct(member, ctx.checker))
     );
-    return;
+  }
+  return (
+    (present.flags & ts.TypeFlags.Object) !== 0 &&
+    present.getProperties().length > 0 &&
+    present.getConstructSignatures().length === 0 &&
+    ((present.getSymbol()?.flags ?? 0) & (ts.SymbolFlags.Enum | ts.SymbolFlags.Module)) === 0
+  );
+}
+
+/** Decides what member `name` of a value of `receiverType` is, `receiver` being the expression that gives the value. */
+function classifyMember(
+  receiverType: ts.Type,
+  receiver: ts.Expression | undefined,
+  name: string,
+  ctx: LowerContext
+): MemberAccess {
+  if (receiver) {
+    if (
+      ctx.paramsSymbol !== undefined &&
+      ts.isIdentifier(receiver) &&
+      ctx.checker.getSymbolAtLocation(receiver) === ctx.paramsSymbol
+    ) {
+      const index = ctx.argLocals?.get(name);
+      if (index !== undefined) return { kind: "actionParameter", index };
+    }
+
+    if (systemMethodsOf(receiver, ctx)?.has(name)) return { kind: "systemMethod" };
+
+    if (isMathGlobal(receiver, ctx)) {
+      const value = MATH_CONSTANTS.get(name);
+      return value === undefined ? { kind: "mathMember" } : { kind: "mathConstant", value };
+    }
+
+    const enumAccess = resolveEnumPropertyAccess(receiver, name, ctx);
+    if (enumAccess) {
+      return enumAccess.kind === "member" ? { kind: "enumMember", value: enumAccess.value } : { kind: "enumObject" };
+    }
+
+    const staticAccess = resolveStaticMemberAccess(receiver, name, ctx) ?? resolveThisStaticAccess(receiver, name, ctx);
+    if (staticAccess) return { kind: "staticMember", access: staticAccess };
   }
 
-  if (isMathGlobal(expr.expression, ctx)) {
-    const constVal = MATH_CONSTANTS.get(expr.name.text);
-    if (constVal !== undefined) {
-      ctx.ir.push({ kind: "PushConst", value: mkNumberValue(constVal) });
-      return;
-    }
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.UnsupportedPropertyAccess, `Math.${expr.name.text} is not a known constant`, expr)
-    );
-    return;
-  }
-
-  const enumAccess = resolveEnumPropertyAccess(expr, ctx);
-  if (enumAccess) {
-    if (enumAccess.kind === "member") {
-      ctx.ir.push({ kind: "PushConst", value: enumAccess.value });
-      return;
-    }
-
-    ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.EnumObjectUsageNotSupported,
-        "Enum objects are not supported at runtime; only direct member access like Direction.Up is supported",
-        expr
-      )
-    );
-    return;
-  }
-
-  const staticAccess = resolveStaticMemberAccess(expr, ctx);
-  if (staticAccess) {
-    if (staticAccess.kind === "field") {
-      ctx.ir.push({ kind: "LoadCallsiteVar", index: staticAccess.callsiteVarIndex });
-      return;
-    }
-    if (staticAccess.kind === "method") {
-      ctx.ir.push({ kind: "PushFunctionRef", funcName: staticAccess.funcName });
-      return;
-    }
-    if (staticAccess.kind === "getter") {
-      const funcId = ctx.functionTable.get(staticAccess.funcName);
-      if (funcId !== undefined) {
-        ctx.ir.push({ kind: "Call", funcIndex: funcId, argc: 0 });
-        return;
-      }
-    }
-    ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.NoSuchStaticMember,
-        `No static member '${expr.name.text}' exists on class '${(expr.expression as ts.Identifier).text}'`,
-        expr
-      )
-    );
-    return;
-  }
-
-  const thisStatic = resolveThisStaticAccess(expr, ctx);
-  if (thisStatic) {
-    if (thisStatic.kind === "field") {
-      ctx.ir.push({ kind: "LoadCallsiteVar", index: thisStatic.callsiteVarIndex });
-      return;
-    }
-    if (thisStatic.kind === "method") {
-      ctx.ir.push({ kind: "PushFunctionRef", funcName: thisStatic.funcName });
-      return;
-    }
-    if (thisStatic.kind === "getter") {
-      const funcId = ctx.functionTable.get(thisStatic.funcName);
-      if (funcId !== undefined) {
-        ctx.ir.push({ kind: "Call", funcIndex: funcId, argc: 0 });
-        return;
-      }
-    }
-    ctx.diagnostics.push(
-      makeDiag(
-        LoweringDiagCode.NoSuchStaticMember,
-        `No static member '${expr.name.text}' exists on class '${ctx.staticClassInfo!.name}'`,
-        expr
-      )
-    );
-    return;
-  }
-
-  const isOptChain = ts.isOptionalChain(expr);
-  const rawObjType = ctx.checker.getTypeAtLocation(expr.expression);
-  const objType = isOptChain ? ctx.checker.getNonNullableType(rawObjType) : rawObjType;
-
-  if (expr.name.text === "length") {
-    if (isStringType(objType)) {
-      lowerExpression(expr.expression, ctx);
-      const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-      ctx.ir.push({ kind: "HostCall", fnName: "$$str_length", argc: 1 });
-      if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
-      return;
-    }
-    const listTypeId = resolveListTypeId(objType, ctx);
-    if (listTypeId) {
-      lowerExpression(expr.expression, ctx);
-      const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-      ctx.ir.push({ kind: "ListLen" });
-      if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
-      return;
-    }
-  }
-
-  if (expr.name.text === "size") {
-    const mapTypeId = resolveMapTypeId(objType, ctx);
-    if (mapTypeId) {
-      lowerExpression(expr.expression, ctx);
-      const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-      ctx.ir.push({ kind: "HostCall", fnName: "$$map_size", argc: 1 });
-      if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
-      return;
-    }
+  const objType = presentType(receiverType, ctx.checker);
+  if (name === "length") {
+    if (isStringType(objType)) return { kind: "stringLength" };
+    const resolved = resolveListTypeId(objType, ctx) !== undefined;
+    if (resolved || isListLikeType(objType, ctx.checker)) return { kind: "listLength", resolved };
   }
 
   const structDef =
-    expr.expression.kind === ts.SyntaxKind.ThisKeyword && ctx.thisStructTypeId !== undefined
-      ? resolveThisReceiverStructDef(expr.expression, ctx)
+    receiver?.kind === ts.SyntaxKind.ThisKeyword && ctx.thisStructTypeId !== undefined
+      ? resolveThisReceiverStructDef(receiver, ctx)
       : resolveStructType(objType, ctx.services, ctx.projectNamespace, ctx.checker);
   if (structDef) {
-    const fieldName = expr.name.text;
+    if (findStructField(structDef, name)) return { kind: "structField" };
     const className = bareClassName(structDef.name);
     const ci = ctx.classInfos.find((c) => c.name === className);
-    if (ci?.getterFuncIds.has(fieldName)) {
-      const funcName = `${className}$get_${fieldName}`;
-      const funcId = ctx.functionTable.get(funcName);
-      if (funcId !== undefined) {
-        lowerExpression(expr.expression, ctx);
-        const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-        ctx.ir.push({ kind: "Call", funcIndex: funcId, argc: 1 });
-        if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
-        return;
-      }
+    if (ci?.getterFuncIds.has(name) || ci?.setterFuncIds.has(name)) {
+      return {
+        kind: "accessor",
+        getterFuncId: ci.getterFuncIds.has(name) ? ctx.functionTable.get(`${className}$get_${name}`) : undefined,
+        setterFuncId: ci.setterFuncIds.has(name) ? ctx.functionTable.get(`${className}$set_${name}`) : undefined,
+      };
     }
-    const field = findStructField(structDef, fieldName);
-    if (!field) {
+    return { kind: "noSuchField", structDef };
+  }
+
+  // The ambient `Map` and a type with a string index signature, such as a
+  // `Record`, share a registered type; only the first has members of its own.
+  if (resolveMapTypeId(objType, ctx)) {
+    if (!isAmbientInterfaceType(objType, "Map")) return { kind: "mapEntry" };
+    if (name === "size") return { kind: "mapSize" };
+  }
+
+  if (isBuiltinValueType(objType, ctx.checker) || isAmbientNonStruct(objType, ctx)) return { kind: "builtinMember" };
+  if (isNeverStruct(objType, ctx.checker)) return { kind: "nonStructMember" };
+  return declaresProperty(objType, name) ? { kind: "structField" } : { kind: "unknownMember" };
+}
+
+/**
+ * True when `type` is an interface of the ambient declaration that no struct
+ * value stands for, such as `Promise`: it registers no struct type and has no
+ * struct shape (see {@link hasNoStructShape}). Also a union of such types.
+ */
+function isAmbientNonStruct(type: ts.Type, ctx: LowerContext): boolean {
+  if (type.isUnion()) return type.types.every((t) => isAmbientNonStruct(t, ctx));
+  const declarations = type.getSymbol()?.getDeclarations() ?? [];
+  return (
+    declarations.some(ts.isInterfaceDeclaration) &&
+    declarations.every((d) => d.getSourceFile().isDeclarationFile) &&
+    hasNoStructShape(type, ctx.checker) &&
+    resolveStructType(type, ctx.services, ctx.projectNamespace, ctx.checker) === undefined
+  );
+}
+
+/**
+ * What the value of `member` is, for a diagnostic, when a member of its kind
+ * has a value and that value is never a struct; undefined for any other member.
+ */
+function nonStructMemberText(member: MemberAccess): string | undefined {
+  switch (member.kind) {
+    case "mathConstant":
+    case "stringLength":
+    case "listLength":
+    case "mapSize":
+      return "a number";
+    case "enumMember":
+      return "a member of an enum";
+    case "staticMember":
+      return member.access.kind === "method" ? "a static method" : undefined;
+    case "stringElement":
+      return "a string";
+    default:
+      return undefined;
+  }
+}
+
+/** The key an entry, an element or a field chosen when the program runs is read under. */
+interface MemberKey {
+  /** Where the key is written. */
+  readonly node: ts.Node;
+  /** Pushes the key as it is. */
+  readonly push: () => void;
+  /** Pushes the key as the name of a field, a string. */
+  readonly pushName: () => void;
+}
+
+/** The object and the name a member is read by, as {@link lowerMemberRead} takes them. */
+interface MemberSource {
+  readonly name: string;
+  /** Where a problem is reported; its type is the member's. */
+  readonly node: ts.Node;
+  readonly objectType: ts.Type;
+  /** Pushes the object. */
+  readonly lowerObject: () => void;
+  /** The access the member is read by; absent for a destructured one. */
+  readonly access?: ts.AccessExpression;
+  /** The key of `o[key]`, or of a destructured property whose name is not known at compile time. */
+  readonly key?: MemberKey;
+}
+
+/** Lowers the member access `expr`, or refuses it by what the member is. */
+function lowerMemberAccess(expr: ts.AccessExpression, ctx: LowerContext): void {
+  const keyNode = ts.isElementAccessExpression(expr) ? expr.argumentExpression : undefined;
+  const source: MemberSource = {
+    name: memberName(expr, ctx) ?? expr.getText(),
+    node: expr,
+    objectType: ctx.checker.getTypeAtLocation(expr.expression),
+    lowerObject: () => lowerExpression(expr.expression, ctx),
+    access: expr,
+    key: keyNode && {
+      node: keyNode,
+      push: () => lowerExpression(keyNode, ctx),
+      pushName: () => {
+        lowerExpression(keyNode, ctx);
+        emitToStringIfNeeded(keyNode, ctx);
+      },
+    },
+  };
+  lowerMemberRead(classifyMemberAccess(expr, ctx), source, ctx);
+}
+
+/** Lowers the read of `member` from `source`, or refuses it by what the member is. */
+function lowerMemberRead(member: MemberAccess, source: MemberSource, ctx: LowerContext): void {
+  const { name, node, access } = source;
+  switch (member.kind) {
+    case "actionParameter":
+      lowerUnusedKey(access, ctx);
+      ctx.ir.push({ kind: "LoadLocal", index: member.index });
+      return;
+    case "systemMethod":
       ctx.diagnostics.push(
         makeDiag(
-          LoweringDiagCode.PropertyNotOnStruct,
-          `Property '${fieldName}' does not exist on struct '${structDef.name}'`,
-          expr
+          LoweringDiagCode.SystemMethodUsedAsValue,
+          `System method '${name}' must be called directly on its System, not read as a value.`,
+          node
         )
       );
       return;
+    case "mathConstant":
+      lowerUnusedKey(access, ctx);
+      ctx.ir.push({ kind: "PushConst", value: mkNumberValue(member.value) });
+      return;
+    case "mathMember":
+      ctx.diagnostics.push(
+        makeDiag(LoweringDiagCode.UnsupportedPropertyAccess, `Math.${name} is not a known constant`, node)
+      );
+      return;
+    case "enumMember":
+      lowerUnusedKey(access, ctx);
+      ctx.ir.push({ kind: "PushConst", value: member.value });
+      return;
+    case "enumObject":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.EnumObjectUsageNotSupported,
+          "Enum objects are not supported at runtime; only direct member access like Direction.Up is supported",
+          node
+        )
+      );
+      return;
+    case "staticMember":
+      lowerUnusedKey(access, ctx);
+      lowerStaticMemberRead(member.access, source, ctx);
+      return;
+    case "stringLength":
+      lowerNamedRead(source, { kind: "HostCall", fnName: "$$str_length", argc: 1 }, ctx);
+      return;
+    case "listLength":
+      if (!member.resolved) {
+        refuseBuiltinMemberRead(source, ctx);
+        return;
+      }
+      lowerNamedRead(source, { kind: "ListLen" }, ctx);
+      return;
+    case "mapSize":
+      lowerNamedRead(source, { kind: "HostCall", fnName: "$$map_size", argc: 1 }, ctx);
+      return;
+    case "structField": {
+      const key = access && nonLiteralKey(access);
+      if (key) {
+        lowerKeyedRead(source, () => lowerExpression(key, ctx), { kind: "GetFieldDynamic" }, ctx);
+      } else {
+        lowerNamedRead(source, { kind: "GetField", fieldName: name }, ctx);
+      }
+      return;
     }
-    lowerExpression(expr.expression, ctx);
-    const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-    ctx.ir.push(
-      isIndexedStruct(structDef)
-        ? { kind: "GetField", fieldName, fieldIndex: field.fieldIndex }
-        : { kind: "GetField", fieldName }
-    );
-    if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
+    case "accessor":
+      if (member.getterFuncId === undefined) {
+        ctx.diagnostics.push(
+          makeDiag(
+            LoweringDiagCode.PropertyNotOnStruct,
+            `'${name}' has a setter and no getter, so it cannot be read`,
+            node
+          )
+        );
+        return;
+      }
+      lowerNamedRead(source, { kind: "Call", funcIndex: member.getterFuncId, argc: 1 }, ctx);
+      return;
+    case "noSuchField":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.PropertyNotOnStruct,
+          `Property '${name}' does not exist on struct '${member.structDef.name}'`,
+          node
+        )
+      );
+      return;
+    case "builtinMember":
+      refuseBuiltinMemberRead(source, ctx);
+      return;
+    case "nonStructMember":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.PropertyOfNonStructNotSupported,
+          `Reading '.${name}' of a value of type '${ctx.checker.typeToString(source.objectType)}' is not supported: only an object has properties that can be read.`,
+          node
+        )
+      );
+      return;
+    case "unknownMember":
+      ctx.diagnostics.push(makeDiag(LoweringDiagCode.UnsupportedPropertyAccess, "Unsupported property access", node));
+      return;
+    case "mapEntry":
+      lowerKeyedRead(source, () => lowerEntryKey(source, ctx), { kind: "MapGet" }, ctx);
+      return;
+    case "computedField": {
+      lowerKeyedRead(source, source.key!.pushName, { kind: "GetFieldDynamic" }, ctx);
+      return;
+    }
+    case "stringElement":
+    case "listElement": {
+      const fnName = member.kind === "stringElement" ? "$$str_get_js" : "$$list_get_js";
+      lowerKeyedRead(source, () => lowerEntryKey(source, ctx), { kind: "HostCall", fnName, argc: 2 }, ctx);
+      return;
+    }
+    case "accessorOrMethod":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.ElementAccessOnNonListType,
+          `'${name}' may name a getter, a setter or a method, so it cannot be read. Read each member by its own name instead.`,
+          node
+        )
+      );
+      return;
+    case "notAnElement":
+      ctx.diagnostics.push(
+        makeDiag(
+          LoweringDiagCode.ElementAccessOnNonListType,
+          "Element access is only supported on list, map, struct, and string types",
+          node
+        )
+      );
+      return;
+    default:
+      member satisfies never;
+  }
+}
+
+/** Pushes the key an entry or element of `source` is read under: its name when it has no key. */
+function lowerEntryKey({ name, key }: MemberSource, ctx: LowerContext): void {
+  if (key) {
+    key.push();
+  } else {
+    ctx.ir.push({ kind: "PushConst", value: mkStringValue(name) });
+  }
+}
+
+/** Lowers the object of `source`, its key, and `read`, which takes both; a `?.` chain stops before the key on nothing. */
+function lowerKeyedRead(source: MemberSource, lowerKey: () => void, read: IrNode, ctx: LowerContext): void {
+  source.lowerObject();
+  const guard = source.access && ts.isOptionalChain(source.access) ? emitNilGuard(ctx) : undefined;
+  lowerKey();
+  ctx.ir.push(read);
+  if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
+}
+
+/** {@link lowerKeyedRead} for a `read` that takes the object alone: a key that is no literal is evaluated and dropped. */
+function lowerNamedRead(source: MemberSource, read: IrNode, ctx: LowerContext): void {
+  lowerKeyedRead(source, () => lowerUnusedKey(source.access, ctx), read, ctx);
+}
+
+/** Lowers the read of the static member `member` that `source` names, or refuses it with `NoSuchStaticMember`. */
+function lowerStaticMemberRead(member: StaticMemberAccess, source: MemberSource, ctx: LowerContext): void {
+  if (member.kind === "field") {
+    ctx.ir.push({ kind: "LoadCallsiteVar", index: member.callsiteVarIndex });
     return;
   }
-
-  const fieldName = expr.name.text;
-  const receiverTypeText = builtinReceiverTypeText(expr.expression, ctx);
-  if (receiverTypeText !== undefined) {
-    const memberType = ctx.checker.getNonNullableType(ctx.checker.getTypeAtLocation(expr));
-    const unresolved = unresolvedContainerReason(objType, ctx);
-    const message = unresolved
-      ? `'.${fieldName}' cannot be read on a value of type '${receiverTypeText}': ${unresolved}.`
-      : memberType.getCallSignatures().length > 0
-        ? `Method '.${fieldName}' of a value of type '${receiverTypeText}' is read as a value. A built-in method can only be called.`
-        : `Reading '.${fieldName}' of a value of type '${receiverTypeText}' is not supported.`;
-    ctx.diagnostics.push(makeDiag(LoweringDiagCode.BuiltinMemberReadNotSupported, message, expr));
+  if (member.kind === "method") {
+    ctx.ir.push({ kind: "PushFunctionRef", funcName: member.funcName });
     return;
   }
-
-  const tsProps = objType.getProperties();
-  if (tsProps.length > 0 && tsProps.some((p) => p.getName() === fieldName)) {
-    lowerExpression(expr.expression, ctx);
-    const guard = isOptChain ? emitNilGuard(ctx) : undefined;
-    ctx.ir.push({ kind: "GetField", fieldName });
-    if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
+  const getterFuncId = member.kind === "getter" ? ctx.functionTable.get(member.funcName) : undefined;
+  if (getterFuncId !== undefined) {
+    ctx.ir.push({ kind: "Call", funcIndex: getterFuncId, argc: 0 });
     return;
   }
+  const receiver = source.access?.expression;
+  const className =
+    receiver?.kind === ts.SyntaxKind.ThisKeyword
+      ? ctx.staticClassInfo!.name
+      : (source.objectType.getSymbol()?.getName() ?? "");
+  ctx.diagnostics.push(
+    makeDiag(
+      LoweringDiagCode.NoSuchStaticMember,
+      `No static member '${source.name}' exists on class '${className}'`,
+      source.node
+    )
+  );
+}
 
-  ctx.diagnostics.push(makeDiag(LoweringDiagCode.UnsupportedPropertyAccess, "Unsupported property access", expr));
+/** Refuses with `BuiltinMemberReadNotSupported` the read of a member of a value of a built-in or ambient type. */
+function refuseBuiltinMemberRead({ name, node, objectType }: MemberSource, ctx: LowerContext): void {
+  const typeText = builtinTypeText(objectType, ctx) ?? ctx.checker.typeToString(objectType);
+  const memberType = ctx.checker.getNonNullableType(ctx.checker.getTypeAtLocation(node));
+  const unresolved = unresolvedContainerReason(objectType, ctx);
+  const message = unresolved
+    ? `'.${name}' cannot be read on a value of type '${typeText}': ${unresolved}.`
+    : memberType.getCallSignatures().length > 0
+      ? `Method '.${name}' of a value of type '${typeText}' is read as a value. A built-in method can only be called.`
+      : `Reading '.${name}' of a value of type '${typeText}' is not supported.`;
+  ctx.diagnostics.push(makeDiag(LoweringDiagCode.BuiltinMemberReadNotSupported, message, node));
 }
 
 /**
@@ -12203,10 +12657,11 @@ function registerUserEnumType(
 type EnumPropertyAccessResolution = { kind: "member"; value: Value } | { kind: "unsupported" };
 
 function resolveEnumPropertyAccess(
-  expr: ts.PropertyAccessExpression,
+  receiver: ts.Expression,
+  name: string,
   ctx: LowerContext
 ): EnumPropertyAccessResolution | undefined {
-  const enumSymbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(expr.expression), ctx.checker);
+  const enumSymbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(receiver), ctx.checker);
   if (!enumSymbol) {
     return undefined;
   }
@@ -12221,22 +12676,16 @@ function resolveEnumPropertyAccess(
     return undefined;
   }
 
-  const memberSymbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(expr.name), ctx.checker);
-  const memberDecl = memberSymbol?.getDeclarations()?.find(ts.isEnumMember);
-  if (!memberDecl || memberDecl.parent !== enumDecl) {
-    return { kind: "unsupported" };
-  }
-
-  const key = getEnumMemberKey(memberDecl);
-  const symbol = key ? ctx.services.runtime.types.getEnumSymbol(typeId, key) : undefined;
-  if (!key || !symbol) {
+  const isMember = enumDecl.members.some((member) => getEnumMemberKey(member) === name);
+  const symbol = isMember ? ctx.services.runtime.types.getEnumSymbol(typeId, name) : undefined;
+  if (!symbol) {
     return { kind: "unsupported" };
   }
 
   // Runtime enum equality is symbol identity, so an alias member (a later key
   // sharing an earlier key's value) lowers to the first key with that value,
   // preserving TypeScript's value-equality for aliases.
-  const canonicalKey = canonicalEnumKeyForValue(typeId, symbol.value, ctx.services) ?? key;
+  const canonicalKey = canonicalEnumKeyForValue(typeId, symbol.value, ctx.services) ?? name;
 
   return {
     kind: "member",
@@ -12253,18 +12702,23 @@ function canonicalEnumKeyForValue(typeId: string, value: string | number, servic
   return first?.key;
 }
 
-type StaticMemberAccessResolution =
+type StaticMemberAccess =
   | { kind: "field"; callsiteVarIndex: number }
   | { kind: "method"; funcName: string }
   | { kind: "getter"; funcName: string }
   | { kind: "setter"; funcName: string }
-  | { kind: "no-such-member" }
-  | undefined;
+  | { kind: "no-such-member" };
 
-function resolveStaticMemberAccess(expr: ts.PropertyAccessExpression, ctx: LowerContext): StaticMemberAccessResolution {
-  if (!ts.isIdentifier(expr.expression)) return undefined;
+type StaticMemberAccessResolution = StaticMemberAccess | undefined;
 
-  const lhsSymbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(expr.expression), ctx.checker);
+function resolveStaticMemberAccess(
+  receiver: ts.Expression,
+  memberName: string,
+  ctx: LowerContext
+): StaticMemberAccessResolution {
+  if (!ts.isIdentifier(receiver)) return undefined;
+
+  const lhsSymbol = resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(receiver), ctx.checker);
   if (!lhsSymbol) return undefined;
 
   const classDecl = resolveClassDeclaration(lhsSymbol, ctx.checker);
@@ -12275,8 +12729,6 @@ function resolveStaticMemberAccess(expr: ts.PropertyAccessExpression, ctx: Lower
 
   const ci = ctx.classInfos.find((c) => c.name === className && c.node === classDecl);
   if (!ci) return undefined;
-
-  const memberName = expr.name.text;
 
   const fieldSlot = ci.staticFieldSlots.get(memberName);
   if (fieldSlot !== undefined) {
@@ -12299,12 +12751,14 @@ function resolveStaticMemberAccess(expr: ts.PropertyAccessExpression, ctx: Lower
   return { kind: "no-such-member" };
 }
 
-function resolveThisStaticAccess(expr: ts.PropertyAccessExpression, ctx: LowerContext): StaticMemberAccessResolution {
-  if (expr.expression.kind !== ts.SyntaxKind.ThisKeyword) return undefined;
+function resolveThisStaticAccess(
+  receiver: ts.Expression,
+  memberName: string,
+  ctx: LowerContext
+): StaticMemberAccessResolution {
+  if (receiver.kind !== ts.SyntaxKind.ThisKeyword) return undefined;
   const ci = ctx.staticClassInfo;
   if (!ci) return undefined;
-
-  const memberName = expr.name.text;
 
   const fieldSlot = ci.staticFieldSlots.get(memberName);
   if (fieldSlot !== undefined) {
@@ -12331,17 +12785,9 @@ function isNativeBackedStruct(def: StructTypeDef): boolean {
   return def.fieldGetter !== undefined || def.fieldSetter !== undefined || def.snapshotNative !== undefined;
 }
 
-function findStructField(def: StructTypeDef, fieldName: string) {
-  const fieldIndex = def.fieldIndexByName.get(fieldName);
-  return fieldIndex !== undefined ? def.fields.at(fieldIndex) : undefined;
-}
-
-function isIndexedStruct(_def: StructTypeDef): boolean {
-  // Every struct is accessed by numeric field id: closed structs store fields in
-  // `struct.v` indexed by id, and native-backed structs resolve the same id through
-  // their registered fieldGetter/fieldSetter (so STRUCT_GET_FIELD/STRUCT_SET_FIELD
-  // dispatch correctly for both).
-  return true;
+/** The field of `def` named `fieldName`; undefined when it has none. */
+function findStructField(def: StructTypeDef, fieldName: string): StructFieldDef | undefined {
+  return def.fields.find((field) => field.name === fieldName);
 }
 
 function lowerObjectLiteral(expr: ts.ObjectLiteralExpression, ctx: LowerContext): void {
@@ -12497,7 +12943,6 @@ function lowerObjectLiteralAsStruct(
       lowerExpression(prop.expression, ctx);
       const tempLocal = ctx.scopeStack.allocLocal();
       ctx.ir.push({ kind: "StoreLocal", index: tempLocal });
-      const sourceStruct = resolveStructType(spreadType, ctx.services, ctx.projectNamespace, ctx.checker);
       for (const sym of properties) {
         const targetField = findStructField(structDef, sym.name);
         // A spread source property that is not a field of the target struct has no
@@ -12506,12 +12951,7 @@ function lowerObjectLiteralAsStruct(
           continue;
         }
         ctx.ir.push({ kind: "LoadLocal", index: tempLocal });
-        const sourceField = sourceStruct ? findStructField(sourceStruct, sym.name) : undefined;
-        ctx.ir.push(
-          sourceStruct && sourceField && isIndexedStruct(sourceStruct)
-            ? { kind: "GetField", fieldName: sym.name, fieldIndex: sourceField.fieldIndex }
-            : { kind: "GetField", fieldName: sym.name }
-        );
+        ctx.ir.push({ kind: "GetField", fieldName: sym.name });
         ctx.ir.push({ kind: "StructSet", fieldIndex: targetField.fieldIndex });
       }
       continue;
@@ -12585,13 +13025,7 @@ function lowerObjectLiteralAsMap(expr: ts.ObjectLiteralExpression, mapTypeId: st
         ctx.ir.push({ kind: "PushConst", value: mkStringValue(sym.name) });
         ctx.ir.push({ kind: "LoadLocal", index: tempLocal });
         if (sourceIsStruct) {
-          const sourceStruct = resolveStructType(spreadType, ctx.services, ctx.projectNamespace, ctx.checker);
-          const sourceField = sourceStruct ? findStructField(sourceStruct, sym.name) : undefined;
-          ctx.ir.push(
-            sourceStruct && sourceField && isIndexedStruct(sourceStruct)
-              ? { kind: "GetField", fieldName: sym.name, fieldIndex: sourceField.fieldIndex }
-              : { kind: "GetField", fieldName: sym.name }
-          );
+          ctx.ir.push({ kind: "GetField", fieldName: sym.name });
         } else {
           ctx.ir.push({ kind: "PushConst", value: mkStringValue(sym.name) });
           ctx.ir.push({ kind: "MapGet" });

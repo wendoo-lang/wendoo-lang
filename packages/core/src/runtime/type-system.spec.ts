@@ -25,6 +25,7 @@ import {
   nativeTypeToString,
   type StructTypeDef,
   TARGET_TYPE_ATOM_BASE,
+  type TypeId,
   type UnionTypeDef,
   type Value,
 } from "@wendoo/core/runtime";
@@ -859,6 +860,30 @@ describe("isStructurallyCompatible", () => {
     });
     assert.equal(registry.isStructurallyCompatible(point3D, point2D), true);
     assert.equal(registry.isStructurallyCompatible(point2D, point3D), false);
+  });
+
+  test("a field is compared by its name when the ids of the source leave a gap", () => {
+    const registry = services.runtime.types;
+    const gapped = registry.addStructType("Gapped", {
+      atomId: mkTestAtomId(),
+      fields: List.from([
+        { name: "a", typeId: CoreTypeIds.Number, fieldIndex: 0 },
+        { name: "b", typeId: CoreTypeIds.String, fieldIndex: 2 },
+        { name: "c", typeId: CoreTypeIds.Number, fieldIndex: 3 },
+      ]),
+    });
+    const wantsB = (name: string, typeId: TypeId) =>
+      registry.addStructType(name, {
+        atomId: mkTestAtomId(),
+        fields: List.from([{ name: "b", typeId, fieldIndex: 0 }]),
+      });
+    assert.equal(registry.isStructurallyCompatible(gapped, wantsB("WantsStringB", CoreTypeIds.String)), true);
+    assert.equal(registry.isStructurallyCompatible(gapped, wantsB("WantsNumberB", CoreTypeIds.Number)), false);
+    const wantsC = registry.addStructType("WantsNumberC", {
+      atomId: mkTestAtomId(),
+      fields: List.from([{ name: "c", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+    });
+    assert.equal(registry.isStructurallyCompatible(gapped, wantsC), true);
   });
 
   test("struct missing a required field is NOT compatible", () => {

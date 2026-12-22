@@ -1222,7 +1222,7 @@ export default Sensor({
     expectDiagnostic(result.diagnostics, LoweringDiagCode.DestructuringInOnExecuteNotSupported);
   });
 
-  test("statically-typed object rest lowers to id-based copies, not STRUCT_COPY_EXCEPT", () => {
+  test("statically-typed object rest builds the rest struct with stores by field id, not STRUCT_COPY_EXCEPT", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
 import { Sensor, type Context, type Vector2 } from "wendoo";

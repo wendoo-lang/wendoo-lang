@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { Value, WendooModule, WendooModuleApi } from "@wendoo/core/app";
+import type { StructValue, Value, WendooModule, WendooModuleApi } from "@wendoo/core/app";
 import {
   BrainTileLiteralDef,
   CoreTypeIds,
@@ -31,6 +31,7 @@ import {
   mod,
   NIL_VALUE,
   param,
+  setAddedField,
   TARGET_TYPE_ATOM_BASE,
 } from "@wendoo/core/runtime";
 import { createRehearsalEnvironment, createSeededRng } from "./environment.js";
@@ -55,6 +56,12 @@ const kOtherSource = { source: "other" };
 /** A tone of `steps` steps carrying `pattern` as its bytes. */
 function tone(steps: number, pattern: string): Value {
   return mkClosedStructValue(kToneTypeId, List.from<Value>([mkNumberValue(steps), mkBufferValueFromHex(pattern)]));
+}
+
+/** `value` with the added field `name` holding `added`. */
+function withAdded(value: Value, name: string, added: Value): Value {
+  setAddedField(value as StructValue, name, added);
+  return value;
 }
 
 /** Numbers render as their plain decimal form, the host's own precision. */
@@ -146,6 +153,47 @@ describe("rendering a dispatched value", () => {
 
   test("marks a native-backed struct no tile bakes as opaque rather than naming it", () => {
     assert.equal(rendered(mkNativeStructValue(kToneTypeId, kOtherSource)), `${kToneTypeId}(opaque)`);
+  });
+
+  test("tells apart two structs that differ only by an added field, its name or its value", () => {
+    const texts = [
+      tone(2, "00ff"),
+      withAdded(tone(2, "00ff"), "tag", mkNumberValue(7)),
+      withAdded(tone(2, "00ff"), "tag", mkNumberValue(8)),
+      withAdded(tone(2, "00ff"), "mark", mkNumberValue(7)),
+      withAdded(tone(2, "00ff"), "tag", NIL_VALUE),
+    ].map(rendered);
+
+    assert.equal(new Set(texts).size, texts.length, texts.join(" | "));
+    for (const text of texts) assert.ok(text.length <= maxLength, text);
+  });
+
+  test("spells out a struct a literal tile names once it has an added field", () => {
+    const steps = mkClosedStructValue(kToneTypeId, List.from<Value>([mkNumberValue(3)]));
+    const catalogs = (services: BrainServices, catalog: ITileCatalog) => {
+      const literal = mkClosedStructValue(kToneTypeId, List.from<Value>([mkNumberValue(3)]));
+      catalog.registerTileDef(
+        new BrainTileLiteralDef(kToneTypeId, literal, { uniqueId: kDrawnLiteralId, displayName: "rock" }, services)
+      );
+    };
+    assert.equal(renderedWithDocument(steps, catalogs), "rock");
+    assert.equal(
+      renderedWithDocument(withAdded(steps, "tag", mkNumberValue(7)), catalogs),
+      `${kToneTypeId}(3){"tag":7}`
+    );
+  });
+
+  test("renders an added field as its name and value when they fit", () => {
+    const bare = mkClosedStructValue(kToneTypeId, List.empty<Value>());
+    assert.equal(rendered(withAdded(bare, "tag", mkNumberValue(7))), `${kToneTypeId}(){"tag":7}`);
+  });
+
+  test("shows an added field of a native-backed struct after its host object's name, or after the opaque mark", () => {
+    const live = withAdded(mkNativeStructValue(kToneTypeId, kLiveSource), "tag", mkNumberValue(7));
+    assert.equal(rendered(live), 'live{"tag":7}');
+
+    const other = withAdded(mkNativeStructValue(kToneTypeId, kOtherSource), "tag", mkNumberValue(7));
+    assert.equal(rendered(other), `${kToneTypeId}(opaque){"tag":7}`);
   });
 
   test("shows the identity of a list's elements", () => {

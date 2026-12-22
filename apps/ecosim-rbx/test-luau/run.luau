@@ -16,6 +16,7 @@ local coreMath = require("./suites/core-math")
 local coreCallsiteStore = require("./suites/core-callsite-store")
 local coreVmAsyncFault = require("./suites/core-vm-async-fault")
 local coreVmCallSite = require("./suites/core-vm-call-site")
+local coreVmAddedFields = require("./suites/core-vm-added-fields")
 local brainRuntime = require("./suites/brain-runtime")
 
 local expect = Expect.new()
@@ -26,6 +27,7 @@ coreMath.run(world, expect)
 coreCallsiteStore.run(world, expect)
 coreVmAsyncFault.run(world, expect)
 coreVmCallSite.run(world, expect)
+coreVmAddedFields.run(world, expect)
 local run = brainRuntime.run(world, expect)
 
 print(

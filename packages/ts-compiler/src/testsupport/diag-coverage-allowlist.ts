@@ -44,8 +44,6 @@ const UNTESTED_WITH_REASON: Record<string, string> = {
     "Ambient Math methods are fixed-arity, so a wrong arg count is a TypeScript error; variadic max/min route to MathMinMaxRequiresTwoArgs.",
   NoOverloadForStringConcat: "Defensive guard: the string + operator is always registered, so it never fires.",
   PopTakesNoArgs: "TypeScript rejects args to Array.pop() (ambient arity 0) before lowering.",
-  ReadOnlyFieldAssignment:
-    "A readOnly struct field is `readonly` in the ambient .d.ts, so assigning it is a TypeScript error first.",
   ReduceRequiresOneOrTwoArgs:
     "TypeScript rejects reduce() with 0 or 3+ args (ambient overloads are 1-2 args) before lowering.",
   RestElementMustBeLast: "A non-last rest element is a TypeScript grammar error (TS1014) before lowering.",

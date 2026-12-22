@@ -1079,14 +1079,14 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.UnsupportedFunctionCall);
   });
 
-  test("UnsupportedBindingPattern: numeric-literal property name in destructuring", () => {
+  test("UnsupportedBindingPattern: bigint-literal property name in destructuring", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const obj = { 0: 5 };
-    const { 0: renamed } = obj;
+    const obj: Record<string, number> = { a: 5 };
+    const { 0n: renamed } = obj;
     return 0;
   },
 });

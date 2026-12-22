@@ -1008,7 +1008,7 @@ describe("a member of a value typed ConcatArray<T> is refused", () => {
     ["length", "return c.length;", BuiltinMemberReadNotSupported],
     ["length, destructured", "const { length } = c; return length;", BuiltinMemberReadNotSupported],
     ["an index", "return c[1];", ElementAccessOnNonListType],
-    ["length through [...]", 'return c["length"];', ElementAccessOnNonListType],
+    ["length through [...]", 'return c["length"];', BuiltinMemberReadNotSupported],
     ["join", "return c.join().length;", BuiltinMethodCallNotSupported],
     ["join with a separator", 'return c.join("-").length;', BuiltinMethodCallNotSupported],
     ["join with ?.()", "return c.join?.().length;", BuiltinMethodCallNotSupported],

@@ -1,0 +1,17 @@
+mctrace 2
+profile 3e8
+precision f32
+tick 1 time 41800000 dt 00000000
+action 40b site 0 args 0 async
+tick 2 time 42000000 dt 41800000
+action 401 site 1 args 1 number 41180000 result void
+action 401 site 2 args 1 number 40e80000 result void
+action 401 site 4 args 1 struct 2 added 1 number 3fc00000 number 40100000 "tag" number 41180000 result void
+action 401 site 5 args 1 struct 2 added 2 number 3fc00000 number 40100000 "tag" number 40e80000 "mark" struct 2 number 40600000 number c0880000 result void
+tick 3 time 42400000 dt 41800000
+action 40b site 0 args 0 async
+tick 4 time 42800000 dt 41800000
+action 401 site 1 args 1 number 41180000 result void
+action 401 site 2 args 1 number 40e80000 result void
+action 401 site 4 args 1 struct 2 added 1 number 3fc00000 number 40100000 "tag" number 41180000 result void
+action 401 site 5 args 1 struct 2 added 2 number 3fc00000 number 40100000 "tag" number 40e80000 "mark" struct 2 number 40600000 number c0880000 result void

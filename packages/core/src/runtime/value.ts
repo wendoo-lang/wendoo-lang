@@ -144,8 +144,23 @@ export type EnumValue = { t: NativeType.Enum; typeId: TypeId; v: string };
 export type ListValue = { t: NativeType.List; typeId: TypeId; v: List<Value> };
 /** Brain runtime map value. */
 export type MapValue = { t: NativeType.Map; typeId: TypeId; v: ValueDict };
-/** Brain runtime struct value. `v` holds closed-struct field values indexed by `fieldIndex`. */
-export type StructValue = { t: NativeType.Struct; typeId: TypeId; v?: List<Value>; native?: unknown };
+/** One added field of a {@link StructValue}: the name it was stored under and the value it holds. */
+export type AddedField = { name: string; value: Value };
+/**
+ * Brain runtime struct value. `v` holds closed-struct field values indexed by
+ * `fieldIndex`. `added` holds the value's added fields, stored under names the
+ * value's type lacks, in the order the names were first stored; the member is
+ * absent on a value that has none. A field of the type takes precedence over an
+ * added field of its name, so resolve a name in the type before reading or
+ * storing with {@link getAddedField} and {@link setAddedField}.
+ */
+export type StructValue = {
+  t: NativeType.Struct;
+  typeId: TypeId;
+  v?: List<Value>;
+  native?: unknown;
+  added?: List<AddedField>;
+};
 /** Brain runtime function value: function id plus optional captured upvalues. */
 export type FunctionValue = { t: NativeType.Function; funcId: number; captures?: List<Value> };
 /**
@@ -244,6 +259,29 @@ export function getClosedStructFieldByName(
 ): Value | undefined {
   const fieldIndex = typeDef.fieldIndexByName.get(fieldName);
   return fieldIndex === undefined ? undefined : source.v?.at(fieldIndex);
+}
+/** The entry of `source`'s added field `name`, or undefined when it has none. */
+function findAddedField(source: StructValue, name: string): AddedField | undefined {
+  return source.added?.find((field) => field.name === name);
+}
+/** Read the added field `name` of `source`, or undefined when it has none of that name. */
+export function getAddedField(source: StructValue, name: string): Value | undefined {
+  return findAddedField(source, name)?.value;
+}
+/**
+ * Store `value`, by reference, as the added field `name` of `target`: replaces
+ * the value of the added field of that name, or adds one after the others.
+ */
+export function setAddedField(target: StructValue, name: string, value: Value): void {
+  const field = findAddedField(target, name);
+  if (field !== undefined) {
+    field.value = value;
+    return;
+  }
+  if (target.added === undefined) {
+    target.added = List.empty<AddedField>();
+  }
+  target.added.push({ name, value });
 }
 /** Build a native-backed {@link StructValue} with no field map. */
 export function mkNativeStructValue(typeId: TypeId, native: unknown): StructValue {
@@ -424,9 +462,9 @@ export function isErrValue(v: Value | undefined): v is { t: "err"; e: ErrorValue
 
 /**
  * Invoke `cb` with the {@link TypeId} of `value` and of every value nested
- * inside it (list elements, map values, struct fields). Values that carry no
- * type identity (numbers, strings, booleans, nil, functions, handles) are
- * skipped.
+ * inside it (list elements, map values, struct fields, added fields). Values
+ * that carry no type identity (numbers, strings, booleans, nil, functions,
+ * handles) are skipped.
  */
 export function forEachValueTypeId(value: Value, cb: (typeId: TypeId) => void): void {
   switch (value.t) {
@@ -449,6 +487,9 @@ export function forEachValueTypeId(value: Value, cb: (typeId: TypeId) => void): 
       cb(value.typeId);
       value.v?.forEach((item) => {
         forEachValueTypeId(item, cb);
+      });
+      value.added?.forEach((field) => {
+        forEachValueTypeId(field.value, cb);
       });
       return;
     default:

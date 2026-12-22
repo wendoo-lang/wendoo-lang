@@ -653,7 +653,7 @@ artifact that references it.
 
 Unlike `STORE_VAR_SLOT`, `STORE_SYSTEM_VAR` writes **by reference -- no
 deep-copy**. A System's state is held in place, so a struct field written
-through a method (`STRUCT_SET_FIELD` on the loaded state struct) persists in the
+through a method (`SET_FIELD` on the loaded state struct) persists in the
 store without a store-back. `LOAD_SYSTEM_VAR` of an unwritten or out-of-range
 slot yields `NIL_VALUE`; the store grows lazily on out-of-range writes. The
 store is sized to the program's registered System count (carve-on-demand), not a
@@ -1167,25 +1167,31 @@ the remaining struct opcodes keep their numbers and the binary codec
 round-trips the reserved numbers. The VM has no dispatch case for them, so
 executing one faults `ScriptError` ("Unknown opcode").
 
-`STRUCT_COPY_EXCEPT` builds a new struct value (typed by the
-optional `b` operand, or carried over from the source's typeId
-when no replacement type is given) by copying all fields of `source`
-except those whose names appear in the popped exclude key set. It is
-the dynamic-key fallback of the name-keyed field-access family
+`STRUCT_COPY_EXCEPT` builds a new struct value (typed by the optional
+`b` operand, or carried over from the source's typeId when no
+replacement type is given) by copying every field `source` stores, in
+a slot of its type or added (see [Added fields](#added-fields)),
+except those whose names appear in the popped exclude key set. A
+copied field goes into the slot the result's type gives its name;
+where the result's type has no field of that name, it becomes an added
+field of the result. The result's added fields are the fields of the
+source's type that its own type lacks, in the order the source's type
+lists them, then the source's added fields in their order. It is the
+dynamic-key fallback of the name-keyed field-access family
 (`GET_FIELD` / `SET_FIELD`): the compiler emits it only when an
-exclusion key or the rest type is unknowable at compile time
-(computed property keys). A statically-typed object-rest copy does
-not use it; it lowers to `STRUCT_NEW` plus per-field
-`STRUCT_GET_FIELD` / `STRUCT_SET_FIELD` id-based copies.
+exclusion key or the rest type is unknowable at compile time (computed
+property keys). A statically-typed object-rest copy does not use it;
+it lowers to `STRUCT_NEW` plus, per field, a `GET_FIELD` by name from
+the source and a `STRUCT_SET_FIELD` by id into the new struct.
 
 `STRUCT_GET_FIELD` / `STRUCT_SET_FIELD` are the id-keyed field-access
-opcodes the compiler emits when it statically knows the field. The
-operand is the field's numeric `fieldId` (its
-`StructFieldDef.fieldIndex`). Dispatch: if the source's registered
-`StructTypeDef` has a `fieldGetter` / `fieldSetter`, the opcode calls
-it with the `fieldId` (this is how native-backed structs project host
-objects); otherwise it reads or writes `StructValue.v` at the
-`fieldId` slot. Closed structs store field values in
+opcodes. A front-end emits them where it knows the struct type of the
+value itself when it compiles. The operand is the field's numeric
+`fieldId` (its `StructFieldDef.fieldIndex`). Dispatch: if the source's
+registered `StructTypeDef` has a `fieldGetter` / `fieldSetter`, the
+opcode calls it with the `fieldId` (this is how native-backed structs
+project host objects); otherwise it reads or writes `StructValue.v` at
+the `fieldId` slot. Closed structs store field values in
 `StructValue.v: List<Value>` indexed by `fieldId`; missing list
 entries read as `nil`. `STRUCT_SET_FIELD` is a **pure store -- it does
 not copy** the value (JavaScript-style reference semantics).
@@ -1202,11 +1208,11 @@ think.
 
 `STRUCT_DEEP_COPY` pops a value and pushes a deep copy of it. It
 copies struct values recursively (a new `StructValue` with a cloned
-field list, and a snapshotted native handle when the type registers
-`snapshotNative`); lists, maps, and primitives pass through unchanged
-(reference/immutable). It is the explicit primitive a front-end emits
-before `STRUCT_SET_FIELD` when it wants struct *value* semantics on
-assignment.
+field list, cloned added fields, and a snapshotted native handle when
+the type registers `snapshotNative`); lists, maps, and primitives pass
+through unchanged (reference/immutable). It is the explicit primitive
+a front-end emits before `STRUCT_SET_FIELD` or `SET_FIELD` when it
+wants struct *value* semantics on assignment.
 
 ### Generic field access
 
@@ -1215,27 +1221,33 @@ assignment.
 | `GET_FIELD` | 120     | none     | `[source, fieldName] -> [value]`          | `ScriptError` if `fieldName` is not a string. Non-struct sources yield `nil`. |
 | `SET_FIELD` | 121     | none     | `[source, fieldName, value] -> [source]`  | `ScriptError` if `fieldName` is not a string, the source is not a struct, or the registered `fieldSetter` returns `false`. |
 
-`GET_FIELD` / `SET_FIELD` are the name-keyed field-access opcodes,
-emitted when the field is selected by a runtime-computed key (the
-field name is on the stack). They resolve the name to its numeric
-`fieldId` through `StructTypeDef.fieldIndexByName`, then dispatch
-through the same id-based path as `STRUCT_GET_FIELD` /
-`STRUCT_SET_FIELD` (the registered `fieldGetter` / `fieldSetter`
-receives the numeric `fieldId`, not the name). For a program-local
-struct the name -> id map travels in the program type table (the TYPS
-`struct.fields`, see [Program type table](#program-type-table)), so a
-separately-built VM resolves the same id without a host type registry.
-A name that resolves to no field reads as `nil` (`GET_FIELD`) or is a
-no-op (`SET_FIELD`); a non-struct source reads as `nil` (`GET_FIELD`)
-or faults (`SET_FIELD`). A name that does resolve carries the setter
-rejection of `STRUCT_SET_FIELD` unchanged: a `fieldSetter` returning
-`false` raises `ScriptError` at the `SET_FIELD` instruction.
+`GET_FIELD` / `SET_FIELD` are the name-keyed field-access opcodes: the
+field name is on the stack. A front-end emits them where it does not
+know the struct type of the value itself when it compiles: a field
+selected by a computed key, and a field of a value whose own struct
+type may differ from the type the source gives it, as in a
+structurally typed language. They resolve the name to its numeric
+`fieldId` through the `StructTypeDef.fieldIndexByName` of the value's
+own type, then dispatch through the same id-based path as
+`STRUCT_GET_FIELD` / `STRUCT_SET_FIELD` (the registered `fieldGetter`
+/ `fieldSetter` receives the numeric `fieldId`, not the name). For a
+program-local struct the name -> id map travels in the program type
+table (the TYPS `struct.fields`, see [Program type
+table](#program-type-table)), so a separately-built VM resolves the
+same id without a host type registry. A name that resolves to no field
+of the value's type names an added field of the value (see [Added
+fields](#added-fields)): `GET_FIELD` reads the added field of that
+name, or `nil` when the value has none, and `SET_FIELD` stores the
+value as the added field of that name, adding it when the value has
+none. Neither calls a `fieldGetter` or `fieldSetter` for such a name.
+A non-struct source reads as `nil` (`GET_FIELD`) or faults
+(`SET_FIELD`). A name that does resolve carries the setter rejection
+of `STRUCT_SET_FIELD` unchanged: a `fieldSetter` returning `false`
+raises `ScriptError` at the `SET_FIELD` instruction.
 
-`SET_FIELD` deep-copies struct values before storing them, the same
-way `STORE_VAR_SLOT` does, so a struct field set through the name-keyed
-path cannot become an alias of a struct held elsewhere. (The id-keyed
-`STRUCT_SET_FIELD` does not copy; a front-end that wants value
-semantics emits `STRUCT_DEEP_COPY` before it.)
+`SET_FIELD` is a pure store, as `STRUCT_SET_FIELD` is: it does not
+copy the value. A front-end that wants struct value semantics on
+assignment emits `STRUCT_DEEP_COPY` before either store.
 
 ---
 
@@ -1259,6 +1271,38 @@ have a sparse id set (a removed field leaves a reserved gap), and
 `STRUCT_GET_FIELD <fieldId>` / `STRUCT_SET_FIELD <fieldId>` use the id
 directly as the index. Consumers that need a stable per-field id should
 use `fieldIndex` rather than the field's name string.
+
+### Added fields
+
+A struct value holds, beside the slots of its type, zero or more added
+fields: each a name and a value, kept in order. `STRUCT_NEW` builds a
+value with none, and a constant struct value in `constantPools.values`
+holds none. `SET_FIELD` adds one after the others, or replaces the
+value of the one the value has, when it is given a name the value's
+type lacks; storing `nil` leaves the field in place, holding `nil`.
+`GET_FIELD` reads one.
+
+A field of the value's type takes precedence over an added field of
+its name. Such a pair arises only when a type is defined again with
+one more field while a value of it is held: `GET_FIELD` and
+`SET_FIELD` then act on the declared field, and `STRUCT_COPY_EXCEPT`
+does not copy the added one.
+
+Added fields belong to the value. They do not change its `typeId`, its
+truthiness, or what `INSTANCE_OF` answers, and `STRUCT_GET_FIELD` /
+`STRUCT_SET_FIELD` neither read nor write them. `STRUCT_DEEP_COPY` and
+`STORE_VAR_SLOT` copy them with the value, in their order; a struct
+held in an added field is copied recursively, as one held in a slot
+is. `STRUCT_COPY_EXCEPT` carries them as its own paragraph states.
+
+A native-backed value holds its added fields on the struct value, not
+on the host object: a field hook is never called for a name the type
+lacks, and a struct value a host builds for a host object, a field
+hook's result included, starts with none. A field added to a value a
+`fieldGetter` returned is therefore on that returned value alone. A
+host function given a struct value reads the slots of the value's type
+or its native handle; an added field is outside what an operator
+overload or a conversion registered for the type reads.
 
 ### Constant pool layout
 
@@ -1330,10 +1374,9 @@ the entry's own index, so a single forward pass interns the table):
   Identity is the table position; `name` is carried for round-trip;
   field storage holds `maxFieldId + 1` slots (`maxFieldId` is -1 for a
   fieldless struct). `fields` is the field name -> id map (a list of
-  `{ name, fieldIndex }` pairs) the dynamic computed-key opcodes
-  (`GET_FIELD` / `SET_FIELD` / `STRUCT_COPY_EXCEPT`) resolve names
-  against; a struct accessed only by static field id may carry none.
-  Static `.field` access stays id-based and reads no names.
+  `{ name, fieldIndex }` pairs) the name-keyed opcodes (`GET_FIELD` /
+  `SET_FIELD` / `STRUCT_COPY_EXCEPT`) resolve names against; a struct
+  accessed only by field id may carry none.
 - `enum { name, symbols }` -- a program-local enum; `symbols` lists
   the symbols in declared order (defining the ordinals used by enum
   constant values), each carrying its key and its declared primitive

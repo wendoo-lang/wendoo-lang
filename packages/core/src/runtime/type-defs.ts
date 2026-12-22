@@ -231,9 +231,9 @@ export interface StructTypeShape {
   fields: List<StructFieldInput>;
   /** If true, the struct requires exact TypeId match (no structural subtyping). */
   nominal?: boolean;
-  /** If provided, GET_FIELD delegates to this instead of indexed field lookup. */
+  /** If provided, a read of a field of this type calls it instead of reading the field's slot. */
   fieldGetter?: StructFieldGetterFn;
-  /** If provided, SET_FIELD delegates to this instead of indexed field mutation. */
+  /** If provided, a store to a field of this type calls it instead of writing the field's slot. */
   fieldSetter?: StructFieldSetterFn;
   /**
    * If provided, called during deep-copy (assignment) to materialize the `native` handle.

@@ -2,91 +2,19 @@
  * Observable trace: a deterministic, line-oriented ASCII rendering of one VM
  * run's externally observable effects under a scripted input schedule. Two VM
  * implementations fed the same program and schedule produce byte-identical
- * traces; the committed trace beside a corpus program is the behavioral
- * contract a separately built VM is verified against.
- *
- * This module carries the core line kinds only -- the ones any VM emits from
+ * traces. This module renders the core line kinds: the ones any VM emits from
  * the shared `VmEvents` seam and the replayed schedule.
  *
- * Trace format, version 1 (LOCKED; any change bumps
- * {@link OBSERVABLE_TRACE_FORMAT_VERSION} and regenerates every committed
- * trace):
- *
- * - The trace is ASCII with LF line endings and ends with a trailing LF.
- *   Tokens on a line are separated by single spaces; lines are not indented.
- * - Integer scalars (tick ordinals, action ids, call-site ids, argument
- *   counts, fiber ids, fault codes) render as the minimal lowercase
- *   hexadecimal of their unsigned 32-bit value with no prefix or padding
- *   ("0" for zero).
- * - Brain-observable numbers (tick time/dt stamps, number-typed action
- *   arguments and results) render as the IEEE-754 bit pattern of the value at
- *   the trace's profile precision: 8 zero-padded lowercase hex digits of the
- *   f32 bits on an f32 profile, 16 digits of the f64 bits on an f64 profile.
- * - Strings render as a double-quoted UTF-8 byte sequence: bytes 0x20..0x7e
- *   are literal except `"` (renders `\"`) and `\` (renders `\\`); every
- *   other byte renders as `\xNN` with two lowercase hex digits.
- * - A value token is one of `void`, `nil`, `bool 0|1`, `number <bits>`,
- *   `string "<bytes>"`, `enum "<symbol>"` (the symbol's name, quoted as a
- *   string; the enum's type is not rendered), `buffer <hex>` (two lowercase
- *   hex digits per byte, no separators; empty for an empty buffer), `struct
- *   <fieldCount> <value>...` (the field count in hex followed by one value
- *   token per field slot, in slot order), `list <count> <value>...` (the
- *   element count in hex followed by one value token per element, in order;
- *   empty for an empty list), or `opaque`. Every other value kind renders as
- *   `opaque`, as does a value whose contents the renderer cannot reach: a
- *   native-backed struct, or a heap-allocated value with no heap bound.
- *   Rendering a value never fails.
- *
- * Line layout: a three-line header, then events in emission order.
- *
- * ```
- * mctrace 1
- * profile <profileId>
- * precision f32|f64
- * tick <ordinal> time <bits> dt <bits>
- * action <actionId> site <callSiteId> args <argc> <value>... result <value>
- * action <actionId> site <callSiteId> args <argc> <value>... async
- * tile <actionSlot> site <callSiteId> args <argc> <value>... result <value>
- * tile <actionSlot> site <callSiteId> args <argc> <value>... async
- * fault <fiberId> <errorCode>
- * ```
- *
- * - `tick`: one scheduled think, emitted before any event of that think.
- *   `<ordinal>` is 1-based. `time` and `dt` are the schedule-driven stamps
- *   the VM observes on its execution context: `time` is the cumulative
- *   scheduled time, and `dt` is 0 when the previous think time is 0 and the
- *   difference from the previous think time otherwise. Schedule times must
- *   be exactly representable at the profile precision.
- * - `action ... result`: one synchronous host-bound action dispatch, emitted
- *   when the call returns. `<actionId>` is the stable registry id,
- *   `<callSiteId>` keys the per-callsite host state, the `<argc>` argument
- *   values are the positional arg buffer exactly as the binding receives it (a
- *   missing optional slot is `nil`), and `result` is the value the call pushes
- *   back.
- * - `action ... async`: one asynchronous host-bound action dispatch, emitted
- *   when the body is invoked. The leading tokens match the synchronous form;
- *   the trailing `async` marks a call that returns a pending handle and no
- *   value.
- * - `tile ... result`: one synchronous bytecode-bound action dispatch -- a
- *   compiled tile -- emitted when its body hands control back.
- *   `<actionSlot>` is the action's index in the program's action table, in the
- *   same hex form as `<actionId>` and in a separate numbering space from it.
- *   The `<argc>` argument values are the body's parameter slots as it left
- *   them, and `result` is the value it returned. The lines of any action the
- *   body dispatched precede it.
- * - `tile ... async`: one asynchronous bytecode-bound action dispatch, emitted
- *   when the child fiber running the body is spawned. The `<argc>` argument
- *   values are the ones the dispatch passed; the trailing `async` marks a call
- *   that returns a pending handle and no value.
- * - `fault`: one fiber fault. `<errorCode>` is the numeric wire-stable
- *   `ErrorCode`. Fault messages are implementation-defined and never render.
+ * The grammar is `docs/specs/contracts/observable-trace.md`. It is LOCKED: any
+ * change bumps {@link OBSERVABLE_TRACE_FORMAT_VERSION} and regenerates every
+ * committed trace.
  */
 
-import { NativeType, type ReadonlyList, type Value } from "@wendoo/core/app";
+import { NativeType, type ReadonlyList, type StructValue, type Value } from "@wendoo/core/app";
 import { bufferToHex, type NumberPrecision, type VmEvents } from "@wendoo/core/runtime";
 
 /** Current observable trace format version. */
-export const OBSERVABLE_TRACE_FORMAT_VERSION = 1;
+export const OBSERVABLE_TRACE_FORMAT_VERSION = 2;
 
 /** Construction options for {@link ObservableTraceWriter}. */
 export interface ObservableTraceOptions {
@@ -136,6 +64,20 @@ function quoted(value: string): string {
   return `${out}"`;
 }
 
+/** The ` added <count>` part of a struct's token, or nothing for a value with no added field. */
+function addedCountPart(value: StructValue): string {
+  return value.added === undefined ? "" : ` added ${hexU32(value.added.size())}`;
+}
+
+/** The ` "<name>" <value>` part of each added field of `value`, in order. */
+function addedFieldsPart(value: StructValue, precision: NumberPrecision): string {
+  let text = "";
+  value.added?.forEach((field) => {
+    text += ` ${quoted(field.name)} ${valueToken(field.value, precision)}`;
+  });
+  return text;
+}
+
 function valueToken(value: Value, precision: NumberPrecision): string {
   switch (value.t) {
     case NativeType.Void:
@@ -154,17 +96,17 @@ function valueToken(value: Value, precision: NumberPrecision): string {
       return `buffer ${bufferToHex(value)}`;
     case NativeType.Struct: {
       if (value.native !== undefined) {
-        return OPAQUE_VALUE_TOKEN;
+        return OPAQUE_VALUE_TOKEN + addedCountPart(value) + addedFieldsPart(value, precision);
       }
       const fields = value.v;
       if (fields === undefined) {
         return OPAQUE_VALUE_TOKEN;
       }
-      let text = `struct ${hexU32(fields.size())}`;
+      let text = `struct ${hexU32(fields.size())}${addedCountPart(value)}`;
       for (let i = 0; i < fields.size(); i++) {
         text += ` ${valueToken(fields.get(i), precision)}`;
       }
-      return text;
+      return text + addedFieldsPart(value, precision);
     }
     case NativeType.List: {
       const items = value.v;

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "traceFormatVersion": 1,
+  "traceFormatVersion": 2,
   "profileId": 1000,
   "cases": [
     {
@@ -1512,6 +1512,25 @@
       "schedule": [16, 16]
     },
     {
+      "id": "struct-added-fields",
+      "source": "packages/conformance/src/cases/struct-added-fields.spec.ts",
+      "summary": "A captured closed struct given two fields its type lacks by name, one before and one after it is copied into a second variable, pinning the store, the replacement, the read, the nil read of a name never stored, the copy's own added fields, and the struct token that carries them.",
+      "behaviors": [
+        "action-placed-nil-gate",
+        "async-sensor-when-evaluation",
+        "child-rule-spawn",
+        "child-rule-synchronous-cascade",
+        "host-sync-action-call",
+        "root-rule-respawn",
+        "struct-added-field",
+        "struct-added-field-copy",
+        "struct-added-field-render",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16]
+    },
+    {
       "id": "struct-argument-render",
       "source": "packages/conformance/src/cases/struct-argument-render.spec.ts",
       "summary": "An asynchronous struct reading captured into a variable and passed whole into emit's argument slot, landing the struct token in the trace's argument position.",
@@ -1671,6 +1690,27 @@
         "struct-field-nil-write",
         "struct-field-write-back-nil-skip",
         "struct-native-destroyed-read",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16]
+    },
+    {
+      "id": "struct-native-added-field",
+      "source": "packages/conformance/src/cases/struct-native-added-field.spec.ts",
+      "summary": "A captured native-backed value given a field its type lacks by name, before and after it is copied into a second variable, pinning that the field stays on the struct value: the type's field setter is never called for the name, the host object is untouched, and each variable keeps its own.",
+      "behaviors": [
+        "async-sensor-when-evaluation",
+        "child-rule-spawn",
+        "child-rule-synchronous-cascade",
+        "host-sync-action-call",
+        "root-rule-respawn",
+        "struct-added-field",
+        "struct-added-field-copy",
+        "struct-added-field-render",
+        "struct-native-added-field",
+        "struct-native-field-hooks",
+        "struct-native-opaque-render",
         "variable-slot-storage"
       ],
       "precisions": ["f32", "f64"],

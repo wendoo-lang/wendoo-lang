@@ -124,8 +124,9 @@ Singletons: `UNKNOWN_VALUE`, `VOID_VALUE`, `NIL_VALUE`, `TRUE_VALUE`, `FALSE_VAL
 
 ### StructValue and Field Hooks
 
-`STRUCT_GET`/`STRUCT_SET` resolve field names through `StructTypeDef.fieldIndexByName` and then access `struct.v` (the indexed `List<Value>`).
-`GET_FIELD`/`SET_FIELD` go through `fieldGetter`/`fieldSetter` hooks registered on the `StructTypeDef` when present, enabling native-backed struct types; otherwise they use `fieldIndexByName`.
+Four opcodes read and store struct fields. `STRUCT_GET_FIELD`/`STRUCT_SET_FIELD` carry the field's numeric id (its `StructFieldDef.fieldIndex`) as an operand. `GET_FIELD`/`SET_FIELD` take the field's name from the stack and resolve it to the id in the value's own type: through the type's `StructTypeDef.fieldIndexByName`, or the program type table for a type the registry does not hold. From the id on, both pairs do the same: they call the `fieldGetter`/`fieldSetter` hook registered on the value's `StructTypeDef` when there is one, which is how a native-backed struct projects its host object, and otherwise read or write `struct.v` (the indexed `List<Value>`).
+A name the value's own type lacks is an added field of the value, kept in `StructValue.added` in the order the names were first stored. A field of the value's type takes precedence over an added field of its name. `SET_FIELD` adds one or replaces its value, `GET_FIELD` reads one or nil, `STRUCT_DEEP_COPY` and `STORE_VAR_SLOT` copy them, and `STRUCT_COPY_EXCEPT` carries them and turns a field the result's type lacks into one. The id-keyed opcodes do not see them, and no field hook is called for one, so a native-backed value keeps them on the struct value itself. Code that copies or rebuilds a run-time struct value carries them with `getAddedField` and `setAddedField` (`value.ts`).
+Both stores are pure stores: they store the value they pop and copy nothing. A front-end that wants struct value semantics on assignment emits `STRUCT_DEEP_COPY` before either, as the brain rule compiler does.
 `isTruthy` consults the optional `exists` hook of a struct value's `StructTypeDef`: a value whose hook reports its host object gone is falsy, so conditional jumps and truthiness-gated WHENs read it as nothing. It is the hook's only consult point.
 
 ## Fiber Lifecycle

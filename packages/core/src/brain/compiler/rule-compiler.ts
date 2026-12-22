@@ -783,12 +783,11 @@ export class ExprCompiler implements ExprVisitor<void> {
       this.emitter.dup();
       this.emitter.stackSetRel(links.size() + 2);
     }
+    // The deep copy keeps the brain's struct value-semantics.
+    this.emitter.structDeepCopy();
     if (fieldId !== undefined) {
-      // The deep copy keeps the brain's struct value-semantics.
-      this.emitter.structDeepCopy();
       this.emitter.structSetField(fieldId);
     } else {
-      // SET_FIELD deep-copies the value itself.
       this.pushStringConstant(target.accessor.fieldName);
       this.emitter.swap();
       this.emitter.setField();

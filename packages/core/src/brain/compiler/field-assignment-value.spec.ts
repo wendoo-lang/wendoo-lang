@@ -4,17 +4,22 @@
  * wherever its value is read: as an operand, inside a group, as the value of
  * another assignment. An assignment to a field of an object that is falsy
  * stores nothing and evaluates to nothing. A field stored by name (`SET_FIELD`,
- * taken when the object's static type is not a struct type the registry
- * holds) follows the same rule.
+ * taken when the object's static type is not a registered struct type that has
+ * the field) follows the same rule, and a name the value's own type lacks is stored
+ * as an added field of the value, which a read of that name gives. A struct is
+ * stored as a copy; the assignment evaluates to the struct it was given.
  *
  * Fixture: `Vec`, a struct type with the fields `x` (number), `s` (string) and
  * `f` (boolean), starting at `x` = 3, `s` = "" and `f` = true; `$vec` and
  * `$lost`, variables of `Vec`, `$lost` set to nothing before the rule runs;
- * `$phantom`, a variable of a struct type no registry holds, with an accessor
- * `x` of its own, nothing unless a test sets it; `$out`, a variable of the
- * `any` type, set to 99 before the rule runs so a stored nothing shows; and
- * `$flag`, a boolean variable. Each test runs one DO side on the VM and reads
- * the variables back.
+ * `$phantom`, a variable of a struct type no registry holds, with accessors
+ * `x` and `held` of its own, nothing unless a test sets it; `Holder`, a struct
+ * type whose one field `held` is a `Vec`, so a value of it has no field `x`, for
+ * a test to set `$phantom` to; `$out`, a variable of the `any` type, set to 99
+ * before the rule runs so a stored nothing shows; and `$flag`, a boolean
+ * variable. Each run builds one root rule with one DO side, plus a child rule for
+ * each further DO side the test names, runs one think on the VM and reads the
+ * variables back.
  */
 
 import assert from "node:assert/strict";
@@ -37,6 +42,7 @@ import {
   CoreTypeIds,
   type ErrorValue,
   FALSE_VALUE,
+  getAddedField,
   mkClosedStructValue,
   mkNumberValue,
   mkStringValue,
@@ -50,6 +56,7 @@ import {
 } from "@wendoo/core/runtime";
 
 const kVecTypeId = mkTypeId(NativeType.Struct, "AssignValueVec");
+const kHolderTypeId = mkTypeId(NativeType.Struct, "AssignValueHolder");
 const kPhantomTypeId = mkTypeId(NativeType.Struct, "AssignValuePhantom");
 const kX = 0;
 const kS = 1;
@@ -91,6 +98,13 @@ function newBrain() {
         zero: mkVec(3, "", true),
         accessors: true,
       });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kHolderTypeId,
+        name: "AssignValueHolder",
+        atomId: 1041,
+        fields: List.from([{ name: "held", typeId: kVecTypeId, fieldIndex: 0 }]),
+      });
     },
   };
   const environment = createWendooEnvironment({ modules: [coreModule(), module] });
@@ -113,6 +127,7 @@ function newBrain() {
     s: services.edit.tiles.get(mkAccessorTileId(kVecTypeId, "s"))!,
     f: services.edit.tiles.get(mkAccessorTileId(kVecTypeId, "f"))!,
     px: register(new BrainTileAccessorDef(kPhantomTypeId, "x", CoreTypeIds.Number)),
+    pheld: register(new BrainTileAccessorDef(kPhantomTypeId, "held", kVecTypeId)),
     "=": services.edit.tiles.get(mkOperatorTileId(CoreOpId.Assign))!,
     and: services.edit.tiles.get(mkOperatorTileId(CoreOpId.And))!,
     or: services.edit.tiles.get(mkOperatorTileId(CoreOpId.Or))!,
@@ -133,13 +148,18 @@ function newBrain() {
 }
 
 /**
- * Builds a one-rule brain whose DO side is `side`, starts it, sets `$lost` to
- * nothing, `$out` to 99 and `$phantom` to `phantom`, runs one think, and reads
- * the variables back. Asserts the brain built with no error.
+ * Builds a brain whose one root rule has the DO side `side` and one child rule
+ * for each DO side of `children`, which run after it in order; starts it, sets
+ * `$lost` to nothing, `$out` to 99 and `$phantom` to `phantom`, runs one think,
+ * and reads the variables back. Asserts the brain built with no error.
  */
-function runDo(side: string, phantom: Value = NIL_VALUE): Outcome {
+function runDo(side: string, phantom: Value = NIL_VALUE, children: readonly string[] = []): Outcome {
   const { environment, brainDef, rule, tilesOf } = newBrain();
   for (const tile of tilesOf(side)) __test__appendTile(rule.do(), tile);
+  for (const childSide of children) {
+    const child = rule.appendNewRule() as BrainRuleDef;
+    for (const tile of tilesOf(childSide)) __test__appendTile(child.do(), tile);
+  }
   const build = environment.linkBrain(brainDef);
   assert.deepEqual(
     build.diagnostics
@@ -175,6 +195,11 @@ function runDo(side: string, phantom: Value = NIL_VALUE): Outcome {
 /** The field `fieldIndex` of the struct `value`. */
 function fieldOf(value: Value | undefined, fieldIndex: number): Value | undefined {
   return (value as StructValue | undefined)?.v?.at(fieldIndex);
+}
+
+/** The value of the added field `name` of the struct `value`, or undefined when it has none. */
+function addedFieldOf(value: Value | undefined, name: string): Value | undefined {
+  return getAddedField(value as StructValue, name);
 }
 
 /** The type type inference gives the expression `side` parses to. */
@@ -255,5 +280,50 @@ describe("a field stored by name follows the same rule", () => {
     assert.deepEqual(read.faults, []);
     assert.deepEqual(read.out, mkNumberValue(5));
     assert.deepEqual(fieldOf(read.phantom, kX), mkNumberValue(5));
+  });
+
+  test("a stored struct is a copy: a later change to the assigned value is not seen through the field", () => {
+    const holder = mkClosedStructValue(kHolderTypeId, List.from<Value>([NIL_VALUE]));
+    const outcome = runDo("$phantom pheld = $vec", holder);
+    assert.deepEqual(outcome.faults, []);
+    const held = fieldOf(outcome.phantom, 0);
+    assert.deepEqual((held as StructValue).v, mkVec(3, "", true).v);
+
+    (outcome.vec as StructValue).v?.set(kX, mkNumberValue(8));
+    assert.deepEqual(fieldOf(held, kX), mkNumberValue(3));
+  });
+
+  test("a name the value's type lacks is stored as an added field, and the assignment evaluates to its value", () => {
+    const holder = () => mkClosedStructValue(kHolderTypeId, List.from<Value>([NIL_VALUE]));
+    const discarded = runDo("$phantom px = 5", holder());
+    assert.deepEqual(discarded.faults, []);
+    assert.deepEqual(addedFieldOf(discarded.phantom, "x"), mkNumberValue(5));
+    assert.deepEqual(fieldOf(discarded.phantom, 0), NIL_VALUE, "the slot of the type is untouched");
+
+    const read = runDo('$out = ( $phantom px = "5" )', holder());
+    assert.deepEqual(read.faults, []);
+    assert.deepEqual(read.out, mkNumberValue(5));
+    assert.deepEqual(addedFieldOf(read.phantom, "x"), mkNumberValue(5));
+  });
+
+  test("a later rule reads an added field by its name, and nothing where none was stored", () => {
+    const holder = () => mkClosedStructValue(kHolderTypeId, List.from<Value>([NIL_VALUE]));
+    const stored = runDo("$phantom px = 5", holder(), ["$out = $phantom px"]);
+    assert.deepEqual(stored.faults, []);
+    assert.deepEqual(stored.out, mkNumberValue(5));
+
+    const absent = runDo("$out = $phantom px", holder());
+    assert.deepEqual(absent.faults, []);
+    assert.deepEqual(absent.out, NIL_VALUE);
+  });
+
+  test("a struct stored as an added field is a copy", () => {
+    const outcome = runDo("$phantom pheld = $vec", mkVec(1, "", false));
+    assert.deepEqual(outcome.faults, []);
+    const held = addedFieldOf(outcome.phantom, "held");
+    assert.deepEqual((held as StructValue).v, mkVec(3, "", true).v);
+
+    (outcome.vec as StructValue).v?.set(kX, mkNumberValue(8));
+    assert.deepEqual(fieldOf(held, kX), mkNumberValue(3));
   });
 });

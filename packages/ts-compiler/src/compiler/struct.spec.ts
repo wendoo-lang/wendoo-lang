@@ -552,7 +552,7 @@ describe("property access chains + host calls", () => {
     }
   });
 
-  test("closed struct property access compiles to STRUCT_GET_FIELD", () => {
+  test("closed struct property access compiles to GET_FIELD with the field's name", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
 import { Sensor, type Context, type Vector2 } from "wendoo";
@@ -572,9 +572,11 @@ export default Sensor({
     });
     assert.deepStrictEqual(result.diagnostics, [], `Unexpected diagnostics: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(result.program);
-    const fn = findFunctionContainingOp(result.program, Op.STRUCT_GET_FIELD);
-    const getField = fn.code.find((instr) => instr.op === Op.STRUCT_GET_FIELD);
-    assert.equal(getField?.a, 0);
+    const fn = findFunctionContainingOp(result.program, Op.GET_FIELD);
+    const getFieldIdx = fn.code.findIndex((instr) => instr.op === Op.GET_FIELD);
+    const pushName = fn.code.get(getFieldIdx - 1);
+    assert.equal(pushName?.op, Op.PUSH_CONST_STR);
+    assert.equal(result.program.constantPools.strings.get(pushName!.a!), "x");
 
     const prog = result.program!;
     const handles = new HandleTable(100);
@@ -894,7 +896,7 @@ export default Sensor({
     }
   });
 
-  test("native-backed struct field access uses STRUCT_GET_FIELD (id-based, dispatched through the fieldGetter)", () => {
+  test("native-backed struct field access compiles to GET_FIELD", () => {
     const types = services.runtime.types;
     const numTypeId = mkTypeId(NativeType.Number, "number");
     const nativeActorId = mkTypeId(NativeType.Struct, "NativeActor");
@@ -930,10 +932,10 @@ export default Sensor({
     });
     assert.deepStrictEqual(result.diagnostics, [], `Unexpected diagnostics: ${JSON.stringify(result.diagnostics)}`);
     assert.ok(result.program);
-    findFunctionContainingOp(result.program, Op.STRUCT_GET_FIELD);
+    findFunctionContainingOp(result.program, Op.GET_FIELD);
   });
 
-  test("struct field assignment has JavaScript reference semantics (STRUCT_SET_FIELD does not copy)", () => {
+  test("a struct placed in a field by an object literal is kept by reference (STRUCT_SET_FIELD does not copy)", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
 import { Sensor, type Context } from "wendoo";

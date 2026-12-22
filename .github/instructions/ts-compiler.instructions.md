@@ -25,6 +25,11 @@ and it never fails silently.
   TypeScript itself rejects (for example a use-before-declaration reference)
   fails with TypeScript's own error; matching tsc is the contract, not a
   loophole.
+- A construct the compiler supports behaves as generic TypeScript and differs
+  only where Wendoo's architecture requires it (a module-level `let` is per call
+  site). Each difference must be stated in the docs for TypeScript authors.
+  Whether a construct is supported is decided separately; a supported construct
+  is given no behavior of its own.
 - Outcomes do not depend on compile history. The registry persists across
   programs in a session (register-if-absent); a program must compile
   identically against a fresh registry and a warm one.
@@ -127,8 +132,11 @@ change, and covers every control-flow exit the change adds or alters:
 - IR emitted on one branch and not on its sibling.
 
 Each exit is read and, where user source can reach it, run through the
-project harness. A silent path is fixed, or refused with its own diagnostic,
-before the change is done. The work summary states the audit's result.
+project harness. A silent path the change adds, or makes reachable from a
+construct that was refused, is fixed or refused with its own diagnostic before
+the change is done. A silent path older than the change, in code it touches, is
+reported with a proposed time and left to its own change. The work summary
+states the audit's result.
 
 ## Definition of Done: the Interaction Sweep
 
@@ -164,10 +172,35 @@ A field store through a member chain (`a.b.x = v` and its compound forms)
 follows generic TypeScript wherever a link is a TypeScript construct, and
 adds write-back only where a link is a Wendoo hooked field.
 
-- A link through a field of a struct type with field hooks reads a copy, so
-  the store writes each such intermediate back through the field setter,
-  innermost first. A read-only hooked link refuses the store with
-  `ReadOnlyFieldAssignment`.
+- A link is hooked when every struct type the static type of its object admits,
+  nothing aside, has field hooks (`fieldGetter` or `fieldSetter`): every member
+  of a union, or any member of an intersection, nested either way, a generic
+  type being read by its constraint. A union that also holds a plain struct type
+  admits a plain value, whose link must not be written back, so its links are
+  not hooked. `hookedStructTypes` answers it for every link.
+- A hooked link reads a copy, so the store writes its intermediate back through
+  the field setter, innermost first.
+- A hooked link whose name is known when the program is compiled, and the field a
+  store names as its target on an object of hooked struct types, refuse the
+  store with `ReadOnlyFieldAssignment` when one of those types declares the
+  field read-only.
+- The intermediate of any other link is dropped after the store. Its parent
+  holds it by reference, and the right side may have put another struct in the
+  field, which a write-back would undo. The walk down the chain passes through
+  such a link, so a hooked link nearer the root is written back
+  (`args.m.pos.inner.y = v`, with `pos` hooked and `inner` plain).
+- Where the static type shows no hook and the value's own type has one, the
+  link is treated as TypeScript treats an accessor: the getter's result is
+  changed, nothing is written back, and nothing is refused.
+- A link is written `o.k`, or `o[key]`. A key that is no one name is a link on
+  an object whose static type admits struct values alone (`isAlwaysStruct`); on
+  any other it is refused as a read of it is, with `ElementAccessOnNonListType`.
+- The receiver, each computed key and the right side are evaluated once each, in
+  source order. In a `?.` chain a key runs only when the link's object is
+  present, as in a read. A hooked link with a computed key is written back under
+  the name its key gave. When the key's type admits several names and the one
+  given is of a read-only field, the host's field setter rejects the write-back
+  and the program faults there.
 - A link through a TS-authored class accessor keeps generic TypeScript
   semantics: the getter is called, its result is mutated, and the setter is
   not called. The compiler neither refuses the store nor writes back through
@@ -175,6 +208,84 @@ adds write-back only where a link is a Wendoo hooked field.
 - A read-only PLAIN link (a `readonly` field of a struct type without field
   hooks) stays assignable-through: `readonly` is shallow, so `a.ro.x = v`
   stores into the value `a.ro` holds.
+
+## Struct Fields Resolve on the Value
+
+Struct types in user code are structural, as TypeScript's object types are: a
+value of one struct type stands wherever a type it is assignable to is written,
+so a value's own struct type can differ from its static type anywhere.
+
+- A field read or store finds the field by name in the value's own type. The IR
+  nodes `GetField` and `SetField` carry the field's name, and `emit.ts` turns
+  them into `GET_FIELD` and `SET_FIELD`; `GetFieldDynamic` and `SetFieldDynamic`
+  are the read and the store whose name is on the stack, a `GET_FIELD` and a
+  `SET_FIELD` too. Every read of a single field, and every store but the one the
+  next bullet names, goes through these nodes. That covers a receiver typed by a
+  host struct, a `nominal` one included, `this` in a class, and `this` in a
+  System: each can hold a value of another struct type.
+- The id-keyed store is the IR node `StructSet`, emitted only for the struct the
+  same code has just built with `StructNew`, whose own type is the one the slot
+  belongs to: an object literal, a constructor's field initializers, the copy an
+  object rest of a struct builds when every name beside it is written. No read
+  is id-keyed.
+- A store copies nothing, as TypeScript's does not: a field held in the struct's
+  own storage and every other holder of the stored struct see the same struct. A
+  field with a field setter hands the value to the setter.
+- A field's id is not its position in `StructTypeDef.fields`: ids may leave gaps
+  and stand in any order. `findStructField` finds a field's definition by name.
+- A member whose name is known when the program is compiled is one member
+  however it is written: `o.k`, `o["k"]`, or `o[key]` with a key of one string
+  literal type (`memberName`), when the object's type declares it. A key that
+  names no declared member, an index such as `"0"`, an enum member and a key of
+  several names stay an entry, an element or a computed field. A key that is no
+  literal is still evaluated once.
+- `classifyMemberAccess` decides what an access reads (a struct field, an
+  accessor, a System method, a static member, the length of a list, an entry of
+  a record and so on). The read, a store's target, a link of a store's chain and
+  the chain's root act on that one answer: a store goes into a struct field, a
+  static field, an entry or an element, or through a setter, and refuses any
+  other kind; a link is a struct field; any other access is the root. A new kind
+  of member is added there, never as a test at one of the sites.
+- A property an object pattern binds under a name known when the program is
+  compiled (`{ g }`, `{ "g": z }`, or `{ [key]: z }` with a key as above) is the
+  member read `source.name`, decided by the same classifier (`classifyMember`):
+  a getter is called, an entry of a record is read, a method is refused.
+- A key that is no one name reads and stores the field of that name in the value
+  when the static type of the object admits struct values alone: a struct type,
+  an object type written in place, a union of such types or an intersection
+  holding one, a generic type being read by its constraint. `isAlwaysStruct`
+  answers it for `classifyElementAccess`, and so for the read, the store and the
+  link. An object that can be another kind of value, such as a union of a struct
+  and a record, is refused under a key, a literal one included:
+  `ElementAccessOnNonListType` for the read and the link,
+  `ElementAccessAssignOnNonListType` for the store.
+- An accessor or a method of a class is no field of the value. On an object whose
+  type is not one struct type, `o[key]` under a key that names one, or may, is
+  refused with `ElementAccessOnNonListType` (the read and the link) or
+  `ElementAccessAssignOnNonListType` (the store). On an object of one struct type
+  the store under a key of several names is refused so.
+- A property bound under any other key, a numeric literal (`{ 0: z }`) included,
+  is the element read `source[key]` where `classifyElementAccess` finds a read the
+  compiler lowers. Where it finds a refusal, and on an `any`, the property is the
+  field the key names in the value. The key is evaluated once, in the order of
+  the pattern.
+- The object rest of a record, or of a union of records, is a new record of every
+  entry but the ones the pattern names. Any other object rest is a struct.
+- The ambient `Map` and a type with a string index signature share a registered
+  type. Only the ambient `Map` has members (`size`); any name on a record is an
+  entry.
+- An ambient interface that no struct value stands for, such as `Promise`, has
+  its members refused as those of a built-in are.
+- The object of an access is typed by `presentType`: nothing aside, a type
+  parameter, an indexed access `T["k"]` and any other generic type is read by
+  its constraint.
+- A property store on a receiver that is never a struct (a function or a
+  built-in value), or through a member whose value never is one (a length, a
+  static method), and a property read or destructuring of a function, is refused
+  with `PropertyOfNonStructNotSupported`. A store to a method of a System is
+  refused with `SystemMethodNotAssignable`.
+- Nothing is checked, refused or reshaped where a value enters a type in order
+  to make its fields readable.
 
 ## Call Argument Counts
 
@@ -233,8 +344,8 @@ first two:
 
 - `StructType({...})` declarations: gather every declaration first, then
   resolve and register in dependency order; containment cycles are rejected
-  with `StructTypeRecursiveField` (struct fields hold values by copy, so a
-  struct cannot contain its own type).
+  with `StructTypeRecursiveField` (a declaration registers after every
+  declaration its fields name, and a cycle has no such order).
 - Classes, interfaces, and type aliases: reserve-all-then-finalize-all;
   recursion is legal (a nullable self-reference is the linked-node pattern),
   and every reservation precedes any finalization so cross-kind fields

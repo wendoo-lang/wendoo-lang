@@ -877,12 +877,7 @@ export class TypeRegistry implements ITypeRegistry {
     let compatible = true;
     targetStruct.fields.forEach((targetField) => {
       if (!compatible) return;
-      const sourceFieldIndex = sourceStruct.fieldIndexByName.get(targetField.name);
-      if (sourceFieldIndex === undefined) {
-        compatible = false;
-        return;
-      }
-      const sourceField = sourceStruct.fields.at(sourceFieldIndex);
+      const sourceField = sourceStruct.fields.find((field) => field.name === targetField.name);
       if (!sourceField) {
         compatible = false;
         return;

@@ -171,6 +171,196 @@ export default Sensor({
     assert.equal(num(brain, v.varName), 102, "init's default applies and think's optional parameter is nothing");
   });
 
+  test("a key of several names of state fields reads and stores them, outside the System and on this", () => {
+    const [read] = compileTiles(
+      {
+        "keyed-state.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+const Keyed = System({
+  name: "keyed state",
+  state: { a: 1, b: 2 },
+  bump(k: "a" | "b"): number { this[k] += 10; const { [k]: z } = this; return this[k] + z; },
+});
+function pick(): "a" | "b" { return "b"; }
+function any(): "a" | "bump" { return "a"; }
+
+export default Sensor({
+  name: "read keyed state",
+  onExecute(ctx: Context): number {
+    const { [pick()]: before } = Keyed;
+    const { [any()]: field } = Keyed;
+    Keyed[pick()] = 5;
+    const bumped = Keyed.bump(pick());
+    return (field as number) * 100000 + before * 10000 + bumped * 100 + Keyed[pick()] + Keyed.a;
+  },
+});
+`,
+      },
+      ["keyed-state.ts"]
+    );
+
+    const v = mkVar("keyed-state-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    const brain = runBrain(brainDef, 1);
+    // field is a, 1; before is 2; b is 5, then 15, so bump gives 30; b is 15 and a is 1.
+    assert.equal(num(brain, v.varName), 123016);
+  });
+
+  test("this reads and stores state fields by name when the state value's own type declares more fields", () => {
+    const [read] = compileTiles(
+      {
+        "wide-state.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+interface Wide { x: number; count: number }
+interface Narrow { count: number }
+function wide(): Wide { return { x: 1, count: 100 }; }
+function initial(): Narrow { return wide(); }
+
+const Counter = System({
+  name: "wide state",
+  state: initial(),
+  bump() { this.count += 10; this.count++; ++this.count; this.count = this.count + 100; },
+  total(): number { return this.count; },
+});
+
+export default Sensor({
+  name: "wide state read",
+  onExecute(ctx: Context): number {
+    Counter.bump();
+    return Counter.total() * 1000 + Counter.count;
+  },
+});
+`,
+      },
+      ["wide-state.ts"]
+    );
+
+    const v = mkVar("wide-state-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    // `initial` gives a value whose own type declares `x` before `count`:
+    // 100 + 10 + 1 + 1 + 100, read through `this` and from outside.
+    assert.equal(num(runBrain(brainDef, 1), v.varName), 212212);
+  });
+
+  test("a state field written with a key, or destructured, is the field written with a dot", () => {
+    const [read] = compileTiles(
+      {
+        "keyed-state.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+interface Inner { x: number }
+function inner(): Inner { return { x: 1 }; }
+
+const Keyed = System({
+  name: "keyed state",
+  state: { count: 1, pos: inner() },
+  bump() { const k = "count"; this["count"] = 5; this[k] += 2; this["pos"].x = 3; },
+  total(): number { const { count, pos: { x } } = this; return count * 10 + x; },
+});
+
+export default Sensor({
+  name: "keyed state read",
+  onExecute(ctx: Context): number {
+    Keyed.bump();
+    Keyed["pos"].x += 1;
+    const { count } = Keyed;
+    return Keyed.total() * 100 + count * 10 + Keyed["pos"]["x"];
+  },
+});
+`,
+      },
+      ["keyed-state.ts"]
+    );
+
+    const v = mkVar("keyed-state-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    assert.equal(num(runBrain(brainDef, 1), v.varName), 7474);
+  });
+
+  test("a state value passed out through a type of fewer fields is the System's own value", () => {
+    const [read] = compileTiles(
+      {
+        "state-out.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+interface Wide { x: number; y: number }
+interface Narrow { y: number }
+function mk(): Wide { return { x: 1, y: 2 }; }
+function add(n: Narrow): void { n.y += 5; }
+
+const Keeper = System({
+  name: "keeper",
+  state: { tag: 3, pos: mk() },
+  give(): Narrow { return this.pos; },
+  move() { this.pos.y += 40; },
+});
+
+export default Sensor({
+  name: "keeper read",
+  onExecute(ctx: Context): number {
+    add(Keeper.give());
+    Keeper.move();
+    return Keeper.tag * 10000 + Keeper.pos.x * 100 + Keeper.give().y;
+  },
+});
+`,
+      },
+      ["state-out.ts"]
+    );
+
+    const v = mkVar("state-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    assert.equal(num(runBrain(brainDef, 1), v.varName), 30147);
+  });
+
+  test("a nested store through this keeps the struct its right side puts in the link", () => {
+    const [read] = compileTiles(
+      {
+        "state-swap.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+interface Inner { x: number; y: number }
+interface Outer { b: Inner }
+function mk(): Outer { return { b: { x: 1, y: 2 } }; }
+
+const Holder = System({
+  name: "holder",
+  state: { pos: mk() },
+  swap(): number { this.pos.b = { x: 0, y: 100 }; return 9; },
+  go(): number { this.pos.b.y = this.swap(); return this.pos.b.y; },
+});
+
+export default Sensor({
+  name: "holder read",
+  onExecute(ctx: Context): number { return Holder.go(); },
+});
+`,
+      },
+      ["state-swap.ts"]
+    );
+
+    const v = mkVar("state-swap");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    assert.equal(num(runBrain(brainDef, 1), v.varName), 100);
+  });
+
   test("a method mutates persistent state that latches and accumulates across thinks", () => {
     // One tile reaches the System at two callsites in its body: a method write
     // (`add`) and a field read (`count`). The store persists across thinks, so a

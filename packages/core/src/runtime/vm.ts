@@ -21,6 +21,7 @@ import type { AsyncHandle, ErrorValue, HandleId, StructValue, Value } from "./va
 import {
   ErrorCode,
   FALSE_VALUE,
+  getAddedField,
   isBooleanValue,
   isEnumValue,
   isErrValue,
@@ -33,6 +34,7 @@ import {
   isStructValue,
   mkNativeStructValue,
   NIL_VALUE,
+  setAddedField,
   TRUE_VALUE,
   UNKNOWN_VALUE,
   ValueDict,
@@ -173,11 +175,11 @@ const V = {
 
 /**
  * Deep-copy a Value for assignment semantics.
- * Primitives (boolean, number, string, enum, nil, void, unknown) are immutable and returned as-is.
- * Struct values are recursively deep-copied: a new StructValue is created with a cloned field list.
- * For native structs, if a `snapshotNative` hook is registered on the type, it is called to
- * materialize the native handle (e.g., resolve a lazy resolver to a concrete value).
- * Otherwise the native handle is copied by reference.
+ * Struct values are recursively deep-copied: a new StructValue is created with a cloned field list
+ * and cloned added fields. Every other value is returned as-is: primitives are immutable, and lists
+ * and maps are shared by reference. For native structs, if a `snapshotNative` hook is registered on the
+ * type, it is called to materialize the native handle (e.g., resolve a lazy resolver to a concrete
+ * value). Otherwise the native handle is copied by reference.
  * A `visited` list prevents infinite loops from circular references.
  */
 function deepCopyValue(v: Value, types: ITypeRegistry, ctx: ExecutionContext, visited?: List<Value>): Value {
@@ -216,7 +218,11 @@ function deepCopyValue(v: Value, types: ITypeRegistry, ctx: ExecutionContext, vi
     }
   }
 
-  return { t: NativeType.Struct, typeId: v.typeId, v: newFields, native: nativeHandle };
+  const copy: StructValue = { t: NativeType.Struct, typeId: v.typeId, v: newFields, native: nativeHandle };
+  v.added?.forEach((field) => {
+    setAddedField(copy, field.name, deepCopyValue(field.value, types, ctx, visited));
+  });
+  return copy;
 }
 
 /**
@@ -1837,7 +1843,7 @@ export class VM implements IVM {
   /**
    * Read a struct field by its numeric id: dispatch to the native `fieldGetter` when
    * one is registered, else read the indexed storage slot. Shared by `STRUCT_GET_FIELD`
-   * and the name-keyed `GET_FIELD` shim.
+   * and the name-keyed `GET_FIELD`.
    */
   private readStructFieldById(source: StructValue, fieldId: number, fiber: Fiber): Value {
     const typeDef = this.runtime.types.get(source.typeId) as StructTypeDef | undefined;
@@ -1851,7 +1857,7 @@ export class VM implements IVM {
    * Write a struct field by its numeric id (a pure store -- no value copy): dispatch to
    * the native `fieldSetter` when one is registered (throwing if it rejects the write),
    * else write the indexed storage slot. Shared by `STRUCT_SET_FIELD` and the name-keyed
-   * `SET_FIELD` shim.
+   * `SET_FIELD`.
    */
   private writeStructFieldById(source: StructValue, fieldId: number, value: Value, fiber: Fiber): void {
     const typeDef = this.runtime.types.get(source.typeId) as StructTypeDef | undefined;
@@ -1895,6 +1901,10 @@ export class VM implements IVM {
     return undefined;
   }
 
+  /**
+   * Copy every field the source stores, in a slot of its type or added, whose name is not
+   * excluded: into the slot the result's type gives the name, else as an added field of the result.
+   */
   private execStructCopyExcept(fiber: Fiber, ins: Instr, frame: Frame): undefined {
     const numExclude = ins.a ?? 0;
     const exclude = new Dict<string, boolean>();
@@ -1925,6 +1935,7 @@ export class VM implements IVM {
         fields.push(source.v.get(i));
       }
     }
+    const result: StructValue = { t: NativeType.Struct, typeId: resultTypeId, v: fields };
     if (source.v && sourceFields) {
       for (let i = 0; i < sourceFields.size(); i++) {
         const field = sourceFields.get(i)!;
@@ -1936,18 +1947,36 @@ export class VM implements IVM {
           const targetFieldIndex = this.findStructField(resultTypeId, field.name);
           if (targetFieldIndex !== undefined) {
             fields.set(targetFieldIndex, source.v.get(field.fieldIndex));
+          } else {
+            const value = source.v.at(field.fieldIndex);
+            if (value !== undefined) {
+              setAddedField(result, field.name, value);
+            }
           }
         }
       }
     }
+    source.added?.forEach((field) => {
+      // A field of the source's type takes precedence over an added field of its name.
+      if (exclude.has(field.name) || this.findStructField(source.typeId, field.name) !== undefined) {
+        return;
+      }
+      const targetFieldIndex = this.findStructField(resultTypeId, field.name);
+      if (targetFieldIndex !== undefined) {
+        fields.set(targetFieldIndex, field.value);
+      } else {
+        setAddedField(result, field.name, field.value);
+      }
+    });
 
-    this.push(fiber, V.struct(fields, resultTypeId));
+    this.push(fiber, result);
     frame.pc++;
     return undefined;
   }
 
-  // GET_FIELD is the dynamic (runtime-computed-key) struct read: resolve the field name
-  // to its numeric id, then dispatch through the same id-based path as STRUCT_GET_FIELD.
+  // GET_FIELD is the name-keyed struct read: resolve the field name to its numeric id in
+  // the value's own type, then dispatch through the same id-based path as STRUCT_GET_FIELD.
+  // A name the type lacks reads the value's added field of that name, or nil when it has none.
   private execGetField(fiber: Fiber, frame: Frame): undefined {
     const fieldName = this.pop(fiber);
     const source = this.pop(fiber);
@@ -1959,7 +1988,10 @@ export class VM implements IVM {
     let result: Value;
     if (isStructValue(source)) {
       const fieldId = this.findStructField(source.typeId, fieldName.v);
-      result = fieldId !== undefined ? this.readStructFieldById(source, fieldId, fiber) : V.nil();
+      result =
+        fieldId !== undefined
+          ? this.readStructFieldById(source, fieldId, fiber)
+          : (getAddedField(source, fieldName.v) ?? V.nil());
     } else {
       result = NIL_VALUE;
     }
@@ -1969,12 +2001,12 @@ export class VM implements IVM {
     return undefined;
   }
 
-  // SET_FIELD is the dynamic (runtime-computed-key) struct write: resolve the field name
-  // to its numeric id, then dispatch through the same id-based path as STRUCT_SET_FIELD.
-  // It deep-copies the value (struct value-semantics) for the name-keyed callers that
-  // still emit it; STRUCT_SET_FIELD itself is a pure store.
+  // SET_FIELD is the name-keyed struct write: resolve the field name to its numeric id in
+  // the value's own type, then dispatch through the same id-based path as STRUCT_SET_FIELD.
+  // A name the type lacks stores the value's added field of that name.
+  // Like STRUCT_SET_FIELD it is a pure store: it stores the value it pops.
   private execSetField(fiber: Fiber, frame: Frame): undefined {
-    const value = deepCopyValue(this.pop(fiber), this.runtime.types, fiber.executionContext);
+    const value = this.pop(fiber);
     const fieldName = this.pop(fiber);
     const source = this.pop(fiber);
 
@@ -1989,6 +2021,8 @@ export class VM implements IVM {
     const fieldId = this.findStructField(source.typeId, fieldName.v);
     if (fieldId !== undefined) {
       this.writeStructFieldById(source, fieldId, value, fiber);
+    } else {
+      setAddedField(source, fieldName.v, value);
     }
     this.push(fiber, source);
     frame.pc++;

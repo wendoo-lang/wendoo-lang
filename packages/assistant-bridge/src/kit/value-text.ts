@@ -1,4 +1,4 @@
-import type { BrainTileLiteralDef, ReadonlyList, Value } from "@wendoo/core/app";
+import type { BrainTileLiteralDef, ReadonlyList, StructValue, Value } from "@wendoo/core/app";
 import { NativeType } from "@wendoo/core/app";
 import type { ITileCatalog } from "@wendoo/core/brain";
 import { tileLabel } from "@wendoo/core/brain/tiles";
@@ -43,7 +43,7 @@ function digest(text: string): string {
 /** A rendered value, and whether any part of it carries no readable content. */
 interface RenderedValue {
   readonly text: string;
-  /** True when a native-backed struct stands anywhere inside the value. */
+  /** True when a native-backed struct that no label names stands anywhere inside the value. */
   readonly opaque: boolean;
 }
 
@@ -60,9 +60,28 @@ function renderEach(values: ReadonlyList<Value>, numberText: NumberText, labelOf
 }
 
 /**
+ * Render the added fields of `value` as `{"<name>":<value>,...}`, in the order
+ * it holds them; empty for a value that has none.
+ */
+function renderAdded(value: StructValue, numberText: NumberText, labelOf: ValueLabel): RenderedValue {
+  const { added } = value;
+  if (added === undefined) return readable("");
+  const parts: string[] = [];
+  let opaque = false;
+  added.forEach((field) => {
+    const rendered = render(field.value, numberText, labelOf);
+    parts.push(`${JSON.stringify(field.name)}:${rendered.text}`);
+    opaque = opaque || rendered.opaque;
+  });
+  return { text: `{${parts.join(",")}}`, opaque };
+}
+
+/**
  * Render `value` within {@link maxLength}, distinguishing values that differ. A
  * container whose contents fit renders as its type id carrying those contents;
- * one whose contents do not fit renders as its type id and a digest of them.
+ * one whose contents do not fit renders as its type id and a digest of them. A
+ * native-backed struct renders as its label, or its type id marked opaque,
+ * followed by its added fields or, when they do not fit, a digest of them.
  */
 function render(value: Value, numberText: NumberText, labelOf: ValueLabel): RenderedValue {
   switch (value.t) {
@@ -98,13 +117,22 @@ function render(value: Value, numberText: NumberText, labelOf: ValueLabel): Rend
     }
     case NativeType.Struct: {
       const label = labelOf(value);
+      const added = renderAdded(value, numberText, labelOf);
+      if (value.native !== undefined) {
+        // The label names the host object; the added fields are the value's own.
+        const host = label ?? `${value.typeId}(opaque)`;
+        const listed = `${host}${added.text}`;
+        return {
+          text: added.text === "" || listed.length <= maxLength ? listed : `${host}#${digest(added.text)}`,
+          opaque: label === undefined || added.opaque,
+        };
+      }
       if (label !== undefined) return readable(label);
-      if (value.native !== undefined) return { text: `${value.typeId}(opaque)`, opaque: true };
       const parts = value.v ? renderEach(value.v, numberText, labelOf) : [];
-      const listed = `${value.typeId}(${parts.map((part) => part.text).join(",")})`;
+      const listed = `${value.typeId}(${parts.map((part) => part.text).join(",")})${added.text}`;
       return {
         text: listed.length <= maxLength ? listed : `${value.typeId}#${digest(listed)}`,
-        opaque: parts.some((part) => part.opaque),
+        opaque: added.opaque || parts.some((part) => part.opaque),
       };
     }
     default:
@@ -114,11 +142,11 @@ function render(value: Value, numberText: NumberText, labelOf: ValueLabel): Rend
 
 /**
  * Render a brain runtime value as a short, stable string for a trace summary.
- * Scalars render as their value. A struct or list renders as the name `labelOf`
- * gives it, and otherwise as its type id carrying its contents, cut to a
- * digest of those contents when they do not fit. A struct backed by a host
- * object that `labelOf` does not name renders as its type id marked opaque,
- * the one shape whose identity is not readable.
+ * A scalar renders as its value; a struct or list as the name `labelOf` gives
+ * it, else its type id carrying its contents, a struct's being its slots then
+ * its added fields by name; a struct backed by a host object as its name, else
+ * its type id marked opaque, then its added fields. Contents or added fields
+ * that do not fit render as a digest.
  *
  * @param value - The runtime value to render.
  * @param numberText - How a number renders; see {@link NumberText}.

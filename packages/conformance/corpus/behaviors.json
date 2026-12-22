@@ -486,6 +486,18 @@
       "description": "PUSH_CONST_STR pushes the string at its index in the program's string constant pool."
     },
     {
+      "id": "struct-added-field",
+      "description": "SET_FIELD with a name the value's struct type lacks stores the value as an added field of that name on the struct value, adding it or replacing the value of the one the value has, and GET_FIELD with such a name reads it, or nil when the value has none."
+    },
+    {
+      "id": "struct-added-field-copy",
+      "description": "A deep copy of a struct value copies its added fields: a later store into the original does not reach the copy, nor one into the copy the original."
+    },
+    {
+      "id": "struct-added-field-render",
+      "description": "A struct value with added fields renders the word added and the count of added fields in minimal hex between its field count and its slot tokens, then, after the slots, each field's quoted name and value token in the order the names were first stored; a native-backed one renders them after the opaque token."
+    },
+    {
       "id": "struct-constant-push",
       "description": "PUSH_CONST_VAL pushes a closed-struct constant decoded from the residual pool, its field values encoded recursively."
     },
@@ -520,6 +532,10 @@
     {
       "id": "struct-literal-routed-field-write",
       "description": "A field assignment rooted at a literal whose assigned field is routed through its type's field setter compiles, and the store reaches the host state the setter writes, never the literal's constant."
+    },
+    {
+      "id": "struct-native-added-field",
+      "description": "A native-backed struct value keeps its added fields on the struct value itself: neither registered field hook is called for a name the type lacks, and two values over one host object hold separate added fields."
     },
     {
       "id": "struct-native-alias-on-copy",

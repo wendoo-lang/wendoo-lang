@@ -544,6 +544,10 @@ export enum LoweringDiagCode {
   ThisParameterNotSupported = 3206,
   /** The operand of a spread in a call argument, a `concat` item or an array literal is not a list by its static type */
   SpreadOperandNotList = 3207,
+  /** A property is stored on a value that is never a struct (a function or a built-in value), or read or destructured from a function */
+  PropertyOfNonStructNotSupported = 3208,
+  /** A System method is assigned to; a System's methods are fixed by its declaration */
+  SystemMethodNotAssignable = 3209,
 }
 
 /**

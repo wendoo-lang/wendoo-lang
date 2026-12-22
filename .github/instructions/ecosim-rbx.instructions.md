@@ -111,7 +111,9 @@ It also checks core's VM binding a call's call site on a hand-assembled
 program: a bytecode action placed at two call sites whose body counts in
 call-site state through the context helpers keeps a count per placement, the
 body's call binding `S * (p + 1) + c` and a call outside the body its operand
-(`suites/core-vm-call-site.luau`).
+(`suites/core-vm-call-site.luau`). And it checks that a struct value's added
+fields keep the order of their first store, and that a deep copy has added
+fields of its own (`suites/core-vm-added-fields.luau`).
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares

@@ -16,7 +16,7 @@ import {
   mkShaperTileId,
 } from "@wendoo/core/app";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
-import { BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import { BrainTileAccessorDef, BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import type { TypeCodec, TypeId } from "@wendoo/core/runtime";
 import {
   CONFORMANCE_ANCHOR_TYPE_ID,
@@ -695,6 +695,28 @@ export function targetVariable(brainDef: BrainDef, name: string): IBrainTileDef 
   const variable = new BrainTileVariableDef(`variable:conformance.${name}`, name, CONFORMANCE_TARGET_TYPE_ID, name);
   brainDef.catalog().registerTileDef(variable);
   return variable;
+}
+
+/**
+ * Mints an accessor tile on `structTypeId` for a field name the type does not
+ * declare, and registers it in `brainDef`'s catalog. Placed after a value of
+ * the type it compiles to a field access by name, which stores or reads the
+ * value's added field of that name.
+ *
+ * @param brainDef - Document the accessor belongs to.
+ * @param structTypeId - Type of the values the accessor is placed after.
+ * @param fieldName - Name of the field; no field of `structTypeId` has it.
+ * @param fieldTypeId - Type the field is written and read as.
+ */
+export function addedFieldAccessor(
+  brainDef: BrainDef,
+  structTypeId: TypeId,
+  fieldName: string,
+  fieldTypeId: TypeId
+): IBrainTileDef {
+  const accessor = new BrainTileAccessorDef(structTypeId, fieldName, fieldTypeId);
+  brainDef.catalog().registerTileDef(accessor);
+  return accessor;
 }
 
 /**

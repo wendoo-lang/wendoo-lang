@@ -39,6 +39,7 @@ export type IrNode =
   | IrAwait
   | IrGetField
   | IrGetFieldDynamic
+  | IrSetFieldDynamic
   | IrSetField
   | IrMapGet
   | IrMapNew
@@ -245,7 +246,12 @@ export interface IrStructNew extends IrNodeBase {
   typeId: string;
 }
 
-/** Set a field on a struct: pop value, field name, and struct. */
+/**
+ * Pop a value and a struct, store the value in the storage slot `fieldIndex`,
+ * and push the struct. Emit it only for a struct the same function built with
+ * {@link IrStructNew}, whose own type is the one `fieldIndex` belongs to; any
+ * other store is an {@link IrSetField}.
+ */
 export interface IrStructSet extends IrNodeBase {
   kind: "StructSet";
   /** Storage slot id (`StructFieldDef.fieldIndex`) of the field being written. */
@@ -357,11 +363,13 @@ export interface IrLoadCapture extends IrNodeBase {
   index: number;
 }
 
-/** Pop a struct, push the value of its statically-named field. */
+/**
+ * Pop a struct, push the value of its field named `fieldName`. The field is
+ * found by name in the struct's own type when the program runs.
+ */
 export interface IrGetField extends IrNodeBase {
   kind: "GetField";
   fieldName: string;
-  fieldIndex?: number;
 }
 
 /** Pop a field-name string and a struct, push the field's value. */
@@ -369,8 +377,20 @@ export interface IrGetFieldDynamic extends IrNodeBase {
   kind: "GetFieldDynamic";
 }
 
-/** Pop a value, a field-name string, and a struct, then store the value. */
+/**
+ * Pop a value and a struct, store the value in the struct's field named
+ * `fieldName`, and push the struct. The field is found by name in the struct's
+ * own type when the program runs.
+ */
 export interface IrSetField extends IrNodeBase {
   kind: "SetField";
-  fieldIndex?: number;
+  fieldName: string;
+}
+
+/**
+ * Pop a value, a field-name string and a struct, store the value in the
+ * struct's field of that name, and push the struct.
+ */
+export interface IrSetFieldDynamic extends IrNodeBase {
+  kind: "SetFieldDynamic";
 }

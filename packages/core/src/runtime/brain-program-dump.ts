@@ -5,7 +5,7 @@
  * dump beside each binary fixture is the cross-implementation contract a
  * separately built VM's reader is verified against.
  *
- * Dump format, version 1 (LOCKED; any change bumps
+ * Dump format, version 2 (LOCKED; any change bumps
  * {@link CANONICAL_PROGRAM_DUMP_FORMAT_VERSION} and regenerates every
  * committed dump):
  *
