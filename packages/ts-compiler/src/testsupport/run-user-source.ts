@@ -86,12 +86,29 @@ function mkScheduler(): Scheduler {
   return { onHandleCompleted: () => {}, enqueueRunnable: () => {}, getFiber: () => undefined };
 }
 
+/** The instructions a run of one function may take. */
+const INSTRUCTION_BUDGET = 10000;
+
+/**
+ * The number of instructions the entry function of `prog` runs, in a VM as of
+ * `runUserSource`. Throws when the run does not complete.
+ */
+export function instructionsOf(prog: UserAuthoredProgram): number {
+  let used = 0;
+  const outcome = runProgram(prog, (count) => {
+    used = count;
+  });
+  if (outcome.kind !== "value") throw new Error(`the program ends in ${JSON.stringify(outcome)}`);
+  return used;
+}
+
 /**
  * Run the initializer, the activation and then the entry function of `prog`
  * once each, in a VM whose context holds the shared type registry the program
- * compiled against. Returns the entry's outcome; never throws.
+ * compiled against. Returns the entry's outcome; never throws. `onRun` is given
+ * the number of instructions of each function that completes.
  */
-function runProgram(prog: UserAuthoredProgram): UserSourceOutcome {
+function runProgram(prog: UserAuthoredProgram, onRun?: (instructions: number) => void): UserSourceOutcome {
   const b = services();
   const vmServices = __test__createPlatformServices({
     runtime: { functions: b.runtime.functions, types: b.runtime.types },
@@ -102,9 +119,10 @@ function runProgram(prog: UserAuthoredProgram): UserSourceOutcome {
     const vm = new runtime.VM(prog, vmServices, { handles });
     const fiber = vm.spawnFiber(1, funcId, List.empty<Value>(), mkCtx(b));
     fiber.callsiteVars = callsiteVars;
-    fiber.instrBudget = 10000;
+    fiber.instrBudget = INSTRUCTION_BUDGET;
     const r = vm.runFiber(fiber, mkScheduler());
     if (r.status === VmStatus.DONE) {
+      onRun?.(INSTRUCTION_BUDGET - fiber.instrBudget);
       return { kind: "value", value: r.result };
     }
     return { kind: "fault", detail: JSON.stringify(r) };

@@ -206,7 +206,9 @@ adds write-back only where a link is a Wendoo hooked field.
 - A link through a TS-authored class accessor keeps generic TypeScript
   semantics: the getter is called, its result is mutated, and the setter is
   not called. The compiler neither refuses the store nor writes back through
-  the setter.
+  the setter. This holds for a hooked link, too: where the link's object is an
+  instance of a class that has the accessor (under a key with no compile-time
+  name, of a class that has any accessor), nothing is written back.
 - A read-only PLAIN link (a `readonly` field of a struct type without field
   hooks) stays assignable-through: `readonly` is shallow, so `a.ro.x = v`
   stores into the value `a.ro` holds.
@@ -217,7 +219,64 @@ Struct types in user code are structural, as TypeScript's object types are: a
 value of one struct type stands wherever a type it is assignable to is written,
 so a value's own struct type can differ from its static type anywhere.
 
-- A field read or store finds the field by name in the value's own type. The IR
+- Member `n` of a struct value is found on the value. An accessor `n` of the
+  value's own class is the member; otherwise the value's field `n` is. A call of
+  `n` on a value whose field `n` holds nothing calls the method `n` of the value's
+  own class, so a function stored in `n` of one object is called instead of the
+  method. On a receiver that is nothing a read gives nothing and a store faults. A
+  call of a name some class declares as a method gives nothing and evaluates
+  neither its key nor its arguments, unless the static type declares a host method
+  of the name (below).
+- A value's class is its struct type id. A read or a store of `n` tests the value
+  (`InstanceOf`) against each class of the program that declares an instance
+  accessor `n`, and calls that class's getter or setter directly; a call of `n`
+  then tests it against each class that declares an instance method `n`, and calls
+  that method. Every such class is a candidate, because a cast can put an instance
+  of any class under any type; the class of the receiver's static type is tested
+  first. The arguments of a call are lowered once, for the signature the call sees,
+  and `emitAdaptArguments` turns them into the ones each candidate's method takes.
+  The test is left out only where the value is certain to be an instance: `this`
+  in an instance member of the class, and `new K()` written as the receiver. Where
+  no class declares such a member the site is the by-name field access alone.
+- `classifyMember` answers with the candidate classes (`accessors`, `methods`),
+  also where the static type has no field of the name, and the read, the store, the
+  link, the pattern and the call act on that answer.
+- A store to `n` faults on an instance of a class that has a getter `n` and no
+  setter, and a read gives nothing on one of a class that has a setter and no
+  getter. On an object typed as that class the compiler refuses both.
+- Where the static type of the receiver is a host struct type that declares a
+  method `n`, a value of no candidate class, whose field `n` holds nothing, gets
+  the host call, synchronous or asynchronous. A receiver that is nothing gets it
+  too, with its arguments evaluated. The warning on a host call that is not awaited
+  (`UnawaitedAsyncCall`) does not depend on the classes of the program.
+- A class is found by its declaration (`ClassInfo.node`) or its struct type id,
+  never by its bare name: two modules can each declare a class of one name, and
+  each has its own constructor, members and struct type. The static and the
+  instance accessor of one name are two functions.
+- An object literal, a spread copy and a rest copy are never instances of a class,
+  whatever type they are written under. A literal or a spread copy written under a
+  class, and a rest copy of an instance that has no struct type of its own, is
+  built with the class's `plainStructOf`: its fields under the same ids, by which a
+  brain reads a sensor's result, then a field for each of its accessors and methods
+  and for each other property of the literal.
+- Limit: a field that holds nothing and no field are the same to a read. A method
+  set to nothing on one object (`o.m = undefined`) is called all the same, by
+  `o.m?.(3)` and by `o.m!(3)`.
+- Limit: a function held in a field, or given by a getter, gets the arguments as
+  they are gathered for the signature the call sees. Under a class type whose method
+  has its rest parameter at another position than the function's, `o.m(3)`,
+  `o.m?.(3)` and `o["m"](3)` each pass the function the list where it takes a single
+  value. It needs no cast: an instance whose class has such a field or getter enters
+  the type by assignment, as an argument, a return value or a list element, and no
+  diagnostic reports it.
+- Limit: a class of an imported module is found only when the module exports it. One
+  it does not export is refused with `NewExpressionUnknownClass`, also when a class
+  of the entry or of another module has its name.
+- Limit: an instance of a class can reach a program that does not contain the
+  class, another tile's program, through a System's state or a brain variable. It
+  has no accessors or methods there: a read gives nothing and a call faults. No
+  diagnostic reports it.
+- A by-name field read or store finds the field in the value's own type. The IR
   nodes `GetField` and `SetField` carry the field's name, and `emit.ts` turns
   them into `GET_FIELD` and `SET_FIELD`; `GetFieldDynamic` and `SetFieldDynamic`
   are the read and the store whose name is on the stack, a `GET_FIELD` and a
@@ -253,17 +312,20 @@ so a value's own struct type can differ from its static type anywhere.
   - Any other key of one string literal type has the name of its type unless the
     name it holds gives the same access (`isSameAccessUnderKey`). That is asked
     for every name the key's declaration allows (`declaredNamesOfKey`), or for
-    any name when it does not say, as for a cast or a call.
-- The access is the same where the name and the key both give a struct field, or
-  both a record entry; where no name the key can hold may be an accessor or a
-  method of the object; and, in an access `o[key]`, where the name is of no
-  read-only hooked field, whose store is refused. It is not the same for an
-  accessor, a method, a static member, the length of a list and the like, nor on
-  an object on which one of `classifyMember` and `classifyElementAccess` finds a
-  field and the other an entry, such as an intersection of a struct type and a
-  type with a string index signature. There a key that holds another name than
-  its type reaches the wrong member, except in a read or a link of a struct
-  field and in an access to an entry or an element, which take the key's value.
+    the name of its type when it does not say, as for a cast or a call.
+- The access is the same where the name and the key each give a field or an
+  accessor of a struct, or both a record entry; where none of those names is a
+  method of the object; and where neither a read of the name nor, in an access
+  `o[key]`, a store to it is refused, as for an accessor of which the object's
+  class has one half, or a read-only hooked field. It is not the same for a method,
+  a static member, the length of a list and the like, nor on an object on which one
+  of `classifyMember` and `classifyElementAccess` finds a field and the other an
+  entry, such as an intersection of a struct type and a type with a string index
+  signature. There a key that holds another name than its type reaches the wrong
+  member, except in a read or a link of a struct field, in a call of a method, and
+  in an access to an entry or an element, which take the key's value. A read and a
+  link take it also where an unrelated class has an accessor of the type's name
+  (`takesHeldName`).
 - A compound store to a struct field under a key `keyName` gives no name is its
   written-out form when the key holds a string: `o[key] += v` reads and stores
   the field the key holds, as `o[key] = o[key] + v` does, with the key evaluated
@@ -272,30 +334,52 @@ so a value's own struct type can differ from its static type anywhere.
   what it gives for any value whose kind differs from its static type: number
   arithmetic on text gives nothing, and the field then holds nothing in place of
   its text. No diagnostic reports it.
-- Limit: an accessor or a method is found by the object's static type and the
-  names the key's declaration allows. It goes unseen when the object's type does
-  not declare it, as for a class instance held under an interface that leaves the
-  accessor out, and when the key's declared names leave it out. `keyName` then
-  gives no name to a key that holds the accessor's: a store adds a field of that
-  name to the value and the setter is not called, and a read or a pattern gives
-  nothing. The names of a key of several names are those of its static type at the
-  use, a narrowed one included: a variable narrowed away from an accessor's name
-  that then holds it is found by the name it holds, with the same results. No
-  diagnostic reports it.
+- A member under a key `keyName` gives no name is read and stored by one generated
+  function pair of the program (`dynamicMemberFunction`), emitted when a site needs
+  it: it tests the value's class, then the name against that class's accessors,
+  and otherwise reads or stores the field. Where no class of the program has an
+  accessor the site is `GetFieldDynamic` or `SetFieldDynamic`.
+- Limit: a method is not found under a key `keyName` gives no name. A read gives
+  nothing, so `o[key]()` faults, and `o[key]?.()` gives nothing and does not call the
+  method. No diagnostic reports any of them. A store under a key that may name a
+  method of the object's type is refused. A call under a key of one
+  string literal type that names a method calls the method whose name the key holds.
 - A plain or compound store straight to a field, under a key that is not certain,
   is not refused when the key holds the name of a read-only hooked field and its
   type names another: where `keyName` gives the key no name, the host's field
   setter rejects the store and the program faults there, as for a link.
-- A key of one string literal type can hold a value that is no string: an enum
-  member behind a cast, or, with no cast, a number or nothing that the declared
-  type of the variable or the property allows and narrowing left out
-  (`let mk: "a" | 0`, an optional property `k?: "a" | "b"`). As the key of a
-  store's target that is a struct field, plain or compound, and as the key of a
-  pattern, and so in the names a rest leaves out, such a value stands for the
-  name of the key's type (`lowerKeyAsName`). A read, a link, an access to a
-  record entry and a store under a key typed as an index take the key's value: in
-  a read or a link of a struct field, and in such a store to one, a value that is
-  no string faults.
+- The value of a key becomes the name of a member in one place, `emitKeyToName`, for
+  the read, the link, the store, the pattern and the call. A string is the name. A
+  value that is no string is converted as the static type of the key says. Where that
+  type is a string, an enum is looked for in the type of the innermost expression the
+  key casts (`enumTypeIdBehindCast`): an enum, a member of one, or a union holding
+  either.
+- A key of one string literal type can hold a value that gives no name: a number, a
+  boolean, nothing or an enum member of the next bullet behind a cast, or, with no
+  cast, a number or nothing that the declared type of the variable or the property
+  allows and narrowing left out (`let mk: "a" | 0`, an optional property
+  `k?: "a" | "b"`). As the key of a store's target that is a struct field or an
+  accessor, plain or compound, and as the key of a pattern, and so in the names a rest
+  leaves out, such a value stands for the name of the key's type (`lowerKeyAsName`), an
+  accessor of that name on the value included. A read, a link, a call, an access to a
+  record entry and a store under a key typed as an index take the key's value: in a
+  read or a link of a member of a struct, in a call, and in such a store, a value that
+  gives no name faults.
+- Limit: an enum member is not converted where its enum is not found in that static
+  type: held as `any`, `unknown` or a string, or by a variable of the literal type;
+  behind a type parameter over one member or over the enum and a string
+  (`T extends E | string`), or an intersection; in the middle of a chain of casts
+  (`x as E as unknown as "a"`); in one branch of a conditional or of `??`; and, for an
+  enum a host registers, where the key casts a call or a list element (`pick() as "a"`)
+  and not a variable. On a struct a read, a link and a call under such a key fault, also
+  on a class with an accessor of the key's name. A store and a pattern take the name of
+  the key's type, and fault where the key is of several names. No diagnostic reports any
+  of them.
+- Limit: a key typed by an enum a host registers names the member's value. User code
+  sees such an enum as the union of its keys, so where a member's value is not its key
+  TypeScript's code uses another name, the key. This holds on a plain struct and on a
+  class with an accessor of the key's name. A `const` initialized with a literal
+  (`const k: Swapped = "a"`) is certain and names the key. No diagnostic reports it.
 - A key that names no declared member, an index such as `"0"`, an enum member
   and a key of several names are an entry, an element or a computed field. A key
   that is no literal is evaluated once.
@@ -304,32 +388,33 @@ so a value's own struct type can differ from its static type anywhere.
   a record and so on). The read, a store's target, a link of a store's chain and
   the chain's root act on that one answer: a store goes into a struct field, a
   static field, an entry or an element, or through a setter, and refuses any
-  other kind; a link is a struct field; any other access is the root. A new kind
-  of member is added there, never as a test at one of the sites.
+  other kind; a link is a struct field or an accessor; any other access is the
+  root. A new kind of member is added there, never as a test at one of the sites.
 - A property an object pattern binds under a name known when the program is
   compiled (`{ g }`, `{ "g": z }`, or `{ [key]: z }` with a key `keyName` gives
   a name for) is the member read `source.name`, decided by the same classifier
   (`classifyMember`): a getter is called, an entry of a record is read, a method
   is refused.
 - A key whose name is not known when the program is compiled reads and stores the
-  field of the name it holds when the static type of the object admits struct
-  values alone: a struct type, an object type written in place, a union of such
-  types or an intersection holding one, a generic type being read by its
-  constraint. `isAlwaysStruct` answers it for `classifyElementAccess`, and so
+  accessor or the field of the name it holds when the static type of the object
+  admits struct values alone: a struct type, an object type written in place, a
+  union of such types or an intersection holding one, a generic type being read by
+  its constraint. `isAlwaysStruct` answers it for `classifyElementAccess`, and so
   for the read, the store and the link. An object that can be another kind of
   value, such as a union of a struct and a record, is refused under a key, a
   literal one included: `ElementAccessOnNonListType` for the read and the link,
   `ElementAccessAssignOnNonListType` for the store.
-- An accessor or a method of a class is no field of the value. On an object whose
-  type is not one struct type, `o[key]` under a key that names one, or may, is
-  refused with `ElementAccessOnNonListType` (the read and the link) or
-  `ElementAccessAssignOnNonListType` (the store). On an object of one struct type
-  the store under a key of several names is refused so.
+- A method of a class is no field of the value. On an object whose type is not one
+  struct type, `o[key]` under a key that names one, or may, is refused with
+  `ElementAccessOnNonListType` (the read and the link) or
+  `ElementAccessAssignOnNonListType` (the store); a call `o[key]()` under a key
+  with a name calls it. On an object of one struct type the store under a key of
+  several names, one of them a method's, is refused so.
 - A property bound under any other key, a numeric literal (`{ 0: z }`) included,
   is the element read `source[key]` where `classifyElementAccess` finds a read the
   compiler lowers. Where it finds a refusal, and on an `any`, the property is the
-  field the key names in the value. The key is evaluated once, in the order of
-  the pattern.
+  accessor or the field the key names on the value. The key is evaluated once, in
+  the order of the pattern.
 - The object rest of a record, or of a union of records, is a new record of every
   entry but the ones the pattern names. Any other object rest is a struct.
 - The ambient `Map` and a type with a string index signature share a registered
@@ -354,10 +439,11 @@ The compiler emits every strict `CALL` with the callee's own parameter count.
 
 - A direct call is made only to the declaration its callee resolves to by
   symbol: a function declaration (module-level, imported, carried or nested),
-  a method, a static method, a constructor, a System method, or a wrapper
-  calling a user `init` or `think`. A name that resolves to anything else (a
-  parameter, a local, a loop variable, a destructured name) is called as a
-  function value, whatever function shares its name.
+  a static method, a constructor, a System method, or a wrapper calling a user
+  `init` or `think`. A method is called directly where the test of the value's
+  class finds it (see "Struct Fields Resolve on the Value"). A name that resolves
+  to anything else (a parameter, a local, a loop variable, a destructured name) is
+  called as a function value, whatever function shares its name.
 - A direct call passes nothing for each parameter it leaves out and an empty
   list for a rest parameter given no element. A spread placed before the rest
   parameter fills the parameters before it with its first elements (nothing

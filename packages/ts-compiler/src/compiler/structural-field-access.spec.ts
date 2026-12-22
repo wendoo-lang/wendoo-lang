@@ -1639,17 +1639,44 @@ function either0(): "a" | 0 { return "a"; }
       expected: 8,
     },
   ]);
+  /** `g` is an accessor of `M` and a field of `L`, `h` a getter of `M` and a field of `L`, and `m` a method of both. */
+  const CLASSES = `class M { n = 1; o = 2; v: Vec = { p: 1, q: 2 }; get g(): number { return 3; } set g(v: number) { this.n = v; } get h(): Vec { return this.v; } m(): number { return 5; } }
+class L { n = 5; o = 4; g = 6; v: Vec = { p: 1, q: 2 }; h: Vec = { p: 3, q: 4 }; m(): number { return 7; } }
+function kl(first: boolean): M | L { return first ? new M() : new L(); }
+function kt(): M & { tag?: number } { return new M(); }
+function gn(): "g" | "n" { return "n"; }
+function mv(): "m" | "o" { return "o"; }
+function hv(): "h" | "v" { return "v"; }
+function gg(): "g" | "n" { return "g"; }`;
+  runCases([
+    {
+      title: "a store and a compound store under a key that may name an accessor",
+      above: `${TYPES}\n${CLASSES}`,
+      body: 'const k = new M(); k[note<"g" | "n">({ n: 0 }, 1, "n")] = 4; const was = k.n; k[note<"g" | "n">({ n: 0 }, 1, "n")] += 4; const next = k.n; k[gg()] = 6; k[gg()] += 2; return [was, next, k.n].join();',
+      expected: "4,8,5",
+    },
+    ...(
+      [
+        ["a union of classes, holding the one with the accessor", "kl(true)", "1,3,3,8,9,9,8", "9,7"],
+        ["a union of classes, holding the one with the field", "kl(false)", "5,6,6,8,8,8,8", "9,9"],
+        ["an intersection holding a class with a method", "kt()", "1,3,3,8,9,9,8", "9,7"],
+      ] as const
+    ).flatMap(([title, object, named, linked]) => [
+      {
+        title: `${title}: a read and a store under a key that may name an accessor, and under the name of one`,
+        above: `${TYPES}\n${CLASSES}`,
+        body: `const o = ${object}; const reads = [o[gn()], o[gg()], o["g"]]; o[gn()] = 8; const one = o.n; o["g"] = 9; const two = o.n; o[gg()] = o.g + 6; const three = o.n; o[mv() as "o" | "g"] = 8; return [...reads, one, two, three, o.o].join();`,
+        expected: named,
+      },
+      {
+        title: `${title}: a store through a link that may be a getter, and through one written as the name of a getter`,
+        above: `${TYPES}\n${CLASSES}`,
+        body: `const o = ${object}; o[hv()].p = 9; const was = o.v.p; o["h"].p = 7; return [was, o.v.p].join();`,
+        expected: linked,
+      },
+    ]),
+  ]);
   for (const [title, body, code] of [
-    [
-      "a store that may go to an accessor",
-      'const k = new K(); k[note<"g" | "n">({ n: 0 }, 1, "n")] = 4; return 1;',
-      LoweringDiagCode.ElementAccessAssignOnNonListType,
-    ],
-    [
-      "a compound store that may go to an accessor",
-      'const k = new K(); k[note<"g" | "n">({ n: 0 }, 1, "n")] += 4; return 1;',
-      LoweringDiagCode.ElementAccessAssignOnNonListType,
-    ],
     [
       "a read of a union of a struct and a record",
       "return mixed(true)[yw()];",
@@ -1665,37 +1692,23 @@ function either0(): "a" | 0 { return "a"; }
         ["a union of classes", "kl(true)"],
         ["an intersection holding a class with a method", "kt()"],
       ] as const
-    ).flatMap(([title, object]) =>
-      (
-        [
-          ["gn()", '"o" | "g"'],
-          ["mv()", '"o" | "g"'],
-          ['"g"', '"g"'],
-          ['"m"', '"m"'],
-        ] as const
-      ).flatMap(([key, stored]): [string, string, LoweringDiagCode][] => [
-        [
-          `a read of ${title} under ${key}`,
-          `const z = ${object}[${key}]; return 1;`,
-          LoweringDiagCode.ElementAccessOnNonListType,
-        ],
-        [
-          `a store into ${title} under ${key}`,
-          `${object}[${key} as ${stored}] = 1 as never; return 1;`,
-          LoweringDiagCode.ElementAccessAssignOnNonListType,
-        ],
-      ])
-    ),
-    [
-      "a store through a link that may be a getter",
-      "kl(true)[hv()].p = 1; return 1;",
-      LoweringDiagCode.ElementAccessOnNonListType,
-    ],
-    [
-      "a store through a link written as the name of a getter of a union",
-      'kl(true)["h"].p = 1; return 1;',
-      LoweringDiagCode.ElementAccessOnNonListType,
-    ],
+    ).flatMap(([title, object]): [string, string, LoweringDiagCode][] => [
+      [
+        `a read of ${title} under a key that may name a method`,
+        `const z = ${object}[mv()]; return 1;`,
+        LoweringDiagCode.ElementAccessOnNonListType,
+      ],
+      [
+        `a read of ${title} under the name of a method`,
+        `const z = ${object}["m"]; return 1;`,
+        LoweringDiagCode.ElementAccessOnNonListType,
+      ],
+      [
+        `a store into ${title} under the name of a method`,
+        `${object}["m"] = 1 as never; return 1;`,
+        LoweringDiagCode.ElementAccessAssignOnNonListType,
+      ],
+    ]),
     [
       "a read under a literal key of a union of a struct and a record",
       'return mixed(false)["w"];',
@@ -1725,13 +1738,7 @@ function either0(): "a" | 0 { return "a"; }
     test(`${title} is refused`, () => {
       const above = `${TYPES}
 enum E { One, Two }
-class M { n = 1; o = 2; v: Vec = { p: 1, q: 2 }; get g(): number { return 3; } set g(v: number) { this.n = v; } get h(): Vec { return this.v; } m(): number { return 5; } }
-class L { n = 5; o = 4; g = 6; v: Vec = { p: 1, q: 2 }; h: Vec = { p: 3, q: 4 }; m(): number { return 7; } }
-function kl(first: boolean): M | L { return first ? new M() : new L(); }
-function kt(): M & { tag?: number } { return new M(); }
-function gn(): "g" | "n" { return "n"; }
-function mv(): "m" | "o" { return "o"; }
-function hv(): "h" | "v" { return "v"; }
+${CLASSES}
 function mixed(first: boolean): A | Record<string, number> { const r: Record<string, number> = { w: 1 }; return first ? a() : r; }`;
       const compiled = compileUserSource(entry(above, "number", body)).results.get("entry.ts");
       assert.ok(compiled);
@@ -2233,6 +2240,43 @@ export default Sensor({
   test("a nested store under a user type through a field the host declares read-only leaves the host's value", () => {
     const above = "function set(h: { facing: { x: number } }): void { h.facing.x = 3; }";
     assert.equal(run(above, "set(args.m); return args.m.facing.x;"), 1);
+  });
+
+  /** `C` has an accessor `pos` and an accessor `id`, the names of two hooked fields, over a struct of its own. */
+  describe("beside a class with accessors of the names of hooked fields", () => {
+    const CLASS = `class C {
+  sets = 0;
+  p: HostVec = { x: 1, y: 2 };
+  get pos(): HostVec { return this.p; }
+  set pos(v: HostVec) { this.sets += 1; this.p = v; }
+  get id(): number { return this.sets + 40; }
+}
+interface HasPos { pos: HostVec }`;
+
+    test("a hooked field is read, stored and written back as it is without the class", () => {
+      assert.equal(run(CLASS, "args.m.pos.y = 9; args.m.pos.x += 5; return args.m.id;"), 7);
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 6, y: 9, posWrites: 2 });
+      assert.equal(run(CLASS, 'let k: "id" = "id"; args.m[k] += 1; const { [k]: z } = args.m; return z;'), 8);
+      assert.equal(run(CLASS, 'const k0: string = "pos"; args.m[k0 as "pos"].y = 3; return args.m.pos.y;'), 3);
+      assert.deepEqual({ ...owner, posWrites }, { id: 8, x: 6, y: 3, posWrites: 3 });
+    });
+
+    test("a link read from an instance of the class under the host type is not written back", () => {
+      for (const link of ["o.pos", 'o["pos"]', 'o[k0 as "pos"]']) {
+        const body = `const k0: string = "pos"; const c = new C(); const o = c as unknown as HostMover; ${link}.x = 5; return c.p.x * 10 + c.sets;`;
+        assert.equal(run(CLASS, body), 50, link);
+      }
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
+    });
+
+    test("one function reads and stores through a host struct and through an instance of the class", () => {
+      const above = `${CLASS} function move(h: HasPos): number { h.pos = { x: 8, y: 9 }; return h.pos.x; }`;
+      assert.equal(
+        run(above, "const c = new C(); return move(args.m) * 100 + move(c as unknown as HasPos) + c.sets;"),
+        809
+      );
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 8, y: 9, posWrites: 1 });
+    });
   });
 
   test("a hooked link is written back when a plain link follows it", () => {

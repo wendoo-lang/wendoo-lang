@@ -262,6 +262,27 @@ describe("derived types: a later project on the same services", () => {
   }
 });
 
+/** A literal under a class is of a struct type derived from the class's fields and members. */
+describe("derived types: the plain struct of a class, after the class changes on the same services", () => {
+  const versions: readonly (readonly [prelude: string, literal: string, expected: number])[] = [
+    ["class K { a = 1; b = 2; get g(): number { return 5; } }", "{ a: 3, b: 4, g: 6 }", 3460],
+    ["class K { b = 2; a = 1; g = 5; }", "{ a: 3, b: 4, g: 6 }", 3460],
+    ["class K { b = 2; c = 9; a = 1; get g(): number { return 5; } }", "{ a: 3, b: 4, c: 0, g: 6 }", 3460],
+    ["class K { a = 1; b = 2; get g(): number { return 5; } }", "{ a: 3, b: 4, g: 6 }", 3460],
+  ];
+  const BODY = "return (o.a * 100 + o.b * 10 + o.g) * 10 + (o instanceof K ? 1 : 0) + (new K() instanceof K ? 0 : 1);";
+
+  test("each version, recompiled in one project, reads its own fields", () => {
+    const services = __test__createBrainServices();
+    const project = newProject(services, "history-project");
+    versions.forEach(([prelude, literal, expected], i) => {
+      project.setFiles(new Map([["entry.ts", sensor(prelude, `const o: K = ${literal}; ${BODY}`)]]));
+      const program = assertCompiledClean(project.compileAll().results.get("entry.ts"), `version ${i}`);
+      assert.equal(runNumber(services, program), expected, `version ${i}`);
+    });
+  });
+});
+
 describe("derived types: the ambient declaration", () => {
   test("stays valid TypeScript and declares only what fresh services declare", () => {
     const services = __test__createBrainServices();

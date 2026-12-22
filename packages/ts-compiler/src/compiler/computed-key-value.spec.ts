@@ -9,10 +9,11 @@
  * - A key whose type is not one string literal has the name it holds when the
  *   program runs, a `const` of a wide type included.
  * - A key whose type is one string literal is certain when it is a `const`
- *   initialized with that text, and names it. Any other such key names the field
- *   or the entry it holds, where no name its declaration allows can give another
- *   kind of access; elsewhere it names the member of its type, though a read of a
- *   field finds it by the name the key holds.
+ *   initialized with that text, and names it. Any other such key names the field,
+ *   the accessor or the entry it holds, where no name its declaration allows can
+ *   give another kind of access; elsewhere it names the member of its type, though
+ *   a read of a field and a call of a method find the member by the name the key
+ *   holds.
  *
  * The matrix cases are generated from fixed lists: keys (`UNCERTAIN_KEYS`,
  * `CERTAIN_KEYS`, `TRUTHFUL_KEYS`), objects (`OBJECTS`, `WITH_METHOD`, `RECORD`,
@@ -205,7 +206,7 @@ function pr(first: boolean): P | R { return first ? p() : r(); }`,
   },
 ];
 
-/** An object on which a key of unknown names may name an accessor or a method. */
+/** An object with an accessor and a method, neither of which the keys here name. */
 const WITH_METHOD: Source = {
   title: "a class with fields, a getter and a method",
   above: "class P { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } }",
@@ -263,7 +264,7 @@ describe("a computed key names the field or the entry it holds, not the one of i
     }
   }
   for (const key of [NARROWED_LET, CAST]) {
-    for (const object of key === NARROWED_LET ? [...OBJECTS, WITH_METHOD] : OBJECTS) {
+    for (const object of [...OBJECTS, WITH_METHOD]) {
       for (const [operation, how] of Object.entries(OPERATIONS)) {
         test(`${key.title}, on ${object.title}: ${operation}`, () => assertOperation(key, object, how));
       }
@@ -465,60 +466,62 @@ function f<T extends X>(o: T): number { ${key.before ?? ""} const was = o[${key.
   }
 });
 
-/**
- * Each key here is typed as one name and may hold the name of an accessor or a
- * method, which is no field of the value: its declaration allows such a name, or
- * does not say which names it allows and the object has such a member. The key is
- * classified by its type's name. A read of a field finds it by the name the key
- * holds all the same, and an accessor's name finds nothing. TypeScript's own code
- * reaches the member the key holds, so it gives other values in every case but the
- * store under `mk` and the read under the cast.
- */
-describe("a key of one literal type is classified by its type's name where it may hold the name of an accessor or a method", () => {
-  const ABOVE = `class K { a = 1; b = 2; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } }
+/** The key is typed `"a"` and holds `"g"`, the name of an accessor of the value's class, which reads and stores `a`. */
+describe("a key of one literal type that holds the name of an accessor reaches the accessor", () => {
+  const ABOVE = `interface P { a: number; b: number }
+class K { a = 1; b = 2; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } }
 let mk: "a" | "b" | "g" = "a";
 function flip(): void { mk = "g"; }`;
+  for (const [title, use, expected] of [
+    ["read", "return o[mk];", 11],
+    ["store", "o[mk] = 5; return o.a * 10 + o.b;", 52],
+    ["compound store", "o[mk] += 5; return o.a * 10 + o.b;", 162],
+    ["destructured", "const { [mk]: z } = o; return z;", 11],
+    ["destructured with a default", "const { [mk]: z = 7 } = o; return z;", 11],
+  ] as const) {
+    test(`under the class: ${title}`, () =>
+      assertGives(run(ABOVE, `const o = new K(); mk = "a"; flip(); ${use}`), expected));
+    test(`under an interface that leaves the accessor out: ${title}`, () =>
+      assertGives(run(ABOVE, `const q = new K(); const o: P = q; mk = "a"; flip(); ${use}`), expected));
+  }
+});
+
+/**
+ * A limit. The key is typed `"a"` and its declaration allows the name of a method,
+ * which is no field of the value, so a store and a pattern take the member of the
+ * key's type. A read finds the member by the name the key holds, and a method's
+ * name finds nothing. TypeScript's own code reads and replaces the method.
+ */
+describe("a key of one literal type is classified by its type's name where its declaration allows the name of a method", () => {
+  const ABOVE = `class K { a = 1; b = 2; m(): number { return 4; } }
+let mk: "a" | "b" | "m" = "a";
+function flip(): void { mk = "m"; }`;
   for (const [title, use, expected] of [
     ["read", "return o[mk] ?? -1;", -1],
     ["store", "o[mk] = 5; return o.a;", 5],
     ["compound store", "o[mk] += 5; return o.a;", 6],
     ["destructured", "const { [mk]: z } = o; return z;", 1],
   ] as const) {
-    test(`a declaration that allows the name of an accessor: ${title}`, () =>
-      assertGives(run(ABOVE, `const o = new K(); mk = "a"; flip(); ${use}`), expected));
+    test(title, () => assertGives(run(ABOVE, `const o = new K(); mk = "a"; flip(); ${use}`), expected));
   }
-  for (const [operation, expected] of [
-    ["read", 2],
-    ["store", 92],
-    ["compound store", 62],
-    ["destructured", 1],
-  ] as const) {
-    test(`${CAST.title}, on ${WITH_METHOD.title}: ${operation}`, () =>
-      assertOperation(CAST, WITH_METHOD, [OPERATIONS[operation][0], expected]));
-  }
-});
 
-/**
- * An accessor or a method is found by the static type of the object and the names
- * the key's declaration allows. Here `g` is an accessor of the value, and the
- * object's type, an interface the class satisfies, does not declare it, so the
- * member is found by the name the key holds and `g` is taken for a field. A store adds a field `g` to the
- * value and the setter is not called; a pattern finds no field `g` and gives
- * nothing, so its default applies. TypeScript's own code calls the setter, which
- * makes `q.a` 5, and the getter, which gives 11.
- */
-describe("a key that holds the name of an accessor the object's static type does not show reaches no accessor", () => {
-  const ABOVE = `interface P { a: number; b: number }
-class K { a = 1; b = 2; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } }
-let mk: "a" | "b" | "g" = "a";
-function flip(): void { mk = "g"; }`;
-  for (const [title, use, expected] of [
-    ["a store does not call the setter", "o[mk] = 5; return q.a * 10 + q.b;", 12],
-    ["a pattern gives nothing", "const { [mk]: z } = o; return z === undefined ? -1 : z;", -1],
-    ["a pattern with a default gives the default", "const { [mk]: z = 7 } = o; return z;", 7],
-  ] as const) {
-    test(title, () => assertGives(run(ABOVE, `const q = new K(); const o: P = q; mk = "a"; flip(); ${use}`), expected));
-  }
+  /** `Z` has an accessor of the name of the key's type. The key holds the name of a field, and TypeScript's own code gives these values. */
+  describe("beside an unrelated class with an accessor of the name of the key's type", () => {
+    const BESIDE = `interface I { x: number }
+class K { a: I = { x: 1 }; b: I = { x: 2 }; n = 3; m(): number { return 4; } }
+class Z { get a(): I { return { x: 9 }; } }
+let mk: "a" | "b" | "m" = "a";
+function flip(): void { mk = "b"; }`;
+    for (const [title, use, expected] of [
+      ["read", "return (o[mk] as I).x;", 2],
+      ["read with ?.", "const q = ctx.time < 0 ? undefined : o; return (q?.[mk] as I).x;", 2],
+      ["read through", "return o[mk].x;", 2],
+      ["stored through", "o[mk].x = 7; return o.a.x * 10 + o.b.x;", 17],
+      ["stored through, compound", "o[mk].x += 5; return o.a.x * 10 + o.b.x;", 17],
+    ] as const) {
+      test(title, () => assertGives(run(BESIDE, `const o = new K(); mk = "a"; flip(); ${use}`), expected));
+    }
+  });
 });
 
 /**
@@ -635,16 +638,19 @@ describe("a key typed as one name whose value is no string", () => {
 interface P { a: number; b: number }
 interface I { x: number }
 interface Q { a: I; b: I }
-class C { a = 1; b = 2; }`;
+class C { a = 1; b = 2; }
+class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } }`;
   const LINKED_Q = "const o: Q = { a: { x: 1 }, b: { x: 2 } };";
   const keys: readonly Key[] = [
     { title: "an enum member cast to string first", before: 'let k: "b" = Dir.B as string as "b";', key: "k" },
     { title: "an enum member through any", before: 'const k: "b" = Dir.B as any;', key: "k" },
     { title: "a cast at the key", key: 'Dir.B as string as "b"' },
+    { title: "an enum variable cast at the key", before: "const e: Dir = Dir.B;", key: 'e as unknown as "b"' },
   ];
   const objects: readonly Source[] = [
     { title: "a struct", make: "const o: P = { a: 1, b: 2 };" },
     { title: "a class", make: "const o = new C();" },
+    { title: "a class with a getter and a method", make: "const o = new D();" },
   ];
   for (const key of keys) {
     const held = { ...key, above: ABOVE };
@@ -666,6 +672,15 @@ class C { a = 1; b = 2; }`;
     test(`${key.title}, on a record: destructured beside a rest`, () =>
       assertOperation(held, RECORD, RECORD_REST["destructured beside a rest"]));
   }
+
+  test("a read and a link take the text of an enum member held by a variable that the key casts", () => {
+    for (const object of objects) {
+      const body = `const e: Dir = Dir.B; ${object.make} return o[e as unknown as "b"];`;
+      assertGives(run(ABOVE, body), 2);
+    }
+    const linked = `const e: Dir = Dir.B; ${LINKED_Q} o[e as unknown as "b"].x += 5; return o[e as unknown as "b"].x;`;
+    assertGives(run(ABOVE, linked), 7);
+  });
 
   for (const [title, key] of [
     ["an enum member", 'Dir.B as string as "b"'],
@@ -711,11 +726,194 @@ return runs.n * 100 + z * 10 + o.b;`;
 });
 
 /**
- * An accessor, a static member, a length and the like are not found by name in a
- * value when the program runs, so a key that is not certain reaches one through
- * its one string literal type.
+ * A key that casts an expression typed as an enum to one name. Its value is a
+ * member of the enum, whose text is the name, or a string, which is the name as it
+ * is. Every case gives the value TypeScript's own emitted code gives.
  */
-describe("a key of one literal type that names no field of the value is classified by its type's name", () => {
+describe("a key that casts an expression typed as an enum names the text of its value", () => {
+  const ABOVE = `enum Dir { A = "a", B = "b", M = "m", H = "h" }
+interface P { a: number; b: number }
+class M { a = 1; b = 2; m(): number { return 4; } }
+class G { a = 1; b = 2; get g(): number { return 3; } set g(v: number) { this.a = v; } }
+interface I { x: number }
+interface LP { a: I; b: I }
+class LM { a: I = { x: 1 }; b: I = { x: 2 }; m(): number { return 4; } }
+class LG { a: I = { x: 1 }; b: I = { x: 2 }; get g(): number { return 3; } }
+interface Calls { m(n: number): number; h(n: number): number }
+class C { m(n: number): number { return n; } h(n: number): number { return n + 1; } }`;
+  const keys: readonly Key[] = [
+    { title: "a member, cast to its text", before: "const e: Dir = Dir.B;", key: 'e as unknown as "b"' },
+    { title: "a member, cast to another name", before: "const e: Dir = Dir.B;", key: 'e as unknown as "a"' },
+    {
+      title: "a string, cast to its text",
+      before: 'const text: string = "b"; const e = text as Dir;',
+      key: 'e as unknown as "b"',
+    },
+    {
+      title: "a string, cast to another name",
+      before: 'const text: string = "b"; const e = text as Dir;',
+      key: 'e as unknown as "a"',
+    },
+  ];
+  const plain: readonly Source[] = [
+    { title: "a plain struct", make: "const o: P = { a: 1, b: 2 };" },
+    { title: "a class with a method", make: "const o = new M();" },
+    { title: "a class with an accessor", make: "const o = new G();" },
+  ];
+  const linked: readonly Source[] = [
+    { title: "a plain struct", make: "const o: LP = { a: { x: 1 }, b: { x: 2 } };" },
+    { title: "a class with a method", make: "const o = new LM();" },
+    { title: "a class with an accessor", make: "const o = new LG();" },
+  ];
+  for (const key of keys) {
+    const held = { ...key, above: ABOVE };
+    for (const [objects, operations] of [
+      [plain, OPERATIONS],
+      [linked, LINK_OPERATIONS],
+    ] as const) {
+      for (const object of objects) {
+        for (const [operation, how] of Object.entries(operations)) {
+          test(`${key.title}, on ${object.title}: ${operation}`, () => assertOperation(held, object, how));
+        }
+      }
+    }
+    test(`${key.title}, destructured from a record`, () => assertOperation(held, RECORD, OPERATIONS.destructured));
+  }
+
+  for (const [title, above, before, key] of [
+    ["an optional variable", "function pick(): Dir | undefined { return Dir.B; }", "const e = pick();", "e"],
+    ["a variable typed as one member", "", "const e = Dir.B as Dir.B;", "e"],
+    [
+      "a variable typed as the enum or a string",
+      'function pick(): Dir | "z" { return Dir.B; }',
+      "const e = pick();",
+      "e",
+    ],
+    ["a property", "interface Held { e: Dir }", "const held: Held = { e: Dir.B };", "held.e"],
+    ["a call", "function pick(): Dir { return Dir.B; }", "", "pick()"],
+    ["a member written in place", "", "", "Dir.B"],
+  ]) {
+    for (const object of plain) {
+      for (const operation of ["read", "store", "compound store", "destructured"]) {
+        test(`${title}, on ${object.title}: ${operation}`, () => {
+          const cast: Key = { title, above: `${ABOVE}\n${above}`, before, key: `${key} as unknown as "b"` };
+          assertOperation(cast, object, OPERATIONS[operation]);
+        });
+      }
+    }
+  }
+
+  for (const [title, declare] of [
+    ["a member", "const e: Dir = Dir.H;"],
+    ["a string", 'const text: string = "h"; const e = text as Dir;'],
+  ]) {
+    for (const [object, make] of [
+      ["an instance", "const o = new C();"],
+      ["an instance under an interface", "const o = new C() as unknown as Calls;"],
+      ["a plain object", "const o: Calls = { m: (n: number): number => n, h: (n: number): number => n + 1 };"],
+    ]) {
+      for (const name of ["h", "m"]) {
+        test(`${title} cast to "${name}", in a call on ${object}`, () => {
+          for (const call of [`o[e as unknown as "${name}"](3)`, `(o[e as unknown as "${name}"]?.(3) ?? -1)`]) {
+            assertGives(run(ABOVE, `${declare} ${make} return ${call};`), 4);
+          }
+        });
+      }
+    }
+  }
+});
+
+/**
+ * A limit. The key's value is no string, and its static type does not show an enum
+ * whose text it could be converted to. A read faults, and a store and a pattern
+ * take the name of the key's type, an accessor of that name included. TypeScript's
+ * own code takes the text of the enum member, and finds no member for the others.
+ */
+describe("a cast key whose value is no string, and whose static type shows no enum, on a class with an accessor", () => {
+  const ABOVE = `enum Dir { A = "a", B = "b" }
+class G { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }`;
+  for (const [title, declare] of [
+    ["any", "const e: any = Dir.B;"],
+    ["unknown", "const e: unknown = Dir.B;"],
+    ["string", "const e = Dir.B as string;"],
+    ["any, holding a number", "const e: any = 1;"],
+    ["any, holding a boolean", "const e: any = true;"],
+    ["any, holding nothing", "const e: any = undefined;"],
+  ]) {
+    test(`typed ${title}: a read faults`, () => {
+      const outcome = run(ABOVE, `${declare} const o = new G(); return o[e as "a"];`);
+      assert.equal(outcome.kind, "fault", JSON.stringify(outcome));
+    });
+    test(`typed ${title}: a store and a pattern take the name of the key's type`, () => {
+      const store = `${declare} const o = new G(); o[e as "a"] = 7; return o.v * 10 + o.b;`;
+      assertGives(run(ABOVE, store), 72);
+      assertGives(run(ABOVE, `${declare} const o = new G(); const { [e as "a"]: z } = o; return z;`), 1);
+    });
+  }
+});
+
+/**
+ * A limit. The key holds `Dir.B`, and the enum is not found in the type of the
+ * innermost expression the key casts, or the key is no cast itself. The member is
+ * no string, so a read, a link and a call fault. Under a key of one name a store
+ * and a pattern take the name of the key's type, and under a key of several names
+ * they fault. TypeScript's own code uses the member's text: it reads and stores
+ * `b`, and calls `h` for `Dir.H`.
+ */
+describe("a key that holds an enum member no conversion is found for, on a class with an accessor", () => {
+  const ABOVE = `enum Dir { A = "a", B = "b", H = "h" }
+interface I { x: number }
+class G { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }
+class L { v: I = { x: 1 }; b: I = { x: 2 }; get a(): I { return this.v; } set a(i: I) { this.v = i; } }
+class C { m(n: number): number { return n; } h(n: number): number { return n + 1; } }`;
+  /** The parameter that holds `Dir.MEMBER`, and the key written with it; `NAME` is the name it is cast to. */
+  const forms: readonly (readonly [title: string, parameter: string, key: string])[] = [
+    ["a type parameter over one member", "<T extends Dir.MEMBER>(e: T)", 'e as unknown as "NAME"'],
+    ["a type parameter over the enum or a string", "<T extends Dir | string>(e: T)", 'e as unknown as "NAME"'],
+    ["an intersection", "(e: Dir & { z?: number })", 'e as unknown as "NAME"'],
+    ["the enum in the middle of a cast", "(e: any)", 'e as Dir as unknown as "NAME"'],
+    ["one branch of a conditional", "(e: Dir)", '(e === Dir.A ? "NAME" : (e as unknown as "NAME"))'],
+    ["the left side of ??", "(e: Dir | undefined)", '((e as unknown as "NAME" | undefined) ?? "NAME")'],
+  ];
+  const go = (parameter: string, statements: string, member: string): UserSourceOutcome =>
+    run(
+      `${ABOVE}\nfunction go${parameter.replace("MEMBER", member)}: number { ${statements} }`,
+      `return go(Dir.${member} as any);`
+    );
+  const assertFaults = (outcome: UserSourceOutcome): void =>
+    assert.equal(outcome.kind, "fault", JSON.stringify(outcome));
+
+  for (const [title, parameter, text] of forms) {
+    const key = text.replaceAll("NAME", "a");
+    test(`${title}: a read, a link and a call fault`, () => {
+      assertFaults(go(parameter, `const o = new G(); return o[${key}];`, "B"));
+      assertFaults(go(parameter, `const o = new L(); o[${key}].x = 7; return o.b.x;`, "B"));
+      assertFaults(go(parameter, `const o = new C(); return o[${text.replaceAll("NAME", "m")}](3);`, "H"));
+    });
+    test(`${title}: a store and a pattern take the name of the key's type`, () => {
+      assertGives(go(parameter, `const o = new G(); o[${key}] = 7; return o.v * 10 + o.b;`, "B"), 72);
+      assertGives(go(parameter, `const o = new G(); const { [${key}]: z } = o; return z;`, "B"), 1);
+    });
+  }
+
+  test("a cast to several names: a read, a store and a pattern fault", () => {
+    for (const statements of [
+      'return o[e as "a" | "b"];',
+      'o[e as "a" | "b"] = 7; return o.b;',
+      'const { [e as "a" | "b"]: z } = o; return z;',
+    ]) {
+      assertFaults(go("(e: any)", `const o = new G(); ${statements}`, "B"));
+    }
+  });
+});
+
+/**
+ * A static member, a length and the like are not found by name in a value when the
+ * program runs, so a key that is not certain reaches one through its one string
+ * literal type. An accessor, and a method that is called, are reached through the
+ * name the key holds, here the one of its type.
+ */
+describe("a key of one literal type that names a member other than a field reaches that member", () => {
   const ABOVE = `class K {
   static s = 5;
   static get t(): number { return 6; }
@@ -732,7 +930,7 @@ enum Dir { Up = 1, Down = 2 }`;
     ["a getter, destructured", "g", "const { [@]: z } = new K(); return z;", 1],
     ["a setter", "g", "const o = new K(); o[@] = 4; return o.n;", 4],
     ["a getter and a setter, compound store", "g", "const o = new K(); o[@] += 4; return o.n;", 5],
-    ["a method, called, is refused", "m", "return new K()[@]();", D.PropertyNotOnStruct],
+    ["a method, called", "m", "return new K()[@]();", 7],
     ["a static field, read", "s", "return K[@];", 5],
     ["a static field, stored", "s", "K[@] = 4; return K.s;", 4],
     [

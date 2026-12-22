@@ -3,7 +3,12 @@ import { before, describe, test } from "node:test";
 import { type BrainServices, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
-import { BrainTileLiteralDef, BrainTileOperatorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import {
+  BrainTileAccessorDef,
+  BrainTileLiteralDef,
+  BrainTileOperatorDef,
+  BrainTileVariableDef,
+} from "@wendoo/core/brain/tiles";
 import { CoreTypeIds, extractNumberValue, type IBrain, type Value } from "@wendoo/core/runtime";
 import { registerUserTile } from "../runtime/registration-bridge.js";
 import { buildUserTileMetadata } from "../runtime/user-tile-metadata.js";
@@ -12,6 +17,7 @@ import { expectDiagnostic } from "../testsupport/diag-coverage.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { LoweringDiagCode } from "./diag-codes.js";
 import { UserTileProject } from "./project.js";
+import { qualifiedClassName } from "./symbol-keys.js";
 
 let services: BrainServices;
 let opAssign: BrainTileOperatorDef;
@@ -169,6 +175,44 @@ export default Sensor({
     // each later parameter: `start` takes its default and `step` is nothing.
     // think1 reads 100, think3 reads 102.
     assert.equal(num(brain, v.varName), 102, "init's default applies and think's optional parameter is nothing");
+  });
+
+  test("a class instance held in the state, and a state that is one, are reached through the members of their class", () => {
+    const [read] = compileTiles(
+      {
+        "instances.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+interface Held { g: number; m(n: number): number }
+class K { a = 1; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } m(n: number): number { return this.a * 10 + n; } }
+const Keeper = System({
+  name: "keeper",
+  state: { held: new K() as unknown as Held, g: 1 },
+  own(): number { this.held.g = 4; this.g += 1; this.g++; return this.held.g * 100 + this.held.m(3) + this.g; },
+});
+class Only { a = 1; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } }
+const Whole = System({
+  name: "whole",
+  state: new Only(),
+  own(): number { this.g = 5; this.g++; return this.g; },
+});
+
+export default Sensor({
+  name: "read instances",
+  onExecute(ctx: Context): number { return Keeper.own() * 100000 + Keeper.held.g * 1000 + Whole.own() * 10 + Whole.a - 16; },
+});
+`,
+      },
+      ["instances.ts"]
+    );
+
+    const v = mkVar("instances-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    // Keeper: 14 * 100 + 43 + 3, then 14. Whole: g = 5 makes a 5, g++ makes a 16 and g 26.
+    assert.equal(num(runBrain(brainDef, 1), v.varName), 1446 * 100000 + 14 * 1000 + 26 * 10);
   });
 
   test("a key of several names of state fields reads and stores them, outside the System and on this", () => {
@@ -1377,4 +1421,42 @@ export default Sensor({ name: "r", onExecute(ctx: Context): number { return Sys.
     expectDiagnostic(diagnostics, LoweringDiagCode.SystemModuleReferenceNotCarryable);
     assert.ok(!codes.includes(LoweringDiagCode.UndefinedVariable), "must not surface a raw Undefined variable");
   });
+});
+
+/** A rule reads a field of a sensor's result by the field's id in the sensor's result type. */
+describe("a rule reads the fields of a class-typed sensor result", () => {
+  for (const [title, result] of [
+    ["an instance", "new Pair()"],
+    ["a literal in another order, with a getter's name", "{ total: 9, b: 2, a: 1 }"],
+    ["a spread copy", "{ ...new Pair(), total: 9 }"],
+  ]) {
+    test(title, () => {
+      const file = `${title
+        .split(" ")
+        .join("-")
+        .replace(/[^a-z-]/g, "")}.ts`;
+      const [sensorTile] = compileTiles(
+        {
+          [file]: `
+import { Sensor, type Context } from "wendoo";
+class Pair { a = 1; b = 2; get total(): number { return this.a + this.b; } }
+export default Sensor({ name: "${title}", onExecute(ctx: Context): Pair { return ${result}; } });
+`,
+        },
+        [file]
+      );
+      const pairTypeId = services.runtime.types.resolveByName(
+        qualifiedClassName(TEST_PROJECT_NAMESPACE, `/${file}`, "Pair")
+      );
+      assert.ok(pairTypeId);
+      const read = (field: string): number | undefined => {
+        const v = mkVar(`${file}-${field}`);
+        const { brainDef, rule } = newBrain();
+        const accessor = new BrainTileAccessorDef(pairTypeId, field, CoreTypeIds.Number);
+        for (const tile of [v, opAssign, sensorTile, accessor]) __test__appendTile(rule.do(), tile as never);
+        return num(runBrain(brainDef, 1), v.varName);
+      };
+      assert.deepEqual([read("a"), read("b")], [1, 2]);
+    });
+  }
 });

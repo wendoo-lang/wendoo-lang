@@ -327,6 +327,155 @@ export default Sensor({
     assert.equal((run2.result as StringValue).v, "prefix-resolved");
   });
 
+  /** `K` has methods named as the two host methods of `Widget`, one asynchronous and one not. */
+  describe("a host method that shares its name with a method of a class", () => {
+    const above = `class K {
+  calls = 0;
+  fetchData(url: string): string { this.calls += 1; return url + "!"; }
+  getValue(key: string): number { return 7; }
+}
+class Q {
+  get getValue(): (key: string) => number { return (key: string): number => key.length; }
+}`;
+
+    function compileBeside(returns: string, body: string, isBeside = true) {
+      return compileUserTile(
+        `import { Sensor, param, type Context, type Widget } from "wendoo";
+${isBeside ? above : ""}
+export default Sensor({
+  name: "beside a class",
+  args: [param("w", { type: "Widget" })],
+  async onExecute(ctx: Context, args: { w: Widget }): Promise<${returns}> { ${body} },
+});
+`,
+        {
+          projectNamespace: TEST_PROJECT_NAMESPACE,
+          ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+          services,
+        }
+      );
+    }
+
+    /** Runs the entry, resolving each handle it waits on with `"host"`; gives its result and how often it waited. */
+    function runBeside(program: UserAuthoredProgram | undefined): { value: unknown; waits: number } {
+      assert.ok(program);
+      const handles = new HandleTable(100);
+      const vm = new runtime.VM(program, toVmServices(services), { handles });
+      const fiber = vm.spawnFiber(1, 0, mkArgsList({ 0: mkNativeStructValue("Widget", { id: 1 }) }), mkCtx());
+      let waits = 0;
+      for (;;) {
+        fiber.instrBudget = 1000;
+        const result = vm.runFiber(fiber, mkScheduler());
+        if (result.status !== VmStatus.WAITING) {
+          assert.equal(result.status, VmStatus.DONE, JSON.stringify(result));
+          return { value: (result as { result?: { v?: unknown } }).result?.v, waits };
+        }
+        waits++;
+        const handleId = result.handleId!;
+        handles.resolve(handleId, mkStringValue("host"));
+        vm.resumeFiberFromHandle(fiber, handleId, mkScheduler());
+      }
+    }
+
+    for (const [title, returns, body, expected] of [
+      [
+        "an awaited call on a host struct",
+        "string",
+        'return await args.w.fetchData("x");',
+        { value: "host", waits: 1 },
+      ],
+      [
+        "an awaited call on an instance of the class under the host type",
+        "string",
+        'const o = new K() as unknown as Widget; return await o.fetchData("x");',
+        { value: "x!", waits: 0 },
+      ],
+      [
+        "awaited calls on the two, in one expression",
+        "string",
+        'const o = new K() as unknown as Widget; return (await o.fetchData("x")) + (await args.w.fetchData("y"));',
+        { value: "x!host", waits: 1 },
+      ],
+      [
+        "a call of a synchronous one on a host struct",
+        "number",
+        'return args.w.getValue("x");',
+        { value: 42, waits: 0 },
+      ],
+      [
+        "a call of a synchronous one on an instance of the class under the host type",
+        "number",
+        'const o = new K() as unknown as Widget; return o.getValue("x");',
+        { value: 7, waits: 0 },
+      ],
+      [
+        "a call of a getter that gives a function, on an instance of its class under the host type",
+        "number",
+        'const o = new Q() as unknown as Widget; return o.getValue("abc") * 10 + (o?.getValue("ab") ?? -1);',
+        { value: 32, waits: 0 },
+      ],
+      [
+        "awaited calls in a loop, on the two in turn",
+        "string",
+        'const ws: Widget[] = [args.w, new K() as unknown as Widget]; let t = ""; for (let i = 0; i < 4; i++) { t += await ws[i % 2].fetchData("x"); } return t;',
+        { value: "hostx!hostx!", waits: 2 },
+      ],
+      [
+        "awaited calls as two arguments of one call",
+        "string",
+        'const o = new K() as unknown as Widget; const join = (a: string, b: string): string => a + "," + b; return join(await o.fetchData("x"), await args.w.fetchData("y")) + ";" + join(await args.w.fetchData("y"), await o.fetchData("x"));',
+        { value: "x!,host;host,x!", waits: 2 },
+      ],
+      [
+        "awaited calls whose result is discarded",
+        "number",
+        'const k = new K(); const o = k as unknown as Widget; await o.fetchData("x"); await args.w.fetchData("y"); await o.fetchData("z"); return k.calls;',
+        { value: 2, waits: 1 },
+      ],
+    ] as const) {
+      test(title, () => {
+        const { program, diagnostics } = compileBeside(returns, body);
+        assert.deepStrictEqual(diagnostics, []);
+        assert.deepEqual(runBeside(program), expected);
+      });
+    }
+
+    test("an asynchronous call that is not awaited warns, and calls the method of an instance of the class", () => {
+      const body = 'const k = new K(); const o = k as unknown as Widget; o.fetchData("x"); return k.calls;';
+      const { program, diagnostics } = compileBeside("number", body);
+      expectDiagnostic(diagnostics, LoweringDiagCode.UnawaitedAsyncCall);
+      assert.deepEqual(runBeside(program), { value: 1, waits: 0 });
+    });
+
+    test("an asynchronous call that is not awaited warns with a class of the program as without one", () => {
+      const warns = (statement: string, isBeside: boolean): boolean => {
+        const { diagnostics } = compileBeside("number", `${statement} return 1;`, isBeside);
+        return diagnostics.some((d) => d.code === LoweringDiagCode.UnawaitedAsyncCall);
+      };
+      for (const [statement, isWarned] of [
+        ['args.w.fetchData("x");', true],
+        ['(args.w.fetchData("x"));', true],
+        ['(args.w.fetchData("x") as unknown);', true],
+        ['args.w.fetchData("x")!;', true],
+        ['args.w?.fetchData("x");', false],
+        ['const z = args.w.fetchData("x");', false],
+      ] as const) {
+        assert.deepEqual([warns(statement, false), warns(statement, true)], [isWarned, isWarned], statement);
+      }
+    });
+
+    for (const [title, call] of [
+      ["under a key", 'args.w["getValue"]("x")'],
+      ["with ?.()", 'args.w.getValue?.("x")'],
+      ["of a callee in ( )", '(args.w.getValue)("x")'],
+    ]) {
+      test(`a call of a host method ${title} is refused`, () => {
+        const { diagnostics } = compileBeside("number", `return ${call};`);
+        expectDiagnostic(diagnostics, LoweringDiagCode.PropertyNotOnStruct);
+      });
+    }
+  });
+
   test("await on sync function call produces compile error", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `

@@ -561,3 +561,101 @@ export default Sensor({
     }
   });
 });
+
+/**
+ * Limits of a key typed by an enum a host registers. User code sees such an enum as
+ * the union of its keys, so TypeScript's own code uses the member's key as the name.
+ */
+describe("a computed key typed by an enum a host registers", () => {
+  let ambientSource: string;
+
+  before(() => {
+    services = __test__createBrainServices();
+    const types = services.runtime.types;
+    types.addEnumType("Same", {
+      atomId: 1024,
+      symbols: List.from([
+        { key: "a", label: "A", value: "a" },
+        { key: "b", label: "B", value: "b" },
+      ]),
+      defaultKey: "a",
+    });
+    types.addEnumType("Swapped", {
+      atomId: 1025,
+      symbols: List.from([
+        { key: "a", label: "A", value: "b" },
+        { key: "b", label: "B", value: "a" },
+      ]),
+      defaultKey: "a",
+    });
+    ambientSource = buildAmbientDeclarations(types);
+  });
+
+  /** Runs `statements` in a function given `key`, typed `type`; `Plain` and `Accessor` hold 1 under `a` and 2 under `b`. */
+  function runWithKey(type: string, key: string, statements: string) {
+    const source = `
+import { Sensor, type Context, type ${type} } from "wendoo";
+
+interface Plain { a: number; b: number }
+class Accessor { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }
+function plain(): Plain { return { a: 1, b: 2 }; }
+function go(k: ${type}): number { ${statements} }
+
+export default Sensor({
+  name: "host-enum-key",
+  onExecute(ctx: Context): number { return go("${key}"); },
+});
+`;
+    const result = compileUserTile(source, {
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      ambientFiles: [{ path: "ambient.d.ts", content: ambientSource }],
+      services,
+    });
+    assert.deepStrictEqual(result.diagnostics, []);
+    assert.ok(result.program);
+    const vm = new runtime.VM(result.program, toVmServices(services), { handles: new HandleTable(100) });
+    const fiber = vm.spawnFiber(1, result.program.entryFuncId, List.empty<Value>(), mkCtx());
+    fiber.instrBudget = 1000;
+    return vm.runFiber(fiber, mkScheduler());
+  }
+
+  function assertGives(type: string, statements: string, expected: number): void {
+    const result = runWithKey(type, "a", statements);
+    assert.equal(result.status, VmStatus.DONE, JSON.stringify(result));
+    if (result.status === VmStatus.DONE) assert.equal((result.result as NumberValue).v, expected);
+  }
+
+  for (const [title, make] of [
+    ["a plain struct", "const o = plain();"],
+    ["a class with an accessor of the key's name", "const o = new Accessor();"],
+  ]) {
+    test(`names the member's key where its value is the same text, on ${title}`, () => {
+      assertGives("Same", `${make} return o[k];`, 1);
+      assertGives("Same", `${make} o[k] = 7; return o.a * 10 + o.b;`, 72);
+      assertGives("Same", `${make} const { [k]: z } = o; return z;`, 1);
+    });
+
+    /** TypeScript's own code gives 1, 72 and 1. */
+    test(`names the member's value where that is another text, on ${title}`, () => {
+      assertGives("Swapped", `${make} return o[k];`, 2);
+      assertGives("Swapped", `${make} o[k] = 7; return o.a * 10 + o.b;`, 17);
+      assertGives("Swapped", `${make} const { [k]: z } = o; return z;`, 2);
+    });
+
+    /** The enum is not found in the type of a call. TypeScript's own code gives 1, 72 and 1. */
+    test(`given by a call that the key casts, faults in a read and takes the cast's name in a store and a pattern, on ${title}`, () => {
+      for (const type of ["Same", "Swapped"]) {
+        const held = `${make} const pick = (): ${type} => k;`;
+        const read = runWithKey(type, "a", `${held} return o[pick() as "a"];`);
+        assert.equal(read.status, VmStatus.FAULT, JSON.stringify(read));
+        assertGives(type, `${held} o[pick() as "a"] = 7; return o.a * 10 + o.b;`, 72);
+        assertGives(type, `${held} const { [pick() as "a"]: z } = o; return z;`, 1);
+      }
+    });
+
+    test(`held by a variable that the key casts, names what the variable names without the cast, on ${title}`, () => {
+      assertGives("Same", `${make} return o[k as "a"];`, 1);
+      assertGives("Swapped", `${make} return o[k as "a"];`, 2);
+    });
+  }
+});
