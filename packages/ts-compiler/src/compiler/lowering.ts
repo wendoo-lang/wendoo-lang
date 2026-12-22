@@ -4430,7 +4430,7 @@ function lowerObjectBindingPattern(
     }
 
     const computed = computedBindingKey(element);
-    const name = computed ? keyName(computed, ctx) : writtenBindingName(element);
+    const name = computed ? keyName(computed, sourceType, source, "binding", ctx) : writtenBindingName(element);
     const key = lowerBindingKey(element, name, ctx);
     if (!key) {
       ctx.diagnostics.push(
@@ -4467,8 +4467,9 @@ function computedBindingKey(element: ts.BindingElement): ts.Expression | undefin
 /**
  * Evaluates the computed key of `element`, if it has one that is no literal, and
  * returns the key of the property it binds: `name` when that is known at compile
- * time, the value of the computed key, or the number of `{ 0: z }`. Undefined,
- * with nothing emitted, for a property written in any other way.
+ * time, what {@link lowerKeyAsName} gives for the computed key, or the number of
+ * `{ 0: z }`. Undefined, with nothing emitted, for a property written in any
+ * other way.
  */
 function lowerBindingKey(
   element: ts.BindingElement,
@@ -4486,7 +4487,7 @@ function lowerBindingKey(
   }
   if (computed) {
     const keyLocal = ctx.scopeStack.allocLocal();
-    lowerExpression(computed, ctx);
+    lowerKeyAsName(computed, ctx);
     ctx.ir.push({ kind: "StoreLocal", index: keyLocal });
     const push = () => ctx.ir.push({ kind: "LoadLocal", index: keyLocal });
     return {
@@ -4520,9 +4521,35 @@ function writtenBindingName(element: ts.BindingElement): string | undefined {
 }
 
 /**
+ * Decides what a property bound under `name` reads of a value of `sourceType`.
+ * A name {@link classifyMember} finds unknown, as every name of an `any`, is a field.
+ */
+function classifyBoundName(
+  sourceType: ts.Type,
+  source: ts.Expression | undefined,
+  name: string,
+  ctx: LowerContext
+): MemberAccess {
+  const member = classifyMember(sourceType, source, name, ctx);
+  return member.kind === "unknownMember" ? { kind: "structField" } : member;
+}
+
+/**
+ * Decides what a property bound under a key whose name is not known at compile
+ * time reads of a value of `sourceType`: the element read `source[key]` where
+ * that is a read. On any other object the key gives the name of a field, found
+ * in the value: a value that is no struct, or has no such field, gives nothing.
+ * `names` is every name the key can give, when they are known.
+ */
+function classifyBoundKey(sourceType: ts.Type, names: readonly string[] | undefined, ctx: LowerContext): MemberAccess {
+  const element = classifyElementAccess(sourceType, names, ctx);
+  if (element.kind !== "notAnElement" && element.kind !== "accessorOrMethod") return element;
+  return { kind: "computedField", storable: !mayNameAccessorOrMethod(presentType(sourceType, ctx.checker), names) };
+}
+
+/**
  * Lowers the read of member `name`, which `element` binds, of the value in
- * `srcLocal`, of type `sourceType` (see {@link lowerObjectBindingPattern}). A
- * name the type does not declare, as every name of an `any`, is read as a field.
+ * `srcLocal`, of type `sourceType` (see {@link classifyBoundName}).
  */
 function lowerDestructuredMember(
   name: string,
@@ -4532,16 +4559,15 @@ function lowerDestructuredMember(
   source: ts.Expression | undefined,
   ctx: LowerContext
 ): void {
-  const classified = classifyMember(sourceType, source, name, ctx);
-  const member: MemberAccess = classified.kind === "unknownMember" ? { kind: "structField" } : classified;
+  const member = classifyBoundName(sourceType, source, name, ctx);
   const lowerObject = () => ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
   lowerMemberRead(member, { name, node: element, objectType: sourceType, lowerObject }, ctx);
 }
 
 /**
  * Lowers the read of the property `element` binds under `key`, whose name is not
- * known at compile time, of the value in `srcLocal`, of type `sourceType`: the
- * element read `source[key]` where that is a read, else a field.
+ * known at compile time, of the value in `srcLocal`, of type `sourceType` (see
+ * {@link classifyBoundKey}).
  */
 function lowerKeyedBinding(
   element: ts.BindingElement,
@@ -4550,13 +4576,7 @@ function lowerKeyedBinding(
   srcLocal: number,
   ctx: LowerContext
 ): void {
-  const access = classifyElementAccess(sourceType, undefined, ctx);
-  // On any other object the key gives the name of a field, found in the value: a
-  // value that is no struct, or has no such field, gives nothing.
-  const member: MemberAccess =
-    access.kind === "notAnElement" || access.kind === "accessorOrMethod"
-      ? { kind: "computedField", storable: false }
-      : access;
+  const member = classifyBoundKey(sourceType, undefined, ctx);
   const lowerObject = () => ctx.ir.push({ kind: "LoadLocal", index: srcLocal });
   lowerMemberRead(member, { name: key.node.getText(), node: element, objectType: sourceType, lowerObject, key }, ctx);
 }
@@ -6803,21 +6823,128 @@ function nonLiteralKey(access: ts.AccessExpression): ts.Expression | undefined {
   return writtenName(access) === undefined ? (access as ts.ElementAccessExpression).argumentExpression : undefined;
 }
 
-/**
- * The name the computed key `key` gives when it is known at compile time: the
- * text of a string literal (see {@link literalKeyText}), or of the one string
- * literal type the key has. Undefined for any other key, an enum member included.
- */
-function keyName(key: ts.Expression, ctx: LowerContext): string | undefined {
-  const literal = literalKeyText(key);
-  if (literal !== undefined) return literal;
+/** The name the static type of `key` gives when it is one string literal type and no enum member; undefined otherwise. */
+function typeNameOfKey(key: ts.Expression, ctx: LowerContext): string | undefined {
   const keyType = presentType(ctx.checker.getTypeAtLocation(key), ctx.checker);
   return keyType.isStringLiteral() && (keyType.flags & ts.TypeFlags.EnumLiteral) === 0 ? keyType.value : undefined;
 }
 
+/**
+ * What declares the variable or the property that `key`, a name or an `o.k`,
+ * also behind `( )` or `!`, reads. Undefined for a key written in any other way,
+ * one with an `as` included.
+ */
+function symbolOfKey(key: ts.Expression, ctx: LowerContext): ts.Symbol | undefined {
+  let read = key;
+  while (ts.isParenthesizedExpression(read) || ts.isNonNullExpression(read)) read = read.expression;
+  const name = ts.isPropertyAccessExpression(read) ? read.name : read;
+  return ts.isIdentifier(name) ? resolveAliasedSymbol(ctx.checker.getSymbolAtLocation(name), ctx.checker) : undefined;
+}
+
+/**
+ * True when the value of `key` is known at compile time: a string literal, whose
+ * value is its own text, or a `const`, local, module-level or imported, whose
+ * initializer is the string literal `name`, the one literal type of the key, also
+ * behind `( )`, `!` or `as`.
+ */
+function isCertainKey(key: ts.Expression, name: string, ctx: LowerContext): boolean {
+  if (literalKeyText(key) !== undefined) return true;
+  const declaration = symbolOfKey(key, ctx)?.valueDeclaration;
+  if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer) return false;
+  const isConst = (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0;
+  return isConst && literalKeyText(declaration.initializer) === name;
+}
+
+/**
+ * The names the declaration of `key` allows it to hold, when `key` is a variable
+ * or a property narrowed to `name` from a union of literals. Undefined when they
+ * are not known, as for a cast, a call, or a declaration of the type `name`.
+ */
+function declaredNamesOfKey(key: ts.Expression, name: string, ctx: LowerContext): readonly string[] | undefined {
+  const symbol = symbolOfKey(key, ctx);
+  const names = symbol && namesOfType(ctx.checker.getTypeOfSymbol(symbol), ctx);
+  return names?.some((declared) => declared !== name) ? names : undefined;
+}
+
+/**
+ * Evaluates `key`, the key of a store's target or of a pattern, once and pushes
+ * its value. Where its static type is one string literal and its value is no
+ * string, such as an enum member behind a cast, pushes the name of its type
+ * instead.
+ */
+function lowerKeyAsName(key: ts.Expression, ctx: LowerContext): void {
+  lowerExpression(key, ctx);
+  const name = typeNameOfKey(key, ctx);
+  if (name === undefined || isCertainKey(key, name, ctx)) return;
+  const isStringLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.String });
+  ctx.ir.push({ kind: "JumpIfTrue", labelId: isStringLabel });
+  ctx.ir.push({ kind: "Pop" });
+  ctx.ir.push({ kind: "PushConst", value: mkStringValue(name) });
+  ctx.ir.push({ kind: "Label", labelId: isStringLabel });
+}
+
+/**
+ * Where a computed key is written: in an access `o[key]`, which can be the
+ * target of a store, or in a pattern `{ [key]: z }`, which only reads.
+ */
+type KeySite = "access" | "binding";
+
+/**
+ * True when finding a member of an object of `objectType` by the name a key
+ * holds is the access `name`, its type's one name, gives: both a field of a
+ * struct or both an entry of a record. `names` is every name the key can hold,
+ * when they are known. False where the two differ, where one of the names may be
+ * an accessor or a method, and, for a key in an access, where a store to `name`
+ * is refused.
+ */
+function isSameAccessUnderKey(
+  name: string,
+  names: readonly string[] | undefined,
+  objectType: ts.Type,
+  object: ts.Expression | undefined,
+  site: KeySite,
+  ctx: LowerContext
+): boolean {
+  const [named, keyed] =
+    site === "binding"
+      ? [classifyBoundName(objectType, object, name, ctx), classifyBoundKey(objectType, names, ctx)]
+      : [classifyMember(objectType, object, name, ctx), classifyElementAccess(objectType, names, ctx)];
+  if (named.kind === "mapEntry") return keyed.kind === "mapEntry";
+  if (named.kind !== "structField" || keyed.kind !== "computedField" || !keyed.storable) return false;
+  return site === "binding" || !isReadOnlyHookedField(hookedStructTypes(objectType, ctx), name);
+}
+
+/**
+ * The name of the member the computed key `key` gives on an object of
+ * `objectType`, when the compiler takes one; `object` is the expression that
+ * gives the object, when there is one. It is the text of a string literal, or
+ * the one string literal type of a key that is certain (see
+ * {@link isCertainKey}) or whose value may give another access than that name
+ * (see {@link isSameAccessUnderKey}). Undefined for every other key, whose name
+ * is the one it holds when the program runs.
+ */
+function keyName(
+  key: ts.Expression,
+  objectType: ts.Type,
+  object: ts.Expression | undefined,
+  site: KeySite,
+  ctx: LowerContext
+): string | undefined {
+  const literal = literalKeyText(key);
+  if (literal !== undefined) return literal;
+  const name = typeNameOfKey(key, ctx);
+  if (name === undefined || isCertainKey(key, name, ctx)) return name;
+  const names = declaredNamesOfKey(key, name, ctx);
+  return isSameAccessUnderKey(name, names, objectType, object, site, ctx) ? undefined : name;
+}
+
 /** The name `access` reads or stores when it is known at compile time: `k` of `o.k`, or its key's {@link keyName}. */
 function memberName(access: ts.AccessExpression, ctx: LowerContext): string | undefined {
-  return ts.isPropertyAccessExpression(access) ? access.name.text : keyName(access.argumentExpression, ctx);
+  if (ts.isPropertyAccessExpression(access)) return access.name.text;
+  const objectType = ctx.checker.getTypeAtLocation(access.expression);
+  return keyName(access.argumentExpression, objectType, access.expression, "access", ctx);
 }
 
 /** Evaluates and drops the key of `access` when a member is reached without it and it is no string literal. */
@@ -7087,7 +7214,8 @@ function refuseMemberStore(
 
 /**
  * Evaluates the key of `target`, a field a store names, and returns the field's
- * name: the string the key gives when `isComputed`, `name` otherwise.
+ * name: the string the key gives when `isComputed`, `name` otherwise. A key typed
+ * as an index, such as `"0"`, gives its value as it is.
  */
 function lowerStoredFieldName(
   target: ts.AccessExpression,
@@ -7101,7 +7229,12 @@ function lowerStoredFieldName(
   }
   const key = (target as ts.ElementAccessExpression).argumentExpression;
   const index = ctx.scopeStack.allocLocal();
-  lowerExpression(key, ctx);
+  const typeName = typeNameOfKey(key, ctx);
+  if (typeName !== undefined && isIndexName(typeName)) {
+    lowerExpression(key, ctx);
+  } else {
+    lowerKeyAsName(key, ctx);
+  }
   emitToStringIfNeeded(key, ctx);
   ctx.ir.push({ kind: "StoreLocal", index });
   return { kind: "local", index };
@@ -11868,7 +12001,10 @@ type MemberAccess =
   | { readonly kind: "unknownMember" }
   /** An entry of a map or a record, under the member's name or a key. */
   | { readonly kind: "mapEntry" }
-  /** A field of a struct under a key that is no one name; `storable` when the key names no accessor or method. */
+  /**
+   * A field of a struct, found by the name its key holds when the program runs;
+   * `storable` when the key can name no accessor or method.
+   */
   | { readonly kind: "computedField"; readonly storable: boolean }
   | { readonly kind: "stringElement" }
   | { readonly kind: "listElement" }
@@ -11882,6 +12018,11 @@ function systemMethodsOf(receiver: ts.Expression, ctx: LowerContext): ReadonlyMa
   const system = unwrapTransparentExpression(receiver);
   if (system.kind === ts.SyntaxKind.ThisKeyword) return ctx.thisSystemMethodFuncIds;
   return ts.isIdentifier(system) ? resolveSystemBinding(system, ctx)?.methodFuncIds : undefined;
+}
+
+/** True when `name` is the text of an index, such as `"0"`: an access under it is an element access. */
+function isIndexName(name: string): boolean {
+  return /^\d+$/.test(name);
 }
 
 /** True when `type` declares property `name` itself, not through an index signature. */
@@ -11899,7 +12040,7 @@ function declaresProperty(type: ts.Type, name: string): boolean {
 function classifyMemberAccess(access: ts.AccessExpression, ctx: LowerContext): MemberAccess {
   const receiverType = ctx.checker.getTypeAtLocation(access.expression);
   const name = memberName(access, ctx);
-  const isIndex = name !== undefined && /^\d+$/.test(name);
+  const isIndex = name !== undefined && isIndexName(name);
   if (
     name !== undefined &&
     (ts.isPropertyAccessExpression(access) ||
@@ -11911,23 +12052,24 @@ function classifyMemberAccess(access: ts.AccessExpression, ctx: LowerContext): M
     return element.kind === "notAnElement" || element.kind === "accessorOrMethod" ? element : member;
   }
   const { argumentExpression: key } = access as ts.ElementAccessExpression;
-  return classifyElementAccess(receiverType, namesOfKey(key, ctx), ctx);
+  return classifyElementAccess(receiverType, namesOfType(ctx.checker.getTypeAtLocation(key), ctx), ctx);
 }
 
-/** Every name the computed key `key` can give, when its type is a string or number literal type or a union of them. */
-function namesOfKey(key: ts.Expression, ctx: LowerContext): readonly string[] | undefined {
-  const keyType = presentType(ctx.checker.getTypeAtLocation(key), ctx.checker);
+/** Every name a key of `type` can give, when that is a string or number literal type or a union of them. */
+function namesOfType(type: ts.Type, ctx: LowerContext): readonly string[] | undefined {
+  const present = presentType(type, ctx.checker);
   const names: string[] = [];
-  for (const type of keyType.isUnion() ? keyType.types : [keyType]) {
-    if (!type.isStringLiteral() && !type.isNumberLiteral()) return undefined;
-    names.push(String(type.value));
+  for (const member of present.isUnion() ? present.types : [present]) {
+    if (!member.isStringLiteral() && !member.isNumberLiteral()) return undefined;
+    names.push(String(member.value));
   }
   return names;
 }
 
 /**
- * Decides what `o[key]` reads on an object of `receiverType` when the key names
- * no declared member. `names` is every name the key can give, when they are known.
+ * Decides what `o[key]` reads on an object of `receiverType` when the member is
+ * found by the value the key holds. `names` is every name the key can give, when
+ * they are known.
  */
 function classifyElementAccess(
   receiverType: ts.Type,

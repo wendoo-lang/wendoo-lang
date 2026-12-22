@@ -951,10 +951,10 @@ const Sys = System({ name: "own method", state: { c: 1 }, tick() { this.c += 10;
 
 /**
  * A member whose name is known when the program is compiled is one member
- * however it is written: `o.k`, `o["k"]`, `o[("k")]`, or `o[k]` with `k` of one
- * string literal type. Each row runs every statement in each of the spellings,
- * `@` standing for the member, and each spelling ends in the one value or
- * refusal the row states.
+ * however it is written: `o.k`, `o["k"]`, `o[("k")]`, or `o[key]` with `key` a
+ * `const` initialized with the literal. Each row runs every statement in each of
+ * the spellings, `@` standing for the member, and each spelling ends in the one
+ * value or refusal the row states.
  */
 describe("a member written with a key is the member written with a dot", () => {
   const DECLARED = `import { System } from "wendoo";
@@ -1249,7 +1249,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
     ["a dot", (o, n) => `${o}.${n}`],
     ["a literal key", (o, n) => `${o}["${n}"]`],
     ["a literal key in ( )", (o, n) => `${o}[("${n}")]`],
-    ["a key of one literal type", (o) => `${o}[key]`],
+    ["a const key", (o) => `${o}[key]`],
   ];
 
   for (const { kind, params = "", args = "", object, name, ends } of cases) {
@@ -1361,7 +1361,7 @@ function f<T extends Held>(k: T["k"], r: T["r"]): number { const { g } = k; cons
     ["a quoted name", (n, o) => `const { "${n}": z } = ${o};`],
     ["a literal key", (n, o) => `const { ["${n}"]: z } = ${o};`],
     ["a literal key in ( )", (n, o) => `const { [("${n}")]: z } = ${o};`],
-    ["a key of one literal type", (n, o) => `const key = "${n}"; const { [key]: z } = ${o};`],
+    ["a const key", (n, o) => `const key = "${n}"; const { [key]: z } = ${o};`],
   ];
   for (const [title, key] of KEYS) {
     runCases([
@@ -2290,6 +2290,27 @@ export default Sensor({
       assert.deepEqual(frame, { x: 3, y: 10, writes: 2 });
     });
 
+    test("is written back under the name the key holds, not the one of its type", () => {
+      const above = 'function set(m: HostMover, k: "aim"): void { m.twin[k].x = 5; }';
+      assert.equal(run(above, 'set(args.m, "pos" as "aim"); return 0;'), 0);
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 5, y: 2, posWrites: 1 });
+    });
+
+    test("is refused under a key typed as the one name of a read-only field, as a store to that field is", () => {
+      for (const [above, statement] of [
+        ["", "args.m[k].x = 5;"],
+        ["", "args.m[k].x += 5;"],
+        ["", "args.m.twin[k].x = 5;"],
+        [
+          'function set(h: HostMover & { facing: HostVec }, k: "facing", v: HostVec): void { h[k] = v; }',
+          "set(args.m, k, args.m.pos);",
+        ],
+      ] as const) {
+        const { diagnostics } = compile(above, `let k: "facing" = "facing"; ${statement} return 0;`);
+        expectDiagnostic(diagnostics, LoweringDiagCode.ReadOnlyFieldAssignment);
+      }
+    });
+
     test("evaluates the receiver, each key and the right side once, in source order", () => {
       const above = `interface Log { n: number }
 function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + digit; return value; }`;
@@ -2301,6 +2322,38 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
       }
       assert.deepEqual({ y: owner.y, writeOrder }, { y: 10, writeOrder: ["pos", "twin", "pos", "twin"] });
     });
+  });
+
+  /**
+   * The key's type names a field that can be stored, so the store compiles; the
+   * key holds `facing`, and the host's setter rejects the store.
+   */
+  for (const [title, name, store] of [
+    ["plain", "pos", "args.m[k] = args.m.pos;"],
+    ["compound", "id", "args.m[k] += 1;"],
+  ]) {
+    test(`a ${title} store to a field faults when its key holds the name of a read-only one`, () => {
+      const result = runFiber("", `let k: "${name}" = "facing" as string as "${name}"; ${store} return 0;`);
+      assert.equal(result.status, VmStatus.FAULT, JSON.stringify(result));
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
+    });
+  }
+
+  /** Only a store is refused for a read-only field, and a pattern reads. */
+  test("a pattern whose key is typed as a read-only field reads the field the key holds", () => {
+    const above = 'function pick(): "facing" { return "pos" as "facing"; }';
+    assert.equal(run(above, "const { [pick()]: z } = args.m; return z.y;"), 2);
+  });
+
+  test("a key typed as one field whose value is an enum member with its text names that field in a store and a pattern, and faults as the key of a link", () => {
+    const above = 'enum Name { Id = "id", Pos = "pos" }';
+    const id = 'let k: "id" = Name.Id as string as "id";';
+    assert.equal(run(above, `${id} args.m[k] = 9; return args.m.id;`), 9);
+    assert.equal(run(above, `${id} args.m[k] += 1; return args.m.id;`), 10);
+    assert.equal(run(above, `${id} const { [k]: z } = args.m; return z;`), 10);
+    const linked = runFiber(above, 'let k: "pos" = Name.Pos as string as "pos"; args.m[k].x = 5; return 0;');
+    assert.equal(linked.status, VmStatus.FAULT);
+    assert.deepEqual({ ...owner, posWrites }, { id: 10, x: 1, y: 2, posWrites: 0 });
   });
 
   test("a computed key naming a field of a plain struct stores into the struct the field holds", () => {
@@ -2531,6 +2584,14 @@ function key<X>(m: HostMover, name: X): X { m.id += 1; return name; }`;
       const digits = "return g.a * 100 + g.b * 10 + g.c;";
       assert.equal(run(above, `const g = mk(); ${digits}`), 123);
       assert.equal(run(above, `const g = mk(); g.b = 5; g.c += 1; ${digits}`), 154);
+    });
+
+    /** The digits are `a`, the field the key holds, the one the pattern binds, and `c` of the rest. */
+    test("a key typed as one field and holding the name of another: store, compound store, read and rest", () => {
+      const above = 'function pick(): "a" { return "b" as "a"; }';
+      const body =
+        "const g: HostShuffled = { a: 1, b: 2, c: 3 }; g[pick()] = 4; g[pick()] += 1; const { [pick()]: z, ...r } = g; return g.a * 1000 + g[pick()] * 100 + z * 10 + r.c;";
+      assert.equal(run(above, body), 1553);
     });
 
     test("a value of another struct type is accepted where the host struct is expected", () => {

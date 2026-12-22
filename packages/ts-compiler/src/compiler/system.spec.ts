@@ -210,6 +210,86 @@ export default Sensor({
     assert.equal(num(brain, v.varName), 123016);
   });
 
+  test("a key typed as one state field and holding the name of another reads, stores and destructures the one it holds", () => {
+    const [read] = compileTiles(
+      {
+        "held-key.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+const Keyed = System({
+  name: "held key",
+  state: { a: 1, b: 2, k: "a" as "a" | "b" },
+  flip(): void { this.k = "b"; },
+  put(): number {
+    this.k = "a";
+    this.flip();
+    this[this.k] = 5;
+    this[this.k] += 1;
+    const { [this.k]: z } = this;
+    return this[this.k] * 10 + z;
+  },
+});
+let key: "a" | "b" = "a";
+function flip(): void { key = "b"; }
+
+export default Sensor({
+  name: "read held key",
+  onExecute(ctx: Context): number {
+    key = "a";
+    flip();
+    const { [key]: before } = Keyed;
+    const inside = Keyed.put();
+    Keyed[key] += 2;
+    return before * 10000 + inside * 100 + Keyed.a * 10 + Keyed[key];
+  },
+});
+`,
+      },
+      ["held-key.ts"]
+    );
+
+    const v = mkVar("held-key-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    // before is 2; b is 5, then 6, so put gives 66; b is 8 and a is 1 at the end.
+    assert.equal(num(runBrain(brainDef, 1), v.varName), 26618);
+  });
+
+  test("a key typed as one state field whose value is an enum member with its text names that field in a store and a pattern", () => {
+    const [read] = compileTiles(
+      {
+        "enum-key.ts": `
+import { System, Sensor, type Context } from "wendoo";
+
+enum Dir { A = "a", B = "b" }
+const Keyed = System({
+  name: "enum key",
+  state: { a: 1, b: 2 },
+  put(k: "b"): number { this[k] = 5; this[k] += 1; const { [k]: z } = this; return this.b * 10 + z; },
+});
+
+export default Sensor({
+  name: "read enum key",
+  onExecute(ctx: Context): number {
+    return Keyed.put(Dir.B as string as "b") * 10 + Keyed.a;
+  },
+});
+`,
+      },
+      ["enum-key.ts"]
+    );
+
+    const v = mkVar("enum-key-out");
+    const { brainDef, rule } = newBrain();
+    __test__appendTile(rule.do(), v as never);
+    __test__appendTile(rule.do(), opAssign as never);
+    __test__appendTile(rule.do(), read as never);
+    // b is 5, then 6, so put gives 66; a stays 1.
+    assert.equal(num(runBrain(brainDef, 1), v.varName), 661);
+  });
+
   test("this reads and stores state fields by name when the state value's own type declares more fields", () => {
     const [read] = compileTiles(
       {
