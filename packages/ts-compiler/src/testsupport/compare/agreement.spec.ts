@@ -18,12 +18,14 @@ import { filesOf, type Row } from "./row.js";
 import { runRow } from "./run-row.js";
 import { rows as classMembers } from "./sets/class-members.js";
 import { rows as computedKeys } from "./sets/computed-keys.js";
+import { rows as earlyReturns } from "./sets/early-returns.js";
 import { rows as nothing } from "./sets/nothing.js";
 import { rows as statedLimits } from "./sets/stated-limits.js";
 
 const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "class-members": classMembers,
   "computed-keys": computedKeys,
+  "early-returns": earlyReturns,
   nothing,
   "stated-limits": statedLimits,
 };

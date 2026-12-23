@@ -16,7 +16,7 @@ import { LoweringDiagCode } from "../../compiler/diag-codes.js";
  */
 
 /** The sets of the corpus, by the file name of each in `sets/`. */
-export type CorpusSet = "class-members" | "computed-keys" | "nothing" | "stated-limits";
+export type CorpusSet = "class-members" | "computed-keys" | "early-returns" | "nothing" | "stated-limits";
 
 /** A refusal: the compile gives no program, and `codes` are the distinct codes of its diagnostics, in ascending order. */
 export interface RefusedEnd {

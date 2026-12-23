@@ -290,12 +290,13 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is four sets:
+The corpus is five sets:
 
 | Set             | The rows                                                                      |
 | --------------- | ----------------------------------------------------------------------------- |
 | `class-members` | an accessor and a method of a class, through every type a value is held by    |
 | `computed-keys` | a member under a computed key, whose type may name another member             |
+| `early-returns` | a `return;` with no expression, by function kind and place, taken or not      |
 | `nothing`       | values that are nothing under each operation, and division by zero            |
 | `stated-limits` | the limits the instruction file states for struct members, and host enums     |
 

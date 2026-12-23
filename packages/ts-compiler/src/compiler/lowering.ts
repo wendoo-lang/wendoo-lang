@@ -271,6 +271,11 @@ interface LowerContext {
   closureFunctions: Map<number, FunctionEntry>;
   thisLocalIndex?: number;
   /**
+   * The local that holds what this function gives when it ends without a value
+   * of its own: in a constructor, the instance. Absent, it gives nothing.
+   */
+  endValueLocal?: number;
+  /**
    * Registered struct type id of `this` inside a System method body. Set only
    * when lowering a System `init` / `think` / method, whose `this` is the
    * anonymous state struct the TS type resolver does not map to a registry name.
@@ -4123,6 +4128,15 @@ function refuseIfFunctionPending(reference: ts.Identifier, localIdx: number, ctx
   );
 }
 
+/** Pushes what the function gives when it ends without a value of its own; see {@link LowerContext.endValueLocal}. */
+function emitEndValue(ctx: LowerContext): void {
+  ctx.ir.push(
+    ctx.endValueLocal === undefined
+      ? { kind: "PushConst", value: NIL_VALUE }
+      : { kind: "LoadLocal", index: ctx.endValueLocal }
+  );
+}
+
 function lowerStatement(stmt: ts.Statement, ctx: LowerContext): void {
   const irStart = ctx.ir.length;
 
@@ -4135,6 +4149,8 @@ function lowerStatement(stmt: ts.Statement, ctx: LowerContext): void {
         stmt.expression,
         ctx
       );
+    } else {
+      emitEndValue(ctx);
     }
     ctx.ir.push({ kind: "Return" });
   } else if (ts.isExpressionStatement(stmt)) {
@@ -14581,6 +14597,7 @@ function lowerClassDeclaration(
     funcIdCounter,
     closureFunctions,
     thisLocalIndex: thisLocal,
+    endValueLocal: thisLocal,
     currentFunctionName: `${ci.name}$new`,
     currentReturnTypeId: ctor ? resolveSignatureReturnTypeId(ctor, checker, services, projectNamespace) : undefined,
     classInfos,
@@ -14617,7 +14634,7 @@ function lowerClassDeclaration(
     lowerStatements(ctor.body.statements, ctorCtx);
   }
 
-  ctorIr.push({ kind: "LoadLocal", index: thisLocal });
+  emitEndValue(ctorCtx);
   ctorIr.push({ kind: "Return" });
 
   ctorScope.finalizeFunctionScope(ctorIr.length);

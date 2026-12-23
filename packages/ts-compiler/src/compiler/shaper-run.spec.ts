@@ -16,13 +16,14 @@
  * A run builds a brain of pages of rules, each written as its WHEN and DO
  * tiles, and runs one think per staged input at 1000, 2000, ... ms, settling
  * every pending wait after each think unless the run holds them. A think's
- * observation is what it logged, joined by `,`, or `.` when nothing was.
+ * observation is what it logged, joined by `,`, or `.` when nothing was; a rule
+ * that faults logs `fault: <its message>`.
  */
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { List, type ReadonlyList } from "@wendoo/core";
-import type { IBrainTileDef } from "@wendoo/core/brain";
+import { Brain, type IBrainTileDef } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef, type BrainPageDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainTileLiteralDef } from "@wendoo/core/brain/tiles";
@@ -314,8 +315,12 @@ function run(rig: Rig, pages: readonly (readonly RuleSpec[])[], staging: Staging
       for (const tile of spec.do) __test__appendTile(rule.do(), tile as never);
     });
   }
-  const brain = brainDef.compile();
-  brain.initialize();
+  const brain = new Brain(brainDef, rig.services);
+  brain.initialize(undefined, {
+    onFiberFault: ({ err }) => {
+      rig.log.push(`fault: ${err.message}`);
+    },
+  });
   brain.startup();
   rig.input = staging.input;
   const settleAll = (): void => {
@@ -443,6 +448,53 @@ describe("each domain pair runs in a rule", () => {
     const { rig, tiles } = setUp({ positive: POSITIVE });
     const observed = run(rig, [[{ when: [tiles.src, tiles.positive], do: [tiles.rec] }]], { input: [1, -1, 2] });
     assert.deepStrictEqual(observed, ["rec=1", ".", "rec=2"]);
+  });
+});
+
+describe("a return with no expression in an onSignal gives nothing", () => {
+  test("in a value producer whose result type admits nothing", () => {
+    const { rig, tiles } = setUp({
+      above: `
+import { Shaper, NumberType, type Context } from "wendoo";
+
+export default Shaper({
+  name: "above",
+  input: NumberType,
+  output: NumberType,
+  onSignal(ctx: Context, value: number): number | undefined {
+    if (value < 0) { return; }
+    return value;
+  },
+});
+`,
+    });
+    const observed = run(rig, [[{ when: [tiles.src, tiles.above], do: [tiles.rec] }]], { input: [1, -1, 2] });
+    assert.deepStrictEqual(observed, ["rec=1", ".", "rec=2"]);
+  });
+
+  test("in an async value producer, after a wait", () => {
+    const { rig, tiles } = setUp({
+      slowAbove: `
+import { Shaper, NumberType, type Context } from "wendoo";
+
+export default Shaper({
+  name: "slow-above",
+  input: NumberType,
+  output: NumberType,
+  async onSignal(ctx: Context, value: number): Promise<number | undefined> {
+    await ctx.waitHere();
+    if (value < 0) { ctx.logNumber("left", value); return; }
+    return value;
+  },
+});
+`,
+    });
+    // The body starts on the think after the rule dispatches it, ends on the
+    // next, and the rule resumes on the one after: with nothing it does not
+    // fire, and with 5 it does.
+    const rule = { when: [tiles.src, tiles.slowAbove], do: [tiles.rec] };
+    assert.deepStrictEqual(run(rig, [[rule]], { input: [-1, -1, -1, -1] }), [".", ".", "left=-1", "."]);
+    assert.deepStrictEqual(run(rig, [[rule]], { input: [5, 5, 5, 5] }), [".", ".", ".", "rec=5"]);
   });
 });
 

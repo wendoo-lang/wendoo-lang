@@ -1797,6 +1797,44 @@ export default Sensor({
     assert.equal((dispatchFn(prog.entryFuncId) as NumberValue).v, 101);
   });
 
+  for (const [title, limit, expected] of [
+    ["taken", 0, 5],
+    ["not taken", 9, 100],
+  ] as const) {
+    test(`a return with no expression in onPageExited ends it there: ${title}`, () => {
+      const source = `
+import { Sensor, type Context } from "wendoo";
+
+let count = 0;
+
+export default Sensor({
+  name: "exit-returns",
+  onExecute(ctx: Context): number { return count; },
+  onPageExited(ctx: Context): void {
+    count = 5;
+    if (count > ${limit}) { return; }
+    count = 100;
+  },
+});
+`;
+      const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
+      assert.deepStrictEqual(result.diagnostics, []);
+      const prog = result.program!;
+      const handles = new HandleTable(100);
+      const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => NIL_VALUE));
+      const results = [prog.initializerFuncId!, prog.deactivationFuncId!, prog.entryFuncId].map((funcId) => {
+        const vm = new runtime.VM(prog, toVmServices(services), { handles });
+        const fiber = vm.spawnFiber(1, funcId, List.empty<Value>(), mkCtx());
+        fiber.callsiteVars = callsiteVars;
+        fiber.instrBudget = 1000;
+        const r = vm.runFiber(fiber, mkScheduler());
+        assert.equal(r.status, VmStatus.DONE, JSON.stringify(r));
+        return r.status === VmStatus.DONE ? r.result : undefined;
+      });
+      assert.equal((results[2] as NumberValue).v, expected);
+    });
+  }
+
   test("onPageExited body without a block produces OnPageExitedHasNoBody diag", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
