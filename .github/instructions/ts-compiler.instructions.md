@@ -312,11 +312,17 @@ so a value's own struct type can differ from its static type anywhere.
   next bullet names, goes through these nodes. That covers a receiver typed by a
   host struct, a `nominal` one included, `this` in a class, and `this` in a
   System: each can hold a value of another struct type.
+- A constructor parameter property (`constructor(public v: number)`) is a field of
+  the class, registered as a declared field of its name and type is
+  (`instanceFieldDeclarations`). A constructor runs in TypeScript's order for the
+  target of `checkerOptions` (`project.ts`): the parameter defaults, the parameter
+  properties in parameter order, the field initializers, the body. A field
+  initializer can therefore read a parameter property.
 - The id-keyed store is the IR node `StructSet`, emitted only for the struct the
   same code has just built with `StructNew`, whose own type is the one the slot
-  belongs to: an object literal, a constructor's field initializers, the copy an
-  object rest of a struct builds when every name beside it is written. No read
-  is id-keyed.
+  belongs to: an object literal, a constructor's parameter properties and field
+  initializers, the copy an object rest of a struct builds when every name beside
+  it is written. No read is id-keyed.
 - A store copies nothing, as TypeScript's does not: a field held in the struct's
   own storage and every other holder of the stored struct see the same struct. A
   field with a field setter hands the value to the setter.
@@ -541,13 +547,17 @@ first two:
   struct is reserved under it while its fields resolve, so a field naming the
   type being derived resolves to the reservation, as with the declared kinds;
   a derivation whose fields do not resolve leaves nothing registered, and a
-  generic whose instances name ever new instances fails with
-  `DerivedTypeExpandsWithoutEnd`. An instance's name keys each type argument:
-  a literal type, or a union holding literal types, by its literal text (a
-  union in sorted order), any other type by its type id; an argument with
-  neither, such as an anonymous object type, is refused with
-  `DerivedTypeArgumentNotNamed`. One derived from a
-  declaration in user source is keyed under its declaring module, as a
+  generic whose instances name ever new instances, or a type nested in more
+  than `MAX_NESTED_TYPES` types with no struct reserved between, fails with
+  `DerivedTypeExpandsWithoutEnd`. An
+  instance's name keys each type argument: a literal type, or a union holding
+  literal types, by its literal text (a union in sorted order), any other type
+  by its type id; an argument with neither, such as an anonymous object type,
+  is refused with `DerivedTypeArgumentNotNamed`. A type that contains itself
+  with no struct reserved between, as in `type J = number | J[]` or as its own
+  type argument, has no finite id and is refused with `TypeContainsItself`,
+  and a type that holds it, a struct included, has no id either. One derived
+  from a declaration in user source is keyed under its declaring module, as a
   declared type is, so a recompile derives it again from the current source.
   Instance types of `StructType` declarations resolve to the declared struct,
   never to a parallel structural registration.

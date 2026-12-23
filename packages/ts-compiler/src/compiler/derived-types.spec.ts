@@ -948,6 +948,367 @@ describe("derived types: derivation diagnostics", () => {
     assert.equal(diag.line, undefined, "no position from another file");
   });
 
+  /**
+   * A type that is met again inside its own structure, with no struct reserved
+   * on the way, has no finite name. `name` is what the diagnostic points at.
+   */
+  const SELF_NAMING: Record<string, { prelude: string; type: string; name: string }> = {
+    "a union with a list of itself": { prelude: "type J = string | number | J[];", type: "J", name: "J" },
+    "a list of itself": { prelude: "type J = J[];", type: "J", name: "J" },
+    "a function over itself": { prelude: "type J = (f: J) => number;", type: "J", name: "J" },
+    "a function that gives itself": { prelude: "type J = () => J;", type: "J", name: "J" },
+    "a map of itself": { prelude: "type J = Map<string, J>;", type: "J", name: "J" },
+    "a union with a record of itself": { prelude: "type J = number | { [k: string]: J };", type: "J", name: "J" },
+    "a generic interface over itself": {
+      prelude: "interface Box<T> { v: T }\ntype J = Box<J>;",
+      type: "J",
+      name: "J",
+    },
+    "an interface that is a function over itself": { prelude: "interface J { (f: J): number }", type: "J", name: "J" },
+    "a generic alias": { prelude: "type Tree<T> = T | Tree<T>[];", type: "Tree<number>", name: "Tree" },
+    "a list of a self-naming alias": { prelude: "type J = number | J[];", type: "J[]", name: "J" },
+  };
+  for (const [title, { prelude, type, name }] of Object.entries(SELF_NAMING)) {
+    test(`${title} is reported at its declaration`, () => {
+      const diags = diagnosticsAt(
+        {
+          "probe.ts": sensor(prelude, `const x: ${type} | undefined = undefined;\n    return x === undefined ? 1 : 2;`),
+        },
+        "probe.ts"
+      );
+      const diag = expectDiagnostic(diags, LoweringDiagCode.TypeContainsItself);
+      const source = sensor(prelude, "").split("\n")[(diag.line ?? 0) - 1] ?? "";
+      assert.equal(source.slice((diag.column ?? 0) - 1).startsWith(name), true, `${diag.line}:${diag.column}`);
+      assert.equal(diags.filter((d) => d.code === LoweringDiagCode.TypeContainsItself).length, 1);
+    });
+  }
+
+  test("two aliases that name each other are reported once, at one of them", () => {
+    const diags = diagnosticsAt(
+      {
+        "probe.ts": sensor(
+          "type A = number | B[];\ntype B = string | A[];",
+          "const x: A | undefined = undefined;\n    return x === undefined ? 1 : 2;"
+        ),
+      },
+      "probe.ts"
+    );
+    assert.equal(diags.filter((d) => d.code === LoweringDiagCode.TypeContainsItself).length, 1);
+  });
+
+  /** Sources whose cycle runs through a second declaration that is sound by itself. `at` is where the diagnostic points. */
+  const LI = "type Li<X> = X[] | string;";
+  const LISTS_Q = "const xs: Q[] = [];\n    return xs.length + 1;";
+  const THROUGH_ANOTHER_DECLARATION: Record<string, { files?: Record<string, string>; source: string; at: string }> = {
+    "an alias through a generic alias": {
+      source: sensor(`${LI}\ntype Q = number | Li<Q>[];`, LISTS_Q),
+      at: "Q = number",
+    },
+    "an alias through an imported generic alias": {
+      files: { "li.ts": `export ${LI}` },
+      source: sensor('import type { Li } from "./li";\ntype Q = number | Li<Q>[];', LISTS_Q),
+      at: "Q = number",
+    },
+    // The type carries the alias `Readonly`, not `Q`, so `Box` is the one name of the file in the cycle.
+    "a mapped generic instance over itself": {
+      source: sensor("interface Box<X> { v?: X; w?: number }\ntype Q = Readonly<Box<Q>>;", LISTS_Q),
+      at: "Box<X>",
+    },
+    "a list of a generic alias over the list": {
+      source: sensor(`${LI}\ntype Q = Li<Q>[];`, LISTS_Q),
+      at: "Q = Li",
+    },
+    "a type parameter through its constraint": {
+      source: sensor(
+        "interface C<X> { v: X }\nfunction f<T extends C<T>>(x: T): number {\n  const y = x;\n  return y ? 1 : 2;\n}",
+        "return 1;"
+      ),
+      at: "T extends C<T>",
+    },
+    "a method over its own type, through an imported generic interface": {
+      files: { "base.ts": "export interface Holds<X> { n: number }" },
+      source: sensor(
+        'import type { Holds } from "./base";\nclass K { m(p?: Holds<K["m"]>): number { return p ? 1 : 2; } }',
+        "return new K().m();"
+      ),
+      at: "m(p?",
+    },
+    "a function over its own type, through an imported generic interface": {
+      files: { "base.ts": "export interface Holds<X> { n: number }" },
+      source: sensor(
+        'import type { Holds } from "./base";\nfunction f(p?: Holds<typeof f>): number { return p ? 1 : 2; }',
+        "return f();"
+      ),
+      at: "f(p?",
+    },
+    "a variable of a function type over itself": {
+      source: sensor("let f: ((g: typeof f) => number) | undefined;", "return f ? 1 : 2;"),
+      at: "(g: typeof f)",
+    },
+  };
+  for (const [title, { files, source, at }] of Object.entries(THROUGH_ANOTHER_DECLARATION)) {
+    test(`${title} is reported once, at a type that contains itself`, () => {
+      const diags = diagnosticsAt({ ...files, "probe.ts": source }, "probe.ts").filter(
+        (d) => d.code === LoweringDiagCode.TypeContainsItself
+      );
+      assert.equal(diags.length, 1);
+      const line = source.split("\n")[(diags[0].line ?? 0) - 1] ?? "";
+      assert.equal(line.slice((diags[0].column ?? 0) - 1).startsWith(at), true, `${diags[0].line}:${diags[0].column}`);
+    });
+  }
+
+  // One annotation, so each source resolves one self-naming type.
+  for (const [title, prelude] of Object.entries({
+    "a ring of aliases through generic interfaces": `interface Box<X> { v: X }
+type A = string | Box<B>;
+type B = string | Box<C>[];
+type C = string | Box<D>;
+type D = string | Box<A>;`,
+    "an alias over itself through ten generic interfaces": `${Array.from({ length: 10 }, (_, i) => `interface B${i}<X> { v: X }`).join("\n")}
+type A = number | B0<B1<B2<B3<B4<B5<B6<B7<B8<B9<A>>>>>>>>>>;`,
+  })) {
+    test(`${title} is reported once`, () => {
+      const diags = diagnosticsAt(
+        { "probe.ts": sensor(prelude, "const xs: A[] = [];\n    return xs.length + 1;") },
+        "probe.ts"
+      );
+      assert.equal(diags.filter((d) => d.code === LoweringDiagCode.TypeContainsItself).length, 1);
+    });
+  }
+
+  test("a self-naming alias is not also reported for the function type argument that holds it", () => {
+    const diags = diagnosticsAt(
+      {
+        "probe.ts": sensor(
+          "interface Box<X> { n: number }\ntype A = number | Box<(a: A) => number>[];",
+          "const xs: A[] = [];\n    return xs.length + 1;"
+        ),
+      },
+      "probe.ts"
+    );
+    expectDiagnostic(diags, LoweringDiagCode.TypeContainsItself);
+    assert.equal(
+      diags.some((d) => d.code === LoweringDiagCode.DerivedTypeArgumentNotNamed),
+      false
+    );
+  });
+
+  test("a self-naming alias of an imported file is reported without a position", () => {
+    const diags = diagnosticsAt(
+      {
+        "j.ts": "export type J = number | J[];",
+        "probe.ts": sensor('import type { J } from "./j";', "const x: J[] = [];\n    return x.length;"),
+      },
+      "probe.ts"
+    );
+    assert.equal(expectDiagnostic(diags, LoweringDiagCode.TypeContainsItself).line, undefined);
+  });
+
+  // Each instance of `E` names an instance with other arguments, so no type is met twice.
+  for (const [title, prelude] of Object.entries({
+    "a union": "type E<T> = T | E<T[]>[];",
+    "a function": "type E<T> = (x: T) => E<T[]>;",
+    "a union with several members of itself":
+      "type E<T> = T | E<T[]>[] | Map<string, E<T[]>> | ((x: E<T[]>) => E<T[]>);",
+  })) {
+    test(`${title} whose instances name ever new instances is reported as expanding without end`, () => {
+      const diags = diagnosticsAt(
+        {
+          "probe.ts": sensor(
+            prelude,
+            "const x: E<number> | undefined = undefined;\n    return x === undefined ? 1 : 2;"
+          ),
+        },
+        "probe.ts"
+      );
+      const diag = expectDiagnostic(diags, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+      assert.notEqual(diag.line, undefined, "a position in the compiled file");
+    });
+  }
+
+  // `Readonly<Rec>` is a struct derived on demand, whose field `j` is refused.
+  for (const [title, declared, body] of [
+    ["a class with a field of the alias", "export class C { w = 1; v?: J; }", "return new C().w;"],
+    [
+      "a class with a union field through a struct that holds the alias",
+      "export class C { w = 1; v?: number | Readonly<Rec>; }",
+      "return new C().w;",
+    ],
+    [
+      "an interface with a union field through a struct that holds the alias",
+      "export interface C { w: number; v?: number | Readonly<Rec> }",
+      "const c: C = { w: 1 };\n    return c.w;",
+    ],
+  ] as const) {
+    test(`every tile that uses ${title} is refused, whichever compiles first`, () => {
+      const use = sensor('import { C } from "./c";', body);
+      const files = {
+        "c.ts": `type J = number | J[];\ninterface Rec { n: number; j: J }\n${declared}`,
+        "one.ts": use,
+        "two.ts": use,
+      };
+      for (const path of ["one.ts", "two.ts"]) assert.ok(diagnosticsAt(files, path).length > 0, path);
+    });
+  }
+
+  /** `A<depth>` is a list of lists, `depth` deep, written one alias at a time. */
+  const listAliases = (depth: number) =>
+    Array.from({ length: depth }, (_, i) => `type A${i + 1} = ${i === 0 ? "number" : `A${i}`}[];`).join("\n");
+
+  test("a type that is deep and does not contain itself compiles and runs", () => {
+    const services = __test__createBrainServices();
+    const source = sensor(listAliases(48), "const xs: A48 = [];\n    return xs.length + 1;");
+    const result = compileAsProject(services, "deep-project", source);
+    assert.equal(runNumber(services, assertCompiledClean(result, "a list 48 deep")), 1);
+  });
+
+  test("a type nested deeper than the resolver follows is reported", () => {
+    const diags = diagnosticsAt(
+      { "probe.ts": sensor(listAliases(52), "const xs: A52 = [];\n    return xs.length + 1;") },
+      "probe.ts"
+    );
+    expectDiagnostic(diags, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+  });
+
+  /**
+   * Each is nested in more types than the resolver follows with no struct reserved between:
+   * a type argument is resolved for the name of its struct, before the struct is reserved.
+   */
+  const DEEP_THROUGH_ARGUMENTS: Record<string, string> = {
+    "a chain of generic instances": `interface Box<X> { v?: X }
+type A0 = number;
+${Array.from({ length: 130 }, (_, i) => `type A${i + 1} = Box<A${i}>[];`).join("\n")}
+type Q = A130;`,
+    "an alias that expands without end through a mapped generic instance": `interface Box<X> { v?: X }
+type E<T> = T | Readonly<Box<E<T[]>>>;
+type Q = E<number>;`,
+  };
+  for (const [title, prelude] of Object.entries(DEEP_THROUGH_ARGUMENTS)) {
+    test(`${title} is refused as nested too deep`, () => {
+      const diags = diagnosticsAt(
+        { "probe.ts": sensor(prelude, "const xs: Q[] = [];\n    return xs.length + 1;") },
+        "probe.ts"
+      );
+      expectDiagnostic(diags, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+    });
+  }
+
+  /** Each reserves a struct at every step, so few types are nested since the innermost one, however many structs there are. */
+  const MANY_STRUCTS: Record<string, string> = {
+    "a chain of intersection aliases far longer than the bound": `type A0 = number;
+${Array.from({ length: 130 }, (_, i) => `type A${i + 1} = { a?: number } & { v?: A${i} };`).join("\n")}
+type Q = A130;`,
+    "a recursive union of 62 intersection node types": `interface Base { id?: number }
+${Array.from({ length: 62 }, (_, i) => `type N${i} = Base & { kind${i}?: string; kids?: Q[] };`).join("\n")}
+type Q = ${Array.from({ length: 62 }, (_, i) => `N${i}`).join(" | ")};`,
+  };
+  for (const [title, prelude] of Object.entries(MANY_STRUCTS)) {
+    test(`${title} compiles and runs`, () => {
+      const services = __test__createBrainServices();
+      const source = sensor(prelude, "const xs: Q[] = [];\n    return xs.length + 1;");
+      const result = compileAsProject(services, "many-structs-project", source);
+      assert.equal(runNumber(services, assertCompiledClean(result, title)), 1);
+    });
+  }
+
+  // `| undefined` takes the alias off the union, so the outermost type with a name is an instance of `Box`.
+  for (const [title, files, declared] of [
+    ["in the compiled file", {}, "interface Box<X> { n?: number }"],
+    ["of another module", { "box.ts": "export interface Box<X> { n?: number }" }, 'import type { Box } from "./box";'],
+  ] as const) {
+    test(`an endless alias over a generic interface ${title} is reported once, at the alias`, () => {
+      const source = sensor(
+        `${declared}\ntype E<T> = T | Box<E<T[]>>;\ntype Q = E<number>;`,
+        "const x: Q | undefined = undefined;\n    return 1;"
+      );
+      const diags = diagnosticsAt({ ...files, "probe.ts": source }, "probe.ts").filter(
+        (d) => d.code === LoweringDiagCode.DerivedTypeExpandsWithoutEnd
+      );
+      assert.equal(diags.length, 1);
+      const line = source.split("\n")[(diags[0].line ?? 0) - 1] ?? "";
+      assert.equal(line.slice((diags[0].column ?? 0) - 1).startsWith("E<T>"), true, `${diags[0].line}`);
+    });
+  }
+
+  test("a deep alias in one annotation is reported once, at the alias the annotation names", () => {
+    const prelude = listAliases(60);
+    const source = sensor(prelude, "const xs: A60[] = [];\n    return xs.length + 1;");
+    const diags = diagnosticsAt({ "probe.ts": source }, "probe.ts").filter(
+      (d) => d.code === LoweringDiagCode.DerivedTypeExpandsWithoutEnd
+    );
+    assert.equal(diags.length, 1);
+    const line = source.split("\n")[(diags[0].line ?? 0) - 1] ?? "";
+    assert.equal(line.slice((diags[0].column ?? 0) - 1).startsWith("A60 "), true);
+  });
+
+  test("a deep type written without an alias is reported once, without a position", () => {
+    const diags = diagnosticsAt(
+      { "probe.ts": sensor("", `const xs: number${"[]".repeat(60)} = [];\n    return 1;`) },
+      "probe.ts"
+    ).filter((d) => d.code === LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+    assert.deepEqual(
+      diags.map((d) => d.line),
+      [undefined]
+    );
+  });
+
+  /** A type that comes round through a struct that is reserved while its fields resolve has a name. */
+  const THROUGH_A_STRUCT: Record<string, { prelude: string; body: string; gives: number }> = {
+    "a list of a generic instance that holds the list": {
+      prelude: "interface A<T> { v: T; kids: L }\ntype L = A<number>[];",
+      body: "const l: L = [{ v: 1, kids: [{ v: 5, kids: [] }] }];\n    return l[0].kids[0].v;",
+      gives: 5,
+    },
+    "a map of a generic instance that holds the map": {
+      prelude: "interface A<T> { v: T; m: M }\ntype M = Map<string, A<number>>;",
+      body: 'const m: M = new Map<string, A<number>>();\n    m.set("a", { v: 6, m });\n    return m.get("a")!.m.get("a")!.v;',
+      gives: 6,
+    },
+    "a function over a generic instance that holds the function": {
+      prelude: "interface A<T> { v: T; f: F[] }\ntype F = (a: A<number>) => number;",
+      body: "const f: F = (a: A<number>): number => a.v;\n    const a: A<number> = { v: 4, f: [f] };\n    return a.f[0](a);",
+      gives: 4,
+    },
+    "a union with a generic instance that holds the union": {
+      prelude: "interface A<T> { v: T; kids: U[] }\ntype U = A<number> | string;",
+      body: 'const u: U[] = [{ v: 3, kids: ["a"] }];\n    return (u[0] as A<number>).v;',
+      gives: 3,
+    },
+    "a union with an intersection that holds the union": {
+      prelude: "interface P { p: number }\ntype I = P & { kids: U[] };\ntype U = I | string;",
+      body: 'const u: U[] = [{ p: 1, kids: ["a", "b"] }, "c"];\n    return (u[0] as I).kids.length;',
+      gives: 2,
+    },
+  };
+  for (const [title, { prelude, body, gives }] of Object.entries(THROUGH_A_STRUCT)) {
+    test(`${title} compiles`, () => {
+      const services = __test__createBrainServices();
+      const result = compileAsProject(services, "through-project", sensor(prelude, body));
+      assert.deepEqual(result.diagnostics, []);
+      assert.equal(runNumber(services, result.program!), gives);
+    });
+  }
+
+  test("a self-naming alias leaves the other tiles of the project, and the next compile, as they are", () => {
+    const services = __test__createBrainServices();
+    const project = new UserTileProject({
+      projectNamespace: "diag-project",
+      ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+      services,
+    });
+    const use = (prelude: string) =>
+      sensor(prelude, "const x: J | undefined = undefined;\n    return x === undefined ? 1 : 2;");
+    project.updateFile("probe.ts", use("type J = number | J[];"));
+    project.updateFile("other.ts", PLAIN_SENSOR);
+    const first = project.compileAll().results;
+    expectDiagnostic(first.get("probe.ts")?.diagnostics ?? [], LoweringDiagCode.TypeContainsItself);
+    assert.deepEqual(first.get("other.ts")?.diagnostics, []);
+    project.updateFile("probe.ts", use("type J = number | string[];"));
+    const second = project.compileAll().results.get("probe.ts");
+    assert.ok(second);
+    assert.equal(runNumber(services, assertCompiledClean(second, "the corrected alias")), 1);
+  });
+
   const SHAPER = (prelude: string, valueType: string) => `import { Shaper, NumberType, type Context } from "wendoo";
 ${prelude}
 export default Shaper({
@@ -966,6 +1327,12 @@ export default Shaper({
       code: LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
       prelude: ENDLESS,
       type: "X<number>",
+    },
+    {
+      label: "a self-naming alias",
+      code: LoweringDiagCode.TypeContainsItself,
+      prelude: "export type J = number | J[];",
+      type: "J",
     },
     {
       label: "an anonymous object argument",

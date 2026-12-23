@@ -146,8 +146,9 @@ changes what other rows do.
 
 ## The Oracle
 
-The oracle is TypeScript's output for the row's own files, run in Node with
-stand-ins for the module `wendoo`, the context and the host values. A hooked
+The oracle is TypeScript's output for the row's own files, emitted for the target
+the compiler type-checks with (`checkerOptions` in `project.ts`) and run in Node
+with stand-ins for the module `wendoo`, the context and the host values. A hooked
 host struct is a plain object there: the write-back the compiler adds for a
 hooked field exists to give TypeScript's reference behavior.
 
@@ -290,15 +291,17 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is five sets:
+The corpus is seven sets:
 
-| Set             | The rows                                                                      |
-| --------------- | ----------------------------------------------------------------------------- |
-| `class-members` | an accessor and a method of a class, through every type a value is held by    |
-| `computed-keys` | a member under a computed key, whose type may name another member             |
-| `early-returns` | a `return;` with no expression, by function kind and place, taken or not      |
-| `nothing`       | values that are nothing under each operation, and division by zero            |
-| `stated-limits` | the limits the instruction file states for struct members, and host enums     |
+| Set               | The rows                                                                   |
+| ----------------- | -------------------------------------------------------------------------- |
+| `class-members`   | an accessor and a method of a class, through every type a value is held by |
+| `computed-keys`   | a member under a computed key, whose type may name another member          |
+| `constructors`    | a parameter property, and the order in which a constructor runs its parts  |
+| `early-returns`   | a `return;` with no expression, by function kind and place, taken or not   |
+| `nothing`         | values that are nothing under each operation, and division by zero         |
+| `self-containing` | a type that contains itself, with a struct type between or with none       |
+| `stated-limits`   | the limits the instruction file states for struct members, and host enums  |
 
 ### The Register
 

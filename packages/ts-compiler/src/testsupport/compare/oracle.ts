@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import ts from "typescript";
+import { checkerOptions } from "../../compiler/project.js";
 import { type HostMethod, hostStandIn, hostState, hostStruct } from "./host.js";
 import type { OracleOutcome } from "./outcome.js";
 import { filesOf, type Row } from "./row.js";
@@ -37,7 +38,8 @@ function errorText(error: unknown): string {
 
 /**
  * What TypeScript's own output of `row` gives in Node: `transpileModule` of
- * each file, with stand-ins for the module `wendoo`, the context and the host
+ * each file under the options the compiler type-checks with, as CommonJS
+ * modules, with stand-ins for the module `wendoo`, the context and the host
  * values. `none` when the row uses what has no stand-in, runs in a brain, or
  * does not end. Throws nothing a row throws.
  */
@@ -95,7 +97,7 @@ export function askOracle(row: Row): OracleOutcome {
   });
 
   const files = filesOf(row);
-  const compilerOptions = { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS };
+  const compilerOptions = { ...checkerOptions, module: ts.ModuleKind.CommonJS };
   const emitted = new Map(
     Object.entries(files).map(
       ([path, source]) => [path, ts.transpileModule(source, { fileName: path, compilerOptions }).outputText] as const

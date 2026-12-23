@@ -171,7 +171,8 @@ function defaultActionId(): string {
   return result;
 }
 
-const checkerOptions: ts.CompilerOptions = {
+/** The TypeScript options every project is type-checked with. Their target decides the order in which a constructor runs its parts. */
+export const checkerOptions: Readonly<ts.CompilerOptions> = {
   target: ts.ScriptTarget.ES2016,
   module: ts.ModuleKind.ES2020,
   moduleResolution: ts.ModuleResolutionKind.Bundler,

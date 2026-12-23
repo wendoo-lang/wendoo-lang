@@ -869,16 +869,19 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.NoSuchStaticMember);
   });
 
-  test("PropertyNotOnStruct: accessing a constructor parameter property", () => {
+  test("PropertyNotOnStruct: reading a property that has a setter alone", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 class Pt {
-  constructor(public a: number) {}
+  n = 0;
+  set a(x: number) {
+    this.n = x;
+  }
 }
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const p = new Pt(3);
+    const p = new Pt();
     return p.a;
   },
 });

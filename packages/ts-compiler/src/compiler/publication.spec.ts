@@ -399,6 +399,30 @@ export const Outer = StructType({
     assert.match(diags[0].message, /Export it from the entry module/);
   });
 
+  for (const [title, member] of [
+    ["parameter property", "constructor(private d: D) {}"],
+    ["declared field", "private d: D; constructor(d: D) { this.d = d; }"],
+  ] as const) {
+    test(`a published class with a ${title} of an unpublished type is rejected at the entry module`, () => {
+      const { session } = newSession();
+      const ns = "acme/class-closure";
+      const compileWith = (entry: string) => {
+        session.setRoots([
+          {
+            namespace: ns,
+            files: files({
+              "c.ts": `export class D { n = 6; }\nexport class C { w = 2; ${member} }\n`,
+              "index.ts": entry,
+            }),
+          },
+        ]);
+        return diagnosticsOf(session.compile().roots.get(ns)!, "index.ts").map((d) => d.code);
+      };
+      assert.deepEqual(compileWith(`export { C } from "./c";\n`), [CompileDiagCode.UnpublishedTypeReference]);
+      assert.deepEqual(compileWith(`export { C, D } from "./c";\n`), []);
+    });
+  }
+
   test("a publishing project's tile referencing an unpublished own type is rejected at the tile", () => {
     const { session } = newSession();
     const ns = "acme/tile-closure";

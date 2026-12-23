@@ -427,13 +427,13 @@ describe("parameter lists", () => {
     );
   });
 
-  test("a default in a constructor that reads a field, whose initializer runs first", () => {
+  test("a default in a constructor that reads a field, whose initializer has not run yet", () => {
     assert.equal(
       runNumber(
-        "return new C().v + new C(1).v * 10;",
+        "return (new C().v ?? 2) + new C(1).v * 10;",
         "class C { k = 7; v: number; constructor(p = this.k) { this.v = p; } }"
       ),
-      17
+      12
     );
   });
 

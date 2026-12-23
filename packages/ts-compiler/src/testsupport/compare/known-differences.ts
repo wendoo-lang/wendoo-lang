@@ -16,7 +16,14 @@ import { LoweringDiagCode } from "../../compiler/diag-codes.js";
  */
 
 /** The sets of the corpus, by the file name of each in `sets/`. */
-export type CorpusSet = "class-members" | "computed-keys" | "early-returns" | "nothing" | "stated-limits";
+export type CorpusSet =
+  | "class-members"
+  | "computed-keys"
+  | "constructors"
+  | "early-returns"
+  | "nothing"
+  | "stated-limits"
+  | "self-containing";
 
 /** A refusal: the compile gives no program, and `codes` are the distinct codes of its diagnostics, in ascending order. */
 export interface RefusedEnd {
@@ -716,6 +723,79 @@ export const LIMITS: readonly Limit[] = [
         set: "stated-limits",
         items: { family: ["hostEnum"], enum: ["HX", "HN"], use: ["text"] },
         ends: { class: "wrong" },
+      },
+    ],
+  },
+  {
+    name: "a type that contains itself with no struct type between",
+    sees:
+      "A type alias that contains itself through a union, a function, a list, a map, a record or a type argument, such as " +
+      "`type J = number | J[]`, is refused wherever the compiler resolves the type: on a variable, a result, a field, a " +
+      "parameter property, a parameter of a method, and any other parameter the function reads. So is a type that holds " +
+      "it. The message names a type that contains itself. A field, a list and a result carry further messages that " +
+      "follow from it. Elsewhere the program compiles and gives TypeScript's value, such as with the alias on a " +
+      "parameter of a constructor, a setter, a static method or a helper that nothing reads, on a member of a sensor's " +
+      "`args` that nothing reads, in a cast whose value is cast on to `number`, or written nowhere.",
+    right:
+      "TypeScript accepts the type. A value of it is an ordinary one, such as a number, a text or a list of the same, and " +
+      "every use gives its value.",
+    closes:
+      "The type registry can name a type that contains itself through a union, a function, a list or a map, or as its own " +
+      "type argument.",
+    covers: [
+      {
+        set: "self-containing",
+        items: { place: ["variable"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.TypeContainsItself] },
+      },
+      {
+        set: "self-containing",
+        items: { place: ["list", "helperParameter", "helperResult"] },
+        ends: {
+          class: "refused",
+          codes: [
+            LoweringDiagCode.CannotDetermineListType,
+            LoweringDiagCode.BuiltinMemberReadNotSupported,
+            LoweringDiagCode.TypeContainsItself,
+          ],
+        },
+      },
+      {
+        set: "self-containing",
+        items: { place: ["declaredField", "parameterProperty"] },
+        ends: {
+          class: "refused",
+          codes: [
+            LoweringDiagCode.PropertyNotOnStruct,
+            LoweringDiagCode.UnresolvableClassFieldType,
+            LoweringDiagCode.TypeContainsItself,
+          ],
+        },
+      },
+      {
+        set: "self-containing",
+        items: { place: ["interfaceField"] },
+        ends: {
+          class: "refused",
+          codes: [
+            LoweringDiagCode.PropertyNotOnStruct,
+            LoweringDiagCode.UnresolvableInterfaceFieldType,
+            LoweringDiagCode.TypeContainsItself,
+          ],
+        },
+      },
+      {
+        set: "self-containing",
+        items: { place: ["unionBesideAStruct"] },
+        ends: {
+          class: "refused",
+          codes: [
+            LoweringDiagCode.PropertyNotOnStruct,
+            LoweringDiagCode.UnresolvableClassFieldType,
+            LoweringDiagCode.UnresolvableInterfaceFieldType,
+            LoweringDiagCode.TypeContainsItself,
+          ],
+        },
       },
     ],
   },

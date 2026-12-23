@@ -260,7 +260,7 @@ export enum LoweringDiagCode {
   ContinueOutsideLoop = 3012,
   /** Destructuring declaration is missing an initializer */
   DestructuringMissingInitializer = 3020,
-  /** A generic declaration's instance names an instance with new type arguments, without end */
+  /** A generic declaration's instance names an instance with new type arguments, without end, or a type is nested deeper than the compiler follows */
   DerivedTypeExpandsWithoutEnd = 3021,
   /** Destructuring in onExecute parameter position is not supported */
   DestructuringInOnExecuteNotSupported = 3024,
@@ -548,6 +548,8 @@ export enum LoweringDiagCode {
   PropertyOfNonStructNotSupported = 3208,
   /** A System method is assigned to; a System's methods are fixed by its declaration */
   SystemMethodNotAssignable = 3209,
+  /** A type contains itself with no struct type between, as in `type J = number | J[]`, or is its own type argument, so it has no finite name */
+  TypeContainsItself = 3210,
 }
 
 /**

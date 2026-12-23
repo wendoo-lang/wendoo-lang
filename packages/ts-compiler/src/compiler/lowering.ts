@@ -13783,7 +13783,157 @@ function resolveDeclaredStructInstanceTypeId(
   return undefined;
 }
 
+/**
+ * One outermost call of {@link tsTypeToTypeId} and every type it resolves on the way.
+ * An id is built from the ids of the type's parts, so a type met again inside itself
+ * has no finite id; one that comes round through a reserved struct resolves to the
+ * struct's name.
+ */
+interface TypeResolution {
+  /**
+   * The types being resolved inside one another, outermost first: a set for each
+   * struct reserved on the way, after the set of the types outside every struct.
+   * Only a type of the last set may not be met again, and {@link MAX_NESTED_TYPES}
+   * bounds the size of that set.
+   */
+  readonly inProgress: Set<ts.Type>[];
+  /** Whether a type of the resolution was refused. Nothing more is derived or reported then, and no type of it has an id. */
+  isRefused: boolean;
+}
+
+/** The open resolution, or undefined while no type is being resolved. */
+let typeResolution: TypeResolution | undefined;
+
+/**
+ * Most types that may be resolved inside one another since the innermost struct was
+ * reserved: the size of the last set of {@link TypeResolution.inProgress}. An alias whose
+ * instances name ever new instances (`type E<T> = T | E<T[]>[]`) reaches it, and so does
+ * a type that is only nested deeper.
+ */
+const MAX_NESTED_TYPES = 50;
+
+/**
+ * The id of the registered type `type` stands for, registering a derived type on
+ * demand; undefined when it has none. A type that contains itself with no struct
+ * reserved between is refused with `TypeContainsItself`, and one nested deeper than
+ * {@link MAX_NESTED_TYPES} with `DerivedTypeExpandsWithoutEnd`.
+ */
 function tsTypeToTypeId(
+  type: ts.Type,
+  checker: ts.TypeChecker | undefined,
+  services: BrainServices,
+  projectNamespace: string
+): string | undefined {
+  const outermost = typeResolution === undefined;
+  typeResolution ??= { inProgress: [new Set()], isRefused: false };
+  const resolution = typeResolution;
+  if (resolution.isRefused) return undefined;
+  const nested = resolution.inProgress[resolution.inProgress.length - 1];
+  if (nested.has(type)) {
+    const types = [...nested];
+    const endless = endlessTypeOf(types.slice(types.indexOf(type)));
+    reportDerivationDiag(
+      LoweringDiagCode.TypeContainsItself,
+      `Type '${checker?.typeToString(endless)}' contains itself through a union, a function, a list, a map, a record or a type argument, which is not supported. An interface or a class can contain itself in a property.`,
+      declarationNameOf(endless)
+    );
+    resolution.isRefused = true;
+    return undefined;
+  }
+  if (nested.size >= MAX_NESTED_TYPES) {
+    const name = nameOfDeepType(resolution.inProgress.flatMap((types) => [...types]));
+    reportDerivationDiag(
+      LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
+      `A type${name ? ` named with '${name.text}'` : ""} is nested more than ${MAX_NESTED_TYPES} types deep, which is not supported. A type whose instances name ever new instances, such as \`type E<T> = T | E<T[]>[]\`, is nested without end.`,
+      name
+    );
+    resolution.isRefused = true;
+    return undefined;
+  }
+  nested.add(type);
+  try {
+    const typeId = resolveTypeId(type, checker, services, projectNamespace);
+    return resolution.isRefused ? undefined : typeId;
+  } finally {
+    nested.delete(type);
+    if (outermost) typeResolution = undefined;
+  }
+}
+
+/**
+ * The types that are left of `types` when each of `criteria` in turn leaves those that
+ * meet it. A criterion that no type left meets is passed over.
+ */
+function narrowedBy(types: readonly ts.Type[], ...criteria: ((type: ts.Type) => boolean)[]): readonly ts.Type[] {
+  let left = types;
+  for (const meets of criteria) {
+    const met = left.filter(meets);
+    if (met.length > 0) left = met;
+  }
+  return left;
+}
+
+/** Whether `type`, or the alias naming it, is declared in the file the open compile step compiles. */
+function isDeclaredInCompiledFile(type: ts.Type): boolean {
+  return derivationSink !== undefined && declarationNameOf(type)?.getSourceFile() === derivationSink.file;
+}
+
+/** Whether a type argument is one of `types`: of the alias naming `type`, or of `type` when no alias names it. */
+function isInstanceOverOneOf(type: ts.Type, types: readonly ts.Type[]): boolean {
+  const args = type.aliasSymbol ? type.aliasTypeArguments : (type as ts.TypeReference).typeArguments;
+  return args?.some((arg) => types.includes(arg)) ?? false;
+}
+
+/**
+ * The type of `cycle` a problem is reported for: each of them contains itself. One
+ * declared in the compiled file comes before one of another module, and that before one
+ * declared outside user source; then one that is no instance over another type of the
+ * cycle, then an alias.
+ */
+function endlessTypeOf(cycle: readonly ts.Type[]): ts.Type {
+  return narrowedBy(
+    cycle,
+    isDeclaredInCompiledFile,
+    (type) => declarationNameOf(type)?.getSourceFile().isDeclarationFile === false,
+    (type) => !isInstanceOverOneOf(type, cycle),
+    (type) => type.aliasSymbol !== undefined
+  )[0];
+}
+
+/** The name in the declaration of the alias of `type`, or else of `type`; the declaration when it has no name. */
+function declarationNameOf(type: ts.Type): ts.Node | undefined {
+  const declaration = (type.aliasSymbol ?? type.getSymbol())?.getDeclarations()?.[0];
+  return declaration && (ts.getNameOfDeclaration(declaration) ?? declaration);
+}
+
+/**
+ * The name a type nested too deep is reported at: that of an alias, an interface or a
+ * class of user source among `types`, which are given outermost first. One of the
+ * compiled file comes first, then an alias, then one that is no instance over another of
+ * the types. Undefined when there is none.
+ */
+function nameOfDeepType(types: readonly ts.Type[]): ts.Identifier | undefined {
+  const nameOf = (type: ts.Type): ts.Identifier | undefined => {
+    const declaration = (type.aliasSymbol ?? type.getSymbol())?.getDeclarations()?.[0];
+    if (!declaration || !isUserSourceDecl(declaration)) return undefined;
+    return ts.isTypeAliasDeclaration(declaration) ||
+      ts.isInterfaceDeclaration(declaration) ||
+      ts.isClassDeclaration(declaration)
+      ? declaration.name
+      : undefined;
+  };
+  return narrowedBy(
+    types.filter((type) => nameOf(type) !== undefined),
+    isDeclaredInCompiledFile,
+    (type) => type.aliasSymbol !== undefined,
+    (type) => !isInstanceOverOneOf(type, types)
+  )
+    .map(nameOf)
+    .at(0);
+}
+
+/** Resolves the id of `type` from its parts; call {@link tsTypeToTypeId}. */
+function resolveTypeId(
   type: ts.Type,
   checker: ts.TypeChecker | undefined,
   services: BrainServices,
@@ -14014,15 +14164,17 @@ function withDerivationDiagnostics<T>(diagnostics: CompileDiagnostic[], file: ts
 /**
  * Report a derivation problem at `node` to the open compile step, once per
  * code, position and message. The diagnostic carries a position only when
- * `node` lies in the file the step compiles. Throws when no step is open.
+ * `node` is given and lies in the file the step compiles. Nothing is reported for a
+ * type resolution that is refused. Throws when no step is open.
  */
-function reportDerivationDiag(code: LoweringDiagCode, message: string, node: ts.Node): void {
+function reportDerivationDiag(code: LoweringDiagCode, message: string, node: ts.Node | undefined): void {
+  if (typeResolution?.isRefused) return;
   const sink = derivationSink;
   if (!sink) {
     throw new Error(`A type derivation reported ${code} outside a compile step: ${message}`);
   }
   const diag: CompileDiagnostic =
-    node.getSourceFile() === sink.file ? makeDiag(code, message, node) : { code, message, severity: "error" };
+    node?.getSourceFile() === sink.file ? makeDiag(code, message, node) : { code, message, severity: "error" };
   const seen = sink.diagnostics.some(
     (d) => d.code === diag.code && d.line === diag.line && d.column === diag.column && d.message === diag.message
   );
@@ -14065,7 +14217,8 @@ function deriveStructFields(
  * Derive the struct `structName` from the properties of `type`, reserved
  * under that name while its fields resolve so a field naming it resolves to
  * it. `declSym`, the generic declaration `type` instantiates, bounds how many
- * of its instances derive inside one another.
+ * of its instances derive inside one another. Undefined when the fields do not
+ * resolve or the type resolution is refused.
  */
 function deriveNamedStruct(
   structName: string,
@@ -14075,6 +14228,7 @@ function deriveNamedStruct(
   services: BrainServices,
   projectNamespace: string
 ): TypeId | undefined {
+  if (typeResolution?.isRefused) return undefined;
   const registry = services.runtime.types;
   const existing = registry.resolveByName(structName);
   if (existing) return existing;
@@ -14091,12 +14245,14 @@ function deriveNamedStruct(
     return undefined;
   }
   if (declSym) instanceDerivationsInProgress.set(declSym, depth + 1);
+  typeResolution?.inProgress.push(new Set());
   try {
     return registry.getOrCreateStructType(structName, () => {
       const fields = deriveStructFields(type, checker, services, projectNamespace, false);
       return fields ? { fields } : undefined;
     });
   } finally {
+    typeResolution?.inProgress.pop();
     if (declSym) {
       if (depth === 0) instanceDerivationsInProgress.delete(declSym);
       else instanceDerivationsInProgress.set(declSym, depth);
@@ -14209,6 +14365,23 @@ function hasStaticModifier(node: ts.ClassElement): boolean {
   return mods?.some((m) => m.kind === ts.SyntaxKind.StaticKeyword) ?? false;
 }
 
+/**
+ * The declarations of the instance fields of a class, in the order the fields are
+ * registered: the parameter properties of the constructor
+ * (`constructor(public v: number)`), then the property declarations. The constructor
+ * stores the parameter properties and the declarations with an initializer in this
+ * order.
+ */
+function instanceFieldDeclarations(
+  classNode: ts.ClassDeclaration
+): (ts.ParameterDeclaration | ts.PropertyDeclaration)[] {
+  const ctor = classNode.members.find(ts.isConstructorDeclaration);
+  return [
+    ...(ctor?.parameters.filter((param) => ts.isParameterPropertyDeclaration(param, param.parent)) ?? []),
+    ...classNode.members.filter(ts.isPropertyDeclaration).filter((member) => !hasStaticModifier(member)),
+  ];
+}
+
 function extractClassFields(
   classNode: ts.ClassDeclaration,
   checker: ts.TypeChecker,
@@ -14219,9 +14392,7 @@ function extractClassFields(
   const fields = new List<{ name: string; typeId: TypeId; fieldIndex: number; optional?: boolean }>();
   const seen = new Set<string>();
 
-  for (const member of classNode.members) {
-    if (!ts.isPropertyDeclaration(member)) continue;
-    if (hasStaticModifier(member)) continue;
+  for (const member of instanceFieldDeclarations(classNode)) {
     if (!ts.isIdentifier(member.name)) {
       diagnostics.push(
         makeDiag(
@@ -14606,11 +14777,13 @@ function lowerClassDeclaration(
   ctorIr.push({ kind: "StructNew", typeId });
   ctorIr.push({ kind: "StoreLocal", index: thisLocal });
 
-  for (const member of ci.node.members) {
-    if (!ts.isPropertyDeclaration(member)) continue;
-    if (hasStaticModifier(member)) continue;
+  if (ctor) {
+    lowerParameterPrologue(ctor.parameters, 0, ctorCtx);
+  }
+
+  for (const member of instanceFieldDeclarations(ci.node)) {
     if (!ts.isIdentifier(member.name)) continue;
-    if (!member.initializer) continue;
+    if (ts.isPropertyDeclaration(member) && !member.initializer) continue;
 
     const fieldName = member.name.text;
     const structDef = services.runtime.types.get(typeId) as StructTypeDef | undefined;
@@ -14622,14 +14795,15 @@ function lowerClassDeclaration(
       continue;
     }
     ctorIr.push({ kind: "LoadLocal", index: thisLocal });
-    lowerExpression(member.initializer, ctorCtx);
+    if (ts.isParameter(member)) {
+      ctorIr.push({ kind: "LoadLocal", index: member.parent.parameters.indexOf(member) });
+    } else {
+      lowerExpression(member.initializer!, ctorCtx);
+    }
     ctorIr.push({ kind: "StructSet", fieldIndex: field.fieldIndex });
     ctorIr.push({ kind: "StoreLocal", index: thisLocal });
   }
 
-  if (ctor) {
-    lowerParameterPrologue(ctor.parameters, 0, ctorCtx);
-  }
   if (ctor?.body) {
     lowerStatements(ctor.body.statements, ctorCtx);
   }
