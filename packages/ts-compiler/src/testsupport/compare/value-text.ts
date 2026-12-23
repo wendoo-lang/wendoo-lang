@@ -17,8 +17,8 @@ function byName(a: readonly [string, string], b: readonly [string, string]): num
  * The text two values are compared by. `value` is a JavaScript value: the one
  * the oracle gives, or `jsValueOf` a value of the VM.
  *
- * - `undefined`, `null` and not-a-number are all `nothing`.
- * - A number, minus zero included, and a boolean are as JavaScript writes them; a string is quoted.
+ * - `undefined` and `null` are both `nothing`.
+ * - A number, minus zero and not-a-number (`NaN`) included, and a boolean are as JavaScript writes them; a string is quoted.
  * - A list is its elements in order.
  * - A struct, a record and a map are their fields or entries sorted by name,
  *   without the ones that hold nothing. The type or class is not in the text.
@@ -30,7 +30,7 @@ export function valueText(value: unknown): string {
 }
 
 function textOf(value: unknown, holders: readonly object[]): string {
-  if (value === undefined || value === null || Number.isNaN(value)) return "nothing";
+  if (value === undefined || value === null) return "nothing";
   if (value instanceof Opaque) return value.text;
   if (typeof value === "string") return JSON.stringify(value);
   if (typeof value === "function") return "function";

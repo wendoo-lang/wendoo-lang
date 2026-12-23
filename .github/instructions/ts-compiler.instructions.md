@@ -98,6 +98,25 @@ Adding or removing a member of the declaration, or a parameter a call of
 one can leave out, changes its entry in the member manifest
 (`src/testsupport/builtin-member-manifest.ts`) in the same change.
 
+## Agreement With TypeScript
+
+`src/testsupport/compare/agreement.spec.ts` runs a fixed corpus of generated
+sources. Every row of it agrees with TypeScript's own emitted code or is covered
+by the register of known differences
+(`src/testsupport/compare/known-differences.ts`).
+`docs/devs/lowering-comparison.md`, "The Agreement Test", describes both.
+
+- The register has two separate lists. A DEPARTURE is correct for Wendoo: it
+  states the architectural reason, the accepted spec or section of this file that
+  defines it, and what an author of TypeScript tiles must know. A LIMIT is to be
+  closed: it states what an author sees, what is right, and the work that closes
+  it. A difference no spec and no section of this file states is a limit.
+- An entry is added only with its justification written in it. It is never added
+  to make a failing row pass.
+- The work summary of a change names every entry it adds, removes or narrows.
+- A change that adds a construct to the lowering adds the construct's rows to the
+  corpus.
+
 ## Root Cause Before a Fix in Lowering
 
 A defect in `src/compiler/lowering.ts` is fixed only once its root cause is
@@ -375,20 +394,28 @@ so a value's own struct type can differ from its static type anywhere.
   read or a link of a member of a struct, in a call, and in such a store, a value that
   gives no name faults.
 - Limit: an enum member is not converted where its enum is not found in that static
-  type: held as `any`, `unknown` or a string, or by a variable of the literal type;
-  behind a type parameter over one member or over the enum and a string
-  (`T extends E | string`), or an intersection; in the middle of a chain of casts
-  (`x as E as unknown as "a"`); in one branch of a conditional or of `??`; and, for an
-  enum a host registers, where the key casts a call or a list element (`pick() as "a"`)
-  and not a variable. On a struct a read, a link and a call under such a key fault, also
-  on a class with an accessor of the key's name. A store and a pattern take the name of
+  type: held as `any` or `unknown`; held by a variable of type string or of the
+  literal type that was set from an `any` or an `unknown`, or from a cast of the member
+  itself (`E.A as string`, `E.A as "a"`); behind a type parameter over one member or
+  over the enum and a string (`T extends E | string`), or an intersection with a string
+  literal type (`E & "a"`); behind a chain of casts that starts at an `any` or an
+  `unknown` (`x as E as unknown as "a"`); cast in one branch of a conditional or of `??`
+  (`c ? (x as "a") : "b"`); and, for an enum a host registers, where the key casts a
+  call, a list element or a field (`pick() as "a"`) and not a variable. On a struct a
+  read, a link and a call under such a key fault. A read and a link fault also on a class
+  with a getter and a setter of the key's name; with a getter alone, under a key of one
+  name, they give the member the key's type names. A store and a pattern take the name of
   the key's type, and fault where the key is of several names. No diagnostic reports any
   of them.
 - Limit: a key typed by an enum a host registers names the member's value. User code
   sees such an enum as the union of its keys, so where a member's value is not its key
   TypeScript's code uses another name, the key. This holds on a plain struct and on a
-  class with an accessor of the key's name. A `const` initialized with a literal
-  (`const k: Swapped = "a"`) is certain and names the key. No diagnostic reports it.
+  class with an accessor of the key's name. A `const` declared with the enum's type
+  and set to a literal (`const k: Swapped = "a"`) names the key in a store, a pattern
+  and a call, and in every access on a class with an accessor of the key's name. A read
+  of a plain field under it (`o[k]`, `o?.[k]`, `o[k].x`) faults, also where the enum's
+  values are its keys, and a link of a store (`o[k].x = v`) through a plain field takes
+  the member's value. No diagnostic reports any of them.
 - A key that names no declared member, an index such as `"0"`, an enum member
   and a key of several names are an entry, an element or a computed field. A key
   that is no literal is evaluated once.

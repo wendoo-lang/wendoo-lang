@@ -86,10 +86,11 @@ export const rows: Row[] = Object.entries(VALUES).flatMap(([valueName, { make, s
       .filter(([, { stores, local }]) => (storable || !stores) && !("within" in receiver && local))
       .map(([operationName, { use }]) => {
         const title = `${valueName} ${receiverName} ${operationName}`;
+        const items = { value: valueName, receiver: receiverName, operation: operationName };
         const above = `${TYPES}\n${receiver.above ?? ""}`;
         return "within" in receiver
-          ? { title, above: `${above}\n${receiver.within} { ${use} }`, body: `const v = ${make}; return f(v);` }
-          : { title, above, body: `const v = ${make}; ${receiver.bind} ${use}` };
+          ? { title, items, above: `${above}\n${receiver.within} { ${use} }`, body: `const v = ${make}; return f(v);` }
+          : { title, items, above, body: `const v = ${make}; ${receiver.bind} ${use}` };
       })
   )
 );

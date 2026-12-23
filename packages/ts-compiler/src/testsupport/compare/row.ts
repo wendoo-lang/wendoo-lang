@@ -22,6 +22,12 @@ export type RowRun =
 export interface Row {
   /** Names the row in a report. */
   title: string;
+  /**
+   * The list items the row is generated from, each under the name of its list,
+   * as `{ value: "K", operation: "readG" }`. The register of known differences
+   * names rows by them; a set outside the agreement corpus can leave them out.
+   */
+  items?: Readonly<Record<string, string>>;
   /** The statements of `onExecute(ctx, args)`. */
   body?: string;
   /** Module-level text before the sensor of `body`. */

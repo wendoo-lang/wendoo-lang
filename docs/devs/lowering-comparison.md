@@ -171,9 +171,9 @@ Three things to know when reading a class:
 - The oracle also runs what TypeScript emits for a source TypeScript rejects.
 
 Values are compared by one text (`valueText` in `value-text.ts`). The text of
-`undefined`, `null` and not-a-number is `nothing`; a list is its elements; a
-struct, a record and a map are their fields or entries sorted by name, without
-the ones that hold nothing. It cannot tell apart:
+`undefined` and of `null` is `nothing`, and that of not-a-number is `NaN`; a list
+is its elements; a struct, a record and a map are their fields or entries sorted
+by name, without the ones that hold nothing. It cannot tell apart:
 
 - a struct, a record and a map with the same fields, two classes with the same
   fields, or the number key `1` and the text key `"1"` of a map;
@@ -273,11 +273,89 @@ export const rows = Object.entries(values).flatMap(([value, make]) =>
 );
 ```
 
-Two sets are in `src/testsupport/compare/sets/`. `every-kind.ts` has a row or a
-few for each kind of row, each part of the host and each class, with the class
-written beside it; `every-kind.spec.ts` checks it on the working tree.
-`class-members.ts` reaches the accessors and methods of a class through every
-type a value can be held by.
+The sets in the repository are in `src/testsupport/compare/sets/`.
+`every-kind.ts` has a row or a few for each kind of row, each part of the host
+and each class, with the class written beside it; `every-kind.spec.ts` checks it
+on the working tree. The others are the corpus of the agreement test, below.
+
+## The Agreement Test
+
+`agreement.spec.ts` runs a fixed corpus of sets on the working tree with every
+run of the test suite, and asks the oracle about each row. Every row agrees with
+TypeScript or is covered by the register of known differences,
+`known-differences.ts`, and ends as the register says.
+
+A row AGREES when its class is `right`, or `throws`: it faults where TypeScript's
+code throws. Agreement is with TypeScript, not with the specs: a row on which a
+spec departs from TypeScript and the compiler does not yet, agrees until the
+compiler follows the spec, and then needs a departure.
+
+The corpus is four sets:
+
+| Set             | The rows                                                                      |
+| --------------- | ----------------------------------------------------------------------------- |
+| `class-members` | an accessor and a method of a class, through every type a value is held by    |
+| `computed-keys` | a member under a computed key, whose type may name another member             |
+| `nothing`       | values that are nothing under each operation, and division by zero            |
+| `stated-limits` | the limits the instruction file states for struct members, and host enums     |
+
+### The Register
+
+The register keeps two kinds of entry apart, each in a list of its own:
+
+- A DEPARTURE is the correct behavior for Wendoo. It gives the architectural
+  reason, the accepted spec or instruction that defines the behavior, and one
+  sentence an author of TypeScript tiles must know. It stays.
+- A LIMIT is a place where Wendoo does not do what it should. It says what an
+  author sees, what is right, and the work that closes it. The change that
+  closes it removes it.
+
+A difference is a departure only where an accepted spec or
+`.github/instructions/ts-compiler.instructions.md` states the behavior. Any
+other is a limit.
+
+An entry names its rows by the list items they are generated from, which a row
+carries in `items`. A selection names a set and, for some of its lists, the items
+covered: `{ receiver: ["both"], value: ["K", "RO"] }` covers every row of either
+value on that receiver, in every operation. Beside it stands how all of those
+rows end: the class; for a refusal the diagnostic codes, never their text; and
+the value given, which a departure always states and a limit states where
+TypeScript's value is not the right one. A family whose rows end in several ways
+is one entry with several selections.
+
+A row is judged by the first selection that covers it, departures before limits,
+each in the order written. A broad selection therefore stands before a narrower
+one it overlaps.
+
+### When the Test Fails
+
+- A ROW DOES NOT AGREE WITH TYPESCRIPT, and no entry covers it. The change under
+  test broke it: correct the change. An entry is added only for a difference
+  that is meant to be there, with its justification written in it, never to make
+  the test pass.
+- A ROW AN ENTRY COVERS ENDS ANOTHER WAY. Read the row. Where the new end is the
+  right one by a spec, the entry moves to the departures; where it is another
+  wrong one, the change made a limit worse or different, and that is decided
+  before the entry is changed.
+- A ROW AN ENTRY COVERS AGREES. The limit is closed for it: remove the entry, or
+  narrow its selection to the rows that still differ.
+- AN ENTRY JUDGES NO ROW, or names an item none of its rows has. An earlier entry
+  covers its rows, or a list of the set changed: remove the entry or the item, or
+  move the entry before or after the one it overlaps.
+- A ROW IS A TYPESCRIPT ERROR, or the oracle does not judge it. The corpus has no
+  such row: leave the combination out where the set is generated, by a rule the
+  set states.
+
+The message of a failed row has its source, its outcome and TypeScript's.
+`npm run compare` on the same set compares it with a base build.
+
+### Adding a Set
+
+Write the module in `sets/`, as "Writing a Set" says, with fixed lists, `items`
+on every row, no row that needs `run`, and no combination TypeScript rejects. Add
+its name to `CorpusSet` in `known-differences.ts` and its rows to `CORPUS` in
+`agreement.spec.ts`. A new list item or operation is added to a set in the same
+way, and its rows agree or get an entry.
 
 ## Readers of a Lowering Change
 
