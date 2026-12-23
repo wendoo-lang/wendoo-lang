@@ -15,6 +15,7 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { RowOutcome } from "./outcome.js";
+import type { ProgramListings } from "./program-identity.js";
 import type { Row } from "./row.js";
 
 const PACKAGE_DIR = fileURLToPath(new URL("../../../", import.meta.url));
@@ -50,6 +51,8 @@ export interface SideRun {
   /** Whose build of `@wendoo/core` the side loaded, and from where. */
   core: string;
   outcomes: RowOutcome[];
+  /** The listings of the programs the outcomes name. */
+  listings: ProgramListings;
 }
 
 /** What `run-set.ts` writes. */
@@ -57,6 +60,8 @@ export interface RunSetResult {
   /** The real path of the module `@wendoo/core` resolves to. */
   corePath: string;
   outcomes: RowOutcome[];
+  /** The listings of the programs the outcomes name. */
+  listings: ProgramListings;
 }
 
 function git(...args: string[]): Buffer {
@@ -235,7 +240,7 @@ export function runSetOnSide(side: Side, rows: readonly Row[], workDir: string, 
   } catch (e) {
     throw new Error(`the harness does not run on ${side.label}:\n${(e as { stderr?: Buffer }).stderr ?? e}`);
   }
-  const { corePath, outcomes } = JSON.parse(readFileSync(resultFile, "utf8")) as RunSetResult;
+  const { corePath, outcomes, listings } = JSON.parse(readFileSync(resultFile, "utf8")) as RunSetResult;
   const whose = corePath.startsWith(join(PACKAGES_DIR, "core")) ? "the working tree's" : "the side's own";
-  return { side, core: `${whose} (${relative(REPOSITORY_DIR, corePath)})`, outcomes };
+  return { side, core: `${whose} (${relative(REPOSITORY_DIR, corePath)})`, outcomes, listings };
 }

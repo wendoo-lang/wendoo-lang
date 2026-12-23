@@ -1,3 +1,5 @@
+import type { ProgramIdentity } from "./program-identity.js";
+
 /** One diagnostic of an outcome. Two are the same when their codes are. */
 export interface RowDiagnostic {
   code: number;
@@ -28,6 +30,8 @@ export interface RowOutcome {
   hostState?: Record<string, string>;
   /** The calls of host setters and methods, in order. */
   hostLog?: string[];
+  /** The program the row compiled to, when it has one. It is no part of how the row ends. */
+  program?: ProgramIdentity;
 }
 
 /** What TypeScript's own emitted code gives for a row. `none` says why it cannot be asked. */
@@ -53,7 +57,7 @@ function sameEnd(a: RowEnd, b: RowEnd): boolean {
   return "text" in a && "text" in b && a.text === b.text;
 }
 
-/** Whether a row ends the same on two builds in every respect the outcome records. */
+/** Whether a row ends the same on two builds in every respect the outcome records but its program. */
 export function sameOutcome(a: RowOutcome, b: RowOutcome): boolean {
   return (
     sameEnd(a.end, b.end) &&

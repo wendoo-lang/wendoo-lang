@@ -5,14 +5,17 @@ into bytecode. Its test suite pins the idioms someone thought of. This document
 describes the tool that checks a change to it against many more: it runs a set
 of generated sources on two builds of the compiler, asks TypeScript's own
 emitted JavaScript what each source gives, and reports every source that is
-worse on the second build. The second part of the document holds the briefs for
-the readers of such a change.
+worse on the second build and every source that compiles to other bytecode
+there. The second part of the document holds the briefs for the readers of such
+a change.
 
 The tool is `packages/ts-compiler/src/testsupport/compare/`. `cli.ts` there is
 the command, and its pieces are functions a spec can import: `runRow`
 (`run-row.ts`) runs one row on the compiler beside it, `runSetOnSide`
 (`sides.ts`) a set on a build, `askOracle` (`oracle.ts`) asks TypeScript,
-`classOf` and `isWorse` (`classes.ts`) judge.
+`classOf` and `isWorse` (`classes.ts`) judge, and `programIdentity`
+(`program-identity.ts`) and `programDifferences` (`program-difference.ts`)
+compare the programs.
 
 ## Running a Comparison
 
@@ -47,9 +50,10 @@ npm run compare:list -- members refused
 The command prints a report and ends with exit code 1 when a row is worse, and
 with 2 when it cannot run. The report has the two sides, each with the build of
 `@wendoo/core` it loaded; the number of rows of each class on each side; the
-transitions of the rows whose outcomes differ; every row that is worse; and
-every row that differs and that TypeScript cannot be asked about. The console
-shows the first rows of the last two lists, and `report.txt` has them all.
+transitions of the rows whose outcomes differ; how many programs differ (see
+"The Bytecode"); every row that is worse; and every row that differs and that
+TypeScript cannot be asked about. The console shows the first rows of the last
+two lists, and `report.txt` has them all.
 
 `compare:list` answers a further question from the kept results, with the
 source, both outcomes and TypeScript's for each row. Its selector is one of:
@@ -61,6 +65,9 @@ source, both outcomes and TypeScript's for each row. Its selector is one of:
 | `<class>`            | of that class on the second side; `unjudged` counts as a class  |
 | `first:<class>`      | of that class on the first side                                 |
 | `"<class>-><class>"` | of that transition whose outcomes differ                        |
+| `bytecode`           | that compile to other bytecode                                  |
+| `bytecode-only`      | that compile to other bytecode and have the same outcome        |
+| `surface`            | whose programs differ in the surface alone                      |
 
 Everything the tool writes is under `packages/ts-compiler/tmp/compare/`, which
 git ignores: `runs/<run>/` for results and `sides/` for the builds. A built
@@ -208,6 +215,45 @@ Here `typescript-error` counts as `refused`, as the first class and as the
 second.
 
 Every other difference is a change to be read, listed by `changed`.
+
+## The Bytecode
+
+A row can give the same value on both sides and compile to other bytecode. For
+every row that compiles to a program on both sides, with warnings or without,
+the tool says whether the two programs are the same. This is no part of the
+outcome: `changed`, `worse` and the transitions do not count it, and it does not
+change the exit code. A row with a program on one side only is a difference of
+the outcome and is not counted here.
+
+- THE CODE is the functions, each with its name, its counts and its
+  instructions; the constants; the type table; and the frame, which is the entry
+  points, the number of state slots, the Systems and every other field of the
+  code.
+- THE SURFACE is what a brain, the linker or the registration reads beside the
+  code: the kind, name and ids of the tile, its arguments, outputs and types.
+- NEITHER are the revision id, the debug information, and what is for display:
+  labels, icons, docs and tags.
+
+`PART_OF_FIELD` in `program-identity.ts` puts every field of a program in one of
+these, and a field without an entry there does not pass the type check. A field
+only the compiler of a commit side has counts as surface. The harness gives a
+tile whose source declares no id the same one on every side.
+
+Two programs are the same bytecode when one digest of the whole code is equal.
+The three selectors list the rows, first grouped by the parts that differ, each
+group with the number of its first row, then one by one. For a function that
+differs, a row shows the instructions of each side between the common start and
+the common end, each with its index. The constants, the type table, the frame and
+the surface are shown the same way, by entry or field.
+
+The digest is exact, and the breakdown is for reading. Two things move in it
+without a change of what a function does:
+
+- An operand that is an index into the constants, the type table or the functions
+  moves when an earlier entry is added, so one added constant can show as a
+  difference in several functions.
+- A function that has a number in its name, such as `<closure#13>`, shows as one
+  removed and one added when the number moves.
 
 ## Writing a Set
 
@@ -368,7 +414,9 @@ C. THE INTERACTION SWEEP of the instruction file's "Definition of Done":
    and below, across modules in both directions. Each combination is tested
    working, tested refused, or named.
 D. A PROGRAM THE CHANGE IS NOT ABOUT compiles to what the base build compiles.
-   Find one that does not.
+   Find one that does not: `npm run compare:list -- <prefix>-<set> bytecode`
+   lists every row of a set that compiles to other bytecode, with what differs
+   ("The Bytecode" says how to read it).
 E. WHERE THE CHANGE READS A STATIC TYPE TO CHOOSE CODE: what happens when the
    value's own kind differs (item 3 of the audit).
 F. DO THE TESTS PIN THE RULE? Name a behavior of the rule no test catches if it

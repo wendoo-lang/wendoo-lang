@@ -13,6 +13,8 @@ import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 export interface UserSourceHost {
   services: BrainServices;
   ambient: string;
+  /** Mints the id of a tile whose source declares none, for each project compiled against the host; a random id by default. */
+  generateActionId?: () => string;
 }
 
 /**
@@ -62,6 +64,7 @@ export function compileUserSources(
     projectNamespace: TEST_PROJECT_NAMESPACE,
     ambientFiles: [{ path: "ambient.d.ts", content: host.ambient }],
     services: host.services,
+    generateActionId: host.generateActionId,
   });
   project.setFiles(new Map(Object.entries(files)));
   return project.compileAll();

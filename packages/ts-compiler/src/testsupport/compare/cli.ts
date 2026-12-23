@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { type ComparedRow, compareOutcomes, reportText, rowText, selectRows } from "./comparison.js";
+import { type ComparedRow, compareOutcomes, reportText, selectionText } from "./comparison.js";
 import { askOracle } from "./oracle.js";
 import type { OracleOutcome } from "./outcome.js";
 import { checkRow, type Row } from "./row.js";
@@ -17,7 +17,8 @@ const USAGE = `npm run compare -- <set> [--first <side>] [--second <side>] [--na
   <side>    a commit, \`tree\`, or \`lowering:<file>\`; the first is HEAD and the second is tree by default
   <run>     the name the results are kept under
 npm run compare:list -- <run> <selector>
-  <selector>  worse, changed, <class>, first:<class>, "<class>-><class>"
+  <selector>  worse, changed, <class>, first:<class>, "<class>-><class>",
+              bytecode, bytecode-only, surface
 `;
 
 /** Rows of each section the console shows; the report file has them all. */
@@ -94,14 +95,17 @@ function list(args: string[]): void {
   if (args.length !== 2) throw new Error(USAGE);
   const [name, selector] = args;
   const kept = JSON.parse(readFileSync(join(runDir(name), "run.json"), "utf8")) as KeptRun;
-  const selected = selectRows(comparedRows(kept), selector);
-  process.stdout.write(
-    `${kept.header}\n\n${selector}: ${selected.length}\n${selected.map((row) => `${rowText(row)}\n`).join("")}`
-  );
+  const listings = { first: kept.first.listings, second: kept.second.listings };
+  process.stdout.write(`${kept.header}\n\n${selectionText(comparedRows(kept), selector, listings)}`);
 }
 
 // A row whose code leaves a promise rejected and unread is judged by what its entry gives.
 process.on("unhandledRejection", () => {});
+
+// A reader of the output, such as `head`, can close it before the end.
+process.stdout.on("error", (e: NodeJS.ErrnoException) => {
+  if (e.code !== "EPIPE") throw e;
+});
 
 const [command, ...args] = process.argv.slice(2);
 try {

@@ -23,6 +23,7 @@ import { type CompiledEntry, compileEntry, mkUserSourceHost, runProgram } from "
 import { hostStruct } from "./host.js";
 import { RowHost } from "./host-services.js";
 import type { RowDiagnostic, RowEnd, RowOutcome } from "./outcome.js";
+import { type ProgramListings, programIdentity } from "./program-identity.js";
 import { filesOf, type Row } from "./row.js";
 import { jsValueOf, valueText } from "./value-text.js";
 
@@ -41,12 +42,17 @@ function messageOf(e: unknown): string {
 
 /**
  * Compile `row` with the compiler beside this file, on fresh services that hold
- * the host, and run it as it asks. Never throws: a compiler that throws is an
- * outcome too.
+ * the host, and run it as it asks. A compiler that throws is an outcome too.
+ * The listings of its program are added to `listings`. A tile without an id of
+ * its own gets the same one on every build.
  */
-export function runRow(row: Row): RowOutcome {
+export function runRow(row: Row, listings: ProgramListings = {}): RowOutcome {
   const rowHost = new RowHost(row.host ?? []);
-  const host = mkUserSourceHost((services) => rowHost.register(services));
+  let ids = 0;
+  const host = {
+    ...mkUserSourceHost((services) => rowHost.register(services)),
+    generateActionId: () => `row-tile-${++ids}`,
+  };
   let entry: CompiledEntry;
   try {
     entry = compileEntry(filesOf(row), host);
@@ -63,6 +69,7 @@ export function runRow(row: Row): RowOutcome {
       break;
   }
 
+  const program = programIdentity(entry.program, listings);
   const { services } = host;
   const given = Object.entries(row.hostValues ?? {}).map(([name, type]) => {
     const struct = hostStruct(type)!;
@@ -84,6 +91,7 @@ export function runRow(row: Row): RowOutcome {
   }
   return {
     end,
+    program,
     ...(entry.diagnostics.length > 0 && { warnings: recorded(entry.diagnostics) }),
     ...(given.length > 0 && {
       hostState: Object.fromEntries(

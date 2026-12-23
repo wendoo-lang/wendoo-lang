@@ -140,10 +140,12 @@ states the audit's result.
 
 The audit, and any review of the change, compares it with a base build by
 running generated sources on both, as `docs/devs/lowering-comparison.md`
-describes; that document also holds the readers' briefs. A fix made after an
-audit changes the file again, so its delta is audited the same way before the
-change is done. Keep a copy of the file before each such fix: the delta is
-read, and run, against that copy.
+describes; that document also holds the readers' briefs. The work summary of the
+change says how many programs of the sets it ran compile to other bytecode than
+on the base build, and what each group of them is. A fix made after an audit
+changes the file again, so its delta is audited the same way before the change is
+done. Keep a copy of the file before each such fix: the delta is read, and run,
+against that copy.
 
 ## Definition of Done: the Interaction Sweep
 

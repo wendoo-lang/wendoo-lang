@@ -5,6 +5,7 @@
  */
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import type { ProgramListings } from "./program-identity.js";
 import type { Row } from "./row.js";
 import { runRow } from "./run-row.js";
 import type { RunSetResult } from "./sides.js";
@@ -23,8 +24,10 @@ for (const { row, text } of FIT) {
   }
 }
 const rows = JSON.parse(readFileSync(rowsFile, "utf8")) as Row[];
+const listings: ProgramListings = {};
 const result: RunSetResult = {
   corePath: realpathSync(fileURLToPath(import.meta.resolve("@wendoo/core"))),
-  outcomes: rows.map(runRow),
+  outcomes: rows.map((row) => runRow(row, listings)),
+  listings,
 };
 writeFileSync(resultFile, JSON.stringify(result));
