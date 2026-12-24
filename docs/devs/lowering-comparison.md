@@ -23,6 +23,7 @@ From `packages/ts-compiler`:
 
 ```sh
 npm run compare -- <set> [--first <side>] [--second <side>] [--name <run>]
+                         [--limit <seconds>] [--fresh] [--jobs <n>]
 npm run compare:list -- <run> <selector>
 ```
 
@@ -39,6 +40,14 @@ otherwise. `--name` is the name the results are kept under, by default the file
 name of the set; a run replaces the results kept under its name. Relative paths
 are taken from the folder the command is called in.
 
+Three options say how the rows run ("The Two Sides" has the details):
+
+| Option              | What it sets                                 | Default                                   |
+| ------------------- | -------------------------------------------- | ----------------------------------------- |
+| `--limit <seconds>` | how long a row may take before it is stopped | 30                                        |
+| `--fresh`           | each row runs in a process of its own        | a process runs many rows                  |
+| `--jobs <n>`        | how many processes run at a time             | 1; with `--fresh`, all processors but two |
+
 For example, the change in the working tree against the last commit, then the
 rows that are refused on the second side:
 
@@ -48,26 +57,40 @@ npm run compare:list -- members refused
 ```
 
 The command prints a report and ends with exit code 1 when a row is worse, and
-with 2 when it cannot run. The report has the two sides, each with the build of
-`@wendoo/core` it loaded; the number of rows of each class on each side; the
-transitions of the rows whose outcomes differ; how many programs differ (see
-"The Bytecode"); every row that is worse; and every row that differs and that
-TypeScript cannot be asked about. The console shows the first rows of the last
-two lists, and `report.txt` has them all.
+with 2 when it cannot run. The report has:
+
+- how the rows were run: in shared processes or one each, how many at a time,
+  and the limit of a row;
+- the two sides, each with the build of `@wendoo/core` it loaded and whether the
+  stack verifier checks it;
+- the number of rows of each class on each side, and the transitions of the rows
+  whose outcomes differ;
+- how many programs differ (see "The Bytecode");
+- how many rows the stack verifier reports on the second side, and how many of
+  them on the first too;
+- every row that is worse;
+- every row that differs and that TypeScript cannot be asked about;
+- the slow rows: those that take 2 seconds or more on the second side, or are
+  stopped there, with their time on each side.
+
+The console shows the first rows of the last three lists, and `report.txt` has
+them all.
 
 `compare:list` answers a further question from the kept results, with the
 source, both outcomes and TypeScript's for each row. Its selector is one of:
 
-| Selector             | The rows                                                        |
-| -------------------- | --------------------------------------------------------------- |
-| `worse`              | worse on the second side                                        |
-| `changed`            | whose outcomes differ in any way                                |
-| `<class>`            | of that class on the second side; `unjudged` counts as a class  |
-| `first:<class>`      | of that class on the first side                                 |
-| `"<class>-><class>"` | of that transition whose outcomes differ                        |
-| `bytecode`           | that compile to other bytecode                                  |
-| `bytecode-only`      | that compile to other bytecode and have the same outcome        |
-| `surface`            | whose programs differ in the surface alone                      |
+| Selector             | The rows                                                             |
+| -------------------- | -------------------------------------------------------------------- |
+| `worse`              | worse on the second side                                             |
+| `changed`            | whose outcomes differ in any way                                     |
+| `<class>`            | of that class on the second side; `unjudged` counts as a class       |
+| `first:<class>`      | of that class on the first side                                      |
+| `"<class>-><class>"` | of that transition whose outcomes differ                             |
+| `bytecode`           | that compile to other bytecode                                       |
+| `bytecode-only`      | that compile to other bytecode and have the same outcome             |
+| `surface`            | whose programs differ in the surface alone                           |
+| `stack`              | that the stack verifier reports on the second side                   |
+| `slow`               | that take 2 seconds or more on the second side, or are stopped there |
 
 Everything the tool writes is under `packages/ts-compiler/tmp/compare/`, which
 git ignores: `runs/<run>/` for results and `sides/` for the builds. A built
@@ -86,8 +109,23 @@ on every side. Each side first runs a few rows that every build gives the same
 result for; a compiler that does not fit the harness ends the command with an
 error that names the side.
 
-Each side runs in its own process, one after the other. Each row compiles and
-runs on fresh services, so no row depends on another.
+The sides run one after the other, each in worker processes of its own
+(`run-set.ts`). A worker runs its rows in order and writes down each row it
+starts and each outcome. `--jobs` is how many workers run at a time, each with a
+share of the rows. Each row compiles and runs on fresh services; the rows of one
+worker share its process and nothing else.
+
+- A row that takes longer than the limit has its process killed and is
+  `stopped`.
+- A row whose process ends by itself, by an exit or a signal, has `died`.
+- Either way a new process runs the rows after it, so one such row costs no
+  other row its result.
+- A process that fails before it starts a row ends the command with an error.
+
+With `--fresh` every row runs in a process of its own. Use it for a row whose
+outcome depends on a cold process, such as how deep a type nests before the
+stack overflows: a process that has run other rows can go to another depth. A
+process for each row costs about a second a row for each side on each processor.
 
 ## Rows
 
@@ -152,11 +190,11 @@ with stand-ins for the module `wendoo`, the context and the host values. A hooke
 host struct is a plain object there: the write-back the compiler adds for a
 hooked field exists to give TypeScript's reference behavior.
 
-A row is UNJUDGED, and has no class, when it runs in a brain, does not end in
-JavaScript, or uses something that has no stand-in: a System, a conversion or
-another declaration that is not a sensor or an actuator, `setOutput`, a member
-of the context other than `time`, `dt` and `tick`, `Buffer`, or `Math.random`.
-It is reported whenever its outcomes differ.
+A row is UNJUDGED when it runs in a brain, does not end in JavaScript, or uses
+something that has no stand-in: a System, a conversion or another declaration
+that is not a sensor or an actuator, `setOutput`, a member of the context other
+than `time`, `dt` and `tick`, `Buffer`, or `Math.random`. It has no class, unless
+it is stopped or its process dies. It is reported whenever its outcomes differ.
 
 Three things to know when reading a class:
 
@@ -188,32 +226,42 @@ number computed from it.
 
 ## Classes and the Bar
 
-| Class                | The outcome                                                       |
-| -------------------- | ----------------------------------------------------------------- |
-| `typescript-error`   | TypeScript rejects the source                                     |
-| `refused`            | the compiler gives no program and says why                        |
-| `right`              | the oracle's value, and the oracle's state of every host value    |
-| `wrong`              | another value or another state                                    |
-| `throws`             | a fault where the oracle throws                                   |
+| Class                | The outcome                                                        |
+| -------------------- | ------------------------------------------------------------------ |
+| `typescript-error`   | TypeScript rejects the source                                      |
+| `refused`            | the compiler gives no program and says why                         |
+| `right`              | the oracle's value, and the oracle's state of every host value     |
+| `wrong`              | another value or another state                                     |
+| `throws`             | a fault where the oracle throws                                    |
 | `fault`              | a fault where the oracle does not throw, or a compiler that throws |
-| `value-where-throws` | a value where the oracle throws                                   |
+| `value-where-throws` | a value where the oracle throws                                    |
+| `stopped`            | the row did not end within the limit                               |
+| `died`               | the process that ran the row ended before the row did              |
+
+The last two do not depend on the oracle: a row it does not judge has them too.
 
 A program that compiles with a warning is run, and the warning is part of its
 outcome. Diagnostics are compared by code. Every TypeScript error has one code
-here, so two different ones are the same outcome.
+here, so two different ones are the same outcome. The time a row takes is
+recorded with it (`ms`) and is no part of its outcome.
 
-`isWorse` is the bar, stated for readers under "The Bar" below. A row is worse
-on the second side when it goes:
+`isWorse` is the bar for classes, stated for readers under "The Bar" below. A row
+is worse on the second side when it goes:
 
-| From      | To                                       |
-| --------- | ---------------------------------------- |
-| `right`   | any other class                          |
-| `refused` | `wrong`, `fault` or `value-where-throws` |
-| `throws`  | any class but `throws` and `refused`     |
-| `fault`   | `wrong` or `value-where-throws`          |
+| From                                              | To                                       |
+| ------------------------------------------------- | ---------------------------------------- |
+| `right`                                           | any other class                          |
+| `refused`                                         | `wrong`, `fault` or `value-where-throws` |
+| `throws`                                          | any class but `throws` and `refused`     |
+| `fault`, `stopped` or `died`                      | `wrong` or `value-where-throws`          |
+| `unjudged`, or any class but `stopped` and `died` | `stopped` or `died`                      |
 
 Here `typescript-error` counts as `refused`, as the first class and as the
 second.
+
+A row is also worse, whatever its classes, when the stack verifier reports a
+function of it on the second side and none on the first. This holds also where
+the build of the first side has no slot for the verifier and is not checked.
 
 Every other difference is a change to be read, listed by `changed`.
 
@@ -391,15 +439,27 @@ from `packages/ts-compiler`:
 npx tsx --tsconfig tsconfig.spec.json --import ./src/testsupport/install-stack-verifier.ts --test <file>
 ```
 
-A function with a problem makes its compile throw, and the spec process exits
-with a failure even where the test catches the error and passes. The report has
-the function's name and, for each problem, its kind, the index and kind of the
-node, the source line where the node has one, and the stack height before the
-node; a `join` also has the height of the other path:
+In a spec process a function with a problem makes its compile throw, and the
+process exits with a failure even where the test catches the error and passes.
+The report has the function's name and, for each problem, its kind, the index and
+kind of the node, the source line where the node has one, and the stack height
+before the node; a `join` also has the height of the other path:
 
 ```text
 Stack verifier: function "pick" is inconsistent:
   join at node 7 (Label), line 4: stack height 2, another path has 1
+```
+
+A comparison checks every side whose build has the slot
+`setLoweredFunctionCheck`; the build of a commit without it is reported as not
+checked. Here the verifier records and does not throw: the program is emitted and
+run, the row keeps its class, and each problem is kept with the row's outcome. A
+row that is stopped or whose process dies keeps none. `compare:list` shows a
+problem under the outcome of its side, and the selector `stack` lists the rows
+that have one on the second side:
+
+```text
+stack verifier: pick: join at node 7 (Label), line 4: stack height 2, another path has 1
 ```
 
 The index counts the nodes as they are emitted, with the argument buffers of
@@ -449,7 +509,9 @@ its reader has seen nothing else.
   `<base>` is the commit of the base build, `HEAD` for a change that is not
   committed. What a row is, where the results go and how to list the rows of one
   class are in the first part of this document. Hundreds of rows run in seconds:
-  generate them from lists with a small script.
+  generate them from lists with a small script. `--limit <seconds>` sets how long
+  a row may take before it is stopped, 30 by default. `--fresh` runs each row in
+  a process of its own, for rows whose outcome depends on a cold process.
 
 ### The Bar
 
@@ -457,8 +519,10 @@ No source is worse after the change than on the base build. Worse means: a value
 that was right and is not; a source the base build refused, by a diagnostic of
 the compiler or by an error of TypeScript, that compiles and then gives a wrong
 value or faults; a fault where TypeScript throws that becomes a value; a fault
-that becomes a wrong value. A fault where TypeScript throws is not worse than a
-wrong value. "Right" is the value TypeScript's own emitted code gives for the
+that becomes a wrong value; a source that ended and does not end, or ends the
+compiler's process; a source with a function the stack verifier reports on the
+change and not on the base build. A fault where TypeScript throws is not worse
+than a wrong value. "Right" is the value TypeScript's own emitted code gives for the
 same source, or the value an accepted spec states where the language departs
 from TypeScript.
 

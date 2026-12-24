@@ -1,11 +1,15 @@
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  closeSync,
   cpSync,
   existsSync,
+  fstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -13,7 +17,8 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { StringDecoder } from "node:string_decoder";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { RowOutcome } from "./outcome.js";
 import type { ProgramListings } from "./program-identity.js";
 import type { Row } from "./row.js";
@@ -50,15 +55,8 @@ export interface SideRun {
   side: Side;
   /** Whose build of `@wendoo/core` the side loaded, and from where. */
   core: string;
-  outcomes: RowOutcome[];
-  /** The listings of the programs the outcomes name. */
-  listings: ProgramListings;
-}
-
-/** What `run-set.ts` writes. */
-export interface RunSetResult {
-  /** The real path of the module `@wendoo/core` resolves to. */
-  corePath: string;
+  /** Whether the stack verifier checked the functions the side compiled; a build without the slot for it is not checked. */
+  verified: boolean;
   outcomes: RowOutcome[];
   /** The listings of the programs the outcomes name. */
   listings: ProgramListings;
@@ -220,27 +218,201 @@ export function sideOf(name: string, from: string): Side {
   return commitSide(name);
 }
 
-/**
- * Run `rows` on `side` in a process of its own and return how each ends.
- * `workDir` holds the two files the processes exchange, whose names start with
- * `name`. Throws, naming the side, when its compiler does not fit the harness.
- */
-export function runSetOnSide(side: Side, rows: readonly Row[], workDir: string, name: string): SideRun {
-  const rowsFile = join(workDir, `${name}.rows.json`);
-  const resultFile = join(workDir, `${name}.json`);
-  writeFileSync(rowsFile, JSON.stringify(rows));
-  const tsx = createRequire(import.meta.url).resolve("tsx/cli");
-  const script = join(side.sourceDir, HARNESS, "compare", "run-set.ts");
-  try {
-    execFileSync(
-      process.execPath,
-      [tsx, "--tsconfig", join(PACKAGE_DIR, "tsconfig.spec.json"), script, rowsFile, resultFile],
-      { cwd: PACKAGE_DIR, stdio: ["ignore", "inherit", "pipe"] }
-    );
-  } catch (e) {
-    throw new Error(`the harness does not run on ${side.label}:\n${(e as { stderr?: Buffer }).stderr ?? e}`);
+/** How `runSetOnSide` runs the rows of a set. */
+export interface RunOptions {
+  /** Seconds a row may take; a row that takes longer is ended and its outcome is `stopped`. */
+  limitSeconds: number;
+  /** Whether each row runs in a process of its own. Otherwise a process runs rows one after the other. */
+  fresh: boolean;
+  /** How many processes run at a time. */
+  jobs: number;
+}
+
+/** One line of the file a process of `run-set.ts` writes. */
+export type WorkerLine =
+  | { build: { corePath: string; verified: boolean } }
+  | { started: number }
+  | { ended: number; outcome: RowOutcome; listings: ProgramListings };
+
+/** Rows `start` up to `end` of a set. */
+interface Chunk {
+  start: number;
+  end: number;
+}
+
+/** Milliseconds between two looks at the files the processes write. */
+const POLL_INTERVAL = 100;
+
+/** Seconds a process may take before it starts its first row, where the limit of a row is shorter. */
+const STARTUP_SECONDS = 60;
+
+/** Reads the lines a process appends to `file`, each once it is complete. */
+class LineReader {
+  private offset = 0;
+  private partial = "";
+  private readonly decoder = new StringDecoder("utf8");
+
+  constructor(private readonly file: string) {}
+
+  /** The lines completed since the last call. */
+  next(): WorkerLine[] {
+    if (!existsSync(this.file)) return [];
+    const descriptor = openSync(this.file, "r");
+    try {
+      const added = Buffer.alloc(fstatSync(descriptor).size - this.offset);
+      readSync(descriptor, added, 0, added.length, this.offset);
+      this.offset += added.length;
+      this.partial += this.decoder.write(added);
+    } finally {
+      closeSync(descriptor);
+    }
+    const lines = this.partial.split("\n");
+    this.partial = lines.pop() ?? "";
+    return lines.map((line) => JSON.parse(line) as WorkerLine);
   }
-  const { corePath, outcomes, listings } = JSON.parse(readFileSync(resultFile, "utf8")) as RunSetResult;
+}
+
+/**
+ * Run `rows` on `side` and return how each ends. The rows run in processes of
+ * `run-set.ts`, `options.jobs` at a time: each row in its own with
+ * `options.fresh`, otherwise each process a share of the rows, one after the
+ * other. A row that does not end within the limit has its process ended and is
+ * `stopped`; a row whose process ends by itself before the row does is `died`;
+ * either way another process runs the rows after it. `workDir` holds the files
+ * the processes exchange, whose names start with `name`; the file a process
+ * writes is removed once it is read. Throws, naming the side, when its compiler
+ * does not fit the harness or a process ends outside a row.
+ */
+export async function runSetOnSide(
+  side: Side,
+  rows: readonly Row[],
+  workDir: string,
+  name: string,
+  options: RunOptions,
+  script = join(side.sourceDir, HARNESS, "compare", "run-set.ts")
+): Promise<SideRun> {
+  const rowsFile = join(workDir, `${name}.rows.json`);
+  writeFileSync(rowsFile, JSON.stringify(rows));
+  const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
+  const env = { ...process.env, TSX_TSCONFIG_PATH: join(PACKAGE_DIR, "tsconfig.spec.json") };
+
+  const outcomes: RowOutcome[] = new Array(rows.length);
+  const listings: ProgramListings = {};
+  let build: { corePath: string; verified: boolean } | undefined;
+  /** The processes that are running, and whether a failure has ended the run. */
+  const live = new Set<ChildProcess>();
+  let aborted = false;
+
+  const size = options.fresh ? 1 : Math.ceil(rows.length / options.jobs);
+  const waiting: Chunk[] = [];
+  for (let start = 0; start < rows.length; start += size) {
+    waiting.push({ start, end: Math.min(start + size, rows.length) });
+  }
+
+  /** Run `chunk` in one process. Resolves when the process has ended, with the rows it left to run. */
+  const runChunk = (chunk: Chunk, fit: boolean, onFirstRow: () => void): Promise<Chunk | undefined> =>
+    new Promise((done, failed) => {
+      const resultFile = join(workDir, `${name}.${chunk.start}.jsonl`);
+      rmSync(resultFile, { force: true });
+      const child = spawn(
+        process.execPath,
+        [
+          "--import",
+          loader,
+          script,
+          rowsFile,
+          resultFile,
+          String(chunk.start),
+          String(chunk.end),
+          ...(fit ? ["fit"] : []),
+        ],
+        { cwd: PACKAGE_DIR, env, stdio: ["ignore", "inherit", "pipe"] }
+      );
+      live.add(child);
+      let stderr = "";
+      child.stderr.on("data", (data: Buffer) => {
+        stderr = `${stderr}${data}`.slice(-4000);
+      });
+
+      const reader = new LineReader(resultFile);
+      let running: number | undefined;
+      let since = performance.now();
+      let stopped = false;
+      /** Take in the lines the process has written since the last look. */
+      const look = (): void => {
+        for (const line of reader.next()) {
+          since = performance.now();
+          if ("build" in line) {
+            build ??= line.build;
+          } else if ("started" in line) {
+            running = line.started;
+            onFirstRow();
+          } else {
+            outcomes[line.ended] = line.outcome;
+            Object.assign(listings, line.listings);
+            running = undefined;
+          }
+        }
+      };
+      const timer = setInterval(() => {
+        look();
+        const allowed = running === undefined ? Math.max(options.limitSeconds, STARTUP_SECONDS) : options.limitSeconds;
+        if (!stopped && performance.now() - since > allowed * 1000) {
+          stopped = true;
+          child.kill("SIGKILL");
+        }
+      }, POLL_INTERVAL);
+
+      child.on("error", (e) => {
+        clearInterval(timer);
+        live.delete(child);
+        failed(e);
+      });
+      child.on("close", (code, signal) => {
+        clearInterval(timer);
+        live.delete(child);
+        look();
+        rmSync(resultFile, { force: true });
+        onFirstRow();
+        if (running === undefined) {
+          if (code === 0 && !stopped) done(undefined);
+          else failed(new Error(stopped ? "a process started no row in time" : stderr || `exit code ${code}`));
+          return;
+        }
+        const how = signal === null ? `exit code ${code}` : `signal ${signal}`;
+        const lastLine = stderr.trim().split("\n").pop();
+        outcomes[running] = stopped
+          ? { end: { kind: "stopped", seconds: options.limitSeconds } }
+          : { end: { kind: "died", message: lastLine ? `${how}: ${lastLine}` : how } };
+        done(running + 1 < chunk.end ? { start: running + 1, end: chunk.end } : undefined);
+      });
+    });
+
+  try {
+    // The first process checks that the compiler fits the harness; the others start once it runs rows.
+    let fitted: () => void = () => {};
+    const fits = new Promise<void>((resolveFits) => {
+      fitted = resolveFits;
+    });
+    let first = true;
+    const worker = async (): Promise<void> => {
+      for (let chunk = waiting.shift(); chunk !== undefined; chunk = waiting.shift()) {
+        const fit = first;
+        first = false;
+        if (!fit) await fits;
+        if (aborted) return;
+        const left = await runChunk(chunk, fit, fitted);
+        if (left) waiting.unshift(left);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(options.jobs, waiting.length) }, worker));
+  } catch (e) {
+    aborted = true;
+    for (const child of live) child.kill("SIGKILL");
+    throw new Error(`the harness does not run on ${side.label}:\n${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (build === undefined) throw new Error(`the harness does not run on ${side.label}: it reports no build`);
+  const { corePath, verified } = build;
   const whose = corePath.startsWith(join(PACKAGES_DIR, "core")) ? "the working tree's" : "the side's own";
-  return { side, core: `${whose} (${relative(REPOSITORY_DIR, corePath)})`, outcomes, listings };
+  return { side, core: `${whose} (${relative(REPOSITORY_DIR, corePath)})`, verified, outcomes, listings };
 }

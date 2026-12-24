@@ -175,6 +175,8 @@ before it is emitted. A report is a defect in the lowering: its root cause is
 found and corrected there, and the verifier or a test is never changed to
 silence it. A run of a single spec file has the check only with
 `--import ./src/testsupport/install-stack-verifier.ts` before `--test`.
+`npm run compare` checks each side whose build has the slot for the check, and
+counts a row the verifier reports on the second side alone as worse.
 `docs/devs/lowering-comparison.md`, "The Stack Verifier", has the rules, the
 command and how to read a report.
 

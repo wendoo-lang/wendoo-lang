@@ -8,17 +8,10 @@
  */
 
 import { setLoweredFunctionCheck } from "../compiler/emit.js";
-import { type StackProblem, verifyStack } from "./stack-verifier.js";
+import { describeProblem, verifyStack } from "./stack-verifier.js";
 
 /** The message of each function that had a problem, printed when the process exits. */
 const failures: string[] = [];
-
-function describeProblem(problem: StackProblem): string {
-  const where = problem.nodeKind === undefined ? "end of function" : `node ${problem.index} (${problem.nodeKind})`;
-  const line = problem.line === undefined ? "" : `, line ${problem.line}`;
-  const other = problem.otherHeight === undefined ? "" : `, another path has ${problem.otherHeight}`;
-  return `${problem.kind} at ${where}${line}: stack height ${problem.height}${other}`;
-}
 
 setLoweredFunctionCheck((ir, name) => {
   const problems = verifyStack(ir);

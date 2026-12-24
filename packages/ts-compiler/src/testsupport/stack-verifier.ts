@@ -33,6 +33,14 @@ export interface StackProblem {
   otherHeight?: number;
 }
 
+/** One line that says what `problem` is and where. */
+export function describeProblem(problem: StackProblem): string {
+  const where = problem.nodeKind === undefined ? "end of function" : `node ${problem.index} (${problem.nodeKind})`;
+  const line = problem.line === undefined ? "" : `, line ${problem.line}`;
+  const other = problem.otherHeight === undefined ? "" : `, another path has ${problem.otherHeight}`;
+  return `${problem.kind} at ${where}${line}: stack height ${problem.height}${other}`;
+}
+
 /**
  * Check the stack heights of one lowered function, which starts with an empty
  * stack. The IR is checked as it is emitted, with the argument buffers of host

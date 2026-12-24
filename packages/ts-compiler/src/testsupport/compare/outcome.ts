@@ -15,11 +15,17 @@ export interface RowDiagnostic {
  * - `fault`: the program faults or does not complete.
  * - `value`: it completes; `text` is the `valueText` of what it gives, and for a
  *   brain the text of its variables after each think.
+ * - `stopped`: the row did not end within `seconds`, and its process was ended.
+ * - `died`: the process that ran the row ended before the row did; `message`
+ *   says how.
+ *
+ * `runSetOnSide` gives the last two, and `runRow` the others.
  */
 export type RowEnd =
   | { kind: "typescript-error" | "diagnostics"; diagnostics: RowDiagnostic[] }
-  | { kind: "compile-threw" | "fault"; message: string }
-  | { kind: "value"; text: string };
+  | { kind: "compile-threw" | "fault" | "died"; message: string }
+  | { kind: "value"; text: string }
+  | { kind: "stopped"; seconds: number };
 
 /** The outcome of one row on one build. */
 export interface RowOutcome {
@@ -32,6 +38,10 @@ export interface RowOutcome {
   hostLog?: string[];
   /** The program the row compiled to, when it has one. It is no part of how the row ends. */
   program?: ProgramIdentity;
+  /** What the stack verifier reports of the functions the row compiled to, on a build that is checked. */
+  stackProblems?: string[];
+  /** Milliseconds the row took to compile and run. It is no part of how the row ends. */
+  ms?: number;
 }
 
 /** What TypeScript's own emitted code gives for a row. `none` says why it cannot be asked. */
@@ -54,15 +64,17 @@ function sameEnd(a: RowEnd, b: RowEnd): boolean {
   if (a.kind !== b.kind) return false;
   if ("diagnostics" in a && "diagnostics" in b) return codesOf(a.diagnostics) === codesOf(b.diagnostics);
   if ("message" in a && "message" in b) return a.message === b.message;
+  if (a.kind === "stopped") return true;
   return "text" in a && "text" in b && a.text === b.text;
 }
 
-/** Whether a row ends the same on two builds in every respect the outcome records but its program. */
+/** Whether a row ends the same on two builds in every respect the outcome records but its program and its time. */
 export function sameOutcome(a: RowOutcome, b: RowOutcome): boolean {
   return (
     sameEnd(a.end, b.end) &&
     codesOf(a.warnings) === codesOf(b.warnings) &&
     sameHostState(a.hostState, b.hostState) &&
-    (a.hostLog ?? []).join("\n") === (b.hostLog ?? []).join("\n")
+    (a.hostLog ?? []).join("\n") === (b.hostLog ?? []).join("\n") &&
+    (a.stackProblems ?? []).join("\n") === (b.stackProblems ?? []).join("\n")
   );
 }

@@ -3,6 +3,7 @@
  * `docs/devs/lowering-comparison.md`.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { basename, extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
@@ -13,12 +14,16 @@ import { checkRow, type Row } from "./row.js";
 import { OUTPUT_DIR, runSetOnSide, type SideRun, sideOf } from "./sides.js";
 
 const USAGE = `npm run compare -- <set> [--first <side>] [--second <side>] [--name <run>]
+                       [--limit <seconds>] [--fresh] [--jobs <n>]
   <set>     a module that exports \`rows\`, or a JSON file of rows
   <side>    a commit, \`tree\`, or \`lowering:<file>\`; the first is HEAD and the second is tree by default
   <run>     the name the results are kept under
+  --limit   seconds a row may take before it is stopped; 30 by default
+  --fresh   run each row in a process of its own
+  --jobs    processes at a time; 1 by default, and with --fresh all processors but two
 npm run compare:list -- <run> <selector>
   <selector>  worse, changed, <class>, first:<class>, "<class>-><class>",
-              bytecode, bytecode-only, surface
+              bytecode, bytecode-only, surface, stack, slow
 `;
 
 /** Rows of each section the console shows; the report file has them all. */
@@ -63,22 +68,38 @@ async function compare(args: string[]): Promise<void> {
       first: { type: "string", default: "HEAD" },
       second: { type: "string", default: "tree" },
       name: { type: "string" },
+      limit: { type: "string", default: "30" },
+      fresh: { type: "boolean", default: false },
+      jobs: { type: "string" },
     },
   });
   if (positionals.length !== 1) throw new Error(USAGE);
+  const limitSeconds = Number(values.limit);
+  const jobs = Number(values.jobs ?? (values.fresh ? Math.max(1, availableParallelism() - 2) : 1));
+  if (!(limitSeconds > 0) || !Number.isInteger(jobs) || jobs < 1) throw new Error(USAGE);
+  const options = { limitSeconds, fresh: values.fresh, jobs };
   const setPath = resolve(CALLED_FROM, positionals[0]);
   const name = values.name ?? basename(setPath, extname(setPath));
   const dir = runDir(name);
   const rows = await loadRows(setPath);
   mkdirSync(dir, { recursive: true });
 
-  const first = runSetOnSide(sideOf(values.first, CALLED_FROM), rows, dir, "first");
-  const second = runSetOnSide(sideOf(values.second, CALLED_FROM), rows, dir, "second");
+  const first = await runSetOnSide(sideOf(values.first, CALLED_FROM), rows, dir, "first", options);
+  const second = await runSetOnSide(sideOf(values.second, CALLED_FROM), rows, dir, "second", options);
+  const verifier = (run: SideRun): string => (run.verified ? "checks every function" : "not on this build");
+  const processes = values.fresh
+    ? `a process for each row, up to ${jobs} at a time`
+    : jobs === 1
+      ? "one process at a time for the rows of a side"
+      : `up to ${jobs} processes at a time share the rows of a side`;
   const header = `set:    ${setPath} (${rows.length} rows)
+run:    ${processes}; a row is stopped after ${limitSeconds} s
 first:  ${first.side.label}
         core: ${first.core}
+        stack verifier: ${verifier(first)}
 second: ${second.side.label}
-        core: ${second.core}`;
+        core: ${second.core}
+        stack verifier: ${verifier(second)}`;
   const kept: KeptRun = { header, rows, first, second, oracle: rows.map(askOracle) };
   writeFileSync(join(dir, "run.json"), JSON.stringify(kept));
 

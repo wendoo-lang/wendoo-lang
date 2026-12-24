@@ -8,6 +8,8 @@ const rejected: RowEnd = { kind: "typescript-error", diagnostics: [{ code: 5002,
 const fault: RowEnd = { kind: "fault", message: "ScriptError: no function" };
 const crash: RowEnd = { kind: "compile-threw", message: "no node" };
 const three: RowEnd = { kind: "value", text: "3" };
+const stopped: RowEnd = { kind: "stopped", seconds: 30 };
+const died: RowEnd = { kind: "died", message: "signal SIGSEGV" };
 
 const givesThree: OracleOutcome = { kind: "value", text: "3", hostState: {} };
 const givesFour: OracleOutcome = { kind: "value", text: "4", hostState: {} };
@@ -41,6 +43,11 @@ describe("comparison: the class of a row", () => {
     ],
     ["a value the oracle does not judge", { end: three }, silent, undefined],
     ["diagnostics on a row the oracle does not judge", { end: refused }, silent, undefined],
+    // A row that does not end is judged without the oracle.
+    ["a stopped row", { end: stopped }, givesThree, "stopped"],
+    ["a stopped row the oracle does not judge", { end: stopped }, silent, "stopped"],
+    ["a row whose process died", { end: died }, givesThree, "died"],
+    ["a row whose process died and the oracle does not judge", { end: died }, silent, "died"],
   ];
   for (const [title, outcome, oracle, expected] of cases) {
     test(title, () => {
@@ -52,13 +59,16 @@ describe("comparison: the class of a row", () => {
 describe("comparison: the bar", () => {
   /** For each class on the first build, the classes on the second that are worse. */
   const worse: Record<RowClass, readonly RowClass[]> = {
-    "typescript-error": ["wrong", "fault", "value-where-throws"],
-    refused: ["wrong", "fault", "value-where-throws"],
-    right: ["typescript-error", "refused", "wrong", "throws", "fault", "value-where-throws"],
-    wrong: [],
-    throws: ["right", "wrong", "fault", "value-where-throws"],
-    fault: ["wrong", "value-where-throws"],
-    "value-where-throws": [],
+    "typescript-error": ["wrong", "fault", "value-where-throws", "stopped", "died"],
+    refused: ["wrong", "fault", "value-where-throws", "stopped", "died"],
+    right: ["typescript-error", "refused", "wrong", "throws", "fault", "value-where-throws", "stopped", "died"],
+    wrong: ["stopped", "died"],
+    throws: ["right", "wrong", "fault", "value-where-throws", "stopped", "died"],
+    fault: ["wrong", "value-where-throws", "stopped", "died"],
+    "value-where-throws": ["stopped", "died"],
+    // A row that does not end on the first build counts as a fault there.
+    stopped: ["wrong", "value-where-throws"],
+    died: ["wrong", "value-where-throws"],
   };
   for (const first of ROW_CLASSES) {
     test(`from ${first}`, () => {
@@ -66,6 +76,20 @@ describe("comparison: the bar", () => {
         ROW_CLASSES.filter((second) => isWorse(first, second)),
         worse[first]
       );
+    });
+  }
+
+  // The class is undefined where the oracle does not judge the row.
+  const unjudged: [RowClass | undefined, RowClass | undefined, boolean][] = [
+    [undefined, "stopped", true],
+    [undefined, "died", true],
+    [undefined, "wrong", false],
+    ["right", undefined, false],
+    ["stopped", undefined, false],
+  ];
+  for (const [first, second, expected] of unjudged) {
+    test(`from ${first ?? "unjudged"} to ${second ?? "unjudged"}`, () => {
+      assert.equal(isWorse(first, second), expected);
     });
   }
 });
@@ -96,6 +120,10 @@ describe("comparison: whether two outcomes are the same", () => {
       { end: three, hostState: { m: "{x: 1}" }, hostLog: ["set P.x = 1", "set P.x = 1"] },
       false,
     ],
+    ["two stopped rows", { end: stopped }, { end: stopped }, true],
+    ["a stopped row and a value", { end: stopped }, { end: three }, false],
+    ["stack problems on one side", { end: three }, { end: three, stackProblems: ["pick: a problem"] }, false],
+    ["two times", { end: three, ms: 3 }, { end: three, ms: 4000 }, true],
   ];
   for (const [title, a, b, same] of cases) {
     test(title, () => {

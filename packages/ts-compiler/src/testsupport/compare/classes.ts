@@ -8,6 +8,7 @@ import { type OracleOutcome, type RowOutcome, sameHostState } from "./outcome.js
  * - `wrong`: another value or another state.
  * - `throws`: a fault where the oracle throws; `fault`: a fault where it does not.
  * - `value-where-throws`: a value where the oracle throws.
+ * - `stopped`, `died`: the row did not end. These two do not depend on the oracle.
  */
 export const ROW_CLASSES = [
   "typescript-error",
@@ -17,17 +18,20 @@ export const ROW_CLASSES = [
   "throws",
   "fault",
   "value-where-throws",
+  "stopped",
+  "died",
 ] as const;
 
 /** One of `ROW_CLASSES`. */
 export type RowClass = (typeof ROW_CLASSES)[number];
 
 /**
- * The class of `outcome` given what the oracle says, or undefined for a row the
- * oracle does not judge. A compiler that throws is a `fault`, also where the
- * oracle throws.
+ * The class of `outcome` given what the oracle says, or undefined for a row
+ * that ends and that the oracle does not judge. A compiler that throws is a
+ * `fault`, also where the oracle throws.
  */
 export function classOf({ end, hostState }: RowOutcome, oracle: OracleOutcome): RowClass | undefined {
+  if (end.kind === "stopped" || end.kind === "died") return end.kind;
   if (oracle.kind === "none") return undefined;
   switch (end.kind) {
     case "typescript-error":
@@ -49,9 +53,14 @@ export function classOf({ end, hostState }: RowOutcome, oracle: OracleOutcome): 
  * other is worse on the other. A right value that is lost is; so is a refused
  * source that compiles and does not do what TypeScript's does, a fault that
  * TypeScript has too and that is lost, and a fault that becomes a wrong value.
- * A source TypeScript rejects is refused, on either build.
+ * A source TypeScript rejects is refused, on either build. A row that does not
+ * end on the other build is worse unless it does not end on the one either,
+ * whether or not the oracle judges it; on the one build it counts as a fault.
+ * Any other row the oracle does not judge on a build is not worse.
  */
-export function isWorse(first: RowClass, second: RowClass): boolean {
+export function isWorse(first: RowClass | undefined, second: RowClass | undefined): boolean {
+  if (second === "stopped" || second === "died") return first !== "stopped" && first !== "died";
+  if (first === undefined || second === undefined) return false;
   switch (first) {
     case "right":
       return second !== "right";
@@ -61,6 +70,8 @@ export function isWorse(first: RowClass, second: RowClass): boolean {
     case "throws":
       return second !== "throws" && second !== "refused" && second !== "typescript-error";
     case "fault":
+    case "stopped":
+    case "died":
       return second === "wrong" || second === "value-where-throws";
     default:
       return false;

@@ -16,7 +16,10 @@ export interface ComparedRow {
   secondClass?: RowClass;
   /** Whether the row ends differently, by `sameOutcome`. */
   changed: boolean;
-  /** Whether the row is worse on the second build, by `isWorse`. */
+  /**
+   * Whether the row is worse on the second build: by `isWorse`, or because the
+   * stack verifier reports its functions there and not on the first build.
+   */
   worse: boolean;
   /** How the two programs differ; undefined unless the row compiles to one on both builds. */
   programs?: ProgramChange;
@@ -43,7 +46,9 @@ export function compareOutcomes(
       firstClass,
       secondClass,
       changed: !sameOutcome(first[index], second[index]),
-      worse: firstClass !== undefined && secondClass !== undefined && isWorse(firstClass, secondClass),
+      worse:
+        isWorse(firstClass, secondClass) ||
+        (second[index].stackProblems !== undefined && first[index].stackProblems === undefined),
       programs: firstProgram && secondProgram && programChange(firstProgram, secondProgram),
     };
   });
@@ -54,6 +59,18 @@ const UNJUDGED = "unjudged";
 function transitionOf({ firstClass, secondClass }: ComparedRow): string {
   return `${firstClass ?? UNJUDGED} -> ${secondClass ?? UNJUDGED}`;
 }
+
+/** Milliseconds from which a row is slow. */
+const SLOW_ROW_MS = 2000;
+
+/**
+ * The selectors that are no class: the rows the stack verifier reports on the
+ * second build, and the rows that are slow there.
+ */
+const OUTCOME_SELECTORS: Readonly<Record<string, (row: ComparedRow) => boolean>> = {
+  stack: ({ second }) => second.stackProblems !== undefined,
+  slow: ({ second }) => second.end.kind === "stopped" || (second.ms ?? 0) >= SLOW_ROW_MS,
+};
 
 /**
  * The selectors of rows whose programs differ: in the bytecode, in the bytecode
@@ -69,12 +86,13 @@ const PROGRAM_SELECTORS: Readonly<Record<string, (row: ComparedRow) => boolean>>
  * The rows `selector` names: `worse`; `changed`, every row whose outcomes
  * differ; a class or `unjudged`, by the second build; `first:` before a class,
  * by the first; `<class>-><class>`, the rows of that transition whose outcomes
- * differ; or a program selector. Throws when it is none of these.
+ * differ; `stack`, `slow`; or a program selector. Throws when it is none of these.
  */
 export function selectRows(rows: readonly ComparedRow[], selector: string): ComparedRow[] {
   if (selector === "worse") return rows.filter(({ worse }) => worse);
   if (selector === "changed") return rows.filter(({ changed }) => changed);
   if (Object.hasOwn(PROGRAM_SELECTORS, selector)) return rows.filter(PROGRAM_SELECTORS[selector]);
+  if (Object.hasOwn(OUTCOME_SELECTORS, selector)) return rows.filter(OUTCOME_SELECTORS[selector]);
   const classNamed = (name: string): string => {
     const known = [...ROW_CLASSES, UNJUDGED].find((c) => c === name.trim());
     if (!known)
@@ -98,11 +116,13 @@ function diagnosticsText(diagnostics: readonly RowDiagnostic[]): string {
   return diagnostics.map(({ code, message }) => `${code} ${message}`).join(" / ");
 }
 
-function outcomeText({ end, warnings, hostState, hostLog }: RowOutcome): string {
+function outcomeText({ end, warnings, hostState, hostLog, stackProblems }: RowOutcome): string {
   const parts: string[] = [];
   if ("diagnostics" in end) parts.push(`${end.kind}: ${diagnosticsText(end.diagnostics)}`);
   else if ("message" in end) parts.push(`${end.kind}: ${end.message}`);
+  else if (end.kind === "stopped") parts.push(`stopped: it did not end within ${end.seconds} s`);
   else parts.push(`value: ${end.text}`);
+  for (const problem of stackProblems ?? []) parts.push(`stack verifier: ${problem}`);
   if (warnings) parts.push(`warnings: ${diagnosticsText(warnings)}`);
   for (const [name, state] of Object.entries(hostState ?? {})) parts.push(`${name} is left as ${state}`);
   if (hostLog && hostLog.length > 0) parts.push(`host calls: ${hostLog.join("; ")}`);
@@ -181,9 +201,9 @@ function tally(names: readonly string[]): Map<string, number> {
 
 /**
  * The report of a comparison: `header`, the classes on each build, the
- * transitions of the rows whose outcomes differ, how many programs differ, then
- * the rows that are worse and the unjudged rows that differ, at most `limit` of
- * each.
+ * transitions of the rows whose outcomes differ, how many programs differ, how
+ * many rows the stack verifier reports, then the rows that are worse, the
+ * unjudged rows that differ and the slow rows, at most `limit` of each.
  */
 export function reportText(header: string, rows: readonly ComparedRow[], limit = Number.POSITIVE_INFINITY): string {
   const lines = [header, "", `${"class".padEnd(22)}${"first".padStart(8)}${"second".padStart(8)}`];
@@ -206,7 +226,10 @@ export function reportText(header: string, rows: readonly ComparedRow[], limit =
     `rows that compile to a program on both sides: ${programs.length}`,
     `${String(count("bytecode")).padStart(8)}  compile to other bytecode (bytecode)`,
     `${String(count("bytecode-only")).padStart(8)}  of these have the same outcome (bytecode-only)`,
-    `${String(count("surface")).padStart(8)}  differ in the surface alone (surface)`
+    `${String(count("surface")).padStart(8)}  differ in the surface alone (surface)`,
+    "",
+    `rows the stack verifier reports on the second side (stack): ${count("stack")}`,
+    `                                 of them on the first too: ${rows.filter(({ first, second }) => first.stackProblems && second.stackProblems).length}`
   );
   const section = (title: string, listed: readonly ComparedRow[]): void => {
     lines.push("", `${title}: ${listed.length}`);
@@ -221,5 +244,12 @@ export function reportText(header: string, rows: readonly ComparedRow[], limit =
     "CHANGED and not judged",
     changed.filter(({ oracle }) => oracle.kind === "none")
   );
+  const slow = selectRows(rows, "slow");
+  const time = ({ end, ms }: RowOutcome): string => (end.kind === "stopped" ? "stopped" : `${ms ?? "?"} ms`);
+  lines.push("", `SLOW on the second side, ${SLOW_ROW_MS} ms or more (slow): ${slow.length}`);
+  for (const row of slow.slice(0, limit)) {
+    lines.push(`#${row.index} ${row.row.title}: ${time(row.second)}, on the first side ${time(row.first)}`);
+  }
+  if (slow.length > limit) lines.push(`... and ${slow.length - limit} more`);
   return `${lines.join("\n")}\n`;
 }
