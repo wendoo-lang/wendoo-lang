@@ -1,6 +1,8 @@
-import { CoreTypeNames } from "@wendoo/core/runtime";
+import { CoreTypeNames, type ITypeRegistry, type TypeId } from "@wendoo/core/runtime";
 import ts from "typescript";
 import { qualifiedDeclarationName } from "./extension-mounts.js";
+import { qualifiedClassName } from "./symbol-keys.js";
+import type { ExtractedDescriptor } from "./types.js";
 
 /**
  * Canonical registry name for each ambient TypeRef token exported by the
@@ -145,4 +147,83 @@ export function isWendooModuleDeclaration(node: ts.Node): boolean {
     current = current.parent;
   }
   return false;
+}
+
+/** The type an expression or a member of a descriptor names, with its id when one is registered, or why it names none. */
+export type NamedType = { name: string; typeId: TypeId | undefined } | { error: string };
+
+/** {@link resolveTypeNameExpression}, with the id the name is registered under in `types`. */
+export function resolveNamedType(
+  expr: ts.Expression,
+  checker: ts.TypeChecker,
+  types: ITypeRegistry,
+  projectNamespace: string
+): NamedType {
+  const resolved = resolveTypeNameExpression(expr, checker, projectNamespace);
+  return "error" in resolved ? resolved : { name: resolved.name, typeId: types.resolveByName(resolved.name) };
+}
+
+/**
+ * The registry name of the type a descriptor of `sourceFile` names as `typeName`:
+ * the named type `annotation` references, else the type of the name the file
+ * declares, else `typeName` itself, whether or not a type is registered under it.
+ */
+export function qualifyDescriptorType(
+  typeName: string,
+  sourceFile: ts.SourceFile,
+  types: ITypeRegistry,
+  projectNamespace: string,
+  annotation?: ts.TypeNode,
+  checker?: ts.TypeChecker
+): string {
+  if (annotation && checker) {
+    const declared = annotationDeclaredTypeName(annotation, checker, projectNamespace);
+    if (declared && types.resolveByName(declared)) return declared;
+  }
+  const qualified = qualifiedClassName(projectNamespace, sourceFile.fileName, typeName);
+  if (types.resolveByName(qualified)) return qualified;
+  if (types.resolveByName(typeName)) return typeName;
+  return typeName;
+}
+
+/**
+ * The module-qualified registry name of the named type a return type
+ * annotation references, derived from the referenced symbol's declaring
+ * module. Returns undefined for annotations that are not a plain type
+ * reference (keywords, unions) or whose symbol has no declaration.
+ */
+function annotationDeclaredTypeName(
+  annotation: ts.TypeNode,
+  checker: ts.TypeChecker,
+  projectNamespace: string
+): string | undefined {
+  if (!ts.isTypeReferenceNode(annotation) || !ts.isIdentifier(annotation.typeName)) return undefined;
+  const symbol = checker.getSymbolAtLocation(annotation.typeName);
+  if (!symbol) return undefined;
+  const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+  const declaration = target.getDeclarations()?.[0];
+  if (!declaration) return undefined;
+  return qualifiedDeclarationName(projectNamespace, declaration.getSourceFile().fileName, target.getName());
+}
+
+/**
+ * The type of what the tile of `descriptor` gives: a conversion's `to`, a shaper's
+ * `output`, or a sensor's `returnType`, without which its annotation says it.
+ * Undefined for an actuator and for a member that is not declared. `sourceFile` is
+ * the file whose default export the tile is, where its names are looked up.
+ */
+export function tileOutputType(
+  descriptor: ExtractedDescriptor,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  types: ITypeRegistry,
+  projectNamespace: string
+): NamedType | undefined {
+  const { conversion, shaper } = descriptor;
+  if (conversion) return resolveNamedType(conversion.toNode, checker, types, projectNamespace);
+  const declared = shaper ? shaper.outputType : descriptor.returnType || undefined;
+  if (declared === undefined) return undefined;
+  const annotation = descriptor.returnTypeAnnotation;
+  const name = qualifyDescriptorType(declared, sourceFile, types, projectNamespace, annotation, checker);
+  return { name, typeId: types.resolveByName(name) };
 }

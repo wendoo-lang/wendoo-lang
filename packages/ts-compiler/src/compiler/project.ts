@@ -42,7 +42,6 @@ import {
   isExtensionWorkspacePath,
   type ProjectDependency,
   parseExtensionCompilerPath,
-  qualifiedDeclarationName,
   splitExtensionSpecifier,
 } from "./extension-mounts.js";
 import type {
@@ -63,13 +62,19 @@ import {
   collectSystemModuleBindings,
   type GatheredNamedDeclarations,
   lowerProgram,
-  qualifiedClassName,
   systemConfigObject,
 } from "./lowering.js";
 import { isMountedPath, type Mount } from "./mounts.js";
 import { ENTRY_MODULE_COMPILER_PATH, publishEntryModule, registerEntryModuleDeclarations } from "./publication.js";
 import { userActionKey } from "./symbol-keys.js";
-import { resolveTypeNameExpression, structTypeCallExpression } from "./type-ref.js";
+import {
+  type NamedType,
+  qualifyDescriptorType,
+  resolveNamedType,
+  resolveTypeNameExpression,
+  structTypeCallExpression,
+  tileOutputType,
+} from "./type-ref.js";
 import type {
   AmbientFile,
   CallSiteInfo,
@@ -991,18 +996,10 @@ export class UserTileProject {
         })),
       };
     }
-    const qualifiedReturnType = descriptor.returnType
-      ? qualifyDescriptorType(
-          descriptor.returnType,
-          sourceFile,
-          services.runtime.types,
-          this._projectNamespace,
-          descriptor.returnTypeAnnotation,
-          checker
-        )
-      : undefined;
-    const outputType = qualifiedReturnType ? services.runtime.types.resolveByName(qualifiedReturnType) : undefined;
-    if (qualifiedReturnType && !outputType) {
+    // Of a sensor, or of a shaper, whose own unresolved names `_resolveShaperSignature` reports.
+    const output = tileOutputType(descriptor, sourceFile, checker, services.runtime.types, this._projectNamespace);
+    const outputType = output && "name" in output ? output.typeId : undefined;
+    if (output && !outputType && !descriptor.shaper) {
       return {
         diagnostics: [
           {
@@ -1045,7 +1042,7 @@ export class UserTileProject {
     }
 
     if (descriptor.shaper) {
-      const resolved = this._resolveShaperSignature(sourceFile, descriptor.shaper, services);
+      const resolved = this._resolveShaperSignature(sourceFile, descriptor.shaper, outputType, services);
       if ("diagnostics" in resolved) {
         return resolved;
       }
@@ -1064,18 +1061,18 @@ export class UserTileProject {
    * The signature a shaper's `input` and `output` declare: neither is bit to
    * bit, `output` alone bit to value, both value to value. Returns a
    * diagnostic for each member whose type does not resolve, or names a type
-   * no `onSignal` can read or return.
+   * no `onSignal` can read or return. `outputTypeId` is the {@link tileOutputType}
+   * of the shaper.
    */
   private _resolveShaperSignature(
     sourceFile: ts.SourceFile,
     parts: ExtractedShaperParts,
+    outputTypeId: TypeId | undefined,
     services: BrainServices
   ): { diagnostics: CompileDiagnostic[] } | { signature: ShaperSignature } {
     const types = services.runtime.types;
     const diagnostics: CompileDiagnostic[] = [];
-    const resolveMember = (typeName: string | undefined, member: string): TypeId | undefined => {
-      if (typeName === undefined) return undefined;
-      const typeId = types.resolveByName(qualifyDescriptorType(typeName, sourceFile, types, this._projectNamespace));
+    const checkMember = (typeName: string, typeId: TypeId | undefined, member: string): void => {
       if (typeId === undefined) {
         diagnostics.push({
           code: CompileDiagCode.UnresolvedTypeReference,
@@ -1089,20 +1086,25 @@ export class UserTileProject {
           severity: "error",
         });
       }
-      return typeId;
     };
-    const inputType = resolveMember(parts.inputType, "input");
-    const outputType = resolveMember(parts.outputType, "output");
+    let inputType: TypeId | undefined;
+    if (parts.inputType !== undefined) {
+      inputType = types.resolveByName(
+        qualifyDescriptorType(parts.inputType, sourceFile, types, this._projectNamespace)
+      );
+      checkMember(parts.inputType, inputType, "input");
+    }
+    if (parts.outputType !== undefined) checkMember(parts.outputType, outputTypeId, "output");
     if (diagnostics.length > 0) {
       return { diagnostics };
     }
-    if (outputType === undefined) {
+    if (outputTypeId === undefined) {
       return { signature: { reads: "bit", produces: "bit" } };
     }
     if (inputType === undefined) {
-      return { signature: { reads: "bit", produces: "value", outputType } };
+      return { signature: { reads: "bit", produces: "value", outputType: outputTypeId } };
     }
-    return { signature: { reads: "value", inputType, produces: "value", outputType } };
+    return { signature: { reads: "value", inputType, produces: "value", outputType: outputTypeId } };
   }
 
   /** Resolve a descriptor's icon and docs references to served metadata, with a warning for each missing file. */
@@ -1277,11 +1279,12 @@ export class UserTileProject {
     const conversionParts = descriptor.conversion!;
     const diags: CompileDiagnostic[] = [];
 
-    const resolveConversionType = (
+    const { types } = services.runtime;
+    const checkConversionType = (
+      resolved: NamedType,
       node: ts.Expression,
       member: string
     ): { name: string; typeId: TypeId } | undefined => {
-      const resolved = resolveTypeNameExpression(node, checker, this._projectNamespace);
       if ("error" in resolved) {
         diags.push({
           code: CompileDiagCode.ConversionTypeUnresolved,
@@ -1291,21 +1294,24 @@ export class UserTileProject {
         });
         return undefined;
       }
-      const typeId = services.runtime.types.resolveByName(resolved.name);
+      const { name, typeId } = resolved;
       if (typeId === undefined) {
         diags.push({
           code: CompileDiagCode.ConversionTypeUnresolved,
-          message: `Conversion \`${member}\` type "${resolved.name}" does not resolve to a registered type.`,
+          message: `Conversion \`${member}\` type "${name}" does not resolve to a registered type.`,
           severity: "error",
           ...spanOfNode(sourceFile, node),
         });
         return undefined;
       }
-      return { name: resolved.name, typeId };
+      return { name, typeId };
     };
 
-    const fromType = resolveConversionType(conversionParts.fromNode, "from");
-    const toType = resolveConversionType(conversionParts.toNode, "to");
+    const { fromNode, toNode } = conversionParts;
+    const from = resolveNamedType(fromNode, checker, types, this._projectNamespace);
+    const to = tileOutputType(descriptor, sourceFile, checker, types, this._projectNamespace)!;
+    const fromType = checkConversionType(from, fromNode, "from");
+    const toType = checkConversionType(to, toNode, "to");
     if (!fromType || !toType) {
       return { diagnostics: [...lowerWarnings, ...diags] };
     }
@@ -2177,44 +2183,6 @@ function isUnshapeableType(typeId: TypeId, types: ITypeRegistry): boolean {
   if (typeId === CoreTypeIds.Any || typeId === CoreTypeIds.Void || typeId === CoreTypeIds.Nil) return true;
   const def = types.get(typeId);
   return def?.coreType === NativeType.List && (def as ListTypeDef).elementTypeId === CoreTypeIds.Any;
-}
-
-function qualifyDescriptorType(
-  typeName: string,
-  sourceFile: ts.SourceFile,
-  types: ITypeRegistry,
-  projectNamespace: string,
-  annotation?: ts.TypeNode,
-  checker?: ts.TypeChecker
-): string {
-  if (annotation && checker) {
-    const declared = annotationDeclaredTypeName(annotation, checker, projectNamespace);
-    if (declared && types.resolveByName(declared)) return declared;
-  }
-  const qualified = qualifiedClassName(projectNamespace, sourceFile.fileName, typeName);
-  if (types.resolveByName(qualified)) return qualified;
-  if (types.resolveByName(typeName)) return typeName;
-  return typeName;
-}
-
-/**
- * The module-qualified registry name of the named type a return type
- * annotation references, derived from the referenced symbol's declaring
- * module. Returns undefined for annotations that are not a plain type
- * reference (keywords, unions) or whose symbol has no declaration.
- */
-function annotationDeclaredTypeName(
-  annotation: ts.TypeNode,
-  checker: ts.TypeChecker,
-  projectNamespace: string
-): string | undefined {
-  if (!ts.isTypeReferenceNode(annotation) || !ts.isIdentifier(annotation.typeName)) return undefined;
-  const symbol = checker.getSymbolAtLocation(annotation.typeName);
-  if (!symbol) return undefined;
-  const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-  const declaration = target.getDeclarations()?.[0];
-  if (!declaration) return undefined;
-  return qualifiedDeclarationName(projectNamespace, declaration.getSourceFile().fileName, target.getName());
 }
 
 function qualifyArgSpecTypes(

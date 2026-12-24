@@ -38,6 +38,7 @@ import {
   shorthandValueExpression,
   structTypeCallExpression,
   structTypeConfigObject,
+  tileOutputType,
 } from "./type-ref.js";
 import type { ArtifactStructTypeInfo, CompileDiagnostic, ExtractedDescriptor } from "./types.js";
 
@@ -290,6 +291,11 @@ interface LowerContext {
   staticClassInfo?: ClassInfo;
   currentFunctionName: string;
   currentReturnTypeId?: TypeId;
+  /**
+   * The output type of the tile, set only in the body of its entry function: what
+   * that body returns is handed over under it (see {@link emitHandOver}).
+   */
+  tileOutputTypeId?: TypeId;
   optionalChainSubstitution?: { targetExpr: ts.Expression; localIndex: number };
   classInfos: ClassInfo[];
   /**
@@ -653,8 +659,14 @@ function resolveSingleStepConversion(
   };
 }
 
-function emitSingleStepConversion(fnName: string, ctx: LowerContext): void {
-  ctx.ir.push({ kind: "HostCall", fnName, argc: 1 });
+/** Converts the value on top of the stack by a host conversion; `written` is the expression that gives it, when it is known. */
+function emitSingleStepConversion(
+  conversion: SingleStepConversionResolution,
+  ctx: LowerContext,
+  written?: ts.Expression
+): void {
+  emitHandOver(conversion.fromTypeId, written, ctx);
+  ctx.ir.push({ kind: "HostCall", fnName: conversion.fnName, argc: 1 });
 }
 
 function resolveExpandedTargetTypeIds(expectedTypeId: TypeId, services: BrainServices): TypeId[] {
@@ -787,7 +799,7 @@ function lowerExpressionWithExpectedType(
   }
 
   if (resolution.kind === "convert") {
-    emitSingleStepConversion(resolution.conversion.fnName, ctx);
+    emitSingleStepConversion(resolution.conversion, ctx, exprNode);
     return;
   }
 
@@ -1134,12 +1146,12 @@ function emitOperandConversion(
 ): void {
   if (conversion.operand === "left") {
     ctx.ir.push({ kind: "Swap" });
-    emitSingleStepConversion(conversion.fnName, ctx);
+    emitSingleStepConversion(conversion, ctx);
     ctx.ir.push({ kind: "Swap" });
     return;
   }
 
-  emitSingleStepConversion(conversion.fnName, ctx);
+  emitSingleStepConversion(conversion, ctx);
 }
 
 function resolveBinaryOperatorCandidate(
@@ -1197,6 +1209,7 @@ function emitBinaryOperatorForNodes(
 
   const directResolution = resolveOperatorWithExpansion(opId, [lhsTypeId, rhsTypeId], ctx.services);
   if (directResolution) {
+    emitHandOverAll([lhsTypeId, rhsTypeId], [leftNode, rightNode], ctx);
     ctx.ir.push({ kind: "HostCall", fnName: directResolution, argc: 2 });
     return true;
   }
@@ -1229,6 +1242,10 @@ function emitBinaryOperatorForNodes(
 
   if (resolved.conversion) {
     emitOperandConversion(resolved.conversion, ctx);
+    // The conversion gives a value of its type; the other operand is handed over under the same type, which both
+    // operands of the overload have.
+    const { operand, toTypeId } = resolved.conversion;
+    emitHandOverAll(operand === "left" ? [undefined, toTypeId] : [toTypeId, undefined], [leftNode, rightNode], ctx);
   }
 
   ctx.ir.push({ kind: "HostCall", fnName: resolved.operatorFnName, argc: 2 });
@@ -1618,6 +1635,7 @@ function lowerProgramBody(
 
   const onExecEntry = lowerOnExecuteBody(
     descriptor,
+    sourceFile,
     checker,
     callsiteVars,
     functionTable,
@@ -3310,6 +3328,7 @@ function hasTopLevelInitializers(sourceFile: ts.SourceFile): boolean {
  */
 function lowerConvertBody(
   descriptor: ExtractedDescriptor,
+  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   callsiteVars: Map<string, number>,
   functionTable: Map<string, number>,
@@ -3363,6 +3382,7 @@ function lowerConvertBody(
     closureFunctions,
     currentFunctionName: funcName,
     currentReturnTypeId: resolveSignatureReturnTypeId(funcNode, checker, services, projectNamespace),
+    tileOutputTypeId: tileOutputTypeId(descriptor, sourceFile, checker, services, projectNamespace),
     classInfos,
     systemBindings,
     nonSuspendableContext: "a conversion `convert` (conversions are synchronous)",
@@ -3396,8 +3416,21 @@ function lowerConvertBody(
   };
 }
 
+/** The {@link tileOutputType} of `descriptor`; undefined also for a name that names no type, which `project.ts` reports. */
+function tileOutputTypeId(
+  descriptor: ExtractedDescriptor,
+  sourceFile: ts.SourceFile,
+  checker: ts.TypeChecker,
+  services: BrainServices,
+  projectNamespace: string
+): TypeId | undefined {
+  const output = tileOutputType(descriptor, sourceFile, checker, services.runtime.types, projectNamespace);
+  return output && "name" in output ? output.typeId : undefined;
+}
+
 function lowerOnExecuteBody(
   descriptor: ExtractedDescriptor,
+  sourceFile: ts.SourceFile,
   checker: ts.TypeChecker,
   callsiteVars: Map<string, number>,
   functionTable: Map<string, number>,
@@ -3413,6 +3446,7 @@ function lowerOnExecuteBody(
     case "conversion":
       return lowerConvertBody(
         descriptor,
+        sourceFile,
         checker,
         callsiteVars,
         functionTable,
@@ -3546,6 +3580,7 @@ function lowerOnExecuteBody(
     closureFunctions,
     currentFunctionName: funcName,
     currentReturnTypeId: resolveSignatureReturnTypeId(funcNode, checker, services, projectNamespace),
+    tileOutputTypeId: tileOutputTypeId(descriptor, sourceFile, checker, services, projectNamespace),
     classInfos,
     systemBindings,
     sensorOutputs,
@@ -3594,6 +3629,7 @@ function lowerOnExecuteBody(
     ir.push({ kind: "PushConst", value: NIL_VALUE });
   } else {
     lowerExpressionWithExpectedType(body, ctx.currentReturnTypeId, "return statement", body, ctx);
+    emitHandOver(ctx.tileOutputTypeId, body, ctx);
   }
   ir.push({ kind: "Return" });
 
@@ -4149,6 +4185,7 @@ function lowerStatement(stmt: ts.Statement, ctx: LowerContext): void {
         stmt.expression,
         ctx
       );
+      emitHandOver(ctx.tileOutputTypeId, stmt.expression, ctx);
     } else {
       emitEndValue(ctx);
     }
@@ -5892,6 +5929,7 @@ function lowerSetOutputCall(expr: ts.CallExpression, ctx: LowerContext): void {
   const valueExpr = expr.arguments[2];
   lowerExpression(valueExpr, ctx);
   coerceSetOutputValue(valueExpr, typeId, outputName, ctx);
+  emitHandOver(typeId, valueExpr, ctx);
   ctx.ir.push({ kind: "HostCall", fnName: "RuleContext.setVariable", argc: 3 });
 }
 
@@ -5913,7 +5951,7 @@ function coerceSetOutputValue(
   }
   const conversion = resolveSingleStepConversion(valueTypeId, declaredTypeId, ctx.services);
   if (conversion) {
-    emitSingleStepConversion(conversion.fnName, ctx);
+    emitSingleStepConversion(conversion, ctx);
     return;
   }
   ctx.diagnostics.push(
@@ -6518,6 +6556,8 @@ function lowerMethodCallOnValue(expr: ts.CallExpression, ctx: LowerContext, awai
         ctx
       );
     }
+    if (member.kind === "noSuchField")
+      emitHandOverToMethod(member.structDef, name, callee.expression, expr, pushed, ctx);
     if (isAsyncHost) {
       emitHostCallAsync(ctx, expr, hostFnName, pushed + 1);
       if (awaiting) emitAwait(awaiting, ctx);
@@ -6572,6 +6612,7 @@ function lowerHostMethodCall(
 
   lowerExpression(propAccess.expression, ctx);
   const argc = lowerCallArgumentsWithTargetTypes(expr, ctx, "leave") + 1;
+  emitHandOverToMethod(structDef!, propAccess.name.text, propAccess.expression, expr, argc - 1, ctx);
   if (fnEntry.isAsync) {
     emitHostCallAsync(ctx, expr, fnName, argc);
   } else {
@@ -7023,9 +7064,10 @@ function emitGetNamed(member: MemberName, ctx: LowerContext): void {
  * Stores the value on top of the stack into member `member` of the value beneath
  * it, which stays on the stack: through the setter of that value's own class, or
  * else into the field. Where the class has a getter alone the program faults, as
- * TypeScript's code throws.
+ * TypeScript's code throws. `beforeFieldStore` emits what is done to the value, on
+ * top of the stack, where it goes into the field and to no setter of a class.
  */
-function emitSetNamed(member: MemberName, ctx: LowerContext): void {
+function emitSetNamed(member: MemberName, ctx: LowerContext, beforeFieldStore: () => void = () => {}): void {
   if (member.kind === "local") {
     ctx.ir.push({ kind: "LoadLocal", index: member.index });
     ctx.ir.push({ kind: "Swap" });
@@ -7038,6 +7080,7 @@ function emitSetNamed(member: MemberName, ctx: LowerContext): void {
   }
   const { name, accessors } = member;
   if (!accessors) {
+    beforeFieldStore();
     ctx.ir.push({ kind: "SetField", fieldName: name });
     return;
   }
@@ -7058,7 +7101,8 @@ function emitSetNamed(member: MemberName, ctx: LowerContext): void {
       }
       ctx.ir.push({ kind: "Pop" });
     },
-    ctx
+    ctx,
+    beforeFieldStore
   );
 }
 
@@ -7085,7 +7129,8 @@ function emitSetOnValue(
   member: MemberName,
   accessors: ValueClasses,
   onClass: (ci: ClassInfo, loadObject: () => void, loadValue: () => void) => void,
-  ctx: LowerContext
+  ctx: LowerContext,
+  beforeFieldStore: () => void = () => {}
 ): void {
   const object = ctx.scopeStack.allocLocal();
   const value = ctx.scopeStack.allocLocal();
@@ -7101,6 +7146,7 @@ function emitSetOnValue(
       loadObject();
       if (member.kind === "name") {
         loadValue();
+        beforeFieldStore();
         ctx.ir.push({ kind: "SetField", fieldName: member.name });
       } else {
         ctx.ir.push({ kind: "LoadLocal", index: member.index });
@@ -7135,46 +7181,58 @@ function emitGetMemberDynamic(ctx: LowerContext): void {
  * name that is known when the program runs. It is generated at its first use.
  */
 function dynamicMemberFunction(access: "get" | "set", ctx: LowerContext): number {
-  const key = `<${access}-member>`;
+  const [object, name, value] = [0, 1, 2];
+  return generatedFunction(`<${access}-member>`, access === "get" ? 2 : 3, ctx, (fnCtx) => {
+    const { ir } = fnCtx;
+    const load = (index: number) => ir.push({ kind: "LoadLocal", index });
+    const emitByName = () => {
+      load(object);
+      load(name);
+      if (access === "set") load(value);
+      ir.push({ kind: access === "get" ? "GetFieldDynamic" : "SetFieldDynamic" });
+      ir.push({ kind: "Return" });
+    };
+    emitByClass(
+      object,
+      classesWithAccessors(ctx)!,
+      (ci) => {
+        for (const accessor of new Set([...ci.getterFuncIds.keys(), ...ci.setterFuncIds.keys()])) {
+          const nextLabel = emitSkipUnlessName(name, accessor, fnCtx);
+          const member: MemberName = { kind: "name", name: accessor, accessors: { classes: [ci], certain: true } };
+          load(object);
+          if (access === "set") load(value);
+          (access === "get" ? emitGetNamed : emitSetNamed)(member, fnCtx);
+          ir.push({ kind: "Return" });
+          ir.push({ kind: "Label", labelId: nextLabel });
+        }
+        emitByName();
+      },
+      emitByName,
+      fnCtx
+    );
+    ir.push({ kind: "PushConst", value: NIL_VALUE });
+    ir.push({ kind: "Return" });
+  });
+}
+
+/**
+ * The func id of the program's one generated function `key`, whose body `emitBody`
+ * emits at its first use. Its parameters are the first `numParams` locals.
+ */
+function generatedFunction(
+  key: string,
+  numParams: number,
+  ctx: LowerContext,
+  emitBody: (fnCtx: LowerContext) => void
+): number {
   const generated = ctx.functionTable.get(key);
   if (generated !== undefined) return generated;
   const funcId = ctx.funcIdCounter.value++;
   ctx.functionTable.set(key, funcId);
-
-  const [object, name, value] = [0, 1, 2];
-  const numParams = access === "get" ? 2 : 3;
   const scopeStack = new ScopeStack(numParams);
   scopeStack.initFunctionScope(0, key);
   const ir: IrNode[] = [];
-  const fnCtx: LowerContext = { ...ctx, ir, scopeStack, nextLabelId: 0, currentFunctionName: key };
-  const load = (index: number) => ir.push({ kind: "LoadLocal", index });
-  const emitByName = () => {
-    load(object);
-    load(name);
-    if (access === "set") load(value);
-    ir.push({ kind: access === "get" ? "GetFieldDynamic" : "SetFieldDynamic" });
-    ir.push({ kind: "Return" });
-  };
-  emitByClass(
-    object,
-    classesWithAccessors(ctx)!,
-    (ci) => {
-      for (const accessor of new Set([...ci.getterFuncIds.keys(), ...ci.setterFuncIds.keys()])) {
-        const nextLabel = emitSkipUnlessName(name, accessor, fnCtx);
-        const member: MemberName = { kind: "name", name: accessor, accessors: { classes: [ci], certain: true } };
-        load(object);
-        if (access === "set") load(value);
-        (access === "get" ? emitGetNamed : emitSetNamed)(member, fnCtx);
-        ir.push({ kind: "Return" });
-        ir.push({ kind: "Label", labelId: nextLabel });
-      }
-      emitByName();
-    },
-    emitByName,
-    fnCtx
-  );
-  ir.push({ kind: "PushConst", value: NIL_VALUE });
-  ir.push({ kind: "Return" });
+  emitBody({ ...ctx, ir, scopeStack, nextLabelId: 0, currentFunctionName: key });
   scopeStack.finalizeFunctionScope(ir.length);
   ctx.closureFunctions.set(funcId, {
     ir,
@@ -7186,6 +7244,197 @@ function dynamicMemberFunction(access: "get" | "set", ctx: LowerContext): number
     isGenerated: true,
   });
   return funcId;
+}
+
+/** True when a host registers `def`: it is no type derived from others and none user source declares, whose names hold `::`. */
+function isHostStruct(def: StructTypeDef): boolean {
+  return !def.autoInstantiated && !def.name.includes("::");
+}
+
+/** What a value handed over under a struct type becomes. */
+interface HandOver {
+  /** The struct type the value is handed over under. */
+  readonly typeId: TypeId;
+  /** The struct type of the new value: `typeId`, or the {@link plainStructOf} of a class. */
+  readonly built: StructTypeDef;
+  /** The classes whose instances become a new value; undefined when every struct of another type does. */
+  readonly classes: readonly ClassInfo[] | undefined;
+}
+
+/**
+ * How a value is handed over under the declared type `typeId`, `undefined` aside:
+ * under a type the host registers, every struct of another type becomes a new value;
+ * under any other struct type, an instance of a class with a getter one of the type's
+ * fields names does. Undefined where every value is handed over as it is: no struct
+ * type, a host type user code cannot build a value of, and a program with no such class.
+ */
+function handOverUnder(typeId: TypeId | undefined, ctx: LowerContext): HandOver | undefined {
+  const types = ctx.services.runtime.types;
+  let def = typeId === undefined ? undefined : types.get(typeId);
+  if (def?.nullable) def = types.get((def as NullableTypeDef).baseTypeId);
+  if (!def || def.coreType !== NativeType.Struct) return undefined;
+  const struct = def as StructTypeDef;
+  if (isHostStruct(struct)) {
+    return isNativeBackedStruct(struct) ? undefined : { typeId: struct.typeId, built: struct, classes: undefined };
+  }
+  const classes = ctx.classInfos.filter(
+    (ci) => ci.typeId !== struct.typeId && [...ci.getterFuncIds.keys()].some((name) => findStructField(struct, name))
+  );
+  if (classes.length === 0) return undefined;
+  const ci = classOfTypeId(struct.typeId, ctx);
+  return { typeId: struct.typeId, built: ci ? plainStructOf(ci, undefined, ctx) : struct, classes };
+}
+
+/**
+ * Hands the value on top of the stack over under the declared type `typeId`, to a
+ * rule, another tile or the host: replaces it, where {@link handOverUnder} says so, by
+ * a new value of which each declared field holds what a read of it gives. `written`,
+ * the expression that gives the value, saves the test where it has just built a value
+ * of the type.
+ */
+function emitHandOver(typeId: TypeId | undefined, written: ts.Expression | undefined, ctx: LowerContext): void {
+  const handOver = handOverUnder(typeId, ctx);
+  if (!handOver || (written && buildsStructOf(written, handOver, ctx))) return;
+  const doneLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "InstanceOf", typeId: handOver.typeId });
+  ctx.ir.push({ kind: "JumpIfTrue", labelId: doneLabel });
+  ctx.ir.push({ kind: "Call", funcIndex: handOverFunction(handOver, ctx), argc: 1 });
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
+/**
+ * Hands over the values on top of the stack, the last of `typeIds` being the topmost
+ * one's, as {@link emitHandOver} does each. A value without a type id stays as it is.
+ */
+function emitHandOverAll(
+  typeIds: readonly (TypeId | undefined)[],
+  written: readonly (ts.Expression | undefined)[],
+  ctx: LowerContext
+): void {
+  const needsTest = (typeId: TypeId | undefined, i: number): boolean => {
+    const handOver = handOverUnder(typeId, ctx);
+    const expr = written[i];
+    return handOver !== undefined && !(expr && buildsStructOf(expr, handOver, ctx));
+  };
+  const first = typeIds.findIndex(needsTest);
+  if (first < 0) return;
+  const spilled: number[] = [];
+  for (let i = typeIds.length - 1; i > first; i--) {
+    const index = ctx.scopeStack.allocLocal();
+    ctx.ir.push({ kind: "StoreLocal", index });
+    spilled.push(index);
+  }
+  emitHandOver(typeIds[first], written[first], ctx);
+  for (let i = first + 1; i < typeIds.length; i++) {
+    ctx.ir.push({ kind: "LoadLocal", index: spilled.pop()! });
+    emitHandOver(typeIds[i], written[i], ctx);
+  }
+}
+
+/** Hands over the receiver and the `pushed` arguments of `call`, on top of the stack, to host method `name` of `structDef`. */
+function emitHandOverToMethod(
+  structDef: StructTypeDef,
+  name: string,
+  receiver: ts.Expression,
+  call: ts.CallExpression,
+  pushed: number,
+  ctx: LowerContext
+): void {
+  const params = structDef.methods?.find((method) => method.name === name)?.params;
+  const typeIds: (TypeId | undefined)[] = [structDef.typeId];
+  for (let i = 0; i < pushed; i++) {
+    typeIds.push(params && i < params.size() ? params.get(i).typeId : undefined);
+  }
+  emitHandOverAll(typeIds, [receiver, ...call.arguments], ctx);
+}
+
+/**
+ * The type of field `name` of `object` when the static type of `object` is one struct
+ * type the host registers with a field setter; undefined for any other object. A store
+ * to such a field hands the value to the host.
+ */
+function hostFieldTypeId(object: ts.Expression, name: string, ctx: LowerContext): TypeId | undefined {
+  const objectType = presentType(ctx.checker.getTypeAtLocation(object), ctx.checker);
+  const def = resolveStructType(objectType, ctx.services, ctx.projectNamespace, ctx.checker);
+  return def && isHostStruct(def) && def.fieldSetter !== undefined ? findStructField(def, name)?.typeId : undefined;
+}
+
+/**
+ * True when `expr`, also behind `( )`, `!` or `as`, is an object literal, or the factory
+ * of a `StructType` given one, that builds a value of the type of `handOver`.
+ */
+function buildsStructOf(expr: ts.Expression, { typeId, built }: HandOver, ctx: LowerContext): boolean {
+  let value = unwrapTransparentExpression(expr);
+  if (ts.isCallExpression(value) && ts.isIdentifier(value.expression) && value.arguments.length === 1) {
+    if (resolveStructTypeFactory(value.expression, ctx)?.typeId !== typeId) return false;
+    value = value.arguments[0];
+    return ts.isObjectLiteralExpression(value);
+  }
+  if (!ts.isObjectLiteralExpression(value) || built.typeId !== typeId) return false;
+  const type = ctx.checker.getContextualType(value) ?? ctx.checker.getTypeAtLocation(value);
+  return resolveStructType(type, ctx.services, ctx.projectNamespace, ctx.checker)?.typeId === typeId;
+}
+
+/** The func id of the program's one function that takes a value handed over as `handOver` says and returns what it becomes. */
+function handOverFunction({ typeId, built, classes }: HandOver, ctx: LowerContext): number {
+  return generatedFunction(`<hand-over:${typeId}>`, 1, ctx, (fnCtx) => {
+    const { ir } = fnCtx;
+    const value = 0;
+    // The accessors a read of a field may call: those of `ci`, the value's own class, or of any class when it is not known.
+    const accessorsOf = (name: string, ci: ClassInfo | undefined): ValueClasses | undefined => {
+      if (!ci) return classesDeclaring(undefined, name, undefined, fnCtx).accessors;
+      return declaresAccessor(ci, name) ? { classes: [ci], certain: true } : undefined;
+    };
+    const emitBuild = (ci?: ClassInfo) => {
+      const declared: { name: string; fieldIndex: number }[] = [];
+      built.fields.forEach(({ name, fieldIndex }) => {
+        declared.push({ name, fieldIndex });
+      });
+      // Each declared field is read first, in the order of the type, into a value of the type: an accessor can
+      // change the original's other fields, which the new value takes as they are after the reads.
+      ir.push({ kind: "StructNew", typeId: built.typeId });
+      for (const { name, fieldIndex } of declared) {
+        ir.push({ kind: "LoadLocal", index: value });
+        emitGetNamed({ kind: "name", name, accessors: accessorsOf(name, ci) }, fnCtx);
+        ir.push({ kind: "StructSet", fieldIndex });
+      }
+      if (declared.length > 0) {
+        // The copy gives the new value the original's other fields, by name, as added fields. The names of the
+        // declared ones are left out: a value whose fields are behind a field getter has no slots to copy. A type
+        // without fields gets no copy: the copy instruction gives it a copy of the source's own type.
+        const read = fnCtx.scopeStack.allocLocal();
+        ir.push({ kind: "StoreLocal", index: read });
+        ir.push({ kind: "LoadLocal", index: value });
+        for (const { name } of declared) {
+          ir.push({ kind: "PushConst", value: mkStringValue(name) });
+        }
+        ir.push({ kind: "StructCopyExcept", numExclude: declared.length, typeId: built.typeId });
+        for (const { name, fieldIndex } of declared) {
+          ir.push({ kind: "LoadLocal", index: read });
+          ir.push({ kind: "GetField", fieldName: name });
+          ir.push({ kind: "StructSet", fieldIndex });
+        }
+      }
+      ir.push({ kind: "Return" });
+    };
+    if (classes) {
+      for (const ci of classes) {
+        const nextLabel = emitSkipUnlessInstance(value, ci, fnCtx);
+        emitBuild(ci);
+        ir.push({ kind: "Label", labelId: nextLabel });
+      }
+    } else {
+      const asItIsLabel = allocLabel(fnCtx);
+      ir.push({ kind: "LoadLocal", index: value });
+      ir.push({ kind: "TypeCheck", nativeType: NativeType.Struct });
+      ir.push({ kind: "JumpIfFalse", labelId: asItIsLabel });
+      emitBuild();
+      ir.push({ kind: "Label", labelId: asItIsLabel });
+    }
+    ir.push({ kind: "LoadLocal", index: value });
+    ir.push({ kind: "Return" });
+  });
 }
 
 /** Emits a jump to the label it returns, taken when the string in local `held` is not `name`. */
@@ -7323,7 +7572,7 @@ function emitKeyToName(key: ts.Expression, ctx: LowerContext, isLenient = false)
   ctx.ir.push({ kind: "Dup" });
   ctx.ir.push({ kind: "TypeCheck", nativeType: isEnum ? NativeType.Enum : NativeType.String });
   ctx.ir.push({ kind: isEnum ? "JumpIfFalse" : "JumpIfTrue", labelId: doneLabel });
-  emitSingleStepConversion(conversion.fnName, ctx);
+  emitSingleStepConversion(conversion, ctx);
   ctx.ir.push({ kind: "Label", labelId: doneLabel });
 }
 
@@ -7550,15 +7799,28 @@ function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): LinkWr
  * Stores the value on top of the stack into member `target` of the innermost
  * intermediate {@link lowerFieldStoreObject} left on the stack, then takes the
  * intermediates off as `writeBacks` says, innermost first, leaving the stored
- * value as the assignment's result. The intermediate of a hooked link is stored
- * back into its parent (see {@link emitWriteBack}); any other is dropped.
+ * value as the assignment's result. A field of a host struct type with a field
+ * setter is given the value as {@link emitHandOver} hands it over. The intermediate
+ * of a hooked link is stored back into its parent (see {@link emitWriteBack}); any
+ * other is dropped.
  *
  * Stack effect: `[result, root, i1, ..., iN, value] -> [value]`.
  */
-function emitFieldStore(writeBacks: readonly LinkWriteBack[], target: MemberName, ctx: LowerContext): void {
+function emitFieldStore(
+  writeBacks: readonly LinkWriteBack[],
+  target: MemberName,
+  store: ts.BinaryExpression,
+  ctx: LowerContext
+): void {
   ctx.ir.push({ kind: "Dup" });
   ctx.ir.push({ kind: "StackSetRel", d: writeBacks.length + 2 });
-  emitSetNamed(target, ctx);
+  emitSetNamed(target, ctx, () => {
+    // A field whose name is not known when the program is compiled has no type to hand the value over under.
+    if (target.kind !== "name") return;
+    const object = (store.left as ts.AccessExpression).expression;
+    const isPlain = store.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+    emitHandOver(hostFieldTypeId(object, target.name, ctx), isPlain ? store.right : undefined, ctx);
+  });
   for (const writeBack of writeBacks) {
     if (writeBack.kind === "drop") {
       ctx.ir.push({ kind: "Pop" });
@@ -7785,7 +8047,7 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
       }
       const target = lowerStoredName(expr.left, fName, member, ctx);
       lowerExpression(expr.right, ctx);
-      emitFieldStore(writeBacks, target, ctx);
+      emitFieldStore(writeBacks, target, expr, ctx);
       return;
     }
 
@@ -7839,8 +8101,9 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
     ctx.ir.push({ kind: "LoadLocal", index: tempObj });
     emitGetNamed(target, ctx);
     lowerExpression(expr.right, ctx);
+    emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
     ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
-    emitFieldStore(writeBacks, target, ctx);
+    emitFieldStore(writeBacks, target, expr, ctx);
     return;
   }
 
@@ -7920,6 +8183,7 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
       );
       return;
     }
+    emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
     ctx.ir.push({ kind: "HostCall", fnName, argc: 2 });
   }
 
@@ -7975,6 +8239,7 @@ function lowerThisFieldAssignment(expr: ts.BinaryExpression, fieldName: string, 
     ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
     ctx.ir.push({ kind: "GetField", fieldName });
     lowerExpression(expr.right, ctx);
+    emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
     ctx.ir.push({ kind: "HostCall", fnName, argc: 2 });
     ctx.ir.push({ kind: "Dup" });
     ctx.ir.push({ kind: "LoadLocal", index: thisLocal });
@@ -8052,6 +8317,7 @@ function lowerStaticFieldAssignment(
         }
         ctx.ir.push({ kind: "Call", funcIndex: getterFuncId, argc: 0 });
         lowerExpression(expr.right, ctx);
+        emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
         ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
       } else {
         lowerExpression(expr.right, ctx);
@@ -8154,6 +8420,7 @@ function lowerStaticFieldAssignment(
 
     ctx.ir.push({ kind: "LoadCallsiteVar", index: slot });
     lowerExpression(expr.right, ctx);
+    emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
     ctx.ir.push({ kind: "HostCall", fnName, argc: 2 });
   }
 
@@ -8241,6 +8508,7 @@ function lowerPrefixUnary(expr: ts.PrefixUnaryExpression, ctx: LowerContext): vo
       );
       return;
     }
+    emitHandOver(operandTypeId, expr.operand, ctx);
     ctx.ir.push({ kind: "HostCall", fnName, argc: 1 });
   } else if (expr.operator === ts.SyntaxKind.PlusPlusToken || expr.operator === ts.SyntaxKind.MinusMinusToken) {
     lowerPrefixIncDec(expr, ctx);
@@ -8740,7 +9008,7 @@ function emitConversionToString(typeId: string | undefined, exprNode: ts.Node, c
       );
       return;
     }
-    emitSingleStepConversion(conversion.fnName, ctx);
+    emitSingleStepConversion(conversion, ctx);
   }
 }
 
@@ -9004,6 +9272,7 @@ function lowerCompoundElementAccessAssignment(
   ctx.ir.push({ kind: getKind });
 
   lowerExpression(expr.right, ctx);
+  emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
   ctx.ir.push({ kind: "HostCall", fnName, argc: 2 });
 
   ctx.ir.push({ kind: "LoadLocal", index: containerLocal });
@@ -9064,7 +9333,7 @@ function lowerValueMethodCall(
     );
     return true;
   }
-  emitSingleStepConversion(conversion.fnName, ctx);
+  emitSingleStepConversion(conversion, ctx);
   return true;
 }
 
@@ -10418,6 +10687,7 @@ function lowerListIndexOf(expr: ts.CallExpression, propAccess: ts.PropertyAccess
     );
     return;
   }
+  emitHandOverAll([searchTypeId, searchTypeId], [], ctx);
   ctx.ir.push({ kind: "HostCall", fnName: eqFn, argc: 2 });
   ctx.ir.push({ kind: "JumpIfTrue", labelId: foundLabel });
 
@@ -10784,6 +11054,7 @@ function lowerListIncludes(expr: ts.CallExpression, propAccess: ts.PropertyAcces
     );
     return;
   }
+  emitHandOverAll([searchTypeId, searchTypeId], [], ctx);
   ctx.ir.push({ kind: "HostCall", fnName: eqFn, argc: 2 });
   ctx.ir.push({ kind: "JumpIfTrue", labelId: foundLabel });
 
@@ -11377,7 +11648,7 @@ function emitToStringForJoinElement(ctx: LowerContext, diagNode: ts.Node): void 
   ctx.ir.push({ kind: "HostCall", fnName: ENUM_TO_STRING_FN, argc: 1 });
   ctx.ir.push({ kind: "Jump", labelId: doneLabel });
   ctx.ir.push({ kind: "Label", labelId: notEnumLabel });
-  emitSingleStepConversion(conversion.fnName, ctx);
+  emitSingleStepConversion(conversion, ctx);
   ctx.ir.push({ kind: "Label", labelId: doneLabel });
 }
 
@@ -11605,6 +11876,7 @@ function lowerListLastIndexOf(
     );
     return;
   }
+  emitHandOverAll([searchTypeId, searchTypeId], [], ctx);
   ctx.ir.push({ kind: "HostCall", fnName: eqFn, argc: 2 });
   ctx.ir.push({ kind: "JumpIfTrue", labelId: foundLabel });
 

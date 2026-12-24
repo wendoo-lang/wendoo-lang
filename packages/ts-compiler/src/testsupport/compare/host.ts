@@ -23,15 +23,34 @@ export interface HostField {
   readOnly?: boolean;
 }
 
-/** One method of a host struct type. It gives the same result on every call. */
+/**
+ * What a method does with the structs it is given.
+ *
+ * - `read`: gives the text of what it reads of each, separated by spaces. A
+ *   build reads the slots of a value by the field ids of the type the parameter
+ *   names, and gives `invalid` for a value of another type where `testsType` is set.
+ *   With `receiver` it reads its receiver, by the type that declares the method.
+ * - `change`: stores 99 into the field `field` of its argument.
+ * - `same`: gives 1 when its two arguments are one object, and 0 otherwise.
+ *
+ * The stand-in finds every field by its name.
+ */
+export type HostUse =
+  | { does: "read"; testsType?: true; receiver?: true }
+  | { does: "change"; field: string }
+  | { does: "same" };
+
+/** One method of a host struct type. Without `uses` it gives the same result on every call. */
 export interface HostMethod {
   name: string;
   /** Stable id of the host function behind the method. */
   functionId: number;
-  params: readonly { name: string; type: "string" | "number" }[];
+  /** The type of each is `string`, `number`, a struct type of the host, a list of one (`HostVec[]`), or a union of some (`HostVec | HostFrame`). */
+  params: readonly { name: string; type: string }[];
   /** `string`, `number`, `void`, or the name of an enum of the host. */
   returns: string;
   result?: string | number;
+  uses?: HostUse;
   async?: boolean;
 }
 
@@ -56,6 +75,12 @@ const NUMBER_XY: readonly HostField[] = [
   { name: "x", type: "number", start: 1 },
   { name: "y", type: "number", start: 2 },
 ];
+
+const VEC = { name: "v", type: "HostVec" };
+const TWO_VECS = [VEC, { name: "w", type: "HostVec" }];
+const FRAME = { name: "f", type: "HostFrame" };
+const READS: HostUse = { does: "read" };
+const TESTS: HostUse = { does: "read", testsType: true };
 
 const FACING: HostField = { name: "facing", type: "HostVec", start: { x: 1, y: 0 }, readOnly: true };
 
@@ -109,7 +134,55 @@ export const HOST_STRUCTS: readonly HostStruct[] = [
       },
     ],
   },
+  {
+    name: "HostSpot",
+    atomId: 1033,
+    fields: NUMBER_XY,
+    methods: [
+      { name: "readSelfSlots", functionId: 6010, params: [], returns: "string", uses: { ...READS, receiver: true } },
+      { name: "readSelf", functionId: 6011, params: [], returns: "string", uses: { ...TESTS, receiver: true } },
+    ],
+  },
+  {
+    name: "HostReader",
+    atomId: 1034,
+    fields: [{ name: "id", type: "number", start: 1 }],
+    methods: [
+      { name: "readSlots", functionId: 6020, params: [VEC], returns: "string", uses: READS },
+      { name: "read", functionId: 6021, params: [VEC], returns: "string", uses: TESTS },
+      { name: "readTwo", functionId: 6022, params: TWO_VECS, returns: "string", uses: TESTS },
+      { name: "readAsync", functionId: 6023, params: [VEC], returns: "string", uses: TESTS, async: true },
+      { name: "readFrameSlots", functionId: 6024, params: [FRAME], returns: "string", uses: READS },
+      { name: "readFrame", functionId: 6025, params: [FRAME], returns: "string", uses: TESTS },
+      {
+        name: "readList",
+        functionId: 6026,
+        params: [{ name: "l", type: "HostVec[]" }],
+        returns: "string",
+        uses: TESTS,
+      },
+      {
+        name: "readEither",
+        functionId: 6027,
+        params: [{ name: "e", type: "HostVec | HostFrame" }],
+        returns: "string",
+        uses: TESTS,
+      },
+      { name: "readWidget", functionId: 6028, params: [{ name: "w", type: "Widget" }], returns: "string", uses: TESTS },
+      { name: "change", functionId: 6029, params: [VEC], returns: "void", uses: { does: "change", field: "y" } },
+      { name: "same", functionId: 6030, params: TWO_VECS, returns: "number", uses: { does: "same" } },
+    ],
+  },
 ];
+
+/** The number the use `change` stores. */
+export const CHANGED = 99;
+
+/** The parts of the type of a parameter: the types it names, and whether it is a list of them. */
+export function paramType(type: string): { names: readonly string[]; isList: boolean } {
+  const isList = type.endsWith("[]");
+  return { names: (isList ? type.slice(0, -2) : type).split(" | "), isList };
+}
 
 /** The enums: values that are the keys, values that are other keys, and values that are numbers. */
 export const HOST_ENUMS: readonly HostEnum[] = [
@@ -199,8 +272,16 @@ export function hostStart(struct: HostStruct): unknown {
   return make(struct, startFields(struct, make));
 }
 
+/** A call of a host method of the stand-in: the method, the type that declares it, and the values it is given. */
+export interface HostCall {
+  method: HostMethod;
+  struct: HostStruct;
+  receiver: unknown;
+  args: readonly unknown[];
+}
+
 /** Answers a call of a host method of the stand-in with what the method gives. */
-export type HostMethodAnswer = (method: HostMethod) => unknown;
+export type HostMethodAnswer = (call: HostCall) => unknown;
 
 /**
  * A value of `struct` as the oracle starts with it: a plain object of the same
@@ -213,7 +294,10 @@ export function hostStandIn(struct: HostStruct, answer: HostMethodAnswer): Recor
       fields[field.name] = seenByUserCode(field.type, fields[field.name]);
     }
     for (const method of type.methods ?? []) {
-      Object.defineProperty(fields, method.name, { value: () => answer(method), writable: true, configurable: true });
+      const value = function (this: unknown, ...args: unknown[]): unknown {
+        return answer({ method, struct: type, receiver: this, args });
+      };
+      Object.defineProperty(fields, method.name, { value, writable: true, configurable: true });
     }
     return fields;
   };

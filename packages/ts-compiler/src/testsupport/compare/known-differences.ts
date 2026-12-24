@@ -22,6 +22,7 @@ export type CorpusSet =
   | "constructors"
   | "early-returns"
   | "enums"
+  | "handed-to-host"
   | "nothing"
   | "stated-limits"
   | "self-containing";
@@ -84,6 +85,9 @@ const UNDEFINED_VALUES = ["cast", "optionalField", "optionalParam", "listElement
 /** The origins of the set `nothing` that are arithmetic: not-a-number and an infinity in TypeScript's code. */
 const ARITHMETIC_VALUES = ["zeroByZero", "fiveByZero"];
 const NOTHING_VALUES = [...UNDEFINED_VALUES, ...ARITHMETIC_VALUES];
+
+/** The values of the set `handed-to-host` that are of another struct type than the one the host names. */
+const OF_ANOTHER_TYPE = ["flipped", "wide", "computed"];
 
 const ABSENT_VALUES = "docs/specs/absent-values.md";
 const INSTRUCTIONS = ".github/instructions/ts-compiler.instructions.md";
@@ -280,6 +284,33 @@ export const DEPARTURES: readonly Departure[] = [
         set: "nothing",
         items: { value: UNDEFINED_VALUES, operation: ["textConcatenation"] },
         ends: { class: "wrong", gives: "nothing" },
+      },
+    ],
+  },
+  {
+    name: "a method of the host called on a value cast to its type",
+    reason:
+      "A method of a host struct type is a function of the host, found by the static type of the receiver. The value holds " +
+      "no function for it, so a value cast to the type has the method too, where TypeScript's code finds none on the object " +
+      "and throws. The receiver is handed over as a value of the type.",
+    definedBy: [`${INSTRUCTIONS}, "Struct Fields Resolve on the Value"`],
+    authorsMustKnow:
+      "Calling a method of a host type on a value you cast to that type calls the host's method with the fields the value has.",
+    covers: [
+      {
+        set: "handed-to-host",
+        items: { value: ["literal", ...OF_ANOTHER_TYPE], way: ["receiver", "receiverTested"] },
+        ends: { class: "value-where-throws", gives: '"{x: 5, y: 2}"' },
+      },
+      {
+        set: "handed-to-host",
+        items: { value: ["hostsOwn"], way: ["receiver", "receiverTested"] },
+        ends: { class: "value-where-throws", gives: '"{x: 1, y: 2}"' },
+      },
+      {
+        set: "handed-to-host",
+        items: { value: ["hooked"], way: ["receiver"] },
+        ends: { class: "value-where-throws", gives: "42" },
       },
     ],
   },
@@ -895,6 +926,100 @@ export const LIMITS: readonly Limit[] = [
         set: "self-containing",
         items: { overUnknown: ["alone", "afterUnionAndBoxOfT"] },
         ends: { class: "refused", codes: [LoweringDiagCode.ObjectLiteralTypeUnresolvable] },
+      },
+    ],
+  },
+  {
+    name: "a host function that changes a struct of another type, or compares two for identity",
+    sees:
+      "A value that is not of the struct type a host function names, such as an instance of a class with the same fields, " +
+      "reaches the function as a new value of that type. The caller does not see what the function changes in it, and one " +
+      "value given as two arguments arrives as two objects. No diagnostic reports it.",
+    right: "The function acts on the caller's own object, and one value given twice is one object.",
+    closes:
+      "A host function that reads and changes the fields of a struct it is given by their names, whatever the struct's own " +
+      "type is. The value is then given as it is.",
+    covers: [
+      {
+        set: "handed-to-host",
+        items: { value: OF_ANOTHER_TYPE, way: ["changed", "same"] },
+        ends: { class: "wrong" },
+      },
+    ],
+  },
+  {
+    name: "an accessor that runs where a value is handed to a host",
+    sees:
+      "An object of a class with an accessor the host's struct type names as a field becomes a new value where it is given to " +
+      "the host, and the accessor runs to fill the field, once for each hand-over. It runs also where the host reads no " +
+      "field, so what the accessor changes is changed all the same. No diagnostic reports it.",
+    right: "The accessor runs when the host reads the member, and not where the host does not read it.",
+    closes:
+      "A host that reads the members of a struct through the value itself, so that nothing is read before the host reads it.",
+    covers: [
+      {
+        set: "handed-to-host",
+        items: { value: ["counted"], way: ["comparedWithAnother", "storedInto"] },
+        ends: { class: "wrong" },
+      },
+    ],
+  },
+  {
+    name: "a struct of another type held in a value given to a host",
+    sees:
+      "A struct in a field, in a property of an object literal or in a list reaches a host as it is. Where it is of another " +
+      "type than the one the field or the list names, a host that reads slots gets the wrong fields, one that tests the type " +
+      "takes it for invalid, and a getter of its class is no field for either. No diagnostic reports it.",
+    right: "The host reads each field of the struct that is held, as TypeScript's code does.",
+    closes:
+      "A host function that reads the fields of a struct by their names, or a hand-over that also converts what the value holds.",
+    covers: [
+      {
+        set: "handed-to-host",
+        items: {
+          value: OF_ANOTHER_TYPE,
+          way: ["plainField", "plainFieldTested", "literalProperty", "literalPropertyTested", "listTested"],
+        },
+        ends: { class: "wrong" },
+      },
+      // The value read back is TypeScript's; the frame of the host is left holding an instance whose `x` is a getter.
+      {
+        set: "handed-to-host",
+        items: { value: ["computed"], way: ["plainStoreThenChange", "plainStoreThenChangeOfField"] },
+        ends: { class: "wrong" },
+      },
+    ],
+  },
+  {
+    name: "a struct given to a host parameter typed as a union",
+    sees:
+      "A parameter of a host method that is a union of struct types names no one type, so a struct of another type reaches the " +
+      "host as it is, and a host that tests the type takes it for invalid. No diagnostic reports it.",
+    right: "The host gets a value of the member of the union the struct is assignable to.",
+    closes: "A hand-over that chooses the member of the union by the static type of the value.",
+    covers: [
+      {
+        set: "handed-to-host",
+        items: { value: OF_ANOTHER_TYPE, way: ["unionTested"] },
+        ends: { class: "wrong" },
+      },
+    ],
+  },
+  {
+    name: "a value of a hooked host type handed over under another host type",
+    sees:
+      "A value whose fields the host reads from an object of its own, returned under another host type, becomes a new value " +
+      "that has only the fields the declared type names, as they are at that moment. It is not the host's object. No " +
+      "diagnostic reports it.",
+    right: "The value is the host's object, with all of its fields.",
+    closes:
+      "A copy instruction of the VM that reads the fields of its source through the source's field getter closes the loss of " +
+      "the other fields. The value stays the host's object only where a host reads any struct's fields by their names.",
+    covers: [
+      {
+        set: "handed-to-host",
+        items: { value: ["hooked"], way: ["returned", "returnedNoSharedField"] },
+        ends: { class: "wrong" },
       },
     ],
   },

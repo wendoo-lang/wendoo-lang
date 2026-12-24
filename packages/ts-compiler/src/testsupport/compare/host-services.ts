@@ -21,6 +21,7 @@ import {
 } from "@wendoo/core/runtime";
 import {
   ADDITION_STRUCT,
+  CHANGED,
   HOST_ENUMS,
   HOST_STRUCTS,
   type HostAddition,
@@ -32,6 +33,7 @@ import {
   hostStart,
   hostState,
   hostStruct,
+  paramType,
 } from "./host.js";
 import { jsValueOf, valueText } from "./value-text.js";
 
@@ -131,7 +133,7 @@ export class RowHost {
       methods: List.from(
         methods.map((method) => ({
           name: method.name,
-          params: List.from(method.params.map(({ name, type }) => ({ name, typeId: typeIdOf(type) }))),
+          params: List.from(method.params.map(({ name, type }) => ({ name, typeId: this.paramTypeId(type) }))),
           returnTypeId: typeIdOf(method.returns),
           isAsync: method.async,
         }))
@@ -173,10 +175,63 @@ export class RowHost {
     return true;
   }
 
+  private paramTypeId(type: string): TypeId {
+    const { names, isList } = paramType(type);
+    const ids = names.map(typeIdOf);
+    const one = ids.length === 1 ? ids[0] : this.types.getOrCreateUnionType(List.from(ids));
+    return isList ? this.types.instantiate("List", List.from([one])) : one;
+  }
+
+  /**
+   * What a host function that knows the struct types `names` reads of `value`: the
+   * slots of the type the value is of, or of the first of them. With `testsType` a
+   * value of a type that is none of them is `invalid`, also in a field.
+   */
+  private readStruct(names: readonly string[], value: Value | undefined, testsType: boolean): unknown {
+    if (value === undefined || value.t === NativeType.Nil) return undefined;
+    if (!isStructValue(value)) return "invalid";
+    const own = names.find((name) => typeIdOf(name) === value.typeId);
+    if (own === undefined && testsType) return "invalid";
+    const read: Record<string, unknown> = {};
+    hostStruct(own ?? names[0])!.fields.forEach(({ name, type }, fieldId) => {
+      const held = value.v?.at(fieldId);
+      read[name] = hostStruct(type) ? this.readStruct([type], held, testsType) : jsValueOf(held, this.types);
+    });
+    return read;
+  }
+
+  /** What `method` of `struct` gives for `args`, whose first is the receiver. */
+  private resultOf(struct: HostStruct, method: HostMethod, args: ReadonlyList<Value>): Value {
+    const [receiver, ...given] = args.toArray();
+    const { uses } = method;
+    switch (uses?.does) {
+      case undefined:
+        return vmValueOf(method.returns, method.result);
+      case "read": {
+        const testsType = uses.testsType === true;
+        if (uses.receiver) return mkStringValue(valueText(this.readStruct([struct.name], receiver, testsType)));
+        const parts = method.params.map(({ type }, i) => {
+          const { names, isList } = paramType(type);
+          const read = (value: Value | undefined): unknown => this.readStruct(names, value, testsType);
+          const arg = given[i];
+          return isList && arg?.t === NativeType.List ? arg.v.toArray().map(read) : read(arg);
+        });
+        return mkStringValue(parts.map(valueText).join(" "));
+      }
+      case "change": {
+        const [arg] = given;
+        const fieldId = hostStruct(method.params[0].type)!.fields.findIndex(({ name }) => name === uses.field);
+        if (isStructValue(arg)) arg.v?.set(fieldId, mkNumberValue(CHANGED));
+        return NIL_VALUE;
+      }
+      case "same":
+        return mkNumberValue(given[0] === given[1] ? 1 : 0);
+    }
+  }
+
   private registerMethod(struct: HostStruct, method: HostMethod, services: BrainServices): void {
     const name = `${struct.name}.${method.name}`;
     const callDef = mkCallDef({ type: "bag", items: [] });
-    const result = vmValueOf(method.returns, method.result);
     const called = (args: ReadonlyList<Value>): void => {
       // The receiver is argument 0.
       const given = args.toArray().slice(1);
@@ -186,13 +241,13 @@ export class RowHost {
       ? {
           exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>, handle: AsyncHandle): void => {
             called(args);
-            this.waiting.push({ handle, value: result });
+            this.waiting.push({ handle, value: this.resultOf(struct, method, args) });
           },
         }
       : {
           exec: (_ctx: ExecutionContext, args: ReadonlyList<Value>): Value => {
             called(args);
-            return result;
+            return this.resultOf(struct, method, args);
           },
         };
     services.runtime.functions.register(method.functionId, name, method.async === true, fn, callDef);

@@ -168,6 +168,21 @@ sees and the JavaScript objects TypeScript's code runs on are built from it:
 - `Widget`, a plain struct type with a number `id`, a `mode` of the enum `HX`
   and a `level` of the enum `HN`. It has the methods `getValue`, `reset` and
   `getMode`, which gives a member of `HX`, and the asynchronous `fetchData`.
+- `HostSpot`, a plain struct type with the fields of `HostVec`, whose methods
+  `readSelfSlots` and `readSelf` give a text of their receiver.
+- `HostReader`, a plain struct type whose methods show what a host gets of a
+  struct it is given:
+  - `readSlots` (of a `HostVec`) and `readFrameSlots` (of a `HostFrame`) give the
+    text of the slots, read by the field ids of the type the parameter names.
+  - `read`, `readTwo`, the asynchronous `readAsync`, `readFrame`, `readList` (a list
+    of `HostVec`), `readEither` (`HostVec | HostFrame`) and `readWidget` test the
+    type first, and give `invalid` for a struct of another type, also for one held
+    in a field or a list. `readSelf` of `HostSpot` does the same.
+  - `change` stores 99 into the field `y` of its argument.
+  - `same` gives 1 when its two arguments are one object, and 0 otherwise.
+
+  The oracle's stand-in finds each field by its name, so it reads every struct
+  that has the fields.
 - The enums `HK`, whose values are its keys, `HX`, whose values are other keys,
   and `HN`, whose values are numbers. User code sees each as a TypeScript `enum`
   of its keys and values. A field or method of an enum type hands out an enum
@@ -340,7 +355,7 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is eight sets:
+The corpus is nine sets:
 
 | Set               | The rows                                                                   |
 | ----------------- | -------------------------------------------------------------------------- |
@@ -349,6 +364,7 @@ The corpus is eight sets:
 | `constructors`    | a parameter property, and the order in which a constructor runs its parts  |
 | `early-returns`   | a `return;` with no expression, by function kind and place, taken or not   |
 | `enums`           | a member of an enum by its source and use, and a string cast to an enum    |
+| `handed-to-host`  | a struct given to a host function, by what it is and the way it is given   |
 | `nothing`         | values that are nothing under each operation, and division by zero         |
 | `self-containing` | a type that contains itself, and types nested deep inside one another      |
 | `stated-limits`   | the limits the instruction file states, and enum members as keys           |

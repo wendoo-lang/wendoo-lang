@@ -2,7 +2,17 @@ import { posix } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import ts from "typescript";
 import { checkerOptions } from "../../compiler/project.js";
-import { HOST_ENUMS, type HostMethod, hostStandIn, hostState, hostStruct, seenByUserCode } from "./host.js";
+import {
+  CHANGED,
+  HOST_ENUMS,
+  type HostCall,
+  type HostStruct,
+  hostStandIn,
+  hostState,
+  hostStruct,
+  paramType,
+  seenByUserCode,
+} from "./host.js";
 import type { OracleOutcome } from "./outcome.js";
 import { filesOf, type Row } from "./row.js";
 import { valueText } from "./value-text.js";
@@ -44,6 +54,35 @@ function enumObject(members: readonly (readonly [string, string | number])[]): R
     if (typeof value === "number") object[value] = key;
   }
   return object;
+}
+
+/** The first of the host struct types `names` all of whose fields `value` has, or the first of all. */
+function memberOf(names: readonly string[], value: unknown): HostStruct {
+  const structs = names.map((name) => hostStruct(name)!);
+  return structs.find(({ fields }) => fields.every(({ name }) => name in Object(value))) ?? structs[0];
+}
+
+/** What the host method of `call` gives, with every field of the values it is given found by name. */
+function resultOf({ method, struct, receiver, args }: HostCall): unknown {
+  const { uses } = method;
+  switch (uses?.does) {
+    case undefined:
+      return seenByUserCode(method.returns, method.result);
+    case "read": {
+      if (uses.receiver) return valueText(hostState(struct, receiver));
+      const parts = method.params.map(({ type }, i) => {
+        const { names, isList } = paramType(type);
+        const read = (value: unknown): unknown => hostState(memberOf(names, value), value);
+        return isList ? (args[i] as unknown[]).map(read) : read(args[i]);
+      });
+      return parts.map(valueText).join(" ");
+    }
+    case "change":
+      (args[0] as Record<string, unknown>)[uses.field] = CHANGED;
+      return undefined;
+    case "same":
+      return args[0] === args[1] ? 1 : 0;
+  }
 }
 
 /**
@@ -138,9 +177,9 @@ export function askOracle(row: Row): OracleOutcome {
     return found;
   };
 
-  const answer = (method: HostMethod): unknown => {
-    const result = seenByUserCode(method.returns, method.result);
-    return method.async ? new realm.Promise((settle) => settle(result)) : result;
+  const answer = (call: HostCall): unknown => {
+    const result = resultOf(call);
+    return call.method.async ? new realm.Promise((settle) => settle(result)) : result;
   };
   const given = Object.entries(row.hostValues ?? {}).map(([name, type]) => {
     const struct = hostStruct(type)!;

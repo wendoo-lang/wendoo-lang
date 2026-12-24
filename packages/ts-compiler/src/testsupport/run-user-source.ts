@@ -1,7 +1,7 @@
 import { List, runtime } from "@wendoo/core";
 import type { BrainServices } from "@wendoo/core/brain";
 import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
-import type { ExecutionContext, Scheduler, Value } from "@wendoo/core/runtime";
+import type { ExecutionContext, Scheduler, Value, VmConfig } from "@wendoo/core/runtime";
 import { errorCodeName, HandleTable, NIL_VALUE, VmStatus } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import { buildAmbientDeclarations } from "../compiler/ambient.js";
@@ -121,6 +121,8 @@ export interface ProgramRun {
    * false, a program that waits ends in a fault.
    */
   settle?: () => boolean;
+  /** The most operands and the most frames a fiber may hold; those of the VM by default. */
+  limits?: Pick<VmConfig, "maxStackSize" | "maxFrameDepth">;
   /** Given the number of instructions of each function that completes. */
   onRun?: (instructions: number) => void;
 }
@@ -156,7 +158,7 @@ export function runProgram(prog: UserAuthoredProgram, run: ProgramRun = {}): Use
   const handles = new HandleTable(100);
   const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => NIL_VALUE));
   const runFn = (funcId: number, args: readonly Value[] = []): UserSourceOutcome => {
-    const vm = new runtime.VM(prog, vmServices, { handles });
+    const vm = new runtime.VM(prog, vmServices, { handles, ...run.limits });
     const fiber = vm.spawnFiber(1, funcId, List.from(args), mkCtx(b));
     fiber.callsiteVars = callsiteVars;
     fiber.instrBudget = INSTRUCTION_BUDGET;

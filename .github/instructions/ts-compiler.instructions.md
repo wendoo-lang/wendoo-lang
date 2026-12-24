@@ -251,6 +251,9 @@ adds write-back only where a link is a Wendoo hooked field.
   the setter. This holds for a hooked link, too: where the link's object is an
   instance of a class that has the accessor (under a key with no compile-time
   name, of a class that has any accessor), nothing is written back.
+- The value stored to the target is handed over where the static type of the
+  target's object is one host struct type with a field setter ("Values Handed Over
+  Under a Declared Type"). The write-back of a link stores the intermediate as it is.
 - A read-only PLAIN link (a `readonly` field of a struct type without field
   hooks) stays assignable-through: `readonly` is shallow, so `a.ro.x = v`
   stores into the value `a.ro` holds.
@@ -315,8 +318,11 @@ so a value's own struct type can differ from its static type anywhere.
   it does not export is refused with `NewExpressionUnknownClass`, also when a class
   of the entry or of another module has its name.
 - Limit: an instance of a class can reach a program that does not contain the
-  class, another tile's program, through a System's state or a brain variable. It
-  has no accessors or methods there: a read gives nothing and a call faults. No
+  class, another tile's program, as itself: through a System's state, a brain or
+  rule variable user code sets, a field or an element of another value, or as a
+  tile's result or output that "Values Handed Over Under a Declared Type" leaves
+  as it is. It has no accessors or methods there: a read of an accessor gives
+  nothing and a call faults. In a program that has the class it has both. No
   diagnostic reports it.
 - A by-name field read or store finds the field in the value's own type. The IR
   nodes `GetField` and `SetField` carry the field's name, and `emit.ts` turns
@@ -333,13 +339,14 @@ so a value's own struct type can differ from its static type anywhere.
   properties in parameter order, the field initializers, the body. A field
   initializer can therefore read a parameter property.
 - The id-keyed store is the IR node `StructSet`, emitted only for the struct the
-  same code has just built with `StructNew`, whose own type is the one the slot
-  belongs to: an object literal, a constructor's parameter properties and field
-  initializers, the copy an object rest of a struct builds when every name beside
-  it is written. No read is id-keyed.
+  same code has just built, whose own type is the one the slot belongs to: an
+  object literal, a constructor's parameter properties and field initializers, the
+  copy an object rest of a struct builds when every name beside it is written, and
+  the new value of a hand-over. No read is id-keyed.
 - A store copies nothing, as TypeScript's does not: a field held in the struct's
   own storage and every other holder of the stored struct see the same struct. A
-  field with a field setter hands the value to the setter.
+  field with a field setter hands the value to the setter, under the type of the
+  field ("Values Handed Over Under a Declared Type").
 - A field's id is not its position in `StructTypeDef.fields`: ids may leave gaps
   and stand in any order. `findStructField` finds a field's definition by name.
 - A member whose name is known when the program is compiled is one member
@@ -526,8 +533,105 @@ so a value's own struct type can differ from its static type anywhere.
   static method), and a property read or destructuring of a function, is refused
   with `PropertyOfNonStructNotSupported`. A store to a method of a System is
   refused with `SystemMethodNotAssignable`.
-- Nothing is checked, refused or reshaped where a value enters a type in order
-  to make its fields readable.
+- Inside user code nothing is checked, refused or reshaped where a value enters a
+  type in order to make its fields readable. The sites where a value leaves user
+  code are those of the next section.
+
+## Values Handed Over Under a Declared Type
+
+A host function reads the slots of a struct by the field ids of its own type, or
+tests the type id, and an accessor is code of the tile's own program. At a site
+where user code hands a value over under a declared struct type `T`, the value
+therefore becomes one the reader understands. `T | undefined` counts as `T`.
+
+- The sites, and `T` at each:
+  - The value an entry function returns: `return`, and an expression body, of a
+    sensor's `onExecute`, a shaper's `onSignal` and a conversion's `convert`. `T` is
+    the type the tile publishes as its output, which one function,
+    `tileOutputType`, gives to the lowering and to `project.ts`. It decides also
+    where the signature names another type. The `return` of any other function is
+    no site.
+  - `setOutput(ctx, name, value)`: the type of the output.
+  - The receiver and each argument of a host method, once all of them are
+    evaluated: the type that declares the method, and the type of the parameter.
+    Where a class of the program declares the name too, a method of that class gets
+    its values as they are.
+  - Each operand of an operator overload of the host, compound and unary ones and
+    the equality of a list search included, and the operand of a host conversion.
+  - A store to a field of a host struct type with a field setter: the type of the
+    field. The value of the assignment is the original, and a setter of a class
+    gets the original.
+- `T` a type the host registers without a field getter, a field setter or
+  `snapshotNative` (user code can build a value of it): a struct that is no instance
+  of `T` becomes a NEW VALUE of type `T`. Each field `T` declares holds what a read
+  `value.<name>` gives, so an accessor of the value's own class runs and a hooked
+  field is read through its hook. The declared fields are read first, in the order
+  of the type. Then every other field the original holds in its own storage is taken
+  as it is after those reads, and kept by its name as an added field, unless `T`
+  declares no field at all.
+- `T` a type user source declares: the same is done only for an instance of a class
+  of the program with an instance getter whose name `T` declares as a field. Any
+  other value is handed over as it is. Where `T` is a class, the new value is of its
+  `plainStructOf`.
+- An instance of `T`, nothing, and a value that is no struct are handed over as they
+  are. The value itself is looked at, nothing it holds.
+- `emitHandOver` emits the test for an instance of `T` at the site, and a call of the
+  one function of the program generated for `T` (`handOverFunction`). The test is
+  left out for an object literal written under `T` and for the factory of the
+  `StructType` `T` given a literal. Under a user type nothing is emitted where no
+  class of the program has such a getter.
+- These are no sites: a store to a field of a host struct type without a field setter
+  (the stored value is shared, as in TypeScript), `ctx.brain.setVariable` and
+  `ctx.rule.setVariable`, the state of a System, a call of a user function, an
+  element of a list, and a property of an object literal.
+- Limit: a new value is no instance of the original's class. In another tile, also
+  one whose program has the class, `instanceof` is false and a call of a method
+  faults; a field the class holds is read by its name. A value cast to a host type it
+  does not fit (`x as unknown as T`) becomes a new value of `T` as well, with the
+  fields of `T` it has; a field it lacks holds nothing. No diagnostic reports it.
+- Limit: a host function that changes a struct it is given, or tells whether two
+  arguments are one object, acts on the new value where the value is not of its type.
+  The caller does not see the change, and one value given as two arguments arrives as
+  two. No diagnostic reports it.
+- Limit: the new value is made at the hand-over. Each field `T` declares is read
+  once at each hand-over, in the order of the type, also where nothing reads the
+  result. No diagnostic reports any of these:
+  - An accessor with an effect has it at each hand-over, also where the host reads no
+    field.
+  - One object given as both operands of an operator, or as two arguments, is read
+    twice. The two new values differ where an accessor has an effect on its object
+    between the two reads, whether it gives another value each time or changes
+    another field, and an equality by fields then finds the object unequal to
+    itself.
+  - A declared field that an accessor changes after that field was read keeps the
+    value read.
+  - An accessor that hands its own object over under `T`, to a method, an operator or
+    a conversion of the host, calls itself until the program faults on the depth of
+    calls.
+  - A getter that faults, faults the program at the hand-over.
+  - A change to the original after `setOutput` is not in the output.
+- Limit: making the new value takes one operand of the stack for each field `T`
+  declares, the names the copy instruction leaves out. A hand-over under a type that
+  declares about as many fields as the operand stack holds (4096 by default) faults
+  with a stack overflow. A value that already is of `T` needs no new value and is
+  handed over. No diagnostic reports it.
+- Limit: what the value holds is not converted. A struct of another type in a field,
+  in a list or in a property of a literal reaches a host as it is, and an instance
+  held inside a value that leaves its tile has no accessors there. No diagnostic
+  reports it.
+- Limit: `ctx.brain.setVariable` and `ctx.rule.setVariable` name no type, so the value
+  leaves as it is, and a rule finds no field for a getter of its class. No diagnostic
+  reports it.
+- Limit: nothing is done where no one struct type is named: a type that is a union of
+  struct types, a parameter typed `any`, a store under a key with no name when the
+  program is compiled, and a store on an object typed as a union or as an
+  intersection. Nor is it done for a `T` that is hooked or native-backed, which user
+  code cannot build. No diagnostic reports it.
+- Limit: a value of a hooked or native-backed host type handed over under another host
+  type user code can build is not the host's object. The new value has the
+  fields `T` declares, read through the hooks at that moment, and none of the
+  original's other fields, because the VM's copy instruction reads the slots of its
+  source and calls no field getter. No diagnostic reports it.
 
 ## Call Argument Counts
 

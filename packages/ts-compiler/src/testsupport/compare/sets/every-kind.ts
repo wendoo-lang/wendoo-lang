@@ -7,6 +7,7 @@ export interface KnownRow {
   ends: RowClass | { unjudged: string };
 }
 
+const FLIPPED = "class Flipped { y = 2; x = 5; }";
 const NAMED = "interface P { a: number }";
 const COUNTER = `const Counter = System({
   name: "counter",
@@ -138,6 +139,95 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
       async: true,
       hostValues: { w: "Widget" },
       body: "args.w.fetchData('u'); return 1;",
+    },
+    ends: "right",
+  },
+
+  // Host methods that are given a struct. A `Flipped` is no `HostVec`, and its fields stand in another order.
+  {
+    row: {
+      title: "a host method that reads the slots of a struct",
+      returns: "string",
+      hostValues: { r: "HostReader" },
+      above: FLIPPED,
+      body: "return args.r.readSlots(new Flipped());",
+    },
+    ends: "right",
+  },
+  {
+    row: {
+      title: "a host method that tests the type of a struct",
+      returns: "string",
+      hostValues: { r: "HostReader", v: "HostVec" },
+      above: FLIPPED,
+      body: "return args.r.read(new Flipped()) + args.r.readTwo({ x: 1, y: 2 }, args.v);",
+    },
+    ends: "right",
+  },
+  {
+    row: {
+      title: "an awaited host method that tests the type of a struct",
+      returns: "string",
+      hostValues: { r: "HostReader" },
+      above: FLIPPED,
+      async: true,
+      body: "return await args.r.readAsync(new Flipped());",
+    },
+    ends: "right",
+  },
+  {
+    row: {
+      title: "a host method that is given a list, a struct with a struct in it, and a member of a union",
+      returns: "string",
+      hostValues: { r: "HostReader", v: "HostVec", f: "HostFrame" },
+      body: "return args.r.readList([args.v]) + args.r.readFrame(args.f) + args.r.readFrameSlots(args.f) + args.r.readEither(args.f);",
+    },
+    ends: "right",
+  },
+  {
+    row: {
+      title: "host methods that read their receiver",
+      returns: "string",
+      hostValues: { s: "HostSpot" },
+      body: "return args.s.readSelf() + args.s.readSelfSlots();",
+    },
+    ends: "right",
+  },
+  {
+    row: {
+      title: "a host method that is given a struct with enum members",
+      returns: "string",
+      hostValues: { r: "HostReader", w: "Widget" },
+      body: "return args.r.readWidget(args.w);",
+    },
+    ends: "right",
+  },
+  // The host tests the type of the struct a field holds, too.
+  {
+    row: {
+      title: "a struct of another type in a field, given to a host method that tests the type",
+      returns: "string",
+      hostValues: { r: "HostReader" },
+      above: FLIPPED,
+      body: "const f: HostFrame = { inner: new Flipped() }; return args.r.readFrame(f);",
+    },
+    ends: "wrong",
+  },
+  {
+    row: {
+      title: "a host method that changes its argument",
+      returns: "number",
+      hostValues: { r: "HostReader", v: "HostVec" },
+      body: "args.r.change(args.v); return args.v.y;",
+    },
+    ends: "right",
+  },
+  {
+    row: {
+      title: "a host method that says whether its two arguments are one object",
+      returns: "number",
+      hostValues: { r: "HostReader", v: "HostVec" },
+      body: "return args.r.same(args.v, args.v) * 10 + args.r.same(args.v, { x: 1, y: 2 });",
     },
     ends: "right",
   },
