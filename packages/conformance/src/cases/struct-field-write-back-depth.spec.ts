@@ -26,7 +26,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { IBrainDef, WendooEnvironment } from "@wendoo/core/app";
-import { CoreOpId, Op } from "@wendoo/core/runtime";
+import { CoreOpId } from "@wendoo/core/runtime";
 import {
   anchorVariable,
   appendDo,
@@ -40,20 +40,14 @@ import {
 } from "../authoring";
 import {
   assertCaseIsStable,
-  compiledInstructions,
+  compiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import {
-  CONFORMANCE_ANCHOR_READING,
-  ConformanceAnchorField,
-  ConformanceHostActions,
-  ConformancePointField,
-  ConformanceRigField,
-} from "../profile";
+import { CONFORMANCE_ANCHOR_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-field-write-back-depth";
 
@@ -102,18 +96,11 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
 
   // The assignment's struct operations, in program order: down the chain,
   // the store, then the write-backs innermost first.
-  const structOps = compiledInstructions(minted.program)
-    .filter((instr) => instr.op === Op.STRUCT_SET_FIELD || instr.op === Op.STRUCT_DEEP_COPY)
-    .map((instr) => (instr.op === Op.STRUCT_DEEP_COPY ? "copy" : `set ${instr.a}`));
-  const cascade = [
-    "copy",
-    `set ${ConformancePointField.Y}`,
-    `set ${ConformanceAnchorField.At}`,
-    `set ${ConformanceRigField.Anchor}`,
-  ];
+  const structOps = compiledStructOps(minted.program);
+  const cascade = ["get anchor", "get at", "copy", "set y", "set at", "set anchor"];
   assert.ok(
     structOps.join(" ").includes(cascade.join(" ")),
-    `the store is followed by the write-backs innermost first: ${structOps.join(", ")}`
+    `the chain reads down, stores, then writes back innermost first: ${structOps.join(", ")}`
   );
 
   const readEvent = `action ${ConformanceHostActions.DeferAnchor.actionId.toString(16)}`;

@@ -298,9 +298,9 @@ so a value's own struct type can differ from its static type anywhere.
 - An object literal, a spread copy and a rest copy are never instances of a class,
   whatever type they are written under. A literal or a spread copy written under a
   class, and a rest copy of an instance that has no struct type of its own, is
-  built with the class's `plainStructOf`: its fields under the same ids, by which a
-  brain reads a sensor's result, then a field for each of its accessors and methods
-  and for each other property of the literal.
+  built with the class's `plainStructOf`: its fields under the same names, by which a
+  rule finds a field of a sensor's result, then a field for each of its accessors
+  and methods and for each other property of the literal.
 - Limit: a field that holds nothing and no field are the same to a read. A method
   set to nothing on one object (`o.m = undefined`) is called all the same, by
   `o.m?.(3)` and by `o.m!(3)`.

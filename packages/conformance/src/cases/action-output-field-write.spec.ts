@@ -14,7 +14,7 @@
  * On every think the sensor writes a fresh `Point` `{x: 5.5, y: -1.5}` to
  * `open`. The rule's DO reads `x` before any write. The first child rule's
  * assignment lowers to a read of the output's rule variable and an in-place
- * field store (`STRUCT_SET_FIELD`), with no copy of the struct between them,
+ * field store (`SET_FIELD`), with no copy of the struct between them,
  * so the write lands on the struct the output holds: the grandchild and the
  * next child, reading `x` through the same output, both see `7.25`, and the
  * last child reads `y` unchanged. The next think's run writes a fresh struct,
@@ -29,13 +29,14 @@ import { appendDo, appendWhen, conformanceTiles, newBrain, numberLiteral, operat
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_POINT_OUTPUTS_READING, ConformanceHostActions, ConformancePointField } from "../profile";
+import { CONFORMANCE_POINT_OUTPUTS_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "action-output-field-write";
 
@@ -76,10 +77,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assertCompiledOps(minted.program, [
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.PointOutputs.actionId },
     { op: Op.HOST_CALL, a: CoreFuncId.RuleContextGetVariable },
-    { op: Op.STRUCT_SET_FIELD, a: ConformancePointField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.Y },
   ]);
+  assertCompiledStructOps(minted.program, ["set x", "get x", "get y"]);
 
   const sensorEvent = `action ${ConformanceHostActions.PointOutputs.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

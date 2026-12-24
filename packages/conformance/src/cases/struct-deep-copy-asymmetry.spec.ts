@@ -13,7 +13,7 @@
  * `copy = pos` stores through `STORE_VAR_SLOT`, which deep-copies a struct on
  * store, so the two variables do not alias. `copy.x = 8.5` lowers to
  * `STRUCT_DEEP_COPY` (of the assigned value; a runtime no-op on a number)
- * plus `STRUCT_SET_FIELD`, which writes the stored struct's field slot in
+ * plus `SET_FIELD`, which writes the stored struct's field slot in
  * place with no store-back. The synchronous child cascade orders the
  * mutation before the reads, and the emits pin the asymmetry: `pos.x` still
  * carries the settled reading while `copy.x` carries the mutated value.
@@ -35,13 +35,14 @@ import {
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_POINT_READING, ConformanceHostActions, ConformancePointField } from "../profile";
+import { CONFORMANCE_POINT_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-deep-copy-asymmetry";
 
@@ -79,10 +80,9 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.AWAIT },
     { op: Op.STORE_VAR_SLOT },
     { op: Op.STRUCT_DEEP_COPY },
-    { op: Op.STRUCT_SET_FIELD, a: ConformancePointField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.X },
     { op: Op.SPAWN_RULE },
   ]);
+  assertCompiledStructOps(minted.program, ["set x", "get x"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferPoint.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

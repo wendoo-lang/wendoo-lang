@@ -31,13 +31,14 @@ import {
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_SPOT_ZERO, ConformanceHostActions, ConformanceSpotField } from "../profile";
+import { CONFORMANCE_SPOT_ZERO, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-zero-seed";
 
@@ -67,11 +68,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assert.notEqual(variableInitAt(program, 0), NO_VARIABLE_INIT, "spot carries its type's starting value");
   assert.equal(variableInitAt(program, 1), NO_VARIABLE_INIT, "pos carries none");
 
-  assertCompiledOps(minted.program, [
-    { op: Op.LOAD_VAR_SLOT, a: 0 },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceSpotField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceSpotField.Y },
-  ]);
+  assertCompiledOps(minted.program, [{ op: Op.LOAD_VAR_SLOT, a: 0 }]);
+  assertCompiledStructOps(minted.program, ["get x", "get y"]);
 
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;
   // The seeded rule fires and reads both fields on every think; the unseeded one never fires.

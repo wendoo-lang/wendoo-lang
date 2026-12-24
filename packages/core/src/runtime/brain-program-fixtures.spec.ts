@@ -55,10 +55,9 @@ const typeRegistry = __test__createBrainServices().runtime.types;
 
 // ---- Fixtures ----
 
-// Static struct field access compiles to id-bearing STRUCT_GET_FIELD / STRUCT_SET_FIELD
-// (operand = field id, no interned name), with STRUCT_DEEP_COPY preserving struct
-// value-semantics on a write. Only the runtime-keyed GET_FIELD interns a name ("label"),
-// so the string pool holds exactly that one entry.
+// A hand-written program holding the id-keyed STRUCT_GET_FIELD / STRUCT_SET_FIELD
+// (operand = field id, no interned name), with STRUCT_DEEP_COPY before the store, and
+// one name-keyed GET_FIELD, whose name ("label") is the one entry of the string pool.
 const STRUCT_FIELD_ACCESS: LinkedBrainProgramJson = {
   program: {
     version: 1,

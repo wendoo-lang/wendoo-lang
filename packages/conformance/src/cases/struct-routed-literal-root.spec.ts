@@ -23,13 +23,14 @@ import { appendDo, conformanceTiles, newBrain, numberLiteral, operatorTile } fro
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { ConformanceGaugeField, ConformanceHostActions } from "../profile";
+import { ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-routed-literal-root";
 
@@ -58,11 +59,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const minted = mintCase({ id: CASE_ID, build });
   assertCaseIsStable(minted);
 
-  assertCompiledOps(minted.program, [
-    { op: Op.PUSH_CONST_VAL },
-    { op: Op.STRUCT_SET_FIELD, a: ConformanceGaugeField.Level },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceGaugeField.Level },
-  ]);
+  assertCompiledOps(minted.program, [{ op: Op.PUSH_CONST_VAL }]);
+  assertCompiledStructOps(minted.program, ["set level", "get level"]);
 
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;
   const perThink = [[emitEvent], [emitEvent]];

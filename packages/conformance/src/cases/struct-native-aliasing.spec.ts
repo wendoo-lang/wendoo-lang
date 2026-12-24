@@ -37,13 +37,14 @@ import {
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { ConformanceAnchorField, ConformanceHostActions } from "../profile";
+import { ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-native-aliasing";
 
@@ -83,9 +84,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferAnchor.actionId },
     { op: Op.AWAIT },
     { op: Op.STORE_VAR_SLOT },
-    { op: Op.STRUCT_SET_FIELD, a: ConformanceAnchorField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceAnchorField.X },
   ]);
+  assertCompiledStructOps(minted.program, ["set x", "get x"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferAnchor.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

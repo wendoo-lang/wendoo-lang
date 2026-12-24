@@ -15,9 +15,9 @@
  *   DO [emit copy]
  * ```
  *
- * `Point` declares `x` and `y` alone, so the accessors `tag` and `mark` have no
- * field id and compile to `SET_FIELD` and `GET_FIELD`. A store adds the field
- * to the value or replaces the one it has; the deep copy at `STORE_VAR_SLOT`
+ * `Point` declares `x` and `y` alone, so `SET_FIELD` and `GET_FIELD`, given the
+ * names `tag` and `mark`, find no field of the type. A store adds the field to
+ * the value or replaces the one it has; the deep copy at `STORE_VAR_SLOT`
  * gives `copy` added fields of its own, so the later store into `pos` leaves
  * `copy.tag` at 7.25 and the store of `mark` leaves `pos` without one. The read
  * of `pos.mark` is nil, so the emit it is placed in does not dispatch. The
@@ -42,6 +42,7 @@ import {
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
@@ -92,7 +93,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const minted = mintCase({ id: CASE_ID, build });
   assertCaseIsStable(minted);
 
-  assertCompiledOps(minted.program, [{ op: Op.SET_FIELD }, { op: Op.GET_FIELD }, { op: Op.STORE_VAR_SLOT }]);
+  assertCompiledOps(minted.program, [{ op: Op.STORE_VAR_SLOT }]);
+  assertCompiledStructOps(minted.program, ["set tag", "set mark", "get tag", "get mark"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferPoint.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

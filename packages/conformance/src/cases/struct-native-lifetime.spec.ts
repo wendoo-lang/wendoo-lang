@@ -28,13 +28,14 @@ import { anchorVariable, appendDo, appendWhen, conformanceTiles, newBrain, opera
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_ANCHOR_READING, ConformanceAnchorField, ConformanceHostActions } from "../profile";
+import { CONFORMANCE_ANCHOR_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-native-lifetime";
 
@@ -67,9 +68,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.AWAIT },
     { op: Op.STORE_VAR_SLOT },
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.DestroyAnchor.actionId },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceAnchorField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceAnchorField.Y },
   ]);
+  assertCompiledStructOps(minted.program, ["get x", "get y"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferAnchor.actionId.toString(16)}`;
   const destroyEvent = `action ${ConformanceHostActions.DestroyAnchor.actionId.toString(16)}`;

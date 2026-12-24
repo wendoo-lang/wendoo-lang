@@ -8,7 +8,7 @@
  * ```
  *
  * The compiler lowers each field read with a guard on its object: a falsy
- * object skips `STRUCT_GET_FIELD` and the read yields nil. The first rule's
+ * object skips `GET_FIELD` and the read yields nil. The first rule's
  * WHEN therefore reads nil and does not fire, and the second rule's emit,
  * whose placed value evaluates to nil, does not dispatch. The trace pins that
  * neither rule faults on any think and neither emits: the trace holds its
@@ -20,8 +20,15 @@ import { test } from "node:test";
 import type { IBrainDef, WendooEnvironment } from "@wendoo/core/app";
 import { Op } from "@wendoo/core/runtime";
 import { appendDo, appendWhen, conformanceTiles, newBrain, numberLiteral, pointVariable } from "../authoring";
-import { assertCaseIsStable, assertCompiledOps, eventKinds, mintCase, traceEventsByTick, traceLines } from "../mint";
-import { ConformancePointField } from "../profile";
+import {
+  assertCaseIsStable,
+  assertCompiledOps,
+  assertCompiledStructOps,
+  eventKinds,
+  mintCase,
+  traceEventsByTick,
+  traceLines,
+} from "../mint";
 
 const CASE_ID = "struct-field-nil-read";
 
@@ -47,10 +54,10 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.LOAD_VAR_SLOT },
     { op: Op.DUP },
     { op: Op.JMP_IF_FALSE },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.X },
     { op: Op.POP },
     { op: Op.PUSH_CONST_VAL },
   ]);
+  assertCompiledStructOps(minted.program, ["get x"]);
 
   // The WHEN-gated rule never fires; the reading rule's emit is gated off by its nil value.
   const perThink = [[], []];

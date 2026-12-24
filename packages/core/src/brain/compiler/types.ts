@@ -389,8 +389,8 @@ export type TypeInfo = {
   /**
    * For a field-access node, the numeric id of the accessed field, resolved
    * during inference against the OBJECT's concrete struct type. Undefined when
-   * the object is not a concrete struct with that field; the emitter then falls
-   * back to the name-keyed `GET_FIELD`/`SET_FIELD` path.
+   * the object is not a concrete struct with that field; the emitter then reads
+   * the field with no guard on the object.
    */
   fieldId?: number;
   /**

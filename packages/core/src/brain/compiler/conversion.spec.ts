@@ -305,7 +305,7 @@ describe("Conversion: assignment values", () => {
     numVar = new BrainTileVariableDef("conv.assign.numVar", "conv_n", CoreTypeIds.Number, "conv-assign-num");
     vecVar = new BrainTileVariableDef("conv.assign.vecVar", "conv_vec", vecTypeId, "conv-assign-vec");
     // A struct type that is never registered in the type registry: its field
-    // ids cannot be resolved, so a field store on it takes the name-keyed path.
+    // ids cannot be resolved.
     const phantomTypeId = mkTypeId(NativeType.Struct, "ConvAssignPhantom");
     phantomVar = new BrainTileVariableDef("conv.assign.phantomVar", "conv_p", phantomTypeId, "conv-assign-phantom");
     phantomAccX = new BrainTileAccessorDef(phantomTypeId, "x", CoreTypeIds.Number, { metadata: { label: "x" } });
@@ -373,7 +373,7 @@ describe("Conversion: assignment values", () => {
     assert.equal(result.typeInfo.typeEnv.get(expr.value.nodeId)?.conversion, undefined);
   });
 
-  test("assignment conversions are emitted for variable, id-field, and name-keyed field targets", () => {
+  test("assignment conversions are emitted for a variable, a field of a registered struct type, and a field of an unregistered one", () => {
     const brainDef = BrainDef.emptyBrainDef(services, "assignment conversion brain");
     const page = brainDef.pages().get(0)!;
 
@@ -383,16 +383,15 @@ describe("Conversion: assignment values", () => {
     __test__appendTile(rule1.do(), assignTile());
     __test__appendTile(rule1.do(), boolLit);
 
-    // Rule 2: [conv_vec] [x] [=] [true] -- id-based field store (concrete struct).
+    // Rule 2: [conv_vec] [x] [=] [true] -- field store on a registered struct type.
     const rule2 = page.appendNewRule()!;
     __test__appendTile(rule2.do(), vecVar);
     __test__appendTile(rule2.do(), accX);
     __test__appendTile(rule2.do(), assignTile());
     __test__appendTile(rule2.do(), boolLit);
 
-    // Rule 3: [conv_p] [x] [=] [true] -- name-keyed field store (the base's
-    // struct type is not in the registry, so no field id resolves and the
-    // emitter takes the SET_FIELD fallback).
+    // Rule 3: [conv_p] [x] [=] [true] -- field store on a struct type the
+    // registry does not hold.
     const rule3 = page.appendNewRule()!;
     __test__appendTile(rule3.do(), phantomVar);
     __test__appendTile(rule3.do(), phantomAccX);
@@ -424,8 +423,8 @@ describe("Conversion: assignment values", () => {
       }
     }
     assert.equal(conversionCalls, 3, "each assignment target shape emits its conversion call");
-    assert.equal(idFieldStores, 1, "the concrete-struct target stores by field id");
-    assert.equal(namedFieldStores, 1, "the non-struct base target stores by field name");
+    assert.equal(idFieldStores, 0, "no target stores by field id");
+    assert.equal(namedFieldStores, 2, "each field target stores by field name");
   });
 });
 

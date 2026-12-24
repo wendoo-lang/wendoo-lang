@@ -38,18 +38,14 @@ import {
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import {
-  CONFORMANCE_ANCHOR_READING,
-  ConformanceAnchorField,
-  ConformanceHostActions,
-  ConformancePointField,
-} from "../profile";
+import { CONFORMANCE_ANCHOR_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-field-write-back";
 
@@ -83,10 +79,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
 
   assertCompiledOps(minted.program, [
     { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferAnchor.actionId },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceAnchorField.At },
-    { op: Op.STRUCT_SET_FIELD, a: ConformancePointField.X },
-    { op: Op.STRUCT_SET_FIELD, a: ConformanceAnchorField.At },
   ]);
+  assertCompiledStructOps(minted.program, ["get at", "set x", "set at"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferAnchor.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

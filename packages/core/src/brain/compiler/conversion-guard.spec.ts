@@ -69,7 +69,7 @@ const kPosX = 0;
 const kMarkerTypeId = mkTypeId(NativeType.Struct, "GuardMarker");
 const kRigTypeId = mkTypeId(NativeType.Struct, "GuardRig");
 const kRigPos = 0;
-/** A struct type no registry holds, so a field store on it takes the name-keyed path. */
+/** A struct type no registry holds, so its fields have no id at compile time. */
 const kPhantomTypeId = mkTypeId(NativeType.Struct, "GuardPhantom");
 const kBeaconTypeId = mkTypeId(NativeType.Struct, "GuardBeacon");
 const kShadeTypeId = mkTypeId(NativeType.Enum, "GuardShade");

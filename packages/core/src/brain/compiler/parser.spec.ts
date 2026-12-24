@@ -1962,7 +1962,7 @@ describe("Field id resolution from object type", () => {
     }
   });
 
-  test("unregistered struct type: field id is undefined (emitter falls back to the name-keyed path)", () => {
+  test("unregistered struct type: field id is undefined", () => {
     const phantomTypeId = mkTypeId(NativeType.Struct, "PhantomResolve");
     const phantomVar = new BrainTileVariableDef(
       mkVariableTileId("phantom-resolve"),

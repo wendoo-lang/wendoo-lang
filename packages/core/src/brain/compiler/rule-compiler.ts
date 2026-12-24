@@ -663,8 +663,7 @@ export class ExprCompiler implements ExprVisitor<void> {
       // the drop and leaves its placeholder as the assignment's value.
       acceptExprVisitor(expr.target, this);
     } else if (expr.target.kind === "fieldAccess") {
-      const fieldId = this.context.typeEnv.get(expr.target.nodeId)?.fieldId;
-      this.emitGuardedFieldStore(expr.target, expr.value, fieldId, this.valueIsDiscarded(expr));
+      this.emitGuardedFieldStore(expr.target, expr.value, this.valueIsDiscarded(expr));
     } else {
       // Variable assignment: var = value
       // 1. Emit the value expression (pushes result to stack)
@@ -703,37 +702,30 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Lowers an assignment of `value` to the field of `target`'s object, by its
-   * numeric `fieldId` through a write-back cascade over the chain of id-keyed
-   * field reads the object is, or by name through `SET_FIELD` when the field
-   * has no id. The value evaluates unconditionally; a falsy terminal object
-   * stores nothing. Where the value is read (`discarded` false) the assignment
-   * evaluates to the stored value, or to NIL when nothing is stored; where it
-   * is discarded the chain's root is left in its place.
+   * Lowers an assignment of `value` to the field of `target`'s object, found
+   * by its name in the object's own type, through a write-back cascade over
+   * the chain of declared field reads the object is. The value evaluates
+   * unconditionally; a falsy terminal object stores nothing. Where the value is
+   * read (`discarded` false) the assignment evaluates to the stored value, or
+   * to NIL when nothing is stored; where it is discarded the chain's root is
+   * left in its place.
    *
    * Stack effect: `[] -> [stored value or NIL]`, or `[] -> [root]` when discarded.
    */
-  private emitGuardedFieldStore(
-    target: FieldAccessExpr,
-    value: Expr,
-    fieldId: number | undefined,
-    discarded: boolean
-  ): void {
+  private emitGuardedFieldStore(target: FieldAccessExpr, value: Expr, discarded: boolean): void {
     const skipLabel = this.emitter.label();
     const endLabel = this.emitter.label();
 
-    // The id-keyed links between the root and the terminal object, innermost
-    // first. The root is the first object down the target that is not itself
-    // an id-keyed field read; a field stored by name has no links.
-    const links = List.empty<number>();
+    // The field names of the links between the root and the terminal object,
+    // innermost first. The root is the first object down the target that is not
+    // itself a read of a declared field; an undeclared target field has no links.
+    const links = List.empty<string>();
     let root: Expr = target.object;
-    while (fieldId !== undefined && root.kind === "fieldAccess") {
-      const linkFieldId = this.context.typeEnv.get(root.nodeId)?.fieldId;
-      if (linkFieldId === undefined) {
-        break;
+    if (this.isDeclaredField(target)) {
+      while (root.kind === "fieldAccess" && this.isDeclaredField(root)) {
+        links.push(root.accessor.fieldName);
+        root = root.object;
       }
-      links.push(linkFieldId);
-      root = root.object;
     }
 
     // A read assignment's result slot, below the root, NIL until the store fills it.
@@ -757,7 +749,7 @@ export class ExprCompiler implements ExprVisitor<void> {
         this.emitter.dup();
         this.emitter.jmpIfFalse(fillLabel);
         this.emitter.dup();
-        this.emitter.structGetField(links.get(i));
+        this.emitFieldRead(links.get(i));
       }
       const chainEndLabel = this.emitter.label();
       this.emitter.jmp(chainEndLabel);
@@ -785,13 +777,7 @@ export class ExprCompiler implements ExprVisitor<void> {
     }
     // The deep copy keeps the brain's struct value-semantics.
     this.emitter.structDeepCopy();
-    if (fieldId !== undefined) {
-      this.emitter.structSetField(fieldId);
-    } else {
-      this.pushStringConstant(target.accessor.fieldName);
-      this.emitter.swap();
-      this.emitter.setField();
-    }
+    this.emitFieldStore(target.accessor.fieldName);
     // Write-back: each intermediate is stored into the field of its parent it
     // was read from, innermost first, with no copy. A routed link's field
     // setter takes the updated intermediate to the host state behind the
@@ -799,7 +785,7 @@ export class ExprCompiler implements ExprVisitor<void> {
     // is treated as a copy whose one route back to its parent is its
     // write-back, as a field getter returning a fresh snapshot makes it.
     for (let i = 0; i < links.size(); i++) {
-      this.emitter.structSetField(links.get(i));
+      this.emitFieldStore(links.get(i));
     }
     if (!discarded) {
       this.emitter.pop();
@@ -1311,28 +1297,25 @@ export class ExprCompiler implements ExprVisitor<void> {
   // ==========================================
 
   /**
-   * Lowers a field read. A field whose object has a concrete struct type reads
-   * by numeric id through a nil-tolerant chain: when the object, or any object
-   * further down an unbroken chain of id-keyed reads, is falsy (nil, void,
-   * unknown, or a struct whose type's existence hook reports it gone), the
-   * whole chain yields NIL and no read after that link runs. Any other field
-   * resolves its name at runtime through `GET_FIELD`, which yields NIL for a
-   * non-struct object itself.
+   * Lowers a field read, the field found by its name in the object's own type.
+   * A field the object's static type declares reads through a nil-tolerant
+   * chain: when the object, or any object further down an unbroken chain of
+   * such reads, is falsy (nil, void, unknown, or a struct whose type's
+   * existence hook reports it gone), the whole chain yields NIL and no read
+   * after that link runs. Any other field reads with no guard.
    *
    * Stack effect: `[] -> [value]`.
    */
   visitFieldAccess(expr: FieldAccessExpr): void {
-    const fieldId = this.context.typeEnv.get(expr.nodeId)?.fieldId;
-    if (fieldId === undefined) {
+    if (!this.isDeclaredField(expr)) {
       acceptExprVisitor(expr.object, this);
-      this.pushStringConstant(expr.accessor.fieldName);
-      this.emitter.getField();
+      this.emitFieldRead(expr.accessor.fieldName);
       return;
     }
 
     const nilLabel = this.emitter.label();
     const endLabel = this.emitter.label();
-    this.emitGuardedFieldRead(expr, fieldId, nilLabel);
+    this.emitGuardedFieldRead(expr, nilLabel);
     this.emitter.jmp(endLabel);
     this.emitter.mark(nilLabel);
     // The falsy object the guard kept on the stack is replaced by the chain's NIL result.
@@ -1341,27 +1324,44 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.emitter.mark(endLabel);
   }
 
+  /** Whether inference found the field `expr` reads in its object's static struct type. */
+  private isDeclaredField(expr: FieldAccessExpr): boolean {
+    return this.context.typeEnv.get(expr.nodeId)?.fieldId !== undefined;
+  }
+
   /**
-   * Emits the id-keyed read of `fieldId` from `expr`'s object, jumping to
-   * `nilLabel` with the falsy object on the stack when that object is falsy. An
-   * object that is itself an id-keyed field read is lowered by this same method
-   * against the same `nilLabel`, so a falsy link anywhere in the chain skips
-   * every read after it.
+   * Emits the read of `expr`'s field by name, jumping to `nilLabel` with the
+   * falsy object on the stack when its object is falsy. An object that is
+   * itself a read of a declared field is lowered by this same method against
+   * the same `nilLabel`, so a falsy link anywhere in the chain skips every read
+   * after it.
    *
    * Stack effect: `[] -> [value]` on fall-through, `[] -> [falsy object]` at
    * `nilLabel`.
    */
-  private emitGuardedFieldRead(expr: FieldAccessExpr, fieldId: number, nilLabel: number): void {
+  private emitGuardedFieldRead(expr: FieldAccessExpr, nilLabel: number): void {
     const object = expr.object;
-    const objectFieldId = object.kind === "fieldAccess" ? this.context.typeEnv.get(object.nodeId)?.fieldId : undefined;
-    if (object.kind === "fieldAccess" && objectFieldId !== undefined) {
-      this.emitGuardedFieldRead(object, objectFieldId, nilLabel);
+    if (object.kind === "fieldAccess" && this.isDeclaredField(object)) {
+      this.emitGuardedFieldRead(object, nilLabel);
     } else {
       acceptExprVisitor(object, this);
     }
     this.emitter.dup();
     this.emitter.jmpIfFalse(nilLabel);
-    this.emitter.structGetField(fieldId);
+    this.emitFieldRead(expr.accessor.fieldName);
+  }
+
+  /** Emits the read of the field `fieldName`: `[object] -> [value]`, NIL for an object that is no struct. */
+  private emitFieldRead(fieldName: string): void {
+    this.pushStringConstant(fieldName);
+    this.emitter.getField();
+  }
+
+  /** Emits the store into the field `fieldName`: `[object, value] -> [object]`. Faults on an object that is no struct. */
+  private emitFieldStore(fieldName: string): void {
+    this.pushStringConstant(fieldName);
+    this.emitter.swap();
+    this.emitter.setField();
   }
 
   // ==========================================

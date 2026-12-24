@@ -507,19 +507,19 @@
     },
     {
       "id": "struct-deep-copy-asymmetry",
-      "description": "STORE_VAR_SLOT deep-copies a struct on store while STRUCT_SET_FIELD writes the stored struct's field slot in place, so a variable copy does not alias its source."
+      "description": "STORE_VAR_SLOT deep-copies a struct on store while SET_FIELD writes the stored struct's field slot in place, so a variable copy does not alias its source."
     },
     {
       "id": "struct-field-access",
-      "description": "The struct opcodes construct a struct and read and write its fields by slot index."
+      "description": "A compiled field read or write finds the field by its name in the struct value's own type: GET_FIELD reads it and SET_FIELD stores into it."
     },
     {
       "id": "struct-field-nil-read",
-      "description": "A compiled field read whose object is falsy -- nil, void, unknown, or a struct its type's existence hook reports gone -- branches past STRUCT_GET_FIELD and pushes nil, at every link of an accessor chain."
+      "description": "A compiled field read whose object is falsy -- nil, void, unknown, or a struct its type's existence hook reports gone -- branches past GET_FIELD and pushes nil, at every link of an accessor chain."
     },
     {
       "id": "struct-field-nil-write",
-      "description": "A compiled field assignment whose object is falsy -- nil, void, or unknown -- evaluates the object and the value, branches past STRUCT_SET_FIELD, and discards the value."
+      "description": "A compiled field assignment whose object is falsy -- nil, void, or unknown -- evaluates the object and the value, branches past SET_FIELD, and discards the value."
     },
     {
       "id": "struct-field-write-back",
@@ -555,7 +555,7 @@
     },
     {
       "id": "struct-native-field-hooks",
-      "description": "A struct type's registered field getter and setter dispatch slot-indexed field reads and writes to the host object behind the value, with a getter miss reading nil."
+      "description": "A struct type's registered field getter and setter, given the id the type gives the field a read or a write names, take it to the host object behind the value, with a getter miss reading nil."
     },
     {
       "id": "struct-native-opaque-render",

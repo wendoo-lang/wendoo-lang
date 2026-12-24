@@ -14,7 +14,7 @@
  * constant per field slot. Every think the WHEN pushes the decoded constant,
  * the assignment stores a deep copy, and the gate fires on the struct (a
  * struct value is truthy). The DO and its child rules pin the decode end to
- * end: both fields read by slot index as exact bit patterns, and the struct
+ * end: both fields read by name as exact bit patterns, and the struct
  * whole rendering its struct token in the dispatch's argument position.
  */
 
@@ -26,18 +26,14 @@ import { appendDo, appendWhen, conformanceTiles, newBrain, operatorTile, pointVa
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import {
-  CONFORMANCE_POINT_CONSTANT,
-  CONFORMANCE_POINT_TYPE_ID,
-  ConformanceHostActions,
-  ConformancePointField,
-} from "../profile";
+import { CONFORMANCE_POINT_CONSTANT, CONFORMANCE_POINT_TYPE_ID, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-constant-render";
 
@@ -65,10 +61,9 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assertCompiledOps(minted.program, [
     { op: Op.PUSH_CONST_VAL },
     { op: Op.STORE_VAR_SLOT },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.Y },
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId },
   ]);
+  assertCompiledStructOps(minted.program, ["get x", "get y"]);
 
   // The literal lands in the residual pool as a closed-struct constant with
   // one number constant per field slot.

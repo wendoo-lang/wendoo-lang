@@ -31,8 +31,8 @@ import {
   numberLiteral,
   operatorTile,
 } from "../authoring";
-import { assertCaseIsStable, assertCompiledOps, mintCase, traceLines } from "../mint";
-import { ConformanceAnchorField, ConformanceHostActions } from "../profile";
+import { assertCaseIsStable, assertCompiledOps, assertCompiledStructOps, mintCase, traceLines } from "../mint";
+import { ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-setter-rejection";
 
@@ -71,9 +71,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.AWAIT },
     { op: Op.STORE_VAR_SLOT },
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.DestroyAnchor.actionId },
-    { op: Op.STRUCT_SET_FIELD, a: ConformanceAnchorField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceAnchorField.X },
   ]);
+  assertCompiledStructOps(minted.program, ["set x", "get x"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferAnchor.actionId.toString(16)} `;
   const destroyEvent = `action ${ConformanceHostActions.DestroyAnchor.actionId.toString(16)} `;

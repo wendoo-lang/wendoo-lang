@@ -31,18 +31,14 @@ import { appendDo, conformanceTiles, newBrain, numberLiteral, operatorTile, ring
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import {
-  CONFORMANCE_RING_READING,
-  ConformanceHostActions,
-  ConformanceRingAddedName,
-  ConformanceRingField,
-} from "../profile";
+import { CONFORMANCE_RING_READING, ConformanceHostActions, ConformanceRingAddedName } from "../profile";
 
 const CASE_ID = "struct-self-reference";
 
@@ -79,11 +75,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const minted = mintCase({ id: CASE_ID, build });
   assertCaseIsStable(minted);
 
-  assertCompiledOps(minted.program, [
-    { op: Op.STORE_VAR_SLOT },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceRingField.Next },
-    { op: Op.STRUCT_SET_FIELD, a: ConformanceRingField.X },
-  ]);
+  assertCompiledOps(minted.program, [{ op: Op.STORE_VAR_SLOT }]);
+  assertCompiledStructOps(minted.program, ["get next", "set x"]);
 
   const readEvent = `action ${ConformanceHostActions.Ring.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

@@ -497,18 +497,25 @@ function assertRanClean(outcome: RunOutcome): void {
   );
 }
 
-/** The ops of `def`'s compiled code that read, write, or copy a struct, with their field operand, in program order. */
+/**
+ * The ops of `def`'s compiled code that read, write, or copy a struct, in program order: `get <field>`,
+ * `set <field>` and `copy`. The compiler pushes a field's name right before `GET_FIELD`, and before the
+ * `SWAP` that `SET_FIELD` follows.
+ */
 function structOps(environment: WendooEnvironment, def: IBrainDef): string[] {
   const program = environment.linkBrain(def).program;
   assert.ok(program, "the brain must link");
   const ops: string[] = [];
-  const functions = program.program.functions;
+  const { functions, constantPools } = program.program;
   for (let i = 0; i < functions.size(); i++) {
     const code = functions.get(i)!.code;
     for (let j = 0; j < code.size(); j++) {
       const ins = code.get(j)!;
-      if (ins.op === Op.STRUCT_GET_FIELD) ops.push(`get ${ins.a}`);
-      if (ins.op === Op.STRUCT_SET_FIELD) ops.push(`set ${ins.a}`);
+      if (ins.op === Op.GET_FIELD || ins.op === Op.SET_FIELD) {
+        const name = code.get(ins.op === Op.GET_FIELD ? j - 1 : j - 2)!;
+        assert.equal(name.op, Op.PUSH_CONST_STR, "a field access takes its name from a string constant");
+        ops.push(`${ins.op === Op.GET_FIELD ? "get" : "set"} ${constantPools.strings.get(name.a!)}`);
+      }
       if (ins.op === Op.STRUCT_DEEP_COPY) ops.push("copy");
     }
   }
@@ -583,14 +590,7 @@ describe("a field assignment through a getter's snapshot writes it back", () => 
 
     append(rule.do(), held, tiles.nestRig, tiles.rigSpot, tiles.posX, tiles.assign, fixture.fiveTile);
 
-    assert.deepEqual(structOps(environment, brainDef), [
-      `get ${kNestRig}`,
-      `get ${kRigSpot}`,
-      "copy",
-      `set ${kPosX}`,
-      `set ${kRigSpot}`,
-      `set ${kNestRig}`,
-    ]);
+    assert.deepEqual(structOps(environment, brainDef), ["get rig", "get spot", "copy", "set x", "set spot", "set rig"]);
   });
 });
 
@@ -651,11 +651,14 @@ describe("a literal roots an assignment only through a routed terminal field", (
   });
 });
 
-/** The instructions between `DO_START` and `DO_END` of the one rule of `def`, each as its op name and operands. */
+/**
+ * The instructions between `DO_START` and `DO_END` of the one rule of `def`, each as its op name and operands,
+ * a `PUSH_CONST_STR` as its op name and the string it pushes, in quotes.
+ */
 function doSection(environment: WendooEnvironment, def: IBrainDef): string[] {
   const program = environment.linkBrain(def).program;
   assert.ok(program, "the brain must link");
-  const functions = program.program.functions;
+  const { functions, constantPools } = program.program;
   for (let i = 0; i < functions.size(); i++) {
     const code = functions.get(i)!.code.toArray();
     const start = code.findIndex((ins) => ins.op === Op.DO_START);
@@ -663,7 +666,11 @@ function doSection(environment: WendooEnvironment, def: IBrainDef): string[] {
     const end = code.findIndex((ins, at) => at > start && ins.op === Op.DO_END);
     return code
       .slice(start + 1, end)
-      .map((ins) => [Op[ins.op], ins.a, ins.b, ins.c].filter((part) => part !== undefined).join(" "));
+      .map((ins) =>
+        ins.op === Op.PUSH_CONST_STR
+          ? `PUSH_CONST_STR "${constantPools.strings.get(ins.a!)}"`
+          : [Op[ins.op], ins.a, ins.b, ins.c].filter((part) => part !== undefined).join(" ")
+      );
   }
   assert.fail("the brain has a rule function");
 }
@@ -691,9 +698,11 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 6",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 2",
         "POP",
       ],
@@ -712,9 +721,11 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "HOST_ACTION_CALL 1029 0 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 6",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 2",
         "POP",
       ],
@@ -726,12 +737,14 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "LOAD_VAR_SLOT 0",
         "DUP",
         "DUP",
-        "PUSH_CONST_STR 0",
+        'PUSH_CONST_STR "7"',
         "HOST_CALL 43 1 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 6",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 2",
         "POP",
       ],
@@ -750,9 +763,11 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "LOAD_VAR_SLOT 1",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 6",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 1",
+        'PUSH_CONST_STR "spot"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 2",
         "POP",
       ],
@@ -769,19 +784,24 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
       expected: [
         "LOAD_VAR_SLOT 0",
         "DUP",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 5",
         "DUP",
-        "STRUCT_GET_FIELD 0",
+        'PUSH_CONST_STR "pos"',
+        "GET_FIELD",
         "JMP 2",
         "PUSH_CONST_VAL 0",
         "DUP",
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 5",
+        "JMP_IF_FALSE 9",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
+        'PUSH_CONST_STR "pos"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 3",
         "POP",
         "POP",
@@ -800,13 +820,15 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
       expected: [
         "LOAD_VAR_SLOT 0",
         "DUP",
-        "JMP_IF_FALSE 8",
+        "JMP_IF_FALSE 10",
         "DUP",
-        "STRUCT_GET_FIELD 0",
+        'PUSH_CONST_STR "body"',
+        "GET_FIELD",
         "DUP",
-        "JMP_IF_FALSE 5",
+        "JMP_IF_FALSE 6",
         "DUP",
-        "STRUCT_GET_FIELD 0",
+        'PUSH_CONST_STR "pos"',
+        "GET_FIELD",
         "JMP 3",
         "PUSH_CONST_VAL 0",
         "PUSH_CONST_VAL 0",
@@ -814,11 +836,17 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "HOST_ACTION_CALL 1029 0 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 6",
+        "JMP_IF_FALSE 12",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 1",
-        "STRUCT_SET_FIELD 0",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "y"',
+        "SWAP",
+        "SET_FIELD",
+        'PUSH_CONST_STR "pos"',
+        "SWAP",
+        "SET_FIELD",
+        'PUSH_CONST_STR "body"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 4",
         "POP",
         "POP",
@@ -838,13 +866,15 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
       expected: [
         "LOAD_VAR_SLOT 0",
         "DUP",
-        "JMP_IF_FALSE 8",
+        "JMP_IF_FALSE 10",
         "DUP",
-        "STRUCT_GET_FIELD 0",
+        'PUSH_CONST_STR "rig"',
+        "GET_FIELD",
         "DUP",
-        "JMP_IF_FALSE 5",
+        "JMP_IF_FALSE 6",
         "DUP",
-        "STRUCT_GET_FIELD 1",
+        'PUSH_CONST_STR "spot"',
+        "GET_FIELD",
         "JMP 3",
         "PUSH_CONST_VAL 0",
         "PUSH_CONST_VAL 0",
@@ -852,11 +882,17 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 6",
+        "JMP_IF_FALSE 12",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
-        "STRUCT_SET_FIELD 1",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
+        'PUSH_CONST_STR "spot"',
+        "SWAP",
+        "SET_FIELD",
+        'PUSH_CONST_STR "rig"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 4",
         "POP",
         "POP",
@@ -872,9 +908,11 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 6",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 1",
+        'PUSH_CONST_STR "level"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 2",
         "POP",
       ],
@@ -885,19 +923,24 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
       expected: [
         "HOST_ACTION_CALL 1025 0 0",
         "DUP",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 5",
         "DUP",
-        "STRUCT_GET_FIELD 0",
+        'PUSH_CONST_STR "pos"',
+        "GET_FIELD",
         "JMP 2",
         "PUSH_CONST_VAL 0",
         "DUP",
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 5",
+        "JMP_IF_FALSE 9",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
+        'PUSH_CONST_STR "pos"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 3",
         "POP",
         "POP",
@@ -909,15 +952,17 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
       do: ({ fixture, tiles }) => [fixture.spotTile, tiles.posX, tiles.assign, tiles.number],
       expected: [
         "PUSH_CONST_VAL 0",
-        "PUSH_CONST_STR 0",
+        'PUSH_CONST_STR "__out.struct:<WriteBackPos>.spot"',
         "HOST_CALL 50 2 1",
         "DUP",
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 6",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 2",
         "POP",
       ],
@@ -938,9 +983,11 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 4",
+        "JMP_IF_FALSE 6",
         "STRUCT_DEEP_COPY",
-        "STRUCT_SET_FIELD 0",
+        'PUSH_CONST_STR "x"',
+        "SWAP",
+        "SET_FIELD",
         "JMP 2",
         "POP",
       ],

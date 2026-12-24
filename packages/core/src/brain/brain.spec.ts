@@ -2732,12 +2732,13 @@ describe("Brain -- slot-keyed variable storage", () => {
   });
 });
 
-// ---- Field access emits nil-guarded id-based opcodes ----
+// ---- Field access emits nil-guarded name-keyed opcodes ----
 
-describe("Field access emits nil-guarded id-based opcodes", () => {
+describe("Field access emits nil-guarded name-keyed opcodes", () => {
   interface Compiled {
     readonly instrs: Instr[];
     readonly values: ReadonlyList<Value>;
+    readonly strings: ReadonlyList<string>;
   }
 
   function compileToInstrs(whenTiles: unknown[], doTiles: unknown[]): Compiled {
@@ -2758,7 +2759,8 @@ describe("Field access emits nil-guarded id-based opcodes", () => {
         instrs.push(code.get(j));
       }
     }
-    return { instrs, values: result.program!.constantPools.values };
+    const { values, strings } = result.program!.constantPools;
+    return { instrs, values, strings };
   }
 
   /** The `[op, a]` pairs of `count` instructions starting at `start`. */
@@ -2783,25 +2785,31 @@ describe("Field access emits nil-guarded id-based opcodes", () => {
     });
   }
 
-  test("a concretely-typed field read guards its object, then emits STRUCT_GET_FIELD with the field id", () => {
+  test("a concretely-typed field read guards its object, then emits GET_FIELD with the field name", () => {
     const vec = vec2Type("Vec2EmitRead", 1024);
     const vVar = new BrainTileVariableDef(mkVariableTileId("vec2-emit-read"), "vv", vec, "vec2-emit-read");
     const nVar = mkVar("nn", CoreTypeIds.Number);
     const accY = new BrainTileAccessorDef(vec, "y", CoreTypeIds.Number);
 
-    // DO: $n = $v.y    (reads y, id 1)
-    const { instrs, values } = compileToInstrs([], [nVar, opAssign, vVar, accY]);
+    // DO: $n = $v.y
+    const { instrs, values, strings } = compileToInstrs([], [nVar, opAssign, vVar, accY]);
     const base = baseLoadIndex(instrs);
-    assert.deepEqual(opsAt(instrs, base + 1, 6), [
+    assert.deepEqual(opsAt(instrs, base + 1, 7), [
       [Op.DUP, undefined],
-      [Op.JMP_IF_FALSE, 3],
-      [Op.STRUCT_GET_FIELD, 1],
+      [Op.JMP_IF_FALSE, 4],
+      [Op.PUSH_CONST_STR, instrs[base + 3].a],
+      [Op.GET_FIELD, undefined],
       [Op.JMP, 3],
       [Op.POP, undefined],
-      [Op.PUSH_CONST_VAL, instrs[base + 6].a],
+      [Op.PUSH_CONST_VAL, instrs[base + 7].a],
     ]);
-    assert.equal(values.get(instrs[base + 6].a!).t, NativeType.Nil, "a falsy object reads NIL");
-    assert.equal(instrs.filter((ins) => ins.op === Op.GET_FIELD).length, 0, "should not emit name-keyed GET_FIELD");
+    assert.equal(strings.get(instrs[base + 3].a!), "y", "the read names its field");
+    assert.equal(values.get(instrs[base + 7].a!).t, NativeType.Nil, "a falsy object reads NIL");
+    assert.equal(
+      instrs.filter((ins) => ins.op === Op.STRUCT_GET_FIELD).length,
+      0,
+      "should not emit id-keyed STRUCT_GET_FIELD"
+    );
   });
 
   test("a depth-2 field chain guards each link and shares one NIL result", () => {
@@ -2816,42 +2824,53 @@ describe("Field access emits nil-guarded id-based opcodes", () => {
     const accX = new BrainTileAccessorDef(pos, "x", CoreTypeIds.Number);
 
     // DO: $n = $b.pos.x
-    const { instrs, values } = compileToInstrs([], [nVar, opAssign, bVar, accPos, accX]);
+    const { instrs, values, strings } = compileToInstrs([], [nVar, opAssign, bVar, accPos, accX]);
     const base = baseLoadIndex(instrs);
-    assert.deepEqual(opsAt(instrs, base + 1, 9), [
+    assert.deepEqual(opsAt(instrs, base + 1, 11), [
       [Op.DUP, undefined],
-      [Op.JMP_IF_FALSE, 6],
-      [Op.STRUCT_GET_FIELD, 0],
+      [Op.JMP_IF_FALSE, 8],
+      [Op.PUSH_CONST_STR, instrs[base + 3].a],
+      [Op.GET_FIELD, undefined],
       [Op.DUP, undefined],
-      [Op.JMP_IF_FALSE, 3],
-      [Op.STRUCT_GET_FIELD, 0],
+      [Op.JMP_IF_FALSE, 4],
+      [Op.PUSH_CONST_STR, instrs[base + 7].a],
+      [Op.GET_FIELD, undefined],
       [Op.JMP, 3],
       [Op.POP, undefined],
-      [Op.PUSH_CONST_VAL, instrs[base + 9].a],
+      [Op.PUSH_CONST_VAL, instrs[base + 11].a],
     ]);
-    assert.equal(values.get(instrs[base + 9].a!).t, NativeType.Nil, "a falsy link reads NIL");
+    assert.equal(strings.get(instrs[base + 3].a!), "pos", "the first link names its field");
+    assert.equal(strings.get(instrs[base + 7].a!), "x", "the second link names its field");
+    assert.equal(values.get(instrs[base + 11].a!).t, NativeType.Nil, "a falsy link reads NIL");
   });
 
-  test("a concretely-typed field write guards its object, then emits STRUCT_DEEP_COPY and STRUCT_SET_FIELD", () => {
+  test("a concretely-typed field write guards its object, then emits STRUCT_DEEP_COPY and SET_FIELD", () => {
     const vec = vec2Type("Vec2EmitWrite", 1025);
     const vVar = new BrainTileVariableDef(mkVariableTileId("vec2-emit-write"), "vv", vec, "vec2-emit-write");
     const accX = new BrainTileAccessorDef(vec, "x", CoreTypeIds.Number);
 
     // DO: $v.x = 10
-    const { instrs } = compileToInstrs([], [vVar, accX, opAssign, mkLiteral(10)]);
+    const { instrs, strings } = compileToInstrs([], [vVar, accX, opAssign, mkLiteral(10)]);
     const base = baseLoadIndex(instrs);
-    assert.deepEqual(opsAt(instrs, base + 1, 9), [
+    assert.deepEqual(opsAt(instrs, base + 1, 11), [
       [Op.DUP, undefined],
       [Op.DUP, undefined],
       [Op.PUSH_CONST_NUM, instrs[base + 3].a],
       [Op.STACK_SET_REL, 1],
-      [Op.JMP_IF_FALSE, 4],
+      [Op.JMP_IF_FALSE, 6],
       [Op.STRUCT_DEEP_COPY, undefined],
-      [Op.STRUCT_SET_FIELD, 0],
+      [Op.PUSH_CONST_STR, instrs[base + 7].a],
+      [Op.SWAP, undefined],
+      [Op.SET_FIELD, undefined],
       [Op.JMP, 2],
       [Op.POP, undefined],
     ]);
-    assert.equal(instrs.filter((ins) => ins.op === Op.SET_FIELD).length, 0, "should not emit name-keyed SET_FIELD");
+    assert.equal(strings.get(instrs[base + 7].a!), "x", "the store names its field");
+    assert.equal(
+      instrs.filter((ins) => ins.op === Op.STRUCT_SET_FIELD).length,
+      0,
+      "should not emit id-keyed STRUCT_SET_FIELD"
+    );
   });
 });
 

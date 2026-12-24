@@ -12,7 +12,7 @@
  * outputs, and returns true, so the rule fires. The rule's DO reads the `open`
  * output through its tile, and the child rule reads the `sealed` output: each
  * read resolves the output's rule variable, walking up to the sensor's rule
- * from the child, and reads one field by slot index. The trace pins both
+ * from the child, and reads one field by name. The trace pins both
  * field values as exact bit patterns, on both thinks.
  */
 
@@ -24,13 +24,14 @@ import { appendDo, appendWhen, conformanceTiles, newBrain } from "../authoring";
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_POINT_OUTPUTS_READING, ConformanceHostActions, ConformancePointField } from "../profile";
+import { CONFORMANCE_POINT_OUTPUTS_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "action-output-read";
 
@@ -54,9 +55,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assertCompiledOps(minted.program, [
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.PointOutputs.actionId },
     { op: Op.HOST_CALL, a: CoreFuncId.RuleContextGetVariable },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.Y },
   ]);
+  assertCompiledStructOps(minted.program, ["get x", "get y"]);
 
   const sensorEvent = `action ${ConformanceHostActions.PointOutputs.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

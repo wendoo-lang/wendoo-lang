@@ -13,7 +13,7 @@
  * The `Marker` field getter reads `x` off the anchor whether or not the world
  * destroyed it. Once the anchor is gone, the type's existence hook makes the
  * variable falsy, the compiler's guard on the read's object stops the chain
- * before `STRUCT_GET_FIELD`, the read yields nil, and the emit it is placed in
+ * before `GET_FIELD`, the read yields nil, and the emit it is placed in
  * does not dispatch. The trace pins one emit of the
  * live `x`, before the destruction, and none after it.
  */
@@ -26,13 +26,14 @@ import { appendDo, conformanceTiles, markerVariable, newBrain, operatorTile } fr
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_ANCHOR_READING, ConformanceHostActions, ConformanceMarkerField } from "../profile";
+import { CONFORMANCE_ANCHOR_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-native-existence-chain-read";
 
@@ -63,8 +64,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Marker.actionId },
     { op: Op.DUP },
     { op: Op.JMP_IF_FALSE },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceMarkerField.X },
   ]);
+  assertCompiledStructOps(minted.program, ["get x"]);
 
   const markerEvent = `action ${ConformanceHostActions.Marker.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

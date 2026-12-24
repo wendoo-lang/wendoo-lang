@@ -550,8 +550,7 @@ class InferredTypeVisitor implements ExprVisitor<void> {
     }
 
     // A field the object's concrete struct type holds by name carries its
-    // numeric id; otherwise `fieldId` stays undefined and the emitter falls
-    // back to the name-keyed path.
+    // numeric id; otherwise `fieldId` stays undefined.
     if (typing.fieldId !== undefined) typeInfo.fieldId = typing.fieldId;
     typeInfo.inferred = typing.typeId;
   }

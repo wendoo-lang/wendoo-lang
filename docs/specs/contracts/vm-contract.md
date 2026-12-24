@@ -1234,13 +1234,15 @@ field name is on the stack. A front-end emits them where it does not
 know the struct type of the value itself when it compiles: a field
 selected by a computed key, and a field of a value whose own struct
 type may differ from the type the source gives it, as in a
-structurally typed language. They resolve the name to its numeric
-`fieldId` through the `StructTypeDef.fieldIndexByName` of the value's
-own type, then dispatch through the same id-based path as
-`STRUCT_GET_FIELD` / `STRUCT_SET_FIELD` (the registered `fieldGetter`
-/ `fieldSetter` receives the numeric `fieldId`, not the name). For a
-program-local struct the name -> id map travels in the program type
-table (the TYPS `struct.fields`, see [Program type
+structurally typed language. The brain rule compiler emits them for
+every field a rule reads or stores: an action can hand a rule a value
+of another struct type than the one it declares. They resolve the name
+to its numeric `fieldId` through the `StructTypeDef.fieldIndexByName`
+of the value's own type, then dispatch through the same id-based path
+as `STRUCT_GET_FIELD` / `STRUCT_SET_FIELD` (the registered
+`fieldGetter` / `fieldSetter` receives the numeric `fieldId`, not the
+name). For a program-local struct the name -> id map travels in the
+program type table (the TYPS `struct.fields`, see [Program type
 table](#program-type-table)), so a separately-built VM resolves the
 same id without a host type registry. A name that resolves to no field
 of the value's type names an added field of the value (see [Added

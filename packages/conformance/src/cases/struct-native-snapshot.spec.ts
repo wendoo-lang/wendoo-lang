@@ -24,13 +24,14 @@ import { appendDo, appendWhen, conformanceTiles, newBrain, operatorTile, targetV
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_TARGET_READING, ConformanceHostActions, ConformanceTargetField } from "../profile";
+import { CONFORMANCE_TARGET_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-native-snapshot";
 
@@ -56,8 +57,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferTarget.actionId },
     { op: Op.AWAIT },
     { op: Op.STORE_VAR_SLOT },
-    { op: Op.STRUCT_GET_FIELD, a: ConformanceTargetField.Value },
   ]);
+  assertCompiledStructOps(minted.program, ["get value"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferTarget.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

@@ -10,7 +10,7 @@
  * The rule dispatches `defer point` and parks inside its WHEN. One think later
  * the handle resolves to the fixed `Point` reading, the assignment stores it,
  * and the gate fires on the struct (a struct value is truthy). The DO and its
- * child rule each read one field by slot index (`STRUCT_GET_FIELD`) and emit
+ * child rule each read one field by name (`GET_FIELD`) and emit
  * the number. The trace pins the parked dispatch, both field values as exact
  * bit patterns, and that no struct value reaches an observable position: the
  * asynchronous dispatch line renders its arguments and no result, and the
@@ -25,13 +25,14 @@ import { appendDo, appendWhen, conformanceTiles, newBrain, operatorTile, pointVa
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_POINT_READING, ConformanceHostActions, ConformancePointField } from "../profile";
+import { CONFORMANCE_POINT_READING, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-field-reads";
 
@@ -57,9 +58,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.HOST_ACTION_CALL_ASYNC, a: ConformanceHostActions.DeferPoint.actionId },
     { op: Op.AWAIT },
     { op: Op.STORE_VAR_SLOT },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.X },
-    { op: Op.STRUCT_GET_FIELD, a: ConformancePointField.Y },
   ]);
+  assertCompiledStructOps(minted.program, ["get x", "get y"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferPoint.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

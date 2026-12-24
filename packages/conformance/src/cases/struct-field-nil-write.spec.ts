@@ -10,7 +10,7 @@
  *
  * The compiler lowers the field assignment with a guard on its object: the
  * object and the assigned value both evaluate, and a falsy object skips
- * `STRUCT_SET_FIELD` and discards the value. The trace pins that the value's
+ * `SET_FIELD` and discards the value. The trace pins that the value's
  * sensor still dispatches on every think, that nothing faults, and that the
  * child's read is nil: the store never reached a struct, so the emit its
  * read is placed in does not dispatch.
@@ -21,8 +21,16 @@ import { test } from "node:test";
 import type { IBrainDef, WendooEnvironment } from "@wendoo/core/app";
 import { CoreOpId, Op } from "@wendoo/core/runtime";
 import { appendDo, conformanceTiles, newBrain, operatorTile, pointVariable } from "../authoring";
-import { assertCaseIsStable, assertCompiledOps, eventKinds, mintCase, traceEventsByTick, traceLines } from "../mint";
-import { ConformanceHostActions, ConformancePointField } from "../profile";
+import {
+  assertCaseIsStable,
+  assertCompiledOps,
+  assertCompiledStructOps,
+  eventKinds,
+  mintCase,
+  traceEventsByTick,
+  traceLines,
+} from "../mint";
+import { ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-field-nil-write";
 
@@ -48,8 +56,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     { op: Op.STACK_SET_REL, a: 1 },
     { op: Op.JMP_IF_FALSE },
     { op: Op.STRUCT_DEEP_COPY },
-    { op: Op.STRUCT_SET_FIELD, a: ConformancePointField.X },
   ]);
+  assertCompiledStructOps(minted.program, ["set x"]);
 
   const valueEvent = `action ${ConformanceHostActions.NotANumber.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

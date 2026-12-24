@@ -22,13 +22,14 @@ import { appendDo, conformanceTiles, newBrain, numberLiteral, operatorTile, spot
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_SPOT_ZERO, ConformanceHostActions, ConformanceSpotField } from "../profile";
+import { CONFORMANCE_SPOT_ZERO, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-zero-no-leak";
 
@@ -65,10 +66,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
     "spot carries its type's starting value"
   );
 
-  assertCompiledOps(minted.program, [
-    { op: Op.STRUCT_SET_FIELD, a: ConformanceSpotField.X },
-    { op: Op.PUSH_CONST_VAL },
-  ]);
+  assertCompiledOps(minted.program, [{ op: Op.PUSH_CONST_VAL }]);
+  assertCompiledStructOps(minted.program, ["set x"]);
 
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;
   const perThink = [

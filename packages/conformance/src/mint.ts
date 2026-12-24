@@ -9,6 +9,7 @@ import {
   linkedBrainProgramFromJson,
   linkedBrainProgramToBytes,
   linkedBrainProgramToJson,
+  Op,
 } from "@wendoo/core/runtime";
 import { type CorpusCaseEntry, manifestEntry, programBinPath, programJsonPath, tracePath } from "./corpus";
 import { createConformanceEnvironment } from "./environment";
@@ -278,6 +279,41 @@ export function assertCompiledOps(
       seen.some((instr) => instr.op === want.op && (want.a === undefined || instr.a === want.a)),
       `compiled bytecode should carry op ${want.op}${want.a === undefined ? "" : ` operand ${want.a}`}`
     );
+  }
+}
+
+/**
+ * The struct field reads, field stores and deep copies of `program`'s compiled
+ * bytecode, in function then program order, as `get <field>`, `set <field>`
+ * and `copy`. The rule compiler pushes a field's name right before
+ * `GET_FIELD`, and before the `SWAP` that `SET_FIELD` follows; an access whose
+ * name is no string constant there fails an assertion.
+ */
+export function compiledStructOps(program: LinkedBrainProgram): string[] {
+  const out: string[] = [];
+  const { functions, constantPools } = program.program;
+  for (let i = 0; i < functions.size(); i++) {
+    const code = functions.get(i)!.code;
+    for (let j = 0; j < code.size(); j++) {
+      const { op } = code.get(j)!;
+      if (op === Op.STRUCT_DEEP_COPY) out.push("copy");
+      if (op !== Op.GET_FIELD && op !== Op.SET_FIELD) continue;
+      const name = code.get(op === Op.GET_FIELD ? j - 1 : j - 2);
+      assert.ok(name?.op === Op.PUSH_CONST_STR, "a field access takes its name from a string constant");
+      out.push(`${op === Op.GET_FIELD ? "get" : "set"} ${constantPools.strings.get(name.a!)}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Asserts `program`'s compiled bytecode carries each required struct
+ * operation, written as `compiledStructOps` writes it.
+ */
+export function assertCompiledStructOps(program: LinkedBrainProgram, required: readonly string[]): void {
+  const seen = compiledStructOps(program);
+  for (const want of required) {
+    assert.ok(seen.includes(want), `compiled bytecode should carry \`${want}\`: ${seen.join(", ")}`);
   }
 }
 

@@ -69,11 +69,14 @@
           },
           {
             "op": 21,
-            "a": 3
+            "a": 4
           },
           {
-            "op": 114,
-            "a": 0
+            "op": 5,
+            "a": 1
+          },
+          {
+            "op": 120
           },
           {
             "op": 20,
@@ -138,7 +141,8 @@
     "constantPools": {
       "numbers": [],
       "strings": [
-        "__out.struct:<Point>.sealed"
+        "__out.struct:<Point>.sealed",
+        "x"
       ],
       "values": [
         {

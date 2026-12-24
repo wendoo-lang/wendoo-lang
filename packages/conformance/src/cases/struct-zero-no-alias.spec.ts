@@ -17,18 +17,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { IBrainDef, WendooEnvironment } from "@wendoo/core/app";
-import { CoreOpId, NO_VARIABLE_INIT, Op, variableInitAt } from "@wendoo/core/runtime";
+import { CoreOpId, NO_VARIABLE_INIT, variableInitAt } from "@wendoo/core/runtime";
 import { appendDo, conformanceTiles, newBrain, numberLiteral, operatorTile, spotVariable } from "../authoring";
 import {
   assertCaseIsStable,
-  assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_SPOT_ZERO, ConformanceHostActions, ConformanceSpotField } from "../profile";
+import { CONFORMANCE_SPOT_ZERO, ConformanceHostActions } from "../profile";
 
 const CASE_ID = "struct-zero-no-alias";
 
@@ -65,7 +65,7 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assert.notEqual(variableInitAt(program, 0), NO_VARIABLE_INIT, "first carries its type's starting value");
   assert.notEqual(variableInitAt(program, 1), NO_VARIABLE_INIT, "second carries its type's starting value");
 
-  assertCompiledOps(minted.program, [{ op: Op.STRUCT_SET_FIELD, a: ConformanceSpotField.X }]);
+  assertCompiledStructOps(minted.program, ["set x"]);
 
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;
   const perThink = [

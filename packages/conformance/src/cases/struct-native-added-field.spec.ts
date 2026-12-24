@@ -38,6 +38,7 @@ import {
 import {
   assertCaseIsStable,
   assertCompiledOps,
+  assertCompiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
@@ -80,7 +81,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const minted = mintCase({ id: CASE_ID, build });
   assertCaseIsStable(minted);
 
-  assertCompiledOps(minted.program, [{ op: Op.SET_FIELD }, { op: Op.GET_FIELD }, { op: Op.STORE_VAR_SLOT }]);
+  assertCompiledOps(minted.program, [{ op: Op.STORE_VAR_SLOT }]);
+  assertCompiledStructOps(minted.program, ["set tag", "get tag", "get x"]);
 
   const readEvent = `action ${ConformanceHostActions.DeferAnchor.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;
