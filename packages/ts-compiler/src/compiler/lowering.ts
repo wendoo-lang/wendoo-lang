@@ -4632,6 +4632,7 @@ function lowerRecordRest(
   ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
   for (const key of keys) {
     key.push();
+    emitRecordKeyToText(key.node, ctx);
     ctx.ir.push({ kind: "MapDelete" });
   }
 }
@@ -7260,25 +7261,56 @@ function declaredNamesOfKey(key: ts.Expression, name: string, ctx: LowerContext)
 }
 
 /**
- * The enum type of the expression `key` casts, also behind `( )` and `!`, when it
- * is an enum, a member of one, or a union holding either.
+ * Converts the value on top of the stack to the text of its value where it is an
+ * enum member, whatever its static type is. Any other value stays as it is. Faults
+ * on an enum value that is no member of its enum. Emits nothing where the value is a
+ * constant text.
  */
-function enumTypeIdBehindCast(key: ts.Expression, ctx: LowerContext): TypeId | undefined {
-  const type = ctx.checker.getTypeAtLocation(unwrapTransparentExpression(key));
-  const member = (type.isUnion() ? type.types : [type]).find((t) => (t.flags & ts.TypeFlags.EnumLike) !== 0);
-  return member && tsTypeToTypeId(member, ctx.checker, ctx.services, ctx.projectNamespace);
+function emitEnumMemberToText(ctx: LowerContext): void {
+  if (isConstantTextOnTop(ctx)) return;
+  const doneLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Enum });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: doneLabel });
+  ctx.ir.push({ kind: "HostCall", fnName: ENUM_TO_STRING_FN, argc: 1 });
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
+/**
+ * Converts the key of a record's entry on top of the stack to a text where it is an
+ * enum member (see {@link emitEnumMemberToText}) or a number. Any other value stays
+ * as it is. Emits nothing where the key is a constant text. A missing conversion of a
+ * number to a string is reported at `keyNode`, the key or the access it is written in.
+ */
+function emitRecordKeyToText(keyNode: ts.Node, ctx: LowerContext): void {
+  if (isConstantTextOnTop(ctx)) return;
+  emitEnumMemberToText(ctx);
+  const doneLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Number });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: doneLabel });
+  emitConversionToString(CoreTypeIds.Number, keyNode, ctx);
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
+/** True when the node emitted last pushes a constant text, which is then the value on top of the stack. */
+function isConstantTextOnTop(ctx: LowerContext): boolean {
+  const last = ctx.ir[ctx.ir.length - 1];
+  return last?.kind === "PushConst" && last.value.t === NativeType.String;
 }
 
 /**
  * Turns the value of `key` on top of the stack into the name of a member. A string
- * is the name; any other value is converted as the static type of `key` says, an
- * enum member to its text, and stays as it is where it is no value that conversion
- * takes. A type with no conversion to a string is diagnosed at `key`, unless
- * `isLenient`, which leaves the value.
+ * is the name, and an enum member gives the text of its value whatever the static
+ * type of `key` is. Any other value is converted as that type says, and stays as
+ * it is where it is no value that conversion takes. A type with no conversion to a
+ * string is diagnosed at `key`, unless `isLenient`, which leaves the value.
  */
 function emitKeyToName(key: ts.Expression, ctx: LowerContext, isLenient = false): void {
-  const ownTypeId = resolveExpressionTypeId(key, ctx);
-  const typeId = ownTypeId === CoreTypeIds.String ? (enumTypeIdBehindCast(key, ctx) ?? ownTypeId) : ownTypeId;
+  const typeId = resolveExpressionTypeId(key, ctx);
+  const isEnumType = typeId !== undefined && ctx.services.runtime.types.get(typeId)?.coreType === NativeType.Enum;
+  // The static type of a key can hide an enum member.
+  if (!isEnumType) emitEnumMemberToText(ctx);
   if (typeId === CoreTypeIds.String) return;
   const conversion = typeId && resolveSingleStepConversion(typeId, CoreTypeIds.String, ctx.services);
   if (!conversion) {
@@ -8891,6 +8923,7 @@ function lowerElementStore(
   ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
   lowerExpression(target.expression, ctx);
   lowerElementKey(target, ctx);
+  if (kind === "mapEntry") emitRecordKeyToText(target, ctx);
   lowerExpression(expr.right, ctx);
   emitElementStore(setKind, ctx);
 }
@@ -8963,6 +8996,7 @@ function lowerCompoundElementAccessAssignment(
   ctx.ir.push({ kind: "StoreLocal", index: containerLocal });
 
   lowerElementKey(elemAccess, ctx);
+  if (getKind === "MapGet") emitRecordKeyToText(elemAccess, ctx);
   ctx.ir.push({ kind: "StoreLocal", index: keyLocal });
 
   ctx.ir.push({ kind: "LoadLocal", index: containerLocal });
@@ -11232,6 +11266,7 @@ function lowerListJoinWithSeparator(
 
   if (sepExpr) {
     lowerExpression(sepExpr, ctx);
+    emitEnumMemberToText(ctx);
   } else {
     ctx.ir.push({ kind: "PushConst", value: mkStringValue(",") });
   }
@@ -12753,7 +12788,15 @@ function lowerMemberRead(member: MemberAccess, source: MemberSource, ctx: LowerC
       ctx.diagnostics.push(makeDiag(LoweringDiagCode.UnsupportedPropertyAccess, "Unsupported property access", node));
       return;
     case "mapEntry":
-      lowerKeyedRead(source, () => lowerEntryKey(source, ctx), { kind: "MapGet" }, ctx);
+      lowerKeyedRead(
+        source,
+        () => {
+          lowerEntryKey(source, ctx);
+          if (source.key) emitRecordKeyToText(source.key.node, ctx);
+        },
+        { kind: "MapGet" },
+        ctx
+      );
       return;
     case "computedField": {
       lowerKeyedRead(source, source.key!.pushName, () => emitGetMemberDynamic(ctx), ctx);

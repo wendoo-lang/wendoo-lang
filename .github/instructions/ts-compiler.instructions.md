@@ -397,22 +397,45 @@ so a value's own struct type can differ from its static type anywhere.
   type names another: where `keyName` gives the key no name, the host's field
   setter rejects the store and the program faults there, as for a link.
 - The value of a key becomes the name of a member in one place, `emitKeyToName`, for
-  the read, the link, the store, the pattern and the call. A string is the name. A
-  value that is no string is converted as the static type of the key says. Where that
-  type is a string, an enum is looked for in the type of the innermost expression the
-  key casts (`enumTypeIdBehindCast`): an enum, a member of one, or a union holding
-  either.
+  the read, the link, the store, the pattern and the call. A string is the name, and
+  an enum member gives the text of its value (the next bullet). Any other value is
+  converted as the static type of the key says.
+- An enum value at run time is no string. Used as a key of a struct, as a key of a
+  record or as the separator of a `.join()`, it is converted to the text of its value,
+  the key TypeScript uses. The value decides, not the static type:
+  `emitEnumMemberToText` tests the value on the stack, so a member held as `any`, in a
+  string variable, or behind a type parameter or a cast is converted too. That holds
+  where the access takes the key's value; the bullet on when "the access is the same"
+  says where the name of the key's type stands instead. `emitKeyToName` leaves the test
+  out where the static type is the enum, whose own conversion does the same.
+- A key of a record is a text, as in TypeScript: `r[1]` and `r["1"]` are one entry. The
+  registered type of a record can keep a number key and its text apart, so an enum
+  member and a number are converted to a text (`emitRecordKeyToText`) where an element
+  of a record is read, stored, stored compound, bound by a pattern or left out by the
+  rest of one. In a pattern, a number under a key typed as one string literal stands for
+  the name of that type instead (the bullet on a value that gives no name). A key that
+  is a constant text in the emitted code is not tested. A `Map` keeps its keys as they
+  are, the number 1 apart from the text "1".
+- Limit: the keys a `for...in` over a record gives are texts, as TypeScript's are, also
+  of an entry stored under a number, and an operator or a list store does not convert a
+  text that stands behind a number type. `Number(k)`, `parseInt(k)`, `parseFloat(k)` and
+  `+k` are refused, so an author gives such a key a number type only by a cast (`k as
+  unknown as number`) or through `any`. Arithmetic with such a value gives nothing; `<`,
+  `>`, `<=`, `>=`, `==`, `!=` and `!==` with a number are false; and a store to a list
+  under it, plain or compound, faults. A list read under it finds the element.
+  TypeScript converts the text to the number in each of these but `+`, which joins the
+  two as text, and `!==`, which is true of a text and a number. No diagnostic reports
+  it.
 - A key of one string literal type can hold a value that gives no name: a number, a
-  boolean, nothing or an enum member that is not converted (the limit below) behind a
-  cast, or, with no cast, a number or nothing that the declared type of the variable or
-  the property allows and narrowing left out (`let mk: "a" | 0`, an optional property
-  `k?: "a" | "b"`). As the key of a store's target that is a struct field or an
-  accessor, plain or compound, and as the key of a pattern, and so in the names a rest
-  leaves out, such a value stands for the name of the key's type (`lowerKeyAsName`), an
-  accessor of that name on the value included. A read, a link, a call, an access to a
-  record entry and a store under a key typed as an index take the key's value: in a read
-  or a link of a member of a struct, in a call, and in such a store, a value that gives
-  no name faults.
+  boolean or nothing behind a cast, or, with no cast, a number or nothing that the
+  declared type of the variable or the property allows and narrowing left out (`let mk:
+  "a" | 0`, an optional property `k?: "a" | "b"`). As the key of a store's target that
+  is a struct field or an accessor, plain or compound, and as the key of a pattern, and
+  so in the names a rest leaves out, such a value stands for the name of the key's type
+  (`lowerKeyAsName`), an accessor of that name on the value included. A read, a link, a
+  call, an access to a record entry and a store under a key typed as an index take the
+  key's value: in a read or a link of a member of a struct, in a call, and in such a
+  store, a value that gives no name faults.
 - An enum a host registers is declared to user code as a TypeScript `enum` of its keys
   and values (`generateEnumType` in `ambient.ts`), and a member user code names behaves
   as a member of an enum user code declares. The enum's binding as a config's type, as
@@ -433,9 +456,12 @@ so a value's own struct type can differ from its static type anywhere.
   value of no member is an enum value with the text as its key: it equals itself and no
   member, and its conversion to a text and a `.join()` of a list that holds it fault.
   One that is the key of a member and the value of none (`"A" as E` with `A = "x"`) is
-  the member of that key, and `.join()` gives that member's value. TypeScript keeps the
-  string in both, and `docs/specs/user-code-conversions.md`, "The type of `??`", refuses
-  such a `??`, a check the compiler does not have. No diagnostic reports any of them.
+  the member of that key, and `.join()` gives that member's value. The same holds where
+  such a value is a key of a struct or of a record, or the separator of a `.join()`,
+  also where `any` hides the enum: the first faults, and the second names the member's
+  value. TypeScript keeps the string in both, and `docs/specs/user-code-conversions.md`,
+  "The type of `??`", refuses such a `??`, a check the compiler does not have. No
+  diagnostic reports any of them.
 - Limit: these stay strings and are no member of the enum: a literal cast to the type of
   one member (`"x" as E.A`), to a union of members or of the enum and `undefined`, or to
   an enum that has a single member or whose members all have one value; a literal cast
@@ -444,20 +470,12 @@ so a value's own struct type can differ from its static type anywhere.
   enum type are both false, and its conversion to a text in a template literal faults,
   or is refused where the type is a union with `undefined`. No diagnostic reports the
   others.
-- Limit: a member of an enum as the key of a record or of a `Map` faults, in a read and
-  in a store. No diagnostic reports it.
-- Limit: an enum member used as a key is not converted where its enum is not found in the
-  static type of the key: held as `any` or `unknown`; held by a variable of type string or
-  of the literal type that was set from an `any` or an `unknown`, or from a cast of the
-  member itself (`E.A as string`, `E.A as "a"`); behind a type parameter over one member
-  or over the enum and a string (`T extends E | string`), or an intersection with a string
-  literal type (`E & "a"`); behind a chain of casts that starts at an `any` or an
-  `unknown` (`x as E as unknown as "a"`); and cast in one branch of a conditional or of
-  `??` (`c ? (x as "a") : "b"`). On a struct a read, a link and a call under such a key
-  fault. A read and a link fault also on a class with a getter and a setter of the key's
-  name; with a getter alone, under a key of one name, they give the member the key's type
-  names. A store and a pattern take the name of the key's type, and fault where the key is
-  of several names. No diagnostic reports any of them.
+- Limit: a member of an enum as the key of a `Map` faults, in a read and in a store. It
+  is not converted, because `keys()` would then give back text under the enum's type,
+  which equals no member. No diagnostic reports it.
+- Limit: a member of an enum as the index of a list or of a text is not converted. Under
+  a number-valued member a read gives nothing, and a store to a list faults. No
+  diagnostic reports it.
 - A key that names no declared member, an index such as `"0"`, an enum member
   and a key of several names are an entry, an element or a computed field. A key
   that is no literal is evaluated once.

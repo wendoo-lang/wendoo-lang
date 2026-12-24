@@ -1,8 +1,9 @@
 /**
  * The limits "Struct Fields Resolve on the Value" of
  * `.github/instructions/ts-compiler.instructions.md` states, each as a small
- * family of rows, and a member of a host enum by where it comes from and how
- * it is used. The item `family` names the family; the other items are its own.
+ * family of rows; a member of an enum as a key whose type is a string literal;
+ * and a member of a host enum by where it comes from and how it is used. The item
+ * `family` names the family; the other items are its own.
  */
 import type { Row } from "../row.js";
 
@@ -250,6 +251,33 @@ const hostEnum = pairs(SOURCES, MEMBER_USES)
     )
   );
 
+/**
+ * What is done with a key a `for...in` gives of a record stored under the numbers
+ * 0 to 2, cast to the number `n`. Each use adds its result to the text `out`.
+ */
+const CAST_KEY_USES: Record<string, string> = {
+  times: `out += \`\${n * 3}|\`;`,
+  minus: `out += \`\${n - 1}|\`;`,
+  plus: `out += \`\${n + 1}|\`;`,
+  less: 'out += n < 2 ? "T" : "f";',
+  equal: 'out += n == 1 ? "T" : "f";',
+  notEqual: 'out += n != 1 ? "T" : "f";',
+  notStrictEqual: 'out += n !== 1 ? "T" : "f";',
+  listStore: `xs[n] = 9; out += \`\${xs[0]}|\`;`,
+  listCompound: `xs[n] += 9; out += \`\${xs[0]}|\`;`,
+  listRead: `out += \`\${xs[n]}|\`;`,
+};
+const forInKeyAsNumber = Object.entries(CAST_KEY_USES).map(([use, text]) =>
+  rowOf(
+    { family: "forInKeyAsNumber", use },
+    {
+      returns: "string",
+      body: `const r: Record<string, number> = {}; for (let i = 0; i < 3; i++) { r[i] = i + 10; }
+const xs = [7, 8, 9]; let out = ""; for (const k in r) { const n = k as unknown as number; ${text} } return out;`,
+    }
+  )
+);
+
 /** The rows of every family. */
 export const rows: Row[] = [
   ...unsetMethod,
@@ -259,4 +287,5 @@ export const rows: Row[] = [
   ...methodUnderKey,
   ...enumMemberKey,
   ...hostEnum,
+  ...forInKeyAsNumber,
 ];

@@ -654,50 +654,32 @@ export const LIMITS: readonly Limit[] = [
     ],
   },
   {
-    name: "an enum member as a key, where the key's type does not show the enum",
+    name: "a key a for...in gives, cast to a number",
     sees:
-      "A member of an enum used as the key of an object faults when its enum is not found in the static type of the key: " +
-      "held as `any` or `unknown`; held by a variable of type string or of the literal type that was set from an `any` or an " +
-      '`unknown`, or from a cast of the member itself (`E.B as string`, `E.B as "b"`); behind a type parameter over one ' +
-      "member or over the enum and a string (`X extends E | string`), or an intersection with a string literal type " +
-      '(`E & "b"`); behind a chain of casts that starts at an `any` or an `unknown` (`x as E as unknown as "b"`); and cast in ' +
-      'one branch of a conditional or of `??` (`c ? (x as "b") : "a"`). No diagnostic reports it. A store and a pattern ' +
-      "under a key of one name give the right field.",
-    right: "The key names the member whose name is the enum member's value.",
-    closes: "A key is converted to a name by the value it holds, whatever its static type shows.",
+      "The keys a `for...in` over a record gives are texts, also of an entry stored under a number, and a cast " +
+      "(`k as unknown as number`) or a pass through `any` converts nothing. Arithmetic with one gives nothing, `<`, `==`, " +
+      "`!=` and `!==` with a number are false, and a store to a list under one, plain or compound, faults. `Number(k)`, " +
+      "`parseInt(k)` and `+k` are refused. No diagnostic reports it.",
+    right:
+      "TypeScript converts the text to the number in each but `+`, which joins the two as text, and `!==`, which is true " +
+      "of a text and a number. The number itself is what `Number(k)` gives.",
+    closes:
+      "The global `Number(x)` of `docs/specs/user-code-builtins.md` gives the number without a cast. Operators that take a " +
+      "value of another kind than their static type says close the cast form.",
     covers: [
       {
         set: "stated-limits",
         items: {
-          family: ["enumMemberKey"],
-          held: [
-            "any",
-            "unknown",
-            "text",
-            "literalVariable",
-            "memberTypeParameter",
-            "unionTypeParameter",
-            "intersection",
-            "castChain",
-            "conditionalBranch",
-            "coalesceBranch",
-          ],
-          use: ["read", "accessorRead", "link", "call", "readOfSeveral", "storeOfSeveral", "patternOfSeveral"],
+          family: ["forInKeyAsNumber"],
+          use: ["times", "minus", "plus", "less", "equal", "notEqual", "notStrictEqual"],
         },
+        ends: { class: "wrong" },
+      },
+      {
+        set: "stated-limits",
+        items: { family: ["forInKeyAsNumber"], use: ["listStore", "listCompound"] },
         ends: { class: "fault" },
       },
-    ],
-  },
-  {
-    name: "a member of an enum as the key of a record",
-    sees:
-      "A record read under a member of an enum faults, for every enum, one the source declares and one of the host. No " +
-      "diagnostic reports it.",
-    right: "The member is its value as a key, and the read gives the entry of that name.",
-    closes: "The conversion of a key to a name is decided by the value the key holds, for a record as for a struct.",
-    covers: [
-      { set: "stated-limits", items: { family: ["hostEnum"], use: ["recordKey"] }, ends: { class: "fault" } },
-      { set: "enums", items: { family: ["member"], use: ["recordRead"] }, ends: { class: "fault" } },
     ],
   },
   {
@@ -733,9 +715,11 @@ export const LIMITS: readonly Limit[] = [
       '(`ks[5] ?? "q"`, with a list `ks` of it), where no member of `E` has the value "q", equals itself and no member, as ' +
       "in TypeScript, but a template literal of it and a `.join()` of a list that holds it fault. One that is the key of a " +
       'member and the value of none, "A" with `A = "x"`, is that member: `===` and `!==` answer for the member, a `switch` ' +
-      "takes its case, and a template literal and a `.join()` give its value. No diagnostic reports it.",
+      "takes its case, and a template literal and a `.join()` give its value. Used as a key of a struct or of a record, or as " +
+      "the separator of a `.join()`, the first faults and the second names that member's value, also where `any` hides the " +
+      "enum. No diagnostic reports it.",
     right:
-      "TypeScript keeps the string: it equals no member, and its text is the string. After `??` the conversions spec refuses " +
+      "TypeScript keeps the string: it equals no member, and its text, and the name it gives as a key, is the string. After `??` the conversions spec refuses " +
       "the source instead, because the type on the left admits no `undefined` and the literal is not of that type " +
       '(`docs/specs/user-code-conversions.md`, "The type of `??`").',
     closes:
@@ -747,6 +731,16 @@ export const LIMITS: readonly Limit[] = [
         set: "enums",
         items: { family: ["noMember"], literal: ["otherText", "sameText", "hostText"], use: ["template", "join"] },
         ends: { class: "fault" },
+      },
+      {
+        set: "enums",
+        items: { family: ["noMemberKey"], literal: ["otherText"] },
+        ends: { class: "fault" },
+      },
+      {
+        set: "enums",
+        items: { family: ["noMemberKey"], literal: ["keyOfText"] },
+        ends: { class: "wrong" },
       },
       {
         set: "enums",

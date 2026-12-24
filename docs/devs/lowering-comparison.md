@@ -351,7 +351,7 @@ The corpus is eight sets:
 | `enums`           | a member of an enum by its source and use, and a string cast to an enum    |
 | `nothing`         | values that are nothing under each operation, and division by zero         |
 | `self-containing` | a type that contains itself, and types nested deep inside one another      |
-| `stated-limits`   | the limits the instruction file states for struct members, and host enums  |
+| `stated-limits`   | the limits the instruction file states, and enum members as keys           |
 
 ### The Register
 

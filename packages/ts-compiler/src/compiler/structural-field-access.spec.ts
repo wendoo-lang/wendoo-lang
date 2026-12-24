@@ -2389,15 +2389,15 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
     assert.equal(run(above, "const { [pick()]: z } = args.m; return z.y;"), 2);
   });
 
-  test("a key typed as one field whose value is an enum member with its text names that field in a store and a pattern, and faults as the key of a link", () => {
+  test("a key typed as one field whose value is an enum member with its text names that field in a store, a pattern and a link", () => {
     const above = 'enum Name { Id = "id", Pos = "pos" }';
     const id = 'let k: "id" = Name.Id as string as "id";';
     assert.equal(run(above, `${id} args.m[k] = 9; return args.m.id;`), 9);
     assert.equal(run(above, `${id} args.m[k] += 1; return args.m.id;`), 10);
     assert.equal(run(above, `${id} const { [k]: z } = args.m; return z;`), 10);
-    const linked = runFiber(above, 'let k: "pos" = Name.Pos as string as "pos"; args.m[k].x = 5; return 0;');
-    assert.equal(linked.status, VmStatus.FAULT);
-    assert.deepEqual({ ...owner, posWrites }, { id: 10, x: 1, y: 2, posWrites: 0 });
+    const link = 'let k: "pos" = Name.Pos as string as "pos"; args.m[k].x = 5; return args.m.pos.x;';
+    assert.equal(run(above, link), 5);
+    assert.deepEqual({ ...owner, posWrites }, { id: 10, x: 5, y: 2, posWrites: 1 });
   });
 
   test("a computed key naming a field of a plain struct stores into the struct the field holds", () => {

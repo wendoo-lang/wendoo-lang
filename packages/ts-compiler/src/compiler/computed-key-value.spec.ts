@@ -627,11 +627,11 @@ function go(o: X): number { ${statements} }`;
 
 /**
  * A cast converts nothing, so a key typed as a string literal can hold an enum
- * member, a number or nothing. At the target of a store to a field, unless the key
- * is typed as an index, and in a pattern such a value stands for the name of the
- * key's type, which is the text TypeScript's own value has for an enum member here.
- * A read, a link and a store under a key typed as an index take the key's value,
- * and one that is no string is no name: the program faults.
+ * member, a number or nothing. An enum member names the text of its value at every
+ * site. At the target of a store to a field, unless the key is typed as an index,
+ * and in a pattern a number or nothing stands for the name of the key's type. A
+ * read, a link and a store under a key typed as an index take the key's value, and
+ * a number or nothing is no name there: the program faults.
  */
 describe("a key typed as one name whose value is no string", () => {
   const ABOVE = `enum Dir { A = "a", B = "b" }
@@ -682,18 +682,22 @@ class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } 
     assertGives(run(ABOVE, linked), 7);
   });
 
+  const readsAndLinks = [
+    ["read", "const o: P = { a: 1, b: 2 }; return o[k];", 2],
+    ["read of a class", "const o = new C(); return o[k];", 2],
+    ["read through", `${LINKED_Q} return o[k].x;`, 2],
+    ["stored through", `${LINKED_Q} o[k].x = 9; return o.b.x;`, 9],
+    ["stored through, compound", `${LINKED_Q} o[k].x += 9; return o.b.x;`, 11],
+  ] as const;
+  for (const [use, body, expected] of readsAndLinks) {
+    test(`an enum member: ${use} takes the text of the member`, () =>
+      assertGives(run(ABOVE, `let k: "b" = Dir.B as string as "b"; ${body}`), expected));
+  }
   for (const [title, key] of [
-    ["an enum member", 'Dir.B as string as "b"'],
     ["a number", "5 as any"],
     ["nothing", "undefined as any"],
   ] as const) {
-    for (const [use, body] of [
-      ["read", "const o: P = { a: 1, b: 2 }; return o[k];"],
-      ["read of a class", "const o = new C(); return o[k];"],
-      ["read through", `${LINKED_Q} return o[k].x;`],
-      ["stored through", `${LINKED_Q} o[k].x = 9; return o.b.x;`],
-      ["stored through, compound", `${LINKED_Q} o[k].x += 9; return o.b.x;`],
-    ] as const) {
+    for (const [use, body] of readsAndLinks) {
       test(`${title}: ${use} faults`, () => {
         const outcome = run(ABOVE, `let k: "b" = ${key}; ${body}`);
         assert.equal(outcome.kind, "fault", JSON.stringify(outcome));
@@ -824,27 +828,23 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
 });
 
 /**
- * A limit. The key's value is no string, and its static type does not show an enum
- * whose text it could be converted to. A read faults, and a store and a pattern
- * take the name of the key's type, an accessor of that name included. TypeScript's
- * own code takes the text of the enum member, and finds no member for the others.
+ * A limit. The key's value is no string and no enum member. A read faults, and a
+ * store and a pattern take the name of the key's type, an accessor of that name
+ * included. TypeScript's own code finds no member of the value's text.
  */
-describe("a cast key whose value is no string, and whose static type shows no enum, on a class with an accessor", () => {
-  const ABOVE = `enum Dir { A = "a", B = "b" }
-class G { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }`;
-  for (const [title, declare] of [
-    ["any", "const e: any = Dir.B;"],
-    ["unknown", "const e: unknown = Dir.B;"],
-    ["string", "const e = Dir.B as string;"],
-    ["any, holding a number", "const e: any = 1;"],
-    ["any, holding a boolean", "const e: any = true;"],
-    ["any, holding nothing", "const e: any = undefined;"],
+describe("a cast key whose value is neither a string nor an enum member, on a class with an accessor", () => {
+  const ABOVE = "class G { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }";
+  for (const [title, value] of [
+    ["a number", "1"],
+    ["a boolean", "true"],
+    ["nothing", "undefined"],
   ]) {
-    test(`typed ${title}: a read faults`, () => {
+    const declare = `const e: any = ${value};`;
+    test(`${title}: a read faults`, () => {
       const outcome = run(ABOVE, `${declare} const o = new G(); return o[e as "a"];`);
       assert.equal(outcome.kind, "fault", JSON.stringify(outcome));
     });
-    test(`typed ${title}: a store and a pattern take the name of the key's type`, () => {
+    test(`${title}: a store and a pattern take the name of the key's type`, () => {
       const store = `${declare} const o = new G(); o[e as "a"] = 7; return o.v * 10 + o.b;`;
       assertGives(run(ABOVE, store), 72);
       assertGives(run(ABOVE, `${declare} const o = new G(); const { [e as "a"]: z } = o; return z;`), 1);
@@ -853,14 +853,12 @@ class G { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { th
 });
 
 /**
- * A limit. The key holds `Dir.B`, and the enum is not found in the type of the
- * innermost expression the key casts, or the key is no cast itself. The member is
- * no string, so a read, a link and a call fault. Under a key of one name a store
- * and a pattern take the name of the key's type, and under a key of several names
- * they fault. TypeScript's own code uses the member's text: it reads and stores
- * `b`, and calls `h` for `Dir.H`.
+ * The key holds `Dir.B`, or `Dir.H` in a call, and its static type names another
+ * member and shows no enum. The value decides: it names the text of the member at
+ * every site, as in TypeScript's own code, and the accessor `a` of the name of the
+ * key's type is not called.
  */
-describe("a key that holds an enum member no conversion is found for, on a class with an accessor", () => {
+describe("a key whose static type hides an enum member names the text of the member, on a class with an accessor", () => {
   const ABOVE = `enum Dir { A = "a", B = "b", H = "h" }
 interface I { x: number }
 class G { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }
@@ -868,6 +866,9 @@ class L { v: I = { x: 1 }; b: I = { x: 2 }; get a(): I { return this.v; } set a(
 class C { m(n: number): number { return n; } h(n: number): number { return n + 1; } }`;
   /** The parameter that holds `Dir.MEMBER`, and the key written with it; `NAME` is the name it is cast to. */
   const forms: readonly (readonly [title: string, parameter: string, key: string])[] = [
+    ["any", "(e: any)", 'e as "NAME"'],
+    ["unknown", "(e: unknown)", 'e as "NAME"'],
+    ["a string", "(e: string)", 'e as "NAME"'],
     ["a type parameter over one member", "<T extends Dir.MEMBER>(e: T)", 'e as unknown as "NAME"'],
     ["a type parameter over the enum or a string", "<T extends Dir | string>(e: T)", 'e as unknown as "NAME"'],
     ["an intersection", "(e: Dir & { z?: number })", 'e as unknown as "NAME"'],
@@ -880,29 +881,27 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
       `${ABOVE}\nfunction go${parameter.replace("MEMBER", member)}: number { ${statements} }`,
       `return go(Dir.${member} as any);`
     );
-  const assertFaults = (outcome: UserSourceOutcome): void =>
-    assert.equal(outcome.kind, "fault", JSON.stringify(outcome));
 
   for (const [title, parameter, text] of forms) {
     const key = text.replaceAll("NAME", "a");
-    test(`${title}: a read, a link and a call fault`, () => {
-      assertFaults(go(parameter, `const o = new G(); return o[${key}];`, "B"));
-      assertFaults(go(parameter, `const o = new L(); o[${key}].x = 7; return o.b.x;`, "B"));
-      assertFaults(go(parameter, `const o = new C(); return o[${text.replaceAll("NAME", "m")}](3);`, "H"));
+    test(`${title}: a read, a link and a call`, () => {
+      assertGives(go(parameter, `const o = new G(); return o[${key}];`, "B"), 2);
+      assertGives(go(parameter, `const o = new L(); o[${key}].x = 7; return o.v.x * 10 + o.b.x;`, "B"), 17);
+      assertGives(go(parameter, `const o = new C(); return o[${text.replaceAll("NAME", "m")}](3);`, "H"), 4);
     });
-    test(`${title}: a store and a pattern take the name of the key's type`, () => {
-      assertGives(go(parameter, `const o = new G(); o[${key}] = 7; return o.v * 10 + o.b;`, "B"), 72);
-      assertGives(go(parameter, `const o = new G(); const { [${key}]: z } = o; return z;`, "B"), 1);
+    test(`${title}: a store and a pattern`, () => {
+      assertGives(go(parameter, `const o = new G(); o[${key}] = 7; return o.v * 10 + o.b;`, "B"), 17);
+      assertGives(go(parameter, `const o = new G(); const { [${key}]: z } = o; return z;`, "B"), 2);
     });
   }
 
-  test("a cast to several names: a read, a store and a pattern fault", () => {
-    for (const statements of [
-      'return o[e as "a" | "b"];',
-      'o[e as "a" | "b"] = 7; return o.b;',
-      'const { [e as "a" | "b"]: z } = o; return z;',
-    ]) {
-      assertFaults(go("(e: any)", `const o = new G(); ${statements}`, "B"));
+  test("a cast to several names: a read, a store and a pattern", () => {
+    for (const [statements, expected] of [
+      ['return o[e as "a" | "b"];', 2],
+      ['o[e as "a" | "b"] = 7; return o.v * 10 + o.b;', 17],
+      ['const { [e as "a" | "b"]: z } = o; return z;', 2],
+    ] as const) {
+      assertGives(go("(e: any)", `const o = new G(); ${statements}`, "B"), expected);
     }
   });
 });

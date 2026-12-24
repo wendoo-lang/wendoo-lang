@@ -5,11 +5,20 @@
  * (`UK`, `HK`), values that are other texts (`US`, `HX`) and values that are
  * numbers (`UN`, `HN`).
  *
- * The item `family` is `member`, `cast`, `noMember` or `fallback`. A row of the first has a
- * `source`, a row of the second a `cast`, and a row of the third, a literal that
- * is the value of no member, a `literal` and a `form`. A row of the fourth, a
- * literal to the right of an operator after a value of the enum that is nothing,
- * has an `operator` and a `literal`. All have a `use`.
+ * The item `family` names the family, and every row has a `use`:
+ *
+ * - `member`: a member, by its `source`.
+ * - `heldKey`: a member of an `enum` as a key and as a separator, by how the key
+ *   is `held`.
+ * - `numberEntry`: an entry of a record by how it is `stored`, under the number 1,
+ *   its text or a member whose value is 1 (`UN.B`, `HN.b`), used under a `key`
+ *   whose value is 1.
+ * - `cast`: a string `cast` to an enum.
+ * - `noMember`: a `literal` cast to an enum that is the value of no member, by its
+ *   `form`.
+ * - `noMemberKey`: such a `literal` as a key and as a separator, behind `any`.
+ * - `fallback`: a `literal` to the right of an `operator` after a value of the
+ *   enum that is nothing.
  */
 import type { Row } from "../row.js";
 
@@ -287,5 +296,117 @@ const fallbacks = Object.entries({ coalesce: "??", or: "||" }).flatMap(([operato
   )
 );
 
+/** The enums whose member is held as a key, each with the member. */
+const HELD_ENUMS: Record<string, string> = { US: "US.B", UN: "UN.B", HX: "HX.a" };
+/**
+ * How a key holds the member `m` of the enum `e`: the statements before the use,
+ * and the key. `typed` marks a key whose static type shows the enum.
+ */
+const HELD: Record<string, { bind?: (m: string, e: string) => string; key: (m: string) => string; typed?: true }> = {
+  member: { key: (m) => m, typed: true },
+  variable: { bind: (m, e) => `let k: ${e} = ${m};`, key: () => "k", typed: true },
+  any: { bind: (m) => `const k: any = ${m};`, key: () => "k" },
+  unknownCast: { bind: (m) => `const u: unknown = ${m};`, key: () => "(u as string)" },
+  stringVariable: { bind: (m) => `const k: string = ${m} as unknown as string;`, key: () => "k" },
+  castToString: { key: (m) => `(${m} as unknown as string)` },
+  typeParameter: { key: (m) => `hide(${m})`, typed: true },
+  generic: { key: (m) => `same(${m})`, typed: true },
+  conditional: { key: (m) => `(ctx.time > -1 ? ${m} : "x")` },
+  coalesce: { bind: (m, e) => `const q: ${e} | undefined = ${m};`, key: () => '(q ?? "x")', typed: true },
+  keyofCast: { key: (m) => `(${m} as unknown as keyof Bag)` },
+};
+const NUMBERS = `const r: Record<string, number> = { x: 1, y: 2, a: 100, b: 200, "0": 1000, "1": 2000 };`;
+const STORED = `[r.x, r.y, r.a, r.b, r["0"], r["1"]].join(":")`;
+/** What is done under the key. `cast` marks a use that casts the key to a text type, which TypeScript rejects on a number-valued enum. */
+const HELD_USES: Record<string, { use: (k: string) => string; returns?: string; cast?: true }> = {
+  structRead: { use: (k) => `const o = bag(); return o[${k} as keyof Bag];`, cast: true },
+  structPattern: { use: (k) => `const o = bag(); const { [${k} as keyof Bag]: z } = o; return z;`, cast: true },
+  recordRead: { use: (k) => `${NUMBERS} return r[${k}];`, returns: "number | undefined" },
+  recordOptionalRead: {
+    use: (k) => `const o: Record<string, number> | undefined = { x: 1, y: 2, b: 200, "1": 2000 }; return o?.[${k}];`,
+    returns: "number | undefined",
+  },
+  recordStore: { use: (k) => `${NUMBERS} r[${k}] = 7; return ${STORED};`, returns: "string" },
+  recordCompoundStore: { use: (k) => `${NUMBERS} r[${k}] += 5; return ${STORED};`, returns: "string" },
+  recordPattern: { use: (k) => `${NUMBERS} const { [${k}]: z } = r; return z;`, returns: "number | undefined" },
+  joinSeparator: { use: (k) => `return [1, 2].join(${k} as string);`, returns: "string", cast: true },
+};
+const heldKeys = Object.entries(HELD_ENUMS).flatMap(([name, member]) =>
+  Object.entries(HELD).flatMap(([held, h]) =>
+    Object.entries(HELD_USES)
+      .filter(([, { cast }]) => !(name === "UN" && h.typed && cast))
+      .map(
+        ([use, u]): Row => ({
+          title: `heldKey ${name} ${held} ${use}`,
+          items: { family: "heldKey", enum: name, held, use },
+          above: `${ENUMS}\nfunction hide<T extends US | UN | HX>(v: T): T { return v; }`,
+          returns: u.returns ?? "number",
+          body: `${h.bind?.(member, name) ?? ""} ${u.use(h.key(member))}`,
+        })
+      )
+  )
+);
+
+/** How the entry `1` of the record `r` is stored, beside others. */
+const STORED_ENTRIES: Record<string, string> = {
+  literal: 'const r: Record<string, number> = { "0": 100, "1": 200, x: 300 };',
+  number: "const r: Record<string, number> = {}; r[1] = 5; r[2] = 6;",
+  text: 'const r: Record<string, number> = {}; r["1"] = 5; r["2"] = 6;',
+  member: "const r: Record<string, number> = {}; r[UN.B] = 5; r[2] = 6;",
+  hostMember: "const r: Record<string, number> = {}; r[HN.b] = 5; r[2] = 6;",
+  loopIndex: "const r: Record<string, number> = {}; for (let i = 0; i < 3; i++) { r[i] = i + 10; }",
+};
+const ENTRY_KEYS: Record<string, string> = { number: "1", text: '"1"', member: "UN.B", hostMember: "HN.b" };
+const ENTRY_USES: Record<string, (k: string) => string> = {
+  read: (k) => `return r[${k}] ?? -1;`,
+  compoundStore: (k) => `r[${k}] += 2; return r["1"] ?? -1;`,
+  pattern: (k) => `const { [${k}]: z = 9 } = r; return z;`,
+  rest: (k) => `const { [${k}]: z, ...s } = r; return (z ?? 0) * 100 + (s["1"] ?? 0) * 10 + (s["2"] ?? 0);`,
+};
+const numberEntries = Object.entries(STORED_ENTRIES).flatMap(([stored, make]) =>
+  Object.entries(ENTRY_KEYS).flatMap(([key, k]) =>
+    Object.entries(ENTRY_USES).map(
+      ([use, write]): Row => ({
+        title: `numberEntry ${stored} ${key} ${use}`,
+        items: { family: "numberEntry", stored, key, use },
+        above: ENUMS,
+        body: `${make} ${write(k)}`,
+      })
+    )
+  )
+);
+
+/** The literals of `NO_MEMBER` a key holds: no member's key, and the key of the member `US.A`, whose value is `x`. */
+const NO_MEMBER_KEYS: Record<string, string> = { otherText: "q", keyOfText: "A" };
+const NO_MEMBER_KEY_USES: Record<string, { use: string; returns?: string }> = {
+  structStore: { use: "const o = { q: 1, A: 2, x: 3 }; o[k] = 7; return o.q * 100 + o.A * 10 + o.x;" },
+  structPattern: { use: "const o = { q: 1, A: 2, x: 3 }; const { [k]: z } = o; return z;" },
+  recordRead: {
+    use: "const r: Record<string, number> = { q: 1, A: 2, x: 3 }; return r[k];",
+    returns: "number | undefined",
+  },
+  joinSeparator: { use: "return [1, 2].join(k);", returns: "string" },
+};
+const noMemberKeys = Object.entries(NO_MEMBER_KEYS).flatMap(([literal, text]) =>
+  Object.entries(NO_MEMBER_KEY_USES).map(
+    ([use, u]): Row => ({
+      title: `noMemberKey ${literal} ${use}`,
+      items: { family: "noMemberKey", literal, use },
+      above: ENUMS,
+      returns: u.returns ?? "number",
+      body: `const e: any = "${text}" as US; const k = e as "${text}"; ${u.use}`,
+    })
+  )
+);
+
 /** The rows of every family. */
-export const rows: Row[] = [...members, ...casts, ...joinedCasts, ...noMember, ...fallbacks];
+export const rows: Row[] = [
+  ...members,
+  ...heldKeys,
+  ...numberEntries,
+  ...casts,
+  ...joinedCasts,
+  ...noMember,
+  ...noMemberKeys,
+  ...fallbacks,
+];
