@@ -98,10 +98,10 @@ describe("comparison: the text of a value", () => {
     ["a function", mkFunctionValue(4), () => 4, "function"],
     ["a member of an enum of user code", { t: NativeType.Enum, typeId: USER_ENUM, v: "Go" }, 2, "2"],
     [
-      "a member of a host enum is its key",
+      "a member of a host enum is its value",
       { t: NativeType.Enum, typeId: mkTypeId(NativeType.Enum, "HX"), v: "a" },
-      "a",
-      '"a"',
+      "b",
+      '"b"',
     ],
     [
       "a hooked host struct",

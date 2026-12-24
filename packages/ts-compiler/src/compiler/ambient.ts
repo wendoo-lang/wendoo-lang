@@ -726,12 +726,35 @@ function isEnumTypeDef(def: TypeDef): def is EnumTypeDef {
   return def.coreType === NativeType.Enum;
 }
 
+/** A name TypeScript takes for an enum member without quotes. */
+const ENUM_MEMBER_IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
+/**
+ * The initializer of an enum member of value `value`. A number that is not finite
+ * is a division, because `NaN` and `Infinity` name a member of the enum where it
+ * has one of that name.
+ */
+function enumMemberInitializer(value: string | number): string {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Number.isFinite(value)) return String(value);
+  return Number.isNaN(value) ? "0 / 0" : value > 0 ? "1 / 0" : "-1 / 0";
+}
+
+/**
+ * The declaration of a host's enum: a TypeScript `enum` of the same name, each
+ * member with its value. A key that is no identifier is quoted. A key written
+ * exactly as the text of a finite number is, such as `1` or `-1.5` but not `01`,
+ * has no declaration, because TypeScript takes no such name for an enum member.
+ */
 function generateEnumType(def: EnumTypeDef): string {
   const members: string[] = [];
   def.symbols.forEach((sym) => {
-    members.push(`"${sym.key}"`);
+    const numberOfKey = Number(sym.key);
+    if (Number.isFinite(numberOfKey) && String(numberOfKey) === sym.key) return;
+    const name = ENUM_MEMBER_IDENTIFIER.test(sym.key) ? sym.key : JSON.stringify(sym.key);
+    members.push(`${name} = ${enumMemberInitializer(sym.value)}`);
   });
-  return `  export type ${def.name} = ${members.join(" | ") || "never"};\n`;
+  return `  export enum ${def.name} { ${members.join(", ")} }\n`;
 }
 
 interface AmbientTypeDeclarationParts {

@@ -151,7 +151,7 @@ export default Sensor({
     assert.ok(ambient.includes("health: number;"), "should map health to number");
   });
 
-  test("enum type generates string union", () => {
+  test("enum type generates an enum of its keys and values", () => {
     const types = services.runtime.types;
     const dirId = mkTypeId(NativeType.Enum, "Direction");
     if (!types.get(dirId)) {
@@ -168,10 +168,79 @@ export default Sensor({
 
     const ambient = buildAmbientDeclarations(services.runtime.types);
     assert.ok(
-      ambient.includes('export type Direction = "north" | "south" | "east";'),
-      "should generate string union from enum keys"
+      ambient.includes('export enum Direction { north = "north", south = "south", east = "east" }'),
+      "should generate an enum with a member for each key"
     );
     assert.ok(ambient.includes("Direction: Direction;"), "should have WendooTypeMap entry");
+  });
+
+  test("the members of an enum type are declared by key, each with its value", () => {
+    const cases: [name: string, members: [key: string, value: string | number][], declared: string][] = [
+      [
+        "NumberValued",
+        [
+          ["idle", 0],
+          ["fast", 2.5],
+        ],
+        "{ idle = 0, fast = 2.5 }",
+      ],
+      [
+        "QuotedKeys",
+        [
+          ["two words", "w"],
+          ["", "e"],
+          ['q"', "q"],
+        ],
+        '{ "two words" = "w", "" = "e", "q\\"" = "q" }',
+      ],
+      // TypeScript takes no name for an enum member that is written as a finite number is.
+      [
+        "NumericKeys",
+        [
+          ["1", "one"],
+          ["-1", "minus"],
+          ["1.5", "half"],
+          ["01", "padded"],
+          ["NaN", "none"],
+          ["Infinity", "high"],
+          ["-Infinity", "low"],
+        ],
+        '{ "01" = "padded", NaN = "none", Infinity = "high", "-Infinity" = "low" }',
+      ],
+      [
+        "ValuesNotFinite",
+        [
+          ["none", Number.NaN],
+          ["high", Number.POSITIVE_INFINITY],
+          ["low", Number.NEGATIVE_INFINITY],
+        ],
+        "{ none = 0 / 0, high = 1 / 0, low = -1 / 0 }",
+      ],
+      // Inside the enum the name NaN is its member, so a value is never written as a name.
+      [
+        "ValuesBesideTheirNames",
+        [
+          ["none", Number.NaN],
+          ["NaN", 1],
+          ["Infinity", Number.POSITIVE_INFINITY],
+        ],
+        "{ none = 0 / 0, NaN = 1, Infinity = 1 / 0 }",
+      ],
+      ["NoMembers", [], "{  }"],
+    ];
+    for (const [name, members, declared] of cases) {
+      const types = __test__createBrainServices().runtime.types;
+      types.addEnumType(name, {
+        atomId: mkTestAtomId(),
+        symbols: List.from(members.map(([key, value]) => ({ key, label: key, value }))),
+        defaultKey: members[0]?.[0],
+      });
+      const ambient = buildAmbientDeclarations(types);
+      assert.ok(
+        ambient.includes(`export enum ${name} ${declared}`),
+        `${name}: ${ambient.match(/export enum .*/)?.[0]}`
+      );
+    }
   });
 
   test("list type generates Array alias", () => {

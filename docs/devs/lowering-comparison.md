@@ -136,7 +136,7 @@ of two forms:
   return type, `number` by default; `async` makes it asynchronous; `above` is
   module-level text; `files` holds modules it imports. `Sensor`, `StructType`,
   `System`, `param`, `Context`, `StructOf` and every type of the host are
-  imported.
+  imported, an enum of the host as a value.
 - `files` without `body`: whole source files by path, whose `entry.ts` is the
   tile.
 
@@ -169,9 +169,10 @@ sees and the JavaScript objects TypeScript's code runs on are built from it:
   and a `level` of the enum `HN`. It has the methods `getValue`, `reset` and
   `getMode`, which gives a member of `HX`, and the asynchronous `fetchData`.
 - The enums `HK`, whose values are its keys, `HX`, whose values are other keys,
-  and `HN`, whose values are numbers. A field or method of an enum type hands
-  out a real enum member; the oracle's is its key, as the type says to user
-  code.
+  and `HN`, whose values are numbers. User code sees each as a TypeScript `enum`
+  of its keys and values. A field or method of an enum type hands out an enum
+  member; the oracle's is the member's value, and its module `wendoo` has the
+  object of each enum.
 
 `hostValues: { m: "HostMover" }` gives a row a host value: `args.m` when the
 entry is called once, and in a brain the brain variable `m`. The state each host
@@ -339,7 +340,7 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is seven sets:
+The corpus is eight sets:
 
 | Set               | The rows                                                                   |
 | ----------------- | -------------------------------------------------------------------------- |
@@ -347,6 +348,7 @@ The corpus is seven sets:
 | `computed-keys`   | a member under a computed key, whose type may name another member          |
 | `constructors`    | a parameter property, and the order in which a constructor runs its parts  |
 | `early-returns`   | a `return;` with no expression, by function kind and place, taken or not   |
+| `enums`           | a member of an enum by its source and use, and a string cast to an enum    |
 | `nothing`         | values that are nothing under each operation, and division by zero         |
 | `self-containing` | a type that contains itself, and types nested deep inside one another      |
 | `stated-limits`   | the limits the instruction file states for struct members, and host enums  |
@@ -551,8 +553,8 @@ edit.
    happens when the value's own kind differs from that type, and run it: a value
    behind a cast, behind `any` or `unknown`, behind a type parameter, a union or
    an intersection; a narrowed variable a call changed; a function that returns
-   another value than its type says; a value a host handed out; a host enum,
-   which user code sees as a union of its keys.
+   another value than its type says; a value a host handed out; a member of an
+   enum, of user code or of the host, whose value is not its key.
 4. HUNT with generated rows, by family: for each construct the change touches
    (`<families>`), vary the value, the static type of the receiver and the way
    the value enters it, in each spelling of the site, and list every row worse

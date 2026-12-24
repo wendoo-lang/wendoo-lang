@@ -34,6 +34,7 @@ import {
 } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
+import { compileUserSources, mkUserSourceHost, runProgram } from "../testsupport/run-user-source.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { buildCallDef } from "./call-def-builder.js";
 import { compileUserTile } from "./compile.js";
@@ -262,7 +263,7 @@ export default Sensor({
   });
 });
 
-describe("enum value literals", () => {
+describe("members of an enum a host registers", () => {
   before(async () => {
     services = __test__createBrainServices();
     const types = services.runtime.types;
@@ -279,17 +280,317 @@ describe("enum value literals", () => {
         defaultKey: "north",
       });
     }
+    types.addEnumType("Swapped", {
+      atomId: 1025,
+      symbols: List.from([
+        { key: "a", label: "A", value: "b" },
+        { key: "b", label: "B", value: "a" },
+      ]),
+      defaultKey: "a",
+    });
+    types.addEnumType("Odd", {
+      atomId: 1026,
+      symbols: List.from([
+        { key: "two words", label: "Two words", value: "w" },
+        { key: "NaN", label: "NaN", value: "n" },
+        { key: "-Infinity", label: "Lowest", value: "l" },
+      ]),
+      defaultKey: "NaN",
+    });
+    types.addEnumType("Bounds", {
+      atomId: 1027,
+      symbols: List.from([
+        { key: "none", label: "None", value: Number.NaN },
+        { key: "high", label: "High", value: Number.POSITIVE_INFINITY },
+        { key: "low", label: "Low", value: Number.NEGATIVE_INFINITY },
+      ]),
+      defaultKey: "none",
+    });
   });
 
-  test("string literal with enum type annotation produces EnumValue", () => {
-    const ambientSource = buildAmbientDeclarations(services.runtime.types);
+  /** Compiles a sensor of result type `type` that gives `expression`, beside user enums: `Own`, whose values are other texts than its keys, `Num`, whose values are numbers, and `Twice`, two of whose members have one value. */
+  function compileGiving(type: string, expression: string) {
     const source = `
-import { Sensor, type Context, type Direction } from "wendoo";
+import { Bounds, Odd, Sensor, type Context, Swapped } from "wendoo";
+
+enum Own { A = "x", B = "y" }
+enum Num { A, B = 5 }
+enum Twice { A = "x", B = "x", C = "z" }
+function pastTheEnd(): Own { const owns = [Own.A]; return owns[5]; }
+function isItself(k: Own): boolean { return k === k; }
 
 export default Sensor({
   name: "enum-literal",
+  onExecute(ctx: Context): ${type} { return ${expression}; },
+});
+`;
+    return compileUserTile(source, {
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+      services,
+    });
+  }
+
+  /** Compiles the sensor of `compileGiving` clean and runs it once. */
+  function runGiving(type: string, expression: string) {
+    const { diagnostics, program } = compileGiving(type, expression);
+    assert.deepStrictEqual(diagnostics, []);
+    assert.ok(program);
+    const vm = new runtime.VM(program, toVmServices(services), { handles: new HandleTable(100) });
+    const fiber = vm.spawnFiber(1, program.entryFuncId, List.empty<Value>(), mkCtx());
+    fiber.instrBudget = 1000;
+    return vm.runFiber(fiber, mkScheduler());
+  }
+
+  /** The value the sensor `compileGiving` compiles gives. */
+  function valueGiven(type: string, expression: string): Value {
+    const result = runGiving(type, expression);
+    assert.ok(result.status === VmStatus.DONE && result.result, JSON.stringify(result));
+    return result.result;
+  }
+
+  /** The key of the enum value the sensor `compileGiving` compiles gives. */
+  function keyGiven(type: string, expression: string): string {
+    const value = valueGiven(type, expression);
+    assert.ok(isEnumValue(value), "expected EnumValue");
+    return value.v;
+  }
+
+  test("a string literal where the enum is expected is a TypeScript error, whether it is a key or a value", () => {
+    for (const [type, literal] of [
+      ["Swapped", "a"],
+      ["Own", "A"],
+      ["Own", "x"],
+    ]) {
+      const { diagnostics } = compileGiving(type, `"${literal}"`);
+      assert.deepStrictEqual(
+        diagnostics.map(({ code }) => code),
+        [CompileDiagCode.TypeScriptError]
+      );
+    }
+  });
+
+  test("a string literal cast to a host's enum is the member of that value", () => {
+    assert.equal(keyGiven("Swapped", '"a" as Swapped'), "b");
+    assert.equal(keyGiven("Swapped", '"b" as Swapped'), "a");
+  });
+
+  test("a string literal cast to a user's enum is the member of that value", () => {
+    assert.equal(keyGiven("Own", '"x" as Own'), "A");
+    assert.equal(keyGiven("Own", '"y" as Own'), "B");
+  });
+
+  /** A limit: the cast gives an enum value that is no member. TypeScript keeps the string, which answers these comparisons the same. */
+  test("a string literal cast to an enum that has no member of that value equals itself and no member", () => {
+    for (const [expression, expected] of [
+      ['("q" as Own) !== Own.A', true],
+      ['("q" as Own) === Own.A', false],
+      ['isItself("q" as Own)', true],
+    ] as const) {
+      assert.equal((valueGiven("boolean", expression) as BooleanValue).v, expected, expression);
+    }
+  });
+
+  /** A limit: TypeScript keeps the string "A", which is the value of no member. */
+  test("a string literal cast to an enum that is a member's key and no member's value is the member of that key", () => {
+    assert.equal(keyGiven("Own", '"A" as Own'), "A");
+  });
+
+  test("a string literal cast to an enum with two keys of one value is the first, as either member is", () => {
+    assert.equal(keyGiven("Twice", '"x" as Twice'), "A");
+    assert.equal(keyGiven("Twice", "Twice.B"), "A");
+    assert.equal((valueGiven("boolean", '("x" as Twice) === Twice.B') as BooleanValue).v, true);
+  });
+
+  /** TypeScript accepts the literal there, and gives it the enum on the left as its contextual type. */
+  test("a bare string literal to the right of ?? after an enum is the member of that value", () => {
+    assert.equal((valueGiven("boolean", '(pastTheEnd() ?? "x") === Own.A') as BooleanValue).v, true);
+    assert.equal((valueGiven("boolean", '(pastTheEnd() ?? "y") === Own.A') as BooleanValue).v, false);
+  });
+
+  test("a bare string literal to the right of ?? that is no member's value equals itself and no member", () => {
+    for (const comparison of ["k !== Own.A", "k === k", "[k].includes(k)"]) {
+      const expression = `[pastTheEnd() ?? "none"].every((k) => ${comparison})`;
+      assert.equal((valueGiven("boolean", expression) as BooleanValue).v, true, comparison);
+    }
+  });
+
+  test("a member of a host's enum whose key is no identifier is named by its quoted key", () => {
+    assert.equal(keyGiven("Odd", 'Odd["two words"]'), "two words");
+    assert.equal(keyGiven("Odd", 'Odd["-Infinity"]'), "-Infinity");
+  });
+
+  test("a member of a host's enum named NaN, and members whose values are not finite, are usable", () => {
+    assert.equal(keyGiven("Odd", "Odd.NaN"), "NaN");
+    for (const key of ["high", "low"]) assert.equal(keyGiven("Bounds", `Bounds.${key}`), key);
+  });
+
+  /**
+   * What a sensor gives whose param `k` the host hands the member `key` of its enum `Handed`, of the members `members`:
+   * the value of `expression`, of type `type`.
+   */
+  function givenHanded(
+    members: [key: string, value: string | number][],
+    key: string,
+    type: string,
+    expression: string
+  ) {
+    const host = mkUserSourceHost((b) => {
+      b.runtime.types.addEnumType("Handed", {
+        atomId: 1500,
+        symbols: List.from(members.map(([name, value]) => ({ key: name, label: name, value }))),
+        defaultKey: key,
+      });
+    });
+    const source = `
+import { Handed, Sensor, param, type Context } from "wendoo";
+export default Sensor({
+  name: "handed",
+  args: [param("k", { type: Handed })],
+  onExecute(ctx: Context, args: { k: Handed }): ${type} { return ${expression}; },
+});
+`;
+    const { tsErrors, results } = compileUserSources({ "entry.ts": source }, host);
+    assert.deepStrictEqual([...tsErrors.values()].flat(), []);
+    const entry = results.get("entry.ts");
+    assert.deepStrictEqual(entry?.diagnostics, []);
+    assert.ok(entry?.program);
+    const member = { t: NativeType.Enum, typeId: mkTypeId(NativeType.Enum, "Handed"), v: key } as const;
+    const outcome = runProgram(entry.program, { host, args: [member] });
+    assert.ok(outcome.kind === "value", JSON.stringify(outcome));
+    return (outcome.value as StringValue | BooleanValue).v;
+  }
+
+  test("a member whose value is not-a-number, beside a member named NaN, is the one the host hands", () => {
+    for (const members of [
+      [
+        ["none", Number.NaN],
+        ["NaN", 1],
+      ],
+      [
+        ["NaN", Number.NaN],
+        ["other", 2],
+      ],
+    ] as [string, number][][]) {
+      const [[key], [other]] = members;
+      assert.equal(givenHanded(members, key, "boolean", `args.k === Handed.${key}`), true);
+      assert.equal(givenHanded(members, key, "boolean", `args.k === Handed.${other}`), false);
+    }
+  });
+
+  /** TypeScript takes no member named "1", so user code cannot name it; the host can still hand it out. */
+  test("a member the declaration leaves out converts to the text of its value and joins as it", () => {
+    const members: [string, string][] = [
+      ["1", "one"],
+      ["b", "bee"],
+      ["c", "sea"],
+    ];
+    assert.equal(givenHanded(members, "1", "string", '"<" + args.k + ">"'), "<one>");
+    assert.equal(givenHanded(members, "1", "string", '[args.k, Handed.b].join("+")'), "one+bee");
+  });
+
+  describe("joined into a text", () => {
+    for (const [title, list, expected] of [
+      ["members of a text-valued enum give their values", "[Own.A, Own.B]", "x+y"],
+      ["members of a number-valued enum give their values", "[Num.A, Num.B]", "0+5"],
+      ["members of a host's enum give their values", "[Swapped.a, Swapped.b]", "b+a"],
+      ["a member beside a string gives its value", '([Own.A, "t"] as (Own | string)[])', "x+t"],
+      ["a member beside a number gives its value", "([Num.B, 7] as (Num | number)[])", "5+7"],
+      [
+        "a literal cast to a user's enum with a member of that value gives the value",
+        '["y" as Own, "x" as Own]',
+        "y+x",
+      ],
+      ["a literal cast to a host's enum with a member of that value gives the value", '["a" as Swapped]', "a"],
+      // A limit: TypeScript keeps the string and joins "A".
+      ["a literal that is a member's key and no member's value gives the value of that member", '["A" as Own]', "x"],
+    ]) {
+      test(title, () => {
+        assert.equal((valueGiven("string", `${list}.join("+")`) as StringValue).v, expected);
+      });
+    }
+
+    test("toString() of a list of members gives their values", () => {
+      assert.equal((valueGiven("string", "[Own.A, Own.B].toString()") as StringValue).v, "x,y");
+    });
+
+    /**
+     * A limit: TypeScript keeps the literal and joins it. The conversions spec, "The type of `??`"
+     * (`docs/specs/user-code-conversions.md`), refuses such a `??`, a check the compiler does not have; with it these sources
+     * do not compile.
+     */
+    describe("a fallback literal after a value of the enum", () => {
+      for (const operator of ["??", "||"]) {
+        test(`after ${operator}, with no member of that value, faults`, () => {
+          assert.equal(runGiving("string", `[pastTheEnd() ${operator} "none"].join("+")`).status, VmStatus.FAULT);
+        });
+      }
+
+      for (const [title, literal] of [
+        ["a member's key and no member's value gives the value of that member", '"A"'],
+        ["the same in parentheses gives the same", '("A")'],
+        ["a member's value gives that value, as in TypeScript", '"x"'],
+      ]) {
+        test(title, () => {
+          assert.equal((valueGiven("string", `[pastTheEnd() ?? ${literal}].join("+")`) as StringValue).v, "x");
+        });
+      }
+    });
+
+    /** A limit: TypeScript keeps the string and joins "q". */
+    test("a literal cast to an enum that has no member of that value faults", () => {
+      assert.equal(runGiving("string", '["q" as Own].join("+")').status, VmStatus.FAULT);
+    });
+  });
+
+  describe("its binding where a type is named", () => {
+    /** The types on the surface of the tile `declaration` compiles to. */
+    function surfaceTypes(declaration: string) {
+      const source = `
+import { Sensor, Shaper, param, setOutput, type Context, Swapped } from "wendoo";
+${declaration}
+`;
+      const { diagnostics, program } = compileUserTile(source, {
+        projectNamespace: TEST_PROJECT_NAMESPACE,
+        ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+        services,
+      });
+      assert.deepStrictEqual(diagnostics, [], declaration);
+      assert.ok(program);
+      const { args, outputType, outputs, consumesWhenResult, shaper } = program;
+      return JSON.parse(JSON.stringify({ args, outputType, outputs, consumesWhenResult, shaper }));
+    }
+
+    const declarations: Record<string, (type: string) => string> = {
+      "a param": (type) =>
+        `export default Sensor({ name: "probe", args: [param("k", { type: ${type} })], onExecute(ctx: Context, args: { k: Swapped }): boolean { return args.k === Swapped.a; } });`,
+      returnType: (type) =>
+        `export default Sensor({ name: "probe", returnType: ${type}, onExecute(ctx: Context): Swapped { return Swapped.a; } });`,
+      outputs: (type) =>
+        `export default Sensor({ name: "probe", outputs: [{ name: "k", type: ${type} }], onExecute(ctx: Context): number { setOutput(ctx, "k", Swapped.a); return 1; } });`,
+      consumesWhenResult: (type) =>
+        `export default Sensor({ name: "probe", consumesWhenResult: ${type}, onExecute(ctx: Context): number { return 1; } });`,
+      "a shaper's input and output": (type) =>
+        `export default Shaper({ name: "probe", input: ${type}, output: ${type}, onSignal(ctx: Context, value: Swapped): Swapped { return Swapped.a; } });`,
+    };
+    for (const [place, declare] of Object.entries(declarations)) {
+      test(`${place} takes the type the string form names`, () => {
+        const types = surfaceTypes(declare("Swapped"));
+        assert.deepStrictEqual(types, surfaceTypes(declare('"Swapped"')));
+        assert.ok(JSON.stringify(types).includes("Swapped"), JSON.stringify(types));
+      });
+    }
+  });
+
+  test("a member produces EnumValue", () => {
+    const ambientSource = buildAmbientDeclarations(services.runtime.types);
+    const source = `
+import { Sensor, type Context, Direction } from "wendoo";
+
+export default Sensor({
+  name: "enum-member",
   onExecute(ctx: Context): Direction {
-    const d: Direction = "north";
+    const d: Direction = Direction.north;
     return d;
   },
 });
@@ -324,7 +625,7 @@ export default Sensor({
   test("enum value as function argument", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Direction } from "wendoo";
+import { Sensor, type Context, Direction } from "wendoo";
 
 function identity(d: Direction): Direction {
   return d;
@@ -333,7 +634,7 @@ function identity(d: Direction): Direction {
 export default Sensor({
   name: "enum-arg",
   onExecute(ctx: Context): Direction {
-    return identity("south");
+    return identity(Direction.south);
   },
 });
 `;
@@ -367,12 +668,12 @@ export default Sensor({
   test("enum value as return value", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Direction } from "wendoo";
+import { Sensor, type Context, Direction } from "wendoo";
 
 export default Sensor({
   name: "enum-return",
   onExecute(ctx: Context): Direction {
-    return "east";
+    return Direction.east;
   },
 });
 `;
@@ -443,13 +744,13 @@ export default Sensor({
   test("enum equality (===) returns true for matching values", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Direction } from "wendoo";
+import { Sensor, type Context, Direction } from "wendoo";
 
 export default Sensor({
   name: "enum-eq-true",
   onExecute(ctx: Context): boolean {
-    const a: Direction = "north";
-    const b: Direction = "north";
+    const a: Direction = Direction.north;
+    const b: Direction = Direction.north;
     return a === b;
   },
 });
@@ -482,7 +783,7 @@ export default Sensor({
   test("enum equality (===) returns false for different values", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Direction } from "wendoo";
+import { Sensor, type Context, Direction } from "wendoo";
 
 function checkEqual(a: Direction, b: Direction): boolean {
   return a === b;
@@ -491,7 +792,7 @@ function checkEqual(a: Direction, b: Direction): boolean {
 export default Sensor({
   name: "enum-eq-false",
   onExecute(ctx: Context): boolean {
-    return checkEqual("north", "south");
+    return checkEqual(Direction.north, Direction.south);
   },
 });
 `;
@@ -523,7 +824,7 @@ export default Sensor({
   test("enum inequality (!==) returns true for different values", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Direction } from "wendoo";
+import { Sensor, type Context, Direction } from "wendoo";
 
 function checkNotEqual(a: Direction, b: Direction): boolean {
   return a !== b;
@@ -532,7 +833,7 @@ function checkNotEqual(a: Direction, b: Direction): boolean {
 export default Sensor({
   name: "enum-neq",
   onExecute(ctx: Context): boolean {
-    return checkNotEqual("north", "east");
+    return checkNotEqual(Direction.north, Direction.east);
   },
 });
 `;
@@ -562,10 +863,7 @@ export default Sensor({
   });
 });
 
-/**
- * Limits of a key typed by an enum a host registers. User code sees such an enum as
- * the union of its keys, so TypeScript's own code uses the member's key as the name.
- */
+/** A member names the text of its value, as TypeScript's own code does, whatever its key is. */
 describe("a computed key typed by an enum a host registers", () => {
   let ambientSource: string;
 
@@ -594,7 +892,7 @@ describe("a computed key typed by an enum a host registers", () => {
   /** Runs `statements` in a function given `key`, typed `type`; `Plain` and `Accessor` hold 1 under `a` and 2 under `b`. */
   function runWithKey(type: string, key: string, statements: string) {
     const source = `
-import { Sensor, type Context, type ${type} } from "wendoo";
+import { Sensor, type Context, ${type} } from "wendoo";
 
 interface Plain { a: number; b: number }
 class Accessor { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }
@@ -603,7 +901,7 @@ function go(k: ${type}): number { ${statements} }
 
 export default Sensor({
   name: "host-enum-key",
-  onExecute(ctx: Context): number { return go("${key}"); },
+  onExecute(ctx: Context): number { return go(${type}.${key}); },
 });
 `;
     const result = compileUserTile(source, {
@@ -635,21 +933,21 @@ export default Sensor({
       assertGives("Same", `${make} const { [k]: z } = o; return z;`, 1);
     });
 
-    /** TypeScript's own code gives 1, 72 and 1. */
     test(`names the member's value where that is another text, on ${title}`, () => {
       assertGives("Swapped", `${make} return o[k];`, 2);
       assertGives("Swapped", `${make} o[k] = 7; return o.a * 10 + o.b;`, 17);
       assertGives("Swapped", `${make} const { [k]: z } = o; return z;`, 2);
     });
 
-    /** The enum is not found in the type of a call. TypeScript's own code gives 1, 72 and 1. */
-    test(`given by a call that the key casts, faults in a read and takes the cast's name in a store and a pattern, on ${title}`, () => {
-      for (const type of ["Same", "Swapped"]) {
+    test(`given by a call that the key casts, names the member's value and not the cast's name, on ${title}`, () => {
+      for (const [type, read, stored] of [
+        ["Same", 1, 72],
+        ["Swapped", 2, 17],
+      ] as const) {
         const held = `${make} const pick = (): ${type} => k;`;
-        const read = runWithKey(type, "a", `${held} return o[pick() as "a"];`);
-        assert.equal(read.status, VmStatus.FAULT, JSON.stringify(read));
-        assertGives(type, `${held} o[pick() as "a"] = 7; return o.a * 10 + o.b;`, 72);
-        assertGives(type, `${held} const { [pick() as "a"]: z } = o; return z;`, 1);
+        assertGives(type, `${held} return o[pick() as "a"];`, read);
+        assertGives(type, `${held} o[pick() as "a"] = 7; return o.a * 10 + o.b;`, stored);
+        assertGives(type, `${held} const { [pick() as "a"]: z } = o; return z;`, read);
       }
     });
 

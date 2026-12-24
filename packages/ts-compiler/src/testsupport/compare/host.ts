@@ -8,8 +8,9 @@
  * of a plain struct type gives a copy, and a store goes to the host object. Its
  * JavaScript stand-in is a plain object, whose fields are held by reference.
  *
- * A member of a host enum is written here as its key. A build is handed the enum
- * value, and the oracle the key, which is what the type says to user code.
+ * A member of a host enum is written here as its key, and a host object holds
+ * it so. A build is handed the enum value, and the oracle the member's value,
+ * which is what the enum's declaration says to user code.
  */
 
 /** One field of a host struct type. */
@@ -44,7 +45,7 @@ export interface HostStruct {
   nominal?: boolean;
 }
 
-/** One enum of the host, its members as pairs of key and value. User code sees it as the union of its keys. */
+/** One enum of the host, its members as pairs of key and value. User code sees it as an enum of those members. */
 export interface HostEnum {
   name: string;
   atomId: number;
@@ -160,6 +161,12 @@ export function hostEnum(name: string): HostEnum | undefined {
   return HOST_ENUMS.find((hostEnumType) => hostEnumType.name === name);
 }
 
+/** What user code sees of `held`, the key of a member where `type` is an enum of the host: the member's value. */
+export function seenByUserCode(type: string, held: unknown): unknown {
+  const member = hostEnum(type)?.members.find(([key]) => key === held);
+  return member ? member[1] : held;
+}
+
 /** The host object behind a value of a hooked struct type. A field of a hooked struct type holds a `HostObject`, any other field a plain JavaScript value. */
 export class HostObject {
   constructor(
@@ -202,6 +209,9 @@ export type HostMethodAnswer = (method: HostMethod) => unknown;
  */
 export function hostStandIn(struct: HostStruct, answer: HostMethodAnswer): Record<string, unknown> {
   const make = (type: HostStruct, fields: Record<string, unknown>): Record<string, unknown> => {
+    for (const field of type.fields) {
+      fields[field.name] = seenByUserCode(field.type, fields[field.name]);
+    }
     for (const method of type.methods ?? []) {
       Object.defineProperty(fields, method.name, { value: () => answer(method), writable: true, configurable: true });
     }
@@ -212,15 +222,18 @@ export function hostStandIn(struct: HostStruct, answer: HostMethodAnswer): Recor
 
 /**
  * The state of `value`, a `HostObject` or a plain object of type `struct`, as
- * nested plain objects of the fields the host declares.
+ * nested plain objects of the fields the host declares. An enum member is the
+ * value user code sees.
  */
 export function hostState(struct: HostStruct, value: unknown): unknown {
   if (typeof value !== "object" || value === null) return value;
-  const fields = (value instanceof HostObject ? value.fields : value) as Record<string, unknown>;
+  const isHostObject = value instanceof HostObject;
+  const fields = (isHostObject ? value.fields : value) as Record<string, unknown>;
   const state: Record<string, unknown> = {};
   for (const field of struct.fields) {
     const nested = hostStruct(field.type);
-    state[field.name] = nested ? hostState(nested, fields[field.name]) : fields[field.name];
+    const held = fields[field.name];
+    state[field.name] = nested ? hostState(nested, held) : isHostObject ? seenByUserCode(field.type, held) : held;
   }
   return state;
 }

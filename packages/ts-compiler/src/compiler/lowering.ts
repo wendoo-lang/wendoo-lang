@@ -11315,6 +11315,13 @@ function lowerListJoinWithSeparator(
   ctx.ir.push({ kind: "LoadLocal", index: resultLocal });
 }
 
+/** Core's shared conversion of a member of any enum to the text of its value, registered in `packages/core/src/runtime/conversions.ts`. */
+const ENUM_TO_STRING_FN = "$$conv_enum_to_string";
+
+/**
+ * Converts the element of a joined list on top of the stack to its text: an
+ * enum member to the text of its value, any other element as a number is.
+ */
 function emitToStringForJoinElement(ctx: LowerContext, diagNode: ts.Node): void {
   const conversion = resolveSingleStepConversion(CoreTypeIds.Number, CoreTypeIds.String, ctx.services);
   if (!conversion) {
@@ -11327,7 +11334,16 @@ function emitToStringForJoinElement(ctx: LowerContext, diagNode: ts.Node): void 
     );
     return;
   }
+  const notEnumLabel = allocLabel(ctx);
+  const doneLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Enum });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: notEnumLabel });
+  ctx.ir.push({ kind: "HostCall", fnName: ENUM_TO_STRING_FN, argc: 1 });
+  ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  ctx.ir.push({ kind: "Label", labelId: notEnumLabel });
   emitSingleStepConversion(conversion.fnName, ctx);
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
 }
 
 function lowerListReverse(expr: ts.CallExpression, propAccess: ts.PropertyAccessExpression, ctx: LowerContext): void {
@@ -13732,15 +13748,21 @@ function expandTypeIdMembers(typeId: string, services: BrainServices): string[] 
   return [typeId];
 }
 
+/**
+ * The member a string literal stands for where its contextual type is a
+ * registered enum, as in the cast `"x" as E` and to the right of `??` after a
+ * value of the enum: the first member whose value is the literal's text. Where no
+ * member has that value, an enum value with the text as its key. Undefined where
+ * the contextual type is no such enum, one member's type and an enum of a single
+ * member included.
+ */
 function tryResolveEnumValue(expr: ts.StringLiteral, ctx: LowerContext): Value | undefined {
   const contextualType = ctx.checker.getContextualType(expr);
   if (!contextualType) return undefined;
   const typeId = resolveRegisteredEnumTypeId(contextualType, ctx.services, ctx.projectNamespace, ctx.checker);
   if (!typeId) return undefined;
-  const registry = ctx.services.runtime.types;
-  const typeDef = registry.get(typeId);
-  if (!typeDef || typeDef.coreType !== NativeType.Enum) return undefined;
-  return { t: NativeType.Enum, typeId, v: expr.text };
+  const key = canonicalEnumKeyForValue(typeId, expr.text, ctx.services);
+  return { t: NativeType.Enum, typeId, v: key ?? expr.text };
 }
 
 /**
@@ -14188,7 +14210,7 @@ const instanceDerivationsInProgress = new Map<ts.Symbol, { all: number; plain: n
 /**
  * Whether the type argument `type` is plain, told from the type itself with nothing inside it
  * read. Plain are `string`, `number`, `boolean`, `undefined`, `null`, `void`, `any`, `unknown`
- * and `never`; an enum user code declares or a member of one; a number or boolean literal; a
+ * and `never`; an enum or a member of one; a number or boolean literal; a
  * string literal of at most {@link MAX_PLAIN_TEXT_LENGTH} characters; a type parameter; and a
  * type without call signatures that the checker names by a class, an interface or an alias of
  * an object type, with no type arguments of its own.

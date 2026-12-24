@@ -20,6 +20,7 @@ import { rows as classMembers } from "./sets/class-members.js";
 import { rows as computedKeys } from "./sets/computed-keys.js";
 import { rows as constructors } from "./sets/constructors.js";
 import { rows as earlyReturns } from "./sets/early-returns.js";
+import { rows as enums } from "./sets/enums.js";
 import { rows as nothing } from "./sets/nothing.js";
 import { rows as selfContaining } from "./sets/self-containing.js";
 import { rows as statedLimits } from "./sets/stated-limits.js";
@@ -29,6 +30,7 @@ const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "computed-keys": computedKeys,
   constructors,
   "early-returns": earlyReturns,
+  enums,
   nothing,
   "self-containing": selfContaining,
   "stated-limits": statedLimits,

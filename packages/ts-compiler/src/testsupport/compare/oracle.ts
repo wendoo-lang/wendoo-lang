@@ -2,7 +2,7 @@ import { posix } from "node:path";
 import { createContext, runInContext } from "node:vm";
 import ts from "typescript";
 import { checkerOptions } from "../../compiler/project.js";
-import { type HostMethod, hostStandIn, hostState, hostStruct } from "./host.js";
+import { HOST_ENUMS, type HostMethod, hostStandIn, hostState, hostStruct, seenByUserCode } from "./host.js";
 import type { OracleOutcome } from "./outcome.js";
 import { filesOf, type Row } from "./row.js";
 import { valueText } from "./value-text.js";
@@ -34,6 +34,16 @@ const DRIVER = `
 function errorText(error: unknown): string {
   const { name, message } = Object(error) as { name?: unknown; message?: unknown };
   return message === undefined ? String(error) : `${String(name)}: ${String(message)}`;
+}
+
+/** The object TypeScript's code has for an enum of `members`: each key to its value, and each number value back to its key. */
+function enumObject(members: readonly (readonly [string, string | number])[]): Record<string, string | number> {
+  const object: Record<string, string | number> = {};
+  for (const [key, value] of members) {
+    object[key] = value;
+    if (typeof value === "number") object[value] = key;
+  }
+  return object;
 }
 
 /**
@@ -94,6 +104,7 @@ export function askOracle(row: Row): OracleOutcome {
     StringType: {},
     BooleanType: {},
     BufferType: {},
+    ...Object.fromEntries(HOST_ENUMS.map(({ name, members }) => [name, enumObject(members)] as const)),
   });
 
   const files = filesOf(row);
@@ -127,8 +138,10 @@ export function askOracle(row: Row): OracleOutcome {
     return found;
   };
 
-  const answer = (method: HostMethod): unknown =>
-    method.async ? new realm.Promise((settle) => settle(method.result)) : method.result;
+  const answer = (method: HostMethod): unknown => {
+    const result = seenByUserCode(method.returns, method.result);
+    return method.async ? new realm.Promise((settle) => settle(result)) : result;
+  };
   const given = Object.entries(row.hostValues ?? {}).map(([name, type]) => {
     const struct = hostStruct(type)!;
     return { name, struct, value: hostStandIn(struct, answer) };

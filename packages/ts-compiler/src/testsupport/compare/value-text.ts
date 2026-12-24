@@ -1,6 +1,6 @@
 import { types as nodeTypes } from "node:util";
 import type { ITypeRegistry, StructTypeDef, Value } from "@wendoo/core/runtime";
-import { bufferToHex, type EnumTypeDef, NativeType } from "@wendoo/core/runtime";
+import { bufferToHex, NativeType } from "@wendoo/core/runtime";
 import { HostObject, hostState } from "./host.js";
 
 /** A value with no text of its own beyond a word: a function, a promise, a buffer's bytes. */
@@ -51,17 +51,11 @@ function textOf(value: unknown, holders: readonly object[]): string {
     .join(", ")}}`;
 }
 
-/** The name user code gives an enum has its module before `::`; the name a host gives one has none. */
-function isUserEnum(def: EnumTypeDef): boolean {
-  return def.name.includes("::");
-}
-
 /**
  * The JavaScript value a value of the VM stands for, to be given to
  * `valueText`. `types` is the registry the program compiled against. A struct
  * and a map are plain objects, one object for one struct however often it is
- * held. An enum member is its value for an enum of user code, and its key for
- * an enum of the host, which user code sees as the union of its keys.
+ * held. An enum member is its value.
  */
 export function jsValueOf(value: Value | undefined, types: ITypeRegistry): unknown {
   const seen = new Map<Value, unknown>();
@@ -78,8 +72,7 @@ export function jsValueOf(value: Value | undefined, types: ITypeRegistry): unkno
       case NativeType.String:
         return v.v;
       case NativeType.Enum: {
-        const def = types.get(v.typeId) as EnumTypeDef | undefined;
-        return def && isUserEnum(def) ? types.getEnumSymbol(v.typeId, v.v)?.value : v.v;
+        return types.getEnumSymbol(v.typeId, v.v)?.value;
       }
       case NativeType.List: {
         const list: unknown[] = [];

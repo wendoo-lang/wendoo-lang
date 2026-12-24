@@ -381,8 +381,8 @@ describe("built-in methods no lowering takes are refused", () => {
     });
     const source = sensor(
       "number",
-      'return f("high");',
-      'import { type Gear } from "wendoo";\nfunction f(g: Gear): number { const v = g.valueOf(); return 1; }'
+      "return f(Gear.high);",
+      'import { Gear } from "wendoo";\nfunction f(g: Gear): number { const v = g.valueOf(); return 1; }'
     );
     project.setFiles(new Map([["entry.ts", source]]));
     const result = project.compileAll();

@@ -403,39 +403,61 @@ so a value's own struct type can differ from its static type anywhere.
   key casts (`enumTypeIdBehindCast`): an enum, a member of one, or a union holding
   either.
 - A key of one string literal type can hold a value that gives no name: a number, a
-  boolean, nothing or an enum member of the next bullet behind a cast, or, with no
-  cast, a number or nothing that the declared type of the variable or the property
-  allows and narrowing left out (`let mk: "a" | 0`, an optional property
+  boolean, nothing or an enum member that is not converted (the limit below) behind a
+  cast, or, with no cast, a number or nothing that the declared type of the variable or
+  the property allows and narrowing left out (`let mk: "a" | 0`, an optional property
   `k?: "a" | "b"`). As the key of a store's target that is a struct field or an
   accessor, plain or compound, and as the key of a pattern, and so in the names a rest
   leaves out, such a value stands for the name of the key's type (`lowerKeyAsName`), an
   accessor of that name on the value included. A read, a link, a call, an access to a
-  record entry and a store under a key typed as an index take the key's value: in a
-  read or a link of a member of a struct, in a call, and in such a store, a value that
-  gives no name faults.
-- Limit: an enum member is not converted where its enum is not found in that static
-  type: held as `any` or `unknown`; held by a variable of type string or of the
-  literal type that was set from an `any` or an `unknown`, or from a cast of the member
-  itself (`E.A as string`, `E.A as "a"`); behind a type parameter over one member or
-  over the enum and a string (`T extends E | string`), or an intersection with a string
+  record entry and a store under a key typed as an index take the key's value: in a read
+  or a link of a member of a struct, in a call, and in such a store, a value that gives
+  no name faults.
+- An enum a host registers is declared to user code as a TypeScript `enum` of its keys
+  and values (`generateEnumType` in `ambient.ts`), and a member user code names behaves
+  as a member of an enum user code declares. The enum's binding as a config's type, as
+  in `param("k", { type: E })`, `returnType` and `outputs`, is the bare name the host
+  registers (`resolveTypeNameExpression`). A key that is no identifier is quoted. A key
+  written exactly as a finite number is written (`"1"`, `"-1"`, `"1.5"`, and not `"01"`
+  or `"1e3"`) has no member, because TypeScript takes no such name.
+- Limit: where two keys of a host's enum have one value, a member user code names is the
+  first key of that value. The value the host hands out for the second key equals no
+  member user code names, in `===` and in a `switch`. No diagnostic reports it.
+- TypeScript refuses a string literal where an enum is expected, except to the right of
+  `??` and `||` after a value of the enum. A literal whose contextual type is the enum,
+  in a cast (`"x" as E`) or to the right of `??` or `||` after a value whose static type
+  is the enum alone, as an index of a list is, is the first member whose value is its
+  text (`tryResolveEnumValue`). Where the type on the left also holds `undefined`, the
+  literal stays a string.
+- Limit: such a literal, a cast one or one to the right of `??` or `||`, that is the
+  value of no member is an enum value with the text as its key: it equals itself and no
+  member, and its conversion to a text and a `.join()` of a list that holds it fault.
+  One that is the key of a member and the value of none (`"A" as E` with `A = "x"`) is
+  the member of that key, and `.join()` gives that member's value. TypeScript keeps the
+  string in both, and `docs/specs/user-code-conversions.md`, "The type of `??`", refuses
+  such a `??`, a check the compiler does not have. No diagnostic reports any of them.
+- Limit: these stay strings and are no member of the enum: a literal cast to the type of
+  one member (`"x" as E.A`), to a union of members or of the enum and `undefined`, or to
+  an enum that has a single member or whose members all have one value; a literal cast
+  first to `unknown`, `any`, `string` or its own literal type; a template literal; and a
+  string held by a variable. `===` and `!==` between such a string and a value of the
+  enum type are both false, and its conversion to a text in a template literal faults,
+  or is refused where the type is a union with `undefined`. No diagnostic reports the
+  others.
+- Limit: a member of an enum as the key of a record or of a `Map` faults, in a read and
+  in a store. No diagnostic reports it.
+- Limit: an enum member used as a key is not converted where its enum is not found in the
+  static type of the key: held as `any` or `unknown`; held by a variable of type string or
+  of the literal type that was set from an `any` or an `unknown`, or from a cast of the
+  member itself (`E.A as string`, `E.A as "a"`); behind a type parameter over one member
+  or over the enum and a string (`T extends E | string`), or an intersection with a string
   literal type (`E & "a"`); behind a chain of casts that starts at an `any` or an
-  `unknown` (`x as E as unknown as "a"`); cast in one branch of a conditional or of `??`
-  (`c ? (x as "a") : "b"`); and, for an enum a host registers, where the key casts a
-  call, a list element or a field (`pick() as "a"`) and not a variable. On a struct a
-  read, a link and a call under such a key fault. A read and a link fault also on a class
-  with a getter and a setter of the key's name; with a getter alone, under a key of one
-  name, they give the member the key's type names. A store and a pattern take the name of
-  the key's type, and fault where the key is of several names. No diagnostic reports any
-  of them.
-- Limit: a key typed by an enum a host registers names the member's value. User code
-  sees such an enum as the union of its keys, so where a member's value is not its key
-  TypeScript's code uses another name, the key. This holds on a plain struct and on a
-  class with an accessor of the key's name. A `const` declared with the enum's type
-  and set to a literal (`const k: Swapped = "a"`) names the key in a store, a pattern
-  and a call, and in every access on a class with an accessor of the key's name. A read
-  of a plain field under it (`o[k]`, `o?.[k]`, `o[k].x`) faults, also where the enum's
-  values are its keys, and a link of a store (`o[k].x = v`) through a plain field takes
-  the member's value. No diagnostic reports any of them.
+  `unknown` (`x as E as unknown as "a"`); and cast in one branch of a conditional or of
+  `??` (`c ? (x as "a") : "b"`). On a struct a read, a link and a call under such a key
+  fault. A read and a link fault also on a class with a getter and a setter of the key's
+  name; with a getter alone, under a key of one name, they give the member the key's type
+  names. A store and a pattern take the name of the key's type, and fault where the key is
+  of several names. No diagnostic reports any of them.
 - A key that names no declared member, an index such as `"0"`, an enum member
   and a key of several names are an entry, an element or a computed field. A key
   that is no literal is evaluated once.
@@ -583,21 +605,20 @@ first two:
     plain is refused where fifty such instances of its declaration are being
     derived around it. An argument is plain (`isPlainTypeArgument`) when it is one
     of `string`, `number`, `boolean`, `undefined`, `null`, `void`, `any`,
-    `unknown` and `never`, an enum user code declares or a member of one, a number
-    or boolean literal, a string literal of at most `MAX_PLAIN_TEXT_LENGTH` (64)
-    characters, a type parameter, or a type without call signatures that the
-    checker names by a class, an interface or an alias of an object type, with no
-    type arguments of its own. The checker keeps the alias's own name for an alias
-    of an object type or of an instance of a generic alias
-    (`type A = GenericAlias<number>`); it does not for an alias of an instance of a
-    generic interface or class, or of an alias that maps over `keyof` its argument
-    (`Readonly<I>`, `Partial<I>`, `Required<I>`), which is that instance and is not
-    plain. Not plain either are a union (a host's enum is one: user code sees it as
-    a union of its keys), an intersection, a list, a tuple, a map, a function, an
-    instance of a generic, an object type written in place, `bigint`, `symbol`, and
-    a template literal or string-mapping type that is not one literal. The test
-    reads the argument itself and nothing inside it, because what is inside a type
-    can be without end.
+    `unknown` and `never`, an enum or a member of one, a number or boolean
+    literal, a string literal of at most `MAX_PLAIN_TEXT_LENGTH` (64) characters,
+    a type parameter, or a type without call signatures that the checker names by
+    a class, an interface or an alias of an object type, with no type arguments of
+    its own. The checker keeps the alias's own name for an alias of an object type
+    or of an instance of a generic alias (`type A = GenericAlias<number>`); it
+    does not for an alias of an instance of a generic interface or class, or of an
+    alias that maps over `keyof` its argument (`Readonly<I>`, `Partial<I>`,
+    `Required<I>`), which is that instance and is not plain. Not plain either are
+    a union, an intersection, a list, a tuple, a map, a function, an instance of a
+    generic, an object type written in place, `bigint`, `symbol`, and a template
+    literal or string-mapping type that is not one literal. The test reads the
+    argument itself and nothing inside it, because what is inside a type can be
+    without end.
   - `MAX_NESTED_DERIVATIONS` (250): the struct derivations inside one another, of
     any declarations.
   - `MAX_NESTED_TYPES` (50): the types inside one another with no struct reserved

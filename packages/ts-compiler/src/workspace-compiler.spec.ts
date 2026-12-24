@@ -83,12 +83,12 @@ describe("createWorkspaceCompiler", () => {
           {
             kind: "file",
             content: `
-import { Sensor, type Context, type Facing } from "wendoo";
+import { Sensor, type Context, Facing } from "wendoo";
 
 export default Sensor({
   name: "look",
   onExecute(ctx: Context): Facing {
-    return "north";
+    return Facing.north;
   },
 });
 `,

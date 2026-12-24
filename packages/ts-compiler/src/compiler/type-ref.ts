@@ -70,7 +70,9 @@ export function structTypeConfigObject(expr: ts.Expression | undefined): ts.Obje
  * Accepts a string literal (the name verbatim), an identifier bound to an
  * ambient TypeRef token imported from the `wendoo` module, or an identifier
  * bound to a user `StructType({...})` or `enum` declaration (resolving to its
- * qualified `<namespace>:<file>::<binding>` name). Every form yields the
+ * qualified `<namespace>:<file>::<binding>` name), or an identifier bound to an
+ * enum the `wendoo` module declares for the host (resolving to the bare name the
+ * host registers it under). Every form yields the
  * canonical name, so name-keyed derivations (tile ids, registry lookups) are
  * identical across spellings.
  */
@@ -99,6 +101,9 @@ export function resolveTypeNameExpression(
   }
 
   if (ts.isEnumDeclaration(declaration)) {
+    if (isWendooModuleDeclaration(declaration)) {
+      return { name: declaration.name.text };
+    }
     return {
       name: qualifiedDeclarationName(projectNamespace, declaration.getSourceFile().fileName, declaration.name.text),
     };

@@ -21,6 +21,7 @@ export type CorpusSet =
   | "computed-keys"
   | "constructors"
   | "early-returns"
+  | "enums"
   | "nothing"
   | "stated-limits"
   | "self-containing";
@@ -659,9 +660,8 @@ export const LIMITS: readonly Limit[] = [
       "held as `any` or `unknown`; held by a variable of type string or of the literal type that was set from an `any` or an " +
       '`unknown`, or from a cast of the member itself (`E.B as string`, `E.B as "b"`); behind a type parameter over one ' +
       "member or over the enum and a string (`X extends E | string`), or an intersection with a string literal type " +
-      '(`E & "b"`); behind a chain of casts that starts at an `any` or an `unknown` (`x as E as unknown as "b"`); cast in ' +
-      'one branch of a conditional or of `??` (`c ? (x as "b") : "a"`); and, for an enum of the host, where the key casts a ' +
-      'call, a list element or a field (`pick() as "b"`) and not a variable. No diagnostic reports it. A store and a pattern ' +
+      '(`E & "b"`); behind a chain of casts that starts at an `any` or an `unknown` (`x as E as unknown as "b"`); and cast in ' +
+      'one branch of a conditional or of `??` (`c ? (x as "b") : "a"`). No diagnostic reports it. A store and a pattern ' +
       "under a key of one name give the right field.",
     right: "The key names the member whose name is the enum member's value.",
     closes: "A key is converted to a name by the value it holds, whatever its static type shows.",
@@ -670,6 +670,18 @@ export const LIMITS: readonly Limit[] = [
         set: "stated-limits",
         items: {
           family: ["enumMemberKey"],
+          held: [
+            "any",
+            "unknown",
+            "text",
+            "literalVariable",
+            "memberTypeParameter",
+            "unionTypeParameter",
+            "intersection",
+            "castChain",
+            "conditionalBranch",
+            "coalesceBranch",
+          ],
           use: ["read", "accessorRead", "link", "call", "readOfSeveral", "storeOfSeveral", "patternOfSeveral"],
         },
         ends: { class: "fault" },
@@ -677,79 +689,82 @@ export const LIMITS: readonly Limit[] = [
     ],
   },
   {
-    name: "a constant of a host enum, set to a literal, as the key of a read",
+    name: "a member of an enum as the key of a record",
     sees:
-      "`const k: HK = 'b'; o[k]` faults on an object of plain fields, for every host enum, one whose values are its keys " +
-      "included. No diagnostic reports it.",
-    right: "The constant is the key `b`, and the read gives the field `b`.",
-    closes: "A key that is certain is read by its name, whatever kind of value the constant holds.",
+      "A record read under a member of an enum faults, for every enum, one the source declares and one of the host. No " +
+      "diagnostic reports it.",
+    right: "The member is its value as a key, and the read gives the entry of that name.",
+    closes: "The conversion of a key to a name is decided by the value the key holds, for a record as for a struct.",
     covers: [
-      {
-        set: "stated-limits",
-        items: { family: ["hostEnum"], source: ["literalConst"], use: ["structKey"] },
-        ends: { class: "fault" },
-      },
+      { set: "stated-limits", items: { family: ["hostEnum"], use: ["recordKey"] }, ends: { class: "fault" } },
+      { set: "enums", items: { family: ["member"], use: ["recordRead"] }, ends: { class: "fault" } },
     ],
   },
   {
-    name: "a member of a host enum as the key of a record",
-    sees: "A record read under a member of a host enum faults, for every host enum. No diagnostic reports it.",
-    right: "User code sees the member as its key, a text, and the read gives the entry of that name.",
-    closes: "A member of a host enum is converted to its key where it is the key of a record.",
-    covers: [
-      {
-        set: "stated-limits",
-        items: { family: ["hostEnum"], use: ["recordKey"] },
-        ends: { class: "fault" },
-      },
-    ],
-  },
-  {
-    name: "a member of a host enum as the key of an object names its value",
+    name: "a string held by a variable and cast to an enum",
     sees:
-      "An object read under a member of a host enum gives the field named by the member's value, so where the value is not " +
-      "the key another field is read, or none. No diagnostic reports it.",
-    right: "User code sees the enum as the union of its keys, and the read gives the field the key names.",
-    closes: "A member of a host enum stands for its key wherever user code uses it as a text.",
-    covers: [
-      {
-        set: "stated-limits",
-        items: { family: ["hostEnum"], enum: ["HX", "HN"], use: ["structKey"] },
-        ends: { class: "wrong" },
-      },
-    ],
-  },
-  {
-    name: "a member of a host enum compared with a literal",
-    sees:
-      "`===`, `!==` and `switch` compare the value of a host enum member with the literal, so where the value is not the " +
-      "key the comparison answers for another member, or for none. No diagnostic reports it.",
-    right: "The literal is a key of the enum, and the comparison is true for the member of that key.",
-    closes: "A member of a host enum stands for its key wherever user code uses it as a text.",
-    covers: [
-      {
-        set: "stated-limits",
-        items: { family: ["hostEnum"], enum: ["HX", "HN"], use: ["equal", "notEqual", "switch"] },
-        ends: { class: "wrong" },
-      },
-    ],
-  },
-  {
-    name: "the text of a member of a host enum",
-    sees:
-      "A member of a host enum converts to its value in a template literal, so where the value is not the key the member `b` " +
-      "gives another text than `b`. No diagnostic reports it.",
+      "`s as E`, with a variable `s` of type string that holds the value of a member, is no member of the enum: it equals " +
+      "none, no case of a `switch` takes it, a list of members does not hold it, and a template literal of it faults. No " +
+      "diagnostic reports it.",
     right:
-      "Two sources disagree for an enum whose values are not its keys, and neither is settled. " +
-      '`docs/specs/user-code-conversions.md`, "Types that convert to a string", converts an enum to its member\'s value. ' +
-      "TypeScript's code gives the key, which is what the type says to user code.",
-    closes:
-      "A spec states what a member of a host enum is to user code, as a text, as a key and as an operand of a comparison, " +
-      "and the compiler follows it.",
+      "The value of a string enum's member is a string in TypeScript, so the cast string is the member of that value.",
+    closes: "A value used through a type of another kind is read as the kind it is.",
     covers: [
       {
-        set: "stated-limits",
-        items: { family: ["hostEnum"], enum: ["HX", "HN"], use: ["text"] },
+        set: "enums",
+        items: {
+          family: ["cast"],
+          cast: ["stringVariable"],
+          use: ["equal", "equalReversed", "switch", "argument", "listIncludes", "listIndexOf"],
+        },
+        ends: { class: "wrong" },
+      },
+      {
+        set: "enums",
+        items: { family: ["cast"], cast: ["stringVariable"], use: ["template"] },
+        ends: { class: "fault" },
+      },
+    ],
+  },
+  {
+    name: "a string literal that is no member of the enum it is taken for",
+    sees:
+      'A literal cast to an enum (`"q" as E`), and one to the right of `??` or `||` after a value of the enum ' +
+      '(`ks[5] ?? "q"`, with a list `ks` of it), where no member of `E` has the value "q", equals itself and no member, as ' +
+      "in TypeScript, but a template literal of it and a `.join()` of a list that holds it fault. One that is the key of a " +
+      'member and the value of none, "A" with `A = "x"`, is that member: `===` and `!==` answer for the member, a `switch` ' +
+      "takes its case, and a template literal and a `.join()` give its value. No diagnostic reports it.",
+    right:
+      "TypeScript keeps the string: it equals no member, and its text is the string. After `??` the conversions spec refuses " +
+      "the source instead, because the type on the left admits no `undefined` and the literal is not of that type " +
+      '(`docs/specs/user-code-conversions.md`, "The type of `??`").',
+    closes:
+      "For `??`, the check the conversions spec defines. For a cast, the design of a cast to an enum, decided together with " +
+      "the cast of a string held by a variable. For `||`, a literal that is no member is the string it is, and the operators " +
+      "and conversions of the expression tell a string from a member.",
+    covers: [
+      {
+        set: "enums",
+        items: { family: ["noMember"], literal: ["otherText", "sameText", "hostText"], use: ["template", "join"] },
+        ends: { class: "fault" },
+      },
+      {
+        set: "enums",
+        items: { family: ["fallback"], literal: ["noMember", "hostNoMember"], use: ["template", "join"] },
+        ends: { class: "fault" },
+      },
+      {
+        set: "enums",
+        items: {
+          family: ["noMember"],
+          literal: ["keyOfText"],
+          use: ["equal", "notEqual", "switch", "template", "join"],
+        },
+        ends: { class: "wrong" },
+      },
+      {
+        set: "enums",
+        items: { family: ["fallback"], literal: ["keyNoValue"], use: ["template", "join", "equal"] },
         ends: { class: "wrong" },
       },
     ],

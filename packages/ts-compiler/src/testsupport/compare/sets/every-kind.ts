@@ -142,28 +142,28 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
     ends: "right",
   },
 
-  // Host enums. User code sees the keys, and a member used as a key of an object is its value.
+  // Host enums. User code sees an enum of the host's keys and values.
   {
-    row: { title: "a host enum whose values are its keys", returns: "HK", body: "const k: HK = 'b'; return k;" },
+    row: { title: "a host enum whose values are its keys", returns: "HK", body: "const k: HK = HK.b; return k;" },
     ends: "right",
   },
   {
-    row: { title: "a host enum whose values are other keys", returns: "HX", body: "const k: HX = 'a'; return k;" },
+    row: { title: "a host enum whose values are other keys", returns: "HX", body: "const k: HX = HX.a; return k;" },
     ends: "right",
   },
   {
-    row: { title: "a host enum whose values are numbers", returns: "HN", body: "const k: HN = 'b'; return k;" },
+    row: { title: "a host enum whose values are numbers", returns: "HN", body: "const k: HN = HN.b; return k;" },
     ends: "right",
   },
   {
     row: {
       title: "a member whose value is another key, as a key",
-      body: "const k = 'a' as HX; const o = { a: 1, b: 2 }; return o[k];",
+      body: "const k = HX.a; const o = { a: 1, b: 2 }; return o[k];",
     },
-    ends: "wrong",
+    ends: "right",
   },
 
-  // Members of a host enum the host hands out. Each is an enum value, not the text a literal of the enum can be.
+  // Members of a host enum the host hands out.
   {
     row: {
       title: "a member from a hooked field",
@@ -204,34 +204,34 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
     row: {
       title: "a member compared with a variable of the enum",
       hostValues: { m: "HostMover" },
-      body: "const k: HX = 'a'; return args.m.mode === k ? 1 : 0;",
+      body: "const k: HX = HX.a; return args.m.mode === k ? 1 : 0;",
     },
     ends: "right",
   },
-  // Beside a string, or as a key, a member is its value: `HX` gives the other key, and `HN` a number.
+  // As a key a member is its value: `HX` gives the other key, and `HN` a number.
   {
     row: {
-      title: "a member from a hooked field, compared with a literal",
+      title: "a member from a hooked field, compared with a member",
       hostValues: { m: "HostMover" },
-      body: "return args.m.mode === 'a' ? 1 : 0;",
+      body: "return args.m.mode === HX.a ? 1 : 0;",
     },
-    ends: "wrong",
+    ends: "right",
   },
   {
     row: {
-      title: "a member with a number value, compared with a literal",
+      title: "a member with a number value, compared with a member",
       hostValues: { w: "Widget" },
-      body: "return args.w.level === 'b' ? 1 : 0;",
+      body: "return args.w.level === HN.b ? 1 : 0;",
     },
-    ends: "wrong",
+    ends: "right",
   },
   {
     row: {
-      title: "a member from a method, compared with a literal",
+      title: "a member from a method, compared with a member",
       hostValues: { w: "Widget" },
-      body: "return args.w.getMode() === 'b' ? 1 : 0;",
+      body: "return args.w.getMode() === HX.b ? 1 : 0;",
     },
-    ends: "wrong",
+    ends: "right",
   },
   {
     row: {
@@ -239,7 +239,7 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
       hostValues: { m: "HostMover" },
       body: "const o = { a: 1, b: 2 }; return o[args.m.mode];",
     },
-    ends: "wrong",
+    ends: "right",
   },
   {
     row: {
@@ -247,15 +247,15 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
       hostValues: { w: "Widget" },
       body: "const o = { a: 1, b: 2 }; return o[args.w.mode];",
     },
-    ends: "wrong",
+    ends: "right",
   },
   {
     row: {
       title: "a member with a number value, as a key",
       hostValues: { w: "Widget" },
-      body: "const o = { a: 1, b: 2 }; return o[args.w.level];",
+      body: "const o = { '0': 1, '1': 2 }; return o[args.w.level];",
     },
-    ends: "wrong",
+    ends: "right",
   },
   {
     row: {
@@ -263,7 +263,7 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
       hostValues: { w: "Widget" },
       body: "const o = { a: 1, b: 2 }; return o[args.w.getMode()];",
     },
-    ends: "wrong",
+    ends: "right",
   },
   {
     row: {
@@ -271,7 +271,7 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
       hostValues: { w: "Widget" },
       body: "const o = { a: 1, b: 2 }; const modes = [args.w.mode]; return o[modes[0]];",
     },
-    ends: "wrong",
+    ends: "right",
   },
 
   // What a row adds to the host. JavaScript compares two objects by identity and has no text of its own for one.

@@ -156,7 +156,13 @@ export class RowHost {
     this.log.push(`set ${native.struct.name}.${field.name} = ${valueText(given)}`);
     if (field.readOnly) return false;
     const members = hostEnum(field.type)?.members;
-    if (members && !members.some(([key]) => key === given)) return false;
+    if (members) {
+      // A host object holds the key of the member.
+      const key = value.t === NativeType.Enum ? value.v : undefined;
+      if (!members.some(([memberKey]) => memberKey === key)) return false;
+      native.fields[field.name] = key;
+      return true;
+    }
     const nested = hostStruct(field.type);
     if (!nested) {
       native.fields[field.name] = given;

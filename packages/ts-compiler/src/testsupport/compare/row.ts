@@ -51,11 +51,9 @@ export interface Row {
 }
 
 const WENDOO_IMPORT = `import { Sensor, StructType, System, param, type Context, type StructOf, ${[
-  ...HOST_STRUCTS,
-  ...HOST_ENUMS,
-]
-  .map(({ name }) => `type ${name}`)
-  .join(", ")} } from "wendoo";`;
+  ...HOST_STRUCTS.map(({ name }) => `type ${name}`),
+  ...HOST_ENUMS.map(({ name }) => name),
+].join(", ")} } from "wendoo";`;
 
 /** The source files of `row`, `entry.ts` among them. */
 export function filesOf(row: Row): Record<string, string> {

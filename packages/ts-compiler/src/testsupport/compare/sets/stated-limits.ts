@@ -184,8 +184,8 @@ function use${member.types ?? ""}(${member.param}): number { ${u.make} ${member.
 /**
  * Where a member of a host enum comes from: the enums the source has one of,
  * the statements before the use, and the expression. The host has no field or
- * method of `HK`, no hooked field and no method of `HN`. `literal` marks a
- * constant TypeScript narrows to the one member `b`.
+ * method of `HK`, no hooked field and no method of `HN`. `narrowed` marks
+ * a constant TypeScript narrows to the one member `b`.
  */
 const SOURCES: Record<
   string,
@@ -194,38 +194,48 @@ const SOURCES: Record<
     above?: (e: string) => string;
     bind?: (e: string) => string;
     member: string;
-    literal?: true;
+    narrowed?: true;
   }
 > = {
-  literalConst: {
+  constant: {
     enums: ["HK", "HX", "HN"],
-    bind: (e) => `const k: ${e} = 'b';`,
+    bind: (e) => `const k: ${e} = ${e}.b;`,
     member: "k",
-    literal: true,
+    narrowed: true,
   },
   hookedField: { enums: ["HX"], member: "args.m.mode" },
   plainField: { enums: ["HX", "HN"], bind: (e) => `const k = args.w.${e === "HX" ? "mode" : "level"};`, member: "k" },
   ownField: {
     enums: ["HK", "HX", "HN"],
     above: (e) => `interface Box { k: ${e} }`,
-    bind: () => "const box: Box = { k: 'b' };",
+    bind: (e) => `const box: Box = { k: ${e}.b };`,
     member: "box.k",
   },
   methodResult: { enums: ["HX"], member: "args.w.getMode()" },
-  listElement: { enums: ["HK", "HX", "HN"], bind: (e) => `const ks: ${e}[] = ['b'];`, member: "ks[0]" },
+  listElement: { enums: ["HK", "HX", "HN"], bind: (e) => `const ks: ${e}[] = [${e}.b];`, member: "ks[0]" },
 };
-/** The uses of a member. `both` marks one that names the two members, which TypeScript rejects on a constant narrowed to one. */
-const MEMBER_USES: Record<string, { use: (member: string) => string; returns?: (e: string) => string; both?: true }> = {
-  structKey: { use: (k) => `const o = { a: 1, b: 2, m: 3 }; return o[${k}];` },
-  recordKey: { use: (k) => `const o: Record<string, number> = { a: 1, b: 2, m: 3 }; return o[${k}];` },
-  equal: { use: (k) => `return ${k} === 'b';`, returns: () => "boolean" },
-  notEqual: { use: (k) => `return ${k} !== 'b';`, returns: () => "boolean" },
-  switch: { use: (k) => `switch (${k}) { case 'a': return 1; case 'b': return 2; default: return 3; }`, both: true },
+/**
+ * The uses of a member of the enum `e`. An object read under the member has a
+ * field for each value of the host's enums. `both` marks a use that names the
+ * two members, which TypeScript rejects on a constant narrowed to one.
+ */
+const MEMBER_USES: Record<
+  string,
+  { use: (member: string, e: string) => string; returns?: (e: string) => string; both?: true }
+> = {
+  structKey: { use: (k) => `const o = { a: 1, b: 2, m: 3, '0': 4, '1': 5 }; return o[${k}];` },
+  recordKey: { use: (k) => `const o: Record<string, number> = { a: 1, b: 2, m: 3, '0': 4, '1': 5 }; return o[${k}];` },
+  equal: { use: (k, e) => `return ${k} === ${e}.b;`, returns: () => "boolean" },
+  notEqual: { use: (k, e) => `return ${k} !== ${e}.b;`, returns: () => "boolean" },
+  switch: {
+    use: (k, e) => `switch (${k}) { case ${e}.a: return 1; case ${e}.b: return 2; default: return 3; }`,
+    both: true,
+  },
   returned: { use: (k) => `return ${k};`, returns: (e) => e },
   text: { use: (k) => `return \`\${${k}}\`;`, returns: () => "string" },
 };
 const hostEnum = pairs(SOURCES, MEMBER_USES)
-  .filter(([, { literal }, , { both }]) => !(literal && both))
+  .filter(([, { narrowed }, , { both }]) => !(narrowed && both))
   .flatMap(([source, s, use, u]) =>
     s.enums.map((e) =>
       rowOf(
@@ -234,7 +244,7 @@ const hostEnum = pairs(SOURCES, MEMBER_USES)
           above: s.above?.(e) ?? "",
           hostValues: { m: "HostMover", w: "Widget" },
           returns: u.returns?.(e) ?? "number",
-          body: `${s.bind?.(e) ?? ""} ${u.use(s.member)}`,
+          body: `${s.bind?.(e) ?? ""} ${u.use(s.member, e)}`,
         }
       )
     )

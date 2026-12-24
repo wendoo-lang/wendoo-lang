@@ -233,7 +233,7 @@ export default Sensor({
   test("enum values concatenate with strings through enum-to-string conversion", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Direction } from "wendoo";
+import { Sensor, type Context, Direction } from "wendoo";
 
 function label(direction: Direction): string {
   return direction + "!";
@@ -242,7 +242,7 @@ function label(direction: Direction): string {
 export default Sensor({
   name: "enum-string-concat",
   onExecute(ctx: Context): string {
-    return label("south");
+    return label(Direction.south);
   },
 });
 `;
@@ -302,12 +302,12 @@ describe("target-typed implicit conversions", () => {
   test("return statement converts a pre-registered enum value to string", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Signal } from "wendoo";
+import { Sensor, type Context, Signal } from "wendoo";
 
 export default Sensor({
   name: "enum-return-string",
   onExecute(ctx: Context): string {
-    const signal: Signal = "go";
+    const signal: Signal = Signal.go;
     return signal;
   },
 });
@@ -337,7 +337,7 @@ export default Sensor({
   test("function-call arguments convert enum values to the declared parameter type", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Signal } from "wendoo";
+import { Sensor, type Context, Signal } from "wendoo";
 
 function label(text: string): string {
   return text + "-label";
@@ -346,7 +346,7 @@ function label(text: string): string {
 export default Sensor({
   name: "enum-arg-string",
   onExecute(ctx: Context): string {
-    const signal: Signal = "go";
+    const signal: Signal = Signal.go;
     return label(signal);
   },
 });
@@ -376,16 +376,14 @@ export default Sensor({
   test("variable initializers and simple assignments convert numeric enum values to number", () => {
     const ambientSource = buildAmbientDeclarations(services.runtime.types);
     const source = `
-import { Sensor, type Context, type Throttle } from "wendoo";
+import { Sensor, type Context, Throttle } from "wendoo";
 
 export default Sensor({
   name: "numeric-enum-targets",
   onExecute(ctx: Context): number {
-    const throttle: Throttle = "fast";
-    // @ts-ignore testing runtime implicit numeric enum conversion
+    const throttle: Throttle = Throttle.fast;
     const initial: number = throttle;
     let total: number = 0;
-    // @ts-ignore testing runtime implicit numeric enum conversion
     total = throttle;
     return initial + total;
   },
