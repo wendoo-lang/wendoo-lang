@@ -98,6 +98,8 @@ const TAG_OUTER = 2;
 const TAG_THINK = 3;
 
 const PROBE_TYPE_NAME = "CallSiteBindingProbe";
+/** The one field of the probe struct type, and the one entry of the strings pool. */
+const PROBE_FIELD_NAME = "seen";
 
 /** Values pool: 0 is `true`, 1 is nil, 2 is the probe struct. */
 const VALUE_TRUE = 0;
@@ -163,7 +165,8 @@ function mkProgram(probe: Value): Program {
     { op: Op.AWAIT },
     { op: Op.POP },
     { op: Op.PUSH_CONST_VAL, a: VALUE_PROBE },
-    { op: Op.STRUCT_GET_FIELD, a: 0 },
+    { op: Op.PUSH_CONST_STR, a: 0 },
+    { op: Op.GET_FIELD },
     { op: Op.POP },
     { op: Op.ACTION_CALL, a: INNER_SLOT, b: 0, c: OUTER_INNER_SITE },
     { op: Op.POP },
@@ -212,7 +215,7 @@ function mkProgram(probe: Value): Program {
     functions: List.from(functions),
     constantPools: {
       numbers: List.from(NUMBERS),
-      strings: List.empty<string>(),
+      strings: List.from([PROBE_FIELD_NAME]),
       values: List.from([TRUE_VALUE, NIL_VALUE, probe]),
     },
     variableNames: List.empty<string>(),
@@ -239,9 +242,10 @@ function run(thinks: number): Harness {
   };
 
   const types = new TypeRegistry();
+  const probeFieldTypeId = types.addNilType("CallSiteBindingProbeField", 20004);
   types.addStructType(PROBE_TYPE_NAME, {
     atomId: 20002,
-    fields: List.empty(),
+    fields: List.from([{ name: PROBE_FIELD_NAME, typeId: probeFieldTypeId, fieldIndex: 0 }]),
     fieldGetter: (_source, _fieldId, ctx) => {
       read("probe", ctx);
       return NIL_VALUE;

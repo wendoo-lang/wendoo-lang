@@ -2031,7 +2031,7 @@ describe("the opcode of a field access", () => {
     const ops = opsOf("interface N { y: number }\nfunction f(n: N): number { n.y = 3; return n.y; }", "return 1;");
     assert.equal(ops.filter((op) => op === Op.GET_FIELD).length, 1);
     assert.equal(ops.filter((op) => op === Op.SET_FIELD).length, 1);
-    assert.equal(ops.filter((op) => op === Op.STRUCT_GET_FIELD || op === Op.STRUCT_SET_FIELD).length, 0);
+    assert.equal(ops.filter((op) => op === Op.STRUCT_SET_FIELD).length, 0);
   });
 
   test("a store into the struct a literal builds is by id", () => {

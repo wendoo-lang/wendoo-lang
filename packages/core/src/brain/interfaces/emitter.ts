@@ -336,11 +336,6 @@ export interface IBytecodeEmitter {
   structNew(typeIdConstIdx: number): void;
 
   /**
-   * Get field from a closed struct by `StructFieldDef.fieldIndex`.
-   */
-  structGetField(fieldIndex: number): void;
-
-  /**
    * Set field on a closed struct by `StructFieldDef.fieldIndex`.
    */
   structSetField(fieldIndex: number): void;

@@ -571,8 +571,6 @@ export class VM implements IVM {
           return this.execStructNew(fiber, ins, frame);
         case Op.STRUCT_COPY_EXCEPT:
           return this.execStructCopyExcept(fiber, ins, frame);
-        case Op.STRUCT_GET_FIELD:
-          return this.execStructGetField(fiber, ins, frame);
         case Op.STRUCT_SET_FIELD:
           return this.execStructSetField(fiber, ins, frame);
         case Op.STRUCT_DEEP_COPY:
@@ -1828,8 +1826,8 @@ export class VM implements IVM {
 
   /**
    * Read a struct field by its numeric id: dispatch to the native `fieldGetter` when
-   * one is registered, else read the indexed storage slot. Shared by `STRUCT_GET_FIELD`
-   * and the name-keyed `GET_FIELD`.
+   * one is registered, else read the indexed storage slot. `GET_FIELD` reads through
+   * it once it has resolved the field name to the id.
    */
   private readStructFieldById(source: StructValue, fieldId: number, fiber: Fiber): Value {
     const typeDef = this.runtime.types.get(source.typeId) as StructTypeDef | undefined;
@@ -1855,17 +1853,6 @@ export class VM implements IVM {
       return;
     }
     source.v?.set(fieldId, value);
-  }
-
-  private execStructGetField(fiber: Fiber, ins: Instr, frame: Frame): undefined {
-    const fieldId = ins.a ?? 0;
-    const struct = this.pop(fiber);
-    if (!isStructValue(struct)) {
-      throw new Error("STRUCT_GET_FIELD: requires struct");
-    }
-    this.push(fiber, this.readStructFieldById(struct, fieldId, fiber));
-    frame.pc++;
-    return undefined;
   }
 
   private execStructSetField(fiber: Fiber, ins: Instr, frame: Frame): undefined {
@@ -1961,7 +1948,7 @@ export class VM implements IVM {
   }
 
   // GET_FIELD is the name-keyed struct read: resolve the field name to its numeric id in
-  // the value's own type, then dispatch through the same id-based path as STRUCT_GET_FIELD.
+  // the value's own type, then read the field by that id.
   // A name the type lacks reads the value's added field of that name, or nil when it has none.
   private execGetField(fiber: Fiber, frame: Frame): undefined {
     const fieldName = this.pop(fiber);
@@ -2436,14 +2423,7 @@ export class VM implements IVM {
     }
     this.assertLocalsCapacity(fiber, callee.numLocals ?? callee.numParams);
 
-    // Pop arguments from stack in correct order
-    const args = List.empty<Value>();
-    for (let i = 0; i < argc; i++) {
-      args.push(V.nil());
-    }
-    for (let i = argc - 1; i >= 0; i--) {
-      args.set(i, this.pop(fiber));
-    }
+    const args = this.popArgs(fiber, argc);
 
     const caller = this.topFrame(fiber);
     if (caller) caller.pc++;

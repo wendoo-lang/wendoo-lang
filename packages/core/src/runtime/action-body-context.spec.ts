@@ -86,6 +86,8 @@ const BODY_ACTION_KEY = "user::context-reader";
 
 /** Name of the struct type whose field getter records the context it is handed. */
 const PROBE_TYPE_NAME = "ActionBodyContextProbe";
+/** The one field of the probe struct type, and the one entry of the strings pool. */
+const PROBE_FIELD_NAME = "seen";
 
 /** Values pool: 0 is `true`, 1 is nil, 2 is the probe struct (filled per harness). */
 const VALUE_TRUE = 0;
@@ -138,7 +140,8 @@ function mkRule(body: Instr[]): Instr[] {
 /** Read the probe struct's field and drop the value. */
 const probeRead: Instr[] = [
   { op: Op.PUSH_CONST_VAL, a: VALUE_PROBE },
-  { op: Op.STRUCT_GET_FIELD, a: 0 },
+  { op: Op.PUSH_CONST_STR, a: 0 },
+  { op: Op.GET_FIELD },
   { op: Op.POP },
 ];
 
@@ -205,7 +208,7 @@ function mkProgram(probe: ReturnType<typeof mkNativeStructValue>): Program {
     functions: List.from(functions),
     constantPools: {
       numbers: List.from([0]),
-      strings: List.empty<string>(),
+      strings: List.from([PROBE_FIELD_NAME]),
       values: List.from([TRUE_VALUE, NIL_VALUE, probe]),
     },
     variableNames: List.empty<string>(),
@@ -246,9 +249,10 @@ function mkHarness(roots: number[]): Harness {
   });
 
   const types = new TypeRegistry();
+  const probeFieldTypeId = types.addNilType("ActionBodyContextProbeField", 20003);
   types.addStructType(PROBE_TYPE_NAME, {
     atomId: 20001,
-    fields: List.empty(),
+    fields: List.from([{ name: PROBE_FIELD_NAME, typeId: probeFieldTypeId, fieldIndex: 0 }]),
     fieldGetter: (_source, _fieldId, ctx) => {
       readings.push(read("probe", ctx));
       return NIL_VALUE;

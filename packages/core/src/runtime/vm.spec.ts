@@ -148,7 +148,7 @@ function mkSchedulerCallbacks() {
 // ---- Stack operations ----
 
 describe("VM -- closed struct field opcodes", () => {
-  test("STRUCT_SET_FIELD and STRUCT_GET_FIELD use fieldIndex slots", () => {
+  test("STRUCT_SET_FIELD stores into the slot of the field whose fieldIndex is its operand", () => {
     const typeId = mkTypeId(NativeType.Struct, "IndexedPair");
     if (!services.runtime.types.get(typeId)) {
       services.runtime.types.addStructType("IndexedPair", {
@@ -166,13 +166,14 @@ describe("VM -- closed struct field opcodes", () => {
           { op: Op.STRUCT_NEW, b: 0 },
           { op: Op.PUSH_CONST_VAL, a: 0 },
           { op: Op.STRUCT_SET_FIELD, a: 1 },
-          { op: Op.STRUCT_GET_FIELD, a: 1 },
+          { op: Op.PUSH_CONST_STR, a: 0 },
+          { op: Op.GET_FIELD },
           { op: Op.RET },
         ]),
       ]),
       constantPools: {
         numbers: List.empty<number>(),
-        strings: List.empty<string>(),
+        strings: List.from(["right"]),
         values: List.from([mkNumberValue(42)]),
       },
       types: List.from<ProgramTypeEntry>([
@@ -264,13 +265,17 @@ describe("VM -- closed struct field opcodes", () => {
           { op: Op.PUSH_CONST_VAL, a: 3 },
           { op: Op.STRUCT_SET_FIELD, a: 0 }, // inner.n = 99 -> [outer, inner]
           { op: Op.POP },
-          { op: Op.STRUCT_GET_FIELD, a: 0 },
-          { op: Op.STRUCT_GET_FIELD, a: 0 }, // outer.held.n
+          { op: Op.PUSH_CONST_STR, a: 0 },
+          { op: Op.GET_FIELD },
+          { op: Op.PUSH_CONST_STR, a: 1 },
+          { op: Op.GET_FIELD }, // outer.held.n
           { op: Op.RET },
         ]),
       ],
       [outer, mkStringValue("held"), inner, mkNumberValue(99)]
     );
+    prog.constantPools.strings.push("held");
+    prog.constantPools.strings.push("n");
     const vm = new VM(prog, toVmServices(services), { handles: new HandleTable(100) });
     const fiber = vm.spawnFiber(1, 0, List.empty(), mkCtx());
     fiber.instrBudget = 100;
@@ -283,35 +288,14 @@ describe("VM -- closed struct field opcodes", () => {
 });
 
 describe("VM -- native struct dispatch by field id", () => {
-  function runToNumber(prog: Program): VmRunResult {
+  /** Runs `prog` with `strings` as its string pool. */
+  function runToNumber(prog: Program, strings: string[] = []): VmRunResult {
+    prog.constantPools.strings = List.from(strings);
     const vm = new VM(prog, toVmServices(services), { handles: new HandleTable(100) });
     const fiber = vm.spawnFiber(1, 0, List.empty(), mkCtx());
     fiber.instrBudget = 100;
     return vm.runFiber(fiber, mkSchedulerCallbacks());
   }
-
-  test("STRUCT_GET_FIELD dispatches a native struct through the id-based fieldGetter", () => {
-    const typeId = mkTypeId(NativeType.Struct, "P2NativeGet");
-    if (!services.runtime.types.get(typeId)) {
-      services.runtime.types.addStructType("P2NativeGet", {
-        atomId: mkTestAtomId(),
-        fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
-        fieldGetter: (source, fieldId) =>
-          fieldId === 0 ? mkNumberValue((source.native as { x: number }).x) : undefined,
-      });
-    }
-    const struct: Value = { t: NativeType.Struct, typeId, native: { x: 77 }, v: List.empty<Value>() };
-    const result = runToNumber(
-      mkProgram(
-        [mkFunc([{ op: Op.PUSH_CONST_VAL, a: 0 }, { op: Op.STRUCT_GET_FIELD, a: 0 }, { op: Op.RET }])],
-        [struct]
-      )
-    );
-    assert.equal(result.status, VmStatus.DONE);
-    if (result.status === VmStatus.DONE) {
-      assert.equal((result.result as NumberValue).v, 77);
-    }
-  });
 
   test("STRUCT_SET_FIELD dispatches a native struct through the id-based fieldSetter", () => {
     const typeId = mkTypeId(NativeType.Struct, "P2NativeSet");
@@ -348,12 +332,14 @@ describe("VM -- native struct dispatch by field id", () => {
             { op: Op.PUSH_CONST_VAL, a: 0 },
             { op: Op.PUSH_CONST_VAL, a: 1 },
             { op: Op.STRUCT_SET_FIELD, a: 0 },
-            { op: Op.STRUCT_GET_FIELD, a: 0 },
+            { op: Op.PUSH_CONST_STR, a: 0 },
+            { op: Op.GET_FIELD },
             { op: Op.RET },
           ]),
         ],
         [writable, mkNumberValue(99)]
-      )
+      ),
+      ["x"]
     );
     assert.equal(ok.status, VmStatus.DONE);
     if (ok.status === VmStatus.DONE) {
@@ -380,6 +366,12 @@ describe("VM -- native struct dispatch by field id", () => {
 
   test("STRUCT_DEEP_COPY copies a struct so mutating the copy leaves the original untouched", () => {
     const typeId = mkTypeId(NativeType.Struct, "P2CopyPair");
+    if (!services.runtime.types.get(typeId)) {
+      services.runtime.types.addStructType("P2CopyPair", {
+        atomId: mkTestAtomId(),
+        fields: List.from([{ name: "n", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+      });
+    }
     const original: Value = { t: NativeType.Struct, typeId, v: List.from<Value>([mkNumberValue(7)]) };
     const result = runToNumber(
       mkProgram(
@@ -389,14 +381,16 @@ describe("VM -- native struct dispatch by field id", () => {
             { op: Op.DUP },
             { op: Op.STRUCT_DEEP_COPY }, // -> [original, copy]
             { op: Op.PUSH_CONST_VAL, a: 1 }, // 99
-            { op: Op.STRUCT_SET_FIELD, a: 0 }, // copy.field0 = 99 -> [original, copy]
+            { op: Op.STRUCT_SET_FIELD, a: 0 }, // copy.n = 99 -> [original, copy]
             { op: Op.POP }, // drop the copy -> [original]
-            { op: Op.STRUCT_GET_FIELD, a: 0 }, // original.field0 (unchanged)
+            { op: Op.PUSH_CONST_STR, a: 0 },
+            { op: Op.GET_FIELD }, // original.n (unchanged)
             { op: Op.RET },
           ]),
         ],
         [original, mkNumberValue(99)]
-      )
+      ),
+      ["n"]
     );
     assert.equal(result.status, VmStatus.DONE);
     if (result.status === VmStatus.DONE) {
@@ -614,10 +608,8 @@ describe("VM -- added struct fields", () => {
     assert.deepEqual(addedOf(value), [["tag", n(7)]]);
   });
 
-  test("STRUCT_GET_FIELD and STRUCT_SET_FIELD neither read nor write an added field", () => {
+  test("STRUCT_SET_FIELD does not write an added field", () => {
     const value = store(pair(1, 2), ["tag", n(7)]);
-    // The id one past the type's last slot reaches no added field.
-    assert.deepEqual(valueOf([push(0), { op: Op.STRUCT_GET_FIELD, a: 2 }], [value]), NIL_VALUE);
     valueOf([push(0), push(1), { op: Op.STRUCT_SET_FIELD, a: 1 }], [value, n(8)]);
     assert.deepEqual(value.v, pair(1, 8).v);
     assert.deepEqual(addedOf(value), [["tag", n(7)]]);
@@ -1669,6 +1661,17 @@ describe("VM -- malformed bytecode faults as ScriptError", () => {
   test("Unknown opcode faults", () => {
     // 255 is not assigned in the Op enum.
     expectScriptErrorFault(mkProgram([mkFunc([{ op: 255 as unknown as Op }, { op: Op.RET }])], []));
+  });
+
+  test("the reserved opcode number 114 faults with a struct on the stack", () => {
+    const struct: Value = {
+      t: NativeType.Struct,
+      typeId: mkTypeId(NativeType.Struct, "ReservedOpcodeOperand"),
+      v: List.from<Value>([mkNumberValue(7)]),
+    };
+    expectScriptErrorFault(
+      mkProgram([mkFunc([{ op: Op.PUSH_CONST_VAL, a: 0 }, { op: Op.RESERVED_114, a: 0 }, { op: Op.RET }])], [struct])
+    );
   });
 
   test("randomized Instr arrays never let a platform throw escape runFiber", () => {

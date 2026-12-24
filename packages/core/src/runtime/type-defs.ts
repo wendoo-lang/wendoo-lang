@@ -219,8 +219,9 @@ export interface StructFieldInput {
 /**
  * Stored field definition on a registered {@link StructTypeDef}. The
  * {@link fieldIndex} is the validated author-assigned id from
- * {@link StructFieldInput.fieldIndex}; it is the field's storage slot, used as
- * the operand for the `STRUCT_GET_FIELD` / `STRUCT_SET_FIELD` opcodes.
+ * {@link StructFieldInput.fieldIndex}; it is the field's storage slot, the
+ * operand of the `STRUCT_SET_FIELD` opcode, and the id `GET_FIELD` and
+ * `SET_FIELD` resolve a field name to.
  */
 export interface StructFieldDef extends StructFieldInput {
   readonly fieldIndex: number;

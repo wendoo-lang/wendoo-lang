@@ -55,9 +55,9 @@ const typeRegistry = __test__createBrainServices().runtime.types;
 
 // ---- Fixtures ----
 
-// A hand-written program holding the id-keyed STRUCT_GET_FIELD / STRUCT_SET_FIELD
-// (operand = field id, no interned name), with STRUCT_DEEP_COPY before the store, and
-// one name-keyed GET_FIELD, whose name ("label") is the one entry of the string pool.
+// A hand-written program holding the id-keyed STRUCT_SET_FIELD (operand = field id, no
+// interned name), with STRUCT_DEEP_COPY before the store, and two name-keyed GET_FIELD
+// reads of one name ("label"), the one entry of the string pool.
 const STRUCT_FIELD_ACCESS: LinkedBrainProgramJson = {
   program: {
     version: 1,
@@ -65,7 +65,8 @@ const STRUCT_FIELD_ACCESS: LinkedBrainProgramJson = {
       {
         code: [
           { op: Op.LOAD_LOCAL, a: 0 },
-          { op: Op.STRUCT_GET_FIELD, a: 0 },
+          { op: Op.PUSH_CONST_STR, a: 0 },
+          { op: Op.GET_FIELD },
           { op: Op.STORE_LOCAL, a: 1 },
           { op: Op.LOAD_LOCAL, a: 0 },
           { op: Op.PUSH_CONST_NUM, a: 0 },
@@ -482,9 +483,9 @@ for (const fixture of FIXTURES) {
   });
 }
 
-test("struct-field-access golden: id-based field access interns no field-name strings", () => {
+test("struct-field-access golden: an id-keyed field store interns no field-name string", () => {
   const json = JSON.parse(readFileSync(fixturePath("struct-field-access.mcprogram"), "utf8")) as LinkedBrainProgramJson;
-  // The only interned string is the runtime-keyed GET_FIELD name; STRUCT_GET_FIELD /
-  // STRUCT_SET_FIELD address fields by numeric id and intern nothing.
+  // The only interned string is the name both GET_FIELD reads push; STRUCT_SET_FIELD
+  // addresses its field by numeric id and interns nothing.
   assert.deepEqual(json.program.constantPools.strings, ["label"]);
 });

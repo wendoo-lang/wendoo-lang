@@ -110,7 +110,8 @@ export enum Op {
   RESERVED_111,
   RESERVED_112,
   STRUCT_COPY_EXCEPT,
-  STRUCT_GET_FIELD,
+  // Reserved opcode slot with no VM handler. Keep this member; removing it renumbers 115+.
+  RESERVED_114,
   STRUCT_SET_FIELD,
   STRUCT_DEEP_COPY, // pop value -> push a deep copy (copies structs; no-op otherwise)
 
@@ -258,8 +259,8 @@ export const OPERAND_SCHEMA: Readonly<Record<Op, readonly OperandSpec[]>> = {
   // Reserved (see Op enum).
   [Op.RESERVED_111]: [],
   [Op.RESERVED_112]: [],
+  [Op.RESERVED_114]: [],
   [Op.STRUCT_COPY_EXCEPT]: [UVAR, UVAR_OPT],
-  [Op.STRUCT_GET_FIELD]: [UVAR],
   [Op.STRUCT_SET_FIELD]: [UVAR],
   [Op.STRUCT_DEEP_COPY]: [],
   [Op.GET_FIELD]: [],

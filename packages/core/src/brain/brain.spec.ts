@@ -2805,11 +2805,6 @@ describe("Field access emits nil-guarded name-keyed opcodes", () => {
     ]);
     assert.equal(strings.get(instrs[base + 3].a!), "y", "the read names its field");
     assert.equal(values.get(instrs[base + 7].a!).t, NativeType.Nil, "a falsy object reads NIL");
-    assert.equal(
-      instrs.filter((ins) => ins.op === Op.STRUCT_GET_FIELD).length,
-      0,
-      "should not emit id-keyed STRUCT_GET_FIELD"
-    );
   });
 
   test("a depth-2 field chain guards each link and shares one NIL result", () => {

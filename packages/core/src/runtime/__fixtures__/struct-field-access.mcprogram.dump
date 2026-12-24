@@ -9,9 +9,10 @@ numbers 1
   number 0 3f800000
 values 0
 functions 1
-  function 0 params 1 locals 2 ctx 0 receiver 0 code b
+  function 0 params 1 locals 2 ctx 0 receiver 0 code c
     instr 82 0
-    instr 72 0
+    instr 5 0
+    instr 78
     instr 83 1
     instr 82 0
     instr 4 0
