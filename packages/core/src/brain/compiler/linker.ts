@@ -388,6 +388,7 @@ function appendArtifactTables(
       name: fn.name,
       maxStackDepth: fn.maxStackDepth,
       ...(fn.injectCtxTypeIdx === undefined ? {} : { injectCtxTypeIdx: fn.injectCtxTypeIdx + typeOffset }),
+      ...(fn.takesReceiver ? { takesReceiver: true } : {}),
     });
   }
 

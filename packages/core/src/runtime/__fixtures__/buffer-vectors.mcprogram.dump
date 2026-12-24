@@ -1,4 +1,4 @@
-mcprogram-dump 2
+mcprogram-dump 3
 profile 0
 precision f32
 strings 0
@@ -13,7 +13,7 @@ values 7
   value 5 buffer 3 010203
   value 6 buffer 3 010204
 functions 1
-  function 0 params 0 locals 0 ctx - code f
+  function 0 params 0 locals 0 ctx - receiver 0 code f
     instr 0 0
     instr 1
     instr 0 1

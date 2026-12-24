@@ -1,0 +1,128 @@
+{
+  "program": {
+    "version": 1,
+    "functions": [
+      {
+        "code": [
+          {
+            "op": 0,
+            "a": 0
+          },
+          {
+            "op": 4,
+            "a": 0
+          },
+          {
+            "op": 4,
+            "a": 1
+          },
+          {
+            "op": 162,
+            "a": 1
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 0
+          },
+          {
+            "op": 4,
+            "a": 1
+          },
+          {
+            "op": 161,
+            "a": 1
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 0
+          },
+          {
+            "op": 4,
+            "a": 1
+          },
+          {
+            "op": 160,
+            "a": 1
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 1
+          },
+          {
+            "op": 4,
+            "a": 0
+          },
+          {
+            "op": 4,
+            "a": 1
+          },
+          {
+            "op": 162,
+            "a": 1
+          },
+          {
+            "op": 31
+          }
+        ],
+        "numParams": 0,
+        "numLocals": 0
+      },
+      {
+        "code": [
+          {
+            "op": 130,
+            "a": 0
+          },
+          {
+            "op": 31
+          }
+        ],
+        "numParams": 2,
+        "numLocals": 3,
+        "takesReceiver": true
+      },
+      {
+        "code": [
+          {
+            "op": 130,
+            "a": 0
+          },
+          {
+            "op": 31
+          }
+        ],
+        "numParams": 1,
+        "numLocals": 1
+      }
+    ],
+    "constantPools": {
+      "numbers": [
+        100,
+        10
+      ],
+      "strings": [],
+      "values": [
+        {
+          "t": 11,
+          "funcId": 1
+        },
+        {
+          "t": 11,
+          "funcId": 2
+        }
+      ]
+    },
+    "types": [],
+    "variableNames": []
+  },
+  "pages": []
+}

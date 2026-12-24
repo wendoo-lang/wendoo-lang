@@ -44,9 +44,12 @@ function buildBrainWithBytecodeActuator(action: ActionDescriptor): BrainDef {
   return brainDef;
 }
 
-/** The pieces of a hand-built artifact: its functions (entry first unless `entryFuncId` says otherwise), pools and hooks. */
+/**
+ * The pieces of a hand-built artifact: its functions (entry first unless `entryFuncId` says otherwise; `numParams` is
+ * 0 when left out), pools and hooks.
+ */
 interface ArtifactSpec {
-  functions: { name: string; code: Instr[] }[];
+  functions: { name: string; code: Instr[]; numParams?: number; takesReceiver?: boolean }[];
   numbers?: number[];
   strings?: string[];
   values?: Value[];
@@ -77,7 +80,13 @@ function linkArtifacts(
     artifacts.set(descriptor.key, {
       version: BYTECODE_VERSION,
       functions: List.from(
-        spec.functions.map((f) => ({ code: List.from(f.code), numParams: 0, numLocals: 0, name: f.name }))
+        spec.functions.map((f) => ({
+          code: List.from(f.code),
+          numParams: f.numParams ?? 0,
+          numLocals: f.numParams ?? 0,
+          name: f.name,
+          ...(f.takesReceiver ? { takesReceiver: true } : {}),
+        }))
       ),
       constantPools: {
         numbers: List.from(spec.numbers ?? []),
@@ -528,5 +537,38 @@ describe("linkBrainProgram", () => {
     const captured = capturing.captures.get(1);
     assert.ok(isFunctionValue(captured), "the second capture is a function value");
     assert.equal(captured.funcId, funcBase + 1);
+  });
+
+  test("keeps the receiver flag of an artifact's function and leaves the count operand of a member call", () => {
+    const { unlinked, executable } = linkArtifacts([
+      {
+        functions: [
+          {
+            name: "receiver-entry",
+            code: [
+              { op: Op.PUSH_CONST_VAL, a: 0 },
+              { op: Op.PUSH_CONST_VAL, a: 1 },
+              { op: Op.CALL_MEMBER_ARGS, a: 0 },
+              { op: Op.RET },
+            ],
+          },
+          {
+            name: "receiver-target",
+            code: [{ op: Op.LOAD_LOCAL, a: 0 }, { op: Op.RET }],
+            numParams: 1,
+            takesReceiver: true,
+          },
+        ],
+        values: [mkFunctionValue(1), mkNumberValue(7)],
+      },
+    ]);
+    const funcBase = unlinked.functions.size();
+    assert.ok(funcBase > 0, "the artifact is linked after functions of the program");
+    const entry = executable.functions.get(funcBase)!;
+    const target = executable.functions.get(funcBase + 1)!;
+    assert.equal(target.name, "receiver-target");
+    assert.equal(target.takesReceiver, true);
+    assert.ok(!entry.takesReceiver);
+    assert.deepEqual(entry.code.get(2), { op: Op.CALL_MEMBER_ARGS, a: 0 });
   });
 });

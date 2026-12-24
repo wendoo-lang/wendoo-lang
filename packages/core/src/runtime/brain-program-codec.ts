@@ -47,6 +47,9 @@ export interface BrainProgramFunctionBytecodeJson {
 
   /** Optional type-table index of the injected execution context type. */
   readonly injectCtxTypeIdx?: number;
+
+  /** Whether parameter 0 is a receiver. Written only when true. */
+  readonly takesReceiver?: boolean;
 }
 
 /**
@@ -306,6 +309,9 @@ function functionBytecodeFromJson(json: BrainProgramFunctionBytecodeJson): Funct
   if (json.injectCtxTypeIdx !== undefined) {
     fn.injectCtxTypeIdx = json.injectCtxTypeIdx;
   }
+  if (json.takesReceiver) {
+    fn.takesReceiver = true;
+  }
 
   return fn;
 }
@@ -478,6 +484,7 @@ function functionBytecodeToJson(fn: FunctionBytecode): BrainProgramFunctionBytec
     numParams: fn.numParams,
     ...(fn.numLocals !== undefined ? { numLocals: fn.numLocals } : {}),
     ...(fn.injectCtxTypeIdx !== undefined ? { injectCtxTypeIdx: fn.injectCtxTypeIdx } : {}),
+    ...(fn.takesReceiver ? { takesReceiver: true } : {}),
   };
 }
 

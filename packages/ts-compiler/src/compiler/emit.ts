@@ -54,7 +54,8 @@ export interface EmitResult {
  * operands `firstCallSiteId`, `firstCallSiteId + 1`, ... in emission order, one
  * per entry of the result's `callSites`. Pass the number of call sites the
  * program's earlier functions took, so no two call instructions of a program
- * share an operand.
+ * share an operand. `takesReceiver` marks a function whose parameter 0 is a
+ * receiver; `numParams` counts it.
  */
 export function emitFunction(
   ir: readonly IrNode[],
@@ -67,7 +68,8 @@ export function emitFunction(
   scopeMetadata: readonly ScopeMetadata[] | undefined,
   localMetadata: readonly LocalMetadata[] | undefined,
   hostFunctions: IFunctionRegistry,
-  firstCallSiteId = 0
+  firstCallSiteId = 0,
+  takesReceiver = false
 ): EmitResult {
   const emitter = new compiler.BytecodeEmitter();
   const diagnostics: CompileDiagnostic[] = [];
@@ -336,6 +338,9 @@ export function emitFunction(
       case "CallIndirectArgs":
         emitter.callIndirectArgs(node.argc);
         break;
+      case "CallMemberArgs":
+        emitter.callMemberArgs(node.argc);
+        break;
       case "PushFunctionRef": {
         const funcId = functionTable?.get(node.funcName);
         if (funcId === undefined) {
@@ -429,6 +434,7 @@ export function emitFunction(
       numLocals,
       name,
       ...(injectCtxTypeId === undefined ? {} : { injectCtxTypeIdx: pool.addType(injectCtxTypeId) }),
+      ...(takesReceiver ? { takesReceiver: true } : {}),
     },
     diagnostics,
     spans,
@@ -615,6 +621,9 @@ export function stackEffect(node: IrNode): { pops: number; pushes: number } {
     case "CallIndirect":
     case "CallIndirectArgs":
       return { pops: node.argc + 1, pushes: 1 };
+
+    case "CallMemberArgs":
+      return { pops: node.argc + 2, pushes: 1 };
 
     case "MakeClosure":
       return { pops: node.captureCount, pushes: 1 };

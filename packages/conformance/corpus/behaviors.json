@@ -170,6 +170,10 @@
       "description": "An implicit conversion of an operator operand or of a value assigned to a variable that is nothing at run time is not called: nil stands in its place, so the operator sees an operand that is nothing and the variable holds nothing."
     },
     {
+      "id": "indirect-call-receiver",
+      "description": "An indirect call of a function that takes a receiver passes it as parameter 0, before the arguments: CALL_MEMBER_ARGS the value below its arguments, CALL_INDIRECT and CALL_INDIRECT_ARGS nil. A function that takes none gets the arguments alone, and CALL_MEMBER_ARGS drops the receiver value. The arity rule of each instruction counts the parameters after the receiver."
+    },
+    {
       "id": "list-operations",
       "description": "The list opcodes construct, read, write, and resize a list value."
     },

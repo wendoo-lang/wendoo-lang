@@ -597,6 +597,8 @@ export class VM implements IVM {
           return this.execCallIndirect(fiber, ins, frame);
         case Op.CALL_INDIRECT_ARGS:
           return this.execCallIndirectArgs(fiber, ins, frame);
+        case Op.CALL_MEMBER_ARGS:
+          return this.execCallMemberArgs(fiber, ins, frame);
         case Op.MAKE_CLOSURE:
           return this.execMakeClosure(fiber, ins, frame);
         case Op.LOAD_CAPTURE:
@@ -829,61 +831,29 @@ export class VM implements IVM {
   }
 
   private execCallIndirect(fiber: Fiber, ins: Instr, frame: Frame): undefined {
-    const argc = ins.a ?? 0;
-
-    // Arguments are on the stack above the function reference.
-    // Pop args first (right-to-left), then pop the function value.
-    const args = List.empty<Value>();
-    for (let i = 0; i < argc; i++) {
-      args.push(V.nil());
-    }
-    for (let i = argc - 1; i >= 0; i--) {
-      args.set(i, this.pop(fiber));
-    }
-
+    const args = this.popArgs(fiber, ins.a ?? 0);
     const funcRef = this.pop(fiber);
-    if (!isFunctionValue(funcRef)) {
-      throw new Error(`CALL_INDIRECT: expected FunctionValue on stack, got ${SU.toString(funcRef.t)}`);
-    }
-
-    const calleeId = funcRef.funcId;
-    if (calleeId < 0 || calleeId >= this.prog.functions.size()) {
-      throw new Error(`CALL_INDIRECT: function ${SU.toString(calleeId)} out of bounds`);
-    }
-
-    if (fiber.frames.size() >= this.config.maxFrameDepth) {
-      throwOverflow(`Stack overflow: frame depth limit ${SU.toString(this.config.maxFrameDepth)} exceeded`);
-    }
-
-    const callee = this.prog.functions.get(calleeId)!;
-    if (argc !== callee.numParams) {
-      throw new Error(`CALL_INDIRECT: argc ${SU.toString(argc)} != numParams ${SU.toString(callee.numParams)}`);
-    }
-    this.assertLocalsCapacity(fiber, callee.numLocals ?? callee.numParams);
-
-    const caller = this.topFrame(fiber);
-    if (caller) caller.pc++;
-
-    const base = fiber.vstack.size();
-    const locals = this.allocLocals(callee, args);
-
-    const newFrame: Frame = {
-      funcId: calleeId,
-      pc: 0,
-      base,
-      locals,
-      ruleFuncId: this.resolveCalleeRuleFuncId(fiber.executionContext, caller, calleeId),
-    };
-    if (funcRef.captures) {
-      newFrame.captures = funcRef.captures;
-    }
-    fiber.frames.push(newFrame);
+    this.callFunctionValue(fiber, "CALL_INDIRECT", funcRef, V.nil(), args, true);
     return undefined;
   }
 
   private execCallIndirectArgs(fiber: Fiber, ins: Instr, frame: Frame): undefined {
-    const argc = ins.a ?? 0;
+    const args = this.popArgs(fiber, ins.a ?? 0);
+    const funcRef = this.pop(fiber);
+    this.callFunctionValue(fiber, "CALL_INDIRECT_ARGS", funcRef, V.nil(), args, false);
+    return undefined;
+  }
 
+  private execCallMemberArgs(fiber: Fiber, ins: Instr, frame: Frame): undefined {
+    const args = this.popArgs(fiber, ins.a ?? 0);
+    const receiver = this.pop(fiber);
+    const funcRef = this.pop(fiber);
+    this.callFunctionValue(fiber, "CALL_MEMBER_ARGS", funcRef, receiver, args, false);
+    return undefined;
+  }
+
+  /** Pops `argc` arguments and returns them in the order they were pushed. */
+  private popArgs(fiber: Fiber, argc: number): List<Value> {
     const args = List.empty<Value>();
     for (let i = 0; i < argc; i++) {
       args.push(V.nil());
@@ -891,15 +861,32 @@ export class VM implements IVM {
     for (let i = argc - 1; i >= 0; i--) {
       args.set(i, this.pop(fiber));
     }
+    return args;
+  }
 
-    const funcRef = this.pop(fiber);
+  /**
+   * Pushes the frame of a call of the function value `funcRef` and advances the
+   * caller's `pc`. `receiver` becomes parameter 0 of a callee that takes a
+   * receiver and is dropped for any other. `args`, which this method changes,
+   * fill the callee's argument parameters: with `strictArity` their number must
+   * match, otherwise surplus ones are dropped and missing ones are nil. `label`
+   * names the instruction in the message of a fault.
+   */
+  private callFunctionValue(
+    fiber: Fiber,
+    label: string,
+    funcRef: Value,
+    receiver: Value,
+    args: List<Value>,
+    strictArity: boolean
+  ): void {
     if (!isFunctionValue(funcRef)) {
-      throw new Error(`CALL_INDIRECT_ARGS: expected FunctionValue on stack, got ${SU.toString(funcRef.t)}`);
+      throw new Error(`${label}: expected FunctionValue on stack, got ${SU.toString(funcRef.t)}`);
     }
 
     const calleeId = funcRef.funcId;
     if (calleeId < 0 || calleeId >= this.prog.functions.size()) {
-      throw new Error(`CALL_INDIRECT_ARGS: function ${SU.toString(calleeId)} out of bounds`);
+      throw new Error(`${label}: function ${SU.toString(calleeId)} out of bounds`);
     }
 
     if (fiber.frames.size() >= this.config.maxFrameDepth) {
@@ -907,34 +894,39 @@ export class VM implements IVM {
     }
 
     const callee = this.prog.functions.get(calleeId)!;
-    const needed = callee.numParams;
-
-    while (args.size() > needed) {
+    const takesReceiver = callee.takesReceiver === true;
+    const argParams = takesReceiver ? callee.numParams - 1 : callee.numParams;
+    if (argParams < 0) {
+      throw new Error(`${label}: function ${SU.toString(calleeId)} declares a receiver and has numParams 0`);
+    }
+    if (strictArity && args.size() !== argParams) {
+      throw new Error(`${label}: argc ${SU.toString(args.size())} != argument parameters ${SU.toString(argParams)}`);
+    }
+    while (args.size() > argParams) {
       args.pop();
     }
-    while (args.size() < needed) {
+    while (args.size() < argParams) {
       args.push(V.nil());
+    }
+    if (takesReceiver) {
+      args.unshift(receiver);
     }
     this.assertLocalsCapacity(fiber, callee.numLocals ?? callee.numParams);
 
     const caller = this.topFrame(fiber);
     if (caller) caller.pc++;
 
-    const base = fiber.vstack.size();
-    const locals = this.allocLocals(callee, args);
-
     const newFrame: Frame = {
       funcId: calleeId,
       pc: 0,
-      base,
-      locals,
+      base: fiber.vstack.size(),
+      locals: this.allocLocals(callee, args),
       ruleFuncId: this.resolveCalleeRuleFuncId(fiber.executionContext, caller, calleeId),
     };
     if (funcRef.captures) {
       newFrame.captures = funcRef.captures;
     }
     fiber.frames.push(newFrame);
-    return undefined;
   }
 
   private execJmp(fiber: Fiber, ins: Instr, frame: Frame): undefined {

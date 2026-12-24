@@ -60,8 +60,10 @@ import {
   CoreOpId,
   ErrorCode,
   FALSE_VALUE,
+  type FunctionBytecode,
   mkBooleanValue,
   mkConstructedTypeName,
+  mkFunctionValue,
   Op,
   type ProgramArtifact,
   safeNumBinary,
@@ -449,6 +451,7 @@ export const ConformanceActionKeys = {
   SlowTile: "actuator.conformance.slow-tile",
   AsyncFault: "actuator.conformance.async-fault",
   TallyTile: "actuator.conformance.tally-tile",
+  ReceiverTile: "actuator.conformance.receiver-tile",
   Ring: "sensor.conformance.ring",
 } as const;
 
@@ -676,6 +679,7 @@ const hookClockCallDef = mkCallDef(bag());
 const slowTileCallDef = mkCallDef(bag());
 const tallyTileCallDef = mkCallDef(bag());
 const tallyCallDef = mkCallDef(bag());
+const receiverTileCallDef = mkCallDef(bag());
 const asyncFaultCallDef = mkCallDef(bag());
 const ringCallDef = mkCallDef(bag());
 
@@ -1315,6 +1319,94 @@ function tallyTileArtifact(): ProgramArtifact {
     numStateSlots: 0,
     isAsync: false,
     revisionId: ConformanceActionKeys.TallyTile,
+  };
+}
+
+/**
+ * Numbers the body of `receiver tile` emits. `receiver` is the value its member
+ * calls are written on. `toTaking` and `toPlain` hold the argument passed to the
+ * function that takes a receiver and to the one that takes none, by a member
+ * call, by `CALL_INDIRECT_ARGS` and by `CALL_INDIRECT` in that order. `surplus`
+ * is the second argument of every call but `CALL_INDIRECT`; neither function
+ * has a parameter for it. Every value is exactly representable at f32.
+ */
+export const CONFORMANCE_RECEIVER_TILE_BODY = {
+  receiver: 100,
+  toTaking: [1, 2, 3],
+  toPlain: [4, 5, 6],
+  surplus: 50,
+} as const;
+
+/**
+ * The hand-assembled bytecode body of `receiver tile`, a synchronous actuator
+ * taking no arguments: its entry function calls its second function and then
+ * its third, each by `CALL_MEMBER_ARGS`, `CALL_INDIRECT_ARGS` and
+ * `CALL_INDIRECT`, with the values of {@link CONFORMANCE_RECEIVER_TILE_BODY}.
+ * The second function takes a receiver and one argument and emits both; the
+ * third takes one argument and emits it. The three `emit` calls take the
+ * call-site operands 0 (the receiver), 1 (the argument after it) and 2 (the
+ * third function's argument). Value pool: 0 and 1 the two function values, 2 nil.
+ */
+function receiverTileArtifact(): ProgramArtifact {
+  const { receiver, toTaking, toPlain, surplus } = CONFORMANCE_RECEIVER_TILE_BODY;
+  const numbers = List.empty<number>();
+  const pushNumber = (value: number) => {
+    numbers.push(value);
+    return { op: Op.PUSH_CONST_NUM, a: numbers.size() - 1 };
+  };
+  const callThreeWays = (functionValue: number, args: readonly [number, number, number]) => [
+    { op: Op.PUSH_CONST_VAL, a: functionValue },
+    pushNumber(receiver),
+    pushNumber(args[0]),
+    pushNumber(surplus),
+    { op: Op.CALL_MEMBER_ARGS, a: 2 },
+    { op: Op.POP },
+    { op: Op.PUSH_CONST_VAL, a: functionValue },
+    pushNumber(args[1]),
+    pushNumber(surplus),
+    { op: Op.CALL_INDIRECT_ARGS, a: 2 },
+    { op: Op.POP },
+    { op: Op.PUSH_CONST_VAL, a: functionValue },
+    pushNumber(args[2]),
+    { op: Op.CALL_INDIRECT, a: 1 },
+    { op: Op.POP },
+  ];
+  const emitLocal = (local: number, c: number) => [
+    { op: Op.LOAD_LOCAL, a: local },
+    { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c },
+    { op: Op.POP },
+  ];
+  const returnNil = [{ op: Op.PUSH_CONST_VAL, a: 2 }, { op: Op.RET }];
+  return {
+    version: BYTECODE_VERSION,
+    functions: List.from<FunctionBytecode>([
+      {
+        code: List.from([...callThreeWays(0, toTaking), ...callThreeWays(1, toPlain), ...returnNil]),
+        numParams: 0,
+        name: ConformanceActionKeys.ReceiverTile,
+      },
+      {
+        code: List.from([...emitLocal(0, 0), ...emitLocal(1, 1), ...returnNil]),
+        numParams: 2,
+        name: `${ConformanceActionKeys.ReceiverTile}.taking`,
+        takesReceiver: true,
+      },
+      {
+        code: List.from([...emitLocal(0, 2), ...returnNil]),
+        numParams: 1,
+        name: `${ConformanceActionKeys.ReceiverTile}.plain`,
+      },
+    ]),
+    constantPools: {
+      numbers,
+      strings: List.empty<string>(),
+      values: List.from<Value>([mkFunctionValue(1), mkFunctionValue(2), NIL_VALUE]),
+    },
+    variableNames: List.empty<string>(),
+    entryFuncId: 0,
+    numStateSlots: 0,
+    isAsync: false,
+    revisionId: ConformanceActionKeys.ReceiverTile,
   };
 }
 
@@ -2217,6 +2309,23 @@ export function conformanceModule(): WendooModule {
       api.registerTile(
         new BrainTileActuatorDef(ConformanceActionKeys.TallyTile, tallyTileDescriptor, {
           metadata: { label: "tally tile" },
+        })
+      );
+      const receiverTileDescriptor = {
+        key: ConformanceActionKeys.ReceiverTile,
+        kind: "actuator" as const,
+        callDef: receiverTileCallDef,
+        isAsync: false,
+      };
+      api.brainServices.runtime.actions.register({
+        binding: "bytecode",
+        descriptor: receiverTileDescriptor,
+        artifact: receiverTileArtifact(),
+        metadata: { key: ConformanceActionKeys.ReceiverTile, kind: "actuator", callDef: receiverTileCallDef },
+      });
+      api.registerTile(
+        new BrainTileActuatorDef(ConformanceActionKeys.ReceiverTile, receiverTileDescriptor, {
+          metadata: { label: "receiver tile" },
         })
       );
       api.registerOperator({

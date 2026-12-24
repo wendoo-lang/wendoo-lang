@@ -18,6 +18,7 @@ import {
   mkStringValue,
   NativeType,
   NIL_VALUE,
+  Op,
   TRUE_VALUE,
   UNKNOWN_VALUE,
   type Value,
@@ -161,6 +162,34 @@ describe("linkedBrainProgramToJson", () => {
     } satisfies LinkedBrainProgramJson;
 
     assert.deepEqual(linkedBrainProgramToJson(linkedBrainProgramFromJson(payload)), payload);
+  });
+});
+
+describe("the receiver flag of a function in the JSON payload", () => {
+  const payload = {
+    program: {
+      version: 1,
+      functions: [
+        { code: [{ op: Op.CALL_MEMBER_ARGS, a: 2 }], numParams: 0 },
+        { code: [{ op: Op.RET }], numParams: 1, takesReceiver: true },
+      ],
+      constantPools: { numbers: [], strings: [], values: [] },
+      variableNames: [],
+    },
+    pages: [],
+  } satisfies LinkedBrainProgramJson;
+
+  it("round-trips the flag and a member call", () => {
+    const linked = linkedBrainProgramFromJson(payload);
+    assert.equal(linked.program.functions.get(0).takesReceiver, undefined);
+    assert.equal(linked.program.functions.get(1).takesReceiver, true);
+    assert.deepEqual(linkedBrainProgramToJson(linked), payload);
+  });
+
+  it("is written only when true", () => {
+    const linked = linkedBrainProgramFromJson(payload);
+    linked.program.functions.get(1).takesReceiver = false;
+    assert.ok(!("takesReceiver" in linkedBrainProgramToJson(linked).program.functions[1]!));
   });
 });
 

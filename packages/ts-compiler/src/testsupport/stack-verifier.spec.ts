@@ -49,6 +49,10 @@ describe("the stack verifier: consistent IR has no problem", () => {
       "a host call that names its argument slots",
       [push, { kind: "HostCall", fnName: "f", argc: 2, argSlotIds: [1] }, ret],
     ],
+    [
+      "a member call above its function value, its receiver and its arguments",
+      [push, push, push, push, { kind: "CallMemberArgs", argc: 2 }, ret],
+    ],
     ["nodes no path reaches", [push, ret, pop, { kind: "StackSetRel", d: 5 }, push, push, ret, pop]],
     // The debugger's boundary on an Await is inside an expression, whose other operands are on the stack.
     [
@@ -67,6 +71,12 @@ describe("the stack verifier: each kind of problem", () => {
   const cases: [string, IrNode[], StackProblemKind, number][] = [
     ["a Pop on an empty stack", [pop, push, ret], "underflow", 0],
     ["a Return on an empty stack", [ret], "underflow", 0],
+    [
+      "a member call with its receiver left out",
+      [push, push, push, { kind: "CallMemberArgs", argc: 2 }, ret],
+      "underflow",
+      3,
+    ],
     ["two branches that meet at different heights", branchesOf([push], [push, push]), "join", 7],
     ["a loop body that leaves a value", loopOf(push, push, pop), "join", 5],
     [

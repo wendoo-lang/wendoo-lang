@@ -830,7 +830,8 @@ export class UserTileProject {
         func.scopeMetadata,
         func.localMetadata,
         services.runtime.functions,
-        nextCallSiteId
+        nextCallSiteId,
+        func.takesReceiver
       );
       if (emitResult.diagnostics.length > 0) {
         return { diagnostics: emitResult.diagnostics };

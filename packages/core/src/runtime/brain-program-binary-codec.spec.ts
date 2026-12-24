@@ -152,6 +152,7 @@ function leanNormalize(json: LinkedBrainProgramJson, precision: NumberPrecision)
         numParams: fn.numParams,
         numLocals: fn.numLocals ?? fn.numParams,
         ...(fn.injectCtxTypeIdx !== undefined ? { injectCtxTypeIdx: fn.injectCtxTypeIdx } : {}),
+        ...(fn.takesReceiver ? { takesReceiver: true } : {}),
       })),
       constantPools: {
         numbers: p.constantPools.numbers.map((n) => round(n, precision)),
@@ -205,6 +206,73 @@ describe("binary .mcprogram codec -- round-trip", () => {
     };
     const decoded = encodeDecode(json, "f64");
     assert.deepEqual(linkedBrainProgramToJson(decoded.program), leanNormalize(json, "f64"));
+  });
+});
+
+describe("binary .mcprogram codec -- a function that takes a receiver", () => {
+  /** A program of one function that member-calls itself, with or without the receiver flag. */
+  function receiverProgramJson(takesReceiver: boolean): LinkedBrainProgramJson {
+    return {
+      program: {
+        version: 1,
+        functions: [
+          {
+            code: [
+              { op: Op.PUSH_CONST_VAL, a: 0 },
+              { op: Op.LOAD_LOCAL, a: 0 },
+              { op: Op.LOAD_LOCAL, a: 1 },
+              { op: Op.CALL_MEMBER_ARGS, a: 1 },
+              { op: Op.RET },
+            ],
+            numParams: 2,
+            numLocals: 3,
+            ...(takesReceiver ? { takesReceiver: true } : {}),
+          },
+        ],
+        constantPools: { numbers: [], strings: [], values: [{ t: NativeType.Function, funcId: 0 }] },
+        variableNames: [],
+      },
+      pages: [],
+    };
+  }
+
+  test("round-trips the flag and a member call", () => {
+    const json = receiverProgramJson(true);
+    const decoded = encodeDecode(json, "f32");
+    assert.equal(decoded.program.program.functions.get(0).takesReceiver, true);
+    assert.deepEqual(linkedBrainProgramToJson(decoded.program), leanNormalize(json, "f32"));
+  });
+
+  test("a function without the flag decodes with the field absent", () => {
+    const decoded = encodeDecode(receiverProgramJson(false), "f32");
+    assert.equal(decoded.program.program.functions.get(0).takesReceiver, undefined);
+  });
+
+  test("the flags are one byte after the injected-context field, and an unknown bit is rejected", () => {
+    const encode = (takesReceiver: boolean) =>
+      new Uint8Array(
+        byteArrayToUint8Array(
+          linkedBrainProgramToBytes(linkedBrainProgramFromJson(receiverProgramJson(takesReceiver)), {
+            profileId: PROFILE_ID,
+            precision: "f32",
+          })
+        ) as Uint8Array
+      );
+    const withFlag = encode(true);
+    const withoutFlag = encode(false);
+    assert.equal(withFlag.length, withoutFlag.length);
+    const differing = [...withFlag.keys()].filter((i) => withFlag[i] !== withoutFlag[i]);
+    assert.equal(differing.length, 1);
+    const flagsOffset = differing[0]!;
+    // numParams 2, one local after the parameters, no injected context, flags, 5 instructions.
+    assert.deepEqual([...withFlag.slice(flagsOffset - 3, flagsOffset + 2)], [2, 1, 0, 1, 5]);
+    assert.equal(withoutFlag[flagsOffset], 0);
+
+    withFlag[flagsOffset] = 2;
+    assert.throws(
+      () => linkedBrainProgramFromBytes(byteArrayFromUint8Array(withFlag), { precision: "f32", typeRegistry }),
+      /INVALID_FUNCTION_FLAGS/
+    );
   });
 });
 

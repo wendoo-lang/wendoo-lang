@@ -30,6 +30,7 @@ export type IrNode =
   | IrCall
   | IrCallIndirect
   | IrCallIndirectArgs
+  | IrCallMemberArgs
   | IrPushFunctionRef
   | IrMakeClosure
   | IrLoadCapture
@@ -341,6 +342,15 @@ export interface IrCallIndirect extends IrNodeBase {
 /** Indirect call with named-argument convention: pop function value and `argc` named-arg pairs. */
 export interface IrCallIndirectArgs extends IrNodeBase {
   kind: "CallIndirectArgs";
+  argc: number;
+}
+
+/**
+ * Call of a function value read from an object: pop `argc` arguments, the receiver and the
+ * function value, then invoke. A callee that takes a receiver gets it as parameter 0.
+ */
+export interface IrCallMemberArgs extends IrNodeBase {
+  kind: "CallMemberArgs";
   argc: number;
 }
 

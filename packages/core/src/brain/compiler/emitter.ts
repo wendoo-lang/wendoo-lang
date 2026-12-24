@@ -172,9 +172,18 @@ export class BytecodeEmitter implements IBytecodeEmitter {
     this.emit({ op: Op.CALL_INDIRECT, a: argc });
   }
 
-  /** Call function indirectly, adapting argc to callee's numParams (truncate or pad with nil). */
+  /** Call function indirectly, adapting argc to the callee's argument parameters (truncate or pad with nil). */
   callIndirectArgs(argc: number): void {
     this.emit({ op: Op.CALL_INDIRECT_ARGS, a: argc });
+  }
+
+  /**
+   * Call a function value read from an object: pops argc arguments, the receiver and the
+   * FunctionValue. A callee that takes a receiver gets it as parameter 0. Surplus arguments
+   * are dropped and missing ones are nil.
+   */
+  callMemberArgs(argc: number): void {
+    this.emit({ op: Op.CALL_MEMBER_ARGS, a: argc });
   }
 
   /** Create a closure: pops captureCount values from the stack, creates a FunctionValue with captures. */

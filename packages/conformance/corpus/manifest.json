@@ -1368,6 +1368,14 @@
       "schedule": [16, 16, 16, 16, 16, 16, 16]
     },
     {
+      "id": "receiver-tile-indirect-calls",
+      "source": "packages/conformance/src/cases/receiver-tile-indirect-calls.spec.ts",
+      "summary": "A synchronous bytecode-bound action whose body calls a function that takes a receiver and one that takes none, each by CALL_MEMBER_ARGS, by CALL_INDIRECT_ARGS and by CALL_INDIRECT, pinning what each call passes: the first function gets the member call's receiver and nil from the other two, its argument after it, and the second gets its argument alone.",
+      "behaviors": ["bytecode-action-call", "host-sync-action-call", "indirect-call-receiver"],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
       "id": "slow-tile-clock",
       "source": "packages/conformance/src/cases/slow-tile-clock.spec.ts",
       "summary": "An asynchronous bytecode-bound action whose body runs uninterrupted through two waits, pinning that each slice of the body reads the clock of the think it runs in: each wait counts from the tick of the think whose slice dispatched it, the first from the think after the dispatch and the second from the think the body resumed in.",

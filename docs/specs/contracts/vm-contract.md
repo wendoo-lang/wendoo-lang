@@ -1064,22 +1064,40 @@ yield `false`.
 
 | Mnemonic             | Numeric | Operands     | Stack effect                                       | Faults |
 | -------------------- | ------- | ------------ | -------------------------------------------------- | ------ |
-| `CALL_INDIRECT`      | 160     | `argc` (`a`) | `[func, arg0, ..., arg(argc-1)] -> []`             | `ScriptError` if the popped function reference is not a `FunctionValue`, the resolved `funcId` is out of bounds, or `argc != callee.numParams`. `StackOverflow` if frame depth would exceed `maxFrameDepth`. |
-| `CALL_INDIRECT_ARGS` | 161     | `argc` (`a`) | `[func, arg0, ..., arg(argc-1)] -> []`             | Same as `CALL_INDIRECT` minus the arity check; surplus args are dropped and missing args are nil-padded to `callee.numParams`. |
+| `CALL_INDIRECT`      | 160     | `argc` (`a`) | `[func, arg0, ..., arg(argc-1)] -> []`             | `ScriptError` if the popped function reference is not a `FunctionValue`, the resolved `funcId` is out of bounds, `argc` is not the number of the callee's argument parameters, or the callee declares a receiver and has `numParams` 0. `StackOverflow` if frame depth would exceed `maxFrameDepth`. |
+| `CALL_INDIRECT_ARGS` | 161     | `argc` (`a`) | `[func, arg0, ..., arg(argc-1)] -> []`             | Same as `CALL_INDIRECT` minus the arity check; surplus args are dropped and missing args are nil-padded to the callee's argument parameters. |
+| `CALL_MEMBER_ARGS`   | 162     | `argc` (`a`) | `[func, receiver, arg0, ..., arg(argc-1)] -> []`   | Same as `CALL_INDIRECT_ARGS`. |
+
+A function declares whether it takes a receiver
+(`FunctionBytecode.takesReceiver`). The receiver is its parameter 0
+and is counted in `numParams`; the parameters after it are its
+argument parameters, and a function that takes no receiver has
+`numParams` of them. `CALL` passes a receiver as it passes any
+argument, and so does the start of a fiber on the function. An
+indirect call supplies it: `CALL_MEMBER_ARGS` passes the value below
+the arguments, and `CALL_INDIRECT` and `CALL_INDIRECT_ARGS` pass
+`nil`.
 
 `CALL_INDIRECT` resolves a `FunctionValue` from the operand stack
-(below the args), enforces strict arity, and otherwise behaves like
-`CALL`. Captured environment from the `FunctionValue` is bound to
-the new frame.
+(below the args), enforces strict arity against the callee's
+argument parameters, and otherwise behaves like `CALL`. Captured
+environment from the `FunctionValue` is bound to the new frame.
 
 `CALL_INDIRECT_ARGS` is the lenient variant: it accepts any
 `argc`, zero included, truncates excess args, and nil-pads missing
-args to match the callee's declared `numParams`. It is used where
+args to match the callee's argument parameters. It is used where
 the call site cannot prove the callee's arity: a compiled
 TypeScript call of a function value, whose callee may declare fewer
 or more parameters than the call gives, and a callback the compiled
 code calls itself (a list method's, a map's `forEach`, the map
 function of `Array.from`).
+
+`CALL_MEMBER_ARGS` is the call of a function value read from an
+object, `o.f(...)`: the object is on the stack between the function
+value and the arguments. A callee that takes a receiver gets the
+object as its parameter 0, the same value and not a copy. Any other
+callee gets the arguments alone, and the object is dropped. Arity is
+lenient, as for `CALL_INDIRECT_ARGS`.
 
 ### Closures
 
@@ -1091,8 +1109,9 @@ function of `Array.from`).
 `MAKE_CLOSURE` pops `captureCount` values right-to-left to preserve
 push order, and pushes a `FunctionValue` bound to `funcId` whose
 `captures` field carries the popped values. The resulting value is
-callable through `CALL_INDIRECT` / `CALL_INDIRECT_ARGS`; the new
-frame's `captures` field aliases the closure's captures.
+callable through `CALL_INDIRECT` / `CALL_INDIRECT_ARGS` /
+`CALL_MEMBER_ARGS`; the new frame's `captures` field aliases the
+closure's captures.
 
 `LOAD_CAPTURE` reads the current frame's capture by index; only
 frames created by an indirect call from a closure value carry a
@@ -1347,7 +1366,7 @@ to buffers is a separate host-function surface, not part of this
 opcode contract).
 
 In the binary `.mcprogram` value encoding (the `CVAL` section, format
-version 4), a buffer is the value tag byte `12`, then a var-uint byte
+version 5), a buffer is the value tag byte `12`, then a var-uint byte
 count, then exactly that many raw bytes (distinct from the UTF-8
 length-prefixed string encoding). The tag and encoding are append-only:
 a buffer-free program never emits them, and the format version is
@@ -1409,7 +1428,7 @@ local handles) and compares types as integers.
 
 #### TYPS binary section
 
-The binary `.mcprogram` form (format version 4) encodes the table as
+The binary `.mcprogram` form (format version 5) encodes the table as
 the `TYPS` section, positioned after `CSTR` and before `CNUM` so the
 later sections can reference it. Layout: a var-uint entry count, then
 per entry a tag byte followed by its fields (all var-uints):
@@ -2026,8 +2045,8 @@ out of `runFiber`). Four are per-fiber (`VmConfig`); two are global
 | Cap             | Owner                  | Default             | Triggered when                                                                                                                                       |
 | --------------- | ---------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `maxStackSize`  | `VmConfig` (per fiber) | 4096                | The operand stack would grow past this many values.                                                                                                  |
-| `maxLocalsSize` | `VmConfig` (per fiber) | 4096                | A frame push (`CALL` / `CALL_INDIRECT` / `CALL_INDIRECT_ARGS` / `ACTION_CALL` / the entry frame) would carry the fiber's total live locals, summed across every frame, past this many values. |
-| `maxFrameDepth` | `VmConfig` (per fiber) | 256                 | A `CALL` / `CALL_INDIRECT` / `CALL_INDIRECT_ARGS` / `ACTION_CALL` would push a frame past this depth.                                                |
+| `maxLocalsSize` | `VmConfig` (per fiber) | 4096                | A frame push (`CALL` / `CALL_INDIRECT` / `CALL_INDIRECT_ARGS` / `CALL_MEMBER_ARGS` / `ACTION_CALL` / the entry frame) would carry the fiber's total live locals, summed across every frame, past this many values. |
+| `maxFrameDepth` | `VmConfig` (per fiber) | 256                 | A `CALL` / `CALL_INDIRECT` / `CALL_INDIRECT_ARGS` / `CALL_MEMBER_ARGS` / `ACTION_CALL` would push a frame past this depth.                           |
 | `maxHandlers`   | `VmConfig` (per fiber) | 64                  | A `TRY` would install a handler past this depth on the handler stack.                                                                                |
 | `maxHandles`    | `HandleTable` ctor arg | 100000 (production) | A capped `HandleTable.createPending()` is invoked when the table already holds this many capped entries. Reached only by a host driving the table directly: a bytecode dispatch backpressures instead, and faults `StackOverflow` after `HANDLE_BACKPRESSURE_FAULT_ROUNDS` starved rounds. |
 | `maxFibers`     | `SchedulerConfig`      | 10000               | `FiberScheduler.addFiber()` (and therefore `spawn()` and async-action fiber creation) is invoked when the scheduler already tracks this many fibers. A generous runaway guard; the microbit-v2 profile pins 100. |

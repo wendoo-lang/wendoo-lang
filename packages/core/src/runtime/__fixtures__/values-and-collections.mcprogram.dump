@@ -1,4 +1,4 @@
-mcprogram-dump 2
+mcprogram-dump 3
 profile 0
 precision f32
 strings 0
@@ -40,7 +40,7 @@ values e
     number 40a00000
     string "cap"
 functions 1
-  function 0 params 0 locals 0 ctx - code 4
+  function 0 params 0 locals 0 ctx - receiver 0 code 4
     instr 0 0
     instr 0 d
     instr 1

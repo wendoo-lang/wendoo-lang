@@ -52,6 +52,8 @@ export interface FunctionEntry {
   numLocals: number;
   name: string;
   injectCtxTypeId?: TypeId;
+  /** Whether parameter 0 is a receiver, counted in `numParams`. */
+  takesReceiver?: boolean;
   scopeMetadata?: ScopeMetadata[];
   localMetadata?: LocalMetadata[];
   isGenerated?: boolean;

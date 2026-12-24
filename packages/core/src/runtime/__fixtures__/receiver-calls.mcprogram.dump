@@ -1,0 +1,39 @@
+mcprogram-dump 3
+profile 0
+precision f32
+strings 0
+types 0
+numbers 2
+  number 0 42c80000
+  number 1 41200000
+values 2
+  value 0 function 1 captures -
+  value 1 function 2 captures -
+functions 3
+  function 0 params 0 locals 0 ctx - receiver 0 code 12
+    instr 0 0
+    instr 4 0
+    instr 4 1
+    instr a2 1
+    instr 1
+    instr 0 0
+    instr 4 1
+    instr a1 1
+    instr 1
+    instr 0 0
+    instr 4 1
+    instr a0 1
+    instr 1
+    instr 0 1
+    instr 4 0
+    instr 4 1
+    instr a2 1
+    instr 1f
+  function 1 params 2 locals 3 ctx - receiver 1 code 2
+    instr 82 0
+    instr 1f
+  function 2 params 1 locals 1 ctx - receiver 0 code 2
+    instr 82 0
+    instr 1f
+vars 0
+pages 0

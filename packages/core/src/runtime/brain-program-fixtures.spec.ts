@@ -299,11 +299,60 @@ const BUFFER_VECTORS: LinkedBrainProgramJson = {
   pages: [],
 };
 
+// The three indirect calls of one function that takes a receiver (function 1: the
+// receiver, then one argument parameter) and a member call of one that takes none
+// (function 2).
+const RECEIVER_CALLS: LinkedBrainProgramJson = {
+  program: {
+    version: 1,
+    functions: [
+      {
+        code: [
+          { op: Op.PUSH_CONST_VAL, a: 0 },
+          { op: Op.PUSH_CONST_NUM, a: 0 },
+          { op: Op.PUSH_CONST_NUM, a: 1 },
+          { op: Op.CALL_MEMBER_ARGS, a: 1 },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_VAL, a: 0 },
+          { op: Op.PUSH_CONST_NUM, a: 1 },
+          { op: Op.CALL_INDIRECT_ARGS, a: 1 },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_VAL, a: 0 },
+          { op: Op.PUSH_CONST_NUM, a: 1 },
+          { op: Op.CALL_INDIRECT, a: 1 },
+          { op: Op.POP },
+          { op: Op.PUSH_CONST_VAL, a: 1 },
+          { op: Op.PUSH_CONST_NUM, a: 0 },
+          { op: Op.PUSH_CONST_NUM, a: 1 },
+          { op: Op.CALL_MEMBER_ARGS, a: 1 },
+          { op: Op.RET },
+        ],
+        numParams: 0,
+        numLocals: 0,
+      },
+      { code: [{ op: Op.LOAD_LOCAL, a: 0 }, { op: Op.RET }], numParams: 2, numLocals: 3, takesReceiver: true },
+      { code: [{ op: Op.LOAD_LOCAL, a: 0 }, { op: Op.RET }], numParams: 1, numLocals: 1 },
+    ],
+    constantPools: {
+      numbers: [100, 10],
+      strings: [],
+      values: [
+        { t: NativeType.Function, funcId: 1 },
+        { t: NativeType.Function, funcId: 2 },
+      ],
+    },
+    types: [],
+    variableNames: [],
+  },
+  pages: [],
+};
+
 const FIXTURES: ReadonlyArray<{ name: string; program: LinkedBrainProgramJson }> = [
   { name: "struct-field-access", program: STRUCT_FIELD_ACCESS },
   { name: "control-flow", program: CONTROL_FLOW },
   { name: "values-and-collections", program: VALUES_AND_COLLECTIONS },
   { name: "buffer-vectors", program: BUFFER_VECTORS },
+  { name: "receiver-calls", program: RECEIVER_CALLS },
 ];
 
 // ---- Lean normalization (mirrors the binary codec's documented invariant) ----
@@ -364,6 +413,7 @@ function leanNormalize(json: LinkedBrainProgramJson, precision: NumberPrecision)
         numParams: fn.numParams,
         numLocals: fn.numLocals ?? fn.numParams,
         ...(fn.injectCtxTypeIdx !== undefined ? { injectCtxTypeIdx: fn.injectCtxTypeIdx } : {}),
+        ...(fn.takesReceiver ? { takesReceiver: true } : {}),
       })),
       constantPools: {
         numbers: p.constantPools.numbers.map((n) => round(n, precision)),

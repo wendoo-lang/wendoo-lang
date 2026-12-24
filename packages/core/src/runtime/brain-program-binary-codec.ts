@@ -119,6 +119,8 @@ export const BrainProgramBinaryCodecErrorCode = {
   UNKNOWN_TYPE_ATOM: "WENDOO_BINARY_CODEC_UNKNOWN_TYPE_ATOM",
   /** A TYPS enum entry's value-kind byte is not `0` (number) or `1` (string). */
   INVALID_ENUM_VALUE_KIND: "WENDOO_BINARY_CODEC_INVALID_ENUM_VALUE_KIND",
+  /** A FUNC record's flags hold a bit other than the receiver bit. */
+  INVALID_FUNCTION_FLAGS: "WENDOO_BINARY_CODEC_INVALID_FUNCTION_FLAGS",
 } as const;
 
 /** Union of all {@link BrainProgramBinaryCodecErrorCode} values. */
@@ -126,7 +128,7 @@ export type BrainProgramBinaryCodecErrorCode =
   (typeof BrainProgramBinaryCodecErrorCode)[keyof typeof BrainProgramBinaryCodecErrorCode];
 
 /** Current binary `.mcprogram` envelope/format version. */
-export const BINARY_PROGRAM_FORMAT_VERSION = 4;
+export const BINARY_PROGRAM_FORMAT_VERSION = 5;
 
 /** The file magic identifying a binary `.mcprogram`, as a cross-platform list of bytes. */
 const MAGIC = List.from(WENDOO_BINARY_PROGRAM_IMAGE_MAGIC as readonly number[]);
@@ -143,6 +145,9 @@ const MAP_KEY_TAG_STRING = 1;
 
 const CALL_SITE_BINDING_HOST = 0;
 const CALL_SITE_BINDING_BYTECODE = 1;
+
+/** Bit of a FUNC record's flags: parameter 0 is a receiver. */
+const FUNCTION_FLAG_TAKES_RECEIVER = 1;
 
 const TYPE_ENTRY_TAG_ATOM = 0;
 const TYPE_ENTRY_TAG_LIST = 1;
@@ -537,6 +542,12 @@ function writeTypsSection(
   }
 }
 
+/**
+ * Writes the FUNC section: a function count, then per function the var-uints
+ * `numParams`, local slots after the parameters, `injectCtxTypeIdx + 1` (0 when
+ * absent), flags ({@link FUNCTION_FLAG_TAKES_RECEIVER}) and instruction count,
+ * then the instructions.
+ */
 function writeFuncSection(s: MemoryStream, program: Program): void {
   const functions = program.functions;
   s.writeVarUint(functions.size());
@@ -553,6 +564,7 @@ function writeFuncSection(s: MemoryStream, program: Program): void {
     }
     s.writeVarUint(extraLocals);
     s.writeVarUint(fn.injectCtxTypeIdx === undefined ? 0 : fn.injectCtxTypeIdx + 1);
+    s.writeVarUint(fn.takesReceiver ? FUNCTION_FLAG_TAKES_RECEIVER : 0);
     const code = fn.code;
     s.writeVarUint(code.size());
     for (let j = 0; j < code.size(); j++) {
@@ -940,6 +952,10 @@ function readFuncSection(s: MemoryStream): BrainProgramFunctionBytecodeJson[] {
     const numParams = s.readVarUint();
     const extraLocals = s.readVarUint();
     const injectCtxId = s.readVarUint();
+    const flags = s.readVarUint();
+    if (flags > FUNCTION_FLAG_TAKES_RECEIVER) {
+      throw codecError(BrainProgramBinaryCodecErrorCode.INVALID_FUNCTION_FLAGS, `function ${i} has flags ${flags}`);
+    }
     const instrCount = s.readVarUint();
     const code: BrainProgramInstructionJson[] = [];
     for (let j = 0; j < instrCount; j++) {
@@ -950,6 +966,7 @@ function readFuncSection(s: MemoryStream): BrainProgramFunctionBytecodeJson[] {
       numParams,
       numLocals: numParams + extraLocals,
       ...(injectCtxId === 0 ? {} : { injectCtxTypeIdx: injectCtxId - 1 }),
+      ...(flags === FUNCTION_FLAG_TAKES_RECEIVER ? { takesReceiver: true } : {}),
     });
   }
   return functions;

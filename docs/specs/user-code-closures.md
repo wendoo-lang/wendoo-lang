@@ -4,7 +4,7 @@ status: Accepted
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-04
-updated: 2026-12-04
+updated: 2026-12-24
 ---
 
 # Spec: user-code closures
@@ -118,9 +118,10 @@ value and not the cell.
 - **A receiver `this` in a nested function that is not an arrow function.** A use of
   `this` in a method of an object literal, or in a function expression or nested function
   declaration whose `this` parameter has a type other than `void`, fails with
-  `NestedFunctionReceiverThis`. Such a `this` is the receiver its call supplies, and no
-  call of a function value in the language supplies a receiver; an arrow function, or an
-  ordinary parameter, expresses the same code.
+  `NestedFunctionReceiverThis`. Such a `this` is the receiver its call supplies. A
+  call supplies a receiver only to a method of a class read as a value, and only when the
+  call is written on an object (`o.f(...)`); an arrow function, or an ordinary parameter,
+  expresses the same code.
 - **An `async` nested function.** Declaring an `async` arrow function, function
   expression, nested function declaration, or method of an object literal inside another
   function's body fails with `AsyncNestedFunctionNotSupported`. A call to an `async`

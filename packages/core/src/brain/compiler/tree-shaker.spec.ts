@@ -992,6 +992,44 @@ describe("treeshakeProgram -- integration", () => {
     assert.equal(closureInstr.a, 1);
   });
 
+  // Function 1 is dead, so every function kept is rebuilt with remapped operands; the constant
+  // 7 appears twice, so the callee is rebuilt a second time when duplicates collapse.
+  test("a kept function that takes a receiver keeps the flag, and a member call of it runs", () => {
+    const receiverFunc: FunctionBytecode = {
+      ...mkFunc([mkInstr(Op.PUSH_CONST_VAL, 3), mkInstr(Op.POP), mkInstr(Op.LOAD_LOCAL, 0), mkInstr(Op.RET)], 2, "m"),
+      takesReceiver: true,
+    };
+    const prog = mkProgram({
+      functions: [
+        mkFunc(
+          [
+            mkInstr(Op.PUSH_CONST_VAL, 1),
+            mkInstr(Op.PUSH_CONST_VAL, 4),
+            mkInstr(Op.PUSH_CONST_VAL, 2),
+            mkInstr(Op.CALL_MEMBER_ARGS, 1),
+            mkInstr(Op.RET),
+          ],
+          0,
+          "main"
+        ),
+        mkFunc([mkInstr(Op.PUSH_CONST_VAL, 0), mkInstr(Op.RET)], 0, "dead"),
+        receiverFunc,
+      ],
+      constants: [mkNumberValue(999), mkFunctionValue(2), mkNumberValue(7), mkNumberValue(7), mkNumberValue(42)],
+      entryPoint: 0,
+    });
+
+    const shaken = treeshakeProgram(prog);
+
+    assert.equal(shaken.functions.size(), 2);
+    assert.equal(shaken.constantPools.values.size(), 3);
+    assert.ok(!shaken.functions.get(0).takesReceiver);
+    assert.equal(shaken.functions.get(1).name, "m");
+    assert.equal(shaken.functions.get(1).takesReceiver, true);
+    assert.deepEqual(shaken.functions.get(0).code.get(3), mkInstr(Op.CALL_MEMBER_ARGS, 1));
+    assert.equal((runProgramToResult(shaken) as { v: number }).v, 42);
+  });
+
   test("tree-shaken program runs without faulting", () => {
     const prog = mkProgram({
       functions: [

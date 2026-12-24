@@ -133,6 +133,14 @@ export enum Op {
   // Indirect function calls
   CALL_INDIRECT = 160,
   CALL_INDIRECT_ARGS,
+  /**
+   * Calls a function value read from an object: `[func, receiver, ...args]` with
+   * `a` arguments. A callee that takes a receiver
+   * ({@link FunctionBytecode.takesReceiver}) gets the receiver as parameter 0 and
+   * the arguments after it; any other callee gets the arguments alone. Surplus
+   * arguments are dropped and missing ones are nil.
+   */
+  CALL_MEMBER_ARGS,
 
   // Closure operations
   MAKE_CLOSURE = 170,
@@ -264,6 +272,7 @@ export const OPERAND_SCHEMA: Readonly<Record<Op, readonly OperandSpec[]>> = {
   [Op.INSTANCE_OF]: [UVAR],
   [Op.CALL_INDIRECT]: [UVAR],
   [Op.CALL_INDIRECT_ARGS]: [UVAR],
+  [Op.CALL_MEMBER_ARGS]: [UVAR],
   [Op.MAKE_CLOSURE]: [UVAR, UVAR],
   [Op.LOAD_CAPTURE]: [UVAR],
 };
@@ -339,6 +348,14 @@ export interface FunctionBytecode {
    * context.
    */
   injectCtxTypeIdx?: number;
+  /**
+   * Whether parameter 0 is a receiver: the object a call of the function is
+   * written on. The receiver is counted in `numParams`, so a function that takes
+   * one has `numParams` of at least 1. `CALL_MEMBER_ARGS` passes it from the
+   * stack, `CALL_INDIRECT` and `CALL_INDIRECT_ARGS` pass nil for it, and `CALL`
+   * passes it as its first argument. Absent means false.
+   */
+  takesReceiver?: boolean;
 }
 
 /**

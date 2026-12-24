@@ -60,6 +60,10 @@ either place, update both in the same unit.
 - `locals: List<Value>` -- indexed slots sized by `fn.numLocals ?? fn.numParams`. Args fill slots 0..numParams-1; rest are nil.
 - `captures?: List<Value>` -- closure capture list set when entering a closure function via an indirect call.
 
+A function with `takesReceiver` has a receiver, the object a call is written on, in slot 0; it counts in `numParams`, and the parameters after it are the function's argument parameters.
+`CALL_MEMBER_ARGS` passes the value below the arguments as the receiver, and drops it for a function without `takesReceiver`. `CALL_INDIRECT` and `CALL_INDIRECT_ARGS` pass nil. The arity rule of all three applies to the argument parameters.
+`CALL` and a spawned fiber pass the receiver as the first of `numParams` arguments.
+
 ## Key Data Structures
 
 ### Program vs UnlinkedBrainProgram / LinkedBrainProgram
@@ -88,7 +92,8 @@ interface FunctionBytecode {
   numLocals?: number;   // total local slots; defaults to numParams
   name?: string;
   maxStackDepth?: number;
-  injectCtxTypeId?: TypeId; // if set, VM wraps ExecutionContext as arg[0] native struct
+  injectCtxTypeIdx?: number; // type-table index; if set, VM wraps ExecutionContext as arg[0] native struct
+  takesReceiver?: boolean; // parameter 0 is a receiver; absent means false
 }
 ```
 

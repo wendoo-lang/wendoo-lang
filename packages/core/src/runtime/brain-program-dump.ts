@@ -5,7 +5,7 @@
  * dump beside each binary fixture is the cross-implementation contract a
  * separately built VM's reader is verified against.
  *
- * Dump format, version 2 (LOCKED; any change bumps
+ * Dump format, version 3 (LOCKED; any change bumps
  * {@link CANONICAL_PROGRAM_DUMP_FORMAT_VERSION} and regenerates every
  * committed dump):
  *
@@ -34,7 +34,7 @@
  * while a present-but-empty section renders its header with count 0):
  *
  * ```
- * mcprogram-dump 1
+ * mcprogram-dump 3
  * profile <profileId>
  * precision f32|f64
  * strings <count>
@@ -53,7 +53,7 @@
  * values <count>
  *   value <idx> <value-node>
  * functions <count>
- *   function <idx> params <n> locals <n> ctx <typeIdx|-> code <instrCount>
+ *   function <idx> params <n> locals <n> ctx <typeIdx|-> receiver 0|1 code <instrCount>
  *     instr <op> <operand>...
  * vars <count>
  *   var <idx> "<name>" init <valueIdx|->
@@ -114,7 +114,7 @@ import { type ITypeRegistry, NativeType } from "./type-defs";
 import type { Value } from "./value";
 
 /** Current canonical program dump format version. */
-export const CANONICAL_PROGRAM_DUMP_FORMAT_VERSION = 2;
+export const CANONICAL_PROGRAM_DUMP_FORMAT_VERSION = 3;
 
 /** Options controlling {@link linkedBrainProgramToCanonicalDump}. */
 export interface CanonicalProgramDumpOptions {
@@ -428,10 +428,11 @@ export function linkedBrainProgramToCanonicalDump(
   for (let i = 0; i < functions.size(); i++) {
     const fn = functions.get(i);
     const ctxToken = fn.injectCtxTypeIdx === undefined ? "-" : hexU32(fn.injectCtxTypeIdx);
+    const receiverToken = fn.takesReceiver ? "1" : "0";
     const numLocals = fn.numLocals ?? fn.numParams;
     w.line(
       1,
-      `function ${hexU32(i)} params ${hexU32(fn.numParams)} locals ${hexU32(numLocals)} ctx ${ctxToken} code ${hexU32(fn.code.size())}`
+      `function ${hexU32(i)} params ${hexU32(fn.numParams)} locals ${hexU32(numLocals)} ctx ${ctxToken} receiver ${receiverToken} code ${hexU32(fn.code.size())}`
     );
     for (let j = 0; j < fn.code.size(); j++) {
       w.line(2, instrLine(fn.code.get(j)));
