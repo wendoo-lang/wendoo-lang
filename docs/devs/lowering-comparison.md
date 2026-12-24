@@ -300,7 +300,7 @@ The corpus is seven sets:
 | `constructors`    | a parameter property, and the order in which a constructor runs its parts  |
 | `early-returns`   | a `return;` with no expression, by function kind and place, taken or not   |
 | `nothing`         | values that are nothing under each operation, and division by zero         |
-| `self-containing` | a type that contains itself, with a struct type between or with none       |
+| `self-containing` | a type that contains itself, and types nested deep inside one another      |
 | `stated-limits`   | the limits the instruction file states for struct members, and host enums  |
 
 ### The Register

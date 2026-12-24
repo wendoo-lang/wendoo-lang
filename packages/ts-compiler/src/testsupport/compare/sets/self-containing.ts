@@ -1,8 +1,13 @@
 /**
- * A type that contains itself. Three groups of rows, each with lists of its own:
- * an alias that comes round with no struct type between, by where it is written;
- * an alias that comes round through a struct type, by the struct type and where it
- * is written; and single rows that read a value of a type of the second kind.
+ * A type that contains itself, and types nested deep inside one another. Seven groups of
+ * rows, each with lists of its own: an alias that comes round with no struct type
+ * between, by where it is written; an alias that comes round through a struct type, by
+ * the struct type and where it is written; single rows that read a value of a type of
+ * the second kind; a type that ends and holds many instances of one generic, by how it
+ * is written and by the number of interfaces, union members or states; a generic whose
+ * instances name ever new instances; a type that ends and is nested deeper than the
+ * compiler follows; and a type that needs an instance over `unknown`, by the fields
+ * declared before the one that needs it.
  */
 import type { Row } from "../row.js";
 
@@ -147,4 +152,160 @@ const values: Row[] = Object.entries(VALUES).map(([value, row]) => ({
   ...row,
 }));
 
-export const rows: Row[] = [...written, ...throughAStruct, ...values];
+const upTo = (count: number, write: (i: number) => string, separator = "\n") =>
+  Array.from({ length: count }, (_, i) => write(i)).join(separator);
+
+/** `count` interfaces, `S0` the outermost and declared first, each holding `wrap` of the next. */
+const chain = (count: number, wrap: (name: string) => string) =>
+  Array.from(
+    { length: count },
+    (_, i) => `interface S${i} { v?: number; z?: number; n?: ${i < count - 1 ? wrap(`S${i + 1}`) : "number"} }`
+  );
+const CHAIN_BODY = "const s: S0 = { v: 4 }; return s.v! + (s.n === undefined ? 1 : 2);";
+
+const TAG_BODY = 'const b: Tag<"t1"> = { name: "t1" }; const a: Tag<"t0"> = { kids: [b, b] }; return a.kids!.length;';
+const tags = (count: number) => `type Nd = ${upTo(count, (i) => `Tag<"t${i}">`, " | ")};`;
+
+/**
+ * Types that end and hold many instances of one generic. `count` is the number of
+ * interfaces, union members or states they are written with.
+ */
+const MANY: Record<string, (count: number) => { above: string; body: string }> = {
+  readonlyChain: (count) => ({ above: chain(count, (name) => `Readonly<${name}>`).join("\n"), body: CHAIN_BODY }),
+  readonlyChainInnerFirst: (count) => ({
+    above: chain(count, (name) => `Readonly<${name}>`)
+      .reverse()
+      .join("\n"),
+    body: CHAIN_BODY,
+  }),
+  partialChain: (count) => ({ above: chain(count, (name) => `Partial<${name}>`).join("\n"), body: CHAIN_BODY }),
+  requiredChain: (count) => ({ above: chain(count, (name) => `Required<${name}>`).join("\n"), body: CHAIN_BODY }),
+  pickChain: (count) => ({ above: chain(count, (name) => `Pick<${name}, "n">`).join("\n"), body: CHAIN_BODY }),
+  omitChain: (count) => ({ above: chain(count, (name) => `Omit<${name}, "z">`).join("\n"), body: CHAIN_BODY }),
+  interfaceUnion: (count) => ({
+    above: `interface Tag<N extends string> { name?: N; kids?: Nd[] }\n${tags(count)}`,
+    body: TAG_BODY,
+  }),
+  objectAliasUnion: (count) => ({
+    above: `type Tag<N extends string> = { name?: N; kids?: Nd[] };\n${tags(count)}`,
+    body: TAG_BODY,
+  }),
+  intersectionAliasUnion: (count) => ({
+    above: `interface Base { id?: number }\ntype Tag<N extends string> = Base & { name?: N; kids?: Nd[] };\n${tags(count)}`,
+    body: TAG_BODY,
+  }),
+  tableOfStates: (count) => ({
+    above: `type Next = { ${upTo(count, (i) => `s${i}: "s${Math.min(i + 1, count - 1)}"`, "; ")} };
+interface St<K extends keyof Next> { k?: K; next?: St<Next[K]> }`,
+    body: 'const b: St<"s1"> = { k: "s1" }; const a: St<"s0"> = { k: "s0", next: b }; return a.next!.k!.length;',
+  }),
+  recursiveMappedAlias: (count) => ({
+    above: `type Deep<T> = { [K in keyof T]?: Deep<T[K]> };\n${chain(count, (name) => name).join("\n")}`,
+    body: "const d: Deep<S0> = { v: 7 }; return d.v!;",
+  }),
+};
+
+const manyInstances: Row[] = Object.entries(MANY).flatMap(([many, write]) =>
+  [12, 40].map((count) => ({
+    title: `${many} of ${count}`,
+    items: { many, count: `${count}` },
+    ...write(count),
+  }))
+);
+
+const UNUSED_VALUE = (type: string) => `const x: ${type} | undefined = undefined; return x === undefined ? 1 : 2;`;
+
+/** Generics whose instances name ever new instances. */
+const EXPANDING: Record<string, { above: string; body: string }> = {
+  interface: { above: "interface X<T> { v?: T; n?: X<T[]> }", body: UNUSED_VALUE("X<number>") },
+  objectAlias: { above: "type X<T> = { v?: T; n?: X<Map<string, T>> };", body: UNUSED_VALUE("X<number>") },
+  ring: {
+    above: "interface A<T> { v?: T; n?: B<T[]> }\ninterface B<T> { w?: T; n?: A<T> }",
+    body: UNUSED_VALUE("A<number>"),
+  },
+  utilityType: { above: "interface X<T> { v?: T; n?: Partial<X<T[]>> }", body: UNUSED_VALUE("X<number>") },
+  value: {
+    above: "interface X<T> { v?: T; n?: X<T[]> }",
+    body: "const x: X<number> = { v: 1, n: { v: [2, 3] } }; return x.n!.v!.length;",
+  },
+};
+
+const expanding: Row[] = Object.entries(EXPANDING).map(([generic, row]) => ({
+  title: `expanding ${generic}`,
+  items: { expanding: generic },
+  ...row,
+}));
+
+/**
+ * Types that end and are nested deeper than a bound allows. Two for each of: ten instances of
+ * a generic, fifty instances over plain arguments, 250 structs, 700 types. One for fifty types
+ * with no struct between.
+ */
+const TOO_DEEP: Record<string, { above: string; body: string }> = {
+  elevenInstancesOverLists: {
+    above: `interface X<T> { v?: T; n?: T extends unknown${"[]".repeat(10)} ? number : X<T[]> }`,
+    body: UNUSED_VALUE("X<number>"),
+  },
+  elevenPicksOfTwoKeys: {
+    above: chain(12, (name) => `Pick<${name}, "v" | "n">`).join("\n"),
+    body: CHAIN_BODY,
+  },
+  union51: { ...MANY.interfaceUnion(51), body: UNUSED_VALUE('Tag<"t0">') },
+  states51: { ...MANY.tableOfStates(51), body: UNUSED_VALUE('St<"s0">') },
+  intersectionAliases251: {
+    above: `type A0 = number;\n${upTo(251, (i) => `type A${i + 1} = { a?: number } & { v?: A${i} };`)}`,
+    body: UNUSED_VALUE("A251"),
+  },
+  generics251: {
+    above: `type G0<T> = { v?: T };\n${upTo(250, (i) => `type G${i + 1}<T> = { v?: T; n?: G${i}<T> };`)}`,
+    body: UNUSED_VALUE("G250<number>"),
+  },
+  unionOf200Intersections: {
+    above: `interface Base { id?: number }
+${upTo(200, (i) => `type N${i} = Base & { kind${i}?: string; kids?: Nd[] };`)}
+type Nd = ${upTo(200, (i) => `N${i}`, " | ")};`,
+    body: UNUSED_VALUE("N0"),
+  },
+  listsBetween98Intersections: {
+    above: `type A0 = { a?: number } & { v?: number${"[]".repeat(12)} };
+${upTo(98, (i) => `type A${i + 1} = { a?: number } & { v?: A${i}[][][][][] };`)}`,
+    body: UNUSED_VALUE("A98"),
+  },
+  listOfLists51: { above: "", body: UNUSED_VALUE(`number${"[]".repeat(51)}`) },
+};
+
+const tooDeep: Row[] = Object.entries(TOO_DEEP).map(([deep, row]) => ({
+  title: `too deep ${deep}`,
+  items: { deep },
+  ...row,
+}));
+
+/**
+ * The fields of a type that needs `W<number>`, which holds a `Box<unknown>`. `Box<unknown>`
+ * has no struct of its own, and shares its derived name with `Box<T>`.
+ */
+const OVER_UNKNOWN: Record<string, string> = {
+  alone: "r?: W<number>;",
+  afterBoxOfT: "q?: Box<T>; r?: W<number>;",
+  afterUnionAndBoxOfT: "p?: W<number> | number; q?: Box<T>; r?: W<number>;",
+};
+
+const overUnknown: Row[] = Object.entries(OVER_UNKNOWN).map(([fields, declared]) => ({
+  title: `over unknown ${fields}`,
+  items: { overUnknown: fields },
+  above: `interface Box<T> { v?: T }
+interface W<K> { k?: K; b?: Box<unknown> }
+interface P<T> { w: number; ${declared} }
+function f<T>(x: T): number { const p: P<T> = { w: 3 }; return p.w; }`,
+  body: "return f<number>(2);",
+}));
+
+export const rows: Row[] = [
+  ...written,
+  ...throughAStruct,
+  ...values,
+  ...manyInstances,
+  ...expanding,
+  ...tooDeep,
+  ...overUnknown,
+];

@@ -13793,12 +13793,19 @@ interface TypeResolution {
   /**
    * The types being resolved inside one another, outermost first: a set for each
    * struct reserved on the way, after the set of the types outside every struct.
-   * Only a type of the last set may not be met again, and {@link MAX_NESTED_TYPES}
-   * bounds the size of that set.
+   * Only a type of the last set may not be met again. {@link MAX_NESTED_TYPES} bounds the
+   * size of that set, {@link MAX_NESTED_TYPES_IN_ALL} the sizes of all of them together, and
+   * {@link MAX_NESTED_DERIVATIONS} the number of sets after the first.
    */
   readonly inProgress: Set<ts.Type>[];
   /** Whether a type of the resolution was refused. Nothing more is derived or reported then, and no type of it has an id. */
   isRefused: boolean;
+  /**
+   * The types {@link deriveNamedStruct} derived in this resolution without getting a struct,
+   * because a field has no type id. It answers undefined for them without deriving them again.
+   * Two types can have one derived name, and only one of them a struct.
+   */
+  readonly notDerived: Set<ts.Type>;
 }
 
 /** The open resolution, or undefined while no type is being resolved. */
@@ -13813,10 +13820,18 @@ let typeResolution: TypeResolution | undefined;
 const MAX_NESTED_TYPES = 50;
 
 /**
+ * Most types that may be resolved inside one another in one resolution, however many structs
+ * are reserved between them: the sum of the sizes of the sets of {@link TypeResolution.inProgress}.
+ */
+const MAX_NESTED_TYPES_IN_ALL = 700;
+
+/**
  * The id of the registered type `type` stands for, registering a derived type on
  * demand; undefined when it has none. A type that contains itself with no struct
- * reserved between is refused with `TypeContainsItself`, and one nested deeper than
- * {@link MAX_NESTED_TYPES} with `DerivedTypeExpandsWithoutEnd`.
+ * reserved between is refused with `TypeContainsItself`. One nested past
+ * {@link MAX_NESTED_TYPES} with no struct reserved between, past
+ * {@link MAX_NESTED_TYPES_IN_ALL} in all, or past a bound of {@link deriveNamedStruct}
+ * is refused with `DerivedTypeExpandsWithoutEnd`.
  */
 function tsTypeToTypeId(
   type: ts.Type,
@@ -13825,7 +13840,7 @@ function tsTypeToTypeId(
   projectNamespace: string
 ): string | undefined {
   const outermost = typeResolution === undefined;
-  typeResolution ??= { inProgress: [new Set()], isRefused: false };
+  typeResolution ??= { inProgress: [new Set()], isRefused: false, notDerived: new Set() };
   const resolution = typeResolution;
   if (resolution.isRefused) return undefined;
   const nested = resolution.inProgress[resolution.inProgress.length - 1];
@@ -13845,6 +13860,17 @@ function tsTypeToTypeId(
     reportDerivationDiag(
       LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
       `A type${name ? ` named with '${name.text}'` : ""} is nested more than ${MAX_NESTED_TYPES} types deep, which is not supported. A type whose instances name ever new instances, such as \`type E<T> = T | E<T[]>[]\`, is nested without end.`,
+      name
+    );
+    resolution.isRefused = true;
+    return undefined;
+  }
+  const nestedInAll = resolution.inProgress.reduce((count, types) => count + types.size, 0);
+  if (nestedInAll >= MAX_NESTED_TYPES_IN_ALL) {
+    const name = nameOfDeepType(resolution.inProgress.flatMap((types) => [...types]));
+    reportDerivationDiag(
+      LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
+      `More than ${MAX_NESTED_TYPES_IN_ALL} types are nested inside one another, which is not supported.${name ? ` One of them is named with '${name.text}'.` : ""}`,
       name
     );
     resolution.isRefused = true;
@@ -14134,14 +14160,64 @@ function builtinContainerTypeId(
 type DerivedStructFields = List<{ name: string; typeId: TypeId; fieldIndex: number; optional?: boolean }>;
 
 /**
- * Most instances of one generic declaration whose derivations may be in
- * progress at once. A generic whose instance names an instance with new type
- * arguments (`interface X<T> { n: X<T[]> | null }`) reaches it.
+ * An instance of a generic declaration is refused where this many instances of the
+ * declaration are being derived around it, unless its own type arguments are all plain
+ * ({@link isPlainTypeArgument}). `interface X<T> { n: X<T[]> | null }`, whose instances name
+ * ever new instances, reaches it, and so does a type that ends but nests more instances.
  */
 const MAX_NESTED_INSTANCE_DERIVATIONS = 10;
 
-/** Instance derivations in progress, per declaration symbol. */
-const instanceDerivationsInProgress = new Map<ts.Symbol, number>();
+/**
+ * An instance of a generic declaration whose type arguments are all plain is refused where
+ * this many such instances of the declaration are being derived around it.
+ */
+const MAX_NESTED_PLAIN_DERIVATIONS = 50;
+
+/** Most structs, of any declarations, that may be derived inside one another in one type resolution. */
+const MAX_NESTED_DERIVATIONS = 250;
+
+/** The length of the longest string literal type that is a plain type argument. */
+const MAX_PLAIN_TEXT_LENGTH = 64;
+
+/**
+ * The instances of a declaration whose derivations are in progress, per declaration symbol:
+ * how many there are, and how many of them have only plain type arguments.
+ */
+const instanceDerivationsInProgress = new Map<ts.Symbol, { all: number; plain: number }>();
+
+/**
+ * Whether the type argument `type` is plain, told from the type itself with nothing inside it
+ * read. Plain are `string`, `number`, `boolean`, `undefined`, `null`, `void`, `any`, `unknown`
+ * and `never`; an enum user code declares or a member of one; a number or boolean literal; a
+ * string literal of at most {@link MAX_PLAIN_TEXT_LENGTH} characters; a type parameter; and a
+ * type without call signatures that the checker names by a class, an interface or an alias of
+ * an object type, with no type arguments of its own.
+ */
+function isPlainTypeArgument(type: ts.Type): boolean {
+  if (type.flags & ts.TypeFlags.EnumLike) return true;
+  if (type.isStringLiteral()) return type.value.length <= MAX_PLAIN_TEXT_LENGTH;
+  const withoutParts =
+    ts.TypeFlags.String |
+    ts.TypeFlags.NumberLike |
+    ts.TypeFlags.BooleanLike |
+    ts.TypeFlags.Undefined |
+    ts.TypeFlags.Null |
+    ts.TypeFlags.Void |
+    ts.TypeFlags.Any |
+    ts.TypeFlags.Unknown |
+    ts.TypeFlags.Never |
+    ts.TypeFlags.TypeParameter;
+  if (type.flags & withoutParts) return true;
+  if (!(type.flags & ts.TypeFlags.Object)) return false;
+  if (type.aliasTypeArguments?.length) return false;
+  if ((type as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) {
+    const { target, typeArguments } = type as ts.TypeReference;
+    if (target !== type || typeArguments?.length) return false;
+  }
+  const declared = ts.SymbolFlags.Class | ts.SymbolFlags.Interface | ts.SymbolFlags.TypeAlias;
+  const symbol = type.aliasSymbol ?? type.getSymbol();
+  return symbol !== undefined && (symbol.flags & declared) !== 0 && type.getCallSignatures().length === 0;
+}
 
 /** Where a derivation reports a problem: the innermost open compile step's diagnostics and the file it compiles. */
 let derivationSink: { diagnostics: CompileDiagnostic[]; file: ts.SourceFile } | undefined;
@@ -14216,46 +14292,69 @@ function deriveStructFields(
 /**
  * Derive the struct `structName` from the properties of `type`, reserved
  * under that name while its fields resolve so a field naming it resolves to
- * it. `declSym`, the generic declaration `type` instantiates, bounds how many
- * of its instances derive inside one another. Undefined when the fields do not
- * resolve or the type resolution is refused.
+ * it. `declSym` is the symbol of the declaration or alias `type` is an instance of, with the
+ * type arguments `typeArgs`; it is undefined for an intersection no alias names. The type
+ * resolution is refused with `DerivedTypeExpandsWithoutEnd` when the struct is inside
+ * {@link MAX_NESTED_DERIVATIONS} others, or inside too many instances of `declSym`
+ * ({@link MAX_NESTED_INSTANCE_DERIVATIONS}, {@link MAX_NESTED_PLAIN_DERIVATIONS}). Undefined
+ * when a field has no type id or the type resolution is refused.
  */
 function deriveNamedStruct(
   structName: string,
   type: ts.Type,
   declSym: ts.Symbol | undefined,
+  typeArgs: readonly ts.Type[] | undefined,
   checker: ts.TypeChecker,
   services: BrainServices,
   projectNamespace: string
 ): TypeId | undefined {
-  if (typeResolution?.isRefused) return undefined;
+  const resolution = typeResolution;
+  if (resolution?.isRefused) return undefined;
   const registry = services.runtime.types;
   const existing = registry.resolveByName(structName);
   if (existing) return existing;
-  const depth = declSym ? (instanceDerivationsInProgress.get(declSym) ?? 0) : 0;
-  if (declSym && depth >= MAX_NESTED_INSTANCE_DERIVATIONS) {
-    const decl = declSym.getDeclarations()?.[0];
-    if (decl) {
-      reportDerivationDiag(
-        LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
-        `Type '${declSym.getName()}' expands without end: each instance names an instance with new type arguments`,
-        ts.getNameOfDeclaration(decl) ?? decl
-      );
-    }
+  if (resolution?.notDerived.has(type)) return undefined;
+
+  const refuse = (message: string, name: ts.Node | undefined): undefined => {
+    reportDerivationDiag(LoweringDiagCode.DerivedTypeExpandsWithoutEnd, message, name);
+    if (resolution) resolution.isRefused = true;
     return undefined;
+  };
+  // The first set of `inProgress` is not a struct's, so `length - 1` structs are being derived.
+  if (resolution && resolution.inProgress.length > MAX_NESTED_DERIVATIONS) {
+    const name = nameOfDeepType(resolution.inProgress.flatMap((types) => [...types]));
+    return refuse(
+      `More than ${MAX_NESTED_DERIVATIONS} object types are nested inside one another, which is not supported.${name ? ` One of the nested types is named with '${name.text}'.` : ""}`,
+      name
+    );
   }
-  if (declSym) instanceDerivationsInProgress.set(declSym, depth + 1);
-  typeResolution?.inProgress.push(new Set());
+  const isPlain = typeArgs?.every(isPlainTypeArgument) ?? false;
+  const around = (declSym && instanceDerivationsInProgress.get(declSym)) ?? { all: 0, plain: 0 };
+  const most = isPlain ? MAX_NESTED_PLAIN_DERIVATIONS : MAX_NESTED_INSTANCE_DERIVATIONS;
+  if (declSym && (isPlain ? around.plain : around.all) >= most) {
+    const decl = declSym.getDeclarations()?.[0];
+    return refuse(
+      `More than ${most} instances of '${declSym.getName()}' are nested inside one another, which is not supported.`,
+      decl && (ts.getNameOfDeclaration(decl) ?? decl)
+    );
+  }
+
+  if (declSym) {
+    instanceDerivationsInProgress.set(declSym, { all: around.all + 1, plain: around.plain + (isPlain ? 1 : 0) });
+  }
+  resolution?.inProgress.push(new Set());
   try {
-    return registry.getOrCreateStructType(structName, () => {
+    const derived = registry.getOrCreateStructType(structName, () => {
       const fields = deriveStructFields(type, checker, services, projectNamespace, false);
       return fields ? { fields } : undefined;
     });
+    if (derived === undefined && resolution && !resolution.isRefused) resolution.notDerived.add(type);
+    return derived;
   } finally {
-    typeResolution?.inProgress.pop();
+    resolution?.inProgress.pop();
     if (declSym) {
-      if (depth === 0) instanceDerivationsInProgress.delete(declSym);
-      else instanceDerivationsInProgress.set(declSym, depth);
+      if (around.all === 0) instanceDerivationsInProgress.delete(declSym);
+      else instanceDerivationsInProgress.set(declSym, around);
     }
   }
 }
@@ -14291,7 +14390,7 @@ function autoRegisterIntersectionType(
     }
     structName = constituentNames.join("&");
   }
-  return deriveNamedStruct(structName, type, aliasSym, checker, services, projectNamespace);
+  return deriveNamedStruct(structName, type, aliasSym, type.aliasTypeArguments, checker, services, projectNamespace);
 }
 
 function autoRegisterAnonymousStruct(
@@ -14356,7 +14455,7 @@ function autoRegisterObjectType(
     checker.getTypeArguments(type as ts.TypeReference);
   const structName = derivedStructName(sym, typeArgs, checker, services, projectNamespace);
   if (structName === undefined) return undefined;
-  return deriveNamedStruct(structName, type, resolvedSym, checker, services, projectNamespace);
+  return deriveNamedStruct(structName, type, resolvedSym, typeArgs, checker, services, projectNamespace);
 }
 
 function hasStaticModifier(node: ts.ClassElement): boolean {

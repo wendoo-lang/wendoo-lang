@@ -282,6 +282,34 @@ export const DEPARTURES: readonly Departure[] = [
       },
     ],
   },
+  {
+    name: "a generic whose instances name ever new instances",
+    reason:
+      "The type registry holds a struct type for each instance of a generic interface or type alias that a type names, " +
+      "all of them registered before the program runs, so a type that names instances without end has no registration. " +
+      "TypeScript resolves an instance only when it is used, and keeps no type when the program runs.",
+    definedBy: [`${INSTRUCTIONS}, "Type Registration Pipeline"`],
+    authorsMustKnow:
+      "A generic interface or type alias whose instances name ever new instances, such as " +
+      "`interface X<T> { n?: X<T[]> }`, is refused where a value, or a field of a declared type that is not generic, has " +
+      "an instance of it as its type. One that names itself with its own type arguments (`X<T>`) is not refused, and " +
+      "neither is a class declared at module level.",
+    covers: [
+      {
+        set: "self-containing",
+        items: { expanding: ["interface", "objectAlias", "ring", "utilityType"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.DerivedTypeExpandsWithoutEnd] },
+      },
+      {
+        set: "self-containing",
+        items: { expanding: ["value"] },
+        ends: {
+          class: "refused",
+          codes: [LoweringDiagCode.DerivedTypeExpandsWithoutEnd, LoweringDiagCode.ObjectLiteralTypeUnresolvable],
+        },
+      },
+    ],
+  },
 ];
 
 /** The differences that are to be closed. */
@@ -796,6 +824,68 @@ export const LIMITS: readonly Limit[] = [
             LoweringDiagCode.TypeContainsItself,
           ],
         },
+      },
+    ],
+  },
+  {
+    name: "a type that ends, nested deeper than the compiler follows",
+    sees:
+      "A type is refused although it ends, because one of these is nested too deep. An instance of a generic is inside " +
+      "ten other instances of the same generic, and one of its type arguments is a list, a union or another type built " +
+      "from types, or a string literal of more than 64 characters. An instance is inside fifty other instances of the " +
+      "same generic, and the type arguments of all of them are plain, as a number, an interface without type arguments " +
+      "or a short string literal is. A struct type the compiler derives (an instance of a generic, an intersection or a " +
+      "mapped type) is inside 250 others. A type is inside fifty others with no struct type between, as in a list of " +
+      "lists 51 deep. A type is inside 700 others. The message says what is nested too deep. Where a field holds the " +
+      "type, the field and the reads of it are reported too.",
+    right: "TypeScript accepts the type, and every use of a value of it gives its value.",
+    closes:
+      "A resolver that derives struct types from a work list, and not inside one another. One bound on the number of " +
+      "instances of a generic then replaces these.",
+    covers: [
+      {
+        set: "self-containing",
+        items: { deep: ["elevenPicksOfTwoKeys"] },
+        ends: {
+          class: "refused",
+          codes: [
+            LoweringDiagCode.DerivedTypeExpandsWithoutEnd,
+            LoweringDiagCode.PropertyNotOnStruct,
+            LoweringDiagCode.UnresolvableInterfaceFieldType,
+          ],
+        },
+      },
+      {
+        set: "self-containing",
+        items: {
+          deep: [
+            "elevenInstancesOverLists",
+            "union51",
+            "states51",
+            "intersectionAliases251",
+            "generics251",
+            "unionOf200Intersections",
+            "listsBetween98Intersections",
+            "listOfLists51",
+          ],
+        },
+        ends: { class: "refused", codes: [LoweringDiagCode.DerivedTypeExpandsWithoutEnd] },
+      },
+    ],
+  },
+  {
+    name: "a type that needs an instance over unknown",
+    sees:
+      "An object literal is refused although its type is a valid one, because a field of that type needs an instance " +
+      "of a generic that has a member of type `unknown`, as `Box<unknown>` has with `interface Box<T> { v?: T }`. The " +
+      "object literal is refused also where it leaves the field out.",
+    right: "TypeScript accepts the type, and every use of a value of it gives its value.",
+    closes: "A type id for a member of type `unknown` or `any`, so that an instance over them has a struct.",
+    covers: [
+      {
+        set: "self-containing",
+        items: { overUnknown: ["alone", "afterUnionAndBoxOfT"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.ObjectLiteralTypeUnresolvable] },
       },
     ],
   },

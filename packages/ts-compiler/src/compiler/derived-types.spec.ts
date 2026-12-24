@@ -1360,6 +1360,585 @@ export default Shaper({
   }
 });
 
+/**
+ * How deep the instances of a generic declaration may nest while their structs are derived.
+ *
+ * - An instance is refused where ten instances of its declaration are being derived around
+ *   it. One whose type arguments are all plain is refused where fifty over plain arguments
+ *   are, and the ten does not apply to it.
+ * - An argument is plain by its own kind, whatever is inside it: one of the keyword types from
+ *   `string` to `never` that `PLAIN` lists, an enum user code declares or a member of one, a
+ *   number or boolean literal, a string literal of at most 64 characters, a type parameter, or a
+ *   type without call signatures that the checker names by a class, an interface or an alias of
+ *   an object type, with no type arguments of its own.
+ * - Over all declarations, a struct inside 250 others and a type inside 700 others are refused.
+ * - A refusal ends the whole type resolution: it gives one `DerivedTypeExpandsWithoutEnd`, and
+ *   every struct still being derived is dropped, with the structs completed inside it. Any other
+ *   struct completed before it stays.
+ * - An instance with a field whose type has no id gives no struct. Within one type resolution it
+ *   is derived once, however many places name it; the next resolution derives it again.
+ */
+describe("derived types: instances nested inside one another", () => {
+  const upTo = (count: number, write: (i: number) => string, separator = "\n") =>
+    Array.from({ length: count }, (_, i) => write(i)).join(separator);
+
+  /** `count` interfaces, `S0` the outermost, each holding `wrap` of the next. */
+  const chain = (count: number, wrap: (name: string) => string) =>
+    Array.from(
+      { length: count },
+      (_, i) => `interface S${i} { v?: number; z?: number; n?: ${i < count - 1 ? wrap(`S${i + 1}`) : "number"} }`
+    );
+  const CHAIN_BODY = "const s: S0 = { v: 4 };\n    return s.v! + (s.n === undefined ? 1 : 2);";
+
+  /** A table `Nx` of `count` states, `s0` the first; the last leads to `last`, by default itself. */
+  const table = (count: number, last = `"s${count - 1}"`) =>
+    `type Nx = { ${upTo(count, (i) => `s${i}: ${i < count - 1 ? `"s${i + 1}"` : last}`, "; ")} };`;
+
+  /** `X` over `T`, then over a list of it, and so on, ending at a type that is `lists` lists deep. */
+  const growingTo = (lists: number) =>
+    `interface X<T> { v?: T; n?: T extends unknown${"[]".repeat(lists)} ? number : X<T[]> }`;
+
+  /** `count` struct types inside one another, `A<count>` the outermost, no two of one declaration. */
+  const intersections = (count: number) =>
+    `type A0 = number;\n${upTo(count, (i) => `type A${i + 1} = { a?: number } & { v?: A${i} };`)}`;
+
+  const compileOnFresh = (prelude: string, body: string) => {
+    const services = __test__createBrainServices();
+    return { services, result: compileAsProject(services, "nested-project", sensor(prelude, body)) };
+  };
+  const expandingCount = (result: CompileResult) =>
+    result.diagnostics.filter((d) => d.code === LoweringDiagCode.DerivedTypeExpandsWithoutEnd).length;
+
+  const WRAPS: Record<string, (name: string) => string> = {
+    Readonly: (name) => `Readonly<${name}>`,
+    Partial: (name) => `Partial<${name}>`,
+    Required: (name) => `Required<${name}>`,
+    Pick: (name) => `Pick<${name}, "n">`,
+    Omit: (name) => `Omit<${name}, "z">`,
+  };
+  for (const [title, wrap] of Object.entries(WRAPS)) {
+    for (const [order, declared] of [
+      ["the outer one first", chain(12, wrap)],
+      ["the inner one first", chain(12, wrap).reverse()],
+    ] as const) {
+      test(`twelve interfaces that each hold ${title} of the next, ${order}, compile and run`, () => {
+        const { services, result } = compileOnFresh(declared.join("\n"), CHAIN_BODY);
+        assert.equal(runNumber(services, assertCompiledClean(result, title)), 5);
+      });
+    }
+  }
+
+  const TAG_BODY =
+    'const b: Tag<"t11"> = { name: "t11" };\n    const a: Tag<"t0"> = { name: "t0", kids: [b, b] };\n    return a.kids!.length;';
+  /** An instance over each state of the table. */
+  const STATES = `interface St<K extends keyof Nx> { k?: K; next?: St<Nx[K]> }`;
+  /** The same for the states, and one instance over an argument that is no state. */
+  const STATES_AND_END = "interface St<K> { k?: K; n?: K extends keyof Nx ? St<Nx[K]> : number }";
+  /** `St` over lists of a state takes one list off at each step, then goes through the states. */
+  const LISTS_THEN_STATES =
+    "interface St<K> { k?: K; n?: K extends (infer U)[] ? St<U> : K extends keyof Nx ? St<Nx[K]> : number }";
+  /**
+   * 98 structs of seven types each (the alias, the union of its optional field and five
+   * lists), `A98` the outermost, around `A0`, which has the alias, the union and eleven
+   * lists. `innermost`, the element of the last list, is inside 699 types.
+   */
+  const manyTypes = (innermost: string) =>
+    `type A0 = { a?: number } & { v?: ${innermost}${"[]".repeat(11)} };
+${upTo(98, (i) => `type A${i + 1} = { a?: number } & { v?: A${i}${"[]".repeat(5)} };`)}`;
+
+  /** Struct `name`, with two fields that each hold the instance of `next` over the next state, and one with no type id. */
+  const twoLinksAndNoId = (name: string, next: string) =>
+    `interface ${name}<N extends keyof Nx> { a?: ${next}<Nx[N]> | number; b?: ${next}<Nx[N]> | number; c?: unknown }`;
+  const unused = (type: string) => `const x: ${type} | undefined = undefined;\n    return x === undefined ? 1 : 2;`;
+
+  const COMPILES: Record<string, { prelude: string; body: string; gives: number }> = {
+    "a recursive union of twelve instances of one interface": {
+      prelude: `interface Tag<N extends string> { name?: N; kids?: Nd[] }\ntype Nd = ${upTo(12, (i) => `Tag<"t${i}">`, " | ")};`,
+      body: TAG_BODY,
+      gives: 2,
+    },
+    "a recursive union of twelve instances of one object alias": {
+      prelude: `type Tag<N extends string> = { name?: N; kids?: Nd[] };\ntype Nd = ${upTo(12, (i) => `Tag<"t${i}">`, " | ")};`,
+      body: TAG_BODY,
+      gives: 2,
+    },
+    "a recursive mapped alias over a chain of twelve interfaces": {
+      prelude: `type Deep<T> = { [K in keyof T]?: Deep<T[K]> };\n${chain(12, (name) => name).join("\n")}`,
+      body: "const d: Deep<S0> = { v: 7 };\n    return d.v!;",
+      gives: 7,
+    },
+    "ten nested instances over lists": {
+      prelude: growingTo(10),
+      body: "const x: X<number[]> = { v: [6] };\n    return x.v![0];",
+      gives: 6,
+    },
+    "a table of fifty states": {
+      prelude: `${table(50)}\n${STATES}`,
+      body: 'const b: St<"s1"> = { k: "s1" };\n    const a: St<"s0"> = { k: "s0", next: b };\n    return a.next!.k!.length;',
+      gives: 2,
+    },
+    "an instance over a list inside nine over literals": {
+      prelude: `${table(9, "string[]")}\n${STATES_AND_END}`,
+      body: 'const a: St<"s0"> = { k: "s0" };\n    return a.k!.length;',
+      gives: 2,
+    },
+    "fifty instances over literals inside nine over lists": {
+      prelude: `${table(50)}\n${LISTS_THEN_STATES}`,
+      body: `const a: St<"s0"${"[]".repeat(9)}> = { k: [] };\n    return a.k!.length + 1;`,
+      gives: 1,
+    },
+    "twelve instances over lists beside one another inside one": {
+      prelude: `interface X<T> { v?: T; n?: T extends number ? ${upTo(12, (i) => `X<string[]${"[]".repeat(i)}>`, " | ")} : number }`,
+      body: "const x: X<number> = { v: 5 };\n    return x.v!;",
+      gives: 5,
+    },
+    "250 structs inside one another": {
+      prelude: intersections(250),
+      body: "const x: A250 = { a: 8 };\n    return x.a!;",
+      gives: 8,
+    },
+    "a type inside 699 others": {
+      prelude: manyTypes("number"),
+      body: "const x: A98 = { a: 8 };\n    return x.a!;",
+      gives: 8,
+    },
+    "sixty instances over literals beside one another inside one": {
+      prelude: `type Leafs = ${upTo(60, (i) => `X<"l${i}">`, " | ")};\ninterface X<K extends string> { k?: K; kids?: K extends "root" ? Leafs[] : number }`,
+      body: 'const r: X<"root"> = { k: "root" };\n    return r.k === "root" ? 1 : 2;',
+      gives: 1,
+    },
+    "260 structs beside one another inside one": {
+      prelude: `interface Box<K extends string> { k?: K }\ninterface Holder<T> { t?: T; ${upTo(260, (i) => `f${i}?: Box<"k${i}">`, "; ")} }`,
+      body: "const h: Holder<number> = { t: 1 };\n    return h.t!;",
+      gives: 1,
+    },
+    // In each of the next two, the instances in `a` and in `b` have one derived name. The one in `a` gives no
+    // struct, because a field of type `unknown` has no type id; the one in `b` is another type and has a struct.
+    "an instance over a type parameter after one over unknown without a struct": {
+      prelude: `interface Box<T> { v?: T }
+interface P<T> { w: number; a?: Box<unknown> | number; b?: Box<T> }
+function f<T>(x: T): number { const p: P<T> = { w: 3, b: { v: x } }; return p.w + (p.b === undefined ? 0 : 1); }`,
+      body: "return f(2);",
+      gives: 4,
+    },
+    "an instance over any after one over unknown without a struct": {
+      prelude: `interface Q<T> { z?: number; v?: 0 extends 1 & T ? number : T }
+interface H<T> { w: T; a?: Q<unknown> | number; b?: Q<any> }`,
+      body: "const h: H<number> = { w: 3, b: { z: 2 } };\n    return h.w + (h.b!.z ?? 0);",
+      gives: 5,
+    },
+    // No instance below gets a struct, and each names the next one twice. Derived at every mention, thirty
+    // states would be 2^30 derivations.
+    "thirty states without a struct, each named by two unions": {
+      prelude: `${table(30)}\n${twoLinksAndNoId("X", "X")}`,
+      body: unused('X<"s0">'),
+      gives: 1,
+    },
+    "thirty states without a struct, through two declarations in turn": {
+      prelude: `${table(30)}\n${twoLinksAndNoId("X", "Y")}\n${twoLinksAndNoId("Y", "X")}`,
+      body: unused('X<"s0">'),
+      gives: 1,
+    },
+    "thirty states without a struct, each named in a list of a union and in a parameter": {
+      prelude: `${table(30)}\ninterface X<N extends keyof Nx> { a?: (X<Nx[N]> | number)[]; b?: (x: X<Nx[N]>) => void; c?: unknown }`,
+      body: unused('X<"s0">'),
+      gives: 1,
+    },
+    // The parameter `a` has no type id, so the id of `Hidden` is the plain function type, and `F` is never resolved.
+    "an argument that holds an endless type which its type id leaves out": {
+      prelude: `type F<S extends string> = S extends "stop" ? never : (a: { z: number }, b: F<\`\${S}\${S}\`>) => void;
+type Hidden = (a: { z: number }, b: F<"ab">) => void;
+interface G<T> { v?: number; t?: T }`,
+      body: "const g: G<Hidden> = { v: 9 };\n    return g.v!;",
+      gives: 9,
+    },
+  };
+  for (const [title, { prelude, body, gives }] of Object.entries(COMPILES)) {
+    test(`${title}: compiles and runs`, () => {
+      const { services, result } = compileOnFresh(prelude, body);
+      assert.equal(runNumber(services, assertCompiledClean(result, title)), gives);
+    });
+  }
+
+  /**
+   * Each is refused with one `DerivedTypeExpandsWithoutEnd`, reported where the source text `at`
+   * begins, and no struct stays registered except the declared table `Nx` and the declared `Leaf`.
+   */
+  const REFUSED: Record<string, { prelude: string; body: string; at: string }> = {
+    "eleven nested instances over lists": { prelude: growingTo(11), body: unused("X<number[]>"), at: "X<T>" },
+    "a table of 51 states": { prelude: `${table(51)}\n${STATES}`, body: unused('St<"s0">'), at: "St<K" },
+    "an instance over a list inside ten over literals": {
+      prelude: `${table(10, "string[]")}\n${STATES_AND_END}`,
+      body: unused('St<"s0">'),
+      at: "St<K>",
+    },
+    "51 instances over literals inside nine over lists": {
+      prelude: `${table(51)}\n${LISTS_THEN_STATES}`,
+      body: unused(`St<"s0"${"[]".repeat(9)}>`),
+      at: "St<K>",
+    },
+    "251 structs inside one another": { prelude: intersections(251), body: unused("A251"), at: "A251 " },
+    // The refused instance or alias is in a union, which has an id without it, so the struct around that union
+    // would be registered if the refusal did not cover the whole resolution.
+    "a table of 52 states, each link in a union with a struct": {
+      prelude: `interface Leaf { q?: number }\n${table(52)}\ninterface St<K extends keyof Nx> { k?: K; next?: St<Nx[K]> | Leaf }`,
+      body: 'const a: St<"s0"> = { k: "s0" };\n    return a.k === "s0" ? 1 : 2;',
+      at: "St<K",
+    },
+    "253 structs inside one another, each link in a union with a struct": {
+      prelude: `interface Leaf { q?: number }\ntype A0 = { a?: number } & { v?: number };\n${upTo(252, (i) => `type A${i + 1} = { a?: number } & { v?: A${i} | Leaf };`)}`,
+      body: "const x: A252 = { a: 1 };\n    return x.a!;",
+      at: "A252 ",
+    },
+    // The instance beside each link is complete when the link is derived. It ends no count but its own.
+    "twelve instances over a list, each with a complete instance beside the link": {
+      prelude: `${table(12)}\ninterface St<K extends keyof Nx, E> { k?: K; e?: E; side?: E extends number[] ? St<K, string[]> : number; next?: E extends number[] ? St<Nx[K], number[]> : number }`,
+      body: unused('St<"s0", number[]>'),
+      at: "St<K",
+    },
+    // The type past the bound is the parameter `number`. A function type whose parameter has no id still has the
+    // plain function id, so `A0` would compile if the refusal did not cover the whole resolution.
+    "a type inside 700 others": {
+      prelude: manyTypes("((a: number) => void)"),
+      body: "const x: A98 = { a: 8 };\n    return x.a!;",
+      at: "A98 ",
+    },
+    "an endless generic over lists": {
+      prelude: "interface X<T> { v?: T; n?: X<T[]> }",
+      body: unused("X<number>"),
+      at: "X<T>",
+    },
+    "an endless generic through Pick": {
+      prelude: 'interface X<T> { v?: T; n?: Pick<X<() => T>, "n"> }',
+      body: unused("X<number>"),
+      at: "X<T>",
+    },
+    "an interface with a field over each of two endless generics": {
+      prelude:
+        "interface Y<T> { v?: T; n?: Y<T[]> }\ninterface Z<T> { v?: T; n?: Z<T[]> }\ninterface X<T> { v?: T; w?: number | Y<T>; z?: string | Z<T> }",
+      body: unused("X<number>"),
+      at: "Y<T>",
+    },
+    "an argument that doubles beside three states that go round": {
+      prelude: 'interface X<T, K = "a"> { v?: T; n?: X<T | T[], K extends "a" ? "b" : K extends "b" ? "c" : "a"> }',
+      body: unused("X<number>"),
+      at: "X<T, K",
+    },
+    "a string literal that doubles": {
+      prelude: `interface X<K extends string> { k?: K; n?: X<\`\${K}\${K}\`> }`,
+      body: unused('X<"a">'),
+      at: "X<K",
+    },
+    // The text is longer than 64 characters from the sixth instance on, so the ten applies.
+    "a string literal that doubles between brackets": {
+      prelude: `interface X<S extends string> { v?: number; n?: X<S extends \`(\${infer M})\` ? \`(\${M},\${M})\` : never> }`,
+      body: unused('X<"(a)">'),
+      at: "X<S",
+    },
+    "a table of 200 states with eight lists between": {
+      prelude: `${table(200)}\ninterface St<K extends keyof Nx> { k?: K; next?: St<Nx[K]>[][][][][][][][] }`,
+      body: unused('St<"s0">'),
+      at: "St<K",
+    },
+  };
+  for (const [title, { prelude, body, at }] of Object.entries(REFUSED)) {
+    test(`${title}: refused once, and no struct of it stays registered`, () => {
+      const { services, result } = compileOnFresh(prelude, body);
+      assert.equal(expandingCount(result), 1);
+      const diag = expectDiagnostic(result.diagnostics, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+      const line = sensor(prelude, body).split("\n")[(diag.line ?? 0) - 1] ?? "";
+      assert.equal(line.slice((diag.column ?? 0) - 1).startsWith(at), true, `${diag.line}:${diag.column}`);
+      assert.deepEqual(
+        structsNamedLike(services, "nested-project").flatMap((def) =>
+          /::(Nx|Leaf)$/.test(def.name) ? [] : [def.name]
+        ),
+        []
+      );
+    });
+  }
+
+  // Each instance is ten types: itself, the union of its optional field and eight lists. Fifty of them are 500, under the 700.
+  test("a table of fifty states with eight lists between compiles and runs", () => {
+    const { services, result } = compileOnFresh(
+      `${table(50)}\ninterface St<K extends keyof Nx> { k?: K; next?: St<Nx[K]>[][][][][][][][] }`,
+      'const a: St<"s0"> = { k: "s0" };\n    return a.k!.length;'
+    );
+    assert.equal(runNumber(services, assertCompiledClean(result, "eight lists")), 2);
+  });
+
+  test("a value of an instance without a struct, thirty states deep, is refused where it is written and read", () => {
+    const { result } = compileOnFresh(
+      `${table(30)}\n${twoLinksAndNoId("X", "X")}`,
+      'const x: X<"s0"> = { a: 3 };\n    return x.a === 3 ? 1 : 2;'
+    );
+    assert.deepEqual(
+      result.diagnostics.map((d) => d.code),
+      [LoweringDiagCode.ObjectLiteralTypeUnresolvable, LoweringDiagCode.NoOperatorOverload]
+    );
+  });
+
+  // `H<number>` gets no struct, because its field `bad` has a type argument with no name. The compile reports that
+  // argument once, at the argument, however many statements derive `H<number>`.
+  test("an instance that gives no struct is derived again by the next type resolution", () => {
+    const holder = (argument: string) =>
+      `interface Named { z: number }\ninterface Box<T> { v?: T }\ninterface H<T> { t?: T; bad?: Box<${argument}> }`;
+    const one = "const a: H<number> = { t: 1 };\n    return 1;";
+    const two = "const a: H<number> = { t: 1 };\n    const b: H<number> = { t: 2 };\n    return a.t! + b.t!;";
+    const services = __test__createBrainServices();
+    const codes = (body: string) =>
+      compileAsProject(services, "nested-project", sensor(holder("{ z: number }"), body)).diagnostics.map(
+        (d) => d.code
+      );
+    const { ObjectLiteralTypeUnresolvable, DerivedTypeArgumentNotNamed } = LoweringDiagCode;
+    assert.deepEqual(codes(one), [ObjectLiteralTypeUnresolvable, DerivedTypeArgumentNotNamed]);
+    const ofTwo = codes(two);
+    assert.equal(ofTwo.filter((code) => code === ObjectLiteralTypeUnresolvable).length, 2);
+    assert.equal(ofTwo.filter((code) => code === DerivedTypeArgumentNotNamed).length, 1);
+    assert.deepEqual(codes(two), ofTwo);
+    const corrected = compileAsProject(services, "nested-project", sensor(holder("Named"), two));
+    assert.equal(runNumber(services, assertCompiledClean(corrected, "the corrected argument")), 3);
+  });
+
+  /** What the arguments below name. */
+  const DECLARED = `interface I { a?: number }
+class C { a = 1; }
+type Alias = { a?: number };
+type AliasOfFunction = (a: number) => number;
+type AliasOfList = number[];
+type AliasOfUnion = "a" | "b";
+interface Generic<T> { v?: T }
+type GenericAlias<T> = { v?: T };
+enum E { A, B, C }
+enum Text { Long = "${"m".repeat(65)}", Short = "s" }`;
+  const PLAIN: Record<string, string> = {
+    string: "string",
+    number: "number",
+    boolean: "boolean",
+    undefined: "undefined",
+    null: "null",
+    void: "void",
+    any: "any",
+    unknown: "unknown",
+    never: "never",
+    "an enum": "E",
+    "an enum member": "E.A",
+    "an enum of strings": "Text",
+    "an enum member whose value is 65 characters": "Text.Long",
+    "a number literal": "7",
+    "a boolean literal": "true",
+    "a string literal of 64 characters": `"${"a".repeat(64)}"`,
+    "a type parameter": "P",
+    "an interface": "I",
+    "a class": "C",
+    "an alias of an object type": "Alias",
+  };
+  const NOT_PLAIN: Record<string, string> = {
+    "a string literal of 65 characters": `"${"a".repeat(65)}"`,
+    "a template literal type": `\`a\${string}\``,
+    "a string-mapping type": "Uppercase<string>",
+    "a union of two literals": '"a" | "b"',
+    "a union of two members of an enum of three": "E.A | E.B",
+    "an alias of a union": "AliasOfUnion",
+    "an intersection": "I & Alias",
+    "a list": "number[]",
+    "an alias of a list": "AliasOfList",
+    "a tuple": "[number, number]",
+    "a map": "Map<string, number>",
+    "a function": "(a: number) => number",
+    "an alias of a function": "AliasOfFunction",
+    "a mapped type written in place": '{ [K in "a"]: number }',
+    "an instance of a generic interface": "Generic<number>",
+    "an instance of a generic alias": "GenericAlias<number>",
+  };
+  /** Twelve nested instances of `X`, over the states of the table beside the argument. */
+  const twelveBeside = (argument: string, declared = "") =>
+    compileOnFresh(
+      `${DECLARED}\n${declared}\n${table(12)}
+interface X<K extends keyof Nx, T> { k?: K; n?: X<Nx[K], T> }
+function use<P>(p?: P): number { const x: X<"s0", ${argument}> = { k: "s0" }; return x.k!.length; }`,
+      "return use<number>();"
+    );
+  for (const [title, argument] of Object.entries(PLAIN)) {
+    test(`twelve nested instances over ${title} compile and run`, () => {
+      const { services, result } = twelveBeside(argument);
+      assert.equal(runNumber(services, assertCompiledClean(result, title)), 2);
+    });
+  }
+  for (const [title, argument] of Object.entries(NOT_PLAIN)) {
+    test(`twelve nested instances over ${title} are refused once`, () => {
+      assert.equal(expandingCount(twelveBeside(argument).result), 1);
+    });
+  }
+
+  // The checker gives one type object for a generic class and for its instance over its own parameters.
+  test("twelve nested instances over a generic class with its own type parameter are refused once", () => {
+    const { result } = compileOnFresh(
+      `${table(12)}
+interface X<K extends keyof Nx, T> { k?: K; n?: X<Nx[K], T> }
+class Box<T> { v?: T; size(): number { const x: X<"s0", Box<T>> = { k: "s0" }; return x.k!.length; } }`,
+      "return new Box<number>().size();"
+    );
+    assert.equal(expandingCount(result), 1);
+  });
+
+  // The declaration of such an interface is refused by itself, with another code.
+  test("twelve nested instances over an interface with a call signature are refused once as nested too deep", () => {
+    assert.equal(expandingCount(twelveBeside("Callable", "interface Callable { (a: number): number }").result), 1);
+  });
+
+  /** A generic `X` by how it is declared; `body` is the type of its field `n`. */
+  const KINDS: Record<string, (body: string) => string> = {
+    interface: (body) => `interface X<T> { v?: T; n?: ${body} }`,
+    "object alias": (body) => `type X<T> = { v?: T; n?: ${body} };`,
+    "intersection alias": (body) => `interface Base { b?: number }\ntype X<T> = Base & { v?: T; n?: ${body} };`,
+    "mapped alias": (body) => `type X<T> = { [K in "v" | "n"]?: K extends "n" ? ${body} : T };`,
+    class: (body) => `class X<T> { v?: T; n?: ${body}; }`,
+  };
+  /** Where an instance `t` of `X` is written. Each gives 1 without a value of the type. */
+  const PLACES: Record<string, (t: string) => { above?: string; body: string }> = {
+    "a nullable variable": (t) => ({ body: `const x: ${t} | null = null;\n    return x === null ? 1 : 2;` }),
+    "a list of a union": (t) => ({ body: `const xs: (${t} | number)[] = [4];\n    return xs.length;` }),
+    "a class field": (t) => ({ above: `class C { w = 1; f?: ${t}; }`, body: "return new C().w;" }),
+    "a parameter property": (t) => ({
+      above: `class C { w = 1; constructor(public f?: ${t}) {} }`,
+      body: "return new C().w;",
+    }),
+    "an interface field": (t) => ({
+      above: `interface H { w: number; f?: ${t} }`,
+      body: "const h: H = { w: 1 };\n    return h.w;",
+    }),
+    "a field beside a StructType instance": (t) => ({
+      above: `import { StructType, type StructOf } from "wendoo";
+const S = StructType({ name: "s", fields: { a: "number" } });
+interface H { s: StructOf<typeof S>; f?: ${t} }`,
+      body: "const h: H = { s: S({ a: 1 }) };\n    return h.s.a;",
+    }),
+    "the parameter of a helper": (t) => ({
+      above: `function h(x?: ${t}): number { return x === undefined ? 1 : 2; }`,
+      body: "return h();",
+    }),
+    "the result of a helper": (t) => ({
+      above: `function h(): ${t} | undefined { return undefined; }`,
+      body: "return h() === undefined ? 1 : 2;",
+    }),
+  };
+  const TWELVE = `type Nd = ${upTo(12, (i) => `X<"t${i}">`, " | ")};`;
+  for (const [kind, declare] of Object.entries(KINDS)) {
+    for (const [place, write] of Object.entries(PLACES)) {
+      test(`twelve instances of a generic ${kind}, in ${place}, compile and run, declared above and below`, () => {
+        const { above = "", body } = write('X<"t0">');
+        const declared = `${declare("Nd[]")}\n${TWELVE}`;
+        for (const prelude of [`${declared}\n${above}`, `${above}\n${declared}`]) {
+          const { services, result } = compileOnFresh(prelude, body);
+          assert.equal(runNumber(services, assertCompiledClean(result, place)), 1);
+        }
+      });
+
+      // Every instance of a class declared at module level is one struct, so it does not expand.
+      const isOneStruct = kind === "class";
+      test(`a generic ${kind} that names X<T[]>, in ${place}, ${isOneStruct ? "compiles and runs" : "is refused once"}`, () => {
+        const { above = "", body } = write("X<number>");
+        const declared = declare("X<T[]>");
+        for (const prelude of [`${declared}\n${above}`, `${above}\n${declared}`]) {
+          const { services, result } = compileOnFresh(prelude, body);
+          if (isOneStruct) assert.equal(runNumber(services, assertCompiledClean(result, place)), 1);
+          else assert.equal(expandingCount(result), 1);
+        }
+      });
+    }
+  }
+
+  test("a generic class declared in a function is derived for each instance", () => {
+    const use = (t: string) => `const x: ${t} | undefined = undefined;\n    return x === undefined ? 1 : 2;`;
+    const finite = compileOnFresh("", `${KINDS.class("Nd[]")}\n${TWELVE}\n${use('X<"t0">')}`);
+    assert.equal(runNumber(finite.services, assertCompiledClean(finite.result, "twelve instances")), 1);
+    const expanding = compileOnFresh("", `${KINDS.class("X<T[]>")}\n${use("X<number>")}`);
+    assert.equal(expandingCount(expanding.result), 1);
+  });
+
+  test("a generic in the state of a System compiles when it ends and is refused once when it does not", () => {
+    const state = (t: string) => `import { System } from "wendoo";
+const Sy = System({ name: "sy", state: { count: 0, f: undefined as ${t} | undefined }, think(ctx: Context) { this.count += 1; } });`;
+    const finite = compileOnFresh(`${KINDS.interface("Nd[]")}\n${TWELVE}\n${state('X<"t0">')}`, "return Sy.count;");
+    assertCompiledClean(finite.result, "twelve instances");
+    const expanding = compileOnFresh(`${KINDS.interface("X<T[]>")}\n${state("X<number>")}`, "return Sy.count;");
+    assert.equal(expandingCount(expanding.result), 1);
+  });
+
+  // The declaration is in another file than the one compiled, so the diagnostic has no position.
+  for (const [entered, first, second] of [
+    ["the interface that wraps", "A", "a"],
+    ["the interface that does not", "B", "b"],
+  ] as const) {
+    test(`a ring over two modules, entered at ${entered}, is refused once when a link wraps and compiles when none does`, () => {
+      const compileRing = (link: string) => {
+        const services = __test__createBrainServices();
+        const project = newProject(services, "nested-project");
+        project.updateFile("a.ts", `import type { B } from "./b";\nexport interface A<T> { v?: T; n?: B<${link}> }`);
+        project.updateFile("b.ts", 'import type { A } from "./a";\nexport interface B<T> { w?: T; n?: A<T> }');
+        project.updateFile(
+          "probe.ts",
+          sensor(
+            `import type { ${first} } from "./${second}";`,
+            `const x: ${first}<number> | undefined = undefined;\n    return x === undefined ? 1 : 2;`
+          )
+        );
+        const result = project.compileAll().results.get("probe.ts");
+        assert.ok(result);
+        return { services, result };
+      };
+      const expanding = compileRing("T[]").result;
+      assert.equal(expandingCount(expanding), 1);
+      const diag = expectDiagnostic(expanding.diagnostics, LoweringDiagCode.DerivedTypeExpandsWithoutEnd);
+      assert.deepEqual([diag.line, diag.column], [undefined, undefined]);
+      const finite = compileRing("T");
+      assert.equal(runNumber(finite.services, assertCompiledClean(finite.result, "no link wraps")), 1);
+    });
+  }
+
+  // Only structs whose derivation is in progress are counted; one derived earlier is found by its name.
+  test("a type past a bound compiles where a part of it is derived before the whole", () => {
+    const part = `interface Part { x?: X<number${"[]".repeat(5)}> }`;
+    const whole = "interface Whole { v?: number; x?: X<number> }";
+    const body = "const w: Whole = { v: 2 };\n    return w.v!;";
+    const partFirst = compileOnFresh([growingTo(10), part, whole].join("\n"), body);
+    assert.equal(runNumber(partFirst.services, assertCompiledClean(partFirst.result, "the part first")), 2);
+    const wholeFirst = compileOnFresh([growingTo(10), whole, part].join("\n"), body);
+    assert.equal(expandingCount(wholeFirst.result), 1);
+  });
+
+  test("an endless generic that nothing outside its declaration names compiles", () => {
+    const { services, result } = compileOnFresh("export interface X<T> { v?: T; n?: X<T[]> }", "return 1;");
+    assert.equal(runNumber(services, assertCompiledClean(result, "declared alone")), 1);
+  });
+
+  test("a refused generic leaves nothing for the next compile, of its project or of another", () => {
+    const endless = sensor("interface X<T> { v?: T; n?: X<T[]> }", unused("X<number>"));
+    const corrected = sensor("interface X<T> { v?: T; n?: X<T> }", "const x: X<number> = { v: 3 };\n    return x.v!;");
+    const structsOf = (services: BrainServices) =>
+      structsNamedLike(services, "nested-project").map((def) => `${def.name} ${def.fields.size()}`);
+    const compileCorrected = (project: UserTileProject, services: BrainServices) => {
+      project.updateFile("probe.ts", corrected);
+      const result = project.compileAll().results.get("probe.ts");
+      assert.equal(runNumber(services, assertCompiledClean(result, "the corrected generic")), 3);
+    };
+
+    const fresh = __test__createBrainServices();
+    compileCorrected(newProject(fresh, "nested-project"), fresh);
+
+    const warm = __test__createBrainServices();
+    const project = newProject(warm, "nested-project");
+    project.updateFile("probe.ts", endless);
+    const refused = project.compileAll().results.get("probe.ts");
+    assert.ok(refused);
+    assert.equal(expandingCount(refused), 1);
+    assert.deepEqual(structsOf(warm), []);
+    compileCorrected(project, warm);
+    assert.deepEqual(structsOf(warm), structsOf(fresh));
+    compileCorrected(newProject(warm, "nested-other"), warm);
+  });
+});
+
 describe("derived types: no ambient type", () => {
   /** A first project that derives the `wendoo` module's `OutputSpec` under its bare name. */
   const DERIVES_OUTPUT_SPEC = `import { Sensor, NumberType, type Context, type OutputSpec } from "wendoo";

@@ -24,7 +24,9 @@ and it never fails silently.
   between modules, or changing import order never changes the result. A shape
   TypeScript itself rejects (for example a use-before-declaration reference)
   fails with TypeScript's own error; matching tsc is the contract, not a
-  loophole.
+  loophole. Limit: declaration order can decide whether a type compiles when it
+  ends but nests past a bound of "Type Registration Pipeline". It is refused when
+  it is derived as a whole, and compiles when enough of it was derived before.
 - A construct the compiler supports behaves as generic TypeScript and differs
   only where Wendoo's architecture requires it (a module-level `let` is per call
   site). Each difference must be stated in the docs for TypeScript authors.
@@ -546,11 +548,60 @@ first two:
   ambient declaration or taken for a host type. The name comes first: the
   struct is reserved under it while its fields resolve, so a field naming the
   type being derived resolves to the reservation, as with the declared kinds;
-  a derivation whose fields do not resolve leaves nothing registered, and a
-  generic whose instances name ever new instances, or a type nested in more
-  than `MAX_NESTED_TYPES` types with no struct reserved between, fails with
-  `DerivedTypeExpandsWithoutEnd`. An
-  instance's name keys each type argument: a literal type, or a union holding
+  a derivation whose fields do not resolve leaves nothing registered. A
+  derivation that gives no struct is remembered for the rest of its type
+  resolution, so a type that names the instance many times derives it once.
+  Limit: a member of type `unknown` or `any` has no type id, so an instance over
+  either (`Box<unknown>` of `interface Box<T> { v?: T }`) has no struct, and a type
+  that needs it is refused. Instances over `unknown`, `any` and a type parameter
+  without a constraint share one derived name, so such an instance resolves to the
+  struct of another of them that is registered. A type remembered as having no
+  struct is not derived again in the same resolution, also after such a struct is
+  registered.
+
+  A type nested too deep is refused with `DerivedTypeExpandsWithoutEnd`. Without a bound,
+  a generic whose instances name ever new instances
+  (`interface X<T> { n?: X<T[]> }`) would be derived forever: the registry holds a
+  struct for each instance, where TypeScript resolves an instance only when it is
+  used. The bounds are:
+  - `MAX_NESTED_INSTANCE_DERIVATIONS` (10): an instance with a type argument that
+    is not plain is refused where ten instances of its declaration, plain or not,
+    are being derived around it.
+  - `MAX_NESTED_PLAIN_DERIVATIONS` (50): an instance whose type arguments are all
+    plain is refused where fifty such instances of its declaration are being
+    derived around it. An argument is plain (`isPlainTypeArgument`) when it is one
+    of `string`, `number`, `boolean`, `undefined`, `null`, `void`, `any`,
+    `unknown` and `never`, an enum user code declares or a member of one, a number
+    or boolean literal, a string literal of at most `MAX_PLAIN_TEXT_LENGTH` (64)
+    characters, a type parameter, or a type without call signatures that the
+    checker names by a class, an interface or an alias of an object type, with no
+    type arguments of its own. The checker keeps the alias's own name for an alias
+    of an object type or of an instance of a generic alias
+    (`type A = GenericAlias<number>`); it does not for an alias of an instance of a
+    generic interface or class, or of an alias that maps over `keyof` its argument
+    (`Readonly<I>`, `Partial<I>`, `Required<I>`), which is that instance and is not
+    plain. Not plain either are a union (a host's enum is one: user code sees it as
+    a union of its keys), an intersection, a list, a tuple, a map, a function, an
+    instance of a generic, an object type written in place, `bigint`, `symbol`, and
+    a template literal or string-mapping type that is not one literal. The test
+    reads the argument itself and nothing inside it, because what is inside a type
+    can be without end.
+  - `MAX_NESTED_DERIVATIONS` (250): the struct derivations inside one another, of
+    any declarations.
+  - `MAX_NESTED_TYPES` (50): the types inside one another with no struct reserved
+    between, as in `type E<T> = T | E<T[]>[]`.
+  - `MAX_NESTED_TYPES_IN_ALL` (700): the types inside one another, whatever structs
+    are reserved between.
+
+  Each refuses the whole type resolution, as `TypeContainsItself` does: the
+  resolution derives and reports nothing more, no type still being resolved gets an
+  id, and every struct still being derived is dropped, with the structs completed
+  inside it. Any other struct completed before the refusal stays registered. A
+  generic is refused only where the compiler resolves a type that names an instance
+  of it. Nothing bounds how many instances one type resolution derives: the time to
+  compile a type that ends grows with the number of struct types it holds (a
+  generic of five type parameters, each counting down a table of ten, has 100,000).
+  An instance's name keys each type argument: a literal type, or a union holding
   literal types, by its literal text (a union in sorted order), any other type
   by its type id; an argument with neither, such as an anonymous object type,
   is refused with `DerivedTypeArgumentNotNamed`. A type that contains itself

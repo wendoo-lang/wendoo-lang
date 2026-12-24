@@ -260,7 +260,7 @@ export enum LoweringDiagCode {
   ContinueOutsideLoop = 3012,
   /** Destructuring declaration is missing an initializer */
   DestructuringMissingInitializer = 3020,
-  /** A generic declaration's instance names an instance with new type arguments, without end, or a type is nested deeper than the compiler follows */
+  /** Too many instances of one generic declaration are nested inside one another, or a type is nested deeper than the compiler follows */
   DerivedTypeExpandsWithoutEnd = 3021,
   /** Destructuring in onExecute parameter position is not supported */
   DestructuringInOnExecuteNotSupported = 3024,
