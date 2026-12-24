@@ -361,6 +361,56 @@ its name to `CorpusSet` in `known-differences.ts` and its rows to `CORPUS` in
 `agreement.spec.ts`. A new list item or operation is added to a set in the same
 way, and its rows agree or get an entry.
 
+## The Stack Verifier
+
+`src/testsupport/stack-verifier.ts` checks the IR that `lowering.ts` builds for a
+function before it is emitted as bytecode. It follows every jump from the first
+node, starting with an empty stack, and holds the function to six rules, each
+with the problem kind it reports:
+
+| Rule                                                      | Problem kind            |
+| --------------------------------------------------------- | ----------------------- |
+| no node takes a value the stack does not hold             | `underflow`             |
+| every path into a node arrives with the same stack height | `join`                  |
+| a `StackSetRel` writes inside the stack                   | `set-out-of-reach`      |
+| a `Return` leaves nothing below the value it returns      | `return-leaves-values`  |
+| a statement starts with an empty stack                    | `statement-not-at-zero` |
+| no path runs off the end of the function                  | `runs-off-end`          |
+
+An `Await` is exempt from the statement rule: the debugger can stop at it as at
+a statement, and it stands inside an expression. A node no path reaches is not
+checked.
+
+`npm test` checks every function of every project compile a spec makes. Its
+script loads `src/testsupport/install-stack-verifier.ts` into each spec process,
+which installs the verifier with `setLoweredFunctionCheck` of `emit.ts`. An
+author's compile has no check installed. To run one spec file with the verifier,
+from `packages/ts-compiler`:
+
+```sh
+npx tsx --tsconfig tsconfig.spec.json --import ./src/testsupport/install-stack-verifier.ts --test <file>
+```
+
+A function with a problem makes its compile throw, and the spec process exits
+with a failure even where the test catches the error and passes. The report has
+the function's name and, for each problem, its kind, the index and kind of the
+node, the source line where the node has one, and the stack height before the
+node; a `join` also has the height of the other path:
+
+```text
+Stack verifier: function "pick" is inconsistent:
+  join at node 7 (Label), line 4: stack height 2, another path has 1
+```
+
+The index counts the nodes as they are emitted, with the argument buffers of
+host calls built, so it can be higher than the node's index in the lowered IR.
+
+A report is a defect in the lowering of that function and is corrected in
+`lowering.ts`, never in the verifier or in the test.
+
+The verifier and the emitter share one table of stack effects, `stackEffect` in
+`emit.ts`. A new kind of IR node gets its effect there.
+
 ## Readers of a Lowering Change
 
 A change to `packages/ts-compiler/src/compiler/lowering.ts` is read by people

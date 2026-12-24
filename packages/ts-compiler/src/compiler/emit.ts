@@ -11,9 +11,28 @@ import type { IrNode, IrSourceSpan } from "./ir.js";
 import type { LocalMetadata, ScopeMetadata } from "./scope.js";
 import type { CallSiteInfo, CompileDiagnostic, DebugSpan, LocalInfo, ScopeInfo, SuspendSiteInfo } from "./types.js";
 
-interface EmittableIrNode {
+/** One node of the IR as it is emitted: a node of the lowered IR, or one the argument-buffer rewrite of a host call adds. */
+export interface EmittableIrNode {
   node: IrNode;
+  /** The node's index in the lowered IR; undefined for a node the rewrite adds. */
   originalIndex: number | undefined;
+}
+
+/** A check of one lowered function: `ir` is the function's IR as the lowering built it. It throws to report a problem. */
+export type LoweredFunctionCheck = (ir: readonly IrNode[], name: string) => void;
+
+let loweredFunctionCheck: LoweredFunctionCheck | undefined;
+
+/** Install the check {@link checkLoweredFunction} runs, or remove it with `undefined`. Returns the check it replaces. */
+export function setLoweredFunctionCheck(check: LoweredFunctionCheck | undefined): LoweredFunctionCheck | undefined {
+  const replaced = loweredFunctionCheck;
+  loweredFunctionCheck = check;
+  return replaced;
+}
+
+/** Run the installed check, if any, on a function the lowering built. Call it before the function is emitted. */
+export function checkLoweredFunction(ir: readonly IrNode[], name: string): void {
+  loweredFunctionCheck?.(ir, name);
 }
 
 /** Result of {@link emitFunction}: bytecode plus debug-span and per-PC metadata. */
@@ -464,7 +483,8 @@ function mapLocalMetadata(
   }));
 }
 
-function normalizeHostCallArgBuffers(ir: readonly IrNode[]): EmittableIrNode[] {
+/** The IR as it is emitted: each host call that names argument slots gets its argument buffer built on the stack. */
+export function normalizeHostCallArgBuffers(ir: readonly IrNode[]): EmittableIrNode[] {
   const output: EmittableIrNode[] = [];
 
   for (let i = 0; i < ir.length; i++) {
@@ -559,7 +579,8 @@ function isControlFlowBoundary(node: IrNode): boolean {
   }
 }
 
-function stackEffect(node: IrNode): { pops: number; pushes: number } {
+/** How many values `node` takes from the stack and how many it leaves. */
+export function stackEffect(node: IrNode): { pops: number; pushes: number } {
   switch (node.kind) {
     case "PushConst":
     case "LoadLocal":

@@ -71,7 +71,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.spec.json",
     "format": "biome format ./src --write",
     "pretest": "npm run build:prod",
-    "test": "SINK=$(mktemp); trap 'rm \"$SINK\"' EXIT; DIAG_COVERAGE_SINK=\"$SINK\" tsx --tsconfig tsconfig.spec.json --test $(find src -name '*.spec.ts') && DIAG_COVERAGE_SINK=\"$SINK\" tsx --tsconfig tsconfig.spec.json src/testsupport/diag-coverage-check.ts",
+    "test": "SINK=$(mktemp); trap 'rm \"$SINK\"' EXIT; DIAG_COVERAGE_SINK=\"$SINK\" tsx --tsconfig tsconfig.spec.json --import ./src/testsupport/install-stack-verifier.ts --test $(find src -name '*.spec.ts') && DIAG_COVERAGE_SINK=\"$SINK\" tsx --tsconfig tsconfig.spec.json src/testsupport/diag-coverage-check.ts",
     "precompare": "npm run build:prod",
     "compare": "tsx --tsconfig tsconfig.spec.json src/testsupport/compare/cli.ts run",
     "compare:list": "tsx --tsconfig tsconfig.spec.json src/testsupport/compare/cli.ts list",

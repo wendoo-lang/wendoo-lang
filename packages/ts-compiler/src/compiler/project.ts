@@ -32,7 +32,7 @@ import { collectModifiers, collectParams } from "./arg-spec-utils.js";
 import { buildCallDef } from "./call-def-builder.js";
 import { extractDescriptor } from "./descriptor.js";
 import { CompileDiagCode } from "./diag-codes.js";
-import { emitFunction } from "./emit.js";
+import { checkLoweredFunction, emitFunction } from "./emit.js";
 import {
   type DependencyMount,
   EXTENSION_IMPORT_PREFIX,
@@ -813,6 +813,7 @@ export class UserTileProject {
 
     for (let funcIdx = 0; funcIdx < programResult.functions.length; funcIdx++) {
       const func = programResult.functions[funcIdx];
+      checkLoweredFunction(func.ir, func.name);
       const emitResult = emitFunction(
         func.ir,
         func.numParams,

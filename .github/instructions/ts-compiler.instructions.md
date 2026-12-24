@@ -168,6 +168,16 @@ changes the file again, so its delta is audited the same way before the change i
 done. Keep a copy of the file before each such fix: the delta is read, and run,
 against that copy.
 
+## The Stack Verifier
+
+`npm test` checks the stack heights of every function the lowering builds,
+before it is emitted. A report is a defect in the lowering: its root cause is
+found and corrected there, and the verifier or a test is never changed to
+silence it. A run of a single spec file has the check only with
+`--import ./src/testsupport/install-stack-verifier.ts` before `--test`.
+`docs/devs/lowering-comparison.md`, "The Stack Verifier", has the rules, the
+command and how to read a report.
+
 ## Definition of Done: the Interaction Sweep
 
 A type-system construct is not done when its own happy path works; it is done
