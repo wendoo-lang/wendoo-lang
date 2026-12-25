@@ -5,9 +5,9 @@
  *
  * - A getter or a setter `n` of the value's own class is the member.
  * - Otherwise the value's field `n` is.
- * - A call of `n` on a value that holds no field `n` calls the method `n` of the
- *   value's own class. A function stored in `n` of one object is called instead
- *   of the method.
+ * - On a value that holds no field `n`, a call of `n` calls the method `n` of the
+ *   value's own class, and a read gives it. A function stored in `n` of one object
+ *   stands in place of the method.
  * - On a receiver that is nothing, a read and a call give nothing and run no
  *   member, and a store faults.
  *
@@ -752,7 +752,7 @@ describe("++ and -- on an accessor of the static type's class reach the accessor
   }
 });
 
-describe("a member with a setter alone, and a method read as a value", () => {
+describe("a member with a setter alone", () => {
   const ABOVE = `class WO { a = 7; set g(v: number) { this.a = v; } }
 interface HasG { a: number; g: number }`;
   const D = LoweringDiagCode;
@@ -774,11 +774,6 @@ interface HasG { a: number; g: number }`;
     test(`${title}, on the class, is refused`, () => assertRefused(run(ABOVE, body), code));
   }
 
-  test("a method read as a value is refused", () => {
-    const above = "class C { m(n: number): number { return n; } }";
-    assertRefused(run(above, "const f = new C().m; return f(3);"), D.PropertyNotOnStruct);
-  });
-
   test("under another type, a member with a setter alone reads as nothing, and its setter is called", () => {
     const body =
       "const w = new WO(); const o = w as unknown as HasG; const was = o.g ?? -1; o.g = 4; return was * 10 + w.a;";
@@ -786,33 +781,28 @@ interface HasG { a: number; g: number }`;
   });
 });
 
-/**
- * A limit. A key with no name known at compile time finds an accessor or a field
- * by the name it holds, and no method: a read gives nothing, so `o[key]()` faults
- * and `o[key]?.()` gives nothing.
- * TypeScript's own code reads and calls the method.
- */
-describe("a method under a key with no name known at compile time is not found", () => {
+/** A key with no name known at compile time finds an accessor, a field or a method by the name it holds. */
+describe("a method under a key with no name known at compile time", () => {
   const ABOVE = `interface Held { m(n: number): number; h(n: number): number }
 class C { m(n: number): number { return n; } h(n: number): number { return n + 1; } }
 function pick(): "m" | "h" { return "h"; }`;
-  test("a read gives nothing", () => {
-    assertEnds(run(ABOVE, "const o = new C(); return (o[pick()] as unknown as number) ?? -1;"), -1);
+  test("a read gives the method", () => {
+    assertEnds(run(ABOVE, "const o = new C(); const f = o[pick()]; return f(3);"), 4);
   });
-  test("a call faults", () => {
-    assertEnds(run(ABOVE, "const o = new C(); return o[pick()](3);"), FAULT);
+  test("a call calls the method", () => {
+    assertEnds(run(ABOVE, "const o = new C(); return o[pick()](3);"), 4);
   });
-  test("a call with ?.() gives nothing and calls no method", () => {
-    assertEnds(run(ABOVE, "const o = new C(); return o[pick()]?.(3) ?? -1;"), -1);
+  test("a call with ?.() calls the method", () => {
+    assertEnds(run(ABOVE, "const o = new C(); return o[pick()]?.(3) ?? -1;"), 4);
   });
   test("a store is refused", () => {
     const body = "const o = new C(); o[pick()] = (n: number): number => n; return 1;";
     assertRefused(run(ABOVE, body), LoweringDiagCode.ElementAccessAssignOnNonListType);
   });
 
-  test("a call under an enum member that names a method faults", () => {
+  test("a call under an enum member that names a method calls the method", () => {
     const above = `${ABOVE} enum Name { M = "m" }`;
-    assertEnds(run(above, "const o = new C() as unknown as Held; return o[Name.M](3);"), FAULT);
+    assertEnds(run(above, "const o = new C() as unknown as Held; return o[Name.M](3);"), 3);
   });
 });
 
@@ -896,7 +886,9 @@ describe("a class its module does not export is refused", () => {
 /**
  * The code a site emits. The value is tested against each class that declares the
  * member, the class of the static type first, and not at all where no class
- * declares it or the value is certain to be an instance.
+ * declares it or the value is certain to be an instance: `new K()` written as the
+ * receiver, where no constructor of `K` returns a value, and `this` in a
+ * constructor, an accessor or a field initializer.
  */
 describe("the tests of the value's class a site emits", () => {
   function compile(above: string, body: string): UserAuthoredProgram {
@@ -938,10 +930,33 @@ function use(o: P): number { o.x = 2; o.x += 1; o["x"] = 3; o.in.y = 4; const { 
     assert.equal(testsIn(beside, "use"), 0);
   });
 
-  test("this in an instance member, and new as the receiver, are not tested", () => {
-    const above = `${others(3)}\n${MINE}\nfunction fresh(): number { new Mine().g = 3; return new Mine().g + new Mine().m(1); }`;
-    const program = compile(above, "return fresh() + new Mine().own();");
-    assert.deepEqual([testsIn(program, "Mine.own"), testsIn(program, "fresh")], [0, 0]);
+  test("this in a constructor, an accessor and a field initializer, and new as the receiver, are not tested", () => {
+    const above = `${others(3)}
+class Sure {
+  a = 1; b = this.g + this.m(1);
+  constructor() { this.g = 2; this.g += 1; this.a = this.g + this.m(1); }
+  get g(): number { return this.a; }
+  set g(v: number) { this.a = v; }
+  get h(): number { this.g = 4; return this.g + this.m(1); }
+  set h(v: number) { this.g = v; this.a = this.g + this.m(1); }
+  m(n: number): number { return n; }
+}
+function fresh(): number { new Sure().g = 3; return new Sure().g + new Sure().m(1); }`;
+    const program = compile(above, "const o = new Sure(); o.h = 2; return fresh() + o.h;");
+    const own = program.functions
+      .toArray()
+      .map(({ name }) => name ?? "")
+      .filter((name) => name.startsWith("Sure") && name !== "Sure.m");
+    assert.ok(own.length >= 5, JSON.stringify(own));
+    for (const name of [...own, "fresh"]) assert.equal(testsIn(program, name), 0, name);
+  });
+
+  /** A method can be called with another object, or nothing, as `this`. The class of the method is tested first. */
+  test("this in a method is tested, and beside 30 classes runs as many instructions on its own object as beside none", () => {
+    const body = "return new Mine().own();";
+    const [alone, beside] = [0, 30].map((count) => compile(`${others(count)}\n${MINE}`, body));
+    assert.ok(testsIn(alone, "Mine.own") > 0);
+    assert.equal(instructionsOf(beside), instructionsOf(alone));
   });
 
   test("a read, a store and a call under an interface test each class that declares the member once", () => {

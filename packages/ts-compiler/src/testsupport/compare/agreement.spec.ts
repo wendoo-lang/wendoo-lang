@@ -22,6 +22,7 @@ import { rows as constructors } from "./sets/constructors.js";
 import { rows as earlyReturns } from "./sets/early-returns.js";
 import { rows as enums } from "./sets/enums.js";
 import { rows as handedToHost } from "./sets/handed-to-host.js";
+import { rows as methodValues } from "./sets/method-values.js";
 import { rows as nothing } from "./sets/nothing.js";
 import { rows as selfContaining } from "./sets/self-containing.js";
 import { rows as statedLimits } from "./sets/stated-limits.js";
@@ -33,6 +34,7 @@ const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "early-returns": earlyReturns,
   enums,
   "handed-to-host": handedToHost,
+  "method-values": methodValues,
   nothing,
   "self-containing": selfContaining,
   "stated-limits": statedLimits,

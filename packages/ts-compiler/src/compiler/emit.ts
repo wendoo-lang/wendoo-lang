@@ -401,6 +401,8 @@ export function emitFunction(
       case "JumpIfTrue":
         emitter.jmpIfTrue(getOrAllocLabel(node.labelId));
         break;
+      default:
+        node satisfies never;
     }
 
     const pcAfter = emitter.pos();

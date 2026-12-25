@@ -651,8 +651,9 @@ describe("a property of a value that is never a struct is refused", () => {
 
 /**
  * What a member access reads decides what a store through it may do. A store
- * and a compound store go only into a field of a struct or through a setter;
- * any other member is refused as a target. A member that reads a field is a
+ * and a compound store go into a field of a struct or through a setter, and a
+ * store also under the name of a method of a class; any other member is refused
+ * as a target. A member that reads a field is a
  * link of a nested store, and one that gives a struct some other way is the
  * object the store starts from; a member whose value is never a struct is
  * refused there too. Each row is one member read, stored into, compound-stored
@@ -771,9 +772,11 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
       params: "k: K",
       args: "new K()",
       member: "k.m",
-      read: NO_FIELD,
-      stores: [["k.m = () => 6; return 1;", NO_FIELD]],
-      link: NO_FIELD,
+      stores: [
+        ["const f = k.m; return f();", 5],
+        ["k.m = () => 6; return k.m();", 6],
+      ],
+      link: NO_STRUCT,
     },
     {
       kind: "a static field",
@@ -1068,9 +1071,11 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       object: "k",
       name: "m",
       ends: [
-        ["const f = @; return f();", D.PropertyNotOnStruct],
-        ["@ = () => 6; return 1;", D.PropertyNotOnStruct],
-        [`${LINK} return 1;`, D.PropertyNotOnStruct],
+        ["const f = @; return f();", 5],
+        ["@ = () => 6; return @();", 6],
+        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        ["(@ as unknown as Q).x += 7; return 1;", D.PropertyOfNonStructNotSupported],
+        ["(@ as unknown as { p: Pair }).p.x = 7; return 1;", D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1283,6 +1288,12 @@ function held<T extends Held>(m: T["m"], v: T["k"]): number { v["g"] = { x: 3 };
       expected: 1144,
     },
     {
+      title: "a method behind an indexed access type is a function value",
+      above: `${DECLARED}\nfunction f<T extends Held>(v: T["k"]): number { const m = v["m"]; return m(); }`,
+      body: "return f<Held>(new K());",
+      expected: 5,
+    },
+    {
       title: "a key that is a call is run once, for a field, a getter, a setter, a length and an entry",
       above: `${DECLARED}
 interface Runs { n: number }
@@ -1302,7 +1313,6 @@ return sum * 100 + runs.n;`,
   ]);
 
   for (const [title, params, body, code] of [
-    ["a method", 'v: T["k"]', 'const m = v["m"]; return m();', D.PropertyNotOnStruct],
     ["a method of a string", 'v: T["s"]', 'const m = v["trim"]; m(); return 1;', D.BuiltinMemberReadNotSupported],
     ["a method of a map", 'v: T["m"]', 'const m = v["has"]; return 1;', D.BuiltinMemberReadNotSupported],
     ["the length of a list, stored", 'v: T["l"]', 'v[("length")] = 1; return 1;', D.ListLengthAssignment],
@@ -1348,6 +1358,12 @@ function f<T extends Held>(k: T["k"], r: T["r"]): number { const { g } = k; cons
       expected: 34,
     },
     {
+      title: "a method of a class",
+      above: DECLARED,
+      body: "const { m } = new K(); return m();",
+      expected: 5,
+    },
+    {
       title: "a field that holds a function",
       above: "interface H { f: () => number }",
       body: "const h: H = { f: () => 6 }; const { f } = h; return f();",
@@ -1371,20 +1387,21 @@ function f<T extends Held>(k: T["k"], r: T["r"]): number { const { g } = k; cons
         body: `const k = new K(); const r: Record<string, number> = { a: 4, size: 7 }; const out: number[] = []; { ${key("g", "k")} out.push(z); } { ${key("n", "k")} out.push(z); } { ${key("a", "r")} out.push(z); } { ${key("size", "r")} out.push(z); } return out.join();`,
         expected: "3,1,4,7",
       },
+      {
+        title: `${title}: a method of a class is a function value`,
+        above: DECLARED,
+        body: `${key("m", "new K()")} return z();`,
+        expected: 5,
+      },
     ]);
-    for (const [member, name, source, code] of [
-      ["a method", "m", "new K()", LoweringDiagCode.PropertyNotOnStruct],
-      ["a System method", "tick", "Sys", LoweringDiagCode.SystemMethodUsedAsValue],
-    ] as const) {
-      test(`${title}: ${member} is refused`, () => {
-        const above = `${DECLARED}\nconst Sys = System({ name: "keyed names", state: { c: 1 }, tick() { this.c += 10; } });`;
-        const compiled = compileUserSource(entry(above, "number", `${key(name, source)} return 1;`)).results.get(
-          "entry.ts"
-        );
-        assert.ok(compiled);
-        expectDiagnostic(compiled.diagnostics, code);
-      });
-    }
+    test(`${title}: a System method is refused`, () => {
+      const above = `${DECLARED}\nconst Sys = System({ name: "keyed names", state: { c: 1 }, tick() { this.c += 10; } });`;
+      const compiled = compileUserSource(entry(above, "number", `${key("tick", "Sys")} return 1;`)).results.get(
+        "entry.ts"
+      );
+      assert.ok(compiled);
+      expectDiagnostic(compiled.diagnostics, LoweringDiagCode.SystemMethodUsedAsValue);
+    });
   }
   runCases([
     {
@@ -1470,6 +1487,44 @@ function note(log: Log, digit: number, x: "x" | "y"): "x" | "y" { log.n = log.n 
       expected: "7,8,true,7,8,true",
     },
   ]);
+  /** A System's method is no field of the state and no method of a class: no read finds it in the value. */
+  for (const [form, body] of [
+    ["called behind a cast", "return (Sys[own()] as () => number)();"],
+    ["called with ?.()", "return (Sys[own()] as () => number)?.() ?? -1;"],
+    ["of a variable that holds the System", "const s = Sys; const z = s[own()]; return 1;"],
+    ["as the link of a store", "(Sys[own()] as unknown as { q: number }).q = 1; return 1;"],
+    ["holding the name of a state field", 'const key = "c" as "tick" | "c"; const z = Sys[key]; return 1;'],
+    ["from this", "Inner.look(); return 1;"],
+    ["in a program with a class that has methods", "const z = Sys[own()]; return new Beside().m();"],
+  ]) {
+    test(`a key that may name a System method, ${form}, is refused`, () => {
+      const above = `${NO_ONE_NAME}
+class Beside { m(): number { return 1; } }
+const Inner = System({ name: "inner", state: { c: 1 }, look() { const z = this[own()]; }, tick() { this.c += 10; } });`;
+      const compiled = compileUserSource(entry(above, "number", body)).results.get("entry.ts");
+      assert.ok(compiled);
+      expectDiagnostic(compiled.diagnostics, LoweringDiagCode.ElementAccessOnNonListType);
+    });
+  }
+
+  /** The interfaces are the static type; the value is the System, whose method no read finds. */
+  for (const [form, use] of [
+    ["read", "const z = o[key]; return 1;"],
+    ["called", "return o[key](3);"],
+    ["called with ?.()", "return o[key]?.(3) ?? -1;"],
+  ]) {
+    test(`a key that may name a method, on a union of two interfaces that holds a System, ${form}, is refused`, () => {
+      const above = `import { System } from "wendoo";
+const Held = System({ name: "held", state: { a: 4 }, own(n: number): number { return n + this.a; }, two(n: number): number { return n; } });
+interface One { a: number; own(n: number): number; two(n: number): number }
+interface Two { a: number; own(n: number): number; two(n: number): number; q?: number }`;
+      const body = `const xs: (One | Two)[] = [Held]; const o = xs[0]; const key = "own" as "own" | "two"; ${use}`;
+      const compiled = compileUserSource(entry(above, "number", body)).results.get("entry.ts");
+      assert.ok(compiled);
+      expectDiagnostic(compiled.diagnostics, LoweringDiagCode.ElementAccessOnNonListType);
+    });
+  }
+
   test("a key that may name a System method is refused when read as an element", () => {
     const body = "const z = Sys[own()]; return 1;";
     const compiled = compileUserSource(entry(NO_ONE_NAME, "number", body)).results.get("entry.ts");
@@ -1480,7 +1535,6 @@ function note(log: Log, digit: number, x: "x" | "y"): "x" | "y" { log.n = log.n 
   const SYSTEM = `${DECLARED}
 const Sys = System({ name: "destructured", state: { c: 1 }, tick() { this.c += 10; }, own() { BODY } });`;
   for (const [title, body, inSystem, code] of [
-    ["a method of a class", "const { m } = new K(); return m();", "", LoweringDiagCode.PropertyNotOnStruct],
     ["a setter with no getter", "const { w } = new K(); return 1;", "", LoweringDiagCode.PropertyNotOnStruct],
     ["a System method", "const { tick } = Sys; tick(); return 1;", "", LoweringDiagCode.SystemMethodUsedAsValue],
     [
@@ -1646,6 +1700,7 @@ function kl(first: boolean): M | L { return first ? new M() : new L(); }
 function kt(): M & { tag?: number } { return new M(); }
 function gn(): "g" | "n" { return "n"; }
 function mv(): "m" | "o" { return "o"; }
+function mm(): "m" | "o" { return "m"; }
 function hv(): "h" | "v" { return "v"; }
 function gg(): "g" | "n" { return "g"; }`;
   runCases([
@@ -1657,11 +1712,11 @@ function gg(): "g" | "n" { return "g"; }`;
     },
     ...(
       [
-        ["a union of classes, holding the one with the accessor", "kl(true)", "1,3,3,8,9,9,8", "9,7"],
-        ["a union of classes, holding the one with the field", "kl(false)", "5,6,6,8,8,8,8", "9,9"],
-        ["an intersection holding a class with a method", "kt()", "1,3,3,8,9,9,8", "9,7"],
+        ["a union of classes, holding the one with the accessor", "kl(true)", "1,3,3,8,9,9,8", "9,7", "2,5,5"],
+        ["a union of classes, holding the one with the field", "kl(false)", "5,6,6,8,8,8,8", "9,9", "4,7,7"],
+        ["an intersection holding a class with a method", "kt()", "1,3,3,8,9,9,8", "9,7", "2,5,5"],
       ] as const
-    ).flatMap(([title, object, named, linked]) => [
+    ).flatMap(([title, object, named, linked, method]) => [
       {
         title: `${title}: a read and a store under a key that may name an accessor, and under the name of one`,
         above: `${TYPES}\n${CLASSES}`,
@@ -1673,6 +1728,12 @@ function gg(): "g" | "n" { return "g"; }`;
         above: `${TYPES}\n${CLASSES}`,
         body: `const o = ${object}; o[hv()].p = 9; const was = o.v.p; o["h"].p = 7; return [was, o.v.p].join();`,
         expected: linked,
+      },
+      {
+        title: `${title}: a read under a key that may name a method, holding a field's name and a method's, and under the name of one`,
+        above: `${TYPES}\n${CLASSES}`,
+        body: `const o = ${object}; const f = o[mm()] as () => number; const g = o["m"]; return [o[mv()], f(), g()].join();`,
+        expected: method,
       },
     ]),
   ]);
@@ -1694,13 +1755,13 @@ function gg(): "g" | "n" { return "g"; }`;
       ] as const
     ).flatMap(([title, object]): [string, string, LoweringDiagCode][] => [
       [
-        `a read of ${title} under a key that may name a method`,
-        `const z = ${object}[mv()]; return 1;`,
+        `a store through ${title} under the name of a method`,
+        `(${object}["m"] as unknown as Vec).p = 1; return 1;`,
         LoweringDiagCode.ElementAccessOnNonListType,
       ],
       [
-        `a read of ${title} under the name of a method`,
-        `const z = ${object}["m"]; return 1;`,
+        `a store through ${title} under a key that may name a method`,
+        `(${object}[mm()] as unknown as Vec).p = 1; return 1;`,
         LoweringDiagCode.ElementAccessOnNonListType,
       ],
       [

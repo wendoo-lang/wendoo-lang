@@ -23,6 +23,7 @@ export type CorpusSet =
   | "early-returns"
   | "enums"
   | "handed-to-host"
+  | "method-values"
   | "nothing"
   | "stated-limits"
   | "self-containing";
@@ -135,6 +136,17 @@ export const DEPARTURES: readonly Departure[] = [
             "shiftRight",
           ],
         },
+        ends: { class: "wrong", gives: "nothing" },
+      },
+      // The method computes with a field its receiver, the list or another object, does not have.
+      {
+        set: "method-values",
+        items: { family: ["spelling"], use: ["listElement", "listElementOfIndex"] },
+        ends: { class: "wrong", gives: "nothing" },
+      },
+      {
+        set: "method-values",
+        items: { family: ["throughThis"], use: ["accessorOnObjectWithout"] },
         ends: { class: "wrong", gives: "nothing" },
       },
     ],
@@ -250,19 +262,44 @@ export const DEPARTURES: readonly Departure[] = [
     reason:
       "Nothing propagates through a read as `?.` propagates it, in a TypeScript tile as in a tile rule: a field, a list " +
       "element and a property of a pattern read from nothing are nothing, and a method of a class called on nothing does " +
-      "not run and gives nothing. TypeScript throws.",
+      "not run and gives nothing. A method read as a value and called as a plain function (`const f = o.m; f(3)`) has " +
+      "nothing as `this`, so what it reads or calls through `this` is nothing too. TypeScript throws.",
     definedBy: [
       `${ABSENT_VALUES}, "Where nothing comes from"`,
       'docs/specs/user-code-builtins.md, "Receivers and arguments that are nothing"',
       `${INSTRUCTIONS}, "Struct Fields Resolve on the Value"`,
+      `${INSTRUCTIONS}, "Call Argument Counts"`,
     ],
     authorsMustKnow:
       "Reading a field or an element of a value that is `undefined`, or calling a method of a class on it, gives " +
-      "`undefined` and does not throw.",
+      "`undefined` and does not throw, and so it is for `this` in a method you put in a variable or pass as a callback.",
     covers: [
       {
         set: "nothing",
         items: { value: UNDEFINED_VALUES, operation: ["fieldRead", "fieldPattern", "methodCall", "elementRead"] },
+        ends: { class: "value-where-throws", gives: "nothing" },
+      },
+      {
+        set: "class-members",
+        items: { value: ["K", "K2"], operation: ["methodValue"] },
+        ends: { class: "value-where-throws", gives: "nothing" },
+      },
+      {
+        set: "method-values",
+        items: {
+          family: ["bare"],
+          use: ["variable", "pattern", "listCallback", "listElementInVariable", "mapResult", "key"],
+        },
+        ends: { class: "value-where-throws", gives: "nothing" },
+      },
+      {
+        set: "method-values",
+        items: { family: ["throughThis"], use: ["methodBare", "accessorBare"] },
+        ends: { class: "value-where-throws", gives: "nothing" },
+      },
+      {
+        set: "method-values",
+        items: { family: ["chain"], use: ["methodGivesNothing"] },
         ends: { class: "value-where-throws", gives: "nothing" },
       },
     ],
@@ -346,75 +383,6 @@ export const DEPARTURES: readonly Departure[] = [
 
 /** The differences that are to be closed. */
 export const LIMITS: readonly Limit[] = [
-  {
-    name: "an instance of a class where an interface with its accessors and methods is expected",
-    sees:
-      "An instance of a class is refused where an interface that names an accessor or a method of the class is expected, in " +
-      "a declaration and as an argument, with a message that there is no conversion between the two types.",
-    right:
-      "TypeScript accepts the instance, whose accessors and methods count as members, and every use gives its value.",
-    closes:
-      "A class is accepted where a structurally compatible interface is expected, with its accessors and methods counted " +
-      "as the members they are.",
-    covers: [
-      {
-        set: "class-members",
-        items: { value: ["K", "K2", "RO"], receiver: ["both"] },
-        ends: {
-          class: "refused",
-          codes: [LoweringDiagCode.NoConversionToTargetType, LoweringDiagCode.StructurallyIncompatibleTypes],
-        },
-      },
-      {
-        set: "class-members",
-        items: { value: ["K", "K2", "RO"], receiver: ["param"] },
-        ends: { class: "refused", codes: [LoweringDiagCode.NoConversionToTargetType] },
-      },
-    ],
-  },
-  {
-    name: "a method of a class read as a value",
-    sees:
-      "`const f = o.m` is refused on an object typed by the class, with a message that the property does not exist. On an " +
-      "instance held by another type the read gives nothing, and the call of `f` faults.",
-    right:
-      "The read gives the method as a function. A method that does not read `this` then gives its value when it is called; " +
-      "one that reads it throws.",
-    closes: "A method read as a value gives a function value that calls the method.",
-    covers: [
-      {
-        set: "class-members",
-        items: { receiver: ["klass"], operation: ["methodValue"] },
-        ends: { class: "refused", codes: [LoweringDiagCode.PropertyNotOnStruct] },
-      },
-      {
-        set: "class-members",
-        items: { value: ["K", "K2", "RO"], receiver: ["own"], operation: ["methodValue"] },
-        ends: { class: "refused", codes: [LoweringDiagCode.PropertyNotOnStruct] },
-      },
-      {
-        set: "class-members",
-        items: {
-          value: ["RO"],
-          receiver: [
-            "hasG",
-            "unionKK2",
-            "unionKLit",
-            "inter",
-            "partial",
-            "readonlyOf",
-            "generic",
-            "listEl",
-            "mapVal",
-            "field",
-            "castFromP",
-          ],
-          operation: ["methodValue"],
-        },
-        ends: { class: "fault" },
-      },
-    ],
-  },
   {
     name: "a variable a nested function assigns",
     sees:
@@ -614,20 +582,21 @@ export const LIMITS: readonly Limit[] = [
   {
     name: "a method set to nothing on one object",
     sees:
-      "After `o.m = undefined`, where `m` is a method of the object's class, a call of `m` still calls the method, by " +
-      "`o.m(3)`, `o.m!(3)` and `o.m?.(3)`. No diagnostic reports it.",
-    right: "The object holds `undefined` under the name: `o.m?.(3)` gives `undefined`, and the other calls throw.",
+      "After `o.m = undefined`, where `m` is a method of the object's class, a call of `m` calls the method, by " +
+      "`o.m(3)`, `o.m!(3)` and `o.m?.(3)`, and a read of `o.m` gives the method. No diagnostic reports it.",
+    right:
+      "The object holds `undefined` under the name: a read and `o.m?.(3)` give `undefined`, and the other calls throw.",
     closes:
       "A field that is set to nothing is told apart from a field that is not there, where a method is looked for.",
     covers: [
       {
         set: "stated-limits",
-        items: { family: ["unsetMethod"], call: ["plain", "asserted"] },
+        items: { family: ["unsetMethod"], use: ["plain", "asserted"] },
         ends: { class: "value-where-throws" },
       },
       {
         set: "stated-limits",
-        items: { family: ["unsetMethod"], call: ["optional"] },
+        items: { family: ["unsetMethod"], use: ["optional", "read"] },
         ends: { class: "wrong" },
       },
     ],
@@ -641,7 +610,80 @@ export const LIMITS: readonly Limit[] = [
     right: "The function gets the arguments the call writes, each in its own place.",
     closes:
       "The arguments of a call are laid out for the function that is called, not for the signature the call sees.",
-    covers: [{ set: "stated-limits", items: { family: ["restPosition"] }, ends: { class: "wrong" } }],
+    covers: [
+      { set: "stated-limits", items: { family: ["restPosition"] }, ends: { class: "wrong" } },
+      // A method with a rest parameter behind a cast to a function type without it gets nothing for its list, and faults.
+      {
+        set: "method-values",
+        items: { family: ["parameters"], type: ["own"], use: ["restBehindCast", "restBehindCastInField"] },
+        ends: { class: "fault" },
+      },
+    ],
+  },
+  {
+    name: "a class whose method or accessor has another type than the interface's member",
+    sees:
+      "An instance of a class is refused where an interface is expected, with a message that there is no conversion between " +
+      "the two types, when a method or an accessor of the class has another type than the member of the interface: a method " +
+      "with a rest parameter or an optional one the member does not have, one with a default where the member's parameter " +
+      "is optional, one with fewer parameters, or a getter that gives an enum under a member of type `string`.",
+    right:
+      "TypeScript accepts the instance where the type of its member is assignable to the member's, and every use gives " +
+      "its value.",
+    closes:
+      "The types of members are compared by assignability, and the arguments of a call are laid out for the function that " +
+      "is called.",
+    covers: [
+      {
+        set: "method-values",
+        items: { family: ["surplusRest"] },
+        ends: {
+          class: "refused",
+          codes: [LoweringDiagCode.NoConversionToTargetType, LoweringDiagCode.StructurallyIncompatibleTypes],
+        },
+      },
+      {
+        set: "method-values",
+        items: { family: ["parameters"], type: ["interface"] },
+        ends: {
+          class: "refused",
+          codes: [LoweringDiagCode.NoConversionToTargetType, LoweringDiagCode.StructurallyIncompatibleTypes],
+        },
+      },
+    ],
+  },
+  {
+    name: "a for...in over an instance held under an interface",
+    sees:
+      "A `for...in` over an instance of a class held under an interface gives the names of the interface's members, those " +
+      "of an accessor and of a method of the class included. No diagnostic reports it.",
+    right: "The loop gives the names of the fields the instance holds.",
+    closes: "An operation on a whole value, such as `for...in`, goes by the value and not by its static type.",
+    covers: [{ set: "stated-limits", items: { family: ["forInInstance"] }, ends: { class: "wrong", gives: "2" } }],
+  },
+  {
+    name: "a method that stores through this, called as an element of a list",
+    sees:
+      "A method that stores a field through `this`, called as an element of a list (`[o.w][0](3)`), has the list as `this`, " +
+      "as in TypeScript, and faults at the store. No diagnostic reports it.",
+    right: "TypeScript stores the property on the list, and the call gives the method's value.",
+    closes: "Nothing short of a list with properties of its own: a list holds elements and has no properties.",
+    covers: [{ set: "stated-limits", items: { family: ["storeOnList"] }, ends: { class: "fault" } }],
+  },
+  {
+    name: "a function held in a static field, called on its class",
+    sees:
+      'A method kept in a static field and called on the class, as `K["f"](3)`, `(K.f)(3)` or `K.f?.(3)`, has nothing as ' +
+      "`this`. No diagnostic reports it.",
+    right: "`this` is the class.",
+    closes: "A class is a value, which a call on it passes as `this`.",
+    covers: [
+      {
+        set: "method-values",
+        items: { family: ["staticField"], use: ["key", "parentheses", "optionalCall"] },
+        ends: { class: "wrong", gives: "-1" },
+      },
+    ],
   },
   {
     name: "a class an imported module does not export",
@@ -666,23 +708,6 @@ export const LIMITS: readonly Limit[] = [
     right: "`+` joins text whenever one of the two values is a text, whichever type the key has.",
     closes: "`+` is chosen by the values when the static type of an operand is not certain to be its kind.",
     covers: [{ set: "stated-limits", items: { family: ["compoundOfOtherType"] }, ends: { class: "wrong" } }],
-  },
-  {
-    name: "a method under a key of several names",
-    sees:
-      "A method is not found under a key that may name one of several: `o[key]` gives nothing, `o[key]()` faults, and " +
-      "`o[key]?.()` gives nothing and does not call the method. No diagnostic reports any of them.",
-    right: "The key names the method, which the read gives and the calls call.",
-    closes:
-      "The lookup of a member under a key that has no name when the program is compiled finds the methods of a class.",
-    covers: [
-      {
-        set: "stated-limits",
-        items: { family: ["methodUnderKey"], use: ["read", "optionalCall"] },
-        ends: { class: "wrong" },
-      },
-      { set: "stated-limits", items: { family: ["methodUnderKey"], use: ["call"] }, ends: { class: "fault" } },
-    ],
   },
   {
     name: "a key a for...in gives, cast to a number",

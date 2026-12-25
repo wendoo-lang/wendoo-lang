@@ -1,9 +1,10 @@
 /**
  * The limits "Struct Fields Resolve on the Value" of
  * `.github/instructions/ts-compiler.instructions.md` states, each as a small
- * family of rows; a member of an enum as a key whose type is a string literal;
- * and a member of a host enum by where it comes from and how it is used. The item
- * `family` names the family; the other items are its own.
+ * family of rows; a method under a key of several names; a member of an enum as a
+ * key whose type is a string literal; and a member of a host enum by where it
+ * comes from and how it is used. The item `family` names the family; the other
+ * items are its own.
  */
 import type { Row } from "../row.js";
 
@@ -22,14 +23,15 @@ function rowOf(items: Record<string, string>, row: Omit<Row, "title" | "items">)
 const UNSET_METHOD = `class K { a = 1; m(n: number): number { return this.a + n; } }
 interface MaybeM { a: number; m?: (n: number) => number }
 function unset(o: MaybeM): void { o.m = undefined; }`;
-const UNSET_CALLS: Record<string, string> = {
+const UNSET_USES: Record<string, string> = {
   plain: "o.m(3)",
   asserted: "(o as MaybeM).m!(3)",
   optional: "(o as MaybeM).m?.(3) ?? -1",
+  read: "(o as MaybeM).m ? 1 : 0",
 };
-const unsetMethod = Object.entries(UNSET_CALLS).map(([call, text]) =>
+const unsetMethod = Object.entries(UNSET_USES).map(([use, text]) =>
   rowOf(
-    { family: "unsetMethod", call },
+    { family: "unsetMethod", use },
     { above: UNSET_METHOD, body: `const o = new K(); unset(o as MaybeM); return ${text};` }
   )
 );
@@ -54,6 +56,35 @@ const restPosition = ["Field", "Getter"].flatMap((held) =>
     const { above = "", body } = write(`new ${held}()`, text);
     return rowOf({ family: "restPosition", held, entry, call }, { above: `${REST_TYPES}\n${above}`, body });
   })
+);
+
+// A `for...in` over an instance held under an interface that names an accessor or a method of its class.
+const LOOP_MEMBERS: Record<string, string> = {
+  method: "interface I { a: number; m(x: number): number } class C { a = 5; m(x: number): number { return x; } }",
+  getter: "interface I { a: number; g: number } class C { a = 5; get g(): number { return 1; } }",
+};
+const COUNT_NAMES = "let n = 0; for (const k in o) { n++; } return n;";
+const LOOP_ENTRIES: Record<string, { above: string; body: string }> = {
+  declaration: { above: "", body: `const o: I = new C(); ${COUNT_NAMES}` },
+  argument: { above: `function f(o: I): number { ${COUNT_NAMES} }`, body: "return f(new C());" },
+};
+const forInInstance = pairs(LOOP_MEMBERS, LOOP_ENTRIES).map(([member, types, entry, { above, body }]) =>
+  rowOf({ family: "forInInstance", member, entry }, { above: `${types}\n${above}`, body })
+);
+
+// A method that stores through `this`, called as an element of a list: the list is `this`.
+const LIST_CALLS: Record<string, string> = {
+  literal: "return [o.w][0](3);",
+  variable: "const fs: Fn[] = [o.w]; return fs[0](3);",
+};
+const storeOnList = Object.entries(LIST_CALLS).map(([call, text]) =>
+  rowOf(
+    { family: "storeOnList", call },
+    {
+      above: "type Fn = (n: number) => number; class W { b = 1; w(n: number): number { this.b = n; return 7; } }",
+      body: `const o = new W(); ${text}`,
+    }
+  )
 );
 
 // A class its module does not export.
@@ -282,6 +313,8 @@ const xs = [7, 8, 9]; let out = ""; for (const k in r) { const n = k as unknown 
 export const rows: Row[] = [
   ...unsetMethod,
   ...restPosition,
+  ...forInInstance,
+  ...storeOnList,
   ...privateClass,
   ...compoundOfOtherType,
   ...methodUnderKey,

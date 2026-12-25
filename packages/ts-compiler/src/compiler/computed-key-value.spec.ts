@@ -12,8 +12,8 @@
  *   initialized with that text, and names it. Any other such key names the field,
  *   the accessor or the entry it holds, where no name its declaration allows can
  *   give another kind of access; elsewhere it names the member of its type, though
- *   a read of a field and a call of a method find the member by the name the key
- *   holds.
+ *   a read of a field and a read or a call of a method find the member by the name
+ *   the key holds.
  *
  * The matrix cases are generated from fixed lists: keys (`UNCERTAIN_KEYS`,
  * `CERTAIN_KEYS`, `TRUTHFUL_KEYS`), objects (`OBJECTS`, `WITH_METHOD`, `RECORD`,
@@ -487,17 +487,17 @@ function flip(): void { mk = "g"; }`;
 });
 
 /**
- * A limit. The key is typed `"a"` and its declaration allows the name of a method,
- * which is no field of the value, so a store and a pattern take the member of the
- * key's type. A read finds the member by the name the key holds, and a method's
- * name finds nothing. TypeScript's own code reads and replaces the method.
+ * The key is typed `"a"` and its declaration allows the name of a method. A read
+ * finds the member by the name the key holds, here the method. A limit: a store and
+ * a pattern take the member of the key's type, where TypeScript's own code replaces
+ * and binds the method.
  */
 describe("a key of one literal type is classified by its type's name where its declaration allows the name of a method", () => {
   const ABOVE = `class K { a = 1; b = 2; m(): number { return 4; } }
 let mk: "a" | "b" | "m" = "a";
 function flip(): void { mk = "m"; }`;
   for (const [title, use, expected] of [
-    ["read", "return o[mk] ?? -1;", -1],
+    ["read", "const f = o[mk] as unknown as () => number; return f();", 4],
     ["store", "o[mk] = 5; return o.a;", 5],
     ["compound store", "o[mk] += 5; return o.a;", 6],
     ["destructured", "const { [mk]: z } = o; return z;", 1],

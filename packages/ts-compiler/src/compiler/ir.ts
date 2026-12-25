@@ -339,7 +339,11 @@ export interface IrCallIndirect extends IrNodeBase {
   argc: number;
 }
 
-/** Indirect call with named-argument convention: pop function value and `argc` named-arg pairs. */
+/**
+ * Indirect call with lenient arity: pop `argc` arguments and the function value, then invoke. An
+ * argument past the callee's own is dropped, and one that is missing is nothing. A callee that
+ * takes a receiver gets nothing as parameter 0.
+ */
 export interface IrCallIndirectArgs extends IrNodeBase {
   kind: "CallIndirectArgs";
   argc: number;

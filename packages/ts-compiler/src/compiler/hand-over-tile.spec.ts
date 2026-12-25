@@ -68,6 +68,9 @@ export const Pos = StructType({ name: "pos", fields: { x: "number", y: "number" 
 export type Pos = StructOf<typeof Pos>;
 export interface Wide { z: number; y: number; x: number }
 export interface Box { p: Pt }
+export type Fn = (n: number) => number;
+export interface Holder { k: number; fn: Fn }
+export interface Moves { x: number; m(n: number): number }
 
 export class Flipped { y = 2; x = 5; k = 4; three(): number { return 3; } }
 export class Computed { y = 2; k = 4; get x(): number { return 5; } three(): number { return 3; } }
@@ -96,7 +99,7 @@ const HEAD = `import {
   Actuator, Conversion, NumberType, Sensor, Shaper, param, setOutput, type Context, type HostActor, type HostFrame, type HostVec,
 } from "wendoo";
 import {
-  type Box, Computed, Fills, Flipped, Other, Pos, Spot, type Pt, actor, computed, flipped, onExecute, own, wide,
+  type Box, Computed, Fills, Flipped, type Fn, type Holder, type Moves, Other, Pos, Spot, type Pt, actor, computed, flipped, onExecute, own, wide,
 } from "./shapes";
 `;
 
@@ -538,6 +541,87 @@ describe("the new value keeps the other fields of the original", () => {
       assert.deepEqual([observed.values.n, observed.faults], [4, 0]);
     });
   }
+});
+
+describe("an instance of a class returned with no cast", () => {
+  for (const { name: typeName, type, ref } of DECLARED_TYPES) {
+    test(`under ${typeName}: a rule and another tile read its getter`, () => {
+      const t = `export default Sensor({ name: "t", returnType: ${ref}, onExecute(ctx: Context): ${type} { return new Computed(); } });`;
+      const observed = run({ t, read: READ(type, ref) }, ["$v = t", "$n = $v .x + 7", "$m = read $v"], {
+        typeName: type,
+      });
+      assert.deepEqual([observed.values.n, observed.values.m, observed.faults], [12, 12, 0]);
+    });
+  }
+
+  test("under a host type: a conversion of the host reads it as an operand", () => {
+    const t = `export default Sensor({ name: "t", onExecute(ctx: Context): HostVec { return new Computed(); } });`;
+    for (const hostReader of ["slot", "strict"] as const) {
+      const observed = run({ t }, ["$v = t", "$n = $v + 7"], { hostReader });
+      assert.deepEqual([observed.values.n, observed.typeOfV, observed.faults], [12, kVec, 0], hostReader);
+    }
+  });
+});
+
+/**
+ * One tile `t` gives an object with a function in a field, or an instance under an
+ * interface with a method, and the tile `read` calls it. The program of `read` has
+ * functions and a class of its own before the call.
+ */
+describe("a function that leaves its tile in a value is called by another tile", () => {
+  const FILL = `function f1(): number { return 1; } function f2(): number { return f1() + 1; }
+class Z { a = 1; m(n: number): number { return -f2(); } go(n: number): number { return -2; } other(n: number): number { return -3; } }
+function z(): number { return new Z().m(1); }
+`;
+  const METHODS = `class M { a = 5; k = 5; m(n: number): number { return n + this.k * 10; } bare(n: number): number { return n + 60; } lacks(n: number): number { return n + this.a; } go(n: number): number { return this.other(n); } other(n: number): number { return n + 900; } }
+`;
+  const gives = (type: string, make: string, above = METHODS): string =>
+    `${above}export default Sensor({ name: "t", onExecute(ctx: Context): ${type} { ${make} } });`;
+  const reads = (type: string, use: string): string =>
+    `${FILL}export default Sensor({ name: "read", onExecute(ctx: Context): number { const p = ctx.brain.getVariable("v") as unknown as ${type}; ${use} } });`;
+  const observe = (type: string, t: string, use: string): [value: unknown, faults: number] => {
+    const observed = run({ t, read: reads(type, use) }, ["$v = t", "$n = read"], { typeName: type, thinks: 1 });
+    return [observed.values.n, observed.faults];
+  };
+
+  for (const [title, make, use, expected] of [
+    ["a closure", "const f: Fn = (n: number): number => n + 40; return { k: 1, fn: f };", "return p.fn(3);", 43],
+    ["a method that reads a field of the value", "return { k: 7, fn: new M().m };", "return p.fn(3);", 73],
+    ["a method that reads no this", "return { k: 7, fn: new M().bare };", "return p.fn(3);", 63],
+    ["a method that reads a field the value lacks", "return { k: 7, fn: new M().lacks };", "return p.fn(3) ?? -1;", -1],
+    [
+      "a method called with nothing as this",
+      "return { k: 7, fn: new M().m };",
+      "const f = p.fn; return f(3) ?? -5;",
+      -5,
+    ],
+  ] as const) {
+    test(`in a function field: ${title}`, () => {
+      assert.deepEqual(observe("Holder", gives("Holder", make), use), [expected, 0]);
+    });
+  }
+
+  /**
+   * The class has a getter the type names, so the value becomes a new one, which holds
+   * what a read of each member gives.
+   */
+  const HANDED = "class M { get x(): number { return 5; } m(n: number): number { return n + this.x * 10; } }\n";
+  test("an instance with a getter and a method the type names", () => {
+    const t = gives("Moves", "return new M();", HANDED);
+    assert.deepEqual(observe("Moves", t, "return p.m(3) * 100 + p.x;"), [5305, 0]);
+  });
+  test("an instance with a getter the type names: a field of its own under the method's name is the one held", () => {
+    const make = "const o = new M(); o.m = (n: number): number => n + 200; return o;";
+    assert.deepEqual(observe("Moves", gives("Moves", make, HANDED), "return p.m(3);"), [203, 0]);
+  });
+
+  // A limit: the instance leaves the tile as itself, and the program of `read` does not have its class.
+  test("an instance without a getter the type names has no method in a program without its class, and a call faults", () => {
+    const above = "class M { x = 5; m(n: number): number { return n + this.x * 10; } }\n";
+    const t = gives("Moves", "return new M();", above);
+    assert.deepEqual(observe("Moves", t, "return p.m(3);"), [0, 1]);
+    assert.deepEqual(observe("Moves", t, "return p.x;"), [5, 0]);
+  });
 });
 
 /** What a rule, or another tile, does not find in the value a tile gave. */
