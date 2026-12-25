@@ -82,6 +82,10 @@
       "description": "PUSH_CONST_VAL pushes an enum constant decoded from its (type index, symbol ordinal) pair against the program type table."
     },
     {
+      "id": "enum-declared-value",
+      "description": "The core host function ConvEnumToValue gives the declared value of the enum value in its one argument as it is: a number for a number-valued enum and a string for a string-valued one, also where that value is not the symbol's key or ordinal."
+    },
+    {
       "id": "enum-value-render",
       "description": "An enum value in an observable position renders as its enum token: the symbol key, quoted."
     },
@@ -527,11 +531,15 @@
     },
     {
       "id": "struct-field-write-back",
-      "description": "A compiled field assignment through a chain of field reads keeps each intermediate, stores the field into the innermost, then writes each intermediate back into the field of its parent it was read from, innermost first: a field setter carries a snapshot its getter handed out back to the host object, and a plain field re-stores the reference it read."
+      "description": "A compiled field assignment through a chain of field reads keeps each intermediate, stores the field into the innermost, then runs SET_FIELD_BACK for each intermediate and the field of its parent it was read from, innermost first: a parent's field setter carries a snapshot its getter handed out back to the host object, and a parent that is a plain struct is left as it is."
     },
     {
       "id": "struct-field-write-back-nil-skip",
       "description": "A falsy intermediate at any link of a compiled field assignment's chain skips the rest of the chain, the store, and every write-back, while the assigned value still evaluates."
+    },
+    {
+      "id": "struct-field-write-back-plain-link",
+      "description": "The write-back of a compiled field assignment leaves a field of a plain struct as it is, so a struct that evaluating the assigned value put into the field stays there, and the store lands in the struct the chain read before."
     },
     {
       "id": "struct-literal-field-write-rejected",
@@ -576,6 +584,26 @@
     {
       "id": "struct-reference-render",
       "description": "Within one top-level value every struct and list is printed once and numbered from 0 in the order it is first printed; every later meeting, inside its own token or after it, renders as the word ref and that number in minimal hex."
+    },
+    {
+      "id": "struct-store-back",
+      "description": "SET_FIELD_BACK into a writable field of a struct whose type registers a field setter and declares the name calls the setter with the field's id and the value, and, where the setter accepts it, leaves exactly the source on the stack."
+    },
+    {
+      "id": "struct-store-back-name-check",
+      "description": "SET_FIELD_BACK with a field name that is not a string faults the fiber with ScriptError before the source is looked at, so a source of nil faults too."
+    },
+    {
+      "id": "struct-store-back-no-store",
+      "description": "SET_FIELD_BACK stores nothing, adds no field, does not fault and leaves the source on the stack as it is where the source is no struct, nil included, where its type registers no field setter, and where its type does not declare the name."
+    },
+    {
+      "id": "struct-store-back-read-only",
+      "description": "SET_FIELD_BACK into a field declared read-only does not call the setter where the value is a struct whose own type registers a field getter or a field setter, and does not fault; any other value goes to the setter."
+    },
+    {
+      "id": "struct-store-back-rejection",
+      "description": "SET_FIELD_BACK whose field setter rejects the value faults the fiber with ScriptError at the instruction."
     },
     {
       "id": "struct-value-render",

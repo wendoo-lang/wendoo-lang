@@ -549,6 +549,19 @@
       "schedule": [16, 16]
     },
     {
+      "id": "enum-declared-value",
+      "source": "packages/conformance/src/cases/enum-declared-value.spec.ts",
+      "summary": "The core host function ConvEnumToValue called by a hand-assembled bytecode-bound action with each symbol of a number-valued enum and of a string-valued one, emitting each symbol's declared value.",
+      "behaviors": [
+        "bytecode-action-call",
+        "enum-constant-push",
+        "enum-declared-value",
+        "host-sync-action-call"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
       "id": "handle-pressure",
       "source": "packages/conformance/src/cases/handle-pressure.spec.ts",
       "summary": "More concurrent asynchronous dispatches than the profile's handle cap admits, spilling across thinks in bounded waves.",
@@ -1675,7 +1688,7 @@
     {
       "id": "struct-field-write-back-depth",
       "source": "packages/conformance/src/cases/struct-field-write-back-depth.spec.ts",
-      "summary": "A field write through a three-link chain -- a plain container variable, the native-backed value it holds, and that value's getter snapshot -- written back innermost first, the snapshot through the field setter to the host object and the value into its container.",
+      "summary": "A field write through a three-link chain -- a plain container variable, the native-backed value it holds, and that value's getter snapshot -- written back innermost first, the snapshot through the field setter to the host object, and the plain container left as it is.",
       "behaviors": [
         "child-rule-spawn",
         "child-rule-synchronous-cascade",
@@ -1702,6 +1715,22 @@
       ],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16, 16, 16]
+    },
+    {
+      "id": "struct-field-write-back-replaced-link",
+      "source": "packages/conformance/src/cases/struct-field-write-back-replaced-link.spec.ts",
+      "summary": "A field write through a plain struct's field while the assigned value's sensor puts another struct into that field of the object the variable holds: the field keeps the struct the sensor put there, and the struct the chain read takes the stored value.",
+      "behaviors": [
+        "child-rule-spawn",
+        "child-rule-synchronous-cascade",
+        "host-sync-action-call",
+        "struct-field-access",
+        "struct-field-write-back",
+        "struct-field-write-back-plain-link",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
     },
     {
       "id": "struct-native-added-field",
@@ -1920,6 +1949,83 @@
       ],
       "precisions": ["f32", "f64"],
       "schedule": [16, 16, 16, 16]
+    },
+    {
+      "id": "struct-store-back-hooked",
+      "source": "packages/conformance/src/cases/struct-store-back-hooked.spec.ts",
+      "summary": "SET_FIELD_BACK over a value whose type registers a field setter, run by a hand-assembled bytecode-bound action: a declared name reaches the host object through the setter and leaves exactly the source on the stack, and an undeclared name stores nothing and adds no field.",
+      "behaviors": [
+        "bytecode-action-call",
+        "host-sync-action-call",
+        "struct-native-field-hooks",
+        "struct-native-opaque-render",
+        "struct-store-back",
+        "struct-store-back-no-store"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
+      "id": "struct-store-back-number-name",
+      "source": "packages/conformance/src/cases/struct-store-back-number-name.spec.ts",
+      "summary": "SET_FIELD_BACK over nil with a number for the field name, run by a hand-assembled bytecode-bound action, faulting the fiber with ScriptError before the source is looked at.",
+      "behaviors": [
+        "host-sync-action-call",
+        "struct-store-back-name-check"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
+      "id": "struct-store-back-read-only",
+      "source": "packages/conformance/src/cases/struct-store-back-read-only.spec.ts",
+      "summary": "SET_FIELD_BACK of a value of a hooked type into a read-only field, run by a hand-assembled bytecode-bound action: an Anchor, whose type has a field getter and a field setter, a Marker, whose type has a field getter and no field setter, and a Tray, whose type has a field setter and no field getter, are left unstored with no call of the source type's setter and no fault.",
+      "behaviors": [
+        "bytecode-action-call",
+        "host-sync-action-call",
+        "struct-native-field-hooks",
+        "struct-store-back-read-only"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
+      "id": "struct-store-back-read-only-rejection",
+      "source": "packages/conformance/src/cases/struct-store-back-read-only-rejection.spec.ts",
+      "summary": "SET_FIELD_BACK of a plain struct into a read-only field, run by a hand-assembled bytecode-bound action over two thinks: the source type's setter is called and rejects, faulting the fiber with ScriptError, and the second think emits the setter's count of one call.",
+      "behaviors": [
+        "host-sync-action-call",
+        "root-rule-respawn",
+        "struct-store-back-read-only",
+        "struct-store-back-rejection"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16]
+    },
+    {
+      "id": "struct-store-back-rejection",
+      "source": "packages/conformance/src/cases/struct-store-back-rejection.spec.ts",
+      "summary": "SET_FIELD_BACK of a host object into a writable field whose setter rejects it, run by a hand-assembled bytecode-bound action, faulting the fiber with ScriptError at the instruction.",
+      "behaviors": [
+        "host-sync-action-call",
+        "struct-store-back",
+        "struct-store-back-rejection"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
+    },
+    {
+      "id": "struct-store-back-unhooked",
+      "source": "packages/conformance/src/cases/struct-store-back-unhooked.spec.ts",
+      "summary": "SET_FIELD_BACK over sources with no field setter, run by a hand-assembled bytecode-bound action: a plain struct given a declared name and an undeclared one, nil, and a number each stay on the stack as they were, with no store, no added field and no fault.",
+      "behaviors": [
+        "bytecode-action-call",
+        "host-sync-action-call",
+        "struct-store-back-no-store",
+        "struct-value-render"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16]
     },
     {
       "id": "struct-zero-no-alias",

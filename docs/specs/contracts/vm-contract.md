@@ -1263,28 +1263,29 @@ struct field. A front-end emits `SET_FIELD` where it does not know the
 struct type of the value itself when it compiles: a field selected by a
 computed key, and a field of a value whose own struct type may differ
 from the type the source gives it, as in a structurally typed language.
-The brain rule compiler emits `GET_FIELD` and `SET_FIELD` for every
-field a rule reads or stores: an action can hand a rule a value of
-another struct type than the one it declares. `GET_FIELD` and
-`SET_FIELD` resolve the name to its numeric `fieldId` through the
-`StructTypeDef.fieldIndexByName` of the value's own type, then dispatch
-by that id: `GET_FIELD` calls the registered `fieldGetter` where the
-type has one and otherwise reads `StructValue.v` at the `fieldId` slot,
-and `SET_FIELD` stores as `STRUCT_SET_FIELD` does (a `fieldGetter` or
-`fieldSetter` receives the numeric `fieldId`, not the name). For a
-program-local struct the name -> id map travels in the program type
-table (the TYPS `struct.fields`, see [Program type
-table](#program-type-table)), so a separately-built VM resolves the
-same id without a host type registry. A name that resolves to no field
-of the value's type names an added field of the value (see [Added
-fields](#added-fields)): `GET_FIELD` reads the added field of that
-name, or `nil` when the value has none, and `SET_FIELD` stores the
-value as the added field of that name, adding it when the value has
-none. Neither calls a `fieldGetter` or `fieldSetter` for such a name. A
-non-struct source reads as `nil` (`GET_FIELD`) or faults (`SET_FIELD`).
-A name that does resolve carries the setter rejection of
-`STRUCT_SET_FIELD` unchanged: a `fieldSetter` returning `false` raises
-`ScriptError` at the `SET_FIELD` instruction.
+The brain rule compiler emits `GET_FIELD` for every field a rule reads,
+`SET_FIELD` for the field an assignment names, and `SET_FIELD_BACK` for
+each link of the chain of declared field reads the assignment goes
+through: an action can hand a rule a value of another struct type than
+the one it declares. `GET_FIELD` and `SET_FIELD` resolve the name to
+its numeric `fieldId` through the `StructTypeDef.fieldIndexByName` of
+the value's own type, then dispatch by that id: `GET_FIELD` calls the
+registered `fieldGetter` where the type has one and otherwise reads
+`StructValue.v` at the `fieldId` slot, and `SET_FIELD` stores as
+`STRUCT_SET_FIELD` does (a `fieldGetter` or `fieldSetter` receives the
+numeric `fieldId`, not the name). For a program-local struct the
+name -> id map travels in the program type table (the TYPS
+`struct.fields`, see [Program type table](#program-type-table)), so a
+separately-built VM resolves the same id without a host type registry.
+A name that resolves to no field of the value's type names an added
+field of the value (see [Added fields](#added-fields)): `GET_FIELD`
+reads the added field of that name, or `nil` when the value has none,
+and `SET_FIELD` stores the value as the added field of that name,
+adding it when the value has none. Neither calls a `fieldGetter` or
+`fieldSetter` for such a name. A non-struct source reads as `nil`
+(`GET_FIELD`) or faults (`SET_FIELD`). A name that does resolve carries
+the setter rejection of `STRUCT_SET_FIELD` unchanged: a `fieldSetter`
+returning `false` raises `ScriptError` at the `SET_FIELD` instruction.
 
 `SET_FIELD` is a pure store, as `STRUCT_SET_FIELD` is: it does not
 copy the value. A front-end that wants struct value semantics on

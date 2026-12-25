@@ -1,15 +1,17 @@
 /**
- * A field assignment through a chain of field reads writes every intermediate
- * back into the field of its parent it was read from, innermost first, so a
- * write through a snapshot a field getter hands out reaches the host state
- * behind the snapshot's parent. A falsy link anywhere in the chain skips the
- * store and every write-back while the assigned value still evaluates. A
- * literal may root such a chain only when the assigned field is routed
- * through its type's field setter. Where its value is read, the assignment
- * leaves the state it leaves where its value is discarded and evaluates to
- * the stored value, or to nothing when a link is falsy. These tests compile
- * brains, run them on the VM, and observe host state, recorded values, and
- * the compiled code.
+ * A field assignment through a chain of field reads ends in a write-back of
+ * every intermediate, innermost first, through the field setter of the parent
+ * it was read from, so a write through a snapshot a field getter hands out
+ * reaches the host state behind the snapshot's parent. A plain struct holds
+ * its field by reference and is left as it is: what evaluating the assigned
+ * value put into that field stays there. A falsy link anywhere in the chain
+ * skips the store and every write-back while the assigned value still
+ * evaluates. A literal may root such a chain only when the assigned field is
+ * routed through its type's field setter. Where its value is read, the
+ * assignment leaves the state it leaves where its value is discarded and
+ * evaluates to the stored value, or to nothing when a link is falsy. These
+ * tests compile brains, run them on the VM, and observe host state, recorded
+ * values, and the compiled code.
  */
 
 import assert from "node:assert/strict";
@@ -37,13 +39,16 @@ import { __test__appendTile } from "@wendoo/core/brain/__test__";
 import { ParseDiagCode } from "@wendoo/core/brain/compiler";
 import type { BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainDef } from "@wendoo/core/brain/model";
-import { BrainTileLiteralDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
+import { BrainTileLiteralDef, BrainTileSensorDef, BrainTileVariableDef } from "@wendoo/core/brain/tiles";
 import {
+  type ActionDescriptor,
+  BYTECODE_VERSION,
   bag,
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
   type ErrorValue,
+  type IBrain,
   isNumberValue,
   isStructValue,
   mkCallDef,
@@ -54,6 +59,8 @@ import {
   NativeType,
   NIL_VALUE,
   Op,
+  type ProgramArtifact,
+  type ProgramTypeEntry,
   param,
   type StructValue,
   TARGET_ACTION_ID_BASE,
@@ -69,6 +76,10 @@ const kBodyTypeId = mkTypeId(NativeType.Struct, "WriteBackBody");
 const kRigTypeId = mkTypeId(NativeType.Struct, "WriteBackRig");
 const kNestTypeId = mkTypeId(NativeType.Struct, "WriteBackNest");
 const kDialTypeId = mkTypeId(NativeType.Struct, "WriteBackDial");
+const kMountTypeId = mkTypeId(NativeType.Struct, "WriteBackMount");
+const kChassisTypeId = mkTypeId(NativeType.Struct, "WriteBackChassis");
+/** A type no registry holds: only the type table of a program that uses it does. */
+const kLocalRigTypeId = mkTypeId(NativeType.Struct, "WriteBackLocalRig");
 
 const kPosX = 0;
 const kPosY = 1;
@@ -79,6 +90,10 @@ const kRigSpot = 1;
 const kNestRig = 0;
 const kDialIndex = 0;
 const kDialLevel = 1;
+const kMountRig = 0;
+const kChassisBody = 0;
+/** The one field of `LocalRig`, under another id than the `spot` of `Rig`. */
+const kLocalRigSpot = 0;
 
 /** Key of the `Dial` literal holding index 1. */
 const kDialOneKey = "dial one";
@@ -89,11 +104,11 @@ const kNumberKey = "seven and a quarter";
 /** Key of the string literal "7". */
 const kTextKey = "text seven";
 
-/** The host object behind every `Body` value of one fixture. */
+/** The host object behind every `Body`, `Mount` and `Chassis` value of one fixture. */
 interface HostBody {
   x: number;
   y: number;
-  /** How many writes the type's field setter accepted. */
+  /** How many writes the field setter of `Body` accepted, those `Mount`'s setter passes to it included. */
   writes: number;
   /** Once true, every `pos` read is absent and every write is rejected. */
   gone: boolean;
@@ -112,7 +127,9 @@ interface Fixture {
   readonly bareRigTile: IBrainTileDef;
   /** Inline sensor reading a fresh `Nest` holding a `Rig` with no body and the spot `{1, 2}`. */
   readonly nestTile: IBrainTileDef;
-  /** Inline sensor reading 5, counting its dispatches. */
+  /** Inline sensor declared to read a `Rig` and reading a fresh `LocalRig` whose spot is an empty `Pos`. */
+  readonly localRigTile: IBrainTileDef;
+  /** Inline sensor reading 5, counting its dispatches and running `staged.onFive`. */
   readonly fiveTile: IBrainTileDef;
   /** Inline sensor of the string type reading nothing. */
   readonly nothingTile: IBrainTileDef;
@@ -120,8 +137,12 @@ interface Fixture {
   readonly locateTile: IBrainTileDef;
   /** The output tile `spot` of `locate`. */
   readonly spotTile: IBrainTileDef;
-  /** The host body every `Body` value designates. */
+  /** The host body every `Body`, `Mount` and `Chassis` value designates. */
   readonly host: HostBody;
+  /** Each `Body` the getter of `Chassis` handed out and each value its setter was given, in order. */
+  readonly chassis: { readonly handed: Value[]; readonly given: Value[] };
+  /** What a test has `five` do before it reads 5. */
+  readonly staged: { onFive?: () => void };
   /** The host level of each dial, keyed by its index. */
   readonly dialLevels: Map<number, number>;
   /** Every value `record` received, in dispatch order. */
@@ -134,11 +155,59 @@ function mkPos(x: number, y: number): StructValue {
   return mkClosedStructValue(kPosTypeId, List.from<Value>([mkNumberValue(x), mkNumberValue(y)]));
 }
 
+/**
+ * A bytecode sensor action declared to read a `Rig`, whose body builds a `LocalRig`, a type its own type table
+ * alone holds, with an empty `Pos` as its spot.
+ */
+function localRigAction(): { descriptor: ActionDescriptor; artifact: ProgramArtifact } {
+  const descriptor: ActionDescriptor = {
+    key: "writeback.local-rig",
+    kind: "sensor",
+    callDef: mkCallDef(bag()),
+    isAsync: false,
+    outputType: kRigTypeId,
+  };
+  const artifact: ProgramArtifact = {
+    version: BYTECODE_VERSION,
+    functions: List.from([
+      {
+        code: List.from([
+          { op: Op.STRUCT_NEW, a: 0, b: 0 },
+          { op: Op.STRUCT_NEW, a: 0, b: 1 },
+          { op: Op.STRUCT_SET_FIELD, a: kLocalRigSpot },
+          { op: Op.RET },
+        ]),
+        numParams: 0,
+        name: "local-rig",
+      },
+    ]),
+    constantPools: { numbers: List.empty<number>(), strings: List.empty<string>(), values: List.empty<Value>() },
+    types: List.from<ProgramTypeEntry>([
+      {
+        tag: "struct",
+        typeId: kLocalRigTypeId,
+        name: "WriteBackLocalRig",
+        maxFieldId: kLocalRigSpot,
+        fields: List.from([{ name: "spot", fieldIndex: kLocalRigSpot }]),
+      },
+      { tag: "atom", typeId: kPosTypeId, atomId: 1024 },
+    ]),
+    variableNames: List.empty<string>(),
+    entryFuncId: 0,
+    numStateSlots: 0,
+    isAsync: false,
+    revisionId: "local-rig",
+  };
+  return { descriptor, artifact };
+}
+
 /** A host module carrying the fixture's struct types, literals, and the actions these tests place into rules. */
 function createFixture(): Fixture {
   const recorded: Value[] = [];
   const host: HostBody = { x: 10, y: 20, writes: 0, gone: false };
   const dialLevels = new Map<number, number>();
+  const staged: Fixture["staged"] = {};
+  const chassis: Fixture["chassis"] = { handed: [], given: [] };
   let fiveCalls = 0;
 
   const bodyFieldGetter = (_source: StructValue, fieldId: number): Value | undefined => {
@@ -154,6 +223,24 @@ function createFixture(): Fixture {
     host.x = x.v;
     host.y = y.v;
     host.writes++;
+    return true;
+  };
+  const mountFieldGetter = (_source: StructValue, fieldId: number): Value | undefined =>
+    fieldId === kMountRig
+      ? mkClosedStructValue(kRigTypeId, List.from<Value>([NIL_VALUE, mkPos(host.x, host.y)]))
+      : undefined;
+  const mountFieldSetter = (source: StructValue, fieldId: number, value: Value): boolean => {
+    const spot = isStructValue(value) ? value.v?.at(kRigSpot) : undefined;
+    return fieldId === kMountRig && spot !== undefined && bodyFieldSetter(source, kBodyPos, spot);
+  };
+  const chassisFieldGetter = (_source: StructValue, fieldId: number): Value | undefined => {
+    if (fieldId !== kChassisBody) return undefined;
+    const handed = mkNativeStructValue(kBodyTypeId, host);
+    chassis.handed.push(handed);
+    return handed;
+  };
+  const chassisFieldSetter = (_source: StructValue, _fieldId: number, value: Value): boolean => {
+    chassis.given.push(value);
     return true;
   };
   const dialFieldGetter = (source: StructValue, fieldId: number): Value | undefined => {
@@ -235,6 +322,7 @@ function createFixture(): Fixture {
     fn: {
       exec: (): Value => {
         fiveCalls++;
+        staged.onFive?.();
         return mkNumberValue(5);
       },
     },
@@ -261,6 +349,8 @@ function createFixture(): Fixture {
       },
     },
   });
+  const localRig = localRigAction();
+  const localRigTile = new BrainTileSensorDef(localRig.descriptor.key, localRig.descriptor);
   const [spot] = buildDescriptorOutputTiles(locate.descriptor.outputs!);
 
   const module: WendooModule = {
@@ -322,6 +412,26 @@ function createFixture(): Fixture {
         fieldSetter: dialFieldSetter,
         accessors: true,
       });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kMountTypeId,
+        name: "WriteBackMount",
+        atomId: 1029,
+        fields: List.from([{ name: "rig", typeId: kRigTypeId, fieldIndex: kMountRig }]),
+        fieldGetter: mountFieldGetter,
+        fieldSetter: mountFieldSetter,
+        accessors: true,
+      });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kChassisTypeId,
+        name: "WriteBackChassis",
+        atomId: 1030,
+        fields: List.from([{ name: "body", typeId: kBodyTypeId, fieldIndex: kChassisBody }]),
+        fieldGetter: chassisFieldGetter,
+        fieldSetter: chassisFieldSetter,
+        accessors: true,
+      });
       api.registerTile(
         new BrainTileLiteralDef(
           kDialTypeId,
@@ -348,6 +458,12 @@ function createFixture(): Fixture {
       api.registerHostSensor(nothing);
       api.registerHostSensor(locate);
       api.registerTile(spot);
+      api.brainServices.runtime.actions.register({
+        binding: "bytecode",
+        ...localRig,
+        metadata: { key: localRig.descriptor.key, kind: "sensor", callDef: localRig.descriptor.callDef },
+      });
+      api.registerTile(localRigTile);
     },
   };
 
@@ -358,11 +474,14 @@ function createFixture(): Fixture {
     rigTile: rig.tile,
     bareRigTile: bareRig.tile,
     nestTile: nest.tile,
+    localRigTile,
     fiveTile: five.tile,
     nothingTile: nothing.tile,
     locateTile: locate.tile,
     spotTile: spot,
     host,
+    chassis,
+    staged,
     dialLevels,
     recorded,
     fiveCalls: () => fiveCalls,
@@ -378,6 +497,8 @@ interface Tiles {
   readonly rigBody: IBrainTileDef;
   readonly rigSpot: IBrainTileDef;
   readonly nestRig: IBrainTileDef;
+  readonly mountRig: IBrainTileDef;
+  readonly chassisBody: IBrainTileDef;
   readonly dialLevel: IBrainTileDef;
   readonly dialOne: IBrainTileDef;
   readonly origin: IBrainTileDef;
@@ -426,6 +547,8 @@ function newBrain(): Authoring {
       rigBody: tile(mkAccessorTileId(kRigTypeId, "body")),
       rigSpot: tile(mkAccessorTileId(kRigTypeId, "spot")),
       nestRig: tile(mkAccessorTileId(kNestTypeId, "rig")),
+      mountRig: tile(mkAccessorTileId(kMountTypeId, "rig")),
+      chassisBody: tile(mkAccessorTileId(kChassisTypeId, "body")),
       dialLevel: tile(mkAccessorTileId(kDialTypeId, "level")),
       dialOne: tile(mkLiteralTileId(kDialTypeId, kDialOneKey)),
       origin: tile(mkLiteralTileId(kPosTypeId, kOriginKey)),
@@ -464,10 +587,19 @@ interface RunOutcome {
   readonly codes: number[];
   /** Every fault the VM raised while the brain ran. */
   readonly faults: ErrorValue[];
+  /** The brain, after its one think. */
+  readonly brain: IBrain;
 }
 
-/** Links `def`, then runs one think step of it, collecting error diagnostics and faults. */
-function buildAndRun(environment: WendooEnvironment, def: IBrainDef): RunOutcome {
+/**
+ * Links `def`, then runs one think step of it, collecting error diagnostics and faults. `prepare` runs between
+ * the brain's startup and the think.
+ */
+function buildAndRun(
+  environment: WendooEnvironment,
+  def: IBrainDef,
+  prepare: (brain: IBrain) => void = () => {}
+): RunOutcome {
   const build = environment.linkBrain(def);
   const faults: ErrorValue[] = [];
   const brain = environment.createBrain(def, {
@@ -478,13 +610,14 @@ function buildAndRun(environment: WendooEnvironment, def: IBrainDef): RunOutcome
     },
   });
   brain.startup();
+  prepare(brain);
   brain.think(16);
   const errors = build.diagnostics
     .toArray()
     .filter((d) => d.severity === "error")
     .map((d) => d.code);
   const codes = build.diagnostics.toArray().map((d) => d.code);
-  return { errors, codes, faults };
+  return { errors, codes, faults, brain };
 }
 
 /** Asserts `outcome` built cleanly and ran without a VM fault. */
@@ -499,22 +632,28 @@ function assertRanClean(outcome: RunOutcome): void {
 
 /**
  * The ops of `def`'s compiled code that read, write, or copy a struct, in program order: `get <field>`,
- * `set <field>` and `copy`. The compiler pushes a field's name right before `GET_FIELD`, and before the
- * `SWAP` that `SET_FIELD` follows.
+ * `set <field>`, `back <field>` for a store back of a link, and `copy`. The compiler pushes a field's name right
+ * before `GET_FIELD`, and before the `SWAP` that `SET_FIELD` and `SET_FIELD_BACK` follow.
  */
 function structOps(environment: WendooEnvironment, def: IBrainDef): string[] {
   const program = environment.linkBrain(def).program;
   assert.ok(program, "the brain must link");
+  const accesses = new Map<Op, string>([
+    [Op.GET_FIELD, "get"],
+    [Op.SET_FIELD, "set"],
+    [Op.SET_FIELD_BACK, "back"],
+  ]);
   const ops: string[] = [];
   const { functions, constantPools } = program.program;
   for (let i = 0; i < functions.size(); i++) {
     const code = functions.get(i)!.code;
     for (let j = 0; j < code.size(); j++) {
       const ins = code.get(j)!;
-      if (ins.op === Op.GET_FIELD || ins.op === Op.SET_FIELD) {
+      const access = accesses.get(ins.op);
+      if (access !== undefined) {
         const name = code.get(ins.op === Op.GET_FIELD ? j - 1 : j - 2)!;
         assert.equal(name.op, Op.PUSH_CONST_STR, "a field access takes its name from a string constant");
-        ops.push(`${ins.op === Op.GET_FIELD ? "get" : "set"} ${constantPools.strings.get(name.a!)}`);
+        ops.push(`${access} ${constantPools.strings.get(name.a!)}`);
       }
       if (ins.op === Op.STRUCT_DEEP_COPY) ops.push("copy");
     }
@@ -590,7 +729,160 @@ describe("a field assignment through a getter's snapshot writes it back", () => 
 
     append(rule.do(), held, tiles.nestRig, tiles.rigSpot, tiles.posX, tiles.assign, fixture.fiveTile);
 
-    assert.deepEqual(structOps(environment, brainDef), ["get rig", "get spot", "copy", "set x", "set spot", "set rig"]);
+    assert.deepEqual(structOps(environment, brainDef), [
+      "get rig",
+      "get spot",
+      "copy",
+      "set x",
+      "back spot",
+      "back rig",
+    ]);
+  });
+});
+
+/** The number in slot `slot` of the struct `value`. */
+function numberAt(value: Value | undefined, slot: number): number {
+  assert.ok(value !== undefined && isStructValue(value), "the value is a struct");
+  const held = value.v?.at(slot);
+  assert.ok(held !== undefined && isNumberValue(held), `slot ${slot} holds a number`);
+  return held.v;
+}
+
+/** The two coordinates of the `Pos` `value`. */
+const xyOf = (value: Value | undefined): [number, number] => [numberAt(value, kPosX), numberAt(value, kPosY)];
+
+/**
+ * The chain is read before the assigned value evaluates, so a sensor in the value can replace a struct the chain
+ * has read. The store goes into the struct read; the object the variable holds keeps the struct the sensor put
+ * there.
+ */
+describe("what evaluating the assigned value puts into a plain link stays there", () => {
+  test("one plain link, replaced", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kRigTypeId);
+    append(rule.do(), root, tiles.rigSpot, tiles.posX, tiles.assign, fixture.fiveTile);
+    const readSpot = mkPos(1, 2);
+    const putSpot = mkPos(3, 4);
+    const rig = mkClosedStructValue(kRigTypeId, List.from<Value>([NIL_VALUE, readSpot]));
+    fixture.staged.onFive = () => rig.v!.set(kRigSpot, putSpot);
+
+    const outcome = buildAndRun(environment, brainDef, (brain) => brain.setVariable("root", rig));
+
+    assertRanClean(outcome);
+    assert.equal(outcome.brain.getVariable("root"), rig, "the variable holds the object the sensor changed");
+    assert.deepEqual(xyOf(rig.v!.get(kRigSpot)), [3, 4], "the field holds the struct the sensor put there");
+    assert.equal(rig.v!.get(kRigSpot), putSpot);
+    assert.deepEqual(xyOf(readSpot), [5, 2], "the struct the chain read has the stored value");
+  });
+
+  test("two plain links, the outer one replaced", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kNestTypeId);
+    append(rule.do(), root, tiles.nestRig, tiles.rigSpot, tiles.posX, tiles.assign, fixture.fiveTile);
+    const rigAt = (x: number, y: number) => mkClosedStructValue(kRigTypeId, List.from<Value>([NIL_VALUE, mkPos(x, y)]));
+    const readRig = rigAt(1, 2);
+    const putRig = rigAt(3, 4);
+    const nest = mkClosedStructValue(kNestTypeId, List.from<Value>([readRig]));
+    fixture.staged.onFive = () => nest.v!.set(kNestRig, putRig);
+
+    const outcome = buildAndRun(environment, brainDef, (brain) => brain.setVariable("root", nest));
+
+    assertRanClean(outcome);
+    assert.equal(outcome.brain.getVariable("root"), nest, "the variable holds the object the sensor changed");
+    assert.equal(nest.v!.get(kNestRig), putRig, "the field holds the struct the sensor put there");
+    assert.deepEqual(xyOf(putRig.v!.get(kRigSpot)), [3, 4]);
+    assert.deepEqual(xyOf(readRig.v!.get(kRigSpot)), [5, 2], "the struct the chain read has the stored value");
+  });
+});
+
+describe("a write-back stores through the own type of the object each link was read from", () => {
+  test("a hooked link: the setter gets the updated copy once for each store", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kBodyTypeId);
+    append(rule.do(), root, tiles.bodyPos, tiles.posX, tiles.assign, fixture.fiveTile);
+    append(rule.appendNewRule()!.do(), root, tiles.bodyPos, tiles.posY, tiles.assign, tiles.number);
+
+    const outcome = buildAndRun(environment, brainDef, (brain) =>
+      brain.setVariable("root", mkNativeStructValue(kBodyTypeId, fixture.host))
+    );
+
+    assertRanClean(outcome);
+    assert.deepEqual(fixture.host, { x: 5, y: 7.25, writes: 2, gone: false });
+  });
+
+  test("a plain link above a hooked one: the host behind the hooked link has the value", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kRigTypeId);
+    append(rule.do(), root, tiles.rigBody, tiles.bodyPos, tiles.posX, tiles.assign, fixture.fiveTile);
+    const body = mkNativeStructValue(kBodyTypeId, fixture.host);
+    const rig = mkClosedStructValue(kRigTypeId, List.from<Value>([body, NIL_VALUE]));
+
+    const outcome = buildAndRun(environment, brainDef, (brain) => brain.setVariable("root", rig));
+
+    assertRanClean(outcome);
+    assert.deepEqual(fixture.host, { x: 5, y: 20, writes: 1, gone: false });
+    assert.equal(rig.v!.get(kRigBody), body);
+  });
+
+  test("a hooked link above a plain one: the host behind the hooked link has the value", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kMountTypeId);
+    append(rule.do(), root, tiles.mountRig, tiles.rigSpot, tiles.posX, tiles.assign, fixture.fiveTile);
+
+    const outcome = buildAndRun(environment, brainDef, (brain) =>
+      brain.setVariable("root", mkNativeStructValue(kMountTypeId, fixture.host))
+    );
+
+    assertRanClean(outcome);
+    assert.deepEqual(fixture.host, { x: 5, y: 20, writes: 1, gone: false });
+  });
+
+  // The write-back of `pos` leaves on the stack the `Body` that `pos` was read from, and the write-back of `body`
+  // hands that `Body` to the setter of `Chassis`. A VM that left the stored value in place of the source would
+  // hand the setter the `Pos`.
+  test("a hooked link directly above another: the outer setter gets the object the inner link was read from", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kChassisTypeId);
+    append(rule.do(), root, tiles.chassisBody, tiles.bodyPos, tiles.posX, tiles.assign, fixture.fiveTile);
+
+    const outcome = buildAndRun(environment, brainDef, (brain) =>
+      brain.setVariable("root", mkNativeStructValue(kChassisTypeId, fixture.host))
+    );
+
+    assertRanClean(outcome);
+    assert.deepEqual(fixture.host, { x: 5, y: 20, writes: 1, gone: false });
+    const { handed, given } = fixture.chassis;
+    assert.deepEqual(
+      given.map((value) => isStructValue(value) && value.typeId),
+      [kBodyTypeId],
+      "the outer setter is called once, with a `Body`"
+    );
+    assert.equal(handed.length, 1);
+    assert.equal(given[0], handed[0], "it is the `Body` the chain read");
+    assert.deepEqual(structOps(environment, brainDef), [
+      "get body",
+      "get pos",
+      "copy",
+      "set x",
+      "back pos",
+      "back body",
+    ]);
+  });
+
+  test("a struct of a type the program's type table alone holds: the store lands and nothing faults", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kRigTypeId);
+    append(rule.do(), root, tiles.assign, fixture.localRigTile);
+    append(rule.appendNewRule()!.do(), root, tiles.rigSpot, tiles.posX, tiles.assign, fixture.fiveTile);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    const held = outcome.brain.getVariable("root");
+    assert.ok(held !== undefined && isStructValue(held));
+    assert.equal(held.typeId, kLocalRigTypeId);
+    assert.equal(numberAt(held.v?.at(kLocalRigSpot), kPosX), 5);
+    assert.equal(held.added, undefined, "no name became an added field");
   });
 });
 
@@ -801,7 +1093,7 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "SET_FIELD",
         'PUSH_CONST_STR "pos"',
         "SWAP",
-        "SET_FIELD",
+        "SET_FIELD_BACK",
         "JMP 3",
         "POP",
         "POP",
@@ -843,10 +1135,10 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "SET_FIELD",
         'PUSH_CONST_STR "pos"',
         "SWAP",
-        "SET_FIELD",
+        "SET_FIELD_BACK",
         'PUSH_CONST_STR "body"',
         "SWAP",
-        "SET_FIELD",
+        "SET_FIELD_BACK",
         "JMP 4",
         "POP",
         "POP",
@@ -889,10 +1181,10 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "SET_FIELD",
         'PUSH_CONST_STR "spot"',
         "SWAP",
-        "SET_FIELD",
+        "SET_FIELD_BACK",
         'PUSH_CONST_STR "rig"',
         "SWAP",
-        "SET_FIELD",
+        "SET_FIELD_BACK",
         "JMP 4",
         "POP",
         "POP",
@@ -940,7 +1232,7 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "SET_FIELD",
         'PUSH_CONST_STR "pos"',
         "SWAP",
-        "SET_FIELD",
+        "SET_FIELD_BACK",
         "JMP 3",
         "POP",
         "POP",

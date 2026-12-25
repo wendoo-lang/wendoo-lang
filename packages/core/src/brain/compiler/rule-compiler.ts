@@ -702,13 +702,13 @@ export class ExprCompiler implements ExprVisitor<void> {
   }
 
   /**
-   * Lowers an assignment of `value` to the field of `target`'s object, found
-   * by its name in the object's own type, through a write-back cascade over
-   * the chain of declared field reads the object is. The value evaluates
-   * unconditionally; a falsy terminal object stores nothing. Where the value is
-   * read (`discarded` false) the assignment evaluates to the stored value, or
-   * to NIL when nothing is stored; where it is discarded the chain's root is
-   * left in its place.
+   * Lowers an assignment of `value` to the field `target` names. The chain of
+   * declared field reads leading to the field's object is read first, then the
+   * value evaluates and is stored, then each link of the chain goes back,
+   * innermost first, through the field setter of the object it was read from,
+   * where that object's type has one. A falsy object stores nothing; the value
+   * evaluates all the same. The assignment evaluates to the stored value, or to
+   * NIL when nothing is stored; when `discarded`, it leaves the chain's root.
    *
    * Stack effect: `[] -> [stored value or NIL]`, or `[] -> [root]` when discarded.
    */
@@ -778,14 +778,14 @@ export class ExprCompiler implements ExprVisitor<void> {
     // The deep copy keeps the brain's struct value-semantics.
     this.emitter.structDeepCopy();
     this.emitFieldStore(target.accessor.fieldName);
-    // Write-back: each intermediate is stored into the field of its parent it
-    // was read from, innermost first, with no copy. A routed link's field
-    // setter takes the updated intermediate to the host state behind the
-    // parent; a plain link re-stores the reference it read. Each intermediate
-    // is treated as a copy whose one route back to its parent is its
-    // write-back, as a field getter returning a fresh snapshot makes it.
+    // Write-back: each intermediate goes back into the field of its parent it
+    // was read from, innermost first, with no copy. A parent whose type has a
+    // field setter gets the updated intermediate through it, since its getter
+    // can hand out a copy; a read-only field holding a host object is left as
+    // it is. So is a parent whose type has no field setter: a plain struct holds
+    // the field by reference, and keeps what evaluating the value put there.
     for (let i = 0; i < links.size(); i++) {
-      this.emitFieldStore(links.get(i));
+      this.emitFieldStoreBack(links.get(i));
     }
     if (!discarded) {
       this.emitter.pop();
@@ -1362,6 +1362,17 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.pushStringConstant(fieldName);
     this.emitter.swap();
     this.emitter.setField();
+  }
+
+  /**
+   * Emits the store of a value read from the field `fieldName` back into it:
+   * `[object, value] -> [object]`. Stores only through a field setter of the
+   * object's own type.
+   */
+  private emitFieldStoreBack(fieldName: string): void {
+    this.pushStringConstant(fieldName);
+    this.emitter.swap();
+    this.emitter.setFieldBack();
   }
 
   // ==========================================

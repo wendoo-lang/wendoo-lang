@@ -76,7 +76,7 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assertCaseIsStable(minted);
 
   assertCompiledOps(minted.program, [{ op: Op.STORE_VAR_SLOT }]);
-  assertCompiledStructOps(minted.program, ["get next", "set x"]);
+  assertCompiledStructOps(minted.program, ["get next", "set x", "back next"]);
 
   const readEvent = `action ${ConformanceHostActions.Ring.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

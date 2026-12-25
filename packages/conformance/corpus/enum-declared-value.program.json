@@ -1,0 +1,208 @@
+{
+  "program": {
+    "version": 1,
+    "functions": [
+      {
+        "code": [
+          {
+            "op": 72
+          },
+          {
+            "op": 42,
+            "a": 0,
+            "b": 0,
+            "c": 0
+          },
+          {
+            "op": 73
+          },
+          {
+            "op": 0,
+            "a": 0
+          },
+          {
+            "op": 31
+          }
+        ],
+        "numParams": 0
+      },
+      {
+        "code": [
+          {
+            "op": 0,
+            "a": 1
+          },
+          {
+            "op": 40,
+            "a": 123,
+            "b": 1,
+            "c": 1
+          },
+          {
+            "op": 44,
+            "a": 1025,
+            "b": 1,
+            "c": 1
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 2
+          },
+          {
+            "op": 40,
+            "a": 123,
+            "b": 1,
+            "c": 1
+          },
+          {
+            "op": 44,
+            "a": 1025,
+            "b": 1,
+            "c": 2
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 3
+          },
+          {
+            "op": 40,
+            "a": 123,
+            "b": 1,
+            "c": 1
+          },
+          {
+            "op": 44,
+            "a": 1025,
+            "b": 1,
+            "c": 3
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 4
+          },
+          {
+            "op": 40,
+            "a": 123,
+            "b": 1,
+            "c": 1
+          },
+          {
+            "op": 44,
+            "a": 1025,
+            "b": 1,
+            "c": 4
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 0
+          },
+          {
+            "op": 31
+          }
+        ],
+        "numParams": 0
+      }
+    ],
+    "constantPools": {
+      "numbers": [],
+      "strings": [],
+      "values": [
+        {
+          "t": 1
+        },
+        {
+          "t": 5,
+          "typeId": "enum:<Grade>",
+          "v": "low"
+        },
+        {
+          "t": 5,
+          "typeId": "enum:<Grade>",
+          "v": "high"
+        },
+        {
+          "t": 5,
+          "typeId": "enum:<Tone>",
+          "v": "calm"
+        },
+        {
+          "t": 5,
+          "typeId": "enum:<Tone>",
+          "v": "alarm"
+        }
+      ]
+    },
+    "types": [
+      {
+        "tag": "enum",
+        "typeId": "enum:<Grade>",
+        "name": "Grade",
+        "symbols": [
+          {
+            "key": "low",
+            "value": 12
+          },
+          {
+            "key": "high",
+            "value": -2.5
+          }
+        ]
+      },
+      {
+        "tag": "enum",
+        "typeId": "enum:<Tone>",
+        "name": "Tone",
+        "symbols": [
+          {
+            "key": "calm",
+            "value": "soft blue"
+          },
+          {
+            "key": "alarm",
+            "value": "bright red"
+          }
+        ]
+      }
+    ],
+    "variableNames": [],
+    "entryPoint": 0,
+    "actions": [
+      {
+        "entryFuncId": 1
+      }
+    ],
+    "ruleFuncIds": [
+      0
+    ],
+    "ruleAncestors": []
+  },
+  "pages": [
+    {
+      "pageIndex": 0,
+      "pageId": "1uQGngetiRKxqU5k",
+      "pageName": "Unnamed Page",
+      "rootRuleFuncIds": [
+        0
+      ],
+      "actionCallSites": [
+        {
+          "binding": "bytecode",
+          "callSiteId": 0,
+          "actionSlot": 0
+        }
+      ]
+    }
+  ]
+}

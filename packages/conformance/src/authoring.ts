@@ -88,6 +88,8 @@ export interface ConformanceTiles {
   readonly marker: IBrainTileDef;
   /** Inline synchronous sensor tile of `ring()`, returning a `Ring` struct value that reaches itself. */
   readonly ring: IBrainTileDef;
+  /** Inline sensor tile of `replace next(ring)`, whose bytecode body changes the `Ring` in its argument and reads a number. */
+  readonly replaceNext: IBrainTileDef;
   /** Inline synchronous sensor tile of `any zero()`, declared to read `Any`, returning the number `0`. */
   readonly anyZero: IBrainTileDef;
   /** Inline synchronous sensor tile of `any not a number()`, declared to read `Any`, returning not-a-number. */
@@ -114,6 +116,20 @@ export interface ConformanceTiles {
   readonly tallyTile: IBrainTileDef;
   /** DO-side synchronous actuator tile of `receiver tile`, whose body is a bytecode artifact linked into the program. */
   readonly receiverTile: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `store back hooked`, whose body is a bytecode artifact linked into the program. */
+  readonly storeBackHooked: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `store back unhooked`, whose body is a bytecode artifact linked into the program. */
+  readonly storeBackUnhooked: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `store back read-only`, whose body is a bytecode artifact linked into the program. */
+  readonly storeBackReadOnly: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `store back rejected`, whose body is a bytecode artifact linked into the program. */
+  readonly storeBackRejected: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `store back read-only rejected`, whose body is a bytecode artifact linked into the program. */
+  readonly storeBackReadOnlyRejected: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `store back number name`, whose body is a bytecode artifact linked into the program. */
+  readonly storeBackNumberName: IBrainTileDef;
+  /** DO-side synchronous actuator tile of `enum values`, whose body is a bytecode artifact linked into the program. */
+  readonly enumValues: IBrainTileDef;
   /** Head-only sensor tile of `point outputs()`, writing a fresh `Point` to each of its two outputs. */
   readonly pointOutputs: IBrainTileDef;
   /** Output tile reading the `open` `Point` output of `point outputs`, a value a field write may go through. */
@@ -214,6 +230,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     notANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.NotANumber.key)),
     marker: requireTile(environment, mkSensorTileId(ConformanceHostActions.Marker.key)),
     ring: requireTile(environment, mkSensorTileId(ConformanceHostActions.Ring.key)),
+    replaceNext: requireTile(environment, mkSensorTileId(ConformanceActionKeys.ReplaceNext)),
     anyZero: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyZero.key)),
     anyNotANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyNotANumber.key)),
     anyFalse: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyFalse.key)),
@@ -227,6 +244,16 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     slowTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.SlowTile)),
     tallyTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.TallyTile)),
     receiverTile: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.ReceiverTile)),
+    storeBackHooked: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.StoreBackHooked)),
+    storeBackUnhooked: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.StoreBackUnhooked)),
+    storeBackReadOnly: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.StoreBackReadOnly)),
+    storeBackRejected: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.StoreBackRejected)),
+    storeBackReadOnlyRejected: requireTile(
+      environment,
+      mkActuatorTileId(ConformanceActionKeys.StoreBackReadOnlyRejected)
+    ),
+    storeBackNumberName: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.StoreBackNumberName)),
+    enumValues: requireTile(environment, mkActuatorTileId(ConformanceActionKeys.EnumValues)),
     pointOutputs: requireTile(environment, mkSensorTileId(ConformanceHostActions.PointOutputs.key)),
     pointOpen: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Open)),
     pointSealed: requireTile(environment, mkOutputTileId(CONFORMANCE_POINT_TYPE_ID, ConformancePointOutputName.Sealed)),

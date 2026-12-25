@@ -1,0 +1,216 @@
+{
+  "program": {
+    "version": 1,
+    "functions": [
+      {
+        "code": [
+          {
+            "op": 72
+          },
+          {
+            "op": 42,
+            "a": 0,
+            "b": 0,
+            "c": 0
+          },
+          {
+            "op": 73
+          },
+          {
+            "op": 0,
+            "a": 0
+          },
+          {
+            "op": 31
+          }
+        ],
+        "numParams": 0
+      },
+      {
+        "code": [
+          {
+            "op": 110,
+            "a": 0,
+            "b": 1
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 110,
+            "a": 0,
+            "b": 2
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 110,
+            "a": 0,
+            "b": 0
+          },
+          {
+            "op": 2
+          },
+          {
+            "op": 5,
+            "a": 0
+          },
+          {
+            "op": 120
+          },
+          {
+            "op": 5,
+            "a": 0
+          },
+          {
+            "op": 3
+          },
+          {
+            "op": 122
+          },
+          {
+            "op": 5,
+            "a": 0
+          },
+          {
+            "op": 120
+          },
+          {
+            "op": 5,
+            "a": 1
+          },
+          {
+            "op": 120
+          },
+          {
+            "op": 44,
+            "a": 1025,
+            "b": 1,
+            "c": 1
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 110,
+            "a": 0,
+            "b": 0
+          },
+          {
+            "op": 5,
+            "a": 0
+          },
+          {
+            "op": 44,
+            "a": 1042,
+            "b": 0,
+            "c": 2
+          },
+          {
+            "op": 122
+          },
+          {
+            "op": 5,
+            "a": 0
+          },
+          {
+            "op": 110,
+            "a": 0,
+            "b": 3
+          },
+          {
+            "op": 122
+          },
+          {
+            "op": 5,
+            "a": 2
+          },
+          {
+            "op": 120
+          },
+          {
+            "op": 44,
+            "a": 1025,
+            "b": 1,
+            "c": 3
+          },
+          {
+            "op": 1
+          },
+          {
+            "op": 0,
+            "a": 0
+          },
+          {
+            "op": 31
+          }
+        ],
+        "numParams": 0
+      }
+    ],
+    "constantPools": {
+      "numbers": [],
+      "strings": [
+        "anchor",
+        "x",
+        "stores"
+      ],
+      "values": [
+        {
+          "t": 1
+        }
+      ]
+    },
+    "types": [
+      {
+        "tag": "atom",
+        "typeId": "struct:<Mount>",
+        "atomId": 1030
+      },
+      {
+        "tag": "atom",
+        "typeId": "struct:<Anchor>",
+        "atomId": 1025
+      },
+      {
+        "tag": "atom",
+        "typeId": "struct:<Marker>",
+        "atomId": 1027
+      },
+      {
+        "tag": "atom",
+        "typeId": "struct:<Tray>",
+        "atomId": 1031
+      }
+    ],
+    "variableNames": [],
+    "entryPoint": 0,
+    "actions": [
+      {
+        "entryFuncId": 1
+      }
+    ],
+    "ruleFuncIds": [
+      0
+    ],
+    "ruleAncestors": []
+  },
+  "pages": [
+    {
+      "pageIndex": 0,
+      "pageId": "1uQGngetiRKxqU5k",
+      "pageName": "Unnamed Page",
+      "rootRuleFuncIds": [
+        0
+      ],
+      "actionCallSites": [
+        {
+          "binding": "bytecode",
+          "callSiteId": 0,
+          "actionSlot": 0
+        }
+      ]
+    }
+  ]
+}

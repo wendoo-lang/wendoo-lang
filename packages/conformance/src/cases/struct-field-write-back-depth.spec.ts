@@ -14,13 +14,14 @@
  * ```
  *
  * The chain reads down outermost first, keeping the `Rig`, the `Anchor` and
- * the snapshot, stores `y` into the snapshot, then writes back innermost
- * first: the snapshot into the anchor's `at`, which the type's field setter
- * carries to the host object, then the anchor into the rig's `anchor`, a
- * plain re-store of the value it read. The host object's `y` reads the
- * written value through the captured variable, and its `x` reads unchanged
- * through the chain. The `spot` rule keeps the `Point` type in the program's
- * type table, which a VM building the snapshot from that table needs.
+ * the snapshot, stores `y` into the snapshot, then runs `SET_FIELD_BACK`
+ * innermost first. For the snapshot and the anchor's `at`, the type's field
+ * setter carries it to the host object. For the anchor and the rig's `anchor`,
+ * nothing is stored: `Rig` registers no field setter, and its field holds the
+ * anchor by reference. The host object's `y` reads the written value through
+ * the captured variable, and its `x` reads unchanged through the chain. The
+ * `spot` rule keeps the `Point` type in the program's type table, which a VM
+ * building the snapshot from that table needs.
  */
 
 import assert from "node:assert/strict";
@@ -97,7 +98,7 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   // The assignment's struct operations, in program order: down the chain,
   // the store, then the write-backs innermost first.
   const structOps = compiledStructOps(minted.program);
-  const cascade = ["get anchor", "get at", "copy", "set y", "set at", "set anchor"];
+  const cascade = ["get anchor", "get at", "copy", "set y", "back at", "back anchor"];
   assert.ok(
     structOps.join(" ").includes(cascade.join(" ")),
     `the chain reads down, stores, then writes back innermost first: ${structOps.join(", ")}`

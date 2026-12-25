@@ -17,6 +17,7 @@ import {
   bag,
   buildDescriptorOutputTiles,
   CoreCapabilityBits,
+  CoreFuncId,
   CoreParameterId,
   CoreTypeIds,
   createHostActuator,
@@ -54,18 +55,22 @@ import {
   TypeUtils,
   VOID_VALUE,
 } from "@wendoo/core/app";
-import { BrainTileAccessorDef, BrainTileOperatorDef } from "@wendoo/core/brain/tiles";
+import { BrainTileAccessorDef, BrainTileOperatorDef, BrainTileSensorDef } from "@wendoo/core/brain/tiles";
 import {
+  type ActionDescriptor,
+  type BrainActionCallDef,
   BYTECODE_VERSION,
   CoreOpId,
   ErrorCode,
   FALSE_VALUE,
   type FunctionBytecode,
+  type Instr,
   mkBooleanValue,
   mkConstructedTypeName,
   mkFunctionValue,
   Op,
   type ProgramArtifact,
+  type ProgramTypeEntry,
   safeNumBinary,
   setAddedField,
   TARGET_TYPE_ATOM_BASE,
@@ -187,16 +192,59 @@ const SPOT_TYPE_NAME = "Spot";
  */
 export const CONFORMANCE_SPOT_TYPE_ID = mkTypeId(NativeType.Struct, SPOT_TYPE_NAME);
 
-/** Type name of the profile's program-local enum type; its typeId derives from it. */
+/** Type name of the profile's program-local enum type whose values are its keys; its typeId derives from it. */
 const MODE_TYPE_NAME = "Mode";
 
 /**
- * TypeId of the conformance `Mode` enum type: the profile's program-local enum
- * type (symbols `idle`, `seek`, `flee`, each valued by its own key), registered
+ * TypeId of the conformance `Mode` enum type: a program-local enum type
+ * (symbols `idle`, `seek`, `flee`, each valued by its own key), registered
  * under the dynamic owner so its symbols embed in each program's type table
  * instead of referencing a type atom.
  */
 export const CONFORMANCE_MODE_TYPE_ID = mkTypeId(NativeType.Enum, MODE_TYPE_NAME);
+
+/** Type name of the profile's struct type holding a host object in a read-only field. */
+const MOUNT_TYPE_NAME = "Mount";
+
+/**
+ * TypeId of the conformance `Mount` struct type (atom id 1030, fields `anchor`,
+ * an `Anchor`, and `stores`, a number, both read-only). Its field getter reads
+ * `anchor` as a fresh `Anchor` value over the world's one anchor host object,
+ * and `stores` as the number of times the world has seen the type's field
+ * setter called. The setter counts the call and rejects every store.
+ */
+export const CONFORMANCE_MOUNT_TYPE_ID = mkTypeId(NativeType.Struct, MOUNT_TYPE_NAME);
+
+/** Type name of the profile's struct type with a field setter and no field getter. */
+const TRAY_TYPE_NAME = "Tray";
+
+/**
+ * TypeId of the conformance `Tray` struct type (atom id 1031, field `x`, a
+ * number). It registers a field setter and no field getter: a number written to
+ * `x` goes through the setter into the value's own storage, and a read takes it
+ * from there.
+ */
+export const CONFORMANCE_TRAY_TYPE_ID = mkTypeId(NativeType.Struct, TRAY_TYPE_NAME);
+
+/** Type name of the profile's number-valued enum type. */
+const GRADE_TYPE_NAME = "Grade";
+
+/**
+ * TypeId of the conformance `Grade` enum type: a number-valued enum type
+ * (symbols {@link CONFORMANCE_GRADE_SYMBOLS}), registered under the dynamic
+ * owner like `Mode`.
+ */
+export const CONFORMANCE_GRADE_TYPE_ID = mkTypeId(NativeType.Enum, GRADE_TYPE_NAME);
+
+/** Type name of the profile's string-valued enum type whose values are not its keys. */
+const TONE_TYPE_NAME = "Tone";
+
+/**
+ * TypeId of the conformance `Tone` enum type: a string-valued enum type whose
+ * values are not its keys (symbols {@link CONFORMANCE_TONE_SYMBOLS}),
+ * registered under the dynamic owner like `Mode`.
+ */
+export const CONFORMANCE_TONE_TYPE_ID = mkTypeId(NativeType.Enum, TONE_TYPE_NAME);
 
 /** TypeId of the list-of-numbers type `empty list` is declared to read, instantiated from core's `List` constructor. */
 const NUMBER_LIST_TYPE_ID = mkTypeId(NativeType.List, mkConstructedTypeName("List", List.from([CoreTypeIds.Number])));
@@ -207,6 +255,21 @@ const NUMBER_LIST_TYPE_ID = mkTypeId(NativeType.List, mkConstructedTypeName("Lis
  * key. Every symbol's value is its own key, so the enum is string-valued.
  */
 export const CONFORMANCE_MODE_SYMBOL_KEYS = ["idle", "seek", "flee"] as const;
+
+/**
+ * Symbols of the `Grade` enum, in ordinal order; append-only. Every value is
+ * exactly representable at f32, and none is its symbol's ordinal.
+ */
+export const CONFORMANCE_GRADE_SYMBOLS = [
+  { key: "low", value: 12 },
+  { key: "high", value: -2.5 },
+] as const;
+
+/** Symbols of the `Tone` enum, in ordinal order; append-only. No value is its symbol's key. */
+export const CONFORMANCE_TONE_SYMBOLS = [
+  { key: "calm", value: "soft blue" },
+  { key: "alarm", value: "bright red" },
+] as const;
 
 /** Symbol key carried by the `Mode` literal tile the profile registers. */
 export const CONFORMANCE_MODE_LITERAL_KEY = "seek";
@@ -258,6 +321,8 @@ export const ConformanceTypeAtomIds = {
   Marker: TARGET_TYPE_ATOM_BASE + 3,
   Gauge: TARGET_TYPE_ATOM_BASE + 4,
   Ring: TARGET_TYPE_ATOM_BASE + 5,
+  Mount: TARGET_TYPE_ATOM_BASE + 6,
+  Tray: TARGET_TYPE_ATOM_BASE + 7,
 } as const;
 
 /** Field ids (also storage slots) of the `Point` struct. Wire-stable; never renumber. */
@@ -306,6 +371,17 @@ export const ConformanceRingField = {
   Next: 1,
 } as const;
 
+/** Field ids of the `Mount` struct type. Wire-stable; never renumber. */
+export const ConformanceMountField = {
+  Anchor: 0,
+  Stores: 1,
+} as const;
+
+/** Field ids (also storage slots) of the `Tray` struct. Wire-stable; never renumber. */
+export const ConformanceTrayField = {
+  X: 0,
+} as const;
+
 /** Names of the two added fields of every `ring` reading, in their order; both hold its second `Ring` value. */
 export const ConformanceRingAddedName = {
   Held: "held",
@@ -318,6 +394,13 @@ export const ConformanceRingAddedName = {
  * representable at f32.
  */
 export const CONFORMANCE_RING_READING = { outer: 1.5, held: 2.25 } as const;
+
+/**
+ * Numbers of the `replace next` sensor: `x` is the `x` field of the `Ring` it
+ * puts into its argument's `next`, `result` the number it reads. Both are
+ * exactly representable at f32.
+ */
+export const CONFORMANCE_REPLACE_NEXT = { x: 9.5, result: 4.75 } as const;
 
 /**
  * Field values of every settled `defer point` reading. Both are exactly
@@ -453,6 +536,14 @@ export const ConformanceActionKeys = {
   TallyTile: "actuator.conformance.tally-tile",
   ReceiverTile: "actuator.conformance.receiver-tile",
   Ring: "sensor.conformance.ring",
+  ReplaceNext: "sensor.conformance.replace-next",
+  StoreBackHooked: "actuator.conformance.store-back-hooked",
+  StoreBackUnhooked: "actuator.conformance.store-back-unhooked",
+  StoreBackReadOnly: "actuator.conformance.store-back-read-only",
+  StoreBackRejected: "actuator.conformance.store-back-rejected",
+  StoreBackReadOnlyRejected: "actuator.conformance.store-back-read-only-rejected",
+  StoreBackNumberName: "actuator.conformance.store-back-number-name",
+  EnumValues: "actuator.conformance.enum-values",
 } as const;
 
 /**
@@ -682,6 +773,9 @@ const tallyCallDef = mkCallDef(bag());
 const receiverTileCallDef = mkCallDef(bag());
 const asyncFaultCallDef = mkCallDef(bag());
 const ringCallDef = mkCallDef(bag());
+const replaceNextCallDef = mkCallDef(bag(AnonAny));
+const storeBackCallDef = mkCallDef(bag());
+const enumValuesCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
 const kDeferEchoValueSlotId = getSlotId(deferEchoCallDef, AnonValue);
@@ -741,8 +835,9 @@ interface PendingSettlement {
 /**
  * Deterministic world the conformance host actions run against: the pending
  * deferred settlements, the anchor host object, the call-counting target
- * resolution, and the gauge levels. It owns no clock and no random stream, so
- * two runs of one program over one schedule observe the same world.
+ * resolution, the gauge levels, and the count of stores asked of a `Mount`. It
+ * owns no clock and no random stream, so two runs of one program over one
+ * schedule observe the same world.
  *
  * Attach an instance as the brain runtime's context data, and call
  * {@link ConformanceWorld.settleDue} with the ordinal of the think that is
@@ -765,7 +860,12 @@ export class ConformanceWorld {
 
   private readonly gaugeLevels = new Map<number, number>();
 
-  /** The world's one `Anchor` host object; every `defer anchor` reading is backed by it. */
+  private mountStoreCount = 0;
+
+  /**
+   * The world's one `Anchor` host object; every `defer anchor` reading and every
+   * `anchor` of a `Mount` is backed by it.
+   */
   anchor(): ConformanceAnchorObject {
     return this.anchorObject;
   }
@@ -802,6 +902,16 @@ export class ConformanceWorld {
   /** Set the level of the gauge of index `index`. */
   setGaugeLevel(index: number, level: number): void {
     this.gaugeLevels.set(index, level);
+  }
+
+  /** How many stores the field setter of the `Mount` type has been asked for in this run. */
+  mountStores(): number {
+    return this.mountStoreCount;
+  }
+
+  /** Count one call of the `Mount` type's field setter. */
+  countMountStore(): void {
+    this.mountStoreCount += 1;
   }
 
   /**
@@ -1073,6 +1183,41 @@ function gaugeFieldSetter(source: StructValue, fieldId: number, value: Value, ct
     return false;
   }
   world.setGaugeLevel(index, value.v);
+  return true;
+}
+
+/**
+ * Field getter of the `Mount` type: `anchor` reads a fresh `Anchor` value over
+ * the world's anchor host object, and `stores` the world's count of calls of
+ * the type's field setter. A run with no world, and a field id the type does
+ * not declare, read as absent.
+ */
+function mountFieldGetter(_source: StructValue, fieldId: number, ctx: ExecutionContext): Value | undefined {
+  const world = worldOf(ctx);
+  if (!world) {
+    return undefined;
+  }
+  if (fieldId === ConformanceMountField.Anchor) {
+    return mkNativeStructValue(CONFORMANCE_ANCHOR_TYPE_ID, world.anchor());
+  }
+  return fieldId === ConformanceMountField.Stores ? mkNumberValue(world.mountStores()) : undefined;
+}
+
+/** Field setter of the `Mount` type: counts the call in the world and rejects the store. */
+function mountFieldSetter(_source: StructValue, _fieldId: number, _value: Value, ctx: ExecutionContext): boolean {
+  worldOf(ctx)?.countMountStore();
+  return false;
+}
+
+/**
+ * Field setter of the `Tray` type: writes a number given for `x` into the
+ * value's own storage. Rejects every other field and a value that is no number.
+ */
+function trayFieldSetter(source: StructValue, fieldId: number, value: Value, _ctx: ExecutionContext): boolean {
+  if (fieldId !== ConformanceTrayField.X || !isNumberValue(value)) {
+    return false;
+  }
+  source.v?.set(fieldId, value);
   return true;
 }
 
@@ -1408,6 +1553,400 @@ function receiverTileArtifact(): ProgramArtifact {
     isAsync: false,
     revisionId: ConformanceActionKeys.ReceiverTile,
   };
+}
+
+/** The type-table entry of the profile type registered under the stable type-atom id `atomId`. */
+function atomEntry(typeId: string, atomId: number): ProgramTypeEntry {
+  return { tag: "atom", typeId, atomId };
+}
+
+const mountEntry = atomEntry(CONFORMANCE_MOUNT_TYPE_ID, ConformanceTypeAtomIds.Mount);
+const anchorEntry = atomEntry(CONFORMANCE_ANCHOR_TYPE_ID, ConformanceTypeAtomIds.Anchor);
+const pointEntry = atomEntry(CONFORMANCE_POINT_TYPE_ID, ConformanceTypeAtomIds.Point);
+const trayEntry = atomEntry(CONFORMANCE_TRAY_TYPE_ID, ConformanceTypeAtomIds.Tray);
+const ringEntry = atomEntry(CONFORMANCE_RING_TYPE_ID, ConformanceTypeAtomIds.Ring);
+const markerEntry = atomEntry(CONFORMANCE_MARKER_TYPE_ID, ConformanceTypeAtomIds.Marker);
+
+/** Makes the instructions of one hand-assembled body, adding each constant they push to the body's pools. */
+interface BodyAssembler {
+  /** `[] -> [value]` */
+  number(value: number): Instr;
+  /** `[] -> [value]` */
+  text(value: string): Instr;
+  /** `[] -> [value]`, for a value that is neither a number nor a string. */
+  constant(value: Value): Instr;
+  /** `[] -> [struct]`: a new value of the type at `typeIdx` of the body's type table. */
+  structNew(typeIdx: number): Instr;
+  /**
+   * `[] -> []`: names the type at `typeIdx`. Linking drops a type no instruction
+   * or constant names, so a body names the type of each struct a host hands it.
+   */
+  nameType(typeIdx: number): Instr[];
+  /** `[source] -> [value]`: reads the field `name`. */
+  read(name: string): Instr[];
+  /** `[...args] -> [result]`: dispatches a synchronous host action at a call site of its own. */
+  call(action: { readonly actionId: number }, argc: number): Instr;
+  /** `[value] -> []`: dispatches `emit` at a call site of its own. */
+  emit(): Instr[];
+}
+
+/**
+ * The artifact of a synchronous action whose one function runs the instructions
+ * `assemble` returns and then returns the value they leave on the stack. Its
+ * call sites take the operands 0, 1, 2 and on, in the order they are made.
+ *
+ * @param key - Action key of the action.
+ * @param types - The body's type table.
+ * @param assemble - Returns the body, which leaves the action's result on the stack.
+ * @param numParams - Number of the action's argument slots, its first locals.
+ */
+function bodyArtifact(
+  key: string,
+  types: readonly ProgramTypeEntry[],
+  assemble: (asm: BodyAssembler) => Instr[],
+  numParams = 0
+): ProgramArtifact {
+  const numbers = List.empty<number>();
+  const strings = List.empty<string>();
+  const values = List.empty<Value>();
+  let callSites = 0;
+  const text = (value: string): Instr => {
+    strings.push(value);
+    return { op: Op.PUSH_CONST_STR, a: strings.size() - 1 };
+  };
+  const constant = (value: Value): Instr => {
+    values.push(value);
+    return { op: Op.PUSH_CONST_VAL, a: values.size() - 1 };
+  };
+  const structNew = (typeIdx: number): Instr => ({ op: Op.STRUCT_NEW, a: 0, b: typeIdx });
+  const call = (action: { readonly actionId: number }, argc: number): Instr => {
+    callSites += 1;
+    return { op: Op.HOST_ACTION_CALL, a: action.actionId, b: argc, c: callSites - 1 };
+  };
+  const code = assemble({
+    number(value) {
+      numbers.push(value);
+      return { op: Op.PUSH_CONST_NUM, a: numbers.size() - 1 };
+    },
+    text,
+    constant,
+    structNew,
+    nameType: (typeIdx) => [structNew(typeIdx), { op: Op.POP }],
+    read: (name) => [text(name), { op: Op.GET_FIELD }],
+    call,
+    emit: () => [call(ConformanceHostActions.Emit, 1), { op: Op.POP }],
+  });
+  return {
+    version: BYTECODE_VERSION,
+    functions: List.from<FunctionBytecode>([{ code: List.from([...code, { op: Op.RET }]), numParams, name: key }]),
+    constantPools: { numbers, strings, values },
+    types: List.from(types),
+    variableNames: List.empty<string>(),
+    entryFuncId: 0,
+    numStateSlots: 0,
+    isAsync: false,
+    revisionId: key,
+  };
+}
+
+/** A closed `Point` value holding `x` and `y`. */
+function pointConstant({ x, y }: { readonly x: number; readonly y: number }): Value {
+  return mkClosedStructValue(CONFORMANCE_POINT_TYPE_ID, List.from<Value>([mkNumberValue(x), mkNumberValue(y)]));
+}
+
+/**
+ * Values of the bodies that run `SET_FIELD_BACK`, all exactly representable at
+ * f32. `point` is the `Point` given for an `Anchor`'s `at` and for a `Mount`'s
+ * `anchor`, `plain` the fields of the `Point` used as a source, and `ignored`
+ * the number given where nothing is stored. `numberSource` is the source that
+ * is a number, and `below` a number under the source on the stack. `before` is
+ * emitted ahead of an instruction that faults; an emit of `after` follows such
+ * an instruction and is reached only where it does not fault.
+ */
+export const CONFORMANCE_STORE_BACK_BODY = {
+  point: { x: 7.25, y: -6.5 },
+  plain: { x: 3.25, y: 0.5 },
+  ignored: 9,
+  numberSource: 4,
+  below: 77,
+  before: 1,
+  after: 2,
+} as const;
+
+/** Name no type of the profile declares a field by. */
+const UNDECLARED_FIELD_NAME = "extra";
+
+/**
+ * The body of `store back hooked`, over the `Anchor` read from a new `Mount`.
+ * It stores a `Point` back into `at`, then emits the `at` of what the
+ * instruction left on the stack, the number under it, and the `y` of a second
+ * `Anchor` over the same host object. Then it runs `SET_FIELD_BACK` on another
+ * `Anchor` with a number and a name `Anchor` does not declare, and emits the
+ * source and its field of that name.
+ */
+function storeBackHookedArtifact(): ProgramArtifact {
+  const { point, below, ignored } = CONFORMANCE_STORE_BACK_BODY;
+  return bodyArtifact(ConformanceActionKeys.StoreBackHooked, [mountEntry, anchorEntry, pointEntry], (asm) => {
+    const anchor = () => [asm.structNew(0), ...asm.read("anchor")];
+    return [
+      ...asm.nameType(1),
+      asm.number(below),
+      ...anchor(),
+      asm.text("at"),
+      asm.constant(pointConstant(point)),
+      { op: Op.SET_FIELD_BACK },
+      ...asm.read("at"),
+      ...asm.emit(),
+      ...asm.emit(),
+      ...anchor(),
+      ...asm.read("y"),
+      ...asm.emit(),
+      ...anchor(),
+      asm.text(UNDECLARED_FIELD_NAME),
+      asm.number(ignored),
+      { op: Op.SET_FIELD_BACK },
+      { op: Op.DUP },
+      ...asm.emit(),
+      ...asm.read(UNDECLARED_FIELD_NAME),
+      ...asm.emit(),
+      asm.constant(NIL_VALUE),
+    ];
+  });
+}
+
+/**
+ * The body of `store back unhooked`: runs `SET_FIELD_BACK` four times with a
+ * number as the value and emits what each run left on the stack. The sources
+ * are a `Point` with a name its type declares, a `Point` with a name it does
+ * not, nil, and a number.
+ */
+function storeBackUnhookedArtifact(): ProgramArtifact {
+  const { plain, ignored, numberSource } = CONFORMANCE_STORE_BACK_BODY;
+  return bodyArtifact(ConformanceActionKeys.StoreBackUnhooked, [pointEntry], (asm) => {
+    const point = () => [asm.constant(pointConstant(plain)), { op: Op.STRUCT_DEEP_COPY }];
+    const storeBack = (source: readonly Instr[], name: string) => [
+      ...source,
+      asm.text(name),
+      asm.number(ignored),
+      { op: Op.SET_FIELD_BACK },
+      ...asm.emit(),
+    ];
+    return [
+      ...storeBack(point(), "x"),
+      ...storeBack(point(), UNDECLARED_FIELD_NAME),
+      ...storeBack([asm.constant(NIL_VALUE)], "x"),
+      ...storeBack([asm.number(numberSource)], "x"),
+      asm.constant(NIL_VALUE),
+    ];
+  });
+}
+
+/**
+ * The body of `store back read-only`: runs `SET_FIELD_BACK` for the read-only
+ * `anchor` of a new `Mount` with the `Anchor` read from it, and emits the `x`
+ * of the field. Then it runs it for the `anchor` of another `Mount`, with a
+ * `Marker` and then with a `Tray`, and emits the count of calls of the `Mount`
+ * type's setter.
+ */
+function storeBackReadOnlyArtifact(): ProgramArtifact {
+  return bodyArtifact(
+    ConformanceActionKeys.StoreBackReadOnly,
+    [mountEntry, anchorEntry, markerEntry, trayEntry],
+    (asm) => [
+      ...asm.nameType(1),
+      ...asm.nameType(2),
+      asm.structNew(0),
+      { op: Op.DUP },
+      ...asm.read("anchor"),
+      asm.text("anchor"),
+      { op: Op.SWAP },
+      { op: Op.SET_FIELD_BACK },
+      ...asm.read("anchor"),
+      ...asm.read("x"),
+      ...asm.emit(),
+      asm.structNew(0),
+      asm.text("anchor"),
+      asm.call(ConformanceHostActions.Marker, 0),
+      { op: Op.SET_FIELD_BACK },
+      asm.text("anchor"),
+      asm.structNew(3),
+      { op: Op.SET_FIELD_BACK },
+      ...asm.read("stores"),
+      ...asm.emit(),
+      asm.constant(NIL_VALUE),
+    ]
+  );
+}
+
+/**
+ * The body of `store back rejected`: emits `before`, then runs
+ * `SET_FIELD_BACK` with an `Anchor` as the value for its own writable `at`. The
+ * type's setter rejects it, which faults the fiber ahead of an emit of `after`.
+ */
+function storeBackRejectedArtifact(): ProgramArtifact {
+  const { before, after } = CONFORMANCE_STORE_BACK_BODY;
+  return bodyArtifact(ConformanceActionKeys.StoreBackRejected, [mountEntry, anchorEntry, pointEntry], (asm) => [
+    ...asm.nameType(1),
+    ...asm.nameType(2),
+    asm.number(before),
+    ...asm.emit(),
+    asm.structNew(0),
+    ...asm.read("anchor"),
+    { op: Op.DUP },
+    asm.text("at"),
+    { op: Op.SWAP },
+    { op: Op.SET_FIELD_BACK },
+    { op: Op.POP },
+    asm.number(after),
+    ...asm.emit(),
+    asm.constant(NIL_VALUE),
+  ]);
+}
+
+/**
+ * The body of `store back read-only rejected`: emits the count of calls of the
+ * `Mount` type's setter, then runs `SET_FIELD_BACK` with a `Point` for the
+ * read-only `anchor` of a new `Mount`. The setter rejects it, which faults the
+ * fiber ahead of an emit of `after`.
+ */
+function storeBackReadOnlyRejectedArtifact(): ProgramArtifact {
+  const { point, after } = CONFORMANCE_STORE_BACK_BODY;
+  return bodyArtifact(ConformanceActionKeys.StoreBackReadOnlyRejected, [mountEntry, pointEntry], (asm) => [
+    asm.structNew(0),
+    ...asm.read("stores"),
+    ...asm.emit(),
+    asm.structNew(0),
+    asm.text("anchor"),
+    asm.constant(pointConstant(point)),
+    { op: Op.SET_FIELD_BACK },
+    { op: Op.POP },
+    asm.number(after),
+    ...asm.emit(),
+    asm.constant(NIL_VALUE),
+  ]);
+}
+
+/**
+ * The body of `store back number name`: emits `before`, then runs
+ * `SET_FIELD_BACK` over nil with a number for the field name, which faults the
+ * fiber ahead of an emit of `after`.
+ */
+function storeBackNumberNameArtifact(): ProgramArtifact {
+  const { ignored, before, after } = CONFORMANCE_STORE_BACK_BODY;
+  return bodyArtifact(ConformanceActionKeys.StoreBackNumberName, [], (asm) => [
+    asm.number(before),
+    ...asm.emit(),
+    asm.constant(NIL_VALUE),
+    asm.number(0),
+    asm.number(ignored),
+    { op: Op.SET_FIELD_BACK },
+    { op: Op.POP },
+    asm.number(after),
+    ...asm.emit(),
+    asm.constant(NIL_VALUE),
+  ]);
+}
+
+/**
+ * The body of `enum values`: calls the core function `ConvEnumToValue` with
+ * each symbol of `Grade` and then each symbol of `Tone`, and emits each result.
+ * The function keeps no call-site state, so its calls share operand 0
+ * with the first `emit`.
+ */
+function enumValuesArtifact(): ProgramArtifact {
+  const enumEntry = (
+    typeId: string,
+    name: string,
+    symbols: readonly { readonly key: string; readonly value: string | number }[]
+  ): ProgramTypeEntry => ({
+    tag: "enum",
+    typeId,
+    name,
+    symbols: List.from(symbols.map(({ key, value }) => ({ key, value }))),
+  });
+  const types = [
+    enumEntry(CONFORMANCE_GRADE_TYPE_ID, GRADE_TYPE_NAME, CONFORMANCE_GRADE_SYMBOLS),
+    enumEntry(CONFORMANCE_TONE_TYPE_ID, TONE_TYPE_NAME, CONFORMANCE_TONE_SYMBOLS),
+  ];
+  const members = [
+    ...CONFORMANCE_GRADE_SYMBOLS.map(({ key }) => ({ typeId: CONFORMANCE_GRADE_TYPE_ID, key })),
+    ...CONFORMANCE_TONE_SYMBOLS.map(({ key }) => ({ typeId: CONFORMANCE_TONE_TYPE_ID, key })),
+  ];
+  return bodyArtifact(ConformanceActionKeys.EnumValues, types, (asm) => [
+    ...members.flatMap(({ typeId, key }) => [
+      asm.constant({ t: NativeType.Enum, typeId, v: key }),
+      { op: Op.HOST_CALL, a: CoreFuncId.ConvEnumToValue, b: 1, c: 0 },
+      ...asm.emit(),
+    ]),
+    asm.constant(NIL_VALUE),
+  ]);
+}
+
+/**
+ * The body of `replace next`, a sensor over one `Ring`: puts a new `Ring`,
+ * whose `x` is that of {@link CONFORMANCE_REPLACE_NEXT} and whose `next` is
+ * nil, into the `next` of its argument, and returns the `result` of the same
+ * constant. It changes the value it is given, not a copy.
+ */
+function replaceNextArtifact(): ProgramArtifact {
+  const { x, result } = CONFORMANCE_REPLACE_NEXT;
+  return bodyArtifact(
+    ConformanceActionKeys.ReplaceNext,
+    [ringEntry],
+    (asm) => [
+      { op: Op.LOAD_LOCAL, a: 0 },
+      asm.structNew(0),
+      asm.text("x"),
+      asm.number(x),
+      { op: Op.SET_FIELD },
+      asm.text("next"),
+      { op: Op.SWAP },
+      { op: Op.SET_FIELD },
+      { op: Op.POP },
+      asm.number(result),
+    ],
+    1
+  );
+}
+
+/** Registers the bytecode-bound action `artifact` is the body of, keyed by its revision id. Returns its descriptor. */
+function registerBytecodeAction(
+  api: WendooModuleApi,
+  artifact: ProgramArtifact,
+  action: Omit<ActionDescriptor, "key" | "isAsync">
+): ActionDescriptor {
+  const key = artifact.revisionId;
+  const descriptor: ActionDescriptor = { ...action, key, isAsync: artifact.isAsync };
+  api.brainServices.runtime.actions.register({
+    binding: "bytecode",
+    descriptor,
+    artifact,
+    metadata: { key, kind: action.kind, callDef: action.callDef },
+  });
+  return descriptor;
+}
+
+/** Registers the bytecode-bound sensor `artifact` is the body of, and its inline tile. */
+function registerBytecodeSensor(
+  api: WendooModuleApi,
+  artifact: ProgramArtifact,
+  callDef: BrainActionCallDef,
+  outputType: string,
+  label: string
+): void {
+  const descriptor = registerBytecodeAction(api, artifact, { kind: "sensor", callDef, outputType });
+  api.registerTile(new BrainTileSensorDef(descriptor.key, descriptor, { metadata: { label } }));
+}
+
+/** Registers the bytecode-bound actuator `artifact` is the body of, and its DO-side tile. */
+function registerBytecodeActuator(
+  api: WendooModuleApi,
+  artifact: ProgramArtifact,
+  callDef: BrainActionCallDef,
+  label: string
+): void {
+  const descriptor = registerBytecodeAction(api, artifact, { kind: "actuator", callDef });
+  api.registerTile(new BrainTileActuatorDef(descriptor.key, descriptor, { metadata: { label } }));
 }
 
 function execDestroyAnchor(ctx: ExecutionContext): Value {
@@ -2130,7 +2669,32 @@ export function conformanceModule(): WendooModule {
         List.from([{ name: "next", typeId: CONFORMANCE_RING_TYPE_ID, fieldIndex: ConformanceRingField.Next }])
       );
       api.registerTile(new BrainTileAccessorDef(CONFORMANCE_RING_TYPE_ID, "next", CONFORMANCE_RING_TYPE_ID));
-      // The dynamic owner makes `Mode`, `Rig` and `Spot` program-local types:
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: CONFORMANCE_MOUNT_TYPE_ID,
+        name: MOUNT_TYPE_NAME,
+        atomId: ConformanceTypeAtomIds.Mount,
+        fields: List.from([
+          {
+            name: "anchor",
+            typeId: CONFORMANCE_ANCHOR_TYPE_ID,
+            readOnly: true,
+            fieldIndex: ConformanceMountField.Anchor,
+          },
+          { name: "stores", typeId: CoreTypeIds.Number, readOnly: true, fieldIndex: ConformanceMountField.Stores },
+        ]),
+        fieldGetter: mountFieldGetter,
+        fieldSetter: mountFieldSetter,
+      });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: CONFORMANCE_TRAY_TYPE_ID,
+        name: TRAY_TYPE_NAME,
+        atomId: ConformanceTypeAtomIds.Tray,
+        fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: ConformanceTrayField.X }]),
+        fieldSetter: trayFieldSetter,
+      });
+      // The dynamic owner makes `Mode`, `Grade`, `Tone`, `Rig` and `Spot` program-local types:
       // each compiles as a type-table entry carrying its symbols or fields.
       api.brainServices.runtime.types.withOwner("dynamic", () => {
         api.defineType({
@@ -2159,6 +2723,20 @@ export function conformanceModule(): WendooModule {
           name: MODE_TYPE_NAME,
           symbols: List.from(CONFORMANCE_MODE_SYMBOL_KEYS.map((key) => ({ key, label: key, value: key }))),
           defaultKey: CONFORMANCE_MODE_SYMBOL_KEYS[0],
+        });
+        api.defineType({
+          coreType: NativeType.Enum,
+          typeId: CONFORMANCE_GRADE_TYPE_ID,
+          name: GRADE_TYPE_NAME,
+          symbols: List.from(CONFORMANCE_GRADE_SYMBOLS.map(({ key, value }) => ({ key, label: key, value }))),
+          defaultKey: CONFORMANCE_GRADE_SYMBOLS[0].key,
+        });
+        api.defineType({
+          coreType: NativeType.Enum,
+          typeId: CONFORMANCE_TONE_TYPE_ID,
+          name: TONE_TYPE_NAME,
+          symbols: List.from(CONFORMANCE_TONE_SYMBOLS.map(({ key, value }) => ({ key, label: key, value }))),
+          defaultKey: CONFORMANCE_TONE_SYMBOLS[0].key,
         });
       });
       api.registerTile(
@@ -2270,23 +2848,7 @@ export function conformanceModule(): WendooModule {
       api.registerHostShaper(createHostShaper(deferDoubleShaper));
       api.registerHostSensor(createHostSensor(readWhenSensor));
       api.registerHostSensor(createHostSensor(hookClockSensor));
-      const slowTileDescriptor = {
-        key: ConformanceActionKeys.SlowTile,
-        kind: "actuator" as const,
-        callDef: slowTileCallDef,
-        isAsync: true,
-      };
-      api.brainServices.runtime.actions.register({
-        binding: "bytecode",
-        descriptor: slowTileDescriptor,
-        artifact: slowTileArtifact(),
-        metadata: { key: ConformanceActionKeys.SlowTile, kind: "actuator", callDef: slowTileCallDef },
-      });
-      api.registerTile(
-        new BrainTileActuatorDef(ConformanceActionKeys.SlowTile, slowTileDescriptor, {
-          metadata: { label: "slow tile" },
-        })
-      );
+      registerBytecodeActuator(api, slowTileArtifact(), slowTileCallDef, "slow tile");
       api.registerFunction({
         id: ConformanceHostFunctions.Tally.fnId,
         name: ConformanceHostFunctions.Tally.name,
@@ -2294,40 +2856,21 @@ export function conformanceModule(): WendooModule {
         fn: { exec: execTally },
         callDef: tallyCallDef,
       });
-      const tallyTileDescriptor = {
-        key: ConformanceActionKeys.TallyTile,
-        kind: "actuator" as const,
-        callDef: tallyTileCallDef,
-        isAsync: false,
-      };
-      api.brainServices.runtime.actions.register({
-        binding: "bytecode",
-        descriptor: tallyTileDescriptor,
-        artifact: tallyTileArtifact(),
-        metadata: { key: ConformanceActionKeys.TallyTile, kind: "actuator", callDef: tallyTileCallDef },
-      });
-      api.registerTile(
-        new BrainTileActuatorDef(ConformanceActionKeys.TallyTile, tallyTileDescriptor, {
-          metadata: { label: "tally tile" },
-        })
+      registerBytecodeActuator(api, tallyTileArtifact(), tallyTileCallDef, "tally tile");
+      registerBytecodeActuator(api, receiverTileArtifact(), receiverTileCallDef, "receiver tile");
+      registerBytecodeSensor(api, replaceNextArtifact(), replaceNextCallDef, CoreTypeIds.Number, "replace next");
+      registerBytecodeActuator(api, storeBackHookedArtifact(), storeBackCallDef, "store back hooked");
+      registerBytecodeActuator(api, storeBackUnhookedArtifact(), storeBackCallDef, "store back unhooked");
+      registerBytecodeActuator(api, storeBackReadOnlyArtifact(), storeBackCallDef, "store back read-only");
+      registerBytecodeActuator(api, storeBackRejectedArtifact(), storeBackCallDef, "store back rejected");
+      registerBytecodeActuator(
+        api,
+        storeBackReadOnlyRejectedArtifact(),
+        storeBackCallDef,
+        "store back read-only rejected"
       );
-      const receiverTileDescriptor = {
-        key: ConformanceActionKeys.ReceiverTile,
-        kind: "actuator" as const,
-        callDef: receiverTileCallDef,
-        isAsync: false,
-      };
-      api.brainServices.runtime.actions.register({
-        binding: "bytecode",
-        descriptor: receiverTileDescriptor,
-        artifact: receiverTileArtifact(),
-        metadata: { key: ConformanceActionKeys.ReceiverTile, kind: "actuator", callDef: receiverTileCallDef },
-      });
-      api.registerTile(
-        new BrainTileActuatorDef(ConformanceActionKeys.ReceiverTile, receiverTileDescriptor, {
-          metadata: { label: "receiver tile" },
-        })
-      );
+      registerBytecodeActuator(api, storeBackNumberNameArtifact(), storeBackCallDef, "store back number name");
+      registerBytecodeActuator(api, enumValuesArtifact(), enumValuesCallDef, "enum values");
       api.registerOperator({
         spec: {
           id: ConformanceOperators.DeferAdd.opId,
