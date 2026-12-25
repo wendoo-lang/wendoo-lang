@@ -324,6 +324,14 @@ export function emitFunction(
       case "SetFieldDynamic":
         emitter.setField();
         break;
+      case "SetFieldBack":
+        emitter.pushConstStr(pool.addString(node.fieldName));
+        emitter.swap();
+        emitter.setFieldBack();
+        break;
+      case "SetFieldBackDynamic":
+        emitter.setFieldBack();
+        break;
       case "TypeCheck":
         emitter.typeCheck(node.nativeType);
         break;
@@ -652,10 +660,12 @@ export function stackEffect(node: IrNode): { pops: number; pushes: number } {
       return { pops: 2, pushes: 1 };
 
     case "SetField":
+    case "SetFieldBack":
     case "StructSet":
       return { pops: 2, pushes: 1 };
 
     case "SetFieldDynamic":
+    case "SetFieldBackDynamic":
     case "MapSet":
     case "ListSet":
       return { pops: 3, pushes: 1 };

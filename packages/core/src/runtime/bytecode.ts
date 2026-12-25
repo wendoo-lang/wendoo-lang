@@ -118,12 +118,17 @@ export enum Op {
   // Generic field access (works with Struct, extensible for custom types)
   GET_FIELD = 120,
   SET_FIELD,
+  /**
+   * Stores a field by name where the struct's own type has a `fieldSetter` and declares the
+   * name; stores nothing otherwise.
+   */
+  SET_FIELD_BACK,
 
   // Frame-local variables (indexed slots on the current call frame)
   LOAD_LOCAL = 130,
   STORE_LOCAL,
 
-  // Legacy opcode name retained; resolves against the current action instance state slots.
+  // Read and store state slot `a` of the current action call site, the storage of an action's top-level variables.
   LOAD_CALLSITE_VAR = 140,
   STORE_CALLSITE_VAR,
 
@@ -265,6 +270,7 @@ export const OPERAND_SCHEMA: Readonly<Record<Op, readonly OperandSpec[]>> = {
   [Op.STRUCT_DEEP_COPY]: [],
   [Op.GET_FIELD]: [],
   [Op.SET_FIELD]: [],
+  [Op.SET_FIELD_BACK]: [],
   [Op.LOAD_LOCAL]: [UVAR],
   [Op.STORE_LOCAL]: [UVAR],
   [Op.LOAD_CALLSITE_VAR]: [UVAR],

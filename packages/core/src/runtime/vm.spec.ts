@@ -145,7 +145,7 @@ function mkSchedulerCallbacks() {
   };
 }
 
-// ---- Stack operations ----
+// ---- Struct fields and deep copies ----
 
 describe("VM -- closed struct field opcodes", () => {
   test("STRUCT_SET_FIELD stores into the slot of the field whose fieldIndex is its operand", () => {
@@ -906,6 +906,8 @@ describe("VM -- the shape of a deep copy", () => {
     });
   }
 });
+
+// ---- Stack operations ----
 
 describe("VM -- stack operations", () => {
   test("PUSH_CONST pushes constant onto stack", () => {

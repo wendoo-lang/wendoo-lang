@@ -579,6 +579,8 @@ export class VM implements IVM {
           return this.execGetField(fiber, frame);
         case Op.SET_FIELD:
           return this.execSetField(fiber, frame);
+        case Op.SET_FIELD_BACK:
+          return this.execSetFieldBack(fiber, frame);
         case Op.LOAD_LOCAL:
           return this.execLoadLocal(fiber, ins, frame);
         case Op.STORE_LOCAL:
@@ -1840,15 +1842,21 @@ export class VM implements IVM {
   /**
    * Write a struct field by its numeric id (a pure store -- no value copy): dispatch to
    * the native `fieldSetter` when one is registered (throwing if it rejects the write),
-   * else write the indexed storage slot. Shared by `STRUCT_SET_FIELD` and the name-keyed
-   * `SET_FIELD`.
+   * else write the indexed storage slot. `mnemonic` names the storing instruction in the
+   * message of a rejected write.
    */
-  private writeStructFieldById(source: StructValue, fieldId: number, value: Value, fiber: Fiber): void {
+  private writeStructFieldById(
+    source: StructValue,
+    fieldId: number,
+    value: Value,
+    fiber: Fiber,
+    mnemonic: string
+  ): void {
     const typeDef = this.runtime.types.get(source.typeId) as StructTypeDef | undefined;
     if (typeDef?.fieldSetter) {
       const ok = typeDef.fieldSetter(source, fieldId, value, fiber.executionContext);
       if (!ok) {
-        throw new Error(`STRUCT_SET_FIELD: cannot set field id ${fieldId} on type ${source.typeId}`);
+        throw new Error(`${mnemonic}: cannot set field id ${fieldId} on type ${source.typeId}`);
       }
       return;
     }
@@ -1861,7 +1869,7 @@ export class VM implements IVM {
     if (!isStructValue(struct)) {
       throw new Error("STRUCT_SET_FIELD: requires struct");
     }
-    this.writeStructFieldById(struct, ins.a ?? 0, value, fiber);
+    this.writeStructFieldById(struct, ins.a ?? 0, value, fiber, "STRUCT_SET_FIELD");
     this.push(fiber, struct);
     frame.pc++;
     return undefined;
@@ -1993,9 +2001,36 @@ export class VM implements IVM {
 
     const fieldId = this.findStructField(source.typeId, fieldName.v);
     if (fieldId !== undefined) {
-      this.writeStructFieldById(source, fieldId, value, fiber);
+      this.writeStructFieldById(source, fieldId, value, fiber, "SET_FIELD");
     } else {
       setAddedField(source, fieldName.v, value);
+    }
+    this.push(fiber, source);
+    frame.pc++;
+    return undefined;
+  }
+
+  // SET_FIELD_BACK stores a value read from `source` back into the field it was read from.
+  // It stores where the source's own type has a `fieldSetter` and declares the name, as
+  // SET_FIELD does there. In every other case it stores nothing. `source` is pushed in every
+  // case.
+  private execSetFieldBack(fiber: Fiber, frame: Frame): undefined {
+    const value = this.pop(fiber);
+    const fieldName = this.pop(fiber);
+    const source = this.pop(fiber);
+
+    if (!isStringValue(fieldName)) {
+      throw new Error("SET_FIELD_BACK: field name must be string");
+    }
+
+    if (isStructValue(source)) {
+      const typeDef = this.runtime.types.get(source.typeId) as StructTypeDef | undefined;
+      if (typeDef?.fieldSetter) {
+        const fieldId = this.findStructField(source.typeId, fieldName.v);
+        if (fieldId !== undefined) {
+          this.writeStructFieldById(source, fieldId, value, fiber, "SET_FIELD_BACK");
+        }
+      }
     }
     this.push(fiber, source);
     frame.pc++;

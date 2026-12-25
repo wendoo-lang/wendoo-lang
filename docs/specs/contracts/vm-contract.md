@@ -1250,20 +1250,23 @@ explicit primitive a front-end emits before `STRUCT_SET_FIELD` or
 
 ### Generic field access
 
-| Mnemonic    | Numeric | Operands | Stack effect                              | Faults |
-| ----------- | ------- | -------- | ----------------------------------------- | ------ |
-| `GET_FIELD` | 120     | none     | `[source, fieldName] -> [value]`          | `ScriptError` if `fieldName` is not a string. Non-struct sources yield `nil`. |
-| `SET_FIELD` | 121     | none     | `[source, fieldName, value] -> [source]`  | `ScriptError` if `fieldName` is not a string, the source is not a struct, or the registered `fieldSetter` returns `false`. |
+| Mnemonic         | Numeric | Operands | Stack effect                              | Faults |
+| ---------------- | ------- | -------- | ----------------------------------------- | ------ |
+| `GET_FIELD`      | 120     | none     | `[source, fieldName] -> [value]`          | `ScriptError` if `fieldName` is not a string. Non-struct sources yield `nil`. |
+| `SET_FIELD`      | 121     | none     | `[source, fieldName, value] -> [source]`  | `ScriptError` if `fieldName` is not a string, the source is not a struct, or the registered `fieldSetter` returns `false`. |
+| `SET_FIELD_BACK` | 122     | none     | `[source, fieldName, value] -> [source]`  | `ScriptError` if `fieldName` is not a string, or the registered `fieldSetter` returns `false`. |
 
-`GET_FIELD` / `SET_FIELD` are the name-keyed field-access opcodes: the
-field name is on the stack. `GET_FIELD` is the read of a struct field.
-A front-end emits `SET_FIELD` where it does not know the struct type of
-the value itself when it compiles: a field selected by a computed key,
-and a field of a value whose own struct type may differ from the type
-the source gives it, as in a structurally typed language. The brain
-rule compiler emits both for every field a rule reads or stores: an
-action can hand a rule a value of another struct type than the one it
-declares. They resolve the name to its numeric `fieldId` through the
+`GET_FIELD`, `SET_FIELD` and `SET_FIELD_BACK` are the name-keyed
+field-access opcodes: the field name is on the stack. `SET_FIELD_BACK`
+is described at the end of this section. `GET_FIELD` is the read of a
+struct field. A front-end emits `SET_FIELD` where it does not know the
+struct type of the value itself when it compiles: a field selected by a
+computed key, and a field of a value whose own struct type may differ
+from the type the source gives it, as in a structurally typed language.
+The brain rule compiler emits `GET_FIELD` and `SET_FIELD` for every
+field a rule reads or stores: an action can hand a rule a value of
+another struct type than the one it declares. `GET_FIELD` and
+`SET_FIELD` resolve the name to its numeric `fieldId` through the
 `StructTypeDef.fieldIndexByName` of the value's own type, then dispatch
 by that id: `GET_FIELD` calls the registered `fieldGetter` where the
 type has one and otherwise reads `StructValue.v` at the `fieldId` slot,
@@ -1286,6 +1289,26 @@ A name that does resolve carries the setter rejection of
 `SET_FIELD` is a pure store, as `STRUCT_SET_FIELD` is: it does not
 copy the value. A front-end that wants struct value semantics on
 assignment emits `STRUCT_DEEP_COPY` before either store.
+
+`SET_FIELD_BACK` serves a store through a chain of field reads
+(`a.b.c = v`), where a `fieldGetter` can hand out a copy of what the
+host holds. A front-end can compile such a store as a read of each
+link of the chain, a store into the last value read, and then a store
+of each link's value back into the value it was read from, innermost
+first. `SET_FIELD_BACK` is the instruction for those last stores.
+
+The value decides what `SET_FIELD_BACK` does. Where `source` is a
+struct whose own type registers a `fieldSetter` and declares a field
+`fieldName`, it stores as `SET_FIELD` does: the setter is called with
+the field's numeric `fieldId` and the value, which is not copied, and a
+setter that returns `false` raises `ScriptError` at the instruction. In
+every other case it stores nothing and pushes `source` as it is: a
+`source` that is no struct, `nil` included; a struct whose type
+registers no `fieldSetter`, a program-local struct included; and a name
+the type does not declare, which is never stored as an added field. A
+value held by reference needs no store back, and one would put back a
+value that code between the read and the store replaced. `fieldName` is
+checked before `source` is looked at, as in `GET_FIELD`.
 
 ---
 

@@ -18,6 +18,7 @@ local coreVmAsyncFault = require("./suites/core-vm-async-fault")
 local coreVmCallSite = require("./suites/core-vm-call-site")
 local coreVmAddedFields = require("./suites/core-vm-added-fields")
 local coreVmReceiver = require("./suites/core-vm-receiver")
+local coreVmSetFieldBack = require("./suites/core-vm-set-field-back")
 local brainRuntime = require("./suites/brain-runtime")
 
 local expect = Expect.new()
@@ -30,6 +31,7 @@ coreVmAsyncFault.run(world, expect)
 coreVmCallSite.run(world, expect)
 coreVmAddedFields.run(world, expect)
 coreVmReceiver.run(world, expect)
+coreVmSetFieldBack.run(world, expect)
 local run = brainRuntime.run(world, expect)
 
 print(

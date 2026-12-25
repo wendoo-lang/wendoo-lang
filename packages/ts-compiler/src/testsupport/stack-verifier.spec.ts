@@ -53,6 +53,10 @@ describe("the stack verifier: consistent IR has no problem", () => {
       "a member call above its function value, its receiver and its arguments",
       [push, push, push, push, { kind: "CallMemberArgs", argc: 2 }, ret],
     ],
+    [
+      "a store-back above its struct and its value",
+      [push, push, { kind: "SetFieldBack", fieldName: "x" }, push, push, { kind: "SetFieldBackDynamic" }, ret],
+    ],
     ["nodes no path reaches", [push, ret, pop, { kind: "StackSetRel", d: 5 }, push, push, ret, pop]],
     // The debugger's boundary on an Await is inside an expression, whose other operands are on the stack.
     [
@@ -76,6 +80,13 @@ describe("the stack verifier: each kind of problem", () => {
       [push, push, push, { kind: "CallMemberArgs", argc: 2 }, ret],
       "underflow",
       3,
+    ],
+    ["a store-back with its struct left out", [push, { kind: "SetFieldBack", fieldName: "x" }, ret], "underflow", 1],
+    [
+      "a store-back by a name on the stack with its struct left out",
+      [push, push, { kind: "SetFieldBackDynamic" }, ret],
+      "underflow",
+      2,
     ],
     ["two branches that meet at different heights", branchesOf([push], [push, push]), "join", 7],
     ["a loop body that leaves a value", loopOf(push, push, pop), "join", 5],
