@@ -237,23 +237,61 @@ write).
 
 A field store through a member chain (`a.b.x = v` and its compound forms)
 follows generic TypeScript wherever a link is a TypeScript construct. A field
-of a host struct type with field hooks can hand out a copy, so each link is also
-stored back into the value it was read from.
+of a host struct type with field hooks can hand out a copy. Such a link is read
+again once the right side has run, and is stored back into the value it was read
+from, its PARENT. Both are code the lowering emits from `INSTANCE_OF`, jumps, locals
+and the by-name read and store.
 
 - A struct type is HOOKED when it has a `fieldGetter` or a `fieldSetter`; its fields
   are hooked fields, and a link read from a value of such a type is a hooked link.
   Any other link is a plain link. A `fieldGetter` can hand out a copy of a plain
   struct the host holds.
-- Every link of the chain is stored back after the store, innermost first, with
-  `SET_FIELD_BACK` (`emitWriteBack`; the IR nodes `SetFieldBack` for a name and
-  `SetFieldBackDynamic` for a name held in a local). The VALUE the link was read
-  from decides when the program runs: the instruction stores where that value is a
-  struct whose own type has a field setter and declares the name, and stores nothing
-  on any other value (`docs/specs/contracts/vm-contract.md`, "Generic field
-  access"). A nested store therefore reaches a host object held under its own type,
-  an interface, a union with a plain type or a generic constraint.
-- Whether a link is stored back does not depend on a static type. The static type of
-  the object of a link or of the target decides two things about the store:
+- The VALUE of the parent decides when the program runs, by a test (`InstanceOf`)
+  against the hooked types the registry holds when the program is compiled
+  (`hookedStructTypesOfRegistry`). A nested store therefore reaches a host object held
+  under its own type, an interface, a union with a plain type or a generic constraint.
+- THE STORE BACK (`emitWriteBack`) runs after the store into the target, for each link,
+  innermost first. Where no type with a `fieldSetter` declares the link's name the value
+  is dropped (`POP`). Otherwise the parent is tested against each type that does, and on
+  an instance of one the link is stored with `SetField` (`emitStoreIntoHostField`): the
+  host's setter runs, and its rejection is a fault. On any other parent nothing is
+  stored.
+- THE RE-READ (`emitRereadLinks`) runs after the right side and before the store into
+  the target. It is emitted only where the right side, or a key of the target, is more
+  than a literal, a variable, `this`, or `-` or `!` of one (`rereadPlan`,
+  `isInertExpression`, `keysRunCode`). `lowerFieldStoreObject` keeps the parent of a
+  link in a local where a type with both hooks declares the link's name. For a link
+  under a key that is not certain it keeps the parent where the registry has any type
+  with both hooks. The first link, from the root, whose kept parent is an instance of
+  such a type is read again, and every link beneath it. The links above it are held by
+  reference and stay. So a store the right side or a key makes through the same field is
+  kept: `m.pos.x = m.pos.y = 8` gives both fields 8.
+- The types of the re-read are those with a `fieldGetter` and a `fieldSetter`
+  (`copyingStructTypes`). A type with a getter alone, as core's own context types are, is
+  left out: nothing is stored back into its values, so a second read changes no result.
+- A key of the chain's ROOT counts as code (`l[f()].pos.x = 5`), and so do a sum and a
+  field read on the right side: `h.pos.x = h.pos.x + 1` has the re-read, and
+  `h.pos.x += 1` has not.
+- The links are read again to take in a store made THROUGH them. Where the innermost link
+  was no struct (nothing, a number, a text) before the right side ran, or is none after
+  it, it was replaced and not stored through, and the links read first stay:
+  - A link that was no struct and in which the right side or a key puts one
+    (`h.frame.inner!.x = fill(h)`): the store faults, as TypeScript throws.
+  - A struct that the right side or a key clears, or replaces by a value that is none
+    (`h.frame.inner!.x = clear(h)`): the store lands in the struct read first, and nothing
+    faults. Limit: the copy read first is stored back, so the field holds that struct
+    again, where TypeScript leaves the field as the right side left it. No diagnostic
+    reports it.
+- A link under a key that is not certain has its name in a local, and a generated
+  function of the program compares that name with the fields of each type:
+  `<store-back>` (`storeBackFunction`) for the store back and `<hands-out-copy>`
+  (`handsOutCopyFunction`) for the test of the re-read. Where the registry has no type
+  with the hooks a function tests for, the function is not generated: the link's value is
+  dropped, or no link is read again. A field a host object gained is held by reference,
+  and the comparison keeps it from being stored back or read again. A link
+  under a certain key is tested and stored back by its name.
+- The static type of the object of a link or of the target decides two things about the
+  store, and neither is whether a link is stored back or read again:
   - A link whose name is known when the program is compiled, and the field a store
     names as its target, refuse the store with `ReadOnlyFieldAssignment` when a
     hooked type the static type shows declares the field read-only.
@@ -263,11 +301,12 @@ stored back into the value it was read from.
   - The value stored to the target is handed over where the static type of the
     target's object is one host struct type with a field setter ("Values Handed Over
     Under a Declared Type"). A link's value is stored back as it is.
-- A plain link keeps TypeScript's behavior, because the instruction stores nothing
-  there: its parent holds it by reference, and a struct the right side put in the
-  field stays. The store lands in the struct the link held before the right side
-  ran. A hooked link nearer the root is stored back all the same
-  (`args.m.pos.inner.y = v`, with `pos` hooked and `inner` plain).
+- A plain link keeps TypeScript's behavior, because its parent is an instance of no
+  hooked type: the parent holds the link by reference, and a struct the right side put
+  in the field stays. The store lands in the struct the link held before the right side
+  ran. A plain link beneath a link that is read again is read again with it, and the
+  store lands in the struct it holds then. A hooked link nearer the root is stored back
+  all the same (`args.m.pos.inner.y = v`, with `pos` hooked and `inner` plain).
 - A link through a TS-authored class accessor with a getter keeps TypeScript's
   behavior for the same reason, also under a hooked type or a key: the getter is
   called, its result is changed, and the setter is not called. Such a store is
@@ -280,45 +319,97 @@ stored back into the value it was read from.
   it is, with `ElementAccessOnNonListType`.
 - The receiver, each computed key and the right side are evaluated once each, in
   source order. In a `?.` chain a key runs only when the link's object is
-  present, as in a read. A link with a computed key is stored back under the name
-  its key gave.
+  present, as in a read. A link with a computed key is read again and stored back
+  under the name its key gave.
 - A store through a read-only hooked field the static type does not show faults
   where the field hands out a copy: the host's field setter rejects the store back.
   That is so under a type that hides the flag, and under a key that is not certain
   and whose type is not the one name of a read-only field, when the key holds such a
-  name. Where the read-only field holds a host object of its own, a struct of a
-  hooked type, the instruction leaves the field alone, and the store through it
-  lands (`h.body.pos.x = 5`, with `body` such a field).
+  name. Where the read-only field holds a host object of its own, the field is left
+  alone, and the store through it lands (`h.body.pos.x = 5`, with `body` such a field).
+  The declared type of the field decides which values are taken for one
+  (`heldHostObjectTypes`): the instances of that type where it is hooked, none where it
+  is another struct type, and the instances of every hooked type where it is no struct
+  type.
 - Limit: under the host's own type a store through such a field is refused with
   `ReadOnlyFieldAssignment` all the same, though the field holds no copy. TypeScript
   accepts it.
-- Limit: the instruction takes every struct of a hooked type in a read-only field
-  for the host's own object. Where the host handed out a copy of one there, or the
-  object's own type has a `fieldGetter` and no `fieldSetter`, a nested store through
-  it is lost and nothing faults. No diagnostic reports it.
+- Limit: a value of such a type in a read-only field is taken for the host's own object.
+  Where the host handed out a copy of one there, or the object's own type has a
+  `fieldGetter` and no `fieldSetter`, a nested store through it is lost and nothing
+  faults. No diagnostic reports it.
 - Limit: a nested store through a field of a host type with a `fieldGetter` and no
   `fieldSetter` changes the copy the getter gave, and nothing is stored back. No
   diagnostic reports it.
+- Limit: a link of a host type with a `fieldSetter` and no `fieldGetter` is stored back
+  and not read again. A struct the right side, or a key that runs after the link is read,
+  put in the field is lost: the struct read before it ran is stored over it. No
+  diagnostic reports it.
+- Limit: a host type registered after the program was compiled is in no test, so a link
+  of a value of it is neither stored back nor read again. No diagnostic reports it.
+- Limit: a class getter beneath a link that is read again runs a second time, and so
+  does the host's own getter of the link. TypeScript calls a getter once. No diagnostic
+  reports it.
 - A copy of a hooked field reached another way than a chain written from the host's
   object is a value of its own, and a store into it changes the copy alone:
   `const p = m.pos; p.x = 5`, `(c ? m.pos : q).x = 5`, `g(m).x = 5` where `g` gives
   `m.pos`, `[m.pos][0].x = 5`.
-- A right side, or a key that runs after the link is read, that replaces the hooked
-  link, itself or in a function it calls (`m.pos.x = (m.pos = v).y`, or
-  `m.pos[key(m)] = 5` where `key` replaces `m.pos`), loses the struct it put there:
-  the struct read before it ran is stored back over it. The result is the same under
-  every type the host's object is held under.
-- Limit: a store the right side, or a key after the link, makes through the same
-  hooked link (`m.pos.x = m.pos.y = 8`, `m.pos.x = f(m)`, or an awaited right side
-  while the host changes the object) is lost: the copy read before it is stored back
-  over it. No diagnostic reports it.
-- The cost of a store back is three instructions for a link by name
-  (`PUSH_CONST_STR`, `SWAP`, `SET_FIELD_BACK`), on a plain link too: the assignment
-  `o.inner.x = i` is 15 instructions. A link by a key takes five, two of them to
-  keep the name, and one local of its function, which no other link shares, also
-  where the key is certain. (A key the compiler knows to name a class accessor is a
-  link by name.) A loop of several hundred nested stores can therefore spend the
-  instruction budget of a run, and a function with more keyed links than the VM's
+- Limit: a store under a key that is not certain calls `<store-back>`, so it needs one
+  more call frame. A recursion at the VM's limit of 256 frames faults one call sooner. No
+  diagnostic reports it.
+- Where a right side, or a key that runs after the link is read, replaces a link of a
+  type with both hooks by another struct, itself or in a function it calls, the store
+  lands in the struct it put there: `m.pos.x = (m.pos = { x: 7, y: 8 }).y` ends
+  with `m.pos` {8, 8}. TypeScript stores into the struct it took out, and `m.pos` is
+  {7, 8}. Where it puts another host object in the field (`m.twin = n.twin`), the store
+  reaches that object.
+  The result is the same under every type the host's object is held under.
+- The cost of a store back, by the link. "Types" are those with a `fieldSetter` that
+  declare the link's name; a read-only field adds three instructions for each
+  type its value is tested against, to the program and to a run on a host object.
+
+  | The link                    | In the program | Run on a plain object | Run on a host object                |
+  | --------------------------- | -------------- | --------------------- | ----------------------------------- |
+  | by a name no type declares  | 1              | 1                     | 1                                   |
+  | by a name one type declares | 10             | 5                     | 9                                   |
+  | by a name two types declare | 18             | 8                     | 9, or 12 for the type tested second |
+
+  A link under a key that is not certain takes 5 in the program, two of them to keep the
+  name, and runs `<store-back>`: 3 for each type with a `fieldSetter`, and 2 more on a
+  plain object; on a host object 3 for each type up to its own, 4 for each field compared,
+  and 7 for the store.
+
+  The assignment `o.inner.x = i`, where no type declares `inner`, is 13 instructions. A
+  link by a key takes one local to keep the name, also where the key is certain. (A key
+  the compiler knows to name a class accessor is a link by name.)
+- The cost of the re-read, for one link at a store that has it, where "types" are those
+  with both hooks that declare the link's name:
+
+  | The link                        | In the program | Run on a plain object | Run on a host object                 |
+  | ------------------------------- | -------------- | --------------------- | ------------------------------------ |
+  | by a name one type declares     | 21             | 6                     | 19                                   |
+  | by a name two types declare     | 24             | 9                     | 19, or 22 for the type tested second |
+  | under a key that is not certain | 22             | 7, and the function   | 20, and the function                 |
+
+  On a host object the host's getter runs a second time. Where the link was
+  no struct when it was first read, 8 fewer run; where it is none when it is read again, 1
+  fewer. Each link beneath it that is read by name adds 5 to the
+  program and 4 to a run on a host object. The function is a run of `<hands-out-copy>`: 3
+  for each type with both hooks, on a host object up to its own, 4 for each field
+  compared, and 2. Where the registry has no type with both hooks nothing is emitted.
+- The size of the two generated functions. Each is in a program once, and only where a
+  link under a key that is not certain needs it. Its size grows with the registry, not
+  with the program. `<store-back>` is 2 instructions, 5 for each type with a
+  `fieldSetter`, 10 for each field of those types, and 3 for each type the value of a
+  read-only field is tested against. `<hands-out-copy>` is 2, 5 for each type with both
+  hooks and 6 for each field of those types. On the host of the comparison tool, whose
+  three such types have ten fields, they are 120 and 77. Core's own context types have no
+  `fieldSetter` and are in neither.
+- The locals: one for each kept parent, given back when the links have been read again and
+  taken by the stores after it, and one in which the value of the store and then the
+  value of a link wait, which is the function's shared spill local (`spillLocal`).
+- A loop of several hundred nested stores can spend the instruction budget of a run. Each
+  link under a key takes a local of its own, so a function with more of them than the VM's
   limit of locals (4096) faults when it is called.
 - A read-only PLAIN link (a `readonly` field of a struct type without field
   hooks) stays assignable-through: `readonly` is shallow, so `a.ro.x = v`
@@ -546,8 +637,8 @@ so a value's own struct type can differ from its static type anywhere.
   nodes `GetField` and `SetField` carry the field's name, and `emit.ts` turns them
   into `GET_FIELD` and `SET_FIELD`; `GetFieldDynamic` and `SetFieldDynamic` are the
   read and the store whose name is on the stack, a `GET_FIELD` and a `SET_FIELD`
-  too. `SetFieldBack` and `SetFieldBackDynamic`, each a `SET_FIELD_BACK`, store a
-  link of a nested store back ("Member-Chain Stores"). Every read of a single field,
+  too. The store that puts a link of a nested store back into a host object is a
+  `SetField` ("Member-Chain Stores"). Every read of a single field,
   and every store but the id-keyed one below, goes through these nodes. That covers
   a receiver typed by a host struct, a `nominal` one included, `this` in a class,
   and `this` in a System: each can hold a value of another struct type.

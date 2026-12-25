@@ -27,13 +27,15 @@ interface Holder {
   object?: string;
   /** Whether the type declares `facing` read-only, so that TypeScript rejects a store straight to it. */
   showsReadOnly?: true;
+  /** Whether the compiler refuses the object as an argument of a function that takes a `User`. */
+  refusedAsArgument?: true;
 }
 
 const HOLDERS: Record<string, Holder> = {
   hostType: { object: "args.m", showsReadOnly: true },
   userCast: { object: "(args.m as User)" },
   userVariable: { bind: "const h: User = args.m;" },
-  union: { bind: "const h: HostMover | User = args.m;", showsReadOnly: true },
+  union: { bind: "const h: HostMover | User = args.m;", showsReadOnly: true, refusedAsArgument: true },
   generic: { through: { signature: "<T extends User>(h: T, ctx: Context)", given: "args.m" } },
   plainUnderUser: { bind: `${PLAIN} const h = o;` },
   plainUnderHost: { bind: `${PLAIN} const h = o as unknown as HostMover;`, showsReadOnly: true },
@@ -53,8 +55,18 @@ interface Link {
 const NEW_VEC = "{ x: 7, y: 8 }";
 const POS: Link = { path: "pos", hooked: "pos", replacement: NEW_VEC };
 
-/** The sites: the link stored through, and the store of `value` on the object `h`. */
-const SITES: Record<string, { link: Link; store: (h: string, value: string) => string }> = {
+const INNER: Link = {
+  path: "frame.inner",
+  hooked: "frame",
+  replacement: `({ inner: ${NEW_VEC} } as HostFrame)`,
+  below: "inner",
+};
+
+/**
+ * The sites: the link stored through, the store of `value` on the object `h`, and the
+ * module-level function the store calls with `h`.
+ */
+const SITES: Record<string, { link: Link; store: (h: string, value: string) => string; above?: string }> = {
   plain: { link: POS, store: (h, value) => `${h}.pos.x = ${value};` },
   compound: { link: POS, store: (h, value) => `${h}.pos.x += ${value};` },
   literalKey: { link: POS, store: (h, value) => `${h}["pos"].x = ${value};` },
@@ -64,7 +76,7 @@ const SITES: Record<string, { link: Link; store: (h: string, value: string) => s
     store: (h, value) => `const k: "pos" | "facing" = ctx.time >= 0 ? "pos" : "facing"; ${h}[k].x = ${value};`,
   },
   twoLinks: {
-    link: { path: "frame.inner", hooked: "frame", replacement: `({ inner: ${NEW_VEC} } as HostFrame)`, below: "inner" },
+    link: INNER,
     store: (h, value) => `${h}.frame.inner.x = ${value};`,
   },
   twoHookedLinks: {
@@ -76,36 +88,61 @@ const SITES: Record<string, { link: Link; store: (h: string, value: string) => s
     link: { path: "facing", hooked: "facing", replacement: NEW_VEC },
     store: (h, value) => `${h}.facing.x = ${value};`,
   },
+  /** The key stores 8 into the `y` beside the target, here and at the next site. */
+  targetKeyRuns: {
+    link: POS,
+    above: 'function key(m: User): "x" { m.pos.y = 8; return "x"; }',
+    store: (h, value) => `${h}.pos[key(${h})] = ${value};`,
+  },
+  linkKeyRuns: {
+    link: INNER,
+    above: 'function key(m: User): "inner" { m.frame.inner.y = 8; return "inner"; }',
+    store: (h, value) => `${h}.frame[key(${h})].x = ${value};`,
+  },
 };
 
-/** The right sides. The second and the third give 8. */
-const VALUES: Record<string, (h: string, link: Link) => string> = {
-  literal: () => "5",
-  storesThroughLink: (h, { path }) => `(${h}.${path}.y = 8)`,
-  replacesLink: (h, { hooked, replacement, below }) => `(${h}.${hooked} = ${replacement})${below ? `.${below}` : ""}.y`,
+/** The right sides, each with the module-level function it calls with the object. All but the first give 8. */
+const VALUES: Record<string, { value: (h: string, link: Link) => string; above?: (link: Link) => string }> = {
+  literal: { value: () => "5" },
+  storesThroughLink: { value: (h, { path }) => `(${h}.${path}.y = 8)` },
+  functionStoresThroughLink: {
+    value: (h) => `storeY(${h})`,
+    above: ({ path }) => `function storeY(m: User): number { m.${path}.y = 8; return 8; }`,
+  },
+  replacesLink: {
+    value: (h, { hooked, replacement, below }) => `(${h}.${hooked} = ${replacement})${below ? `.${below}` : ""}.y`,
+  },
 };
 
 /**
- * Every holder at each site with each right side, without the store straight to
- * `facing` under a type that declares it read-only, which TypeScript rejects.
+ * Every holder at each site with each right side, without two kinds of combination:
+ *
+ * - The store straight to `facing` under a type that declares it read-only, which
+ *   TypeScript rejects.
+ * - A site or a right side that gives the object to a function, where the object is
+ *   typed as a union of struct types. The compiler refuses such an argument with
+ *   `NoConversionToTargetType`, whatever the function does with it.
  */
-const stores = Object.entries(HOLDERS).flatMap(([holder, { bind, through, object = "h", showsReadOnly }]) =>
-  Object.entries(SITES).flatMap(([site, { link, store }]) =>
-    Object.entries(VALUES)
-      .filter(([value]) => !(showsReadOnly && site === "readOnlyLink" && value === "replacesLink"))
-      .map(([value, make]): Row => {
-        const seen = `${object}.${link.path}`;
-        const use = `${store(object, make(object, link))} return \`\${${seen}.x},\${${seen}.y}\`;`;
-        return {
-          title: `${holder} ${site} ${value}`,
-          items: { holder, site, value },
-          above: through ? `${TYPES}\nfunction go${through.signature}: string { ${use} }` : TYPES,
-          hostValues: { m: "HostMover" },
-          returns: "string",
-          body: through ? `return go(${through.given}, ctx);` : `${bind ?? ""} ${use}`,
-        };
-      })
-  )
+const stores = Object.entries(HOLDERS).flatMap(
+  ([holder, { bind, through, object = "h", showsReadOnly, refusedAsArgument }]) =>
+    Object.entries(SITES).flatMap(([site, { link, store, above: siteAbove }]) =>
+      Object.entries(VALUES)
+        .filter(([value]) => !(showsReadOnly && site === "readOnlyLink" && value === "replacesLink"))
+        .filter(([, { above }]) => !(refusedAsArgument && (siteAbove ?? above)))
+        .map(([value, { value: make, above: valueAbove }]): Row => {
+          const seen = `${object}.${link.path}`;
+          const use = `${store(object, make(object, link))} return \`\${${seen}.x},\${${seen}.y}\`;`;
+          const above = [TYPES, siteAbove, valueAbove?.(link)].filter((text) => text !== undefined).join("\n");
+          return {
+            title: `${holder} ${site} ${value}`,
+            items: { holder, site, value },
+            above: through ? `${above}\nfunction go${through.signature}: string { ${use} }` : above,
+            hostValues: { m: "HostMover" },
+            returns: "string",
+            body: through ? `return go(${through.given}, ctx);` : `${bind ?? ""} ${use}`,
+          };
+        })
+    )
 );
 
 /** The types of the host object in the ways below, by the name of the holder. */

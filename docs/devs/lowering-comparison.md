@@ -207,12 +207,14 @@ changes what other rows do.
 The oracle is TypeScript's output for the row's own files, emitted for the target
 the compiler type-checks with (`checkerOptions` in `project.ts`) and run in Node
 with stand-ins for the module `wendoo`, the context and the host values. A hooked
-host struct is a plain object there: the store back of each link of a nested store
-exists to give TypeScript's reference behavior at a hooked field. A System is its
-`state` object with each method of its config defined on it as a property; its
-`init` is called with it as `this` before the entry. A System whose state is
-nothing throws there. The Systems of an imported module start before those of the
-entry file, where the compiler starts those of the entry file first.
+host struct is a plain object there. The compiler stores a link of a nested
+store back into the host object, and reads it again where the right side or a
+key can run code, to give TypeScript's reference behavior at a hooked field. A
+System is its `state` object with each method of its config defined on it as a
+property; its `init` is called with it as `this` before the entry. A System
+whose state is nothing throws there. The Systems of an imported module start
+before those of the entry file, where the compiler starts those of the entry
+file first.
 
 A row is UNJUDGED when it runs in a brain, does not end in JavaScript, or uses
 something that has no stand-in: a conversion or another declaration that is not a

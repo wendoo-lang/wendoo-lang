@@ -101,8 +101,17 @@ const OF_ANOTHER_TYPE = ["flipped", "wide", "computed"];
 const UNDER_HIDING_TYPE = ["userCast", "userVariable", "union", "generic"];
 /** The holders of the set `hooked-chains` whose object is the host's. */
 const HOSTS_OBJECT = ["hostType", ...UNDER_HIDING_TYPE];
-/** The sites of the set `hooked-chains` that store with a plain `=` through `pos` of the object or of its `twin`. */
-const PLAIN_STORE_SITES = ["plain", "literalKey", "certainKey", "keyOfTwo", "twoHookedLinks"];
+/** The sites of the set `hooked-chains` that store with a plain `=` through a hooked link the host lets user code store to. */
+const PLAIN_STORE_SITES = [
+  "plain",
+  "literalKey",
+  "certainKey",
+  "keyOfTwo",
+  "twoLinks",
+  "twoHookedLinks",
+  "targetKeyRuns",
+  "linkKeyRuns",
+];
 
 const ABSENT_VALUES = "docs/specs/absent-values.md";
 const INSTRUCTIONS = ".github/instructions/ts-compiler.instructions.md";
@@ -429,29 +438,23 @@ export const DEPARTURES: readonly Departure[] = [
   {
     name: "a right side or a key that replaces the hooked link",
     reason:
-      "A nested store reads the copy the host hands out before the right side and the key of its target run, as TypeScript " +
-      "reads the object, and stores that copy back afterwards. Where the right side or the key put another struct in the same " +
-      "field, the copy read before is stored over it, and the struct put there is lost. The result is the same under every " +
-      "type the host's object is held under. TypeScript's code changes the object the right side took out of the field.",
+      "The host hands out a copy of a struct it holds, and a copy does not lead back to the struct it was made from. So the " +
+      "field is read again once the right side and the key of the target have run, and the store goes into the struct the " +
+      "host holds then: the one the right side or the key put there. The result is the same under every type the host's " +
+      "object is held under. TypeScript's code changes the object the right side took out of the field.",
     definedBy: [`${INSTRUCTIONS}, "Member-Chain Stores"`],
     authorsMustKnow:
-      "In `m.pos.x = f()` and `m.pos[f()] = 5`, do not let `f` replace `m.pos`: the struct read before `f` ran is stored back " +
-      "over the one it put there.",
+      "In `m.pos.x = f()` and `m.pos[f()] = 5`, where `f` replaces `m.pos`, the store lands in the struct `f` put there.",
     covers: [
       {
         set: "hooked-chains",
         items: { holder: HOSTS_OBJECT, site: PLAIN_STORE_SITES, value: ["replacesLink"] },
-        ends: { class: "wrong", gives: '"8,2"' },
+        ends: { class: "wrong", gives: '"8,8"' },
       },
       {
         set: "hooked-chains",
         items: { holder: HOSTS_OBJECT, site: ["compound"], value: ["replacesLink"] },
-        ends: { class: "wrong", gives: '"9,2"' },
-      },
-      {
-        set: "hooked-chains",
-        items: { holder: HOSTS_OBJECT, site: ["twoLinks"], value: ["replacesLink"] },
-        ends: { class: "wrong", gives: '"8,4"' },
+        ends: { class: "wrong", gives: '"9,8"' },
       },
     ],
   },
@@ -1260,26 +1263,6 @@ export const LIMITS: readonly Limit[] = [
       {
         set: "handed-to-host",
         items: { value: ["hooked"], way: ["returned", "returnedNoSharedField"] },
-        ends: { class: "wrong" },
-      },
-    ],
-  },
-  {
-    name: "a right side that stores through the hooked link of the store",
-    sees:
-      "In `m.pos.x = m.pos.y = 8`, on a host object that hands out a copy of `pos`, the store to `y` is lost: the copy read " +
-      "before the right side ran is stored back over it. The same holds for a function the right side calls and for a key " +
-      "that stores through the same field. No diagnostic reports it.",
-    right: "Both stores land.",
-    closes: "The hooked links of the chain are read again after the right side ran, before the value is stored.",
-    covers: [
-      {
-        set: "hooked-chains",
-        items: {
-          holder: HOSTS_OBJECT,
-          site: [...PLAIN_STORE_SITES, "compound", "twoLinks"],
-          value: ["storesThroughLink"],
-        },
         ends: { class: "wrong" },
       },
     ],

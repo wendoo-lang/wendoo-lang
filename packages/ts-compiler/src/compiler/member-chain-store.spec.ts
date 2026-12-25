@@ -1,9 +1,14 @@
 /**
  * A store through a member chain (`a.b.x = v`) stores each link of the chain back
- * into the value it was read from, innermost first, with `SET_FIELD_BACK`. The
- * instruction stores where that value is a struct whose own type has a field
- * setter and declares the name, and on any other value it stores nothing
- * ("Generic field access" in docs/specs/contracts/vm-contract.md).
+ * into the value it was read from, its parent, innermost first. The program tests
+ * the parent against the host struct types that have a field setter and declare the
+ * link's name: on an instance of one the link is stored with `SET_FIELD`, and on any
+ * other value nothing is stored. A link whose name no such type declares has no test.
+ *
+ * Where the right side or a key can run code, a link a host object hands out as a copy
+ * is read again once the right side has run, with every link beneath it, so a store
+ * that code makes through the same field is kept. Any other link is held by reference
+ * and is read once.
  *
  * The host of these tests is the one of `src/testsupport/compare/host.ts`.
  * `HostMover` and `HostTwin` are HOOKED: a read of a field that holds a plain
@@ -16,9 +21,11 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { Op } from "@wendoo/core/runtime";
-import type { Row } from "../testsupport/compare/row.js";
+import { HOST_STRUCTS } from "../testsupport/compare/host.js";
+import { RowHost } from "../testsupport/compare/host-services.js";
+import { filesOf, type Row } from "../testsupport/compare/row.js";
 import { runRow } from "../testsupport/compare/run-row.js";
-import { compileUserSource } from "../testsupport/run-user-source.js";
+import { compileEntry, mkUserSourceHost } from "../testsupport/run-user-source.js";
 import { LoweringDiagCode } from "./diag-codes.js";
 
 /** What a sensor gives, with the mover `args.m`, and the calls of host field setters it makes, a rejected one included. */
@@ -41,6 +48,39 @@ function codesText(diagnostics: readonly { code: number }[]): string {
 
 /** The two numbers of `struct`, as one: 52 for {x: 5, y: 2}. */
 const xy = (struct: string): string => `${struct}.x * 10 + ${struct}.y`;
+
+/** A function of a compiled program. A call of a function of the program is the instruction `CALL <name>`. */
+interface CompiledFunction {
+  ops: string[];
+  locals: number;
+}
+
+/** The functions, by name, of a sensor with module-level text `above`, compiled against the host of these tests. */
+function compiled(above: string, body = "return 1;"): Map<string, CompiledFunction> {
+  const host = mkUserSourceHost((services) => new RowHost([]).register(services));
+  const entry = compileEntry(filesOf({ title: "store", above, body, hostValues: { m: "HostMover" } }), host);
+  assert.ok(entry.kind === "program", `expected a program: ${JSON.stringify(entry)}`);
+  assert.deepEqual(entry.diagnostics, []);
+  const functions = entry.program.functions.toArray();
+  return new Map(
+    functions.map(({ name, code, numParams, numLocals }) => [
+      name ?? "",
+      {
+        ops: code.toArray().map(({ op, a }) => (op === Op.CALL ? `CALL ${functions[a!].name}` : Op[op])),
+        locals: numLocals ?? numParams,
+      },
+    ])
+  );
+}
+
+/** The instructions of the function `store` that module-level `above` declares. */
+function storeOps(above: string): string[] {
+  const store = compiled(above).get("store");
+  assert.ok(store, "the program has the function store");
+  return store.ops;
+}
+
+const countOf = (ops: readonly string[], op: string): number => ops.filter((each) => each === op).length;
 
 const HAS_POS = "interface HasPos { pos: HostVec }";
 
@@ -117,50 +157,151 @@ interface O { a: A }
 function store(o: O, ka: string, kb: string, kc: string): void { STORE }`;
   for (const [way, links] of Object.entries(LINKS)) {
     for (const count of [1, 2, 3]) {
-      test(`${count} plain links ${way}: the store lands, and each link has one SET_FIELD_BACK`, () => {
+      test(`${count} plain links ${way}: the store lands, and nothing is stored into a parent`, () => {
         const source = above.replace("STORE", `o${links.slice(0, count).join("")}.x = 5;`);
         const body = `const o: O = { a: { x: 1, b: { x: 2, c: { x: 3 } } } }; store(o, "a", "b", "c");
 return o.a.x * 100 + o.a.b.x * 10 + o.a.b.c.x;`;
-        assert.equal(run(source, body).end, ["", "523", "153", "125"][count]);
-        assert.equal(storeBacks(source).length, count);
+        assert.deepEqual(run(source, body), { end: ["", "523", "153", "125"][count], sets: [] });
+        const ops = storeOps(source);
+        assert.equal(countOf(ops, "SET_FIELD"), 1);
+        // A name held at run time can be a host field's, so the generated function tests each such link.
+        assert.equal(countOf(ops, "CALL <store-back>"), way === "by a key that is not certain" ? count : 0);
       });
     }
   }
 });
 
-/**
- * The three instructions that end in each `SET_FIELD_BACK` of the function
- * `store` of module-level `above`, by name.
- */
-function storeBacks(above: string): string[][] {
-  const compiled = compileUserSource(`import { Sensor, type Context } from "wendoo";
-${above}
-export default Sensor({
-  name: "ops",
-  onExecute(ctx: Context): number { return 1; },
-});
-`).results.get("entry.ts");
-  assert.deepEqual(compiled?.diagnostics, []);
-  const functions = compiled!.program!.functions.toArray().filter(({ name }) => name === "store");
-  assert.equal(functions.length, 1);
-  const ops = functions[0].code.toArray().map(({ op }) => op);
-  return ops.flatMap((op, i) => (op === Op.SET_FIELD_BACK ? [ops.slice(i - 2, i + 1).map((each) => Op[each])] : []));
-}
-
 describe("the instructions that store a link back", () => {
-  const above = "interface I { x: number } interface O { inner: I }";
-
-  test("a link by name: its name, a swap and the store", () => {
-    assert.deepEqual(storeBacks(`${above} function store(o: O, i: number): void { o.inner.x = i; }`), [
-      ["PUSH_CONST_STR", "SWAP", "SET_FIELD_BACK"],
-    ]);
+  test("a link is stored back with SET_FIELD or by <store-back>, whichever way it is written", () => {
+    const above = `${HAS_POS}
+function byName(h: HasPos): void { h.pos.x = 5; }
+function byLiteralKey(h: HasPos): void { h["pos"].x = 5; }
+function byCertainKey(h: HasPos): void { const k = "pos"; h[k].x = 5; }
+function byHeldKey(h: HasPos, k: string): void { h[k as "pos"].x = 5; }`;
+    const listing = compiled(
+      above,
+      'byName(args.m); byLiteralKey(args.m); byCertainKey(args.m); byHeldKey(args.m, "pos"); return 1;'
+    );
+    // One `SET_FIELD` is the store into the target, and each of the two host types that declare `pos` has one more.
+    for (const [name, stores, calls] of [
+      ["byName", 3, 0],
+      ["byLiteralKey", 3, 0],
+      ["byCertainKey", 3, 0],
+      ["byHeldKey", 1, 1],
+    ] as const) {
+      const { ops } = listing.get(name)!;
+      assert.equal(countOf(ops, "SET_FIELD"), stores, name);
+      assert.equal(countOf(ops, "CALL <store-back>"), calls, name);
+    }
+    for (const [name, { ops }] of listing) assert.equal(countOf(ops, "SET_FIELD_BACK"), 0, name);
   });
 
-  test("a link by a key: the local that holds its name, a swap and the store", () => {
-    assert.deepEqual(
-      storeBacks(`${above} function store(o: O, k: string, i: number): void { o[k as "inner"].x = i; }`),
-      [["LOAD_LOCAL", "SWAP", "SET_FIELD_BACK"]]
+  test("a link whose name no hooked host type declares: its value is dropped, with no test and no second store", () => {
+    const ops = storeOps(
+      "interface I { x: number } interface O { inner: I } function store(o: O, i: number): void { o.inner.x = i; }"
     );
+    const after = ops.slice(ops.indexOf("SET_FIELD") + 1);
+    assert.equal(countOf(after, "INSTANCE_OF"), 0);
+    assert.equal(countOf(after, "SET_FIELD"), 0);
+    assert.deepEqual(after.slice(0, 2), ["POP", "POP"]);
+  });
+
+  /** The link, and the host types with a setter that declare its name. */
+  for (const [link, types] of [
+    ["frame", ["HostMover"]],
+    ["pos", ["HostMover", "HostTwin"]],
+  ] as const) {
+    test(`a link named as the host field ${link}: one test for each of ${types.join(" and ")}, right on both objects`, () => {
+      const above = `interface Spot { x: number; y: number } interface Frame { inner: Spot } interface Outer { pos: Spot; frame: Frame }
+function store(o: Outer): void { o.${link}${link === "frame" ? ".inner" : ""}.x = 5; }`;
+      const path = link === "frame" ? "frame.inner" : "pos";
+      const plain = "const o: Outer = { pos: { x: 1, y: 2 }, frame: { inner: { x: 3, y: 4 } } }; store(o);";
+      const body = `${plain} store(args.m); return (${xy(`o.${path}`)}) * 100 + ${xy(`args.m.${path}`)};`;
+      const { end, sets } = run(above, body);
+      assert.equal(end, link === "frame" ? "5454" : "5252");
+      assert.deepEqual(
+        sets.map((set) => set.split(" = ")[0]),
+        [`set HostMover.${link}`]
+      );
+      const ops = storeOps(above);
+      assert.equal(countOf(ops, "INSTANCE_OF"), types.length);
+      assert.equal(countOf(ops, "SET_FIELD"), 1 + types.length);
+    });
+  }
+
+  /** `HostMover` and `HostTwin` declare `pos`, so the store back alone has two tests. */
+  describe("a store whose right side and keys run no code has only the tests of the store back", () => {
+    const above = `${HAS_POS} interface Flag { on: boolean | null } interface HasFlag { pos: Flag }
+function give(): number { return 5; }`;
+    const tests = (store: string, holder = "HasPos"): number =>
+      countOf(
+        storeOps(`${above} function store(h: ${holder}, v: number, b: boolean, k: "x" | "y"): void { ${store} }`),
+        "INSTANCE_OF"
+      );
+
+    test("a right side that is a literal, a variable, or - or ! of one", () => {
+      for (const right of ["5", "v", "-v", "(v)"]) assert.equal(tests(`h.pos.x = ${right};`), 2, right);
+      for (const right of ["true", "null", "b", "!b"]) assert.equal(tests(`h.pos.on = ${right};`, "HasFlag"), 2, right);
+    });
+
+    test("a right side that is `this`", () => {
+      const listing = compiled(`interface Owned { owner: K } interface HasOwned { pos: Owned }
+class K { n = 1; keep(h: HasOwned): void { h.pos.owner = this; } }`);
+      const keep = [...listing].find(([name]) => name.endsWith("keep"));
+      assert.ok(keep, "the program has the method keep");
+      assert.equal(countOf(keep[1].ops, "INSTANCE_OF"), 2);
+    });
+
+    test("a key that is a literal or a variable", () => {
+      for (const store of ['h["pos"]["x"] = 5;', 'const c = "pos"; h[c].x = 5;', "h.pos[k] = 5;"]) {
+        assert.equal(tests(store), 2, store);
+      }
+    });
+
+    test("a call as the right side, or as a key, adds the tests of the second read", () => {
+      assert.equal(tests("h.pos.x = give();"), 4);
+      assert.equal(tests('h.pos[give() > 4 ? "x" : "y"] = 5;'), 4);
+    });
+  });
+
+  /** Core's context type for a rule declares `rule` with a field getter and no setter, so its values take no store back. */
+  test("a link named as a field of a core type that only has a getter: no test, with a call as the right side", () => {
+    const ops = storeOps(`interface Part { x: number } interface HasRule { rule: Part }
+function give(): number { return 5; } function store(h: HasRule): void { h.rule.x = give(); }`);
+    assert.equal(countOf(ops, "INSTANCE_OF"), 0);
+  });
+
+  test("<hands-out-copy> tests for the struct types of the host that have both hooks, and for no type of core", () => {
+    const listing = compiled(`${HAS_POS} function give(): number { return 5; }
+function store(h: HasPos, k: string): void { h[k as "pos"].x = give(); }`);
+    const hooked = HOST_STRUCTS.filter((struct) => struct.hooked).length;
+    assert.equal(countOf(listing.get("<hands-out-copy>")!.ops, "INSTANCE_OF"), hooked);
+  });
+
+  describe("a link under a key that is not certain goes through the generated function <store-back>", () => {
+    const above = `${HAS_POS} function store(h: HasPos, k: string): void { h[k as "pos"].x = 5; }`;
+
+    test("a host object gets the store back", () => {
+      assert.equal(countOf(storeOps(above), "CALL <store-back>"), 1);
+      assert.deepEqual(run(above, `store(args.m, "pos"); return ${xy("args.m.pos")};`), {
+        end: "52",
+        sets: ["set HostMover.pos = {x: 5, y: 2}"],
+      });
+    });
+
+    test("a plain object keeps a struct the right side put in the field", () => {
+      const body = `const o: HasPos = { pos: { x: 1, y: 2 } }; const before = o.pos; const k: string = "pos";
+o[k as "pos"].x = (o.pos = { x: 7, y: 8 }).y; return (${xy("o.pos")}) * 100 + ${xy("before")};`;
+      assert.deepEqual(run(HAS_POS, body), { end: "7882", sets: [] });
+    });
+
+    /** `extra` is no field of the host's type, so the object holds it by reference, and the function compares the name. */
+    test("a field a host object gained keeps a struct the right side put there", () => {
+      const body = `const w = args.m as unknown as Wide; w.extra = { x: 1, y: 2 }; const before = w.extra;
+const k: "pos" | "extra" = ctx.time >= 0 ? "extra" : "pos";
+w[k]!.x = (w.extra = { x: 7, y: 8 }).y; return (${xy("w.extra")}) * 100 + ${xy("before")};`;
+      assert.equal(run("interface Wide { pos: HostVec; extra?: HostVec }", body).end, "7882");
+    });
   });
 });
 
@@ -233,10 +374,13 @@ describe("stated behaviors of a nested store into a host object", () => {
     assert.deepEqual(run("", body), { end: "5212", sets: [] });
   });
 
-  /** TypeScript gives 78, the struct the right side put in the field. */
-  describe("a right side that replaces the hooked link: the struct read before it ran is stored back", () => {
+  /**
+   * TypeScript stores into the object the right side or the key took out of the field, and
+   * gives 78 in every test of this group.
+   */
+  describe("a right side that replaces the hooked link: the store lands in the struct it put there", () => {
     const REPLACE = "h.pos.x = (h.pos = { x: 7, y: 8 }).y;";
-    const sets = ["set HostMover.pos = {x: 7, y: 8}", "set HostMover.pos = {x: 8, y: 2}"];
+    const sets = ["set HostMover.pos = {x: 7, y: 8}", "set HostMover.pos = {x: 8, y: 8}"];
     const holders = {
       "the host's own type": (store: string): [string, string] => ["", store.replaceAll("h.", "args.m.")],
       ...HIDING,
@@ -244,7 +388,7 @@ describe("stated behaviors of a nested store into a host object", () => {
     for (const [title, held] of Object.entries(holders)) {
       test(`under ${title}`, () => {
         const [above, body] = held(REPLACE);
-        assert.deepEqual(run(above, `${body} return ${xy("args.m.pos")};`), { end: "82", sets });
+        assert.deepEqual(run(above, `${body} return ${xy("args.m.pos")};`), { end: "88", sets });
       });
     }
 
@@ -252,7 +396,7 @@ describe("stated behaviors of a nested store into a host object", () => {
       const above = `${HAS_POS} function swap(m: HostMover): number { m.pos = { x: 7, y: 8 }; return 9; }`;
       for (const type of ["HostMover", "HasPos"]) {
         const body = `const h: ${type} = args.m; h.pos.x = swap(args.m); return ${xy("args.m.pos")};`;
-        assert.equal(run(above, body).end, "92", type);
+        assert.equal(run(above, body).end, "98", type);
       }
     });
 
@@ -260,16 +404,218 @@ describe("stated behaviors of a nested store into a host object", () => {
       const above = `${HAS_POS} function key(m: HostMover): "x" { m.pos = { x: 7, y: 8 }; return "x"; }`;
       for (const type of ["HostMover", "HasPos"]) {
         const body = `const h: ${type} = args.m; h.pos[key(args.m)] = 5; return ${xy("args.m.pos")};`;
-        assert.equal(run(above, body).end, "52", type);
+        assert.equal(run(above, body).end, "58", type);
       }
     });
   });
 
-  /** TypeScript gives 88 for the right side and 58 for the key. */
-  test("limit: a right side or a key that stores through the same hooked link loses its store", () => {
-    assert.equal(run("", `args.m.pos.x = args.m.pos.y = 8; return ${xy("args.m.pos")};`).end, "82");
+  /**
+   * The right side puts another host object, whose `pos` is {x: 3, y: 4}, in the upper link. The links are read
+   * again from the upper one, so the store reaches that object. TypeScript stores into the object that was there
+   * and gives 34 for both.
+   */
+  test("a right side that replaces the upper of two host links: the store reaches the object it put there", () => {
+    const body = `args.n.twin.pos = { x: 3, y: 4 }; const h: HostMover = args.m; const g: HostMover = args.n;
+h.twin.pos.x = (h.twin = g.twin).pos.y + 5; return (${xy("h.twin.pos")}) * 100 + ${xy("g.twin.pos")};`;
+    assert.equal(run("", body, { hostValues: { m: "HostMover", n: "HostMover" } }).end, "9494");
+  });
+});
+
+describe("a store the right side or a key makes through the hooked link of the store is kept", () => {
+  const holders = {
+    "the host's own type": (store: string): [string, string] => ["", store.replaceAll("h.", "args.m.")],
+    ...HIDING,
+  };
+  for (const [title, held] of Object.entries(holders)) {
+    test(`a chained store, under ${title}`, () => {
+      const [above, body] = held("h.pos.x = h.pos.y = 8;");
+      assert.equal(run(above, `${body} return ${xy("args.m.pos")};`).end, "88");
+    });
+  }
+
+  test("a function the right side calls stores", () => {
+    const above = `${HAS_POS} function setY(m: HasPos): number { m.pos.y = 8; return 5; }`;
+    for (const type of ["HostMover", "HasPos"]) {
+      const body = `const h: ${type} = args.m; h.pos.x = setY(args.m); return ${xy("args.m.pos")};`;
+      assert.equal(run(above, body).end, "58", type);
+    }
+  });
+
+  test("a key of the target stores", () => {
     const above = 'function key(m: HostMover): "x" { m.pos.y = 8; return "x"; }';
-    assert.equal(run(above, `args.m.pos[key(args.m)] = 5; return ${xy("args.m.pos")};`).end, "52");
+    assert.equal(run(above, `args.m.pos[key(args.m)] = 5; return ${xy("args.m.pos")};`).end, "58");
+  });
+
+  test("a key of a deeper link stores", () => {
+    const above = 'function key(m: HostMover): "inner" { m.frame.inner.y = 8; return "inner"; }';
+    const body = `args.m.frame[key(args.m)].x = 5; return ${xy("args.m.frame.inner")};`;
+    assert.equal(run(above, body).end, "58");
+  });
+
+  test("two links, the second plain inside the copy the first gives", () => {
+    const body = `args.m.frame.inner.x = args.m.frame.inner.y = 8; return ${xy("args.m.frame.inner")};`;
+    assert.equal(run("", body).end, "88");
+  });
+
+  test("two links that are both host fields", () => {
+    const body = `args.m.twin.pos.x = args.m.twin.pos.y = 8; return ${xy("args.m.twin.pos")};`;
+    assert.equal(run("", body).end, "88");
+  });
+
+  test("a compound store", () => {
+    assert.equal(run("", `args.m.pos.x += (args.m.pos.y = 8); return ${xy("args.m.pos")};`).end, "98");
+  });
+
+  /** Each of the two outer stores keeps the same parent, so the test holds the order of the stores and their second reads. */
+  test("a store nested in the right side of a store nested in another, through one host object", () => {
+    const body = `args.m.pos.x = (args.m.frame.inner.y = (args.m.pos.y = 8));
+return (${xy("args.m.pos")}) * 100 + ${xy("args.m.frame.inner")};`;
+    assert.equal(run("", body).end, "8838");
+  });
+
+  /** The store through `g` runs between the read and the second read of `h.pos`, whose kept parent has to be `h`. */
+  test("a store through another host object nested in the right side", () => {
+    const body = `args.n.pos = { x: 3, y: 4 }; const h: HostMover = args.m; const g: HostMover = args.n;
+h.pos.x = (g.pos.y = (h.pos.y = 8) + 1); return (${xy("h.pos")}) * 100 + ${xy("g.pos")};`;
+    assert.equal(run("", body, { hostValues: { m: "HostMover", n: "HostMover" } }).end, "9839");
+  });
+
+  /** The kept parents are locals of the function that holds the store: neither function's parameters nor results are touched. */
+  test("two functions that both read links again, one called in the right side of the other's store", () => {
+    const above = `${HAS_POS}
+function outer(h: HasPos, a: number, b: number, c: number): number { h.pos.x = inner(h); return a * 100 + b * 10 + c; }
+function inner(h: HasPos): number { h.pos.y = (h.pos.x = 3) + 5; return 5; }`;
+    const body = `const kept = outer(args.m, 1, 2, 3); return (${xy("args.m.pos")}) * 1000 + kept;`;
+    assert.equal(run(above, body).end, "58123");
+  });
+
+  test("a `?.` chain whose links are present", () => {
+    const above = `interface Frame { inner?: HostVec } interface HasFrame { frame?: Frame }
+function setY(h: HasFrame): number { h.frame!.inner!.y = 8; return 5; }`;
+    const body = `const h: HasFrame = args.m; (h.frame?.inner)!.x = setY(h); return ${xy("args.m.frame.inner")};`;
+    assert.equal(run(above, body).end, "58");
+  });
+
+  /** The host's method gives a text of four characters. */
+  test("a right side that stores through the link and awaits a call of the host", () => {
+    const body = `args.m.pos.x = (args.m.pos.y = 8) - (await args.w.fetchData("u")).length; return ${xy("args.m.pos")};`;
+    assert.equal(run("", body, { async: true, hostValues: { m: "HostMover", w: "Widget" } }).end, "48");
+  });
+
+  test("a link under a key that is not certain", () => {
+    const body = `const k: "pos" | "facing" = ctx.time >= 0 ? "pos" : "facing"; const h: Both = args.m;
+h[k].x = (args.m.pos.y = 8); return ${xy("args.m.pos")};`;
+    assert.equal(run("interface Both { pos: HostVec; facing: HostVec }", body).end, "88");
+  });
+
+  /** Because a class has a getter `inner`, both reads of the link test the frame for that class and then read the field. */
+  test("a link under a certain key, beside a class with an accessor of its name", () => {
+    const above = `interface Frame { inner?: HostVec } interface HasFrame { frame: Frame }
+class Other { held: HostVec = { x: 1, y: 2 }; get inner(): HostVec { return this.held; } }
+function setY(o: HasFrame): number { o.frame.inner!.y = 8; return 5; }`;
+    const body = `const other = new Other(); const o: HasFrame = args.m; const ci = "inner"; o.frame[ci]!.x = setY(o);
+return (${xy("args.m.frame.inner")}) * 10 + other.held.x;`;
+    assert.equal(run(above, body).end, "581");
+  });
+
+  /** The last digit is how often the getter runs: once for each chain, as in TypeScript. */
+  test("a host object behind a class getter, which is above the link that is read again", () => {
+    const above = `class K { reads = 0; constructor(private m: HostMover) {}
+  get mover(): HostMover { this.reads += 1; return this.m; } }`;
+    const body = `const k = new K(args.m); k.mover.pos.x = (k.mover.pos.y = 8); return (${xy("args.m.pos")}) * 10 + k.reads;`;
+    assert.equal(run(above, body).end, "882");
+  });
+});
+
+/**
+ * A link that is no struct (nothing, a number or a text) before the right side runs, or
+ * after it, was replaced and not stored through, so the store goes by the links read first.
+ */
+describe("a right side or a key that puts a struct in a link that holds none, or takes one out", () => {
+  const above = `interface Frame { inner?: HostVec } interface HasFrame { frame: Frame }
+function fill(h: HasFrame): number { const f: Frame = { inner: { x: 7, y: 8 } }; h.frame = f; return 5; }
+function clear(h: HasFrame): number { const f: Frame = {}; h.frame = f; return 5; }
+function put(h: HasFrame, value: unknown): number { const f: Frame = { inner: value as HostVec }; h.frame = f; return 5; }
+function fillKey(h: HasFrame): "x" { fill(h); return "x"; }
+function clearKey(h: HasFrame): "x" { clear(h); return "x"; }`;
+  const bind = "const h = args.m as unknown as HasFrame;";
+
+  /** TypeScript throws: the object of the store is evaluated first, and it is nothing. */
+  for (const [title, store] of [
+    ["the right side fills", "h.frame.inner!.x = fill(h);"],
+    ["a key of the target fills", "h.frame.inner![fillKey(h)] = 5;"],
+  ]) {
+    test(`a link that is nothing when it is first read, and that ${title}: the store faults`, () => {
+      assert.equal(run(above, `${bind} clear(h); ${store} return ${xy("h.frame.inner!")};`).end, "fault");
+    });
+  }
+
+  /** The store lands in the struct read first, and the field then holds the one `fill` puts there. */
+  for (const [title, store] of [
+    ["the right side", "h.frame.inner!.x = clear(h);"],
+    ["a key of the target", "h.frame.inner![clearKey(h)] = 5;"],
+  ]) {
+    test(`a link that ${title} clears: the store does not fault, and the field can be filled again`, () => {
+      assert.equal(run(above, `${bind} ${store} fill(h); return ${xy("h.frame.inner!")};`).end, "78");
+    });
+  }
+
+  for (const [title, value] of [
+    ["a number", "7"],
+    ["a text", '"ab"'],
+  ]) {
+    /** The store lands in the struct read first, as where the right side clears the link. */
+    test(`a struct the right side replaces by ${title}: the store does not fault, and the field can be filled again`, () => {
+      const body = `${bind} h.frame.inner!.x = put(h, ${value}); fill(h); return ${xy("h.frame.inner!")};`;
+      assert.equal(run(above, body).end, "78");
+    });
+
+    /** TypeScript throws: the object of the store is evaluated first, and it is no object. */
+    test(`${title} behind a cast that the right side replaces by a struct: the store faults`, () => {
+      const body = `${bind} put(h, ${value}); h.frame.inner!.x = fill(h); return ${xy("h.frame.inner!")};`;
+      assert.equal(run(above, body).end, "fault");
+    });
+  }
+
+  /** TypeScript leaves the field cleared. The copy of the frame read first, whose `inner` was {x: 3, y: 4}, is stored back. */
+  test("limit: a link the right side clears holds the struct read first again, with the store", () => {
+    assert.equal(run(above, `${bind} h.frame.inner!.x = clear(h); return ${xy("h.frame.inner!")};`).end, "54");
+  });
+});
+
+describe("the locals of a function with nested stores", () => {
+  for (const [title, link] of [
+    ["their link", "pos"],
+    ["their two links", "twin.pos"],
+  ]) {
+    test(`four stores that read ${title} again, one after the other, take as many as one does`, () => {
+      const localsOf = (count: number): number =>
+        compiled(`interface Twin { pos: HostVec } interface Both { pos: HostVec; twin: Twin } function give(): number { return 5; }
+function store(h: Both): void { ${`h.${link}.x = give(); `.repeat(count)} }`).get("store")!.locals;
+      assert.equal(localsOf(4), localsOf(1));
+    });
+  }
+});
+
+describe("a link that is held by reference is read once", () => {
+  for (const [way, link] of [
+    ["by name", ".pos"],
+    ["by a key that is not certain", '[k as "pos"]'],
+  ]) {
+    test(`a plain object whose field is named as a host field, ${way}: the store lands in the struct read first`, () => {
+      const above = `${HAS_POS} function swap(o: HasPos): number { o.pos = { x: 7, y: 8 }; return 9; }`;
+      const body = `const o: HasPos = { pos: { x: 1, y: 2 } }; const before = o.pos; const k: string = "pos";
+o${link}.x = swap(o); return (${xy("o.pos")}) * 100 + ${xy("before")};`;
+      assert.deepEqual(run(above, body), { end: "7892", sets: [] });
+    });
+  }
+
+  /** The last digit is how often the getter runs: once for each chain, as in TypeScript. */
+  test("a class accessor named as a host field", () => {
+    const above = `class K { reads = 0; held: HostVec = { x: 1, y: 2 };
+  get pos(): HostVec { this.reads += 1; return this.held; } }`;
+    const body = `const k = new K(); k.pos.x = (k.pos.y = 8); return (${xy("k.held")}) * 10 + k.reads;`;
+    assert.equal(run(above, body).end, "882");
   });
 });
 

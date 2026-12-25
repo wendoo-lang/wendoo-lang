@@ -7150,9 +7150,9 @@ interface MemberLink {
 }
 
 /**
- * The name of a member of a struct value: known at compile time, with the classes
- * that have an accessor of it and, for a read that also finds a method, those that
- * have a method of it, or the string in local `index`.
+ * The name of a member of a struct value: known at compile time (`name`), with the
+ * classes that have an accessor of it and, for a read that also finds a method, those
+ * that have a method of it, or held at run time by the string in local `index` (`local`).
  */
 type MemberName =
   | ({ readonly kind: "name"; readonly name: string } & DeclaringClasses)
@@ -7304,20 +7304,170 @@ function emitSetNamed(member: MemberName, ctx: LowerContext, beforeFieldStore: (
 }
 
 /**
- * Stores the value of a link, on top of the stack, back into member `member` of the
- * value beneath it, which stays on the stack. The value beneath decides when the
- * program runs: the store happens where its own struct type has a field setter and
- * declares the name, and on any other value nothing is stored ("Generic field
- * access" in docs/specs/contracts/vm-contract.md).
+ * Stores the value of a link, on top of the stack, back into member `member` of its
+ * parent, the value beneath it, which stays on the stack. The parent is tested when the
+ * program runs: an instance of a struct type of the registry that has a field setter and
+ * declares the name takes the value ({@link emitStoreIntoHostField}), and any other value
+ * takes nothing. No test is emitted where no such type declares the name; a name held at
+ * run time goes through {@link storeBackFunction}. `valueLocal` gives the local that holds
+ * the link's value for the tests.
  */
-function emitWriteBack(member: MemberName, ctx: LowerContext): void {
-  if (member.kind === "name") {
-    ctx.ir.push({ kind: "SetFieldBack", fieldName: member.name });
+function emitWriteBack(member: MemberName, valueLocal: () => number, ctx: LowerContext): void {
+  if (member.kind === "local") {
+    if (hookedStructTypesOfRegistry("fieldSetter", ctx).length === 0) {
+      ctx.ir.push({ kind: "Pop" });
+      return;
+    }
+    ctx.ir.push({ kind: "LoadLocal", index: member.index });
+    ctx.ir.push({ kind: "Swap" });
+    ctx.ir.push({ kind: "Call", funcIndex: storeBackFunction(ctx), argc: 3 });
     return;
   }
-  ctx.ir.push({ kind: "LoadLocal", index: member.index });
-  ctx.ir.push({ kind: "Swap" });
-  ctx.ir.push({ kind: "SetFieldBackDynamic" });
+  const { name } = member;
+  const setting = hookedStructTypesOfRegistry("fieldSetter", ctx).filter((def) => findStructField(def, name));
+  if (setting.length === 0) {
+    ctx.ir.push({ kind: "Pop" });
+    return;
+  }
+  const value = valueLocal();
+  ctx.ir.push({ kind: "StoreLocal", index: value });
+  const doneLabel = allocLabel(ctx);
+  const blocks = setting.map((def) => ({ def, label: allocLabel(ctx) }));
+  for (const { def, label } of blocks) {
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "InstanceOf", typeId: def.typeId });
+    ctx.ir.push({ kind: "JumpIfTrue", labelId: label });
+  }
+  ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  for (const { def, label } of blocks) {
+    ctx.ir.push({ kind: "Label", labelId: label });
+    emitStoreIntoHostField(def, name, value, doneLabel, ctx);
+    ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  }
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
+/** The struct types of the registry that have the hook `hook` and declare their fields, in the order of the registry. */
+function hookedStructTypesOfRegistry(hook: "fieldGetter" | "fieldSetter", ctx: LowerContext): StructTypeDef[] {
+  const found: StructTypeDef[] = [];
+  for (const [, def] of ctx.services.runtime.types.entries()) {
+    if (def.coreType !== NativeType.Struct || def.nullable) continue;
+    const structDef = def as StructTypeDef;
+    if (structDef[hook] !== undefined && structDef.fields !== undefined) found.push(structDef);
+  }
+  return found;
+}
+
+/**
+ * Stores the value in local `value` into field `name` of the value on top of the stack, an
+ * instance of `def`, which stays on the stack. The host's setter runs, and its rejection is
+ * a fault. A read-only field is left as it is, by a jump to `skipLabel`, where the value is
+ * an instance of a type {@link heldHostObjectTypes} gives: a host object the field holds by
+ * reference.
+ */
+function emitStoreIntoHostField(
+  def: StructTypeDef,
+  name: string,
+  value: number,
+  skipLabel: number,
+  ctx: LowerContext
+): void {
+  const field = findStructField(def, name)!;
+  if (field.readOnly) {
+    for (const hostType of heldHostObjectTypes(field, ctx)) {
+      ctx.ir.push({ kind: "LoadLocal", index: value });
+      ctx.ir.push({ kind: "InstanceOf", typeId: hostType.typeId });
+      ctx.ir.push({ kind: "JumpIfTrue", labelId: skipLabel });
+    }
+  }
+  ctx.ir.push({ kind: "LoadLocal", index: value });
+  ctx.ir.push({ kind: "SetField", fieldName: name });
+}
+
+/**
+ * The struct types a value of the read-only field `field` can be an instance of when the
+ * field holds a host object by reference. They go by the field's declared type, nothing
+ * aside: that type where it is a struct type with a field hook, none where it is another
+ * struct type, and every struct type of the registry with a field hook where it is no
+ * struct type.
+ */
+function heldHostObjectTypes(field: StructFieldDef, ctx: LowerContext): StructTypeDef[] {
+  const registry = ctx.services.runtime.types;
+  const declared = registry.get(field.typeId);
+  const base = declared?.nullable ? registry.get((declared as NullableTypeDef).baseTypeId) : declared;
+  if (base?.coreType !== NativeType.Struct) {
+    return [
+      ...new Set([
+        ...hookedStructTypesOfRegistry("fieldGetter", ctx),
+        ...hookedStructTypesOfRegistry("fieldSetter", ctx),
+      ]),
+    ];
+  }
+  const struct = base as StructTypeDef;
+  return struct.fieldGetter !== undefined || struct.fieldSetter !== undefined ? [struct] : [];
+}
+
+/**
+ * The func id of the program's one function that stores a link back under a name held at
+ * run time: `(parent, name, value) -> parent`. It stores, as {@link emitStoreIntoHostField}
+ * does, where the parent is an instance of a struct type of the registry that has a field
+ * setter and declares the name. It is generated at its first use.
+ */
+function storeBackFunction(ctx: LowerContext): number {
+  const [parent, name, value] = [0, 1, 2];
+  return generatedFunction("<store-back>", 3, ctx, (fnCtx) => {
+    const { ir } = fnCtx;
+    const returnLabel = allocLabel(fnCtx);
+    for (const def of hookedStructTypesOfRegistry("fieldSetter", fnCtx)) {
+      const nextType = allocLabel(fnCtx);
+      ir.push({ kind: "LoadLocal", index: parent });
+      ir.push({ kind: "InstanceOf", typeId: def.typeId });
+      ir.push({ kind: "JumpIfFalse", labelId: nextType });
+      def.fields.forEach((field) => {
+        const nextField = emitSkipUnlessName(name, field.name, fnCtx);
+        ir.push({ kind: "LoadLocal", index: parent });
+        emitStoreIntoHostField(def, field.name, value, returnLabel, fnCtx);
+        ir.push({ kind: "Jump", labelId: returnLabel });
+        ir.push({ kind: "Label", labelId: nextField });
+      });
+      ir.push({ kind: "LoadLocal", index: parent });
+      ir.push({ kind: "Jump", labelId: returnLabel });
+      ir.push({ kind: "Label", labelId: nextType });
+    }
+    ir.push({ kind: "LoadLocal", index: parent });
+    ir.push({ kind: "Label", labelId: returnLabel });
+    ir.push({ kind: "Return" });
+  });
+}
+
+/**
+ * The func id of the program's one function that says whether a parent hands out a copy of
+ * the field whose name is held at run time: `(parent, name) -> boolean`. It is true where
+ * the parent is an instance of a type of {@link copyingStructTypes} that declares the
+ * name. It is generated at its first use.
+ */
+function handsOutCopyFunction(ctx: LowerContext): number {
+  const [parent, name] = [0, 1];
+  return generatedFunction("<hands-out-copy>", 2, ctx, (fnCtx) => {
+    const { ir } = fnCtx;
+    for (const def of copyingStructTypes(fnCtx)) {
+      const nextType = allocLabel(fnCtx);
+      ir.push({ kind: "LoadLocal", index: parent });
+      ir.push({ kind: "InstanceOf", typeId: def.typeId });
+      ir.push({ kind: "JumpIfFalse", labelId: nextType });
+      def.fields.forEach((field) => {
+        const nextField = emitSkipUnlessName(name, field.name, fnCtx);
+        ir.push({ kind: "PushConst", value: TRUE_VALUE });
+        ir.push({ kind: "Return" });
+        ir.push({ kind: "Label", labelId: nextField });
+      });
+      ir.push({ kind: "PushConst", value: FALSE_VALUE });
+      ir.push({ kind: "Return" });
+      ir.push({ kind: "Label", labelId: nextType });
+    }
+    ir.push({ kind: "PushConst", value: FALSE_VALUE });
+    ir.push({ kind: "Return" });
+  });
 }
 
 /**
@@ -7957,18 +8107,20 @@ function memberOfLink(link: ts.AccessExpression, ctx: LowerContext): MemberLink 
 }
 
 /**
- * Lowers `object`, the object a store writes into, as a chain of member reads that
- * keeps every intermediate on the stack: a nil result slot, the root (the first
- * expression down `object` that {@link memberOfLink} does not resolve), then each
- * link's value. A computed key runs once, before its link reads, and not after a `?.`
- * chain has stopped. Returns the name each link is stored back under, innermost first,
- * for {@link emitFieldStore}; undefined, with the reason reported, when the static
- * type shows a link to be a read-only hooked field, or nothing can be stored through
- * the root.
- *
- * Stack effect: `[] -> [result, root, i1, ..., iN]`, `iN` being `object`'s value.
+ * Lowers `object`, the object a store writes into, as a chain of member reads that keeps
+ * every intermediate on the stack: `[] -> [result, root, i1, ..., iN]`, with a nil result
+ * slot, the root (the first expression down `object` that {@link memberOfLink} does not
+ * resolve) and each link's value. A computed key runs once, before its link reads, and not
+ * after a `?.` chain has stopped. Returns the name each link is stored back under, innermost
+ * first, and adds to `rereads`, from the root, how each is read again, for
+ * {@link emitFieldStore}. Returns undefined, with the reason reported, when a link is a
+ * read-only hooked field by its static type, or nothing can be stored through the root.
  */
-function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): MemberName[] | undefined {
+function lowerFieldStoreObject(
+  object: ts.Expression,
+  ctx: LowerContext,
+  rereads?: LinkReread[]
+): MemberName[] | undefined {
   const links: MemberLink[] = [];
   let root = unwrapTransparentExpression(object);
   while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) {
@@ -8013,11 +8165,25 @@ function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): Member
   lowerExpression(root, ctx);
   const writeBacks: MemberName[] = [];
   for (const { name, key, optional, accessors } of links.reverse()) {
+    const isNamed = key === undefined || accessors !== undefined;
+    const isCertain = !isNamed && name !== undefined && isCertainKey(key!, name, ctx);
+    // Where a type that hands out copies declares the link's name, the parent is kept for the test after the right side.
+    const hasName = name !== undefined && (isNamed || isCertain);
+    const copying = rereads && hasName ? copyingStructTypes(ctx).filter((def) => findStructField(def, name!)) : [];
+    // A name held at run time is compared with the names of each such type, so the parent is kept where there is one.
+    const byHeldName = rereads !== undefined && !hasName && copyingStructTypes(ctx).length > 0;
+    let parentLocal: number | undefined;
+    if (copying.length > 0 || byHeldName) {
+      parentLocal = acquireParentLocal(ctx);
+      ctx.ir.push({ kind: "Dup" });
+      ctx.ir.push({ kind: "StoreLocal", index: parentLocal });
+    }
     ctx.ir.push({ kind: "Dup" });
     if (key === undefined) {
       const member: MemberName = { kind: "name", name: name!, accessors };
       emitGetNamed(member, ctx);
       writeBacks.unshift(member);
+      rereads?.push({ parentLocal, copying, read: () => emitGetNamed(member, ctx) });
       continue;
     }
     const guard = optional ? emitNilGuard(ctx) : undefined;
@@ -8028,26 +8194,42 @@ function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): Member
       emitGetNamed(member, ctx);
       writeBacks.unshift(member);
       if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
+      rereads?.push({
+        parentLocal,
+        copying,
+        read: () => emitGetNamed(member, ctx),
+      });
       continue;
     }
     emitKeyToName(key, ctx);
     const index = ctx.scopeStack.allocLocal();
     ctx.ir.push({ kind: "Dup" });
     ctx.ir.push({ kind: "StoreLocal", index });
-    writeBacks.unshift({ kind: "local", index });
-    if (name !== undefined && isCertainKey(key, name, ctx)) ctx.ir.push({ kind: "GetFieldDynamic" });
+    writeBacks.unshift(isCertain ? { kind: "name", name: name!, accessors: undefined } : { kind: "local", index });
+    if (isCertain) ctx.ir.push({ kind: "GetFieldDynamic" });
     else emitGetMemberDynamic(ctx);
     if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
+    rereads?.push({
+      parentLocal,
+      copying,
+      nameLocal: byHeldName ? index : undefined,
+      read: () => {
+        ctx.ir.push({ kind: "LoadLocal", index });
+        if (isCertain) ctx.ir.push({ kind: "GetFieldDynamic" });
+        else emitGetMemberDynamic(ctx);
+      },
+    });
   }
   return writeBacks;
 }
 
 /**
  * Stores the value on top of the stack into member `target` of the innermost
- * intermediate {@link lowerFieldStoreObject} left on the stack, then stores each
- * link's value back into its parent under its name in `writeBacks`, innermost first
- * (see {@link emitWriteBack}), and leaves the stored value as the assignment's result.
- * A field of a host struct type with a field setter is given the value as
+ * intermediate {@link lowerFieldStoreObject} left on the stack, after the links of
+ * `rereads` are brought up to date ({@link emitRereadLinks}). Then stores each link's
+ * value back into its parent under its name in `writeBacks`, innermost first
+ * ({@link emitWriteBack}), and leaves the stored value as the assignment's result. A
+ * field of a host struct type with a field setter is given the value as
  * {@link emitHandOver} hands it over; a link's value is stored back as it is.
  *
  * Stack effect: `[result, root, i1, ..., iN, value] -> [value]`.
@@ -8056,8 +8238,11 @@ function emitFieldStore(
   writeBacks: readonly MemberName[],
   target: MemberName,
   store: ts.BinaryExpression,
-  ctx: LowerContext
+  ctx: LowerContext,
+  rereads: readonly LinkReread[] = []
 ): void {
+  emitRereadLinks(rereads, ctx);
+  releaseParentLocals(rereads, ctx);
   ctx.ir.push({ kind: "Dup" });
   ctx.ir.push({ kind: "StackSetRel", d: writeBacks.length + 2 });
   emitSetNamed(target, ctx, () => {
@@ -8067,10 +8252,158 @@ function emitFieldStore(
     const isPlain = store.operatorToken.kind === ts.SyntaxKind.EqualsToken;
     emitHandOver(hostFieldTypeId(object, target.name, ctx), isPlain ? store.right : undefined, ctx);
   });
+  const linkValueLocal = (): number => spillLocal(0, ctx);
   for (const writeBack of writeBacks) {
-    emitWriteBack(writeBack, ctx);
+    emitWriteBack(writeBack, linkValueLocal, ctx);
   }
   ctx.ir.push({ kind: "Pop" });
+}
+
+/** How a link of a store's chain is read again once the right side has run (see {@link emitRereadLinks}). */
+interface LinkReread {
+  /** The local that holds the link's parent for the test; undefined when no type of {@link copyingStructTypes} can declare the link. */
+  readonly parentLocal: number | undefined;
+  /** The types of {@link copyingStructTypes} that declare the link's name, when it is known at compile time; empty when there are none. */
+  readonly copying: readonly StructTypeDef[];
+  /** The local that holds the link's name, where it is known only when the program runs and the parent is tested. */
+  readonly nameLocal?: number;
+  /** Emits the read of the link from its parent on top of the stack: `[parent] -> [value]`. */
+  readonly read: () => void;
+}
+
+/**
+ * Brings the links {@link lowerFieldStoreObject} left on the stack up to date after the
+ * right side ran. The first link, from the root, whose kept parent is an instance of a type
+ * of {@link copyingStructTypes} that declares the link's name is read again, and every link
+ * beneath it; the links above it are held by reference and stay. A link that is no
+ * struct, as the innermost was read first or as it is read again, was replaced and not
+ * stored through, and the links read first stay. Emits nothing where no parent was kept.
+ *
+ * Stack effect: `[root, i1, ..., iN, value] -> [root, j1, ..., jN, value]`.
+ */
+function emitRereadLinks(rereads: readonly LinkReread[], ctx: LowerContext): void {
+  if (!rereads.some((link) => link.parentLocal !== undefined)) return;
+  const doneLabel = allocLabel(ctx);
+  const blocks: { label: number; from: number }[] = [];
+  rereads.forEach((link, from) => {
+    if (link.parentLocal === undefined) return;
+    const label = allocLabel(ctx);
+    for (const def of link.copying) {
+      ctx.ir.push({ kind: "LoadLocal", index: link.parentLocal });
+      ctx.ir.push({ kind: "InstanceOf", typeId: def.typeId });
+      ctx.ir.push({ kind: "JumpIfTrue", labelId: label });
+    }
+    if (link.nameLocal !== undefined) {
+      ctx.ir.push({ kind: "LoadLocal", index: link.parentLocal });
+      ctx.ir.push({ kind: "LoadLocal", index: link.nameLocal });
+      ctx.ir.push({ kind: "Call", funcIndex: handsOutCopyFunction(ctx), argc: 2 });
+      ctx.ir.push({ kind: "JumpIfTrue", labelId: label });
+    }
+    blocks.push({ label, from });
+  });
+  ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  for (const { label, from } of blocks) {
+    const count = rereads.length - from;
+    const keepLabel = allocLabel(ctx);
+    const dropLabel = allocLabel(ctx);
+    const value = spillLocal(0, ctx);
+    ctx.ir.push({ kind: "Label", labelId: label });
+    ctx.ir.push({ kind: "StoreLocal", index: value });
+    // The links read first are beneath the ones read again, which take their places, or are dropped where the innermost is no struct.
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Struct });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: keepLabel });
+    ctx.ir.push({ kind: "LoadLocal", index: rereads[from].parentLocal! });
+    rereads[from].read();
+    for (let i = from + 1; i < rereads.length; i++) {
+      ctx.ir.push({ kind: "Dup" });
+      rereads[i].read();
+    }
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Struct });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: dropLabel });
+    for (let i = 0; i < count; i++) ctx.ir.push({ kind: "StackSetRel", d: count - 1 });
+    ctx.ir.push({ kind: "Jump", labelId: keepLabel });
+    ctx.ir.push({ kind: "Label", labelId: dropLabel });
+    for (let i = 0; i < count; i++) ctx.ir.push({ kind: "Pop" });
+    ctx.ir.push({ kind: "Label", labelId: keepLabel });
+    ctx.ir.push({ kind: "LoadLocal", index: value });
+    ctx.ir.push({ kind: "Jump", labelId: doneLabel });
+  }
+  ctx.ir.push({ kind: "Label", labelId: doneLabel });
+}
+
+/**
+ * The struct types of the registry whose values hand out a copy of a field that a store
+ * back puts into the host's object: those with a `fieldGetter` and a `fieldSetter`.
+ */
+function copyingStructTypes(ctx: LowerContext): StructTypeDef[] {
+  return hookedStructTypesOfRegistry("fieldGetter", ctx).filter((def) => def.fieldSetter !== undefined);
+}
+
+/** The locals for parents of links that no store holds, for each function being lowered, under its scope stack; see {@link acquireParentLocal}. */
+const freeParentLocalsOf = new WeakMap<LowerContext["scopeStack"], number[]>();
+
+/**
+ * A local of the function being lowered that keeps the parent of a link until the links
+ * are read again: one that {@link releaseParentLocals} gave back, or else another local.
+ */
+function acquireParentLocal(ctx: LowerContext): number {
+  return freeParentLocalsOf.get(ctx.scopeStack)?.pop() ?? ctx.scopeStack.allocLocal();
+}
+
+/** Gives back the parent locals of `rereads`, whose links have been read again, to the stores lowered after this one. */
+function releaseParentLocals(rereads: readonly LinkReread[], ctx: LowerContext): void {
+  let free = freeParentLocalsOf.get(ctx.scopeStack);
+  if (!free) {
+    free = [];
+    freeParentLocalsOf.set(ctx.scopeStack, free);
+  }
+  for (const link of rereads) {
+    if (link.parentLocal !== undefined) free.push(link.parentLocal);
+  }
+}
+
+/** True when a key of the member chain `target` can run code of the program or the host. */
+function keysRunCode(target: ts.Expression): boolean {
+  let e = unwrapTransparentExpression(target);
+  while (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) {
+    if (ts.isElementAccessExpression(e) && !isInertExpression(e.argumentExpression)) return true;
+    e = unwrapTransparentExpression(e.expression);
+  }
+  return false;
+}
+
+/**
+ * True for an expression whose evaluation is known to run no code of the program or the
+ * host: a literal, a variable, `this`, or `-` or `!` of one. False for every other one.
+ */
+function isInertExpression(expr: ts.Expression): boolean {
+  const e = unwrapTransparentExpression(expr);
+  if (ts.isNumericLiteral(e) || ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return true;
+  if (
+    e.kind === ts.SyntaxKind.TrueKeyword ||
+    e.kind === ts.SyntaxKind.FalseKeyword ||
+    e.kind === ts.SyntaxKind.NullKeyword ||
+    e.kind === ts.SyntaxKind.ThisKeyword
+  )
+    return true;
+  if (ts.isIdentifier(e)) return true;
+  if (ts.isPrefixUnaryExpression(e)) {
+    return (
+      (e.operator === ts.SyntaxKind.MinusToken || e.operator === ts.SyntaxKind.ExclamationToken) &&
+      isInertExpression(e.operand)
+    );
+  }
+  return false;
+}
+
+/**
+ * An empty list for {@link lowerFieldStoreObject} to fill with how each link of `store` is
+ * read again; undefined where neither its right side nor a key of its target can run code.
+ */
+function rereadPlan(store: ts.BinaryExpression): LinkReread[] | undefined {
+  return !isInertExpression(store.right) || keysRunCode(store.left) ? [] : undefined;
 }
 
 /** Reports that the `length` of a list, stored into at `target`, cannot be assigned. */
@@ -8278,13 +8611,14 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
     }
 
     if (expr.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-      const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx);
+      const rereads = rereadPlan(expr);
+      const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx, rereads);
       if (writeBacks === undefined) {
         return;
       }
       const target = lowerStoredName(expr.left, fName, member, ctx);
       lowerExpression(expr.right, ctx);
-      emitFieldStore(writeBacks, target, expr, ctx);
+      emitFieldStore(writeBacks, target, expr, ctx, rereads);
       return;
     }
 
@@ -8327,7 +8661,8 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
       return;
     }
 
-    const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx);
+    const rereads = rereadPlan(expr);
+    const writeBacks = lowerFieldStoreObject(expr.left.expression, ctx, rereads);
     if (writeBacks === undefined) {
       return;
     }
@@ -8340,7 +8675,7 @@ function lowerAssignment(expr: ts.BinaryExpression, ctx: LowerContext): void {
     lowerExpression(expr.right, ctx);
     emitHandOverAll([lhsTypeId, rhsTypeId], [undefined, expr.right], ctx);
     ctx.ir.push({ kind: "HostCall", fnName: opFnName, argc: 2 });
-    emitFieldStore(writeBacks, target, expr, ctx);
+    emitFieldStore(writeBacks, target, expr, ctx, rereads);
     return;
   }
 
