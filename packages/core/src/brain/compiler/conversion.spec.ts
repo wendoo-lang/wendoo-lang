@@ -19,6 +19,7 @@ import {
   BrainTileVariableDef,
 } from "@wendoo/core/brain/tiles";
 import {
+  type BrainSyncFunctionEntry,
   bag,
   type Conversion,
   CoreFuncId,
@@ -27,6 +28,8 @@ import {
   CoreTypeIds,
   choice,
   conversionFnName,
+  createF32ProfileNumerics,
+  createProgramServices,
   type EnumSymbolDef,
   type EnumValue,
   type ExecutionContext,
@@ -34,12 +37,15 @@ import {
   isBytecodeConversion,
   mkActionDescriptor,
   mkCallDef,
+  mkNumberValue,
+  mkStringValue,
   mkTypeId,
   NativeType,
   NIL_VALUE,
   type NumberValue,
   Op,
   optional,
+  type ProgramTypeEntry,
   param,
   type StringValue,
   TARGET_ACTION_ID_BASE,
@@ -796,5 +802,136 @@ describe("Conversion: enum values", () => {
 
     assert.equal(stringPath, undefined);
     assert.equal(numberPath, undefined);
+  });
+});
+
+/** The type id of the number-valued enum only the program's type table of {@link programCtx} holds. */
+const PROGRAM_MODE = "enum:</m.ts::Mode>";
+
+/** The type id of the string-valued enum only the program's type table of {@link programCtx} holds. */
+const PROGRAM_LABEL = "enum:</m.ts::Label>";
+
+/** A context whose program declares {@link PROGRAM_MODE} and {@link PROGRAM_LABEL}, which no registry holds. */
+function programCtx(): ExecutionContext {
+  const types = List.from<ProgramTypeEntry>([
+    {
+      tag: "enum",
+      typeId: PROGRAM_MODE,
+      name: "/m.ts::Mode",
+      symbols: List.from([
+        { key: "Stop", value: 0 },
+        { key: "Go", value: 2 },
+      ]),
+    },
+    {
+      tag: "enum",
+      typeId: PROGRAM_LABEL,
+      name: "/m.ts::Label",
+      symbols: List.from([
+        { key: "None", value: "" },
+        { key: "Ready", value: "ready" },
+      ]),
+    },
+  ]);
+  const program = createProgramServices(
+    {
+      version: 1,
+      functions: List.empty(),
+      constantPools: { numbers: List.empty(), strings: List.empty(), values: List.empty() },
+      variableNames: List.empty(),
+      types,
+    },
+    List.empty()
+  );
+  return mkCtx({
+    services: __test__createPlatformServices({ runtime: { types: services.runtime.types }, program }),
+  });
+}
+
+/** The host function a front-end finds under `$$conv_enum_to_value`. */
+function enumToValueFn(): BrainSyncFunctionEntry {
+  const entry = services.runtime.functions.get("$$conv_enum_to_value");
+  assert.ok(entry && !entry.isAsync, "expected a sync host function");
+  assert.equal(entry.id, CoreFuncId.ConvEnumToValue);
+  return entry;
+}
+
+function enumToValue(operand: Value, ctx: ExecutionContext = mkCtx()): Value {
+  return enumToValueFn().fn.exec(ctx, List.from([operand]));
+}
+
+/** Asserts that the host function itself throws on `operand`: only its call is inside the check. */
+function assertEnumToValueFaults(operand: Value, ctx: ExecutionContext = mkCtx()): void {
+  const { fn } = enumToValueFn();
+  const args = List.from([operand]);
+  assert.throws(() => fn.exec(ctx, args));
+}
+
+function member(typeId: string, key: string): EnumValue {
+  return { t: NativeType.Enum, typeId, v: key };
+}
+
+/** The type id of a registered enum whose members are valued 0 and 0.1. */
+function numericEnum(): string {
+  return ensureEnumType(
+    "ConversionSpecValueNumericEnum",
+    List.from([
+      { key: "Zero", label: "Zero", value: 0 },
+      { key: "Tenth", label: "Tenth", value: 0.1 },
+    ]),
+    "Zero"
+  );
+}
+
+/** The type id of a registered enum whose members are valued the empty string and "0". */
+function stringEnum(): string {
+  return ensureEnumType(
+    "ConversionSpecValueStringEnum",
+    List.from([
+      { key: "Empty", label: "Empty", value: "" },
+      { key: "Digit", label: "Digit", value: "0" },
+    ]),
+    "Empty"
+  );
+}
+
+describe("$$conv_enum_to_value gives an enum member's declared value as it is", () => {
+  test("a number-valued member of a registered enum gives its number", () => {
+    assert.deepEqual(enumToValue(member(numericEnum(), "Zero")), mkNumberValue(0));
+    assert.deepEqual(enumToValue(member(numericEnum(), "Tenth")), mkNumberValue(0.1));
+  });
+
+  test("a string-valued member of a registered enum gives its string", () => {
+    assert.deepEqual(enumToValue(member(stringEnum(), "Empty")), mkStringValue(""));
+    assert.deepEqual(enumToValue(member(stringEnum(), "Digit")), mkStringValue("0"));
+  });
+
+  test("a member of an enum of the program's type table gives its number or its string", () => {
+    const ctx = programCtx();
+    assert.deepEqual(enumToValue(member(PROGRAM_MODE, "Stop"), ctx), mkNumberValue(0));
+    assert.deepEqual(enumToValue(member(PROGRAM_MODE, "Go"), ctx), mkNumberValue(2));
+    assert.deepEqual(enumToValue(member(PROGRAM_LABEL, "None"), ctx), mkStringValue(""));
+    assert.deepEqual(enumToValue(member(PROGRAM_LABEL, "Ready"), ctx), mkStringValue("ready"));
+  });
+
+  test("a number is given at the precision of the executing profile", () => {
+    const f32 = mkCtx({
+      services: __test__createPlatformServices({
+        runtime: { types: services.runtime.types },
+        app: { numerics: createF32ProfileNumerics() },
+      }),
+    });
+    assert.deepEqual(enumToValue(member(numericEnum(), "Tenth"), f32), mkNumberValue(Math.fround(0.1)));
+  });
+
+  test("an operand that is no enum value faults", () => {
+    assertEnumToValueFaults(mkNumberValue(0));
+    assertEnumToValueFaults(mkStringValue("Zero"));
+    assertEnumToValueFaults(NIL_VALUE);
+  });
+
+  test("a key the enum lacks faults", () => {
+    assertEnumToValueFaults(member(numericEnum(), "Missing"));
+    assertEnumToValueFaults(member(PROGRAM_MODE, "Missing"), programCtx());
   });
 });

@@ -243,17 +243,18 @@ function resolveEnumSymbolValue(ctx: ExecutionContext, value: Value): EnumPrimit
 
 /**
  * Register the built-in conversions between core primitive types
- * (number<->string, boolean<->number, etc.) and the shared enum-conversion
- * host functions referenced by every enum type's conversion entries.
+ * (number<->string, boolean<->number, etc.) and the shared host functions
+ * that read an enum member's declared value.
  */
 export function registerCoreConversions(services: BrainServices) {
   const conversionRegistry = services.shared.conversions;
   const numerics = services.app.numerics;
 
-  // Shared host functions for enum->string / enum->number: every enum type's
-  // conversion entries dispatch to these two ids. The symbol's declared
-  // primitive value resolves at runtime through the executing VM's registry
-  // or the loaded program's type table.
+  // Shared host functions that give an enum member's declared value as a
+  // string, as a number, and as it is. Every enum type's conversion entries
+  // dispatch to the first two; a front-end calls the third by name. The value
+  // resolves at runtime through the executing VM's registry or the loaded
+  // program's type table.
   services.runtime.functions.register(
     CoreFuncId.ConvEnumToString,
     "$$conv_enum_to_string",
@@ -283,6 +284,21 @@ export function registerCoreConversions(services: BrainServices) {
           t: NativeType.Number,
           v: ctx.services.app.numerics.round(value),
         };
+      },
+    },
+    anonConversionCallDef
+  );
+  services.runtime.functions.register(
+    CoreFuncId.ConvEnumToValue,
+    "$$conv_enum_to_value",
+    false,
+    {
+      exec: (ctx: ExecutionContext, args: ReadonlyList<Value>) => {
+        const value = resolveEnumSymbolValue(ctx, args.get(0));
+        if (TypeUtils.isString(value)) {
+          return { t: NativeType.String, v: value };
+        }
+        return { t: NativeType.Number, v: ctx.services.app.numerics.round(value) };
       },
     },
     anonConversionCallDef

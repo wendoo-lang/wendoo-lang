@@ -443,14 +443,18 @@ registry for registered enum types, else through the loaded program's type
 table, which carries per-symbol values) and fault the host call when the
 operand is not an enum value or its symbol value does not resolve.
 `ConvEnumToNumber` faults on a string-valued enum; the compiler only emits
-it for numeric-valued enums.
-The host-action space partitions at `TARGET_ACTION_ID_BASE` (core below,
-target at and above). `TARGET_FUNC_ID_BASE = 1024` and
-`TARGET_ACTION_ID_BASE = 1024` are exported from core
-(`runtime/abi-ids.ts`). An id, once assigned, is never changed or reused;
-removing a registration leaves a permanent gap. Serialized programs record
-these ids verbatim, so they are stable across separate builds by
-construction.
+it for numeric-valued enums. `ConvEnumToValue` is a third shared core host
+function: it resolves the symbol's declared primitive value the same way
+and gives it as it is, a number at the profile precision for a
+numeric-valued enum and a string for a string-valued one, and faults as the
+other two do. No conversion entry dispatches to it; a front-end calls it
+where an enum member counts as its value. The host-action space partitions
+at `TARGET_ACTION_ID_BASE` (core below, target at and above).
+`TARGET_FUNC_ID_BASE = 1024` and `TARGET_ACTION_ID_BASE = 1024` are
+exported from core (`runtime/abi-ids.ts`). An id, once assigned, is never
+changed or reused; removing a registration leaves a permanent gap.
+Serialized programs record these ids verbatim, so they are stable across
+separate builds by construction.
 
 ### Orchestrator opacity
 
@@ -1418,8 +1422,8 @@ the entry's own index, so a single forward pass interns the table):
   value. All symbols of one enum share a value kind: all string or
   all number (the registry rejects mixed enums at registration).
   Numeric values are at the profile precision. The shared
-  `ConvEnumToString` / `ConvEnumToNumber` core host functions read
-  these values at runtime.
+  `ConvEnumToString`, `ConvEnumToNumber` and `ConvEnumToValue` core
+  host functions read these values at runtime.
 
 For an enum type registered as an atom, the registered declaration's
 symbol order is the ordinal source and is ABI: append-only, never

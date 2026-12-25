@@ -206,6 +206,8 @@ export enum CoreFuncId {
   ShaperChanged = 120,
   ShaperSmoothed = 121,
   ShaperRamp = 122,
+  /** Gives an enum member's declared value as it is, a number or a string. */
+  ConvEnumToValue = 123,
 }
 
 /**

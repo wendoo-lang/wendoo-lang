@@ -11,13 +11,75 @@
 	the write checks also hold that the raised value is the store's error, an
 	instance of core's platform `Error`. The read and the clear only look a nil
 	key up, which Luau allows, so there the raise alone is the store's.
+
+	Also calls core's host function `$$conv_enum_to_value` on a context: a
+	member of a registered enum gives its declared value as it is, the number 0
+	and the empty string included, both of which are true in a Luau condition,
+	and an operand that is no enum value or a key the enum lacks raises.
 ]]
 
 local Suite = {}
 
 --[[
-	Runs the call-site checks against the mounted world, recording every check
-	on `expect`.
+	Runs the `$$conv_enum_to_value` checks, recording every check on `expect`.
+]]
+local function checkEnumToValue(world, expect)
+	local List = world.core("platform", "list").List
+	local NativeType = world.core("runtime", "type-defs").NativeType
+	local value = world.core("runtime", "value")
+	local services = world.core("brain", "test-only-brain-services-factory").__test__createBrainServices()
+	local createServices = world.core("runtime", "test-only-runtime-services-factory").__test__createPlatformServices
+	local types = services.runtime.types
+	local ctx = { services = createServices({ runtime = { types = types } }) }
+
+	local numeric = types:addEnumType("LuauNumericEnum", {
+		atomId = 20001,
+		symbols = List:from({
+			{ key = "Zero", label = "Zero", value = 0 },
+			{ key = "Two", label = "Two", value = 2 },
+		}),
+		defaultKey = "Zero",
+	})
+	local text = types:addEnumType("LuauStringEnum", {
+		atomId = 20002,
+		symbols = List:from({
+			{ key = "Empty", label = "Empty", value = "" },
+			{ key = "Digit", label = "Digit", value = "0" },
+		}),
+		defaultKey = "Empty",
+	})
+
+	local entry = services.runtime.functions:get("$$conv_enum_to_value")
+	local function call(operand)
+		return entry.fn.exec(ctx, List:from({ operand }))
+	end
+	local function member(typeId, key)
+		return { t = NativeType.Enum, typeId = typeId, v = key }
+	end
+
+	for _, case in
+		{
+			{ typeId = numeric, key = "Zero", t = NativeType.Number, v = 0 },
+			{ typeId = numeric, key = "Two", t = NativeType.Number, v = 2 },
+			{ typeId = text, key = "Empty", t = NativeType.String, v = "" },
+			{ typeId = text, key = "Digit", t = NativeType.String, v = "0" },
+		}
+	do
+		local result = call(member(case.typeId, case.key))
+		expect:equal(`enum to value: {case.key} gives a value of its kind`, result.t, case.t)
+		expect:equal(`enum to value: {case.key} gives its declared value`, result.v, case.v)
+	end
+	expect:raises("enum to value: a number operand raises", function()
+		return call(value.mkNumberValue(0))
+	end)
+	expect:raises("enum to value: a key the enum lacks raises", function()
+		return call(member(numeric, "Missing"))
+	end)
+end
+
+--[[
+	Runs the call-site checks and the enum value checks against the mounted
+	world, recording every check on `expect`.
 ]]
 function Suite.run(world, expect)
 	local store = world.core("runtime", "callsite-store").createCallsiteStore()
@@ -68,6 +130,8 @@ function Suite.run(world, expect)
 		context.clearCallSiteState(bound)
 		expect:equal(string.format("callsite %d reads nil after a clear", id), context.getCallSiteState(bound), nil)
 	end
+
+	checkEnumToValue(world, expect)
 end
 
 return Suite
