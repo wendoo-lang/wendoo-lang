@@ -17,6 +17,7 @@ import { LoweringDiagCode } from "../../compiler/diag-codes.js";
 
 /** The sets of the corpus, by the file name of each in `sets/`. */
 export type CorpusSet =
+  | "boolean-negation"
   | "class-members"
   | "computed-keys"
   | "constructors"

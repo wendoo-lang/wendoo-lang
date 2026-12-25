@@ -362,21 +362,22 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is eleven sets:
+The corpus is twelve sets:
 
-| Set               | The rows                                                                   |
-| ----------------- | -------------------------------------------------------------------------- |
-| `class-members`   | an accessor and a method of a class, through every type a value is held by |
-| `computed-keys`   | a member under a computed key, whose type may name another member          |
-| `constructors`    | a parameter property, and the order in which a constructor runs its parts  |
-| `early-returns`   | a `return;` with no expression, by function kind and place, taken or not   |
-| `enums`           | a member of an enum by its source and use, and a string cast to an enum    |
-| `handed-to-host`  | a struct given to a host function, by what it is and the way it is given   |
-| `method-values`   | a method read as a value, and the object each call passes as `this`        |
-| `nothing`         | values that are nothing under each operation, and division by zero         |
-| `self-containing` | a type that contains itself, and types nested deep inside one another      |
-| `stated-limits`   | stated limits, a method under a key of several names, and enum members     |
-| `systems`         | a System by each way its value is reached, declared, started and copied    |
+| Set                | The rows                                                                   |
+| ------------------ | -------------------------------------------------------------------------- |
+| `boolean-negation` | `!` on an operand typed `boolean`, by the value there and the use of `!x`   |
+| `class-members`    | an accessor and a method of a class, through every type a value is held by |
+| `computed-keys`    | a member under a computed key, whose type may name another member          |
+| `constructors`     | a parameter property, and the order in which a constructor runs its parts  |
+| `early-returns`    | a `return;` with no expression, by function kind and place, taken or not   |
+| `enums`            | a member of an enum by its source and use, and a string cast to an enum    |
+| `handed-to-host`   | a struct given to a host function, by what it is and the way it is given   |
+| `method-values`    | a method read as a value, and the object each call passes as `this`        |
+| `nothing`          | values that are nothing under each operation, and division by zero         |
+| `self-containing`  | a type that contains itself, and types nested deep inside one another      |
+| `stated-limits`    | stated limits, a method under a key of several names, and enum members     |
+| `systems`          | a System by each way its value is reached, declared, started and copied    |
 
 ### The Register
 

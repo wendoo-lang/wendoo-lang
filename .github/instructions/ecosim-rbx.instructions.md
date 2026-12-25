@@ -118,7 +118,10 @@ in the copy, and a struct that holds itself, or a cycle of two, copies to the
 same loop; and that `forEachValueTypeId` ends on a value that reaches itself
 (`suites/core-vm-added-fields.luau`). And it checks which value each indirect
 call passes as the receiver of a function that takes one
-(`suites/core-vm-receiver.luau`).
+(`suites/core-vm-receiver.luau`). And it checks that core's host function
+`$$conv_enum_to_value` gives a member's declared value, a number or a text, and raises
+on an operand that is no enum value and on a key the enum lacks
+(`suites/core-callsite-store.luau`).
 
 Run it after **any** change to `packages/core`, and before trusting a Studio
 session. The Node suites cannot see this class of defect: `npm test` compares

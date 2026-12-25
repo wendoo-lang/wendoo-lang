@@ -16,6 +16,7 @@ import { askOracle } from "./oracle.js";
 import type { OracleOutcome, RowOutcome } from "./outcome.js";
 import { filesOf, type Row } from "./row.js";
 import { runRow } from "./run-row.js";
+import { rows as booleanNegation } from "./sets/boolean-negation.js";
 import { rows as classMembers } from "./sets/class-members.js";
 import { rows as computedKeys } from "./sets/computed-keys.js";
 import { rows as constructors } from "./sets/constructors.js";
@@ -29,6 +30,7 @@ import { rows as statedLimits } from "./sets/stated-limits.js";
 import { rows as systems } from "./sets/systems.js";
 
 const CORPUS: Record<CorpusSet, readonly Row[]> = {
+  "boolean-negation": booleanNegation,
   "class-members": classMembers,
   "computed-keys": computedKeys,
   constructors,

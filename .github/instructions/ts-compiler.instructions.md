@@ -67,6 +67,31 @@ a conversion, or a built-in, a result that matches neither TypeScript nor those
 specs is a defect under the contract above. Each departure must be pinned by a
 test and named in the docs for TypeScript authors.
 
+### `!` on an Operand Typed `boolean`
+
+A value's kind can differ from the type `boolean` it stands under. The slot of a
+modifier holds the count of its occurrences, or nothing, and an author can annotate
+it as `boolean`. `lowerPrefixUnary` therefore tests the value of such an operand:
+
+- A number is negated by its value, as in TypeScript: `!x` is true for 0 and
+  not-a-number, and false for any other number.
+- Every other value goes to core's `not`: a boolean is negated, and nothing gives
+  true.
+- `!` on such an operand runs four instructions on a boolean and six on a number, where
+  the call of core's `not` alone is one, and holds one operand more on the stack. A run
+  of several hundred negations therefore spends its instruction budget sooner.
+- Limit: a value of any other kind gives true: a text, a list, a struct or a member of an
+  enum behind a cast, or the result of a call of a host's asynchronous method that is not
+  awaited. TypeScript gives false for an object, a promise included, and for a text that
+  is not empty. It negates a member of an enum by its value, so `!` gives false for a
+  member whose value is a number that is not 0. No diagnostic reports it.
+- Limit: `args` is not typed from the declared arguments, so an annotation `boolean` on
+  a modifier is accepted and the slot holds a number under it. Core's comparisons of
+  booleans give false for an operand that is no boolean: with the modifier placed,
+  `args.red === true`, `args.red !== true` and `args.red !== false` are all false, where
+  TypeScript gives true for the last two. A tile that returns `args.red` gives the
+  number. No diagnostic reports it.
+
 ## Pin or Block
 
 Accidental success is a defect, not a feature. Any construct the compiler

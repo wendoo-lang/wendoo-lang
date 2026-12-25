@@ -8756,7 +8756,28 @@ function lowerPrefixUnary(expr: ts.PrefixUnaryExpression, ctx: LowerContext): vo
       return;
     }
     emitHandOver(operandTypeId, expr.operand, ctx);
+    if (operandTypeId !== CoreTypeIds.Boolean) {
+      ctx.ir.push({ kind: "HostCall", fnName, argc: 1 });
+      return;
+    }
+    // A number can stand under the type `boolean`: the slot of a placed modifier
+    // holds a count. Core's `not` gives true for every number, so a number is
+    // negated here by its value.
+    const callNot = allocLabel(ctx);
+    const yes = allocLabel(ctx);
+    const end = allocLabel(ctx);
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Number });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: callNot });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: yes });
+    ctx.ir.push({ kind: "PushConst", value: FALSE_VALUE });
+    ctx.ir.push({ kind: "Jump", labelId: end });
+    ctx.ir.push({ kind: "Label", labelId: yes });
+    ctx.ir.push({ kind: "PushConst", value: TRUE_VALUE });
+    ctx.ir.push({ kind: "Jump", labelId: end });
+    ctx.ir.push({ kind: "Label", labelId: callNot });
     ctx.ir.push({ kind: "HostCall", fnName, argc: 1 });
+    ctx.ir.push({ kind: "Label", labelId: end });
   } else if (expr.operator === ts.SyntaxKind.PlusPlusToken || expr.operator === ts.SyntaxKind.MinusMinusToken) {
     lowerPrefixIncDec(expr, ctx);
   } else if (expr.operator === ts.SyntaxKind.TildeToken) {
