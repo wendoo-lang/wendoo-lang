@@ -24,11 +24,21 @@ gotchas), and `ui.instructions.md` covers the source-only shared UI package.
 
 The VM in `packages/core/src/runtime` is the reference implementation of the
 Wendoo VM, and `docs/specs/contracts/vm-contract.md` is its contract. Every
-other VM conforms to both. What another VM lacks, how it works inside, or what
-a change would cost it is never a reason for or against a design, a test, a
-conformance case, or the wording of any of them in this repository. Minting
-the conformance files again is an ordinary cost of a better design, not a
-reason to avoid one.
+other VM conforms to both.
+
+A gap another VM has is no reason for or against a design, a test, a
+conformance case, or the wording of any of them in this repository: an opcode it
+has not added, or how it stores a value inside. That VM adds what it lacks when
+it adopts the change. Minting the conformance files again is an ordinary cost of
+a better design, not a reason to avoid one.
+
+The hardware a VM has to run on is a reason. The C++ port runs on the micro:bit,
+which has very little flash and memory, and every opcode and core host function
+of the contract costs every VM its code. Functionality that would be hard for
+that port to carry is kept out of the reference VM where it can be. A problem is
+solved in a compiler, with the instructions and functions that exist, before an
+opcode or a core host function is added. A design that adds one states what it
+costs that port, with the compiler-only alternative beside it.
 
 ## Code Quality
 
