@@ -415,8 +415,9 @@ export interface IrSetFieldDynamic extends IrNodeBase {
  * Pop a value and a struct, store the value back into the struct's field named
  * `fieldName`, which it was read from, and push the struct. When the program
  * runs, the store is made where the struct's own type has a field setter and
- * declares the field; in every other case, one where the struct operand is no
- * struct included, nothing is stored and that operand is pushed as it is.
+ * declares the field, unless the field is read-only and the value is a struct of
+ * a hooked type; in every other case, one where the struct operand is no struct
+ * included, nothing is stored and that operand is pushed as it is.
  */
 export interface IrSetFieldBack extends IrNodeBase {
   kind: "SetFieldBack";

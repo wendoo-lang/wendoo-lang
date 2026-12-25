@@ -6,15 +6,28 @@
  * that copy back into `a`. The instruction stores only where `source` is a
  * struct whose own type registers a `fieldSetter` and declares `fieldName`.
  * Everywhere else it stores nothing, calls nothing and leaves `source` as it is.
+ * It also stores nothing in a field declared read-only where the value is a
+ * struct whose own type has a field hook: the field holds that host object by
+ * reference, so a store through it has reached the host.
  *
  * Fixture types, each with a struct field `pos`:
  *
- * | type       | held by                  | hooks                                    |
- * | ---------- | ------------------------ | ---------------------------------------- |
- * | `Hooked`   | the registry             | both; field `locked` rejects every store |
- * | `ReadOnly` | the registry             | `fieldGetter` alone                      |
- * | `Plain`    | the registry             | none                                     |
- * | `Local`    | the program's type table | none                                     |
+ * | type       | held by                  | hooks               |
+ * | ---------- | ------------------------ | ------------------- |
+ * | `Hooked`   | the registry             | both                |
+ * | `ReadOnly` | the registry             | `fieldGetter` alone |
+ * | `Settable` | the registry             | `fieldSetter` alone |
+ * | `Plain`    | the registry             | none                |
+ * | `Local`    | the program's type table | none                |
+ *
+ * The other fields of `Hooked`:
+ *
+ * | field    | declared read-only | the setter      | the getter hands out              |
+ * | -------- | ------------------ | --------------- | --------------------------------- |
+ * | `locked` | no                 | rejects a store | a copy                            |
+ * | `friend` | no                 | accepts a store | a copy                            |
+ * | `target` | yes                | rejects a store | another host object, by reference |
+ * | `lax`    | yes                | accepts a store | a copy                            |
  *
  * `Vec`, the type of `pos`, is registered and has the one field `x`.
  */
@@ -54,16 +67,22 @@ import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 const kVecId = mkTypeId(NativeType.Struct, "BackVec");
 const kHookedId = mkTypeId(NativeType.Struct, "BackHooked");
 const kReadOnlyId = mkTypeId(NativeType.Struct, "BackReadOnly");
+const kSettableId = mkTypeId(NativeType.Struct, "BackSettable");
 const kPlainId = mkTypeId(NativeType.Struct, "BackPlain");
 const kLocalId = mkTypeId(NativeType.Struct, "BackLocal");
 
 /** Field ids of `Hooked`. `pos` is not 0, so a setter call shows that the id is the field's own. */
 const kLockedField = 0;
 const kPosField = 3;
+const kFriendField = 4;
+const kTargetField = 5;
+const kLaxField = 6;
 
 /** The host object behind a value of `Hooked` or `ReadOnly`. */
 interface Host {
   x: number;
+  /** The value the getter hands out for `target`. */
+  target?: StructValue;
 }
 
 let services: BrainServices;
@@ -97,19 +116,23 @@ before(() => {
   });
   const getter = (source: StructValue, fieldId: number): Value => {
     reads.push(fieldId);
-    return vec((source.native as Host).x);
+    const native = source.native as Host;
+    return fieldId === kTargetField ? native.target! : vec(native.x);
   };
   types.addStructType("BackHooked", {
     atomId: 20002,
     fields: List.from([
       { name: "locked", typeId: kVecId, fieldIndex: kLockedField },
       { name: "pos", typeId: kVecId, fieldIndex: kPosField },
+      { name: "friend", typeId: CoreTypeIds.Any, fieldIndex: kFriendField },
+      { name: "target", typeId: CoreTypeIds.Any, fieldIndex: kTargetField, readOnly: true },
+      { name: "lax", typeId: CoreTypeIds.Any, fieldIndex: kLaxField, readOnly: true },
     ]),
     fieldGetter: getter,
     fieldSetter: (source, fieldId, value) => {
       stores.push({ fieldId, value });
-      if (fieldId === kLockedField) return false;
-      (source.native as Host).x = xOf(value);
+      if (fieldId === kLockedField || fieldId === kTargetField) return false;
+      if (fieldId === kPosField) (source.native as Host).x = xOf(value);
       return true;
     },
   });
@@ -117,6 +140,11 @@ before(() => {
     atomId: 20003,
     fields: List.from([{ name: "pos", typeId: kVecId, fieldIndex: 0 }]),
     fieldGetter: getter,
+  });
+  types.addStructType("BackSettable", {
+    atomId: 20005,
+    fields: List.from([{ name: "pos", typeId: kVecId, fieldIndex: 0 }]),
+    fieldSetter: () => true,
   });
   types.addStructType("BackPlain", {
     atomId: 20004,
@@ -244,6 +272,55 @@ describe("VM -- SET_FIELD_BACK on a type with a fieldSetter", () => {
   });
 });
 
+describe("VM -- SET_FIELD_BACK on a field declared read-only", () => {
+  const live: [string, string][] = [
+    ["a type with both hooks", kHookedId],
+    ["a type with a fieldGetter alone", kReadOnlyId],
+    ["a type with a fieldSetter alone", kSettableId],
+  ];
+  for (const [title, typeId] of live) {
+    test(`a value of ${title}: no setter call and no fault`, () => {
+      storeBack(hosted(kHookedId, { x: 1 }), "target", hosted(typeId, { x: 2 }));
+      assert.deepEqual(stores, []);
+    });
+  }
+
+  test("the declaration decides: a setter that would accept the value is not called", () => {
+    storeBack(hosted(kHookedId, { x: 1 }), "lax", hosted(kHookedId, { x: 2 }));
+    assert.deepEqual(stores, []);
+  });
+
+  const others: [string, Value][] = [
+    ["a plain struct", vec(5)],
+    ["a struct of a program-local type", holding(kLocalId, NIL_VALUE)],
+    ["a number", n(5)],
+    ["nil", NIL_VALUE],
+  ];
+  for (const [title, value] of others) {
+    test(`${title}: the setter is called with it, and its rejection faults`, () => {
+      storeBack(hosted(kHookedId, { x: 1 }), "lax", value);
+      const result = run(
+        [push(0), push(1), push(2), back],
+        [hosted(kHookedId, { x: 1 }), mkStringValue("target"), value]
+      );
+      assertFault(result, ErrorCode.ScriptError, 3);
+      assert.deepEqual(
+        stores.map((store) => store.fieldId),
+        [kLaxField, kTargetField]
+      );
+      for (const store of stores) assert.equal(store.value, value);
+    });
+  }
+
+  test("a field not declared read-only: the setter gets a hooked value itself", () => {
+    const value = hosted(kHookedId, { x: 2 });
+    storeBack(hosted(kHookedId, { x: 1 }), "friend", value);
+    assert.equal(stores.length, 1);
+    assert.equal(stores[0]!.fieldId, kFriendField);
+    assert.equal(stores[0]!.value, value);
+  });
+});
+
 describe("VM -- SET_FIELD_BACK stores nothing in any other value", () => {
   for (const [title, typeId] of [
     ["a plain registered type", kPlainId],
@@ -362,5 +439,37 @@ describe("VM -- a store through a chain of field reads", () => {
     assert.equal(source.v?.get(0), replacement);
     assert.equal(xOf(replacement), 2);
     assert.equal(xOf(first), 5, "the store went into the struct that was read");
+  });
+
+  test("a store through a read-only field changes the host object the field holds", () => {
+    const inner: Host = { x: 1 };
+    const outer: Host = { x: 7, target: hosted(kHookedId, inner) };
+    const source = hosted(kHookedId, outer);
+    const code: Instr[] = [
+      push(0),
+      { op: Op.DUP },
+      push(1),
+      { op: Op.GET_FIELD }, // [source, target]
+      { op: Op.DUP },
+      push(2),
+      { op: Op.GET_FIELD }, // [source, target, pos]
+      push(3),
+      push(4),
+      { op: Op.SET_FIELD }, // pos.x = 5
+      push(2),
+      { op: Op.SWAP },
+      back, // target.pos = pos -> [source, target]
+      push(1),
+      { op: Op.SWAP },
+      back, // [source]
+    ];
+    const names = ["target", "pos", "x"].map(mkStringValue);
+    assert.equal(valueOf(code, [source, ...names, n(5)]), source);
+    assert.equal(inner.x, 5);
+    assert.equal(outer.x, 7);
+    assert.deepEqual(
+      stores.map((store) => store.fieldId),
+      [kPosField]
+    );
   });
 });

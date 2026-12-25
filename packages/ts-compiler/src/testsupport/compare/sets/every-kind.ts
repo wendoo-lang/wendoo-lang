@@ -114,6 +114,23 @@ const Total = System({
     },
     ends: "refused",
   },
+  {
+    row: {
+      title: "a store through a read-only field that holds a host object, under a type that hides the flag",
+      above: "interface Carried { body: HostTwin }",
+      hostValues: { c: "HostCarrier" },
+      body: "const h: Carried = args.c; h.body.pos.x = 9; return args.c.body.pos.x + args.c.id;",
+    },
+    ends: "right",
+  },
+  {
+    row: {
+      title: "a store through a read-only field that holds a host object, under the host's own type",
+      hostValues: { c: "HostCarrier" },
+      body: "args.c.body.pos.x = 9; return 1;",
+    },
+    ends: "refused",
+  },
   // The value is right; the host object is not left as a JavaScript object is, because a hooked read gives a copy.
   {
     row: {

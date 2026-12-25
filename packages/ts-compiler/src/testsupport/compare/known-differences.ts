@@ -24,6 +24,7 @@ export type CorpusSet =
   | "early-returns"
   | "enums"
   | "handed-to-host"
+  | "hooked-chains"
   | "method-values"
   | "nothing"
   | "stated-limits"
@@ -91,6 +92,17 @@ const NOTHING_VALUES = [...UNDEFINED_VALUES, ...ARITHMETIC_VALUES];
 
 /** The values of the set `handed-to-host` that are of another struct type than the one the host names. */
 const OF_ANOTHER_TYPE = ["flipped", "wide", "computed"];
+
+/**
+ * The holders of the set `hooked-chains` that have the host's object under a type
+ * some of whose values are not the host's, so the compiler refuses no nested store
+ * through `facing`.
+ */
+const UNDER_HIDING_TYPE = ["userCast", "userVariable", "union", "generic"];
+/** The holders of the set `hooked-chains` whose object is the host's. */
+const HOSTS_OBJECT = ["hostType", ...UNDER_HIDING_TYPE];
+/** The sites of the set `hooked-chains` that store with a plain `=` through `pos` of the object or of its `twin`. */
+const PLAIN_STORE_SITES = ["plain", "literalKey", "certainKey", "keyOfTwo", "twoHookedLinks"];
 
 const ABSENT_VALUES = "docs/specs/absent-values.md";
 const INSTRUCTIONS = ".github/instructions/ts-compiler.instructions.md";
@@ -390,6 +402,94 @@ export const DEPARTURES: readonly Departure[] = [
           class: "refused",
           codes: [LoweringDiagCode.DerivedTypeExpandsWithoutEnd, LoweringDiagCode.ObjectLiteralTypeUnresolvable],
         },
+      },
+    ],
+  },
+  {
+    name: "a copy of a hooked field reached another way than a chain from the host's object",
+    reason:
+      "The host hands out a copy of a struct it holds, and only a store written as a chain of members from the host's object " +
+      "(`m.pos.x = 5`) says where the copy came from, so that it can be stored back. A copy in a variable, one that `?:` or " +
+      "a function gives, and one in a list are values of their own. TypeScript's code holds the host's own object there.",
+    definedBy: [`${INSTRUCTIONS}, "Member-Chain Stores"`],
+    authorsMustKnow:
+      "A struct you read from a host object into a variable can be a copy: change it and store it back (`m.pos = p`), or " +
+      "store through the object itself (`m.pos.x = 5`).",
+    covers: [
+      {
+        set: "hooked-chains",
+        items: {
+          holder: ["hostType", "userVariable"],
+          way: ["variable", "conditional", "functionResult", "listElement"],
+        },
+        ends: { class: "wrong", gives: '"1,2"' },
+      },
+    ],
+  },
+  {
+    name: "a right side or a key that replaces the hooked link",
+    reason:
+      "A nested store reads the copy the host hands out before the right side and the key of its target run, as TypeScript " +
+      "reads the object, and stores that copy back afterwards. Where the right side or the key put another struct in the same " +
+      "field, the copy read before is stored over it, and the struct put there is lost. The result is the same under every " +
+      "type the host's object is held under. TypeScript's code changes the object the right side took out of the field.",
+    definedBy: [`${INSTRUCTIONS}, "Member-Chain Stores"`],
+    authorsMustKnow:
+      "In `m.pos.x = f()` and `m.pos[f()] = 5`, do not let `f` replace `m.pos`: the struct read before `f` ran is stored back " +
+      "over the one it put there.",
+    covers: [
+      {
+        set: "hooked-chains",
+        items: { holder: HOSTS_OBJECT, site: PLAIN_STORE_SITES, value: ["replacesLink"] },
+        ends: { class: "wrong", gives: '"8,2"' },
+      },
+      {
+        set: "hooked-chains",
+        items: { holder: HOSTS_OBJECT, site: ["compound"], value: ["replacesLink"] },
+        ends: { class: "wrong", gives: '"9,2"' },
+      },
+      {
+        set: "hooked-chains",
+        items: { holder: HOSTS_OBJECT, site: ["twoLinks"], value: ["replacesLink"] },
+        ends: { class: "wrong", gives: '"8,4"' },
+      },
+    ],
+  },
+  {
+    name: "a store through a read-only hooked field under a type that hides it",
+    reason:
+      "The host declares the field read-only, and its setter rejects a store to it. A type that also admits an object " +
+      "of user code, such as an interface or a union with one, lets the store compile, and the host's rejection is a fault. " +
+      "TypeScript's `readonly` is no part of the running code, so its store lands.",
+    definedBy: [
+      `${INSTRUCTIONS}, "Member-Chain Stores"`,
+      'docs/specs/contracts/vm-contract.md, "Generic field access"',
+    ],
+    authorsMustKnow:
+      "Holding a host object under an interface of your own does not make its read-only fields writable: a store to one, or " +
+      "into a copy one hands out, stops the tile with a fault.",
+    covers: [
+      {
+        set: "hooked-chains",
+        items: { holder: UNDER_HIDING_TYPE, site: ["readOnlyLink"] },
+        ends: { class: "fault" },
+      },
+    ],
+  },
+  {
+    name: "a store through a read-only copy under the host's own type",
+    reason:
+      "The host declares the field read-only and hands out a copy of what it holds, so it cannot take a store through the " +
+      "field. The type says so, and the compiler refuses the store before the program runs. TypeScript accepts it, because " +
+      "`readonly` covers the field and not what it holds.",
+    definedBy: [`${INSTRUCTIONS}, "Member-Chain Stores"`],
+    authorsMustKnow:
+      "You cannot change a struct inside a read-only field of a host object, such as `m.facing.x`: it is a copy.",
+    covers: [
+      {
+        set: "hooked-chains",
+        items: { holder: ["hostType"], site: ["readOnlyLink"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.ReadOnlyFieldAssignment] },
       },
     ],
   },
@@ -1161,6 +1261,59 @@ export const LIMITS: readonly Limit[] = [
         set: "handed-to-host",
         items: { value: ["hooked"], way: ["returned", "returnedNoSharedField"] },
         ends: { class: "wrong" },
+      },
+    ],
+  },
+  {
+    name: "a right side that stores through the hooked link of the store",
+    sees:
+      "In `m.pos.x = m.pos.y = 8`, on a host object that hands out a copy of `pos`, the store to `y` is lost: the copy read " +
+      "before the right side ran is stored back over it. The same holds for a function the right side calls and for a key " +
+      "that stores through the same field. No diagnostic reports it.",
+    right: "Both stores land.",
+    closes: "The hooked links of the chain are read again after the right side ran, before the value is stored.",
+    covers: [
+      {
+        set: "hooked-chains",
+        items: {
+          holder: HOSTS_OBJECT,
+          site: [...PLAIN_STORE_SITES, "compound", "twoLinks"],
+          value: ["storesThroughLink"],
+        },
+        ends: { class: "wrong" },
+      },
+    ],
+  },
+  {
+    name: "a store through a read-only field of a plain object cast to a host type",
+    sees:
+      "`h.facing.x = 5`, where `h` is a plain object cast to a host type that declares `facing` read-only and has field hooks, " +
+      "is refused, with a message that the value of the field is a copy that cannot be written back.",
+    right: "The plain object holds the struct by reference, and the store lands.",
+    closes:
+      "A refusal decided by the value and not by its static type, with the work on a value read through a type of another " +
+      "kind.",
+    covers: [
+      {
+        set: "hooked-chains",
+        items: { holder: ["plainUnderHost"], site: ["readOnlyLink"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.ReadOnlyFieldAssignment] },
+      },
+    ],
+  },
+  {
+    name: "a store through a read-only field that holds a host object, under the host's own type",
+    sees:
+      "`c.body.pos.x = 5`, where the host type of `c` declares `body` read-only and `body` holds a host object of its own, is " +
+      "refused, with a message that the value of the field is a copy that cannot be written back.",
+    right:
+      "The field holds the object by reference, and the store lands, as it does under an interface that hides the flag.",
+    closes: "A refusal that reads the type of the field: a read-only field of a hooked struct type is stored through.",
+    covers: [
+      {
+        set: "hooked-chains",
+        items: { carrier: ["hostType"] },
+        ends: { class: "refused", codes: [LoweringDiagCode.ReadOnlyFieldAssignment] },
       },
     ],
   },

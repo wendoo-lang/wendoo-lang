@@ -2012,8 +2012,8 @@ export class VM implements IVM {
 
   // SET_FIELD_BACK stores a value read from `source` back into the field it was read from.
   // It stores where the source's own type has a `fieldSetter` and declares the name, as
-  // SET_FIELD does there. In every other case it stores nothing. `source` is pushed in every
-  // case.
+  // SET_FIELD does there, unless the field is read-only and the value is a host object the
+  // field holds by reference. In every other case it stores nothing and pushes `source`.
   private execSetFieldBack(fiber: Fiber, frame: Frame): undefined {
     const value = this.pop(fiber);
     const fieldName = this.pop(fiber);
@@ -2027,7 +2027,7 @@ export class VM implements IVM {
       const typeDef = this.runtime.types.get(source.typeId) as StructTypeDef | undefined;
       if (typeDef?.fieldSetter) {
         const fieldId = this.findStructField(source.typeId, fieldName.v);
-        if (fieldId !== undefined) {
+        if (fieldId !== undefined && !this.isHeldHostObject(typeDef, fieldName.v, value)) {
           this.writeStructFieldById(source, fieldId, value, fiber, "SET_FIELD_BACK");
         }
       }
@@ -2035,6 +2035,22 @@ export class VM implements IVM {
     this.push(fiber, source);
     frame.pc++;
     return undefined;
+  }
+
+  /**
+   * Whether `value`, read from the field `fieldName` of a value of `typeDef`, is a host object
+   * the field holds by reference: the field is declared read-only, and `value` is a struct
+   * whose own type has a `fieldGetter` or a `fieldSetter`.
+   */
+  private isHeldHostObject(typeDef: StructTypeDef, fieldName: string, value: Value): boolean {
+    if (!isStructValue(value)) {
+      return false;
+    }
+    const valueTypeDef = this.runtime.types.get(value.typeId) as StructTypeDef | undefined;
+    if (!valueTypeDef?.fieldGetter && !valueTypeDef?.fieldSetter) {
+      return false;
+    }
+    return typeDef.fields.some((field) => field.name === fieldName && field.readOnly === true);
   }
 
   private prepareArgsForFunction(

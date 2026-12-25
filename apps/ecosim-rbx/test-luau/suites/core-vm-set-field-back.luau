@@ -3,15 +3,19 @@
 	back into the field it was read from only where the source is a struct whose
 	own type registers a `fieldSetter` and declares the name: the setter gets the
 	field's id and the value itself. A struct of a plain type keeps what its slot
-	holds and gets no added field, and a nil source is left as it is.
+	holds and gets no added field, and a nil source is left as it is. A field
+	declared read-only gets no setter call for a value whose own type has a
+	field hook, and gets one for a plain value.
 
-	`LuauBackHooked` and `LuauBackPlain` are registered types with the one field
-	`pos`, whose id is 2 on the first and 0 on the second.
+	`LuauBackHooked` and `LuauBackPlain` are registered types with a field `pos`,
+	whose id is 2 on the first and 0 on the second. `LuauBackHooked` also has the
+	read-only field `target`, whose id is 3.
 ]]
 
 local Suite = {}
 
 local HOOKED_POS = 2
+local HOOKED_TARGET = 3
 
 --[[
 	Runs the checks against the mounted world, recording every check on
@@ -34,7 +38,10 @@ function Suite.run(world, expect)
 	local stores = {}
 	local hookedId = types:addStructType("LuauBackHooked", {
 		atomId = 20001,
-		fields = List:from({ { name = "pos", typeId = CoreTypeIds.Number, fieldIndex = HOOKED_POS } }),
+		fields = List:from({
+			{ name = "pos", typeId = CoreTypeIds.Number, fieldIndex = HOOKED_POS },
+			{ name = "target", typeId = CoreTypeIds.Any, fieldIndex = HOOKED_TARGET, readOnly = true },
+		}),
 		fieldSetter = function(source, fieldId, stored)
 			table.insert(stores, { source = source, fieldId = fieldId, value = stored })
 			return true
@@ -124,6 +131,15 @@ function Suite.run(world, expect)
 	expect:ok("store back: a plain type keeps its slot", plain.v:get(0) == held)
 	storeBack(plain, "tag", stored)
 	expect:equal("store back: a plain type gets no added field", plain.added, nil)
+
+	local before = #stores
+	local liveDone, liveLeft = storeBack(hooked, "target", value.mkClosedStructValue(hookedId, List:empty()))
+	expect:ok("store back: a read-only field given a hooked value finishes", liveDone)
+	expect:ok("store back: a read-only field given a hooked value leaves the source", liveLeft == hooked)
+	expect:equal("store back: a read-only field given a hooked value gets no setter call", #stores, before)
+	storeBack(hooked, "target", plain)
+	expect:equal("store back: a read-only field given a plain value gets the setter call", #stores, before + 1)
+	expect:ok("store back: that call has the plain value", stores[#stores].value == plain)
 
 	local nilDone, nilLeft = storeBack(value.NIL_VALUE, "pos", stored)
 	expect:ok("store back: a nil source finishes", nilDone)

@@ -236,29 +236,43 @@ write).
 ## Member-Chain Stores
 
 A field store through a member chain (`a.b.x = v` and its compound forms)
-follows generic TypeScript wherever a link is a TypeScript construct, and
-adds write-back only where a link is a Wendoo hooked field.
+follows generic TypeScript wherever a link is a TypeScript construct. A field
+of a host struct type with field hooks can hand out a copy, so each link is also
+stored back into the value it was read from.
 
-- A link is hooked when every struct type the static type of its object admits,
-  nothing aside, has field hooks (`fieldGetter` or `fieldSetter`): every member
-  of a union, or any member of an intersection, nested either way, a generic
-  type being read by its constraint. A union that also holds a plain struct type
-  admits a plain value, whose link must not be written back, so its links are
-  not hooked. `hookedStructTypes` answers it for every link.
-- A hooked link reads a copy, so the store writes its intermediate back through
-  the field setter, innermost first.
-- A hooked link whose name is known when the program is compiled, and the field a
-  store names as its target on an object of hooked struct types, refuse the
-  store with `ReadOnlyFieldAssignment` when one of those types declares the
-  field read-only.
-- The intermediate of any other link is dropped after the store. Its parent
-  holds it by reference, and the right side may have put another struct in the
-  field, which a write-back would undo. The walk down the chain passes through
-  such a link, so a hooked link nearer the root is written back
+- A struct type is HOOKED when it has a `fieldGetter` or a `fieldSetter`; its fields
+  are hooked fields, and a link read from a value of such a type is a hooked link.
+  Any other link is a plain link. A `fieldGetter` can hand out a copy of a plain
+  struct the host holds.
+- Every link of the chain is stored back after the store, innermost first, with
+  `SET_FIELD_BACK` (`emitWriteBack`; the IR nodes `SetFieldBack` for a name and
+  `SetFieldBackDynamic` for a name held in a local). The VALUE the link was read
+  from decides when the program runs: the instruction stores where that value is a
+  struct whose own type has a field setter and declares the name, and stores nothing
+  on any other value (`docs/specs/contracts/vm-contract.md`, "Generic field
+  access"). A nested store therefore reaches a host object held under its own type,
+  an interface, a union with a plain type or a generic constraint.
+- Whether a link is stored back does not depend on a static type. The static type of
+  the object of a link or of the target decides two things about the store:
+  - A link whose name is known when the program is compiled, and the field a store
+    names as its target, refuse the store with `ReadOnlyFieldAssignment` when a
+    hooked type the static type shows declares the field read-only.
+    `hookedStructTypes` gives those types: every member of a union has to have one,
+    or any member of an intersection, nested either way, nothing aside, a generic
+    type being read by its constraint.
+  - The value stored to the target is handed over where the static type of the
+    target's object is one host struct type with a field setter ("Values Handed Over
+    Under a Declared Type"). A link's value is stored back as it is.
+- A plain link keeps TypeScript's behavior, because the instruction stores nothing
+  there: its parent holds it by reference, and a struct the right side put in the
+  field stays. The store lands in the struct the link held before the right side
+  ran. A hooked link nearer the root is stored back all the same
   (`args.m.pos.inner.y = v`, with `pos` hooked and `inner` plain).
-- Where the static type shows no hook and the value's own type has one, the
-  link is treated as TypeScript treats an accessor: the getter's result is
-  changed, nothing is written back, and nothing is refused.
+- A link through a TS-authored class accessor with a getter keeps TypeScript's
+  behavior for the same reason, also under a hooked type or a key: the getter is
+  called, its result is changed, and the setter is not called. Such a store is
+  refused only where a hooked type the static type shows declares a field of the
+  accessor's name read-only.
 - A link is written `o.k`, or `o[key]`. A key whose name is not known when the
   program is compiled is a link on an object whose static type admits struct
   values alone (`isAlwaysStruct`). On a record or a list the access is the
@@ -266,19 +280,46 @@ adds write-back only where a link is a Wendoo hooked field.
   it is, with `ElementAccessOnNonListType`.
 - The receiver, each computed key and the right side are evaluated once each, in
   source order. In a `?.` chain a key runs only when the link's object is
-  present, as in a read. A hooked link with a computed key is written back under
-  the name its key gave. A key that is not certain, and whose type is not the one
-  name of a read-only field, can hold such a name when the program runs: the
-  host's field setter then rejects the write-back and the program faults there.
-- A link through a TS-authored class accessor keeps generic TypeScript
-  semantics: the getter is called, its result is mutated, and the setter is
-  not called. The compiler neither refuses the store nor writes back through
-  the setter. This holds for a hooked link, too: where the link's object is an
-  instance of a class that has the accessor (under a key with no compile-time
-  name, of a class that has any accessor), nothing is written back.
-- The value stored to the target is handed over where the static type of the
-  target's object is one host struct type with a field setter ("Values Handed Over
-  Under a Declared Type"). The write-back of a link stores the intermediate as it is.
+  present, as in a read. A link with a computed key is stored back under the name
+  its key gave.
+- A store through a read-only hooked field the static type does not show faults
+  where the field hands out a copy: the host's field setter rejects the store back.
+  That is so under a type that hides the flag, and under a key that is not certain
+  and whose type is not the one name of a read-only field, when the key holds such a
+  name. Where the read-only field holds a host object of its own, a struct of a
+  hooked type, the instruction leaves the field alone, and the store through it
+  lands (`h.body.pos.x = 5`, with `body` such a field).
+- Limit: under the host's own type a store through such a field is refused with
+  `ReadOnlyFieldAssignment` all the same, though the field holds no copy. TypeScript
+  accepts it.
+- Limit: the instruction takes every struct of a hooked type in a read-only field
+  for the host's own object. Where the host handed out a copy of one there, or the
+  object's own type has a `fieldGetter` and no `fieldSetter`, a nested store through
+  it is lost and nothing faults. No diagnostic reports it.
+- Limit: a nested store through a field of a host type with a `fieldGetter` and no
+  `fieldSetter` changes the copy the getter gave, and nothing is stored back. No
+  diagnostic reports it.
+- A copy of a hooked field reached another way than a chain written from the host's
+  object is a value of its own, and a store into it changes the copy alone:
+  `const p = m.pos; p.x = 5`, `(c ? m.pos : q).x = 5`, `g(m).x = 5` where `g` gives
+  `m.pos`, `[m.pos][0].x = 5`.
+- A right side, or a key that runs after the link is read, that replaces the hooked
+  link, itself or in a function it calls (`m.pos.x = (m.pos = v).y`, or
+  `m.pos[key(m)] = 5` where `key` replaces `m.pos`), loses the struct it put there:
+  the struct read before it ran is stored back over it. The result is the same under
+  every type the host's object is held under.
+- Limit: a store the right side, or a key after the link, makes through the same
+  hooked link (`m.pos.x = m.pos.y = 8`, `m.pos.x = f(m)`, or an awaited right side
+  while the host changes the object) is lost: the copy read before it is stored back
+  over it. No diagnostic reports it.
+- The cost of a store back is three instructions for a link by name
+  (`PUSH_CONST_STR`, `SWAP`, `SET_FIELD_BACK`), on a plain link too: the assignment
+  `o.inner.x = i` is 15 instructions. A link by a key takes five, two of them to
+  keep the name, and one local of its function, which no other link shares, also
+  where the key is certain. (A key the compiler knows to name a class accessor is a
+  link by name.) A loop of several hundred nested stores can therefore spend the
+  instruction budget of a run, and a function with more keyed links than the VM's
+  limit of locals (4096) faults when it is called.
 - A read-only PLAIN link (a `readonly` field of a struct type without field
   hooks) stays assignable-through: `readonly` is shallow, so `a.ro.x = v`
   stores into the value `a.ro` holds.
@@ -502,13 +543,14 @@ so a value's own struct type can differ from its static type anywhere.
   function values: a read of one gives nothing and its call faults, also under a key of
   several names. No diagnostic reports it.
 - A by-name field read or store finds the field in the value's own type. The IR
-  nodes `GetField` and `SetField` carry the field's name, and `emit.ts` turns
-  them into `GET_FIELD` and `SET_FIELD`; `GetFieldDynamic` and `SetFieldDynamic`
-  are the read and the store whose name is on the stack, a `GET_FIELD` and a
-  `SET_FIELD` too. Every read of a single field, and every store but the one the
-  next bullet names, goes through these nodes. That covers a receiver typed by a
-  host struct, a `nominal` one included, `this` in a class, and `this` in a
-  System: each can hold a value of another struct type.
+  nodes `GetField` and `SetField` carry the field's name, and `emit.ts` turns them
+  into `GET_FIELD` and `SET_FIELD`; `GetFieldDynamic` and `SetFieldDynamic` are the
+  read and the store whose name is on the stack, a `GET_FIELD` and a `SET_FIELD`
+  too. `SetFieldBack` and `SetFieldBackDynamic`, each a `SET_FIELD_BACK`, store a
+  link of a nested store back ("Member-Chain Stores"). Every read of a single field,
+  and every store but the id-keyed one below, goes through these nodes. That covers
+  a receiver typed by a host struct, a `nominal` one included, `this` in a class,
+  and `this` in a System: each can hold a value of another struct type.
 - A constructor parameter property (`constructor(public v: number)`) is a field of
   the class, registered as a declared field of its name and type is
   (`instanceFieldDeclarations`). A constructor runs in TypeScript's order for the

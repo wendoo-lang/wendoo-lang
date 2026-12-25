@@ -167,6 +167,8 @@ sees and the JavaScript objects TypeScript's code runs on are built from it:
   a store goes through a field setter to the host object. `HostMover` has a
   number `id`, a struct `pos`, a read-only `facing`, a nested `frame`, a `twin`,
   which is a host object of its own, and a `mode` of the enum `HX`.
+- `HostCarrier`, whose fields are hooked too, with a number `id` and a read-only
+  field `body` that holds a `HostTwin`, a host object of its own.
 - `Widget`, a plain struct type with a number `id`, a `mode` of the enum `HX`
   and a `level` of the enum `HN`. It has the methods `getValue`, `reset` and
   `getMode`, which gives a member of `HX`, and the asynchronous `fetchData`.
@@ -205,12 +207,12 @@ changes what other rows do.
 The oracle is TypeScript's output for the row's own files, emitted for the target
 the compiler type-checks with (`checkerOptions` in `project.ts`) and run in Node
 with stand-ins for the module `wendoo`, the context and the host values. A hooked
-host struct is a plain object there: the write-back the compiler adds for a
-hooked field exists to give TypeScript's reference behavior. A System is its `state`
-object with each method of its config defined on it as a property; its `init` is
-called with it as `this` before the entry. A System whose state is nothing throws
-there. The Systems of an imported module start before those of the entry file, where
-the compiler starts those of the entry file first.
+host struct is a plain object there: the store back of each link of a nested store
+exists to give TypeScript's reference behavior at a hooked field. A System is its
+`state` object with each method of its config defined on it as a property; its
+`init` is called with it as `this` before the entry. A System whose state is
+nothing throws there. The Systems of an imported module start before those of the
+entry file, where the compiler starts those of the entry file first.
 
 A row is UNJUDGED when it runs in a brain, does not end in JavaScript, or uses
 something that has no stand-in: a conversion or another declaration that is not a
@@ -362,7 +364,7 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is twelve sets:
+The corpus is thirteen sets:
 
 | Set                | The rows                                                                   |
 | ------------------ | -------------------------------------------------------------------------- |
@@ -373,6 +375,7 @@ The corpus is twelve sets:
 | `early-returns`    | a `return;` with no expression, by function kind and place, taken or not   |
 | `enums`            | a member of an enum by its source and use, and a string cast to an enum    |
 | `handed-to-host`   | a struct given to a host function, by what it is and the way it is given   |
+| `hooked-chains`    | a nested store into a host or plain object, by type, site, value and way   |
 | `method-values`    | a method read as a value, and the object each call passes as `this`        |
 | `nothing`          | values that are nothing under each operation, and division by zero         |
 | `self-containing`  | a type that contains itself, and types nested deep inside one another      |

@@ -120,7 +120,7 @@ export enum Op {
   SET_FIELD,
   /**
    * Stores a field by name where the struct's own type has a `fieldSetter` and declares the
-   * name; stores nothing otherwise.
+   * name; stores nothing otherwise, nor into a read-only field given a struct of a hooked type.
    */
   SET_FIELD_BACK,
 

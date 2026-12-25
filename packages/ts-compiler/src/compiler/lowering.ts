@@ -7140,9 +7140,9 @@ interface MemberLink {
   /** True when the link is part of a `?.` chain, which stops at an object that is nothing. */
   readonly optional: boolean;
   /**
-   * The hooked struct types of the link's object (see {@link hookedStructTypes}).
-   * When there is one the link is hooked: it reads a copy, and a store through
-   * it is written back into the object.
+   * The hooked struct types the static type of the link's object shows (see
+   * {@link hookedStructTypes}). A store through a field one of them declares
+   * read-only is refused.
    */
   readonly hookedTypes: readonly StructTypeDef[];
   /** The classes with an accessor of the link's name, when the link reads by that name and there are any. */
@@ -7157,9 +7157,6 @@ interface MemberLink {
 type MemberName =
   | ({ readonly kind: "name"; readonly name: string } & DeclaringClasses)
   | { readonly kind: "local"; readonly index: number };
-
-/** How {@link emitFieldStore} takes a link's value off the stack: dropped, or stored back under a name. */
-type LinkWriteBack = { readonly kind: "drop" } | MemberName;
 
 /**
  * Emits `onClass` for the class of `found` the value in local `object` is an
@@ -7307,17 +7304,20 @@ function emitSetNamed(member: MemberName, ctx: LowerContext, beforeFieldStore: (
 }
 
 /**
- * Stores the value of a hooked link back into member `member` of the value beneath
- * it, which stays on the stack. Nothing is stored where the link may have read an
- * accessor of that value's own class.
+ * Stores the value of a link, on top of the stack, back into member `member` of the
+ * value beneath it, which stays on the stack. The value beneath decides when the
+ * program runs: the store happens where its own struct type has a field setter and
+ * declares the name, and on any other value nothing is stored ("Generic field
+ * access" in docs/specs/contracts/vm-contract.md).
  */
 function emitWriteBack(member: MemberName, ctx: LowerContext): void {
-  const accessors = member.kind === "local" ? classesWithAccessors(ctx) : member.accessors;
-  if (accessors) {
-    emitSetOnValue(member, accessors, () => {}, ctx);
-  } else {
-    emitSetNamed(member, ctx);
+  if (member.kind === "name") {
+    ctx.ir.push({ kind: "SetFieldBack", fieldName: member.name });
+    return;
   }
+  ctx.ir.push({ kind: "LoadLocal", index: member.index });
+  ctx.ir.push({ kind: "Swap" });
+  ctx.ir.push({ kind: "SetFieldBackDynamic" });
 }
 
 /**
@@ -7957,18 +7957,18 @@ function memberOfLink(link: ts.AccessExpression, ctx: LowerContext): MemberLink 
 }
 
 /**
- * Lowers `object`, the object a store writes into, as a chain of member reads
- * that keeps every intermediate on the stack: a nil result slot, the chain's root
- * (the first expression down `object` that {@link memberOfLink} does not resolve),
- * then each link's value. A computed key runs once, before its link reads, and not
- * at all when a `?.` chain has stopped. Returns how {@link emitFieldStore} takes
- * each link's value off, innermost first; undefined, with the reason reported,
- * when a link is a read-only hooked field, or the root is never a struct or is
- * under a key that may name a method.
+ * Lowers `object`, the object a store writes into, as a chain of member reads that
+ * keeps every intermediate on the stack: a nil result slot, the root (the first
+ * expression down `object` that {@link memberOfLink} does not resolve), then each
+ * link's value. A computed key runs once, before its link reads, and not after a `?.`
+ * chain has stopped. Returns the name each link is stored back under, innermost first,
+ * for {@link emitFieldStore}; undefined, with the reason reported, when the static
+ * type shows a link to be a read-only hooked field, or nothing can be stored through
+ * the root.
  *
  * Stack effect: `[] -> [result, root, i1, ..., iN]`, `iN` being `object`'s value.
  */
-function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): LinkWriteBack[] | undefined {
+function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): MemberName[] | undefined {
   const links: MemberLink[] = [];
   let root = unwrapTransparentExpression(object);
   while (ts.isPropertyAccessExpression(root) || ts.isElementAccessExpression(root)) {
@@ -8011,14 +8011,13 @@ function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): LinkWr
   }
   ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
   lowerExpression(root, ctx);
-  const writeBacks: LinkWriteBack[] = [];
-  for (const { name, key, optional, hookedTypes, accessors } of links.reverse()) {
-    const hooked = hookedTypes.length > 0;
+  const writeBacks: MemberName[] = [];
+  for (const { name, key, optional, accessors } of links.reverse()) {
     ctx.ir.push({ kind: "Dup" });
     if (key === undefined) {
       const member: MemberName = { kind: "name", name: name!, accessors };
       emitGetNamed(member, ctx);
-      writeBacks.unshift(hooked ? member : { kind: "drop" });
+      writeBacks.unshift(member);
       continue;
     }
     const guard = optional ? emitNilGuard(ctx) : undefined;
@@ -8027,19 +8026,15 @@ function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): LinkWr
       const member: MemberName = { kind: "name", name: name!, accessors };
       ctx.ir.push({ kind: "Pop" });
       emitGetNamed(member, ctx);
-      writeBacks.unshift(hooked ? member : { kind: "drop" });
+      writeBacks.unshift(member);
       if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
       continue;
     }
     emitKeyToName(key, ctx);
-    if (hooked) {
-      const index = ctx.scopeStack.allocLocal();
-      ctx.ir.push({ kind: "Dup" });
-      ctx.ir.push({ kind: "StoreLocal", index });
-      writeBacks.unshift({ kind: "local", index });
-    } else {
-      writeBacks.unshift({ kind: "drop" });
-    }
+    const index = ctx.scopeStack.allocLocal();
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "StoreLocal", index });
+    writeBacks.unshift({ kind: "local", index });
     if (name !== undefined && isCertainKey(key, name, ctx)) ctx.ir.push({ kind: "GetFieldDynamic" });
     else emitGetMemberDynamic(ctx);
     if (guard) ctx.ir.push({ kind: "Label", labelId: guard.endLabel });
@@ -8049,17 +8044,16 @@ function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): LinkWr
 
 /**
  * Stores the value on top of the stack into member `target` of the innermost
- * intermediate {@link lowerFieldStoreObject} left on the stack, then takes the
- * intermediates off as `writeBacks` says, innermost first, leaving the stored
- * value as the assignment's result. A field of a host struct type with a field
- * setter is given the value as {@link emitHandOver} hands it over. The intermediate
- * of a hooked link is stored back into its parent (see {@link emitWriteBack}); any
- * other is dropped.
+ * intermediate {@link lowerFieldStoreObject} left on the stack, then stores each
+ * link's value back into its parent under its name in `writeBacks`, innermost first
+ * (see {@link emitWriteBack}), and leaves the stored value as the assignment's result.
+ * A field of a host struct type with a field setter is given the value as
+ * {@link emitHandOver} hands it over; a link's value is stored back as it is.
  *
  * Stack effect: `[result, root, i1, ..., iN, value] -> [value]`.
  */
 function emitFieldStore(
-  writeBacks: readonly LinkWriteBack[],
+  writeBacks: readonly MemberName[],
   target: MemberName,
   store: ts.BinaryExpression,
   ctx: LowerContext
@@ -8074,11 +8068,7 @@ function emitFieldStore(
     emitHandOver(hostFieldTypeId(object, target.name, ctx), isPlain ? store.right : undefined, ctx);
   });
   for (const writeBack of writeBacks) {
-    if (writeBack.kind === "drop") {
-      ctx.ir.push({ kind: "Pop" });
-    } else {
-      emitWriteBack(writeBack, ctx);
-    }
+    emitWriteBack(writeBack, ctx);
   }
   ctx.ir.push({ kind: "Pop" });
 }

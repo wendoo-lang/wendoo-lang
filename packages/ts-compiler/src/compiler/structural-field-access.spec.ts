@@ -2134,11 +2134,11 @@ describe("the opcode of a field access", () => {
  * plain struct whose one field `inner` is a `HostVec`; `HostMover` has field
  * hooks over a host object, its `pos` and `frame` read as fresh snapshots and
  * stored through the setter, its `facing` read-only, and its `twin` a
- * `HostTwin`, a struct type with field hooks whose one field is that `pos`;
- * `HostPin` is a plain struct registered `nominal`, which TypeScript, reading
- * the ambient declaration, takes for an ordinary interface; `HostGap` and
- * `HostShuffled` are plain structs whose field ids are not the positions of
- * their fields.
+ * `HostTwin`, a struct type with field hooks whose fields are that `pos`, a
+ * read-only `facing` and an `aim`; `HostPin` is a plain struct registered
+ * `nominal`, which TypeScript, reading the ambient declaration, takes for an
+ * ordinary interface; `HostGap` and `HostShuffled` are plain structs whose
+ * field ids are not the positions of their fields.
  */
 describe("a host struct used through a user type, and a user struct through a host type", () => {
   const num = mkTypeId(NativeType.Number, "number");
@@ -2307,27 +2307,29 @@ export default Sensor({
   });
 
   /**
-   * A static type that shows no field hook is treated as TypeScript treats an
-   * accessor's: the getter runs, the struct it hands out is changed, and the
-   * setter is not called. `pos` hands out a copy, so the host keeps its value.
+   * `pos` hands out a copy. The value the link was read from has the field hooks,
+   * whatever type it is held under, so the copy is stored back through the setter.
    */
   for (const [title, declared, type] of [
     ["a user interface over the host type", "interface HasPos { pos: HostVec }", "HasPos"],
     ["user interfaces at both links", "interface Y { y: number }\ninterface HasPos { pos: Y }", "HasPos"],
     ["an anonymous object type at both links", "", "{ pos: { y: number } }"],
   ]) {
-    test(`a nested store under ${title} lands on the copy the getter gave and yields the stored value`, () => {
+    test(`a nested store under ${title} reaches the host through the setter and yields the stored value`, () => {
       const above = `${declared}\nfunction set(h: ${type}): number { return (h.pos.y = 9); }\nfunction add(h: ${type}): number { return (h.pos.y += 4); }`;
       assert.equal(run(above, "return set(args.m);"), 9);
-      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
-      assert.equal(run(above, "return add(args.m);"), 6);
-      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
+      assert.equal(run(above, "return add(args.m);"), 13);
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 13, posWrites: 2 });
     });
   }
 
-  test("a nested store under a user type through a field the host declares read-only leaves the host's value", () => {
+  /** The user type does not show that `facing` is read-only, so the store compiles, and the host's setter rejects the copy. */
+  test("a nested store under a user type through a field the host declares read-only faults", () => {
     const above = "function set(h: { facing: { x: number } }): void { h.facing.x = 3; }";
-    assert.equal(run(above, "set(args.m); return args.m.facing.x;"), 1);
+    const result = runFiber(above, "set(args.m); return args.m.facing.x;");
+    assert.equal(result.status, VmStatus.FAULT, JSON.stringify(result));
+    assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
   });
 
   /** `C` has an accessor `pos` and an accessor `id`, the names of two hooked fields, over a struct of its own. */
@@ -2542,8 +2544,9 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
       posWrites = 0;
       assert.equal(run(above("HostMover & { tag?: number }"), "return set(args.m);"), 9);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
+      Object.assign(owner, { x: 1, y: 2 });
       assert.equal(run(above("HostMover | { pos: HostVec; own: number }"), "return set(args.m);"), 9);
-      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 2 });
     }
   });
 
@@ -2557,11 +2560,11 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
     }
   });
 
-  test("a link whose key is one of several names is not written back on a union that also holds a plain type", () => {
+  test("a link whose key is one of several names is written back to a host value under a union that also holds a plain type", () => {
     const above = `interface Two { pos: HostVec; facing: HostVec }
 function set(h: HostMover | Two, k: "pos" | "facing"): number { return (h[k].y = 9); }`;
     assert.equal(run(above, 'return set(args.m, "pos");'), 9);
-    assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
+    assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
     const plain =
       'const t: Two = { pos: { x: 1, y: 2 }, facing: { x: 3, y: 4 } }; set(t, "facing"); return t.facing.y;';
     assert.equal(run(above, plain), 9);
@@ -2573,11 +2576,11 @@ function set(h: HostMover | Two, k: "pos" | "facing"): number { return (h[k].y =
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 5, y: 6, posWrites: 1 });
   });
 
-  test("an intersection of two user types shows no hook, so a nested store lands on the copy the getter gave", () => {
+  test("a nested store under an intersection of two user types reaches the host through the setter", () => {
     const above =
       "interface HasPos { pos: HostVec }\ninterface HasId { id: number }\nfunction set(h: HasPos & HasId): number { return (h.pos.y = 9); }";
     assert.equal(run(above, "return set(args.m);"), 9);
-    assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
+    assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
   });
 
   test("a store through a read-only hooked link, or to a read-only field, written with a key is refused", () => {
@@ -2605,12 +2608,12 @@ function set(h: HostMover | Two, k: "pos" | "facing"): number { return (h[k].y =
   });
 
   /**
-   * A value of a union that also holds a plain struct type can be that plain
-   * struct, which holds its link by reference: writing the link back would undo
-   * what the right side put there. The host value then keeps its own, as it
-   * does under a user type, and no link of it is refused as read-only.
+   * A value of a union that also holds a plain struct type can be the host's, and
+   * the value decides: its link is stored back through the setter. Such a type
+   * refuses no link as read-only, so the store through `facing` compiles and the
+   * host's setter rejects it.
    */
-  test("a nested store through a union of a hooked host struct and a user struct is not written back", () => {
+  test("a nested store through a union of a hooked host struct and a user struct reaches the host through the setter", () => {
     const own = "interface Own { pos: HostVec; facing: HostVec; tag: number }";
     for (const signature of [
       "set(h: HostMover | Own)",
@@ -2618,10 +2621,12 @@ function set(h: HostMover | Two, k: "pos" | "facing"): number { return (h[k].y =
       "set<T extends HostMover | Own>(h: T)",
     ]) {
       const above = (store: string) => `${own}\nfunction ${signature}: number { return (${store}); }`;
+      Object.assign(owner, { x: 1, y: 2 });
+      posWrites = 0;
       assert.equal(run(above("h.pos.y = 9"), "return set(args.m);"), 9, signature);
-      assert.equal(run(above("h.pos.y += 4"), "return set(args.m);"), 6, signature);
-      assert.equal(run(above("h.facing.x = 3"), "return set(args.m);"), 3, signature);
-      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 }, signature);
+      assert.equal(run(above("h.pos.y += 4"), "return set(args.m);"), 13, signature);
+      assert.equal(runFiber(above("h.facing.x = 3"), "return set(args.m);").status, VmStatus.FAULT, signature);
+      assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 13, posWrites: 2 }, signature);
     }
   });
 

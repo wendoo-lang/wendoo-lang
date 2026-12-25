@@ -113,6 +113,15 @@ export const HOST_STRUCTS: readonly HostStruct[] = [
     ],
   },
   {
+    name: "HostCarrier",
+    atomId: 1035,
+    hooked: true,
+    fields: [
+      { name: "id", type: "number", start: 7 },
+      { name: "body", type: "HostTwin", readOnly: true },
+    ],
+  },
+  {
     name: "Widget",
     atomId: 1032,
     fields: [

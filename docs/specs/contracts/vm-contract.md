@@ -1299,16 +1299,28 @@ first. `SET_FIELD_BACK` is the instruction for those last stores.
 
 The value decides what `SET_FIELD_BACK` does. Where `source` is a
 struct whose own type registers a `fieldSetter` and declares a field
-`fieldName`, it stores as `SET_FIELD` does: the setter is called with
-the field's numeric `fieldId` and the value, which is not copied, and a
-setter that returns `false` raises `ScriptError` at the instruction. In
-every other case it stores nothing and pushes `source` as it is: a
-`source` that is no struct, `nil` included; a struct whose type
-registers no `fieldSetter`, a program-local struct included; and a name
-the type does not declare, which is never stored as an added field. A
-value held by reference needs no store back, and one would put back a
-value that code between the read and the store replaced. `fieldName` is
-checked before `source` is looked at, as in `GET_FIELD`.
+`fieldName`, it stores as `SET_FIELD` does, but for the read-only field
+of the next paragraph: the setter is called with the field's numeric
+`fieldId` and the value, which is not copied, and a setter that returns
+`false` raises `ScriptError` at the instruction. In every other case it
+stores nothing and pushes `source` as it is: a `source` that is no
+struct, `nil` included; a struct whose type registers no `fieldSetter`,
+a program-local struct included; and a name the type does not declare,
+which is never stored as an added field. A value held by reference
+needs no store back, and one would put back a value that code between
+the read and the store replaced. `fieldName` is checked before `source`
+is looked at, as in `GET_FIELD`.
+
+A field the type declares read-only is left as it is where `value` is
+itself a struct whose own type registers a `fieldGetter` or a
+`fieldSetter`: the setter is not called and nothing faults. Such a
+value is taken for an object of the host that the field holds by
+reference: a store through it reaches the host through the object's own
+hooks, and storing it back would ask the host to replace a read-only
+field with the object it holds. Where the host handed out a copy of
+such an object instead, a change to the copy is not stored back. Any
+other `value` for a read-only field goes to the setter, as for every
+field.
 
 ---
 
