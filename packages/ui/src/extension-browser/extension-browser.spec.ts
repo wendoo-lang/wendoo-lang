@@ -2,21 +2,33 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ExtensionBrowserList } from "./ExtensionBrowserDialog";
 import {
+  ExtensionBrowserList,
+  type ExtensionBrowserListProps,
+  ExtensionBrowserUpdateBar,
+} from "./ExtensionBrowserDialog";
+import {
+  type CheckedExtensionUpdate,
+  checkedExtensionUpdates,
   DEFAULT_EXTENSION_THUMBNAIL,
   type ExtensionBrowserEntry,
   type ExtensionCatalogOffer,
+  type ExtensionUpdateOffer,
+  type ExtensionUpdateStatus,
   extensionBrowserItemCoordinate,
   extensionBrowserShowsCheckAllUpdates,
   extensionBrowserShowsNoMatch,
   extensionCardMenuItems,
   extensionCardShowsInstall,
   extensionCardShowsRetry,
+  extensionUpdateOfferLabel,
+  extensionUpdateTotals,
   filterExtensionEntries,
   filterExtensionOffers,
   orderExtensionBrowserItems,
   runExtensionCardAction,
+  standingExtensionUpdates,
+  updatableExtensionCoordinates,
 } from "./extension-browser-model";
 
 function entry(
@@ -579,5 +591,247 @@ describe("entry-card descriptions", () => {
   test("a library without a description renders no description paragraph", () => {
     const markup = renderList([entry({ coordinate: "example-org/bare-lib", name: "Bare", installed: true })]);
     assert.doesNotMatch(markup, /Drives the described chassis\./);
+  });
+});
+
+const versionUpdate: ExtensionUpdateOffer = {
+  coordinate: updatableDependency.coordinate,
+  reference: "gh:example-org/position-ext@0.2.0",
+  latestVersion: "0.2.0",
+};
+const branchUpdate: ExtensionUpdateOffer = {
+  coordinate: updatableDependency.coordinate,
+  reference: "gh:example-org/position-ext#main",
+  resolvedSha: "0123456789abcdef0123456789abcdef01234567",
+};
+const secondDependency = entry({
+  coordinate: "example-org/second-ext",
+  version: "2.0.0",
+  installed: true,
+  updatable: true,
+});
+const thirdDependency = entry({
+  coordinate: "example-org/third-ext",
+  version: "3.0.0",
+  installed: true,
+  updatable: true,
+});
+
+describe("update checks in the model", () => {
+  const entries = [updatableDependency, secondDependency, thirdDependency, installedAddon, availableAddon];
+
+  test("a check covers the installed fetched dependencies alone", () => {
+    assert.deepEqual(updatableExtensionCoordinates([...entries, brokenDependency]), [
+      updatableDependency.coordinate,
+      secondDependency.coordinate,
+      thirdDependency.coordinate,
+    ]);
+  });
+
+  test("a check result becomes one status per coordinate, tied to the version it was checked at", () => {
+    const checked = checkedExtensionUpdates(
+      {
+        updates: [versionUpdate],
+        current: [secondDependency.coordinate, "example-org/not-listed"],
+        failures: [
+          {
+            coordinate: thirdDependency.coordinate,
+            error: { code: "EXTENSION_FETCH_UNREACHABLE", message: "refused" },
+          },
+        ],
+      },
+      entries
+    );
+    assert.deepEqual(
+      [...checked],
+      [
+        [
+          updatableDependency.coordinate,
+          { checkedVersion: "0.1.0", status: { kind: "available", update: versionUpdate } },
+        ],
+        [secondDependency.coordinate, { checkedVersion: "2.0.0", status: { kind: "current" } }],
+        [
+          thirdDependency.coordinate,
+          {
+            checkedVersion: "3.0.0",
+            status: { kind: "failed", code: "EXTENSION_FETCH_UNREACHABLE", message: "refused" },
+          },
+        ],
+      ]
+    );
+  });
+
+  test("an offer stands only while its dependency is installed at the checked version", () => {
+    const checked = new Map<string, CheckedExtensionUpdate>([
+      [
+        updatableDependency.coordinate,
+        { checkedVersion: "0.1.0", status: { kind: "available", update: versionUpdate } },
+      ],
+    ]);
+    const stands = (listed: readonly ExtensionBrowserEntry[]) =>
+      standingExtensionUpdates(checked, listed).has(updatableDependency.coordinate);
+
+    assert.equal(stands([updatableDependency]), true);
+    assert.equal(stands([{ ...updatableDependency, version: "0.2.0" }]), false, "another version is installed");
+    assert.equal(stands([]), false, "the dependency was removed");
+    assert.equal(stands([{ ...updatableDependency, broken: { message: "gone" } }]), false, "its content is missing");
+  });
+
+  test("totals count offers, failures, and dependencies no check has reached", () => {
+    const standing = new Map<string, ExtensionUpdateStatus>([
+      [updatableDependency.coordinate, { kind: "available", update: versionUpdate }],
+      [secondDependency.coordinate, { kind: "failed", message: "refused" }],
+    ]);
+    assert.deepEqual(extensionUpdateTotals(entries, standing), { available: 1, failed: 1, unchecked: 1 });
+    assert.deepEqual(extensionUpdateTotals([installedAddon], new Map()), { available: 0, failed: 0, unchecked: 0 });
+  });
+
+  test("an offer is labeled by version, or by short commit id for a branch", () => {
+    assert.equal(extensionUpdateOfferLabel(versionUpdate), "v0.2.0");
+    assert.equal(extensionUpdateOfferLabel(branchUpdate), "0123456");
+  });
+
+  test("the update action calls onUpdate with the coordinate, and does nothing when absent", async () => {
+    const updated: string[] = [];
+    const required = { onInstall: async () => {}, onUninstall: async () => {} };
+    await runExtensionCardAction(updatableDependency, "update", {
+      ...required,
+      onUpdate: async (coordinate) => {
+        updated.push(coordinate);
+      },
+    });
+    await runExtensionCardAction(updatableDependency, "update", required);
+    assert.deepEqual(updated, [updatableDependency.coordinate]);
+  });
+});
+
+describe("update state on a card", () => {
+  function renderCard(status: ExtensionUpdateStatus | undefined, props: Partial<ExtensionBrowserListProps> = {}) {
+    return renderToStaticMarkup(
+      createElement(ExtensionBrowserList, {
+        items: [{ kind: "entry", entry: updatableDependency }],
+        onInstall: async () => {},
+        onUninstall: async () => {},
+        onUpdate: async () => {},
+        ...(status !== undefined ? { updateStatuses: new Map([[updatableDependency.coordinate, status]]) } : {}),
+        ...props,
+      })
+    );
+  }
+  const updateButton = (markup: string) => /<button[^>]*data-testid="update-button"[^>]*>/.exec(markup)?.[0];
+
+  test("an unchecked card shows no update state", () => {
+    const markup = renderCard(undefined);
+    assert.equal(updateButton(markup), undefined);
+    assert.doesNotMatch(markup, /data-testid="(offered-update|update-current|update-check-failure)"/);
+  });
+
+  test("an offered update shows both versions and an enabled Update button", () => {
+    const markup = renderCard({ kind: "available", update: versionUpdate });
+    assert.ok(markup.includes("v0.1.0"));
+    assert.ok(markup.includes("v0.2.0"));
+    assert.match(markup, /data-testid="offered-update"/);
+    const button = updateButton(markup);
+    assert.ok(button);
+    assert.doesNotMatch(button, /disabled=""/);
+    assert.match(button, /aria-busy="false"/);
+  });
+
+  test("no Update button stands for a host that installs no updates", () => {
+    const markup = renderCard({ kind: "available", update: versionUpdate }, { onUpdate: undefined });
+    assert.equal(updateButton(markup), undefined);
+  });
+
+  test("a current dependency is marked, with no Update button", () => {
+    const markup = renderCard({ kind: "current" });
+    assert.match(markup, /data-testid="update-current"/);
+    assert.equal(updateButton(markup), undefined);
+  });
+
+  test("a failed check shows its code on the card, with no Update button", () => {
+    const markup = renderCard({ kind: "failed", code: "EXTENSION_FETCH_UNREACHABLE", message: "refused" });
+    assert.match(markup, /data-testid="update-check-failure"/);
+    assert.match(markup, /EXTENSION_FETCH_UNREACHABLE/);
+    assert.equal(updateButton(markup), undefined);
+  });
+
+  // The installed version changes before the install finishes, which retires the
+  // offer; the busy button stands on the updating coordinate alone.
+  test("an installing update keeps a busy, disabled button after its offer is retired", () => {
+    const button = updateButton(
+      renderCard(undefined, { updatingCoordinates: new Set([updatableDependency.coordinate]) })
+    );
+    assert.ok(button);
+    assert.match(button, /disabled=""/);
+    assert.match(button, /aria-busy="true"/);
+  });
+
+  test("a locked list disables every button on every card", () => {
+    const markup = renderToStaticMarkup(
+      createElement(ExtensionBrowserList, {
+        items: [
+          { kind: "entry", entry: updatableDependency },
+          { kind: "entry", entry: availableAddon },
+          { kind: "entry", entry: brokenDependency },
+          {
+            kind: "offer",
+            offer: {
+              coordinate: "example-org/offered",
+              name: "Offered",
+              version: "1.0.0",
+              description: "",
+              ref: "gh:example-org/offered@1.0.0",
+            },
+          },
+        ],
+        updateStatuses: new Map<string, ExtensionUpdateStatus>([
+          [updatableDependency.coordinate, { kind: "available", update: versionUpdate }],
+        ]),
+        locked: true,
+        onInstall: async () => {},
+        onUninstall: async () => {},
+        onUpdate: async () => {},
+        onRetry: async () => {},
+        onInstallReference: async () => {},
+      })
+    );
+    const buttons = markup.match(/<button[^>]*>/g) ?? [];
+    // Update and the menu, Add, Retry and the menu, and the offer's Add.
+    assert.equal(buttons.length, 6);
+    assert.ok(buttons.every((button) => button.includes('disabled=""')));
+  });
+});
+
+describe("ExtensionBrowserUpdateBar", () => {
+  const idle = { checkPending: false, updateAllPending: false, locked: false, onCheckAll: () => {} };
+  const render = (props: Partial<Parameters<typeof ExtensionBrowserUpdateBar>[0]>) =>
+    renderToStaticMarkup(createElement(ExtensionBrowserUpdateBar, { ...idle, onUpdateAll: () => {}, ...props }));
+  const totalsText = (markup: string) => /data-testid="update-totals"[^>]*>([^<]*)</.exec(markup)?.[1];
+  const hasUpdateAll = (markup: string) => markup.includes('data-testid="update-all-button"');
+
+  test("Update All is offered from two updates up", () => {
+    assert.equal(hasUpdateAll(render({})), false);
+    assert.equal(hasUpdateAll(render({ totals: { available: 1, failed: 0, unchecked: 0 } })), false);
+    assert.equal(hasUpdateAll(render({ totals: { available: 2, failed: 0, unchecked: 0 } })), true);
+  });
+
+  test("totals are reported once a check has finished", () => {
+    assert.equal(totalsText(render({})), "");
+    assert.notEqual(totalsText(render({ totals: { available: 0, failed: 0, unchecked: 0 } })), "");
+    assert.match(totalsText(render({ totals: { available: 2, failed: 3, unchecked: 0 } })) ?? "", /2.*3/);
+    assert.equal(totalsText(render({ checkPending: true, totals: { available: 2, failed: 0, unchecked: 0 } })), "");
+  });
+
+  // Nothing is known about an unchecked dependency, so the row cannot call the
+  // libraries current.
+  test("an unchecked dependency leaves the row silent when nothing else is reported", () => {
+    assert.equal(totalsText(render({ totals: { available: 0, failed: 0, unchecked: 1 } })), "");
+  });
+
+  test("a lock disables both buttons", () => {
+    const buttons =
+      render({ locked: true, totals: { available: 2, failed: 0, unchecked: 0 } }).match(/<button[^>]*>/g) ?? [];
+    assert.equal(buttons.length, 2);
+    assert.ok(buttons.every((button) => button.includes('disabled=""')));
   });
 });

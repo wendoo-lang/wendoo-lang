@@ -35,14 +35,15 @@ export interface ExtensionBrowserEntry {
 
 /**
  * An affordance a card can trigger: install a not-installed add-on, uninstall
- * an installed one, check an installed fetched dependency for an update, retry
- * a broken dependency's install, or open its GitHub repository.
+ * an installed one, check an installed fetched dependency for an update, install
+ * the update a check offered, retry a broken dependency's install, or open its
+ * GitHub repository.
  */
-export type ExtensionCardActionKind = "install" | "uninstall" | "check-update" | "retry" | "open-repo";
+export type ExtensionCardActionKind = "install" | "uninstall" | "check-update" | "update" | "retry" | "open-repo";
 
 /** One item in a card's kebab menu: its stable action kind and its display label. */
 export interface ExtensionCardMenuItem {
-  readonly action: Exclude<ExtensionCardActionKind, "install" | "retry">;
+  readonly action: Exclude<ExtensionCardActionKind, "install" | "update" | "retry">;
   readonly label: string;
 }
 
@@ -54,6 +55,8 @@ export interface ExtensionCardCallbacks {
   onUninstall: (coordinate: string) => Promise<void>;
   /** Checks the fetched dependency named by the coordinate for an update. Resolves when the check completes; rejects if it fails. Absent when the host offers no update checks. */
   onCheckUpdate?: (coordinate: string) => Promise<void>;
+  /** Installs the update offered for the dependency named by the coordinate. Resolves when the attempt completes; rejects if it fails unexpectedly. Absent when the host installs no updates. */
+  onUpdate?: (coordinate: string) => Promise<void>;
   /** Re-runs the install transaction for the broken dependency named by the coordinate. Resolves when the retry completes; rejects if it fails. Absent when the host offers no retry. */
   onRetry?: (coordinate: string) => Promise<void>;
   /** Opens the given GitHub repository URL synchronously. Absent when the host does not handle external navigation. */
@@ -79,6 +82,50 @@ export interface ExtensionCatalogOffer {
   readonly thumbnailUrl?: string;
   /** The pinned `gh:` reference installing this offer writes. */
   readonly ref: string;
+}
+
+/** One update an update check found, ready to install. */
+export interface ExtensionUpdateOffer {
+  /** The dependency's `<owner>/<repo>` coordinate. */
+  readonly coordinate: string;
+  /** The reference installing this update writes. */
+  readonly reference: string;
+  /** The version the update installs; absent for a dependency that follows a branch. */
+  readonly latestVersion?: string;
+  /** The branch head's commit SHA the update installs; absent for a versioned update. */
+  readonly resolvedSha?: string;
+}
+
+/** The outcome of checking one or more dependencies for updates; each checked coordinate appears in one list. */
+export interface ExtensionUpdateCheckResult {
+  /** The updates found. */
+  readonly updates: readonly ExtensionUpdateOffer[];
+  /** Coordinates whose installed content is already current. */
+  readonly current: readonly string[];
+  /** Coordinates whose check could not be answered, each with its failure. */
+  readonly failures: readonly {
+    readonly coordinate: string;
+    readonly error: {
+      /** Stable failure code; absent when the failure carries none. */
+      readonly code?: string;
+      /** Human-readable failure message. */
+      readonly message: string;
+    };
+  }[];
+}
+
+/** What the most recent update check found for one dependency. */
+export type ExtensionUpdateStatus =
+  | { readonly kind: "available"; readonly update: ExtensionUpdateOffer }
+  | { readonly kind: "current" }
+  | { readonly kind: "failed"; readonly code?: string; readonly message: string };
+
+/** An {@link ExtensionUpdateStatus} together with the installed version it was found for. */
+export interface CheckedExtensionUpdate {
+  /** The entry's version when the check ran. */
+  readonly checkedVersion: string;
+  /** What the check found. */
+  readonly status: ExtensionUpdateStatus;
 }
 
 const svgThumbnail = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#e2e8f0"/><path d="M24 24h16v16H24z" fill="#94a3b8"/><path d="M40 20a6 6 0 0 1 0 12M20 32a6 6 0 0 1 12 0" fill="none" stroke="#94a3b8" stroke-width="4"/></svg>`;
@@ -249,8 +296,114 @@ export function extensionCardShowsRetry(entry: ExtensionBrowserEntry): boolean {
 }
 
 /**
+ * The label naming what an update installs: its version, or the short commit id
+ * for a dependency that follows a branch.
+ *
+ * @param update - The offered update.
+ */
+export function extensionUpdateOfferLabel(update: ExtensionUpdateOffer): string {
+  if (update.latestVersion !== undefined) {
+    return `v${update.latestVersion}`;
+  }
+  return update.resolvedSha?.slice(0, 7) ?? update.reference;
+}
+
+/** The coordinates an update check covers: every installed fetched dependency. */
+export function updatableExtensionCoordinates(entries: readonly ExtensionBrowserEntry[]): string[] {
+  return entries.filter(isUpdatable).map((entry) => entry.coordinate);
+}
+
+function isUpdatable(entry: ExtensionBrowserEntry): boolean {
+  return entry.installed && entry.updatable === true && entry.broken === undefined;
+}
+
+/**
+ * Turn a check result into one checked update per coordinate, each tied to the
+ * version its entry shows. A coordinate with no entry is left out.
+ *
+ * @param result - The check's outcome.
+ * @param entries - The browser's entries as they stood when the check started.
+ */
+export function checkedExtensionUpdates(
+  result: ExtensionUpdateCheckResult,
+  entries: readonly ExtensionBrowserEntry[]
+): Map<string, CheckedExtensionUpdate> {
+  const versions = new Map(entries.map((entry) => [entry.coordinate, entry.version]));
+  const checked = new Map<string, CheckedExtensionUpdate>();
+  const add = (coordinate: string, status: ExtensionUpdateStatus) => {
+    const checkedVersion = versions.get(coordinate);
+    if (checkedVersion !== undefined) {
+      checked.set(coordinate, { checkedVersion, status });
+    }
+  };
+  for (const update of result.updates) {
+    add(update.coordinate, { kind: "available", update });
+  }
+  for (const coordinate of result.current) {
+    add(coordinate, { kind: "current" });
+  }
+  for (const { coordinate, error } of result.failures) {
+    add(coordinate, {
+      kind: "failed",
+      ...(error.code !== undefined ? { code: error.code } : {}),
+      message: error.message,
+    });
+  }
+  return checked;
+}
+
+/**
+ * The checked updates that still describe the listed entries. One stands while
+ * its dependency is installed at the version the check ran against.
+ *
+ * @param checked - The checked updates, keyed by coordinate.
+ * @param entries - The browser's current entries, unfiltered.
+ */
+export function standingExtensionUpdates(
+  checked: ReadonlyMap<string, CheckedExtensionUpdate>,
+  entries: readonly ExtensionBrowserEntry[]
+): Map<string, ExtensionUpdateStatus> {
+  const standing = new Map<string, ExtensionUpdateStatus>();
+  for (const entry of entries) {
+    const found = checked.get(entry.coordinate);
+    if (found !== undefined && isUpdatable(entry) && found.checkedVersion === entry.version) {
+      standing.set(entry.coordinate, found.status);
+    }
+  }
+  return standing;
+}
+
+/** How many updatable dependencies stand in each update state. */
+export interface ExtensionUpdateTotals {
+  /** Dependencies with an update offered. */
+  readonly available: number;
+  /** Dependencies whose check failed. */
+  readonly failed: number;
+  /** Updatable dependencies with no standing check. */
+  readonly unchecked: number;
+}
+
+/**
+ * Count the updatable dependencies in each update state.
+ *
+ * @param entries - The browser's current entries, unfiltered.
+ * @param standing - The standing statuses from {@link standingExtensionUpdates}.
+ */
+export function extensionUpdateTotals(
+  entries: readonly ExtensionBrowserEntry[],
+  standing: ReadonlyMap<string, ExtensionUpdateStatus>
+): ExtensionUpdateTotals {
+  const kinds = updatableExtensionCoordinates(entries).map((coordinate) => standing.get(coordinate)?.kind);
+  return {
+    available: kinds.filter((kind) => kind === "available").length,
+    failed: kinds.filter((kind) => kind === "failed").length,
+    unchecked: kinds.filter((kind) => kind === undefined).length,
+  };
+}
+
+/**
  * Dispatch a card affordance to the matching callback: `install`, `uninstall`,
- * `check-update`, and `retry` call their callbacks with the entry's
+ * `check-update`, `update`, and `retry` call their callbacks with the entry's
  * coordinate and resolve when that callback settles; `open-repo` calls
  * `onOpenRepo` synchronously with the entry's `repoUrl`. An absent optional
  * callback or `repoUrl` makes the action do nothing and resolves immediately.
@@ -271,6 +424,8 @@ export async function runExtensionCardAction(
       return callbacks.onUninstall(entry.coordinate);
     case "check-update":
       return callbacks.onCheckUpdate?.(entry.coordinate);
+    case "update":
+      return callbacks.onUpdate?.(entry.coordinate);
     case "retry":
       return callbacks.onRetry?.(entry.coordinate);
     default:

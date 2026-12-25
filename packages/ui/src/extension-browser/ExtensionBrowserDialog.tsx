@@ -1,4 +1,4 @@
-import { Loader2, MoreHorizontal } from "lucide-react";
+import { ArrowRight, Loader2, MoreHorizontal } from "lucide-react";
 import * as React from "react";
 
 import { cn } from "../lib/utils";
@@ -7,47 +7,67 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import { Input } from "../ui/input";
 import {
+  type CheckedExtensionUpdate,
+  checkedExtensionUpdates,
   DEFAULT_EXTENSION_THUMBNAIL,
   type ExtensionBrowserEntry,
   type ExtensionBrowserItem,
   type ExtensionCardActionKind,
   type ExtensionCardCallbacks,
   type ExtensionCatalogOffer,
+  type ExtensionUpdateCheckResult,
+  type ExtensionUpdateOffer,
+  type ExtensionUpdateStatus,
+  type ExtensionUpdateTotals,
   extensionBrowserItemCoordinate,
   extensionBrowserShowsCheckAllUpdates,
   extensionBrowserShowsNoMatch,
   extensionCardMenuItems,
   extensionCardShowsInstall,
   extensionCardShowsRetry,
+  extensionUpdateOfferLabel,
+  extensionUpdateTotals,
   filterExtensionEntries,
   filterExtensionOffers,
   orderExtensionBrowserItems,
   runExtensionCardAction,
+  standingExtensionUpdates,
+  updatableExtensionCoordinates,
 } from "./extension-browser-model";
 
 /**
  * A single extension card: thumbnail, title, version, an installed indicator,
- * broken-state and identity-mismatch annotations, and state-dependent
- * affordances.
+ * broken-state and identity-mismatch annotations, what the last update check
+ * found, and state-dependent affordances.
  */
 function ExtensionCard({
   entry,
+  updateStatus,
+  updating,
+  locked,
   onInstall,
   onUninstall,
   onCheckUpdate,
+  onUpdate,
   onRetry,
   onOpenRepo,
-}: { entry: ExtensionBrowserEntry } & ExtensionCardCallbacks) {
+}: {
+  entry: ExtensionBrowserEntry;
+  updateStatus?: ExtensionUpdateStatus;
+  updating: boolean;
+  locked: boolean;
+} & ExtensionCardCallbacks) {
   const showInstall = extensionCardShowsInstall(entry);
   const showRetry = extensionCardShowsRetry(entry);
-  // A single in-flight action, not one flag per button: install, retry, and
-  // the kebab actions (uninstall, check-update) all share one card, so only
+  // A single in-flight action, not one flag per button: install, update, retry,
+  // and the kebab actions (uninstall, check-update) all share one card, so only
   // one may run at a time and every other trigger disables while it does.
   const [pendingAction, setPendingAction] = React.useState<ExtensionCardActionKind | null>(null);
   const callbacks: ExtensionCardCallbacks = {
     onInstall,
     onUninstall,
     onCheckUpdate,
+    onUpdate,
     onRetry,
     onOpenRepo,
   };
@@ -57,10 +77,13 @@ function ExtensionCard({
       (item.action !== "open-repo" || onOpenRepo !== undefined)
   );
 
-  const anyPending = pendingAction !== null;
+  const updatePending = updating || pendingAction === "update";
+  const offeredUpdate = updateStatus?.kind === "available" ? updateStatus.update : undefined;
+  const showUpdate = onUpdate !== undefined && (offeredUpdate !== undefined || updatePending);
+  const disabled = locked || updatePending || pendingAction !== null;
   const kebabPending = pendingAction === "uninstall" || pendingAction === "check-update";
 
-  const runCardAction = async (action: "install" | "retry" | "uninstall" | "check-update") => {
+  const runCardAction = async (action: Exclude<ExtensionCardActionKind, "open-repo">) => {
     setPendingAction(action);
     try {
       await runExtensionCardAction(entry, action, callbacks);
@@ -72,6 +95,7 @@ function ExtensionCard({
   };
 
   const handleInstall = () => runCardAction("install");
+  const handleUpdate = () => runCardAction("update");
   const handleRetry = () => runCardAction("retry");
 
   const handleMenuAction = (action: (typeof menuItems)[number]["action"]) => {
@@ -100,7 +124,26 @@ function ExtensionCard({
             </span>
           )}
         </div>
-        <span className="text-xs text-muted-foreground">v{entry.version}</span>
+        <div
+          aria-live="polite"
+          className="flex flex-wrap items-center gap-x-1.5 text-xs leading-6 text-muted-foreground"
+        >
+          <span>v{entry.version}</span>
+          {offeredUpdate !== undefined && (
+            <span className="inline-flex items-center gap-1 font-medium text-brain-accent" data-testid="offered-update">
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+              <span className="sr-only">Update available:</span>
+              {extensionUpdateOfferLabel(offeredUpdate)}
+            </span>
+          )}
+          {updateStatus?.kind === "current" && <span data-testid="update-current">Up to date</span>}
+          {updateStatus?.kind === "failed" && (
+            <p className="w-full leading-4 text-warning" data-testid="update-check-failure">
+              Could not check for updates. {updateStatus.code !== undefined ? `${updateStatus.code}: ` : ""}
+              {updateStatus.message}
+            </p>
+          )}
+        </div>
         {entry.description !== undefined && (
           <p className="mt-0.5 truncate text-xs text-muted-foreground">{entry.description}</p>
         )}
@@ -120,11 +163,25 @@ function ExtensionCard({
           variant="outline"
           size="sm"
           className="w-16"
-          disabled={anyPending}
+          disabled={disabled}
           aria-busy={pendingAction === "install"}
           onClick={handleInstall}
         >
           {pendingAction === "install" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : "Add"}
+        </Button>
+      )}
+      {showUpdate && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-20"
+          data-testid="update-button"
+          disabled={disabled}
+          aria-busy={updatePending}
+          onClick={handleUpdate}
+        >
+          {updatePending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : "Update"}
         </Button>
       )}
       {showRetry && onRetry !== undefined && (
@@ -133,7 +190,7 @@ function ExtensionCard({
           variant="outline"
           size="sm"
           className="w-20"
-          disabled={anyPending}
+          disabled={disabled}
           aria-busy={pendingAction === "retry"}
           onClick={handleRetry}
         >
@@ -149,7 +206,7 @@ function ExtensionCard({
               size="sm"
               className="h-8 w-8 p-0"
               aria-label={`${entry.name} actions`}
-              disabled={anyPending}
+              disabled={disabled}
               aria-busy={kebabPending}
             >
               {kebabPending ? (
@@ -175,9 +232,11 @@ function ExtensionCard({
 /** A catalog offer card: display metadata from the catalog document and an Add affordance. */
 function ExtensionOfferCard({
   offer,
+  locked,
   onInstallReference,
 }: {
   offer: ExtensionCatalogOffer;
+  locked: boolean;
   onInstallReference?: (reference: string) => Promise<void>;
 }) {
   const [installPending, setInstallPending] = React.useState(false);
@@ -216,7 +275,7 @@ function ExtensionOfferCard({
           variant="outline"
           size="sm"
           className="w-16"
-          disabled={installPending}
+          disabled={locked || installPending}
           aria-busy={installPending}
           onClick={handleInstall}
         >
@@ -233,6 +292,12 @@ export interface ExtensionBrowserListProps extends ExtensionCardCallbacks {
   items: readonly ExtensionBrowserItem[];
   /** Called with an offer's pinned reference when its Add affordance is triggered. */
   onInstallReference?: (reference: string) => Promise<void>;
+  /** What the last update check found, keyed by coordinate; a card with none shows no update state. */
+  updateStatuses?: ReadonlyMap<string, ExtensionUpdateStatus>;
+  /** Coordinates whose update is being installed; their cards show it in progress. */
+  updatingCoordinates?: ReadonlySet<string>;
+  /** True disables every card's affordances, such as while another change to the project's libraries runs. */
+  locked?: boolean;
 }
 
 /**
@@ -245,9 +310,13 @@ export function ExtensionBrowserList({
   onInstall,
   onUninstall,
   onCheckUpdate,
+  onUpdate,
   onRetry,
   onOpenRepo,
   onInstallReference,
+  updateStatuses,
+  updatingCoordinates,
+  locked = false,
 }: ExtensionBrowserListProps) {
   return (
     <ul aria-label="Libraries" className="flex flex-col gap-2">
@@ -256,9 +325,13 @@ export function ExtensionBrowserList({
           <ExtensionCard
             key={extensionBrowserItemCoordinate(item)}
             entry={item.entry}
+            updateStatus={updateStatuses?.get(item.entry.coordinate)}
+            updating={updatingCoordinates?.has(item.entry.coordinate) ?? false}
+            locked={locked}
             onInstall={onInstall}
             onUninstall={onUninstall}
             onCheckUpdate={onCheckUpdate}
+            onUpdate={onUpdate}
             onRetry={onRetry}
             onOpenRepo={onOpenRepo}
           />
@@ -266,6 +339,7 @@ export function ExtensionBrowserList({
           <ExtensionOfferCard
             key={extensionBrowserItemCoordinate(item)}
             offer={item.offer}
+            locked={locked}
             onInstallReference={onInstallReference}
           />
         )
@@ -278,6 +352,8 @@ export function ExtensionBrowserList({
 export interface ExtensionReferenceInstallRowProps {
   /** Called with the entered reference string when the Add affordance is triggered. The row awaits the returned promise to show install-in-progress. */
   onInstallReference: (reference: string) => Promise<void>;
+  /** True disables adding, such as while another change to the project's libraries runs. */
+  locked?: boolean;
 }
 
 /**
@@ -286,13 +362,16 @@ export interface ExtensionReferenceInstallRowProps {
  * `<owner>/<repo>` coordinate, or a GitHub repository URL. Submits the
  * entered text through `onInstallReference` and clears the field.
  */
-export function ExtensionReferenceInstallRow({ onInstallReference }: ExtensionReferenceInstallRowProps) {
+export function ExtensionReferenceInstallRow({
+  onInstallReference,
+  locked = false,
+}: ExtensionReferenceInstallRowProps) {
   const [reference, setReference] = React.useState("");
   const [installPending, setInstallPending] = React.useState(false);
 
   const submit = async () => {
     const trimmed = reference.trim();
-    if (trimmed.length === 0) {
+    if (locked || installPending || trimmed.length === 0) {
       return;
     }
     setReference("");
@@ -326,7 +405,7 @@ export function ExtensionReferenceInstallRow({ onInstallReference }: ExtensionRe
         variant="outline"
         size="sm"
         className="w-16"
-        disabled={installPending || reference.trim().length === 0}
+        disabled={locked || installPending || reference.trim().length === 0}
         aria-busy={installPending}
         onClick={submit}
       >
@@ -336,8 +415,86 @@ export function ExtensionReferenceInstallRow({ onInstallReference }: ExtensionRe
   );
 }
 
+/** Props for {@link ExtensionBrowserUpdateBar}. */
+export interface ExtensionBrowserUpdateBarProps {
+  /** Totals from the last check of every dependency; absent when none has run. */
+  totals?: ExtensionUpdateTotals;
+  /** True while a check of every dependency runs. */
+  checkPending: boolean;
+  /** True while Update All installs. */
+  updateAllPending: boolean;
+  /** True disables both affordances, such as while another change to the project's libraries runs. */
+  locked: boolean;
+  /** Checks every updatable dependency. */
+  onCheckAll: () => void;
+  /** Installs every offered update. The affordance appears when present and at least two updates are offered. */
+  onUpdateAll?: () => void;
+}
+
+/** The totals as one line of text; empty when there is nothing to report. */
+function updateTotalsText({ available, failed, unchecked }: ExtensionUpdateTotals): string {
+  const parts: string[] = [];
+  if (available > 0) {
+    parts.push(available === 1 ? "1 update available" : `${available} updates available`);
+  }
+  if (failed > 0) {
+    parts.push(failed === 1 ? "1 check failed" : `${failed} checks failed`);
+  }
+  if (parts.length === 0 && unchecked === 0) {
+    return "Libraries are up to date";
+  }
+  return parts.join(", ");
+}
+
+/**
+ * The row that checks every dependency for updates, reports the totals, and
+ * offers to install all the updates found.
+ */
+export function ExtensionBrowserUpdateBar({
+  totals,
+  checkPending,
+  updateAllPending,
+  locked,
+  onCheckAll,
+  onUpdateAll,
+}: ExtensionBrowserUpdateBarProps) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-testid="check-all-updates-button"
+        disabled={locked || checkPending}
+        aria-busy={checkPending}
+        onClick={onCheckAll}
+      >
+        {checkPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+        Check for Updates
+      </Button>
+      <p aria-live="polite" className="min-w-0 flex-1 text-xs text-muted-foreground" data-testid="update-totals">
+        {totals !== undefined && !checkPending ? updateTotalsText(totals) : ""}
+      </p>
+      {onUpdateAll !== undefined && (updateAllPending || (totals !== undefined && totals.available >= 2)) && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="w-24"
+          data-testid="update-all-button"
+          disabled={locked || checkPending || updateAllPending}
+          aria-busy={updateAllPending}
+          onClick={onUpdateAll}
+        >
+          {updateAllPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : "Update All"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** Props for {@link ExtensionBrowserDialog}. */
-export interface ExtensionBrowserDialogProps extends ExtensionCardCallbacks {
+export interface ExtensionBrowserDialogProps extends Omit<ExtensionCardCallbacks, "onCheckUpdate" | "onUpdate"> {
   /** Whether the dialog is open. */
   open: boolean;
   /** Called when the dialog requests an open-state change. */
@@ -350,11 +507,18 @@ export interface ExtensionBrowserDialogProps extends ExtensionCardCallbacks {
    */
   onInstallReference?: (reference: string) => Promise<void>;
   /**
-   * Check every updatable dependency for updates. Resolves when the check
-   * completes; rejects if it fails. The affordance appears when present and
-   * at least two entries are updatable.
+   * Checks the named dependencies for updates and resolves with what it found;
+   * the dialog shows the result on their cards. The check affordances appear
+   * only when present.
    */
-  onCheckAllUpdates?: () => Promise<void>;
+  onCheckUpdates?: (coordinates: readonly string[]) => Promise<ExtensionUpdateCheckResult>;
+  /**
+   * Installs the given updates, as {@link onCheckUpdates} returned them, in one
+   * transaction. Resolves true when they were installed and false when the
+   * install was refused, which the host reports. The update affordances appear
+   * only when present.
+   */
+  onApplyUpdates?: (updates: readonly ExtensionUpdateOffer[]) => Promise<boolean>;
   /** Catalog offers to render as installable cards in the list. */
   catalogOffers?: readonly ExtensionCatalogOffer[];
   /**
@@ -364,12 +528,17 @@ export interface ExtensionBrowserDialogProps extends ExtensionCardCallbacks {
   catalogCoordinates?: readonly string[];
 }
 
+const NONE_CHECKED: ReadonlyMap<string, CheckedExtensionUpdate> = new Map();
+const NONE_UPDATING: ReadonlySet<string> = new Set();
+
 /**
  * Modal that presents a searchable flat list of extension cards, an optional
  * add-by-reference row, and an optional catalog section. An installed add-on
- * offers Uninstall; an updatable dependency offers Check for Update; a broken
- * dependency shows its reason with a Retry affordance; a not-installed add-on
- * offers an inline Add.
+ * offers Uninstall; an updatable dependency offers Check for Update, and Update
+ * once a check finds one; a broken dependency shows its reason with a Retry
+ * affordance; a not-installed add-on offers an inline Add. Check results last
+ * until the dialog closes. While one change to the project's libraries runs,
+ * every affordance that would start another is disabled.
  */
 export function ExtensionBrowserDialog({
   open,
@@ -377,20 +546,36 @@ export function ExtensionBrowserDialog({
   entries,
   onInstall,
   onUninstall,
-  onCheckUpdate,
   onRetry,
   onOpenRepo,
   onInstallReference,
-  onCheckAllUpdates,
+  onCheckUpdates,
+  onApplyUpdates,
   catalogOffers,
   catalogCoordinates,
 }: ExtensionBrowserDialogProps) {
   const [filter, setFilter] = React.useState("");
-  const [checkAllUpdatesPending, setCheckAllUpdatesPending] = React.useState(false);
+  const [checkedUpdates, setCheckedUpdates] = React.useState<ReadonlyMap<string, CheckedExtensionUpdate>>(NONE_CHECKED);
+  const [checkedAll, setCheckedAll] = React.useState(false);
+  const [checkAllPending, setCheckAllPending] = React.useState(false);
+  const [changePending, setChangePending] = React.useState(false);
+  const [updatingCoordinates, setUpdatingCoordinates] = React.useState<ReadonlySet<string>>(NONE_UPDATING);
+  const [updateAllPending, setUpdateAllPending] = React.useState(false);
+  // Counts openings, so a check or an install that outlives the one it started
+  // in leaves the next one's results alone.
+  const openingRef = React.useRef(0);
+  const entriesRef = React.useRef(entries);
+
+  React.useEffect(() => {
+    entriesRef.current = entries;
+  }, [entries]);
 
   React.useEffect(() => {
     if (open) {
+      openingRef.current += 1;
       setFilter("");
+      setCheckedUpdates(NONE_CHECKED);
+      setCheckedAll(false);
     }
   }, [open]);
 
@@ -403,19 +588,99 @@ export function ExtensionBrowserDialog({
   const showNoMatch = extensionBrowserShowsNoMatch(items.length, searchActive);
   const showCheckAllUpdates = extensionBrowserShowsCheckAllUpdates(entries);
 
-  const handleCheckAllUpdates = async () => {
-    if (onCheckAllUpdates === undefined) {
-      return;
-    }
-    setCheckAllUpdatesPending(true);
-    try {
-      await onCheckAllUpdates();
-    } catch (err) {
-      console.error("Failed to check for updates:", err);
-    } finally {
-      setCheckAllUpdatesPending(false);
+  const standingUpdates = React.useMemo(
+    () => standingExtensionUpdates(checkedUpdates, entries),
+    [checkedUpdates, entries]
+  );
+  const totals = checkedAll ? extensionUpdateTotals(entries, standingUpdates) : undefined;
+
+  const recordChecked = (opening: number, checked: ReadonlyMap<string, CheckedExtensionUpdate>) => {
+    if (openingRef.current === opening) {
+      setCheckedUpdates((previous) => new Map([...previous, ...checked]));
     }
   };
+
+  const checkUpdates = async (check: NonNullable<typeof onCheckUpdates>, coordinates: readonly string[]) => {
+    const opening = openingRef.current;
+    const checkedEntries = entries;
+    setCheckedUpdates((previous) => new Map([...previous].filter(([coordinate]) => !coordinates.includes(coordinate))));
+    let result: ExtensionUpdateCheckResult;
+    try {
+      result = await check(coordinates);
+    } catch (err) {
+      console.error("Failed to check for updates:", err);
+      const message = err instanceof Error ? err.message : String(err);
+      result = {
+        updates: [],
+        current: [],
+        failures: coordinates.map((coordinate) => ({ coordinate, error: { message } })),
+      };
+    }
+    recordChecked(opening, checkedExtensionUpdates(result, checkedEntries));
+  };
+
+  const handleCheckAll = async (check: NonNullable<typeof onCheckUpdates>) => {
+    const opening = openingRef.current;
+    setCheckAllPending(true);
+    try {
+      await checkUpdates(check, updatableExtensionCoordinates(entries));
+    } finally {
+      setCheckAllPending(false);
+    }
+    if (openingRef.current === opening) {
+      setCheckedAll(true);
+    }
+  };
+
+  const runChange = async (change: () => Promise<void>) => {
+    setChangePending(true);
+    try {
+      await change();
+    } finally {
+      setChangePending(false);
+    }
+  };
+
+  const applyUpdates = (apply: NonNullable<typeof onApplyUpdates>, updates: readonly ExtensionUpdateOffer[]) =>
+    runChange(async () => {
+      const opening = openingRef.current;
+      const coordinates = updates.map((update) => update.coordinate);
+      setUpdatingCoordinates(new Set(coordinates));
+      try {
+        if (await apply(updates)) {
+          const installed = { updates: [], current: coordinates, failures: [] };
+          recordChecked(opening, checkedExtensionUpdates(installed, entriesRef.current));
+        }
+      } finally {
+        setUpdatingCoordinates(NONE_UPDATING);
+      }
+    });
+
+  const handleUpdate = async (apply: NonNullable<typeof onApplyUpdates>, coordinate: string) => {
+    const status = standingUpdates.get(coordinate);
+    if (status?.kind === "available") {
+      await applyUpdates(apply, [status.update]);
+    }
+  };
+
+  const handleUpdateAll = async (apply: NonNullable<typeof onApplyUpdates>) => {
+    const updates = [...standingUpdates.values()].flatMap((status) =>
+      status.kind === "available" ? [status.update] : []
+    );
+    setUpdateAllPending(true);
+    try {
+      await applyUpdates(apply, updates);
+    } catch (err) {
+      console.error("Failed to update libraries:", err);
+    } finally {
+      setUpdateAllPending(false);
+    }
+  };
+
+  const handleInstallReference =
+    onInstallReference !== undefined
+      ? (reference: string) => runChange(() => onInstallReference(reference))
+      : undefined;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -438,31 +703,36 @@ export function ExtensionBrowserDialog({
           />
         </DialogHeader>
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
-          {onInstallReference !== undefined && <ExtensionReferenceInstallRow onInstallReference={onInstallReference} />}
-          {onCheckAllUpdates !== undefined && showCheckAllUpdates && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="self-start"
-              data-testid="check-all-updates-button"
-              disabled={checkAllUpdatesPending}
-              aria-busy={checkAllUpdatesPending}
-              onClick={handleCheckAllUpdates}
-            >
-              {checkAllUpdatesPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              Check for Updates
-            </Button>
+          {handleInstallReference !== undefined && (
+            <ExtensionReferenceInstallRow onInstallReference={handleInstallReference} locked={changePending} />
+          )}
+          {onCheckUpdates !== undefined && showCheckAllUpdates && (
+            <ExtensionBrowserUpdateBar
+              totals={totals}
+              checkPending={checkAllPending}
+              updateAllPending={updateAllPending}
+              locked={changePending}
+              onCheckAll={() => void handleCheckAll(onCheckUpdates)}
+              onUpdateAll={onApplyUpdates !== undefined ? () => void handleUpdateAll(onApplyUpdates) : undefined}
+            />
           )}
           {items.length > 0 && (
             <ExtensionBrowserList
               items={items}
-              onInstall={onInstall}
-              onUninstall={onUninstall}
-              onCheckUpdate={onCheckUpdate}
-              onRetry={onRetry}
+              updateStatuses={standingUpdates}
+              updatingCoordinates={updatingCoordinates}
+              locked={changePending}
+              onInstall={(coordinate) => runChange(() => onInstall(coordinate))}
+              onUninstall={(coordinate) => runChange(() => onUninstall(coordinate))}
+              onCheckUpdate={
+                onCheckUpdates !== undefined ? (coordinate) => checkUpdates(onCheckUpdates, [coordinate]) : undefined
+              }
+              onUpdate={
+                onApplyUpdates !== undefined ? (coordinate) => handleUpdate(onApplyUpdates, coordinate) : undefined
+              }
+              onRetry={onRetry !== undefined ? (coordinate) => runChange(() => onRetry(coordinate)) : undefined}
               onOpenRepo={onOpenRepo}
-              onInstallReference={onInstallReference}
+              onInstallReference={handleInstallReference}
             />
           )}
           {showNoMatch && (
