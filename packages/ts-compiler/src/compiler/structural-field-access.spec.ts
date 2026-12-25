@@ -652,10 +652,10 @@ describe("a property of a value that is never a struct is refused", () => {
 /**
  * What a member access reads decides what a store through it may do. A store
  * and a compound store go into a field of a struct or through a setter, and a
- * store also under the name of a method of a class; any other member is refused
- * as a target. A member that reads a field is a
- * link of a nested store, and one that gives a struct some other way is the
- * object the store starts from; a member whose value is never a struct is
+ * store also under the name of a method of a class or of a System; any other
+ * member is refused as a target. A member that reads a field, other than a method of
+ * a System, is a link of a nested store, and one that gives a struct some other way is
+ * the object the store starts from; a member whose value is never a struct is
  * refused there too. Each row is one member read, stored into, compound-stored
  * into and used as a link, the last also behind `( )`, `!` and `as`. A cell is
  * the value TypeScript's emitted code gives, or the code of the refusal. Where
@@ -670,8 +670,6 @@ describe("a member access is read, stored into and stored through by what the me
     ListLengthAssignment: LIST_LENGTH,
     PropertyNotOnStruct: NO_FIELD,
     PropertyOfNonStructNotSupported: NO_STRUCT,
-    SystemMethodNotAssignable: METHOD_STORE,
-    SystemMethodUsedAsValue: METHOD_READ,
     UnsupportedPropertyAccess: NO_ACCESS,
   } = LoweringDiagCode;
 
@@ -698,7 +696,7 @@ class K {
   set w(v: number) { this.n = v; }
   m(): number { return 5; }
 }
-const Sys = System({ name: "member kinds", state: { c: 1 }, tick() { this.c += 10; } });
+const Sys = System({ name: "member kinds", state: { c: 1 }, m(): number { return this.c + 4; }, n(): number { return 5; } });
 function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
 
   /** Each entry makes a store of 7 into `x` of a member, which the cast makes a `Q` to TypeScript. */
@@ -814,17 +812,23 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
     },
     {
       kind: "a System method",
-      member: "Sys.tick",
-      read: METHOD_READ,
-      stores: [["Sys.tick = () => {}; return 1;", METHOD_STORE]],
-      link: METHOD_READ,
+      member: "Sys.m",
+      stores: [
+        ["return Sys.m();", 5],
+        ["const f = Sys.n; return f();", 5],
+        ["Sys.m = () => 6; return Sys.m();", 6],
+      ],
+      link: NO_STRUCT,
     },
     {
       kind: "a System method, the System behind ( ), ! and a cast",
-      member: "((Sys)! as { tick(): void }).tick",
-      read: METHOD_READ,
-      stores: [["((Sys)! as { tick(): void }).tick = () => {}; return 1;", METHOD_STORE]],
-      link: METHOD_READ,
+      member: "((Sys)! as { m(): number }).m",
+      stores: [
+        ["return ((Sys)! as { m(): number }).m();", 5],
+        ["const f = ((Sys)! as { n(): number }).n; return f();", 5],
+        ["((Sys)! as { m(): number }).m = () => 6; return Sys.m();", 6],
+      ],
+      link: NO_STRUCT,
     },
     { kind: "a constant of Math", member: "Math.PI", link: NO_STRUCT },
     {
@@ -899,7 +903,15 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
       link: 7,
     },
     { kind: "an element of a list", params: "xs: Q[]", args: "[{ x: 1 }]", member: "xs[0]", link: 7 },
-    { kind: "a System method written with a key", member: 'Sys["tick"]', read: METHOD_READ, link: METHOD_READ },
+    {
+      kind: "a System method written with a key",
+      member: 'Sys["m"]',
+      stores: [
+        ['const f = Sys["n"]; return f();', 5],
+        ['Sys["m"] = () => 6; return Sys["m"]();', 6],
+      ],
+      link: NO_STRUCT,
+    },
     { kind: "an element of a string", params: "s: string", args: '"abc"', member: "s[0]", link: NO_STRUCT },
   ];
 
@@ -936,19 +948,17 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
     assertGives(runUserSource(entry(DECLARED, "string", body)), "1,1,1,1,5,3,2,3,2,1");
   });
 
-  test("a store to a System's own method inside the System is refused as one from outside is", () => {
-    for (const [statement, code] of [
-      ["this.tick = () => {};", METHOD_STORE],
-      ["(this).tick = () => {};", METHOD_STORE],
-      ["(this.tick as unknown as Q).x = 3;", METHOD_READ],
-    ] as const) {
-      const above = `import { System } from "wendoo";
+  test("a store to a System's own method inside the System, and one through it, end as those from outside do", () => {
+    const above = (statement: string): string => `import { System } from "wendoo";
 interface Q { x: number }
-const Sys = System({ name: "own method", state: { c: 1 }, tick() { this.c += 10; }, put() { ${statement} } });`;
-      const compiled = compileUserSource(entry(above, "number", "Sys.put(); return 1;")).results.get("entry.ts");
-      assert.ok(compiled);
-      expectDiagnostic(compiled.diagnostics, code);
+const Sys = System({ name: "own method", state: { c: 1 }, m(): number { return 5; }, put() { ${statement} } });`;
+    for (const statement of ["this.m = () => 6;", "(this).m = () => 6;"]) {
+      assertGives(runUserSource(entry(above(statement), "number", "Sys.put(); return Sys.m();")), 6);
     }
+    const through = entry(above("(this.m as unknown as Q).x = 3;"), "number", "Sys.put(); return 1;");
+    const compiled = compileUserSource(through).results.get("entry.ts");
+    assert.ok(compiled);
+    expectDiagnostic(compiled.diagnostics, NO_STRUCT);
   });
 });
 
@@ -981,7 +991,7 @@ class K {
   m(): number { return 5; }
 }
 interface Held { l: number[]; m: Map<string, number>; k: K; s: string }
-const Sys = System({ name: "keyed members", state: { c: 1 }, tick() { this.c += 10; } });
+const Sys = System({ name: "keyed members", state: { c: 1 }, m(): number { return 5; }, own(): number { return this.c + 6; } });
 function pair(): Pair { return { x: 1, q: { x: 1 } }; }
 function sized(): Map<string, number> { const m = new Map<string, number>(); m.set("a", 1); return m; }`;
   const D = LoweringDiagCode;
@@ -1112,11 +1122,21 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
     {
       kind: "a System method",
       object: "Sys",
-      name: "tick",
+      name: "m",
       ends: [
-        ["const f = @; return 1;", D.SystemMethodUsedAsValue],
-        ["@ = () => {}; return 1;", D.SystemMethodNotAssignable],
-        [`${LINK} return 1;`, D.SystemMethodUsedAsValue],
+        ["const f = @; return f();", 5],
+        ["return @();", 5],
+        ["@ = () => 6; return @();", 6],
+        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+      ],
+    },
+    {
+      kind: "a System method that reads this, called",
+      object: "Sys",
+      name: "own",
+      ends: [
+        ["return @();", 7],
+        ["return @?.() ?? -1;", 7],
       ],
     },
     {
@@ -1334,7 +1354,8 @@ describe("a destructured name is the member read of its source", () => {
   const DECLARED = `import { System } from "wendoo";
 interface Q { x: number }
 class K { n = 1; q: Q = { x: 2 }; get g(): number { return this.n + 2; } get h(): Q { return this.q; } set w(v: number) { this.n = v; } m(): number { return 5; } }
-interface Held { k: K; r: Record<string, number> }`;
+interface Held { k: K; r: Record<string, number> }
+const Sys = System({ name: "destructured", state: { c: 1 }, m(): number { return 5; }, own(): number { const { m } = this; return m(); } });`;
   runCases([
     {
       title:
@@ -1362,6 +1383,12 @@ function f<T extends Held>(k: T["k"], r: T["r"]): number { const { g } = k; cons
       above: DECLARED,
       body: "const { m } = new K(); return m();",
       expected: 5,
+    },
+    {
+      title: "a method of a System, of the System's name and of this",
+      above: DECLARED,
+      body: "const { m } = Sys; return m() * 10 + Sys.own();",
+      expected: 55,
     },
     {
       title: "a field that holds a function",
@@ -1393,15 +1420,13 @@ function f<T extends Held>(k: T["k"], r: T["r"]): number { const { g } = k; cons
         body: `${key("m", "new K()")} return z();`,
         expected: 5,
       },
+      {
+        title: `${title}: a method of a System is a function value`,
+        above: DECLARED,
+        body: `${key("m", "Sys")} return z();`,
+        expected: 5,
+      },
     ]);
-    test(`${title}: a System method is refused`, () => {
-      const above = `${DECLARED}\nconst Sys = System({ name: "keyed names", state: { c: 1 }, tick() { this.c += 10; } });`;
-      const compiled = compileUserSource(entry(above, "number", `${key("tick", "Sys")} return 1;`)).results.get(
-        "entry.ts"
-      );
-      assert.ok(compiled);
-      expectDiagnostic(compiled.diagnostics, LoweringDiagCode.SystemMethodUsedAsValue);
-    });
   }
   runCases([
     {
@@ -1427,13 +1452,14 @@ function note<X extends string>(log: Log, digit: number, x: X): X { log.n = log.
 type Digits = { 0: number; b: number };
 type Rec = Record<string, number>;
 interface P { x: number; y: number }
-const Sys = System({ name: "keys of no one name", state: { c: 1 }, tick() { this.c += 10; } });
+const Keyed = System({ name: "keys of no one name", state: { c: 1 }, tick(): number { return this.c + 6; }, m(): number { return 5; } });
 function text(t: string): string { return t; }
 function rec(): Rec { return { a: 4, b: 5 }; }
 function digits(): Digits { return { "0": 7, b: 8 }; }
 function several(): "a" | "b" { return "a"; }
 function axis(): "x" | "y" { return "y"; }
-function own(): "tick" | "c" { return "tick"; }`;
+function own(): "tick" | "c" { return "tick"; }
+function method(): "m" | "c" { return "m"; }`;
   /** What a key that has no name known at compile time reads: title, statements before, source, key, value. */
   const KEYED_READS: readonly [string, string, string, string, number][] = [
     ["an entry of a record under a key of several names", "const o = rec();", "o", "several()", 4],
@@ -1487,27 +1513,48 @@ function note(log: Log, digit: number, x: "x" | "y"): "x" | "y" { log.n = log.n 
       expected: "7,8,true,7,8,true",
     },
   ]);
-  /** A System's method is no field of the state and no method of a class: no read finds it in the value. */
-  for (const [form, body] of [
-    ["called behind a cast", "return (Sys[own()] as () => number)();"],
-    ["called with ?.()", "return (Sys[own()] as () => number)?.() ?? -1;"],
-    ["of a variable that holds the System", "const s = Sys; const z = s[own()]; return 1;"],
-    ["as the link of a store", "(Sys[own()] as unknown as { q: number }).q = 1; return 1;"],
-    ["holding the name of a state field", 'const key = "c" as "tick" | "c"; const z = Sys[key]; return 1;'],
-    ["from this", "Inner.look(); return 1;"],
-    ["in a program with a class that has methods", "const z = Sys[own()]; return new Beside().m();"],
-  ]) {
-    test(`a key that may name a System method, ${form}, is refused`, () => {
-      const above = `${NO_ONE_NAME}
+  /** A System's method is a field of the value, so a read under a key finds it as it finds a state field. */
+  const BESIDE = `${NO_ONE_NAME}
 class Beside { m(): number { return 1; } }
-const Inner = System({ name: "inner", state: { c: 1 }, look() { const z = this[own()]; }, tick() { this.c += 10; } });`;
-      const compiled = compileUserSource(entry(above, "number", body)).results.get("entry.ts");
-      assert.ok(compiled);
-      expectDiagnostic(compiled.diagnostics, LoweringDiagCode.ElementAccessOnNonListType);
-    });
-  }
+const Inner = System({ name: "inner", state: { c: 2 }, look(): number { return (this[own()] as () => number)(); }, tick(): number { return this.c + 6; } });`;
+  runCases(
+    (
+      [
+        ["called behind a cast", "return (Keyed[own()] as () => number)();", 7],
+        ["called with ?.()", "return (Keyed[own()] as () => number)?.() ?? -1;", 7],
+        [
+          "of a variable that holds the System",
+          "const s = Keyed; const z = s[method()] as () => number; return z();",
+          5,
+        ],
+        [
+          "holding the name of a state field",
+          'const key = "c" as "tick" | "c"; const z = Keyed[key]; return z as number;',
+          1,
+        ],
+        ["from this", "return Inner.look();", 8],
+        [
+          "in a program with a class that has a method of the name",
+          "const z = Keyed[method()] as () => number; return z() * 10 + new Beside().m();",
+          51,
+        ],
+        ["read as an element and called bare", "const z = Keyed[method()]; return (z as () => number)();", 5],
+      ] as const
+    ).map(([form, body, expected]) => ({
+      title: `a key that may name a System method, ${form}`,
+      above: BESIDE,
+      body,
+      expected,
+    }))
+  );
+  test("a store through what a key that may name a System method gives is refused", () => {
+    const body = "(Keyed[own()] as unknown as { q: number }).q = 1; return 1;";
+    const compiled = compileUserSource(entry(BESIDE, "number", body)).results.get("entry.ts");
+    assert.ok(compiled);
+    expectDiagnostic(compiled.diagnostics, LoweringDiagCode.ElementAccessOnNonListType);
+  });
 
-  /** The interfaces are the static type; the value is the System, whose method no read finds. */
+  /** The interfaces are the static type, which does not say that the value holds the method: a host value stands behind one too. */
   for (const [form, use] of [
     ["read", "const z = o[key]; return 1;"],
     ["called", "return o[key](3);"],
@@ -1525,32 +1572,12 @@ interface Two { a: number; own(n: number): number; two(n: number): number; q?: n
     });
   }
 
-  test("a key that may name a System method is refused when read as an element", () => {
-    const body = "const z = Sys[own()]; return 1;";
-    const compiled = compileUserSource(entry(NO_ONE_NAME, "number", body)).results.get("entry.ts");
+  test("a setter with no getter is refused", () => {
+    const body = "const { w } = new K(); return 1;";
+    const compiled = compileUserSource(entry(DECLARED, "number", body)).results.get("entry.ts");
     assert.ok(compiled);
-    expectDiagnostic(compiled.diagnostics, LoweringDiagCode.ElementAccessOnNonListType);
+    expectDiagnostic(compiled.diagnostics, LoweringDiagCode.PropertyNotOnStruct);
   });
-
-  const SYSTEM = `${DECLARED}
-const Sys = System({ name: "destructured", state: { c: 1 }, tick() { this.c += 10; }, own() { BODY } });`;
-  for (const [title, body, inSystem, code] of [
-    ["a setter with no getter", "const { w } = new K(); return 1;", "", LoweringDiagCode.PropertyNotOnStruct],
-    ["a System method", "const { tick } = Sys; tick(); return 1;", "", LoweringDiagCode.SystemMethodUsedAsValue],
-    [
-      "a System method, from this",
-      "return 1;",
-      "const { tick } = this; tick();",
-      LoweringDiagCode.SystemMethodUsedAsValue,
-    ],
-  ] as const) {
-    test(`${title} is refused`, () => {
-      const above = SYSTEM.replace("BODY", inSystem);
-      const compiled = compileUserSource(entry(above, "number", body)).results.get("entry.ts");
-      assert.ok(compiled);
-      expectDiagnostic(compiled.diagnostics, code);
-    });
-  }
 });
 
 /**

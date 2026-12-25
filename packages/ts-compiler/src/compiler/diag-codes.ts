@@ -489,8 +489,8 @@ export enum LoweringDiagCode {
   SystemStateUnresolvable = 3184,
   /** A `const X = System({...})` binding's declaration symbol cannot be resolved */
   SystemBindingUnresolvable = 3185,
-  /** A System method reference is read as a value; a System method must be called */
-  SystemMethodUsedAsValue = 3186,
+  /** Free slot -- available for reuse. */
+  Unused3186 = 3186,
 
   /** `setOutput(ctx, name, value)` was not called with exactly three arguments */
   SetOutputWrongArgCount = 3187,
@@ -546,8 +546,8 @@ export enum LoweringDiagCode {
   SpreadOperandNotList = 3207,
   /** A property is stored on a value that is never a struct (a function or a built-in value), or read or destructured from a function */
   PropertyOfNonStructNotSupported = 3208,
-  /** A System method is assigned to; a System's methods are fixed by its declaration */
-  SystemMethodNotAssignable = 3209,
+  /** Free slot -- available for reuse. */
+  Unused3209 = 3209,
   /** A type contains itself with no struct type between, as in `type J = number | J[]`, or is its own type argument, so it has no finite name */
   TypeContainsItself = 3210,
 }

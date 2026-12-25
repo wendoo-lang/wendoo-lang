@@ -26,7 +26,8 @@ export type CorpusSet =
   | "method-values"
   | "nothing"
   | "stated-limits"
-  | "self-containing";
+  | "self-containing"
+  | "systems";
 
 /** A refusal: the compile gives no program, and `codes` are the distinct codes of its diagnostics, in ascending order. */
 export interface RefusedEnd {
@@ -149,6 +150,12 @@ export const DEPARTURES: readonly Departure[] = [
         items: { family: ["throughThis"], use: ["accessorOnObjectWithout"] },
         ends: { class: "wrong", gives: "nothing" },
       },
+      // A method of a System computes with a state field that the literal it is called on does not have.
+      {
+        set: "systems",
+        items: { family: ["use"], operation: ["inLiteralWithout"] },
+        ends: { class: "wrong", gives: "nothing" },
+      },
     ],
   },
   {
@@ -262,8 +269,9 @@ export const DEPARTURES: readonly Departure[] = [
     reason:
       "Nothing propagates through a read as `?.` propagates it, in a TypeScript tile as in a tile rule: a field, a list " +
       "element and a property of a pattern read from nothing are nothing, and a method of a class called on nothing does " +
-      "not run and gives nothing. A method read as a value and called as a plain function (`const f = o.m; f(3)`) has " +
-      "nothing as `this`, so what it reads or calls through `this` is nothing too. TypeScript throws.",
+      "not run and gives nothing. A method of a class or a System read as a value and called as a plain function " +
+      "(`const f = o.m; f(3)`) has nothing as `this`, so a field it reads through `this` is nothing, and so is what a " +
+      "method of a class it calls through `this` gives. TypeScript throws.",
     definedBy: [
       `${ABSENT_VALUES}, "Where nothing comes from"`,
       'docs/specs/user-code-builtins.md, "Receivers and arguments that are nothing"',
@@ -300,6 +308,11 @@ export const DEPARTURES: readonly Departure[] = [
       {
         set: "method-values",
         items: { family: ["chain"], use: ["methodGivesNothing"] },
+        ends: { class: "value-where-throws", gives: "nothing" },
+      },
+      {
+        set: "systems",
+        items: { family: ["use"], operation: ["bareReadsThis"] },
         ends: { class: "value-where-throws", gives: "nothing" },
       },
     ],
@@ -605,8 +618,10 @@ export const LIMITS: readonly Limit[] = [
     name: "a function whose rest parameter is not where the method's is",
     sees:
       "A function held in a field, or given by a getter, and called through a class type whose method takes a rest " +
-      "parameter where the function takes a single value, gets the list of the arguments for that value. It needs no cast, " +
-      "and no diagnostic reports it.",
+      "parameter where the function takes a single value, gets the list of the arguments for that value. A method of a " +
+      "System is such a function: called through an interface whose member has its rest parameter at another position, it " +
+      "gets a list for a single value, or a single value for its list, whose length then faults and whose elements are " +
+      "nothing. It needs no cast, and no diagnostic reports it.",
     right: "The function gets the arguments the call writes, each in its own place.",
     closes:
       "The arguments of a call are laid out for the function that is called, not for the signature the call sees.",
@@ -618,6 +633,8 @@ export const LIMITS: readonly Limit[] = [
         items: { family: ["parameters"], type: ["own"], use: ["restBehindCast", "restBehindCastInField"] },
         ends: { class: "fault" },
       },
+      { set: "systems", items: { family: ["restPosition"], use: ["restUnderSingles"] }, ends: { class: "fault" } },
+      { set: "systems", items: { family: ["restPosition"], use: ["singlesUnderRest"] }, ends: { class: "wrong" } },
     ],
   },
   {
@@ -649,6 +666,104 @@ export const LIMITS: readonly Limit[] = [
           class: "refused",
           codes: [LoweringDiagCode.NoConversionToTargetType, LoweringDiagCode.StructurallyIncompatibleTypes],
         },
+      },
+    ],
+  },
+  {
+    name: "a System whose state is a map or a function behind a cast",
+    sees:
+      "The methods of a System are held in its state, and only a struct can hold them. Where a cast gives an object type " +
+      "to a state that is no struct, such as a map, a function, a number, a text, a boolean or a member of an enum, a call " +
+      "of a method faults, and one the user `init` makes keeps the System from starting. `Sys.m?.()` and a read of the " +
+      "method give nothing. No diagnostic reports it.",
+    right: "TypeScript puts the methods on the map or the function, and a call runs the method.",
+    closes: "A state that is not a struct is refused when its own type, behind the cast, shows it.",
+    covers: [
+      {
+        set: "systems",
+        items: { family: ["otherState"], use: ["mapMethod", "functionMethod"] },
+        ends: { class: "fault" },
+      },
+    ],
+  },
+  {
+    name: "a method of a System that has nothing as this and calls a sibling",
+    sees:
+      "A method of a System read as a value and called bare (`const f = Sys.sibling; f(3)`) has nothing as `this`. A method " +
+      "of the same System it calls through `this` runs all the same, with nothing as `this` too. No diagnostic reports it.",
+    right: "TypeScript throws at the call through `this`.",
+    closes:
+      "A call of a System's method through `this` tells a System that has not started from a call without an object.",
+    covers: [
+      {
+        set: "systems",
+        items: { family: ["use"], operation: ["bareCallsThis"] },
+        ends: { class: "value-where-throws", gives: "40" },
+      },
+    ],
+  },
+  {
+    name: "a host value under the type of a System",
+    sees:
+      "A value of a host struct type that has the fields and the methods of a System is assignable to the System's type " +
+      "(`const s: typeof Sys = args.w`). The value holds none of the host's methods, so a call of one on it faults. No " +
+      "diagnostic reports it.",
+    right: "The call runs the host's method.",
+    closes: "A method of a host struct type is found on the value, whatever type the value is held under.",
+    covers: [{ set: "systems", items: { family: ["hostValue"], use: ["method"] }, ends: { class: "fault" } }],
+  },
+  {
+    name: "a method of a System whose state's class has an accessor of its name",
+    sees:
+      "Where the state of a System is an instance of a class with a getter or a setter of a method's name, the method is " +
+      "found only on an object written as the System, by its name or under a literal or certain key. Through a variable or " +
+      "a parameter, and under a key that is not certain, the accessor is the member, and a call faults. No diagnostic " +
+      "reports it.",
+    right: "TypeScript finds the method on the object, however the object is reached.",
+    closes: "A System with a method of the name of an accessor of its state's class is refused where it is declared.",
+    covers: [
+      {
+        set: "systems",
+        items: { family: ["accessorOfState"], use: ["variable", "parameter", "keyOfTwo"] },
+        ends: { class: "fault" },
+      },
+    ],
+  },
+  {
+    name: "a System used before it has started",
+    sees:
+      "A System has no value until its own `init` runs. Code that the `init` of an earlier System reaches, through a class for " +
+      "example, can call its methods, with nothing as `this`. A read of a field of it, a call behind `?.` on the System " +
+      "(`B?.plus(1)`) and a read under a key that is not certain give nothing. A call under such a key faults, and so does " +
+      "a store to a field or a method of it. No diagnostic reports it.",
+    right: "The state object exists before any `init` runs: the read gives the declared state, and the store lands.",
+    closes: "The states of all Systems are built before the first `init` runs.",
+    covers: [
+      {
+        set: "systems",
+        items: { family: ["beforeStart"], use: ["readsThis", "fieldRead"] },
+        ends: { class: "wrong", gives: "nothing" },
+      },
+      {
+        set: "systems",
+        items: { family: ["beforeStart"], use: ["storeMethod", "storeField"] },
+        ends: { class: "fault" },
+      },
+    ],
+  },
+  {
+    name: "a copy of a System under an interface that leaves out a state field",
+    sees:
+      "A copy by spread or rest has the members the static type of its source names. A System held under an interface that " +
+      "names a method and not a field the method uses gives a copy with the method alone, and the method then computes with " +
+      "nothing. No diagnostic reports it.",
+    right: "The copy has every field and method the value has.",
+    closes: "An operation on a whole value, such as a copy, goes by the value and not by its static type.",
+    covers: [
+      {
+        set: "systems",
+        items: { family: ["copy"], use: ["spreadUnnamed", "restUnnamed"] },
+        ends: { class: "wrong", gives: "nothing" },
       },
     ],
   },

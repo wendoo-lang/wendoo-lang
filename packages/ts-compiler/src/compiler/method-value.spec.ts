@@ -385,7 +385,7 @@ class Other { a = 2; m(n: number): number { return n + 9; } }`;
 
 /**
  * On an object of several struct types a key that may name a method is read only
- * where every such method is one of a class of the program. A host value stands
+ * where every such method is one of a class or a System of the program. A host value stands
  * behind an interface as an instance does, and its method is in no value.
  */
 describe("a key that may name a method, on an object of several struct types", () => {
@@ -546,16 +546,14 @@ function apply(f: Fn): number { return f(1); }`;
 });
 
 /**
- * A limit. A class type is structural, so a host value and a System are assignable to
- * it. Their methods are in no value: a read gives nothing, and its call faults.
- * TypeScript's own code reads the method, and its call gives 42 on the host value.
+ * A limit. A class type is structural, so a host value is assignable to it. Its
+ * methods are in no value: a read gives nothing, and its call faults. TypeScript's own
+ * code reads the method, and its call gives 42.
  */
-describe("a host value or a System held under a class type has none of its own methods as values", () => {
+describe("a host value held under a class type has none of its own methods as values", () => {
   const ABOVE = `type V = (key: string) => number;
 class One { id = 3; getValue(key: string): number { return 9; } }
-class Two { id = 4; getValue(key: string): number { return 8; } }
-class Own { a = 1; own(n: number): number { return n; } }
-const Sys = System({ name: "S", state: { a: 4 }, own(n: number): number { return n + this.a; } });`;
+class Two { id = 4; getValue(key: string): number { return 8; } }`;
   const KEY = 'const key = "getValue" as "getValue" | "id";';
   for (const [title, body, expected] of [
     ["a read under one class", "const o: One = args.w; const f = o.getValue; return (f as unknown) ? 1 : 0;", "0"],
@@ -572,9 +570,17 @@ const Sys = System({ name: "S", state: { a: 4 }, own(n: number): number { return
       assert.equal(end.kind === "value" ? end.text : end.kind, expected, JSON.stringify(end));
     });
   }
+});
+
+/** A System's methods are fields of its value, so they are found under a class type, whose own method of the name is another function. */
+describe("a System held under a class type has its own methods as values", () => {
+  const ABOVE = `class Own { a = 1; own(n: number): number { return n; } two(n: number): number { return n; } }
+const Sys = System({ name: "S", state: { a: 4 }, own(n: number): number { return n + this.a; }, two(n: number): number { return n * 2; } });`;
   runCases(ABOVE, [
-    ["a System: a read", "const o: Own = Sys; const f = o.own; return (f as unknown) ? 1 : 0;", 0],
-    ["a System: a call of what the read gives", "const o: Own = Sys; const f = o.own; return f(3);", FAULT],
+    ["a call on the System", "const o: Own = Sys; return o.own(3);", 7],
+    ["a read, called bare", "const o: Own = Sys; const f = o.two; return f(3);", 6],
+    // The call passes nothing as `this`, where TypeScript throws.
+    ["a read of one that uses this, called bare", "const o: Own = Sys; const f = o.own; return f(3);", NOTHING],
   ]);
 });
 
@@ -1070,7 +1076,7 @@ describe("the functions that take a receiver", () => {
       .filter(({ takesReceiver }) => takesReceiver)
       .map(({ name }) => name);
 
-  test("are the instance methods of classes, and no other", () => {
+  test("are the instance methods of classes and the methods of Systems, and no other", () => {
     const above = `class K {
   a: number;
   constructor(a: number) { this.a = a; }
@@ -1080,12 +1086,12 @@ describe("the functions that take a receiver", () => {
   m(n: number): number { return n + this.a; }
   k(n: number): number { return n; }
 }
-const S = System({ name: "S", state: { t: 1 }, think(ctx: Context): void { this.t += 1; }, own(n: number): number { return this.t + n; } });
+const S = System({ name: "S", state: { t: 1 }, init(ctx: Context): void { this.t = 2; }, think(ctx: Context): void { this.t += 1; }, own(n: number): number { return this.t + n; } });
 function plain(n: number): number { return n; }`;
     const body =
       "const o = new K(1); o.g = 2; const z = o.g; const f = (n: number): number => n + z; return f(o.m(1)) + o.k(1) + K.s(1) + S.own(1) + plain(1);";
     const program = compile(above, body);
-    assert.deepEqual(taking(program).sort(), ["K.k", "K.m"]);
+    assert.deepEqual(taking(program).sort(), ["K.k", "K.m", "S.own"]);
     // The record of a method counts the receiver among its parameters.
     const method = program.functions.toArray().find(({ name }) => name === "K.m");
     assert.equal(method?.numParams, 2);

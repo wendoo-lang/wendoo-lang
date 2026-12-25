@@ -130,14 +130,19 @@ function methodKey(ci: ClassInfo, name: string): string {
   return `<method:${ci.name}.${name}@${ci.sourceFile.fileName}>`;
 }
 
+/** Function-table key of method `name` of the System `identity`, by which `PushFunctionRef` names it. */
+function systemMethodKey(identity: string, name: string): string {
+  return `<system-method:${identity}.${name}>`;
+}
+
 /** A function-like config member of a `System({...})` (method shorthand, function, or arrow). */
 type SystemFnNode = ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction;
 
 /**
- * A `const X = System({...})` binding collected during lowering. Holds the
- * program-local store slot, the registered state struct type, and the func ids
- * for the user `init` / `think` bodies, the generated wrappers the runtime
- * calls, and each method (a struct-receiver function over the state).
+ * A `const X = System({...})` binding collected during lowering. The value of
+ * `X` is the state, in the store slot `localSlot`. A state that is a struct also
+ * holds each method's function in a field of the method's name. The runtime calls
+ * the generated init and think wrappers, which call the user's `init` and `think`.
  */
 interface SystemBinding {
   /** Stable cross-module identity (`<declaring-file>::<binding-name>`); the store key. */
@@ -150,7 +155,7 @@ interface SystemBinding {
   stateTypeId: TypeId | undefined;
   /** The `state` initializer expression, lowered into the store by the init wrapper. */
   stateNode: ts.Expression;
-  /** Generated ctx-injected init wrapper func id (builds state, then calls the user `init`). */
+  /** Generated ctx-injected init wrapper func id; see {@link generateSystemInitWrapper}. */
   initWrapperFuncId: number;
   /** Generated ctx-injected think wrapper func id, when a `think` is declared. */
   thinkWrapperFuncId?: number;
@@ -162,7 +167,7 @@ interface SystemBinding {
   userThinkFuncId?: number;
   /** User `think` body node, when declared. */
   thinkNode?: SystemFnNode;
-  /** Method name -> struct-receiver func id. */
+  /** Method name -> func id of its function, whose receiver is parameter 0. */
   methodFuncIds: Map<string, number>;
   /** Method name -> body node. */
   methodNodes: Map<string, SystemFnNode>;
@@ -290,9 +295,9 @@ interface LowerContext {
    */
   thisStructTypeId?: TypeId;
   /**
-   * The enclosing System's method name -> func id map, used to dispatch a
-   * `this.method(...)` sibling call. Set alongside {@link thisStructTypeId} when
-   * lowering a System `init` / `think` / method body.
+   * The enclosing System's method name -> func id map: the names that are a
+   * method of the System in an access `this.<name>`. Set alongside
+   * {@link thisStructTypeId} when lowering a System `init` / `think` / method body.
    */
   thisSystemMethodFuncIds?: Map<string, number>;
   staticClassInfo?: ClassInfo;
@@ -313,8 +318,7 @@ interface LowerContext {
   /**
    * System bindings in scope, keyed by the resolved declaration symbol of the
    * `const X = System({...})` variable. A reference to such a symbol lowers to
-   * `LOAD_SYSTEM_VAR`; a `X.method(...)` call lowers to a struct-receiver call
-   * over the System's state. Absent in contexts that cannot reach a System.
+   * `LOAD_SYSTEM_VAR`. Absent in contexts that cannot reach a System.
    */
   systemBindings?: Map<ts.Symbol, SystemBinding>;
   /**
@@ -1686,15 +1690,22 @@ function lowerProgramBody(
     }
     const localSlot = nextSystemSlot++;
     const methodFuncIds = new Map<string, number>();
+    const systemIdentity = qualifiedDeclarationName(
+      projectNamespace,
+      decl.config.getSourceFile().fileName,
+      decl.declName
+    );
     parts.methodNodes.forEach((_node, methodName) => {
-      methodFuncIds.set(methodName, funcIdCounter.value++);
+      const funcId = funcIdCounter.value++;
+      methodFuncIds.set(methodName, funcId);
+      functionTable.set(systemMethodKey(systemIdentity, methodName), funcId);
     });
     const userInitFuncId = parts.initNode ? funcIdCounter.value++ : undefined;
     const userThinkFuncId = parts.thinkNode ? funcIdCounter.value++ : undefined;
     const initWrapperFuncId = funcIdCounter.value++;
     const thinkWrapperFuncId = parts.thinkNode ? funcIdCounter.value++ : undefined;
     const binding: SystemBinding = {
-      identity: qualifiedDeclarationName(projectNamespace, decl.config.getSourceFile().fileName, decl.declName),
+      identity: systemIdentity,
       name: parts.name,
       localSlot,
       stateTypeId: stateDef.typeId,
@@ -1838,8 +1849,8 @@ function lowerProgramBody(
   const systems: LoweredSystem[] = [];
   for (const binding of orderedSystemBindings) {
     binding.methodNodes.forEach((node, methodName) => {
-      functions.push(
-        lowerSystemFnEntry(
+      functions.push({
+        ...lowerSystemFnEntry(
           node,
           `${binding.name}.${methodName}`,
           checker,
@@ -1856,8 +1867,9 @@ function lowerProgramBody(
           binding.methodFuncIds,
           inlineConsts,
           carriedFunctionKeys
-        )
-      );
+        ),
+        takesReceiver: true,
+      });
     });
     if (binding.initNode) {
       functions.push(
@@ -3166,8 +3178,10 @@ export function collectSystemModuleBindings(
 
 /**
  * Lower a System function-like member (method, `init`, or `think`) as a
- * struct-receiver function: `this` (the state struct) at local 0, the source
- * parameters at locals 1..N. Mirrors class-method lowering.
+ * function with `this` at local 0 and the source parameters at locals 1..N.
+ * The caller marks the entry of a method with `takesReceiver`: a method can be
+ * called with any object, or nothing, as `this`. `init` and `think` are called
+ * by their wrappers alone, with the System's own state.
  */
 function lowerSystemFnEntry(
   fnNode: SystemFnNode,
@@ -3265,11 +3279,11 @@ function lowerSystemFnEntry(
 }
 
 /**
- * Generate the ctx-injected init wrapper the runtime calls once at startup: it
- * builds the initial state struct from the `state` literal, stores it into the
- * System slot, then calls the user `init` (if any), which declares its
- * parameters after the state, with the state and the arguments
- * {@link pushSystemLifecycleArguments} pushes.
+ * Generate the ctx-injected init wrapper the runtime calls once at startup. It
+ * builds the initial state from the `state` expression and stores it into the
+ * System slot, stores each method's function into it under the method's name where
+ * it is a struct, then calls the user `init` (if any) with the state as `this` and
+ * the arguments {@link pushSystemLifecycleArguments} pushes.
  */
 function generateSystemInitWrapper(
   binding: SystemBinding,
@@ -3327,6 +3341,20 @@ function generateSystemInitWrapper(
     lowerExpression(binding.stateNode, ctx);
   }
   ir.push({ kind: "StoreSystemVar", index: binding.localSlot });
+
+  if (binding.methodFuncIds.size > 0) {
+    const doneLabel = allocLabel(ctx);
+    ir.push({ kind: "LoadSystemVar", index: binding.localSlot });
+    ir.push({ kind: "Dup" });
+    ir.push({ kind: "TypeCheck", nativeType: NativeType.Struct });
+    ir.push({ kind: "JumpIfFalse", labelId: doneLabel });
+    for (const methodName of binding.methodFuncIds.keys()) {
+      ir.push({ kind: "PushFunctionRef", funcName: systemMethodKey(binding.identity, methodName) });
+      ir.push({ kind: "SetField", fieldName: methodName });
+    }
+    ir.push({ kind: "Label", labelId: doneLabel });
+    ir.push({ kind: "Pop" });
+  }
 
   if (binding.userInitFuncId !== undefined) {
     ir.push({ kind: "LoadSystemVar", index: binding.localSlot });
@@ -6152,7 +6180,10 @@ function lowerCallExpressionCore(expr: ts.CallExpression, ctx: LowerContext): vo
     if (lowerStaticMethodCall(expr, propCallee, ctx)) {
       return;
     }
-    if (lowerSystemMethodCall(expr, propCallee, ctx)) {
+    const calleeMember = classifyMemberAccess(propCallee, ctx);
+    if (calleeMember.kind === "structField" && calleeMember.system !== undefined) {
+      const hasObject = lowerCallee(expr.expression, ctx);
+      emitFunctionValueCall(expr, hasObject, ctx);
       return;
     }
     if (lowerMethodCallOnValue(expr, ctx)) {
@@ -6468,54 +6499,6 @@ function lowerInlinedConstReference(id: ts.Identifier, ctx: LowerContext): boole
   lowerExpression(initializer, ctx);
   ctx.inliningConsts = prevInlining;
   inlining.delete(sym);
-  return true;
-}
-
-/**
- * Lower a System method call -- either `Movement.method(...)` (external, the
- * receiver loaded from the System store) or `this.method(...)` (a sibling call
- * inside a System body, the receiver loaded from the `this` local) -- to a call
- * of the method's struct-receiver function with the state plus the arguments.
- */
-function lowerSystemMethodCall(expr: ts.CallExpression, callee: ts.LeftHandSideExpression, ctx: LowerContext): boolean {
-  if (!ts.isPropertyAccessExpression(callee)) return false;
-  const methodName = callee.name.text;
-
-  if (
-    callee.expression.kind === ts.SyntaxKind.ThisKeyword &&
-    ctx.thisSystemMethodFuncIds !== undefined &&
-    ctx.thisLocalIndex !== undefined
-  ) {
-    const funcId = ctx.thisSystemMethodFuncIds.get(methodName);
-    if (funcId === undefined) {
-      ctx.diagnostics.push(
-        makeDiag(LoweringDiagCode.UnsupportedFunctionCall, `System has no method '${methodName}'`, expr)
-      );
-      ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
-      return true;
-    }
-    ctx.ir.push({ kind: "LoadLocal", index: ctx.thisLocalIndex });
-    const argc = lowerCallArgumentsWithTargetTypes(expr, ctx) + 1;
-    ctx.ir.push({ kind: "Call", funcIndex: funcId, argc });
-    return true;
-  }
-
-  if (!ts.isIdentifier(callee.expression)) return false;
-  const binding = resolveSystemBinding(callee.expression, ctx);
-  if (!binding) return false;
-
-  const funcId = binding.methodFuncIds.get(methodName);
-  if (funcId === undefined) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.UnsupportedFunctionCall, `System '${binding.name}' has no method '${methodName}'`, expr)
-    );
-    ctx.ir.push({ kind: "PushConst", value: NIL_VALUE });
-    return true;
-  }
-
-  ctx.ir.push({ kind: "LoadSystemVar", index: binding.localSlot });
-  const argc = lowerCallArgumentsWithTargetTypes(expr, ctx) + 1;
-  ctx.ir.push({ kind: "Call", funcIndex: funcId, argc });
   return true;
 }
 
@@ -7948,10 +7931,15 @@ function isReadOnlyHookedField(hookedTypes: readonly StructTypeDef[], fieldName:
   return hookedTypes.some((def) => findStructField(def, fieldName)?.readOnly === true);
 }
 
-/** The member of a struct value `link` reads, a field or an accessor; undefined when what it reads is neither, or cannot be read. */
+/**
+ * The member of a struct value `link` reads, a field or an accessor; undefined
+ * when what it reads is neither, or cannot be read. A method of a System the
+ * link names (see {@link systemMethodOf}) is neither, though a field holds it.
+ */
 function memberOfLink(link: ts.AccessExpression, ctx: LowerContext): MemberLink | undefined {
   const member = classifyMemberAccess(link, ctx);
   const name = memberName(link, ctx);
+  if (member.kind === "structField" && member.system !== undefined) return undefined;
   const isMember =
     member.kind === "accessor"
       ? isReadable(member, name!)
@@ -8007,7 +7995,9 @@ function lowerFieldStoreObject(object: ts.Expression, ctx: LowerContext): LinkWr
       refuseMethodUnderKey(name, root, ctx);
       return undefined;
     }
-    const nonStruct = nonStructMemberText(member) ?? (isMethodOfOwnClass(member, name, ctx) ? "a method" : undefined);
+    const isMethod =
+      isMethodOfOwnClass(member, name, ctx) || (member.kind === "structField" && member.system !== undefined);
+    const nonStruct = nonStructMemberText(member) ?? (isMethod ? "a method" : undefined);
     if (nonStruct !== undefined) {
       ctx.diagnostics.push(
         makeDiag(
@@ -8120,15 +8110,6 @@ function refuseMemberStore(
         makeDiag(
           LoweringDiagCode.UnsupportedPropertyAccess,
           `'${name}' is an argument of the action and cannot be assigned. Assign to a variable instead.`,
-          target
-        )
-      );
-      return;
-    case "systemMethod":
-      ctx.diagnostics.push(
-        makeDiag(
-          LoweringDiagCode.SystemMethodNotAssignable,
-          `System method '${name}' cannot be assigned: a System's methods are the ones it declares.`,
           target
         )
       );
@@ -12795,7 +12776,6 @@ function lowerBufferMethodCall(
 type MemberAccess =
   /** An argument of the action, held in local `index`. */
   | { readonly kind: "actionParameter"; readonly index: number }
-  | { readonly kind: "systemMethod" }
   | { readonly kind: "mathConstant"; readonly value: number }
   /** Any other member of `Math`. */
   | { readonly kind: "mathMember" }
@@ -12808,8 +12788,8 @@ type MemberAccess =
   /** `resolved` is false when the list's element type does not resolve. */
   | { readonly kind: "listLength"; readonly resolved: boolean }
   | { readonly kind: "mapSize" }
-  /** A field found by its name in the struct value of the object. */
-  | ({ readonly kind: "structField" } & Pick<DeclaringClasses, "methods">)
+  /** A field found by its name in the struct value of the object; `system` is set for a method {@link systemMethodOf} finds. */
+  | ({ readonly kind: "structField"; readonly system?: SystemMethodMember } & Pick<DeclaringClasses, "methods">)
   | AccessorMember
   /** The object's struct type has no such field or accessor; a method of a class or of a host struct is one. */
   | ({ readonly kind: "noSuchField"; readonly structDef: StructTypeDef } & DeclaringClasses)
@@ -12833,11 +12813,18 @@ type MemberAccess =
   /**
    * `o[key]` on an object of more than one struct type, or of one that registers
    * none, whose key may name a method; `unreadable` when it may name one that is no
-   * function value of a class of the program ({@link isMethodValue}): one of a host
-   * struct, of a System or of an interface, for example, which a read does not find in
-   * every value.
+   * function value of the program ({@link isMethodValueDeclaration}): one of a host
+   * struct or of an interface, for example, which a read does not find in every value.
    */
   | ({ readonly kind: "maybeMethod"; readonly unreadable: boolean } & DeclaringClasses);
+
+/** A method of a System, where the object of the access is written as the System's name or as `this` inside it. */
+interface SystemMethodMember {
+  /** The function-table key of the System's own method. */
+  readonly method: string;
+  /** The classes of the program that declare the name, whose member is read where the object's field holds nothing. */
+  readonly declaring: DeclaringClasses;
+}
 
 /** The classes of the program that declare a member's name, each absent when there is none. */
 interface DeclaringClasses {
@@ -13002,11 +12989,25 @@ function takesHeldName(member: MemberAccess, key: ts.Expression, name: string, c
   return !isCertainKey(key, name, ctx) && !(member.kind === "accessor" && member.own);
 }
 
-/** The methods, by name, of the System `receiver` is: `this`, or one named, also behind `( )`, `!` or `as`. */
-function systemMethodsOf(receiver: ts.Expression, ctx: LowerContext): ReadonlyMap<string, number> | undefined {
-  const system = unwrapTransparentExpression(receiver);
-  if (system.kind === ts.SyntaxKind.ThisKeyword) return ctx.thisSystemMethodFuncIds;
-  return ts.isIdentifier(system) ? resolveSystemBinding(system, ctx)?.methodFuncIds : undefined;
+/**
+ * The function-table key of method `name` of the System `receiver` is written as: the
+ * System's name, or `this` inside it, also behind `( )`, `!` or `as`. Undefined for
+ * any other expression, one that gives a System's value included, and any other name.
+ */
+function systemMethodOf(receiver: ts.Expression, name: string, ctx: LowerContext): string | undefined {
+  const written = unwrapTransparentExpression(receiver);
+  let binding: SystemBinding | undefined;
+  if (written.kind === ts.SyntaxKind.ThisKeyword) {
+    const methods = ctx.thisSystemMethodFuncIds;
+    if (methods !== undefined) {
+      for (const candidate of ctx.systemBindings?.values() ?? []) {
+        if (candidate.methodFuncIds === methods) binding = candidate;
+      }
+    }
+  } else if (ts.isIdentifier(written)) {
+    binding = resolveSystemBinding(written, ctx);
+  }
+  return binding?.methodFuncIds.has(name) ? systemMethodKey(binding.identity, name) : undefined;
 }
 
 /** True when `name` is the text of an index, such as `"0"`: an access under it is an element access. */
@@ -13038,6 +13039,10 @@ function classifyMemberAccess(access: ts.AccessExpression, ctx: LowerContext): M
     const member = classifyMember(receiverType, access.expression, name, ctx);
     if (ts.isPropertyAccessExpression(access)) return member;
     if (member.kind !== "structField" && member.kind !== "accessor") return member;
+    if (member.kind === "structField" && member.system !== undefined) {
+      const key = nonLiteralKey(access);
+      if (key === undefined || isCertainKey(key, name, ctx)) return member;
+    }
     const element = classifyElementAccess(receiverType, [name], ctx);
     if (element.kind === "maybeMethod") return { ...element, ...declaringClassesOf(member) };
     return element.kind === "notAnElement" ? element : member;
@@ -13080,9 +13085,18 @@ function classifyElementAccess(
   return { kind: resolveListTypeId(objType, ctx) ? "listElement" : "notAnElement" };
 }
 
-/** True when `declaration` declares an instance method of a class of the program that a read gives as a function value. */
+/**
+ * True when `declaration` declares a method a read gives as a function value: one
+ * of a System, or one of a class of the program for which {@link isMethodValue} holds.
+ */
 function isMethodValueDeclaration(declaration: ts.Declaration, ctx: LowerContext): boolean {
-  if (!ts.isMethodDeclaration(declaration) || !ts.isIdentifier(declaration.name)) return false;
+  if (!ts.isMethodDeclaration(declaration)) return false;
+  for (const binding of ctx.systemBindings?.values() ?? []) {
+    for (const node of binding.methodNodes.values()) {
+      if (node === declaration) return true;
+    }
+  }
+  if (!ts.isIdentifier(declaration.name)) return false;
   const ci = ctx.classInfos.find((c) => c.node === declaration.parent);
   return ci !== undefined && isMethodValue(ci, declaration.name.text);
 }
@@ -13149,7 +13163,11 @@ function classifyMember(
       if (index !== undefined) return { kind: "actionParameter", index };
     }
 
-    if (systemMethodsOf(receiver, ctx)?.has(name)) return { kind: "systemMethod" };
+    const systemMethod = systemMethodOf(receiver, name, ctx);
+    if (systemMethod !== undefined) {
+      const declaring = classesDeclaring(receiver, name, undefined, ctx);
+      return { kind: "structField", system: { method: systemMethod, declaring } };
+    }
 
     if (isMathGlobal(receiver, ctx)) {
       const value = MATH_CONSTANTS.get(name);
@@ -13245,6 +13263,42 @@ function nonStructMemberText(member: MemberAccess): string | undefined {
   }
 }
 
+/**
+ * Reads method `name` of a System from the value on top of the stack, which the
+ * source writes as the System. Nothing, the value of a System that has not started,
+ * gives the System's own method. Any other value gives what its field `name` holds
+ * or, where that holds nothing, the member `name` of the value's own class.
+ */
+function emitSystemMethodRead(name: string, system: SystemMethodMember, ctx: LowerContext): void {
+  const fieldLabel = allocLabel(ctx);
+  const endLabel = allocLabel(ctx);
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: fieldLabel });
+  ctx.ir.push({ kind: "Pop" });
+  ctx.ir.push({ kind: "PushFunctionRef", funcName: system.method });
+  ctx.ir.push({ kind: "Jump", labelId: endLabel });
+  ctx.ir.push({ kind: "Label", labelId: fieldLabel });
+  const { accessors, methods } = system.declaring;
+  if (!accessors && !methods) {
+    ctx.ir.push({ kind: "GetField", fieldName: name });
+  } else {
+    const heldLabel = allocLabel(ctx);
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "GetField", fieldName: name });
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: heldLabel });
+    ctx.ir.push({ kind: "Pop" });
+    emitGetNamed({ kind: "name", name, accessors, methods }, ctx);
+    ctx.ir.push({ kind: "Jump", labelId: endLabel });
+    ctx.ir.push({ kind: "Label", labelId: heldLabel });
+    ctx.ir.push({ kind: "Swap" });
+    ctx.ir.push({ kind: "Pop" });
+  }
+  ctx.ir.push({ kind: "Label", labelId: endLabel });
+}
+
 /** The key an entry, an element, or a member of a struct chosen when the program runs is read under. */
 interface MemberKey {
   /** Where the key is written. */
@@ -13304,15 +13358,6 @@ function lowerMemberRead(member: MemberAccess, source: MemberSource, ctx: LowerC
     case "actionParameter":
       lowerUnusedKey(access, ctx);
       ctx.ir.push({ kind: "LoadLocal", index: member.index });
-      return;
-    case "systemMethod":
-      ctx.diagnostics.push(
-        makeDiag(
-          LoweringDiagCode.SystemMethodUsedAsValue,
-          `System method '${name}' must be called directly on its System, not read as a value.`,
-          node
-        )
-      );
       return;
     case "mathConstant":
       lowerUnusedKey(access, ctx);
@@ -13385,6 +13430,11 @@ function lowerMemberRead(member: MemberAccess, source: MemberSource, ctx: LowerC
         return;
       }
       const { accessors, methods } = declaringClassesOf(member);
+      if (member.kind === "structField" && member.system !== undefined && !isHeldName) {
+        const system = member.system;
+        lowerNamedRead(source, () => emitSystemMethodRead(name, system, ctx), ctx);
+        return;
+      }
       if (isHeldName) {
         lowerKeyedRead(source, source.key!.pushName, () => emitGetMemberOrMethodDynamic(ctx), ctx);
       } else if (key && member.kind === "structField" && !methods) {

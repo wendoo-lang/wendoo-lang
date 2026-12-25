@@ -26,6 +26,7 @@ import { rows as methodValues } from "./sets/method-values.js";
 import { rows as nothing } from "./sets/nothing.js";
 import { rows as selfContaining } from "./sets/self-containing.js";
 import { rows as statedLimits } from "./sets/stated-limits.js";
+import { rows as systems } from "./sets/systems.js";
 
 const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "class-members": classMembers,
@@ -38,6 +39,7 @@ const CORPUS: Record<CorpusSet, readonly Row[]> = {
   nothing,
   "self-containing": selfContaining,
   "stated-limits": statedLimits,
+  systems,
 };
 
 type KnownEnd = (Departure | Limit)["covers"][number]["ends"];

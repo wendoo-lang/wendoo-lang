@@ -142,10 +142,12 @@ of two forms:
 
 Every row has a `title`. `run` says how the program is run:
 
-- Without `run` the entry is called once.
+- Without `run` the entry is called once. The `init` of each System of the program
+  runs before it, also of a System no reachable code names, which a brain leaves out,
+  and no `think` runs. The Systems of one file start in the order they are declared.
 - `{ thinks: 3 }` puts the tile in a brain that thinks three times and gives
-  what the tile gave in each think. It is the form for a System and for
-  module-level state.
+  what the tile gave in each think. It is the form for the `think` of a System, for
+  a System's state over several thinks and for module-level state.
 - `{ rules: ["$v = tile", "$n = $v .x + 7"] }` writes one tile rule for each
   line and gives the variables of the rules after each think. The words of a
   line are described at `RowRun`. The rules are not checked as the brain editor
@@ -204,13 +206,18 @@ The oracle is TypeScript's output for the row's own files, emitted for the targe
 the compiler type-checks with (`checkerOptions` in `project.ts`) and run in Node
 with stand-ins for the module `wendoo`, the context and the host values. A hooked
 host struct is a plain object there: the write-back the compiler adds for a
-hooked field exists to give TypeScript's reference behavior.
+hooked field exists to give TypeScript's reference behavior. A System is its `state`
+object with each method of its config defined on it as a property; its `init` is
+called with it as `this` before the entry. A System whose state is nothing throws
+there. The Systems of an imported module start before those of the entry file, where
+the compiler starts those of the entry file first.
 
 A row is UNJUDGED when it runs in a brain, does not end in JavaScript, or uses
-something that has no stand-in: a System, a conversion or another declaration
-that is not a sensor or an actuator, `setOutput`, a member of the context other
-than `time`, `dt` and `tick`, `Buffer`, or `Math.random`. It has no class, unless
-it is stopped or its process dies. It is reported whenever its outcomes differ.
+something that has no stand-in: a conversion or another declaration that is not a
+sensor, an actuator, a struct type or a System, `setOutput`, a member of the context
+other than `time`, `dt` and `tick`, `Buffer`, or `Math.random`. It has no class,
+unless it is stopped or its process dies. It is reported whenever its outcomes
+differ.
 
 Three things to know when reading a class:
 
@@ -355,7 +362,7 @@ code throws. Agreement is with TypeScript, not with the specs: a row on which a
 spec departs from TypeScript and the compiler does not yet, agrees until the
 compiler follows the spec, and then needs a departure.
 
-The corpus is ten sets:
+The corpus is eleven sets:
 
 | Set               | The rows                                                                   |
 | ----------------- | -------------------------------------------------------------------------- |
@@ -369,6 +376,7 @@ The corpus is ten sets:
 | `nothing`         | values that are nothing under each operation, and division by zero         |
 | `self-containing` | a type that contains itself, and types nested deep inside one another      |
 | `stated-limits`   | stated limits, a method under a key of several names, and enum members     |
+| `systems`         | a System by each way its value is reached, declared, started and copied    |
 
 ### The Register
 

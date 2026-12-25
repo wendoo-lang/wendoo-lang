@@ -87,13 +87,16 @@ export type UserSourceOutcome =
   | { kind: "fault"; detail: string; message: string }
   | { kind: "value"; value: Value | undefined };
 
-function mkCtx(b: BrainServices): ExecutionContext {
+/** The context of one run, whose Systems are held in `systemStore` by slot. */
+function mkCtx(b: BrainServices, systemStore: Map<number, Value>): ExecutionContext {
   return {
     services: __test__createPlatformServices({ runtime: { functions: b.runtime.functions, types: b.runtime.types } }),
     getVariableBySlot: () => NIL_VALUE,
     setVariableBySlot: () => {},
-    getSystemVarBySlot: () => NIL_VALUE,
-    setSystemVarBySlot: () => {},
+    getSystemVarBySlot: (slot) => systemStore.get(slot) ?? NIL_VALUE,
+    setSystemVarBySlot: (slot, value) => {
+      systemStore.set(slot, value);
+    },
     time: 0,
     dt: 0,
     currentTick: 0,
@@ -146,9 +149,13 @@ export function instructionsOf(prog: UserAuthoredProgram): number {
 }
 
 /**
- * Run the initializer, the activation and then the entry function of `prog`
- * once each, in a VM whose context holds the type registry the program compiled
- * against (see `ProgramRun`). Returns the entry's outcome; never throws.
+ * Run `prog` once, in the order a brain does: the init function of each System
+ * it registers, in registration order, also of one no reachable code names, which
+ * a brain leaves out; then its initializer, its activation and its entry function.
+ * All of them share one System store, and the context holds the type registry the
+ * program compiled against (see `ProgramRun`). No System's `think` runs. Returns
+ * the outcome of the entry, or of the first function before it that does not
+ * complete; never throws.
  */
 export function runProgram(prog: UserAuthoredProgram, run: ProgramRun = {}): UserSourceOutcome {
   const b = (run.host ?? sharedHost()).services;
@@ -157,9 +164,10 @@ export function runProgram(prog: UserAuthoredProgram, run: ProgramRun = {}): Use
   }).runtime;
   const handles = new HandleTable(100);
   const callsiteVars = List.from<Value>(Array.from({ length: prog.numStateSlots }, () => NIL_VALUE));
+  const systemStore = new Map<number, Value>();
   const runFn = (funcId: number, args: readonly Value[] = []): UserSourceOutcome => {
     const vm = new runtime.VM(prog, vmServices, { handles, ...run.limits });
-    const fiber = vm.spawnFiber(1, funcId, List.from(args), mkCtx(b));
+    const fiber = vm.spawnFiber(1, funcId, List.from(args), mkCtx(b, systemStore));
     fiber.callsiteVars = callsiteVars;
     fiber.instrBudget = INSTRUCTION_BUDGET;
     const scheduler = mkScheduler();
@@ -176,7 +184,8 @@ export function runProgram(prog: UserAuthoredProgram, run: ProgramRun = {}): Use
     return { kind: "fault", detail: JSON.stringify(r), message };
   };
   try {
-    for (const funcId of [prog.initializerFuncId, prog.activationFuncId]) {
+    const systemInits = prog.artifactSystems?.toArray().map(({ initFuncId }) => initFuncId) ?? [];
+    for (const funcId of [...systemInits, prog.initializerFuncId, prog.activationFuncId]) {
       if (funcId !== undefined) {
         const outcome = runFn(funcId);
         if (outcome.kind !== "value") {

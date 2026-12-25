@@ -921,7 +921,7 @@ describe("a key of one literal type that names a member other than a field reach
   set g(v: number) { this.n = v; }
   m(): number { return 7; }
 }
-const Sys = System({ name: "stepper", state: { c: 1 }, step(): void { this.c += 1; } });
+const Sys = System({ name: "stepper", state: { c: 1 }, step(): number { return 8; } });
 enum Dir { Up = 1, Down = 2 }`;
   const D = LoweringDiagCode;
   const cases: readonly (readonly [string, string, string, number | LoweringDiagCode])[] = [
@@ -949,7 +949,7 @@ enum Dir { Up = 1, Down = 2 }`;
     ["the length of a string", "length", 'return "abcd"[@];', 4],
     ["the size of a map", "size", "return new Map<string, number>()[@];", 0],
     ["a constant of Math", "PI", "return Math.floor(Math[@]);", 3],
-    ["a method of a System, read, is refused", "step", "const f = Sys[@]; return 1;", D.SystemMethodUsedAsValue],
+    ["a method of a System, read", "step", "const f = Sys[@]; return f();", 8],
   ];
   for (const [title, name, body, end] of cases) {
     for (const [how, above, before, key] of [

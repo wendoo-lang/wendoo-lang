@@ -518,10 +518,12 @@ const AMBIENT_MODULE_END = `
    * Declare a System: one shared, brain-global singleton with persistent state,
    * a one-time \`init\`, a per-think \`think\`, and methods. Every reference to the
    * returned binding -- in this module or an importing one -- coordinates through
-   * the single instance. Inside \`init\`/\`think\`/methods, \`this\` reads and writes
-   * state fields and calls sibling methods.
+   * the single instance. The binding, and \`this\` inside \`init\`/\`think\`/methods,
+   * is an object of the state fields and the methods.
    */
-  export function System<S, M>(config: SystemConfig<S> & M & ThisType<S & M>): S & M;
+  export function System<S, M>(
+    config: SystemConfig<S> & M & ThisType<S & Omit<M, keyof SystemConfig<S>>>
+  ): S & Omit<M, keyof SystemConfig<S>>;
 
   /**
    * Value token naming a registered Wendoo type. \`T\` is the TS-side value

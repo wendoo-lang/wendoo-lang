@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
-import { type BrainServices, mkVariableTileId } from "@wendoo/core/brain";
+import { List } from "@wendoo/core";
+import { Brain, type BrainServices, mkVariableTileId } from "@wendoo/core/brain";
 import { __test__appendTile, __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import { BrainDef, type BrainRuleDef } from "@wendoo/core/brain/model";
 import {
@@ -9,10 +10,11 @@ import {
   BrainTileOperatorDef,
   BrainTileVariableDef,
 } from "@wendoo/core/brain/tiles";
-import { CoreTypeIds, extractNumberValue, type IBrain, type Value } from "@wendoo/core/runtime";
+import { CoreTypeIds, extractNumberValue, type IBrain, Op, type Value } from "@wendoo/core/runtime";
 import { registerUserTile } from "../runtime/registration-bridge.js";
 import { buildUserTileMetadata } from "../runtime/user-tile-metadata.js";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
+import { runRow } from "../testsupport/compare/run-row.js";
 import { expectDiagnostic } from "../testsupport/diag-coverage.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { LoweringDiagCode } from "./diag-codes.js";
@@ -810,26 +812,6 @@ export default Sensor({ name: "t4", onExecute(ctx: Context): number { return S.c
 `,
       LoweringDiagCode.SystemNameNotStringLiteral
     );
-
-    // An external System method read as a value (not called).
-    expectLoweringDiagnostic(
-      `
-import { System, Sensor, type Context } from "wendoo";
-const S = System({ name: "s", state: { count: 0 }, drive() { this.count = 1; } });
-export default Sensor({ name: "t5", onExecute(ctx: Context): number { const f = S.drive; f; return S.count; } });
-`,
-      LoweringDiagCode.SystemMethodUsedAsValue
-    );
-
-    // A sibling System method read as a value inside a method body.
-    expectLoweringDiagnostic(
-      `
-import { System, Sensor, type Context } from "wendoo";
-const S = System({ name: "s", state: { count: 0 }, drive() { this.count = 1; }, go() { const f = this.drive; f; } });
-export default Sensor({ name: "t6", onExecute(ctx: Context): number { return S.count; } });
-`,
-      LoweringDiagCode.SystemMethodUsedAsValue
-    );
   });
 
   test("cross-module: an imported System body may reference its defining module's const and function", () => {
@@ -1420,6 +1402,471 @@ export default Sensor({ name: "r", onExecute(ctx: Context): number { return Sys.
     const codes = diagnostics.map((d) => d.code);
     expectDiagnostic(diagnostics, LoweringDiagCode.SystemModuleReferenceNotCarryable);
     assert.ok(!codes.includes(LoweringDiagCode.UndefinedVariable), "must not surface a raw Undefined variable");
+  });
+});
+
+/**
+ * A System is an object of its state's fields and its methods, each method a function
+ * held in a field of its name. The init wrapper stores the methods before the user
+ * `init` runs, so every rule and every other tile finds them in the value.
+ */
+describe("a System used as a value", () => {
+  const TICKER = `interface Ticker { tick(n: number): number }
+const Sys = System({
+  name: "sys",
+  state: { count: 10 },
+  init(ctx: Context) { this.count = 100; },
+  tick(n: number): number { this.count += n; return this.count; },
+  peek(): number { return this.count; },
+  plus(n: number): number { return n + 1; },
+  viaPlus(n: number): number { return this.plus(n) * 10; },
+  viaKey(k: "tick" | "plus"): number { return this[k](1); },
+});`;
+
+  /** A sensor `name` that gives the number `body` returns, after the module text `above`. */
+  const sensor = (name: string, above: string, body: string): string => `
+import { System, Sensor, type Context } from "wendoo";
+${above}
+export default Sensor({ name: "${name}", onExecute(ctx: Context): number { ${body} } });
+`;
+
+  /** What each tile of `paths` gives in the last of `ticks` thinks of a brain with a rule for each, in order. */
+  function lastValues(files: Record<string, string>, paths: string[], ticks = 1): (number | undefined)[] {
+    const tiles = compileTiles(files, paths);
+    const { brainDef, rule } = newBrain();
+    const vars = tiles.map((tile, i) => {
+      const v = mkVar(`value-${i}`);
+      const target = i === 0 ? rule : rule.appendNewRule();
+      for (const part of [v, opAssign, tile]) __test__appendTile(target.do(), part as never);
+      return v;
+    });
+    const brain = runBrain(brainDef, ticks);
+    return vars.map((v) => num(brain, v.varName));
+  }
+
+  const cases: readonly (readonly [title: string, body: string, expected: number, above?: string])[] = [
+    ["held in a variable, a method called on it", "const s = Sys; return s.tick(1) * 1000 + Sys.count;", 101101],
+    ["held under an interface", "const t: Ticker = Sys; return t.tick(1) * 1000 + Sys.count;", 101101],
+    [
+      "given to a function under its own type and under an interface",
+      "return own(Sys) * 1000 + under(Sys);",
+      101102,
+      "function own(s: typeof Sys): number { return s.tick(1); } function under(t: Ticker): number { return t.tick(1); }",
+    ],
+    [
+      "held in a list of an interface, beside an instance of a class",
+      "const ts: Ticker[] = [Sys, new Other()]; let all = 0; for (const t of ts) all = all * 1000 + t.tick(1); return all;",
+      101006,
+      "class Other { a = 5; tick(n: number): number { return this.a + n; } }",
+    ],
+    ["a method read as a value and called bare, which reads no this", "const f = Sys.plus; return f(1);", 2],
+    // The call passes nothing as `this`, so the field read gives nothing, where TypeScript throws.
+    ["a method read as a value and called bare, which reads this", "const f = Sys.peek; return f() ?? -1;", -1],
+    [
+      "a method kept in another object, which is its this",
+      "const o: Kept = { count: 5, fn: Sys.tick }; return o.fn(1) * 1000 + Sys.count;",
+      6100,
+      "interface Kept { count: number; fn: (n: number) => number }",
+    ],
+    ["a method called under a literal key", 'return Sys["tick"](1);', 101],
+    ["a method called on the System in parentheses", "return (Sys).tick(1);", 101],
+    ["a method called with ?.()", "return Sys.tick?.(1) ?? -1;", 101],
+    [
+      "a method called under a key of two names, from outside and on this",
+      'const k = "tick" as "tick" | "plus"; return Sys[k](1) * 1000 + Sys.viaKey("plus") * 100 + Sys.viaKey("tick");',
+      101302,
+    ],
+    [
+      "a function stored as the method, called by the System's name and by a sibling method",
+      "Sys.plus = (n: number): number => -n; return Sys.plus(3) * 1000 + Sys.viaPlus(3);",
+      -3030,
+    ],
+    [
+      "a function stored under a literal key as the method, called by the System's name and by a sibling method",
+      'Sys["plus"] = (n: number): number => -n; return Sys.plus(3) * 1000 + Sys.viaPlus(3);',
+      -3030,
+    ],
+    [
+      "a function stored as the method through an interface",
+      "const p: Plus = Sys; p.plus = (n: number): number => -n; return Sys.plus(3) * 1000 + Sys.viaPlus(3);",
+      -3030,
+      "interface Plus { plus: (n: number) => number }",
+    ],
+    [
+      "a spread copy under an interface that names the field and the method holds both, and the method runs with the copy as this",
+      "const t: Counted = Sys; const c: Counted = { ...t }; return c.tick(1) * 1000 + Sys.count;",
+      101100,
+      "interface Counted { count: number; tick(n: number): number }",
+    ],
+    [
+      "a rest of the System holds the methods the pattern does not name",
+      "const { plus, ...rest } = Sys; return rest.tick(1) * 1000 + Sys.count;",
+      101100,
+    ],
+  ];
+  for (const [title, body, expected, above = ""] of cases) {
+    test(title, () => {
+      const files = { "value.ts": sensor("value", `${TICKER}\n${above}`, body) };
+      assert.deepEqual(lastValues(files, ["value.ts"]), [expected]);
+    });
+  }
+
+  test("init reads a method as a value and gives this to a function", () => {
+    const above = `interface Ticker { tick(n: number): number }
+function add(t: Ticker): void { t.tick(7); }
+const Sys = System({
+  name: "starter",
+  state: { count: 10 },
+  init(ctx: Context) { const f = this.plus; this.count = f(41); add(this); },
+  plus(n: number): number { return n + 1; },
+  tick(n: number): number { this.count += n; return this.count; },
+});`;
+    const files = { "starter.ts": sensor("starter", above, "return Sys.count;") };
+    assert.deepEqual(lastValues(files, ["starter.ts"]), [49]);
+  });
+
+  test("a function one tile stores as the method is the one another tile calls", () => {
+    const files = {
+      "lib/shared.ts": `
+import { System } from "wendoo";
+export const Shared = System({ name: "shared", state: { count: 40 }, tick(n: number): number { this.count += n; return this.count; } });
+`,
+      "store.ts": sensor(
+        "store",
+        'import { Shared } from "./lib/shared";',
+        "Shared.tick = (n: number): number => n + 1000; return Shared.count;"
+      ),
+      "call.ts": sensor("call", 'import { Shared } from "./lib/shared";', "return Shared.tick(1);"),
+    };
+    assert.deepEqual(lastValues(files, ["store.ts", "call.ts"]), [40, 1001]);
+  });
+
+  test("a System that reaches a tile whose program does not import its module has its methods there", () => {
+    const files = {
+      "lib/owner.ts": `
+import { System } from "wendoo";
+export const Owner = System({ name: "owner", state: { count: 40 }, tick(n: number): number { this.count += n; return this.count; } });
+`,
+      "lib/keeper.ts": `
+import { System } from "wendoo";
+export interface Ticker { tick(n: number): number }
+export const Keeper = System({
+  name: "keeper",
+  state: { held: undefined as Ticker | undefined, puts: 0 },
+  put(t: Ticker): void { this.held = t; this.puts += 1; },
+  get(): Ticker | undefined { return this.held; },
+});
+`,
+      "give.ts": sensor(
+        "give",
+        'import { Owner } from "./lib/owner"; import { Keeper } from "./lib/keeper";',
+        "Keeper.put(Owner); return Owner.count;"
+      ),
+      "take.ts": sensor("take", 'import { Keeper } from "./lib/keeper";', "return Keeper.get()?.tick(1) ?? -1;"),
+    };
+    // Each think the first tile reads the count, then the second adds 1 to the one state the two reach.
+    assert.deepEqual(lastValues(files, ["give.ts", "take.ts"], 2), [41, 42]);
+  });
+
+  for (const [title, file, returns, above] of [
+    ["a host struct type", "as-host.ts", "SysPoint", ""],
+    ["an interface", "as-interface.ts", "Point", "interface Point { x: number; y: number }"],
+  ]) {
+    test(`a rule reads a field of a System a sensor returns under ${title}`, () => {
+      const { types } = services.runtime;
+      if (types.resolveByName("SysPoint") === undefined) {
+        const fields = ["y", "x"].map((name, fieldIndex) => ({ name, typeId: CoreTypeIds.Number, fieldIndex }));
+        types.addStructType("SysPoint", { atomId: 9001, fields: List.from(fields) });
+      }
+      const source = `
+import { System, Sensor, type Context${returns === "SysPoint" ? ", type SysPoint" : ""} } from "wendoo";
+${above}
+const Here = System({ name: "here", state: { x: 3, y: 4 }, move(n: number): void { this.x += n; } });
+export default Sensor({ name: "${file}", onExecute(ctx: Context): ${returns} { Here.move(1); return Here; } });
+`;
+      const [tile] = compileTiles({ [file]: source }, [file]);
+      const name = returns === "SysPoint" ? returns : qualifiedClassName(TEST_PROJECT_NAMESPACE, `/${file}`, returns);
+      const typeId = types.resolveByName(name);
+      assert.ok(typeId);
+      const read = (field: string): number | undefined => {
+        const v = mkVar(`${file}-${field}`);
+        const { brainDef, rule } = newBrain();
+        const accessor = new BrainTileAccessorDef(typeId, field, CoreTypeIds.Number);
+        for (const part of [v, opAssign, tile, accessor]) __test__appendTile(rule.do(), part as never);
+        return num(runBrain(brainDef, 1), v.varName);
+      };
+      assert.deepEqual([read("x"), read("y")], [4, 4]);
+    });
+  }
+
+  test("a store through a method is refused, by the System's name and by this", () => {
+    const OTHER = "interface Q { x: number }";
+    expectLoweringDiagnostic(
+      sensor("by name", `${OTHER}\n${TICKER}`, "(Sys.tick as unknown as Q).x = 7; return 1;"),
+      LoweringDiagCode.PropertyOfNonStructNotSupported
+    );
+    expectLoweringDiagnostic(
+      sensor("by key", `${OTHER}\n${TICKER}`, '(Sys["tick"] as unknown as Q).x = 7; return 1;'),
+      LoweringDiagCode.PropertyOfNonStructNotSupported
+    );
+    expectLoweringDiagnostic(
+      sensor(
+        "by this",
+        `${OTHER}
+const Sys = System({ name: "s", state: { count: 1 }, tick(): void {}, go(): void { (this.tick as unknown as Q).x = 7; } });`,
+        "Sys.go(); return 1;"
+      ),
+      LoweringDiagCode.PropertyOfNonStructNotSupported
+    );
+  });
+
+  /** The declared type of a System has the members of its state and its methods, and none of the config's own. */
+  test("the config's name, state, init and think are TypeScript errors, outside the System and on this", () => {
+    const system = (inside: string): string =>
+      `const Sys = System({ name: "s", state: { count: 1 }, init(ctx: Context) {}, think(ctx: Context) {}, go(): void { ${inside} } });`;
+    const errorsOf = (above: string, body: string): number => {
+      const project = new UserTileProject({
+        projectNamespace: TEST_PROJECT_NAMESPACE,
+        ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+        services,
+      });
+      project.setFiles(new Map([["tile.ts", sensor("config", above, body)]]));
+      return project.compileAll().tsErrors.get("tile.ts")?.length ?? 0;
+    };
+    assert.equal(errorsOf(system("const v = this.count;"), "const v = Sys.count; return 1;"), 0);
+    for (const member of ["name", "state", "init", "think"]) {
+      assert.equal(errorsOf(system(""), `const v = Sys.${member}; return 1;`), 1, `Sys.${member}`);
+      assert.equal(errorsOf(system(`const v = this.${member};`), "return 1;"), 1, `this.${member}`);
+    }
+  });
+
+  test("a state field called name is read, from outside and on this", () => {
+    const above = `const Sys = System({ name: "config name", state: { name: "abc" }, size(): number { return this.name.length; } });`;
+    const files = { "named-field.ts": sensor("named field", above, "return Sys.name.length * 10 + Sys.size();") };
+    assert.deepEqual(lastValues(files, ["named-field.ts"]), [33]);
+  });
+
+  /** Whether the first think of a brain whose one rule gives what `body` returns faults, or a System's `init` does. */
+  function faults(name: string, above: string, body: string): boolean {
+    const file = `${name}.ts`;
+    const [tile] = compileTiles({ [file]: sensor(name, above, body) }, [file]);
+    const { brainDef, rule } = newBrain();
+    for (const part of [mkVar(name), opAssign, tile]) __test__appendTile(rule.do(), part as never);
+    const brain = new Brain(brainDef, services);
+    let fiberFaults = 0;
+    brain.initialize(undefined, { onFiberFault: () => fiberFaults++ });
+    try {
+      brain.startup();
+      brain.think(16);
+    } catch {
+      return true;
+    }
+    return fiberFaults > 0;
+  }
+
+  /** The value of `body` in the one think of a brain. */
+  function thinkOnce(name: string, above: string, body: string): number | undefined {
+    return lastValues({ [`${name}.ts`]: sensor(name, above, body) }, [`${name}.ts`])[0];
+  }
+
+  /** The call gathers a list for the one number `plus` takes. */
+  test("limit: a method held under an interface with a rest parameter gets the list for its first one", () => {
+    const above = `${TICKER}\ninterface Rest { plus(...ns: number[]): number }`;
+    assert.equal(thinkOnce("rest", above, "const r: Rest = Sys; return r.plus(1, 2) ?? -1;"), -1);
+  });
+  /** A function value has no properties, and the compiler does not know that `s.tick` is a function. */
+  test("limit: a store through a method of a System held in a variable faults", () => {
+    const above = `${TICKER}\ninterface Q { x: number }`;
+    assert.ok(faults("held-store", above, "const s = Sys; (s.tick as unknown as Q).x = 7; return 1;"));
+  });
+
+  /** `HostSpot` declares `readSelf`, and the method of the System is the one that runs. */
+  test("a System declared under a host struct type runs its own method, not the host's", () => {
+    const above = `const Sys: HostSpot = System({ name: "spot", state: { x: 1, y: 2 }, readSelfSlots(): string { return "mine"; }, readSelf(): string { return "own"; } });`;
+    for (const body of ["return Sys.readSelf();", "return Sys?.readSelf();", 'return Sys["readSelf"]();']) {
+      const { end } = runRow({ title: "host type", above, body, returns: "string" });
+      assert.deepEqual(end, { kind: "value", text: '"own"' }, body);
+    }
+  });
+
+  test("a System declared as a Map runs its own methods, not those of a map", () => {
+    const above = `const Sys: Map<string, number> = System({
+  name: "map",
+  state: { size: 4 },
+  get(k: string): number | undefined { return 77; },
+  set(k: string, v: number): never { return undefined as unknown as never; },
+  has(k: string): boolean { return true; },
+  delete(k: string): boolean { return true; },
+  clear(): void {},
+  keys(): string[] { const v: string[] = []; return v; },
+  values(): number[] { const v: number[] = [8, 9]; return v; },
+  forEach(f: (v: number, k: string) => void): void {},
+});`;
+    assert.equal(thinkOnce("as-map", above, 'return (Sys.get("a") ?? -1) * 10 + Sys.values().length;'), 772);
+  });
+
+  /** `First` starts before `Second` and reaches it through a class, so `Second` has no value yet. */
+  const beforeStart = (statements: string, declared = ""): string => `${declared}
+function reach(): number { ${statements} }
+class Reacher { go(): number { return reach(); } }
+const First = System({ name: "first", state: { seen: -1 }, init(ctx: Context) { this.seen = new Reacher().go(); } });
+const Second = System({ name: "second", state: { count: 7 }, plain(n: number): number { return n + 1; } });`;
+  for (const [title, declared] of [
+    ["", ""],
+    [", beside a class with a method of the name", "class Other { plain(n: number): number { return n + 900; } }"],
+  ]) {
+    test(`a method of a System that has not started runs${title}`, () => {
+      const above = beforeStart("return Second.plain(1);", declared);
+      assert.equal(thinkOnce("before-start", above, "return First.seen;"), 2);
+    });
+  }
+  test("a method of an imported System runs from the init of the System of the entry, which starts first", () => {
+    const files = {
+      "lib/second.ts": `
+import { System } from "wendoo";
+export const Second = System({ name: "second", state: { count: 7 }, plain(n: number): number { return n + 1; } });
+`,
+      "entry-first.ts": sensor(
+        "entry first",
+        `import { Second } from "./lib/second";
+function reach(): number { return Second.plain(1); }
+class Reacher { go(): number { return reach(); } }
+const First = System({ name: "first", state: { seen: -1 }, init(ctx: Context) { this.seen = new Reacher().go(); } });`,
+        "return First.seen;"
+      ),
+    };
+    assert.deepEqual(lastValues(files, ["entry-first.ts"]), [2]);
+  });
+
+  const withAccessor = (accessor: string): string => `class State { count = 3; ${accessor} }
+const Sys = System({
+  name: "accessor",
+  state: new State(),
+  tick(n: number): number { return this.count + n; },
+  viaTick(n: number): number { return this.tick(n) * 10; },
+});`;
+  const GETTER = "get tick(): number { return this.count * 2; }";
+  /** The accessor is a member of the state's class; the System's method is found where the System is written. */
+  for (const [title, accessor] of [
+    ["a getter", GETTER],
+    ["a setter", "set tick(v: number) { this.count = v; }"],
+  ]) {
+    test(`a method is found where the System is written, over ${title} of its name on the state's class`, () => {
+      for (const written of ["Sys", "(Sys)", "Sys!", "(Sys as typeof Sys)"]) {
+        assert.equal(thinkOnce("accessor", withAccessor(accessor), `return ${written}.tick(1);`), 4, written);
+      }
+      assert.equal(thinkOnce("accessor-this", withAccessor(accessor), "return Sys.viaTick(1);"), 40);
+    });
+  }
+
+  /** The value of a variable decides, whatever its type and name say: this one is nothing. */
+  test("a variable that has a System's type, or its name, does not have the System's methods where it holds nothing", () => {
+    const nothing = "undefined as unknown as typeof Sys";
+    assert.ok(faults("typed-nothing", TICKER, `const s = ${nothing}; return s.plus(1);`));
+    const above = `${TICKER}\nfunction call(Sys: { plus(n: number): number }): number { return Sys.plus(1); }`;
+    assert.ok(faults("named-nothing", above, `return call(${nothing});`));
+  });
+
+  test("a System whose state is nothing starts, and a method that uses no state runs", () => {
+    const above = `interface Counted { count: number }
+function missing(): Counted { const all: Counted[] = []; return all[0]; }
+const Sys = System({ name: "no state", state: missing(), plain(n: number): number { return n + 7; } });`;
+    assert.equal(thinkOnce("no-state", above, "return Sys.plain(1);"), 8);
+  });
+
+  test("two Systems with a method of one name each run and give their own", () => {
+    const above = `const One = System({ name: "one", state: { count: 1 }, tick(n: number): number { return this.count + n; }, plain(n: number): number { return n + 10; } });
+const Two = System({ name: "two", state: { count: 2 }, tick(n: number): number { return this.count * 100 + n; }, plain(n: number): number { return n + 20; } });`;
+    assert.equal(thinkOnce("two-calls", above, "return One.tick(1) * 1000 + Two.tick(1);"), 2201);
+    assert.equal(
+      thinkOnce("two-values", above, "const f = One.plain; const g = Two.plain; return f(1) * 1000 + g(1);"),
+      11021
+    );
+  });
+
+  test("a method whose name is written as a string literal is read under a literal key and a key of two names", () => {
+    const above = `const Sys = System({ name: "quoted", state: { count: 1 }, "add"(n: number): number { return this.count + n; }, "plain"(n: number): number { return n + 5; } });`;
+    const body = 'const key = "plain" as "add" | "plain"; return Sys["add"](3) * 1000 + Sys[key](3);';
+    assert.equal(thinkOnce("quoted", above, body), 4008);
+  });
+
+  describe("limits", () => {
+    test("a method of a System whose state is a map or a function behind a cast faults when it is called", () => {
+      for (const state of ["new Map<string, number>()", "((n: number): number => n)"]) {
+        const above = `const Sys = System({ name: "cast", state: ${state} as unknown as { count: number }, plain(n: number): number { return n + 1; } });`;
+        assert.ok(faults("cast-state", above, "return Sys.plain(1);"), state);
+        assert.equal(thinkOnce("cast-state-idle", above, "return 5;"), 5, state);
+      }
+    });
+    // TypeScript throws at the call through `this`.
+    test("a method called bare runs a sibling it calls through this", () => {
+      assert.equal(thinkOnce("bare-sibling", TICKER, "const f = Sys.viaPlus; return f(3);"), 40);
+    });
+    // TypeScript's code runs the host's method, which gives 42.
+    test("a call of a method on a host value held under a System's type faults", () => {
+      const above = `const Sys = System({ name: "like", state: { id: 7 }, getValue(key: string): number { return 40; }, reset(): void {} });`;
+      const row = { title: "host value", above, hostValues: { w: "Widget" } };
+      assert.deepEqual(runRow({ ...row, body: "const s: typeof Sys = args.w; return s.id;" }).end, {
+        kind: "value",
+        text: "1",
+      });
+      assert.equal(runRow({ ...row, body: 'const s: typeof Sys = args.w; return s.getValue("k");' }).end.kind, "fault");
+    });
+    test("an accessor of a method's name on the state's class is the member through a variable, a parameter and a key of several names", () => {
+      const above = `${withAccessor(GETTER)}\nfunction use(s: typeof Sys): number { return s.tick(1); }`;
+      for (const body of [
+        "const s = Sys; return s.tick(1);",
+        "return use(Sys);",
+        'const key = "tick" as "tick" | "viaTick"; return Sys[key](1);',
+      ]) {
+        assert.ok(faults("accessor-limit", above, body), body);
+      }
+    });
+    test("a store to a method or a field of a System that has not started faults", () => {
+      for (const store of ["Second.plain = (n: number): number => n;", "Second.count = 5;"]) {
+        assert.ok(faults("store-before-start", beforeStart(`${store} return 1;`), "return First.seen;"), store);
+      }
+    });
+    test("a copy under an interface that leaves out a state field has the method and not the field", () => {
+      for (const copy of ["const c: Ticker = { ...t };", "const { ...c } = t;"]) {
+        const body = `const t: Ticker = Sys; ${copy} return c.tick(1) ?? -1;`;
+        assert.equal(thinkOnce("narrow-copy", TICKER, body), -1, copy);
+      }
+    });
+  });
+
+  test("the init wrapper stores each method into a struct before it calls init, and a call reads the method and passes the object", () => {
+    const project = new UserTileProject({
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      ambientFiles: [{ path: "ambient.d.ts", content: buildAmbientDeclarations(services.runtime.types) }],
+      services,
+    });
+    const above = `const Sys = System({ name: "shape", state: { a: 1 }, init(ctx: Context) {}, m(n: number): number { return n; }, k(n: number): number { return n; } });`;
+    project.setFiles(new Map([["shape.ts", sensor("shape", above, "return Sys.m(1);")]]));
+    const program = project.compileAll().results.get("shape.ts")?.program;
+    assert.ok(program);
+    const opsOf = (funcId: number): Op[] =>
+      program.functions
+        .get(funcId)
+        .code.toArray()
+        .map(({ op }) => op);
+
+    const wrapper = opsOf(program.artifactSystems!.get(0).initFuncId);
+    const storesState = wrapper.indexOf(Op.STORE_SYSTEM_VAR);
+    const callsInit = wrapper.indexOf(Op.CALL);
+    const stores = wrapper.flatMap((op, i) => (op === Op.SET_FIELD ? [i] : []));
+    assert.equal(stores.length, 2, "one store for each method");
+    assert.ok(storesState >= 0 && storesState < stores[0] && stores[1] < callsInit, JSON.stringify(wrapper));
+    const skips = wrapper.indexOf(Op.JMP_IF_FALSE);
+    assert.ok(storesState < skips && skips < stores[0], "the methods are stored only where the state is a struct");
+
+    const entry = opsOf(program.entryFuncId);
+    // The System's own function where the System is nothing, else what the field holds.
+    const pushesOwn = entry.indexOf(Op.PUSH_CONST_VAL);
+    const reads = entry.indexOf(Op.GET_FIELD);
+    const calls = entry.indexOf(Op.CALL_MEMBER_ARGS);
+    assert.ok(pushesOwn >= 0 && pushesOwn < reads && reads < calls, JSON.stringify(entry));
+    assert.ok(!entry.includes(Op.CALL), JSON.stringify(entry));
   });
 });
 

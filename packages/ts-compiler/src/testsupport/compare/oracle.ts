@@ -85,12 +85,27 @@ function resultOf({ method, struct, receiver, args }: HostCall): unknown {
   }
 }
 
+/** What a source gives the `System` of the module `wendoo`. */
+interface SystemConfig {
+  readonly name: string;
+  readonly state: object;
+  readonly init?: (ctx: unknown) => void;
+  readonly think?: (ctx: unknown) => void;
+}
+
+/** The value of a System declared with `config`: its `state`, with each method of `config` defined on it as a property. */
+function systemStandIn(config: SystemConfig): object {
+  const { name, state, init, think, ...methods } = Object.getOwnPropertyDescriptors(config);
+  return Object.defineProperties(config.state, methods);
+}
+
 /**
  * What TypeScript's own output of `row` gives in Node: `transpileModule` of
  * each file under the options the compiler type-checks with, as CommonJS
  * modules, with stand-ins for the module `wendoo`, the context and the host
- * values. `none` when the row uses what has no stand-in, runs in a brain, or
- * does not end. Throws nothing a row throws.
+ * values. The `init` of each System runs before the tile, and no `think` does.
+ * `none` when the row uses what has no stand-in, runs in a brain, or does not
+ * end. Throws nothing a row throws.
  */
 export function askOracle(row: Row): OracleOutcome {
   if (row.run) return { kind: "none", reason: "it runs in a brain" };
@@ -126,12 +141,20 @@ export function askOracle(row: Row): OracleOutcome {
     },
   });
 
+  /** The `init` of each System of the row, in the order the modules run: those of an imported module first. */
+  const systemInits: ((ctx: unknown) => void)[] = [];
+
   const spec = (): object => ({});
   const wendoo = standIn("wendoo", {
     __esModule: true,
     Sensor: (config: unknown) => config,
     Actuator: (config: unknown) => config,
     StructType: () => (value: unknown) => value,
+    System: (config: SystemConfig) => {
+      const system = systemStandIn(config);
+      systemInits.push((ctx) => config.init?.call(system, ctx));
+      return system;
+    },
     modifier: spec,
     param: spec,
     choice: spec,
@@ -196,6 +219,7 @@ export function askOracle(row: Row): OracleOutcome {
       onExecute: (ctx: unknown, args: unknown) => unknown;
     };
     const ctx = standIn("ctx", { time: 0, dt: 0, tick: 0 });
+    for (const init of systemInits) init(ctx);
     tile.onPageEntered?.(ctx);
     return tile.onExecute(ctx, Object.fromEntries(given.map(({ name, value }) => [name, value])));
   };

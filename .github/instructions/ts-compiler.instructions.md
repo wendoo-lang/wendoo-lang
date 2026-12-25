@@ -315,19 +315,100 @@ so a value's own struct type can differ from its static type anywhere.
   the class, and `new K()` written as the receiver where no constructor of `K` returns
   a value. Where no class declares such a member the site is the by-name field access
   alone.
-- Every instance method of a class is a function that takes a receiver
-  (`FunctionEntry.takesReceiver`): parameter 0 is `this`. No getter, setter,
-  constructor, static method, method of a System or closure is one. A method can
+- Every instance method of a class, and every method of a System, is a function that
+  takes a receiver (`FunctionEntry.takesReceiver`): parameter 0 is `this`. No getter,
+  setter, constructor, static method or closure is one, and neither is the `init` or
+  the `think` of a System, which only its wrapper calls. A method can
   therefore run with another object, or with nothing, as `this` ("Call Argument
   Counts" says which call passes what), so `this` in a method is tested as any other
   receiver is: an accessor or a method reached through it is the one of the object
   that was passed.
-- In a method called with nothing as `this`, a read through `this` gives nothing, a
-  call of a method of a class through it gives nothing, and a store through it faults.
-  TypeScript throws in each.
-- Limit: a method that builds a text from a field the object it runs with lacks, as a
-  method stored in another object can, faults, as a text of nothing does. TypeScript's
-  text contains `undefined`. No diagnostic reports it.
+- In a method called with nothing as `this`, a read through `this` gives nothing, and so
+  does a call through it of a name some class declares as a method; a call of any other
+  name faults, or gives nothing when it is written with `?.()`; and a store through it
+  faults. In a method of a System, a call through `this` of a method of the same System
+  runs that method (below). TypeScript throws in each.
+- Limit: a method can build a text from a field that the object it runs with lacks, as a
+  method stored in another object can. The type of the field decides what the template
+  literal gives: a field of type `string` makes the whole text nothing, one of type
+  `boolean` is written `false`, and one of type `number` is written `undefined`.
+  TypeScript's text contains `undefined` in each. No diagnostic reports it.
+- A System is an object: the fields of its state, and each method a function held in a
+  field of the method's name.
+  - Its init wrapper (`generateSystemInitWrapper`) stores the state it builds, then,
+    where that value is a struct, the function of each method into it by name
+    (`PushFunctionRef`, under `systemMethodKey`, and `SetField`), then calls the user
+    `init`. The key holds the identity of the System, so two Systems can each have a
+    method of one name.
+  - An object is WRITTEN AS THE SYSTEM when it is the System's name, or `this` inside
+    the System, also behind `( )`, `!` or `as` (`systemMethodOf`). A member of such an
+    object that is a method of the System is a struct field that knows the System's own
+    function (`SystemMethodMember`), whatever type the System is declared under. Under a
+    key it is that member where the key is a literal or is certain (`isCertainKey`);
+    under any other key the access is decided by the type of the object.
+  - The read of that member (`emitSystemMethodRead`) gives the System's own method where
+    the value is nothing, as the value of a System that has not started is. Otherwise it
+    gives what the field of the name holds or, where that holds nothing and a class of
+    the program declares the name, the member of the value's own class.
+  - The call of that member is the call of the function the read gives, with the object
+    as `this`. `lowerCallExpressionCore` takes it before `lowerMethodCallOnValue` and
+    the lowerers that go by the static type of the object, so a System declared under a
+    host struct type or as a `Map` runs its own method in `Sys.m()`. `Sys.m?.()` and
+    `Sys["m"]()` on one declared as a `Map` are refused, as on any `Map`.
+  - The store of that member is the by-name store, by a name or by a literal or certain
+    key (`Sys.tick = fn`, `Sys["tick"] = fn`). The function stands in place of the
+    method for every call: by the System's name, by `this` in a sibling method, and from
+    another tile. A store through the member is refused with
+    `PropertyOfNonStructNotSupported`.
+  - A System reached any other way is any value that holds functions in its fields.
+    Where it is held in a variable or a parameter, or under an interface in a list or a
+    field, a call of its method is a `GetField` and a `CallMemberArgs`, and passes the
+    System as `this`.
+  - A System that reaches the program of another tile, through another System's state
+    for example, has its methods there, also where that program does not contain the
+    System.
+  - The new value of a hand-over holds the methods beside the fields. A copy by spread
+    or rest holds the fields and the methods the static type of its source names, and a
+    rest leaves out those its pattern names. A method called on such a value has it as
+    `this`.
+  - The declared type of a System is its state and its methods. The config's `Sys.name`,
+    `Sys.state`, `Sys.init` and `Sys.think` are TypeScript errors, on `this` inside the
+    System too; a state field of one of these names is read as any other is.
+  - Limit: the value a rule, a host or another tile gets of a System holds its methods
+    as fields beside the state's fields. No diagnostic reports it.
+  - Limit: where the state is no struct behind a cast, such as a map, a function, a
+    number, a text, a boolean or a member of an enum (`state: new Map() as unknown as {
+    count: number }`), it holds no method. A call of a method faults, and one the user
+    `init` makes keeps the System from starting; `Sys.m?.()` and a read of the method
+    give nothing. TypeScript runs the method where the state is an object. No diagnostic
+    reports it.
+  - Limit: a method read as a value and called bare that calls a sibling through `this`
+    (`const f = Sys.sibling; f(3)`) runs the sibling, with nothing as `this` too, where
+    TypeScript throws at that call. No diagnostic reports it.
+  - Limit: in a method of a System, a store to a method of the System through `this`
+    (`this.plain = fn`) is the by-name store. Where the method runs with an instance of
+    a class as `this`, as one held in a field of that instance does, and the class has a
+    setter of the name, the function goes into the field and the setter does not run.
+    No diagnostic reports it.
+  - Limit: a host value that has the members of a System is assignable to its type
+    (`const o: typeof Sys = args.w`). A call of a method on it faults, where TypeScript
+    runs the host's method. No diagnostic reports it.
+  - Limit: where the state's class has an accessor of a method's name, the method is
+    found only on an object written as the System, by its name or under a literal or
+    certain key. Through a variable or a parameter, and under a key that is not certain,
+    the accessor is the member, and a call faults, where TypeScript runs the method. No
+    diagnostic reports it.
+  - Limit: a System has no value until its init wrapper runs, in the order in which the
+    program registers the Systems. The `init` of an earlier one can reach a later one
+    through a class. There a field of it reads as nothing, a method runs with nothing as
+    `this`, a call behind `?.` on the System (`B?.plus(1)`) and a read under a key that
+    is not certain give nothing, a call under such a key faults, and a store to a field
+    or a method of it faults. In TypeScript the state exists as soon as the System is
+    declared. No diagnostic reports it.
+  - Limit: a copy by spread or rest of a System held under an interface that names a
+    method and not a state field the method uses (`const t: Ticker = Sys; const c:
+    Ticker = { ...t }; c.tick(1)`) has the method and not the field, so the method
+    computes with nothing. TypeScript's copy has every field. No diagnostic reports it.
 - `classifyMember` answers with the candidate classes (`accessors`, `methods`), also
   where the static type has no field of the name, and the read, the store, the link, the
   pattern and the call act on that answer. Where that type is a class with a method of
@@ -337,7 +418,7 @@ so a value's own struct type can differ from its static type anywhere.
 - A store of a function under the name of a method, on an object typed as the class
   or under another type (`o.m = fn`, `this["m"] = fn`), is the by-name store: the
   object then holds the function in a field of that name. Under a key, `o["m"] = fn` is
-  so only on an object of one struct type (below).
+  so only on an object of one struct type and on one written as a System (below).
 - A store to `n` faults on an instance of a class that has a getter `n` and no
   setter, and a read gives nothing on one of a class that has a setter and no
   getter. On an object typed as that class the compiler refuses both.
@@ -366,7 +447,11 @@ so a value's own struct type can differ from its static type anywhere.
   `o.m?.(3)` and `o["m"](3)` each pass the function the list where it takes a single
   value. It needs no cast: an instance whose class has such a field or getter enters
   the type by assignment, as an argument, a return value or a list element, and no
-  diagnostic reports it.
+  diagnostic reports it. A method of a System is such a function: under an interface
+  whose method has a rest parameter where the System's has single ones, it gets the
+  list for the first of them, and in the reverse case it gets a single value for its
+  list: the length of the list or a loop over it faults, and an element of it is
+  nothing.
 - Limit: a call under a key of several names is laid out for the one signature the call
   sees. On a union of classes whose methods take their parameters differently, a rest
   parameter at another position or optional parameters in one of them, the method that
@@ -387,10 +472,10 @@ so a value's own struct type can differ from its static type anywhere.
   its methods. It has no accessors or methods there: a read of an accessor gives
   nothing and a call faults. In a program that has the class it has both. No
   diagnostic reports it.
-- Limit: a class type is structural, so a host value and a System are assignable to it,
-  and to a union of classes, without a cast. Under such a type the value has none of its
-  own methods as function values: a read of one gives nothing and its call faults, also
-  under a key of several names. No diagnostic reports it.
+- Limit: a class type is structural, so a host value is assignable to it, and to a union
+  of classes, without a cast. Under such a type the value has none of its own methods as
+  function values: a read of one gives nothing and its call faults, also under a key of
+  several names. No diagnostic reports it.
 - A by-name field read or store finds the field in the value's own type. The IR
   nodes `GetField` and `SetField` carry the field's name, and `emit.ts` turns
   them into `GET_FIELD` and `SET_FIELD`; `GetFieldDynamic` and `SetFieldDynamic`
@@ -576,18 +661,19 @@ so a value's own struct type can differ from its static type anywhere.
   and a key of several names are an entry, an element or a computed field. A key
   that is no literal is evaluated once.
 - `classifyMemberAccess` decides what an access reads (a struct field, an accessor, a
-  System method, a static member, the length of a list, an entry of a record and so
-  on). The read, a store's target, a link of a store's chain and the chain's root act
-  on that one answer: a store goes into a struct field, the field under the name of a
-  method of the class the object is typed as, a static field, an entry or an element,
-  or through a setter, and refuses any other kind; a link is a struct field or an
-  accessor; any other access is the root. A new kind of member is added there, never
-  as a test at one of the sites.
+  static member, the length of a list, an entry of a record and so on); a method of a
+  System on an object written as the System is a struct field. The read, a store's
+  target, a link of a store's chain and the chain's root act on that one answer: a store
+  goes into a struct field, the field under the name of a method of the class the object
+  is typed as, a static field, an entry or an element, or through a setter, and refuses
+  any other kind; a link is an accessor or a struct field, but for such a method of a
+  System; any other access is the root. A new kind of member is added there, never as a
+  test at one of the sites.
 - A property an object pattern binds under a name known when the program is
   compiled (`{ g }`, `{ "g": z }`, or `{ [key]: z }` with a key `keyName` gives
   a name for) is the member read `source.name`, decided by the same classifier
   (`classifyMember`): a getter is called, an entry of a record is read, a method of
-  a class is given as a function value, a method of a System is refused.
+  a class or of a System is given as a function value.
 - A key whose name is not known when the program is compiled reads and stores the
   accessor or the field of the name it holds, and reads the method of a class, when the
   static type of the object admits struct values alone: a struct type, an object type
@@ -600,22 +686,26 @@ so a value's own struct type can differ from its static type anywhere.
 - On an object whose type is not one struct type, such as a union of classes, a
   System or a union with a host struct, a key that names a method, or may, is treated
   by whose method it is:
-  - Where every method the key may name is a function value of a class of the program
-    (`isMethodValueDeclaration`), `o[key]` gives it and `o[key]()` calls it.
+  - Where every method the key may name is a function value of a class or a method of a
+    System of the program (`isMethodValueDeclaration`), `o[key]` gives it and `o[key]()`
+    calls it.
   - Where one is another method, an overloaded one, one of an interface or an object
-    type, of a host struct or of a System, the read is refused with
-    `ElementAccessOnNonListType`, and so is a call under a key of several names. A
-    method of a host struct or of a System is in no value, and such a value can stand
-    behind an interface: the static type does not say which kind of value the object is.
+    type, or of a host struct, the read is refused with `ElementAccessOnNonListType`,
+    and so is a call under a key of several names. A method of a host struct is in no
+    value, and such a value can stand behind an interface: the static type does not say
+    which kind of value the object is.
   - Limit: a call under a key with a name (`o["getValue"]("k")`) is refused so only
     where no class of the program has a method of the name. Otherwise it calls that
     method on an instance of the class, and faults on a value of the host struct. No
     diagnostic reports it.
   - A store to it, and a store through it, are refused whosever method it is, with
-    `ElementAccessAssignOnNonListType` and `ElementAccessOnNonListType`.
-  - A key with a name that is the method of a System (`S["tick"]`) is that method, as
-    `S.tick` is: a call calls it, and a read and a store are refused with
-    `SystemMethodUsedAsValue` and `SystemMethodNotAssignable`.
+    `ElementAccessAssignOnNonListType` and `ElementAccessOnNonListType`. The declared
+    type of a System is an intersection, so this holds for a System in a variable of its
+    own type (`const s = Sys; s["tick"] = fn`), and for `Sys[key] = fn` under a key that
+    is not certain. On an object written as the System a literal or certain key is the
+    member (above). A method written as a property of the config (`tick: (n) => ...`) is
+    a property to TypeScript and not a method, and a store to it is accepted under any
+    key.
 - Limit: on an object of one host struct type a method the host declares is not found
   under a key of several names. A read gives nothing, so `o[key]()` faults and
   `o[key]?.()` gives nothing. No diagnostic reports it.
@@ -636,13 +726,14 @@ so a value's own struct type can differ from its static type anywhere.
   its constraint.
 - A property store on a receiver that is never a struct (a function or a built-in
   value), or through a member whose value never is one (a length, a static method, a
-  method of the class the object is typed as), and a property read or destructuring of
-  a function, is refused with `PropertyOfNonStructNotSupported`. A store to a method
-  of a System is refused with `SystemMethodNotAssignable`.
+  method of the class the object is typed as, a method of a System on an object written
+  as the System), and a property read or destructuring of a
+  function, is refused with `PropertyOfNonStructNotSupported`.
 - Limit: a function value behind a cast to an object type
   (`(f as unknown as Q).x = 7`), held in a variable or a field or read through an
-  interface, is not known to be a function. A store of a property on it faults. No
-  diagnostic reports it.
+  interface, is not known to be a function. A store of a property on it faults, and so
+  does one through a method of a System that is held in a variable or under another
+  type. No diagnostic reports it.
 - Limit: a function value behind a cast to another kind, a method read as a value
   included, is used as that kind. As a list, a record or a text it faults; as a number,
   arithmetic with it gives nothing; and as a function type without the function's rest
@@ -756,9 +847,10 @@ The compiler emits every strict `CALL` with the callee's own parameter count.
 
 - A direct call is made only to the declaration its callee resolves to by
   symbol: a function declaration (module-level, imported, carried or nested),
-  a static method, a constructor, a System method, or a wrapper calling a user
-  `init` or `think`. A method is called directly where the test of the value's
-  class finds it (see "Struct Fields Resolve on the Value"). A name that resolves
+  a static method, a constructor, or a wrapper calling a user `init` or `think`. A
+  method of a class is called directly where the test of the value's class finds it,
+  and a method of a System is called as the function its read gives (see "Struct
+  Fields Resolve on the Value"). A name that resolves
   to anything else (a parameter, a local, a loop variable, a destructured name) is
   called as a function value, whatever function shares its name.
 - A direct call passes nothing for each parameter it leaves out and an empty

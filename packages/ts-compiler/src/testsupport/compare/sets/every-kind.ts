@@ -45,6 +45,22 @@ export default Sensor({ name: "mode", onExecute(ctx: Context): Mode { return Mod
     },
     ends: "right",
   },
+  // The oracle's System is its state with its methods; `init` runs before the tile, and `think` does not run.
+  { row: { title: "a System called once", above: COUNTER, body: "return Counter.count;" }, ends: "right" },
+  {
+    row: {
+      title: "a method of a System called once, held under an interface",
+      above: `interface Adder { add(n: number): number }
+const Total = System({
+  name: "total",
+  state: { sum: 1 },
+  init(ctx: Context) { this.add(10); },
+  add(n: number): number { this.sum += n; return this.sum; },
+});`,
+      body: "const adder: Adder = Total; return adder.add(5) * 100 + Total.sum;",
+    },
+    ends: "right",
+  },
   {
     row: {
       title: "the keys of a map are a list",
