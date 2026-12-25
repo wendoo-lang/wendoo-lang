@@ -12,6 +12,8 @@ import type {
   BrainActionResolver,
   ITypeRegistry,
   NullableTypeDef,
+  StructFieldDef,
+  StructTypeDef,
   TypeId,
   UnionTypeDef,
 } from "../../runtime";
@@ -779,11 +781,11 @@ export class ExprCompiler implements ExprVisitor<void> {
     this.emitter.structDeepCopy();
     this.emitFieldStore(target.accessor.fieldName);
     // Write-back: each intermediate goes back into the field of its parent it
-    // was read from, innermost first, with no copy. A parent whose type has a
-    // field setter gets the updated intermediate through it, since its getter
-    // can hand out a copy; a read-only field holding a host object is left as
-    // it is. So is a parent whose type has no field setter: a plain struct holds
-    // the field by reference, and keeps what evaluating the value put there.
+    // was read from, innermost first, with no copy. A parent whose own type has
+    // a field setter and declares the field gets the updated intermediate
+    // through it, since its getter can hand out a copy; a read-only field
+    // holding a host object is left as it is. A plain struct holds the field by
+    // reference, and keeps what evaluating the value put there.
     for (let i = 0; i < links.size(); i++) {
       this.emitFieldStoreBack(links.get(i));
     }
@@ -1366,13 +1368,87 @@ export class ExprCompiler implements ExprVisitor<void> {
 
   /**
    * Emits the store of a value read from the field `fieldName` back into it:
-   * `[object, value] -> [object]`. Stores only through a field setter of the
-   * object's own type.
+   * `[object, value] -> [object]`. The object is tested at run time against
+   * each type {@link typesStoringField} gives: an instance of one takes the
+   * value through its field setter, whose rejection faults, and any other
+   * object drops it. A read-only field is left as it is where the value is an
+   * instance of a type {@link heldHostObjectTypes} gives.
    */
   private emitFieldStoreBack(fieldName: string): void {
-    this.pushStringConstant(fieldName);
+    const storingTypes = this.typesStoringField(fieldName);
+    if (storingTypes.size() === 0) {
+      this.emitter.pop();
+      return;
+    }
+    const dropLabel = this.emitter.label();
+    const endLabel = this.emitter.label();
+    // The object is on top for the type tests: [value, object].
     this.emitter.swap();
-    this.emitter.setFieldBack();
+    storingTypes.forEach((def) => {
+      const nextLabel = this.emitter.label();
+      this.emitter.dup();
+      this.emitInstanceTest(def);
+      this.emitter.jmpIfFalse(nextLabel);
+      this.emitter.swap();
+      const field = def.fields.find((f) => f.name === fieldName)!;
+      if (field.readOnly) {
+        this.heldHostObjectTypes(field).forEach((held) => {
+          this.emitter.dup();
+          this.emitInstanceTest(held);
+          this.emitter.jmpIfTrue(dropLabel);
+        });
+      }
+      this.emitFieldStore(fieldName);
+      this.emitter.jmp(endLabel);
+      this.emitter.mark(nextLabel);
+    });
+    this.emitter.swap();
+    this.emitter.mark(dropLabel);
+    this.emitter.pop();
+    this.emitter.mark(endLabel);
+  }
+
+  /** Emits the test of whether a value is a struct of the type `def`: `[value] -> [bool]`. */
+  private emitInstanceTest(def: StructTypeDef): void {
+    this.emitter.instanceOf(this.context.constantPool.addType(def.typeId));
+  }
+
+  /** The struct types of the registry that have a field setter and declare a field `fieldName`. */
+  private typesStoringField(fieldName: string): List<StructTypeDef> {
+    return this.structTypesWhere(
+      (def) => def.fieldSetter !== undefined && def.fields.some((field) => field.name === fieldName)
+    );
+  }
+
+  /**
+   * The struct types whose instances the read-only field `field` holds by
+   * reference, as objects of the host. They go by the field's declared type, a
+   * nullable wrapper aside: that type where it is a struct type with a field
+   * hook, none where it is another struct type, and every struct type of the
+   * registry with a field hook where it is no struct type.
+   */
+  private heldHostObjectTypes(field: StructFieldDef): List<StructTypeDef> {
+    const isHooked = (def: StructTypeDef) => def.fieldGetter !== undefined || def.fieldSetter !== undefined;
+    let declared = this.context.typeRegistry.get(field.typeId);
+    if (declared?.nullable) {
+      declared = this.context.typeRegistry.get((declared as NullableTypeDef).baseTypeId);
+    }
+    if (declared?.coreType !== NativeType.Struct) {
+      return this.structTypesWhere(isHooked);
+    }
+    const struct = declared as StructTypeDef;
+    return isHooked(struct) ? List.from([struct]) : List.empty<StructTypeDef>();
+  }
+
+  /** The struct types of the registry `accepts` takes, nullable wrappers left out, in the order of their type ids. */
+  private structTypesWhere(accepts: (def: StructTypeDef) => boolean): List<StructTypeDef> {
+    const found = List.empty<StructTypeDef>();
+    for (const [, def] of this.context.typeRegistry.entries()) {
+      if (def.coreType === NativeType.Struct && !def.nullable && accepts(def as StructTypeDef)) {
+        found.push(def as StructTypeDef);
+      }
+    }
+    return found.sort((a, b) => (a.typeId < b.typeId ? -1 : 1));
   }
 
   // ==========================================

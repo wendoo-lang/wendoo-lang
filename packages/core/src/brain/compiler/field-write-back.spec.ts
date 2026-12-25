@@ -4,14 +4,15 @@
  * it was read from, so a write through a snapshot a field getter hands out
  * reaches the host state behind the snapshot's parent. A plain struct holds
  * its field by reference and is left as it is: what evaluating the assigned
- * value put into that field stays there. A falsy link anywhere in the chain
- * skips the store and every write-back while the assigned value still
- * evaluates. A literal may root such a chain only when the assigned field is
- * routed through its type's field setter. Where its value is read, the
- * assignment leaves the state it leaves where its value is discarded and
- * evaluates to the stored value, or to nothing when a link is falsy. These
- * tests compile brains, run them on the VM, and observe host state, recorded
- * values, and the compiled code.
+ * value put into that field stays there. A read-only field that holds a host
+ * object is left as it is too: the store has reached the host through that
+ * object. A falsy link anywhere in the chain skips the store and every
+ * write-back while the assigned value still evaluates. A literal may root
+ * such a chain only when the assigned field is routed through its type's
+ * field setter. Where its value is read, the assignment leaves the state it
+ * leaves where its value is discarded and evaluates to the stored value, or
+ * to nothing when a link is falsy. These tests compile brains, run them on
+ * the VM, and observe host state, recorded values, and the compiled code.
  */
 
 import assert from "node:assert/strict";
@@ -47,6 +48,7 @@ import {
   CoreOpId,
   CoreParameterId,
   CoreTypeIds,
+  ErrorCode,
   type ErrorValue,
   type IBrain,
   isNumberValue,
@@ -78,6 +80,14 @@ const kNestTypeId = mkTypeId(NativeType.Struct, "WriteBackNest");
 const kDialTypeId = mkTypeId(NativeType.Struct, "WriteBackDial");
 const kMountTypeId = mkTypeId(NativeType.Struct, "WriteBackMount");
 const kChassisTypeId = mkTypeId(NativeType.Struct, "WriteBackChassis");
+const kGaugeTypeId = mkTypeId(NativeType.Struct, "WriteBackGauge");
+const kMeterTypeId = mkTypeId(NativeType.Struct, "WriteBackMeter");
+/** A type with a field getter and no field setter. */
+const kLensTypeId = mkTypeId(NativeType.Struct, "WriteBackLens");
+/** A type with a field setter and no field getter. */
+const kBinTypeId = mkTypeId(NativeType.Struct, "WriteBackBin");
+const kPalletTypeId = mkTypeId(NativeType.Struct, "WriteBackPallet");
+const kCrateTypeId = mkTypeId(NativeType.Struct, "WriteBackCrate");
 /** A type no registry holds: only the type table of a program that uses it does. */
 const kLocalRigTypeId = mkTypeId(NativeType.Struct, "WriteBackLocalRig");
 
@@ -92,6 +102,20 @@ const kDialIndex = 0;
 const kDialLevel = 1;
 const kMountRig = 0;
 const kChassisBody = 0;
+const kGaugeMark = 0;
+/** The `mark` of `Meter`, under another id than the `mark` of `Gauge`. */
+const kMeterMark = 1;
+const kPalletCore = 0;
+const kPalletSpare = 1;
+const kPalletLoad = 2;
+const kPalletBase = 3;
+const kPalletStand = 4;
+const kPalletStash = 5;
+const kPalletSwap = 6;
+const kPalletLens = 7;
+const kPalletBin = 8;
+const kLensFocus = 0;
+const kBinPin = 0;
 /** The one field of `LocalRig`, under another id than the `spot` of `Rig`. */
 const kLocalRigSpot = 0;
 
@@ -104,7 +128,7 @@ const kNumberKey = "seven and a quarter";
 /** Key of the string literal "7". */
 const kTextKey = "text seven";
 
-/** The host object behind every `Body`, `Mount` and `Chassis` value of one fixture. */
+/** The host object behind every `Body`, `Mount`, `Chassis` and `Crate` value of one fixture. */
 interface HostBody {
   x: number;
   y: number;
@@ -112,6 +136,13 @@ interface HostBody {
   writes: number;
   /** Once true, every `pos` read is absent and every write is rejected. */
   gone: boolean;
+}
+
+/** The host state behind the `mark` field of `Gauge` or of `Meter`. */
+interface HostMark {
+  x: number;
+  y: number;
+  readonly given: Value[];
 }
 
 /** Tiles and host state the fixture module contributes to a test environment. */
@@ -137,10 +168,18 @@ interface Fixture {
   readonly locateTile: IBrainTileDef;
   /** The output tile `spot` of `locate`. */
   readonly spotTile: IBrainTileDef;
-  /** The host body every `Body`, `Mount` and `Chassis` value designates. */
+  /** The host body every `Body`, `Mount`, `Chassis` and `Crate` value designates. */
   readonly host: HostBody;
   /** Each `Body` the getter of `Chassis` handed out and each value its setter was given, in order. */
   readonly chassis: { readonly handed: Value[]; readonly given: Value[] };
+  /** The host position behind every `Gauge` and every `Meter`, and each `Pos` their setters were given, in order. */
+  readonly marks: { readonly gauge: HostMark; readonly meter: HostMark };
+  /** Each value the setter of `Crate` was asked to store, in order; it rejects every one. */
+  readonly refused: Value[];
+  /** The `Lens` a `Crate` holds, its one slot nil; its getter reads a fresh `Pos` `{1, 2}` for `focus`. */
+  readonly lens: StructValue;
+  /** The `Bin` a `Crate` holds, its slot holding the `Pos` `{1, 2}`, and each value its setter was given, in order. */
+  readonly bin: { readonly value: StructValue; readonly given: Value[] };
   /** What a test has `five` do before it reads 5. */
   readonly staged: { onFive?: () => void };
   /** The host level of each dial, keyed by its index. */
@@ -208,6 +247,8 @@ function createFixture(): Fixture {
   const dialLevels = new Map<number, number>();
   const staged: Fixture["staged"] = {};
   const chassis: Fixture["chassis"] = { handed: [], given: [] };
+  const marks: Fixture["marks"] = { gauge: { x: 1, y: 2, given: [] }, meter: { x: 3, y: 4, given: [] } };
+  const refused: Value[] = [];
   let fiveCalls = 0;
 
   const bodyFieldGetter = (_source: StructValue, fieldId: number): Value | undefined => {
@@ -242,6 +283,33 @@ function createFixture(): Fixture {
   const chassisFieldSetter = (_source: StructValue, _fieldId: number, value: Value): boolean => {
     chassis.given.push(value);
     return true;
+  };
+  /** The hooks of a type whose field `markId` hands out a copy of `mark` and stores a `Pos` into it. */
+  const markHooks = (mark: HostMark, markId: number) => ({
+    fieldGetter: (_source: StructValue, fieldId: number): Value | undefined =>
+      fieldId === markId ? mkPos(mark.x, mark.y) : undefined,
+    fieldSetter: (_source: StructValue, fieldId: number, value: Value): boolean => {
+      if (fieldId !== markId) return false;
+      mark.given.push(value);
+      mark.x = numberAt(value, kPosX);
+      mark.y = numberAt(value, kPosY);
+      return true;
+    },
+  });
+  const lens = mkClosedStructValue(kLensTypeId, List.from<Value>([NIL_VALUE]));
+  const bin: Fixture["bin"] = {
+    value: mkClosedStructValue(kBinTypeId, List.from<Value>([mkPos(1, 2)])),
+    given: [],
+  };
+  const crateFieldGetter = (_source: StructValue, fieldId: number): Value | undefined => {
+    if (fieldId === kPalletBase || fieldId === kPalletStand) return mkPos(host.x, host.y);
+    if (fieldId === kPalletLens) return lens;
+    if (fieldId === kPalletBin) return bin.value;
+    return mkNativeStructValue(kBodyTypeId, host);
+  };
+  const crateFieldSetter = (_source: StructValue, _fieldId: number, value: Value): boolean => {
+    refused.push(value);
+    return false;
   };
   const dialFieldGetter = (source: StructValue, fieldId: number): Value | undefined => {
     const index = source.v?.at(kDialIndex);
@@ -432,6 +500,91 @@ function createFixture(): Fixture {
         fieldSetter: chassisFieldSetter,
         accessors: true,
       });
+      // A store back tests types in the order of their type ids. `Meter` and `Gauge` are registered in the reverse
+      // of that order.
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kMeterTypeId,
+        name: "WriteBackMeter",
+        atomId: 1032,
+        fields: List.from([{ name: "mark", typeId: kPosTypeId, fieldIndex: kMeterMark }]),
+        ...markHooks(marks.meter, kMeterMark),
+        accessors: true,
+      });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kGaugeTypeId,
+        name: "WriteBackGauge",
+        atomId: 1031,
+        fields: List.from([{ name: "mark", typeId: kPosTypeId, fieldIndex: kGaugeMark }]),
+        ...markHooks(marks.gauge, kGaugeMark),
+        accessors: true,
+      });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kLensTypeId,
+        name: "WriteBackLens",
+        atomId: 1035,
+        fields: List.from([{ name: "focus", typeId: kPosTypeId, fieldIndex: kLensFocus }]),
+        fieldGetter: () => mkPos(1, 2),
+        accessors: true,
+      });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kBinTypeId,
+        name: "WriteBackBin",
+        atomId: 1036,
+        fields: List.from([{ name: "pin", typeId: kPosTypeId, fieldIndex: kBinPin }]),
+        fieldSetter: (_source: StructValue, _fieldId: number, value: Value): boolean => {
+          bin.given.push(value);
+          return true;
+        },
+        accessors: true,
+      });
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kPalletTypeId,
+        name: "WriteBackPallet",
+        atomId: 1033,
+        fields: List.from([
+          { name: "core", typeId: kBodyTypeId, fieldIndex: kPalletCore },
+          { name: "spare", typeId: kBodyTypeId, fieldIndex: kPalletSpare },
+          { name: "load", typeId: kBodyTypeId, fieldIndex: kPalletLoad },
+          { name: "base", typeId: kPosTypeId, fieldIndex: kPalletBase },
+          { name: "stand", typeId: kPosTypeId, fieldIndex: kPalletStand },
+          { name: "stash", typeId: kBodyTypeId, fieldIndex: kPalletStash },
+          { name: "swap", typeId: kBodyTypeId, fieldIndex: kPalletSwap },
+          { name: "lens", typeId: kLensTypeId, fieldIndex: kPalletLens },
+          { name: "bin", typeId: kBinTypeId, fieldIndex: kPalletBin },
+        ]),
+        accessors: true,
+      });
+      // The fields of `Pallet` under the same names and ids, all read-only. `stash` and `swap` hold a `Body`, which
+      // is of another type than they declare.
+      api.defineType({
+        coreType: NativeType.Struct,
+        typeId: kCrateTypeId,
+        name: "WriteBackCrate",
+        atomId: 1034,
+        fields: List.from([
+          { name: "core", typeId: kBodyTypeId, readOnly: true, fieldIndex: kPalletCore },
+          {
+            name: "spare",
+            typeId: api.brainServices.runtime.types.addNullableType(kBodyTypeId),
+            readOnly: true,
+            fieldIndex: kPalletSpare,
+          },
+          { name: "load", typeId: CoreTypeIds.Any, readOnly: true, fieldIndex: kPalletLoad },
+          { name: "base", typeId: kPosTypeId, readOnly: true, fieldIndex: kPalletBase },
+          { name: "stand", typeId: CoreTypeIds.Any, readOnly: true, fieldIndex: kPalletStand },
+          { name: "stash", typeId: kPosTypeId, readOnly: true, fieldIndex: kPalletStash },
+          { name: "swap", typeId: kGaugeTypeId, readOnly: true, fieldIndex: kPalletSwap },
+          { name: "lens", typeId: CoreTypeIds.Any, readOnly: true, fieldIndex: kPalletLens },
+          { name: "bin", typeId: CoreTypeIds.Any, readOnly: true, fieldIndex: kPalletBin },
+        ]),
+        fieldGetter: crateFieldGetter,
+        fieldSetter: crateFieldSetter,
+      });
       api.registerTile(
         new BrainTileLiteralDef(
           kDialTypeId,
@@ -481,6 +634,10 @@ function createFixture(): Fixture {
     spotTile: spot,
     host,
     chassis,
+    marks,
+    refused,
+    lens,
+    bin,
     staged,
     dialLevels,
     recorded,
@@ -499,6 +656,18 @@ interface Tiles {
   readonly nestRig: IBrainTileDef;
   readonly mountRig: IBrainTileDef;
   readonly chassisBody: IBrainTileDef;
+  readonly gaugeMark: IBrainTileDef;
+  readonly palletCore: IBrainTileDef;
+  readonly palletSpare: IBrainTileDef;
+  readonly palletLoad: IBrainTileDef;
+  readonly palletBase: IBrainTileDef;
+  readonly palletStand: IBrainTileDef;
+  readonly palletStash: IBrainTileDef;
+  readonly palletSwap: IBrainTileDef;
+  readonly palletLens: IBrainTileDef;
+  readonly palletBin: IBrainTileDef;
+  readonly lensFocus: IBrainTileDef;
+  readonly binPin: IBrainTileDef;
   readonly dialLevel: IBrainTileDef;
   readonly dialOne: IBrainTileDef;
   readonly origin: IBrainTileDef;
@@ -549,6 +718,18 @@ function newBrain(): Authoring {
       nestRig: tile(mkAccessorTileId(kNestTypeId, "rig")),
       mountRig: tile(mkAccessorTileId(kMountTypeId, "rig")),
       chassisBody: tile(mkAccessorTileId(kChassisTypeId, "body")),
+      gaugeMark: tile(mkAccessorTileId(kGaugeTypeId, "mark")),
+      palletCore: tile(mkAccessorTileId(kPalletTypeId, "core")),
+      palletSpare: tile(mkAccessorTileId(kPalletTypeId, "spare")),
+      palletLoad: tile(mkAccessorTileId(kPalletTypeId, "load")),
+      palletBase: tile(mkAccessorTileId(kPalletTypeId, "base")),
+      palletStand: tile(mkAccessorTileId(kPalletTypeId, "stand")),
+      palletStash: tile(mkAccessorTileId(kPalletTypeId, "stash")),
+      palletSwap: tile(mkAccessorTileId(kPalletTypeId, "swap")),
+      palletLens: tile(mkAccessorTileId(kPalletTypeId, "lens")),
+      palletBin: tile(mkAccessorTileId(kPalletTypeId, "bin")),
+      lensFocus: tile(mkAccessorTileId(kLensTypeId, "focus")),
+      binPin: tile(mkAccessorTileId(kBinTypeId, "pin")),
       dialLevel: tile(mkAccessorTileId(kDialTypeId, "level")),
       dialOne: tile(mkLiteralTileId(kDialTypeId, kDialOneKey)),
       origin: tile(mkLiteralTileId(kPosTypeId, kOriginKey)),
@@ -631,9 +812,9 @@ function assertRanClean(outcome: RunOutcome): void {
 }
 
 /**
- * The ops of `def`'s compiled code that read, write, or copy a struct, in program order: `get <field>`,
- * `set <field>`, `back <field>` for a store back of a link, and `copy`. The compiler pushes a field's name right
- * before `GET_FIELD`, and before the `SWAP` that `SET_FIELD` and `SET_FIELD_BACK` follow.
+ * The ops of `def`'s compiled code that read, write, copy, or test the type of a struct, in program order:
+ * `get <field>`, `set <field>`, `back <field>` for a `SET_FIELD_BACK`, `copy`, and `is <type id>`. A field's name
+ * is the string constant pushed right before `GET_FIELD`, and before the `SWAP` that the two stores follow.
  */
 function structOps(environment: WendooEnvironment, def: IBrainDef): string[] {
   const program = environment.linkBrain(def).program;
@@ -644,7 +825,7 @@ function structOps(environment: WendooEnvironment, def: IBrainDef): string[] {
     [Op.SET_FIELD_BACK, "back"],
   ]);
   const ops: string[] = [];
-  const { functions, constantPools } = program.program;
+  const { functions, constantPools, types } = program.program;
   for (let i = 0; i < functions.size(); i++) {
     const code = functions.get(i)!.code;
     for (let j = 0; j < code.size(); j++) {
@@ -656,6 +837,7 @@ function structOps(environment: WendooEnvironment, def: IBrainDef): string[] {
         ops.push(`${access} ${constantPools.strings.get(name.a!)}`);
       }
       if (ins.op === Op.STRUCT_DEEP_COPY) ops.push("copy");
+      if (ins.op === Op.INSTANCE_OF) ops.push(`is ${types!.get(ins.a!).typeId}`);
     }
   }
   return ops;
@@ -723,7 +905,9 @@ describe("a field assignment through a getter's snapshot writes it back", () => 
     assert.deepEqual(fixture.recorded, [mkNumberValue(5), mkNumberValue(2)]);
   });
 
-  test("the chain reads down outermost first, stores, then writes back innermost first", () => {
+  // No type with a field setter declares `spot`, so its write-back is a `POP`, which `structOps` does not list;
+  // `Mount` has a field setter and declares `rig`.
+  test("the chain reads down outermost first, stores, then stores a link back behind a type test", () => {
     const { environment, brainDef, rule, fixture, tiles } = newBrain();
     const held = variable(brainDef, "held", kNestTypeId);
 
@@ -734,8 +918,8 @@ describe("a field assignment through a getter's snapshot writes it back", () => 
       "get spot",
       "copy",
       "set x",
-      "back spot",
-      "back rig",
+      `is ${kMountTypeId}`,
+      "set rig",
     ]);
   });
 });
@@ -864,8 +1048,10 @@ describe("a write-back stores through the own type of the object each link was r
       "get pos",
       "copy",
       "set x",
-      "back pos",
-      "back body",
+      `is ${kBodyTypeId}`,
+      "set pos",
+      `is ${kChassisTypeId}`,
+      "set body",
     ]);
   });
 
@@ -883,6 +1069,214 @@ describe("a write-back stores through the own type of the object each link was r
     assert.equal(held.typeId, kLocalRigTypeId);
     assert.equal(numberAt(held.v?.at(kLocalRigSpot), kPosX), 5);
     assert.equal(held.added, undefined, "no name became an added field");
+  });
+});
+
+/**
+ * A type with a field setter can declare a link's name while the object at run time is of another type. The store
+ * back goes by the object's own type.
+ */
+describe("a write-back into a name a type with a setter declares goes by the object's own type", () => {
+  // `Mount` has a setter for its field `rig`; the `Nest` here has a field of that name and no hooks.
+  test("a plain struct with a field of the name: no setter runs and the store lands", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kNestTypeId);
+    append(rule.do(), root, tiles.nestRig, tiles.rigSpot, tiles.posX, tiles.assign, fixture.fiveTile);
+    const rig = mkClosedStructValue(kRigTypeId, List.from<Value>([NIL_VALUE, mkPos(1, 2)]));
+    const nest = mkClosedStructValue(kNestTypeId, List.from<Value>([rig]));
+
+    const outcome = buildAndRun(environment, brainDef, (brain) => brain.setVariable("root", nest));
+
+    assertRanClean(outcome);
+    assert.equal(nest.v!.get(kNestRig), rig);
+    assert.deepEqual(xyOf(rig.v!.get(kRigSpot)), [5, 2]);
+    assert.deepEqual(fixture.host, { x: 10, y: 20, writes: 0, gone: false }, "the setter of `Mount` did not run");
+  });
+
+  for (const [name, typeId] of [
+    ["gauge", kGaugeTypeId],
+    ["meter", kMeterTypeId],
+  ] as const) {
+    test(`two types with a setter declare the name, the object a ${name}: its setter alone gets the copy, once`, () => {
+      const { environment, brainDef, rule, fixture, tiles } = newBrain();
+      const root = variable(brainDef, "root", kGaugeTypeId);
+      append(rule.do(), root, tiles.gaugeMark, tiles.posX, tiles.assign, fixture.fiveTile);
+
+      const outcome = buildAndRun(environment, brainDef, (brain) =>
+        brain.setVariable("root", mkNativeStructValue(typeId, fixture.marks[name]))
+      );
+
+      assertRanClean(outcome);
+      const { gauge, meter } = fixture.marks;
+      assert.deepEqual([gauge.x, gauge.y], name === "gauge" ? [5, 2] : [1, 2]);
+      assert.deepEqual([meter.x, meter.y], name === "meter" ? [5, 4] : [3, 4]);
+      assert.deepEqual([gauge.given.length, meter.given.length], name === "gauge" ? [1, 0] : [0, 1]);
+    });
+  }
+
+  // The getter of `Lens` hands out a copy, and `Lens` has no setter to take it back: the slot of the value, which
+  // a `SET_FIELD` would write, stays nil.
+  test("a type with a getter and no setter that declares the name: nothing is stored back and nothing faults", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kLensTypeId);
+    append(rule.do(), root, tiles.lensFocus, tiles.posX, tiles.assign, fixture.fiveTile);
+
+    const outcome = buildAndRun(environment, brainDef, (brain) => brain.setVariable("root", fixture.lens));
+
+    assertRanClean(outcome);
+    assert.equal(fixture.fiveCalls(), 1);
+    assert.deepEqual(fixture.lens.v!.toArray(), [NIL_VALUE]);
+    assert.equal(fixture.lens.added, undefined);
+  });
+
+  // Linking adds the type table of the action's artifact to the program's, and the operands of `INSTANCE_OF` and of
+  // the artifact's `STRUCT_NEW` index the one table that results.
+  test("in a brain linked with a bytecode action: the host has the store, and the action builds its own type", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const local = variable(brainDef, "local", kRigTypeId);
+    append(rule.do(), local, tiles.assign, fixture.localRigTile);
+    append(rule.appendNewRule()!.do(), fixture.bodyTile, tiles.bodyPos, tiles.posX, tiles.assign, fixture.fiveTile);
+
+    const outcome = buildAndRun(environment, brainDef);
+
+    assertRanClean(outcome);
+    assert.deepEqual(fixture.host, { x: 5, y: 20, writes: 1, gone: false });
+    const built = outcome.brain.getVariable("local");
+    assert.ok(built !== undefined && isStructValue(built));
+    assert.equal(built.typeId, kLocalRigTypeId);
+    const ops = structOps(environment, brainDef);
+    assert.ok(
+      ops.join(" ").includes(`is ${kBodyTypeId} set pos`),
+      `the store is behind a type test: ${ops.join(", ")}`
+    );
+  });
+
+  test("a setter that rejects the store back faults the rule", () => {
+    const { environment, brainDef, rule, fixture, tiles } = newBrain();
+    const root = variable(brainDef, "root", kBodyTypeId);
+    append(rule.do(), root, tiles.bodyPos, tiles.posX, tiles.assign, fixture.fiveTile);
+    // The chain reads `pos` before the value evaluates, so the store back finds the host body gone.
+    fixture.staged.onFive = () => {
+      fixture.host.gone = true;
+    };
+
+    const outcome = buildAndRun(environment, brainDef, (brain) =>
+      brain.setVariable("root", mkNativeStructValue(kBodyTypeId, fixture.host))
+    );
+
+    assert.deepEqual(outcome.errors, []);
+    assert.deepEqual(
+      outcome.faults.map((f) => f.code),
+      [ErrorCode.ScriptError]
+    );
+    assert.deepEqual(fixture.host, { x: 10, y: 20, writes: 0, gone: true });
+  });
+});
+
+/**
+ * The parser refuses an assignment through a field its static type declares read-only, so the rules here go through
+ * a `Pallet` variable, whose fields are writable, and the variable holds a `Crate`, which declares the same names
+ * read-only. The setter of `Crate` rejects every store, so a rule that runs clean made no store back into it.
+ */
+describe("a write-back into a read-only field leaves a host object as it is and hands a plain struct to the setter", () => {
+  const holdingBody: { declared: string; field: (tiles: Tiles) => IBrainTileDef }[] = [
+    { declared: "of the hooked type", field: (tiles) => tiles.palletCore },
+    { declared: "of a nullable wrapper of it", field: (tiles) => tiles.palletSpare },
+    { declared: "of the any type", field: (tiles) => tiles.palletLoad },
+  ];
+  for (const { declared, field } of holdingBody) {
+    test(`a field declared ${declared} holds a host object: the setter of \`Crate\` is not called and the host has the value`, () => {
+      const { environment, brainDef, rule, fixture, tiles } = newBrain();
+      const root = variable(brainDef, "root", kPalletTypeId);
+      append(rule.do(), root, field(tiles), tiles.bodyPos, tiles.posX, tiles.assign, fixture.fiveTile);
+
+      const outcome = buildAndRun(environment, brainDef, (brain) =>
+        brain.setVariable("root", mkNativeStructValue(kCrateTypeId, fixture.host))
+      );
+
+      assertRanClean(outcome);
+      assert.deepEqual(fixture.refused, []);
+      assert.deepEqual(fixture.host, { x: 5, y: 20, writes: 1, gone: false });
+    });
+  }
+
+  const holdingPos: typeof holdingBody = [
+    { declared: "of the plain type", field: (tiles) => tiles.palletBase },
+    { declared: "of the any type", field: (tiles) => tiles.palletStand },
+  ];
+  for (const { declared, field } of holdingPos) {
+    test(`a field declared ${declared} holds a plain struct: the setter of \`Crate\` is called, and its rejection faults`, () => {
+      const { environment, brainDef, rule, fixture, tiles } = newBrain();
+      const root = variable(brainDef, "root", kPalletTypeId);
+      append(rule.do(), root, field(tiles), tiles.posX, tiles.assign, fixture.fiveTile);
+
+      const outcome = buildAndRun(environment, brainDef, (brain) =>
+        brain.setVariable("root", mkNativeStructValue(kCrateTypeId, fixture.host))
+      );
+
+      assert.deepEqual(outcome.errors, []);
+      assert.deepEqual(
+        outcome.faults.map((f) => f.code),
+        [ErrorCode.ScriptError]
+      );
+      assert.deepEqual(fixture.refused.map(xyOf), [[5, 20]], "the setter is asked once, with the changed copy");
+    });
+  }
+});
+
+/** The runs of `$root <links> = five` below hold a `Crate` over the host body in a `Pallet` variable. */
+function runThroughCrate(links: (tiles: Tiles) => IBrainTileDef[]): { outcome: RunOutcome; fixture: Fixture } {
+  const { environment, brainDef, rule, fixture, tiles } = newBrain();
+  const root = variable(brainDef, "root", kPalletTypeId);
+  append(rule.do(), root, ...links(tiles), tiles.assign, fixture.fiveTile);
+  const outcome = buildAndRun(environment, brainDef, (brain) =>
+    brain.setVariable("root", mkNativeStructValue(kCrateTypeId, fixture.host))
+  );
+  return { outcome, fixture };
+}
+
+/**
+ * The declared type of a read-only field says which values are host objects the field holds by reference: the
+ * instances of that type where it has a field getter or a field setter, no value where it is another struct type,
+ * and the instances of every type with either hook where it is no struct type.
+ */
+describe("the declared type of a read-only field says which values a write-back leaves in it", () => {
+  // A `Body` is no value the declared type says the field holds by reference, so the write-back asks the setter of
+  // `Crate`. The write-back of `pos` came first, so the store through the `Body` has reached the host.
+  for (const { declared, field } of [
+    { declared: "a struct type without hooks", field: (tiles: Tiles) => tiles.palletStash },
+    { declared: "another hooked type", field: (tiles: Tiles) => tiles.palletSwap },
+  ]) {
+    test(`declared of ${declared}, holding a \`Body\`: the setter of \`Crate\` is called, and its rejection faults`, () => {
+      const { outcome, fixture } = runThroughCrate((tiles) => [field(tiles), tiles.bodyPos, tiles.posX]);
+
+      assert.deepEqual(outcome.errors, []);
+      assert.deepEqual(
+        outcome.faults.map((f) => f.code),
+        [ErrorCode.ScriptError]
+      );
+      assert.deepEqual(
+        fixture.refused.map((value) => isStructValue(value) && value.typeId),
+        [kBodyTypeId]
+      );
+      assert.deepEqual(fixture.host, { x: 5, y: 20, writes: 1, gone: false });
+    });
+  }
+
+  test("declared of the any type, holding an instance of a type with a getter alone: left as it is", () => {
+    const { outcome, fixture } = runThroughCrate((tiles) => [tiles.palletLens, tiles.lensFocus, tiles.posX]);
+
+    assertRanClean(outcome);
+    assert.equal(fixture.fiveCalls(), 1);
+    assert.deepEqual(fixture.refused, []);
+  });
+
+  test("declared of the any type, holding an instance of a type with a setter alone: left as it is", () => {
+    const { outcome, fixture } = runThroughCrate((tiles) => [tiles.palletBin, tiles.binPin, tiles.posX]);
+
+    assertRanClean(outcome);
+    assert.deepEqual(fixture.bin.given.map(xyOf), [[5, 2]], "the setter of `Bin` gets the changed `Pos`");
+    assert.deepEqual(fixture.refused, []);
   });
 });
 
@@ -945,12 +1339,13 @@ describe("a literal roots an assignment only through a routed terminal field", (
 
 /**
  * The instructions between `DO_START` and `DO_END` of the one rule of `def`, each as its op name and operands,
- * a `PUSH_CONST_STR` as its op name and the string it pushes, in quotes.
+ * a `PUSH_CONST_STR` as its op name and the string it pushes, in quotes, and an `INSTANCE_OF` as its op name and
+ * the id of the type it tests for.
  */
 function doSection(environment: WendooEnvironment, def: IBrainDef): string[] {
   const program = environment.linkBrain(def).program;
   assert.ok(program, "the brain must link");
-  const { functions, constantPools } = program.program;
+  const { functions, constantPools, types } = program.program;
   for (let i = 0; i < functions.size(); i++) {
     const code = functions.get(i)!.code.toArray();
     const start = code.findIndex((ins) => ins.op === Op.DO_START);
@@ -961,18 +1356,41 @@ function doSection(environment: WendooEnvironment, def: IBrainDef): string[] {
       .map((ins) =>
         ins.op === Op.PUSH_CONST_STR
           ? `PUSH_CONST_STR "${constantPools.strings.get(ins.a!)}"`
-          : [Op[ins.op], ins.a, ins.b, ins.c].filter((part) => part !== undefined).join(" ")
+          : ins.op === Op.INSTANCE_OF
+            ? `INSTANCE_OF ${types!.get(ins.a!).typeId}`
+            : [Op[ins.op], ins.a, ins.b, ins.c].filter((part) => part !== undefined).join(" ")
       );
   }
   assert.fail("the brain has a rule function");
 }
 
 /**
+ * The store back of a link into the field `field`, which one type with a field setter, `typeId`, declares writable:
+ * an instance of the type takes the value through `SET_FIELD`, and any other object drops it.
+ */
+function storeBackBehindTest(typeId: TypeId, field: string): string[] {
+  return [
+    "SWAP",
+    "DUP",
+    `INSTANCE_OF ${typeId}`,
+    "JMP_IF_FALSE 6",
+    "SWAP",
+    `PUSH_CONST_STR "${field}"`,
+    "SWAP",
+    "SET_FIELD",
+    "JMP 3",
+    "SWAP",
+    "POP",
+  ];
+}
+
+/**
  * A field assignment whose value is discarded -- the root expression of a DO side, a group around it
- * included -- lowers to exactly the instructions recorded here, one shape for each root, link and value
- * form the conformance corpus compiles: a variable, a literal, a writable-result sensor and an output tile
+ * included -- lowers to exactly the instructions recorded here, one shape for each other root, link and
+ * value form the conformance corpus compiles: a variable, a literal, a writable-result sensor and an output tile
  * as the root; a chain of one to three links, routed and plain; a literal, a sensor reading, a converted
- * literal and a struct as the value.
+ * literal and a struct as the value. The store back of a link that a type with a field setter declares read-only is
+ * recorded in the next `describe`.
  */
 describe("a field assignment whose value is discarded lowers to its recorded instructions", () => {
   const kShapes: {
@@ -1086,14 +1504,12 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 9",
+        "JMP_IF_FALSE 17",
         "STRUCT_DEEP_COPY",
         'PUSH_CONST_STR "x"',
         "SWAP",
         "SET_FIELD",
-        'PUSH_CONST_STR "pos"',
-        "SWAP",
-        "SET_FIELD_BACK",
+        ...storeBackBehindTest(kBodyTypeId, "pos"),
         "JMP 3",
         "POP",
         "POP",
@@ -1128,17 +1544,13 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "HOST_ACTION_CALL 1029 0 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 12",
+        "JMP_IF_FALSE 28",
         "STRUCT_DEEP_COPY",
         'PUSH_CONST_STR "y"',
         "SWAP",
         "SET_FIELD",
-        'PUSH_CONST_STR "pos"',
-        "SWAP",
-        "SET_FIELD_BACK",
-        'PUSH_CONST_STR "body"',
-        "SWAP",
-        "SET_FIELD_BACK",
+        ...storeBackBehindTest(kBodyTypeId, "pos"),
+        ...storeBackBehindTest(kChassisTypeId, "body"),
         "JMP 4",
         "POP",
         "POP",
@@ -1174,17 +1586,13 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 12",
+        "JMP_IF_FALSE 18",
         "STRUCT_DEEP_COPY",
         'PUSH_CONST_STR "x"',
         "SWAP",
         "SET_FIELD",
-        'PUSH_CONST_STR "spot"',
-        "SWAP",
-        "SET_FIELD_BACK",
-        'PUSH_CONST_STR "rig"',
-        "SWAP",
-        "SET_FIELD_BACK",
+        "POP",
+        ...storeBackBehindTest(kMountTypeId, "rig"),
         "JMP 4",
         "POP",
         "POP",
@@ -1225,14 +1633,12 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
         "DUP",
         "PUSH_CONST_NUM 0",
         "STACK_SET_REL 1",
-        "JMP_IF_FALSE 9",
+        "JMP_IF_FALSE 17",
         "STRUCT_DEEP_COPY",
         'PUSH_CONST_STR "x"',
         "SWAP",
         "SET_FIELD",
-        'PUSH_CONST_STR "pos"',
-        "SWAP",
-        "SET_FIELD_BACK",
+        ...storeBackBehindTest(kBodyTypeId, "pos"),
         "JMP 3",
         "POP",
         "POP",
@@ -1295,6 +1701,105 @@ describe("a field assignment whose value is discarded lowers to its recorded ins
       assertRanClean(outcome);
       const actual = doSection(authoring.environment, authoring.brainDef);
       assert.deepEqual(actual, shape.expected);
+    });
+  }
+});
+
+/**
+ * The instructions of the store back of one link. They depend on which types of the registry have a field setter and
+ * declare the link's name. The object read from is tested against each of them in the order of their type ids. Behind the test for
+ * a type that declares the field read-only, the value is tested against each type whose instances the field holds
+ * by reference, and an instance is dropped.
+ */
+describe("the store back of a link lowers to a type test for each type with a setter that declares its name", () => {
+  const kStoreBacks: { name: string; do: (a: Authoring) => IBrainTileDef[]; expected: string[] }[] = [
+    {
+      name: "no type",
+      do: ({ brainDef, tiles }) => [
+        variable(brainDef, "rig", kRigTypeId),
+        tiles.rigSpot,
+        tiles.posX,
+        tiles.assign,
+        tiles.number,
+      ],
+      expected: ["POP"],
+    },
+    {
+      name: "one type",
+      do: ({ brainDef, tiles }) => [
+        variable(brainDef, "body", kBodyTypeId),
+        tiles.bodyPos,
+        tiles.posX,
+        tiles.assign,
+        tiles.number,
+      ],
+      expected: storeBackBehindTest(kBodyTypeId, "pos"),
+    },
+    {
+      name: "two types",
+      do: ({ brainDef, tiles }) => [
+        variable(brainDef, "gauge", kGaugeTypeId),
+        tiles.gaugeMark,
+        tiles.posX,
+        tiles.assign,
+        tiles.number,
+      ],
+      expected: [
+        "SWAP",
+        "DUP",
+        `INSTANCE_OF ${kGaugeTypeId}`,
+        "JMP_IF_FALSE 6",
+        "SWAP",
+        'PUSH_CONST_STR "mark"',
+        "SWAP",
+        "SET_FIELD",
+        "JMP 11",
+        "DUP",
+        `INSTANCE_OF ${kMeterTypeId}`,
+        "JMP_IF_FALSE 6",
+        "SWAP",
+        'PUSH_CONST_STR "mark"',
+        "SWAP",
+        "SET_FIELD",
+        "JMP 3",
+        "SWAP",
+        "POP",
+      ],
+    },
+    {
+      name: "one type, the field read-only and declared of a hooked type",
+      do: ({ brainDef, tiles }) => [
+        variable(brainDef, "pallet", kPalletTypeId),
+        tiles.palletCore,
+        tiles.bodyPos,
+        tiles.assign,
+        variable(brainDef, "pos", kPosTypeId),
+      ],
+      expected: [
+        "SWAP",
+        "DUP",
+        `INSTANCE_OF ${kCrateTypeId}`,
+        "JMP_IF_FALSE 9",
+        "SWAP",
+        "DUP",
+        `INSTANCE_OF ${kBodyTypeId}`,
+        "JMP_IF_TRUE 6",
+        'PUSH_CONST_STR "core"',
+        "SWAP",
+        "SET_FIELD",
+        "JMP 3",
+        "SWAP",
+        "POP",
+      ],
+    },
+  ];
+  for (const { name, do: tilesOf, expected } of kStoreBacks) {
+    test(name, () => {
+      const authoring = newBrain();
+      append(authoring.rule.do(), ...tilesOf(authoring));
+      const section = doSection(authoring.environment, authoring.brainDef);
+      // The first `SET_FIELD` stores the assigned value; `JMP` and two `POP`s after the store back end the section.
+      assert.deepEqual(section.slice(section.indexOf("SET_FIELD") + 1, -3), expected);
     });
   }
 });

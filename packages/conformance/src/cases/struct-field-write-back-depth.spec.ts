@@ -14,11 +14,13 @@
  * ```
  *
  * The chain reads down outermost first, keeping the `Rig`, the `Anchor` and
- * the snapshot, stores `y` into the snapshot, then runs `SET_FIELD_BACK`
- * innermost first. For the snapshot and the anchor's `at`, the type's field
- * setter carries it to the host object. For the anchor and the rig's `anchor`,
- * nothing is stored: `Rig` registers no field setter, and its field holds the
- * anchor by reference. The host object's `y` reads the written value through
+ * the snapshot, stores `y` into the snapshot, then stores each link back
+ * innermost first, behind an `INSTANCE_OF` test for each type that has a field
+ * setter and declares the link's name. For the snapshot and the anchor's `at`,
+ * that type is `Anchor`, and its field setter carries the snapshot to the host
+ * object. For the anchor and the rig's `anchor`, that type is `Mount`, and
+ * nothing is stored: the object is a `Rig`, whose field holds the anchor by
+ * reference. The host object's `y` reads the written value through
  * the captured variable, and its `x` reads unchanged through the chain. The
  * `spot` rule keeps the `Point` type in the program's type table, which a VM
  * building the snapshot from that table needs.
@@ -48,7 +50,12 @@ import {
   traceEventsByTick,
   traceLines,
 } from "../mint";
-import { CONFORMANCE_ANCHOR_READING, ConformanceHostActions } from "../profile";
+import {
+  CONFORMANCE_ANCHOR_READING,
+  CONFORMANCE_ANCHOR_TYPE_ID,
+  CONFORMANCE_MOUNT_TYPE_ID,
+  ConformanceHostActions,
+} from "../profile";
 
 const CASE_ID = "struct-field-write-back-depth";
 
@@ -96,9 +103,20 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assertCaseIsStable(minted);
 
   // The assignment's struct operations, in program order: down the chain,
-  // the store, then the write-backs innermost first.
+  // the store, then the write-backs innermost first. `anchor` is a read-only
+  // field of `Mount`, so the test for an `Anchor` value stands before its store.
   const structOps = compiledStructOps(minted.program);
-  const cascade = ["get anchor", "get at", "copy", "set y", "back at", "back anchor"];
+  const cascade = [
+    "get anchor",
+    "get at",
+    "copy",
+    "set y",
+    `is ${CONFORMANCE_ANCHOR_TYPE_ID}`,
+    "set at",
+    `is ${CONFORMANCE_MOUNT_TYPE_ID}`,
+    `is ${CONFORMANCE_ANCHOR_TYPE_ID}`,
+    "set anchor",
+  ];
   assert.ok(
     structOps.join(" ").includes(cascade.join(" ")),
     `the chain reads down, stores, then writes back innermost first: ${structOps.join(", ")}`

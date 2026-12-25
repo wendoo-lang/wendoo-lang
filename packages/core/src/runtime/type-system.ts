@@ -821,7 +821,7 @@ export class TypeRegistry implements ITypeRegistry {
     return this.atomToId.get(atomId);
   }
 
-  entries(): Iterable<[TypeId, TypeDef]> {
+  entries(): [TypeId, TypeDef][] {
     return this.defs.entries().toArray();
   }
 

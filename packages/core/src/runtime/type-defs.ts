@@ -320,7 +320,7 @@ export interface ITypeRegistry {
   getEnumSymbol(typeId: TypeId, key: string): EnumSymbolDef | undefined;
   resolveByName(name: string): TypeId | undefined;
   resolveByAtomId(atomId: number): TypeId | undefined;
-  entries(): Iterable<[TypeId, TypeDef]>;
+  entries(): [TypeId, TypeDef][];
   addVoidType(name: string, atomId?: number): TypeId;
   addNilType(name: string, atomId?: number): TypeId;
   addBooleanType(name: string, atomId?: number): TypeId;

@@ -426,6 +426,12 @@ export interface IBytecodeEmitter {
    */
   typeCheck(nativeType: NativeType): void;
 
+  /**
+   * Pop a value and push whether it is a struct of exactly the type at `typeIdx`.
+   * @param typeIdx Index into the program type table
+   */
+  instanceOf(typeIdx: number): void;
+
   // ==========================================
   // Finalization
   // ==========================================

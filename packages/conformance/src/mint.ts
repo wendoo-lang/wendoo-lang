@@ -290,21 +290,22 @@ const FIELD_ACCESS_WORDS = new Map<number, string>([
 ]);
 
 /**
- * The struct field reads, field stores, stores back and deep copies of
- * `program`'s compiled bytecode, in function then program order, as
- * `get <field>`, `set <field>`, `back <field>` and `copy`. The rule compiler
- * pushes a field's name right before `GET_FIELD`, and before the `SWAP` that
- * `SET_FIELD` and `SET_FIELD_BACK` follow; an access whose name is no string
- * constant there fails an assertion.
+ * The struct field reads, field stores, stores back, deep copies and type
+ * tests of `program`'s compiled bytecode, in function then program order, as
+ * `get <field>`, `set <field>`, `back <field>`, `copy` and `is <type id>`. A
+ * field's name is the string constant pushed right before `GET_FIELD`, and
+ * before the `SWAP` that `SET_FIELD` and `SET_FIELD_BACK` follow; an access
+ * whose name is no string constant there fails an assertion.
  */
 export function compiledStructOps(program: LinkedBrainProgram): string[] {
   const out: string[] = [];
-  const { functions, constantPools } = program.program;
+  const { functions, constantPools, types } = program.program;
   for (let i = 0; i < functions.size(); i++) {
     const code = functions.get(i)!.code;
     for (let j = 0; j < code.size(); j++) {
-      const { op } = code.get(j)!;
+      const { op, a } = code.get(j)!;
       if (op === Op.STRUCT_DEEP_COPY) out.push("copy");
+      if (op === Op.INSTANCE_OF) out.push(`is ${types!.get(a!).typeId}`);
       const access = FIELD_ACCESS_WORDS.get(op);
       if (access === undefined) continue;
       const name = code.get(op === Op.GET_FIELD ? j - 1 : j - 2);

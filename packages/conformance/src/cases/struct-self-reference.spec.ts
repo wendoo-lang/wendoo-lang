@@ -31,7 +31,7 @@ import { appendDo, conformanceTiles, newBrain, numberLiteral, operatorTile, ring
 import {
   assertCaseIsStable,
   assertCompiledOps,
-  assertCompiledStructOps,
+  compiledStructOps,
   eventKinds,
   mintCase,
   numberToken,
@@ -76,7 +76,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   assertCaseIsStable(minted);
 
   assertCompiledOps(minted.program, [{ op: Op.STORE_VAR_SLOT }]);
-  assertCompiledStructOps(minted.program, ["get next", "set x", "back next"]);
+  // No type with a field setter declares `next`, so nothing stores it back: the read of `emit` follows.
+  assert.deepEqual(compiledStructOps(minted.program), ["get next", "copy", "set x", "get x"]);
 
   const readEvent = `action ${ConformanceHostActions.Ring.actionId.toString(16)}`;
   const emitEvent = `action ${ConformanceHostActions.Emit.actionId.toString(16)}`;

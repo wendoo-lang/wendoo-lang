@@ -1263,13 +1263,28 @@ struct field. A front-end emits `SET_FIELD` where it does not know the
 struct type of the value itself when it compiles: a field selected by a
 computed key, and a field of a value whose own struct type may differ
 from the type the source gives it, as in a structurally typed language.
-The brain rule compiler emits `GET_FIELD` for every field a rule reads,
-`SET_FIELD` for the field an assignment names, and `SET_FIELD_BACK` for
-each link of the chain of declared field reads the assignment goes
-through: an action can hand a rule a value of another struct type than
-the one it declares. `GET_FIELD` and `SET_FIELD` resolve the name to
-its numeric `fieldId` through the `StructTypeDef.fieldIndexByName` of
-the value's own type, then dispatch by that id: `GET_FIELD` calls the
+The brain rule compiler emits `GET_FIELD` for every field a rule reads
+and `SET_FIELD` for the field an assignment names: an action can hand a
+rule a value of another struct type than the one it declares. For each
+link of the chain of declared field reads the assignment goes through,
+it emits a store back that goes by the object the link was read from:
+an `INSTANCE_OF` test of that object against each struct type that has
+a `fieldSetter` and declares the link's name, of those registered, with
+the fields and the setter they have, when the rule is compiled, and a
+`SET_FIELD` where the object is an instance of one. It stores nothing
+into any other object. Where the type declares the field read-only, the
+compiled rule leaves the field as it is for a value that is an instance
+of a type the field's declared type gives, a nullable wrapper aside:
+that type where it is a struct type with a `fieldGetter` or a
+`fieldSetter`, none where it is another struct type, and every
+registered struct type with either hook where it is no struct type. Any
+other value goes to the setter. A host that compiles a rule on one
+machine and runs it on another registers each type where it compiles
+with the `fieldSetter` and the fields the type has where it runs.
+`SET_FIELD_BACK` goes by the value's own type, as the last paragraph of
+this section says. `GET_FIELD` and `SET_FIELD` resolve the name to its
+numeric `fieldId` through the `StructTypeDef.fieldIndexByName` of the
+value's own type, then dispatch by that id: `GET_FIELD` calls the
 registered `fieldGetter` where the type has one and otherwise reads
 `StructValue.v` at the `fieldId` slot, and `SET_FIELD` stores as
 `STRUCT_SET_FIELD` does (a `fieldGetter` or `fieldSetter` receives the
@@ -1296,7 +1311,8 @@ assignment emits `STRUCT_DEEP_COPY` before either store.
 host holds. A front-end can compile such a store as a read of each
 link of the chain, a store into the last value read, and then a store
 of each link's value back into the value it was read from, innermost
-first. `SET_FIELD_BACK` is the instruction for those last stores.
+first. `SET_FIELD_BACK` makes one of those last stores in one
+instruction.
 
 The value decides what `SET_FIELD_BACK` does. Where `source` is a
 struct whose own type registers a `fieldSetter` and declares a field

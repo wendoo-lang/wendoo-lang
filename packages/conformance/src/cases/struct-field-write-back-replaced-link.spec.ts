@@ -59,7 +59,8 @@ test(`${CASE_ID}: the committed corpus artifacts are byte-stable and its traces 
   const minted = mintCase({ id: CASE_ID, build });
   assertCaseIsStable(minted);
 
-  assert.deepEqual(compiledStructOps(minted.program).slice(0, 4), ["get next", "copy", "set x", "back next"]);
+  // No type with a field setter declares `next`, so the read of the first `emit` follows the store of `x`.
+  assert.deepEqual(compiledStructOps(minted.program).slice(0, 5), ["get next", "copy", "set x", "get next", "get x"]);
 
   const readEvent = `action ${ConformanceHostActions.Ring.actionId.toString(16)}`;
   const replaceEvent = "tile 0";
