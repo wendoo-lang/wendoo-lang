@@ -116,6 +116,7 @@ export const WORKS: readonly string[] = [
   "list-member-receiver-call-evaluated-once",
   "list-type-alias-receiver-and-field",
   "user-generic-interface-named-readonly-array",
+  "not-on-nullable-primitive-arg",
 ];
 
 /** Corpus entries pinned as failing with the recorded diagnostic code. */
@@ -132,7 +133,6 @@ export const BLOCKED: Readonly<Record<string, number>> = {
   "class-expression": ValidatorDiagCode.ClassExpressionsNotSupported,
   "enum-relational-compare": LoweringDiagCode.NoOperatorOverload,
   "string-global-converts-enum": LoweringDiagCode.UndefinedVariable,
-  "not-on-nullable-primitive-arg": LoweringDiagCode.NotOnNullablePrimitive,
   "struct-type-config-not-inline-literal": LoweringDiagCode.StructTypeConfigNotObjectLiteral,
   "struct-type-recursive-field": LoweringDiagCode.StructTypeRecursiveField,
   "conversion-same-type": CompileDiagCode.ConversionSameType,

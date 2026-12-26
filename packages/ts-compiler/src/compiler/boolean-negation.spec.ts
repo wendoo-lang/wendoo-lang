@@ -1,14 +1,10 @@
 /**
- * `!x` on an operand typed `boolean`, by the value that stands there. A boolean
- * is negated, and a number is negated by its value, as TypeScript does. A number
- * stands under `boolean` behind a cast: the slot of a modifier holds the count of
- * its occurrences, or nothing, and the cases that read a slot do so through `RED`
- * and `GREEN`, which cast it to `boolean`. Nothing gives true. Every value of another
- * kind gives true, the result of a call of a host's asynchronous method that is not
- * awaited included.
- * TypeScript gives false for an object, a promise included, and for a text that is
- * not empty, and negates a member of an enum by its value: `!` gives false for a
- * member whose value is a number that is not 0.
+ * `!x` on an operand typed `boolean`, by the value that stands there: the negation
+ * of the VM's own truthiness of the value. A boolean is negated, and a number is
+ * negated by its value, as TypeScript does. A number stands under `boolean` behind a
+ * cast: the slot of a modifier holds the count of its occurrences, or nothing, and
+ * the cases that read a slot do so through `RED` and `GREEN`, which cast it to
+ * `boolean`. Nothing gives true.
  *
  * The set `testsupport/compare/sets/boolean-negation.ts` compares the uses of a
  * negation with TypeScript's own code.
@@ -124,23 +120,44 @@ describe("the negation of a value that stands under `boolean`", () => {
     });
   }
 
-  const otherKinds: Record<string, { above?: string; make: string; type: string }> = {
-    "a text": { make: `"a"`, type: "string" },
-    "an empty text": { make: `""`, type: "string" },
-    "a list": { above: "const xs: number[] = [1];", make: "xs", type: "number[]" },
-    "a struct": { above: "interface P { a: number } const p: P = { a: 1 };", make: "p", type: "P" },
-    "a member of an enum of numbers": { above: "enum E { Z, O }", make: "E.O", type: "E" },
-    "a member of an enum of texts": { above: 'enum S { A = "a", B = "b" }', make: "S.A", type: "S" },
-    "a map": { above: 'const held = new Map<string, number>([["a", 1]]);', make: "held", type: "Map<string, number>" },
+  /**
+   * Values of another kind, each put under `boolean` by a cast that is false of it. "Assertions
+   * Are Trusted" of the package's instructions covers them: the code is the one chosen for a
+   * `boolean`, so each has the truthiness the VM gives it.
+   */
+  const otherKinds: Record<string, { above?: string; make: string; type: string; negated: Value }> = {
+    "a text": { make: `"a"`, type: "string", negated: FALSE_VALUE },
+    "an empty text": { make: `""`, type: "string", negated: TRUE_VALUE },
+    "a list": { above: "const xs: number[] = [1];", make: "xs", type: "number[]", negated: FALSE_VALUE },
+    "a struct": {
+      above: "interface P { a: number } const p: P = { a: 1 };",
+      make: "p",
+      type: "P",
+      negated: FALSE_VALUE,
+    },
+    "a member of an enum of numbers": { above: "enum E { Z, O }", make: "E.O", type: "E", negated: FALSE_VALUE },
+    "a member of an enum of texts": {
+      above: 'enum S { A = "a", B = "b" }',
+      make: "S.A",
+      type: "S",
+      negated: FALSE_VALUE,
+    },
+    "a map": {
+      above: 'const held = new Map<string, number>([["a", 1]]);',
+      make: "held",
+      type: "Map<string, number>",
+      negated: FALSE_VALUE,
+    },
     "a function": {
       above: "function twice(n: number): number { return n * 2; }",
       make: "twice",
       type: "((n: number) => number)",
+      negated: FALSE_VALUE,
     },
-    "a buffer": { make: "Buffer.from([1])", type: "Buffer" },
+    "a buffer": { make: "Buffer.from([1])", type: "Buffer", negated: FALSE_VALUE },
   };
-  for (const [title, { above = "", make, type }] of Object.entries(otherKinds)) {
-    test(`${title} gives true`, () => {
+  for (const [title, { above = "", make, type, negated }] of Object.entries(otherKinds)) {
+    test(`${title} gives ${negated === TRUE_VALUE}`, () => {
       const outcome = runUserSource(`import { type Context, Sensor } from "wendoo";
 ${above}
 function v(): boolean { return (${make} as ${type} | boolean) as boolean; }
@@ -148,7 +165,7 @@ export default Sensor({
   name: "negation",
   onExecute(ctx: Context): boolean { const x = v(); return !x; },
 });`);
-      assert.deepEqual(outcome, { kind: "value", value: TRUE_VALUE });
+      assert.deepEqual(outcome, { kind: "value", value: negated });
     });
   }
 });

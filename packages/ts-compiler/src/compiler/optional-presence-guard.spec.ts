@@ -6,8 +6,10 @@ import { __test__createBrainServices } from "@wendoo/core/brain/__test__";
 import type { ExecutionContext, Scheduler } from "@wendoo/core/runtime";
 import {
   HandleTable,
+  mkBooleanValue,
   mkBufferValueFromHex,
   mkNumberValue,
+  mkStringValue,
   NativeType,
   NIL_VALUE,
   type NumberValue,
@@ -16,9 +18,7 @@ import {
 } from "@wendoo/core/runtime";
 import { __test__createPlatformServices } from "@wendoo/core/runtime/__test__";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
-import { expectDiagnostic } from "../testsupport/diag-coverage.js";
 import { compileUserTile } from "./compile.js";
-import { LoweringDiagCode } from "./diag-codes.js";
 
 let services: BrainServices;
 
@@ -237,24 +237,24 @@ describe("optional-arg truthiness on primitive args", () => {
     expectNumber(compileAndRunWithArg(source, mkNumberValue(5)), 6);
   });
 
-  test("`!n` on an optional number is diagnosed", () => {
+  test("`!n` on an optional number is true when it is absent or 0", () => {
     const source = optionalPrimitiveSensor("number", "number", "if (!n) { return undefined; } return n + 1;");
-    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.equal(result.diagnostics.length, 1);
-    expectDiagnostic(result.diagnostics, LoweringDiagCode.NotOnNullablePrimitive);
+    expectNil(compileAndRunWithArg(source, NIL_VALUE));
+    expectNil(compileAndRunWithArg(source, mkNumberValue(0)));
+    expectNumber(compileAndRunWithArg(source, mkNumberValue(5)), 6);
   });
 
-  test("`!s` on an optional string is diagnosed", () => {
-    const source = optionalPrimitiveSensor("string", "string", "if (!n) { return undefined; } return 1;");
-    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.equal(result.diagnostics.length, 1);
-    expectDiagnostic(result.diagnostics, LoweringDiagCode.NotOnNullablePrimitive);
+  test("`!s` on an optional string is true when it is absent or empty", () => {
+    const source = optionalPrimitiveSensor("string", "string", "if (!n) { return undefined; } return n.length;");
+    expectNil(compileAndRunWithArg(source, NIL_VALUE));
+    expectNil(compileAndRunWithArg(source, mkStringValue("")));
+    expectNumber(compileAndRunWithArg(source, mkStringValue("ab")), 2);
   });
 
-  test("`!flag` on an optional boolean is diagnosed", () => {
+  test("`!flag` on an optional boolean is true when it is absent or false", () => {
     const source = optionalPrimitiveSensor("boolean", "boolean", "if (!n) { return undefined; } return 1;");
-    const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
-    assert.equal(result.diagnostics.length, 1);
-    expectDiagnostic(result.diagnostics, LoweringDiagCode.NotOnNullablePrimitive);
+    expectNil(compileAndRunWithArg(source, NIL_VALUE));
+    expectNil(compileAndRunWithArg(source, mkBooleanValue(false)));
+    expectNumber(compileAndRunWithArg(source, mkBooleanValue(true)), 1);
   });
 });

@@ -19,6 +19,7 @@ import {
   type ShaperSignature,
   type StructFieldDef,
   type StructTypeDef,
+  type TypeDef,
   type TypeId,
   type UnionTypeDef,
   type Value,
@@ -5040,13 +5041,11 @@ function lowerArrayRestElement(
 }
 
 function lowerIfStatement(stmt: ts.IfStatement, ctx: LowerContext): void {
-  lowerCondition(stmt.expression, ctx);
-
   if (stmt.elseStatement) {
     const elseLabel = allocLabel(ctx);
     const endLabel = allocLabel(ctx);
 
-    ctx.ir.push({ kind: "JumpIfFalse", labelId: elseLabel });
+    lowerConditionJump(stmt.expression, false, elseLabel, ctx);
     lowerStatement(stmt.thenStatement, ctx);
     ctx.ir.push({ kind: "Jump", labelId: endLabel });
     ctx.ir.push({ kind: "Label", labelId: elseLabel });
@@ -5055,7 +5054,7 @@ function lowerIfStatement(stmt: ts.IfStatement, ctx: LowerContext): void {
   } else {
     const endLabel = allocLabel(ctx);
 
-    ctx.ir.push({ kind: "JumpIfFalse", labelId: endLabel });
+    lowerConditionJump(stmt.expression, false, endLabel, ctx);
     lowerStatement(stmt.thenStatement, ctx);
     ctx.ir.push({ kind: "Label", labelId: endLabel });
   }
@@ -5069,9 +5068,8 @@ function lowerWhileStatement(stmt: ts.WhileStatement, ctx: LowerContext): void {
 
   ctx.ir.push({ kind: "Label", labelId: loopStart });
   const condStart = ctx.ir.length;
-  lowerCondition(stmt.expression, ctx);
+  lowerConditionJump(stmt.expression, false, loopEnd, ctx);
   annotateFirstNode(ctx.ir, condStart, stmt.expression, true);
-  ctx.ir.push({ kind: "JumpIfFalse", labelId: loopEnd });
   lowerStatement(stmt.statement, ctx);
   ctx.ir.push({ kind: "Jump", labelId: loopStart });
   ctx.ir.push({ kind: "Label", labelId: loopEnd });
@@ -5090,9 +5088,8 @@ function lowerDoWhileStatement(stmt: ts.DoStatement, ctx: LowerContext): void {
   lowerStatement(stmt.statement, ctx);
   ctx.ir.push({ kind: "Label", labelId: continueTarget });
   const condStart = ctx.ir.length;
-  lowerCondition(stmt.expression, ctx);
+  lowerConditionJump(stmt.expression, true, loopStart, ctx);
   annotateFirstNode(ctx.ir, condStart, stmt.expression, true);
-  ctx.ir.push({ kind: "JumpIfTrue", labelId: loopStart });
   ctx.ir.push({ kind: "Label", labelId: loopEnd });
 
   popLoopContext(ctx);
@@ -5120,9 +5117,8 @@ function lowerForStatement(stmt: ts.ForStatement, ctx: LowerContext): void {
 
   if (stmt.condition) {
     const condStart = ctx.ir.length;
-    lowerCondition(stmt.condition, ctx);
+    lowerConditionJump(stmt.condition, false, loopEnd, ctx);
     annotateFirstNode(ctx.ir, condStart, stmt.condition, true);
-    ctx.ir.push({ kind: "JumpIfFalse", labelId: loopEnd });
   }
 
   lowerStatement(stmt.statement, ctx);
@@ -7107,24 +7103,27 @@ function lowerLogicalAssignment(
     ctx.ir.push({ kind: "JumpIfFalse", labelId: endLabel });
     ctx.ir.push({ kind: "Pop" });
     lowerExpression(expr.right, ctx);
+    emitEnumResultConversion(enumResultConversion(expr.right, expr.left, ctx), ctx);
     ctx.ir.push({ kind: "Dup" });
     emitStore(target, ctx);
     ctx.ir.push({ kind: "Label", labelId: endLabel });
   } else if (expr.operatorToken.kind === ts.SyntaxKind.BarBarEqualsToken) {
     emitLoad(target, ctx);
     ctx.ir.push({ kind: "Dup" });
-    ctx.ir.push({ kind: "JumpIfTrue", labelId: endLabel });
+    emitJumpOnTruthiness(truthinessKindsOf(resolveExpressionTypeId(expr.left, ctx), ctx), true, endLabel, ctx);
     ctx.ir.push({ kind: "Pop" });
     lowerExpression(expr.right, ctx);
+    emitEnumResultConversion(enumResultConversion(expr.right, expr.left, ctx), ctx);
     ctx.ir.push({ kind: "Dup" });
     emitStore(target, ctx);
     ctx.ir.push({ kind: "Label", labelId: endLabel });
   } else {
     emitLoad(target, ctx);
     ctx.ir.push({ kind: "Dup" });
-    ctx.ir.push({ kind: "JumpIfFalse", labelId: endLabel });
+    emitJumpOnTruthiness(truthinessKindsOf(resolveExpressionTypeId(expr.left, ctx), ctx), false, endLabel, ctx);
     ctx.ir.push({ kind: "Pop" });
     lowerExpression(expr.right, ctx);
+    emitEnumResultConversion(enumResultConversion(expr.right, expr.left, ctx), ctx);
     ctx.ir.push({ kind: "Dup" });
     emitStore(target, ctx);
     ctx.ir.push({ kind: "Label", labelId: endLabel });
@@ -9044,64 +9043,34 @@ function lowerPrefixUnary(expr: ts.PrefixUnaryExpression, ctx: LowerContext): vo
     }
   } else if (expr.operator === ts.SyntaxKind.ExclamationToken) {
     lowerExpression(expr.operand, ctx);
-    const operandType = ctx.checker.getTypeAtLocation(expr.operand);
-    const operandTypeId = tsTypeToTypeId(operandType, ctx.checker, ctx.services, ctx.projectNamespace);
-    if (!operandTypeId) {
-      ctx.diagnostics.push(
-        makeDiag(LoweringDiagCode.CannotDetermineTypeForNotOperand, "Cannot determine type for `!` operand", expr)
-      );
+    const overload = hostNotOverload(expr.operand, ctx);
+    if (overload) {
+      emitHandOver(overload.typeId, expr.operand, ctx);
+      ctx.ir.push({ kind: "HostCall", fnName: overload.fnName, argc: 1 });
       return;
     }
-    const nullableBase = nullableCoreType(operandTypeId, ctx.services);
-    if (nullableBase !== undefined && ALWAYS_TRUTHY_CORE_TYPES.includes(nullableBase)) {
-      // A present value of these types is always truthy, so `!x` is exactly
-      // the nil test.
-      ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
-      return;
-    }
-    if (
-      nullableBase === NativeType.Boolean ||
-      nullableBase === NativeType.Number ||
-      nullableBase === NativeType.String
-    ) {
+    if (isPromiseLikeOperand(expr.operand, ctx)) {
       ctx.diagnostics.push(
         makeDiag(
-          LoweringDiagCode.NotOnNullablePrimitive,
-          '`!` on a maybe-absent number, string, or boolean conflates absence with 0, "", or false; compare `=== undefined` to test absence',
+          LoweringDiagCode.NotOnPromise,
+          "`!` on a value that is or can be a promise is not supported. Await the promise and test its result.",
           expr
         )
       );
       return;
     }
-    const fnName = resolveOperatorWithExpansion(CoreOpId.Not, [operandTypeId], ctx.services);
-    if (!fnName) {
-      ctx.diagnostics.push(
-        makeDiag(LoweringDiagCode.NoOperatorOverload, `No operator overload for !(${operandTypeId})`, expr)
-      );
+    const kinds = truthinessKindsOf(resolveExpressionTypeId(expr.operand, ctx), ctx);
+    if (isPresenceTruthiness(kinds)) {
+      ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
       return;
     }
-    emitHandOver(operandTypeId, expr.operand, ctx);
-    if (operandTypeId !== CoreTypeIds.Boolean) {
-      ctx.ir.push({ kind: "HostCall", fnName, argc: 1 });
-      return;
-    }
-    // A number can stand under the type `boolean`: the slot of a placed modifier
-    // holds a count. Core's `not` gives true for every number, so a number is
-    // negated here by its value.
-    const callNot = allocLabel(ctx);
-    const yes = allocLabel(ctx);
+    const falsy = allocLabel(ctx);
     const end = allocLabel(ctx);
-    ctx.ir.push({ kind: "Dup" });
-    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Number });
-    ctx.ir.push({ kind: "JumpIfFalse", labelId: callNot });
-    ctx.ir.push({ kind: "JumpIfFalse", labelId: yes });
+    emitJumpOnTruthiness(kinds, false, falsy, ctx);
     ctx.ir.push({ kind: "PushConst", value: FALSE_VALUE });
     ctx.ir.push({ kind: "Jump", labelId: end });
-    ctx.ir.push({ kind: "Label", labelId: yes });
+    ctx.ir.push({ kind: "Label", labelId: falsy });
     ctx.ir.push({ kind: "PushConst", value: TRUE_VALUE });
-    ctx.ir.push({ kind: "Jump", labelId: end });
-    ctx.ir.push({ kind: "Label", labelId: callNot });
-    ctx.ir.push({ kind: "HostCall", fnName, argc: 1 });
     ctx.ir.push({ kind: "Label", labelId: end });
   } else if (expr.operator === ts.SyntaxKind.PlusPlusToken || expr.operator === ts.SyntaxKind.MinusMinusToken) {
     lowerPrefixIncDec(expr, ctx);
@@ -9462,57 +9431,275 @@ function lowerPostfixIncDec(expr: ts.PostfixUnaryExpression, ctx: LowerContext):
   storeEmit();
 }
 
-/**
- * The core type behind a nullable type id, or undefined when the id does not
- * name a registered nullable type.
- */
-function nullableCoreType(typeId: TypeId | undefined, services: BrainServices): NativeType | undefined {
-  if (!typeId) return undefined;
-  const def = services.runtime.types.get(typeId);
-  return def?.nullable ? def.coreType : undefined;
+/** What a truthiness test has to tell apart beyond the VM's own test, by the static type of the value. */
+interface TruthinessKinds {
+  /** The list, map and buffer kinds the type admits: an empty one is truthy in TypeScript and falsy to the VM. */
+  readonly collections: NativeType[];
+  /** The enum members the type admits whose value is 0, not-a-number or the empty text: falsy in TypeScript, truthy to the VM. */
+  readonly falsyMembers: Value[];
+  /** True when the type admits a value that is no list, map or buffer. */
+  other: boolean;
+  /** True when the registry does not say the kind of the value: the type has no id, or is `Any`. */
+  unknown: boolean;
 }
 
-/** Core types whose present values are always truthy in TypeScript. */
-const ALWAYS_TRUTHY_CORE_TYPES: readonly NativeType[] = [
-  NativeType.Struct,
-  NativeType.List,
-  NativeType.Map,
-  NativeType.Buffer,
-  NativeType.Enum,
-  NativeType.Function,
-];
+/** The kinds of object the VM counts as falsy when they are empty. */
+const COLLECTION_NATIVE_TYPES: readonly NativeType[] = [NativeType.List, NativeType.Map, NativeType.Buffer];
 
-/**
- * True when a truthiness test on the expression is a presence test: the
- * expression's type is nullable and any present value of its base type is
- * truthy in TypeScript, so the test can only distinguish present from absent.
- */
-function isPresenceConditionExpression(expr: ts.Expression, ctx: LowerContext): boolean {
-  const coreType = nullableCoreType(resolveExpressionTypeId(expr, ctx), ctx.services);
-  return coreType !== undefined && ALWAYS_TRUTHY_CORE_TYPES.includes(coreType);
+/** Adds the kinds of value the type `typeId` admits to `kinds`, a nullable type and a union taken apart. */
+function collectTruthinessKinds(typeId: TypeId | undefined, services: BrainServices, kinds: TruthinessKinds): void {
+  const def = typeId === undefined ? undefined : services.runtime.types.get(typeId);
+  if (!def) {
+    kinds.unknown = true;
+    return;
+  }
+  if (def.nullable) {
+    collectTruthinessKinds((def as NullableTypeDef).baseTypeId, services, kinds);
+    return;
+  }
+  switch (def.coreType) {
+    case NativeType.Union:
+      (def as UnionTypeDef).memberTypeIds.forEach((member) => {
+        collectTruthinessKinds(member, services, kinds);
+      });
+      return;
+    case NativeType.Nil:
+    case NativeType.Void:
+      return;
+    case NativeType.Boolean:
+    case NativeType.Number:
+    case NativeType.String:
+    case NativeType.Struct:
+    case NativeType.Function:
+      kinds.other = true;
+      return;
+    case NativeType.Enum:
+      kinds.other = true;
+      (def as EnumTypeDef).symbols.forEach((symbol) => {
+        if (symbol.value === 0 || symbol.value === "" || Number.isNaN(symbol.value)) {
+          kinds.falsyMembers.push({ t: NativeType.Enum, typeId: def.typeId, v: symbol.key });
+        }
+      });
+      return;
+    case NativeType.List:
+    case NativeType.Map:
+    case NativeType.Buffer:
+      if (!kinds.collections.includes(def.coreType)) kinds.collections.push(def.coreType);
+      return;
+    default:
+      kinds.unknown = true;
+  }
 }
 
 /**
- * Lowers a condition expression, leaving a value whose VM truthiness matches
- * TypeScript truthiness. A presence-test condition (see
- * {@link isPresenceConditionExpression}) lowers to an explicit nil test, since
- * VM truthiness of a present empty list, map, or buffer would otherwise
- * diverge from TypeScript.
+ * The kinds of value a type admits, as a truthiness test tells them apart. A type
+ * without a registered id, as `unknown` is, and the type `Any` admit every kind.
  */
-function lowerCondition(expr: ts.Expression, ctx: LowerContext): void {
-  lowerExpression(expr, ctx);
-  if (!isPresenceConditionExpression(expr, ctx)) {
+function truthinessKindsOf(typeId: TypeId | undefined, ctx: LowerContext): TruthinessKinds {
+  const kinds: TruthinessKinds = { collections: [], falsyMembers: [], other: false, unknown: false };
+  collectTruthinessKinds(typeId, ctx.services, kinds);
+  if (kinds.unknown) {
+    return { collections: [...COLLECTION_NATIVE_TYPES], falsyMembers: [], other: true, unknown: true };
+  }
+  return kinds;
+}
+
+/** True when the VM's own truthiness test of a value of these kinds is TypeScript's. */
+function isVmTruthiness(kinds: TruthinessKinds): boolean {
+  return !kinds.unknown && kinds.collections.length === 0 && kinds.falsyMembers.length === 0;
+}
+
+/** True when a value of these kinds is truthy exactly when it is present: a list, a map or a buffer. */
+function isPresenceTruthiness(kinds: TruthinessKinds): boolean {
+  return !kinds.unknown && !kinds.other && kinds.collections.length > 0;
+}
+
+/**
+ * Takes the value on top of the stack and jumps to `target` when its truthiness in
+ * TypeScript is `whenTruthy`. A present list, map or buffer is truthy, a member of
+ * `kinds.falsyMembers` is falsy, and the VM's own test decides for every other
+ * value. Where `kinds.unknown` is set, a member of any enum is tested by its value.
+ */
+function emitJumpOnTruthiness(kinds: TruthinessKinds, whenTruthy: boolean, target: number, ctx: LowerContext): void {
+  if (isVmTruthiness(kinds)) {
+    ctx.ir.push({ kind: whenTruthy ? "JumpIfTrue" : "JumpIfFalse", labelId: target });
     return;
   }
-  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
-  const notFn = resolveOperator(CoreOpId.Not, [CoreTypeIds.Boolean], ctx.services);
-  if (!notFn) {
-    ctx.diagnostics.push(
-      makeDiag(LoweringDiagCode.UnsupportedOperator, "Missing not() operator for presence condition", expr)
-    );
+  if (isPresenceTruthiness(kinds)) {
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
+    ctx.ir.push({ kind: whenTruthy ? "JumpIfFalse" : "JumpIfTrue", labelId: target });
     return;
   }
-  ctx.ir.push({ kind: "HostCall", fnName: notFn, argc: 1 });
+  const truthyWithValue = allocLabel(ctx);
+  const falsyWithValue = allocLabel(ctx);
+  const done = allocLabel(ctx);
+  for (const nativeType of kinds.collections) {
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType });
+    ctx.ir.push({ kind: "JumpIfTrue", labelId: truthyWithValue });
+  }
+  let testsMembers = false;
+  for (const member of kinds.falsyMembers) {
+    if (member.t !== NativeType.Enum) continue;
+    const equals = resolveOperator(CoreOpId.EqualTo, [member.typeId, member.typeId], ctx.services);
+    if (!equals) continue;
+    testsMembers = true;
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "PushConst", value: member });
+    ctx.ir.push({ kind: "HostCall", fnName: equals, argc: 2 });
+    ctx.ir.push({ kind: "JumpIfTrue", labelId: falsyWithValue });
+  }
+  if (kinds.unknown) {
+    // A member of an enum the static type does not name is tested by its value.
+    const notEnum = allocLabel(ctx);
+    ctx.ir.push({ kind: "Dup" });
+    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Enum });
+    ctx.ir.push({ kind: "JumpIfFalse", labelId: notEnum });
+    ctx.ir.push({ kind: "HostCall", fnName: ENUM_TO_VALUE_FN, argc: 1 });
+    ctx.ir.push({ kind: "Label", labelId: notEnum });
+  }
+  ctx.ir.push({ kind: whenTruthy ? "JumpIfTrue" : "JumpIfFalse", labelId: target });
+  ctx.ir.push({ kind: "Jump", labelId: done });
+  if (kinds.collections.length > 0) {
+    ctx.ir.push({ kind: "Label", labelId: truthyWithValue });
+    ctx.ir.push({ kind: "Pop" });
+    ctx.ir.push({ kind: "Jump", labelId: whenTruthy ? target : done });
+  }
+  if (testsMembers) {
+    ctx.ir.push({ kind: "Label", labelId: falsyWithValue });
+    ctx.ir.push({ kind: "Pop" });
+    ctx.ir.push({ kind: "Jump", labelId: whenTruthy ? done : target });
+  }
+  ctx.ir.push({ kind: "Label", labelId: done });
+}
+
+/**
+ * The `not` overload registered for the type of `operand`: its function, and the
+ * type. Undefined for a boolean, for a type `T | undefined`, and where no overload
+ * takes the type; `!` is then the negation of the operand's truthiness.
+ */
+function hostNotOverload(operand: ts.Expression, ctx: LowerContext): { fnName: string; typeId: TypeId } | undefined {
+  const typeId = resolveExpressionTypeId(operand, ctx);
+  const def = typeId === undefined ? undefined : ctx.services.runtime.types.get(typeId);
+  if (typeId === undefined || !def || def.nullable || def.coreType === NativeType.Boolean) return undefined;
+  const fnName = resolveOperatorWithExpansion(CoreOpId.Not, [typeId], ctx.services);
+  return fnName ? { fnName, typeId } : undefined;
+}
+
+/** True when the type of `operand` is a promise, or a union with one: `!` on it is refused. */
+function isPromiseLikeOperand(operand: ts.Expression, ctx: LowerContext): boolean {
+  return holdsPromise(ctx.checker.getTypeAtLocation(operand));
+}
+
+/**
+ * Lowers `expr` as a condition: jumps to `target` when its truthiness in TypeScript
+ * is `whenTruthy`, and goes on otherwise. The static type of the expression says
+ * which values the VM's own test counts otherwise (see {@link truthinessKindsOf}).
+ * A `!` in front of the condition turns the jump around, unless a host overloads it
+ * or it is refused.
+ */
+function lowerConditionJump(expr: ts.Expression, whenTruthy: boolean, target: number, ctx: LowerContext): void {
+  let tested = expr;
+  let sense = whenTruthy;
+  for (;;) {
+    if (ts.isParenthesizedExpression(tested)) {
+      tested = tested.expression;
+    } else if (
+      ts.isPrefixUnaryExpression(tested) &&
+      tested.operator === ts.SyntaxKind.ExclamationToken &&
+      !hostNotOverload(tested.operand, ctx) &&
+      !isPromiseLikeOperand(tested.operand, ctx)
+    ) {
+      tested = tested.operand;
+      sense = !sense;
+    } else {
+      break;
+    }
+  }
+  lowerExpression(tested, ctx);
+  emitJumpOnTruthiness(truthinessKindsOf(resolveExpressionTypeId(tested, ctx), ctx), sense, target, ctx);
+}
+
+/**
+ * Takes what a call of `callback` gave, which is on top of the stack, and jumps to
+ * `target` when its truthiness in TypeScript is `whenTruthy`. The return type of the
+ * callback says which values the VM's own test counts otherwise.
+ */
+function emitCallbackResultJump(callback: ts.Expression, whenTruthy: boolean, target: number, ctx: LowerContext): void {
+  const signature = ctx.checker.getTypeAtLocation(callback).getCallSignatures()[0];
+  const typeId = signature
+    ? tsTypeToTypeId(signature.getReturnType(), ctx.checker, ctx.services, ctx.projectNamespace)
+    : undefined;
+  emitJumpOnTruthiness(truthinessKindsOf(typeId, ctx), whenTruthy, target, ctx);
+}
+
+/** The types a registered type admits, a nullable type and a union taken apart; none for an id the registry does not hold. */
+function admittedTypeDefs(typeId: TypeId | undefined, services: BrainServices, into: TypeDef[] = []): TypeDef[] {
+  const def = typeId === undefined ? undefined : services.runtime.types.get(typeId);
+  if (!def) return into;
+  if (def.nullable) return admittedTypeDefs((def as NullableTypeDef).baseTypeId, services, into);
+  if (def.coreType === NativeType.Union) {
+    (def as UnionTypeDef).memberTypeIds.forEach((member) => {
+      admittedTypeDefs(member, services, into);
+    });
+    return into;
+  }
+  into.push(def);
+  return into;
+}
+
+/**
+ * The function that converts a member of an enum to its number or its text, where
+ * `operand`, whose type admits an enum, is given under the type of `whole`: the whole
+ * expression, or the target of a logical assignment. Members of several enums are
+ * converted by the one function they share, or else by the conversion of any member to
+ * its value. Undefined where the type of `whole`, or the type its place expects, names
+ * an enum, and where `whole` names neither a number nor a text; the member then stays a
+ * member.
+ */
+function enumResultConversion(operand: ts.Expression, whole: ts.Expression, ctx: LowerContext): string | undefined {
+  const enums = admittedTypeDefs(resolveExpressionTypeId(operand, ctx), ctx.services).filter(
+    (def) => def.coreType === NativeType.Enum
+  );
+  if (enums.length === 0) return undefined;
+  const expected = ctx.checker.getContextualType(whole);
+  if (expected && admitsEnum(expected)) return undefined;
+  const wholeTypeId = tsTypeToTypeId(
+    ctx.checker.getTypeAtLocation(whole),
+    ctx.checker,
+    ctx.services,
+    ctx.projectNamespace
+  );
+  const wholeDefs = admittedTypeDefs(wholeTypeId, ctx.services);
+  if (wholeDefs.some((def) => def.coreType === NativeType.Enum)) return undefined;
+  const functions = new Set<string>();
+  for (const enumDef of enums) {
+    const conversion = [CoreTypeIds.Number, CoreTypeIds.String]
+      .filter((target) => wholeDefs.some((def) => def.typeId === target))
+      .map((target) => resolveSingleStepConversion(enumDef.typeId, target, ctx.services))
+      .find((found) => found !== undefined);
+    if (!conversion) return undefined;
+    functions.add(conversion.fnName);
+  }
+  const [first] = functions;
+  return functions.size === 1 ? first : ENUM_TO_VALUE_FN;
+}
+
+/** True when `type` is an enum, a member of one, or a union with one. */
+function admitsEnum(type: ts.Type): boolean {
+  if ((type.flags & ts.TypeFlags.EnumLike) !== 0) return true;
+  return type.isUnion() && type.types.some(admitsEnum);
+}
+
+/** Converts the value on top of the stack by the host function `fnName` where it is a member of an enum; nothing stays nothing. */
+function emitEnumResultConversion(fnName: string | undefined, ctx: LowerContext): void {
+  if (!fnName) return;
+  const done = allocLabel(ctx);
+  ctx.ir.push({ kind: "Dup" });
+  ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Enum });
+  ctx.ir.push({ kind: "JumpIfFalse", labelId: done });
+  ctx.ir.push({ kind: "HostCall", fnName, argc: 1 });
+  ctx.ir.push({ kind: "Label", labelId: done });
 }
 
 function lowerShortCircuit(expr: ts.BinaryExpression, ctx: LowerContext): void {
@@ -9523,30 +9710,30 @@ function lowerShortCircuit(expr: ts.BinaryExpression, ctx: LowerContext): void {
   // The duplicate is what remains on the stack as the result when the
   // short-circuit branch is taken (the left-hand value is the overall result).
   ctx.ir.push({ kind: "Dup" });
-  if (isPresenceConditionExpression(expr.left, ctx)) {
-    // Presence-typed left operand: short-circuit on nil-ness, matching
-    // TypeScript truthiness where any present object value is truthy.
-    ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
-    ctx.ir.push(isAnd ? { kind: "JumpIfTrue", labelId: endLabel } : { kind: "JumpIfFalse", labelId: endLabel });
-  } else if (isAnd) {
-    ctx.ir.push({ kind: "JumpIfFalse", labelId: endLabel });
-  } else {
-    ctx.ir.push({ kind: "JumpIfTrue", labelId: endLabel });
-  }
+  const leftConversion = enumResultConversion(expr.left, expr, ctx);
+  const keepLabel = leftConversion ? allocLabel(ctx) : endLabel;
+  emitJumpOnTruthiness(truthinessKindsOf(resolveExpressionTypeId(expr.left, ctx), ctx), !isAnd, keepLabel, ctx);
   ctx.ir.push({ kind: "Pop" });
   lowerExpression(expr.right, ctx);
+  emitEnumResultConversion(enumResultConversion(expr.right, expr, ctx), ctx);
+  if (leftConversion) {
+    ctx.ir.push({ kind: "Jump", labelId: endLabel });
+    ctx.ir.push({ kind: "Label", labelId: keepLabel });
+    emitEnumResultConversion(leftConversion, ctx);
+  }
   ctx.ir.push({ kind: "Label", labelId: endLabel });
 }
 
 function lowerConditionalExpression(expr: ts.ConditionalExpression, ctx: LowerContext): void {
   const elseLabel = allocLabel(ctx);
   const endLabel = allocLabel(ctx);
-  lowerCondition(expr.condition, ctx);
-  ctx.ir.push({ kind: "JumpIfFalse", labelId: elseLabel });
+  lowerConditionJump(expr.condition, false, elseLabel, ctx);
   lowerExpression(expr.whenTrue, ctx);
+  emitEnumResultConversion(enumResultConversion(expr.whenTrue, expr, ctx), ctx);
   ctx.ir.push({ kind: "Jump", labelId: endLabel });
   ctx.ir.push({ kind: "Label", labelId: elseLabel });
   lowerExpression(expr.whenFalse, ctx);
+  emitEnumResultConversion(enumResultConversion(expr.whenFalse, expr, ctx), ctx);
   ctx.ir.push({ kind: "Label", labelId: endLabel });
 }
 
@@ -9561,14 +9748,15 @@ function lowerNullishCoalescing(expr: ts.BinaryExpression, ctx: LowerContext): v
   // TypeCheck(Nil) is nil-only -- not a general falsy check -- matching ?? semantics
   // where false, 0, and "" are NOT replaced by the right operand.
   ctx.ir.push({ kind: "TypeCheck", nativeType: NativeType.Nil });
-  // keepLabel and endLabel occupy the same instruction position: keepLabel is the
-  // target when the jump is NOT taken (value was non-nil, keep it); endLabel is
-  // the target of the unconditional jump after assigning the right-hand value.
+  // keepLabel is where a value that is not nil goes on: it is the result. endLabel
+  // is where the path that takes the right-hand value joins it.
   ctx.ir.push({ kind: "JumpIfFalse", labelId: keepLabel });
   ctx.ir.push({ kind: "Pop" });
   lowerExpression(expr.right, ctx);
+  emitEnumResultConversion(enumResultConversion(expr.right, expr, ctx), ctx);
   ctx.ir.push({ kind: "Jump", labelId: endLabel });
   ctx.ir.push({ kind: "Label", labelId: keepLabel });
+  emitEnumResultConversion(enumResultConversion(expr.left, expr, ctx), ctx);
   ctx.ir.push({ kind: "Label", labelId: endLabel });
 }
 
@@ -11381,7 +11569,7 @@ function lowerListFilter(
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "CallIndirectArgs", argc: 2 });
 
-  ctx.ir.push({ kind: "JumpIfFalse", labelId: skipLabel });
+  emitCallbackResultJump(expr.arguments[0], false, skipLabel, ctx);
 
   ctx.ir.push({ kind: "LoadLocal", index: resultListLocal });
   ctx.ir.push({ kind: "Swap" });
@@ -11729,7 +11917,7 @@ function lowerListSome(expr: ts.CallExpression, propAccess: ts.PropertyAccessExp
   ctx.ir.push({ kind: "ListGet" });
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "CallIndirectArgs", argc: 2 });
-  ctx.ir.push({ kind: "JumpIfTrue", labelId: foundLabel });
+  emitCallbackResultJump(expr.arguments[0], true, foundLabel, ctx);
 
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
@@ -11809,7 +11997,7 @@ function lowerListEvery(expr: ts.CallExpression, propAccess: ts.PropertyAccessEx
   ctx.ir.push({ kind: "ListGet" });
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "CallIndirectArgs", argc: 2 });
-  ctx.ir.push({ kind: "JumpIfFalse", labelId: failLabel });
+  emitCallbackResultJump(expr.arguments[0], false, failLabel, ctx);
 
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
@@ -11895,7 +12083,7 @@ function lowerListFind(expr: ts.CallExpression, propAccess: ts.PropertyAccessExp
   ctx.ir.push({ kind: "LoadLocal", index: elemLocal });
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "CallIndirectArgs", argc: 2 });
-  ctx.ir.push({ kind: "JumpIfTrue", labelId: foundLabel });
+  emitCallbackResultJump(expr.arguments[0], true, foundLabel, ctx);
 
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });
@@ -12216,6 +12404,8 @@ function lowerListJoinWithSeparator(
 
 /** Core's shared conversion of a member of any enum to the text of its value, registered in `packages/core/src/runtime/conversions.ts`. */
 const ENUM_TO_STRING_FN = "$$conv_enum_to_string";
+/** Core's shared conversion of a member of any enum to its value, a number or a text, registered in `packages/core/src/runtime/conversions.ts`. */
+const ENUM_TO_VALUE_FN = "$$conv_enum_to_value";
 
 /**
  * Converts the element of a joined list on top of the stack to its text: an
@@ -12540,7 +12730,7 @@ function lowerListFindIndex(expr: ts.CallExpression, propAccess: ts.PropertyAcce
   ctx.ir.push({ kind: "ListGet" });
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "CallIndirectArgs", argc: 2 });
-  ctx.ir.push({ kind: "JumpIfTrue", labelId: foundLabel });
+  emitCallbackResultJump(expr.arguments[0], true, foundLabel, ctx);
 
   ctx.ir.push({ kind: "LoadLocal", index: idxLocal });
   ctx.ir.push({ kind: "PushConst", value: mkNumberValue(1) });

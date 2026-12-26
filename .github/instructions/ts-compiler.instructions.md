@@ -67,29 +67,125 @@ a conversion, or a built-in, a result that matches neither TypeScript nor those
 specs is a defect under the contract above. Each departure must be pinned by a
 test and named in the docs for TypeScript authors.
 
-### `!` on an Operand Typed `boolean`
+### Truthiness
 
-A cast can put a value that is no boolean under the type `boolean`, such as the count a
-modifier's slot holds: `(args.red as number | boolean | undefined) as boolean`.
-`lowerPrefixUnary` therefore tests the value of such an operand:
+Every place that tests a value gives TypeScript's truthiness, chosen by the static type of
+the tested expression. The VM's own test (`JMP_IF_FALSE` and its reverse) counts an empty
+list, map or buffer as falsy, and every member of an enum as truthy. TypeScript counts every
+object as truthy, and a member by its value. `truthinessKindsOf` reads the registered type, a
+nullable type and a union taken apart, and `emitJumpOnTruthiness` emits the test:
 
-- A number is negated by its value, as in TypeScript: `!x` is true for 0 and
-  not-a-number, and false for any other number.
-- Every other value goes to core's `not`: a boolean is negated, and nothing gives
-  true.
-- `!` on such an operand runs four instructions on a boolean and six on a number, where
-  the call of core's `not` alone is one, and holds one operand more on the stack. A run
-  of several hundred negations therefore spends its instruction budget sooner.
-- A value of another kind that a cast puts there gives true: a text, a list, a struct or
-  a member of an enum. TypeScript gives false for an object and for a text that is not
-  empty, and negates a member of an enum by its value. "Assertions Are Trusted" covers
-  it.
-- Limit: the result of a call of a host's asynchronous method that is not awaited gives
-  true, where TypeScript gives false for a promise. No diagnostic reports it.
-- Core's comparisons of booleans give false for an operand that is no boolean. With a
-  count under `boolean`, `x === true`, `x !== true` and `x !== false` are all false,
-  where TypeScript gives true for the last two, and a tile that returns `x` gives the
-  number. "Assertions Are Trusted" covers it: the count is there by a false cast.
+| The type admits | The test |
+| --- | --- |
+| no list, map or buffer, and no enum with a member whose value is `0`, not-a-number or `""` | the VM's own test |
+| a list, a map or a buffer, and nothing else but `undefined` | a test for nil, and the reverse jump |
+| any other mix | a test for each kind of list, map and buffer it admits, which are truthy, and for each such member, which is falsy; then the VM's own test |
+| a value of any kind, because the registry does not describe the type (`unknown`, `{}`, `object`, a type parameter without a constraint, a promise) | a test for a list, a map and a buffer; a member of any enum is converted to its value; then the VM's own test |
+
+- The sites, all on that one emitter: the condition of `if`, `while`, `do`, `for` and `?:`;
+  the left operand of `&&` and `||`; the target of `&&=` and `||=`; the result of the
+  callback of `filter`, `some`, `every`, `find` and `findIndex`, by the callback's return
+  type; and `!`, which as a value of a list, a map or a buffer is the test for nil alone. A
+  new site that tests a value of user code uses the emitter, never a jump of its own. `??`,
+  `??=` and `?.` test for nil.
+- `lowerConditionJump` turns the jump around for each `!` in front of a condition, so
+  `if (!x)` emits the test of `if (x)` with the reverse jump.
+- `&&` and `||` give the operand that decides, as it is, but for a member of an enum
+  (below).
+- A `not` overload a host registers for a type of its own is the operator `!` on a value of
+  that type (`hostNotOverload`), also in front of a condition. A boolean and a type
+  `T | undefined` do not go to an overload.
+- `!` on a promise, or on a union with one, is refused with `NotOnPromise`.
+- A host object whose type's existence hook reports it gone is falsy under every type,
+  because the VM's own test decides for every struct.
+- TypeScript takes a member of an enum for a value of type `number` or `string`. An operand
+  of `&&`, `||`, `??` or `?:`, or the right side of `&&=`, `||=` or `??=`, that is a member
+  is converted to its number or its text (`enumResultConversion`) where the type of the
+  whole expression, or of the assignment's target, names a number or a text and no enum. An
+  operand can admit several enums: their members are converted by the one function they
+  share, or else by core's conversion of any member to its value.
+- The member stays a member where the type of the whole names the enum, as in `e1 || e2`,
+  and where the place of the whole expects an enum (its contextual type, `admitsEnum`).
+  TypeScript also lets a number stand for a numeric enum, so `[n || E.O]` under `E[]` has a
+  `number` in a place of type `E`, and the list holds the member.
+- The cost of a test, in instructions beyond the VM's own jump:
+
+  | The type | In the program | Run |
+  | --- | --- | --- |
+  | a list | 1 | 1 |
+  | an enum with one falsy member | 7 | 5 |
+  | `number \| number[]` | 6 | 4 |
+  | `unknown` | 16 | 4 on a list, 7 on a map, 10 on a buffer, 13 on another value, 14 on a member |
+
+  On the last three, a value the VM's own test decides runs 1 fewer where that test takes the
+  jump: a falsy value in `if`, a truthy one in `||`. Each further falsy member of an enum
+  adds 4 to the program, and 4 to a run that tests for it: the members are tested in order,
+  up to the one the value is. `!` as a value is 1 instruction on a list, a map or a buffer.
+  On any other type without a `not` overload it is the test and its jump, 3 more in the
+  program, and 2 more in a run on a truthy value or 1 on a falsy one.
+- A loop of several hundred tests of a list, of an enum with a falsy member or of `unknown`
+  spends a run's instruction budget sooner than the same loop on a boolean.
+- Limit: a call of an `async` function of user code that is not awaited gives the function's
+  value. `!` on it is refused, and a test of a parameter typed `Promise<T> | undefined` that
+  is given it reads the function's own value. Held under `unknown`, a type parameter or an
+  intersection, `!` on it compiles and tests that value too. No diagnostic reports the test.
+- Limit: `if (s)`, on a host type with a `not` overload, does not call the overload: it
+  tests whether the value is there. No diagnostic reports it.
+- Limit: `!` calls no overload, and tests the truthiness, on a union of two host types that
+  each have a `not` overload of their own, and on a type parameter constrained to
+  `Flag | undefined` after a test for `undefined`. No diagnostic reports it.
+- Limit: a value that is no list can stand under a type that admits only lists, maps or
+  buffers. TypeScript takes an index read for present, so it types `rows[3] || 0`,
+  `rows[3] ?? false` and `rec.k || ""` as the list alone. The test there is the test for nil,
+  so the `0`, the `false` or the `""` is truthy, where TypeScript has it falsy. No diagnostic
+  reports it.
+- Limit: a list or a map held under an interface of user code
+  (`interface HasLen { length: number }`), through a type parameter, an optional field or an
+  element of a list, is tested as a struct is, by the VM's own test. An empty one is falsy
+  there, where TypeScript has it truthy. No diagnostic reports it.
+- Limit: a member of an enum put into a list, a map, a record or a field of type `number` or
+  `string`, as by a list literal, `push`, `unshift`, `splice`, a store to an element, `set`,
+  an object literal or a store to the field, stays a member there. Arithmetic and text `+`
+  on it give nothing, a comparison is false, a template literal of it does not have its
+  value, and `!` and every test take it for truthy whatever its value is. No diagnostic
+  reports it.
+- Limit: a member of an enum stays a member under `number` or `string` also by these ways,
+  with the same results: a type parameter (`T extends number`) given one; a list or a `Map`
+  of the enum held as one of numbers; a function that gives the enum held as one that gives a
+  number; an object literal held under an interface with a `number` field; a default in a
+  pattern; and the result of `reduce<number>` and `map<number>`. No diagnostic reports it.
+- Limit: where a whole `||` or `??` has no contextual type of its own, that of its right
+  operand is the type of the left one. With an enum on the left, an operator on the right
+  keeps its member, and the outer operator sees a `number`. With `e` of value 0 and `n` 0,
+  `(e || (n || E.O)) + 1` gives nothing, where TypeScript gives 2. `e || n || E.O` without
+  the parentheses, and the same expression under a declared `number`, are converted. No
+  diagnostic reports it.
+- Limit: a member kept for a place that expects the enum is a member also where the same
+  expression is used as a number: the value of an assignment expression
+  (`const r = (q[0] = n || E.O)`, `const r = (q ||= n || E.O)`), and a default in a list
+  pattern over a list of the enum (`const [r = n || E.O] = es`). No diagnostic reports it.
+- Limit: a cast of a member to its number or string type (`e as number`, `s as string`)
+  converts nothing. Arithmetic on it gives nothing, and `Math.floor` of it gives no number.
+  No diagnostic reports it.
+- Limit: a number put where an enum is declared stays a number. It gets there in a list, a
+  field or a map, also as a member an operator or a call has turned into a number
+  (`[id<number>(n || E.O)]` under `E[]`), where TypeScript infers the number type of a
+  generic step (`[id(n || E.O)]` under `E[]`, the callback of a `map` whose result is held
+  as `E[]`), as the argument of a type parameter constrained to the enum, and by `||=`,
+  `&&=` or `??=` of a number on a variable of the enum type. It equals no member, and its
+  conversion to a text faults. No diagnostic reports it.
+- Limit: TypeScript can drop the left operand of `x && y` from the type, as for an `x` of
+  type `{}` or of a type parameter. A falsy member of an enum, or a `0`, that the `&&` keeps
+  is then tested as the type of `y` says: the member is truthy where `y` is a boolean, and
+  the `0` where `y` is a list. No diagnostic reports it.
+- Limit: `typeof e === "number"` is false for a member of an enum of numbers. No diagnostic
+  reports it.
+- A cast can put a value of another kind under `boolean`, such as the count a modifier's slot
+  holds: `(args.red as number | boolean | undefined) as boolean`. `!` and every test go by
+  the count's value. Core's comparisons of booleans give false for an operand that is no
+  boolean, so `x === true`, `x !== true` and `x !== false` are all false, where TypeScript
+  gives true for the last two, and a tile that returns `x` gives the number. "Assertions Are
+  Trusted" covers it.
 
 ### The Type of `args`
 
@@ -112,8 +208,6 @@ than `Context` and one of a shaper's `signal` that is narrower than its input ty
 - A string always names the host's type, also where the file declares the name itself. A
   param names an enum or a `StructType` of a project by its binding; an interface or a
   class cannot type a param.
-- Limit: `!` on a read of `args` whose type is a number, a string or a boolean that admits
-  `undefined` is refused with `NotOnNullablePrimitive` where TypeScript accepts it.
 - Limit: a use of `args` as a whole value (`const a = args`, `const { x } = args`,
   `f(args)`, a spread) is refused with `UnsupportedPropertyAccess`, and a pattern in place
   of the `args` parameter with `DestructuringInOnExecuteNotSupported`, where TypeScript
@@ -234,9 +328,9 @@ asserted type, and an assertion emits no test of the value.
 - A refusal that reads a static type is passed the same way: `o.q as Fn` is refused with
   `RestParameterMisaligned`, and `(o.q as typeof o.q | Fn) as Fn` compiles and faults.
 - Two places where TypeScript's own checking lets a value of another kind through with no
-  assertion are treated the same: a property narrowed by `typeof` that a call then
-  changes, and a list written through a variable of a wider element type (`number[]` held
-  as `(number | string)[]`).
+  assertion are treated the same: a property or a module variable narrowed by `typeof` or
+  by a store that a call then changes, and a list written through a variable of a wider
+  element type (`number[]` held as `(number | string)[]`).
 
 A difference that only a false assertion reaches is this departure and not a limit. A
 limit names a cast only where the assertion is true, where the same state is also reached

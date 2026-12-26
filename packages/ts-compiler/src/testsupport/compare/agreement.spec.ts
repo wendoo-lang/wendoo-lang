@@ -21,6 +21,7 @@ import { rows as classMembers } from "./sets/class-members.js";
 import { rows as computedKeys } from "./sets/computed-keys.js";
 import { rows as constructors } from "./sets/constructors.js";
 import { rows as earlyReturns } from "./sets/early-returns.js";
+import { rows as enumAsPrimitive } from "./sets/enum-as-primitive.js";
 import { rows as enums } from "./sets/enums.js";
 import { rows as handedToHost } from "./sets/handed-to-host.js";
 import { rows as hookedChains } from "./sets/hooked-chains.js";
@@ -29,6 +30,7 @@ import { rows as nothing } from "./sets/nothing.js";
 import { rows as selfContaining } from "./sets/self-containing.js";
 import { rows as statedLimits } from "./sets/stated-limits.js";
 import { rows as systems } from "./sets/systems.js";
+import { rows as truthiness } from "./sets/truthiness.js";
 
 const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "boolean-negation": booleanNegation,
@@ -36,6 +38,7 @@ const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "computed-keys": computedKeys,
   constructors,
   "early-returns": earlyReturns,
+  "enum-as-primitive": enumAsPrimitive,
   enums,
   "handed-to-host": handedToHost,
   "hooked-chains": hookedChains,
@@ -44,6 +47,7 @@ const CORPUS: Record<CorpusSet, readonly Row[]> = {
   "self-containing": selfContaining,
   "stated-limits": statedLimits,
   systems,
+  truthiness,
 };
 
 type KnownEnd = (Departure | Limit)["covers"][number]["ends"];

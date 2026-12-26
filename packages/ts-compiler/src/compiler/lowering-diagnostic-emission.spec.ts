@@ -512,20 +512,21 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.CannotDetermineTypesForCompoundAssign);
   });
 
-  test("CannotDetermineTypeForNotOperand: `!` on an `unknown` operand", () => {
+  test("NotOnPromise: `!` on the result of an `async` function that is not awaited", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
+
+async function later(): Promise<number> { return 1; }
 
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const a: unknown = 1;
-    const b = !a;
+    const b = !later();
     return b ? 1 : 0;
   },
 });
 `;
-    expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.CannotDetermineTypeForNotOperand);
+    expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.NotOnPromise);
   });
 
   test("CompoundAssignRequiresGetterAndSetter: compound assign to a setter-only property", () => {

@@ -1368,6 +1368,32 @@ class Bird {
     entry: "entry.ts",
     expectWorks: runsToNumber(5),
   },
+  {
+    name: "not-on-nullable-primitive-arg",
+    files: {
+      "entry.ts": `import { Sensor, type Context, optional, param } from "wendoo";
+
+export default Sensor({
+  name: "presence probe",
+  args: [optional(param("v", { type: "number", anonymous: true }))],
+  onExecute(ctx: Context, args: { v?: number }): number {
+    const n = args.v;
+    if (!n) {
+      return 0;
+    }
+    return 1;
+  },
+});
+`,
+    },
+    entry: "entry.ts",
+    expectWorks: (outcome) => {
+      const run = makeRunner(outcome);
+      expectNumber(run([NIL_VALUE]), 0);
+      expectNumber(run(nums(0)), 0);
+      expectNumber(run(nums(5)), 1);
+    },
+  },
   // -- generics at concrete usage sites ------------------------------------
   {
     name: "generic-interface-concrete-instantiation",
@@ -2107,26 +2133,6 @@ class Sub extends Base {}
     entry: "entry.ts",
   },
   // -- blocked: constructs with their own compiler diagnostics ---------------
-  {
-    name: "not-on-nullable-primitive-arg",
-    files: {
-      "entry.ts": `import { Sensor, type Context, optional, param } from "wendoo";
-
-export default Sensor({
-  name: "presence probe",
-  args: [optional(param("v", { type: "number", anonymous: true }))],
-  onExecute(ctx: Context, args: { v?: number }): number {
-    const n = args.v;
-    if (!n) {
-      return 0;
-    }
-    return 1;
-  },
-});
-`,
-    },
-    entry: "entry.ts",
-  },
   {
     name: "struct-type-config-not-inline-literal",
     files: {

@@ -308,8 +308,8 @@ export enum LoweringDiagCode {
   IncrDecrTargetNotVariable = 3046,
   /** Assignment target is not a simple variable */
   AssignmentTargetNotVariable = 3047,
-  /** Cannot determine the type of the ! operand */
-  CannotDetermineTypeForNotOperand = 3048,
+  /** `!` on a promise, or on a value whose type is a union with one */
+  NotOnPromise = 3048,
   /** typeof comparison value is not a supported type string */
   UnsupportedTypeofComparison = 3049,
   /** Cannot convert an expression to string because its type is unknown */
@@ -522,11 +522,8 @@ export enum LoweringDiagCode {
    */
   SystemModuleReferenceNotCarryable = 3193,
 
-  /**
-   * `!` applied to a maybe-absent number, string, or boolean; absence must be
-   * tested with an explicit `=== undefined` comparison.
-   */
-  NotOnNullablePrimitive = 3194,
+  /** Free slot -- available for reuse. */
+  Unused3194 = 3194,
 
   /** A `StructType({...})` config `name` is missing or not a string literal */
   StructTypeNameNotStringLiteral = 3195,
