@@ -1254,12 +1254,13 @@ explicit primitive a front-end emits before `STRUCT_SET_FIELD` or
 | ---------------- | ------- | -------- | ----------------------------------------- | ------ |
 | `GET_FIELD`      | 120     | none     | `[source, fieldName] -> [value]`          | `ScriptError` if `fieldName` is not a string. Non-struct sources yield `nil`. |
 | `SET_FIELD`      | 121     | none     | `[source, fieldName, value] -> [source]`  | `ScriptError` if `fieldName` is not a string, the source is not a struct, or the registered `fieldSetter` returns `false`. |
-| `SET_FIELD_BACK` | 122     | none     | `[source, fieldName, value] -> [source]`  | `ScriptError` if `fieldName` is not a string, or the registered `fieldSetter` returns `false`. |
+| `RESERVED_122`   | 122     | none (reserved) | reserved opcode number, no handler | The VM has no handler; the dispatcher faults `ScriptError` ("Unknown opcode") if one is encountered. |
 
-`GET_FIELD`, `SET_FIELD` and `SET_FIELD_BACK` are the name-keyed
-field-access opcodes: the field name is on the stack. `SET_FIELD_BACK`
-is described at the end of this section. `GET_FIELD` is the read of a
-struct field. A front-end emits `SET_FIELD` where it does not know the
+`GET_FIELD` and `SET_FIELD` are the name-keyed field-access opcodes: the
+field name is on the stack. `RESERVED_122` is a reserved opcode number
+with no VM handler, kept as the reserved numbers of
+[Struct operations](#struct-operations) are. `GET_FIELD` is the read of
+a struct field. A front-end emits `SET_FIELD` where it does not know the
 struct type of the value itself when it compiles: a field selected by a
 computed key, and a field of a value whose own struct type may differ
 from the type the source gives it, as in a structurally typed language.
@@ -1267,9 +1268,9 @@ The brain rule compiler emits `GET_FIELD` for every field a rule reads
 and `SET_FIELD` for the field an assignment names: an action can hand a
 rule a value of another struct type than the one it declares. For each
 link of the chain of declared field reads the assignment goes through,
-it emits a store back that goes by the object the link was read from:
-an `INSTANCE_OF` test of that object against each struct type that has
-a `fieldSetter` and declares the link's name, of those registered, with
+it emits a store back that goes by the object the link was read from: an
+`INSTANCE_OF` test of that object against each struct type that has a
+`fieldSetter` and declares the link's name, of those registered, with
 the fields and the setter they have, when the rule is compiled, and a
 `SET_FIELD` where the object is an instance of one. It stores nothing
 into any other object. Where the type declares the field read-only, the
@@ -1281,63 +1282,45 @@ registered struct type with either hook where it is no struct type. Any
 other value goes to the setter. A host that compiles a rule on one
 machine and runs it on another registers each type where it compiles
 with the `fieldSetter` and the fields the type has where it runs.
-`SET_FIELD_BACK` goes by the value's own type, as the last paragraph of
-this section says. `GET_FIELD` and `SET_FIELD` resolve the name to its
-numeric `fieldId` through the `StructTypeDef.fieldIndexByName` of the
-value's own type, then dispatch by that id: `GET_FIELD` calls the
-registered `fieldGetter` where the type has one and otherwise reads
-`StructValue.v` at the `fieldId` slot, and `SET_FIELD` stores as
-`STRUCT_SET_FIELD` does (a `fieldGetter` or `fieldSetter` receives the
-numeric `fieldId`, not the name). For a program-local struct the
-name -> id map travels in the program type table (the TYPS
-`struct.fields`, see [Program type table](#program-type-table)), so a
-separately-built VM resolves the same id without a host type registry.
-A name that resolves to no field of the value's type names an added
-field of the value (see [Added fields](#added-fields)): `GET_FIELD`
-reads the added field of that name, or `nil` when the value has none,
-and `SET_FIELD` stores the value as the added field of that name,
-adding it when the value has none. Neither calls a `fieldGetter` or
-`fieldSetter` for such a name. A non-struct source reads as `nil`
-(`GET_FIELD`) or faults (`SET_FIELD`). A name that does resolve carries
-the setter rejection of `STRUCT_SET_FIELD` unchanged: a `fieldSetter`
-returning `false` raises `ScriptError` at the `SET_FIELD` instruction.
+`GET_FIELD` and `SET_FIELD` resolve the name to its numeric `fieldId`
+through the `StructTypeDef.fieldIndexByName` of the value's own type,
+then dispatch by that id: `GET_FIELD` calls the registered `fieldGetter`
+where the type has one and otherwise reads `StructValue.v` at the
+`fieldId` slot, and `SET_FIELD` stores as `STRUCT_SET_FIELD` does (a
+`fieldGetter` or `fieldSetter` receives the numeric `fieldId`, not the
+name). For a program-local struct the name -> id map travels in the
+program type table (the TYPS `struct.fields`, see
+[Program type table](#program-type-table)), so a separately-built VM
+resolves the same id without a host type registry. A name that resolves
+to no field of the value's type names an added field of the value (see
+[Added fields](#added-fields)): `GET_FIELD` reads the added field of
+that name, or `nil` when the value has none, and `SET_FIELD` stores the
+value as the added field of that name, adding it when the value has
+none. Neither calls a `fieldGetter` or `fieldSetter` for such a name. A
+non-struct source reads as `nil` (`GET_FIELD`) or faults (`SET_FIELD`).
+A name that does resolve carries the setter rejection of
+`STRUCT_SET_FIELD` unchanged: a `fieldSetter` returning `false` raises
+`ScriptError` at the `SET_FIELD` instruction.
 
 `SET_FIELD` is a pure store, as `STRUCT_SET_FIELD` is: it does not
 copy the value. A front-end that wants struct value semantics on
 assignment emits `STRUCT_DEEP_COPY` before either store.
 
-`SET_FIELD_BACK` serves a store through a chain of field reads
-(`a.b.c = v`), where a `fieldGetter` can hand out a copy of what the
-host holds. A front-end can compile such a store as a read of each
-link of the chain, a store into the last value read, and then a store
-of each link's value back into the value it was read from, innermost
-first. `SET_FIELD_BACK` makes one of those last stores in one
-instruction.
-
-The value decides what `SET_FIELD_BACK` does. Where `source` is a
-struct whose own type registers a `fieldSetter` and declares a field
-`fieldName`, it stores as `SET_FIELD` does, but for the read-only field
-of the next paragraph: the setter is called with the field's numeric
-`fieldId` and the value, which is not copied, and a setter that returns
-`false` raises `ScriptError` at the instruction. In every other case it
-stores nothing and pushes `source` as it is: a `source` that is no
-struct, `nil` included; a struct whose type registers no `fieldSetter`,
-a program-local struct included; and a name the type does not declare,
-which is never stored as an added field. A value held by reference
-needs no store back, and one would put back a value that code between
-the read and the store replaced. `fieldName` is checked before `source`
-is looked at, as in `GET_FIELD`.
-
-A field the type declares read-only is left as it is where `value` is
-itself a struct whose own type registers a `fieldGetter` or a
-`fieldSetter`: the setter is not called and nothing faults. Such a
-value is taken for an object of the host that the field holds by
-reference: a store through it reaches the host through the object's own
+A store through a chain of field reads (`a.b.c = v`) takes more than the
+one store, because a `fieldGetter` can hand out a copy of what the host
+holds. A front-end compiles such a store as a read of each link of the
+chain, a store into the last value read, and then a store of each link's
+value back into the value it was read from, innermost first, where the
+type of that value has a `fieldSetter` that takes the link's name. A
+value held by reference needs no store back, and one would put back a
+value that code between the read and the store replaced. A read-only
+field that holds an object of the host by reference is left as it is: a
+store through the object reaches the host through the object's own
 hooks, and storing it back would ask the host to replace a read-only
-field with the object it holds. Where the host handed out a copy of
-such an object instead, a change to the copy is not stored back. Any
-other `value` for a read-only field goes to the setter, as for every
-field.
+field with the object it holds. Where the host handed out a copy of such
+an object instead, a change to the copy is not stored back. The brain
+rule compiler's form of these stores is the one this section describes
+above.
 
 ---
 

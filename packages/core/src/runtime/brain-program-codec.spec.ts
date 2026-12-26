@@ -165,24 +165,6 @@ describe("linkedBrainProgramToJson", () => {
   });
 });
 
-describe("a SET_FIELD_BACK instruction in the JSON payload", () => {
-  it("round-trips as opcode 122 with no operands", () => {
-    const payload = {
-      program: {
-        version: 1,
-        functions: [{ code: [{ op: 122 }], numParams: 0 }],
-        constantPools: { numbers: [], strings: [], values: [] },
-        variableNames: [],
-      },
-      pages: [],
-    } satisfies LinkedBrainProgramJson;
-
-    const linked = linkedBrainProgramFromJson(payload);
-    assert.equal(linked.program.functions.get(0).code.get(0).op, Op.SET_FIELD_BACK);
-    assert.deepEqual(linkedBrainProgramToJson(linked), payload);
-  });
-});
-
 describe("the receiver flag of a function in the JSON payload", () => {
   const payload = {
     program: {

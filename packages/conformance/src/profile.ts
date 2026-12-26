@@ -537,12 +537,6 @@ export const ConformanceActionKeys = {
   ReceiverTile: "actuator.conformance.receiver-tile",
   Ring: "sensor.conformance.ring",
   ReplaceNext: "sensor.conformance.replace-next",
-  StoreBackHooked: "actuator.conformance.store-back-hooked",
-  StoreBackUnhooked: "actuator.conformance.store-back-unhooked",
-  StoreBackReadOnly: "actuator.conformance.store-back-read-only",
-  StoreBackRejected: "actuator.conformance.store-back-rejected",
-  StoreBackReadOnlyRejected: "actuator.conformance.store-back-read-only-rejected",
-  StoreBackNumberName: "actuator.conformance.store-back-number-name",
   EnumValues: "actuator.conformance.enum-values",
 } as const;
 
@@ -774,7 +768,6 @@ const receiverTileCallDef = mkCallDef(bag());
 const asyncFaultCallDef = mkCallDef(bag());
 const ringCallDef = mkCallDef(bag());
 const replaceNextCallDef = mkCallDef(bag(AnonAny));
-const storeBackCallDef = mkCallDef(bag());
 const enumValuesCallDef = mkCallDef(bag());
 
 const kEchoValueSlotId = getSlotId(echoCallDef, AnonValue);
@@ -1560,12 +1553,7 @@ function atomEntry(typeId: string, atomId: number): ProgramTypeEntry {
   return { tag: "atom", typeId, atomId };
 }
 
-const mountEntry = atomEntry(CONFORMANCE_MOUNT_TYPE_ID, ConformanceTypeAtomIds.Mount);
-const anchorEntry = atomEntry(CONFORMANCE_ANCHOR_TYPE_ID, ConformanceTypeAtomIds.Anchor);
-const pointEntry = atomEntry(CONFORMANCE_POINT_TYPE_ID, ConformanceTypeAtomIds.Point);
-const trayEntry = atomEntry(CONFORMANCE_TRAY_TYPE_ID, ConformanceTypeAtomIds.Tray);
 const ringEntry = atomEntry(CONFORMANCE_RING_TYPE_ID, ConformanceTypeAtomIds.Ring);
-const markerEntry = atomEntry(CONFORMANCE_MARKER_TYPE_ID, ConformanceTypeAtomIds.Marker);
 
 /** Makes the instructions of one hand-assembled body, adding each constant they push to the body's pools. */
 interface BodyAssembler {
@@ -1577,15 +1565,6 @@ interface BodyAssembler {
   constant(value: Value): Instr;
   /** `[] -> [struct]`: a new value of the type at `typeIdx` of the body's type table. */
   structNew(typeIdx: number): Instr;
-  /**
-   * `[] -> []`: names the type at `typeIdx`. Linking drops a type no instruction
-   * or constant names, so a body names the type of each struct a host hands it.
-   */
-  nameType(typeIdx: number): Instr[];
-  /** `[source] -> [value]`: reads the field `name`. */
-  read(name: string): Instr[];
-  /** `[...args] -> [result]`: dispatches a synchronous host action at a call site of its own. */
-  call(action: { readonly actionId: number }, argc: number): Instr;
   /** `[value] -> []`: dispatches `emit` at a call site of its own. */
   emit(): Instr[];
 }
@@ -1619,10 +1598,6 @@ function bodyArtifact(
     return { op: Op.PUSH_CONST_VAL, a: values.size() - 1 };
   };
   const structNew = (typeIdx: number): Instr => ({ op: Op.STRUCT_NEW, a: 0, b: typeIdx });
-  const call = (action: { readonly actionId: number }, argc: number): Instr => {
-    callSites += 1;
-    return { op: Op.HOST_ACTION_CALL, a: action.actionId, b: argc, c: callSites - 1 };
-  };
   const code = assemble({
     number(value) {
       numbers.push(value);
@@ -1631,10 +1606,13 @@ function bodyArtifact(
     text,
     constant,
     structNew,
-    nameType: (typeIdx) => [structNew(typeIdx), { op: Op.POP }],
-    read: (name) => [text(name), { op: Op.GET_FIELD }],
-    call,
-    emit: () => [call(ConformanceHostActions.Emit, 1), { op: Op.POP }],
+    emit() {
+      callSites += 1;
+      return [
+        { op: Op.HOST_ACTION_CALL, a: ConformanceHostActions.Emit.actionId, b: 1, c: callSites - 1 },
+        { op: Op.POP },
+      ];
+    },
   });
   return {
     version: BYTECODE_VERSION,
@@ -1647,204 +1625,6 @@ function bodyArtifact(
     isAsync: false,
     revisionId: key,
   };
-}
-
-/** A closed `Point` value holding `x` and `y`. */
-function pointConstant({ x, y }: { readonly x: number; readonly y: number }): Value {
-  return mkClosedStructValue(CONFORMANCE_POINT_TYPE_ID, List.from<Value>([mkNumberValue(x), mkNumberValue(y)]));
-}
-
-/**
- * Values of the bodies that run `SET_FIELD_BACK`, all exactly representable at
- * f32. `point` is the `Point` given for an `Anchor`'s `at` and for a `Mount`'s
- * `anchor`, `plain` the fields of the `Point` used as a source, and `ignored`
- * the number given where nothing is stored. `numberSource` is the source that
- * is a number, and `below` a number under the source on the stack. `before` is
- * emitted ahead of an instruction that faults; an emit of `after` follows such
- * an instruction and is reached only where it does not fault.
- */
-export const CONFORMANCE_STORE_BACK_BODY = {
-  point: { x: 7.25, y: -6.5 },
-  plain: { x: 3.25, y: 0.5 },
-  ignored: 9,
-  numberSource: 4,
-  below: 77,
-  before: 1,
-  after: 2,
-} as const;
-
-/** Name no type of the profile declares a field by. */
-const UNDECLARED_FIELD_NAME = "extra";
-
-/**
- * The body of `store back hooked`, over the `Anchor` read from a new `Mount`.
- * It stores a `Point` back into `at`, then emits the `at` of what the
- * instruction left on the stack, the number under it, and the `y` of a second
- * `Anchor` over the same host object. Then it runs `SET_FIELD_BACK` on another
- * `Anchor` with a number and a name `Anchor` does not declare, and emits the
- * source and its field of that name.
- */
-function storeBackHookedArtifact(): ProgramArtifact {
-  const { point, below, ignored } = CONFORMANCE_STORE_BACK_BODY;
-  return bodyArtifact(ConformanceActionKeys.StoreBackHooked, [mountEntry, anchorEntry, pointEntry], (asm) => {
-    const anchor = () => [asm.structNew(0), ...asm.read("anchor")];
-    return [
-      ...asm.nameType(1),
-      asm.number(below),
-      ...anchor(),
-      asm.text("at"),
-      asm.constant(pointConstant(point)),
-      { op: Op.SET_FIELD_BACK },
-      ...asm.read("at"),
-      ...asm.emit(),
-      ...asm.emit(),
-      ...anchor(),
-      ...asm.read("y"),
-      ...asm.emit(),
-      ...anchor(),
-      asm.text(UNDECLARED_FIELD_NAME),
-      asm.number(ignored),
-      { op: Op.SET_FIELD_BACK },
-      { op: Op.DUP },
-      ...asm.emit(),
-      ...asm.read(UNDECLARED_FIELD_NAME),
-      ...asm.emit(),
-      asm.constant(NIL_VALUE),
-    ];
-  });
-}
-
-/**
- * The body of `store back unhooked`: runs `SET_FIELD_BACK` four times with a
- * number as the value and emits what each run left on the stack. The sources
- * are a `Point` with a name its type declares, a `Point` with a name it does
- * not, nil, and a number.
- */
-function storeBackUnhookedArtifact(): ProgramArtifact {
-  const { plain, ignored, numberSource } = CONFORMANCE_STORE_BACK_BODY;
-  return bodyArtifact(ConformanceActionKeys.StoreBackUnhooked, [pointEntry], (asm) => {
-    const point = () => [asm.constant(pointConstant(plain)), { op: Op.STRUCT_DEEP_COPY }];
-    const storeBack = (source: readonly Instr[], name: string) => [
-      ...source,
-      asm.text(name),
-      asm.number(ignored),
-      { op: Op.SET_FIELD_BACK },
-      ...asm.emit(),
-    ];
-    return [
-      ...storeBack(point(), "x"),
-      ...storeBack(point(), UNDECLARED_FIELD_NAME),
-      ...storeBack([asm.constant(NIL_VALUE)], "x"),
-      ...storeBack([asm.number(numberSource)], "x"),
-      asm.constant(NIL_VALUE),
-    ];
-  });
-}
-
-/**
- * The body of `store back read-only`: runs `SET_FIELD_BACK` for the read-only
- * `anchor` of a new `Mount` with the `Anchor` read from it, and emits the `x`
- * of the field. Then it runs it for the `anchor` of another `Mount`, with a
- * `Marker` and then with a `Tray`, and emits the count of calls of the `Mount`
- * type's setter.
- */
-function storeBackReadOnlyArtifact(): ProgramArtifact {
-  return bodyArtifact(
-    ConformanceActionKeys.StoreBackReadOnly,
-    [mountEntry, anchorEntry, markerEntry, trayEntry],
-    (asm) => [
-      ...asm.nameType(1),
-      ...asm.nameType(2),
-      asm.structNew(0),
-      { op: Op.DUP },
-      ...asm.read("anchor"),
-      asm.text("anchor"),
-      { op: Op.SWAP },
-      { op: Op.SET_FIELD_BACK },
-      ...asm.read("anchor"),
-      ...asm.read("x"),
-      ...asm.emit(),
-      asm.structNew(0),
-      asm.text("anchor"),
-      asm.call(ConformanceHostActions.Marker, 0),
-      { op: Op.SET_FIELD_BACK },
-      asm.text("anchor"),
-      asm.structNew(3),
-      { op: Op.SET_FIELD_BACK },
-      ...asm.read("stores"),
-      ...asm.emit(),
-      asm.constant(NIL_VALUE),
-    ]
-  );
-}
-
-/**
- * The body of `store back rejected`: emits `before`, then runs
- * `SET_FIELD_BACK` with an `Anchor` as the value for its own writable `at`. The
- * type's setter rejects it, which faults the fiber ahead of an emit of `after`.
- */
-function storeBackRejectedArtifact(): ProgramArtifact {
-  const { before, after } = CONFORMANCE_STORE_BACK_BODY;
-  return bodyArtifact(ConformanceActionKeys.StoreBackRejected, [mountEntry, anchorEntry, pointEntry], (asm) => [
-    ...asm.nameType(1),
-    ...asm.nameType(2),
-    asm.number(before),
-    ...asm.emit(),
-    asm.structNew(0),
-    ...asm.read("anchor"),
-    { op: Op.DUP },
-    asm.text("at"),
-    { op: Op.SWAP },
-    { op: Op.SET_FIELD_BACK },
-    { op: Op.POP },
-    asm.number(after),
-    ...asm.emit(),
-    asm.constant(NIL_VALUE),
-  ]);
-}
-
-/**
- * The body of `store back read-only rejected`: emits the count of calls of the
- * `Mount` type's setter, then runs `SET_FIELD_BACK` with a `Point` for the
- * read-only `anchor` of a new `Mount`. The setter rejects it, which faults the
- * fiber ahead of an emit of `after`.
- */
-function storeBackReadOnlyRejectedArtifact(): ProgramArtifact {
-  const { point, after } = CONFORMANCE_STORE_BACK_BODY;
-  return bodyArtifact(ConformanceActionKeys.StoreBackReadOnlyRejected, [mountEntry, pointEntry], (asm) => [
-    asm.structNew(0),
-    ...asm.read("stores"),
-    ...asm.emit(),
-    asm.structNew(0),
-    asm.text("anchor"),
-    asm.constant(pointConstant(point)),
-    { op: Op.SET_FIELD_BACK },
-    { op: Op.POP },
-    asm.number(after),
-    ...asm.emit(),
-    asm.constant(NIL_VALUE),
-  ]);
-}
-
-/**
- * The body of `store back number name`: emits `before`, then runs
- * `SET_FIELD_BACK` over nil with a number for the field name, which faults the
- * fiber ahead of an emit of `after`.
- */
-function storeBackNumberNameArtifact(): ProgramArtifact {
-  const { ignored, before, after } = CONFORMANCE_STORE_BACK_BODY;
-  return bodyArtifact(ConformanceActionKeys.StoreBackNumberName, [], (asm) => [
-    asm.number(before),
-    ...asm.emit(),
-    asm.constant(NIL_VALUE),
-    asm.number(0),
-    asm.number(ignored),
-    { op: Op.SET_FIELD_BACK },
-    { op: Op.POP },
-    asm.number(after),
-    ...asm.emit(),
-    asm.constant(NIL_VALUE),
-  ]);
 }
 
 /**
@@ -2859,17 +2639,6 @@ export function conformanceModule(): WendooModule {
       registerBytecodeActuator(api, tallyTileArtifact(), tallyTileCallDef, "tally tile");
       registerBytecodeActuator(api, receiverTileArtifact(), receiverTileCallDef, "receiver tile");
       registerBytecodeSensor(api, replaceNextArtifact(), replaceNextCallDef, CoreTypeIds.Number, "replace next");
-      registerBytecodeActuator(api, storeBackHookedArtifact(), storeBackCallDef, "store back hooked");
-      registerBytecodeActuator(api, storeBackUnhookedArtifact(), storeBackCallDef, "store back unhooked");
-      registerBytecodeActuator(api, storeBackReadOnlyArtifact(), storeBackCallDef, "store back read-only");
-      registerBytecodeActuator(api, storeBackRejectedArtifact(), storeBackCallDef, "store back rejected");
-      registerBytecodeActuator(
-        api,
-        storeBackReadOnlyRejectedArtifact(),
-        storeBackCallDef,
-        "store back read-only rejected"
-      );
-      registerBytecodeActuator(api, storeBackNumberNameArtifact(), storeBackCallDef, "store back number name");
       registerBytecodeActuator(api, enumValuesArtifact(), enumValuesCallDef, "enum values");
       api.registerOperator({
         spec: {

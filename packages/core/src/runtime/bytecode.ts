@@ -118,11 +118,8 @@ export enum Op {
   // Generic field access (works with Struct, extensible for custom types)
   GET_FIELD = 120,
   SET_FIELD,
-  /**
-   * Stores a field by name where the struct's own type has a `fieldSetter` and declares the
-   * name; stores nothing otherwise, nor into a read-only field given a struct of a hooked type.
-   */
-  SET_FIELD_BACK,
+  // Reserved opcode slot with no VM handler.
+  RESERVED_122,
 
   // Frame-local variables (indexed slots on the current call frame)
   LOAD_LOCAL = 130,
@@ -265,12 +262,12 @@ export const OPERAND_SCHEMA: Readonly<Record<Op, readonly OperandSpec[]>> = {
   [Op.RESERVED_111]: [],
   [Op.RESERVED_112]: [],
   [Op.RESERVED_114]: [],
+  [Op.RESERVED_122]: [],
   [Op.STRUCT_COPY_EXCEPT]: [UVAR, UVAR_OPT],
   [Op.STRUCT_SET_FIELD]: [UVAR],
   [Op.STRUCT_DEEP_COPY]: [],
   [Op.GET_FIELD]: [],
   [Op.SET_FIELD]: [],
-  [Op.SET_FIELD_BACK]: [],
   [Op.LOAD_LOCAL]: [UVAR],
   [Op.STORE_LOCAL]: [UVAR],
   [Op.LOAD_CALLSITE_VAR]: [UVAR],

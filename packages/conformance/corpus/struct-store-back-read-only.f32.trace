@@ -1,8 +1,0 @@
-mctrace 3
-profile 3e8
-precision f32
-tick 1 time 41800000 dt 00000000
-action 401 site 5 args 1 number 3fc00000 result void
-action 412 site 6 args 0 result opaque
-action 401 site 7 args 1 number 00000000 result void
-tile 0 site 0 args 0 result nil

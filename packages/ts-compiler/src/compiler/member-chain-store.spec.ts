@@ -193,7 +193,6 @@ function byHeldKey(h: HasPos, k: string): void { h[k as "pos"].x = 5; }`;
       assert.equal(countOf(ops, "SET_FIELD"), stores, name);
       assert.equal(countOf(ops, "CALL <store-back>"), calls, name);
     }
-    for (const [name, { ops }] of listing) assert.equal(countOf(ops, "SET_FIELD_BACK"), 0, name);
   });
 
   test("a link whose name no hooked host type declares: its value is dropped, with no test and no second store", () => {

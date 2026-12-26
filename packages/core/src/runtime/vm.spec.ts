@@ -364,6 +364,63 @@ describe("VM -- native struct dispatch by field id", () => {
     assert.equal(rejected.status, VmStatus.FAULT);
   });
 
+  describe("a store the fieldSetter rejects, inside a TRY", () => {
+    const typeId = mkTypeId(NativeType.Struct, "RejectingSetter");
+    const thrown: Value = { t: "err", e: { code: ErrorCode.ScriptError, message: "thrown" } };
+    let setterCalls = 0;
+
+    before(() => {
+      services.runtime.types.addStructType("RejectingSetter", {
+        atomId: mkTestAtomId(),
+        fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
+        fieldSetter: () => {
+          setterCalls++;
+          return false;
+        },
+      });
+    });
+
+    /** Runs `body` inside a `TRY` whose catch target returns the caught error. The body starts at pc 1. */
+    function runInTry(body: Instr[]): VmRunResult {
+      const code: Instr[] = [
+        { op: Op.TRY, a: body.length + 3 },
+        ...body,
+        { op: Op.END_TRY },
+        { op: Op.RET },
+        { op: Op.RET }, // the catch target
+      ];
+      const struct: Value = { t: NativeType.Struct, typeId, v: List.empty<Value>() };
+      const prog = mkProgram([mkFunc(code)], [struct, mkStringValue("x"), mkNumberValue(5), thrown]);
+      const vm = new VM(prog, toVmServices(services));
+      const fiber = vm.spawnFiber(1, 0, List.empty(), mkCtx());
+      fiber.instrBudget = 100;
+      return vm.runFiber(fiber, mkSchedulerCallbacks());
+    }
+
+    const push = (constant: number): Instr => ({ op: Op.PUSH_CONST_VAL, a: constant });
+    const stores: [string, Instr[]][] = [
+      ["SET_FIELD", [push(0), push(1), push(2), { op: Op.SET_FIELD }]],
+      ["STRUCT_SET_FIELD", [push(0), push(2), { op: Op.STRUCT_SET_FIELD, a: 0 }]],
+    ];
+    for (const [mnemonic, body] of stores) {
+      test(`the TRY does not catch the rejection of a ${mnemonic}: the fiber faults with ScriptError at the store`, () => {
+        // A THROW in the place of the store reaches the catch target, so the TRY is live there.
+        const caught = runInTry([...body.slice(0, -1), push(3), { op: Op.THROW }]);
+        assert.equal(caught.status, VmStatus.DONE);
+        if (caught.status === VmStatus.DONE) assert.equal(caught.result?.t, "err");
+
+        setterCalls = 0;
+        const rejected = runInTry(body);
+        assert.equal(setterCalls, 1);
+        assert.equal(rejected.status, VmStatus.FAULT);
+        if (rejected.status === VmStatus.FAULT) {
+          assert.equal(rejected.error.code, ErrorCode.ScriptError);
+          assert.equal(rejected.error.site?.pc, body.length);
+        }
+      });
+    }
+  });
+
   test("STRUCT_DEEP_COPY copies a struct so mutating the copy leaves the original untouched", () => {
     const typeId = mkTypeId(NativeType.Struct, "P2CopyPair");
     if (!services.runtime.types.get(typeId)) {
@@ -1673,6 +1730,21 @@ describe("VM -- malformed bytecode faults as ScriptError", () => {
     };
     expectScriptErrorFault(
       mkProgram([mkFunc([{ op: Op.PUSH_CONST_VAL, a: 0 }, { op: Op.RESERVED_114, a: 0 }, { op: Op.RET }])], [struct])
+    );
+  });
+
+  test("the reserved opcode number 122 faults with a struct, a field name and a value on the stack", () => {
+    const struct: Value = {
+      t: NativeType.Struct,
+      typeId: mkTypeId(NativeType.Struct, "ReservedOpcodeOperand"),
+      v: List.from<Value>([mkNumberValue(7)]),
+    };
+    const pushes = [0, 1, 2].map((a) => ({ op: Op.PUSH_CONST_VAL, a }));
+    expectScriptErrorFault(
+      mkProgram(
+        [mkFunc([...pushes, { op: 122 as Op }, { op: Op.RET }])],
+        [struct, mkStringValue("x"), mkNumberValue(5)]
+      )
     );
   });
 

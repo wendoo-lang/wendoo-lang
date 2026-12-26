@@ -42,8 +42,6 @@ export type IrNode =
   | IrGetFieldDynamic
   | IrSetFieldDynamic
   | IrSetField
-  | IrSetFieldBack
-  | IrSetFieldBackDynamic
   | IrMapGet
   | IrMapNew
   | IrMapSet
@@ -409,26 +407,4 @@ export interface IrSetField extends IrNodeBase {
  */
 export interface IrSetFieldDynamic extends IrNodeBase {
   kind: "SetFieldDynamic";
-}
-
-/**
- * Pop a value and a struct, store the value back into the struct's field named
- * `fieldName`, which it was read from, and push the struct. When the program
- * runs, the store is made where the struct's own type has a field setter and
- * declares the field, unless the field is read-only and the value is a struct of
- * a hooked type; in every other case, one where the struct operand is no struct
- * included, nothing is stored and that operand is pushed as it is.
- */
-export interface IrSetFieldBack extends IrNodeBase {
-  kind: "SetFieldBack";
-  fieldName: string;
-}
-
-/**
- * Pop a value, a field-name string and a struct, store the value back into the
- * struct's field of that name as {@link IrSetFieldBack} does, and push the
- * struct.
- */
-export interface IrSetFieldBackDynamic extends IrNodeBase {
-  kind: "SetFieldBackDynamic";
 }

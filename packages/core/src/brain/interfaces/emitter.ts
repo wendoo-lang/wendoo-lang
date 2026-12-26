@@ -360,13 +360,6 @@ export interface IBytecodeEmitter {
    */
   setField(): void;
 
-  /**
-   * Store a value back into the field it was read from, where the source's own type has a
-   * field setter and declares the field; store nothing otherwise, nor into a read-only field
-   * given a struct of a hooked type. Source, field name and value are on stack, value on top.
-   */
-  setFieldBack(): void;
-
   // ==========================================
   // Frame-local variables
   // ==========================================

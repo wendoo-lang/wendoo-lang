@@ -286,16 +286,15 @@ export function assertCompiledOps(
 const FIELD_ACCESS_WORDS = new Map<number, string>([
   [Op.GET_FIELD, "get"],
   [Op.SET_FIELD, "set"],
-  [Op.SET_FIELD_BACK, "back"],
 ]);
 
 /**
- * The struct field reads, field stores, stores back, deep copies and type
- * tests of `program`'s compiled bytecode, in function then program order, as
- * `get <field>`, `set <field>`, `back <field>`, `copy` and `is <type id>`. A
- * field's name is the string constant pushed right before `GET_FIELD`, and
- * before the `SWAP` that `SET_FIELD` and `SET_FIELD_BACK` follow; an access
- * whose name is no string constant there fails an assertion.
+ * The struct field reads, field stores, deep copies and type tests of
+ * `program`'s compiled bytecode, in function then program order, as
+ * `get <field>`, `set <field>`, `copy` and `is <type id>`. A field's name is
+ * the string constant pushed right before `GET_FIELD`, and before the `SWAP`
+ * that `SET_FIELD` follows; an access whose name is no string constant there
+ * fails an assertion.
  */
 export function compiledStructOps(program: LinkedBrainProgram): string[] {
   const out: string[] = [];

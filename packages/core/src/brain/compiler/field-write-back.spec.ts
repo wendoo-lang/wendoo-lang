@@ -813,8 +813,8 @@ function assertRanClean(outcome: RunOutcome): void {
 
 /**
  * The ops of `def`'s compiled code that read, write, copy, or test the type of a struct, in program order:
- * `get <field>`, `set <field>`, `back <field>` for a `SET_FIELD_BACK`, `copy`, and `is <type id>`. A field's name
- * is the string constant pushed right before `GET_FIELD`, and before the `SWAP` that the two stores follow.
+ * `get <field>`, `set <field>`, `copy`, and `is <type id>`. A field's name is the string constant pushed right
+ * before `GET_FIELD`, and before the `SWAP` that `SET_FIELD` follows.
  */
 function structOps(environment: WendooEnvironment, def: IBrainDef): string[] {
   const program = environment.linkBrain(def).program;
@@ -822,7 +822,6 @@ function structOps(environment: WendooEnvironment, def: IBrainDef): string[] {
   const accesses = new Map<Op, string>([
     [Op.GET_FIELD, "get"],
     [Op.SET_FIELD, "set"],
-    [Op.SET_FIELD_BACK, "back"],
   ]);
   const ops: string[] = [];
   const { functions, constantPools, types } = program.program;
