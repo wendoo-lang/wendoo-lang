@@ -49,6 +49,11 @@
       "types": "./dist/anthropic/index.d.ts",
       "browser": "./dist/anthropic/index.js",
       "import": "./dist/anthropic/index.js"
+    },
+    "./local": {
+      "types": "./dist/local/index.d.ts",
+      "browser": "./dist/local/index.js",
+      "import": "./dist/local/index.js"
     }
   },
   "wendooBuild": {

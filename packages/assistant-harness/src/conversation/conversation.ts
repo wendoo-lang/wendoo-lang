@@ -70,9 +70,14 @@ export interface SendOptions {
   readonly transport: ModelTransport;
   /** Stops the turn. */
   readonly signal?: AbortSignal;
+  /** Longest silence of a model call of this turn, in milliseconds, in place of the conversation's own limit. */
+  readonly silenceMs?: number;
   /** Called for every event of the turn, in order. Must not throw. */
   readonly onEvent?: (event: TurnEvent) => void;
 }
+
+/** Tokens of context a model needs for the assistant's requests to fit. */
+export const neededContextLength = 48_000;
 
 const defaultEffort: ModelEffort = "medium";
 
@@ -167,6 +172,7 @@ export class Conversation {
 
   private async run(turn: Turn, options: SendOptions, emit: (event: TurnEvent) => void): Promise<LoopOutcome> {
     const { manifest, personChanges = () => 0, timer, tools } = this.options;
+    const { silenceMs = this.limits.silenceMs } = options;
     const signal = options.signal ?? new AbortController().signal;
     const previousEnding = this.turns.filter((earlier) => earlier.sent).at(-1)?.ending;
     this.turns.push(turn);
@@ -199,7 +205,7 @@ export class Conversation {
       transport: options.transport,
       tools,
       conversation: this.loopConversation(turn, this.system, tiles),
-      limits: this.limits,
+      limits: { ...this.limits, silenceMs },
       timer,
       signal,
       personTookOver: () => personChanges() !== changesAtStart,

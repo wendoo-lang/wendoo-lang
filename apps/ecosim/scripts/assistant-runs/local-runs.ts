@@ -1,5 +1,5 @@
 import type { ModelStreamEvent, ModelTransport, ModelTurnRequest } from "@wendoo/assistant-harness";
-import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
+import { neededContextLength as neededContext, ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { Surroundings } from "./live-runs";
 import { carryOut, maxOutputTokens } from "./live-runs";
 import type { ServedModel } from "./local-server";
@@ -11,9 +11,6 @@ import type { RunTransport } from "./run";
 import { runRequest } from "./run";
 import type { BrainShelf } from "./starting-brains";
 import { TimedTransport } from "./timed-transport";
-
-/** Tokens of context a model needs for the requests: the largest prompt seen on Claude was 45,000. */
-const neededContext = 48_000;
 
 /** A transport for one conversation that makes no further call once `stopped` says so. */
 class StoppableTransport implements RunTransport {

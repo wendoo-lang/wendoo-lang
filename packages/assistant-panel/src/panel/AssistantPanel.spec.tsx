@@ -11,15 +11,26 @@ import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
 import { BrainCommandHistory } from "@wendoo/core/brain/model";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AssistantStand } from "../assistant/test-only-stand";
-import { assistantStand, placing, shelvedLibrary, signalTile, writtenProvider } from "../assistant/test-only-stand";
+import {
+  assistantStand,
+  keyAccess,
+  mapDevice,
+  placing,
+  serverAccess,
+  shelvedLibrary,
+  signalTile,
+  writtenProvider,
+  writtenServer,
+} from "../assistant/test-only-stand";
 import { brainPlacesOf } from "../conversation/brain-places";
+import { ProviderList } from "../setup/ProviderList";
 import { AssistantPanel } from "./AssistantPanel";
 
 const silent: ScriptedCall = { hangs: true };
 
 async function playing(script: (stand: AssistantStand) => readonly ScriptedCall[]): Promise<AssistantStand> {
   const provider = writtenProvider();
-  const stand = await assistantStand(provider);
+  const stand = assistantStand(provider);
   provider.scripts.push(script(stand));
   return stand;
 }
@@ -68,7 +79,60 @@ describe("a conversation with nothing in it", () => {
     assert.ok(tagOf(markup, "data-assistant-resting"));
     for (const control of ["data-assistant-start-over", "data-assistant-export", "data-assistant-send"])
       assert.equal(isUsable(markup, control), false, control);
-    assert.ok(isUsable(markup, "data-assistant-key-control"));
+    assert.ok(isUsable(markup, "data-assistant-switcher"));
+  });
+});
+
+describe("the way to a provider", () => {
+  test("stands in place of the conversation while none is in use, and the conversation once one is", async () => {
+    const provider = writtenProvider();
+    const stand = assistantStand([provider, writtenServer()], mapDevice().tab({ box: serverAccess() }));
+    const { providers } = stand.assistant;
+    const standing = (): boolean[] => {
+      const markup = draw(stand);
+      return [tagOf(markup, "data-assistant-choose-provider"), tagOf(markup, "data-assistant-switcher")].map(Boolean);
+    };
+
+    assert.deepEqual(standing(), [false, true]);
+    providers.remove("box");
+    assert.deepEqual(standing(), [true, false]);
+  });
+
+  test("lists each provider in the one group it belongs to, asking none of them anything", async () => {
+    let asked = 0;
+    const box = writtenServer(() => {
+      asked++;
+      return Promise.resolve([]);
+    });
+    const written = writtenProvider();
+    const { providers } = assistantStand(
+      [written, box],
+      mapDevice().tab({ written: keyAccess(), box: serverAccess() })
+    ).assistant;
+    /** The ids of the providers in each group that stands, in order. */
+    const groups = (): readonly (readonly [string, readonly string[]])[] => {
+      const markup = renderToStaticMarkup(
+        <ProviderList state={providers.getState()} onUse={() => {}} onOpen={() => {}} />
+      );
+      return markup
+        .split('data-assistant-providers="')
+        .slice(1)
+        .map((group) => [
+          group.slice(0, group.indexOf('"')),
+          [...group.matchAll(/data-assistant-provider="([^"]+)"/g)].map(([, id]) => id!),
+        ]);
+    };
+
+    assert.deepEqual(groups(), [["ready", ["written", "box"]]]);
+    providers.noteUse("box", providers.standing("box").access!, ProviderErrorCode.Unreachable);
+    assert.deepEqual(groups(), [
+      ["ready", ["written"]],
+      ["attention", ["box"]],
+    ]);
+    providers.remove("box");
+    providers.remove("written");
+    assert.deepEqual(groups(), [["add", ["written", "box"]]]);
+    assert.deepEqual([asked, written.checked.length, box.checked.length], [0, 0, 0]);
   });
 });
 

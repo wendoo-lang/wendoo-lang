@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import type { KeyNews } from "@wendoo/assistant-panel";
-import { assistantKeyStorage } from "./assistant-key-persistence";
+import type { ProviderNews, StoredAccess } from "@wendoo/assistant-panel";
+import { assistantProviderStorage } from "./assistant-provider-persistence";
 
 const globalNames = ["localStorage", "sessionStorage", "window"] as const;
 
@@ -94,29 +94,66 @@ afterEach(() => {
   }
 });
 
+function keyed(key: string, remembered: boolean): StoredAccess {
+  return { connection: { kind: "key", key }, remembered };
+}
+
+function keyIn(access: StoredAccess | undefined): string | undefined {
+  return access?.connection.kind === "key" ? access.connection.key : undefined;
+}
+
+const server = { kind: "server", address: "localhost:1234", model: "small", token: "key-t" } as const;
+
+/** The entry a key has always been kept under. An entry under it has to go on being found. */
+test("a key kept as plain text under the provider's own entry is found, and goes with the provider", () => {
+  localStorage.setItem("@wendoo/ecosim:assistant-key:anthropic", "sk-ant-kept");
+  assert.deepEqual(assistantProviderStorage.load("anthropic"), keyed("sk-ant-kept", true));
+  assert.equal(assistantProviderStorage.loadChoice(), undefined);
+  assistantProviderStorage.clear("anthropic");
+  assert.equal(localStorage.length, 0);
+});
+
+test("a server is kept whole, on the device or in the tab", () => {
+  for (const remembered of [true, false]) {
+    assistantProviderStorage.save("local", { connection: server, remembered });
+    assert.deepEqual([localStorage.length, sessionStorage.length], remembered ? [1, 0] : [0, 1]);
+    assert.deepEqual(assistantProviderStorage.load("local"), { connection: server, remembered });
+    assistantProviderStorage.clear("local");
+    assert.deepEqual([localStorage.length, sessionStorage.length], [0, 0]);
+  }
+});
+
+test("the choice of a provider is kept apart from the access, which going leaves it", () => {
+  assistantProviderStorage.save("local", { connection: server, remembered: true });
+  assistantProviderStorage.saveChoice("local");
+  assistantProviderStorage.clear("local");
+  assert.equal(assistantProviderStorage.loadChoice(), "local");
+  assert.equal(localStorage.length, 1);
+});
+
 describe("where an assistant key is kept", () => {
   test("on the device when it is remembered, and in the tab alone when it is not", () => {
-    assistantKeyStorage.save("written", { key: "key-1", remembered: true });
+    assistantProviderStorage.save("written", keyed("key-1", true));
     assert.deepEqual([localStorage.length, sessionStorage.length], [1, 0]);
-    assert.deepEqual(assistantKeyStorage.load("written"), { key: "key-1", remembered: true });
+    assert.deepEqual(assistantProviderStorage.load("written"), keyed("key-1", true));
 
-    assistantKeyStorage.save("written", { key: "key-2", remembered: false });
+    assistantProviderStorage.save("written", keyed("key-2", false));
     assert.deepEqual([localStorage.length, sessionStorage.length], [0, 1], "no copy of the first key is left behind");
-    assert.deepEqual(assistantKeyStorage.load("written"), { key: "key-2", remembered: false });
+    assert.deepEqual(assistantProviderStorage.load("written"), keyed("key-2", false));
   });
 
   test("nowhere once it is cleared", () => {
     for (const remembered of [true, false]) {
-      assistantKeyStorage.save("written", { key: "key-1", remembered });
-      assistantKeyStorage.clear("written");
-      assert.equal(assistantKeyStorage.load("written"), undefined);
+      assistantProviderStorage.save("written", keyed("key-1", remembered));
+      assistantProviderStorage.clear("written");
+      assert.equal(assistantProviderStorage.load("written"), undefined);
       assert.deepEqual([localStorage.length, sessionStorage.length], [0, 0]);
     }
   });
 
   test("apart from another provider's", () => {
-    assistantKeyStorage.save("written", { key: "key-1", remembered: true });
-    assert.equal(assistantKeyStorage.load("other"), undefined);
+    assistantProviderStorage.save("written", keyed("key-1", true));
+    assert.equal(assistantProviderStorage.load("other"), undefined);
   });
 
   test("nowhere, without failing, in a browser that refuses the page its storage", () => {
@@ -128,20 +165,22 @@ describe("where an assistant key is kept", () => {
         },
       });
     }
-    const unsubscribe = assistantKeyStorage.subscribe(() => {});
-    assistantKeyStorage.save("written", { key: "key-1", remembered: true });
-    assistantKeyStorage.clear("written");
-    assert.equal(assistantKeyStorage.load("written"), undefined);
+    const unsubscribe = assistantProviderStorage.subscribe(() => {});
+    assistantProviderStorage.save("written", keyed("key-1", true));
+    assistantProviderStorage.clear("written");
+    assert.equal(assistantProviderStorage.load("written"), undefined);
     unsubscribe();
   });
 });
 
 describe("a tab", () => {
   /** What `tab` hears from now on, with the key it reads as it hears it. */
-  function hearing(tab: Tab): { readonly news: KeyNews; readonly key: string | undefined }[] {
-    const heard: { news: KeyNews; key: string | undefined }[] = [];
+  function hearing(tab: Tab): { readonly news: ProviderNews; readonly key: string | undefined }[] {
+    const heard: { news: ProviderNews; key: string | undefined }[] = [];
     enter(tab);
-    assistantKeyStorage.subscribe((news) => heard.push({ news, key: assistantKeyStorage.load(news.providerId)?.key }));
+    assistantProviderStorage.subscribe((news) =>
+      heard.push({ news, key: keyIn(assistantProviderStorage.load(news.providerId)) })
+    );
     enter(here);
     return heard;
   }
@@ -149,8 +188,8 @@ describe("a tab", () => {
   test("hears of a key saved in another and finds it already in place, and hears nothing of its own", () => {
     const [mine, theirs] = [hearing(here), hearing(there)];
 
-    assistantKeyStorage.save("written", { key: "key-1", remembered: true });
-    assistantKeyStorage.save("written", { key: "key-2", remembered: false });
+    assistantProviderStorage.save("written", keyed("key-1", true));
+    assistantProviderStorage.save("written", keyed("key-2", false));
 
     const news = { providerId: "written", change: "saved" };
     assert.deepEqual(theirs, [
@@ -162,35 +201,45 @@ describe("a tab", () => {
 
   test("loses the key it keeps for itself when another clears that provider's, and no other", () => {
     enter(there);
-    assistantKeyStorage.save("written", { key: "key-1", remembered: false });
-    assistantKeyStorage.save("other", { key: "key-2", remembered: false });
+    assistantProviderStorage.save("written", keyed("key-1", false));
+    assistantProviderStorage.save("other", keyed("key-2", false));
     const heard = hearing(there);
 
-    assistantKeyStorage.clear("written");
+    assistantProviderStorage.clear("written");
 
     assert.deepEqual(heard, [{ news: { providerId: "written", change: "cleared" }, key: undefined }]);
     enter(there);
     assert.equal(sessionStorage.length, 1);
-    assert.equal(assistantKeyStorage.load("other")?.key, "key-2");
+    assert.equal(keyIn(assistantProviderStorage.load("other")), "key-2");
+  });
+
+  test("hears which provider another chose, and finds it chosen", () => {
+    enter(there);
+    const heard: (string | undefined)[][] = [];
+    assistantProviderStorage.subscribe(({ change }) => heard.push([change, assistantProviderStorage.loadChoice()]));
+    enter(here);
+    assistantProviderStorage.saveChoice("local");
+    assert.deepEqual(heard, [["chosen", "local"]]);
   });
 
   test("is told nothing of the key itself", () => {
-    assistantKeyStorage.save("written", { key: "key-1", remembered: true });
-    assistantKeyStorage.save("written", { key: "key-2", remembered: false });
-    assistantKeyStorage.clear("written");
+    assistantProviderStorage.save("written", keyed("key-1", true));
+    assistantProviderStorage.save("written", keyed("key-2", false));
+    assistantProviderStorage.clear("written");
+    assistantProviderStorage.save("local", { connection: server, remembered: true });
 
     const news = passed.filter((value) => value !== null);
-    assert.equal(news.length, 3);
+    assert.equal(news.length, 4);
     assert.equal(JSON.stringify(news).includes("key-"), false);
   });
 
   test("hears nothing once it has unsubscribed", () => {
-    const heard: KeyNews[] = [];
+    const heard: ProviderNews[] = [];
     enter(there);
-    assistantKeyStorage.subscribe((news) => heard.push(news))();
+    assistantProviderStorage.subscribe((news) => heard.push(news))();
     enter(here);
 
-    assistantKeyStorage.clear("written");
+    assistantProviderStorage.clear("written");
 
     assert.deepEqual(heard, []);
   });

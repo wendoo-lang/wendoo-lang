@@ -53,25 +53,33 @@ function appStand(scripts: (readonly ScriptedCall[])[]) {
   const adapter = createTargetAdapter(CONTENT);
   const workspaces = createEditedBrainWorkspaces({ environment, adapter });
   const assistant = createAssistant({
-    loadProvider: () =>
-      Promise.resolve({
+    providers: [
+      {
         id: "written",
         displayName: "Written",
-        guide: { body: { en: "" }, links: [] },
-        access: { kind: "key", looksValid: () => true },
-        check: () => Promise.resolve(),
-        createTransport: () => new ScriptedTransport(scripts.shift() ?? []),
-      }),
-    keyStorage: {
-      load: () => ({ key: "written-key", remembered: true }),
+        cost: "none",
+        load: () =>
+          Promise.resolve({
+            id: "written",
+            displayName: "Written",
+            guide: { body: { en: "" }, links: [] },
+            access: { kind: "key", looksValid: () => true },
+            check: () => Promise.resolve(),
+            createTransport: () => new ScriptedTransport(scripts.shift() ?? []),
+          }),
+      },
+    ],
+    storage: {
+      load: () => ({ connection: { kind: "key", key: "written-key" }, remembered: true }),
       save: () => {},
       clear: () => {},
+      loadChoice: () => "written",
+      saveChoice: () => {},
       subscribe: () => () => {},
     },
     manifest: adapter.manifest(),
     workspace: workspaces.workspaceFor,
   });
-  assistant.access.open();
 
   /** Open a working copy of a brain named `name`, as the editor does. */
   const openEditorOn = (name: string): EditedBrain => {
@@ -88,7 +96,6 @@ function appStand(scripts: (readonly ScriptedCall[])[]) {
   };
   /** Ask for `text` about `edited` and wait for the turn to end. */
   const ask = async (edited: EditedBrain, text: string): Promise<void> => {
-    while (assistant.access.getState().kind !== "ready") await new Promise((resolve) => setTimeout(resolve, 0));
     const conversation = assistant.conversation(edited.brainDef.id());
     conversation.setDraft(text);
     conversation.send();

@@ -680,3 +680,29 @@ describe("a conversation too long for the model", () => {
     assert.equal(transport.requests.length, 1);
   });
 });
+
+test("a turn sent with a limit on silence of its own is held to that one, and the next to the conversation's", async () => {
+  const { conversation, timer } = stand({ limits: { silenceMs: 1_000 } });
+  const transport = new ScriptedTransport([{ hangs: true }, { hangs: true }]);
+  /** Which of `waits`, passing one after another, the turn outlives. */
+  const outlives = async (silenceMs: number | undefined, ...waits: number[]): Promise<boolean[]> => {
+    let ended = false;
+    const sent = conversation
+      .send({ kind: "text", text: "ring" }, { transport, ...(silenceMs === undefined ? {} : { silenceMs }) })
+      .then(() => {
+        ended = true;
+      });
+    const alive: boolean[] = [];
+    for (const wait of waits) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      timer.advance(wait);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      alive.push(!ended);
+    }
+    await sent;
+    return alive;
+  };
+
+  assert.deepEqual(await outlives(5_000, 1_000, 4_000), [true, false]);
+  assert.deepEqual(await outlives(undefined, 1_000), [false]);
+});

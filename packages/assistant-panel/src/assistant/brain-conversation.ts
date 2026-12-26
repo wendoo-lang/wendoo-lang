@@ -10,11 +10,13 @@ import type {
   TurnEvent,
 } from "@wendoo/assistant-harness";
 import { Conversation, createWorkspaceToolClient, ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
+import type { ModelProvider } from "@wendoo/assistant-providers";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
 import type { AssistantAskVia } from "../assistant-events";
 import { trackAssistantEvent } from "../assistant-events";
-import type { ModelAccess, ProviderAccess } from "../setup/provider-access";
+import type { StoredAccess } from "../setup/provider-storage";
+import type { ListedProvider, Providers } from "../setup/providers";
 import type { ChangeList } from "./change-list";
 import { changeList } from "./change-list";
 
@@ -23,6 +25,8 @@ export interface AssistantTurn {
   /** Names the turn for as long as the page lives. */
   readonly id: string;
   readonly request: ConversationRequest;
+  /** The provider the turn runs on from its start to its end. Absent when none was in use. */
+  readonly listed?: ListedProvider;
   /** What the turn is at, or was at last once it has ended. */
   readonly activity: TurnActivity;
   /** The libraries it offered, by `<owner>/<repo>` coordinate, each once. */
@@ -70,7 +74,7 @@ export interface BrainConversationOptions {
   readonly workspace: (brainId: string) => AuthoringWorkspace;
   /** Where the person's own changes are recorded; a change made during a turn ends it. */
   readonly activity?: PersonActivity | undefined;
-  readonly access: ProviderAccess;
+  readonly providers: Providers;
   readonly telemetry: TelemetryProvider;
   /** Mints an id no other call has had. */
   readonly nextId: () => string;
@@ -91,14 +95,14 @@ const pageTimer: Timer = (ms, callback) => {
   return { cancel: () => clearTimeout(id) };
 };
 
-/** Stands in for a model while the person has given no key: every call is refused for want of one. */
-const noAccessTransport: ModelTransport = {
-  streamTurn: () => ({
-    [Symbol.asyncIterator]: () => ({
-      next: () => Promise.reject(new ProviderError(ProviderErrorCode.CredentialRejected, { detail: "no key is set" })),
+/** Stands in for a model that cannot be called at all: every call fails as `code`. */
+function failingTransport(code: ProviderErrorCode, detail: string): ModelTransport {
+  return {
+    streamTurn: () => ({
+      [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new ProviderError(code, { detail })) }),
     }),
-  }),
-};
+  };
+}
 
 /** Whether a turn that ended as `ending` leaves the person still wanting what they asked for. */
 function leavesRequestUnmet(ending: TurnEnding): boolean {
@@ -125,7 +129,7 @@ export class BrainConversation {
   private settled: Promise<void> | undefined;
   private isClosed = false;
   /** The transport the conversation keeps, and the access it was made from. */
-  private reached?: { readonly access: ModelAccess; readonly transport: ModelTransport };
+  private reached?: { readonly access: StoredAccess; readonly transport: ModelTransport };
 
   constructor(
     readonly brainId: string,
@@ -203,6 +207,17 @@ export class BrainConversation {
   }
 
   /**
+   * Stop the running turn if it runs on the provider `providerId`, whose access
+   * is gone. What waits is dropped unless another provider is in use, as
+   * `canGoOn` says.
+   */
+  accessGone(providerId: string, canGoOn: boolean): void {
+    if (!canGoOn) this.setQueue([]);
+    const running = this.state.turns[this.state.turns.length - 1];
+    if (running && !running.ending && running.listed?.id === providerId) this.stop();
+  }
+
+  /**
    * End the conversation for good and answer how the one taking its place
    * begins: with the box as it stands here, holding the request of the turn
    * `turnId` as well when that turn's line still had it.
@@ -266,17 +281,33 @@ export class BrainConversation {
     return { kind: "text", text: texts.join("\n") };
   }
 
-  /** Run one turn from its start to its end, once `after` has settled. */
+  /** Run one turn from its start to its end, once `after` has settled, on the provider in use as it starts. */
   private async run(request: ConversationRequest, signal: AbortSignal, after?: Promise<void>): Promise<void> {
     const id = this.options.nextId();
-    const turn: AssistantTurn = { id, request, activity: "thinking", offered: [], landed: [] };
+    const { inUse } = this.options.providers.getState();
+    const turn: AssistantTurn = {
+      id,
+      request,
+      ...(inUse ? { listed: inUse.listed } : {}),
+      activity: "thinking",
+      offered: [],
+      landed: [],
+    };
     this.change({ turns: [...this.state.turns, turn] });
+    const provider = inUse && (await this.options.providers.load(inUse.listed.id));
     await after;
-    await this.conversation.send(request, {
-      transport: this.transport(),
+    const silenceMs = provider?.silenceMs;
+    const ending = await this.conversation.send(request, {
+      transport: this.transport(provider, inUse?.access),
       signal,
+      ...(silenceMs === undefined ? {} : { silenceMs }),
       onEvent: (event) => this.follow(id, event),
     });
+    if (!provider || !inUse.access) return;
+    if (ending.kind === "finished") this.options.providers.noteUse(inUse.listed.id, inUse.access);
+    if (ending.kind === "failed" && ending.error !== "tool-failed") {
+      this.options.providers.noteUse(inUse.listed.id, inUse.access, ending.error);
+    }
   }
 
   private follow(turnId: string, event: TurnEvent): void {
@@ -315,21 +346,19 @@ export class BrainConversation {
       unmetRequest: goesInBox ? "in-box" : isUnmet ? "to-ask-again" : undefined,
     });
     if (goesInBox) this.setDraft(request.text);
-    if (ending.kind !== "failed") return;
-    const access = this.options.access.getState();
-    if (access.kind !== "setup" && access.kind !== "ready") return;
+    if (ending.kind !== "failed" || !turn.listed) return;
     trackAssistantEvent(this.options.telemetry, "assistant.turn.fail", {
-      provider: access.provider.id,
+      provider: turn.listed.id,
       code: ending.error,
     });
   }
 
-  /** The conversation's transport, made anew when the person's access has changed since the last turn. */
-  private transport(): ModelTransport {
-    const access = this.options.access.getState();
-    if (access.kind !== "ready") return noAccessTransport;
+  /** The transport to `provider` over `access`, made anew when the last turn ran on other access. */
+  private transport(provider: ModelProvider | undefined, access: StoredAccess | undefined): ModelTransport {
+    if (!access) return failingTransport(ProviderErrorCode.CredentialRejected, "no provider is in use");
+    if (!provider) return failingTransport(ProviderErrorCode.Unreachable, "the provider's code did not load");
     if (this.reached?.access !== access) {
-      this.reached = { access, transport: access.provider.createTransport(access.connection) };
+      this.reached = { access, transport: provider.createTransport(access.connection) };
     }
     return this.reached.transport;
   }

@@ -1,6 +1,7 @@
 import type { TurnEnding } from "@wendoo/assistant-harness";
 import { ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ModelProvider } from "@wendoo/assistant-providers";
+import type { ListedProvider } from "../setup/providers";
 import type { PageLink } from "../setup/words";
 import { billingLink } from "../setup/words";
 
@@ -20,18 +21,25 @@ export interface EndingReason {
   readonly offersAskAgain: boolean;
 }
 
+/** The provider a turn ran on. */
+export interface TurnProvider {
+  readonly listed: ListedProvider;
+  /** Its code; absent when that did not load. */
+  readonly provider?: ModelProvider | undefined;
+}
+
 /** The ways out of an ending that the panel itself carries out. */
 export interface EndingRemedies {
-  /** Take the person to their key. */
-  readonly changeKey: () => void;
+  /** Take the person to their access to the provider the turn ran on, or to the choice of one. */
+  readonly manage: () => void;
   /** Begin a new conversation, keeping the request for the box. */
   readonly startOver: () => void;
 }
 
-/** Why a turn on `provider` ended as `ending` says, and what the person can do about it. */
+/** Why a turn that ran `on` a provider ended as `ending` says, and what the person can do about it. */
 export function endingReason(
   ending: Exclude<TurnEnding, { kind: "finished" }>,
-  provider: ModelProvider,
+  on: TurnProvider | undefined,
   remedies: EndingRemedies
 ): EndingReason {
   switch (ending.kind) {
@@ -46,27 +54,69 @@ export function endingReason(
         offersAskAgain: true,
       };
     case "failed":
-      return failureReason(ending.error, provider, remedies);
+      return (
+        (on?.provider?.access.kind === "server" && serverFailureReason(ending.error, remedies)) ||
+        failureReason(ending.error, on, remedies)
+      );
   }
 }
 
-/** Why a turn on `provider` failed as `code`, and what the person can do about it. */
-function failureReason(
+/** Why a turn on the person's own server failed as `code`, for the failures that read differently there. */
+function serverFailureReason(
   code: ProviderErrorCode | "tool-failed",
-  provider: ModelProvider,
-  remedies: EndingRemedies
-): EndingReason {
-  const name = provider.displayName;
+  { manage, startOver }: EndingRemedies
+): EndingReason | undefined {
   switch (code) {
     case ProviderErrorCode.CredentialRejected:
       return {
         code,
-        text: `${name} did not accept your key, so I stopped there. It may have expired or been disabled.`,
-        remedy: { kind: "action", label: "Change key", run: remedies.changeKey },
+        text: "Your model server refused the token, so I stopped there.",
+        remedy: { kind: "action", label: "Check the connection", run: manage },
         offersAskAgain: true,
       };
+    case ProviderErrorCode.Unreachable:
+      return {
+        code,
+        text: "Your model server did not give an answer I could use, so I stopped there.",
+        remedy: { kind: "action", label: "Check the connection", run: manage },
+        offersAskAgain: true,
+      };
+    case ProviderErrorCode.ContextFull:
+      return {
+        code,
+        text: "This no longer fits the context length your model is loaded with. Start a new conversation, or load the model again with a longer one.",
+        remedy: { kind: "action", label: "New conversation", run: startOver },
+        offersAskAgain: false,
+      };
+    default:
+      return undefined;
+  }
+}
+
+/** Why a turn that ran `on` a provider failed as `code`, and what the person can do about it. */
+function failureReason(
+  code: ProviderErrorCode | "tool-failed",
+  on: TurnProvider | undefined,
+  remedies: EndingRemedies
+): EndingReason {
+  const name = on?.listed.displayName ?? "the provider";
+  switch (code) {
+    case ProviderErrorCode.CredentialRejected:
+      return on
+        ? {
+            code,
+            text: `${name} did not accept your key, so I stopped there. It may have expired or been disabled.`,
+            remedy: { kind: "action", label: "Change key", run: remedies.manage },
+            offersAskAgain: true,
+          }
+        : {
+            code,
+            text: "I have no provider to run on, so I could not start.",
+            remedy: { kind: "action", label: "Choose a provider", run: remedies.manage },
+            offersAskAgain: true,
+          };
     case ProviderErrorCode.OutOfCredit: {
-      const link = billingLink(provider);
+      const link = on?.provider && billingLink(on.provider);
       return {
         code,
         text: `Your ${name} account has no credit left, or has reached its spending limit, so I stopped there.`,

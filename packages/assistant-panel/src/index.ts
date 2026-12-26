@@ -25,4 +25,5 @@ export type { SessionPresence } from "./session/presence";
 export { createWebSocketConnect } from "./session/websocket-channel";
 export type { AssistantSettingsProps } from "./settings/AssistantSettings";
 export { AssistantSettings } from "./settings/AssistantSettings";
-export type { KeyNews, KeyStorage, StoredKey } from "./setup/provider-access";
+export type { KeptConnection, ProviderNews, ProviderStorage, StoredAccess } from "./setup/provider-storage";
+export type { ListedProvider } from "./setup/providers";

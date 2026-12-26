@@ -11,19 +11,18 @@ function Glyph({ children }: { children: ReactNode }) {
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="h-4 w-4"
+      className="h-4 w-4 shrink-0"
     >
       {children}
     </svg>
   );
 }
 
-/** The mark of the control leading to the key. */
-export function KeyGlyph() {
+/** The mark of a control that opens onto a choice below it. */
+export function ChevronGlyph() {
   return (
     <Glyph>
-      <circle cx="5" cy="11" r="3" />
-      <path d="M7.2 8.8 13.5 2.5M11 5l2 2" />
+      <path d="m4 6 4 4 4-4" />
     </Glyph>
   );
 }

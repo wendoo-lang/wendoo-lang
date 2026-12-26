@@ -1,4 +1,5 @@
-import type { ModelTransport } from "@wendoo/assistant-harness";
+import type { ModelTransport, ProviderErrorOptions } from "@wendoo/assistant-harness";
+import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 
 /** One way to reach a model. */
 export interface ModelProvider {
@@ -6,7 +7,9 @@ export interface ModelProvider {
   readonly id: string;
   readonly displayName: string;
   readonly guide: ProviderGuide;
-  readonly access: KeyAccess | SessionAccess;
+  readonly access: KeyAccess | SessionAccess | ServerAccess;
+  /** Longest silence of a model call, in milliseconds, before it is given up. Absent where the harness's own limit serves. */
+  readonly silenceMs?: number;
   /**
    * Make one small real request, which costs the person next to nothing.
    * Rejects with a `ProviderError` when `connection` cannot serve the assistant.
@@ -42,13 +45,88 @@ export interface StaySignedIn {
   set(on: boolean): void;
 }
 
-/** What a transport authenticates with, of the same kind as the provider's access. The harness never receives one. */
-export type ProviderConnection = { readonly kind: "key"; readonly key: string } | { readonly kind: "session" };
+/** The person runs the model, on this computer or on another of their network. */
+export interface ServerAccess {
+  readonly kind: "server";
+  /** Addresses to offer, each named for the program that serves there unless it is set otherwise. */
+  readonly suggestedAddresses: readonly SuggestedAddress[];
+  /**
+   * The language models of the server at `address`, which is taken as the person
+   * wrote it. Loads none of them. Rejects with a `ProviderError`, and with a
+   * {@link ServerError} where more is known.
+   */
+  models(address: string, token: string | undefined, signal: AbortSignal): Promise<readonly ServedModel[]>;
+}
+
+/** An address a server is commonly found at. */
+export interface SuggestedAddress {
+  readonly name: string;
+  readonly address: string;
+}
+
+/** One model of the person's server. */
+export interface ServedModel {
+  readonly id: string;
+  /** Whether it can call tools; absent where the server does not say. */
+  readonly callsTools?: boolean;
+  /** Tokens of context it is loaded with; absent where it is not loaded or the server does not say. */
+  readonly contextLength?: number;
+  /** Most tokens of context it can be loaded with; absent where the server does not say. */
+  readonly maxContextLength?: number;
+}
+
+/**
+ * What is wrong between the page and the person's server: the address is not
+ * one, the browser was told not to let the page reach it, something else
+ * answers there, the server does not have the model, or it could not run it.
+ */
+export type ServerFault =
+  | "not-an-address"
+  | "permission-denied"
+  | "not-a-model-server"
+  | "model-missing"
+  | "model-failed";
+
+/** An `unreachable` failure of a server whose cause is known. */
+export class ServerError extends ProviderError {
+  constructor(
+    readonly fault: ServerFault,
+    options: ProviderErrorOptions = {}
+  ) {
+    super(ProviderErrorCode.Unreachable, { detail: fault, ...options });
+    this.name = "ServerError";
+  }
+}
+
+/** What a transport reaches its model with, of the same kind as the provider's access. The harness never receives one. */
+export type ProviderConnection = KeyConnection | { readonly kind: "session" } | ServerConnection;
+
+/** A key the person pasted. */
+export interface KeyConnection {
+  readonly kind: "key";
+  readonly key: string;
+}
+
+/** A model on the person's own server. */
+export interface ServerConnection {
+  readonly kind: "server";
+  /** The server's address as the person wrote it. */
+  readonly address: string;
+  /** The {@link ServedModel.id} of the model. */
+  readonly model: string;
+  /** The server's own token, for one that requires it. */
+  readonly token?: string;
+}
 
 /** How a person gets access, written by the provider and drawn by the app. */
 export interface ProviderGuide {
   /** Markdown, keyed by locale. `en` is always there. */
   readonly body: Readonly<Record<string, string>>;
+  /**
+   * What to check when the provider cannot be reached, where that is the
+   * person's to fix. Markdown, keyed by locale. `en` is there when any is.
+   */
+  readonly unreachable?: Readonly<Record<string, string>>;
   readonly links: readonly ProviderLink[];
 }
 

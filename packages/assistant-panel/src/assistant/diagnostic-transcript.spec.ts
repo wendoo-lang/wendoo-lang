@@ -21,7 +21,7 @@ import {
 /** The transcript of a conversation holding a finished turn, a failed one and one a library began. */
 async function transcript() {
   const provider = writtenProvider();
-  const stand = await assistantStand(provider);
+  const stand = assistantStand(provider);
   const unfinished = { op: "placeTiles", ruleId: stand.ruleId, side: "do", tileIds: [loudlyTile] };
   provider.scripts.push([
     { text: ["Let me look around."], toolCalls: [{ id: "bad", name: "propose_edit", input: unfinished }] },
@@ -34,7 +34,7 @@ async function transcript() {
   await stand.ask("then\nring");
   stand.conversation().libraryAdded(shelvedLibrary.coordinate);
   await stand.rests();
-  const heading = { brainName: "Signaller", brainId: stand.brainId, provider: "written" };
+  const heading = { brainName: "Signaller", brainId: stand.brainId, providers: ["written", "other", undefined] };
   const text = diagnosticTranscript(stand.conversation().transcript(), heading);
   return { stand, text, turns: text.split("\n--- turn ").slice(1) };
 }
@@ -44,7 +44,9 @@ describe("a copied conversation", () => {
     const { stand, text, turns } = await transcript();
 
     assert.equal(turns.length, 3);
-    for (const held of ["Signaller", stand.brainId, "written"]) assert.ok(text.includes(held), held);
+    for (const held of ["Signaller", stand.brainId]) assert.ok(text.includes(held), held);
+    assert.match(turns[0]!, /^provider: written$/m);
+    assert.match(turns[1]!, /^provider: other$/m);
     for (const held of ["| wait for the signal", "| It waits for the signal.", "finished"])
       assert.ok(turns[0]!.includes(held), held);
     for (const held of ["| then\n| ring", "out-of-credit", "| vendor words"]) assert.ok(turns[1]!.includes(held), held);
@@ -89,7 +91,7 @@ describe("a copied conversation", () => {
 
   test("holds no key, and is the same text each time it is written", async () => {
     const { stand, text } = await transcript();
-    const heading = { brainName: "Signaller", brainId: stand.brainId, provider: "written" };
+    const heading = { brainName: "Signaller", brainId: stand.brainId, providers: ["written", "other", undefined] };
 
     assert.equal(text.includes(goodKey), false);
     assert.equal(diagnosticTranscript(stand.conversation().transcript(), heading), text);
@@ -97,12 +99,16 @@ describe("a copied conversation", () => {
 
   test("tells of a turn that still runs", async () => {
     const provider = writtenProvider();
-    const stand = await assistantStand(provider);
+    const stand = assistantStand(provider);
     provider.scripts.push([{ toolCalls: [placing(stand.ruleId, signalTile)] }, { hangs: true }]);
     stand.say("wait for the signal");
     await stand.until(() => provider.made[0]?.transport.requests.length === 2);
 
-    const text = diagnosticTranscript(stand.conversation().transcript(), { brainName: "S", brainId: "b" });
+    const text = diagnosticTranscript(stand.conversation().transcript(), {
+      brainName: "S",
+      brainId: "b",
+      providers: ["written"],
+    });
 
     assert.ok(text.includes(signalTile));
     stand.assistant.stopAll();

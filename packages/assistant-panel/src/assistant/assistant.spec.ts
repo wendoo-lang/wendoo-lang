@@ -9,18 +9,20 @@ import { describe, test } from "node:test";
 import type { ModelTransport } from "@wendoo/assistant-harness";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
-import type { ModelProvider } from "@wendoo/assistant-providers";
-import type { ProviderAccess } from "../setup/provider-access";
-import type { AssistantStand } from "./test-only-stand";
+import type { Providers } from "../setup/providers";
+import type { AssistantStand, WrittenProvider } from "./test-only-stand";
 import {
   assistantStand,
   goodKey,
+  keyAccess,
   mapDevice,
   mapStorage,
   placing,
+  serverAccess,
   shelvedLibrary,
   signalTile,
   writtenProvider,
+  writtenServer,
 } from "./test-only-stand";
 
 const done: ScriptedCall = { text: ["Done."] };
@@ -33,7 +35,7 @@ function failure(code: ProviderErrorCode): ScriptedCall {
 /** An assistant whose one transport plays what `script` writes for the stand. */
 async function playing(script: (stand: AssistantStand) => readonly ScriptedCall[]) {
   const provider = writtenProvider();
-  const stand = await assistantStand(provider);
+  const stand = assistantStand(provider);
   provider.scripts.push(script(stand));
   const requests = () => provider.made[0]?.transport.requests ?? [];
   return { stand, provider, requests };
@@ -116,7 +118,7 @@ describe("a request", () => {
 describe("two brains", () => {
   test("each run a turn of their own at once, and keep their conversations apart", async () => {
     const provider = writtenProvider();
-    const stand = await assistantStand(provider);
+    const stand = assistantStand(provider);
     provider.scripts.push(
       [silent],
       [{ toolCalls: [placing(stand.other.ruleId, signalTile)] }, { text: ["The other is done."] }]
@@ -210,8 +212,9 @@ describe("a library the assistant offered", () => {
   });
 
   test("added while a turn runs waits for it, once, in a turn of its own", async () => {
-    const { stand } = await playing(() => [silent, done, done]);
+    const { stand, requests } = await playing(() => [silent, done, done]);
     stand.say("wait for the signal");
+    await stand.until(() => requests().length === 1);
     stand.conversation().libraryAdded(coordinate);
     stand.conversation().libraryAdded(coordinate);
     stand.say("then ring");
@@ -279,7 +282,7 @@ describe("a turn that is interrupted", () => {
         await new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
       },
     };
-    const stand = await assistantStand({ ...provider, createTransport: () => transport });
+    const stand = assistantStand({ ...provider, createTransport: () => transport });
     for (const brain of [stand, stand.other]) {
       brain.say("wait for the signal");
       brain.say("and then ring");
@@ -390,7 +393,7 @@ describe("a new conversation", () => {
 
   test("sends nothing of the one before it", async () => {
     const provider = writtenProvider();
-    const stand = await assistantStand(provider);
+    const stand = assistantStand(provider);
     provider.scripts.push([{ text: ["A red one or a blue one?"] }], [done]);
     await stand.ask("add a light");
 
@@ -403,7 +406,7 @@ describe("a new conversation", () => {
 
   test("runs no turn until the one it stopped has left the brain alone", async () => {
     const provider = writtenProvider();
-    const stand = await assistantStand(provider);
+    const stand = assistantStand(provider);
     // An accepted batch is replayed a step at a time, and a stop does not cut it short.
     const batch = {
       op: "batch",
@@ -464,22 +467,23 @@ describe("a new conversation", () => {
   });
 });
 
-describe("the key a turn runs on", () => {
-  test("is the new one from the turn after it was replaced, with the conversation carried on", async () => {
+describe("the access a turn runs on", () => {
+  const signal = new AbortController().signal;
+  const remembering = { remembered: true, use: false, signal };
+  const keyed = (key: string) => ({ kind: "key", key }) as const;
+
+  test("is the new key from the turn after it was replaced, with the conversation carried on", async () => {
     const provider = writtenProvider();
-    const stand = await assistantStand(provider);
+    const stand = assistantStand(provider);
     provider.scripts.push([{ text: ["A red one or a blue one?"] }], [done]);
     await stand.ask("add a light");
 
-    await stand.assistant.access.connect("written-key-2", true, new AbortController().signal);
+    await stand.assistant.providers.connect("written", keyed("written-key-2"), remembering);
     await stand.ask("the red one");
 
     assert.deepEqual(
       provider.made.map((made) => made.connection),
-      [
-        { kind: "key", key: goodKey },
-        { kind: "key", key: "written-key-2" },
-      ]
+      [keyed(goodKey), keyed("written-key-2")]
     );
     assert.ok(JSON.stringify(provider.made[1]!.transport.requests[0]).includes("A red one or a blue one?"));
   });
@@ -500,12 +504,12 @@ describe("the key a turn runs on", () => {
 
   test("once removed, is used by no further turn", async () => {
     const provider = writtenProvider();
-    const storage = mapStorage({ key: goodKey, remembered: true });
-    const stand = await assistantStand(provider, storage);
+    const storage = mapStorage(keyAccess());
+    const stand = assistantStand(provider, storage);
     provider.scripts.push([done, done]);
     await stand.ask("wait for the signal");
 
-    stand.assistant.access.disconnect();
+    stand.assistant.providers.remove("written");
     await stand.ask("and then ring");
 
     assert.equal(storage.held(), undefined);
@@ -514,42 +518,33 @@ describe("the key a turn runs on", () => {
     assert.deepEqual(endings(stand)[1], { kind: "failed", error: ProviderErrorCode.CredentialRejected });
   });
 
-  /** Two tabs of one device on one remembered key, and what the first tab's transports play, in the order they are made. */
-  async function twoTabs(...scripts: ((stand: AssistantStand) => readonly ScriptedCall[])[]) {
-    const device = mapDevice();
-    const provider = writtenProvider();
-    const stand = await assistantStand(provider, device.tab({ key: goodKey, remembered: true }));
-    provider.scripts.push(...scripts.map((script) => script(stand)));
-    const { access } = (await assistantStand(writtenProvider(), device.tab())).assistant;
-    return { stand, provider, access };
-  }
-
-  const removals: readonly (readonly [string, (stand: AssistantStand, other: ProviderAccess) => unknown])[] = [
-    ["here", (stand) => stand.assistant.access.disconnect()],
-    ["in another tab", (_stand, other) => other.disconnect()],
+  const removals: readonly (readonly [string, (stand: AssistantStand, other: Providers) => unknown])[] = [
+    ["here", (stand) => stand.assistant.providers.remove("written")],
+    ["in another tab", (_stand, other) => other.remove("written")],
     [
       "by one another tab keeps for itself",
-      (_stand, other) => other.connect("written-key-2", false, new AbortController().signal),
+      (_stand, other) => other.connect("written", keyed("written-key-2"), { ...remembering, remembered: false }),
     ],
   ];
   for (const [name, remove] of removals) {
     test(`once gone ${name}, stops the turn on it and drops what waits, and the conversation goes on with the next key`, async () => {
-      const { stand, provider, access } = await twoTabs(
-        ({ ruleId }) => [{ toolCalls: [placing(ruleId, signalTile)] }, silent],
-        () => [done]
-      );
+      const device = mapDevice();
+      const provider = writtenProvider();
+      const stand = assistantStand(provider, device.tab({ written: keyAccess() }));
+      provider.scripts.push([{ toolCalls: [placing(stand.ruleId, signalTile)] }, silent], [done]);
+      const other = assistantStand(writtenProvider(), device.tab()).assistant.providers;
       stand.say("wait for the signal");
       await stand.until(() => provider.made[0]?.transport.requests.length === 2);
       stand.say("then ring");
 
-      await remove(stand, access);
+      await remove(stand, other);
       await stand.rests();
 
-      assert.equal(stand.assistant.access.getState().kind, "setup");
+      assert.equal(stand.assistant.providers.getState().inUse, undefined);
       assert.deepEqual(kinds(stand), ["stopped"]);
       assert.deepEqual(stand.whenTiles(), [signalTile], "what landed stays");
 
-      await stand.assistant.access.connect("written-key-3", true, new AbortController().signal);
+      await stand.assistant.providers.connect("written", keyed("written-key-3"), remembering);
       await stand.ask("then flash");
 
       assert.deepEqual(asked(stand), ["wait for the signal", "then flash"]);
@@ -558,42 +553,200 @@ describe("the key a turn runs on", () => {
     });
   }
 
-  test("replaced in another tab leaves a running turn to finish on the one it began with", async () => {
+  test("is given up on after the silence its provider allows", async () => {
+    const provider = writtenProvider(undefined, { silenceMs: 5 });
+    const stand = assistantStand(provider);
+    provider.scripts.push([silent]);
+
+    await stand.ask("wait for the signal");
+
+    assert.deepEqual(endings(stand), [{ kind: "failed", error: ProviderErrorCode.Unreachable }]);
+  });
+
+  test("needs attention once a turn finds it refused, and no more once a turn finishes", async () => {
+    const { stand } = await playing(() => [failure(ProviderErrorCode.CredentialRejected), done]);
+    const trouble = () => stand.assistant.providers.standing("written").trouble;
+
+    await stand.ask("wait for the signal");
+    assert.equal(trouble(), "credential-rejected");
+    await stand.ask("wait for the signal");
+    assert.equal(trouble(), undefined);
+  });
+
+  test("whose provider's code does not load fails the turn, and serves the next once it does", async () => {
+    const provider = writtenProvider();
+    provider.scripts.push([done]);
+    const stand = assistantStand(provider);
+    const { listed } = stand.assistant.providers.standing("written");
+    const { load } = listed;
+    Object.assign(listed, { load: () => Promise.reject(new Error("offline")) });
+
+    await stand.ask("wait for the signal");
+    Object.assign(listed, { load });
+    await stand.ask("wait for the signal");
+
+    assert.deepEqual(endings(stand), [
+      { kind: "failed", error: ProviderErrorCode.Unreachable },
+      { kind: "finished", message: "Done." },
+    ]);
+  });
+});
+
+describe("two providers that stand ready", () => {
+  /** An assistant on the written provider with the person's server ready beside it, in one tab of `device`. */
+  function twoReady(device = mapDevice()) {
+    const written = writtenProvider();
+    const box = writtenServer();
+    const stand = assistantStand([written, box], device.tab({ written: keyAccess(), box: serverAccess() }));
+    return { stand, written, box, providers: stand.assistant.providers };
+  }
+
+  /** A script whose first call is held until `answer` is called. */
+  function held(provider: WrittenProvider) {
     let answer = (): void => {};
     const answered = new Promise<void>((resolve) => {
       answer = resolve;
     });
-    const device = mapDevice();
-    const written = writtenProvider();
-    const used: unknown[] = [];
-    const provider: ModelProvider = {
-      ...written,
-      createTransport: (connection) => {
-        written.scripts.push([done, done]);
-        const transport = written.createTransport(connection);
-        return {
-          async *streamTurn(request, signal) {
-            used.push(connection);
-            await answered;
-            yield* transport.streamTurn(request, signal);
-          },
-        };
-      },
+    const { createTransport } = provider;
+    let asked = false;
+    provider.createTransport = (connection) => {
+      const transport = createTransport(connection);
+      return {
+        async *streamTurn(request, signal) {
+          asked = true;
+          await answered;
+          yield* transport.streamTurn(request, signal);
+        },
+      };
     };
-    const stand = await assistantStand(provider, device.tab({ key: goodKey, remembered: true }));
-    const other = await assistantStand(writtenProvider(), device.tab());
-    stand.say("wait for the signal");
-    await stand.until(() => used.length === 1);
+    return { answer: () => answer(), wasAsked: () => asked };
+  }
 
-    await other.assistant.access.connect("written-key-2", true, new AbortController().signal);
+  const sentTo = (provider: WrittenProvider): string =>
+    JSON.stringify(provider.made.flatMap(({ transport }) => transport.requests.map(({ messages }) => messages)));
+
+  test("are switched between turns, both ways, with the conversation going along", async () => {
+    const { box, providers, stand, written } = twoReady();
+    written.scripts.push([{ text: ["A red one or a blue one?"] }], [done]);
+    box.scripts.push([{ text: ["How bright?"] }]);
+
+    await stand.ask("add a light");
+    providers.use("box");
+    await stand.ask("the red one");
+    providers.use("written");
+    await stand.ask("very");
+
+    assert.deepEqual(kinds(stand), ["finished", "finished", "finished"]);
+    assert.deepEqual(
+      stand.turns().map(({ listed }) => listed?.id),
+      ["written", "box", "written"]
+    );
+    for (const said of ["add a light", "A red one or a blue one?", "the red one"])
+      assert.ok(sentTo(box).includes(said));
+    const last = JSON.stringify(written.made[1]!.transport.requests[0]!.messages);
+    for (const said of ["A red one or a blue one?", "the red one", "How bright?", "very"])
+      assert.ok(last.includes(said));
+  });
+
+  test("each get their own access and never the other's", async () => {
+    const { box, providers, stand, written } = twoReady();
+    written.scripts.push([done]);
+    box.scripts.push([done]);
+    await stand.ask("add a light");
+    providers.use("box");
+    await stand.ask("a red one");
+
+    assert.deepEqual(
+      [written, box].map(({ made }) => made.map(({ connection }) => connection)),
+      [[keyAccess().connection], [serverAccess().connection]]
+    );
+  });
+
+  test("are switched during a turn, which finishes where it began, and what waits runs on the new one", async () => {
+    const { box, providers, stand, written } = twoReady();
+    written.scripts.push([{ text: ["The first is done."] }]);
+    box.scripts.push([done]);
+    const { answer, wasAsked } = held(written);
+    stand.say("wait for the signal");
+    await stand.until(wasAsked);
+    stand.say("then ring");
+
+    providers.use("box");
+    answer();
+    await stand.rests();
+
+    assert.deepEqual(kinds(stand), ["finished", "finished"]);
+    assert.deepEqual(
+      stand.turns().map(({ listed }) => listed?.id),
+      ["written", "box"]
+    );
+    assert.ok(sentTo(box).includes("The first is done."));
+  });
+
+  test("leave a turn alone when the access of the other one is removed", async () => {
+    const { answer, providers, stand } = (() => {
+      const ready = twoReady();
+      ready.written.scripts.push([done]);
+      return { ...ready, ...held(ready.written) };
+    })();
+    stand.say("wait for the signal");
+
+    providers.remove("box");
+    answer();
+    await stand.rests();
+
+    assert.deepEqual(kinds(stand), ["finished"]);
+  });
+
+  test("stop a turn when the access it runs on is removed after a switch, and what waits goes on", async () => {
+    const { box, providers, stand, written } = twoReady();
+    written.scripts.push([silent]);
+    box.scripts.push([done]);
+    stand.say("wait for the signal");
+    await stand.until(() => written.made[0]?.transport.requests.length === 1);
+    stand.say("then ring");
+    providers.use("box");
+
+    providers.remove("written");
+    await stand.rests();
+
+    assert.deepEqual(kinds(stand), ["stopped", "finished"]);
+  });
+
+  test("do not stand in for each other when the one in use fails or loses its access", async () => {
+    const { box, providers, stand, written } = twoReady();
+    written.scripts.push([failure(ProviderErrorCode.CredentialRejected)]);
+    await stand.ask("wait for the signal");
+    assert.equal(providers.getState().inUse?.listed.id, "written");
+
+    providers.remove("written");
+    await stand.ask("then ring");
+
+    assert.equal(providers.getState().inUse, undefined);
+    assert.deepEqual(box.made, []);
+  });
+
+  test("are switched in the other tabs too, whose running turn finishes where it began", async () => {
+    const device = mapDevice();
+    const { box, stand, written } = twoReady(device);
+    const other = twoReady(device);
+    written.scripts.push([done]);
+    box.scripts.push([done]);
+    const { answer, wasAsked } = held(written);
+    stand.say("wait for the signal");
+    await stand.until(wasAsked);
+
+    other.providers.use("box");
     answer();
     await stand.rests();
     await stand.ask("then ring");
 
-    assert.deepEqual(kinds(stand), ["finished", "finished"]);
-    assert.deepEqual(used, [
-      { kind: "key", key: goodKey },
-      { kind: "key", key: "written-key-2" },
-    ]);
+    assert.deepEqual(
+      stand.turns().map(({ ending, listed }) => [listed?.id, ending?.kind]),
+      [
+        ["written", "finished"],
+        ["box", "finished"],
+      ]
+    );
   });
 });

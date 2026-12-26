@@ -43,7 +43,8 @@ model writes. The rules that are easy to miss:
   `retryAfterMs` when the provider names a time. The harness does the waiting
   and the retry.
 - **Silence.** A call that yields nothing for the silence limit is abandoned.
-  Yield `thinking` for every sign of life that produces nothing else.
+  Yield `thinking` for every sign of life that produces nothing else. For a model
+  that reads slowly, send the turn with a `silenceMs` of its own.
 - **Two user messages in a row** are part of the contract. A provider that
   refuses them needs them joined.
 

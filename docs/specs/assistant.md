@@ -347,6 +347,13 @@ interface ServedModel {
   readonly callsTools?: boolean;
   /** Tokens of context it is loaded with; absent where the server does not say. */
   readonly contextLength?: number;
+  /** Most tokens of context it can be loaded with; absent where the server does not say. */
+  readonly maxContextLength?: number;
+}
+
+/** An `unreachable` failure of a server whose cause is known. */
+class ServerError extends ProviderError {
+  readonly fault: "not-an-address" | "permission-denied" | "not-a-model-server" | "model-missing" | "model-failed";
 }
 
 /** What a transport reaches its model with. The harness never receives one. */
@@ -399,7 +406,7 @@ tuned on it. The models of OpenAI and Hugging Face are chosen when each is built
 the runs described in "Order of work".
 
 Each is its own entry of `assistant-providers`. Hosted joins them later, as
-"Hosted, in outline" describes; until then it does not appear in setup.
+"Hosted, in outline" describes; until then it has no row.
 
 Hugging Face's model list marks which models support tools (`supports_tools`
 per serving provider); its model has to be one of those. Hugging Face adds
@@ -409,7 +416,8 @@ no included credit for free accounts, and its guide says so before sign-in.
 
 For people who run a model themselves, and for clubs with a machine of their own. The
 server is LM Studio or Ollama, on this computer or on another of the network.
-Nothing is paid, and requests go nowhere else.
+Nothing is paid, and requests go nowhere else, so a model that Ollama passes on to its
+cloud is not offered.
 
 **What the person sets:** the address, a token where the server requires one, and
 the model. The models are read from the server. One that is known not to call tools
@@ -421,9 +429,11 @@ of at least 48,000 tokens, and for another computer that it serves the network, 
 a token. No request of ours can set the context.
 
 **What the browser adds.** Chrome asks the person for permission before a page
-reaches this computer or the network. Safari is reported to block it from an https
-page. A page cannot tell a server that is not running from one that does not allow
-it, so `unreachable` shows the provider's own list of things to check.
+reaches this computer or the network, and answers what was decided under the
+permission names `loopback-network` and `local-network`. A refusal there is said as
+such. Safari is reported to block the request from an https page. Otherwise a page
+cannot tell a server that is not running from one that does not allow it, so
+`unreachable` shows the provider's own list of things to check.
 
 **What we say of quality.** It depends on the model, and small ones make mistakes or
 do not finish. The setup says so before the person connects. The prompt is not tuned
@@ -461,8 +471,8 @@ the same thing again cannot go better, as with `refused` and `context-full`.
 - A key goes only to its provider's own address. It is never logged, sent as a
   usage event, or exported.
 - Removing a key deletes this device's copy, and every open tab of the app forgets
-  it at once: running turns stop, with what landed kept, and setup stands in the
-  panel. That holds for a key a tab kept only for itself too. The screen links to
+  it at once: running turns stop, with what landed kept, and the panel offers
+  the choice of a provider. That holds for a key a tab kept only for itself too. The screen links to
   the provider's page for revoking the key itself.
 - A remembered key given or replaced in one tab serves the others, without a
   reload, from their next turn. A tab that holds a key only for itself keeps
@@ -617,7 +627,7 @@ second sign-in, provided its sign-in asked for the scope below.
   store. An app may instead fix the setting and show no switch.
 
 In ecosim a "Stay signed in on this device" switch stands beside the Hugging
-Face sign-in in both the chip's menu and the panel's setup, off by default.
+Face sign-in in both the chip's menu and the providers dialog, off by default.
 Both switches read and write the session's one setting, so they always agree.
 
 Hugging Face is the only identity provider until hosted arrives. The rules for
@@ -657,7 +667,7 @@ The panel is a request box with results above it.
 
 | State | What stands in the panel |
 | --- | --- |
-| No provider ready | the list of providers and their setup |
+| No provider in use | what is needed, and a button that opens the providers dialog |
 | Ready | the box, and earlier requests with their results |
 | Working | the request, the activity indicator, Stop |
 | Finished | the final message, then the change list, folded |
@@ -711,26 +721,54 @@ running turn, drops requests that wait, and clears what the panel shows. The bra
 and what is typed in the box are not touched, and nothing is asked. The line of a turn that ended because the
 conversation grew too long offers the same, with the request kept in the box.
 
-### Choosing and switching the provider
+### Providers: choosing, switching, setting up
 
 Each provider keeps its own access, so several can stand ready at once. One of them
-is in use.
+is in use. Access is deleted only by the person, for the provider they remove it from.
 
-- With none ready, setup lists the providers. The first one connected is in use.
-- Settings and the panel's key view show the provider in use and the others, each
-  with whether it is ready. Choosing a ready one puts it in use. Choosing another
-  opens its setup and puts it in use once connected.
+**The providers dialog** is the one place where access is given, changed and
+removed. It is a modal of its own. It opens over the brain editor from the panel, and
+over Settings from its Assistant row, and closing it returns to what stood under it,
+as it was left. What is done in it takes effect at once.
+
+Its list has three groups, each shown only when it holds something:
+
+| Group | Holds | A row offers |
+| --- | --- | --- |
+| Ready to use | providers with access | selecting it, which puts it in use; Manage |
+| Needs attention | a sign-in that has expired, a key that was refused, a server that did not answer when last asked | the way to fix it |
+| Add another | the rest | Set up |
+
+- Every row says who pays: the provider's account, the credit left, or no charge.
+- A provider that is not built, or that this app does not offer, has no row.
+- Opening the list contacts no provider: rows show what was last known. Asking a local
+  server can make the browser ask the person for permission, which looking at a list
+  must not do.
+- Manage and Set up open the provider's own view in the dialog, with a way back.
+
+| Access | Its view offers |
+| --- | --- |
+| key | replace or remove the key |
+| server | change the address, token or model, test the connection, remove |
+| session | stop using it for the assistant. Signing out stands apart, and says so when it is also the app's sign-in |
+
+**The switcher** stands in the panel's header and names the provider in use. Its menu
+lists the ready ones, and "Manage providers", which opens the dialog. With no other
+one ready it opens the dialog directly.
+
+**Switching.**
+
 - A switch takes effect from the next turn. A running turn finishes where it began,
   and the conversation carries on: the messages go along, the reasoning of the
   provider before does not.
-- The choice is kept on the device, and the app's other open tabs follow it.
+- The choice is kept on the device, and the app's other open tabs follow it, except
+  a tab without access to that provider.
 - When the access of the provider in use is removed, or it fails, no other takes its
   place by itself, since that could spend money the person did not mean to. The panel
   offers the choice.
 
-### Setup
-
-Setup opens in the panel, where the person first asks for the assistant.
+**Setting up.** With no provider in use, the panel says what is needed in a line or
+two, with a button that opens the dialog.
 
 1. Choose a provider. Hugging Face is listed first, then the others; a local model
    is last.
@@ -739,15 +777,14 @@ Setup opens in the panel, where the person first asks for the assistant.
 3. Connect. `check` makes one small real request, because a key can be valid
    on an account that has no credit. A failure is shown beside the field.
 
-The app's Settings has an Assistant section, so a key can be given or removed
-without opening a brain. It says which provider the assistant uses and how long
-its key is kept, and opens the same setup as the panel. What is done there takes
-effect at once and does not wait for Save. The provider's code is loaded when
-Settings is opened, not with the page.
+The first provider connected is in use, and so is one set up from the switcher or
+from a panel that has none. The dialog then closes when it was opened from the panel.
 
-A key's setup shows
-"Remember on this device". A sign-in's setup shows "Stay signed in on this
-device" where its access carries `staySignedIn`, as Hugging Face does in ecosim.
+A key's setup shows "Remember on this device", and so does a server's that has a
+token. Turned off, the whole connection to the server lasts until the tab closes.
+A sign-in's setup shows "Stay signed in on this device" where its access carries
+`staySignedIn`, as Hugging Face does in ecosim. A provider's code is loaded when the
+panel, the dialog or Settings first needs it, not with the page.
 
 ## In ecosim
 
@@ -755,8 +792,8 @@ device" where its access carries `staySignedIn`, as Hugging Face does in ecosim.
 | --- | --- |
 | `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the target's manifest in place of the relay connection and rehearsal adapter |
 | `AssistantSidePanel` | mounts the same region with the new surface |
-| `SettingsDialog` | an Assistant section in place of "Assistant Service URL": provider, disconnect, remove key. Disconnecting a sign-in that is not the identity signs out of it; one that is the identity stays signed in |
-| `AppSettings` | drops `assistantServiceUrl`; holds the chosen provider's id once there is more than one to choose, never a credential |
+| `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
+| `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |
 | `Sidebar` toolbar | the profile chip, at the left; the existing buttons stay at the right |
 
 The **profile chip** is the app's sign-in control, a component of `packages/ui`.
@@ -767,8 +804,7 @@ sign out. The menu says that projects stay on this computer, and is unavailable
 while a brain editor is open. On a narrow screen the chip moves with the sidebar. The chip does not stand in folder mode.
 
 **Folder mode.** Inside VS Code, ecosim runs in a webview and hides Settings.
-There the panel's own setup is the only way in, so it carries every control the
-Settings section has. Popups are not assumed to work in a webview; folder mode
+There the panel is the only way to the providers dialog. Popups are not assumed to work in a webview; folder mode
 offers key providers only until sign-in there is designed. With no sign-in to
 offer, the profile chip is hidden too, by a field of its own on `AppChrome`
 beside `showSettings`. Projects in folder mode are files in the person's
@@ -886,13 +922,14 @@ holds.
 - Someone who signs in with Hugging Face having chosen no provider gets it as
   the assistant's provider.
 - A request held during sign-in is sent only when the sign-in began in the panel.
-- Setup lists Hugging Face first.
+- Setup lists Hugging Face first. It happens in the providers dialog, not in the panel.
 - Each provider uses one model, chosen by us and tuned to; the person is offered
   no choice of model. Anthropic's is Claude Sonnet. A local model is the exception.
 - A local model, served by LM Studio or Ollama, is a provider we ship, in ecosim and
   then in microbit-sim. Improving how well small models do is not part of it.
-- Several providers can stand ready, and the person switches between them in the
-  panel and in Settings. Nothing switches by itself.
+- Several providers can stand ready. They are managed in a modal of their own, opened
+  from the panel and from Settings, and the panel's header has a switcher. Nothing
+  switches by itself.
 - The profile chip stands at the left of the sidebar toolbar. Folder mode has no
   chip and offers key providers only.
 - The assistant does not narrate its work. It shows activity while it works,
@@ -919,9 +956,9 @@ holds.
   Anthropic's works from a page with a key.
 - How well models other than Claude follow the prompt and use the tools. A first try
   of a 9B local model explained a brain but could not add a rule.
-- Reaching a local server from the published page: the browser's permission, and a
-  server on another computer. Requests from Node to LM Studio on the same computer
-  work.
+- Reaching a local server from the published page once the person allows it, and a
+  server on another computer. LM Studio with CORS on answers a page's preflight for
+  every header; requests from Node work.
 
 ## Order of work
 
@@ -942,7 +979,7 @@ holds.
      a brain edited.
 2. **The panel of this design.** Turn events in place of the relay messages, the
    activity indicator, the change list, setup and Settings. Then, in this order:
-   - choosing and switching the provider, with the local model as the second one;
+   - the providers dialog and the switcher, with the local model as the second provider;
    - target facts in place of the adapter;
    - OpenAI.
 

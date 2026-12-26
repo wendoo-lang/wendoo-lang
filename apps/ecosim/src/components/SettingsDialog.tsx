@@ -3,7 +3,6 @@ import { AssistantSettings } from "@wendoo/assistant-panel";
 import { DocMarkdown } from "@wendoo/docs";
 import {
   Button,
-  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -21,26 +20,21 @@ import { clearBindingToken } from "@/services/binding-token-persistence";
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The app's assistant, whose key is given and removed here. */
+  /** The app's assistant, whose providers are managed from here. */
   assistant: Assistant;
   onBridgeDisabled?: () => void;
 }
 
 /**
  * The app's settings. Save and Cancel govern the app's own; what is done in the
- * Assistant section takes effect at once. The assistant's setup stands in place
- * of the rest while it is open, and changes not yet saved wait behind it.
+ * providers dialog, which the Assistant row opens over them, takes effect at once.
  */
 export function SettingsDialog({ open, onOpenChange, assistant, onBridgeDisabled }: SettingsDialogProps) {
   const store = useEcosimEnvironment();
   const [draft, setDraft] = useState<AppSettings>(() => store.getAppSettings());
-  const [isSettingUpAssistant, setIsSettingUpAssistant] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      setDraft(store.getAppSettings());
-      setIsSettingUpAssistant(false);
-    }
+    if (open) setDraft(store.getAppSettings());
   }, [open, store]);
 
   const save = () => {
@@ -58,28 +52,14 @@ export function SettingsDialog({ open, onOpenChange, assistant, onBridgeDisabled
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-1rem)] flex-col sm:max-w-md rounded-2xl"
-        onEscapeKeyDown={(event) => {
-          if (!isSettingUpAssistant) return;
-          event.preventDefault();
-          setIsSettingUpAssistant(false);
-        }}
-      >
+      <DialogContent className="flex max-h-[calc(100dvh-var(--keyboard-inset,0px)-1rem)] flex-col sm:max-w-md rounded-2xl">
         <DialogHeader className="shrink-0 border-b border-border pb-3">
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription className={cn(isSettingUpAssistant && "sr-only")}>
-            Configure application settings
-          </DialogDescription>
+          <DialogDescription>Configure application settings</DialogDescription>
         </DialogHeader>
-        <div className={cn("flex min-h-0 flex-col gap-4", !isSettingUpAssistant && "overflow-y-auto py-2")}>
-          <AssistantSettings
-            assistant={assistant}
-            renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
-            isSettingUp={isSettingUpAssistant}
-            onSettingUpChange={setIsSettingUpAssistant}
-          />
-          <div className={cn("space-y-4 border-t border-border pt-4", isSettingUpAssistant && "hidden")}>
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto py-2">
+          <AssistantSettings assistant={assistant} renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>} />
+          <div className="space-y-4 border-t border-border pt-4">
             <div className="flex items-center justify-between">
               <label htmlFor="show-bridge-panel" className="text-sm font-medium">
                 Show VS Code Bridge Panel
@@ -103,7 +83,7 @@ export function SettingsDialog({ open, onOpenChange, assistant, onBridgeDisabled
             </div>
           </div>
         </div>
-        <DialogFooter className={cn("shrink-0 border-t border-border pt-3", isSettingUpAssistant && "hidden")}>
+        <DialogFooter className="shrink-0 border-t border-border pt-3">
           <Button variant="cancel" className="rounded-lg" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

@@ -1,32 +1,47 @@
-import { ProviderErrorCode } from "@wendoo/assistant-harness";
-import type { ModelProvider, ProviderLink } from "@wendoo/assistant-providers";
-import type { KeyProblem, LoadedAccessState } from "./provider-access";
+import { neededContextLength, ProviderErrorCode } from "@wendoo/assistant-harness";
+import type { ModelProvider, ProviderLink, ServedModel } from "@wendoo/assistant-providers";
+import type { KeptConnection, StoredAccess } from "./provider-storage";
+import type { AccessProblem, AccessTrouble, ListedProvider } from "./providers";
+import type { ContextAdvice } from "./served-models";
 
 /** The address of the provider's own page for `purpose`, where it names one. */
 export function providerPage(provider: ModelProvider, purpose: ProviderLink["purpose"]): string | undefined {
   return provider.guide.links.find((link) => link.purpose === purpose)?.url;
 }
 
-/** What heads the setup while the access stands as `state`. */
-export function setupTitle(state: LoadedAccessState): string {
-  return state.kind === "ready" ? `Your ${state.provider.displayName} key` : "Connect the assistant";
+/** Who pays for what is asked of `listed`. */
+export function costText({ cost, displayName }: ListedProvider): string {
+  return cost === "none" ? "No charge" : `Billed to your ${displayName} account`;
 }
 
-/** What the assistant runs on and how long that lasts, for a key that is `remembered` or not. */
-export function standingKeyText(provider: ModelProvider, remembered: boolean): string {
-  return remembered
-    ? `The assistant uses your ${provider.displayName} key, kept in this browser until you remove it.`
-    : `The assistant uses your ${provider.displayName} key, forgotten when you close this tab.`;
+/** What `access` reaches, where that is more than the provider's name says. */
+export function accessText({ connection }: StoredAccess): string | undefined {
+  return connection.kind === "server" ? `${connection.model} at ${connection.address}` : undefined;
 }
 
-/** Said to a person who cannot see it, once a key can be used. */
-export const connectedText = "The assistant is connected.";
+/** What is wrong with access that worked before, in a word or two. */
+export function troubleText(trouble: AccessTrouble, { kind }: KeptConnection): string {
+  if (trouble === "unreachable") return "The server did not give a usable answer.";
+  return kind === "server" ? "The server refused the token." : "The key was refused.";
+}
 
-/** Said to a person who cannot see it, once a key is gone. */
-export const removedText = "The key is removed.";
+/** How long access that is `remembered` or not is kept. */
+export function keptText(remembered: boolean): string {
+  return remembered ? "Kept in this browser until you remove it." : "Forgotten when you close this tab.";
+}
+
+/** Said to a person who cannot see it, once `name` can be used. */
+export function connectedText(name: string): string {
+  return `${name} is connected.`;
+}
+
+/** Said to a person who cannot see it, once the access to `name` is gone. */
+export function removedText(name: string): string {
+  return `${name} is removed.`;
+}
 
 /** Why `provider` would not take a key, as the person reads it beside the field. */
-export function keyProblemText(problem: KeyProblem, provider: ModelProvider): string {
+export function keyProblemText(problem: AccessProblem, provider: ModelProvider): string {
   const name = provider.displayName;
   switch (problem) {
     case "not-a-key":
@@ -38,10 +53,46 @@ export function keyProblemText(problem: KeyProblem, provider: ModelProvider): st
     case ProviderErrorCode.RateLimited:
     case ProviderErrorCode.Overloaded:
       return `${name} is too busy to check the key right now. Try again in a minute.`;
-    case ProviderErrorCode.Unreachable:
-    case ProviderErrorCode.ContextFull:
-    case ProviderErrorCode.Refused:
+    default:
       return `The key could not be checked with ${name}. Check your connection, then try again.`;
+  }
+}
+
+/** Why the person's server cannot be used, as they read it beside its address. `hasToken` says whether it was sent one. */
+export function serverProblemText(problem: AccessProblem, hasToken: boolean): string {
+  switch (problem) {
+    case "not-an-address":
+      return "That is not the address of a server. One looks like http://192.168.1.20:1234.";
+    case "permission-denied":
+      return "Your browser is set not to let this page reach the server. Allow it in the browser's settings for this site, then try again.";
+    case "not-a-model-server":
+      return "Something answered at this address, but it is not a model server. Check the address and the port.";
+    case "model-missing":
+      return "The server does not have this model any more. Find its models again and choose another.";
+    case ProviderErrorCode.CredentialRejected:
+      return hasToken ? "The server did not accept the token." : "The server requires a token.";
+    case ProviderErrorCode.RateLimited:
+    case ProviderErrorCode.Overloaded:
+      return "The server is busy. Try again in a minute.";
+    case ProviderErrorCode.ContextFull:
+      return "The model is loaded with too short a context length. Load it again with a longer one.";
+    case ProviderErrorCode.Unreachable:
+      return "The server could not be used. These are the things to check:";
+    default:
+      return "The server could not run this model. It may need more memory than there is. Look at what the server says, or choose another model.";
+  }
+}
+
+/** What the person should know of the context of `model` before they connect to it. */
+export function contextAdviceText(advice: ContextAdvice, model: ServedModel): string {
+  const needed = neededContextLength.toLocaleString("en-US");
+  switch (advice) {
+    case "never-enough":
+      return `This model takes a context length of ${model.maxContextLength?.toLocaleString("en-US")} at most, and the assistant needs ${needed}. Requests will fail. Choose another model if you can.`;
+    case "too-short":
+      return `This model is loaded with a context length of ${model.contextLength?.toLocaleString("en-US")}, and the assistant needs ${needed}. Load it again with a longer one, as the guide says.`;
+    case "unknown":
+      return `The server does not say that this model is loaded. Before you use it, make sure that it loads with a context length of ${needed} or more, as the guide says.`;
   }
 }
 

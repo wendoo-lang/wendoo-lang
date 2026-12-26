@@ -1,5 +1,5 @@
 export type { ConversationOptions, SendOptions, TranscriptCall, TranscriptTurn } from "./conversation/conversation.js";
-export { Conversation } from "./conversation/conversation.js";
+export { Conversation, neededContextLength } from "./conversation/conversation.js";
 export type { LandedCommand, TurnActivity, TurnEnding, TurnEvent } from "./conversation/turn-events.js";
 export type { TurnLimits } from "./loop/agent-loop.js";
 export type { ConversationRequest } from "./prompt/request-message.js";

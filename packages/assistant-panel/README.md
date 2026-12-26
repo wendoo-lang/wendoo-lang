@@ -1,19 +1,20 @@
 # @wendoo/assistant-panel
 
-Everything a person sees of the Wendoo assistant in a web application: the setup
-their key goes in, the conversation about each brain, and what the assistant
-changed. The app that imports it owns where the panel and the settings section are
-shown and where a key is kept.
+Everything a person sees of the Wendoo assistant in a web application: the choice
+and setup of the provider it runs on, the conversation about each brain, and what
+the assistant changed. The app that imports it owns which providers there are, where
+the panel and the settings row are shown, and where a person's access is kept.
 
 ## What's Included
 
 - **Assistant** (`createAssistant`) -- runs `@wendoo/assistant-harness`
-  conversations in the page, one per brain, on the person's own key; holds the
+  conversations in the page, one per brain, on the provider in use; holds the
   requests that wait, the libraries they add, and the box they type in
 - **Panel** (`AssistantPanel`) -- the conversation about the brain that is open,
-  or the setup while there is no key
-- **Settings** (`AssistantSettings`) -- the assistant's section of an app's
-  settings, where a key is given, replaced and removed without a brain open
+  or the way to a provider while none is in use, with a switcher in its header and
+  the providers dialog
+- **Settings** (`AssistantSettings`) -- the assistant's row of an app's settings,
+  which opens the providers dialog without a brain open
 - **Edited brain** (`createEditedBrainWorkspaces`, `createPersonActivity`,
   `brainSurfaceOf`, `brainPlacesOf`) -- what connects either way of running the
   assistant to the app's brain editor
@@ -57,7 +58,7 @@ An app runs the assistant in its own page, or connects to a service.
 
 ### In the page
 
-Build the assistant once, over the app's editor and wherever it keeps keys, and
+Build the assistant once, over the app's editor and its storage, and
 mount its panel in the editor's side region:
 
 ```tsx
@@ -73,11 +74,18 @@ import {
 const activity = createPersonActivity();
 const workspaces = createEditedBrainWorkspaces({ environment, adapter, activity });
 const assistant = createAssistant({
-  loadProvider: async () => {
-    const { anthropicProvider } = await import("@wendoo/assistant-providers/anthropic");
-    return anthropicProvider();
-  },
-  keyStorage, // the app's own KeyStorage
+  providers: [
+    {
+      id: "anthropic",
+      displayName: "Anthropic",
+      cost: "own-account",
+      load: async () => {
+        const { anthropicProvider } = await import("@wendoo/assistant-providers/anthropic");
+        return anthropicProvider();
+      },
+    },
+  ],
+  storage, // the app's own ProviderStorage
   manifest: adapter.manifest(),
   workspace: workspaces.workspaceFor,
   activity,
@@ -95,11 +103,10 @@ const assistant = createAssistant({
 />;
 ```
 
-- Import the provider's entry inside `loadProvider`. It is called when the panel
-  or the settings section is first mounted, so the vendor's code is not part of the page's load.
-- The panel shows the provider's guide and a field for the key until there is
-  one, then the conversation. `renderGuide` draws trusted markdown with links and
-  nested lists.
+- Import a provider's entry inside its `load`. It is called when the panel is first
+  mounted with that provider in use, or when its view in the dialog is opened, so the
+  vendor's code is not part of the page's load.
+- `renderGuide` draws a provider's guide: trusted markdown with links and nested lists.
 - Call `assistant.stopAll()` when the editor closes. It stops the running turns
   and drops what waits behind them.
 - Conversations live in memory, one per brain, for as long as the page does.
@@ -108,50 +115,53 @@ What a turn did is read from the harness's `TurnEvent`s, and the panel shows
 neither the tool calls nor a proposal the editor refused. The copy control in the
 header writes all of it out for diagnosis.
 
-#### The settings section
+#### Providers
 
-`AssistantSettings` says which provider the assistant runs on and how long the
-person's key is kept. Giving or replacing a key opens the panel's own setup in its
-place, so the app holds whether that is open: it hides its other settings
-meanwhile, and closes the setup on Escape.
+The app lists the providers it offers, each with what a person is told before its
+code is loaded: a name, what a request costs them, and a `load` that imports the
+provider's entry. `assistant.providers` holds the rest: the access the person gave
+to each, what was wrong when it was last used, and which one is in use. The panel,
+the dialog and the settings row all draw from it.
+
+- Several providers can stand ready. Trying one leaves the access to the others.
+- The person switches in the panel's header. A switch takes effect from the next
+  turn; a running turn finishes on the provider it began on, and the conversation
+  goes along.
+- When the access of the one in use is removed, or it fails, no other takes its
+  place until the person chooses.
+- Where no choice was ever stored, the first listed provider with access is in use.
+
+The providers dialog, where access is given, changed and removed, is a modal of its
+own. The panel opens it over the editor, and `AssistantSettings`, one row of the
+app's settings, over those. Showing its list contacts no provider.
 
 ```tsx
-<DialogContent
-  className="flex max-h-dvh flex-col"
-  onEscapeKeyDown={(event) => {
-    if (!isSettingUp) return;
-    event.preventDefault();
-    setIsSettingUp(false);
-  }}
->
-  <AssistantSettings
-    assistant={assistant}
-    renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
-    isSettingUp={isSettingUp}
-    onSettingUpChange={setIsSettingUp}
-  />
-  <div className={isSettingUp ? "hidden" : ""}>{/* the app's own settings */}</div>
-</DialogContent>
+<AssistantSettings
+  assistant={assistant}
+  renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
+/>
 ```
 
 What is done in it takes effect at once, whatever the app's Save does.
 
-#### A key and the app's open tabs
+#### Access and the app's open tabs
 
-`KeyStorage.subscribe` is how one tab hears what another did to a key. The news
-names the provider and whether its key was `saved` or `cleared`, never the key; the
-tab that hears it reads its own storage.
+The app keeps the access and the choice in its own `ProviderStorage`. `subscribe`
+is how one tab hears what another did. The news names the provider and says whether
+its access was `saved` or `cleared`, or the provider `chosen`, and never holds a
+credential; the tab that hears it reads its own storage.
 
 | In another tab | Here |
 | --- | --- |
-| a key is removed | the key is gone, one this tab kept for itself included |
-| a remembered key is given or replaced | it is used from the next turn, unless this tab keeps one for itself |
-| the remembered key is replaced by one that tab keeps for itself | a tab that used the remembered one has none |
+| access is removed | it is gone, access this tab kept for itself included |
+| remembered access is given or replaced | it is used from the next turn, unless this tab keeps some for itself |
+| remembered access is replaced by some that tab keeps for itself | a tab that used the remembered one has none |
+| a provider is chosen | it is in use from the next turn, where this tab has access to it |
 
-A key that is gone stops the running turns and drops what waits, wherever it was
-removed. The conversations stay, and carry on once a key is given. An app whose
-storage cannot carry news returns an unsubscribe function and never calls the
-listener.
+Access that is gone stops the turns that run on it, wherever it was removed, and
+no turn on another provider. What waits is dropped when no provider is left in use.
+The conversations stay, and carry on once one is. An app whose storage cannot carry
+news returns an unsubscribe function and never calls the listener.
 
 #### The change list
 
@@ -221,21 +231,29 @@ src/
     diagnostic-transcript.ts        What the copy control writes
     seen-names.ts                   How tiles, pages and rules have read, for those since deleted
   panel/
-    AssistantPanel.tsx              The conversation, or the setup standing in its place
+    AssistantPanel.tsx              The conversation or what stands in its place, and the dialog over it
     ConversationPanel.tsx           The turns, what waits, and the box
+    NoConversation.tsx              That a provider is needed, or that its code did not load
+    ProviderSwitcher.tsx            The provider in use, and the menu of the ready ones
     TurnView.tsx                    One turn: its request, then its activity or its result
     ActivityIndicator.tsx           That a turn is running, and what it is at
     ChangeListView.tsx              The change list, folded under its counts
     ending-words.ts                 Why a turn was cut short, and what the person can do
+    surface-change.ts               What the panel does as another surface comes to stand
   settings/
-    AssistantSettings.tsx           The assistant's section of an app's settings
+    AssistantSettings.tsx           The assistant's row of an app's settings
   setup/
-    SetupSurface.tsx                What stands in the panel while the conversation does not
-    KeySetup.tsx                    The provider's guide and the form its key goes in
+    providers.ts                    The providers, the access to each and the one in use, followed across tabs
+    provider-storage.ts             What an app's storage of access and choice is
+    ProvidersDialog.tsx             The dialog: the list, or the view of one provider
+    ProviderList.tsx                The providers by what the person can do with them
+    KeyView.tsx                     The view of a provider reached with a key
+    ServerView.tsx                  The view of a server of the person's own
+    provider-view.ts                What each view is given
+    served-models.ts                Which models of a server are offered, and what to say of their context
+    fields.tsx                      The fields and notes the views share
     LoadAgain.tsx                   What to do about a provider that did not load
-    access-change.ts                What a surface does as a key comes or goes
-    provider-access.ts              The provider's code and the person's key to it, followed across tabs
-    words.ts                        What the setup and the settings say of a key
+    words.ts                        What the setup and the settings say
   conversation/                     Drawing shared by both ways, and the relay record
     brain-places.tsx                Where the rules and pages of the open brain stand
     tile-visuals.tsx                How the brain's tiles look

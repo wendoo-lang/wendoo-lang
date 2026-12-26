@@ -38,13 +38,15 @@ import { createDocsRegistry } from "./docs/docs-registry";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import { PhaserGame } from "./PhaserGame";
 import { createTargetAdapter } from "./rehearsal/adapter";
-import { assistantKeyStorage } from "./services/assistant-key-persistence";
+import { assistantProviderStorage } from "./services/assistant-provider-persistence";
+import { assistantProviders } from "./services/assistant-providers";
 import { ecosimEmbeddedExtensions } from "./services/ecosim-embedded-extensions";
 import {
   addEcosimLibrary,
   buildEcosimLibraryShelf,
   ecosimFeaturedNamespaces,
 } from "./services/ecosim-extension-browser";
+import { isFolderHostMode } from "./services/folder-host-mode";
 import { ecosimLibraryOfferToasts } from "./services/library-offer-toasts";
 
 /** Compare two snapshots by display-relevant fields to skip no-op re-renders. */
@@ -255,11 +257,8 @@ function App() {
     return {
       assistantWorkspaces: workspaces,
       assistant: createAssistant({
-        loadProvider: async () => {
-          const { anthropicProvider } = await import("@wendoo/assistant-providers/anthropic");
-          return anthropicProvider();
-        },
-        keyStorage: assistantKeyStorage,
+        providers: assistantProviders(isFolderHostMode()),
+        storage: assistantProviderStorage,
         manifest: adapter.manifest(),
         workspace: workspaces.workspaceFor,
         activity,

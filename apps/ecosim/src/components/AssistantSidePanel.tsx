@@ -10,7 +10,7 @@ export interface AssistantSidePanelProps {
   fallbackName: string;
   /** The workspaces a turn's tool calls run against. */
   workspaces: EditedBrainWorkspaces;
-  /** The assistant the region holds, and the person's key to it. */
+  /** The assistant the region holds, and the person's way to its providers. */
   assistant: Assistant;
   /**
    * How many times the person themselves opened the region. Each new count

@@ -1,50 +1,47 @@
-import type { ModelProvider } from "@wendoo/assistant-providers";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import { createDefaultTelemetryProvider } from "@wendoo/core/telemetry";
-import type { KeyStorage } from "../setup/provider-access";
-import { ProviderAccess } from "../setup/provider-access";
+import type { ProviderStorage } from "../setup/provider-storage";
+import type { ListedProvider } from "../setup/providers";
+import { Providers } from "../setup/providers";
 import type { BrainConversationOptions } from "./brain-conversation";
 import { BrainConversation } from "./brain-conversation";
 
 /** What an app builds its assistant over. */
 export interface AssistantOptions extends Pick<BrainConversationOptions, "manifest" | "workspace" | "activity"> {
-  /**
-   * Loads the provider the assistant runs on, called when the assistant is first
-   * opened. Import the provider's entry in here, so the page does not load the
-   * vendor's code before it is wanted.
-   */
-  readonly loadProvider: () => Promise<ModelProvider>;
-  readonly keyStorage: KeyStorage;
+  /** The providers the person can choose from, in the order they are listed. */
+  readonly providers: readonly ListedProvider[];
+  readonly storage: ProviderStorage;
   /** Where usage events are reported. Absent reports none. */
   readonly telemetry?: TelemetryProvider;
 }
 
 /**
- * The assistant of an app: the person's way into its provider, and one
- * conversation per brain, kept in memory for as long as the page lives. A key
- * that is gone stops every turn, whoever removed it. Build one for the app with
- * {@link createAssistant} and hand it to an `AssistantPanel`.
+ * The assistant of an app: the person's way into its providers, and one
+ * conversation per brain, kept in memory for as long as the page lives. Access
+ * that is gone stops the turns that run on it, whoever removed it. Build one for
+ * the app with {@link createAssistant} and hand it to an `AssistantPanel`.
  */
 export class Assistant {
-  readonly access: ProviderAccess;
+  readonly providers: Providers;
   private readonly conversations = new Map<string, BrainConversation>();
   private readonly conversationOptions: BrainConversationOptions;
   private readonly listeners = new Set<() => void>();
 
-  constructor({ activity, keyStorage, loadProvider, manifest, telemetry, workspace }: AssistantOptions) {
+  constructor({ activity, manifest, providers, storage, telemetry, workspace }: AssistantOptions) {
     let ids = 0;
-    this.access = new ProviderAccess(loadProvider, keyStorage);
+    this.providers = new Providers(providers, storage);
     this.conversationOptions = {
       manifest,
       workspace,
       activity,
-      access: this.access,
+      providers: this.providers,
       telemetry: telemetry ?? createDefaultTelemetryProvider(),
       nextId: () => `${++ids}`,
       onChange: () => this.notify(),
     };
-    this.access.subscribe(() => {
-      if (this.access.getState().kind === "setup") this.stopAll();
+    this.providers.onAccessGone((providerId) => {
+      const canGoOn = this.providers.getState().inUse !== undefined;
+      for (const conversation of this.conversations.values()) conversation.accessGone(providerId, canGoOn);
     });
   }
 

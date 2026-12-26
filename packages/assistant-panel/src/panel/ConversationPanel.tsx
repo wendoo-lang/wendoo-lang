@@ -1,6 +1,6 @@
 import type { ModelProvider } from "@wendoo/assistant-providers";
 import { scrollIntoScroller } from "@wendoo/ui/scroll-into-scroller";
-import { useCallback, useMemo, useRef } from "react";
+import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import type { BrainConversationState } from "../assistant/brain-conversation";
 import { seenNames } from "../assistant/seen-names";
 import { CopyControl } from "../conversation/CopyControl";
@@ -9,7 +9,7 @@ import { RequestBox } from "../conversation/RequestBox";
 import { WaitingAskView } from "../conversation/WaitingAskView";
 import { HeaderButton, SurfaceFrame } from "../SurfaceFrame";
 import { ActivityAnnouncer } from "./ActivityIndicator";
-import { KeyGlyph, NewConversationGlyph } from "./glyphs";
+import { NewConversationGlyph } from "./glyphs";
 import type { TurnActions } from "./TurnView";
 import { TurnView } from "./TurnView";
 
@@ -18,8 +18,10 @@ export interface ConversationPanelProps {
   /** The name of the entity whose brain is open. */
   name: string;
   conversation: BrainConversationState;
-  /** The provider the assistant runs on. */
-  provider: ModelProvider;
+  /** The control that names the provider in use. */
+  switcher: ReactNode;
+  /** The code of the provider `providerId`; `undefined` while it is not loaded. */
+  providerOf: (providerId: string) => ModelProvider | undefined;
   onDraftChange: (draft: string) => void;
   /** Send what the box holds. */
   onSend: () => void;
@@ -33,8 +35,8 @@ export interface ConversationPanelProps {
   onAskAgain: (turnId: string) => void;
   /** Begin a new conversation, keeping the request of the turn `turnId` for the box where one is named. */
   onStartOver: (turnId?: string) => void;
-  /** Take the person to their key. */
-  onChangeKey: () => void;
+  /** Take the person to their access to the provider `providerId`, or to the choice of one where none is named. */
+  onManage: (providerId?: string) => void;
   /** The conversation as a document for diagnosis. */
   transcript: () => string;
   /** Hand the keyboard to whatever stands around the panel. Answers whether anything took it. */
@@ -49,7 +51,7 @@ export interface ConversationPanelProps {
  * the person has scrolled up.
  */
 export function ConversationPanel(props: ConversationPanelProps) {
-  const { conversation, name, provider } = props;
+  const { conversation, name, switcher } = props;
   const { draft, turns, waiting } = conversation;
   const latest = useRef(props);
   latest.current = props;
@@ -68,7 +70,8 @@ export function ConversationPanel(props: ConversationPanelProps) {
 
   const actions = useMemo<TurnActions>(
     () => ({
-      changeKey: () => latest.current.onChangeKey(),
+      providerOf: (providerId) => latest.current.providerOf(providerId),
+      manage: (providerId) => latest.current.onManage(providerId),
       startOver: (turnId) => latest.current.onStartOver(turnId),
       askAgain: (turnId) => act(() => latest.current.onAskAgain(turnId)),
       changesOpened: (list) => {
@@ -85,13 +88,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
       name={name}
       controls={
         <>
-          <HeaderButton
-            data-assistant-key-control
-            label={`Your ${provider.displayName} key`}
-            onClick={props.onChangeKey}
-          >
-            <KeyGlyph />
-          </HeaderButton>
+          {switcher}
           <HeaderButton
             data-assistant-start-over
             label="New conversation"
@@ -116,7 +113,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
           </p>
         )}
         {turns.map((turn) => (
-          <TurnView key={turn.id} turn={turn} provider={provider} seen={seen} actions={actions} />
+          <TurnView key={turn.id} turn={turn} seen={seen} actions={actions} />
         ))}
         {waiting.map((ask) => (
           <WaitingAskView

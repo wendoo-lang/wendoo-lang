@@ -8,6 +8,7 @@ of its own, so an app ships only the ones it imports.
 | --- | --- |
 | `@wendoo/assistant-providers` | the provider contract |
 | `@wendoo/assistant-providers/anthropic` | Claude, with the person's own Anthropic key |
+| `@wendoo/assistant-providers/local` | a model the person runs in LM Studio or Ollama |
 
 A provider hands out transports for `@wendoo/assistant-harness`, which runs the
 conversation. A key goes from the app to the provider and to the vendor's
@@ -27,11 +28,28 @@ const transport = provider.createTransport(connection);
 await conversation.send({ kind: "text", text }, { transport });
 ```
 
-Each provider runs the assistant on one model, which it chooses.
+A provider runs the assistant on one model, which it chooses. A server of the
+person's own runs whichever they have installed.
 
 Keep one transport for the whole of a conversation: it holds the model's
 reasoning. The vendor's SDK is a large part of a page, so an app may prefer to
 import a provider's entry when the assistant is first opened.
+
+### A local model
+
+```ts
+import { localProvider } from "@wendoo/assistant-providers/local";
+
+const provider = localProvider({ origin: location.origin, permissions: navigator.permissions });
+const models = await provider.access.models("localhost:1234", token, signal); // loads none of them
+const connection = { kind: "server", address: "localhost:1234", model: models[0].id } as const;
+```
+
+It speaks Anthropic's Messages API, as LM Studio and Ollama serve it, through the
+same transport. The server is sent `accept`, `content-type` and, where there is a
+token, `authorization`: Ollama refuses a page that sends any of Anthropic's own
+headers. What is wrong with a server is told by the `fault` of a `ServerError`
+where more is known than that it was unreachable.
 
 ## In Node
 

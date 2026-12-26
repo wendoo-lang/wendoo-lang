@@ -3,7 +3,7 @@ import type { ModelUsage, ToolResultBlock, ToolUseBlock, TranscriptTurn, TurnEnd
 import { refusalOf } from "@wendoo/assistant-harness";
 
 /** The line a transcript opens with, naming the format and version the rest is written in. */
-export const diagnosticTranscriptFormat = "=== wendoo assistant transcript v2";
+export const diagnosticTranscriptFormat = "=== wendoo assistant transcript v3";
 
 /** Characters of a tool's answer that are written out; the rest is counted. */
 const answerCharacters = 600;
@@ -12,8 +12,8 @@ const answerCharacters = 600;
 export interface TranscriptHeading {
   readonly brainName: string;
   readonly brainId: string;
-  /** Id of the provider the assistant runs on now; absent while there is none. */
-  readonly provider?: string | undefined;
+  /** Id of the provider each turn ran on, by the turn's place in the conversation; `undefined` for one that ran on none. */
+  readonly providers: readonly (string | undefined)[];
 }
 
 /** `text` with every line opened by a mark, so words written by someone are told from the transcript's own. */
@@ -101,11 +101,12 @@ function messageLines({ ending, messages }: TranscriptTurn): string[] {
   );
 }
 
-function turnLines(turn: TranscriptTurn, at: number): string[] {
+function turnLines(turn: TranscriptTurn, at: number, provider: string | undefined): string[] {
   const { brain, calls, detail, ending, request } = turn;
   return [
     "",
     `--- turn ${at + 1}: ${endingWords(ending)}`,
+    `provider: ${provider ?? "none"}`,
     ...(request.kind === "text"
       ? ["request:", ...quoted(request.text)]
       : [`request: carry on with the library ${request.coordinate}, which was just added`]),
@@ -136,9 +137,8 @@ export function diagnosticTranscript(turns: readonly TranscriptTurn[], heading: 
   const lines = [
     diagnosticTranscriptFormat,
     `brain: ${heading.brainName} (${heading.brainId})`,
-    `provider: ${heading.provider ?? "none"}`,
     `turns: ${turns.length}`,
-    ...turns.flatMap(turnLines),
+    ...turns.flatMap((turn, at) => turnLines(turn, at, heading.providers[at])),
   ];
   return `${lines.join("\n")}\n`;
 }

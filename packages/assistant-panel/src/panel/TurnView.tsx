@@ -15,10 +15,12 @@ import { ChangeListView } from "./ChangeListView";
 import type { EndingRemedy } from "./ending-words";
 import { endingReason } from "./ending-words";
 
-/** What a turn's lines let the person do. Hand every turn the same object. */
+/** What a turn's lines are worded from, and let the person do. Hand every turn the same object. */
 export interface TurnActions {
-  /** Take the person to their key. */
-  readonly changeKey: () => void;
+  /** The code of the provider `providerId`; `undefined` while it is not loaded. */
+  readonly providerOf: (providerId: string) => ModelProvider | undefined;
+  /** Take the person to their access to the provider `providerId`, or to the choice of one where none is named. */
+  readonly manage: (providerId?: string) => void;
   /** Begin a new conversation, keeping the request of the turn `turnId` for the box. */
   readonly startOver: (turnId: string) => void;
   /** Ask again for what the turn `turnId` failed at. */
@@ -78,17 +80,15 @@ function RemedyControl({ remedy }: { remedy: EndingRemedy }) {
 
 /** The line of a turn that ended before its final message: why, and what the person can do. */
 function EndingView({
-  turn: { ending, id, unmetRequest },
-  provider,
+  turn: { ending, id, listed, unmetRequest },
   actions,
 }: {
   turn: AssistantTurn;
-  provider: ModelProvider;
   actions: TurnActions;
 }) {
   if (!ending || ending.kind === "finished") return null;
-  const reason = endingReason(ending, provider, {
-    changeKey: actions.changeKey,
+  const reason = endingReason(ending, listed && { listed, provider: actions.providerOf(listed.id) }, {
+    manage: () => actions.manage(listed?.id),
     startOver: () => actions.startOver(id),
   });
   return (
@@ -122,12 +122,10 @@ function EndingView({
  */
 export const TurnView = memo(function TurnView({
   turn,
-  provider,
   seen,
   actions,
 }: {
   turn: AssistantTurn;
-  provider: ModelProvider;
   seen: SeenNames;
   actions: TurnActions;
 }) {
@@ -138,7 +136,7 @@ export const TurnView = memo(function TurnView({
       {!ending && <ActivityIndicator activity={activity} />}
       <div aria-live="polite" className="flex w-full flex-col items-start">
         {ending?.kind === "finished" && <MessageView message={ending.message} seen={seen} />}
-        <EndingView turn={turn} provider={provider} actions={actions} />
+        <EndingView turn={turn} actions={actions} />
       </div>
       {ending && changes && <ChangeListView changes={changes} onOpened={actions.changesOpened} />}
       {ending && offered.length > 0 && (

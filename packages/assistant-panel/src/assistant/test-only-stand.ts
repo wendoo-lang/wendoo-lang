@@ -13,11 +13,12 @@ import { createTargetAdapter, FakeActionKeys, FakeTileIds, ruleIdAt } from "@wen
 import type { ModelTransport, ToolCall } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
 import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
-import type { ModelProvider, ProviderConnection } from "@wendoo/assistant-providers";
+import type { ModelProvider, ProviderConnection, ServerAccess } from "@wendoo/assistant-providers";
 import type { TelemetryProps } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
 import { createPersonActivity } from "../app/person-activity";
-import type { KeyNews, KeyStorage, StoredKey } from "../setup/provider-access";
+import type { ProviderNews, ProviderStorage, StoredAccess } from "../setup/provider-storage";
+import type { ListedProvider } from "../setup/providers";
 import type { Assistant } from "./assistant";
 import { createAssistant } from "./assistant";
 import type { AssistantTurn, BrainConversation } from "./brain-conversation";
@@ -34,8 +35,18 @@ export const shelvedLibrary: LibraryShelfEntry = {
   installed: false,
 };
 
-/** A key the written provider takes the form of. */
+/** A key every written provider takes the form of. */
 export const goodKey = "written-key-1";
+
+/** `key` as access an app keeps, remembered on the device unless said otherwise. */
+export function keyAccess(key = goodKey, remembered = true): StoredAccess {
+  return { connection: { kind: "key", key }, remembered };
+}
+
+/** The model `model` of a server of the person's, as access an app keeps on the device. */
+export function serverAccess(model = "small"): StoredAccess {
+  return { connection: { kind: "server", address: "http://box.test:1234", model }, remembered: true };
+}
 
 /** A provider whose model calls are played from scripts. */
 export interface WrittenProvider extends ModelProvider {
@@ -43,14 +54,24 @@ export interface WrittenProvider extends ModelProvider {
   readonly scripts: (readonly ScriptedCall[])[];
   /** The transports made, in order, with the connection each was made for. */
   readonly made: { readonly connection: ProviderConnection; readonly transport: ScriptedTransport }[];
+  /** The connections checked, in order. */
+  readonly checked: ProviderConnection[];
 }
 
-/** Build a {@link WrittenProvider}. `check` accepts every key unless one is given. */
-export function writtenProvider(check: ModelProvider["check"] = () => Promise.resolve()): WrittenProvider {
+/** Build a {@link WrittenProvider}, reached with a key unless given another access. `check` accepts everything unless one is given. */
+export function writtenProvider(
+  check: ModelProvider["check"] = () => Promise.resolve(),
+  {
+    id = "written",
+    access = { kind: "key", looksValid: (key) => key.startsWith("written-key-") },
+    ...more
+  }: Partial<Pick<ModelProvider, "id" | "access" | "silenceMs">> = {}
+): WrittenProvider {
   const scripts: WrittenProvider["scripts"] = [];
   const made: WrittenProvider["made"] = [];
+  const checked: WrittenProvider["checked"] = [];
   return {
-    id: "written",
+    id,
     displayName: "Written",
     guide: {
       body: { en: "Ask for a key." },
@@ -59,8 +80,12 @@ export function writtenProvider(check: ModelProvider["check"] = () => Promise.re
         { purpose: "revoke", url: "https://written.test/keys" },
       ],
     },
-    access: { kind: "key", looksValid: (key) => key.startsWith("written-key-") },
-    check,
+    access,
+    ...more,
+    check: (connection, signal) => {
+      checked.push(connection);
+      return check(connection, signal);
+    },
     createTransport: (connection): ModelTransport => {
       const transport = new ScriptedTransport(scripts[made.length] ?? []);
       made.push({ connection, transport });
@@ -68,53 +93,83 @@ export function writtenProvider(check: ModelProvider["check"] = () => Promise.re
     },
     scripts,
     made,
+    checked,
+  };
+}
+
+/** A {@link WrittenProvider} of the id `box`, reached as a server of the person's own that has `models`. */
+export function writtenServer(
+  models: ServerAccess["models"] = () => Promise.resolve([{ id: "small", callsTools: true }]),
+  check?: ModelProvider["check"]
+): WrittenProvider {
+  return writtenProvider(check, { id: "box", access: { kind: "server", suggestedAddresses: [], models } });
+}
+
+/** `provider` as an app lists it. */
+export function listing(provider: ModelProvider): ListedProvider {
+  return {
+    id: provider.id,
+    displayName: provider.displayName,
+    cost: "own-account",
+    load: () => Promise.resolve(provider),
   };
 }
 
 /** Storage over maps, as one tab of a device has it. */
-export interface MapStorage extends KeyStorage {
-  /** The key the tab reads for the written provider. */
-  held(): StoredKey | undefined;
+export interface MapStorage extends ProviderStorage {
+  /** The access the tab reads for the written provider. */
+  held(): StoredAccess | undefined;
 }
 
 /**
- * A device whose tabs share its remembered keys, while each keeps any other for
- * itself. A tab hears of another's change before the change returns. `stored` is
- * kept for the written provider as the tab opens, without the others hearing.
+ * A device whose tabs share the choice of a provider and the access it
+ * remembers, while each keeps any other access for itself. A tab hears of
+ * another's change before the change returns.
  */
-export function mapDevice(): { tab(stored?: StoredKey): MapStorage } {
-  const remembered = new Map<string, StoredKey>();
-  const tabs: { readonly own: Map<string, StoredKey>; readonly listeners: Set<(news: KeyNews) => void> }[] = [];
+export interface MapDevice {
+  /** Open a tab. `stored` is kept as it opens, by provider id, without the others hearing. */
+  tab(stored?: Readonly<Record<string, StoredAccess>>): MapStorage;
+}
+
+export function mapDevice(choice?: string): MapDevice {
+  const remembered = new Map<string, StoredAccess>();
+  let chosen = choice;
+  const tabs: { readonly own: Map<string, StoredAccess>; readonly listeners: Set<(news: ProviderNews) => void> }[] = [];
   return {
-    tab: (stored) => {
-      const tab = { own: new Map<string, StoredKey>(), listeners: new Set<(news: KeyNews) => void>() };
+    tab: (stored = {}) => {
+      const tab = { own: new Map<string, StoredAccess>(), listeners: new Set<(news: ProviderNews) => void>() };
       tabs.push(tab);
-      const load = (id: string): StoredKey | undefined => tab.own.get(id) ?? remembered.get(id);
-      const keep = (id: string, key: StoredKey): void => {
-        (key.remembered ? remembered : tab.own).set(id, key);
+      const load = (id: string): StoredAccess | undefined => tab.own.get(id) ?? remembered.get(id);
+      const keep = (id: string, access: StoredAccess): void => {
+        (access.remembered ? remembered : tab.own).set(id, access);
       };
       const forget = (id: string): void => {
         tab.own.delete(id);
         remembered.delete(id);
       };
-      const tell = (news: KeyNews): void => {
+      const tell = (news: ProviderNews): void => {
         for (const other of tabs.filter((each) => each !== tab)) {
           if (news.change === "cleared") other.own.delete(news.providerId);
           for (const listener of other.listeners) listener(news);
         }
       };
-      if (stored) keep("written", stored);
+      for (const [id, access] of Object.entries(stored)) keep(id, access);
       return {
         held: () => load("written"),
         load,
-        save: (providerId, key) => {
+        save: (providerId, access) => {
           forget(providerId);
-          keep(providerId, key);
+          keep(providerId, access);
           tell({ providerId, change: "saved" });
         },
         clear: (providerId) => {
           forget(providerId);
           tell({ providerId, change: "cleared" });
+        },
+        loadChoice: () => chosen,
+        saveChoice: (providerId) => {
+          chosen = providerId;
+          tell({ providerId, change: "chosen" });
         },
         subscribe: (listener) => {
           tab.listeners.add(listener);
@@ -127,9 +182,9 @@ export function mapDevice(): { tab(stored?: StoredKey): MapStorage } {
   };
 }
 
-/** Storage of a device's one tab, holding `stored` for the written provider to begin with. */
-export function mapStorage(stored?: StoredKey): MapStorage {
-  return mapDevice().tab(stored);
+/** Storage of a device's one tab, holding `written` for the written provider to begin with. */
+export function mapStorage(written?: StoredAccess): MapStorage {
+  return mapDevice().tab(written ? { written } : {});
 }
 
 /** One brain an editor holds, and the assistant's conversation about it. */
@@ -165,11 +220,11 @@ export interface AssistantStand extends BrainStand {
   until(holds: () => boolean): Promise<void>;
 }
 
-/** Stand an assistant whose provider is loaded and whose key, unless `storage` holds none, is ready. */
-export async function assistantStand(
-  provider: ModelProvider,
-  storage: KeyStorage = mapStorage({ key: goodKey, remembered: true })
-): Promise<AssistantStand> {
+/** Stand an assistant over `providers`, one of which is ready to use unless `storage` holds access to none. */
+export function assistantStand(
+  providers: ModelProvider | readonly ModelProvider[],
+  storage: ProviderStorage = mapStorage(keyAccess())
+): AssistantStand {
   const adapter = createTargetAdapter();
   const workspaces = ["signaller", "other"].map(
     (name): AuthoringWorkspace => ({ ...createAuthoringWorkspace(adapter, name), libraryShelf: () => [shelvedLibrary] })
@@ -178,8 +233,8 @@ export async function assistantStand(
   const activity = createPersonActivity();
   const events: AssistantStand["events"] = [];
   const assistant = createAssistant({
-    loadProvider: () => Promise.resolve(provider),
-    keyStorage: storage,
+    providers: [providers].flat().map(listing),
+    storage,
     manifest: adapter.manifest(),
     workspace: (brainId) => {
       const held = workspaces.find(({ brainDef }) => brainDef.id() === brainId);
@@ -188,10 +243,6 @@ export async function assistantStand(
     },
     activity,
     telemetry: { track: (event, props) => events.push({ event, props }) },
-  });
-  assistant.access.open();
-  await new Promise<void>((resolve) => {
-    assistant.access.subscribe(resolve);
   });
 
   const until: AssistantStand["until"] = async (holds) => {
