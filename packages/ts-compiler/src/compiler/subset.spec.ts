@@ -32,6 +32,7 @@ import {
   type UserSourceHost,
 } from "../testsupport/run-user-source.js";
 import { CompileDiagCode, ValidatorDiagCode } from "./diag-codes.js";
+import type { DependencyMount } from "./extension-mounts.js";
 import { type ProjectCompileResult, UserTileProject } from "./project.js";
 
 type Files = Readonly<Record<string, string>>;
@@ -663,6 +664,141 @@ describe("a declaration file", () => {
     assertMarked(result, files);
     assert.ok(result.results.get("entry.ts")?.program);
   });
+
+  // A stated limit of "Constructs Outside the Subset" in the instructions of this package.
+  test("limit: that is an ambient file of the project reports nothing for a name TypeScript does not find", () => {
+    const project = newProject(mkUserSourceHost(), [{ path: "more.d.ts", content: "type T = Missing;" }]);
+    const files = { "entry.ts": sensor('const v: T = "a"; const n: number = v; return n;') };
+    project.setFiles(new Map(Object.entries(files)));
+    const result = project.compileAll();
+    assert.deepEqual([...result.tsErrors], []);
+    assertMarked(result, files);
+    assert.ok(result.results.get("entry.ts")?.program);
+  });
+});
+
+/**
+ * A type TypeScript cannot resolve is its error type, which is assignable to and
+ * from every type but `never`, so the file that uses it has no error of its own.
+ * The error in the declaration file is what withholds the entry.
+ */
+describe("a declaration file of the project with a TypeScript error is a failed file", () => {
+  const LOOSE = 'const v: T = "a"; const n: number = v; return n;';
+  const IMPORT_T = 'import type { T } from @imports@"./helper";';
+  /** `at` is the `line:column` of TypeScript's error in the declaration file `path`. */
+  const cases: Record<string, { path: string; text: string; at: string; entry: string }> = {
+    "an alias of a name it does not find": {
+      path: "helper.d.ts",
+      text: "export type T = Missing;",
+      at: "1:17",
+      entry: sensor(LOOSE, { above: IMPORT_T }),
+    },
+    "a member whose type it does not find": {
+      path: "helper.d.ts",
+      text: "export interface P { x: Missing }",
+      at: "1:25",
+      entry: sensor('const p: P = { x: "a" }; const n: number = p.x; return n;', {
+        above: 'import type { P } from @imports@"./helper";',
+      }),
+    },
+    "an alias of itself": {
+      path: "helper.d.ts",
+      text: "export type T = T;",
+      at: "1:13",
+      entry: sensor(LOOSE, { above: IMPORT_T }),
+    },
+    "a type of a module it does not find": {
+      path: "helper.d.ts",
+      text: 'export type T = import("./nope").X;',
+      at: "1:24",
+      entry: sensor(LOOSE, { above: IMPORT_T }),
+    },
+    "a generic type without its type argument": {
+      path: "helper.d.ts",
+      text: "export type T = Array;",
+      at: "1:17",
+      entry: sensor(LOOSE, { above: IMPORT_T }),
+    },
+    "a name it does not find, in a file that is no module": {
+      path: "g.d.ts",
+      text: "type T = Missing;",
+      at: "1:10",
+      entry: `/// <reference path="@imports@./g.d.ts" />\n${sensor(LOOSE)}`,
+    },
+    "a name it does not find, in a module with `export as namespace`": {
+      path: "helper.d.ts",
+      text: "export type A = Missing;\nexport as namespace H;",
+      at: "1:17",
+      entry: `/// <reference path="@imports@./helper.d.ts" />\n${sensor('const v: H.A = "a"; const n: number = v; return n;')}`,
+    },
+  };
+  for (const [title, { path, text, at, entry }] of Object.entries(cases)) {
+    test(`for ${title}, and withholds the entry that reaches it`, () => {
+      const files = { [path]: text, "entry.ts": entry };
+      const result = compileUserSources(sourcesOf(files));
+      assert.deepEqual(
+        [...result.tsErrors].map(([file, diags]) => [file, diags.map((d) => placed(d.code, d.line, d.column))]),
+        [[path, [`${CompileDiagCode.TypeScriptError}@${at}`]]]
+      );
+      assertMarked(result, files);
+      assert.equal(result.results.get("entry.ts")?.program, undefined);
+    });
+  }
+});
+
+describe("a declaration file of a mounted library with a TypeScript error", () => {
+  const LOOSE = 'const v: T = "a"; const n: number = v; return n;';
+
+  /** The compile of `files`, without their marks, in a project that depends on the library `mount`. */
+  function compileWithLibrary(files: Files, mount: DependencyMount): ProjectCompileResult {
+    const host = mkUserSourceHost();
+    const project = new UserTileProject({
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      ambientFiles: [{ path: "ambient.d.ts", content: host.ambient }],
+      services: host.services,
+      dependencies: [{ coordinate: mount.namespace }],
+      dependencyMounts: [mount],
+    });
+    project.setFiles(new Map(Object.entries(sourcesOf(files))));
+    return project.compileAll();
+  }
+
+  test("is a failed file, which withholds the entry that imports the library and no other", () => {
+    const files = {
+      "entry.ts": sensor(LOOSE, { above: 'import type { T } from @imports@"@lib/acme/pos";' }),
+      "other.ts": sensor("return 1;"),
+    };
+    const result = compileWithLibrary(files, {
+      namespace: "acme/pos",
+      files: new Map([
+        ["index.ts", 'export type { T } from "./types";'],
+        ["types.d.ts", "export type T = Missing;"],
+      ]),
+    });
+    assert.deepEqual(
+      [...result.tsErrors].map(([file, diags]) => [file, diags.map((d) => placed(d.code, d.line, d.column))]),
+      [[".libraries/acme/pos/types.d.ts", [placed(CompileDiagCode.TypeScriptError, 1, 17)]]]
+    );
+    assertMarked(result, files);
+    assert.equal(result.results.get("entry.ts")?.program, undefined);
+    assert.ok(result.results.get("other.ts")?.program);
+  });
+
+  // A stated limit of "Constructs Outside the Subset" in the instructions of this package.
+  test("limit: reports nothing where the library lists the file as `ambient`", () => {
+    const files = { "entry.ts": sensor(LOOSE) };
+    const result = compileWithLibrary(files, {
+      namespace: "acme/pos",
+      files: new Map([
+        ["index.ts", "export type Kept = number;"],
+        ["types.d.ts", "type T = Missing;"],
+      ]),
+      ambient: ["types.d.ts"],
+    });
+    assert.deepEqual([...result.tsErrors], []);
+    assertMarked(result, files);
+    assert.ok(result.results.get("entry.ts")?.program);
+  });
 });
 
 describe("a refused construct in a tile with an `id`, added by an edit and in a first compile", () => {
@@ -1136,22 +1272,6 @@ describe("a module with a `.ts` file and a `.d.ts` file", () => {
     };
     assertRefused(files);
     assert.ok(compileUserSources(sourcesOf(files)).results.get("entry.ts")?.program);
-  });
-});
-
-/** A stated limit of "Constructs Outside the Subset" in the instructions of this package. */
-describe("limit: TypeScript reports no error, so a text runs under the type `number`", () => {
-  // TypeScript does not check a declaration file, and a name it cannot find is of a type that is assignable as `any` is.
-  test("in a declaration file of the project, for a name it does not find", () => {
-    const entry = compileEntry({
-      "helper.d.ts": "export type T = Missing;",
-      "entry.ts": sensor('const v: T = "a"; const n: number = v; return n;', {
-        above: 'import type { T } from "./helper";',
-      }),
-    });
-    assert.ok(entry.kind === "program", JSON.stringify(entry));
-    assert.deepEqual(entry.diagnostics, []);
-    assert.deepEqual(runProgram(entry.program), { kind: "value", value: mkStringValue("a") });
   });
 });
 

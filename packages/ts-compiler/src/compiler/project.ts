@@ -178,7 +178,10 @@ function defaultActionId(): string {
   return result;
 }
 
-/** The TypeScript options every project is type-checked with. Their target decides the order in which a constructor runs its parts. */
+/**
+ * The TypeScript options every project is type-checked with. Declaration files are checked too. The target decides the
+ * order in which a constructor runs its parts.
+ */
 export const checkerOptions: Readonly<ts.CompilerOptions> = {
   target: ts.ScriptTarget.ES2016,
   module: ts.ModuleKind.ES2020,
@@ -186,7 +189,7 @@ export const checkerOptions: Readonly<ts.CompilerOptions> = {
   strict: true,
   noEmit: true,
   noLib: true,
-  skipLibCheck: true,
+  skipLibCheck: false,
 };
 
 const TESTED_TS_VERSION = "5.9";

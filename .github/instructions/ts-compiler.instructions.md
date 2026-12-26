@@ -162,6 +162,16 @@ reaches it gets `ImportedFileHasErrors` unless it is a failed file itself. The v
 and the lowering do not run on a failed file, so their diagnostics for it show once it is
 corrected. The ambient declaration files, the host's and those a mounted library lists as
 `ambient`, are not walked. A declaration file of the project is, so it can hold types only.
+TypeScript checks it as it checks every file of the project (`checkerOptions` in
+`project.ts`), and an error in it makes it a failed file. A declaration file of a mounted
+library that the library does not list as `ambient` is checked the same way.
+
+The `tsconfig.json` the compiler generates for the editor (`TSCONFIG_CONTENT` in
+`workspace-compiler.ts`) keeps `skipLibCheck` on, and the compiler's own program has it
+off. The two settings are separate on purpose. The ambient declarations restate parts of
+TypeScript's own lib. The compiler's program holds in-memory files only, so that lib is
+never in it. In the editor it can be, as through a package of Node's types, and a checked
+declaration file is then reported as duplicating it.
 
 The silencing comments are the ones TypeScript's parser lists for the file:
 `commentDirectives` holds each `@ts-ignore` and `@ts-expect-error`, and `checkJsDirective`
@@ -193,11 +203,9 @@ is in an author's reach: `Parameters<typeof f>[0]` reads the type of a parameter
 
 - Limit: because the ambient declaration files are not walked, the host's or a mounted
   library's can declare a value of type `any`, which is assignable to every type but
-  `never` with no cast. No diagnostic reports it.
-- Limit: TypeScript does not check a declaration file (`skipLibCheck` of
-  `checkerOptions`). `export type T = Missing;` in a project's `helper.d.ts` reports
-  nothing, and `T` is then assignable to and from every type but `never`. No diagnostic
-  reports it.
+  `never` with no cast. No diagnostic reports it. A TypeScript error in an ambient
+  declaration file is reported by nothing either: with `type T = Missing;` in one, `T` is
+  assignable to and from every type but `never`.
 - Limit: a declaration file of the project is in the program only when a file names it.
   One that no file names is not walked and reports nothing.
 - Limit: a generator function with a declared iterator return type, as

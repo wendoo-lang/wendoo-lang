@@ -352,6 +352,11 @@ class WorkspaceCompilerController implements WorkspaceCompiler {
   }
 }
 
+/**
+ * The text of the `tsconfig.json` generated for the editor. The editor's check skips declaration files: the ambient
+ * declarations restate parts of TypeScript's own lib, and where that lib is in the editor's reach, as through a package
+ * of Node's types, a checked declaration file is reported as duplicating it.
+ */
 const TSCONFIG_CONTENT = JSON.stringify(
   {
     compilerOptions: {

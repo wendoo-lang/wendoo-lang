@@ -196,6 +196,17 @@ export default Sensor({
     assert.ok(fileContentText(controlledFiles.get("tsconfig.json") ?? "")?.includes('"strict": true'));
   });
 
+  // The ambient declarations restate parts of TypeScript's own lib, which can be in the editor's reach.
+  test("generates a tsconfig whose check skips declaration files", () => {
+    const compiler = createWorkspaceCompiler({
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      mounts: [],
+      environment: createWendooEnvironment({ modules: [coreModule()] }),
+    });
+    const text = fileContentText(compiler.getCompilerControlledFiles().get("tsconfig.json") ?? "");
+    assert.equal(JSON.parse(text ?? "").compilerOptions.skipLibCheck, true);
+  });
+
   test("re-resolving to drop a dependency clears the dropped origin's type registrations", () => {
     const environment = createWendooEnvironment({ modules: [coreModule()] });
     const types = environment.brainServices.runtime.types;
