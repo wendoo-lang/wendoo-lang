@@ -125,7 +125,7 @@ describe("a bytecode shaper compiled into a bundle", () => {
     const actionBundle = workspace.environment.appliedActionBundle();
     assert.ok(actionBundle, "the workspace environment reports the bundle it carries");
 
-    const run: SimulationRun = await workspace.adapter.run({
+    const run: SimulationRun = await createTargetAdapter().run({
       brainDef: workspace.brainDef,
       scenario: { seed: 20261220, subject: FAKE_SUBJECT, inputs: [{ kind: FAKE_INPUT_KIND, at: 0, value: true }] },
       thinks: 3,

@@ -6,7 +6,6 @@
   },
   "include": [
     "../src/vite-env.d.ts",
-    "../src/build-defines.d.ts",
     "../src/phaser-matter.d.ts",
     "*.ts",
     "assistant-runs/**/*.ts"

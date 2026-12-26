@@ -34,10 +34,9 @@ import { Sidebar } from "./components/Sidebar";
 import { WendooLogotype } from "./components/WendooLogo";
 import { WorkspacePinInput } from "./components/WorkspacePinInput";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
-import { createDocsRegistry } from "./docs/docs-registry";
+import { appTileDocContent, createDocsRegistry } from "./docs/docs-registry";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import { PhaserGame } from "./PhaserGame";
-import { createTargetAdapter } from "./rehearsal/adapter";
 import { assistantProviderStorage } from "./services/assistant-provider-persistence";
 import { assistantProviders } from "./services/assistant-providers";
 import { ecosimEmbeddedExtensions } from "./services/ecosim-embedded-extensions";
@@ -46,6 +45,7 @@ import {
   buildEcosimLibraryShelf,
   ecosimFeaturedNamespaces,
 } from "./services/ecosim-extension-browser";
+import { ecosimTargetFacts } from "./services/ecosim-target-facts";
 import { isFolderHostMode } from "./services/folder-host-mode";
 import { ecosimLibraryOfferToasts } from "./services/library-offer-toasts";
 
@@ -234,11 +234,11 @@ interface PickerProjectListState {
 function App() {
   const store = useEcosimEnvironment();
   const { assistant, assistantWorkspaces } = useMemo(() => {
-    const adapter = createTargetAdapter();
+    const target = ecosimTargetFacts(appTileDocContent);
     const activity = createPersonActivity();
     const workspaces = createEditedBrainWorkspaces({
       environment: store.env,
-      adapter,
+      tileDocs: target.tileDocs(),
       activity,
       featuring: () => ({
         featured: ecosimFeaturedNamespaces,
@@ -259,7 +259,7 @@ function App() {
       assistant: createAssistant({
         providers: assistantProviders(isFolderHostMode()),
         storage: assistantProviderStorage,
-        manifest: adapter.manifest(),
+        manifest: target.manifest(),
         workspace: workspaces.workspaceFor,
         activity,
         telemetry: store.env.telemetry,

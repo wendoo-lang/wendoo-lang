@@ -3,7 +3,6 @@ import type {
   BrainEditHistory,
   CatalogFeaturing,
   LibraryShelfEntry,
-  TargetAdapter,
 } from "@wendoo/assistant-bridge";
 import { scopedCatalogs, sessionTileDocs } from "@wendoo/assistant-bridge";
 import type { WendooEnvironment } from "@wendoo/core/app";
@@ -44,8 +43,8 @@ export class NoEditedBrain extends Error {
 export interface EditedBrainWorkspacesOptions {
   /** The environment the edited brains belong to, whose catalogs the workspaces resolve tiles against. */
   readonly environment: WendooEnvironment;
-  /** The target the workspaces rehearse through. */
-  readonly adapter: TargetAdapter;
+  /** The documentation markdown the app's target ships for its own tiles, keyed by tile id. */
+  readonly tileDocs: ReadonlyMap<string, string>;
   /**
    * Which libraries the app features. Called each time a workspace is handed
    * out, and the value it returns is the featuring that workspace carries.
@@ -141,9 +140,9 @@ function toolEditHistory(history: BrainCommandHistory): BrainEditHistory {
  * the call.
  */
 export function createEditedBrainWorkspaces(options: EditedBrainWorkspacesOptions): EditedBrainWorkspaces {
-  const { environment, adapter, activity, featuring, libraryShelf, installLibrary } = options;
+  const { environment, tileDocs, activity, featuring, libraryShelf, installLibrary } = options;
   const doc = options.doc ?? (typeof document === "undefined" ? undefined : document);
-  const docs = sessionTileDocs(adapter.tileDocs());
+  const docs = sessionTileDocs(tileDocs);
   let edited: EditedBrain | undefined;
   // What the brain standing right now is being watched through, released as
   // soon as another brain stands or none does.
@@ -178,7 +177,6 @@ export function createEditedBrainWorkspaces(options: EditedBrainWorkspacesOption
         assistantSections: docs.assistantSections,
         ...(featuring ? { featuring: featuring() } : {}),
         ...(libraryShelf ? { libraryShelf } : {}),
-        adapter,
         onEditLanded: (landed) => {
           if (activity?.isInteracting(brainId) === true) return;
           reveal(landed);

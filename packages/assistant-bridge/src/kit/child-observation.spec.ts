@@ -64,7 +64,7 @@ async function rehearseNestedRule(
   for (const tileId of when) place(workspace, childRuleId, "when", tileId);
   place(workspace, childRuleId, "do", `tile.actuator->${FakeActionKeys.Chime}`);
 
-  const run = await workspace.adapter.run({
+  const run = await createTargetAdapter().run({
     brainDef: workspace.brainDef,
     scenario: { seed: 20260810, subject: FAKE_SUBJECT, inputs: [{ kind: FAKE_INPUT_KIND, at: 0, value: true }] },
     thinks: kThinks,

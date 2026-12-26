@@ -85,7 +85,7 @@ describe("the conformance suite", () => {
     const workspace = authoredWorkspace();
 
     const report = await checkAdapterConformance({
-      adapter: workspace.adapter,
+      adapter: createTargetAdapter(),
       brainDef: workspace.brainDef,
       scenario: { seed: 20260805, subject: FAKE_SUBJECT },
       thinks: 120,
@@ -164,7 +164,7 @@ describe("an adapter built on the kit", () => {
     const workspace = authoredWorkspace();
 
     await assert.rejects(
-      workspace.adapter.run({
+      createTargetAdapter().run({
         brainDef: workspace.brainDef,
         scenario: { seed: 1, subject: "nobody" },
         thinks: 4,
@@ -198,7 +198,7 @@ describe("an adapter built on the kit", () => {
       thinks: 12,
     };
 
-    const run = await workspace.adapter.run(request);
+    const run = await createTargetAdapter().run(request);
 
     const fired = run.observations.map((think) => think.gates.some((gate) => gate.fired));
     assert.deepEqual(fired, [true, true, true, true, true, true, false, false, false, false, false, false]);
@@ -208,7 +208,7 @@ describe("an adapter built on the kit", () => {
     const workspace = authoredWorkspace();
 
     await assert.rejects(
-      workspace.adapter.run({
+      createTargetAdapter().run({
         brainDef: workspace.brainDef,
         scenario: { seed: 1, subject: FAKE_SUBJECT, inputs: [{ kind: "no-such-kind", at: 0, value: true }] },
         thinks: 4,

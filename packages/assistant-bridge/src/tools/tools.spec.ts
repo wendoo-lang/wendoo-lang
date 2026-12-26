@@ -13,7 +13,8 @@ import {
   FAKE_SWATCH_LITERAL_FACTORY_ID,
   ruleIdAt,
 } from "../testing/index.js";
-import { executeToolCall } from "./dispatch.js";
+import type { ToolCallError } from "./dispatch.js";
+import { executeToolCall, ToolCallErrorCode } from "./dispatch.js";
 import { proposeEdit, resolveRunEntry } from "./propose-edit.js";
 import type { CatalogTile } from "./read-catalog.js";
 import { catalogTiles, readCatalog } from "./read-catalog.js";
@@ -297,10 +298,15 @@ describe("the bridge tools over a real target", () => {
     authorSignalRule(ws);
 
     const compiled = await executeToolCall(ws, "compile", {});
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: { seed: 20260805, subject: FAKE_SUBJECT },
-      thinks: 60,
-    });
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: { seed: 20260805, subject: FAKE_SUBJECT },
+        thinks: 60,
+      },
+      createTargetAdapter()
+    );
 
     assert.deepEqual(compiled.payload, { ok: true, diagnostics: [] });
     const summary = (simulated.payload as { ok: boolean; summary: { rules: unknown[]; dispatchTotals: string[] } })
@@ -316,10 +322,15 @@ describe("the bridge tools over a real target", () => {
     const ws = workspace();
     authorSignalRule(ws);
 
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: { seed: 20260805, subject: FAKE_SUBJECT },
-      thinks: 20,
-    });
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: { seed: 20260805, subject: FAKE_SUBJECT },
+        thinks: 20,
+      },
+      createTargetAdapter()
+    );
 
     const { dispatchTotals } = (simulated.payload as { summary: { dispatchTotals: string[] } }).summary;
     assert.ok(
@@ -342,6 +353,26 @@ describe("the bridge tools over a real target", () => {
     assert.deepEqual(unknown.payload, { error: "unknown_tool", detail: "read_trace" });
     assert.equal(invalid.isError, true);
     assert.equal((invalid.payload as { error: string }).error, "invalid_input");
+  });
+
+  test("refuses a name every object carries as it does any other name that is no tool", async () => {
+    const refused = await executeToolCall(workspace(), "toString", {});
+
+    assert.equal(refused.isError, true);
+    assert.deepEqual(refused.payload, { error: ToolCallErrorCode.UnknownTool, detail: "toString" });
+  });
+
+  test("refuses to rehearse where no adapter was given, whatever the brain", async () => {
+    const ws = workspace();
+    authorSignalRule(ws);
+
+    const refused = await executeToolCall(ws, "simulate", {
+      scenario: { seed: 20260805, subject: FAKE_SUBJECT },
+      thinks: 5,
+    });
+
+    assert.equal(refused.isError, true);
+    assert.equal((refused.payload as ToolCallError).error, ToolCallErrorCode.ServingFailed);
   });
 
   test("refuses a batch over the command cap before any command runs", async () => {
@@ -374,10 +405,15 @@ describe("the bridge tools over a real target", () => {
     const ws = workspace();
     authorSignalRule(ws);
 
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: { seed: 1, subject: "nobody" },
-      thinks: 5,
-    });
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: { seed: 1, subject: "nobody" },
+        thinks: 5,
+      },
+      createTargetAdapter()
+    );
 
     assert.deepEqual(simulated.payload, {
       ok: false,
@@ -391,18 +427,23 @@ describe("the bridge tools over a real target", () => {
     const ws = workspace();
     authorSignalRule(ws);
 
-    const simulated = await executeToolCall(ws, "simulate", {
-      scenario: {
-        seed: 1,
-        subject: FAKE_SUBJECT,
-        inputs: [
-          { kind: "no-such-kind", at: 0, value: true },
-          { kind: "another-missing-kind", at: 2, value: 40 },
-          { kind: "no-such-kind", at: 3, value: false },
-        ],
+    const simulated = await executeToolCall(
+      ws,
+      "simulate",
+      {
+        scenario: {
+          seed: 1,
+          subject: FAKE_SUBJECT,
+          inputs: [
+            { kind: "no-such-kind", at: 0, value: true },
+            { kind: "another-missing-kind", at: 2, value: 40 },
+            { kind: "no-such-kind", at: 3, value: false },
+          ],
+        },
+        thinks: 5,
       },
-      thinks: 5,
-    });
+      createTargetAdapter()
+    );
 
     assert.deepEqual(simulated.payload, {
       ok: false,

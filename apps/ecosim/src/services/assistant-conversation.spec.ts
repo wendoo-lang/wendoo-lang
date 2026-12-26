@@ -17,11 +17,8 @@ import { BrainCommandHistory, BrainDef } from "@wendoo/core/brain/model";
 import type { EditedBrain } from "@wendoo/ui";
 import { createEcosimModule } from "@/brain/index";
 import { TileIds } from "@/brain/tileids";
-import { createTargetAdapter } from "@/rehearsal/adapter";
-import { sourceRehearsalContent } from "@/rehearsal/source-content";
-
-/** The app's own assets, read from the tree these specs run in. */
-const CONTENT = sourceRehearsalContent();
+import { sourceTileDocContent } from "@/docs/source-tile-docs";
+import { ecosimTargetFacts } from "./ecosim-target-facts";
 
 /** The WHEN tiles a written turn authors: seeing a carnivore. */
 const authoredWhenTiles = ["tile.sensor->sensor.see", `tile.modifier->${TileIds.Modifier.ActorKindCarnivore}`];
@@ -50,8 +47,8 @@ function authoring(ruleId: string): readonly ScriptedCall[] {
 /** The app's composition, with a model that plays `scripts`, one per conversation in the order they are begun. */
 function appStand(scripts: (readonly ScriptedCall[])[]) {
   const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
-  const adapter = createTargetAdapter(CONTENT);
-  const workspaces = createEditedBrainWorkspaces({ environment, adapter });
+  const target = ecosimTargetFacts(sourceTileDocContent());
+  const workspaces = createEditedBrainWorkspaces({ environment, tileDocs: target.tileDocs() });
   const assistant = createAssistant({
     providers: [
       {
@@ -77,7 +74,7 @@ function appStand(scripts: (readonly ScriptedCall[])[]) {
       saveChoice: () => {},
       subscribe: () => () => {},
     },
-    manifest: adapter.manifest(),
+    manifest: target.manifest(),
     workspace: workspaces.workspaceFor,
   });
 

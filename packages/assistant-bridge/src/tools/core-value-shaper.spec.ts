@@ -139,7 +139,7 @@ describe("core's `count` and `threshold` through the assistant's tools", () => {
     place(workspace, ruleId, "when", [kSignal, kCount]);
     place(workspace, ruleId, "do", [kEmit]);
     // The signal is on for thinks 1 to 2 and from think 4 on.
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter().run({
       brainDef: workspace.brainDef,
       scenario: {
         seed: 20261217,
@@ -257,7 +257,7 @@ describe("core's `changed` through the assistant's tools", () => {
     place(workspace, ruleId, "when", [kSignal, kChanged]);
     place(workspace, ruleId, "do", [kEmit]);
     // The signal is on for thinks 1 to 2 and from think 4 on.
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter().run({
       brainDef: workspace.brainDef,
       scenario: {
         seed: 20261218,
@@ -340,7 +340,7 @@ describe("core's `smoothed` and `ramp` through the assistant's tools", () => {
       const { workspace, ruleId } = freshWorkspace();
       place(workspace, ruleId, "when", [kSignal, tileId]);
       place(workspace, ruleId, "do", [kEmit]);
-      const run = await workspace.adapter.run({
+      const run = await createTargetAdapter().run({
         brainDef: workspace.brainDef,
         scenario: {
           seed: 20261219,

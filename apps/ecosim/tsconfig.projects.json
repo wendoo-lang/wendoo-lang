@@ -8,7 +8,7 @@
     },
     {
       "project": "src/rehearsal/tsconfig.json",
-      "include": ["src/rehearsal/**/*.ts", "src/vite-env.d.ts", "src/build-defines.d.ts", "src/phaser-matter.d.ts"],
+      "include": ["src/rehearsal/**/*.ts", "src/vite-env.d.ts", "src/phaser-matter.d.ts"],
       "exclude": ["src/rehearsal/**/*.spec.ts"]
     },
     {
@@ -16,7 +16,7 @@
       "include": [
         "src/**/*.spec.ts",
         "src/vite-env.d.ts",
-        "src/build-defines.d.ts",
+        "src/rehearsal/build-defines.d.ts",
         "src/phaser-matter.d.ts",
         "src/components/BrainDiagnostics.tsx",
         "src/components/BridgeConnectionStatus.tsx",
@@ -31,7 +31,6 @@
         "scripts/*.ts",
         "scripts/assistant-runs/**/*.ts",
         "src/vite-env.d.ts",
-        "src/build-defines.d.ts",
         "src/phaser-matter.d.ts"
       ]
     },

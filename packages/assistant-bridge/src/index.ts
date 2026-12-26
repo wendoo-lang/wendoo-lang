@@ -32,7 +32,6 @@ export type {
   SimulationScenario,
   SubjectStateChannel,
   TargetAdapter,
-  TargetManifest,
   ThinkObservation,
   WorldObservation,
 } from "./target/adapter.js";
@@ -57,6 +56,9 @@ export {
   declaredSurfaceSchema,
   readDeclaredSurface,
 } from "./target/declared-surface.js";
+export type { TargetFacts, TargetManifest } from "./target/target-facts.js";
+export type { TileDocContent, TileDocEntry } from "./target/tile-docs.js";
+export { pairTileDocs } from "./target/tile-docs.js";
 export type { CompileDiagnostic, CompileResult } from "./tools/compile.js";
 export { compileBrain } from "./tools/compile.js";
 export type {

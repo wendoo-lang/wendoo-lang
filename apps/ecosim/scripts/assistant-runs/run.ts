@@ -153,7 +153,7 @@ export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRec
   const workspace = shelf.open(request.brain);
   const before = readProject(workspace);
   const conversation = new Conversation({
-    manifest: shelf.adapter.manifest(),
+    manifest: shelf.target.manifest(),
     tools: createWorkspaceToolClient(() => workspace),
     timer,
     effort,

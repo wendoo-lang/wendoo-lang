@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { TargetAdapter } from "../target/adapter.js";
 import { compileBrain } from "./compile.js";
 import { LibraryOfferVerdict, type LibraryOfferView, offerLibraries } from "./offer-libraries.js";
 import { proposeEdit, proposeEditBatch } from "./propose-edit.js";
@@ -27,7 +28,7 @@ export type ToolCallErrorCode = (typeof ToolCallErrorCode)[keyof typeof ToolCall
 /** Payload returned for a call the bridge could not serve. */
 export interface ToolCallError {
   readonly error: ToolCallErrorCode;
-  /** What could not be accepted: the tool name, or a description of the schema failure. */
+  /** The tool name that is unknown, a description of the schema failure, or why the call could not run. */
   readonly detail: string;
 }
 
@@ -41,7 +42,7 @@ export interface ToolCallOutcome {
 
 /** True when `name` is one of the bridge tools. */
 export function isToolName(name: string): name is ToolName {
-  return name in toolInputSchemas;
+  return Object.hasOwn(toolInputSchemas, name);
 }
 
 /**
@@ -57,8 +58,18 @@ function issueDetail(issue: z.core.$ZodIssue): string {
   return `${at}: ${issue.code}`;
 }
 
-/** Run one validated call against the workspace. */
-async function runTool(workspace: AuthoringWorkspace, name: ToolName, input: unknown): Promise<unknown> {
+/** The outcome of a call that reached no tool. */
+function unserved(error: ToolCallErrorCode, detail: string): ToolCallOutcome {
+  const payload: ToolCallError = { error, detail };
+  return { payload, isError: true };
+}
+
+/** Run one validated call that needs nothing beside the workspace. */
+async function runTool(
+  workspace: AuthoringWorkspace,
+  name: Exclude<ToolName, "simulate">,
+  input: unknown
+): Promise<unknown> {
   switch (name) {
     case "compile":
       return compileBrain(workspace);
@@ -74,8 +85,6 @@ async function runTool(workspace: AuthoringWorkspace, name: ToolName, input: unk
       return readLibraries(workspace, toolInputSchemas.read_libraries.parse(input));
     case "read_project":
       return readProject(workspace);
-    case "simulate":
-      return await simulate(workspace, toolInputSchemas.simulate.parse(input));
     case "suggest_tiles":
       return suggestTiles(workspace, toolInputSchemas.suggest_tiles.parse(input));
   }
@@ -83,26 +92,29 @@ async function runTool(workspace: AuthoringWorkspace, name: ToolName, input: unk
 
 /**
  * Execute one tool call by name against `workspace`, validating `input` against
- * the named tool's schema first. An unknown name or an input the schema refuses
- * comes back as an error outcome; a tool that refuses the request itself
- * reports through its own payload.
+ * the named tool's schema first. An unknown name, an input the schema refuses,
+ * or a `simulate` call without an adapter comes back as an error outcome; a
+ * tool that refuses the request itself reports through its own payload.
+ *
+ * @param adapter The target a `simulate` call rehearses in. No other tool uses
+ *   it.
  */
 export async function executeToolCall(
   workspace: AuthoringWorkspace,
   name: string,
-  input: unknown
+  input: unknown,
+  adapter?: TargetAdapter
 ): Promise<ToolCallOutcome> {
   if (!isToolName(name)) {
-    const payload: ToolCallError = { error: ToolCallErrorCode.UnknownTool, detail: name };
-    return { payload, isError: true };
+    return unserved(ToolCallErrorCode.UnknownTool, name);
   }
   const parsed = toolInputSchemas[name].safeParse(input);
   if (!parsed.success) {
-    const payload: ToolCallError = {
-      error: ToolCallErrorCode.InvalidInput,
-      detail: parsed.error.issues.map(issueDetail).join("; "),
-    };
-    return { payload, isError: true };
+    return unserved(ToolCallErrorCode.InvalidInput, parsed.error.issues.map(issueDetail).join("; "));
+  }
+  if (name === "simulate") {
+    if (!adapter) return unserved(ToolCallErrorCode.ServingFailed, "no target to rehearse in was given");
+    return { payload: await simulate(workspace, adapter, toolInputSchemas.simulate.parse(input)) };
   }
   const payload = await runTool(workspace, name, input);
   return isEmptyHandedOffer(name, payload) ? { payload, isError: true } : { payload };

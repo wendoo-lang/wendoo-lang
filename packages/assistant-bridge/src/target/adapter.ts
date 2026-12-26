@@ -1,5 +1,6 @@
 import type { CoreBuild } from "@wendoo/core";
-import type { CompiledActionBundle, IBrainDef, WendooModule } from "@wendoo/core/app";
+import type { CompiledActionBundle, IBrainDef } from "@wendoo/core/app";
+import type { TargetFacts } from "./target-facts.js";
 
 /**
  * Version of the adapter contract this package defines. A loader compares it
@@ -21,19 +22,6 @@ export function readBuildStamp(artifactModule: unknown): CoreBuild | undefined {
   const { coreVersion, coreDistHash } = published as Partial<CoreBuild>;
   if (typeof coreVersion !== "string" || typeof coreDistHash !== "string") return undefined;
   return { coreVersion, coreDistHash };
-}
-
-/** Facts about a target world that a session states to the model before it plans. */
-export interface TargetManifest {
-  /** Target platform name, as the model should read it. */
-  readonly target: string;
-  /**
-   * What the person is programming, as a noun phrase the prompt reads inline,
-   * for example "their creature".
-   */
-  readonly thing: string;
-  /** What the target's body provides, one plain sentence per entry. */
-  readonly provides: readonly string[];
 }
 
 /**
@@ -278,15 +266,13 @@ export interface SimulationRun {
 }
 
 /**
- * Everything a harness needs of a target to author for it: what to tell the
- * model about the world, what to install so the editor's tools see the world's
- * tiles, the documentation those tiles carry, and how to rehearse a brain in
- * the world headlessly.
+ * A target that can rehearse: the {@link TargetFacts} an assistant authors
+ * with, and a way to run a brain in the target's world headlessly.
  *
  * An artifact publishing an adapter exports a `createTargetAdapter` function
  * returning one.
  */
-export interface TargetAdapter {
+export interface TargetAdapter extends TargetFacts {
   /**
    * Contract version the artifact was built against; a loader refuses a value
    * other than the {@link ADAPTER_CONTRACT_VERSION} it holds.
@@ -297,12 +283,6 @@ export interface TargetAdapter {
    * target's own `wendoo.json` declares, injected at build time.
    */
   readonly targetIdentity: string;
-  /** Facts about this world, stated to the model before it plans. */
-  manifest(): TargetManifest;
-  /** Wendoo modules this target installs into an authoring environment, beyond core's own. */
-  modules(): readonly WendooModule[];
-  /** The documentation markdown this target ships for its own tiles, keyed by tile id. */
-  tileDocs(): ReadonlyMap<string, string>;
   /** Population roles a scenario may name as its subject. */
   subjects(): readonly string[];
   /** Scenario input kinds this target reads; empty when it scripts no percepts. */

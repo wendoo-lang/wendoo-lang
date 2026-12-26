@@ -460,7 +460,10 @@ describe("simulate rehearses a document that does not wholly build", () => {
   test("runs without the error-bearing rule and states what it left out", async () => {
     const workspace = wipWorkspace();
 
-    const result = await simulate(workspace, { scenario: { seed: 7, subject: FAKE_SUBJECT }, thinks: 5 });
+    const result = await simulate(workspace, createTargetAdapter(), {
+      scenario: { seed: 7, subject: FAKE_SUBJECT },
+      thinks: 5,
+    });
 
     assert.equal(result.ok, true, JSON.stringify(result));
     const summary = (result as { summary: TraceSummary }).summary;
@@ -475,7 +478,10 @@ describe("simulate rehearses a document that does not wholly build", () => {
   test("observes the rules it kept and never the rule it left out", async () => {
     const workspace = wipWorkspace();
 
-    const result = await simulate(workspace, { scenario: { seed: 7, subject: FAKE_SUBJECT }, thinks: 5 });
+    const result = await simulate(workspace, createTargetAdapter(), {
+      scenario: { seed: 7, subject: FAKE_SUBJECT },
+      thinks: 5,
+    });
 
     const rule = wipRules(workspace);
     const ruleIds = (result as { summary: TraceSummary }).summary.rules.map((entry) => entry.ruleId);
@@ -489,7 +495,10 @@ describe("simulate rehearses a document that does not wholly build", () => {
     proposeEdit(workspace, { op: "deleteTile", ruleId: broken, side: "when", position: 1 });
     proposeEdit(workspace, { op: "deleteTile", ruleId: broken, side: "when", position: 0 });
 
-    const result = await simulate(workspace, { scenario: { seed: 7, subject: FAKE_SUBJECT }, thinks: 5 });
+    const result = await simulate(workspace, createTargetAdapter(), {
+      scenario: { seed: 7, subject: FAKE_SUBJECT },
+      thinks: 5,
+    });
 
     assert.equal(result.ok, true, JSON.stringify(result));
     assert.equal((result as { summary: TraceSummary }).summary.excludedRules, undefined);
@@ -527,7 +536,7 @@ describe("a rehearsal adapter refuses a brain that does not build", () => {
   test("raises a rejection carrying the build errors instead of an empty account", async () => {
     const workspace = wipWorkspace();
 
-    const rejection = await workspace.adapter
+    const rejection = await createTargetAdapter()
       .run({ brainDef: workspace.brainDef, scenario: { seed: 7, subject: FAKE_SUBJECT }, thinks: 5 })
       .then(
         () => undefined,
@@ -553,7 +562,7 @@ describe("a rehearsal adapter refuses a brain that does not build", () => {
   test("runs the same brain once the failing rule is named as excluded", async () => {
     const workspace = wipWorkspace();
 
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter().run({
       brainDef: workspace.brainDef,
       scenario: { seed: 7, subject: FAKE_SUBJECT },
       thinks: 5,

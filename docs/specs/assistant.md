@@ -4,7 +4,7 @@ status: Draft
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Assistant
@@ -84,16 +84,31 @@ the vendor code of the providers it lists.
 
 ### Target facts
 
-The tools and prompt need three things of a target: its manifest
-(`TargetManifest`: name, the noun for what the person is programming, what it
-provides), its tile documentation, and its catalogs. They do not need a way to
-run a world.
+The tools and prompt need three things of a target, which the bridge names
+`TargetFacts`:
 
-`AuthoringWorkspace` therefore carries no `TargetAdapter`. The manifest goes to
-the harness, tile docs reach the workspace as `descriptions` and
-`assistantSections`, and catalogs come from the environment and the document.
-In ecosim the manifest moves out of `src/rehearsal/adapter.ts` into a module
-the app imports directly, so the page does not load the rehearsal world.
+```ts
+interface TargetFacts {
+  /** Target name, the noun for what the person is programming, what the target provides. */
+  manifest(): TargetManifest;
+  /** The modules that carry the target's tiles. */
+  modules(): readonly WendooModule[];
+  /** Markdown keyed by tile id. */
+  tileDocs(): ReadonlyMap<string, string>;
+}
+```
+
+They do not need a way to run a world. `AuthoringWorkspace` therefore carries no
+`TargetAdapter`. The manifest goes to the harness, tile docs reach the workspace as
+`descriptions` and `assistantSections`, and catalogs come from the environment and
+the document.
+
+An app states its facts once, in a module of its own: `ecosimTargetFacts` in ecosim.
+The page, the trial runner and the rehearsal adapter all take them from there. The
+page loads nothing of the rehearsal world, and a lint rule refuses the import.
+
+`TargetAdapter` is the facts with a way to rehearse. Only `simulate` needs one, so it
+is handed to the call that serves `simulate`, and without it such a call is refused.
 
 ### Tools
 
@@ -498,9 +513,8 @@ storage, clock, `fetch` and cross-tab channel from outside, so its logic runs in
 Node too. A real sign-in needs a person and a browser.
 
 The workspace comes from the bridge's `createAuthoringWorkspace`, which builds an
-environment, a brain and a command history with no page. It takes a target's
-modules and tile docs directly, the two things it reads from a `TargetAdapter`,
-and an optional brain to open.
+environment, a brain and a command history with no page. It takes the modules and
+tile docs of a target's `TargetFacts`, and an optional brain to open.
 
 ## Identity
 
@@ -790,7 +804,7 @@ panel, the dialog or Settings first needs it, not with the page.
 
 | Place | Change |
 | --- | --- |
-| `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the target's manifest in place of the relay connection and rehearsal adapter |
+| `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the manifest and tile docs of `ecosimTargetFacts` in place of the relay connection and rehearsal adapter |
 | `AssistantSidePanel` | mounts the same region with the new surface |
 | `SettingsDialog` | an Assistant row in place of "Assistant Service URL": the provider in use, and a button that opens the providers dialog |
 | `AppSettings` | drops `assistantServiceUrl`. The provider in use is kept in a storage entry of its own, since these settings are written as a whole and a Save would undo a choice made elsewhere |

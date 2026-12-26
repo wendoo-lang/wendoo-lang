@@ -5,6 +5,7 @@ import type {
   RelayToolResult,
   RelayToolResultBatch,
 } from "@wendoo/assistant-relay";
+import type { TargetAdapter } from "../target/adapter.js";
 import type { ToolCallError } from "../tools/dispatch.js";
 import { executeToolCall, ToolCallErrorCode } from "../tools/dispatch.js";
 import type { AuthoringWorkspace } from "../tools/workspace.js";
@@ -21,26 +22,34 @@ export type ToolCallMediator = (
   request: RelayToolCallRequest
 ) => Promise<MediatedToolOutcome | undefined> | MediatedToolOutcome | undefined;
 
+/** What serving a batch may use beside the workspace. */
+export interface ServeToolCallsOptions {
+  /** Consulted before each call; every call runs when absent. */
+  readonly mediate?: ToolCallMediator;
+  /** The target `simulate` calls rehearse in. Absent, each such call is answered with an error outcome. */
+  readonly adapter?: TargetAdapter;
+}
+
 /**
  * Serve one relay tool-call batch against `workspace` and return the batch of
  * correlated results, one per request, in request order. Calls run in order, so
  * two edits in one batch see each other's effects. A tool that refuses a call
- * reports through its own payload; only `mediate` produces an outcome other
- * than `ok`.
+ * reports through its own payload; only `options.mediate` produces an outcome
+ * other than `ok`.
  */
 export async function serveToolCalls(
   workspace: AuthoringWorkspace,
   batch: RelayToolCallBatch,
-  mediate?: ToolCallMediator
+  options: ServeToolCallsOptions = {}
 ): Promise<RelayToolResultBatch> {
   const results: RelayToolResult[] = [];
   for (const request of batch.requests) {
-    const mediated = await mediate?.(request);
+    const mediated = await options.mediate?.(request);
     if (mediated) {
       results.push({ requestId: request.requestId, outcome: mediated });
       continue;
     }
-    const served = await executeToolCall(workspace, request.name, request.input);
+    const served = await executeToolCall(workspace, request.name, request.input, options.adapter);
     results.push({
       requestId: request.requestId,
       outcome: { kind: "ok", payload: served.payload, ...(served.isError ? { isError: true } : {}) },

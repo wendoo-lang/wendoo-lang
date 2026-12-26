@@ -3,7 +3,6 @@ import react from "@vitejs/plugin-react";
 import path from "path";
 import { defineConfig } from "vite";
 import { uiPlugin } from "../../../packages/ui/src/vite-plugin.ts";
-import { rehearsalDefines } from "../src/rehearsal/source-content.ts";
 import { embeddedExtensions } from "./embedded-extensions.mjs";
 import { sitemapPlugin } from "./sitemap-plugin.mjs";
 
@@ -24,7 +23,6 @@ const phasermsg = () => {
 export default defineConfig({
   base: "./",
   plugins: [react(), uiPlugin(), sitemapPlugin(), phasermsg(), embeddedExtensions()],
-  define: rehearsalDefines(),
   resolve: {
     dedupe: ["sonner"],
     alias: {

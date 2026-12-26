@@ -128,6 +128,15 @@ const target = getTargetActor(ctx);
   access saved or cleared and of a provider chosen through a `localStorage` entry that names the
   provider and never holds a credential. Never read a key or a token anywhere else, and never put one
   in `AppSettings`, a log, an export, or a usage event
+- Target facts: `services/ecosim-target-facts.ts` holds what an assistant is told of this app: the
+  manifest, the module and the tile docs. The page, the rehearsal adapter and
+  `scripts/assistant-runs` all take them from `ecosimTargetFacts(content)`. The page hands it
+  `appTileDocContent` from `docs/docs-registry.ts`; code that runs in Node hands it
+  `sourceTileDocContent()` from `docs/source-tile-docs.ts`
+- Rehearsal: `src/rehearsal/` runs the world headlessly behind a `TargetAdapter`, for its specs and
+  for the artifact `npm run build:headless` builds. Only `vite/config.headless.mjs` defines the
+  content it is built with. The page loads none of it: `biome.json` refuses an import of it, or of
+  `docs/source-tile-docs.ts`, from any other file under `src/` that is not a spec
 - Phaser bridge: `PhaserGame.tsx` calls `StartGame()` from `game/main.ts`, passing the store
   through the Phaser registry and reporting scene brain state through a callback
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`

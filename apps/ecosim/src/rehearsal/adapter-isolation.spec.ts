@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { describe, test } from "node:test";
-import type { AuthoringWorkspace, SimulationRun } from "@wendoo/assistant-bridge";
+import type { AuthoringWorkspace, SimulationRun, TargetAdapter } from "@wendoo/assistant-bridge";
 import { createAuthoringWorkspace, proposeEdit } from "@wendoo/assistant-bridge";
 import { createRehearsalEnvironment, createSeededRng } from "@wendoo/assistant-bridge/kit";
 import { ruleIdAt } from "@wendoo/assistant-bridge/testing";
@@ -27,12 +27,19 @@ const WORLD_STEPS = 90;
 /** Seeds the two interleaved worlds are built and run from. */
 const WORLD_SEEDS = [20260808, 20260809] as const;
 
+/** A brain, and the adapter of its own it is authored for and rehearsed in. */
+interface Session {
+  readonly adapter: TargetAdapter;
+  readonly workspace: AuthoringWorkspace;
+}
+
 /**
- * A workspace carrying one rule: on seeing a creature of `actorKind`, move
+ * A session whose brain carries one rule: on seeing a creature of `actorKind`, move
  * under `movement` relative to it.
  */
-function authoredWorkspace(actorKind: string, movement: string): AuthoringWorkspace {
-  const workspace = createAuthoringWorkspace(createTargetAdapter(CONTENT), "isolation brain");
+function authoredSession(actorKind: string, movement: string): Session {
+  const adapter = createTargetAdapter(CONTENT);
+  const workspace = createAuthoringWorkspace(adapter, "isolation brain");
   const when = proposeEdit(workspace, {
     op: "placeTiles",
     ruleId: ruleIdAt(workspace.brainDef, "0/0"),
@@ -47,17 +54,17 @@ function authoredWorkspace(actorKind: string, movement: string): AuthoringWorksp
     tileIds: ["tile.actuator->actuator.move", `tile.modifier->${movement}`, "tile.literal->struct:<ActorRef>->it"],
   });
   assert.equal(doSide.ok, true, JSON.stringify(doSide));
-  return workspace;
+  return { adapter, workspace };
 }
 
-/** A workspace fleeing carnivores. */
-function fleeingWorkspace(): AuthoringWorkspace {
-  return authoredWorkspace(TileIds.Modifier.ActorKindCarnivore, TileIds.Modifier.MovementAwayFrom);
+/** A session whose creature flees carnivores. */
+function fleeingSession(): Session {
+  return authoredSession(TileIds.Modifier.ActorKindCarnivore, TileIds.Modifier.MovementAwayFrom);
 }
 
-/** A workspace seeking plants. */
-function seekingWorkspace(): AuthoringWorkspace {
-  return authoredWorkspace(TileIds.Modifier.ActorKindPlant, TileIds.Modifier.MovementToward);
+/** A session whose creature seeks plants. */
+function seekingSession(): Session {
+  return authoredSession(TileIds.Modifier.ActorKindPlant, TileIds.Modifier.MovementToward);
 }
 
 /**
@@ -84,9 +91,9 @@ function digestRun(run: SimulationRun): string {
     .digest("hex");
 }
 
-/** Rehearse `workspace` against {@link SCENARIO}. */
-function rehearse(workspace: AuthoringWorkspace): Promise<SimulationRun> {
-  return workspace.adapter.run({ brainDef: workspace.brainDef, scenario: SCENARIO, thinks: RUN_THINKS });
+/** Rehearse a session's brain in its adapter against {@link SCENARIO}. */
+function rehearse({ adapter, workspace }: Session): Promise<SimulationRun> {
+  return adapter.run({ brainDef: workspace.brainDef, scenario: SCENARIO, thinks: RUN_THINKS });
 }
 
 /** One step's serialization: every actor's identity and physical state. */
@@ -118,22 +125,22 @@ function stageWorld(seed: number) {
 
 describe("two ecosim adapters in one process", () => {
   test("each rehearses what it rehearses alone", async () => {
-    const soloFleeing = digestRun(await rehearse(fleeingWorkspace()));
-    const soloSeeking = digestRun(await rehearse(seekingWorkspace()));
+    const soloFleeing = digestRun(await rehearse(fleeingSession()));
+    const soloSeeking = digestRun(await rehearse(seekingSession()));
     assert.notEqual(soloFleeing, soloSeeking, "the two brains rehearse differently");
 
-    const fleeing = fleeingWorkspace();
-    const seeking = seekingWorkspace();
+    const fleeing = fleeingSession();
+    const seeking = seekingSession();
     assert.equal(digestRun(await rehearse(fleeing)), soloFleeing);
     assert.equal(digestRun(await rehearse(seeking)), soloSeeking);
   });
 
   test("each rehearses what it rehearses alone when both runs are in flight at once", async () => {
-    const soloFleeing = digestRun(await rehearse(fleeingWorkspace()));
-    const soloSeeking = digestRun(await rehearse(seekingWorkspace()));
+    const soloFleeing = digestRun(await rehearse(fleeingSession()));
+    const soloSeeking = digestRun(await rehearse(seekingSession()));
     assert.notEqual(soloFleeing, soloSeeking, "the two brains rehearse differently");
 
-    const [fleeing, seeking] = await Promise.all([rehearse(fleeingWorkspace()), rehearse(seekingWorkspace())]);
+    const [fleeing, seeking] = await Promise.all([rehearse(fleeingSession()), rehearse(seekingSession())]);
     assert.equal(digestRun(fleeing), soloFleeing);
     assert.equal(digestRun(seeking), soloSeeking);
   });

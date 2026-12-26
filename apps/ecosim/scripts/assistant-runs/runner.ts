@@ -11,7 +11,7 @@ import { BrainShelf } from "./starting-brains";
 async function rehearse(request: TrialRequest, shelf: BrainShelf): Promise<readonly number[]> {
   const workspace = shelf.open(request.brain);
   const conversation = new Conversation({
-    manifest: shelf.adapter.manifest(),
+    manifest: shelf.target.manifest(),
     tools: createWorkspaceToolClient(() => workspace),
     timer: () => ({ cancel: () => {} }),
   });

@@ -6,7 +6,7 @@ import { childRulePath, RuleSide, rootRulePath } from "@wendoo/core/brain";
 import type { BrainCommand, BrainEditOrigin, BrainJson, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import { BrainCommandHistory, BrainDef } from "@wendoo/core/brain/model";
 import { CatalogScope } from "../catalog/scope.js";
-import type { TargetAdapter } from "../target/adapter.js";
+import type { TargetFacts } from "../target/target-facts.js";
 import type { CatalogFeaturing } from "./featuring.js";
 import type { LibraryShelfEntry } from "./read-libraries.js";
 import { sessionTileDocs } from "./tile-descriptions.js";
@@ -66,8 +66,8 @@ export interface ScopedTileCatalog {
 /**
  * The live objects one authoring session edits: a real environment, the brain
  * document under authoring, the command history every edit runs through, the
- * catalogs the oracle and parser resolve tiles against, the author text that
- * reaches the model, and the target the session authors for.
+ * catalogs the oracle and parser resolve tiles against, and the author text
+ * that reaches the model.
  */
 export interface AuthoringWorkspace {
   readonly environment: WendooEnvironment;
@@ -95,7 +95,6 @@ export interface AuthoringWorkspace {
    * the one the answer describes. Absent leaves the shelf empty.
    */
   readonly libraryShelf?: () => readonly LibraryShelfEntry[];
-  readonly adapter: TargetAdapter;
   /**
    * Called as each accepted edit lands in the document, once per editor command
    * a proposal runs, in the order they run. Absent for a workspace nobody
@@ -139,18 +138,18 @@ export function scopedCatalogs(environment: WendooEnvironment, brainDef: BrainDe
  * otherwise.
  */
 export function createAuthoringWorkspace(
-  adapter: TargetAdapter,
+  target: Pick<TargetFacts, "modules" | "tileDocs">,
   brainName: string,
   options?: AuthoringWorkspaceOptions
 ): AuthoringWorkspace {
   const environment = createWendooEnvironment({
-    modules: [coreModule(), ...adapter.modules()],
+    modules: [coreModule(), ...target.modules()],
     rng: createEntropySeededRng(),
   });
   const brainDef = options?.brainJson
     ? (environment.deserializeBrainJson(options.brainJson) as BrainDef)
     : BrainDef.emptyBrainDef(environment.brainServices, brainName);
-  const docs = sessionTileDocs(adapter.tileDocs());
+  const docs = sessionTileDocs(target.tileDocs());
   return {
     environment,
     brainDef,
@@ -159,7 +158,6 @@ export function createAuthoringWorkspace(
     descriptions: docs.descriptions,
     assistantSections: docs.assistantSections,
     ...(options?.featuring ? { featuring: options.featuring } : {}),
-    adapter,
   };
 }
 

@@ -87,7 +87,7 @@ describe("core's `once` through the assistant's tools", () => {
     place(workspace, ruleId, "when", [kSignal, kOnce]);
     place(workspace, ruleId, "do", [kEmit]);
     // The signal is on for thinks 1 to 3 and from think 5 on.
-    const run = await workspace.adapter.run({
+    const run = await createTargetAdapter().run({
       brainDef: workspace.brainDef,
       scenario: {
         seed: 20261216,

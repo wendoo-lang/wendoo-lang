@@ -3,6 +3,7 @@
 // and Vite-globbed content to the shared buildDocsRegistry() factory.
 // ---------------------------------------------------------------------------
 
+import type { TileDocContent } from "@wendoo/assistant-bridge";
 import type { DocsTileEntry } from "@wendoo/docs";
 import { buildDocsRegistry } from "@wendoo/docs";
 import { appPatternDocs, appTileDocs } from "./manifest";
@@ -46,6 +47,9 @@ function buildContentMap(modules: Record<string, string>): Record<string, string
   return map;
 }
 
+/** The app's tile documentation as the page bundles it: raw markdown keyed by content key. */
+export const appTileDocContent: TileDocContent = buildContentMap(appTileModules);
+
 // ---------------------------------------------------------------------------
 // Build the registry
 // ---------------------------------------------------------------------------
@@ -66,7 +70,7 @@ export function createDocsRegistry(userTileDocEntries: readonly DocsTileEntry[])
   const registry = buildDocsRegistry({
     appTiles: {
       meta: appTileDocs,
-      content: buildContentMap(appTileModules),
+      content: appTileDocContent,
     },
     appPatterns: {
       meta: appPatternDocs,

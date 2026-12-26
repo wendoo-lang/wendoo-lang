@@ -1,4 +1,4 @@
-import type { TileDocContent } from "@wendoo/assistant-bridge/kit";
+import type { TileDocContent } from "@wendoo/assistant-bridge";
 
 /** The brain document the app ships for each archetype, base64-encoded and keyed by archetype name. */
 export type ShippedBrainDefs = Readonly<Record<string, string>>;

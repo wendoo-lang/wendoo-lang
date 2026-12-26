@@ -1,4 +1,4 @@
-import type { AuthoringWorkspace } from "@wendoo/assistant-bridge";
+import type { AuthoringWorkspace, TargetAdapter } from "@wendoo/assistant-bridge";
 import type { ToolCallMediator } from "@wendoo/assistant-bridge/relay";
 import { serveToolCalls, unservedToolResults } from "@wendoo/assistant-bridge/relay";
 import type {
@@ -144,6 +144,8 @@ export interface AssistantMachineOptions {
    * leaves the turn running.
    */
   readonly workspace: (brainId: string) => AuthoringWorkspace;
+  /** The target `simulate` calls rehearse in. Absent, each such call is answered with an error. */
+  readonly adapter?: TargetAdapter;
   /** Consulted before each call in a batch once the person has not taken the turn over; every call runs when absent. */
   readonly mediate?: ToolCallMediator;
   /**
@@ -854,7 +856,10 @@ export class AssistantMachine {
           });
           let served: RelayToolResultBatch;
           try {
-            served = await serveToolCalls(this.options.workspace(brainId), message, this.mediatorFor(brainId));
+            served = await serveToolCalls(this.options.workspace(brainId), message, {
+              mediate: this.mediatorFor(brainId),
+              adapter: this.options.adapter,
+            });
           } catch {
             const unserved = unservedToolResults(message);
             this.recordBatch(brainId, message, unserved);

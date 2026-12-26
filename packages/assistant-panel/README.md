@@ -58,8 +58,9 @@ An app runs the assistant in its own page, or connects to a service.
 
 ### In the page
 
-Build the assistant once, over the app's editor and its storage, and
-mount its panel in the editor's side region:
+Build the assistant once, over the app's editor, its storage and its `TargetFacts`
+from `@wendoo/assistant-bridge` (`target` below), and mount its panel in the
+editor's side region:
 
 ```tsx
 import {
@@ -72,7 +73,7 @@ import {
 } from "@wendoo/assistant-panel";
 
 const activity = createPersonActivity();
-const workspaces = createEditedBrainWorkspaces({ environment, adapter, activity });
+const workspaces = createEditedBrainWorkspaces({ environment, tileDocs: target.tileDocs(), activity });
 const assistant = createAssistant({
   providers: [
     {
@@ -86,7 +87,7 @@ const assistant = createAssistant({
     },
   ],
   storage, // the app's own ProviderStorage
-  manifest: adapter.manifest(),
+  manifest: target.manifest(),
   workspace: workspaces.workspaceFor,
   activity,
   telemetry,
@@ -190,6 +191,8 @@ it, counts as no rule.
 Wrap the app mount in `AssistantProvider`, supplying the channel factory, the
 tool manifest the handshake declares, and the workspace a brain's tool calls run
 against. Nothing connects until a brain's session is opened or its first `send`.
+When the manifest declares `simulate`, also pass the `adapter` those calls rehearse
+in; without one they are answered with an error.
 
 ```tsx
 import { AssistantProvider, AssistantSurface, createWebSocketConnect } from "@wendoo/assistant-panel";

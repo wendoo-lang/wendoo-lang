@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { TileDocContent } from "./tile-docs.js";
+import type { TileDocContent } from "../target/tile-docs.js";
 
 /**
  * Read every `.md` file in `directory` as raw markdown keyed by content key.

@@ -9,7 +9,7 @@
      source a spec renders is listed -- the shared packages' included too. */
   "include": [
     "src/vite-env.d.ts",
-    "src/build-defines.d.ts",
+    "src/rehearsal/build-defines.d.ts",
     "src/phaser-matter.d.ts",
     "src/**/*.spec.ts",
     "../../packages/docs/src/**/*.tsx",

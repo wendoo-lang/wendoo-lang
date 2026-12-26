@@ -1,6 +1,7 @@
 import type { CoreBuild } from "@wendoo/core";
 import { z } from "zod";
-import type { ScenarioInputKind, SubjectStateChannel, TargetAdapter, TargetManifest } from "./adapter.js";
+import type { ScenarioInputKind, SubjectStateChannel, TargetAdapter } from "./adapter.js";
+import type { TargetManifest } from "./target-facts.js";
 
 /**
  * Version of the declared-surface format {@link declaredSurfaceOf} writes.

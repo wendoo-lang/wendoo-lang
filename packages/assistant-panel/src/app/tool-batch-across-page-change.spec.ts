@@ -44,7 +44,7 @@ function editingSession(): EditingSession {
   const history = new BrainCommandHistory();
   const origins: BrainEditOrigin[] = [];
   history.onChange((origin) => origins.push(origin));
-  const workspaces = createEditedBrainWorkspaces({ environment: seed.environment, adapter });
+  const workspaces = createEditedBrainWorkspaces({ environment: seed.environment, tileDocs: adapter.tileDocs() });
   workspaces.setEditedBrain({
     brainDef: seed.brainDef,
     history,

@@ -27,5 +27,27 @@
   },
   "files": {
     "includes": ["**", "!lib/wendoo.ecosim.d.ts"]
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**", "!src/**/*.spec.ts", "!src/rehearsal/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/rehearsal", "**/rehearsal/**", "**/source-tile-docs"],
+                    "message": "The page does not load the rehearsal world or code that reads the source tree."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { AuthoringWorkspace, ScenarioInput, SimulationRun } from "@wendoo/assistant-bridge";
+import type { AuthoringWorkspace, ScenarioInput, SimulationRun, TargetAdapter } from "@wendoo/assistant-bridge";
 import { createAuthoringWorkspace, proposeEdit } from "@wendoo/assistant-bridge";
 import { createRehearsalEnvironment, createSeededRng } from "@wendoo/assistant-bridge/kit";
 import { ruleIdAt } from "@wendoo/assistant-bridge/testing";
@@ -60,14 +60,22 @@ function recorded(run: SimulationRun): Omit<SimulationRun, "runId"> {
   return rest;
 }
 
-/** Rehearse `workspace` over a scenario that stages `kind` at `distance` between the two thinks. */
-function rehearse(workspace: AuthoringWorkspace, kind: string, distance: number): Promise<SimulationRun> {
+/**
+ * Rehearse `workspace` in `adapter`, a fresh one when not given, over a scenario
+ * that stages `kind` at `distance` between the two thinks.
+ */
+function rehearse(
+  workspace: AuthoringWorkspace,
+  kind: string,
+  distance: number,
+  adapter: TargetAdapter = createTargetAdapter(CONTENT)
+): Promise<SimulationRun> {
   const inputs: ScenarioInput[] = [
     { kind, at: 0, value: 0 },
     { kind, at: PLACED, value: distance },
     { kind, at: CLEARED, value: 0 },
   ];
-  return workspace.adapter.run({
+  return adapter.run({
     brainDef: workspace.brainDef,
     scenario: { seed: SEED, subject: SUBJECT, inputs },
     thinks: RUN_THINKS,
@@ -196,9 +204,10 @@ describe("scripted world causes in an ecosim rehearsal", () => {
   test("reproduces a scripted run exactly from the same seed", async () => {
     const tiles = ["tile.sensor->sensor.see", "tile.modifier->modifier.actor_kind.carnivore"];
 
+    const adapter = createTargetAdapter(CONTENT);
     const workspace = gatedWorkspace(tiles);
-    const first = await rehearse(workspace, "carnivore-ahead", IN_VIEW);
-    const second = await rehearse(workspace, "carnivore-ahead", IN_VIEW);
+    const first = await rehearse(workspace, "carnivore-ahead", IN_VIEW, adapter);
+    const second = await rehearse(workspace, "carnivore-ahead", IN_VIEW, adapter);
 
     assert.deepEqual(recorded(second), recorded(first));
     assert.notEqual(second.runId, first.runId, "each run is addressable on its own");

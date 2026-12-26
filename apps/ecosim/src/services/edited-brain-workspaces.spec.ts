@@ -7,8 +7,8 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { AuthoringWorkspace, TargetAdapter } from "@wendoo/assistant-bridge";
-import { serveToolCalls } from "@wendoo/assistant-bridge/relay";
+import type { AuthoringWorkspace, ProposalResult, ToolCallOutcome } from "@wendoo/assistant-bridge";
+import { executeToolCall } from "@wendoo/assistant-bridge";
 import { ruleIdAt } from "@wendoo/assistant-bridge/testing";
 import type { EditedBrainWorkspaces, PersonActivity } from "@wendoo/assistant-panel";
 import {
@@ -26,14 +26,11 @@ import { AddRuleCommand, BrainCommandHistory, BrainDef, BrainEditOrigin } from "
 import type { EditedBrain, EditedBrainPlace } from "@wendoo/ui";
 import { createEcosimModule } from "@/brain/index";
 import { TileIds } from "@/brain/tileids";
-import { createTargetAdapter } from "@/rehearsal/adapter";
-import { sourceRehearsalContent } from "@/rehearsal/source-content";
+import { sourceTileDocContent } from "@/docs/source-tile-docs";
+import { ecosimTargetFacts } from "./ecosim-target-facts";
 
-/** The app's own assets, read from the tree these specs run in. */
-const CONTENT = sourceRehearsalContent();
-
-/** Milliseconds a served request is given, as the service sets it. */
-const CALL_TIMEOUT_MS = 15000;
+/** The documentation of the app's own tiles, read from the tree these specs run in. */
+const tileDocs = ecosimTargetFacts(sourceTileDocContent()).tileDocs();
 
 /** The edits one authoring batch asks for: a rule that flees what it sees. */
 const authoringCalls = [
@@ -53,10 +50,9 @@ const authoringCalls = [
   },
 ] as const;
 
-/** One app, as far as the workspaces are concerned: its environment and its target. */
+/** One app, as far as the workspaces are concerned. */
 interface AppStand {
   readonly environment: WendooEnvironment;
-  readonly adapter: TargetAdapter;
   readonly workspaces: EditedBrainWorkspaces;
   /** Where the person's own acting is recorded, over a clock the test moves itself. */
   readonly activity: PersonActivity;
@@ -64,20 +60,18 @@ interface AppStand {
   readonly pass: (ms: number) => void;
 }
 
-/** Stand an environment carrying this app's module, with the target adapter it authors for. */
+/** Stand an environment carrying this app's module, with the workspaces the app builds over it. */
 function appStand(): AppStand {
   const environment = createWendooEnvironment({ modules: [coreModule(), createEcosimModule()] });
-  const adapter = createTargetAdapter(CONTENT);
   let at = 0;
   const activity = createPersonActivity({ now: () => at });
   return {
     environment,
-    adapter,
     activity,
     pass: (ms: number) => {
       at += ms;
     },
-    workspaces: createEditedBrainWorkspaces({ environment, adapter, activity }),
+    workspaces: createEditedBrainWorkspaces({ environment, tileDocs, activity }),
   };
 }
 
@@ -106,17 +100,19 @@ function ruleSideTileIds(brainDef: BrainDef, side: "when" | "do"): string[] {
     .map((tile) => tile.tileId);
 }
 
-/** Serve `calls` as one relay batch over `workspace`. */
-function serveAuthoring(workspace: AuthoringWorkspace) {
-  return serveToolCalls(workspace, {
-    type: "turn:toolCalls",
-    requests: authoringCalls.map((input, at) => ({
-      requestId: `call-${at}`,
-      name: "propose_edit",
-      input: { ...input, ruleId: ruleIdAt(workspace.brainDef, "0/0") },
-      timeoutMs: CALL_TIMEOUT_MS,
-    })),
-  });
+/** Run {@link authoringCalls} over `workspace`, in order, and return what came of each. */
+async function serveAuthoring(workspace: AuthoringWorkspace): Promise<ToolCallOutcome[]> {
+  const outcomes: ToolCallOutcome[] = [];
+  for (const input of authoringCalls) {
+    const ruleId = ruleIdAt(workspace.brainDef, "0/0");
+    outcomes.push(await executeToolCall(workspace, "propose_edit", { ...input, ruleId }));
+  }
+  return outcomes;
+}
+
+/** Whether each of `outcomes` is an edit the document took. */
+function accepted(outcomes: readonly ToolCallOutcome[]): boolean[] {
+  return outcomes.map(({ isError, payload }) => isError === undefined && (payload as ProposalResult).ok);
 }
 
 describe("the workspace a brain's tool calls run against", () => {
@@ -139,7 +135,7 @@ describe("the workspace a brain's tool calls run against", () => {
     );
   });
 
-  test("carries the working copy and history the editor stands, and the app's own target", () => {
+  test("carries the working copy and history the editor stands, and documents the app's own tiles", () => {
     const stand = appStand();
     const source = projectBrain(stand, "herbivore");
     const edited = editorOpenedOn(stand, source);
@@ -149,7 +145,7 @@ describe("the workspace a brain's tool calls run against", () => {
 
     assert.equal(workspace.brainDef, edited.brainDef);
     assert.equal(workspace.environment, stand.environment);
-    assert.equal(workspace.adapter, stand.adapter);
+    assert.equal(workspace.descriptions.has("tile.sensor->sensor.see"), true);
 
     const page = edited.brainDef.pages().get(0) as BrainPageDef;
     workspace.history.executeCommand(new AddRuleCommand(page));
@@ -188,14 +184,7 @@ describe("a turn's edits served over the standing working copy", () => {
 
     const served = await serveAuthoring(stand.workspaces.workspaceFor(source.id()));
 
-    assert.deepEqual(
-      served.results.map((result) => result.outcome.kind),
-      ["ok", "ok"]
-    );
-    assert.deepEqual(
-      served.results.map((result) => result.outcome.kind === "ok" && result.outcome.isError === undefined),
-      [true, true]
-    );
+    assert.deepEqual(accepted(served), [true, true]);
     assert.deepEqual(ruleSideTileIds(edited.brainDef, "when"), [...authoringCalls[0].tileIds]);
     assert.deepEqual(ruleSideTileIds(edited.brainDef, "do"), [...authoringCalls[1].tileIds]);
     assert.equal(edited.history.undoDepth(), authoringCalls.length);
@@ -249,11 +238,7 @@ describe("what the person's own hands are recorded as", () => {
 
     const served = await serveAuthoring(stand.workspaces.workspaceFor(source.id()));
 
-    assert.deepEqual(
-      served.results.map((result) => result.outcome.kind),
-      ["ok", "ok"],
-      "the edits really ran"
-    );
+    assert.deepEqual(accepted(served), [true, true], "the edits really ran");
     assert.ok(edited.history.undoDepth() > 0, "the edits really reached the history");
     assert.equal(stand.activity.mutations(source.id()), 0);
   });

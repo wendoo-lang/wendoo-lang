@@ -76,8 +76,13 @@ describe("serving a relay tool-call batch", () => {
       }
     );
 
-    const served = await serveToolCalls(ws, { type: "turn:toolCalls", requests: batch }, (request) =>
-      request.requestId === "r1" ? { kind: "declined", code: RelayDeclineCode.UserStopped } : undefined
+    const served = await serveToolCalls(
+      ws,
+      { type: "turn:toolCalls", requests: batch },
+      {
+        mediate: (request) =>
+          request.requestId === "r1" ? { kind: "declined", code: RelayDeclineCode.UserStopped } : undefined,
+      }
     );
 
     assert.deepEqual(served.results[1], {
@@ -95,10 +100,13 @@ describe("serving a relay tool-call batch", () => {
       input: { op: "placeTiles", ruleId: ruleIdAt(ws.brainDef, "0/0"), side: "when", tileIds: [tiles.sensor] },
     });
 
-    const served = await serveToolCalls(ws, { type: "turn:toolCalls", requests: batch }, () => ({
-      kind: "takeover",
-      code: RelayTakeoverCode.DocumentEdited,
-    }));
+    const served = await serveToolCalls(
+      ws,
+      { type: "turn:toolCalls", requests: batch },
+      {
+        mediate: () => ({ kind: "takeover", code: RelayTakeoverCode.DocumentEdited }),
+      }
+    );
 
     assert.deepEqual(served.results, [
       { requestId: "r0", outcome: { kind: "takeover", code: RelayTakeoverCode.DocumentEdited } },
@@ -116,7 +124,9 @@ describe("serving a relay tool-call batch", () => {
     const asked = await loopback.toolServer.next();
     assert.equal(asked.type, "turn:toolCalls");
     loopback.toolServer.send(
-      await serveToolCalls(ws, asked, () => ({ kind: "declined", code: RelayDeclineCode.UserStopped }))
+      await serveToolCalls(ws, asked, {
+        mediate: () => ({ kind: "declined", code: RelayDeclineCode.UserStopped }),
+      })
     );
 
     const answered = await loopback.service.next();
