@@ -16,7 +16,8 @@
  * - `cast`: a string `cast` to an enum.
  * - `noMember`: a `literal` cast to an enum that is the value of no member, by its
  *   `form`.
- * - `noMemberKey`: such a `literal` as a key and as a separator, behind `any`.
+ * - `noMemberKey`: such a `literal` as a key and as a separator, held under the type of
+ *   its text: an element of a list of the enum that is cast to a list of the text.
  * - `fallback`: a `literal` to the right of an `operator` after a value of the
  *   enum that is nothing.
  */
@@ -302,18 +303,21 @@ const HELD_ENUMS: Record<string, string> = { US: "US.B", UN: "UN.B", HX: "HX.a" 
  * How a key holds the member `m` of the enum `e`: the statements before the use,
  * and the key. `typed` marks a key whose static type shows the enum.
  */
-const HELD: Record<string, { bind?: (m: string, e: string) => string; key: (m: string) => string; typed?: true }> = {
+const HELD: Record<
+  string,
+  { bind?: (m: string, e: string) => string; key: (m: string, e: string) => string; typed?: true }
+> = {
   member: { key: (m) => m, typed: true },
   variable: { bind: (m, e) => `let k: ${e} = ${m};`, key: () => "k", typed: true },
   any: { bind: (m) => `const k: any = ${m};`, key: () => "k" },
   unknownCast: { bind: (m) => `const u: unknown = ${m};`, key: () => "(u as string)" },
-  stringVariable: { bind: (m) => `const k: string = ${m} as unknown as string;`, key: () => "k" },
-  castToString: { key: (m) => `(${m} as unknown as string)` },
+  stringVariable: { bind: (m, e) => `const k: string = (${m} as ${e} | string) as string;`, key: () => "k" },
+  castToString: { key: (m, e) => `((${m} as ${e} | string) as string)` },
   typeParameter: { key: (m) => `hide(${m})`, typed: true },
   generic: { key: (m) => `same(${m})`, typed: true },
   conditional: { key: (m) => `(ctx.time > -1 ? ${m} : "x")` },
   coalesce: { bind: (m, e) => `const q: ${e} | undefined = ${m};`, key: () => '(q ?? "x")', typed: true },
-  keyofCast: { key: (m) => `(${m} as unknown as keyof Bag)` },
+  keyofCast: { key: (m, e) => `((${m} as ${e} | keyof Bag) as keyof Bag)` },
 };
 const NUMBERS = `const r: Record<string, number> = { x: 1, y: 2, a: 100, b: 200, "0": 1000, "1": 2000 };`;
 const STORED = `[r.x, r.y, r.a, r.b, r["0"], r["1"]].join(":")`;
@@ -341,7 +345,7 @@ const heldKeys = Object.entries(HELD_ENUMS).flatMap(([name, member]) =>
           items: { family: "heldKey", enum: name, held, use },
           above: `${ENUMS}\nfunction hide<T extends US | UN | HX>(v: T): T { return v; }`,
           returns: u.returns ?? "number",
-          body: `${h.bind?.(member, name) ?? ""} ${u.use(h.key(member))}`,
+          body: `${h.bind?.(member, name) ?? ""} ${u.use(h.key(member, name))}`,
         })
       )
   )
@@ -394,7 +398,7 @@ const noMemberKeys = Object.entries(NO_MEMBER_KEYS).flatMap(([literal, text]) =>
       items: { family: "noMemberKey", literal, use },
       above: ENUMS,
       returns: u.returns ?? "number",
-      body: `const e: any = "${text}" as US; const k = e as "${text}"; ${u.use}`,
+      body: `const es: US[] = ["${text}" as US]; const k = (es as US[] | "${text}"[] as "${text}"[])[0]; ${u.use}`,
     })
   )
 );

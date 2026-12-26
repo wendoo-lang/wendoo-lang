@@ -7,13 +7,13 @@ import type { Row } from "../row.js";
 
 /** The expression the function `v(): boolean` returns. */
 const VALUES: Record<string, string> = {
-  zero: "0 as unknown as boolean",
-  one: "1 as unknown as boolean",
-  three: "3 as unknown as boolean",
-  notANumber: "Math.sqrt(-1) as unknown as boolean",
+  zero: "(0 as number | boolean) as boolean",
+  one: "(1 as number | boolean) as boolean",
+  three: "(3 as number | boolean) as boolean",
+  notANumber: "(Math.sqrt(-1) as number | boolean) as boolean",
   true: "true",
   false: "false",
-  nothing: "undefined as unknown as boolean",
+  nothing: "(undefined as boolean | undefined) as boolean",
 };
 
 /** The statements that negate `x` and return a number the negation decides. */

@@ -387,13 +387,13 @@ export default Sensor({
       [
         "an awaited call on an instance of the class under the host type",
         "string",
-        'const o = new K() as unknown as Widget; return await o.fetchData("x");',
+        'const o = (new K() as K | Widget) as Widget; return await o.fetchData("x");',
         { value: "x!", waits: 0 },
       ],
       [
         "awaited calls on the two, in one expression",
         "string",
-        'const o = new K() as unknown as Widget; return (await o.fetchData("x")) + (await args.w!.fetchData("y"));',
+        'const o = (new K() as K | Widget) as Widget; return (await o.fetchData("x")) + (await args.w!.fetchData("y"));',
         { value: "x!host", waits: 1 },
       ],
       [
@@ -405,31 +405,31 @@ export default Sensor({
       [
         "a call of a synchronous one on an instance of the class under the host type",
         "number",
-        'const o = new K() as unknown as Widget; return o.getValue("x");',
+        'const o = (new K() as K | Widget) as Widget; return o.getValue("x");',
         { value: 7, waits: 0 },
       ],
       [
         "a call of a getter that gives a function, on an instance of its class under the host type",
         "number",
-        'const o = new Q() as unknown as Widget; return o.getValue("abc") * 10 + (o?.getValue("ab") ?? -1);',
+        'const o = (new Q() as Q | Widget) as Widget; return o.getValue("abc") * 10 + (o?.getValue("ab") ?? -1);',
         { value: 32, waits: 0 },
       ],
       [
         "awaited calls in a loop, on the two in turn",
         "string",
-        'const ws: Widget[] = [args.w!, new K() as unknown as Widget]; let t = ""; for (let i = 0; i < 4; i++) { t += await ws[i % 2].fetchData("x"); } return t;',
+        'const ws: Widget[] = [args.w!, (new K() as K | Widget) as Widget]; let t = ""; for (let i = 0; i < 4; i++) { t += await ws[i % 2].fetchData("x"); } return t;',
         { value: "hostx!hostx!", waits: 2 },
       ],
       [
         "awaited calls as two arguments of one call",
         "string",
-        'const o = new K() as unknown as Widget; const join = (a: string, b: string): string => a + "," + b; return join(await o.fetchData("x"), await args.w!.fetchData("y")) + ";" + join(await args.w!.fetchData("y"), await o.fetchData("x"));',
+        'const o = (new K() as K | Widget) as Widget; const join = (a: string, b: string): string => a + "," + b; return join(await o.fetchData("x"), await args.w!.fetchData("y")) + ";" + join(await args.w!.fetchData("y"), await o.fetchData("x"));',
         { value: "x!,host;host,x!", waits: 2 },
       ],
       [
         "awaited calls whose result is discarded",
         "number",
-        'const k = new K(); const o = k as unknown as Widget; await o.fetchData("x"); await args.w!.fetchData("y"); await o.fetchData("z"); return k.calls;',
+        'const k = new K(); const o = (k as K | Widget) as Widget; await o.fetchData("x"); await args.w!.fetchData("y"); await o.fetchData("z"); return k.calls;',
         { value: 2, waits: 1 },
       ],
     ] as const) {
@@ -441,7 +441,7 @@ export default Sensor({
     }
 
     test("an asynchronous call that is not awaited warns, and calls the method of an instance of the class", () => {
-      const body = 'const k = new K(); const o = k as unknown as Widget; o.fetchData("x"); return k.calls;';
+      const body = 'const k = new K(); const o = (k as K | Widget) as Widget; o.fetchData("x"); return k.calls;';
       const { program, diagnostics } = compileBeside("number", body);
       expectDiagnostic(diagnostics, LoweringDiagCode.UnawaitedAsyncCall);
       assert.deepEqual(runBeside(program), { value: 1, waits: 0 });

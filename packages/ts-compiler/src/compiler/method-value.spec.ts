@@ -375,7 +375,7 @@ class Other { a = 2; m(n: number): number { return n + 9; } }`;
         title,
         hostValues: { w: "Widget" },
         above: "class D { getMode(): number { return 3; } level = 4; }",
-        body: `const o = args.w! as unknown as Widget | D; const key = "getMode" as "getMode" | "level"; ${use}`,
+        body: `const o = args.w! as Widget | D; const key = "getMode" as "getMode" | "level"; ${use}`,
       });
       assert.equal(end.kind, "diagnostics", JSON.stringify(end));
       assert.deepEqual(end.kind === "diagnostics" && end.diagnostics.map((d) => d.code), [code]);
@@ -535,7 +535,7 @@ function apply(f: Fn): number { return f(1); }`;
     ["a direct call: o.m!(1)", `${MADE} return o.m!(1);`, 100],
     ['a direct call: o["m"](1)', `${MADE} return o["m"](1);`, 100],
     ["a direct call on new", "return new G().m(2);", 200],
-    ["a direct call behind a cast to an interface", "const o = new G() as unknown as S; return o.m(1);", 100],
+    ["a direct call behind a cast to an interface", "const o = new G() as S; return o.m(1);", 100],
     ["a direct call for each signature", "const o = new None(); return o.m() * 1000 + o.m(4);", 100101],
     [
       "a direct call with and without an optional parameter",
@@ -710,10 +710,14 @@ class R { a = 5; m(n: number = 4): number { return n + 10; } r(...x: number[]): 
       ["a rest parameter after one, three arguments", `${R} const f = o.q; return f(3, 4, 5);`, 32],
       ["a rest parameter, called on the object", `${R} return o.r() * 100 + o.r(1, 2) * 10 + o.q(3) + o.q(3, 4);`, 81],
       // A limit: the caller builds no list, so the parameter holds nothing. TypeScript's own code gives 30.
-      ["a rest parameter, cast to a type without it", `${R} const f = o.q as unknown as Fn; return f(3);`, FAULT],
+      [
+        "a rest parameter, cast to a type without it",
+        `${R} const f = (o.q as typeof o.q | Fn) as Fn; return f(3);`,
+        FAULT,
+      ],
       [
         "a rest parameter, cast to a type without it, in a field",
-        `${R} const p: PF = { k: 1, a: 1, fn: o.q as unknown as Fn }; return p.fn(3);`,
+        `${R} const p: PF = { k: 1, a: 1, fn: (o.q as typeof o.q | Fn) as Fn }; return p.fn(3);`,
         FAULT,
       ],
     ],
@@ -729,12 +733,12 @@ class R { a = 5; m(n: number = 4): number { return n + 10; } r(...x: number[]): 
     // The same limit. TypeScript's own code gives 3 and 4.
     [
       "a closure with one, cast to a type without it, one argument",
-      `${CLOSURE} const g = f as unknown as F1; return g(3);`,
+      `${CLOSURE} const g = (f as ((n: number, ...rest: number[]) => number) | F1) as F1; return g(3);`,
       FAULT,
     ],
     [
       "a closure with one, cast to a type without it, no argument",
-      `${CLOSURE} const g = f as unknown as F0; return g();`,
+      `${CLOSURE} const g = (f as typeof f | F0) as F0; return g();`,
       FAULT,
     ],
   ]);
@@ -782,9 +786,9 @@ class Rest { m(n: number, ...rest: number[]): number { return n + rest.length; }
 /** `new K(q)` gives `q`, and `new L(p)` gives `p`, because the constructor returns it. */
 describe("a constructor that returns another object: a member of `new` is that object's", () => {
   const ABOVE = `class Q { a = 7; get g(): number { return 70; } m(n: number): number { return n + 700; } }
-class K { a = 1; constructor(o: Q) { return o as unknown as K; } get g(): number { return 10; } m(n: number): number { return n + 100; } }
+class K { a = 1; constructor(o: Q) { return o as K; } get g(): number { return 10; } m(n: number): number { return n + 100; } }
 interface PL { a: number; g: number; m: (n: number) => number }
-class L { a = 1; constructor(o: PL) { if (o) { return o as unknown as L; } } get g(): number { return 10; } m(n: number): number { return n + 100; } }
+class L { a = 1; constructor(o: PL) { if (o) { return o as L; } } get g(): number { return 10; } m(n: number): number { return n + 100; } }
 class Nests { a = 1; constructor() { const f = (): number => { return 1; }; this.a = f(); } get g(): number { return 10 + this.a; } m(n: number): number { return n + 100; } }
 const lit = (): PL => ({ a: 5, g: 50, m: (n: number): number => n + 500 });`;
   runCases(ABOVE, [
@@ -810,18 +814,18 @@ const lit = (): PL => ({ a: 5, g: 50, m: (n: number): number => n + 500 });`;
 describe("a ?. chain through a call", () => {
   const ABOVE = `${TYPES}
 interface Me { a: number; m(n: number): number; me(): Me }
-class CM { a = 5; m(n: number): number { return n + this.a; } me(): Me { return this; } no(): Me { return undefined as unknown as Me; } }
+class CM { a = 5; m(n: number): number { return n + this.a; } me(): Me { return this; } no(): Me { return (undefined as Me | undefined) as Me; } }
 interface L { a: number; g: Fn }
 interface H { a: number; f?: (n: number) => L }
 function mk(): CM { calls++; return new CM(); }
 function mkI(): Me { calls++; return new CM(); }
 function lit(n: number): L { return { a: n, g: (k: number): number => k + n }; }
-function none(n: number): L { return undefined as unknown as L; }
+function none(n: number): L { return (undefined as L | undefined) as L; }
 function mkH(): H { calls++; return { a: 1, f: lit }; }
 class K7 { a = 2; h(): L { return lit(this.a); } }
 class R7 { a = 7; h: () => L; constructor(k: K7) { this.h = k.h; } }
 interface OH { a: number; h?: () => L }
-function mkR(): OH { calls++; return new R7(new K7()) as unknown as OH; }`;
+function mkR(): OH { calls++; return new R7(new K7()) as OH; }`;
   runCases(ABOVE, [
     ["a function field", "const o = mkH(); return o.f?.(3).g(4) ?? -1;", 7],
     ["a function field, its object evaluated once", "const v = mkH().f?.(3).g(4) ?? -1; return calls * 100 + v;", 107],
@@ -980,14 +984,14 @@ describe("a method value where its receiver, its use or its caller does not fit 
       "class R { r(...x: number[]): number { return x.length; } t(a?: number, b?: number): number { return (a ?? 0) * 10 + (b ?? 0); } }",
     ],
     // TypeScript gives 1, 0 and 0, and a text for the sum.
-    ["cast to a list, its length faults", "return (new C().m as unknown as number[]).length;", FAULT],
+    ["cast to a list, its length faults", "return ((new C().m as Fn | number[]) as number[]).length;", FAULT],
     [
       "cast to a record, a read of an entry faults",
-      'return (new C().m as unknown as Record<string, number>)["a"];',
+      'return ((new C().m as Fn | Record<string, number>) as Record<string, number>)["a"];',
       FAULT,
     ],
-    ["cast to a text, its length faults", "return (new C().m as unknown as string).length;", FAULT],
-    ["cast to a number, arithmetic gives nothing", "return (new C().m as unknown as number) + 1;", NOTHING],
+    ["cast to a text, its length faults", "return ((new C().m as Fn | string) as string).length;", FAULT],
+    ["cast to a number, arithmetic gives nothing", "return ((new C().m as Fn | number) as number) + 1;", NOTHING],
   ]);
 });
 
@@ -998,10 +1002,11 @@ test("a method that stores through this faults where this is nothing", () => {
 
 describe("a store of a property on a method", () => {
   const ABOVE = `${TYPES} interface X { x: number }`;
-  const THIS = "class T { m(): number { return 5; } go(): number { (this.m as unknown as X).x = 7; return 1; } }";
+  const THIS =
+    "class T { m(): number { return 5; } go(): number { ((this.m as (() => number) | X) as X).x = 7; return 1; } }";
   test("read from an object typed as its class is refused", () =>
     assertRefused(
-      run(ABOVE, "const o = new C(); (o.m as unknown as X).x = 7; return 1;"),
+      run(ABOVE, "const o = new C(); ((o.m as typeof o.m | X) as X).x = 7; return 1;"),
       LoweringDiagCode.PropertyOfNonStructNotSupported
     ));
   test("read from this is refused", () =>
@@ -1010,10 +1015,10 @@ describe("a store of a property on a method", () => {
   runCases(ABOVE, [
     [
       "read from an object typed as an interface faults",
-      "const o: G = new C(); (o.m as unknown as X).x = 7; return 1;",
+      "const o: G = new C(); ((o.m as typeof o.m | X) as X).x = 7; return 1;",
       FAULT,
     ],
-    ["held in a variable faults", "const f = new C().m; (f as unknown as X).x = 7; return 1;", FAULT],
+    ["held in a variable faults", "const f = new C().m; ((f as typeof f | X) as X).x = 7; return 1;", FAULT],
   ]);
 });
 

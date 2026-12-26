@@ -290,19 +290,19 @@ const chain = family(
     optionalObjectKey: "const o: L | undefined = lit(3) as L | undefined; return o?.['g'](4) ?? -1;",
   },
   `interface Me { a: number; m(n: number): number; me(): Me }
-class CM { a = 5; m(n: number): number { return n + this.a; } me(): Me { return this; } no(): Me { return undefined as unknown as Me; } }
+class CM { a = 5; m(n: number): number { return n + this.a; } me(): Me { return this; } no(): Me { return (undefined as Me | undefined) as Me; } }
 interface L { a: number; g: Fn }
 interface H { a: number; f?: (n: number) => L }
 interface Deep { p: L }
 function mk(): CM { calls++; return new CM(); }
 function mkI(): Me { calls++; return new CM(); }
 function lit(n: number): L { return { a: n, g: (k: number): number => k + n }; }
-function none(n: number): L { return undefined as unknown as L; }
+function none(n: number): L { return (undefined as L | undefined) as L; }
 function mkH(): H { calls++; return { a: 1, f: lit }; }
 class K7 { a = 2; h(): L { return lit(this.a); } }
 class R7 { a = 7; h: () => L; constructor(k: K7) { this.h = k.h; } }
 interface OH { a: number; h?: () => L }
-function mkR(): OH { calls++; return new R7(new K7()) as unknown as OH; }`
+function mkR(): OH { calls++; return new R7(new K7()) as OH; }`
 );
 
 /** The rows of every family. */

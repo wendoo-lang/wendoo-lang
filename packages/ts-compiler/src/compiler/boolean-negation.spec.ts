@@ -124,22 +124,26 @@ describe("the negation of a value that stands under `boolean`", () => {
     });
   }
 
-  const otherKinds: Record<string, { above?: string; make: string }> = {
-    "a text": { make: `"a"` },
-    "an empty text": { make: `""` },
-    "a list": { above: "const xs: number[] = [1];", make: "xs" },
-    "a struct": { above: "interface P { a: number } const p: P = { a: 1 };", make: "p" },
-    "a member of an enum of numbers": { above: "enum E { Z, O }", make: "E.O" },
-    "a member of an enum of texts": { above: 'enum S { A = "a", B = "b" }', make: "S.A" },
-    "a map": { above: 'const held = new Map<string, number>([["a", 1]]);', make: "held" },
-    "a function": { above: "function twice(n: number): number { return n * 2; }", make: "twice" },
-    "a buffer": { make: "Buffer.from([1])" },
+  const otherKinds: Record<string, { above?: string; make: string; type: string }> = {
+    "a text": { make: `"a"`, type: "string" },
+    "an empty text": { make: `""`, type: "string" },
+    "a list": { above: "const xs: number[] = [1];", make: "xs", type: "number[]" },
+    "a struct": { above: "interface P { a: number } const p: P = { a: 1 };", make: "p", type: "P" },
+    "a member of an enum of numbers": { above: "enum E { Z, O }", make: "E.O", type: "E" },
+    "a member of an enum of texts": { above: 'enum S { A = "a", B = "b" }', make: "S.A", type: "S" },
+    "a map": { above: 'const held = new Map<string, number>([["a", 1]]);', make: "held", type: "Map<string, number>" },
+    "a function": {
+      above: "function twice(n: number): number { return n * 2; }",
+      make: "twice",
+      type: "((n: number) => number)",
+    },
+    "a buffer": { make: "Buffer.from([1])", type: "Buffer" },
   };
-  for (const [title, { above = "", make }] of Object.entries(otherKinds)) {
+  for (const [title, { above = "", make, type }] of Object.entries(otherKinds)) {
     test(`${title} gives true`, () => {
       const outcome = runUserSource(`import { type Context, Sensor } from "wendoo";
 ${above}
-function v(): boolean { return ${make} as unknown as boolean; }
+function v(): boolean { return (${make} as ${type} | boolean) as boolean; }
 export default Sensor({
   name: "negation",
   onExecute(ctx: Context): boolean { const x = v(); return !x; },
@@ -173,13 +177,13 @@ describe("the negation of an operand that gives a number, by how the operand is 
       zero: [ZERO, LEFT_OUT],
     },
     "a call typed as the literal `true`": {
-      above: "function v(x: boolean): true { return x as unknown as true; }",
+      above: "function v(x: boolean): true { return x as true; }",
       body: `return !v(${RED});`,
       counted: [PLACED, LEFT_OUT],
       zero: [ZERO, LEFT_OUT],
     },
     "a call typed as the literal `false`": {
-      above: "function v(x: boolean): false { return x as unknown as false; }",
+      above: "function v(x: boolean): false { return x as false; }",
       body: `return !v(${RED});`,
       counted: [PLACED, LEFT_OUT],
       zero: [ZERO, LEFT_OUT],
@@ -207,7 +211,7 @@ describe("a negated count in an expression", () => {
 
   test("the operand is evaluated once", () => {
     const above = `let calls = 0;
-function count(n: number): boolean { calls = calls + 1; return n as unknown as boolean; }`;
+function count(n: number): boolean { calls = calls + 1; return (n as number | boolean) as boolean; }`;
     assert.deepEqual(
       runWithRed("const b = !count(1); return b ? -1 : calls;", LEFT_OUT, { above, returns: "number" }),
       mkNumberValue(1)

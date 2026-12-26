@@ -549,7 +549,7 @@ export default Sensor({
   onExecute(ctx: Context): Vector2 {
     const obj: Vector2 = { x: 3, y: 7 };
     const { x, ...rest } = obj;
-    return rest as unknown as Vector2;
+    return rest as Vector2;
   },
 });
 `;
@@ -651,7 +651,7 @@ export default Sensor({
   onExecute(ctx: Context): Player {
     const player: Player = { name: "alice", pos: { x: 1, y: 2 }, health: 100 };
     const { name, ...rest } = player;
-    return rest as unknown as Player;
+    return rest as Player;
   },
 });
 `;

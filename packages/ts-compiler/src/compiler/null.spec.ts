@@ -721,9 +721,9 @@ export default Sensor({
 import { Sensor, type Context } from "wendoo";
 
 export default Sensor({
-  name: "template-any",
+  name: "template-unknown",
   onExecute(ctx: Context): string {
-    const x: any = 42;
+    const x: unknown = 42;
     return \`val: \${x}\`;
   },
 });

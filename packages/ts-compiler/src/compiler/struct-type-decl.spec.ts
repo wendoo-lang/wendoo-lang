@@ -944,7 +944,7 @@ export type Position = StructOf<typeof Position>;
       `import { StructType, type StructOf } from "wendoo";
 
 export const Position = StructType({
-  name: 42 as any,
+  name: (42 as number | string) as string,
   fields: { x: "number", y: "number" },
 });
 export type Position = StructOf<typeof Position>;
@@ -961,7 +961,7 @@ export type Position = StructOf<typeof Position>;
 
 export const Position = StructType({
   name: "position",
-  fields: 42 as any,
+  fields: (42 as number | { x: "number"; y: "number" }) as { x: "number"; y: "number" },
 });
 export type Position = StructOf<typeof Position>;
 `
@@ -1098,7 +1098,7 @@ export type Position = StructOf<typeof Position>;
     const services = __test__createBrainServices();
     const source = `import { Sensor, type Context, type TypeRef } from "wendoo";
 
-const NotAType = null as unknown as TypeRef<number>;
+const NotAType = (null as TypeRef<number> | null) as TypeRef<number>;
 
 export default Sensor({
   name: "bad return",

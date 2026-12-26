@@ -238,12 +238,12 @@ describe("a member of the class whose type is not the one the type names", () =>
   for (const [title, above, body] of [
     [
       "a string",
-      'interface S { m(x: number): string; m(x: string): string } class G { a = 1; m(x: number): string; m(x: string): E; m(x: string | number): any { return typeof x === "string" ? E.X : "q"; } }',
+      'interface S { m(x: number): string; m(x: string): string } class G { a = 1; m(x: number): string; m(x: string): E; m(x: string | number): string { return typeof x === "string" ? ((E.X as E | string) as string) : "q"; } }',
       'return o.m("a").length;',
     ],
     [
       "a number",
-      "interface S { m(x: number): number; m(x: number, y: number): number } class G { m(x: number): number; m(x: number, y: number): N; m(x: number, y?: number): any { return N.P; } }",
+      "interface S { m(x: number): number; m(x: number, y: number): number } class G { m(x: number): number; m(x: number, y: number): N; m(x: number, y?: number): number | N { return N.P; } }",
       "return o.m(1, 2) + 1;",
     ],
   ]) {

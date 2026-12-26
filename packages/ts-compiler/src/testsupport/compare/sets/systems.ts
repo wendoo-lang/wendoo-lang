@@ -189,17 +189,17 @@ const DECLARED_TYPES: Readonly<
   getValue(key: string): number { return 500 + key.length; },
   reset(): number { return 9; },
   getMode(): HX { return HX.a; },
-  fetchData(url: string): Promise<string> { return null as unknown as Promise<string>; },`,
+  fetchData(url: string): Promise<string> { return (null as Promise<string> | null) as Promise<string>; },`,
     uses: [
       ["getValue", '"k"', "return $C ?? -1;"],
-      ["reset", "", "return $C as unknown as number;"],
+      ["reset", "", "return ($C as void | number) as number;"],
       ["getMode", "", "return $C === HX.a ? 1 : 0;"],
     ],
   },
   "Map<string, number>": {
     system: `state: { size: 4 },
   get(k: string): number | undefined { return 77; },
-  set(k: string, v: number): never { return undefined as unknown as never; },
+  set(k: string, v: number): never { return undefined as never; },
   has(k: string): boolean { return k === "a"; },
   delete(k: string): boolean { return true; },
   clear(): void {},
@@ -295,18 +295,20 @@ function use(s: typeof Sys): number { return s.tick(1); }`,
   )
 );
 
-const MAP_STATE = `const Sys = System({
+/** A System whose state is the value `make` of the type `type`, under a type with the field `count`. */
+const stateOf = (make: string, type: string): string => `const Sys = System({
   name: "sys",
-  state: new Map<string, number>([["count", 3]]) as unknown as { count: number },
+  state: (${make} as ${type} | { count: number }) as { count: number },
   plain(n: number): number { return n + 1; },
 });`;
+const MAP_STATE = stateOf('new Map<string, number>([["count", 3]])', "Map<string, number>");
 const otherState = [
   written("otherState", "mapFieldRead", MAP_STATE, "return Sys.count ?? 5;"),
   written("otherState", "mapMethod", MAP_STATE, "return Sys.plain(1);"),
   written(
     "otherState",
     "functionMethod",
-    MAP_STATE.replace(/new Map.* as unknown/, "((n: number): number => n) as unknown"),
+    stateOf("((n: number): number => n)", "((n: number) => number)"),
     "return Sys.plain(1);"
   ),
 ];

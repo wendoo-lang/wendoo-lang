@@ -141,7 +141,7 @@ describe("a nested store into a host object: other forms of the store", () => {
 
 describe("a nested store into a plain object", () => {
   test("held under a hooked type: the struct the right side put in the link stays there", () => {
-    const body = `const o: HasPos = { pos: { x: 1, y: 2 } }; const h = o as unknown as HostMover; const before = o.pos;
+    const body = `const o: HasPos = { pos: { x: 1, y: 2 } }; const h = (o as HasPos | HostMover) as HostMover; const before = o.pos;
 h.pos.x = (h.pos = { x: 7, y: 8 }).y; return (${xy("o.pos")}) * 100 + ${xy("before")};`;
     assert.deepEqual(run(HAS_POS, body), { end: "7882", sets: [] });
   });
@@ -296,7 +296,7 @@ o[k as "pos"].x = (o.pos = { x: 7, y: 8 }).y; return (${xy("o.pos")}) * 100 + ${
 
     /** `extra` is no field of the host's type, so the object holds it by reference, and the function compares the name. */
     test("a field a host object gained keeps a struct the right side put there", () => {
-      const body = `const w = args.m! as unknown as Wide; w.extra = { x: 1, y: 2 }; const before = w.extra;
+      const body = `const w = args.m! as Wide; w.extra = { x: 1, y: 2 }; const before = w.extra;
 const k: "pos" | "extra" = ctx.time >= 0 ? "extra" : "pos";
 w[k]!.x = (w.extra = { x: 7, y: 8 }).y; return (${xy("w.extra")}) * 100 + ${xy("before")};`;
       assert.equal(run("interface Wide { pos: HostVec; extra?: HostVec }", body).end, "7882");
@@ -319,7 +319,7 @@ interface HasBoth { both: HostVec }`;
     ["with a setter", "k.both.x = 5;"],
     ["with a setter, under a key that is not certain", 'const name: string = "both"; k[name as "both"].x = 5;'],
     ["with a setter, under an interface", "const i: HasBoth = k; i.both.x = 5;"],
-    ["with a setter, under a hooked type", "const h = k as unknown as HostMover; h.pos.x = 5;"],
+    ["with a setter, under a hooked type", "const h = (k as K | HostMover) as HostMover; h.pos.x = 5;"],
     ["without a setter", "k.alone.x = 5;"],
   ]) {
     test(`${title}: what the getter gives is changed, and no setter is called`, () => {
@@ -534,10 +534,10 @@ describe("a right side or a key that puts a struct in a link that holds none, or
   const above = `interface Frame { inner?: HostVec } interface HasFrame { frame: Frame }
 function fill(h: HasFrame): number { const f: Frame = { inner: { x: 7, y: 8 } }; h.frame = f; return 5; }
 function clear(h: HasFrame): number { const f: Frame = {}; h.frame = f; return 5; }
-function put(h: HasFrame, value: unknown): number { const f: Frame = { inner: value as HostVec }; h.frame = f; return 5; }
+function put(h: HasFrame, value: HostVec | number | string): number { const f: Frame = { inner: value as HostVec }; h.frame = f; return 5; }
 function fillKey(h: HasFrame): "x" { fill(h); return "x"; }
 function clearKey(h: HasFrame): "x" { clear(h); return "x"; }`;
-  const bind = "const h = args.m! as unknown as HasFrame;";
+  const bind = "const h = args.m! as HasFrame;";
 
   /** TypeScript throws: the object of the store is evaluated first, and it is nothing. */
   for (const [title, store] of [

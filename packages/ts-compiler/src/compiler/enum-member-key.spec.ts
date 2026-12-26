@@ -98,16 +98,20 @@ const MEMBERS: readonly (readonly [member: string, text: "y" | "1"])[] = [
   ["HostNumber.high", "1"],
 ];
 
+/** The enum type of a member written `Enum.member`. */
+const enumOf = (member: string): string => member.split(".")[0];
+
 /** How a key holds a member behind a type that shows no enum: runs `use`, which is given the key as an expression of type `type`. */
 const HELD: Readonly<
   Record<string, (member: string, type: string, use: (key: string) => string) => UserSourceOutcome>
 > = {
   "as any": (member, type, use) => run(`const e: any = ${member}; ${use(`(e as ${type})`)}`),
   "as unknown": (member, type, use) => run(`const e: unknown = ${member}; ${use(`(e as ${type})`)}`),
-  "in a string variable": (member, type, use) => run(`const e: string = ${member} as any; ${use(`(e as ${type})`)}`),
+  "in a string variable": (member, type, use) =>
+    run(`const e: string = (${member} as ${enumOf(member)} | string) as string; ${use(`(e as ${type})`)}`),
   "behind a type parameter": (member, type, use) =>
-    run(`return go(${member});`, "number", `function go<T>(e: T): number { ${use(`(e as unknown as ${type})`)} }`),
-  "behind a cast": (member, type, use) => run(use(`(${member} as unknown as ${type})`)),
+    run(`return go(${member});`, "number", `function go<T>(e: T): number { ${use(`(e as ${type})`)} }`),
+  "behind a cast": (member, type, use) => run(use(`((${member} as ${enumOf(member)} | ${type}) as ${type})`)),
 };
 
 type Site = readonly [use: (key: string) => string, expected: Readonly<Record<"y" | "1", number>>];
@@ -313,15 +317,14 @@ describe("a for...in key of a record stored under numbers, cast to a number", ()
   });
 
   test("arithmetic gives nothing, and a comparison with a number is false", () => {
-    for (const cast of ["k as unknown as number", "k as any"]) {
-      for (const expression of ["n * 3", "n - 1", "n + 1", "n / 2", "-n"]) {
-        const body = `let c = 0; for (const k in r) { const n: number = ${cast}; const v: number | undefined = ${expression}; if (v === undefined) { c += 1; } } return c;`;
-        assertGives(run(`${ENTRIES} ${body}`), 3);
-      }
-      for (const comparison of ["n < 2", "n > 0", "n <= 2", "n >= 0", "n == 1", "n != 1", "n !== 1"]) {
-        const body = `let c = 0; for (const k in r) { const n: number = ${cast}; if (${comparison}) { c += 1; } } return c;`;
-        assertGives(run(`${ENTRIES} ${body}`), 0);
-      }
+    const cast = "(k as string | number) as number";
+    for (const expression of ["n * 3", "n - 1", "n + 1", "n / 2", "-n"]) {
+      const body = `let c = 0; for (const k in r) { const n: number = ${cast}; const v: number | undefined = ${expression}; if (v === undefined) { c += 1; } } return c;`;
+      assertGives(run(`${ENTRIES} ${body}`), 3);
+    }
+    for (const comparison of ["n < 2", "n > 0", "n <= 2", "n >= 0", "n == 1", "n != 1", "n !== 1"]) {
+      const body = `let c = 0; for (const k in r) { const n: number = ${cast}; if (${comparison}) { c += 1; } } return c;`;
+      assertGives(run(`${ENTRIES} ${body}`), 0);
     }
   });
 
@@ -333,16 +336,29 @@ describe("a for...in key of a record stored under numbers, cast to a number", ()
 
   test("a list store under it, plain or compound, faults, and a list read finds the element", () => {
     const list = `${ENTRIES} const xs = [7, 8, 9];`;
-    assertFaults(run(`${list} for (const k in r) { xs[k as any] = 9; } return 1;`));
-    assertFaults(run(`${list} for (const k in r) { xs[k as any] += 9; } return 1;`));
-    assertGives(run(`${list} let t = 0; for (const k in r) { t += xs[k as any]; } return t;`), 24);
+    assertFaults(run(`${list} for (const k in r) { xs[(k as string | number) as number] = 9; } return 1;`));
+    assertFaults(run(`${list} for (const k in r) { xs[(k as string | number) as number] += 9; } return 1;`));
+    assertGives(
+      run(`${list} let t = 0; for (const k in r) { t += xs[(k as string | number) as number]; } return t;`),
+      24
+    );
   });
 });
 
 test("a struct store under a key typed as an index name that holds an enum member names the member's text", () => {
   for (const member of ["Num.B", "HostNumber.high"]) {
-    assertGives(run(`const o = bag(); let k: "1" = ${member} as any; o[k] = 9; return o["0"] * 10 + o["1"];`), 39);
-    assertGives(run(`const o = bag(); let k: "0" = ${member} as any; o[k] = 9; return o["0"] * 10 + o["1"];`), 39);
+    assertGives(
+      run(
+        `const o = bag(); let k: "1" = (${member} as ${enumOf(member)} | "1") as "1"; o[k] = 9; return o["0"] * 10 + o["1"];`
+      ),
+      39
+    );
+    assertGives(
+      run(
+        `const o = bag(); let k: "0" = (${member} as ${enumOf(member)} | "0") as "0"; o[k] = 9; return o["0"] * 10 + o["1"];`
+      ),
+      39
+    );
   }
 });
 
@@ -354,9 +370,8 @@ describe("an enum member as the separator of a join", () => {
   for (const [member, text] of MEMBERS) {
     test(`${member} behind a type that shows no enum`, () => {
       for (const declare of [
-        `const e: any = ${member};`,
-        `const e: unknown = ${member};`,
-        `const e: string = ${member} as any;`,
+        `const e = ${member} as string | number;`,
+        `const e: string = (${member} as ${enumOf(member)} | string) as string;`,
       ]) {
         assertGives(run(`${declare} return [1, 2].join(e as string);`, "string"), `1${text}2`);
       }
@@ -369,7 +384,7 @@ describe("an enum member as the key of a Map and as an index", () => {
   /** A converted key would come back from `keys()` as text under the enum's type. */
   test("a Map faults on one, in a store and in a read", () => {
     for (const member of ["Text.B", "Num.B"]) {
-      const type = member.split(".")[0];
+      const type = enumOf(member);
       assertFaults(run(`const m = new Map<${type}, number>(); m.set(${member}, 1); return 1;`));
       assertFaults(run(`const m = new Map<${type}, number>(); return m.get(${member}) ?? -1;`));
     }
@@ -389,11 +404,12 @@ describe("an enum member as the key of a Map and as an index", () => {
  * A limit against TypeScript, whose value is the string `"q"` or `"B"` itself. A
  * literal cast to an enum none of whose members has that value is an enum value
  * with the text as its key: `"q" as Text` has no text, and `"B" as Text` is the
- * member `Text.B`, whose text is `y`. `any` hides the enum from the key's type.
+ * member `Text.B`, whose text is `y`. The cast to the text's literal type hides
+ * the enum from the key's type.
  */
 describe("a literal cast to an enum that has no member of that value, as a key and as a separator", () => {
-  const NO_MEMBER = 'let k: "q" = ("q" as Text) as any;';
-  const KEY_OF_MEMBER = 'let k: "B" = ("B" as Text) as any;';
+  const NO_MEMBER = 'let k: "q" = (("q" as Text) as Text | "q") as "q";';
+  const KEY_OF_MEMBER = 'let k: "B" = (("B" as Text) as Text | "B") as "B";';
   const OBJECT = "const o = { q: 1, B: 2, y: 3 };";
   const RECORD = "const r: Record<string, number> = { q: 1, B: 2, y: 3 };";
 

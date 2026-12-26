@@ -497,7 +497,7 @@ describe("a key of one literal type is classified by its type's name where its d
 let mk: "a" | "b" | "m" = "a";
 function flip(): void { mk = "m"; }`;
   for (const [title, use, expected] of [
-    ["read", "const f = o[mk] as unknown as () => number; return f();", 4],
+    ["read", "const f = (o[mk] as number | (() => number)) as () => number; return f();", 4],
     ["store", "o[mk] = 5; return o.a;", 5],
     ["compound store", "o[mk] += 5; return o.a;", 6],
     ["destructured", "const { [mk]: z } = o; return z;", 1],
@@ -645,7 +645,7 @@ class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } 
     { title: "an enum member cast to string first", before: 'let k: "b" = Dir.B as string as "b";', key: "k" },
     { title: "an enum member through any", before: 'const k: "b" = Dir.B as any;', key: "k" },
     { title: "a cast at the key", key: 'Dir.B as string as "b"' },
-    { title: "an enum variable cast at the key", before: "const e: Dir = Dir.B;", key: 'e as unknown as "b"' },
+    { title: "an enum variable cast at the key", before: "const e: Dir = Dir.B;", key: '(e as Dir | "b") as "b"' },
   ];
   const objects: readonly Source[] = [
     { title: "a struct", make: "const o: P = { a: 1, b: 2 };" },
@@ -675,10 +675,10 @@ class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } 
 
   test("a read and a link take the text of an enum member held by a variable that the key casts", () => {
     for (const object of objects) {
-      const body = `const e: Dir = Dir.B; ${object.make} return o[e as unknown as "b"];`;
+      const body = `const e: Dir = Dir.B; ${object.make} return o[(e as Dir | "b") as "b"];`;
       assertGives(run(ABOVE, body), 2);
     }
-    const linked = `const e: Dir = Dir.B; ${LINKED_Q} o[e as unknown as "b"].x += 5; return o[e as unknown as "b"].x;`;
+    const linked = `const e: Dir = Dir.B; ${LINKED_Q} o[(e as Dir | "b") as "b"].x += 5; return o[(e as Dir | "b") as "b"].x;`;
     assertGives(run(ABOVE, linked), 7);
   });
 
@@ -694,8 +694,8 @@ class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } 
       assertGives(run(ABOVE, `let k: "b" = Dir.B as string as "b"; ${body}`), expected));
   }
   for (const [title, key] of [
-    ["a number", "5 as any"],
-    ["nothing", "undefined as any"],
+    ["a number", '(5 as number | "b") as "b"'],
+    ["nothing", '(undefined as undefined | "b") as "b"'],
   ] as const) {
     for (const [use, body] of readsAndLinks) {
       test(`${title}: ${use} faults`, () => {
@@ -706,7 +706,7 @@ class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } 
   }
 
   test("a store under a key typed as an index takes the key's value, and faults when it is no string", () => {
-    const body = 'const o: N = { "0": 6, "1": 7 }; let k: "1" = 0 as any; o[k] = 9; return o["1"];';
+    const body = 'const o: N = { "0": 6, "1": 7 }; let k: "1" = (0 as number | "1") as "1"; o[k] = 9; return o["1"];';
     const outcome = run('interface N { "0": number; "1": number }', body);
     assert.equal(outcome.kind, "fault", JSON.stringify(outcome));
   });
@@ -714,7 +714,7 @@ class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } 
   test("a number under the text of an index, destructured from a record and from a struct", () => {
     const above = 'interface N { "0": number; "1": number }';
     const body = `const r: Record<string, number> = { "0": 4, "1": 5 }; const o: N = { "0": 6, "1": 7 };
-const { [1 as any as "1"]: x } = r; const { [1 as any as "1"]: y } = o; return x * 10 + y;`;
+const { [(1 as number | "1") as "1"]: x } = r; const { [(1 as number | "1") as "1"]: y } = o; return x * 10 + y;`;
     assertGives(run(above, body), 57);
   });
 
@@ -746,17 +746,17 @@ class LG { a: I = { x: 1 }; b: I = { x: 2 }; get g(): number { return 3; } }
 interface Calls { m(n: number): number; h(n: number): number }
 class C { m(n: number): number { return n; } h(n: number): number { return n + 1; } }`;
   const keys: readonly Key[] = [
-    { title: "a member, cast to its text", before: "const e: Dir = Dir.B;", key: 'e as unknown as "b"' },
-    { title: "a member, cast to another name", before: "const e: Dir = Dir.B;", key: 'e as unknown as "a"' },
+    { title: "a member, cast to its text", before: "const e: Dir = Dir.B;", key: '(e as Dir | "b") as "b"' },
+    { title: "a member, cast to another name", before: "const e: Dir = Dir.B;", key: '(e as Dir | "a") as "a"' },
     {
       title: "a string, cast to its text",
       before: 'const text: string = "b"; const e = text as Dir;',
-      key: 'e as unknown as "b"',
+      key: '(e as Dir | "b") as "b"',
     },
     {
       title: "a string, cast to another name",
       before: 'const text: string = "b"; const e = text as Dir;',
-      key: 'e as unknown as "a"',
+      key: '(e as Dir | "a") as "a"',
     },
   ];
   const plain: readonly Source[] = [
@@ -784,23 +784,30 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
     test(`${key.title}, destructured from a record`, () => assertOperation(held, RECORD, OPERATIONS.destructured));
   }
 
-  for (const [title, above, before, key] of [
-    ["an optional variable", "function pick(): Dir | undefined { return Dir.B; }", "const e = pick();", "e"],
-    ["a variable typed as one member", "", "const e = Dir.B as Dir.B;", "e"],
+  for (const [title, above, before, key, type] of [
+    [
+      "an optional variable",
+      "function pick(): Dir | undefined { return Dir.B; }",
+      "const e = pick();",
+      "e",
+      "Dir | undefined",
+    ],
+    ["a variable typed as one member", "", "const e = Dir.B as Dir.B;", "e", "Dir.B"],
     [
       "a variable typed as the enum or a string",
       'function pick(): Dir | "z" { return Dir.B; }',
       "const e = pick();",
       "e",
+      'Dir | "z"',
     ],
-    ["a property", "interface Held { e: Dir }", "const held: Held = { e: Dir.B };", "held.e"],
-    ["a call", "function pick(): Dir { return Dir.B; }", "", "pick()"],
-    ["a member written in place", "", "", "Dir.B"],
+    ["a property", "interface Held { e: Dir }", "const held: Held = { e: Dir.B };", "held.e", "Dir"],
+    ["a call", "function pick(): Dir { return Dir.B; }", "", "pick()", "Dir"],
+    ["a member written in place", "", "", "Dir.B", "Dir"],
   ]) {
     for (const object of plain) {
       for (const operation of ["read", "store", "compound store", "destructured"]) {
         test(`${title}, on ${object.title}: ${operation}`, () => {
-          const cast: Key = { title, above: `${ABOVE}\n${above}`, before, key: `${key} as unknown as "b"` };
+          const cast: Key = { title, above: `${ABOVE}\n${above}`, before, key: `(${key} as ${type} | "b") as "b"` };
           assertOperation(cast, object, OPERATIONS[operation]);
         });
       }
@@ -813,12 +820,15 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
   ]) {
     for (const [object, make] of [
       ["an instance", "const o = new C();"],
-      ["an instance under an interface", "const o = new C() as unknown as Calls;"],
+      ["an instance under an interface", "const o = new C() as Calls;"],
       ["a plain object", "const o: Calls = { m: (n: number): number => n, h: (n: number): number => n + 1 };"],
     ]) {
       for (const name of ["h", "m"]) {
         test(`${title} cast to "${name}", in a call on ${object}`, () => {
-          for (const call of [`o[e as unknown as "${name}"](3)`, `(o[e as unknown as "${name}"]?.(3) ?? -1)`]) {
+          for (const call of [
+            `o[(e as Dir | "${name}") as "${name}"](3)`,
+            `(o[(e as Dir | "${name}") as "${name}"]?.(3) ?? -1)`,
+          ]) {
             assertGives(run(ABOVE, `${declare} ${make} return ${call};`), 4);
           }
         });
@@ -834,20 +844,21 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
  */
 describe("a cast key whose value is neither a string nor an enum member, on a class with an accessor", () => {
   const ABOVE = "class G { v = 1; b = 2; get a(): number { return this.v; } set a(x: number) { this.v = x; } }";
-  for (const [title, value] of [
-    ["a number", "1"],
-    ["a boolean", "true"],
-    ["nothing", "undefined"],
+  for (const [title, type, value] of [
+    ["a number", "number", "1"],
+    ["a boolean", "boolean", "true"],
+    ["nothing", "undefined", "undefined"],
   ]) {
-    const declare = `const e: any = ${value};`;
+    const declare = `const e: ${type} = ${value};`;
+    const key = `(e as ${type} | "a") as "a"`;
     test(`${title}: a read faults`, () => {
-      const outcome = run(ABOVE, `${declare} const o = new G(); return o[e as "a"];`);
+      const outcome = run(ABOVE, `${declare} const o = new G(); return o[${key}];`);
       assert.equal(outcome.kind, "fault", JSON.stringify(outcome));
     });
     test(`${title}: a store and a pattern take the name of the key's type`, () => {
-      const store = `${declare} const o = new G(); o[e as "a"] = 7; return o.v * 10 + o.b;`;
+      const store = `${declare} const o = new G(); o[${key}] = 7; return o.v * 10 + o.b;`;
       assertGives(run(ABOVE, store), 72);
-      assertGives(run(ABOVE, `${declare} const o = new G(); const { [e as "a"]: z } = o; return z;`), 1);
+      assertGives(run(ABOVE, `${declare} const o = new G(); const { [${key}]: z } = o; return z;`), 1);
     });
   }
 });
@@ -869,18 +880,25 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
     ["any", "(e: any)", 'e as "NAME"'],
     ["unknown", "(e: unknown)", 'e as "NAME"'],
     ["a string", "(e: string)", 'e as "NAME"'],
-    ["a type parameter over one member", "<T extends Dir.MEMBER>(e: T)", 'e as unknown as "NAME"'],
-    ["a type parameter over the enum or a string", "<T extends Dir | string>(e: T)", 'e as unknown as "NAME"'],
-    ["an intersection", "(e: Dir & { z?: number })", 'e as unknown as "NAME"'],
-    ["the enum in the middle of a cast", "(e: any)", 'e as Dir as unknown as "NAME"'],
-    ["one branch of a conditional", "(e: Dir)", '(e === Dir.A ? "NAME" : (e as unknown as "NAME"))'],
-    ["the left side of ??", "(e: Dir | undefined)", '((e as unknown as "NAME" | undefined) ?? "NAME")'],
+    ["a type parameter over one member", "<T extends Dir.MEMBER>(e: T)", '(e as Dir | "NAME") as "NAME"'],
+    ["a type parameter over the enum or a string", "<T extends Dir | string>(e: T)", 'e as "NAME"'],
+    ["an intersection", "(e: Dir & { z?: number })", '(e as Dir | "NAME") as "NAME"'],
+    ["the enum in the middle of a cast", "(e: string)", '((e as Dir) as Dir | "NAME") as "NAME"'],
+    ["one branch of a conditional", "(e: Dir)", '(e === Dir.A ? "NAME" : ((e as Dir | "NAME") as "NAME"))'],
+    [
+      "the left side of ??",
+      "(e: Dir | undefined)",
+      '(((e as Dir | "NAME" | undefined) as "NAME" | undefined) ?? "NAME")',
+    ],
   ];
-  const go = (parameter: string, statements: string, member: string): UserSourceOutcome =>
-    run(
+  /** The casts of the argument of a `string` parameter keep the member: with no cast its text is passed. */
+  const go = (parameter: string, statements: string, member: string): UserSourceOutcome => {
+    const argument = parameter === "(e: string)" ? `(Dir.${member} as Dir | string) as string` : `Dir.${member}`;
+    return run(
       `${ABOVE}\nfunction go${parameter.replace("MEMBER", member)}: number { ${statements} }`,
-      `return go(Dir.${member} as any);`
+      `return go(${argument});`
     );
+  };
 
   for (const [title, parameter, text] of forms) {
     const key = text.replaceAll("NAME", "a");
@@ -901,7 +919,7 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
       ['o[e as "a" | "b"] = 7; return o.v * 10 + o.b;', 17],
       ['const { [e as "a" | "b"]: z } = o; return z;', 2],
     ] as const) {
-      assertGives(go("(e: any)", `const o = new G(); ${statements}`, "B"), expected);
+      assertGives(go("(e: string)", `const o = new G(); ${statements}`, "B"), expected);
     }
   });
 });

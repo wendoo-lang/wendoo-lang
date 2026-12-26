@@ -672,7 +672,7 @@ export default Conversion({
     const services = __test__createBrainServices();
     const source = `import { Conversion, type TypeRef } from "wendoo";
 
-const NotAToken = null as unknown as TypeRef<number>;
+const NotAToken = (null as TypeRef<number> | null) as TypeRef<number>;
 
 export default Conversion({
   from: NotAToken,

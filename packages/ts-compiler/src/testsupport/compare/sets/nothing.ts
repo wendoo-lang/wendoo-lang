@@ -15,7 +15,7 @@ type Origin = (type: Typed) => { above?: string; make: string };
 
 /** The origins that give nothing under any type. In TypeScript each gives `undefined`. */
 const ORIGINS: Record<string, Origin> = {
-  cast: (type) => ({ make: `undefined as unknown as ${type}` }),
+  cast: (type) => ({ make: `(undefined as ${type} | undefined) as ${type}` }),
   optionalField: (type) => ({
     above: `interface Box { held?: ${type} } const box: Box = {};`,
     make: "box.held!",

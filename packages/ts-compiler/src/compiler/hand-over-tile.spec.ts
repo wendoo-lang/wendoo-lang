@@ -84,7 +84,7 @@ export class Spot { y = 1; x = 1; }
 export class Other {
   y = 1;
   x = 1;
-  constructor(other: boolean) { if (other) return new Computed() as unknown as Other; }
+  constructor(other: boolean) { if (other) return new Computed() as Other; }
 }
 
 export function flipped(): Pt { return new Flipped(); }
@@ -440,7 +440,7 @@ describe("a value handed over under a type user source declares", () => {
   test("instances of two classes with a getter, by turns", () => {
     const above = `class ComputedY { x = 6; get y(): number { return 8; } }
 let turn = 0;
-function next(): Pt { turn = turn + 1; const a: any = turn % 2 === 1 ? new Computed() : new ComputedY(); return a; }
+function next(): Pt { turn = turn + 1; const a = turn % 2 === 1 ? ((new Computed() as Computed | Pt) as Pt) : ((new ComputedY() as ComputedY | Pt) as Pt); return a; }
 `;
     const source = { t: givesPt("next()", above) };
     const rules = ["$v = t", "$n = $v .x", "$m = $v .y"];
@@ -452,7 +452,7 @@ function next(): Pt { turn = turn + 1; const a: any = turn % 2 === 1 ? new Compu
 
   test("an instance of a class with a setter `x` and no getter: a rule reads nothing, as the tile does", () => {
     const above =
-      "class SetOnly { y = 2; set x(v: number) { this.y = v; } }\nfunction made(): Pt { const a: any = new SetOnly(); return a; }\n";
+      "class SetOnly { y = 2; set x(v: number) { this.y = v; } }\nfunction made(): Pt { const a: Pt = new SetOnly(); return a; }\n";
     const observed = run({ t: givesPt("made()", above) }, ["$v = t", "$n = $v .x", "$m = $v .y"], { typeName: "Pt" });
     assert.deepEqual([observed.values.n, observed.values.m, observed.faults], [undefined, 2, 0]);
   });
@@ -479,7 +479,7 @@ export default Sensor({ name: "t", onExecute(ctx: Context): Pt { return ${make};
     };
     assert.equal(
       only(
-        "class K { y = 2; get x(): number { return 5; } }\nfunction made(): Pt { const a: any = new K(); return a; }",
+        "class K { y = 2; get x(): number { return 5; } }\nfunction made(): Pt { const a: Pt = new K(); return a; }",
         "made()"
       ).length,
       1
@@ -524,8 +524,8 @@ test("the factory of a `StructType` given an instance with a getter gives a valu
 describe("the new value keeps the other fields of the original", () => {
   test("a field a getter of the original fills is as the original holds it after the hand-over", () => {
     const tiles = {
-      t: `export default Sensor({ name: "t", onExecute(ctx: Context): HostVec { const a: any = new Fills(); return a; } });`,
-      read: READ("HostVec", '"HostVec"', "(args.p! as unknown as Fills).held"),
+      t: `export default Sensor({ name: "t", onExecute(ctx: Context): HostVec { const a: HostVec = new Fills(); return a; } });`,
+      read: READ("HostVec", '"HostVec"', "(args.p! as Fills).held"),
     };
     const observed = run(tiles, ["$n = read t"]);
     assert.deepEqual([observed.values.n, observed.faults], [5, 0]);
@@ -535,7 +535,7 @@ describe("the new value keeps the other fields of the original", () => {
     test(`another tile reads a field that ${typeName} does not name`, () => {
       const tiles = {
         t: `export default Sensor({ name: "t", returnType: ${ref}, onExecute(ctx: Context): ${type} { return computed(); } });`,
-        read: READ(type, ref, "(args.p! as unknown as Computed).k"),
+        read: READ(type, ref, "(args.p! as Computed).k"),
       };
       const observed = run(tiles, ["$n = read t"], { typeName: type });
       assert.deepEqual([observed.values.n, observed.faults], [4, 0]);
@@ -578,7 +578,7 @@ function z(): number { return new Z().m(1); }
   const gives = (type: string, make: string, above = METHODS): string =>
     `${above}export default Sensor({ name: "t", onExecute(ctx: Context): ${type} { ${make} } });`;
   const reads = (type: string, use: string): string =>
-    `${FILL}export default Sensor({ name: "read", onExecute(ctx: Context): number { const p = ctx.brain.getVariable("v") as unknown as ${type}; ${use} } });`;
+    `${FILL}export default Sensor({ name: "read", onExecute(ctx: Context): number { const p = (ctx.brain.getVariable("v") as HostVec | ${type}) as ${type}; ${use} } });`;
   const observe = (type: string, t: string, use: string): [value: unknown, faults: number] => {
     const observed = run({ t, read: reads(type, use) }, ["$v = t", "$n = read"], { typeName: type, thinks: 1 });
     return [observed.values.n, observed.faults];
@@ -642,7 +642,7 @@ describe("limits of a value a tile hands out", () => {
     });
 
     test(`a method of a ${cls} given under ${type} is not there in another tile that has the class, and a call faults`, () => {
-      const read = READ(type, ref, `(args.p! as unknown as ${cls}).three()`);
+      const read = READ(type, ref, `(args.p! as ${cls}).three()`);
       const observed = run({ t, read }, ["$n = read t"], { typeName: type, thinks: 1 });
       // A number variable no rule has set holds 0; the method would give 3.
       assert.deepEqual([observed.values.n, observed.faults], [0, 1]);
@@ -662,7 +662,7 @@ describe("limits of a value a tile hands out", () => {
   test("a field of a hooked original that the type does not name is not there in another tile", () => {
     const tiles = {
       t: `export default Sensor({ name: "t", returnType: "HostVec", onExecute(ctx: Context): HostVec { return actor(ctx); } });`,
-      read: READ("HostVec", '"HostVec"', "(args.p! as unknown as HostActor).id ?? -1"),
+      read: READ("HostVec", '"HostVec"', "(args.p! as HostActor).id ?? -1"),
     };
     const observed = run(tiles, ["$n = read t"]);
     assert.deepEqual([observed.values.n, observed.faults], [-1, 0]);
@@ -670,7 +670,7 @@ describe("limits of a value a tile hands out", () => {
 
   test("a value cast to a host type it shares no field with is handed over as a value of the type that holds nothing", () => {
     for (const make of ["actor(ctx)", "flipped()"]) {
-      const t = `export default Sensor({ name: "t", returnType: "HostFrame", onExecute(ctx: Context): HostFrame { return ${make} as unknown as HostFrame; } });`;
+      const t = `export default Sensor({ name: "t", returnType: "HostFrame", onExecute(ctx: Context): HostFrame { return (${make} as Pt | HostFrame) as HostFrame; } });`;
       const observed = run({ t }, ["$v = t", "$n = $v .inner .x"], { typeName: "HostFrame" });
       assert.equal(observed.typeOfV, mkTypeId(NativeType.Struct, "HostFrame"), make);
       assert.deepEqual([observed.values.n, observed.faults], [undefined, 0], make);
@@ -678,8 +678,8 @@ describe("limits of a value a tile hands out", () => {
   });
 
   test("a getter that faults, faults the tile that hands the value over", () => {
-    const above = `class Faulty { y = 2; get x(): number { const o = undefined as unknown as Pt; o.x = 1; return 5; } }
-function faulty(): HostVec { const a: any = new Faulty(); return a; }
+    const above = `class Faulty { y = 2; get x(): number { const o = (undefined as Pt | undefined) as Pt; o.x = 1; return 5; } }
+function faulty(): HostVec { const a: HostVec = new Faulty(); return a; }
 `;
     const t = `${above}export default Sensor({ name: "t", onExecute(ctx: Context): HostVec { return faulty(); } });`;
     const observed = run({ t }, ["$v = t"], { thinks: 1 });

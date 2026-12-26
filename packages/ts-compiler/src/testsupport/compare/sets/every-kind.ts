@@ -15,7 +15,7 @@ const COUNTER = `const Counter = System({
   init(ctx: Context) { this.count = 100; },
   think(ctx: Context) { this.count += 1; },
 });`;
-const CALL_NOTHING = "const f = undefined as unknown as () => number; return f();";
+const CALL_NOTHING = "const f = (undefined as (() => number) | undefined) as () => number; return f();";
 
 /** One row or a few for each way a row is written, each way it is run, each part of the host and each class. */
 export const knownRows: readonly KnownRow[] = [
@@ -93,7 +93,11 @@ const Total = System({
   },
   // absent-values.md: a property read of nothing gives nothing.
   {
-    row: { title: "a field of nothing", above: NAMED, body: "const p = undefined as unknown as P; return p.a;" },
+    row: {
+      title: "a field of nothing",
+      above: NAMED,
+      body: "const p = (undefined as P | undefined) as P; return p.a;",
+    },
     ends: "value-where-throws",
   },
 

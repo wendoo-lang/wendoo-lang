@@ -38,7 +38,7 @@ const HOLDERS: Record<string, Holder> = {
   union: { bind: "const h: HostMover | User = args.m!;", showsReadOnly: true, refusedAsArgument: true },
   generic: { through: { signature: "<T extends User>(h: T, ctx: Context)", given: "args.m!" } },
   plainUnderUser: { bind: `${PLAIN} const h = o;` },
-  plainUnderHost: { bind: `${PLAIN} const h = o as unknown as HostMover;`, showsReadOnly: true },
+  plainUnderHost: { bind: `${PLAIN} const h = o as HostMover;`, showsReadOnly: true },
 };
 
 /** What a right side stores into beside the target: the link whose number is stored, and the hooked field that is replaced. */

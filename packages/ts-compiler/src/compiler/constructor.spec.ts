@@ -179,39 +179,46 @@ class C { w = mark(2); t = 0; constructor({ a = mark(1), b }: P) { this.t = a + 
 
 /** `new K(1)` gives what the constructor returns where that is an object, and the instance where it is not. */
 describe("a constructor that returns a value", () => {
-  const above = (returned: string): string => `const pool = new Map<string, K>();
+  const above = (returned: string, helpers = ""): string => `const pool = new Map<string, K>();
 const arr: K[] = [];
-function nothing(): any { return undefined; }
-function five(): any { return 5; }
+${helpers}
 class Q { a = 7; get g(): number { return 70; } m(n: number): number { return n + 700; } }
-function mk(): K { return new Q() as unknown as K; }
+function mk(): K { return new Q() as K; }
 class K { a = 1; constructor(f: number) { ${returned} } get g(): number { return 10; } m(n: number): number { return n + 100; } }`;
   const USES =
     "const k = new K(1); return [new K(1).m(3), new K(1).g, new K(1).m?.(3) ?? -5, k.m(3), k.a].join() === EXPECTED ? 1 : 0;";
-  const cases = (returns: Readonly<Record<string, string>>, expected: string): Record<string, Case> =>
+  const cases = (returns: Readonly<Record<string, string>>, expected: string, helpers = ""): Record<string, Case> =>
     Object.fromEntries(
       Object.entries(returns).map(([title, returned]): [string, Case] => [
         title,
-        [above(returned), USES.replace("EXPECTED", JSON.stringify(expected)), "1"],
+        [above(returned, helpers), USES.replace("EXPECTED", JSON.stringify(expected)), "1"],
       ])
     );
-  const Q = "new Q() as unknown as K";
+  const Q = "new Q() as K";
   describe("no object: `new` gives the instance", () => {
     runCases(
       cases(
         {
           "what a Map gives for a key it lacks": 'return pool.get("x")!;',
           "an element past the end of a list": "return arr[4];",
-          "undefined behind a cast": "return undefined as unknown as K;",
-          "null behind a cast": "return null as unknown as K;",
-          "an any that is nothing": "return nothing();",
-          "a number behind a cast": "return 5 as unknown as K;",
-          "an any that is a number": "return five();",
-          "a text behind a cast": 'return "t" as unknown as K;',
-          "a boolean behind a cast": "return true as unknown as K;",
+          "undefined behind a cast": "return (undefined as K | undefined) as K;",
+          "null behind a cast": "return (null as K | null) as K;",
+          "a number behind a cast": "return (5 as number | K) as K;",
+          "a text behind a cast": 'return ("t" as string | K) as K;',
+          "a boolean behind a cast": "return (true as boolean | K) as K;",
           this: "return this;",
         },
         "103,10,103,103,1"
+      )
+    );
+    runCases(
+      cases(
+        {
+          "an any that is nothing": "return nothing();",
+          "an any that is a number": "return five();",
+        },
+        "103,10,103,103,1",
+        "function nothing(): any { return undefined; }\nfunction five(): any { return 5; }"
       )
     );
   });
@@ -236,22 +243,22 @@ class Q { a = 7; m(n: number): number { return n + 700; } }`,
       "703103201",
     ],
     "a map is an object": [
-      above("return new Map<string, number>() as unknown as K;"),
+      above("return (new Map<string, number>() as Map<string, number> | K) as K;"),
       "return new K(1).m?.(3) ?? -5;",
       "-5",
     ],
     "a function is an object": [
-      above("return ((n: number): number => n) as unknown as K;"),
+      above("return (((n: number): number => n) as ((n: number) => number) | K) as K;"),
       "return new K(1).m?.(3) ?? -5;",
       "-5",
     ],
     "a buffer is an object": [
-      above("const b: any = Buffer.from([1, 2, 3]); return b;"),
-      "const k: any = new K(1); return (Buffer.isBuffer(k) ? 100 : 0) + (new K(1) as unknown as Buffer).length() * 10 + (new K(1).a ?? 9);",
+      above("const b = Buffer.from([1, 2, 3]); return (b as Buffer | K) as K;"),
+      "const k = new K(1); return (Buffer.isBuffer(k) ? 100 : 0) + ((new K(1) as K | Buffer) as Buffer).length() * 10 + (new K(1).a ?? 9);",
       "139",
     ],
     "a member of an enum is no object": [
-      `enum E { A = "x", B = "y" }\n${above("const e: any = E.A; return e;")}`,
+      `enum E { A = "x", B = "y" }\n${above("const e = E.A; return (e as E | K) as K;")}`,
       "return new K(1).m(3) * 10 + new K(1).a;",
       "1031",
     ],
@@ -259,7 +266,7 @@ class Q { a = 7; m(n: number): number { return n + 700; } }`,
 
   test("the promise of a host method is an object", () => {
     const promise =
-      'class K { a = 1; constructor(w: Widget) { return w.fetchData("u") as unknown as K; } get g(): number { return 10; } }';
+      'class K { a = 1; constructor(w: Widget) { return (w.fetchData("u") as Promise<string> | K) as K; } get g(): number { return 10; } }';
     const body = "const k = new K(args.w!); return [k.a ?? -9, new K(args.w!).a ?? -9, new K(args.w!).g ?? -9].join();";
     assert.equal(
       given({ above: promise, body, returns: "string", hostValues: { w: "Widget" } }),
@@ -269,7 +276,7 @@ class Q { a = 7; m(n: number): number { return n + 700; } }`,
   // A limit: a call of an async function of user code gives its value here, and a number is no object. TypeScript gives -9.
   test("what an unawaited call of an async function gives is its value, and `new` gives the instance", () => {
     const later =
-      "async function later(): Promise<number> { return 5; } class K { a = 1; constructor(f: number) { return later() as unknown as K; } }";
+      "async function later(): Promise<number> { return 5; } class K { a = 1; constructor(f: number) { return (later() as Promise<number> | K) as K; } }";
     assert.equal(given({ above: later, body: "return new K(1).a ?? -9;" }), "1");
   });
 });

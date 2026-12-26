@@ -2500,7 +2500,7 @@ class Utils {
 export default Sensor({
   name: "static-method-assign",
   onExecute(ctx: Context): number {
-    Utils.double = 5 as any;
+    Utils.double = (n: number): number => n;
     return 0;
   },
 });

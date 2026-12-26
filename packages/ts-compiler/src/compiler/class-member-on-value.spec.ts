@@ -212,7 +212,7 @@ interface Receiver {
 /** `const o` of type `type`, which `value` enters by a cast. */
 const cast =
   (type: (value: HeldValue) => string): Receiver["within"] =>
-  (write, value) => ["", `const o = ${value.make} as unknown as ${type(value)}; ${write("o")}`];
+  (write, value) => ["", `const o = ${value.make} as ${type(value)}; ${write("o")}`];
 
 const RECEIVERS: readonly Receiver[] = [
   {
@@ -228,27 +228,27 @@ const RECEIVERS: readonly Receiver[] = [
     title: "a type parameter",
     within: (write, value) => [
       `function on<T extends All>(o: T): number { ${write("o")} }`,
-      `return on(${value.make} as unknown as All);`,
+      `return on(${value.make} as All);`,
     ],
   },
   {
     title: "an element of a list",
-    within: (write, value) => ["", `const xs: All[] = [${value.make} as unknown as All]; ${write("xs[0]")}`],
+    within: (write, value) => ["", `const xs: All[] = [${value.make} as All]; ${write("xs[0]")}`],
   },
   {
     title: "a value of a map",
     within: (write, value) => [
       "",
-      `const mp = new Map<string, All>(); mp.set("k", ${value.make} as unknown as All); ${write('mp.get("k")!')}`,
+      `const mp = new Map<string, All>(); mp.set("k", ${value.make} as All); ${write('mp.get("k")!')}`,
     ],
   },
   {
     title: "a field of a struct",
-    within: (write, value) => ["", `const bx: Box = { h: ${value.make} as unknown as All }; ${write("bx.h")}`],
+    within: (write, value) => ["", `const bx: Box = { h: ${value.make} as All }; ${write("bx.h")}`],
   },
   {
     title: "a module-level let",
-    within: (write, value) => ["", `held = ${value.make} as unknown as All; ${write("held")}`],
+    within: (write, value) => ["", `held = ${value.make} as All; ${write("held")}`],
   },
 ];
 
@@ -335,7 +335,7 @@ function note<X>(log: Log, digit: number, value: X): X { log.n = log.n * 10 + di
       ["a call with ?.()", "const z = note(log, 1, o).m?.(note(log, 3, 5)) ?? -1; return log.n * 100 + z;", 1305],
     ] as const) {
       test(`${title}, under ${type === "T" ? "the class" : "an interface"}`, () => {
-        const body = `const log: Log = { n: 0 }; const o = new T() as unknown as ${type}; ${use}`;
+        const body = `const log: Log = { n: 0 }; const o: ${type} = new T(); ${use}`;
         assertEnds(run(ABOVE, body), expected);
       });
     }
@@ -384,7 +384,7 @@ class Later { m(n: number, ...ns: number[]): number { return n * 1000 + ns.lengt
   ] as const) {
     receivers.forEach((name, i) => {
       test(`${call} under ${type}, on an instance of ${name}`, () =>
-        assertEnds(run(ABOVE, `const o = new ${name}() as unknown as ${type}; return ${call};`), gives[i]));
+        assertEnds(run(ABOVE, `const o = new ${name}() as ${type}; return ${call};`), gives[i]));
     });
   }
 
@@ -402,8 +402,7 @@ class Later { m(n: number, ...ns: number[]): number { return n * 1000 + ns.lengt
       const lists = "const none: number[] = []; const one = [6]; const three = [6, 7, 8];";
       const type = call.startsWith("o.m(...") ? "Loose" : "OptRest";
       const above = `${ABOVE}\ninterface Loose { m(n?: number, k?: number, ...ns: number[]): number }`;
-      const on = (name: string) =>
-        run(above, `${lists} const o = new ${name}() as unknown as ${type}; return ${call};`);
+      const on = (name: string) => run(above, `${lists} const o = new ${name}() as ${type}; return ${call};`);
       assertEnds(on("All"), all);
       assertEnds(on("Later"), later);
     });
@@ -415,14 +414,13 @@ class Later { m(n: number, ...ns: number[]): number { return n * 1000 + ns.lengt
   });
 
   test("a call that gives a rest parameter nothing", () => {
-    const body =
-      "const o = new All() as unknown as Rest; const p = new Later() as unknown as One; return o.m() + p.m(2);";
+    const body = "const o = new All() as Rest; const p = new Later() as One; return o.m() + p.m(2);";
     assertEnds(run(ABOVE, body), 2000);
   });
 });
 
 describe("a function stored in a member, beside a method or an accessor of that name", () => {
-  const REPLACE = "const k = new K(); const o = k as unknown as HasM; o.m = (n: number): number => n + 400;";
+  const REPLACE = "const k = new K(); const o: HasM = k; o.m = (n: number): number => n + 400;";
   for (const [title, call, expected] of [
     ["under the interface", "o.m(3)", 403],
     ["under the class", "k.m(3)", 403],
@@ -435,7 +433,7 @@ describe("a function stored in a member, beside a method or an accessor of that 
 
   test("a call on this", () => {
     const above = `interface HasH { h(): number } class C { h(): number { return 1; } go(): number { return this.h(); } }`;
-    const body = "const c = new C(); (c as unknown as HasH).h = (): number => 5; return c.go() * 10 + new C().go();";
+    const body = "const c = new C(); (c as HasH).h = (): number => 5; return c.go() * 10 + new C().go();";
     assertEnds(run(above, body), 51);
   });
 
@@ -444,13 +442,13 @@ describe("a function stored in a member, beside a method or an accessor of that 
 class C { kept: (n: number) => number = (n: number): number => n; get f(): (n: number) => number { return next; } set f(v: (n: number) => number) { this.kept = v; } }
 function next(n: number): number { return n + 1; }`;
     const body =
-      "const c = new C(); const o = c as unknown as HasF; o.f = (n: number): number => n + 400; return o.f(3) * 1000 + c.kept(3);";
+      "const c = new C(); const o: HasF = c; o.f = (n: number): number => n + 400; return o.f(3) * 1000 + c.kept(3);";
     assertEnds(run(above, body), 4403);
   });
 
   test("a field and a method of one name in two classes", () => {
     const above = `interface F { m(n: number): number } class A { m = (n: number): number => n + 1; } class B { m(n: number): number { return n * 2; } }`;
-    const body = "const xs: F[] = [new A(), new B() as unknown as F]; return xs[0].m(3) * 10 + xs[1].m(3);";
+    const body = "const xs: F[] = [new A(), new B()]; return xs[0].m(3) * 10 + xs[1].m(3);";
     assertEnds(run(above, body), 46);
   });
 });
@@ -465,7 +463,7 @@ class Has { a = 3; p(n: number): number { return n + 300; } }`;
       ["a parameter", `function on(o: Has): number { return ${call} ?? -1; }`, "return on(new Get());"],
       ["reassigned", "", `let o = new Has(); o = new Get(); return ${call} ?? -1;`],
       ["in a list", "", `const xs: Has[] = [new Has(), new Get()]; const o = xs[1]; return ${call} ?? -1;`],
-      ["behind a cast", "", `const o = new Get() as unknown as Has; return ${call} ?? -1;`],
+      ["behind a cast", "", `const o = new Get() as Has; return ${call} ?? -1;`],
     ]) {
       test(`${call}, ${title}`, () => assertEnds(run(`${ABOVE}\n${above}`, body), 201));
     }
@@ -473,13 +471,13 @@ class Has { a = 3; p(n: number): number { return n + 300; } }`;
 
   test("a third class with a getter, under a union of two classes with a method, by a literal key", () => {
     const above = `${ABOVE} class Also { p(n: number): number { return n + 400; } }`;
-    assertEnds(run(above, 'const o = new Get() as unknown as Has | Also; return o["p"](1);'), 201);
+    assertEnds(run(above, 'const o = new Get() as Has | Also; return o["p"](1);'), 201);
   });
 });
 
 describe("a call in a callback, a loop and a parameter default", () => {
   const ABOVE = `${PAIR}
-function both(): HasM[] { return [new K() as unknown as HasM, new K2() as unknown as HasM]; }`;
+function both(): HasM[] { return [new K(), new K2()]; }`;
   for (const [title, body, expected] of [
     ["map", "const [p, q] = both().map((x: HasM) => x.m(3)); return p * 1000 + q;", 13603],
     ["forEach", "const at = { t: 0 }; both().forEach((x: HasM) => { at.t += x.m(3); }); return at.t;", 616],
@@ -523,7 +521,7 @@ describe("a literal and a copy are no instance of a class", () => {
       "const o: F = { b: 2, a: 1 }; o.b += 5; return o.a * 10 + o.b;",
       17,
     ],
-    ["a cast literal without the members", "const o = { a: 1, b: 2 } as K; return (o as unknown as HasG).g ?? -1;", -1],
+    ["a cast literal without the members", "const o = { a: 1, b: 2 } as K; return (o as HasG).g ?? -1;", -1],
     [
       "a cast literal without the members: instanceof",
       "const o = { a: 1, b: 2 } as K; return o instanceof K ? 1 : 0;",
@@ -542,7 +540,7 @@ describe("a literal and a copy are no instance of a class", () => {
     ],
     [
       "a spread copy",
-      "const k = new K(); k.a = 4; const c = { ...k } as K; return ((c as unknown as HasG).g ?? -1) * 10 + c.a;",
+      "const k = new K(); k.a = 4; const c = { ...k } as K; return ((c as HasG).g ?? -1) * 10 + c.a;",
       -6,
     ],
     ["a spread copy: instanceof", "const c: F = { ...new F() }; return c instanceof F ? 1 : 0;", 0],
@@ -553,7 +551,7 @@ describe("a literal and a copy are no instance of a class", () => {
     ],
     [
       "a rest copy of every field",
-      "const { ...r } = new K(); return ((r as unknown as HasG).g ?? -1) * 100 + r.a * 10 + r.b;",
+      "const { ...r } = new K(); return (((r as typeof r | HasG) as HasG).g ?? -1) * 100 + r.a * 10 + r.b;",
       -88,
     ],
     [
@@ -563,17 +561,17 @@ describe("a literal and a copy are no instance of a class", () => {
     ],
     [
       "a rest copy beside a computed key",
-      'let k0: string = "a"; const { [k0 as "a"]: z, ...r } = new K(); return ((r as unknown as HasG).g ?? -1) * 100 + z * 10 + (r as unknown as K).b;',
+      'let k0: string = "a"; const { [k0 as "a"]: z, ...r } = new K(); return (((r as typeof r | HasG) as HasG).g ?? -1) * 100 + z * 10 + (r as K).b;',
       -88,
     ],
     [
       "a rest copy beside a computed key, of an instance under an interface",
-      'const o: { a: number; b: number } = new K(); let k0: string = "a"; const { [k0 as "a"]: z, ...r } = o; return ((r as unknown) instanceof K ? 100 : 0) + z * 10 + (r as unknown as K).b;',
+      'const o: { a: number; b: number } = new K(); let k0: string = "a"; const { [k0 as "a"]: z, ...r } = o; return ((r as unknown) instanceof K ? 100 : 0) + z * 10 + (r as K).b;',
       12,
     ],
     [
       "a method called on a rest copy with ?.()",
-      "const { ...r } = new K(); return (r as unknown as HasM).m?.(3) ?? -1;",
+      "const { ...r } = new K(); return ((r as typeof r | HasM) as HasM).m?.(3) ?? -1;",
       -1,
     ],
   ] as const) {
@@ -633,27 +631,15 @@ class K {
     ["a getter read in the entry", "return new K().g * 100 + mk().g;", 1125],
     ["a method called in the entry", "return new K().m(3) * 1000 + mk().m(3);", 13503],
     ["a setter called in the entry", "const k = new K(); const o = mk(); k.g = 4; o.g = 4; return k.a * 10 + o.a;", 45],
-    [
-      "a getter read in the module",
-      "return read(new K() as unknown as Held) * 100 + read(mk() as unknown as Held);",
-      1125,
-    ],
-    [
-      "a method called in the module",
-      "return call(new K() as unknown as Held) * 1000 + call(mk() as unknown as Held);",
-      13503,
-    ],
+    ["a getter read in the module", "return read(new K()) * 100 + read(mk());", 1125],
+    ["a method called in the module", "return call(new K()) * 1000 + call(mk());", 13503],
     [
       "an instance of one under the type of the other",
-      "const o = new K() as unknown as ReturnType<typeof mk>; return readK(o) * 100 + (mk() as unknown as K).g;",
+      "const o: ReturnType<typeof mk> = new K(); return readK(o) * 100 + (mk() as K).g;",
       1125,
     ],
-    [
-      "instanceof in the entry",
-      "return (new K() instanceof K ? 10 : 0) + ((mk() as unknown as K) instanceof K ? 1 : 0);",
-      10,
-    ],
-    ["instanceof in the module", "return isK(new K() as unknown as Held) * 10 + isK(mk() as unknown as Held);", 1],
+    ["instanceof in the entry", "return (new K() instanceof K ? 10 : 0) + ((mk() as K) instanceof K ? 1 : 0);", 10],
+    ["instanceof in the module", "return isK(new K()) * 10 + isK(mk());", 1],
     ["static members in the entry", "return K.made * 100 + K.count * 10 + K.twice(3);", 129],
     ["static members in the module", "return statics();", 786],
   ] as const) {
@@ -711,23 +697,23 @@ class C {
   m(n: number): number { this.g = n; this.g += 1; const { g } = this; return this.g * 1000 + g * 10 + this.h(n); }
 }
 interface Held { m(n: number): number }`;
-    assertEnds(run(above, "const o = new C() as unknown as Held; return o.m(3);"), 24246);
+    assertEnds(run(above, "const o: Held = new C(); return o.m(3);"), 24246);
   });
 
   test("this handed on under an interface", () => {
     const above = `${PAIR} function on(o: HasM): number { return o.m(4); }
-class C { a = 3; m(n: number): number { return n * this.a; } go(): number { return on(this as unknown as HasM); } }`;
+class C { a = 3; m(n: number): number { return n * this.a; } go(): number { return on(this); } }`;
     assertEnds(run(above, "return new C().go();"), 12);
   });
 
   test("a method that returns this", () => {
     const above =
       "interface Chain { a: number; inc(): Chain } class C { a = 1; inc(): this { this.a += 1; return this; } }";
-    assertEnds(run(above, "const o = new C() as unknown as Chain; return o.inc().inc().a;"), 3);
+    assertEnds(run(above, "const o = new C() as Chain; return o.inc().inc().a;"), 3);
   });
 
   test("a member of new", () => {
-    assertEnds(run(PAIR, "return new K().g * 1000 + new K2().m(3) + (new K2() as unknown as HasG).g;"), 11629);
+    assertEnds(run(PAIR, "return new K().g * 1000 + new K2().m(3) + (new K2() as HasG).g;"), 11629);
   });
 
   test("this of a literal's method is refused, and is not taken for an instance of the class it is written under", () => {
@@ -746,9 +732,9 @@ describe("++ and -- on an accessor of the static type's class reach the accessor
     test(`${title}, on an instance of the class`, () =>
       assertEnds(run(PAIR, `const o = new K(); ${use} return z * 100 + o.a * 10 + o.b;`), onK));
     test(`${title}, on an instance of another class`, () =>
-      assertEnds(run(PAIR, `const o = new K2() as unknown as K; ${use} return z * 100 + o.a * 10 + o.b;`), onK2));
+      assertEnds(run(PAIR, `const o: K = new K2(); ${use} return z * 100 + o.a * 10 + o.b;`), onK2));
     test(`${title}, on a plain object`, () =>
-      assertEnds(run(PAIR, `const l = { g: 40 }; const o = l as unknown as K; ${use} return z * 100 + l.g;`), onPlain));
+      assertEnds(run(PAIR, `const l = { g: 40 }; const o = l as K; ${use} return z * 100 + l.g;`), onPlain));
   }
 });
 
@@ -775,8 +761,7 @@ interface HasG { a: number; g: number }`;
   }
 
   test("under another type, a member with a setter alone reads as nothing, and its setter is called", () => {
-    const body =
-      "const w = new WO(); const o = w as unknown as HasG; const was = o.g ?? -1; o.g = 4; return was * 10 + w.a;";
+    const body = "const w = new WO(); const o: HasG = w; const was = o.g ?? -1; o.g = 4; return was * 10 + w.a;";
     assertEnds(run(ABOVE, body), -6);
   });
 });
@@ -802,7 +787,7 @@ function pick(): "m" | "h" { return "h"; }`;
 
   test("a call under an enum member that names a method calls the method", () => {
     const above = `${ABOVE} enum Name { M = "m" }`;
-    assertEnds(run(above, "const o = new C() as unknown as Held; return o[Name.M](3);"), 3);
+    assertEnds(run(above, "const o: Held = new C(); return o[Name.M](3);"), 3);
   });
 });
 
@@ -812,7 +797,7 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
   test("a call under a key narrowed to one method calls the method the key holds", () => {
     const above = `${ABOVE} let mk: "m" | "h" = "m"; function flip(): void { mk = "h"; }`;
     for (const type of ["C", "Held"]) {
-      const body = `const o = new C() as unknown as ${type}; mk = "m"; flip(); return o[mk](3);`;
+      const body = `const o: ${type} = new C(); mk = "m"; flip(); return o[mk](3);`;
       assertEnds(run(above, body), 4);
     }
   });
@@ -828,7 +813,7 @@ class C { m(n: number): number { return n; } h(n: number): number { return n + 1
   test("an enum variable behind a cast", () => {
     const above = `${ABOVE} enum Name { M = "m", H = "h" }`;
     for (const type of ["C", "Held"]) {
-      const body = `const e: Name = Name.H; const o = new C() as unknown as ${type}; return o[e as unknown as "h"](3);`;
+      const body = `const e: Name = Name.H; const o: ${type} = new C(); return o[(e as Name | "h") as "h"](3);`;
       assertEnds(run(above, body), 4);
     }
   });
@@ -845,7 +830,7 @@ describe("limits of a call that reaches a function no method is, or a field set 
   test("a method set to nothing on one object is called", () => {
     const above = `${PAIR} interface Opt { m?: (n: number) => number } function off(o: Opt): void { o.m = undefined; }`;
     for (const call of ["o.m?.(3) ?? -1", "o.m!(3)"]) {
-      assertEnds(run(above, `const o = new K() as unknown as Opt; off(o); return ${call};`), 13);
+      assertEnds(run(above, `const o: Opt = new K(); off(o); return ${call};`), 13);
     }
   });
 
@@ -965,7 +950,7 @@ interface Held { g: number; m(n: number): number }
 function read(o: Held): number { return o.g; }
 function store(o: Held): void { o.g = 1; }
 function call(o: Held): number { return o.m(1); }`;
-    const program = compile(above, "const o = new Other0() as unknown as Held; store(o); return read(o) + call(o);");
+    const program = compile(above, "const o: Held = new Other0(); store(o); return read(o) + call(o);");
     assert.deepEqual(
       ["read", "store", "call"].map((name) => testsIn(program, name)),
       [3, 3, 3]
@@ -1000,7 +985,7 @@ describe("an instance held under each kind of declared type, declared above and 
     ["a generic interface", "interface Of<T> { g: T; m(n: T): T } type Held = Of<number>;"],
   ] as const) {
     const use = `function on(o: Held): number { ${USE} }`;
-    const body = "return on(new K() as unknown as Held);";
+    const body = "return on(new K());";
     test(`${title}, declared above the use`, () => assertEnds(run(`${CLASS}\n${type}\n${use}`, body), 1443));
     test(`${title}, declared below the use`, () => assertEnds(run(`${use}\n${type}\n${CLASS}`, body), 1443));
     test(`${title}, with the class in a module the use imports`, () => {
@@ -1038,12 +1023,12 @@ describe("an instance held under each kind of declared type, declared above and 
 export type Pt = StructOf<typeof Pt>;
 class K { a = 1; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } }
 function on(o: Pt): number { o.g = 4; return o.g * 10 + o.a; }`;
-    assertEnds(run(above, "return on(Pt({ a: 1, g: 2 })) * 1000 + on(new K() as unknown as Pt);"), 41144);
+    assertEnds(run(above, "return on(Pt({ a: 1, g: 2 })) * 1000 + on(new K());"), 41144);
   });
 
   test("an enum member as the key", () => {
     const above = `enum Name { G = "g", A = "a" } ${PAIR} interface Held { g: number; m(n: number): number }`;
-    const body = "const o = new K() as unknown as Held; o[Name.G] = 4; return o[Name.G];";
+    const body = "const o: Held = new K(); o[Name.G] = 4; return o[Name.G];";
     assertEnds(run(above, body), 14);
   });
 
@@ -1051,7 +1036,7 @@ function on(o: Pt): number { o.g = 4; return o.g * 10 + o.a; }`;
     const above = `interface Held { twice: number; add(n: number): number }
 class Cell<T> { v: T; n = 2; constructor(v: T) { this.v = v; } get twice(): number { return this.n * 2; } add(n: number): number { return this.n + n; } }`;
     const body =
-      'const xs: Held[] = [new Cell<number>(1) as unknown as Held, new Cell<string>("s") as unknown as Held]; return xs[0].twice * 1000 + xs[0].add(1) * 100 + xs[1].twice * 10 + xs[1].add(2);';
+      'const xs: Held[] = [new Cell<number>(1), new Cell<string>("s")]; return xs[0].twice * 1000 + xs[0].add(1) * 100 + xs[1].twice * 10 + xs[1].add(2);';
     assertEnds(run(above, body), 4344);
   });
 
@@ -1064,7 +1049,7 @@ class Cell<T> { v: T; n = 2; constructor(v: T) { this.v = v; } get twice(): numb
 class Sq { s = 3; area(): number { return this.s * this.s; } }
 class Ci { r = 4; area(): number { return this.r * 3; } }`;
     const body =
-      "const xs: Shape[] = [new Sq() as unknown as Shape, new Ci() as unknown as Shape, { area: (): number => 100 }]; let t = 0; for (const x of xs) t += x.area(); return t;";
+      "const xs: Shape[] = [new Sq(), new Ci(), { area: (): number => 100 }]; let t = 0; for (const x of xs) t += x.area(); return t;";
     assertEnds(run(above, body), 121);
   });
 });

@@ -33,8 +33,8 @@ const WAYS: Record<string, { body: string; async?: true; returns?: string }> = {
   twoArgumentsTested: { body: "return args.r!.readTwo(v, v);" },
   asyncArgumentTested: { body: "return await args.r!.readAsync(v);", async: true },
   listElementTested: { body: "const l: HostVec[] = [v]; return args.r!.read(l[0]);" },
-  receiver: { body: "return (v as unknown as HostSpot).readSelfSlots();" },
-  receiverTested: { body: "return (v as unknown as HostSpot).readSelf();" },
+  receiver: { body: "return (v as HostSpot).readSelfSlots();" },
+  receiverTested: { body: "return (v as HostSpot).readSelf();" },
   hookedStore: { body: "args.m!.pos = v; return args.r!.readSlots(args.m!.pos);" },
   hookedStoreTested: { body: "args.m!.pos = v; return args.r!.read(args.m!.pos);" },
   plainStoreThenChange: { body: `args.f!.inner = v; v.y = 9; return \`\${args.f!.inner.x},\${args.f!.inner.y}\`;` },
@@ -72,11 +72,11 @@ const valuesByWays = Object.entries(VALUES).flatMap(([value, make]) =>
  * TypeScript asks for a cast.
  */
 const HOOKED_WAYS: Record<string, { body: string; returns: string }> = {
-  argumentTested: { returns: "string", body: "return args.r!.readWidget(args.m! as unknown as Widget);" },
-  noSharedFieldTested: { returns: "string", body: "return args.r!.read(args.m! as unknown as HostVec);" },
-  receiver: { returns: "number", body: "return (args.m! as unknown as Widget).getValue('k');" },
-  returned: { returns: "Widget", body: "return args.m! as unknown as Widget;" },
-  returnedNoSharedField: { returns: "HostVec", body: "return args.m! as unknown as HostVec;" },
+  argumentTested: { returns: "string", body: "return args.r!.readWidget((args.m! as HostMover | Widget) as Widget);" },
+  noSharedFieldTested: { returns: "string", body: "return args.r!.read((args.m! as HostMover | HostVec) as HostVec);" },
+  receiver: { returns: "number", body: "return ((args.m! as HostMover | Widget) as Widget).getValue('k');" },
+  returned: { returns: "Widget", body: "return (args.m! as HostMover | Widget) as Widget;" },
+  returnedNoSharedField: { returns: "HostVec", body: "return (args.m! as HostMover | HostVec) as HostVec;" },
 };
 const hooked = Object.entries(HOOKED_WAYS).map(
   ([way, { body, returns }]): Row => ({
@@ -105,7 +105,7 @@ const counted = Object.entries(COUNTED_WAYS).map(
     items: { value: "counted", way },
     above: "class Counted { y = 2; reads = 0; get x(): number { this.reads += 1; return 5; } }",
     hostValues: HOST_VALUES,
-    body: `const o = new Counted(); const a: any = o; const v: HostVec = a; ${use} return o.reads;`,
+    body: `const o = new Counted(); const a = o as Counted | HostVec; const v = a as HostVec; ${use} return o.reads;`,
   })
 );
 

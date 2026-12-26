@@ -52,7 +52,7 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.CannotDetermineListType);
   });
 
-  test("CannotDetermineMapResultListType: .map() callback returning `any`", () => {
+  test("CannotDetermineMapResultListType: .map() callback returning an object literal", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 
@@ -60,7 +60,7 @@ export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
     const arr = [1, 2, 3];
-    const r = arr.map((x): any => x);
+    const r = arr.map((x) => ({ v: x }));
     return r.length;
   },
 });
@@ -91,30 +91,35 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.CannotResolveOperatorForArrayMethod);
   });
 
-  test("ElementAccessOnNonListType: indexing an `any` value", () => {
+  test("ElementAccessOnNonListType: indexing a `Record<number, number>`", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
+
+function first(v: Record<number, number>): number {
+  return v[0];
+}
 
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const v: any = 5;
-    return v[0];
+    return 0;
   },
 });
 `;
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.ElementAccessOnNonListType);
   });
 
-  test("ElementAccessAssignOnNonListType: index-assign to an `any` value", () => {
+  test("ElementAccessAssignOnNonListType: index-assign to a `Record<number, number>`", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
+
+function put(v: Record<number, number>): void {
+  v[0] = 1;
+}
 
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const v: any = 5;
-    v[0] = 1;
     return 0;
   },
 });
@@ -286,7 +291,7 @@ export default Sensor({
   onExecute(ctx: Context): number {
     const nums = [1, 2, 3];
     const src = [1, 2, 3];
-    nums.reverse(...(src as unknown as []));
+    nums.reverse(...(src as []));
     return nums[0];
   },
 });
@@ -304,7 +309,7 @@ export default Sensor({
   onExecute(ctx: Context): number {
     const nums = [1, 2, 3];
     const src = [1, 2, 3];
-    const v = nums.shift(...(src as unknown as []));
+    const v = nums.shift(...(src as []));
     return v ?? 0;
   },
 });
@@ -338,7 +343,7 @@ export default Sensor({
   onExecute(ctx: Context): number {
     const nums = [1, 2, 3];
     const src = [1, 2, 3];
-    const r = nums.slice(0, 1, ...(src as unknown as []));
+    const r = nums.slice(0, 1, ...(src as []));
     return r[0];
   },
 });
@@ -427,13 +432,13 @@ export default Sensor({
 });
 
 describe("lowering diagnostics: object literals", () => {
-  test("ObjectLiteralTypeUnresolvable: object literal typed as `any`", () => {
+  test("ObjectLiteralTypeUnresolvable: object literal typed as `unknown`", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const x: any = { a: 1 };
+    const x: unknown = { a: 1 };
     return 0;
   },
 });
@@ -473,16 +478,16 @@ export default Sensor({
 });
 
 describe("lowering diagnostics: operators, conversions, and assignments", () => {
-  test("CannotDetermineTypesForBinaryOp: binary op on `any` operands", () => {
+  test("CannotDetermineTypesForBinaryOp: binary op on `unknown` operands", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const a: any = 1;
-    const b: any = 2;
-    const c = a - b;
+    const a: unknown = 1;
+    const b: unknown = 2;
+    const c = a === b;
     return 0;
   },
 });
@@ -490,15 +495,16 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.CannotDetermineTypesForBinaryOp);
   });
 
-  test("CannotDetermineTypesForCompoundAssign: compound assign on `any`", () => {
+  test("CannotDetermineTypesForCompoundAssign: compound assign of an `unknown` value", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    let a: any = 1;
-    a += 2;
+    const a: unknown = 1;
+    let s = "s";
+    s += a;
     return 0;
   },
 });
@@ -506,14 +512,14 @@ export default Sensor({
     expectDiagnostic(compileTileDiagnostics(source), LoweringDiagCode.CannotDetermineTypesForCompoundAssign);
   });
 
-  test("CannotDetermineTypeForNotOperand: `!` on an `any` operand", () => {
+  test("CannotDetermineTypeForNotOperand: `!` on an `unknown` operand", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const a: any = 1;
+    const a: unknown = 1;
     const b = !a;
     return b ? 1 : 0;
   },
@@ -698,11 +704,11 @@ export default Sensor({
 });
 
 describe("lowering diagnostics: destructuring, spread, and rest", () => {
-  test("CannotResolveRestParamListType: rest parameter typed `any[]`", () => {
+  test("CannotResolveRestParamListType: rest parameter typed `unknown[]`", () => {
     const source = `
 import { Sensor, type Context } from "wendoo";
 
-function f(...args: any[]): number {
+function f(...args: unknown[]): number {
   return args.length;
 }
 
@@ -731,7 +737,7 @@ export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
     const args = [1, 2];
-    return sumAll(...(args as unknown as number[]), 3);
+    return sumAll(...args, 3);
   },
 });
 `),
@@ -750,7 +756,7 @@ export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
     const args = [1, 2];
-    return addTwo(...(args as unknown as [number, number]));
+    return addTwo(...(args as [number, number]));
   },
 });
 `),
@@ -766,7 +772,7 @@ interface Point { x: number; y: number; }
 export default Sensor({
   name: "t",
   onExecute(ctx: Context): number {
-    const empty = {} as unknown as {};
+    const empty = {};
     const p: Point = { x: 1, y: 2, ...empty };
     return p.x;
   },
@@ -995,7 +1001,7 @@ export default Sensor({
   outputs: [{ name: "o", type: "number" }],
   onExecute(ctx: Context): number {
     const src = [1, 2, 3];
-    setOutput(ctx, "o", 5, ...(src as unknown as []));
+    setOutput(ctx, "o", 5, ...(src as []));
     return 0;
   },
 });
@@ -1106,7 +1112,7 @@ export default Sensor({
   onExecute(ctx: Context): number {
     const s = "hello";
     const src = [1];
-    const u = s.toLowerCase(...(src as unknown as []));
+    const u = s.toLowerCase(...(src as []));
     return u.length;
   },
 });

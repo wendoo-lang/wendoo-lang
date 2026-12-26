@@ -699,11 +699,11 @@ class K {
 const Sys = System({ name: "member kinds", state: { c: 1 }, m(): number { return this.c + 4; }, n(): number { return 5; } });
 function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
 
-  /** Each entry makes a store of 7 into `x` of a member, which the cast makes a `Q` to TypeScript. */
-  const LINKS: readonly [string, (member: string) => string][] = [
-    ["a cast", (e) => `(${e} as unknown as Q).x = 7;`],
-    ["( ), ! and a cast", (e) => `(((${e}))! as unknown as Q).x = 7;`],
-    ["a compound store", (e) => `(${e} as unknown as Q).x += 6;`],
+  /** Each entry makes a store of 7 into `x` of a member, which the cast `asQ` writes makes a `Q` to TypeScript. */
+  const LINKS: readonly [string, (member: string, asQ: (e: string) => string) => string][] = [
+    ["a cast", (e, asQ) => `(${asQ(e)}).x = 7;`],
+    ["( ), ! and a cast", (e, asQ) => `(${asQ(`((${e}))!`)}).x = 7;`],
+    ["a compound store", (e, asQ) => `(${asQ(e)}).x += 6;`],
   ];
 
   interface MemberCase {
@@ -712,6 +712,8 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
     params?: string;
     args?: string;
     member: string;
+    /** The type of `member`, where it is not `Q`. */
+    type?: string;
     read?: number | LoweringDiagCode;
     /** Statements and what they end in. */
     stores?: readonly (readonly [string, number | LoweringDiagCode])[];
@@ -758,6 +760,7 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
       params: "k: K",
       args: "new K()",
       member: "k.w",
+      type: "number",
       read: NO_FIELD,
       stores: [
         ["k.w = 4; return k.n;", 4],
@@ -770,6 +773,7 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
       params: "k: K",
       args: "new K()",
       member: "k.m",
+      type: "(() => number)",
       stores: [
         ["const f = k.m; return f();", 5],
         ["k.m = () => 6; return k.m();", 6],
@@ -797,6 +801,7 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
     {
       kind: "a static setter that has no getter",
       member: "K.sw",
+      type: "number",
       read: LoweringDiagCode.NoSuchStaticMember,
       stores: [
         ["K.sw = 4; return K.n;", 4],
@@ -807,12 +812,14 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
     {
       kind: "a static method",
       member: "K.m",
+      type: "(() => number)",
       stores: [["K.m = () => 6; return 1;", NOT_VARIABLE]],
       link: NO_STRUCT,
     },
     {
       kind: "a System method",
       member: "Sys.m",
+      type: "(() => number)",
       stores: [
         ["return Sys.m();", 5],
         ["const f = Sys.n; return f();", 5],
@@ -823,6 +830,7 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
     {
       kind: "a System method, the System behind ( ), ! and a cast",
       member: "((Sys)! as { m(): number }).m",
+      type: "(() => number)",
       stores: [
         ["return ((Sys)! as { m(): number }).m();", 5],
         ["const f = ((Sys)! as { n(): number }).n; return f();", 5],
@@ -830,21 +838,30 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
       ],
       link: NO_STRUCT,
     },
-    { kind: "a constant of Math", member: "Math.PI", link: NO_STRUCT },
+    { kind: "a constant of Math", member: "Math.PI", type: "number", link: NO_STRUCT },
     {
       kind: "a function of Math",
       member: "Math.sin",
+      type: "typeof Math.sin",
       read: NO_ACCESS,
       stores: [["Math.sin = (n: number) => n; return 1;", NOT_VARIABLE]],
       link: NO_ACCESS,
     },
-    { kind: "a member of an enum", member: "Dir.Up", link: NO_STRUCT },
-    { kind: "the length of a string", params: "s: string", args: '"abc"', member: "s.length", link: NO_STRUCT },
+    { kind: "a member of an enum", member: "Dir.Up", type: "Dir", link: NO_STRUCT },
+    {
+      kind: "the length of a string",
+      params: "s: string",
+      args: '"abc"',
+      member: "s.length",
+      type: "number",
+      link: NO_STRUCT,
+    },
     {
       kind: "the length of a list",
       params: "s: number[]",
       args: "[1, 2]",
       member: "s.length",
+      type: "number",
       stores: [
         ["s.length = 1; return 1;", LIST_LENGTH],
         ["s.length += 1; return 1;", LIST_LENGTH],
@@ -856,6 +873,7 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
       params: "s: Map<string, number>",
       args: "new Map<string, number>()",
       member: "s.size",
+      type: "number",
       link: NO_STRUCT,
     },
     {
@@ -863,6 +881,7 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
       params: "s: number[]",
       args: "[1, 2]",
       member: "s.pop",
+      type: "typeof s.pop",
       read: NO_READ,
       stores: [["s.pop = () => 1; return 1;", NO_STRUCT]],
       link: NO_READ,
@@ -906,16 +925,25 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
     {
       kind: "a System method written with a key",
       member: 'Sys["m"]',
+      type: "(() => number)",
       stores: [
         ['const f = Sys["n"]; return f();', 5],
         ['Sys["m"] = () => 6; return Sys["m"]();', 6],
       ],
       link: NO_STRUCT,
     },
-    { kind: "an element of a string", params: "s: string", args: '"abc"', member: "s[0]", link: NO_STRUCT },
+    {
+      kind: "an element of a string",
+      params: "s: string",
+      args: '"abc"',
+      member: "s[0]",
+      type: "string",
+      link: NO_STRUCT,
+    },
   ];
 
-  for (const { kind, params = "", args = "", member, read, stores = [], link } of cases) {
+  for (const { kind, params = "", args = "", member, type, read, stores = [], link } of cases) {
+    const asQ = (e: string): string => (type === undefined ? `${e} as Q` : `(${e} as ${type} | Q) as Q`);
     const cells: (readonly [string, string, number | LoweringDiagCode])[] = [
       ...(read === undefined ? [] : [["read", `const v = ${member}; return 1;`, read] as const]),
       ...stores.map(([statements, ends]) => [`store: ${statements}`, statements, ends] as const),
@@ -923,7 +951,11 @@ function pair(): Pair { return { x: 1, q: { x: 1 } }; }`;
         ? []
         : LINKS.map(
             ([title, through]) =>
-              [`link behind ${title}`, `${through(member)} return ${link === 7 ? `${member}.x` : 1};`, link] as const
+              [
+                `link behind ${title}`,
+                `${through(member, asQ)} return ${link === 7 ? `${member}.x` : 1};`,
+                link,
+              ] as const
           )),
     ];
     test(kind, () => {
@@ -955,7 +987,7 @@ const Sys = System({ name: "own method", state: { c: 1 }, m(): number { return 5
     for (const statement of ["this.m = () => 6;", "(this).m = () => 6;"]) {
       assertGives(runUserSource(entry(above(statement), "number", "Sys.put(); return Sys.m();")), 6);
     }
-    const through = entry(above("(this.m as unknown as Q).x = 3;"), "number", "Sys.put(); return 1;");
+    const through = entry(above("((this.m as (() => number) | Q) as Q).x = 3;"), "number", "Sys.put(); return 1;");
     const compiled = compileUserSource(through).results.get("entry.ts");
     assert.ok(compiled);
     expectDiagnostic(compiled.diagnostics, NO_STRUCT);
@@ -1006,7 +1038,9 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
     ends: readonly (readonly [string, number | LoweringDiagCode])[];
   }
 
-  const LINK = "(@ as unknown as Q).x = 7;";
+  const LINK = "(@ as Q).x = 7;";
+  /** `LINK` for a member of type `type`, which has no `x`. */
+  const linkOf = (type: string): string => `((@ as ${type} | Q) as Q).x = 7;`;
 
   const cases: readonly KeyedCase[] = [
     {
@@ -1083,9 +1117,9 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       ends: [
         ["const f = @; return f();", 5],
         ["@ = () => 6; return @();", 6],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
-        ["(@ as unknown as Q).x += 7; return 1;", D.PropertyOfNonStructNotSupported],
-        ["(@ as unknown as { p: Pair }).p.x = 7; return 1;", D.PropertyOfNonStructNotSupported],
+        [`${linkOf("(() => number)")} return 1;`, D.PropertyOfNonStructNotSupported],
+        ["((@ as (() => number) | Q) as Q).x += 7; return 1;", D.PropertyOfNonStructNotSupported],
+        ["((@ as (() => number) | { p: Pair }) as { p: Pair }).p.x = 7; return 1;", D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1116,7 +1150,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       ends: [
         ["const f = @; return f();", 5],
         ["@ = () => 6; return 1;", D.AssignmentTargetNotVariable],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        [`${linkOf("(() => number)")} return 1;`, D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1127,7 +1161,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
         ["const f = @; return f();", 5],
         ["return @();", 5],
         ["@ = () => 6; return @();", 6],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        [`${linkOf("(() => number)")} return 1;`, D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1145,7 +1179,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       name: "PI",
       ends: [
         ["return Math.floor(@);", 3],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        [`${linkOf("number")} return 1;`, D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1163,7 +1197,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       name: "Down",
       ends: [
         ["const d: Dir = @; return d === Dir.Down ? 2 : 0;", 2],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        [`${linkOf("Dir")} return 1;`, D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1174,7 +1208,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       name: "length",
       ends: [
         ["return @;", 3],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        [`${linkOf("number")} return 1;`, D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1187,7 +1221,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
         ["return @;", 2],
         ["@ = 1; return 1;", D.ListLengthAssignment],
         ["@ -= 1; return 1;", D.ListLengthAssignment],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        [`${linkOf("number")} return 1;`, D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1209,7 +1243,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       name: "size",
       ends: [
         ["return @;", 1],
-        [`${LINK} return 1;`, D.PropertyOfNonStructNotSupported],
+        [`${linkOf("number")} return 1;`, D.PropertyOfNonStructNotSupported],
       ],
     },
     {
@@ -1221,7 +1255,7 @@ function sized(): Map<string, number> { const m = new Map<string, number>(); m.s
       ends: [
         ["const f = @; return 1;", D.BuiltinMemberReadNotSupported],
         ["@ = () => 1; return 1;", D.PropertyOfNonStructNotSupported],
-        [`${LINK} return 1;`, D.BuiltinMemberReadNotSupported],
+        [`${linkOf("(() => number | undefined)")} return 1;`, D.BuiltinMemberReadNotSupported],
       ],
     },
     {
@@ -1548,7 +1582,7 @@ const Inner = System({ name: "inner", state: { c: 2 }, look(): number { return (
     }))
   );
   test("a store through what a key that may name a System method gives is refused", () => {
-    const body = "(Keyed[own()] as unknown as { q: number }).q = 1; return 1;";
+    const body = "((Keyed[own()] as (() => number) | { q: number }) as { q: number }).q = 1; return 1;";
     const compiled = compileUserSource(entry(BESIDE, "number", body)).results.get("entry.ts");
     assert.ok(compiled);
     expectDiagnostic(compiled.diagnostics, LoweringDiagCode.ElementAccessOnNonListType);
@@ -1783,12 +1817,12 @@ function gg(): "g" | "n" { return "g"; }`;
     ).flatMap(([title, object]): [string, string, LoweringDiagCode][] => [
       [
         `a store through ${title} under the name of a method`,
-        `(${object}["m"] as unknown as Vec).p = 1; return 1;`,
+        `((${object}["m"] as (() => number) | Vec) as Vec).p = 1; return 1;`,
         LoweringDiagCode.ElementAccessOnNonListType,
       ],
       [
         `a store through ${title} under a key that may name a method`,
-        `(${object}[mm()] as unknown as Vec).p = 1; return 1;`,
+        `((${object}[mm()] as (() => number) | number | Vec) as Vec).p = 1; return 1;`,
         LoweringDiagCode.ElementAccessOnNonListType,
       ],
       [
@@ -2353,7 +2387,7 @@ interface HasPos { pos: HostVec }`;
 
     test("a link read from an instance of the class under the host type is not written back", () => {
       for (const link of ["o.pos", 'o["pos"]', 'o[k0 as "pos"]']) {
-        const body = `const k0: string = "pos"; const c = new C(); const o = c as unknown as HostMover; ${link}.x = 5; return c.p.x * 10 + c.sets;`;
+        const body = `const k0: string = "pos"; const c = new C(); const o = (c as C | HostMover) as HostMover; ${link}.x = 5; return c.p.x * 10 + c.sets;`;
         assert.equal(run(CLASS, body), 50, link);
       }
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
@@ -2361,10 +2395,7 @@ interface HasPos { pos: HostVec }`;
 
     test("one function reads and stores through a host struct and through an instance of the class", () => {
       const above = `${CLASS} function move(h: HasPos): number { h.pos = { x: 8, y: 9 }; return h.pos.x; }`;
-      assert.equal(
-        run(above, "const c = new C(); return move(args.m!) * 100 + move(c as unknown as HasPos) + c.sets;"),
-        809
-      );
+      assert.equal(run(above, "const c = new C(); return move(args.m!) * 100 + move(c) + c.sets;"), 809);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 8, y: 9, posWrites: 1 });
     });
   });

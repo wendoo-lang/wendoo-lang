@@ -1878,7 +1878,7 @@ export default Sensor({
   {
     name: "type-error-string-to-number",
     files: {
-      "entry.ts": numberSensor("return n;", `const n: number = "five" as unknown as string;\n`),
+      "entry.ts": numberSensor("return n;", `const n: number = "five" as string;\n`),
     },
     entry: "entry.ts",
     tsError: /not assignable/,

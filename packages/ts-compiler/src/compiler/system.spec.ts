@@ -189,7 +189,7 @@ interface Held { g: number; m(n: number): number }
 class K { a = 1; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } m(n: number): number { return this.a * 10 + n; } }
 const Keeper = System({
   name: "keeper",
-  state: { held: new K() as unknown as Held, g: 1 },
+  state: { held: new K() as Held, g: 1 },
   own(): number { this.held.g = 4; this.g += 1; this.g++; return this.held.g * 100 + this.held.m(3) + this.g; },
 });
 class Only { a = 1; get g(): number { return this.a + 10; } set g(v: number) { this.a = v; } }
@@ -1602,18 +1602,18 @@ export default Sensor({ name: "${file}", onExecute(ctx: Context): ${returns} { H
   test("a store through a method is refused, by the System's name and by this", () => {
     const OTHER = "interface Q { x: number }";
     expectLoweringDiagnostic(
-      sensor("by name", `${OTHER}\n${TICKER}`, "(Sys.tick as unknown as Q).x = 7; return 1;"),
+      sensor("by name", `${OTHER}\n${TICKER}`, "((Sys.tick as typeof Sys.tick | Q) as Q).x = 7; return 1;"),
       LoweringDiagCode.PropertyOfNonStructNotSupported
     );
     expectLoweringDiagnostic(
-      sensor("by key", `${OTHER}\n${TICKER}`, '(Sys["tick"] as unknown as Q).x = 7; return 1;'),
+      sensor("by key", `${OTHER}\n${TICKER}`, '((Sys["tick"] as typeof Sys.tick | Q) as Q).x = 7; return 1;'),
       LoweringDiagCode.PropertyOfNonStructNotSupported
     );
     expectLoweringDiagnostic(
       sensor(
         "by this",
         `${OTHER}
-const Sys = System({ name: "s", state: { count: 1 }, tick(): void {}, go(): void { (this.tick as unknown as Q).x = 7; } });`,
+const Sys = System({ name: "s", state: { count: 1 }, tick(): void {}, go(): void { ((this.tick as (() => void) | Q) as Q).x = 7; } });`,
         "Sys.go(); return 1;"
       ),
       LoweringDiagCode.PropertyOfNonStructNotSupported
@@ -1677,7 +1677,7 @@ const Sys = System({ name: "s", state: { count: 1 }, tick(): void {}, go(): void
   /** A function value has no properties, and the compiler does not know that `s.tick` is a function. */
   test("limit: a store through a method of a System held in a variable faults", () => {
     const above = `${TICKER}\ninterface Q { x: number }`;
-    assert.ok(faults("held-store", above, "const s = Sys; (s.tick as unknown as Q).x = 7; return 1;"));
+    assert.ok(faults("held-store", above, "const s = Sys; ((s.tick as typeof s.tick | Q) as Q).x = 7; return 1;"));
   });
 
   /** `HostSpot` declares `readSelf`, and the method of the System is the one that runs. */
@@ -1694,7 +1694,7 @@ const Sys = System({ name: "s", state: { count: 1 }, tick(): void {}, go(): void
   name: "map",
   state: { size: 4 },
   get(k: string): number | undefined { return 77; },
-  set(k: string, v: number): never { return undefined as unknown as never; },
+  set(k: string, v: number): never { return undefined as never; },
   has(k: string): boolean { return true; },
   delete(k: string): boolean { return true; },
   clear(): void {},
@@ -1761,7 +1761,7 @@ const Sys = System({
 
   /** The value of a variable decides, whatever its type and name say: this one is nothing. */
   test("a variable that has a System's type, or its name, does not have the System's methods where it holds nothing", () => {
-    const nothing = "undefined as unknown as typeof Sys";
+    const nothing = "(undefined as typeof Sys | undefined) as typeof Sys";
     assert.ok(faults("typed-nothing", TICKER, `const s = ${nothing}; return s.plus(1);`));
     const above = `${TICKER}\nfunction call(Sys: { plus(n: number): number }): number { return Sys.plus(1); }`;
     assert.ok(faults("named-nothing", above, `return call(${nothing});`));
@@ -1792,8 +1792,11 @@ const Two = System({ name: "two", state: { count: 2 }, tick(n: number): number {
 
   describe("limits", () => {
     test("a method of a System whose state is a map or a function behind a cast faults when it is called", () => {
-      for (const state of ["new Map<string, number>()", "((n: number): number => n)"]) {
-        const above = `const Sys = System({ name: "cast", state: ${state} as unknown as { count: number }, plain(n: number): number { return n + 1; } });`;
+      for (const [state, type] of [
+        ["new Map<string, number>()", "Map<string, number>"],
+        ["((n: number): number => n)", "((n: number) => number)"],
+      ]) {
+        const above = `const Sys = System({ name: "cast", state: (${state} as ${type} | { count: number }) as { count: number }, plain(n: number): number { return n + 1; } });`;
         assert.ok(faults("cast-state", above, "return Sys.plain(1);"), state);
         assert.equal(thinkOnce("cast-state-idle", above, "return 5;"), 5, state);
       }

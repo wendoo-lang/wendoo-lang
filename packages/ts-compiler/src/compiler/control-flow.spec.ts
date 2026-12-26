@@ -1717,7 +1717,7 @@ import { Sensor, type Context } from "wendoo";
 export default Sensor({
   name: "exit-not-fn",
   onExecute(ctx: Context): number { return 0; },
-  onPageExited: 42 as unknown as (ctx: Context) => void,
+  onPageExited: (42 as number | ((ctx: Context) => void)) as (ctx: Context) => void,
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -1842,7 +1842,7 @@ import { Sensor, type Context } from "wendoo";
 export default Sensor({
   name: "exit-no-body",
   onExecute(ctx: Context): number { return 0; },
-  onPageExited: (ctx: Context) => 1 as unknown as void,
+  onPageExited: (ctx: Context) => (1 as number | void) as void,
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });

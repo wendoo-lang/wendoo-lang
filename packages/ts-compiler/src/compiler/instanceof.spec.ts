@@ -136,7 +136,7 @@ describe("instanceof operator", () => {
   });
 
   test("number instanceof Foo returns false", () => {
-    assert.equal(compileAndRunBool(boolSensor("const n = 5; return (n as any) instanceof Foo;")), false);
+    assert.equal(compileAndRunBool(boolSensor("const n = 5; return (n as number | Foo) instanceof Foo;")), false);
   });
 
   test("instanceof in conditional", () => {
@@ -171,7 +171,7 @@ export default Sensor({
   name: "instanceof-diag-test",
   onExecute(ctx: Context): boolean {
     const x = 5;
-    return (x as any) instanceof String;
+    return (x as number | String) instanceof String;
   },
 });
 `;

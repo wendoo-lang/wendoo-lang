@@ -340,7 +340,7 @@ reader's set lives outside the repository, as an `.mjs` file. It generates its
 rows from fixed lists, typically values by receivers by operations:
 
 ```js
-const values = { small: "1", nothing: "undefined as unknown as number" };
+const values = { small: "1", nothing: "(undefined as number | undefined) as number" };
 const operations = { add: "return v + 1;", text: "return `${v}`.length;" };
 
 export const rows = Object.entries(values).flatMap(([value, make]) =>

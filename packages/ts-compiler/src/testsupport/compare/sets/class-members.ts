@@ -35,7 +35,7 @@ const RECEIVERS: Record<string, Receiver> = {
   hasG: { bind: "const o: HasG & HasM & P = v;" },
   param: { within: "function f(o: Both): number" },
   klass: { bind: "const o: K = v;" },
-  unionKK2: { bind: "const o: K | K2 = v as unknown as K | K2;" },
+  unionKK2: { bind: "const o: K | K2 = v as K | K2;" },
   unionKLit: { bind: "const o: K | Both = v;" },
   inter: { bind: "const o: Both & { tag?: number } = v;" },
   partial: { bind: "const o: Required<Partial<Both>> = v;" },
@@ -44,7 +44,7 @@ const RECEIVERS: Record<string, Receiver> = {
   listEl: { bind: "const xs: Both[] = [v]; const o = xs[0];" },
   mapVal: { bind: "const mp = new Map<string, Both>(); mp.set('k', v); const o = mp.get('k')!;" },
   field: { above: "interface Box { h: Both }", bind: "const bx: Box = { h: v }; const o = bx.h;" },
-  castFromP: { bind: "const p: P = v; const o = p as unknown as Both;" },
+  castFromP: { bind: "const p: P = v; const o = p as Both;" },
 };
 
 /** What is done with the receiver. `stores` marks a store to `g`, and `local` a use that also reads what only the entry sees. */
@@ -58,7 +58,9 @@ const OPERATIONS: Record<string, { use: string; stores?: true; local?: true }> =
   patternDefault: { use: "const { g = 7, a } = o; return g * 100 + a;" },
   literalKeyG: { use: "return o['g'];" },
   literalKeyCall: { use: "return o['m'](3);" },
-  runKeyRead: { use: "let key: string = 'g'; return (o as any as Record<string, number>)[key] ?? -1;" },
+  runKeyRead: {
+    use: "let key: string = 'g'; return ((o as typeof o | Record<string, number>) as Record<string, number>)[key] ?? -1;",
+  },
   wideKeyRead: { use: "const key = 'g' as 'g' | 'a'; return o[key];" },
   wideKeyStore: {
     use: "const key = 'g' as 'g' | 'a'; o[key] = 9; return v.a * 100 + v.b;",
