@@ -17,7 +17,7 @@ import type { ModelProvider, ProviderConnection } from "@wendoo/assistant-provid
 import type { TelemetryProps } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
 import { createPersonActivity } from "../app/person-activity";
-import type { KeyStorage, StoredKey } from "../setup/provider-access";
+import type { KeyNews, KeyStorage, StoredKey } from "../setup/provider-access";
 import type { Assistant } from "./assistant";
 import { createAssistant } from "./assistant";
 import type { AssistantTurn, BrainConversation } from "./brain-conversation";
@@ -71,15 +71,65 @@ export function writtenProvider(check: ModelProvider["check"] = () => Promise.re
   };
 }
 
-/** Storage over a map, holding `stored` for the written provider to begin with. */
-export function mapStorage(stored?: StoredKey): KeyStorage & { readonly held: Map<string, StoredKey> } {
-  const held = new Map<string, StoredKey>(stored ? [["written", stored]] : []);
+/** Storage over maps, as one tab of a device has it. */
+export interface MapStorage extends KeyStorage {
+  /** The key the tab reads for the written provider. */
+  held(): StoredKey | undefined;
+}
+
+/**
+ * A device whose tabs share its remembered keys, while each keeps any other for
+ * itself. A tab hears of another's change before the change returns. `stored` is
+ * kept for the written provider as the tab opens, without the others hearing.
+ */
+export function mapDevice(): { tab(stored?: StoredKey): MapStorage } {
+  const remembered = new Map<string, StoredKey>();
+  const tabs: { readonly own: Map<string, StoredKey>; readonly listeners: Set<(news: KeyNews) => void> }[] = [];
   return {
-    held,
-    load: (id) => held.get(id),
-    save: (id, key) => void held.set(id, key),
-    clear: (id) => void held.delete(id),
+    tab: (stored) => {
+      const tab = { own: new Map<string, StoredKey>(), listeners: new Set<(news: KeyNews) => void>() };
+      tabs.push(tab);
+      const load = (id: string): StoredKey | undefined => tab.own.get(id) ?? remembered.get(id);
+      const keep = (id: string, key: StoredKey): void => {
+        (key.remembered ? remembered : tab.own).set(id, key);
+      };
+      const forget = (id: string): void => {
+        tab.own.delete(id);
+        remembered.delete(id);
+      };
+      const tell = (news: KeyNews): void => {
+        for (const other of tabs.filter((each) => each !== tab)) {
+          if (news.change === "cleared") other.own.delete(news.providerId);
+          for (const listener of other.listeners) listener(news);
+        }
+      };
+      if (stored) keep("written", stored);
+      return {
+        held: () => load("written"),
+        load,
+        save: (providerId, key) => {
+          forget(providerId);
+          keep(providerId, key);
+          tell({ providerId, change: "saved" });
+        },
+        clear: (providerId) => {
+          forget(providerId);
+          tell({ providerId, change: "cleared" });
+        },
+        subscribe: (listener) => {
+          tab.listeners.add(listener);
+          return () => {
+            tab.listeners.delete(listener);
+          };
+        },
+      };
+    },
   };
+}
+
+/** Storage of a device's one tab, holding `stored` for the written provider to begin with. */
+export function mapStorage(stored?: StoredKey): MapStorage {
+  return mapDevice().tab(stored);
 }
 
 /** One brain an editor holds, and the assistant's conversation about it. */

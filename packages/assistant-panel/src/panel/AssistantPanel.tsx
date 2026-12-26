@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Assistant } from "../assistant/assistant";
 import type { BrainConversationState } from "../assistant/brain-conversation";
 import { diagnosticTranscript } from "../assistant/diagnostic-transcript";
@@ -8,7 +8,9 @@ import type { LibraryOffers } from "../conversation/library-offers";
 import { LibraryOffersProvider, offersReporting } from "../conversation/library-offers";
 import type { BrainSurface } from "../conversation/tile-visuals";
 import { BrainSurfaceProvider } from "../conversation/tile-visuals";
+import { useAccessChange } from "../setup/access-change";
 import { SetupSurface } from "../setup/SetupSurface";
+import { connectedText } from "../setup/words";
 import { ConversationPanel } from "./ConversationPanel";
 
 /** What an app tells the panel of its assistant and of the brain that is open. */
@@ -66,8 +68,10 @@ export function AssistantPanel({
   const readState = () => conversation?.getState() ?? noConversation;
   const state = useSyncExternalStore(assistant.subscribe, readState, readState);
   const places = useCurrentPlaces(brainPlaces);
+  const root = useRef<HTMLDivElement>(null);
+  const setupHeading = useRef<HTMLHeadingElement>(null);
   const [isAtKey, setIsAtKey] = useState(false);
-  /** How many times something the person did here changed what stands. Each moves the keyboard as an open of the panel does. */
+  /** How many times what stands changed under the keyboard. Each moves the keyboard as an open of the panel does. */
   const [moves, setMoves] = useState(0);
   const [announced, setAnnounced] = useState("");
 
@@ -88,60 +92,68 @@ export function AssistantPanel({
   const isConversing = accessState.kind === "ready" && !isAtKey;
   const opens = moves === 0 ? opensByPerson : (opensByPerson ?? 0) + moves;
 
+  useAccessChange(accessState.kind, root, ({ said, heldKeyboard }) => {
+    setIsAtKey(false);
+    setAnnounced(said);
+    if (heldKeyboard && opens !== undefined) setMoves((count) => count + 1);
+  });
+
+  // The conversation's box takes the keyboard by itself; the setup's heading is handed it here.
+  useEffect(() => {
+    if (opens !== undefined) setupHeading.current?.focus({ preventScroll: true });
+  }, [opens]);
+
   return (
     <BrainSurfaceProvider value={brainSurface}>
       <BrainPlacesProvider value={places}>
         <LibraryOffersProvider value={offers}>
-          <output className="sr-only">{announced}</output>
-          {!isConversing && (
-            <SetupSurface
-              name={name}
-              state={accessState}
-              access={access}
-              renderGuide={renderGuide}
-              opensByPerson={opens}
-              onLeave={() => (accessState.kind === "ready" ? moveTo(false) : onLeaveIntent?.())}
-              onConnected={() => moveTo(false, "The assistant is connected.")}
-              onRemove={() => {
-                assistant.stopAll();
-                access.disconnect();
-                moveTo(false, "The key is removed.");
-              }}
-            />
-          )}
-          {/* The conversation stays mounted behind the setup, so it is come back to as it was left. */}
-          {"provider" in accessState && (
-            <div className={isConversing ? "contents" : "hidden"}>
-              <ConversationPanel
+          <div ref={root} className="contents">
+            <output className="sr-only">{announced}</output>
+            {!isConversing && (
+              <SetupSurface
                 name={name}
-                conversation={state}
-                provider={accessState.provider}
-                onDraftChange={(draft) => conversation?.setDraft(draft)}
-                onSend={() => conversation?.send()}
-                onStop={() => conversation?.stop()}
-                onTakeBack={(id) => {
-                  conversation?.takeBack(id);
-                  moveTo(false);
-                }}
-                onSendNow={(id) => conversation?.sendNow(id)}
-                onAskAgain={(turnId) => conversation?.askAgain(turnId)}
-                onStartOver={(turnId) => {
-                  if (brainId !== undefined) assistant.startOver(brainId, turnId);
-                  moveTo(false, "This is a new conversation.");
-                }}
-                onChangeKey={() => moveTo(true)}
-                transcript={() =>
-                  diagnosticTranscript(conversation?.transcript() ?? [], {
-                    brainName: name,
-                    brainId: brainId ?? "",
-                    provider: accessState.provider.id,
-                  })
-                }
-                onLeaveIntent={onLeaveIntent}
-                opensByPerson={opens}
+                state={accessState}
+                access={access}
+                renderGuide={renderGuide}
+                heading={setupHeading}
+                onLeave={() => (accessState.kind === "ready" ? moveTo(false) : onLeaveIntent?.())}
+                onConnected={() => moveTo(false, connectedText)}
               />
-            </div>
-          )}
+            )}
+            {/* The conversation stays mounted behind the setup, so it is come back to as it was left. */}
+            {"provider" in accessState && (
+              <div className={isConversing ? "contents" : "hidden"}>
+                <ConversationPanel
+                  name={name}
+                  conversation={state}
+                  provider={accessState.provider}
+                  onDraftChange={(draft) => conversation?.setDraft(draft)}
+                  onSend={() => conversation?.send()}
+                  onStop={() => conversation?.stop()}
+                  onTakeBack={(id) => {
+                    conversation?.takeBack(id);
+                    moveTo(false);
+                  }}
+                  onSendNow={(id) => conversation?.sendNow(id)}
+                  onAskAgain={(turnId) => conversation?.askAgain(turnId)}
+                  onStartOver={(turnId) => {
+                    if (brainId !== undefined) assistant.startOver(brainId, turnId);
+                    moveTo(false, "This is a new conversation.");
+                  }}
+                  onChangeKey={() => moveTo(true)}
+                  transcript={() =>
+                    diagnosticTranscript(conversation?.transcript() ?? [], {
+                      brainName: name,
+                      brainId: brainId ?? "",
+                      provider: accessState.provider.id,
+                    })
+                  }
+                  onLeaveIntent={onLeaveIntent}
+                  opensByPerson={opens}
+                />
+              </div>
+            )}
+          </div>
         </LibraryOffersProvider>
       </BrainPlacesProvider>
     </BrainSurfaceProvider>

@@ -407,8 +407,13 @@ the same thing again cannot go better, as with `refused` and `context-full`.
   code that reads or resets app settings never handles one.
 - A key goes only to its provider's own address. It is never logged, sent as a
   usage event, or exported.
-- Removing a key deletes this device's copy. The screen links to the
-  provider's page for revoking the key itself.
+- Removing a key deletes this device's copy, and every open tab of the app forgets
+  it at once: running turns stop, with what landed kept, and setup stands in the
+  panel. That holds for a key a tab kept only for itself too. The screen links to
+  the provider's page for revoking the key itself.
+- A remembered key given or replaced in one tab serves the others, without a
+  reload, from their next turn. A tab that holds a key only for itself keeps
+  using its own.
 
 Any script that runs in the page can read a stored key. Library code is not
 such a script: it runs as Wendoo bytecode in the VM. Markdown from libraries is
@@ -662,6 +667,12 @@ Setup opens in the panel, where the person first asks for the assistant.
 3. Connect. `check` makes one small real request, because a key can be valid
    on an account that has no credit. A failure is shown beside the field.
 
+The app's Settings has an Assistant section, so a key can be given or removed
+without opening a brain. It says which provider the assistant uses and how long
+its key is kept, and opens the same setup as the panel. What is done there takes
+effect at once and does not wait for Save. The provider's code is loaded when
+Settings is opened, not with the page.
+
 A key's setup shows
 "Remember on this device". A sign-in's setup shows "Stay signed in on this
 device" where its access carries `staySignedIn`, as Hugging Face does in ecosim.
@@ -673,7 +684,7 @@ device" where its access carries `staySignedIn`, as Hugging Face does in ecosim.
 | `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the target's manifest in place of the relay connection and rehearsal adapter |
 | `AssistantSidePanel` | mounts the same region with the new surface |
 | `SettingsDialog` | an Assistant section in place of "Assistant Service URL": provider, disconnect, remove key. Disconnecting a sign-in that is not the identity signs out of it; one that is the identity stays signed in |
-| `AppSettings` | drops `assistantServiceUrl`; holds the chosen provider's id, never a credential |
+| `AppSettings` | drops `assistantServiceUrl`; holds the chosen provider's id once there is more than one to choose, never a credential |
 | `Sidebar` toolbar | the profile chip, at the left; the existing buttons stay at the right |
 
 The **profile chip** is the app's sign-in control, a component of `packages/ui`.

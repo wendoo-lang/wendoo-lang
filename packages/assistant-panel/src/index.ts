@@ -23,4 +23,6 @@ export type { AssistantMachineOptions, PendingAsk } from "./session/machine";
 export { AssistantStatus } from "./session/machine";
 export type { SessionPresence } from "./session/presence";
 export { createWebSocketConnect } from "./session/websocket-channel";
-export type { KeyStorage, StoredKey } from "./setup/provider-access";
+export type { AssistantSettingsProps } from "./settings/AssistantSettings";
+export { AssistantSettings } from "./settings/AssistantSettings";
+export type { KeyNews, KeyStorage, StoredKey } from "./setup/provider-access";

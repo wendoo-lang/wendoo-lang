@@ -21,9 +21,9 @@ export interface AssistantOptions extends Pick<BrainConversationOptions, "manife
 
 /**
  * The assistant of an app: the person's way into its provider, and one
- * conversation per brain, kept in memory for as long as the page lives. Build
- * one for the app with {@link createAssistant} and hand it to an
- * `AssistantPanel`.
+ * conversation per brain, kept in memory for as long as the page lives. A key
+ * that is gone stops every turn, whoever removed it. Build one for the app with
+ * {@link createAssistant} and hand it to an `AssistantPanel`.
  */
 export class Assistant {
   readonly access: ProviderAccess;
@@ -43,6 +43,9 @@ export class Assistant {
       nextId: () => `${++ids}`,
       onChange: () => this.notify(),
     };
+    this.access.subscribe(() => {
+      if (this.access.getState().kind === "setup") this.stopAll();
+    });
   }
 
   /** Call `listener` whenever a conversation changes or another takes its place. Returns the unsubscribe function. */

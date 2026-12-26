@@ -25,11 +25,3 @@ export function clearBindingToken(): void {
     // storage unavailable
   }
 }
-
-export function hasBindingToken(): boolean {
-  try {
-    return localStorage.getItem(BINDING_TOKEN_KEY) !== null;
-  } catch {
-    return false;
-  }
-}

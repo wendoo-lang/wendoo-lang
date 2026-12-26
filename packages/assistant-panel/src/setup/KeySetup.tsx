@@ -2,24 +2,23 @@ import type { ModelProvider } from "@wendoo/assistant-providers";
 import { Button } from "@wendoo/ui/ui/button";
 import { Input } from "@wendoo/ui/ui/input";
 import { Switch } from "@wendoo/ui/ui/switch";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import type { KeyProblem, ProviderAccess } from "./provider-access";
-import { billingLink, keyProblemText, providerPage } from "./words";
+import { type FormEvent, type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import type { KeyProblem, LoadedAccessState, ProviderAccess } from "./provider-access";
+import { billingLink, keyProblemText, providerPage, setupTitle, standingKeyText } from "./words";
 
 const linkClasses = "text-primary underline underline-offset-2 hover:text-primary/80";
 
 /** What the person is given to connect the assistant with. */
 export interface KeySetupProps {
-  provider: ModelProvider;
   access: ProviderAccess;
-  /** The key standing now, which this replaces or removes; absent while there is none. */
-  standing?: { readonly remembered: boolean } | undefined;
+  /** Where `access` stands. A key standing already is one the person can replace or remove here. */
+  state: LoadedAccessState;
+  /** Set to the heading, which can hold the keyboard. */
+  heading: RefObject<HTMLHeadingElement | null>;
   /** Draws the provider's guide, which is markdown the provider's package holds. */
   renderGuide: (markdown: string) => ReactNode;
   /** Called once a key has been checked and kept. */
   onConnected: () => void;
-  /** Remove the key that stands. */
-  onRemove: () => void;
 }
 
 /**
@@ -27,41 +26,66 @@ export interface KeySetupProps {
  * standing it is where that key is replaced or removed. Leaving it stops a
  * check that is under way.
  */
-export function KeySetup({ provider, access, standing, renderGuide, onConnected, onRemove }: KeySetupProps) {
+export function KeySetup({ access, state, heading, renderGuide, onConnected }: KeySetupProps) {
+  const { kind, provider } = state;
+  return (
+    <>
+      <h2
+        ref={heading}
+        tabIndex={-1}
+        className="shrink-0 px-3 pt-4 pb-2 text-sm font-semibold text-foreground outline-none"
+      >
+        {setupTitle(state)}
+      </h2>
+      {/* On a tall column the guide scrolls and the form stays in view under it; a short one scrolls as a whole. */}
+      <div key={kind} data-assistant-setup className="flex min-h-0 grow flex-col overflow-y-auto lg:overflow-hidden">
+        <div className="grow px-3 pb-4 lg:min-h-0 lg:overflow-y-auto">
+          {kind === "ready" && (
+            <div className="mb-2 flex flex-col items-start gap-2 text-sm text-foreground">
+              <p>{standingKeyText(provider, state.remembered)}</p>
+              <RemoveKeyButton access={access} />
+              <RemovalNote provider={provider} />
+              <h3 className="mt-2 font-semibold">Getting a new key</h3>
+            </div>
+          )}
+          {renderGuide(provider.guide.body.en!)}
+        </div>
+        <KeyForm
+          provider={provider}
+          access={access}
+          standing={kind === "ready" ? state : undefined}
+          onConnected={onConnected}
+        />
+      </div>
+    </>
+  );
+}
+
+/** Removes the key that stands, at once. */
+export function RemoveKeyButton({ access }: { access: ProviderAccess }) {
+  return (
+    <Button type="button" variant="outline" size="sm" data-assistant-key-remove onClick={() => access.disconnect()}>
+      Remove key
+    </Button>
+  );
+}
+
+/** That removing the key here leaves it working at the provider, with the way to end it there. */
+export function RemovalNote({ provider }: { provider: ModelProvider }) {
   const name = provider.displayName;
   const revokePage = providerPage(provider, "revoke");
   return (
-    // On a tall column the guide scrolls and the form stays in view under it; a short one scrolls as a whole.
-    <div data-assistant-setup className="flex min-h-0 grow flex-col overflow-y-auto lg:overflow-hidden">
-      <div className="grow px-3 pb-4 lg:min-h-0 lg:overflow-y-auto">
-        {standing && (
-          <div className="mb-2 flex flex-col items-start gap-2 text-sm text-foreground">
-            <p>
-              {standing.remembered
-                ? "The assistant uses a key kept in this browser until you remove it."
-                : "The assistant uses a key that is forgotten when you close this tab."}
-            </p>
-            <Button type="button" variant="outline" size="sm" data-assistant-key-remove onClick={onRemove}>
-              Remove key
-            </Button>
-            <p className="text-muted-foreground">
-              Removing it here does not disable it at {name}.
-              {revokePage !== undefined && (
-                <>
-                  {" "}
-                  <a href={revokePage} target="_blank" rel="noopener noreferrer" className={linkClasses}>
-                    Disable or delete it at {name}
-                  </a>
-                </>
-              )}
-            </p>
-            <h3 className="mt-2 font-semibold">Getting a new key</h3>
-          </div>
-        )}
-        {renderGuide(provider.guide.body.en!)}
-      </div>
-      <KeyForm provider={provider} access={access} standing={standing} onConnected={onConnected} />
-    </div>
+    <p className="text-muted-foreground">
+      Removing it here does not disable it at {name}.
+      {revokePage !== undefined && (
+        <>
+          {" "}
+          <a href={revokePage} target="_blank" rel="noopener noreferrer" className={linkClasses}>
+            Disable or delete it at {name}
+          </a>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -71,7 +95,11 @@ function KeyForm({
   access,
   standing,
   onConnected,
-}: Pick<KeySetupProps, "provider" | "access" | "standing" | "onConnected">) {
+}: Pick<KeySetupProps, "access" | "onConnected"> & {
+  provider: ModelProvider;
+  /** The key the pasted one replaces; absent while there is none. */
+  standing: { readonly remembered: boolean } | undefined;
+}) {
   const [key, setKey] = useState("");
   const [remembered, setRemembered] = useState(standing?.remembered ?? true);
   const [problem, setProblem] = useState<KeyProblem | undefined>(undefined);

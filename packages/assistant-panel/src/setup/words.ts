@@ -1,11 +1,29 @@
 import { ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ModelProvider, ProviderLink } from "@wendoo/assistant-providers";
-import type { KeyProblem } from "./provider-access";
+import type { KeyProblem, LoadedAccessState } from "./provider-access";
 
 /** The address of the provider's own page for `purpose`, where it names one. */
 export function providerPage(provider: ModelProvider, purpose: ProviderLink["purpose"]): string | undefined {
   return provider.guide.links.find((link) => link.purpose === purpose)?.url;
 }
+
+/** What heads the setup while the access stands as `state`. */
+export function setupTitle(state: LoadedAccessState): string {
+  return state.kind === "ready" ? `Your ${state.provider.displayName} key` : "Connect the assistant";
+}
+
+/** What the assistant runs on and how long that lasts, for a key that is `remembered` or not. */
+export function standingKeyText(provider: ModelProvider, remembered: boolean): string {
+  return remembered
+    ? `The assistant uses your ${provider.displayName} key, kept in this browser until you remove it.`
+    : `The assistant uses your ${provider.displayName} key, forgotten when you close this tab.`;
+}
+
+/** Said to a person who cannot see it, once a key can be used. */
+export const connectedText = "The assistant is connected.";
+
+/** Said to a person who cannot see it, once a key is gone. */
+export const removedText = "The key is removed.";
 
 /** Why `provider` would not take a key, as the person reads it beside the field. */
 export function keyProblemText(problem: KeyProblem, provider: ModelProvider): string {

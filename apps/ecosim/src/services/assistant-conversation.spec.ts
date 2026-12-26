@@ -62,7 +62,12 @@ function appStand(scripts: (readonly ScriptedCall[])[]) {
         check: () => Promise.resolve(),
         createTransport: () => new ScriptedTransport(scripts.shift() ?? []),
       }),
-    keyStorage: { load: () => ({ key: "written-key", remembered: true }), save: () => {}, clear: () => {} },
+    keyStorage: {
+      load: () => ({ key: "written-key", remembered: true }),
+      save: () => {},
+      clear: () => {},
+      subscribe: () => () => {},
+    },
     manifest: adapter.manifest(),
     workspace: workspaces.workspaceFor,
   });

@@ -1,4 +1,5 @@
 import { parseExtensionReference } from "@wendoo/app-host";
+import type { Assistant } from "@wendoo/assistant-panel";
 import type { ExtensionTransactionToasts, LibraryUninstallImpact } from "@wendoo/bridge-app";
 import { presentExtensionTransaction, runGuardedLibraryUninstall } from "@wendoo/bridge-app";
 import { useDocsSidebar } from "@wendoo/docs";
@@ -89,6 +90,8 @@ function fmtNum(n: number): string {
 }
 
 export interface SidebarProps {
+  /** The app's assistant, whose key the settings give and remove. */
+  assistant: Assistant;
   snapshot: ScoreSnapshot | null;
   timeSpeed: number;
   onTimeSpeedChange: (speed: number) => void;
@@ -117,6 +120,7 @@ export interface SidebarProps {
 }
 
 export function Sidebar({
+  assistant,
   snapshot,
   timeSpeed,
   onTimeSpeedChange,
@@ -368,6 +372,7 @@ export function Sidebar({
         <SettingsDialog
           open={settingsOpen}
           onOpenChange={setSettingsOpen}
+          assistant={assistant}
           onBridgeDisabled={() => setBridgeEnabled(false)}
         />
       )}

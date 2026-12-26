@@ -957,6 +957,7 @@ function App() {
 
         {!activeWorkspaceLocked && (
           <Sidebar
+            assistant={assistant}
             snapshot={snapshot}
             timeSpeed={timeSpeed}
             onTimeSpeedChange={handleTimeSpeedChange}

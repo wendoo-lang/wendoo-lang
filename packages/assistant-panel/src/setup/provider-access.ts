@@ -14,12 +14,26 @@ export interface StoredKey {
   readonly remembered: boolean;
 }
 
+/** What another tab of the app did to the key of one provider. It never holds a key. */
+export interface KeyNews {
+  readonly providerId: string;
+  /** `saved` for a key given or replaced there, `cleared` for one removed. */
+  readonly change: "saved" | "cleared";
+}
+
 /** Where an app keeps the person's keys, one per provider id. A provider is only ever handed its own. */
 export interface KeyStorage {
   load(providerId: string): StoredKey | undefined;
   /** Keep `stored`, in place of any key kept for the provider before. */
   save(providerId: string, stored: StoredKey): void;
+  /** Forget the key kept for the provider, in this tab and in every other. */
   clear(providerId: string): void;
+  /**
+   * Call `listener` after another tab saved or cleared a key, once {@link load}
+   * answers with what stands since. This tab's own changes are not reported.
+   * Returns the unsubscribe function.
+   */
+  subscribe(listener: (news: KeyNews) => void): () => void;
 }
 
 /** Where the person stands with the provider the assistant runs on. */
@@ -36,16 +50,25 @@ export type ProviderAccessState =
       readonly remembered: boolean;
     } & ModelAccess);
 
+/** The states in which the provider's code is loaded. */
+export type LoadedAccessState = Extract<ProviderAccessState, { readonly provider: ModelProvider }>;
+
 /** Why a key was not taken: it does not have the form of one, or what the provider said of it. */
 export type KeyProblem = "not-a-key" | ProviderErrorCode;
 
 /** What came of giving a key: it was kept, the check was aborted, or why it was not taken. */
 export type ConnectOutcome = "connected" | "abandoned" | KeyProblem;
 
+/** The key `state` stands on, or `undefined` where it stands on none. */
+function keyOf(state: LoadedAccessState): string | undefined {
+  return state.kind === "ready" && state.connection.kind === "key" ? state.connection.key : undefined;
+}
+
 /**
  * The person's way into the one provider the assistant runs on: its code,
- * loaded when first asked for, and the key they gave it. It never puts a key in
- * an error or a log.
+ * loaded when first asked for, and the key they gave it. It follows what other
+ * tabs do to that key for as long as the page lives. It never puts a key in an
+ * error or a log.
  */
 export class ProviderAccess {
   private state: ProviderAccessState = { kind: "loading" };
@@ -59,7 +82,9 @@ export class ProviderAccess {
   constructor(
     private readonly loadProvider: () => Promise<ModelProvider>,
     private readonly storage: KeyStorage
-  ) {}
+  ) {
+    storage.subscribe((news) => this.hear(news));
+  }
 
   readonly getState = (): ProviderAccessState => this.state;
 
@@ -105,11 +130,13 @@ export class ProviderAccess {
     }
     if (signal.aborted) return "abandoned";
     this.storage.save(provider.id, { key: pasted, remembered });
-    this.become({ kind: "ready", provider, connection, remembered });
+    // A browser that refuses the page its storage leaves the key to this tab alone.
+    const isKept = this.storage.load(provider.id)?.remembered === true;
+    this.become({ kind: "ready", provider, connection, remembered: isKept });
     return "connected";
   }
 
-  /** Forget the key and delete this device's copy of it. A turn already running is the caller's to stop. */
+  /** Forget the key and delete this device's copy of it. */
   disconnect(): void {
     if (this.state.kind !== "ready") return;
     const { provider } = this.state;
@@ -117,7 +144,18 @@ export class ProviderAccess {
     this.become({ kind: "setup", provider });
   }
 
-  private stateWithStoredKey(provider: ModelProvider): ProviderAccessState {
+  /** Take up what another tab did to the key. A key this tab alone holds outlasts one saved elsewhere. */
+  private hear({ providerId, change }: KeyNews): void {
+    const { state } = this;
+    if ((state.kind !== "setup" && state.kind !== "ready") || state.provider.id !== providerId) return;
+    if (change === "saved" && state.kind === "ready" && !state.remembered) return;
+    const { provider } = state;
+    const next: LoadedAccessState =
+      change === "cleared" ? { kind: "setup", provider } : this.stateWithStoredKey(provider);
+    if (keyOf(next) !== keyOf(state)) this.become(next);
+  }
+
+  private stateWithStoredKey(provider: ModelProvider): LoadedAccessState {
     const stored = this.storage.load(provider.id);
     if (!stored) return { kind: "setup", provider };
     return {
