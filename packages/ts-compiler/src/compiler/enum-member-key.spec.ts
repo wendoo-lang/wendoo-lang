@@ -105,8 +105,6 @@ const enumOf = (member: string): string => member.split(".")[0];
 const HELD: Readonly<
   Record<string, (member: string, type: string, use: (key: string) => string) => UserSourceOutcome>
 > = {
-  "as any": (member, type, use) => run(`const e: any = ${member}; ${use(`(e as ${type})`)}`),
-  "as unknown": (member, type, use) => run(`const e: unknown = ${member}; ${use(`(e as ${type})`)}`),
   "in a string variable": (member, type, use) =>
     run(`const e: string = (${member} as ${enumOf(member)} | string) as string; ${use(`(e as ${type})`)}`),
   "behind a type parameter": (member, type, use) =>
@@ -326,12 +324,6 @@ describe("a for...in key of a record stored under numbers, cast to a number", ()
       const body = `let c = 0; for (const k in r) { const n: number = ${cast}; if (${comparison}) { c += 1; } } return c;`;
       assertGives(run(`${ENTRIES} ${body}`), 0);
     }
-  });
-
-  test("arithmetic gives nothing where the key reaches the number type through any, with no cast", () => {
-    const body =
-      "let c = 0; for (const k in r) { const a: any = k; const n: number = a; const v: number | undefined = n * 3; if (v === undefined) { c += 1; } } return c;";
-    assertGives(run(`${ENTRIES} ${body}`), 3);
   });
 
   test("a list store under it, plain or compound, faults, and a list read finds the element", () => {

@@ -25,7 +25,7 @@ import {
 } from "../testsupport/run-user-source.js";
 import { argPropertyName, collectArgSlots, collectParams } from "./arg-spec-utils.js";
 import { extractDescriptor } from "./descriptor.js";
-import { CompileDiagCode } from "./diag-codes.js";
+import { CompileDiagCode, DescriptorDiagCode } from "./diag-codes.js";
 import { checkerOptions, UserTileProject } from "./project.js";
 import { qualifiedClassName } from "./symbol-keys.js";
 
@@ -118,6 +118,23 @@ function assertRefused(files: Readonly<Record<string, string>>, code: number): v
     entry.diagnostics.map((d) => d.code),
     [code]
   );
+}
+
+/** The code and the place of each diagnostic the compiler reports for `source`; TypeScript's are left out. */
+function diagnosticsOf(source: string) {
+  const { results } = compileUserSources({ "entry.ts": source }, host);
+  return results
+    .get("entry.ts")
+    ?.diagnostics.map(({ code, line, column, endLine, endColumn }) => ({ code, line, column, endLine, endColumn }));
+}
+
+/** The place of `text`, which `source` holds once and on one line. */
+function spanIn(source: string, text: string) {
+  const [before, after, ...more] = source.split(text);
+  assert.ok(after !== undefined && more.length === 0, `${text} is in the source once`);
+  const lines = before.split("\n");
+  const column = lines[lines.length - 1].length + 1;
+  return { line: lines.length, column, endLine: lines.length, endColumn: column + text.length };
 }
 
 describe("a slot of each kind admits `undefined`", () => {
@@ -359,6 +376,44 @@ export default Sensor({
   }
 });
 
+/**
+ * A builder's type arguments are what gives `args` its properties, so ones written
+ * by hand can state a property no slot has.
+ */
+describe("type arguments written by hand on an argument builder", () => {
+  const N = 'param("n", { type: "number" })';
+  const M = 'modifier("m", { label: "m" })';
+  const builders: Record<string, { args: (typeArguments: string) => string; typeArguments: string }> = {
+    param: { args: (t) => `param${t}("n", { type: "number" })`, typeArguments: '<"n" | "z", "number">' },
+    modifier: { args: (t) => `modifier${t}("m", { label: "m" })`, typeArguments: '<"m" | "z">' },
+    optional: { args: (t) => `optional${t}(${N})`, typeArguments: "<{ z: number }>" },
+    repeated: { args: (t) => `repeated${t}(${M})`, typeArguments: "<{ z: number }>" },
+    choice: { args: (t) => `choice${t}(${N}, ${M})`, typeArguments: "<{ z: number }>" },
+    seq: { args: (t) => `seq${t}(${N}, ${M})`, typeArguments: "<{ z: number }>" },
+    conditional: {
+      args: (t) => `choice("c", ${M}), conditional${t}("c", ${N})`,
+      typeArguments: "<{ z: number }>",
+    },
+    "param inside optional": {
+      args: (t) => `optional(param${t}("n", { type: "number" }))`,
+      typeArguments: '<"n" | "z", "number">',
+    },
+  };
+  for (const [title, { args, typeArguments }] of Object.entries(builders)) {
+    test(`are refused at the first of them: ${title}`, () => {
+      const source = sensor(args(typeArguments), "return 1;");
+      const [first] = typeArguments.slice(1, -1).split(",");
+      assert.deepEqual(diagnosticsOf(source), [
+        { code: DescriptorDiagCode.ArgSpecTypeArguments, ...spanIn(source, first) },
+      ]);
+    });
+
+    test(`left out, compile: ${title}`, () => {
+      assertCompiles(sensor(args(""), "return 1;"));
+    });
+  }
+});
+
 describe("a param typed by a string that names a type of the project", () => {
   const BODY = "const v = args.v; return 1;";
   const POINT = 'const Point = StructType({ name: "Point", fields: { x: "number" } });';
@@ -540,6 +595,17 @@ describe("a param typed by a string, checked when the config is read", () => {
         ?.diagnostics.map((d) => d.code);
     assert.deepEqual(codes(), [PRIVATE]);
     assert.deepEqual(codes(), [PRIVATE]);
+  });
+
+  test("is refused at the string, for a plain and for a shared parameter", () => {
+    const args = `
+    param("n", { type: "nubmer" }),
+    optional(param("parameter.count", { anonymous: false, type: "nmber" }))`;
+    const source = sensor(args, UNREAD);
+    assert.deepEqual(diagnosticsOf(source), [
+      { code: PRIVATE, ...spanIn(source, '"nubmer"') },
+      { code: CompileDiagCode.SharedParameterUnresolvedType, ...spanIn(source, '"nmber"') },
+    ]);
   });
 
   test("leaves a tile that compiled before its last good program", () => {

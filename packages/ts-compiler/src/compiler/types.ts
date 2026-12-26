@@ -182,8 +182,8 @@ export interface ExtractedDescriptor {
   /** Unresolved `consumesWhenResult` config reference; resolves to `consumesWhenResult` during compilation. */
   consumesWhenResultNode?: ts.Expression;
   args: ExtractedArgSpec[];
-  /** The names of the params of `args` whose `type` is written as a string literal. */
-  paramsTypedByString: ReadonlySet<string>;
+  /** The params of `args` whose `type` is written as a string literal: each name with the place of that literal. */
+  paramsTypedByString: ReadonlyMap<string, SourceSpan>;
   execIsAsync: boolean;
   /** The body: `onExecute`, a shaper's `onSignal`, or a conversion's `convert`. */
   onExecuteNode: ts.FunctionExpression | ts.MethodDeclaration | ts.ArrowFunction;

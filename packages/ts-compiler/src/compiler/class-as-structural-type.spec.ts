@@ -258,18 +258,6 @@ describe("a member of the class whose type is not the one the type names", () =>
     });
   }
 
-  // A limit: the types are the same, and `any` hides that the value is a member of an enum. TypeScript's own code gives 2 and 1.
-  for (const [title, use, expected] of [
-    ["its length", "return (o.s() as string).length;", 1],
-    ["its text", 'return (o.s() as string) === "xv" ? 1 : 0;', 0],
-  ] as const) {
-    test(`a method declared any that gives an enum, under one declared any, gives the member: ${title}`, () =>
-      assertGives(
-        run(`${ENUMS} interface S { s(): any } class G { s(): any { return E.X; } }`, `const o: S = new G(); ${use}`),
-        expected
-      ));
-  }
-
   for (const [title, declared, own] of [
     ["one without it, under a rest parameter", "m(...r: number[])", "m(a: number, b: number)"],
     ["a later rest parameter, under an earlier one", "m(...r: number[])", "m(n: number, ...r: number[])"],

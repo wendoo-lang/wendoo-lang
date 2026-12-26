@@ -26,7 +26,7 @@
  *   user's type.
  * - A receiver expression and each argument are evaluated once.
  * - An array literal takes the list type expected of it, and its own type where
- *   none is expected; where any other type is expected, such as `any` or a union
+ *   none is expected; where any other type is expected, such as `unknown` or a union
  *   of a list and another type, it is refused. One given to `concat` as an item
  *   is a list of the receiver's list type.
  * - A spread is refused when its operand is not a list by its static type.
@@ -842,14 +842,7 @@ function size(x: number[] | Q): number { return x.length; }
       "a list or an interface, inside a concat item",
       "const hs: (number[] | Q)[] = []; const r = hs.concat([[1, 2]]); return r[0].length;",
     ],
-    ["any, read as an object type", "const x: any = [1, 2, 3]; const p: { length: number } = x; return p.length;"],
-    [
-      "any, read as an interface",
-      "return g([1, 2]);",
-      "function g(p: any): number { const q: P = p; return q.length; }",
-    ],
-    ["any, by an assertion, read as text", "const s: string = [1, 2] as any; return s.length;"],
-    ["unknown, read by an assertion", "const x: unknown = [1, 2, 3]; return (x as { length: number }).length;"],
+    ["unknown, narrowed", "const x: unknown = [1, 2, 3]; return typeof x === 'number' ? x : 1;"],
     ["a ConcatArray, a variable", "const c: ConcatArray<number> = [4, 5]; return 1;"],
     ["a ConcatArray, an argument", "return f([4, 5]);", "function f(c: ConcatArray<number>): number { return 1; }"],
     [
@@ -897,7 +890,6 @@ describe("a spread whose operand is not a list by its static type is refused", (
     ["a string variable", "s()", "function s(): string { return 'ab'; }"],
     ["a string or a list", "s()", "function s(): string | string[] { return 'ab'; }"],
     ["an Iterable", "s", "function use(s: Iterable<string>): number { BODY }"],
-    ["any", "s", "function use(s: any): number { BODY }"],
   ];
   const sites: readonly [string, (operand: string) => string][] = [
     ["a concat item", (o) => `const xs: string[] = ["z"]; return xs.concat(...${o}).length;`],
@@ -961,7 +953,6 @@ describe("rest destructuring of a list whose element type does not resolve", () 
       "return f([1, 2]);",
       "function f([h, ...t]: [number, number]): number { return h + t.length; }",
     ],
-    ["any", "const xs = [1, 2]; return f(xs);", "function f(v: any): number { const [h, ...t] = v; return 1; }"],
   ];
   for (const [name, body, above] of cases) {
     test(`${name} is refused, once`, () => {
@@ -989,15 +980,18 @@ describe("a map whose key type is an object type that does not resolve", () => {
     });
   }
 
-  test("a key type of unknown, any or a branded string holds a string key", () => {
-    assert.equal(
-      runNumber(
-        'const a = new Map<unknown, number>(); a.set("k", 1); const b = new Map<any, number>(); b.set("k", 1); const c = new Map<Id, number>(); c.set("k" as Id, 1); return a.size + b.size + c.size;',
-        "type Id = string & { __id: true };"
-      ),
-      3
-    );
-  });
+  for (const [name, body, above] of [
+    ["unknown", 'const m = new Map<unknown, number>(); m.set("k", 1); return m.size;', ""],
+    [
+      "a branded string",
+      'const m = new Map<Id, number>(); m.set("k" as Id, 1); return m.size;',
+      "type Id = string & { __id: true };",
+    ],
+  ]) {
+    test(`a key type of ${name} holds a string key`, () => {
+      assert.equal(runNumber(body, above), 1);
+    });
+  }
 });
 
 // `ConcatArray<T>` is declared for the parameters of `concat`. TypeScript accepts

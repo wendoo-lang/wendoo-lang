@@ -34,7 +34,12 @@ import {
 } from "@wendoo/core/runtime";
 import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
 import { expectDiagnostic } from "../testsupport/diag-coverage.js";
-import { compileUserSource, runUserSource } from "../testsupport/run-user-source.js";
+import {
+  compileUserSources,
+  mkUserSourceHost,
+  runUserSource,
+  type UserSourceHost,
+} from "../testsupport/run-user-source.js";
 import { buildAmbientDeclarations } from "./ambient.js";
 import { CompileDiagCode, LoweringDiagCode } from "./diag-codes.js";
 import { UserTileProject } from "./project.js";
@@ -53,9 +58,9 @@ export default Sensor({
 `;
 }
 
-/** TypeScript errors and compile diagnostics of `source`, in one list. */
-function diagnosticsOf(source: string): CompileDiagnostic[] {
-  const result = compileUserSource(source);
+/** TypeScript errors and compile diagnostics of `source`, compiled over `host`, in one list. */
+function diagnosticsOf(source: string, host?: UserSourceHost): CompileDiagnostic[] {
+  const result = compileUserSources({ "entry.ts": source }, host);
   return [...[...result.tsErrors.values()].flat(), ...(result.results.get("entry.ts")?.diagnostics ?? [])];
 }
 
@@ -327,18 +332,10 @@ describe("built-in methods no lowering takes are refused", () => {
   });
 
   test("a method the declaration offers and no lowering takes is refused at the call", () => {
-    const above = "declare global { interface Number { toFixed(digits?: number): string; } }";
-    expectDiagnostic(
-      diagnosticsOf(sensor("string", "const n = 1.5; return n.toFixed(2);", above)),
-      LoweringDiagCode.BuiltinMethodCallNotSupported
-    );
-  });
-
-  test("a call through a cast to any is refused", () => {
-    expectDiagnostic(
-      diagnosticsOf(sensor("string", "const n = 1.5; return (n as any).toFixed(2);")),
-      LoweringDiagCode.UnsupportedFunctionCall
-    );
+    const host = mkUserSourceHost();
+    const ambient = `${host.ambient}\ninterface Number { toFixed(digits?: number): string; }`;
+    const source = sensor("string", "const n = 1.5; return n.toFixed(2);");
+    expectDiagnostic(diagnosticsOf(source, { ...host, ambient }), LoweringDiagCode.BuiltinMethodCallNotSupported);
   });
 
   test("a method called with ?.() on a built-in receiver is refused", () => {

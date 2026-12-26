@@ -707,15 +707,15 @@ describe("derived types: instances that differ in a literal argument", () => {
   });
 
   // An argument with no type id of its own is keyed by the checker's text of
-  // it (`any` and `unknown` by the any type's id); only an anonymous object
-  // type is refused.
+  // it (`unknown` by the any type's id); only an anonymous object type is
+  // refused.
   const KEYED_BY_TEXT: readonly { label: string; prelude: string; body: string }[] = [
     {
       label: "a defaulted unknown argument",
       prelude: "interface Ev<T = unknown> { n: number }",
       body: "const e: Ev = { n: 2 };\n    return e.n;",
     },
-    ...["any", "never", "[number, string]", "1n", "Promise<number>"].map((arg) => ({
+    ...["never", "[number, string]", "1n", "Promise<number>"].map((arg) => ({
       label: `the argument ${arg}`,
       prelude: "interface Tagged<T> { n: number }",
       body: `const t: Tagged<${arg}> = { n: 2 };\n    return t.n;`,
@@ -1512,7 +1512,7 @@ ${upTo(98, (i) => `type A${i + 1} = { a?: number } & { v?: A${i}${"[]".repeat(5)
       body: "const h: Holder<number> = { t: 1 };\n    return h.t!;",
       gives: 1,
     },
-    // In each of the next two, the instances in `a` and in `b` have one derived name. The one in `a` gives no
+    // The instances in `a` and in `b` have one derived name. The one in `a` gives no
     // struct, because a field of type `unknown` has no type id; the one in `b` is another type and has a struct.
     "an instance over a type parameter after one over unknown without a struct": {
       prelude: `interface Box<T> { v?: T }
@@ -1520,12 +1520,6 @@ interface P<T> { w: number; a?: Box<unknown> | number; b?: Box<T> }
 function f<T>(x: T): number { const p: P<T> = { w: 3, b: { v: x } }; return p.w + (p.b === undefined ? 0 : 1); }`,
       body: "return f(2);",
       gives: 4,
-    },
-    "an instance over any after one over unknown without a struct": {
-      prelude: `interface Q<T> { z?: number; v?: 0 extends 1 & T ? number : T }
-interface H<T> { w: T; a?: Q<unknown> | number; b?: Q<any> }`,
-      body: "const h: H<number> = { w: 3, b: { z: 2 } };\n    return h.w + (h.b!.z ?? 0);",
-      gives: 5,
     },
     // No instance below gets a struct, and each names the next one twice. Derived at every mention, thirty
     // states would be 2^30 derivations.
@@ -1717,7 +1711,6 @@ enum Text { Long = "${"m".repeat(65)}", Short = "s" }`;
     undefined: "undefined",
     null: "null",
     void: "void",
-    any: "any",
     unknown: "unknown",
     never: "never",
     "an enum": "E",

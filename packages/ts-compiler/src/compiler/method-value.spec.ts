@@ -366,7 +366,7 @@ class Other { a = 2; m(n: number): number { return n + 9; } }`;
     ],
     [
       "a store under a key of several names",
-      "o[key] = undefined as never; return 1;",
+      "const fail = (): never => { while (true) {} }; o[key] = fail(); return 1;",
       LoweringDiagCode.ElementAccessAssignOnNonListType,
     ],
   ] as const) {

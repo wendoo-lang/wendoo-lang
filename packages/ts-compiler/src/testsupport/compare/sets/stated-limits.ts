@@ -150,13 +150,11 @@ interface HeldMember {
   given?: string;
 }
 const HELD_MEMBERS: Record<string, HeldMember> = {
-  any: { param: "x: any", key: "x as T" },
-  unknown: { param: "x: unknown", key: "x as T" },
   text: { param: "x: E", bind: "const xs: E[] = [x]; const s = (xs as string[])[0];", key: "s as T" },
   literalVariable: { param: "x: E", bind: "let held = E.B as T;", key: "held" },
   memberTypeParameter: { types: "<X extends E.B>", param: "x: X", key: "x as T" },
   unionTypeParameter: { types: "<X extends E | string>", param: "x: X", key: "x as T" },
-  intersection: { param: "x: E & 'b'", key: "x as T", given: "E.B as E & 'b'" },
+  intersection: { param: "x: E & { z?: number }", key: "(x as E | T) as T" },
   castChain: { param: "x: E", key: "(x as E | T) as T" },
   conditionalBranch: { param: "x: E", key: "x === E.B ? (x as T) : 'b'" },
   coalesceBranch: { param: "x: E", key: "(x as T | undefined) ?? 'b'" },

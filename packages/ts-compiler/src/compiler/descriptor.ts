@@ -47,17 +47,6 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
     });
   }
 
-  function spanOf(node: ts.Node): SourceSpan {
-    const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-    const end = sourceFile.getLineAndCharacterOfPosition(node.getEnd());
-    return {
-      line: start.line + 1,
-      column: start.character + 1,
-      endLine: end.line + 1,
-      endColumn: end.character + 1,
-    };
-  }
-
   let defaultExport: ts.ExportAssignment | undefined;
 
   for (const statement of sourceFile.statements) {
@@ -144,7 +133,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
   let configConsumesWhenResult: string | undefined;
   let consumesWhenResultNode: ts.Expression | undefined;
   let args: ExtractedArgSpec[] = [];
-  const paramsTypedByString = new Set<string>();
+  const paramsTypedByString = new Map<string, SourceSpan>();
   let onExecuteNode: ts.FunctionExpression | ts.MethodDeclaration | ts.ArrowFunction | undefined;
   let execIsAsync = false;
   let onPageEnteredNode: ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction | null = null;
@@ -592,7 +581,7 @@ function extractConversionDescriptor(
       name: "conversion",
       returnType: undefined,
       args: [],
-      paramsTypedByString: new Set(),
+      paramsTypedByString: new Map(),
       execIsAsync: false,
       onExecuteNode: convertNode!,
       onPageEnteredNode: null,
@@ -745,14 +734,15 @@ function extractOutput(node: ts.Expression, checker: ts.TypeChecker, addDiag: Ad
 }
 
 /**
- * The arg specs of an action's `args` array. Adds the name of each param whose
- * `type` is written as a string literal to `paramsTypedByString`.
+ * The arg specs of an action's `args` array. Adds each param whose `type` is
+ * written as a string literal to `paramsTypedByString`: its name with the place
+ * of that literal.
  */
 function extractArgs(
   node: ts.Expression,
   checker: ts.TypeChecker,
   addDiag: AddDiag,
-  paramsTypedByString: Set<string>
+  paramsTypedByString: Map<string, SourceSpan>
 ): ExtractedArgSpec[] {
   if (!ts.isArrayLiteralExpression(node)) {
     addDiag(DescriptorDiagCode.ArgsMustBeArrayLiteral, node, "`args` must be an array literal.");
@@ -771,13 +761,14 @@ function extractArgs(
 /**
  * The names one action's `args` has declared so far, in source order: the
  * name of each `choice()`, and for each `args` property the name or id the
- * first `param()` or `modifier()` read through it was declared with; and the
- * name of each `param()` whose `type` is written as a string literal.
+ * first `param()` or `modifier()` read through it was declared with; and for
+ * each `param()` whose `type` is written as a string literal, the place of that
+ * literal by the param's name.
  */
 interface DeclaredArgNames {
   readonly choices: Set<string>;
   readonly args: Map<string, string>;
-  readonly paramsTypedByString: Set<string>;
+  readonly paramsTypedByString: Map<string, SourceSpan>;
 }
 
 /** Record a choice's name, declared at `nameNode`; a name an earlier choice of the action has is diagnosed there. */
@@ -823,6 +814,25 @@ function claimArgName(
   );
 }
 
+/** The functions an element of `args` is a call of. */
+const ARG_SPEC_BUILDERS: ReadonlySet<string> = new Set([
+  "modifier",
+  "param",
+  "choice",
+  "optional",
+  "repeated",
+  "conditional",
+  "seq",
+]);
+
+/** The 1-based source span of `node`. */
+function spanOf(node: ts.Node): SourceSpan {
+  const sourceFile = node.getSourceFile();
+  const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
+  const end = sourceFile.getLineAndCharacterOfPosition(node.getEnd());
+  return { line: start.line + 1, column: start.character + 1, endLine: end.line + 1, endColumn: end.character + 1 };
+}
+
 function extractArgSpec(
   node: ts.Expression,
   checker: ts.TypeChecker,
@@ -844,6 +854,14 @@ function extractArgSpec(
   }
 
   const callee = node.expression.text;
+  if (node.typeArguments !== undefined && ARG_SPEC_BUILDERS.has(callee)) {
+    addDiag(
+      DescriptorDiagCode.ArgSpecTypeArguments,
+      node.typeArguments[0] ?? node.expression,
+      `Type arguments on \`${callee}()\` are not supported. Remove them: the call's own arguments give \`args\` its properties.`
+    );
+    return undefined;
+  }
   switch (callee) {
     case "modifier":
       return extractModifierSpec(node, checker, addDiag, names);
@@ -993,7 +1011,7 @@ function extractParamSpec(
     if (member.name === "type") {
       if (ts.isStringLiteral(value)) {
         type = value.text;
-        names.paramsTypedByString.add(paramName);
+        names.paramsTypedByString.set(paramName, spanOf(value));
       } else if (ts.isIdentifier(value)) {
         type = value.text;
         typeNode = value;

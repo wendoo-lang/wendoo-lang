@@ -1040,10 +1040,6 @@ class Cell<T> { v: T; n = 2; constructor(v: T) { this.v = v; } get twice(): numb
     assertEnds(run(above, body), 4344);
   });
 
-  test("a value destructured from an any", () => {
-    assertEnds(run(PAIR, "const o: any = new K(); const { g } = o; return g;"), 11);
-  });
-
   test("a list of two classes and a literal", () => {
     const above = `interface Shape { area(): number }
 class Sq { s = 3; area(): number { return this.s * this.s; } }

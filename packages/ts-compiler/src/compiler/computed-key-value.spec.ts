@@ -309,13 +309,6 @@ function put<X extends "a">(o: { a: number; b: number }, k: X): void { o[k] = 4;
     assertGives(run(above, body), 194);
   });
 
-  test("destructured from an any", () => {
-    const above = "interface P { a: number; b: number }";
-    const body =
-      'const p: P = { a: 1, b: 2 }; const o: any = p; let k0: string = "b"; const { [k0 as "a"]: z } = o; return z;';
-    assertGives(run(above, body), 2);
-  });
-
   test("a closure's assignment to a local of the function around it is refused", () => {
     const outcome = run(
       "",
@@ -598,7 +591,6 @@ describe("a const of a wide type is classified as any key of its type", () => {
   const RECORD_VALUE = "const r: Record<string, number> = { hp: 3, mp: 4 }; const o = r as X;";
   const wide: readonly (readonly [title: string, declare: (name: string) => string, isImported?: boolean])[] = [
     ["typed string", (name) => `const KEY: string = "${name}";`],
-    ["typed any", (name) => `const KEY: any = "${name}";`],
     ["a literal cast to string", (name) => `const KEY = "${name}" as string;`],
     ["typed as several names, read in a function", (name) => `const KEY: "hp" | "mp" = "${name}";`],
     ["imported, typed string", (name) => `const KEY: string = "${name}";`, true],
@@ -643,7 +635,6 @@ class D { a = 1; b = 2; get g(): number { return 3; } m(): number { return 4; } 
   const LINKED_Q = "const o: Q = { a: { x: 1 }, b: { x: 2 } };";
   const keys: readonly Key[] = [
     { title: "an enum member cast to string first", before: 'let k: "b" = Dir.B as string as "b";', key: "k" },
-    { title: "an enum member through any", before: 'const k: "b" = Dir.B as any;', key: "k" },
     { title: "a cast at the key", key: 'Dir.B as string as "b"' },
     { title: "an enum variable cast at the key", before: "const e: Dir = Dir.B;", key: '(e as Dir | "b") as "b"' },
   ];
@@ -877,8 +868,6 @@ class L { v: I = { x: 1 }; b: I = { x: 2 }; get a(): I { return this.v; } set a(
 class C { m(n: number): number { return n; } h(n: number): number { return n + 1; } }`;
   /** The parameter that holds `Dir.MEMBER`, and the key written with it; `NAME` is the name it is cast to. */
   const forms: readonly (readonly [title: string, parameter: string, key: string])[] = [
-    ["any", "(e: any)", 'e as "NAME"'],
-    ["unknown", "(e: unknown)", 'e as "NAME"'],
     ["a string", "(e: string)", 'e as "NAME"'],
     ["a type parameter over one member", "<T extends Dir.MEMBER>(e: T)", '(e as Dir | "NAME") as "NAME"'],
     ["a type parameter over the enum or a string", "<T extends Dir | string>(e: T)", 'e as "NAME"'],

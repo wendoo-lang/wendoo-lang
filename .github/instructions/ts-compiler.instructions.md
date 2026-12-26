@@ -106,8 +106,8 @@ than `Context` and one of a shaper's `signal` that is narrower than its input ty
 - A string as a param's `type` is accepted when the declaration's type map lists the name
   (`isListedInTypeMap`), or when it is `any`, whose slot is `unknown`. Any other string is
   refused with `ParameterUnresolvedType` (`SharedParameterUnresolvedType` for a shared
-  `parameter.` id) by `checkParamsTypedByString`, when the config is read: before the
-  lowering, and also in a file with TypeScript errors.
+  `parameter.` id) at the place of the string, by `checkParamsTypedByString`, when the
+  config is read: before the lowering, and also in a file with TypeScript errors.
 - A string always names the host's type, also where the file declares the name itself. A
   param names an enum or a `StructType` of a project by its binding; an interface or a
   class cannot type a param.
@@ -121,9 +121,53 @@ than `Context` and one of a shaper's `signal` that is narrower than its input ty
   list, so a declared argument is a TypeScript error.
 - Limit: where an enum is merged with a namespace, the namespace's exported values count as
   members in the slot's type.
-- Limit: type arguments written by hand on a builder (`param<"n" | "m", "string">(...)`)
-  can give `args` a property no slot has, or another type than the slot's value. No
-  diagnostic reports it.
+- Type arguments written by hand on a builder (`param<"n" | "m", "string">(...)`) are
+  refused with `ArgSpecTypeArguments`: they can give `args` a property no slot has, or
+  another type than the slot's value.
+
+### Constructs Outside the Subset
+
+The compiler chooses code by a value's static type, so it refuses the constructs with
+which an author can make that type say anything. It also refuses the spelling `<T>x` of a
+cast: `x as T` is the one spelling. Each has its own code:
+
+- `AnyNotSupported`: the type `any`, wherever it is written.
+- `UncheckedCastNotSupported`: a cast TypeScript cannot check, whose operand is of type
+  `unknown` or `any`, or whose target is `never`. `x as unknown as T` is one. A cast
+  written `<T>x` that is one has this code. A cast to `any` has `AnyNotSupported` alone.
+- `AngleBracketCastNotSupported`: any other cast written `<T>x`, `<const>x` included.
+- `DeclareNotSupported`: `declare` on a variable, a function, a class, an enum or a
+  namespace, and a `declare module` or `declare global` block. In a declaration file these
+  are refused without the word `declare` too.
+- `ArgSpecTypeArguments`: type arguments on an argument builder ("The Type of `args`").
+
+These stay legal:
+
+- a variable named `any`, and the string `"any"` as a param's `type`, whose slot is
+  `unknown`;
+- a cast to `unknown`, whose value is then narrowed; a cast TypeScript checks, also where
+  it is false, as `v as number` on a `number | string`; `as const`; a cast of a `never`;
+- `declare` on a type alias, on an interface and on a field of a class.
+
+`checkSubset` (`subset.ts`) finds all but the last code in one walk of each file of the
+program, before any entry is extracted or lowered. A file that holds one is a failed
+file, as a file with a TypeScript error is: it compiles no program, and an entry that
+imports it, at any depth, gets `ImportedFileHasErrors` unless it is a failed file itself.
+The validator and the lowering do not run on a failed file, so their diagnostics for it
+show once it is corrected. The ambient declaration files, the host's and those a mounted
+library lists as `ambient`, are not walked. A declaration file of the project is, so it can
+hold types only.
+
+- Limit: an entry is withheld only for a failed file it reaches by an `import` or an
+  `export ... from` statement. It still compiles where it reaches one another way: a type
+  written `import("./helper").A`; a declaration of a file that has no `import` or `export`,
+  which is global to the project; and `helper.d.ts` beside `helper.ts`, where TypeScript
+  types the import from the declaration file and the compiler reads the other. The same
+  holds for a file with a TypeScript error. The failed file has its diagnostic; no
+  diagnostic reports it on the entry.
+- Limit: the built-in declarations hand out an `any` nobody wrote (`Array.isArray(u)`
+  narrows `u` to `any[]`), and such a value is assignable to every type with no cast.
+  `const n: number[] = u` then holds whatever `u` holds. No diagnostic reports it.
 
 ## Pin or Block
 

@@ -199,7 +199,7 @@ const DECLARED_TYPES: Readonly<
   "Map<string, number>": {
     system: `state: { size: 4 },
   get(k: string): number | undefined { return 77; },
-  set(k: string, v: number): never { return undefined as never; },
+  set(k: string, v: number): never { while (true) {} },
   has(k: string): boolean { return k === "a"; },
   delete(k: string): boolean { return true; },
   clear(): void {},

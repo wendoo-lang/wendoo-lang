@@ -1694,7 +1694,7 @@ const Sys = System({ name: "s", state: { count: 1 }, tick(): void {}, go(): void
   name: "map",
   state: { size: 4 },
   get(k: string): number | undefined { return 77; },
-  set(k: string, v: number): never { return undefined as never; },
+  set(k: string, v: number): never { while (true) {} },
   has(k: string): boolean { return true; },
   delete(k: string): boolean { return true; },
   clear(): void {},

@@ -209,12 +209,6 @@ describe("a struct value used through another struct type: the route it takes", 
       body: "const n: Narrow = mk(); const f = (): number => n.y; return f();",
       expected: 2,
     },
-    {
-      title: "through any and back to a narrower type",
-      above: WIDE_NARROW,
-      body: "const a: any = mk(); const n: Narrow = a; return n.y;",
-      expected: 2,
-    },
   ]);
 });
 
@@ -1747,12 +1741,6 @@ function either0(): "a" | 0 { return "a"; }
       body: "const { [either0()]: z } = mix(); const { [either0()]: y, ...rest } = mix(); return [z, y, (rest as Mix)[0]].join();",
       expected: "1,1,2",
     },
-    {
-      title: "destructured from an any",
-      above: TYPES,
-      body: "const o: any = b(); const { [yw()]: z } = o; return z;",
-      expected: 8,
-    },
   ]);
   /** `g` is an accessor of `M` and a field of `L`, `h` a getter of `M` and a field of `L`, and `m` a method of both. */
   const CLASSES = `class M { n = 1; o = 2; v: Vec = { p: 1, q: 2 }; get g(): number { return 3; } set g(v: number) { this.n = v; } get h(): Vec { return this.v; } m(): number { return 5; } }
@@ -1827,7 +1815,7 @@ function gg(): "g" | "n" { return "g"; }`;
       ],
       [
         `a store into ${title} under the name of a method`,
-        `${object}["m"] = 1 as never; return 1;`,
+        `${object}["m"] = (): number => 1; return 1;`,
         LoweringDiagCode.ElementAccessAssignOnNonListType,
       ],
     ]),

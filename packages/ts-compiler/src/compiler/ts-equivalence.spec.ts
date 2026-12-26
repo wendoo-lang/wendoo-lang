@@ -60,6 +60,8 @@ interface CorpusEntry {
   files: Record<string, string>;
   /** Path of the tile entry file whose compiled program is observed. */
   entry: string;
+  /** Declarations an ambient file of the project adds to those of the host; not used with `roots`. */
+  ambient?: string;
   /**
    * Project roots compiled through a publication-enabled multi-root session.
    * When present, `files` is unused and the observed result is `observe`'s.
@@ -93,7 +95,7 @@ function services(): BrainServices {
 }
 
 /** Compile an entry over the shared services: a fresh {@link UserTileProject}, or a {@link MultiRootSession} for root-set entries. */
-function compileFiles(entry: Pick<CorpusEntry, "files" | "roots" | "observe">): {
+function compileFiles(entry: Pick<CorpusEntry, "files" | "ambient" | "roots" | "observe">): {
   services: BrainServices;
   result: ProjectCompileResult;
 } {
@@ -111,7 +113,10 @@ function compileFiles(entry: Pick<CorpusEntry, "files" | "roots" | "observe">): 
   }
   const project = new UserTileProject({
     projectNamespace: TEST_PROJECT_NAMESPACE,
-    ambientFiles: [{ path: "ambient.d.ts", content: ambientContent! }],
+    ambientFiles: [
+      { path: "ambient.d.ts", content: ambientContent! },
+      ...(entry.ambient === undefined ? [] : [{ path: "more.d.ts", content: entry.ambient }]),
+    ],
     services: svc,
   });
   project.setFiles(new Map(Object.entries(entry.files)));
@@ -2438,11 +2443,9 @@ export default Sensor({
   {
     name: "builtin-method-declared-without-lowering",
     files: {
-      "entry.ts": numberSensor(
-        'return (1.5).toFixed(1) === "1.5" ? 1 : 0;',
-        "declare global {\n  interface Number {\n    toFixed(digits?: number): string;\n  }\n}\n"
-      ),
+      "entry.ts": numberSensor('return (1.5).toFixed(1) === "1.5" ? 1 : 0;'),
     },
+    ambient: "interface Number {\n  toFixed(digits?: number): string;\n}\n",
     entry: "entry.ts",
   },
   {

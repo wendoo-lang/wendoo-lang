@@ -67,6 +67,7 @@ import {
 } from "./lowering.js";
 import { isMountedPath, type Mount } from "./mounts.js";
 import { ENTRY_MODULE_COMPILER_PATH, publishEntryModule, registerEntryModuleDeclarations } from "./publication.js";
+import { checkSubset } from "./subset.js";
 import { userActionKey } from "./symbol-keys.js";
 import {
   type NamedType,
@@ -476,8 +477,8 @@ export class UserTileProject {
     for (const d of tsDiagnostics) {
       const fileName = d.file?.fileName;
       if (fileName !== undefined && ambientCompilerPaths.has(fileName)) continue;
-      // A file rejected for a deep import reports only that rejection; its
-      // TypeScript diagnostics for the same compile are subsumed.
+      // The TypeScript diagnostics of a file rejected for a deep import are
+      // subsumed by that rejection.
       if (fileName !== undefined && deepImportDiags.has(fileName)) continue;
       const vfsKey = fileName ? toVfsPath(fileName) : "<global>";
       const severity =
@@ -509,11 +510,13 @@ export class UserTileProject {
       arr.push(diag);
     }
 
-    // A failed file compiles no program: one carrying a deep-import rejection
-    // or an error-severity TypeScript diagnostic. Compilation is per-file: an
-    // entry is withheld only when it is failed itself or transitively imports
-    // a failed file; every other entry compiles as usual. A file-less global
-    // TypeScript error cannot be attributed and withholds the whole root.
+    // A failed file compiles no program: one carrying a deep-import rejection,
+    // an error-severity TypeScript diagnostic, or a construct outside the
+    // subset of TypeScript the compiler accepts (`checkSubset`). Compilation is
+    // per-file: an entry is withheld only when it is failed itself or
+    // transitively imports a failed file; every other entry compiles as usual.
+    // A file-less global TypeScript error cannot be attributed and withholds
+    // the whole root.
     const failedCompilerPaths = new Set<string>(deepImportDiags.keys());
     for (const [vfsKey, diags] of tsErrors) {
       if (vfsKey === "<global>") continue;
@@ -530,8 +533,20 @@ export class UserTileProject {
     const results = new Map<string, CompileResult>();
     const sourceRewrites = new Map<string, string>();
 
-    for (const [compilerPath, diagnostics] of deepImportDiags) {
-      results.set(toVfsPath(compilerPath), { diagnostics });
+    const subsetDiags = new Map<string, CompileDiagnostic[]>();
+    for (const sourceFile of tsProgram.getSourceFiles()) {
+      if (ambientCompilerPaths.has(sourceFile.fileName)) continue;
+      const diagnostics = checkSubset(sourceFile, checker);
+      if (diagnostics.length > 0) {
+        subsetDiags.set(sourceFile.fileName, diagnostics);
+        failedCompilerPaths.add(sourceFile.fileName);
+      }
+    }
+
+    for (const compilerPath of new Set([...deepImportDiags.keys(), ...subsetDiags.keys()])) {
+      results.set(toVfsPath(compilerPath), {
+        diagnostics: [...(deepImportDiags.get(compilerPath) ?? []), ...(subsetDiags.get(compilerPath) ?? [])],
+      });
     }
 
     const directImportsMemo = new Map<string, readonly ts.SourceFile[]>();
@@ -584,10 +599,14 @@ export class UserTileProject {
       const vfsPath = toVfsPath(compilerPath);
 
       // A failed entry compiles no program this session -- its deep-import
-      // rejection, its `tsErrors` entry, or the imported-file diagnostic
-      // explains why -- but its DEFINITION still contributes when it can be
-      // extracted and its declared surface types resolve.
-      const programBlockedDiags: CompileDiagnostic[] = [...(deepImportDiags.get(compilerPath) ?? [])];
+      // rejection, its `tsErrors` entry, its constructs outside the subset, or
+      // the imported-file diagnostic explains why -- but its DEFINITION still
+      // contributes when it can be extracted and its declared surface types
+      // resolve.
+      const programBlockedDiags: CompileDiagnostic[] = [
+        ...(deepImportDiags.get(compilerPath) ?? []),
+        ...(subsetDiags.get(compilerPath) ?? []),
+      ];
       let programBlocked = deepImportDiags.has(compilerPath) || failedCompilerPaths.has(compilerPath);
       if (!programBlocked) {
         const failedImports = failedImportsOf(sourceFile);
@@ -2178,14 +2197,15 @@ function isUnshapeableType(typeId: TypeId, types: ITypeRegistry): boolean {
 
 /**
  * A diagnostic for each param of `descriptor` whose `type` is a string literal
- * that names neither `any` nor a type the ambient declaration's type map lists.
- * `types` is the registry as the declaration was built from it: call this before
- * the entry is lowered.
+ * that names neither `any` nor a type the ambient declaration's type map lists,
+ * at the place of that literal. `types` is the registry as the declaration was
+ * built from it: call this before the entry is lowered.
  */
 function checkParamsTypedByString(descriptor: ExtractedDescriptor, types: ITypeRegistry): CompileDiagnostic[] {
   const diagnostics: CompileDiagnostic[] = [];
   for (const param of collectParams(descriptor.args)) {
-    if (!descriptor.paramsTypedByString.has(param.name) || param.type === CoreTypeNames.Any) continue;
+    const span = descriptor.paramsTypedByString.get(param.name);
+    if (span === undefined || param.type === CoreTypeNames.Any) continue;
     const typeId = types.resolveByName(param.type);
     const def = typeId === undefined ? undefined : types.get(typeId);
     if (def && isListedInTypeMap(def)) continue;
@@ -2195,6 +2215,7 @@ function checkParamsTypedByString(descriptor: ExtractedDescriptor, types: ITypeR
         : CompileDiagCode.ParameterUnresolvedType,
       message: `Parameter "${param.name}" declares the type "${param.type}", which is not a type the host registers. Name a \`StructType\` or an enum of a project by its binding, not in a string.`,
       severity: "error",
+      ...span,
     });
   }
   return diagnostics;

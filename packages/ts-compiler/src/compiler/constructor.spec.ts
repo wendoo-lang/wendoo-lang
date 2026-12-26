@@ -179,19 +179,18 @@ class C { w = mark(2); t = 0; constructor({ a = mark(1), b }: P) { this.t = a + 
 
 /** `new K(1)` gives what the constructor returns where that is an object, and the instance where it is not. */
 describe("a constructor that returns a value", () => {
-  const above = (returned: string, helpers = ""): string => `const pool = new Map<string, K>();
+  const above = (returned: string): string => `const pool = new Map<string, K>();
 const arr: K[] = [];
-${helpers}
 class Q { a = 7; get g(): number { return 70; } m(n: number): number { return n + 700; } }
 function mk(): K { return new Q() as K; }
 class K { a = 1; constructor(f: number) { ${returned} } get g(): number { return 10; } m(n: number): number { return n + 100; } }`;
   const USES =
     "const k = new K(1); return [new K(1).m(3), new K(1).g, new K(1).m?.(3) ?? -5, k.m(3), k.a].join() === EXPECTED ? 1 : 0;";
-  const cases = (returns: Readonly<Record<string, string>>, expected: string, helpers = ""): Record<string, Case> =>
+  const cases = (returns: Readonly<Record<string, string>>, expected: string): Record<string, Case> =>
     Object.fromEntries(
       Object.entries(returns).map(([title, returned]): [string, Case] => [
         title,
-        [above(returned, helpers), USES.replace("EXPECTED", JSON.stringify(expected)), "1"],
+        [above(returned), USES.replace("EXPECTED", JSON.stringify(expected)), "1"],
       ])
     );
   const Q = "new Q() as K";
@@ -209,16 +208,6 @@ class K { a = 1; constructor(f: number) { ${returned} } get g(): number { return
           this: "return this;",
         },
         "103,10,103,103,1"
-      )
-    );
-    runCases(
-      cases(
-        {
-          "an any that is nothing": "return nothing();",
-          "an any that is a number": "return five();",
-        },
-        "103,10,103,103,1",
-        "function nothing(): any { return undefined; }\nfunction five(): any { return 5; }"
       )
     );
   });

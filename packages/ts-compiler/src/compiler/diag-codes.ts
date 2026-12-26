@@ -59,6 +59,14 @@ export enum ValidatorDiagCode {
   ClassGettersSettersNotSupported = 1019,
   /** Reference to an unsupported built-in type */
   UnsupportedTypeReference = 1020,
+  /** The type `any` is written */
+  AnyNotSupported = 1021,
+  /** A cast TypeScript cannot check: its operand is of type `unknown` or `any`, or it is a cast to `never` */
+  UncheckedCastNotSupported = 1022,
+  /** A variable, a function, a class, an enum, a namespace or a module block under `declare` or in a declaration file */
+  DeclareNotSupported = 1023,
+  /** A cast written `<T>x` */
+  AngleBracketCastNotSupported = 1024,
 }
 
 /**
@@ -219,8 +227,8 @@ export enum DescriptorDiagCode {
   CanRepeatMustBeBoolean = 2077,
   /** a shaper config's `input` or `output` value is neither a type name string literal nor a type reference */
   ShaperTypeMustBeNameOrRef = 2078,
-  /** Free slot -- available for reuse. */
-  Unused2079 = 2079,
+  /** an arg spec call is written with type arguments */
+  ArgSpecTypeArguments = 2079,
   /** Free slot -- available for reuse. */
   Unused2080 = 2080,
   /** an output's writableResult is not a boolean literal */

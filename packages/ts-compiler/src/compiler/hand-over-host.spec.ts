@@ -436,7 +436,6 @@ const SITES: readonly (Case & { name: string; seen: string[] })[] = [
     async: true,
     seen: ["5,2"],
   },
-  { name: "an argument held as `any`", body: "const a: any = V; return args.k!.take(a);", seen: ["5,2"] },
   { name: "a receiver", body: "const box = V as HostBox; return box.sum();", seen: ["5,2"] },
   {
     name: "a receiver and an argument",
@@ -577,7 +576,11 @@ describe("a value that is no struct is handed over as it is", () => {
       seen: ["nothing"],
     },
     { name: "an optional argument left out", body: "return args.k!.takeOpt();", seen: ["nothing"] },
-    { name: "a number behind `any`", body: "const a: any = 5; return args.k!.take(a);", seen: ["no struct"] },
+    {
+      name: "a number behind a cast",
+      body: "const a = (5 as number | HostVec) as HostVec; return args.k!.take(a);",
+      seen: ["no struct"],
+    },
   ];
   for (const { name, body, seen } of cases) {
     test(name, () => {

@@ -309,8 +309,6 @@ const HELD: Record<
 > = {
   member: { key: (m) => m, typed: true },
   variable: { bind: (m, e) => `let k: ${e} = ${m};`, key: () => "k", typed: true },
-  any: { bind: (m) => `const k: any = ${m};`, key: () => "k" },
-  unknownCast: { bind: (m) => `const u: unknown = ${m};`, key: () => "(u as string)" },
   stringVariable: { bind: (m, e) => `const k: string = (${m} as ${e} | string) as string;`, key: () => "k" },
   castToString: { key: (m, e) => `((${m} as ${e} | string) as string)` },
   typeParameter: { key: (m) => `hide(${m})`, typed: true },

@@ -155,9 +155,9 @@ const parameters = family(
     laterRestNone: "const o: $T = new R(); const f = o.q; return f(3);",
     laterRestTwo: "const o: $T = new R(); const f = o.q; return f(3, 4, 5);",
     restOnObject: "const o: $T = new R(); return o.r() * 100 + o.r(1, 2) * 10 + o.q(3) + o.q(3, 4);",
-    restBehindCast: "const o: $T = new R(); const f = o.q as unknown as Fn; return f(3);",
+    restBehindCast: "const o: $T = new R(); const f = (o.q as typeof o.q | Fn) as Fn; return f(3);",
     restBehindCastInField:
-      "const o: $T = new R(); const p: PF = { k: 1, a: 1, fn: o.q as unknown as Fn }; return p.fn(3);",
+      "const o: $T = new R(); const p: PF = { k: 1, a: 1, fn: (o.q as typeof o.q | Fn) as Fn }; return p.fn(3);",
   },
   `interface Defaulted { fn: FnO }
 interface IR { a: number; m(n?: number): number; r(...x: number[]): number; q(n: number, ...x: number[]): number }

@@ -1,0 +1,696 @@
+/**
+ * The constructs outside the subset of TypeScript the compiler accepts, and the
+ * spellings beside them that stay legal.
+ *
+ * The compiler chooses code by a value's static type, so it refuses the
+ * constructs with which an author can make that type say anything: the type
+ * `any`, a cast TypeScript cannot check, and `declare` of anything but a type
+ * alias, an interface or a class field. It also refuses the spelling `<T>x` of a
+ * cast: `x as T` is the one spelling. Each file of the program but the ambient
+ * ones is walked before any entry is extracted or lowered, and a file that holds
+ * one is a failed file, as a file with a TypeScript error is.
+ *
+ * A source here carries its expected diagnostics: a mark such as `@any@` stands
+ * directly before the construct that is refused, is taken out before the
+ * compile, and names the code expected at that place (see `MARKS`). A source
+ * without a mark is expected to have no diagnostic.
+ */
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { mkNumberValue, mkStringValue, type Value } from "@wendoo/core/runtime";
+import { TEST_PROJECT_NAMESPACE } from "../testing/index.js";
+import {
+  compileEntry,
+  compileUserSources,
+  mkUserSourceHost,
+  runProgram,
+  type UserSourceHost,
+} from "../testsupport/run-user-source.js";
+import { CompileDiagCode, ValidatorDiagCode } from "./diag-codes.js";
+import { type ProjectCompileResult, UserTileProject } from "./project.js";
+
+type Files = Readonly<Record<string, string>>;
+
+const MARKS: Readonly<Record<string, number>> = {
+  any: ValidatorDiagCode.AnyNotSupported,
+  cast: ValidatorDiagCode.UncheckedCastNotSupported,
+  angle: ValidatorDiagCode.AngleBracketCastNotSupported,
+  declare: ValidatorDiagCode.DeclareNotSupported,
+  /** Stands before the specifier of an import whose file, or one it imports, is refused. */
+  imports: CompileDiagCode.ImportedFileHasErrors,
+  /** Stands before the string that types a param and names no type of the host. */
+  param: CompileDiagCode.ParameterUnresolvedType,
+};
+
+/** A diagnostic as `code@line:column`. */
+const placed = (code: number, line?: number, column?: number) => `${code}@${line}:${column}`;
+
+/** `marked` without its marks, and the diagnostic each mark stands for, in source order. */
+function readMarks(marked: string): { source: string; expected: string[] } {
+  const expected: string[] = [];
+  let source = "";
+  let from = 0;
+  for (const mark of marked.matchAll(/@([a-z]+)@/g)) {
+    assert.ok(mark[1] in MARKS, mark[0]);
+    source += marked.slice(from, mark.index);
+    from = mark.index + mark[0].length;
+    const lines = source.split("\n");
+    expected.push(placed(MARKS[mark[1]], lines.length, lines[lines.length - 1].length + 1));
+  }
+  return { source: source + marked.slice(from), expected };
+}
+
+/** `files` without their marks. */
+function sourcesOf(files: Files): Record<string, string> {
+  return Object.fromEntries(Object.entries(files).map(([path, marked]) => [path, readMarks(marked).source]));
+}
+
+/** Asserts that the compiler reports for each file of `result` what the marks of `files` say, and nothing else. */
+function assertMarked(result: ProjectCompileResult, files: Files): void {
+  const found: Record<string, string[]> = {};
+  const expected: Record<string, string[]> = {};
+  for (const [path, marked] of Object.entries(files)) {
+    expected[path] = readMarks(marked).expected.sort();
+    found[path] = (result.results.get(path)?.diagnostics ?? []).map((d) => placed(d.code, d.line, d.column)).sort();
+  }
+  assert.deepEqual(found, expected);
+  for (const path of result.results.keys()) assert.ok(path in files, path);
+}
+
+/** Asserts that TypeScript accepts `files`, that the compiler reports what their marks say, and that a file with one has no program. */
+function assertRefused(files: Files): void {
+  const result = compileUserSources(sourcesOf(files));
+  assert.deepEqual([...result.tsErrors], []);
+  assertMarked(result, files);
+  for (const [path, marked] of Object.entries(files)) {
+    if (readMarks(marked).expected.length > 0) assert.equal(result.results.get(path)?.program, undefined, path);
+  }
+}
+
+/** Asserts that `source` compiles with no diagnostic and that its run, given `args`, gives `value`. */
+function assertRuns(source: string, value: number, args: readonly Value[] = []): void {
+  const entry = compileEntry({ "entry.ts": source });
+  assert.ok(entry.kind === "program", JSON.stringify(entry));
+  assert.deepEqual(entry.diagnostics, []);
+  assert.deepEqual(runProgram(entry.program, { args }), { kind: "value", value: mkNumberValue(value) });
+}
+
+/** The import of everything the sources of this file take from the ambient module. */
+const IMPORT =
+  'import { BufferType, Conversion, NumberType, param, Sensor, Shaper, StructType, System, type Context } from "wendoo";';
+
+/** A sensor whose body is `body`, with `above` before it and `args` as its declared arguments. */
+function sensor(body: string, { above = "", args = "" } = {}): string {
+  return `${IMPORT}
+${above}
+export default Sensor({
+  name: "s",
+  args: [${args}],
+  onExecute(ctx: Context, args): number { ${body} },
+});`;
+}
+
+describe("the type `any`", () => {
+  const refused: Record<string, string> = {
+    "a parameter": sensor("return log(1);", { above: "function log(x: @any@any): number { return 1; }" }),
+    "a result": sensor("make(); return 1;", { above: "function make(): @any@any { return 1; }" }),
+    "a variable": sensor("const v: @any@any = 1; return 1;"),
+    "a cast to it": sensor("const v = 1 as @any@any; return 1;"),
+    "a cast to it and on": sensor('const s: string = "a"; return @cast@s as @any@any as number;'),
+    "an element type": sensor("const xs: @any@any[] = []; return xs.length;"),
+    "a type argument": sensor("const b: Box<@any@any> = { v: 1 }; return 1;", { above: "interface Box<T> { v: T }" }),
+    "a type argument of a built-in type": sensor("const r: Record<string, @any@any> = {}; return 1;"),
+    "a type argument of a call": sensor("return same<@any@any>(1);", {
+      above: "function same<T>(v: T): T { return v; }",
+    }),
+    "the default of a type parameter": sensor("return 1;", { above: "interface Box<T = @any@any> { v: T }" }),
+    "an alias nothing uses": sensor("return 1;", { above: "type A = @any@any;" }),
+    "a member of an interface": sensor("return 1;", { above: "interface I { v: @any@any }" }),
+    "a function type, twice": sensor("return 1;", { above: "type F = (x: @any@any) => @any@any;" }),
+  };
+  for (const [title, source] of Object.entries(refused)) {
+    test(`is refused as ${title}`, () => assertRefused({ "entry.ts": source }));
+  }
+
+  test("is not the name of a variable", () => {
+    assertRuns(sensor("const any = 3; return any;"), 3);
+  });
+
+  describe("named by a string as a param's `type`", () => {
+    const args = 'param("n", { type: "any" })';
+
+    test("gives a slot that `typeof` narrows", () => {
+      const source = sensor('return typeof args.n === "number" ? args.n : -1;', { args });
+      assertRuns(source, 4, [mkNumberValue(4)]);
+      assertRuns(source, -1, [mkStringValue("a")]);
+    });
+
+    test("gives a slot of type `unknown`, so a cast of it is refused", () => {
+      assertRefused({ "entry.ts": sensor("return (@cast@args.n as number) + 1;", { args }) });
+    });
+  });
+});
+
+describe("a cast TypeScript cannot check", () => {
+  const TEXT = 'const s: string = "a";';
+  const refused: Record<string, string> = {
+    "through `unknown`": sensor(`${TEXT} return @cast@s as unknown as number;`),
+    "through `unknown` in parentheses": sensor(`${TEXT} return @cast@(s as unknown) as number;`),
+    "of a parameter of type `unknown`": sensor("return read(1);", {
+      above: "function read(u: unknown): number { return @cast@u as number; }",
+    }),
+    "to an object type": sensor("return read({ x: 1 });", {
+      above: "interface Pt { x: number }\nfunction read(u: unknown): number { return (@cast@u as Pt).x; }",
+    }),
+    "of an alias of `unknown`": sensor("return read(1);", {
+      above: "type U = unknown;\nfunction read(u: U): number { return @cast@u as number; }",
+    }),
+    "of an element of a list of `unknown`": sensor("const xs: unknown[] = [1]; return @cast@xs[0] as number;"),
+    "of the result of a call that gives `unknown`": sensor("return @cast@get() as number;", {
+      above: "function get(): unknown { return 1; }",
+    }),
+    "to a type parameter, in a generic function": sensor("return read<number>(1);", {
+      above: "function read<T>(v: number): T { return @cast@v as unknown as T; }",
+    }),
+    "of an element of the `any[]` that `Array.isArray` gives": sensor("return read([1]);", {
+      above: "function read(u: unknown): number { if (Array.isArray(u)) { return @cast@u[0] as number; } return 0; }",
+    }),
+    "to `never`": sensor(`${TEXT} const n: number = @cast@s as never; return n;`),
+    "through `never`": sensor(`${TEXT} return @cast@s as never as number;`),
+    "of an `unknown`, written `<T>x`": sensor("return read(1);", {
+      above: "function read(u: unknown): number { return @cast@<number>u; }",
+    }),
+    "of an element of the `any[]` that `Array.isArray` gives, written `<T>x`": sensor("return read([1]);", {
+      above: "function read(u: unknown): number { if (Array.isArray(u)) { return @cast@<number>u[0]; } return 0; }",
+    }),
+    "to `never`, written `<T>x`": sensor(`${TEXT} const n: number = @cast@<never>s; return n;`),
+  };
+  for (const [title, source] of Object.entries(refused)) {
+    test(`is refused ${title}`, () => assertRefused({ "entry.ts": source }));
+  }
+});
+
+describe("a cast that has another diagnostic alone", () => {
+  test("of an `unknown` to `any`", () => {
+    assertRefused({
+      "entry.ts": sensor("return read(1);", {
+        above: "function read(u: unknown): number { const v = u as @any@any; return 1; }",
+      }),
+    });
+  });
+
+  test("of a name TypeScript does not find", () => {
+    const files = { "entry.ts": sensor("const x = missing as number; return x;") };
+    const result = compileUserSources(files);
+    assertMarked(result, files);
+    assert.deepEqual(
+      result.tsErrors.get("entry.ts")?.map((d) => d.code),
+      [CompileDiagCode.TypeScriptError]
+    );
+  });
+});
+
+describe("a cast that stays legal", () => {
+  const legal: Record<string, { source: string; value: number }> = {
+    "to `unknown`, narrowed with `typeof`": {
+      source: sensor('const n: number = 2; const u = n as unknown; return typeof u === "number" ? u : 0;'),
+      value: 2,
+    },
+    "of an `unknown` to `unknown`": {
+      source: sensor("return read(3);", {
+        above: 'function read(u: unknown): number { const w = u as unknown; return typeof w === "number" ? w : 0; }',
+      }),
+      value: 3,
+    },
+    "down on a union": {
+      source: sensor("return read(4);", {
+        above: "function read(v: number | string): number { return v as number; }",
+      }),
+      value: 4,
+    },
+    "`as const`": { source: sensor('const k = "abc" as const; return k.length;'), value: 3 },
+    "of a value whose type is a type parameter": {
+      source: sensor("return read(5);", { above: "function read<T>(v: T): number { return v as number; }" }),
+      value: 5,
+    },
+    "of an `unknown` under `!`, whose type is `{}`": {
+      source: sensor("return read(6);", { above: "function read(u: unknown): number { return u! as number; }" }),
+      value: 6,
+    },
+    "of a `never`": {
+      source: sensor("return pick(7);", {
+        above: `function fail(): never { while (true) {} }
+function pick(n: number): number { return n > 0 ? n : (fail() as number); }`,
+      }),
+      value: 7,
+    },
+    "of a `never` to `never`": {
+      source: sensor("return pick(8);", {
+        above: `function fail(): never { while (true) {} }
+function pick(n: number): number { return n > 0 ? n : (fail() as never); }`,
+      }),
+      value: 8,
+    },
+  };
+  for (const [title, { source, value }] of Object.entries(legal)) {
+    test(`compiles and runs: ${title}`, () => assertRuns(source, value));
+  }
+});
+
+describe("a cast written `<T>x`", () => {
+  const refused: Record<string, string> = {
+    "on a union": sensor("return read(1);", {
+      above: "function read(v: number | string): number { return @angle@<number>v; }",
+    }),
+    "as `<const>`": sensor('const k = @angle@<const>"a"; return k.length;'),
+    "to `unknown`": sensor("const u = @angle@<unknown>1; return 1;"),
+    "around another": sensor('const s: string = "a"; return @cast@<number>@angle@<unknown>s;'),
+  };
+  for (const [title, source] of Object.entries(refused)) {
+    test(`is refused ${title}`, () => assertRefused({ "entry.ts": source }));
+  }
+});
+
+describe("`declare`", () => {
+  const refused: Record<string, string> = {
+    "a `const` that is read": sensor("return g;", { above: "@declare@declare const g: number;" }),
+    "a `const` nothing reads": sensor("return 1;", { above: "@declare@declare const g: number;" }),
+    "a `let`": sensor("return g;", { above: "@declare@declare let g: number;" }),
+    "a function": sensor("return g();", { above: "@declare@declare function g(): number;" }),
+    "a class": sensor("return new K().x;", { above: "@declare@declare class K { x: number; }" }),
+    "an enum": sensor("return E.A;", { above: "@declare@declare enum E { A = 1 }" }),
+    "a `const enum`": sensor("return E.A;", { above: "@declare@declare const enum E { A = 1 }" }),
+    "a namespace": sensor("return N.x;", { above: "@declare@declare namespace N { const x: number; }" }),
+    'a block of the module "wendoo"': sensor("return 1;", {
+      above: '@declare@declare module "wendoo" { interface Extra { v: number } }',
+    }),
+    "a block of the global scope": sensor("return 1;", {
+      above: "@declare@declare global { interface Extra { v: number } }",
+    }),
+    "an exported `const`": sensor("return g;", { above: "export @declare@declare const g: number;" }),
+  };
+  for (const [title, source] of Object.entries(refused)) {
+    test(`is refused on ${title}`, () => assertRefused({ "entry.ts": source }));
+  }
+
+  test("stays legal on a type alias and on an interface", () => {
+    const above = "declare type T = number;\ndeclare interface I { v: number }";
+    assertRuns(sensor("const i: I = { v: 1 }; const t: T = 2; return i.v + t;", { above }), 3);
+  });
+
+  test("stays legal on a field of a class", () => {
+    assertRuns(sensor("return new K().x ?? 1;", { above: "class K { declare x: number; }" }), 1);
+  });
+});
+
+describe("where a refusal shows", () => {
+  const HELPER = "export function ok(): number { return 1; }\nexport function log(x: @any@any): number { return 1; }";
+  const other = sensor("return 2;");
+
+  test("in the imported module, with the entry reporting the import", () => {
+    assertRefused({
+      "helper.ts": HELPER,
+      "entry.ts": sensor("return log(1);", { above: 'import { log } from @imports@"./helper";' }),
+    });
+  });
+
+  test("in the imported module, also where the entry uses nothing of the declaration", () => {
+    assertRefused({
+      "helper.ts": HELPER,
+      "entry.ts": sensor("return ok();", { above: 'import { ok } from @imports@"./helper";' }),
+    });
+  });
+
+  test("in a module two imports deep, with the entry reporting its own import", () => {
+    assertRefused({
+      "deep.ts": "export function deep(): number { const v: @any@any = 1; return 1; }",
+      "helper.ts": 'import { deep } from "./deep";\nexport function ok(): number { return deep(); }',
+      "entry.ts": sensor("return ok();", { above: 'import { ok } from @imports@"./helper";' }),
+    });
+  });
+
+  test("in a file nothing imports, with the other entries compiled", () => {
+    const files = { "helper.ts": HELPER, "entry.ts": other };
+    assertRefused(files);
+    assert.ok(compileUserSources(sourcesOf(files)).results.get("entry.ts")?.program);
+  });
+
+  test("beside a TypeScript error of the same file", () => {
+    const files = { "entry.ts": sensor('const v: @any@any = 1; const w: number = "a"; return 1;') };
+    const result = compileUserSources(sourcesOf(files));
+    assertMarked(result, files);
+    assert.deepEqual(
+      result.tsErrors.get("entry.ts")?.map((d) => d.code),
+      [CompileDiagCode.TypeScriptError]
+    );
+  });
+
+  test("beside the refusal of a param typed by a string that names no type of the host", () => {
+    assertRefused({
+      "entry.ts": sensor("const v: @any@any = 1; return 1;", { args: 'param("n", { type: @param@"nubmer" })' }),
+    });
+  });
+
+  // A failed file does not reach the validator, which is what refuses `var`.
+  test("without the diagnostics the validator gives the same file", () => {
+    assertRefused({ "entry.ts": sensor("var q = 1; const v: @any@any = 1; return 1;") });
+    const result = compileUserSources({ "entry.ts": sensor("var q = 1; return 1;") });
+    assert.deepEqual(
+      result.results.get("entry.ts")?.diagnostics.map((d) => d.code),
+      [ValidatorDiagCode.VarNotAllowed]
+    );
+  });
+});
+
+describe("the span of a refusal", () => {
+  /** Each construct as the diagnostic covers it, on the line after `before`. */
+  const spans: Record<string, { before: string; construct: string; after: string; code: number }> = {
+    "the word `any`": { before: "const v: ", construct: "any", after: " = 1;", code: MARKS.any },
+    "a whole cast, over three lines": {
+      before: "const v = ",
+      construct: "(1 as\n  unknown) as\n    number",
+      after: ";",
+      code: MARKS.cast,
+    },
+    "a whole cast written `<T>x`": { before: "const v = ", construct: "<number>1", after: ";", code: MARKS.angle },
+    "the word `declare`": { before: "", construct: "declare", after: " const g: number;", code: MARKS.declare },
+  };
+  for (const [title, { before, construct, after, code }] of Object.entries(spans)) {
+    test(`is ${title}`, () => {
+      const source = `${before}${construct}${after}\n${sensor("return 1;")}`;
+      const [found, ...more] = compileUserSources({ "entry.ts": source }).results.get("entry.ts")?.diagnostics ?? [];
+      assert.deepEqual(more, []);
+      const lines = construct.split("\n");
+      const column = before.length + 1;
+      const last = lines[lines.length - 1].length;
+      assert.deepEqual(
+        [found?.code, found?.line, found?.column, found?.endLine, found?.endColumn],
+        [code, 1, column, lines.length, lines.length === 1 ? column + last : last + 1]
+      );
+    });
+  }
+});
+
+describe("a declaration file", () => {
+  const declarations: Record<string, { text: string; use: string }> = {
+    "a `const`": { text: "export const g: number;", use: "return g;" },
+    "a `let`": { text: "export let g: number;", use: "return g;" },
+    "a function": { text: "export function g(): number;", use: "return g();" },
+    "a class": { text: "export class g { x: number; }", use: "return new g().x;" },
+    "an enum": { text: "export enum g { A = 1 }", use: "return g.A;" },
+    "a namespace": { text: "export namespace g { const x: number; }", use: "return g.x;" },
+  };
+  for (const [title, { text, use }] of Object.entries(declarations)) {
+    test(`of the project with ${title} without the word \`declare\` is refused, and so is the entry that imports it`, () => {
+      assertRefused({
+        "types.d.ts": `@declare@${text}`,
+        "entry.ts": sensor(use, { above: 'import { g } from @imports@"./types";' }),
+      });
+    });
+  }
+
+  test("of the project with a `declare namespace` of two values has one diagnostic", () => {
+    assertRefused({
+      "types.d.ts": "export @declare@declare namespace N { const x: number; const y: any; }",
+      "entry.ts": sensor("return N.x;", { above: 'import { N } from @imports@"./types";' }),
+    });
+  });
+
+  test("of the project with an alias of `any` is refused, and so is the entry that imports it", () => {
+    assertRefused({
+      "types.d.ts": "export type A = @any@any;",
+      "entry.ts": sensor('const s: A = "a"; const n: number = s; return n;', {
+        above: 'import type { A } from @imports@"./types";',
+      }),
+    });
+  });
+
+  test("of the project with a declared value is refused, and so is the entry that imports it", () => {
+    assertRefused({
+      "types.d.ts": "export @declare@declare const g: number;",
+      "entry.ts": sensor("return g;", { above: 'import { g } from @imports@"./types";' }),
+    });
+  });
+
+  test("of the project that holds types only compiles", () => {
+    const files = {
+      "types.d.ts": "export interface Pt { x: number }",
+      "entry.ts": sensor("const p: Pt = { x: 3 }; return p.x;", { above: 'import type { Pt } from "./types";' }),
+    };
+    assertRefused(files);
+    assert.ok(compileUserSources(files).results.get("entry.ts")?.program);
+  });
+
+  test("that is an ambient file of the project is not refused", () => {
+    const host = mkUserSourceHost();
+    const project = new UserTileProject({
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      ambientFiles: [
+        { path: "ambient.d.ts", content: host.ambient },
+        { path: "more.d.ts", content: "declare const g: number;\ninterface Loose { v: any; n: number }" },
+      ],
+      services: host.services,
+    });
+    const files = { "entry.ts": sensor("const read = (o: Loose): number => o.n; return 1;") };
+    project.setFiles(new Map(Object.entries(files)));
+    const result = project.compileAll();
+    assert.deepEqual([...result.tsErrors], []);
+    assertMarked(result, files);
+    assert.ok(result.results.get("entry.ts")?.program);
+  });
+});
+
+describe("a refused construct in a tile with an `id`, added by an edit and in a first compile", () => {
+  const CONSTRUCTS: Record<string, string> = {
+    "`any`": "const v: @any@any = 1;",
+    "a cast from `unknown`": "const u: unknown = 1; const v = @cast@u as number;",
+    "a cast written `<T>x`": "const v = @angle@<number>1;",
+    "`declare`": "@declare@declare const g: number;",
+  };
+  const withId = (above: string) => sensor("return 5;", { above }).replace('name: "s"', 'id: "tile-id", name: "s"');
+
+  function newProject(host: UserSourceHost): UserTileProject {
+    return new UserTileProject({
+      projectNamespace: TEST_PROJECT_NAMESPACE,
+      ambientFiles: [{ path: "ambient.d.ts", content: host.ambient }],
+      services: host.services,
+    });
+  }
+
+  for (const [title, above] of Object.entries(CONSTRUCTS)) {
+    test(`${title}: the tile keeps its last good program, and compiles again`, () => {
+      const project = newProject(mkUserSourceHost());
+      const compile = (source: string) => {
+        project.updateFile("entry.ts", readMarks(source).source);
+        return project.compileAll();
+      };
+
+      const first = compile(withId("")).results.get("entry.ts");
+      assert.ok(first?.program);
+      assert.deepEqual(first.diagnostics, []);
+
+      const broken = compile(withId(above));
+      assert.deepEqual([...broken.tsErrors], []);
+      assertMarked(broken, { "entry.ts": withId(above) });
+      // The program holds the tile's definition, so the result has none beside it.
+      assert.equal(broken.results.get("entry.ts")?.program, first.program);
+
+      const mended = compile(withId("")).results.get("entry.ts");
+      assert.ok(mended?.program);
+      assert.notEqual(mended.program, first.program);
+      assert.deepEqual(mended.diagnostics, []);
+    });
+
+    test(`${title}: fresh services give the same diagnostics, the definition and no program`, () => {
+      const files = { "entry.ts": withId(above) };
+      const result = compileUserSources(sourcesOf(files), mkUserSourceHost());
+      assertMarked(result, files);
+      assert.equal(result.results.get("entry.ts")?.program, undefined);
+      assert.ok(result.results.get("entry.ts")?.definition);
+    });
+  }
+});
+
+/** Two stated limits of "Constructs Outside the Subset" in the instructions of this package. */
+describe("limit: an `any` that reaches an entry with no diagnostic there", () => {
+  /** What the run of the entry of `files` gives; `files` get the diagnostics their marks say. */
+  function runs(files: Files): unknown {
+    const result = compileUserSources(sourcesOf(files));
+    assert.deepEqual([...result.tsErrors], []);
+    assertMarked(result, files);
+    const program = result.results.get("entry.ts")?.program;
+    assert.ok(program);
+    return runProgram(program);
+  }
+
+  test("through a type written `import(...)`, whose file is refused", () => {
+    const files = {
+      "helper.ts": "export type A = @any@any;",
+      "entry.ts": sensor('const v: import("./helper").A = "a"; const n: number = v; return n;'),
+    };
+    assert.deepEqual(runs(files), { kind: "value", value: mkStringValue("a") });
+  });
+
+  test("from `Array.isArray`, assigned to a list of another type", () => {
+    const above =
+      "function read(u: unknown): number { if (Array.isArray(u)) { const n: number[] = u; return n[0]; } return 0; }";
+    const files = { "entry.ts": sensor('const xs: string[] = ["a"]; return read(xs);', { above }) };
+    assert.deepEqual(runs(files), { kind: "value", value: mkStringValue("a") });
+  });
+});
+
+/**
+ * Each construct inside each kind of declaration, in each layout of the
+ * declaration and its use. A cast is an expression, so an interface, a type alias
+ * and the type of a class field hold none. The `declare` that is refused is a
+ * modifier of a module-level statement, so it is a declaration of its own here.
+ */
+describe("a refused construct inside each kind of declaration", () => {
+  /** What the expressions below read; a module-level part of the file that holds the declaration. */
+  const VALUES = 'const U: unknown = 1;\nconst V: number | string = 1;\nconst N: unknown = "number";';
+  const NUMBERS: Record<string, string> = {
+    any: "(1 as @any@any)",
+    cast: "(@cast@U as number)",
+    angle: "(@angle@<number>V)",
+  };
+  const FIELD_TYPES: Record<string, string> = {
+    any: '("number" as @any@any)',
+    cast: '(@cast@N as "number")',
+    angle: '(@angle@<"number">"number")',
+  };
+  const TYPES: Record<string, string> = { any: "@any@any" };
+
+  /** Each kind of declaration of `Decl`: the text around the construct, a use of `Decl`, and the constructs. */
+  const KINDS: Record<
+    string,
+    { decl: (construct: string) => string; use: string; constructs: Record<string, string> }
+  > = {
+    "the type of a class field": {
+      decl: (type) => `class Decl { f: ${type} = 1; }`,
+      use: "const d = new Decl();",
+      constructs: TYPES,
+    },
+    "the value of a class field": {
+      decl: (value) => `class Decl { f: number = ${value}; }`,
+      use: "const d = new Decl();",
+      constructs: NUMBERS,
+    },
+    "a class constructor": {
+      decl: (value) => `class Decl { f: number; constructor() { this.f = ${value}; } }`,
+      use: "const d = new Decl();",
+      constructs: NUMBERS,
+    },
+    "a class method": {
+      decl: (value) => `class Decl { m(): number { return ${value}; } }`,
+      use: "const d = new Decl().m();",
+      constructs: NUMBERS,
+    },
+    "a class getter": {
+      decl: (value) => `class Decl { get g(): number { return ${value}; } }`,
+      use: "const d = new Decl().g;",
+      constructs: NUMBERS,
+    },
+    "an interface": {
+      decl: (type) => `interface Decl { v?: ${type} }`,
+      use: "const d: Decl = {};",
+      constructs: TYPES,
+    },
+    "a type alias": {
+      decl: (type) => `type Decl = { v?: ${type} } | undefined;`,
+      use: "const d: Decl = undefined;",
+      constructs: TYPES,
+    },
+    "a field of a `StructType`": {
+      decl: (type) => `const Decl = StructType({ name: "Decl", fields: { a: ${type}, b: "number" } });`,
+      use: "const d = Decl;",
+      constructs: FIELD_TYPES,
+    },
+    "the state of a System": {
+      decl: (value) => `const Decl = System({ name: "decl", state: { n: ${value} } });`,
+      use: "const d = Decl.n;",
+      constructs: NUMBERS,
+    },
+    "`think` of a System": {
+      decl: (value) =>
+        `const Decl = System({ name: "decl", state: { n: 1 }, think(ctx: Context) { this.n = ${value}; } });`,
+      use: "const d = Decl.n;",
+      constructs: NUMBERS,
+    },
+    "a method of a System": {
+      decl: (value) => `const Decl = System({ name: "decl", state: { n: 1 }, m(): number { return ${value}; } });`,
+      use: "const d = Decl.m();",
+      constructs: NUMBERS,
+    },
+    "the value of an enum member": {
+      decl: (value) => `enum Decl { A = ${value} }`,
+      use: "const d = Decl.A;",
+      constructs: NUMBERS,
+    },
+    "a function": {
+      decl: (value) => `function Decl(): number { return ${value}; }`,
+      use: "const d = Decl();",
+      constructs: NUMBERS,
+    },
+    "a `declare`": {
+      decl: (declaration) => declaration,
+      use: "const d = Decl;",
+      constructs: {
+        const: "@declare@declare const Decl: number;",
+        function: "@declare@declare function Decl(): number;",
+        class: "@declare@declare class Decl { x: number; }",
+        enum: "@declare@declare enum Decl { A = 1 }",
+      },
+    },
+  };
+
+  /** `decl` with `export` before it; the mark of a `declare` stays before that word. */
+  const exported = (decl: string) => `export ${decl}`;
+  const tile = (use: string) =>
+    `export default Sensor({ name: "s", onExecute(ctx: Context): number { ${use} return 1; } });`;
+
+  /** The files of each layout of the declaration `decl` and the statement `use`. */
+  const LAYOUTS: Record<string, (decl: string, use: string) => Files> = {
+    "above its use": (decl, use) => ({ "entry.ts": [IMPORT, VALUES, decl, tile(use)].join("\n") }),
+    "below its use": (decl, use) => ({ "entry.ts": [IMPORT, VALUES, tile(use), decl].join("\n") }),
+    "imported by its use": (decl, use) => ({
+      "defs.ts": [IMPORT, VALUES, exported(decl)].join("\n"),
+      "entry.ts": [IMPORT, 'import { Decl } from @imports@"./defs";', tile(use)].join("\n"),
+    }),
+    "in a tile's file, imported by another tile": (decl, use) => ({
+      "entry.ts": [IMPORT, VALUES, exported(decl), tile(use)].join("\n"),
+      "other.ts": [IMPORT, 'import { Decl } from @imports@"./entry";', tile(use)].join("\n"),
+    }),
+  };
+
+  for (const [kind, { decl, use, constructs }] of Object.entries(KINDS)) {
+    for (const [construct, text] of Object.entries(constructs)) {
+      test(`${kind}, ${construct}`, () => {
+        for (const layout of Object.values(LAYOUTS)) assertRefused(layout(decl(text), use));
+      });
+    }
+  }
+
+  const BODIES: Record<string, (value: string) => string> = {
+    "`convert` of a conversion": (value) =>
+      `export default Conversion({ id: "conv-id", from: NumberType, to: BufferType, cost: 1, convert(value: number): Buffer { return Buffer.from([${value}]); } });`,
+    "`onSignal` of a shaper": (value) =>
+      `export default Shaper({ name: "h", onSignal(ctx: Context, signal: boolean): boolean { const n: number = ${value}; return signal; } });`,
+  };
+  for (const [kind, body] of Object.entries(BODIES)) {
+    test(`${kind}, itself and in a function it imports`, () => {
+      for (const value of Object.values(NUMBERS)) {
+        assertRefused({ "entry.ts": [IMPORT, VALUES, body(value)].join("\n") });
+        assertRefused({
+          "defs.ts": [VALUES, `export function give(): number { return ${value}; }`].join("\n"),
+          "entry.ts": [IMPORT, 'import { give } from @imports@"./defs";', body("give()")].join("\n"),
+        });
+      }
+    });
+
+    test(`${kind}, beside a \`declare\` above and below it`, () => {
+      const declaration = "@declare@declare const g: number;";
+      assertRefused({ "entry.ts": [IMPORT, declaration, body("g")].join("\n") });
+      assertRefused({ "entry.ts": [IMPORT, body("g"), declaration].join("\n") });
+    });
+  }
+});
