@@ -672,10 +672,7 @@ export default Actuator({
   });
 
   test("custom modifier opts missing the label", () => {
-    assertArgDiag(
-      `    // @ts-ignore missing required modifier label\n    modifier("custom", { icon: "i.svg" }),`,
-      DescriptorDiagCode.ModifierLabelRequired
-    );
+    assertArgDiag(`    modifier("custom", { icon: "i.svg" }),`, DescriptorDiagCode.ModifierLabelRequired);
   });
 
   test("modifier icon that is not a string literal", () => {
@@ -709,10 +706,7 @@ export default Actuator({
   });
 
   test("param opts missing the type property", () => {
-    assertArgDiag(
-      `    // @ts-ignore missing required param type\n    param("x", { default: 5 }),`,
-      DescriptorDiagCode.ParamDefinitionMissingType
-    );
+    assertArgDiag(`    param("x", { default: 5 }),`, DescriptorDiagCode.ParamDefinitionMissingType);
   });
 
   test("choice with no arguments", () => {
@@ -720,17 +714,11 @@ export default Actuator({
   });
 
   test("optional with a number of arguments other than one", () => {
-    assertArgDiag(
-      `    // @ts-ignore optional requires exactly one argument\n    optional(),`,
-      DescriptorDiagCode.OptionalRequiresOneArgument
-    );
+    assertArgDiag(`    optional(),`, DescriptorDiagCode.OptionalRequiresOneArgument);
   });
 
   test("repeated with no arguments", () => {
-    assertArgDiag(
-      `    // @ts-ignore repeated requires at least one argument\n    repeated(),`,
-      DescriptorDiagCode.RepeatedRequiresModifier
-    );
+    assertArgDiag(`    repeated(),`, DescriptorDiagCode.RepeatedRequiresModifier);
   });
 
   test("repeated opts that is not an object literal", () => {
@@ -748,10 +736,7 @@ export default Actuator({
   });
 
   test("conditional with fewer than two arguments", () => {
-    assertArgDiag(
-      `    // @ts-ignore conditional requires condition and thenItem\n    conditional("c"),`,
-      DescriptorDiagCode.ConditionalRequiresAtLeastTwoArguments
-    );
+    assertArgDiag(`    conditional("c"),`, DescriptorDiagCode.ConditionalRequiresAtLeastTwoArguments);
   });
 
   test("conditional condition that is not a string literal", () => {

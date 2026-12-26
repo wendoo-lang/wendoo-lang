@@ -5,10 +5,11 @@ import type { CompileDiagnostic } from "./types.js";
 /**
  * A diagnostic, at its place in the source, for each construct of `sourceFile`
  * outside the subset of TypeScript the compiler accepts: the type `any`, a cast
- * TypeScript cannot check, a cast written `<T>x`, and a declaration without a
- * body (`declare`, or any in a declaration file) of anything but a type alias,
- * an interface or a class field. The inside of such a declaration is not
- * checked. `checker` is the type checker of the program that holds the file.
+ * TypeScript cannot check, a cast written `<T>x`, a declaration without a body
+ * (`declare`, or any in a declaration file) of anything but a type alias, an
+ * interface or a class field, and a comment that silences TypeScript. The
+ * inside of such a declaration is not checked but for those comments. `checker`
+ * is the type checker of the program that holds the file.
  */
 export function checkSubset(sourceFile: ts.SourceFile, checker: ts.TypeChecker): CompileDiagnostic[] {
   const diagnostics: CompileDiagnostic[] = [];
@@ -62,7 +63,50 @@ export function checkSubset(sourceFile: ts.SourceFile, checker: ts.TypeChecker):
   }
 
   visit(sourceFile);
+  for (const comment of silencingComments(sourceFile)) {
+    const start = sourceFile.getLineAndCharacterOfPosition(comment.pos);
+    const end = sourceFile.getLineAndCharacterOfPosition(comment.end);
+    diagnostics.push({
+      code: ValidatorDiagCode.SilencingCommentNotSupported,
+      message: comment.wholeFile
+        ? "The comment '@ts-nocheck' is not supported: it keeps TypeScript from checking this file. Remove it and correct what TypeScript reports."
+        : `The comment '${sourceFile.text.slice(comment.pos, comment.end).match(/@ts-expect-error|@ts-ignore/)?.[0]}' is not supported: it hides what TypeScript reports for the line after it. Remove it and correct what TypeScript reports.`,
+      severity: "error",
+      line: start.line + 1,
+      column: start.character + 1,
+      endLine: end.line + 1,
+      endColumn: end.character + 1,
+    });
+  }
   return diagnostics;
+}
+
+/** The fields in which TypeScript's parser keeps the comments that instruct its checker. Its public declarations lack both. */
+interface ParsedDirectives {
+  /** Each comment that hides what the checker reports for the line after it. The range of a block comment is its last line. */
+  commentDirectives?: readonly { range: ts.TextRange }[];
+  /** The last `@ts-check` or `@ts-nocheck` comment before the first token. `enabled` is false for `@ts-nocheck`. */
+  checkJsDirective?: { enabled: boolean; pos: number; end: number };
+}
+
+/**
+ * The comments of `sourceFile` that TypeScript reads as an instruction to
+ * report no error, in source order: each one for the line after it, and the
+ * `@ts-nocheck` that decides for the file, which is `wholeFile`.
+ */
+function silencingComments(sourceFile: ts.SourceFile): { pos: number; end: number; wholeFile: boolean }[] {
+  const parsed = sourceFile as ts.SourceFile & ParsedDirectives;
+  const comments: { pos: number; end: number; wholeFile: boolean }[] = [];
+  const noCheck = parsed.checkJsDirective;
+  if (noCheck !== undefined && !noCheck.enabled) {
+    comments.push({ pos: noCheck.pos, end: noCheck.end, wholeFile: true });
+  }
+  for (const directive of parsed.commentDirectives ?? []) {
+    let pos = directive.range.pos;
+    while (pos < directive.range.end && sourceFile.text.charAt(pos).trim() === "") pos++;
+    comments.push({ pos, end: directive.range.end, wholeFile: false });
+  }
+  return comments.sort((a, b) => a.pos - b.pos);
 }
 
 /**

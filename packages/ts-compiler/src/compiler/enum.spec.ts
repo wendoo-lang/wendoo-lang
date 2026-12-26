@@ -168,7 +168,6 @@ export default Sensor({
     if (!same) {
       return "bad";
     }
-    // @ts-ignore testing runtime implicit string enum conversion
     return label(Direction.Down);
   },
 });
@@ -204,9 +203,7 @@ export default Sensor({
   name: "local-numeric-enum",
   onExecute(ctx: Context): number {
     const speed = Throttle.Fast;
-    // @ts-ignore testing runtime implicit numeric enum conversion
     const first: number = speed;
-    // @ts-ignore testing runtime implicit numeric enum conversion
     const second: number = speed;
     return first + second;
   },

@@ -159,15 +159,19 @@ export default Sensor({
     const source = `
 import { Sensor, type Context } from "wendoo";
 
-function addFlag(count: number, flag: boolean): number {
-  // @ts-ignore testing runtime implicit conversion behavior
-  return count + flag;
+enum Gear {
+  Low = 1,
+  High = 2,
+}
+
+function addGear(count: number, gear: Gear): number {
+  return count + gear;
 }
 
 export default Sensor({
   name: "right-conversion",
   onExecute(ctx: Context): number {
-    return addFlag(5, true);
+    return addGear(5, Gear.Low);
   },
 });
 `;
@@ -213,15 +217,14 @@ export default Sensor({
     const source = `
 import { Sensor, type Context } from "wendoo";
 
-function compare(left: string, right: boolean): boolean {
-  // @ts-ignore testing runtime implicit conversion ambiguity
-  return left === right;
+function label(left: string, right: number): string {
+  return left + right;
 }
 
 export default Sensor({
   name: "ambiguous-binary-conversion",
-  onExecute(ctx: Context): boolean {
-    return compare("1", false);
+  onExecute(ctx: Context): string {
+    return label("n: ", 1);
   },
 });
 `;
@@ -415,15 +418,19 @@ export default Sensor({
     const source = `
 import { Sensor, type Context } from "wendoo";
 
-function expectText(text: string): string {
-  return text;
+enum Gear {
+  Low = 1,
+  High = 2,
+}
+
+function expectGear(gear: Gear): Gear {
+  return gear;
 }
 
 export default Sensor({
   name: "missing-target-conversion",
-  onExecute(ctx: Context): string {
-    // @ts-ignore testing runtime missing target-type conversion
-    return expectText([1, 2]);
+  onExecute(ctx: Context): Gear {
+    return expectGear(2);
   },
 });
 `;

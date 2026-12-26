@@ -67,6 +67,8 @@ export enum ValidatorDiagCode {
   DeclareNotSupported = 1023,
   /** A cast written `<T>x` */
   AngleBracketCastNotSupported = 1024,
+  /** A comment that silences TypeScript, for the line after it or for the whole file */
+  SilencingCommentNotSupported = 1025,
 }
 
 /**

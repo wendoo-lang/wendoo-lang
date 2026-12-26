@@ -5,10 +5,12 @@
  * The compiler chooses code by a value's static type, so it refuses the
  * constructs with which an author can make that type say anything: the type
  * `any`, a cast TypeScript cannot check, and `declare` of anything but a type
- * alias, an interface or a class field. It also refuses the spelling `<T>x` of a
- * cast: `x as T` is the one spelling. Each file of the program but the ambient
- * ones is walked before any entry is extracted or lowered, and a file that holds
- * one is a failed file, as a file with a TypeScript error is.
+ * alias, an interface or a class field. For the same reason it refuses the
+ * comments that silence TypeScript, for the line after them or for a whole file.
+ * It also refuses the spelling `<T>x` of a cast: `x as T` is the one spelling.
+ * Each file of the program but the ambient ones is walked before any entry is
+ * extracted or lowered, and a file that holds one is a failed file, as a file
+ * with a TypeScript error is.
  *
  * A source here carries its expected diagnostics: a mark such as `@any@` stands
  * directly before the construct that is refused, is taken out before the
@@ -39,6 +41,8 @@ const MARKS: Readonly<Record<string, number>> = {
   cast: ValidatorDiagCode.UncheckedCastNotSupported,
   angle: ValidatorDiagCode.AngleBracketCastNotSupported,
   declare: ValidatorDiagCode.DeclareNotSupported,
+  /** Stands before a comment; in a block comment of several lines, before the text of its last line. */
+  silence: ValidatorDiagCode.SilencingCommentNotSupported,
   /**
    * Stands before the specifier of an import, a type or a call written `import("...")` or the
    * path of a `/// <reference path>` line, through which a failed file is reached.
@@ -328,6 +332,152 @@ describe("`declare`", () => {
   });
 });
 
+/**
+ * TypeScript's parser lists, for each file, the comments it reads as an
+ * instruction to report no error, and those are the ones refused. The forms
+ * below are written out over a line TypeScript refuses, or over a correct one
+ * where the title says that the comment hides nothing.
+ *
+ * - One that hides the errors of the line after it is read between two tokens, in
+ *   a line comment or on the last line of a block comment.
+ * - `@ts-nocheck` is read in a line comment before the first token, in any case
+ *   of letters. The last `@ts-nocheck` or `@ts-check` there decides.
+ */
+describe("a comment that silences TypeScript", () => {
+  const WRONG = 'const n: number = "a"; return n;';
+  const over = (comment: string) => sensor(`${comment}\n${WRONG}`);
+  const atop = (head: string, body = WRONG) => `${head}\n${sensor(body)}`;
+  const importing = (helper: string): Files => ({
+    "helper.ts": `${helper}\nexport const g: number = "a";`,
+    "entry.ts": sensor("return g;", { above: 'import { g } from @imports@"./helper";' }),
+  });
+  const importingTypes = (helper: string): Files => ({
+    "helper.d.ts": `${helper}\nexport type T = Missing;`,
+    "entry.ts": sensor('const v: T = "a"; const n: number = v; return n;', {
+      above: 'import type { T } from @imports@"./helper";',
+    }),
+  });
+
+  /** Forms TypeScript reads as an instruction, in files for which it reports no error. */
+  const read: Record<string, string | Files> = {
+    "`// @ts-ignore`": over("@silence@// @ts-ignore"),
+    "`// @ts-expect-error`": over("@silence@// @ts-expect-error"),
+    "`/// @ts-ignore`": over("@silence@/// @ts-ignore"),
+    "`//@ts-ignore`, with no space": over("@silence@//@ts-ignore"),
+    "`@ts-ignore` after spaces and a tab": over("@silence@//  \t @ts-ignore"),
+    "`// @ts-ignore` with a reason after a colon": over("@silence@// @ts-ignore: a reason"),
+    "`// @ts-ignoreXYZ`, whose name goes on": over("@silence@// @ts-ignoreXYZ"),
+    "`/* @ts-ignore */`": over("@silence@/* @ts-ignore */"),
+    "`/** @ts-ignore */`": over("@silence@/** @ts-ignore */"),
+    "`@ts-ignore` on the last line of a block comment": over("/*\n * note\n @silence@* @ts-ignore */"),
+    "`// @ts-ignore` at the end of a line of code": over("const a = 1; @silence@// @ts-ignore"),
+    "`// @ts-ignore` with a blank line and a comment after it": over("@silence@// @ts-ignore\n\n// a note\n"),
+    "`// @ts-ignore` that hides nothing": sensor("@silence@// @ts-ignore\nconst n: number = 1; return n;"),
+    "`// @ts-ignore` in an imported module": importing("@silence@// @ts-ignore"),
+    "`// @ts-ignore` in a declaration file of the project": importingTypes("@silence@// @ts-ignore"),
+    "`// @ts-ignore` and `// @ts-expect-error` in one file": over(
+      '@silence@// @ts-ignore\nconst m: number = "b";\n@silence@// @ts-expect-error'
+    ),
+    "`// @ts-expect-error` with the number of an error": over("@silence@// @ts-expect-error 2322"),
+    "`// @ts-ignore` before a CRLF line end": over("@silence@// @ts-ignore\r"),
+    "`// @ts-ignore` at the end of the file, where it hides nothing": `${sensor("return 1;")}\n@silence@// @ts-ignore`,
+    "`// @ts-nocheck`": atop("@silence@// @ts-nocheck"),
+    "`/// @ts-nocheck`": atop("@silence@/// @ts-nocheck"),
+    "`// @TS-NOCHECK`, in capitals": atop("@silence@// @TS-NOCHECK"),
+    "`// @ts-nocheck` after other comments": atop("// a note\n/* another */\n@silence@// @ts-nocheck"),
+    "`// @ts-nocheck` with a word after it": atop("@silence@// @ts-nocheck because"),
+    "`// @ts-nocheck` after `// @ts-check`": atop("// @ts-check\n@silence@// @ts-nocheck"),
+    "`//@ts-nocheck`, with no space": atop("@silence@//@ts-nocheck"),
+    "`// @ts-nocheck` in an imported module": importing("@silence@// @ts-nocheck"),
+    "`// @ts-nocheck` in a declaration file of the project": importingTypes("@silence@// @ts-nocheck"),
+    "`// @ts-nocheck` with a reason after a colon": atop("@silence@// @ts-nocheck: x"),
+    "`// @ts-nocheck` after blank lines": atop("\n\n@silence@// @ts-nocheck"),
+    "`// @ts-nocheck` and `// @ts-ignore` in one file": `@silence@// @ts-nocheck\n${over("@silence@// @ts-ignore")}`,
+  };
+
+  /** Forms TypeScript reads as an instruction, in files for which it reports an error all the same. */
+  const readBesideAnError: Record<string, string> = {
+    "`/* @ts-ignore */` inside the wrong statement": sensor(
+      'const n: number = @silence@/* @ts-ignore */ "a"; return n;'
+    ),
+    "`/* @ts-ignore */` inside the wrong statement, at the end of a line": sensor(
+      'const n: number = @silence@/* @ts-ignore */\n"a"; return n;'
+    ),
+    "`// @ts-ignore` with a line of code before the wrong one": over("@silence@// @ts-ignore\nconst ok = 1;"),
+    "`// @ts-expect-error` that hides nothing": sensor("@silence@// @ts-expect-error\nconst n: number = 1; return n;"),
+    "`// @ts-ignore` above the whole file": atop("@silence@// @ts-ignore"),
+    "`// @ts-ignore` over a syntax error": over("@silence@// @ts-ignore\nconst = 3;"),
+  };
+
+  /** Forms TypeScript does not read as an instruction, so it reports the wrong line. */
+  const notRead: Record<string, string> = {
+    "`@ts-ignore` on a line of a block comment that is not its last": over("/* @ts-ignore\n */"),
+    "`// @TS-IGNORE`, in capitals": over("// @TS-IGNORE"),
+    "`// ts-ignore`, without the `@`": over("// ts-ignore"),
+    "`// see @ts-ignore`, after a word": over("// see @ts-ignore"),
+    "`// @ts-ignore` in a string": over('const s = "// @ts-ignore";'),
+    "`// @ts-ignore` in a template": sensor(`const s = \`// @ts-ignore\n\`; ${WRONG}`),
+    "`// @ts-ignore` in a template, after a substitution": sensor(`const s = \`\${1} // @ts-ignore\n\`; ${WRONG}`),
+    "`/* @ts-nocheck */`": atop("/* @ts-nocheck */"),
+    "`// @ts-nocheck` after the first statement": sensor(WRONG, { above: "// @ts-nocheck" }),
+    "`// @ts-nocheck` before `// @ts-check`": atop("// @ts-nocheck\n// @ts-check"),
+    "`// @ts-check`": atop("// @ts-check"),
+    "`// @ts-nocheckXYZ`, whose name goes on": atop("// @ts-nocheckXYZ"),
+  };
+
+  const filesOf = (form: string | Files): Files => (typeof form === "string" ? { "entry.ts": form } : form);
+
+  for (const [title, form] of Object.entries(read)) {
+    test(`is refused: ${title}`, () => assertRefused(filesOf(form)));
+  }
+
+  for (const [title, source] of Object.entries(readBesideAnError)) {
+    test(`is refused beside TypeScript's error: ${title}`, () => {
+      const files = { "entry.ts": source };
+      const result = compileUserSources(sourcesOf(files));
+      assertMarked(result, files);
+      assert.deepEqual([...result.tsErrors.keys()], ["entry.ts"]);
+      assert.equal(result.results.get("entry.ts")?.program, undefined);
+    });
+  }
+
+  for (const [title, source] of Object.entries(notRead)) {
+    test(`is not ${title}, which leaves TypeScript's error alone`, () => {
+      assertTypeScriptError(source);
+      assertMarked(compileUserSources({ "entry.ts": source }), { "entry.ts": source });
+    });
+  }
+
+  // Holds whichever comments a version of TypeScript lists: one that hides an
+  // error and is not listed where the compiler looks gives a program here.
+  test("lets no form of the three lists compile", () => {
+    assertTypeScriptError(sensor(WRONG));
+    const forms = Object.entries({ ...read, ...readBesideAnError, ...notRead });
+    assert.equal(forms.length, 49);
+    const passed = forms.filter(([, form]) => {
+      const { results, tsErrors } = compileUserSources(sourcesOf(filesOf(form)));
+      const refused = [...results.values()].some(({ diagnostics }) =>
+        diagnostics.some((d) => d.code === MARKS.silence)
+      );
+      return results.get("entry.ts")?.program !== undefined || (!refused && tsErrors.size === 0);
+    });
+    assert.deepEqual(
+      passed.map(([title]) => title),
+      []
+    );
+  });
+
+  const legal: Record<string, string> = {
+    "`// @ts-check`": atop("// @ts-check", "return 1;"),
+    "`// @ts-nocheck` before `// @ts-check`": atop("// @ts-nocheck\n// @ts-check", "return 1;"),
+    "`/* @ts-nocheck */`": atop("/* @ts-nocheck */", "return 1;"),
+    "`// see @ts-ignore`": sensor("// see @ts-ignore\nreturn 1;"),
+  };
+  for (const [title, source] of Object.entries(legal)) {
+    test(`is not ${title}, which compiles and runs over correct code`, () => assertRuns(source, 1));
+  }
+});
+
 describe("where a refusal shows", () => {
   const HELPER = "export function ok(): number { return 1; }\nexport function log(x: @any@any): number { return 1; }";
   const other = sensor("return 2;");
@@ -370,6 +520,29 @@ describe("where a refusal shows", () => {
     );
   });
 
+  test("beside a TypeScript error of a line that the silencing comment does not cover", () => {
+    const files = {
+      "entry.ts": sensor('@silence@// @ts-ignore\nconst v: number = "a";\nconst w: number = "b"; return 1;'),
+    };
+    const result = compileUserSources(sourcesOf(files));
+    assertMarked(result, files);
+    assert.deepEqual(
+      result.tsErrors.get("entry.ts")?.map((d) => placed(d.code, d.line, d.column)),
+      [placed(CompileDiagCode.TypeScriptError, 8, 7)]
+    );
+  });
+
+  test("beside TypeScript's own error on a `// @ts-expect-error` that hides nothing, at the same place", () => {
+    const files = { "entry.ts": sensor("@silence@// @ts-expect-error\nreturn 1;") };
+    const result = compileUserSources(sourcesOf(files));
+    assertMarked(result, files);
+    const [found] = result.results.get("entry.ts")?.diagnostics ?? [];
+    assert.deepEqual(
+      result.tsErrors.get("entry.ts")?.map((d) => placed(d.code, d.line, d.column)),
+      [placed(CompileDiagCode.TypeScriptError, found.line, found.column)]
+    );
+  });
+
   test("beside the refusal of a param typed by a string that names no type of the host", () => {
     assertRefused({
       "entry.ts": sensor("const v: @any@any = 1; return 1;", { args: 'param("n", { type: @param@"nubmer" })' }),
@@ -399,6 +572,19 @@ describe("the span of a refusal", () => {
     },
     "a whole cast written `<T>x`": { before: "const v = ", construct: "<number>1", after: ";", code: MARKS.angle },
     "the word `declare`": { before: "", construct: "declare", after: " const g: number;", code: MARKS.declare },
+    "a whole line comment": { before: "", construct: "// @ts-ignore: a reason", after: "", code: MARKS.silence },
+    "a whole block comment": {
+      before: "const v = 1; ",
+      construct: "/* @ts-expect-error */",
+      after: "\nconst w: number = 'a';",
+      code: MARKS.silence,
+    },
+    "a whole `@ts-nocheck` comment": {
+      before: "",
+      construct: "// @ts-nocheck because",
+      after: "",
+      code: MARKS.silence,
+    },
   };
   for (const [title, { before, construct, after, code }] of Object.entries(spans)) {
     test(`is ${title}`, () => {
@@ -485,6 +671,7 @@ describe("a refused construct in a tile with an `id`, added by an edit and in a 
     "a cast from `unknown`": "const u: unknown = 1; const v = @cast@u as number;",
     "a cast written `<T>x`": "const v = @angle@<number>1;",
     "`declare`": "@declare@declare const g: number;",
+    "a comment that silences TypeScript": '@silence@// @ts-ignore\nconst g: number = "a";',
   };
   const withId = (above: string) => sensor("return 5;", { above }).replace('name: "s"', 'id: "tile-id", name: "s"');
 
@@ -952,27 +1139,20 @@ describe("a module with a `.ts` file and a `.d.ts` file", () => {
   });
 });
 
-/** Two stated limits of "Constructs Outside the Subset" in the instructions of this package. */
+/** A stated limit of "Constructs Outside the Subset" in the instructions of this package. */
 describe("limit: TypeScript reports no error, so a text runs under the type `number`", () => {
-  const LOOSE = 'const v: T = "a"; const n: number = v; return n;';
-  const files: Record<string, Files> = {
-    // TypeScript does not check a declaration file, and a name it cannot find is of a type that is assignable as `any` is.
-    "in a declaration file of the project, for a name it does not find": {
+  // TypeScript does not check a declaration file, and a name it cannot find is of a type that is assignable as `any` is.
+  test("in a declaration file of the project, for a name it does not find", () => {
+    const entry = compileEntry({
       "helper.d.ts": "export type T = Missing;",
-      "entry.ts": sensor(LOOSE, { above: 'import type { T } from "./helper";' }),
-    },
-    "under a comment that silences it": {
-      "entry.ts": sensor(LOOSE, { above: "// @ts-ignore\ntype T = Missing;" }),
-    },
-  };
-  for (const [title, sources] of Object.entries(files)) {
-    test(title, () => {
-      const entry = compileEntry(sources);
-      assert.ok(entry.kind === "program", JSON.stringify(entry));
-      assert.deepEqual(entry.diagnostics, []);
-      assert.deepEqual(runProgram(entry.program), { kind: "value", value: mkStringValue("a") });
+      "entry.ts": sensor('const v: T = "a"; const n: number = v; return n;', {
+        above: 'import type { T } from "./helper";',
+      }),
     });
-  }
+    assert.ok(entry.kind === "program", JSON.stringify(entry));
+    assert.deepEqual(entry.diagnostics, []);
+    assert.deepEqual(runProgram(entry.program), { kind: "value", value: mkStringValue("a") });
+  });
 });
 
 /**

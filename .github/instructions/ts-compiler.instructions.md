@@ -139,6 +139,9 @@ cast: `x as T` is the one spelling. Each has its own code:
 - `DeclareNotSupported`: `declare` on a variable, a function, a class, an enum or a
   namespace, and a `declare module` or `declare global` block. In a declaration file these
   are refused without the word `declare` too.
+- `SilencingCommentNotSupported`: a comment that silences TypeScript, whether or not it
+  hides anything. `// @ts-ignore` and `// @ts-expect-error` hide what TypeScript reports
+  for the line after them, and `// @ts-nocheck` keeps it from checking the file.
 - `ArgSpecTypeArguments`: type arguments on an argument builder ("The Type of `args`").
 
 These stay legal:
@@ -147,7 +150,10 @@ These stay legal:
   `unknown`;
 - a cast to `unknown`, whose value is then narrowed; a cast TypeScript checks, also where
   it is false, as `v as number` on a `number | string`; `as const`; a cast of a `never`;
-- `declare` on a type alias, on an interface and on a field of a class.
+- `declare` on a type alias, on an interface and on a field of a class;
+- `// @ts-check`, and a comment TypeScript does not read as one of the three:
+  `// see @ts-ignore`, `// @TS-IGNORE`, `/* @ts-nocheck */`, a `// @ts-nocheck` after the
+  first statement or before a `// @ts-check` at the top of the file.
 
 `checkSubset` (`subset.ts`) finds all but the last code in one walk of each file of the
 program, before any entry is extracted or lowered. A file that holds one is a failed
@@ -156,6 +162,13 @@ reaches it gets `ImportedFileHasErrors` unless it is a failed file itself. The v
 and the lowering do not run on a failed file, so their diagnostics for it show once it is
 corrected. The ambient declaration files, the host's and those a mounted library lists as
 `ambient`, are not walked. A declaration file of the project is, so it can hold types only.
+
+The silencing comments are the ones TypeScript's parser lists for the file:
+`commentDirectives` holds each `@ts-ignore` and `@ts-expect-error`, and `checkJsDirective`
+the `@ts-nocheck` or `@ts-check` that decides for the file. Both fields are outside its
+public declarations. `subset.spec.ts` holds the forms of such a comment and asserts that
+none lets a line TypeScript refuses compile, so a TypeScript version that lists them
+otherwise fails it.
 
 An entry reaches a file, at any depth (`collectFailedImports` in `project.ts`):
 
@@ -185,9 +198,6 @@ is in an author's reach: `Parameters<typeof f>[0]` reads the type of a parameter
   `checkerOptions`). `export type T = Missing;` in a project's `helper.d.ts` reports
   nothing, and `T` is then assignable to and from every type but `never`. No diagnostic
   reports it.
-- Limit: a comment that silences TypeScript (`// @ts-ignore`, `// @ts-expect-error`,
-  `// @ts-nocheck`) lets a source TypeScript would refuse compile. No diagnostic reports
-  it.
 - Limit: a declaration file of the project is in the program only when a file names it.
   One that no file names is not walked and reports nothing.
 - Limit: a generator function with a declared iterator return type, as
