@@ -1,17 +1,18 @@
 /**
  * How `runSetOnSide` runs the rows of a set in processes, with
  * `__fixtures__/fake-worker.ts` in place of `run-set.ts`: which outcome a row
- * has whose process does not end it, and that every other row runs.
+ * has whose process does not end it, and that every other row runs. Then when
+ * `sideRunOf` runs the rows and when it uses the results an earlier run kept.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { FAKE_CORE_PATH, FAKE_EXIT_CODE, FAKE_ROWS, FAKE_SIGNAL } from "./__fixtures__/fake-rows.js";
 import type { RowOutcome } from "./outcome.js";
-import { type RunOptions, runSetOnSide, type Side, type SideRun } from "./sides.js";
+import { type RunOptions, runSetOnSide, type Side, type SideRun, sideRunOf } from "./sides.js";
 
 const { ends, exits, isKilled, hangs, failsBefore } = FAKE_ROWS;
 
@@ -126,4 +127,103 @@ describe("comparison: a worker that fails before it starts a row", () => {
   test("the run throws", async () => {
     await assert.rejects(run([failsBefore, ends], ONE_PROCESS), (error: Error) => error.message.includes(SIDE.label));
   });
+});
+
+/**
+ * A row that ends gives the id of the process that ran it, so two runs with
+ * the same outcomes are one run and its kept results, and a run that starts
+ * processes of its own has other outcomes.
+ */
+describe("comparison: the kept results of a side", () => {
+  const KEPT_SIDE: Side = { ...SIDE, identity: "a build" };
+
+  interface Asked {
+    side: Side;
+    titles: readonly string[];
+    options: RunOptions;
+    harness: string;
+  }
+  const ASKED: Asked = { side: KEPT_SIDE, titles: [ends, ends], options: ONE_PROCESS, harness: "a harness" };
+
+  /** Asks for the results of `ASKED` with `changes`, kept in `resultsDir`. */
+  function ask(resultsDir: string, changes: Partial<Asked> = {}): Promise<SideRun> {
+    const { side, titles, options, harness } = { ...ASKED, ...changes };
+    const rows = titles.map((title) => ({ title, body: "return 1;" }));
+    return sideRunOf(side, rows, workDir, "kept", options, { script: WORKER, harness, resultsDir });
+  }
+
+  /** A folder without kept results. */
+  function emptyResultsDir(): string {
+    return mkdtempSync(join(workDir, "results-"));
+  }
+
+  function assertRanAgain(earlier: SideRun, later: SideRun): void {
+    assert.equal(later.fromEarlierRun, false);
+    assert.notEqual(endedRow(later.outcomes[0]).pid, endedRow(earlier.outcomes[0]).pid);
+  }
+
+  const same: [string, Partial<Asked>][] = [
+    ["the same rows on the same side", {}],
+    ["another number of processes at a time", { options: THREE_PROCESSES }],
+    ["another label of the same build", { side: { ...KEPT_SIDE, label: "another label" } }],
+  ];
+  for (const [title, changes] of same) {
+    test(`${title}: the results are the kept ones`, async () => {
+      const dir = emptyResultsDir();
+      const earlier = await ask(dir);
+      const later = await ask(dir, changes);
+      assert.equal(earlier.fromEarlierRun, false);
+      assert.deepEqual(later, { ...earlier, side: changes.side ?? KEPT_SIDE, fromEarlierRun: true });
+    });
+  }
+
+  const other: [string, Partial<Asked>][] = [
+    ["other rows", { titles: [ends, ends, ends] }],
+    ["another limit", { options: { ...ONE_PROCESS, limitSeconds: LIMIT_SECONDS + 1 } }],
+    ["a process for each row", { options: { ...ONE_PROCESS, fresh: true } }],
+    ["another build", { side: { ...KEPT_SIDE, identity: "another build" } }],
+    ["another harness", { harness: "another harness" }],
+  ];
+  for (const [title, changes] of other) {
+    test(`${title}: the rows run again`, async () => {
+      const dir = emptyResultsDir();
+      assertRanAgain(await ask(dir), await ask(dir, changes));
+    });
+  }
+
+  const unkept: [string, Partial<Asked>][] = [
+    ["a row that is stopped", { titles: [ends, hangs] }],
+    ["a row that died", { titles: [ends, exits] }],
+    ["a side without an identity", { side: SIDE }],
+  ];
+  for (const [title, changes] of unkept) {
+    test(`${title}: the rows run every time`, async () => {
+      const dir = emptyResultsDir();
+      assertRanAgain(await ask(dir, changes), await ask(dir, changes));
+      assert.deepEqual(readdirSync(dir), []);
+    });
+  }
+
+  const invalid: [string, string][] = [
+    ["is cut short", '{"core":"'],
+    ["is no object", "null"],
+    ["has no results", "{}"],
+    [
+      "has the outcome of one row for two",
+      '{"core":"","verified":true,"outcomes":[{"end":{"kind":"value"}}],"listings":{}}',
+    ],
+    ["has a row without an outcome", '{"core":"","verified":true,"outcomes":[null,null],"listings":{}}'],
+  ];
+  for (const [title, content] of invalid) {
+    test(`a kept file that ${title}: the rows run again and are kept`, async () => {
+      const dir = emptyResultsDir();
+      const earlier = await ask(dir);
+      const files = readdirSync(dir);
+      assert.equal(files.length, 1);
+      writeFileSync(join(dir, files[0]), content);
+      const later = await ask(dir);
+      assertRanAgain(earlier, later);
+      assert.deepEqual((await ask(dir)).outcomes, later.outcomes);
+    });
+  }
 });

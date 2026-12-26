@@ -16,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { RowOutcome } from "./outcome.js";
@@ -30,6 +30,8 @@ const REPOSITORY_DIR = resolve(PACKAGES_DIR, "..");
 /** Every file the comparison writes is under this folder, which git ignores. */
 export const OUTPUT_DIR = join(PACKAGE_DIR, "tmp", "compare");
 const SIDES_DIR = join(OUTPUT_DIR, "sides");
+/** The kept results of sets on sides that have an identity, a file for each. */
+const RESULTS_DIR = join(OUTPUT_DIR, "results");
 
 /** Where the package's source is, below the root of a repository or of a built side. */
 const SOURCE = join("packages", "ts-compiler", "src");
@@ -48,6 +50,12 @@ export interface Side {
   label: string;
   /** The `src` folder of the package on this side. */
   sourceDir: string;
+  /**
+   * The name of the build: two sides with one identity give every row the same
+   * outcome under the same harness. A side without one has its results computed
+   * by every run.
+   */
+  identity?: string;
 }
 
 /** The outcomes of a set on one side. */
@@ -60,7 +68,12 @@ export interface SideRun {
   outcomes: RowOutcome[];
   /** The listings of the programs the outcomes name. */
   listings: ProgramListings;
+  /** Whether the results are the kept ones of an earlier run, and no process ran for this one. */
+  fromEarlierRun: boolean;
 }
+
+/** The part of a `SideRun` that is kept. */
+type SideResults = Omit<SideRun, "side" | "fromEarlierRun">;
 
 function git(...args: string[]): Buffer {
   return execFileSync("git", ["--no-optional-locks", "-C", REPOSITORY_DIR, ...args], {
@@ -135,6 +148,27 @@ function filesBelow(dir: string): string[] {
     .sort();
 }
 
+/** A digest of `files` by their paths and what `contentOf` gives for each. */
+function digestOfFiles(files: readonly string[], contentOf: (file: string) => Buffer): string {
+  const hash = createHash("sha256");
+  for (const file of files) hash.update(`${file}\n`).update(contentOf(file));
+  return hash.digest("hex");
+}
+
+/**
+ * A digest of the harness a worker runs with: the versions of Node and of the
+ * installed TypeScript, and the working tree's harness files, without those no
+ * worker loads: the spec files, and the sets, whose rows reach a worker as JSON.
+ */
+function harnessDigest(): string {
+  const dir = join(PACKAGE_DIR, "src", HARNESS);
+  const sets = join("compare", "sets") + sep;
+  const files = filesBelow(dir).filter((file) => !file.endsWith(".spec.ts") && !file.startsWith(sets));
+  const digest = digestOfFiles(files, (file) => readFileSync(join(dir, file)));
+  const typescript = createRequire(import.meta.url)("typescript/package.json") as { version: string };
+  return [digest, `typescript ${typescript.version}`, `node ${process.version}`].join("\n");
+}
+
 /** Copy the harness of the working tree into `sourceDir`, writing the files that differ, each at once. */
 function overlayHarness(sourceDir: string): void {
   const from = join(PACKAGE_DIR, "src", HARNESS);
@@ -177,12 +211,14 @@ function commitSide(revision: string): Side {
   const own = DEPENDENCIES.filter(({ name }) => differsFromWorkingTree(commit, `packages/${name}`));
   const ownCore = own.some(({ name }) => name === "core");
   const label = commit.startsWith(revision) ? `commit ${commit}` : `commit ${commit} (${revision})`;
-  return keptSide([commit, ...own.map(({ name }) => name)].join("+"), label, (dir) => {
+  const identity = [commit, ...own.map(({ name }) => name)].join("+");
+  const side = keptSide(identity, label, (dir) => {
     extract(commit, SOURCE, dir);
     for (const dependency of own) {
       buildDependency(commit, dependency, dir, ownCore);
     }
   });
+  return { ...side, identity };
 }
 
 /** The working tree with `file` in place of its `lowering.ts`. */
@@ -190,12 +226,9 @@ function loweringSide(file: string): Side {
   const from = join(PACKAGE_DIR, "src");
   const lowering = join("compiler", "lowering.ts");
   const kept = readFileSync(file);
-  const hash = createHash("sha256");
   const files = filesBelow(from).filter((path) => !path.startsWith(HARNESS));
-  for (const path of files) {
-    hash.update(`${path}\n`).update(path === lowering ? kept : readFileSync(join(from, path)));
-  }
-  return keptSide(`lowering-${hash.digest("hex")}`, `working tree with the lowering.ts of ${file}`, (dir) => {
+  const digest = digestOfFiles(files, (path) => (path === lowering ? kept : readFileSync(join(from, path))));
+  return keptSide(`lowering-${digest}`, `working tree with the lowering.ts of ${file}`, (dir) => {
     const to = join(dir, SOURCE);
     for (const path of files) {
       cpSync(join(from, path), join(to, path));
@@ -414,5 +447,65 @@ export async function runSetOnSide(
   if (build === undefined) throw new Error(`the harness does not run on ${side.label}: it reports no build`);
   const { corePath, verified } = build;
   const whose = corePath.startsWith(join(PACKAGES_DIR, "core")) ? "the working tree's" : "the side's own";
-  return { side, core: `${whose} (${relative(REPOSITORY_DIR, corePath)})`, verified, outcomes, listings };
+  const core = `${whose} (${relative(REPOSITORY_DIR, corePath)})`;
+  return { side, core, verified, outcomes, listings, fromEarlierRun: false };
+}
+
+/** The results kept in `file` for a set of `rowCount` rows, or undefined when it holds no such results. */
+function readResults(file: string, rowCount: number): SideResults | undefined {
+  let kept: Partial<SideResults> | null;
+  try {
+    kept = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return undefined;
+  }
+  const { core, verified, outcomes, listings } = kept ?? {};
+  if (typeof core !== "string" || typeof verified !== "boolean") return undefined;
+  if (typeof listings !== "object" || listings === null) return undefined;
+  if (!Array.isArray(outcomes) || outcomes.length !== rowCount) return undefined;
+  if (!outcomes.every((outcome) => typeof outcome?.end?.kind === "string")) return undefined;
+  return { core, verified, outcomes, listings };
+}
+
+/** What `sideRunOf` uses in place of the harness and the folder of the working tree. */
+interface ResultSources {
+  /** The script the processes run in place of the side's `run-set.ts`. */
+  script?: string;
+  /** The digest of the harness. */
+  harness?: string;
+  /** The folder of the kept results. */
+  resultsDir?: string;
+}
+
+/**
+ * The results of `rows` on `side`: the kept ones where an earlier run had the
+ * same side identity, harness, rows, `limitSeconds` and `fresh`, and otherwise
+ * those of `runSetOnSide`, which takes the same arguments and throws the same
+ * errors. New results are kept when the side has an identity and no row is
+ * `stopped` or `died`.
+ */
+export async function sideRunOf(
+  side: Side,
+  rows: readonly Row[],
+  workDir: string,
+  name: string,
+  options: RunOptions,
+  { script, harness = harnessDigest(), resultsDir = RESULTS_DIR }: ResultSources = {}
+): Promise<SideRun> {
+  if (side.identity === undefined) return runSetOnSide(side, rows, workDir, name, options, script);
+  const key = JSON.stringify([side.identity, harness, options.limitSeconds, options.fresh, rows]);
+  const file = join(resultsDir, `${createHash("sha256").update(key).digest("hex")}.json`);
+  const kept = readResults(file, rows.length);
+  if (kept) return { side, ...kept, fromEarlierRun: true };
+
+  const run = await runSetOnSide(side, rows, workDir, name, options, script);
+  if (run.outcomes.every(({ end }) => end.kind !== "stopped" && end.kind !== "died")) {
+    const { core, verified, outcomes, listings } = run;
+    const results: SideResults = { core, verified, outcomes, listings };
+    mkdirSync(resultsDir, { recursive: true });
+    const written = `${file}.${process.pid}`;
+    writeFileSync(written, JSON.stringify(results));
+    renameSync(written, file);
+  }
+  return run;
 }

@@ -11,7 +11,7 @@ import { type ComparedRow, compareOutcomes, reportText, selectionText } from "./
 import { askOracle } from "./oracle.js";
 import type { OracleOutcome } from "./outcome.js";
 import { checkRow, type Row } from "./row.js";
-import { OUTPUT_DIR, runSetOnSide, type SideRun, sideOf } from "./sides.js";
+import { OUTPUT_DIR, type SideRun, sideOf, sideRunOf } from "./sides.js";
 
 const USAGE = `npm run compare -- <set> [--first <side>] [--second <side>] [--name <run>]
                        [--limit <seconds>] [--fresh] [--jobs <n>]
@@ -84,9 +84,10 @@ async function compare(args: string[]): Promise<void> {
   const rows = await loadRows(setPath);
   mkdirSync(dir, { recursive: true });
 
-  const first = await runSetOnSide(sideOf(values.first, CALLED_FROM), rows, dir, "first", options);
-  const second = await runSetOnSide(sideOf(values.second, CALLED_FROM), rows, dir, "second", options);
+  const first = await sideRunOf(sideOf(values.first, CALLED_FROM), rows, dir, "first", options);
+  const second = await sideRunOf(sideOf(values.second, CALLED_FROM), rows, dir, "second", options);
   const verifier = (run: SideRun): string => (run.verified ? "checks every function" : "not on this build");
+  const origin = (run: SideRun): string => (run.fromEarlierRun ? "\n        results: from an earlier run" : "");
   const processes = values.fresh
     ? `a process for each row, up to ${jobs} at a time`
     : jobs === 1
@@ -96,10 +97,10 @@ async function compare(args: string[]): Promise<void> {
 run:    ${processes}; a row is stopped after ${limitSeconds} s
 first:  ${first.side.label}
         core: ${first.core}
-        stack verifier: ${verifier(first)}
+        stack verifier: ${verifier(first)}${origin(first)}
 second: ${second.side.label}
         core: ${second.core}
-        stack verifier: ${verifier(second)}`;
+        stack verifier: ${verifier(second)}${origin(second)}`;
   const kept: KeptRun = { header, rows, first, second, oracle: rows.map(askOracle) };
   writeFileSync(join(dir, "run.json"), JSON.stringify(kept));
 

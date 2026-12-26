@@ -61,8 +61,9 @@ with 2 when it cannot run. The report has:
 
 - how the rows were run: in shared processes or one each, how many at a time,
   and the limit of a row;
-- the two sides, each with the build of `@wendoo/core` it loaded and whether the
-  stack verifier checks it;
+- the two sides, each with the build of `@wendoo/core` it loaded, whether the
+  stack verifier checks it, and, where its results are kept ones, that they are
+  from an earlier run;
 - the number of rows of each class on each side, and the transitions of the rows
   whose outcomes differ;
 - how many programs differ (see "The Bytecode");
@@ -93,8 +94,10 @@ source, both outcomes and TypeScript's for each row. Its selector is one of:
 | `slow`               | that take 2 seconds or more on the second side, or are stopped there |
 
 Everything the tool writes is under `packages/ts-compiler/tmp/compare/`, which
-git ignores: `runs/<run>/` for results and `sides/` for the builds. A built
-commit is kept and used again. The whole folder can be deleted at any time.
+git ignores: `runs/<run>/` for the results of a comparison, `sides/` for the
+builds and `results/` for the kept results of commit sides. A built commit is
+kept and used again, and so are its results; delete `results/` to make a commit
+side run again. The whole folder can be deleted at any time.
 
 ## The Two Sides
 
@@ -121,6 +124,16 @@ worker share its process and nothing else.
 - Either way a new process runs the rows after it, so one such row costs no
   other row its result.
 - A process that fails before it starts a row ends the command with an error.
+
+The results of a set on a commit side are kept, and a comparison that would
+compute the same ones uses them and starts no process for that side. They are
+the same when the build, the harness, the content of the rows, `--limit` and
+`--fresh` are; `--jobs` makes no difference. The build is the commit with the
+packages the side builds for itself, and the harness is every file under
+`src/testsupport/` but the spec files and the sets, with the version of the
+installed TypeScript and the version of Node. `tree` and `lowering:<file>` run
+every time, and so does a set in which a row is `stopped` or `died`. A kept file
+that cannot be read counts as not there.
 
 With `--fresh` every row runs in a process of its own. Use it for a row whose
 outcome depends on a cold process, such as how deep a type nests before the
