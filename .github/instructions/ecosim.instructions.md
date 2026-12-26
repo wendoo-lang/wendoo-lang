@@ -113,8 +113,15 @@ const target = getTargetActor(ctx);
   `BrainEditorConfig`, wrapped in `BrainEditorProvider` in `App.tsx`
 - Brain persistence: brains live in the project document, managed by the `ProjectManager` from
   `@wendoo/app-host` over an IndexedDB store in the browser, or over the folder session's
-  workspace-folder store in folder host mode (below); `localStorage` holds only app settings
-  and UI preferences
+  workspace-folder store in folder host mode (below); `localStorage` holds only app settings,
+  UI preferences, and the bridge's and the assistant's credentials, each under an entry of its own
+- Assistant: `App.tsx` builds it with `createInPageAssistant` from `@wendoo/assistant-panel`, which
+  runs it in the page on the person's own key. The provider's entry is imported dynamically inside
+  `loadProvider`, so its vendor SDK is a chunk of its own, loaded when the assistant is first opened;
+  import nothing from `@wendoo/assistant-providers/anthropic` statically. The key is kept by
+  `services/assistant-key-persistence.ts`: in `localStorage`, or in `sessionStorage` when the person
+  asks not to be remembered. Never read it anywhere else, and never put it in `AppSettings`, a log, an
+  export, or a usage event
 - Phaser bridge: `PhaserGame.tsx` calls `StartGame()` from `game/main.ts`, passing the store
   through the Phaser registry and reporting scene brain state through a callback
 - Physics: Matter.js, zero gravity, top-down 2D; actors use `Mover` from `brain/movement.ts`

@@ -48,6 +48,8 @@
   },
   "dependencies": {
     "@wendoo/assistant-bridge": "file:../assistant-bridge",
+    "@wendoo/assistant-harness": "file:../assistant-harness",
+    "@wendoo/assistant-providers": "file:../assistant-providers",
     "@wendoo/assistant-relay": "file:../assistant-relay",
     "@wendoo/core": "file:../core",
     "@wendoo/ui": "file:../ui"

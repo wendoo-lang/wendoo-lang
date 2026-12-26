@@ -1,46 +1,7 @@
 import type { RelayDownstreamMessage } from "@wendoo/assistant-relay";
 import { relayDownstreamMessageSchema } from "@wendoo/assistant-relay";
 import type { AssistantChannel, AssistantConnect } from "./channel";
-
-/** Raised by a socket channel's `next` once the session it reads has closed. */
-class AssistantSocketClosed extends Error {
-  constructor() {
-    super("the assistant session socket is closed");
-    this.name = "AssistantSocketClosed";
-  }
-}
-
-/** Downstream messages delivered but not yet read, and the reader waiting on them. */
-class Inbox {
-  private readonly delivered: RelayDownstreamMessage[] = [];
-  private readonly waiting: ((message: RelayDownstreamMessage) => void)[] = [];
-  private readonly failing: ((reason: unknown) => void)[] = [];
-  private closed = false;
-
-  deliver(message: RelayDownstreamMessage): void {
-    const waiter = this.waiting.shift();
-    this.failing.shift();
-    if (waiter) waiter(message);
-    else this.delivered.push(message);
-  }
-
-  /** The next message, in the order it arrived. Rejects once the inbox is closed and drained. */
-  next(): Promise<RelayDownstreamMessage> {
-    const held = this.delivered.shift();
-    if (held) return Promise.resolve(held);
-    if (this.closed) return Promise.reject(new AssistantSocketClosed());
-    return new Promise<RelayDownstreamMessage>((resolve, reject) => {
-      this.waiting.push(resolve);
-      this.failing.push(reject);
-    });
-  }
-
-  close(): void {
-    this.closed = true;
-    this.waiting.length = 0;
-    for (const reject of this.failing.splice(0)) reject(new AssistantSocketClosed());
-  }
-}
+import { AssistantSessionClosed, Inbox } from "./inbox";
 
 /** One frame's JSON, or `undefined` when the frame carries none. */
 function readFrame(data: unknown): unknown {
@@ -93,12 +54,12 @@ export function createWebSocketConnect(url: string): AssistantConnect {
       socket.addEventListener("close", () => {
         inbox.close();
         settleClosed();
-        if (!opened) reject(new AssistantSocketClosed());
+        if (!opened) reject(new AssistantSessionClosed());
       });
       socket.addEventListener("error", () => {
         inbox.close();
         settleClosed();
-        if (!opened) reject(new AssistantSocketClosed());
+        if (!opened) reject(new AssistantSessionClosed());
       });
     });
 }

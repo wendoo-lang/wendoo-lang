@@ -652,8 +652,8 @@ describe("a library the person added", () => {
     stand.machine.send("make it hide");
     await until(stand.machine, (state) => state.status === AssistantStatus.TurnActive);
     stand.machine.libraryAdded("brain-a", added);
+    stand.machine.stop();
     stand.machine.setActiveBrain("brain-b");
-    stand.machine.stopAll();
     await holds(stand.machine, "brain-a", 3);
 
     assert.deepEqual(addsIn(stand), [addOf(added)]);
@@ -853,7 +853,9 @@ describe("an ask the person typed while a turn was running", () => {
     assert.equal(stand.machine.cancelAsk(held.id), undefined, "the brain behind the one shown keeps what it holds");
     assert.deepEqual(waitingWords(stand.machine, "brain-a"), ["and jump"]);
 
-    stand.machine.stopAll();
+    stand.machine.stop();
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.stop();
     await holds(stand.machine, "brain-a", 4);
     await holds(stand.machine, "brain-b", 4);
     await settledFor(stand.machine, "brain-a");
@@ -1548,6 +1550,22 @@ describe("stopping every running turn", () => {
         `${brainId}'s turn was stopped`
       );
     }
+  });
+
+  test("drops what waits on a stopped turn, so nothing starts after it", async () => {
+    const stand = harness({ turns: [{ steps: [{ kind: "awaitStop" }] }, { steps: [] }] });
+    stand.machine.setActiveBrain("brain-a");
+    stand.machine.send("make it hide");
+    await until(stand.machine, (state) => state.status === AssistantStatus.TurnActive);
+    stand.machine.send("and jump");
+    stand.machine.libraryAdded("brain-a", "example-org/lib-position");
+
+    stand.machine.stopAll();
+    await settled(stand.machine);
+    await flush();
+
+    assert.deepEqual(pendingFor(stand.machine.getState().pending, "brain-a"), []);
+    assert.deepEqual(conversation(stand.machine, "brain-a").entries.map(saidIn), ["make it hide", ""]);
   });
 
   test("stops a turn still waiting for its session", async () => {

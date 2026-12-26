@@ -131,7 +131,7 @@ export interface AssistantMachineState {
 
 /** What one machine is built over. */
 export interface AssistantMachineOptions {
-  /** Opens one relay session. Called once per brain that opens one, never at construction. */
+  /** Opens one relay session for a brain. Called once per brain that opens one, never at construction. */
   readonly connect: AssistantConnect;
   /** What the handshake declares this client serves. */
   readonly manifest: RelayToolManifest;
@@ -432,10 +432,15 @@ export class AssistantMachine {
 
   /**
    * Ask every running turn to stop, whatever brain it was sent for and whether
-   * or not that brain is the active one. A turn still waiting for its session is
-   * asked as soon as the session opens. Changes nothing when no turn is running.
+   * or not that brain is the active one, and drop everything waiting to take a
+   * turn after one. A turn still waiting for its session is asked as soon as the
+   * session opens. Changes nothing when no turn is running.
    */
   stopAll(): void {
+    if (this.queued.size > 0) {
+      this.queued.clear();
+      this.commit({ pending: this.waitingAsks() });
+    }
     for (const [brainId, status] of this.current.sessions) {
       if (status === AssistantStatus.TurnActive) this.askToStop(brainId);
     }
@@ -754,7 +759,7 @@ export class AssistantMachine {
       timer = setTimeout(() => resolve(runOut), sessionOpenTimeoutMs);
     });
     try {
-      const connecting = this.options.connect();
+      const connecting = this.options.connect(brainId);
       const connected = await Promise.race([connecting, runsOut]);
       if (connected === runOut) {
         void connecting.then(

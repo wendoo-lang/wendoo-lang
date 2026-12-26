@@ -74,17 +74,6 @@ export function SettingsDialog({ open, onOpenChange, onBridgeDisabled }: Setting
               placeholder={DEFAULT_APP_SETTINGS.vscodeBridgeUrl}
             />
           </div>
-          <div className="space-y-1.5">
-            <label htmlFor="assistant-service-url" className="text-sm font-medium">
-              Assistant Service URL
-            </label>
-            <Input
-              id="assistant-service-url"
-              value={draft.assistantServiceUrl}
-              onChange={(e) => setDraft((prev) => ({ ...prev, assistantServiceUrl: e.target.value }))}
-              placeholder={DEFAULT_APP_SETTINGS.assistantServiceUrl}
-            />
-          </div>
         </div>
         <DialogFooter className="border-t border-border pt-3">
           <Button variant="cancel" className="rounded-lg" onClick={() => onOpenChange(false)}>

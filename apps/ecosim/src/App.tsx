@@ -1,13 +1,12 @@
 import type { ProjectCollection, ProjectCollectionState, ProjectManifest } from "@wendoo/app-host";
 import { AppHostError } from "@wendoo/app-host";
 import { assistantToolManifest } from "@wendoo/assistant-bridge/relay";
-import type { EditedBrainWorkspaces } from "@wendoo/assistant-panel";
+import type { EditedBrainWorkspaces, InPageAssistant } from "@wendoo/assistant-panel";
 import {
   AssistantProvider,
-  assistantSessionUrl,
   createEditedBrainWorkspaces,
+  createInPageAssistant,
   createPersonActivity,
-  createWebSocketConnect,
   useAssistant,
 } from "@wendoo/assistant-panel";
 import type { BrainDef } from "@wendoo/core/app";
@@ -46,6 +45,7 @@ import { createDocsRegistry } from "./docs/docs-registry";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import { PhaserGame } from "./PhaserGame";
 import { createTargetAdapter } from "./rehearsal/adapter";
+import { assistantKeyStorage } from "./services/assistant-key-persistence";
 import { clientBuild } from "./services/client-build";
 import { ecosimEmbeddedExtensions } from "./services/ecosim-embedded-extensions";
 import {
@@ -95,12 +95,14 @@ function DocsBrainEditorProvider({
   archetype,
   brainId,
   workspaces,
+  assistant,
   children,
 }: {
   archetype: Archetype | null;
   /** Document id of the brain the editor is opening on, absent while it opens on none. */
   brainId: string | undefined;
   workspaces: EditedBrainWorkspaces;
+  assistant: InPageAssistant;
   children: React.ReactNode;
 }) {
   const {
@@ -168,6 +170,7 @@ function DocsBrainEditorProvider({
             isOpen={isAssistantOpen}
             fallbackName={entityName}
             workspaces={workspaces}
+            assistant={assistant}
             opensByPerson={assistantOpensByPerson}
           />
         ),
@@ -179,6 +182,7 @@ function DocsBrainEditorProvider({
     archetype,
     entityName,
     workspaces,
+    assistant,
     vfsRevision,
     compileDiagnostics,
     openDocsForTile,
@@ -194,18 +198,19 @@ function DocsBrainEditorProvider({
 }
 
 /**
- * The brain editor as this app stands it. Closing it -- by saving or by
- * discarding -- ends whatever the assistant is still doing.
+ * The brain editor as this app stands it. Closing it -- by saving, by
+ * discarding, or by the app closing it itself -- ends whatever the assistant is
+ * still doing.
  */
 function ClosingBrainEditor({ isOpen, onOpenChange, srcBrainDef, onSubmit }: BrainEditorDialogProps) {
   const { stopAll } = useAssistant();
+  useEffect(() => {
+    if (!isOpen) stopAll();
+  }, [isOpen, stopAll]);
   return (
     <BrainEditorDialog
       isOpen={isOpen}
-      onOpenChange={(open) => {
-        if (!open) stopAll();
-        onOpenChange(open);
-      }}
+      onOpenChange={onOpenChange}
       srcBrainDef={srcBrainDef}
       onSubmit={(newBrainDef) => {
         stopAll();
@@ -232,29 +237,39 @@ function App() {
   const assistant = useMemo(() => {
     const adapter = createTargetAdapter();
     const activity = createPersonActivity();
+    const workspaces = createEditedBrainWorkspaces({
+      environment: store.env,
+      adapter,
+      activity,
+      featuring: () => ({
+        featured: ecosimFeaturedNamespaces,
+        ...(store.activeProjectManifest ? { hostNamespace: store.activeProjectManifest.id } : {}),
+      }),
+      libraryShelf: () => buildEcosimLibraryShelf(store.activeProjectManifest?.extensions, ecosimEmbeddedExtensions),
+      installLibrary: (coordinate) =>
+        addEcosimLibrary(
+          store.host,
+          store.activeProjectManifest?.extensions,
+          ecosimEmbeddedExtensions,
+          coordinate,
+          ecosimLibraryOfferToasts
+        ),
+    });
     return {
       manifest: assistantToolManifest(adapter),
       clientBuild,
       activity,
-      workspaces: createEditedBrainWorkspaces({
-        environment: store.env,
-        adapter,
+      workspaces,
+      inPage: createInPageAssistant({
+        loadProvider: async () => {
+          const { anthropicProvider } = await import("@wendoo/assistant-providers/anthropic");
+          return anthropicProvider();
+        },
+        keyStorage: assistantKeyStorage,
+        manifest: adapter.manifest(),
+        workspace: workspaces.workspaceFor,
         activity,
-        featuring: () => ({
-          featured: ecosimFeaturedNamespaces,
-          ...(store.activeProjectManifest ? { hostNamespace: store.activeProjectManifest.id } : {}),
-        }),
-        libraryShelf: () => buildEcosimLibraryShelf(store.activeProjectManifest?.extensions, ecosimEmbeddedExtensions),
-        installLibrary: (coordinate) =>
-          addEcosimLibrary(
-            store.host,
-            store.activeProjectManifest?.extensions,
-            ecosimEmbeddedExtensions,
-            coordinate,
-            ecosimLibraryOfferToasts
-          ),
       }),
-      connect: () => createWebSocketConnect(assistantSessionUrl(store.getAppSettings().assistantServiceUrl))(),
       telemetry: store.env.telemetry,
     };
   }, [store]);
@@ -856,7 +871,7 @@ function App() {
 
   return (
     <AssistantProvider
-      connect={assistant.connect}
+      connect={assistant.inPage.connect}
       manifest={assistant.manifest}
       clientBuild={assistant.clientBuild}
       workspace={assistant.workspaces.workspaceFor}
@@ -977,6 +992,7 @@ function App() {
             archetype={editingArchetype}
             brainId={brainDefForEditing?.id()}
             workspaces={assistant.workspaces}
+            assistant={assistant.inPage}
           >
             <ClosingBrainEditor
               isOpen={isBrainEditorOpen}

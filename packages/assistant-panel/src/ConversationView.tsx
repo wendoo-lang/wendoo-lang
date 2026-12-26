@@ -7,7 +7,6 @@ import type {
 } from "@wendoo/assistant-relay";
 import { ConversationTurnFailureCode, NarrationRole, RelayTurnEndCode } from "@wendoo/assistant-relay";
 import { RuleTriggerMode } from "@wendoo/core/brain";
-import { kBrainDeskFill } from "@wendoo/ui/brain-editor/brain-desk";
 import type { RenderMarkdownReference } from "@wendoo/ui/markdown/SafeMarkdown";
 import { SafeMarkdown } from "@wendoo/ui/markdown/SafeMarkdown";
 import { MarkdownReferenceForm } from "@wendoo/ui/markdown/safe-markdown-tokens";
@@ -28,6 +27,7 @@ import { ConversationBlockKind, conversationBlocks, transcriptContext } from "./
 import type { BrainPlaces } from "./conversation/brain-places";
 import { BrainPlacesProvider, useBrainPlaces } from "./conversation/brain-places";
 import type { EditSide } from "./conversation/edit-story";
+import type { EndingReason, EndingRemedy } from "./conversation/ending-reason";
 import { exportTranscript } from "./conversation/export";
 import { LibraryCard } from "./conversation/LibraryCard";
 import type { LibraryOffers } from "./conversation/library-offers";
@@ -39,6 +39,7 @@ import { answerless, standingHolds, standingState } from "./conversation/standin
 import { ReferenceChip, ReferenceLink, TileChip } from "./conversation/TileChip";
 import type { BrainSurface, ReadTileLook, TileLook } from "./conversation/tile-visuals";
 import { BrainSurfaceProvider, unresolvedTileLook, useCallLooks, useTileLooks } from "./conversation/tile-visuals";
+import { SurfaceFrame } from "./SurfaceFrame";
 import type { PendingAsk, TurnDoing } from "./session/machine";
 import { AssistantStatus } from "./session/machine";
 
@@ -116,6 +117,14 @@ export interface ConversationViewProps {
    * while the turn runs; absent says nothing.
    */
   doing?: TurnDoing | undefined;
+  /**
+   * Why each turn that was ended by whoever answered it ended as it did, in the
+   * order of those turns. A turn with no reason here, and every turn when this
+   * is absent, reads by its ending alone.
+   */
+  endingReasons?: readonly (EndingReason | undefined)[] | undefined;
+  /** What the host stands in the header, ahead of the panel's own controls. */
+  headerControl?: ReactNode;
 }
 
 /** Pixels of slack at the foot of the transcript that still count as being at the bottom. */
@@ -1180,30 +1189,59 @@ function turnHeader(blocks: readonly ConversationBlock[]): string {
   return parts.length === 0 ? "nothing changed" : parts.join(", ");
 }
 
-/** The note about how a turn ended, and the offer to be asked again where it broke off. */
+/** The look of the small controls standing beside a note. */
+const noteControlClasses =
+  "inline-flex shrink-0 items-center justify-center rounded-md border border-border px-2 py-1 text-xs text-card-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11";
+
+/** The control that does what `remedy` offers. A link opens in a tab of its own. */
+function RemedyControl({ remedy }: { remedy: EndingRemedy }) {
+  if (remedy.kind === "link") {
+    return (
+      <a
+        href={remedy.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-assistant-remedy="link"
+        className={noteControlClasses}
+      >
+        {remedy.label}
+      </a>
+    );
+  }
+  return (
+    <button type="button" data-assistant-remedy="action" onClick={remedy.run} className={noteControlClasses}>
+      {remedy.label}
+    </button>
+  );
+}
+
+/** The note about how a turn ended, what the person can do about it, and the offer to be asked again. */
 function EndingView({
   ending,
   note,
+  reason,
   onAskAgain,
 }: {
   ending: ConversationTurnEnding;
   note: string;
+  reason?: EndingReason | undefined;
   onAskAgain?: (() => void) | undefined;
 }) {
+  const offersAskAgain = reason ? reason.offersAskAgain : brokeOff(ending);
   return (
-    <div className="flex w-full items-center gap-2">
+    <div className="flex w-full flex-wrap items-center gap-2">
       <div data-assistant-bubble="entity" className={assistantBubbleClasses}>
-        <p data-assistant-ending={ending.code} className="text-sm text-muted-foreground italic">
+        <p
+          data-assistant-ending={ending.code}
+          data-assistant-ending-reason={reason?.code}
+          className="text-sm text-muted-foreground italic"
+        >
           {note}
         </p>
       </div>
-      {brokeOff(ending) && onAskAgain && (
-        <button
-          type="button"
-          data-assistant-ask-again
-          onClick={onAskAgain}
-          className="shrink-0 rounded-md border border-border px-2 py-1 text-xs text-card-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-        >
+      {reason?.remedy && <RemedyControl remedy={reason.remedy} />}
+      {offersAskAgain && onAskAgain && (
+        <button type="button" data-assistant-ask-again onClick={onAskAgain} className={noteControlClasses}>
           Try again
         </button>
       )}
@@ -1221,16 +1259,18 @@ function TurnView({
   context,
   standing,
   folded,
+  reason,
   onAskAgain,
 }: {
   entry: ConversationAssistantEntry;
   context: TranscriptContext;
   standing: StandingState;
   folded: boolean;
+  reason?: EndingReason | undefined;
   onAskAgain?: (() => void) | undefined;
 }) {
   const { ending } = entry;
-  const note = ending ? endingNote(ending) : undefined;
+  const note = ending ? (reason?.text ?? endingNote(ending)) : undefined;
   const blocks = conversationBlocks(entry.steps, context);
   const gotTo = ending && answerless(ending) && standingHolds(standing);
   const body = (
@@ -1240,7 +1280,7 @@ function TurnView({
         <BlockView key={`block-${at}`} block={block} context={context} />
       ))}
       {gotTo && <GotToView state={standing} context={context} />}
-      {ending && note && <EndingView ending={ending} note={note} onAskAgain={onAskAgain} />}
+      {ending && note && <EndingView ending={ending} note={note} reason={reason} onAskAgain={onAskAgain} />}
     </>
   );
 
@@ -1277,12 +1317,14 @@ function EntryView({
   context,
   standing,
   folded,
+  reason,
   onAskAgain,
 }: {
   entry: ConversationEntry;
   context: TranscriptContext;
   standing: StandingState;
   folded: boolean;
+  reason?: EndingReason | undefined;
   onAskAgain?: (() => void) | undefined;
 }) {
   if (entry.kind === "user") {
@@ -1296,7 +1338,34 @@ function EntryView({
       </p>
     );
   }
-  return <TurnView entry={entry} context={context} standing={standing} folded={folded} onAskAgain={onAskAgain} />;
+  return (
+    <TurnView
+      entry={entry}
+      context={context}
+      standing={standing}
+      folded={folded}
+      reason={reason}
+      onAskAgain={onAskAgain}
+    />
+  );
+}
+
+/**
+ * `reasons` against the entries of the turns they are for, by entry position:
+ * the turns `entries` holds with an ending of kind `end`, in order.
+ */
+function reasonsByEntry(
+  entries: readonly ConversationEntry[],
+  reasons: readonly (EndingReason | undefined)[]
+): ReadonlyMap<number, EndingReason> {
+  const byEntry = new Map<number, EndingReason>();
+  let ended = 0;
+  for (const [at, entry] of entries.entries()) {
+    if (entry.kind !== "assistant" || entry.ending?.kind !== "end") continue;
+    const reason = reasons[ended++];
+    if (reason) byEntry.set(at, reason);
+  }
+  return byEntry;
 }
 
 /** The mark the send-now control carries: an arrow running past the line it jumps. */
@@ -1457,12 +1526,15 @@ export function ConversationView(props: ConversationViewProps) {
     libraryOffers,
     onAnswer,
     doing,
+    endingReasons,
+    headerControl,
   } = props;
   const entries = record?.entries ?? [];
   const waiting = pending ?? [];
   const context = useMemo(() => transcriptContext(record), [record]);
   const standing = useMemo(() => standingState(record, context), [record, context]);
   const newestTurn = entries.reduce((at, entry, index) => (entry.kind === "assistant" ? index : at), -1);
+  const reasons = reasonsByEntry(entries, endingReasons ?? []);
   const running = status === AssistantStatus.TurnActive;
   const answering = useMemo(
     () => (onAnswer === undefined ? undefined : { send: onAnswer, busy: running }),
@@ -1520,19 +1592,16 @@ export function ConversationView(props: ConversationViewProps) {
       <BrainPlacesProvider value={brainPlaces}>
         <LibraryOffersProvider value={libraryOffers}>
           <AnsweringContext.Provider value={answering}>
-            <div
+            <SurfaceFrame
               ref={surface}
-              tabIndex={-1}
-              className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border outline-none"
-              style={{ background: kBrainDeskFill }}
+              name={name}
+              controls={
+                <>
+                  {headerControl}
+                  <ExportControl record={record} name={name} />
+                </>
+              }
             >
-              <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-                <span className="h-8 w-8 shrink-0 rounded-full border border-border bg-muted" aria-hidden="true" />
-                <span data-assistant-entity className="grow truncate text-sm font-semibold text-card-foreground">
-                  {name}
-                </span>
-                <ExportControl record={record} name={name} />
-              </header>
               <div
                 ref={transcript}
                 onScroll={noteScroll}
@@ -1551,6 +1620,7 @@ export function ConversationView(props: ConversationViewProps) {
                       context={context}
                       standing={standing}
                       folded={at !== newestTurn}
+                      reason={reasons.get(at)}
                       onAskAgain={onAskAgain}
                     />
                   ))
@@ -1609,7 +1679,7 @@ export function ConversationView(props: ConversationViewProps) {
                   </button>
                 )}
               </div>
-            </div>
+            </SurfaceFrame>
           </AnsweringContext.Provider>
         </LibraryOffersProvider>
       </BrainPlacesProvider>

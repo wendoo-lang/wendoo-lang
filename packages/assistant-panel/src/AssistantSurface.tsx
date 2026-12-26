@@ -1,10 +1,11 @@
 import type { ConversationRecord } from "@wendoo/assistant-relay";
-import { useCallback, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { useAssistant } from "./assistant-context";
 import type { AssistantAskVia } from "./assistant-events";
 import { trackAssistantEvent } from "./assistant-events";
 import { ConversationView } from "./ConversationView";
 import type { BrainPlaces } from "./conversation/brain-places";
+import type { EndingReason } from "./conversation/ending-reason";
 import type { LibraryOffers } from "./conversation/library-offers";
 import { offersReporting } from "./conversation/library-offers";
 import type { BrainSurface } from "./conversation/tile-visuals";
@@ -45,6 +46,13 @@ export interface AssistantSurfaceProps {
    * Absent leaves every offer inert.
    */
   libraryOffers?: LibraryOffers | undefined;
+  /**
+   * Why each turn that was ended by whoever answered it ended as it did, in the
+   * order of those turns. Absent leaves every turn to read by its ending alone.
+   */
+  endingReasons?: readonly (EndingReason | undefined)[] | undefined;
+  /** What the host stands in the header, ahead of the surface's own controls. */
+  headerControl?: ReactNode;
 }
 
 /** The last thing the person asked for, or `undefined` when they have asked for nothing yet. */
@@ -82,6 +90,8 @@ export function AssistantSurface({
   brainSurface,
   brainPlaces,
   libraryOffers,
+  endingReasons,
+  headerControl,
 }: AssistantSurfaceProps) {
   const { status, record, doing, pending, send, cancelAsk, sendNow, stop, openSession, libraryAdded, telemetry } =
     useAssistant();
@@ -141,6 +151,8 @@ export function AssistantSurface({
       libraryOffers={offers}
       onAnswer={answer}
       doing={doing}
+      endingReasons={endingReasons}
+      headerControl={headerControl}
     />
   );
 }

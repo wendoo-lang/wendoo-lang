@@ -48,8 +48,9 @@ export interface AssistantContextValue {
   /** Ask the running turn to stop. */
   readonly stop: () => void;
   /**
-   * Ask every running turn to stop, whatever brain it was sent for. Call it
-   * where the surface the turns were started from is being closed for good.
+   * Ask every running turn to stop, whatever brain it was sent for, and drop
+   * every ask and added library still waiting for one. Call it where the surface
+   * the turns were started from is being closed for good.
    */
   readonly stopAll: () => void;
   /** Show a brain's conversation, opening an empty one when the brain has none. */

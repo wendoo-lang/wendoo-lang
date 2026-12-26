@@ -21,6 +21,12 @@ export interface ToolActivity {
 }
 
 /**
+ * The `tool` a `turn:writing` message carries while the assistant holds before
+ * calling a busy provider again. No bridge tool answers to this name.
+ */
+export const retryWaitName = "waiting-to-retry";
+
+/**
  * How the call of `name` reads, stated as the assistant's own activity. A tool
  * this vocabulary does not name reads as a plain look.
  */
@@ -42,6 +48,8 @@ export function namedToolActivity(name: string): ToolActivity {
       return { kind: ToolActivityKind.Ran, text: "rehearsing" };
     case "propose_edit":
       return { kind: ToolActivityKind.Ran, text: "editing" };
+    case retryWaitName:
+      return { kind: ToolActivityKind.Read, text: "the service is busy, trying again" };
     default:
       return { kind: ToolActivityKind.Read, text: "working" };
   }

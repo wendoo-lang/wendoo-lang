@@ -1,5 +1,6 @@
-import type { EditedBrainWorkspaces } from "@wendoo/assistant-panel";
-import { AssistantSurface, brainPlacesOf, brainSurfaceOf, useAssistant } from "@wendoo/assistant-panel";
+import type { EditedBrainWorkspaces, InPageAssistant } from "@wendoo/assistant-panel";
+import { brainPlacesOf, brainSurfaceOf, InPageAssistantSurface, useAssistant } from "@wendoo/assistant-panel";
+import { DocMarkdown } from "@wendoo/docs";
 import { useEditedBrain, useOptionalBrainEditorConfig } from "@wendoo/ui";
 import { useEffect, useMemo } from "react";
 
@@ -11,6 +12,8 @@ export interface AssistantSidePanelProps {
   fallbackName: string;
   /** The workspaces a turn's tool calls run against. */
   workspaces: EditedBrainWorkspaces;
+  /** The assistant the region holds, and the person's key to it. */
+  assistant: InPageAssistant;
   /**
    * How many times the person themselves opened the region. Each new count
    * lands the keyboard in the intent box. Absent while every open so far was
@@ -23,9 +26,16 @@ export interface AssistantSidePanelProps {
 /**
  * The conversation surface as this app mounts it: it stands the brain the
  * editor is editing as the one an assistant turn may reach, shows that brain's
- * conversation, and opens its session once the region is open.
+ * conversation, and opens its session once the region is open. While there is no
+ * key, the assistant's setup stands in the conversation's place.
  */
-export function AssistantSidePanel({ isOpen, fallbackName, workspaces, opensByPerson }: AssistantSidePanelProps) {
+export function AssistantSidePanel({
+  isOpen,
+  fallbackName,
+  workspaces,
+  assistant,
+  opensByPerson,
+}: AssistantSidePanelProps) {
   const edited = useEditedBrain();
   const editorConfig = useOptionalBrainEditorConfig();
   const { setActiveBrain, openSession } = useAssistant();
@@ -47,7 +57,9 @@ export function AssistantSidePanel({ isOpen, fallbackName, workspaces, opensByPe
   }, [isOpen, brainId, openSession]);
 
   return (
-    <AssistantSurface
+    <InPageAssistantSurface
+      assistant={assistant}
+      renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
       name={edited?.brainDef.name() ?? fallbackName}
       onLeaveIntent={edited?.takeKeyboard}
       opensByPerson={opensByPerson}

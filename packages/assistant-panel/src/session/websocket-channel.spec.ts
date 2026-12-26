@@ -104,7 +104,7 @@ async function serviceStand(): Promise<Stand> {
 
 /** Open a channel to `stand` and hand back what a client drives it through. */
 async function connectTo(stand: Stand): Promise<AssistantChannel> {
-  const channel = await createWebSocketConnect(stand.url)();
+  const channel = await createWebSocketConnect(stand.url)("brain-a");
   channel.send({
     type: "session:connect",
     protocolVersion: ASSISTANT_RELAY_PROTOCOL_VERSION,
@@ -193,6 +193,6 @@ describe("a relay session over a WebSocket", () => {
     const stand = await serviceStand();
     await stand.stop();
 
-    await assert.rejects(createWebSocketConnect(stand.url)());
+    await assert.rejects(createWebSocketConnect(stand.url)("brain-a"));
   });
 });
