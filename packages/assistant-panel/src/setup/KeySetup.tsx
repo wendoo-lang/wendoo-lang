@@ -4,7 +4,7 @@ import { Input } from "@wendoo/ui/ui/input";
 import { Switch } from "@wendoo/ui/ui/switch";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { KeyProblem, ProviderAccess } from "./provider-access";
-import { billingRemedy, keyProblemText, providerPage } from "./words";
+import { billingLink, keyProblemText, providerPage } from "./words";
 
 const linkClasses = "text-primary underline underline-offset-2 hover:text-primary/80";
 
@@ -82,7 +82,7 @@ function KeyForm({
   const problemId = `${id}-problem`;
   const rememberId = `${id}-remember`;
   const rememberNoteId = `${id}-remember-note`;
-  const billing = problem === "out-of-credit" ? billingRemedy(provider) : undefined;
+  const billing = problem === "out-of-credit" ? billingLink(provider) : undefined;
 
   useEffect(() => () => checking?.abort(), [checking]);
 
@@ -136,7 +136,7 @@ function KeyForm({
           {problem !== undefined && (
             <p data-assistant-key-problem={problem}>
               {keyProblemText(problem, provider)}
-              {billing?.kind === "link" && (
+              {billing && (
                 <>
                   {" "}
                   <a href={billing.url} target="_blank" rel="noopener noreferrer" className={linkClasses}>

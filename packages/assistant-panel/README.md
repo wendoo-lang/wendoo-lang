@@ -1,33 +1,23 @@
 # @wendoo/assistant-panel
 
-The Assistant's conversation machinery for **Wendoo** web applications. This
-package owns the session, the conversation a brain accumulates, the serving of
-the tool calls a turn asks for, and the setup a person gives their key in. The
-app that imports it owns where the conversation is shown and where a key is
+Everything a person sees of the Wendoo assistant in a web application: the setup
+their key goes in, the conversation about each brain, and what the assistant
+changed. The app that imports it owns where the panel is shown and where a key is
 kept.
 
 ## What's Included
 
-- **Provider** (`AssistantProvider`, `useAssistant`) -- stands the assistant
-  over the tree it wraps and exposes the active brain's conversation, its
-  session status, `send`, `stop`, `setActiveBrain` and `openSession`
-- **Session machine** (`AssistantStatus`, `AssistantChannel`,
-  `AssistantConnect`) -- one session per brain, opened when the brain's panel
-  opens or on its first send, one turn at a time per brain, tool calls served
-  through `@wendoo/assistant-bridge`
-- **In-page assistant** (`createInPageAssistant`, `InPageAssistantSurface`) --
-  sessions a `@wendoo/assistant-harness` conversation answers in the page, on the
-  person's own key, with the setup that takes the key and the place to replace or
-  remove it
-- **WebSocket channel** (`createWebSocketConnect`) -- relay sessions over
-  browser WebSockets to the service address the app configures
-- **Per-brain conversations** -- one `ConversationRecord` per brain, the record
-  format `@wendoo/assistant-relay` defines; a turn keeps filling the
-  brain it was sent for whatever the host makes active afterwards
-- **Conversation surface** (`AssistantSurface`) -- the entity whose brain is
-  open, the conversation it has had with the person, and the box the next thing
-  to do is typed into; the app names the entity and mounts the surface wherever
-  it shows the conversation
+- **Assistant** (`createAssistant`) -- runs `@wendoo/assistant-harness`
+  conversations in the page, one per brain, on the person's own key; holds the
+  requests that wait, the libraries they add, and the box they type in
+- **Panel** (`AssistantPanel`) -- the conversation about the brain that is open,
+  or the setup while there is no key
+- **Edited brain** (`createEditedBrainWorkspaces`, `createPersonActivity`,
+  `brainSurfaceOf`, `brainPlacesOf`) -- what connects either way of running the
+  assistant to the app's brain editor
+- **A session with a service** (`AssistantProvider`, `AssistantSurface`,
+  `createWebSocketConnect`) -- a conversation a remote service answers over the
+  `@wendoo/assistant-relay` messages, with a surface of its own
 
 An app that does not import this package has no assistant in its tree at all.
 
@@ -65,20 +55,22 @@ An app runs the assistant in its own page, or connects to a service.
 
 ### In the page
 
-Build the assistant once, over the app's editor and wherever it keeps keys:
+Build the assistant once, over the app's editor and wherever it keeps keys, and
+mount its panel in the editor's side region:
 
 ```tsx
 import {
-  AssistantProvider,
+  AssistantPanel,
+  brainPlacesOf,
+  brainSurfaceOf,
+  createAssistant,
   createEditedBrainWorkspaces,
-  createInPageAssistant,
   createPersonActivity,
-  InPageAssistantSurface,
 } from "@wendoo/assistant-panel";
 
 const activity = createPersonActivity();
 const workspaces = createEditedBrainWorkspaces({ environment, adapter, activity });
-const assistant = createInPageAssistant({
+const assistant = createAssistant({
   loadProvider: async () => {
     const { anthropicProvider } = await import("@wendoo/assistant-providers/anthropic");
     return anthropicProvider();
@@ -87,35 +79,54 @@ const assistant = createInPageAssistant({
   manifest: adapter.manifest(),
   workspace: workspaces.workspaceFor,
   activity,
+  telemetry,
 });
 
-<AssistantProvider
-  connect={assistant.connect}
-  manifest={toolManifest}
-  clientBuild={clientBuild}
-  workspace={workspaces.workspaceFor}
-  activity={activity}
->
-  <InPageAssistantSurface
-    assistant={assistant}
-    name={editedBrain.name()}
-    renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
-  />
-</AssistantProvider>;
+<AssistantPanel
+  assistant={assistant}
+  brainId={edited?.brainDef.id()}
+  name={edited?.brainDef.name() ?? fallbackName}
+  renderGuide={(markdown) => <DocMarkdown>{markdown}</DocMarkdown>}
+  brainSurface={brainSurfaceOf(editorConfig, edited?.brainDef.catalog())}
+  brainPlaces={brainPlacesOf(edited, workspaces)}
+  libraryOffers={workspaces.libraryOffers}
+/>;
 ```
 
-- Import the provider's entry inside `loadProvider`. It is called when the
-  surface is first mounted, so the vendor's code is not part of the page's load.
-- The surface shows the provider's guide and a field for the key until there is
+- Import the provider's entry inside `loadProvider`. It is called when the panel
+  is first mounted, so the vendor's code is not part of the page's load.
+- The panel shows the provider's guide and a field for the key until there is
   one, then the conversation. `renderGuide` draws trusted markdown with links and
   nested lists.
-- Call `stopAll` when the editor closes. It stops the running turn and drops what
-  waits behind it.
-- A failed turn says why in the panel's own words, with what the person can do.
-  What the provider said is in none of it.
+- Call `assistant.stopAll()` when the editor closes. It stops the running turns
+  and drops what waits behind them.
+- Conversations live in memory, one per brain, for as long as the page does.
 
-`src/in-page/` holds all of it. It answers the relay's messages, so the session
-machine and the conversation view are the same for both ways.
+What a turn did is read from the harness's `TurnEvent`s, and the panel shows
+neither the tool calls nor a proposal the editor refused. The copy control in the
+header writes all of it out for diagnosis.
+
+#### The change list
+
+`changeList` works out what a turn did to the brain from the commands it landed
+and the brain it found: which rules it added, changed and removed, and which
+pages. It is the net effect. A blank rule, with no trigger, tiles or rules under
+it, counts as no rule.
+
+| The turn | The list |
+| --- | --- |
+| changed a rule several times | one row, the rule as it was left |
+| changed a rule and changed it back | nothing |
+| added a rule, then edited it | one added row |
+| added a rule, then removed it | nothing |
+| changed a rule, then removed it | one removed row, the rule as it stood before the turn |
+| removed a rule with others under it | a removed row for each |
+| removed a rule and built the same one again | a removed row and an added one: the new rule has another id and place |
+| filled in a blank rule | one added row |
+| deleted a blank rule, or left one blank | nothing |
+| emptied a rule that still stands | one changed row |
+| added a page | a row for the page |
+| removed a page | one row, saying how many rules went with it, blank ones left out |
 
 ### With a service
 
@@ -151,51 +162,58 @@ const { status, record, send, stop, setActiveBrain, openSession } = useAssistant
 ```
 src/
   index.ts                          Barrel export
-  assistant-context.ts              AssistantContextValue, useAssistant
-  AssistantProvider.tsx             AssistantProvider
-  AssistantSurface.tsx              AssistantSurface: the surface bound to the standing session
-  ConversationView.tsx              What the surface draws, from the state it is handed
-  SurfaceFrame.tsx                  The desk and header both the conversation and the setup stand in
+  assistant-events.ts               The usage events the panel reports
+  SurfaceFrame.tsx                  The desk, header and header buttons everything stands in
   app/
-    edited-brain-workspaces.ts      The workspaces a host serves a turn's tool calls through
+    edited-brain-workspaces.ts      The workspaces a turn's tool calls run against
     person-activity.ts              What the person has been doing to a brain's rules
-    service-url.ts                  The session address a host's setting resolves to
-  in-page/
-    in-page-assistant.ts            createInPageAssistant: sessions, access and endings together
-    in-page-channel.ts              A session a harness conversation answers in this page
-    provider-access.ts              The provider's code and the person's key to it
-    InPageAssistantSurface.tsx      The conversation, or the setup standing in its place
+  assistant/
+    assistant.ts                    createAssistant: the provider access and one conversation per brain
+    brain-conversation.ts           One conversation: its turns, what waits, and the box
+    change-list.ts                  What a turn changed, from the commands it landed
+    diagnostic-transcript.ts        What the copy control writes
+    seen-names.ts                   How tiles, pages and rules have read, for those since deleted
+  panel/
+    AssistantPanel.tsx              The conversation, or the setup standing in its place
+    ConversationPanel.tsx           The turns, what waits, and the box
+    TurnView.tsx                    One turn: its request, then its activity or its result
+    ActivityIndicator.tsx           That a turn is running, and what it is at
+    ChangeListView.tsx              The change list, folded under its counts
+    ending-words.ts                 Why a turn was cut short, and what the person can do
+  setup/
+    SetupSurface.tsx                What stands in the panel while the conversation does not
     KeySetup.tsx                    The provider's guide and the form its key goes in
-    words.ts                        What a refused key and a failed turn read as
-  conversation/
-    ending-reason.ts                Why a turn ended, and what the person can do about it
-    activity.ts                     What one recorded tool call reads as beneath the narration
-    blocks.ts                       One turn laid out as the blocks the transcript draws
-    brain-places.tsx                Where the rules and pages the entity names stand
-    call-identity.ts                The identity two calls share when they ask the same thing
-    edit-story.ts                   One row per editor command, in the order they ran
-    run.ts                          One rehearsal as the evidence its card is drawn from
-    standing.ts                     What a conversation has left standing, record-wide
-    store.ts                        Per-brain records, active brain, and the update reducers
+    provider-access.ts              The provider's code and the person's key to it
+    words.ts                        What a refused key reads as
+  conversation/                     Drawing shared by both ways, and the relay record
+    brain-places.tsx                Where the rules and pages of the open brain stand
+    tile-visuals.tsx                How the brain's tiles look
     TileChip.tsx                    A tile, rule or page drawn as the chip that names it
-    tile-visuals.tsx                How the document's tiles look, against the brain a host stands
-    tool-payloads.ts                What a recorded tool call carries, narrowed
+    drawn-rule.ts, RuleCard.tsx     A rule drawn with its tiles
+    references.tsx                  Tiles, rules and pages named in the assistant's words
+    library-offers.tsx, LibraryCard.tsx  An offered library and the card it is added from
+    RequestBox.tsx                  The box a request is typed in, with Send or Stop
+    WaitingAskView.tsx              A request that waits for the running turn
+    CopyControl.tsx, Fold.tsx, bubbles.tsx, following-scroll.ts
+```
+
+Only a session with a service uses these, and they go together when no app
+connects to one:
+
+```
+src/
+  AssistantProvider.tsx, AssistantSurface.tsx, ConversationView.tsx, assistant-context.ts
+  app/service-url.ts
+  conversation/                     activity, blocks, call-identity, edit-story, export, run,
+                                    standing, store, tool-payloads
   session/
-    channel.ts                      AssistantChannel, AssistantConnect
-    inbox.ts                        Messages a session has delivered and nobody has read
-    machine.ts                      AssistantMachine
-    presence.ts                     Whether the page is in view, for a quiet reopen
-    sessions.ts                     AssistantStatus and each brain's session status
-    websocket-channel.ts            createWebSocketConnect
   testing/
-    index.ts                        Barrel of the test utilities consumers may drive
-    scripted-service.ts             A service that plays scripted turns over a relay loopback
 ```
 
 ## Dependencies
 
-- **@wendoo/assistant-relay** -- the relay wire and the conversation record format
-- **@wendoo/assistant-harness** -- the conversation an in-page session runs
+- **@wendoo/assistant-harness** -- the conversations the assistant runs in the page
+- **@wendoo/assistant-relay** -- the messages and conversation record of a session with a service
 - **@wendoo/assistant-providers** -- what a model provider is; its root entry only
 - **@wendoo/assistant-bridge** -- the tools a turn's calls are served with
 - **React 19** (peer dependency)

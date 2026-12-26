@@ -1,6 +1,11 @@
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
-import type { ModelProvider } from "@wendoo/assistant-providers";
-import type { ModelAccess } from "./in-page-channel";
+import type { ModelProvider, ProviderConnection } from "@wendoo/assistant-providers";
+
+/** A provider and the person's way into it. One object stands for one connection: a new key is a new object. */
+export interface ModelAccess {
+  readonly provider: ModelProvider;
+  readonly connection: ProviderConnection;
+}
 
 /** A key as an app keeps it. */
 export interface StoredKey {

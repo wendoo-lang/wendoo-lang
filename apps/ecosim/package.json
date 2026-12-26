@@ -116,7 +116,6 @@
     "@wendoo/assistant-bridge": "file:../../packages/assistant-bridge",
     "@wendoo/assistant-panel": "file:../../packages/assistant-panel",
     "@wendoo/assistant-providers": "file:../../packages/assistant-providers",
-    "@wendoo/assistant-relay": "file:../../packages/assistant-relay",
     "@wendoo/bridge-app": "file:../../packages/bridge-app",
     "@wendoo/core": "file:../../packages/core",
     "@wendoo/docs": "file:../../packages/docs",

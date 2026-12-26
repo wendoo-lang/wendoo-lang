@@ -21,13 +21,13 @@ import { assertUnreachable } from "@wendoo/core";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import { createDefaultTelemetryProvider } from "@wendoo/core/telemetry";
 import type { PersonActivity } from "../app/person-activity";
-import type { AssistantSessionFailCode } from "../assistant-events";
-import { trackAssistantEvent } from "../assistant-events";
 import type { ConversationStore, ConversationUpdate } from "../conversation/store";
 import { emptyConversationStore, recordFor, withActiveBrain, withUpdate } from "../conversation/store";
 import type { AssistantChannel, AssistantConnect } from "./channel";
 import type { SessionPresence } from "./presence";
 import { documentPresence } from "./presence";
+import type { AssistantSessionFailCode } from "./session-events";
+import { trackSessionEvent } from "./session-events";
 import type { SessionStatuses } from "./sessions";
 import { AssistantStatus, emptySessions, sessionStatus, withSessionStatus } from "./sessions";
 
@@ -631,7 +631,7 @@ export class AssistantMachine {
 
   /** Report a brain's session coming to stand failed for the reason `code` names. */
   private reportFailed(code: AssistantSessionFailCode): void {
-    trackAssistantEvent(this.telemetry, "assistant.session.fail", { code });
+    trackSessionEvent(this.telemetry, "assistant.session.fail", { code });
   }
 
   /**

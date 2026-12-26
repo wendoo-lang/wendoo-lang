@@ -27,6 +27,7 @@ apps resolve the TypeScript source directly via Vite aliases and tsconfig path m
 ```
 src/
   index.ts                  Top-level barrel export
+  scroll-into-scroller.ts   Brings an element into view by scrolling one scroller alone, never an ancestor of it
   lib/                      Utility functions
     utils.ts                cn() -- Tailwind class merge (clsx + tailwind-merge)
     color.ts                adjustColor(), saturateColor(), HSL helpers
@@ -46,7 +47,7 @@ src/
     edit-telemetry.ts        createEditTelemetryBatcher(): the history's edits counted into brain.edits bursts
     brain-editor-events.ts   BrainEditorEventProps, the editor's usage-event catalog, and trackBrainEditorEvent
     BrainEditorSidePanel.tsx The side region beside the rules, holding what the host put in it
-    side-panel.ts            The side region's id, its lazy content latch, and the classes it lays out with
+    side-panel.ts            The side region's id, its lazy content latch, whether it holds the keyboard, and the classes it lays out with
     BrainPageEditor.tsx      Page rules list with depth flattening
     BrainRuleEditor.tsx      WHEN/DO rule row
     BrainTile.tsx            Individual tile button with marquee overflow

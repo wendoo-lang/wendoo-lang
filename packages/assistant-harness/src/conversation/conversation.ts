@@ -30,6 +30,8 @@ export interface TranscriptCall {
 /** One turn as a diagnostic export holds it. JSON-serializable. */
 export interface TranscriptTurn {
   readonly request: ConversationRequest;
+  /** The brain as the turn found it. Absent for a turn that ended before it was read. */
+  readonly brain?: ProjectView;
   /** Everything the turn added to the conversation, text beside tool calls included. */
   readonly messages: readonly ConversationMessage[];
   /** The model calls that completed, in order. */
@@ -79,6 +81,7 @@ const defaultLimits: TurnLimits = { maxModelCalls: 24, silenceMs: 90_000, retryM
 /** One turn as the conversation keeps it. */
 interface Turn {
   readonly request: ConversationRequest;
+  brain?: ProjectView;
   messages: ConversationMessage[];
   readonly calls: TranscriptCall[];
   ending?: TurnEnding;
@@ -152,8 +155,9 @@ export class Conversation {
 
   /** Every turn so far, those no longer sent to the model included, for a diagnostic export. */
   transcript(): readonly TranscriptTurn[] {
-    return this.turns.map(({ request, messages, calls, ending, detail }) => ({
+    return this.turns.map(({ request, brain, messages, calls, ending, detail }) => ({
       request,
+      ...(brain ? { brain } : {}),
       messages: [...messages],
       calls: [...calls],
       ...(ending ? { ending } : {}),
@@ -180,6 +184,7 @@ export class Conversation {
       return { ending: { kind: "failed", error: "tool-failed" }, detail };
     }
 
+    turn.brain = project;
     const tiles = tileLines(catalogTilesInScope(catalog, CatalogScope.Environment));
     if (this.system === undefined) {
       this.system = systemPrompt(manifest, tiles);

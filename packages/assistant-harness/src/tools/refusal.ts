@@ -1,13 +1,17 @@
 import type { BatchResult, ProposalResult, ToolCallError } from "@wendoo/assistant-bridge";
-import type { ToolResultBlock } from "@wendoo/assistant-harness";
 import { CompilationDiagCode, LinkDiagCode, ParseDiagCode, TypeDiagCode } from "@wendoo/core/brain/compiler";
+import type { ToolResultBlock } from "../transport/model-transport.js";
 
 /** The name core gives the diagnostic `code`. */
 function codeName(code: number): string {
   return ParseDiagCode[code] ?? TypeDiagCode[code] ?? CompilationDiagCode[code] ?? LinkDiagCode[code] ?? String(code);
 }
 
-/** Why a call of `tool` was refused, from its result, or `undefined` for one that was served and accepted. */
+/**
+ * Why a call of `tool` was refused, from its result: the name of the code and
+ * what it was about, for diagnosis. `undefined` for a call that was served and,
+ * when it proposed an edit, accepted.
+ */
 export function refusalOf(tool: string, result: ToolResultBlock): string | undefined {
   const payload: unknown = JSON.parse(result.content);
   if (result.isError) {

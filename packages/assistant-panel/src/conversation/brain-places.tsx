@@ -1,7 +1,7 @@
 import { findRule } from "@wendoo/assistant-bridge";
 import type { BrainDef } from "@wendoo/core/brain/model";
 import type { EditedBrain, EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
-import { createContext, type ReactNode, useContext } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useReducer } from "react";
 import type { EditedBrainWorkspaces } from "../app/edited-brain-workspaces";
 
 /** Where one rule of the document stands. */
@@ -27,6 +27,8 @@ export interface BrainPlaces {
   readonly hasPage: (pageId: string) => boolean;
   /** Show `place` in the editor, recording the person's reaching for it as their own. */
   readonly reveal: (place: EditedBrainPlace) => void;
+  /** Call `listener` after every change to the document, undos included. Returns the unsubscribe function. */
+  readonly onChange: (listener: () => void) => () => void;
 }
 
 /** Where `ruleId` stands in `brainDef`, or `undefined` for a rule it holds on no page. */
@@ -56,7 +58,7 @@ export function brainPlacesOf(
   workspaces: EditedBrainWorkspaces
 ): BrainPlaces | undefined {
   if (edited === undefined) return undefined;
-  const { brainDef, reveal } = edited;
+  const { brainDef, history, reveal } = edited;
   return {
     locateRule: (ruleId: string): RulePlace | undefined => rulePlaceIn(brainDef, ruleId),
     hasPage: (pageId: string): boolean => holdsPage(brainDef, pageId),
@@ -64,7 +66,21 @@ export function brainPlacesOf(
       workspaces.notePersonInteraction(brainDef.id());
       reveal(place);
     },
+    onChange: (listener: () => void): (() => void) => history.onChange(() => listener()),
   };
+}
+
+/**
+ * `places` as a new object after every change to the document, so what was drawn
+ * from it is drawn again.
+ */
+export function useCurrentPlaces(places: BrainPlaces | undefined): BrainPlaces | undefined {
+  const [changes, noteChange] = useReducer((count: number) => count + 1, 0);
+  useEffect(() => places?.onChange(noteChange), [places]);
+  return useMemo(() => {
+    void changes;
+    return places && { ...places };
+  }, [places, changes]);
 }
 
 const BrainPlacesContext = createContext<BrainPlaces | undefined>(undefined);

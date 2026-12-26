@@ -1,9 +1,10 @@
 import type { ProjectPageRef, ProjectRule } from "@wendoo/assistant-bridge";
 import type { ConversationRecord, ConversationToolCall, ConversationTurnEnding } from "@wendoo/assistant-relay";
 import { RelayTurnEndCode } from "@wendoo/assistant-relay";
-import type { ReceiptRule, TranscriptContext } from "./blocks";
+import type { TranscriptContext } from "./blocks";
 import { receiptRules, recordToolCalls } from "./blocks";
 import { callIdentity } from "./call-identity";
+import type { DrawnRule } from "./drawn-rule";
 import type { RunEvidence } from "./run";
 import { runEvidence } from "./run";
 import { compiledClean, dirtyBuild, landedCommands, refusedProposal } from "./tool-payloads";
@@ -13,7 +14,7 @@ export interface StandingPage {
   /** The page these rules stand on; absent for rules whose edits reported no page. */
   readonly page?: ProjectPageRef;
   /** The rules standing, in the order the conversation first touched them. */
-  readonly rules: readonly ReceiptRule[];
+  readonly rules: readonly DrawnRule[];
 }
 
 /** Where a conversation got to: everything its turns left standing, whoever stopped them. */

@@ -13,6 +13,7 @@ import {
 } from "@wendoo/core/brain/model";
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { scrollIntoScroller } from "../scroll-into-scroller";
 import { keyboardIsUnheld, kStripPopupAttribute } from "./BrainCandidateStrip";
 import { useLocalizer } from "./BrainEditorContext";
 import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
@@ -41,6 +42,7 @@ import { useRulePickup } from "./RulePickupContext";
 import { RuleSelectionProvider } from "./RuleSelectionContext";
 import { releaseHeldRule } from "./rule-pickup-release";
 import { type RevisionRuleNode, ruleRevisions } from "./rule-revision";
+import { keyboardIsInSidePanel } from "./side-panel";
 import { nextTriggerMode, triggerModeAnnouncement, triggerSwitchState } from "./trigger-mode";
 
 /**
@@ -312,11 +314,12 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
   // The page lands the keyboard on the cell its selection opens on -- the first
   // rule's handle -- as soon as that selection has a cell to rest on, and one
   // time only. The page is rendered afresh for every page the editor moves to,
-  // so the landing takes the keyboard from the control that moved here.
-  const hasTakenKeyboardRef = useRef(false);
+  // so the landing takes the keyboard from the control that moved here. A page
+  // shown or rebuilt while the keyboard rests in the side region leaves it there.
+  const hasLandedRef = useRef(false);
   useEffect(() => {
-    if (hasTakenKeyboardRef.current || cursor === undefined) return;
-    hasTakenKeyboardRef.current = focusCellRef.current(cursor.cell, "keep-scroll");
+    if (hasLandedRef.current || cursor === undefined) return;
+    hasLandedRef.current = keyboardIsInSidePanel() || focusCellRef.current(cursor.cell, "keep-scroll");
   }, [cursor]);
 
   // A press landing anywhere in the rules is the rules taking the keyboard,
@@ -384,17 +387,19 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
   // one step and moving nothing where the handle already stands in view.
   useLayoutEffect(() => {
     if (stepCount === 0 || steppedRuleIdRef.current === undefined) return;
-    const handle = containerRef.current?.querySelector<HTMLElement>(`[data-rule-handle="${steppedRuleIdRef.current}"]`);
-    handle?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const scroller = containerRef.current;
+    const handle = scroller?.querySelector(`[data-rule-handle="${steppedRuleIdRef.current}"]`);
+    if (scroller && handle) scrollIntoScroller(scroller, handle);
   }, [stepCount]);
 
-  // Brings the handle of the rule that was asked for into view, scrolling by the
-  // least that puts it there and leaving the keyboard and the selection where
-  // they rest.
+  // Brings the whole of the rule that was asked for into view, or its start where
+  // it is larger than the view, scrolling the rules alone by the least that does
+  // it and leaving the keyboard and the selection where they rest.
   useLayoutEffect(() => {
     if (revealRule === undefined) return;
-    const handle = containerRef.current?.querySelector<HTMLElement>(`[data-rule-handle="${revealRule.ruleId}"]`);
-    handle?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const scroller = containerRef.current;
+    const card = scroller?.querySelector(`[data-rule-id="${revealRule.ruleId}"]`);
+    if (scroller && card) scrollIntoScroller(scroller, card);
   }, [revealRule]);
 
   /**
@@ -555,10 +560,13 @@ export function BrainPageEditor({ pageDef, commandHistory, zoom = 1, revealRule 
             it wears while the rules hold the keyboard lies on its border,
             outside the box the scrolling rules are clipped to. */}
         <div className="brain-page-frame h-full">
+          {/* Positioned, so what the rules place out of flow, such as text for a
+              screen reader alone, scrolls in here and adds nothing to the
+              height of the dialog around the editor. */}
           {/* biome-ignore lint/a11y/useSemanticElements: changing to ul/li requires restructuring BrainRuleEditor */}
           <div
             ref={containerRef}
-            className="h-full overflow-auto"
+            className="relative h-full overflow-auto"
             role="list"
             aria-label="Brain rules"
             onPointerDown={handleGridPointerDown}

@@ -6,10 +6,12 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, test } from "node:test";
+import { afterEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  keyboardIsInSidePanel,
   kSidePanelLayoutClasses,
+  kSidePanelRegionId,
   sidePanelRegionClasses,
   sidePanelToggleLabel,
   standsSidePanelContent,
@@ -101,4 +103,30 @@ describe("the side region and the keyboard", () => {
   test("listens for no key of its own", () => {
     assert.doesNotMatch(regionSource, /addEventListener/);
   });
+});
+
+describe("the keyboard in the side region", () => {
+  /** Stand a document whose focused element sits in the elements `ancestorIds` name, or none has the keyboard. */
+  function installDocument(ancestorIds: readonly string[] | undefined): void {
+    const activeElement = ancestorIds && {
+      closest: (selector: string) => (ancestorIds.some((id) => selector === `#${id}`) ? {} : null),
+    };
+    (globalThis as { document?: unknown }).document = { activeElement: activeElement ?? null };
+  }
+
+  afterEach(() => {
+    (globalThis as { document?: unknown }).document = undefined;
+  });
+
+  const cases: readonly (readonly [string, readonly string[] | undefined, boolean])[] = [
+    ["rests in it on anything it holds", [kSidePanelRegionId], true],
+    ["does not on a control elsewhere in the editor", ["header"], false],
+    ["does not while nothing holds the keyboard", undefined, false],
+  ];
+  for (const [name, ancestorIds, isIn] of cases) {
+    test(name, () => {
+      installDocument(ancestorIds);
+      assert.equal(keyboardIsInSidePanel(), isIn);
+    });
+  }
 });

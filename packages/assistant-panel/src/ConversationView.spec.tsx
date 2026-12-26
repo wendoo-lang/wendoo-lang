@@ -48,10 +48,12 @@ import type { MarkdownReferenceSpan } from "@wendoo/ui/markdown/SafeMarkdown";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ConversationViewProps } from "./ConversationView";
-import { ConversationView, intentKeyAction, landKeyboardInIntent, referenceRenderer } from "./ConversationView";
+import { ConversationView } from "./ConversationView";
 import { transcriptContext } from "./conversation/blocks";
 import type { BrainPlaces } from "./conversation/brain-places";
 import type { LibraryOffers } from "./conversation/library-offers";
+import { intentKeyAction, landKeyboardInIntent } from "./conversation/RequestBox";
+import { referenceRenderer } from "./conversation/references";
 import { ReferenceLink } from "./conversation/TileChip";
 import type { BrainSurface } from "./conversation/tile-visuals";
 import { AssistantStatus } from "./session/machine";
@@ -1193,7 +1195,7 @@ function boxTakingKeyboard(): { box: HTMLTextAreaElement; takes: FocusOptions[] 
   return { box, takes };
 }
 
-const viewSource = readFileSync(fileURLToPath(new URL("./ConversationView.tsx", import.meta.url)), "utf8");
+const boxSource = readFileSync(fileURLToPath(new URL("./conversation/RequestBox.tsx", import.meta.url)), "utf8");
 
 describe("the keyboard when the panel is opened", () => {
   test("an open the person asked for lands the keyboard in the intent box, scrolling nothing to do it", () => {
@@ -1213,8 +1215,8 @@ describe("the keyboard when the panel is opened", () => {
   });
 
   test("the box the view stands is the one an open lands the keyboard in, once per open counted", () => {
-    assert.match(viewSource, /landKeyboardInIntent\(intentBox\.current,\s*opensByPerson\)/);
-    assert.match(viewSource, /\},\s*\[opensByPerson\]\)/);
+    assert.match(boxSource, /landKeyboardInIntent\(box\.current,\s*opensByPerson\)/);
+    assert.match(boxSource, /\},\s*\[opensByPerson\]\)/);
   });
 });
 
@@ -2243,6 +2245,7 @@ describe("the things the assistant names", () => {
       locateRule: (ruleId: string) => (ruleId === "rule-1" ? { pageId: wandering.pageId, line } : undefined),
       hasPage: (pageId: string) => pageId === wandering.pageId,
       reveal: () => {},
+      onChange: () => () => {},
     };
   }
 
@@ -2272,7 +2275,7 @@ describe("the things the assistant names", () => {
   test("keeps the number the conversation read for a rule the standing document places nowhere", () => {
     const markup = render({
       record: namedBoth,
-      brainPlaces: { locateRule: () => undefined, hasPage: () => false, reveal: () => {} },
+      brainPlaces: { locateRule: () => undefined, hasPage: () => false, reveal: () => {}, onChange: () => () => {} },
     });
 
     assert.match(markup, /data-assistant-reference-word[^>]*>rule 2</);
@@ -2325,6 +2328,7 @@ describe("the things the assistant names", () => {
     const draw = referenceRenderer(transcriptContext(namedBoth), () => undefined, {
       ...placing(2),
       reveal: (place) => shown.push(place),
+      onChange: () => () => {},
     });
     const tap = (span: MarkdownReferenceSpan): void =>
       (draw(span) as ReactElement<{ onActivate: () => void }>).props.onActivate();

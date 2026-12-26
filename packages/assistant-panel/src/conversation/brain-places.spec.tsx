@@ -9,6 +9,7 @@ import { describe, test } from "node:test";
 import { createAuthoringWorkspace } from "@wendoo/assistant-bridge";
 import { createTargetAdapter } from "@wendoo/assistant-bridge/testing";
 import type { BrainDef, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
+import { AddRuleCommand, BrainCommandHistory } from "@wendoo/core/brain/model";
 import type { EditedBrain, EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
 import { flattenRules } from "@wendoo/ui/brain-editor/flatten-rules";
 import type { EditedBrainWorkspaces } from "../app/edited-brain-workspaces";
@@ -179,5 +180,24 @@ describe("showing a place the person tapped", () => {
     brainPlacesOf(stand.edited, stand.workspaces)?.reveal({ pageId: "page-1" });
 
     assert.deepEqual(stand.noted, [brainId]);
+  });
+});
+
+describe("telling of a change to the document", () => {
+  test("says so after an edit and after it is undone, until told to stop", () => {
+    const { brainDef } = createAuthoringWorkspace(createTargetAdapter(), "edited brain");
+    const page = brainDef.pages().get(0) as BrainPageDef;
+    const history = new BrainCommandHistory();
+    const stand = standing(brainDef);
+    const places = brainPlacesOf({ ...stand.edited, history }, stand.workspaces)!;
+    const counted: number[] = [];
+    const stop = places.onChange(() => counted.push(page.children().size()));
+
+    history.executeCommand(new AddRuleCommand(page));
+    history.undo();
+    stop();
+    history.redo();
+
+    assert.deepEqual(counted, [2, 1]);
   });
 });

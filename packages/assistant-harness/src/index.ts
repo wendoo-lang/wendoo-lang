@@ -4,6 +4,7 @@ export type { LandedCommand, TurnActivity, TurnEnding, TurnEvent } from "./conve
 export type { TurnLimits } from "./loop/agent-loop.js";
 export type { ConversationRequest } from "./prompt/request-message.js";
 export type { Timer, TimerHandle } from "./timer.js";
+export { refusalOf } from "./tools/refusal.js";
 export type { ToolClient } from "./tools/tool-client.js";
 export { createWorkspaceToolClient } from "./tools/workspace-tool-client.js";
 export type {

@@ -1,7 +1,5 @@
 import commonjs from "@rollup/plugin-commonjs";
 import react from "@vitejs/plugin-react";
-import { readTargetPackageVersion } from "@wendoo/app-host/tooling";
-import { createClientBuild } from "@wendoo/core/tooling";
 import path from "path";
 import { defineConfig } from "vite";
 import { uiPlugin } from "../../../packages/ui/src/vite-plugin.ts";
@@ -26,10 +24,7 @@ const phasermsg = () => {
 export default defineConfig({
   base: "./",
   plugins: [react(), uiPlugin(), sitemapPlugin(), phasermsg(), embeddedExtensions()],
-  define: {
-    ...rehearsalDefines(),
-    CLIENT_BUILD: JSON.stringify(createClientBuild(appDir, readTargetPackageVersion(appDir))),
-  },
+  define: rehearsalDefines(),
   resolve: {
     dedupe: ["sonner"],
     alias: {

@@ -219,6 +219,17 @@ describe("a turn that edits a brain", () => {
     assert.ok(texts(conversation.transcript()[0]!.messages).includes(aside));
   });
 
+  test("keeps the brain as it found it in the transcript, whatever it edits", async () => {
+    const { ask, conversation, ruleId, workspace } = stand();
+    const found = readProject(workspace);
+    const transport = new ScriptedTransport([{ toolCalls: [placing("a", ruleId, "do", emitTile)] }, done]);
+
+    await ask("emit", transport);
+
+    assert.deepEqual(conversation.transcript()[0]!.brain, found);
+    assert.notDeepEqual(readProject(workspace), found);
+  });
+
   test("reports the libraries it offered that the shelf holds", async () => {
     const coordinate = "example-org/lib-position";
     const { ask } = stand({

@@ -1,6 +1,6 @@
 {
   "name": "@wendoo/assistant-panel",
-  "description": "Assistant conversation provider: relay session lifecycle, per-brain conversation records, and client-side tool serving",
+  "description": "The Wendoo assistant as a person sees it: one conversation per brain, what each turn changed, and the setup of the provider it runs on",
   "version": "0.1.0",
   "type": "module",
   "author": "wendoo-lang",

@@ -1,5 +1,5 @@
 import { kBrainDeskFill } from "@wendoo/ui/brain-editor/brain-desk";
-import type { ReactNode, RefObject } from "react";
+import type { ButtonHTMLAttributes, ReactNode, RefObject } from "react";
 
 /** What stands in the assistant's region, and what heads it. */
 export interface SurfaceFrameProps {
@@ -17,7 +17,7 @@ export function SurfaceFrame({ name, controls, children, ref }: SurfaceFrameProp
     <div
       ref={ref}
       tabIndex={-1}
-      className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border outline-none"
+      className="relative flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border outline-none"
       style={{ background: kBrainDeskFill }}
     >
       <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
@@ -29,5 +29,24 @@ export function SurfaceFrame({ name, controls, children, ref }: SurfaceFrameProp
       </header>
       {children}
     </div>
+  );
+}
+
+/** One of the small controls at the end of the header, named `label` for a reader who cannot see what it draws. */
+export function HeaderButton({
+  label,
+  children,
+  ...button
+}: { label: string } & ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button
+      {...button}
+      type="button"
+      aria-label={label}
+      title={label}
+      className="flex shrink-0 items-center justify-center rounded-md border border-border p-1.5 text-muted-foreground text-xs hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+    >
+      {children}
+    </button>
   );
 }

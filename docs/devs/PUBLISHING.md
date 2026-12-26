@@ -37,7 +37,7 @@ conformance       -> core
 Private apps (not published to npm):
 
 ```
-ecosim            -> app-host, assistant-bridge, assistant-panel, assistant-providers, assistant-relay, bridge-app, core, docs, ts-compiler, ui, wendoo (dev), assistant-harness (dev)
+ecosim            -> app-host, assistant-bridge, assistant-panel, assistant-providers, bridge-app, core, docs, ts-compiler, ui, wendoo (dev), assistant-harness (dev)
 ecosim-rbx        -> core
 vscode-bridge     -> bridge-protocol, bridge-session
 vscode-extension  -> app-host, bridge-app, bridge-client, bridge-protocol, service-api (all dev)

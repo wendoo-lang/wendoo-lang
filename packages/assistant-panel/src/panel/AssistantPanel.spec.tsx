@@ -1,0 +1,170 @@
+/**
+ * What the panel stands in each state of a conversation: which controls there
+ * are, whether they can be used, and what of a turn is drawn. The states come
+ * from real turns over a real brain, and are read from server markup.
+ */
+
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
+import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
+import { BrainCommandHistory } from "@wendoo/core/brain/model";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { AssistantStand } from "../assistant/test-only-stand";
+import { assistantStand, placing, shelvedLibrary, signalTile, writtenProvider } from "../assistant/test-only-stand";
+import { brainPlacesOf } from "../conversation/brain-places";
+import { AssistantPanel } from "./AssistantPanel";
+
+const silent: ScriptedCall = { hangs: true };
+
+async function playing(script: (stand: AssistantStand) => readonly ScriptedCall[]): Promise<AssistantStand> {
+  const provider = writtenProvider();
+  const stand = await assistantStand(provider);
+  provider.scripts.push(script(stand));
+  return stand;
+}
+
+/** The panel over the stand's first brain, as its editor holds it. */
+function draw({ assistant, brainId, workspace }: AssistantStand): string {
+  const edited = {
+    brainDef: workspace.brainDef,
+    history: new BrainCommandHistory(),
+    reveal: () => {},
+    takeKeyboard: () => false,
+  };
+  const workspaces = {
+    workspaceFor: () => workspace,
+    setEditedBrain: () => {},
+    notePersonInteraction: () => {},
+    libraryOffers: undefined,
+  };
+  return renderToStaticMarkup(
+    <AssistantPanel
+      assistant={assistant}
+      brainId={brainId}
+      name="Signaller"
+      renderGuide={(markdown) => <p data-guide>{markdown}</p>}
+      brainPlaces={brainPlacesOf(edited, workspaces)}
+      libraryOffers={{ entryFor: () => shelvedLibrary, install: () => Promise.resolve(true) }}
+    />
+  );
+}
+
+/** The opening tag marked `mark`, or `undefined` where the panel stands none. */
+function tagOf(markup: string, mark: string): string | undefined {
+  return new RegExp(`<[a-z]+[^>]*\\b${mark}(?=[ =>])[^>]*>`).exec(markup)?.[0];
+}
+
+/** Whether the control marked `mark` stands, and can be used. */
+function isUsable(markup: string, mark: string): boolean {
+  const tag = tagOf(markup, mark);
+  return tag !== undefined && !/\sdisabled(=|>|\s)/.test(tag);
+}
+
+describe("a conversation with nothing in it", () => {
+  test("has nothing to clear, to copy or to send", async () => {
+    const markup = draw(await playing(() => []));
+
+    assert.ok(tagOf(markup, "data-assistant-resting"));
+    for (const control of ["data-assistant-start-over", "data-assistant-export", "data-assistant-send"])
+      assert.equal(isUsable(markup, control), false, control);
+    assert.ok(isUsable(markup, "data-assistant-key-control"));
+  });
+});
+
+describe("a turn at work", () => {
+  test("stands its request, what it is at and Stop, and tells nothing of the edits that landed", async () => {
+    const stand = await playing(({ ruleId }) => [{ toolCalls: [placing(ruleId, signalTile)] }, silent]);
+    stand.say("wait for the signal");
+    await stand.until(() => stand.turns()[0]!.landed.length === 1 && stand.turns()[0]!.activity === "thinking");
+    stand.say("then ring");
+
+    const markup = draw(stand);
+
+    assert.ok(markup.includes("wait for the signal"));
+    assert.match(tagOf(markup, "data-assistant-activity")!, /="thinking"/);
+    assert.ok(isUsable(markup, "data-assistant-stop"));
+    assert.equal(tagOf(markup, "data-assistant-send"), undefined);
+    assert.equal(tagOf(markup, "data-assistant-changes"), undefined);
+    assert.ok(isUsable(markup, "data-assistant-pending"));
+    assert.ok(isUsable(markup, "data-assistant-start-over"));
+    stand.assistant.stopAll();
+    await stand.rests();
+  });
+});
+
+describe("a finished turn", () => {
+  test("stands its message, then the change list folded, then the libraries it offered", async () => {
+    const offer = { id: "offer", name: "offer_libraries", input: { coordinates: [shelvedLibrary.coordinate] } };
+    const stand = await playing(({ ruleId }) => [
+      { toolCalls: [placing(ruleId, signalTile), offer] },
+      { text: ["It waits."] },
+    ]);
+    await stand.ask("wait for the signal");
+
+    const markup = draw(stand);
+
+    const marks = ["data-assistant-message", "data-assistant-changes", "data-assistant-library="];
+    const at = marks.map((mark) => markup.indexOf(mark));
+    assert.ok(at[0]! > 0 && at[0]! < at[1]! && at[1]! < at[2]!, String(at));
+    assert.doesNotMatch(tagOf(markup, "data-assistant-changes")!, /\sopen/);
+    assert.equal(tagOf(markup, "data-assistant-activity"), undefined);
+    assert.ok(isUsable(markup, "data-assistant-export"));
+  });
+
+  test("that changed nothing stands no list", async () => {
+    const stand = await playing(() => [{ text: ["It does nothing yet."] }]);
+    await stand.ask("what does it do?");
+
+    assert.equal(tagOf(draw(stand), "data-assistant-changes"), undefined);
+  });
+
+  test("lets a rule it changed be shown from its words and its row for as long as the rule stands", async () => {
+    const stand = await playing(({ ruleId }) => [
+      { toolCalls: [placing(ruleId, signalTile)] },
+      { text: [`It waits [for the signal](rule:${ruleId}).`] },
+    ]);
+    await stand.ask("wait for the signal");
+    const tappable = (): boolean[] => {
+      const markup = draw(stand);
+      assert.ok(tagOf(markup, "data-assistant-changed-rule"), "the row stands either way");
+      return [
+        tagOf(markup, "data-assistant-reference") !== undefined,
+        /data-assistant-changed-rule[^>]*><button/.test(markup),
+      ];
+    };
+
+    assert.deepEqual(tappable(), [true, true]);
+    stand.workspace.brainDef.pages().get(0)!.children().clear();
+    assert.deepEqual(tappable(), [false, false]);
+  });
+});
+
+describe("a turn that failed", () => {
+  const failing = { fails: new ProviderError(ProviderErrorCode.OutOfCredit, { detail: "vendor words" }) };
+
+  test("says why with a way out, and has its request in the box in place of an offer to ask again", async () => {
+    const stand = await playing(() => [failing]);
+    await stand.ask("wait for the signal");
+
+    const markup = draw(stand);
+
+    assert.match(tagOf(markup, "data-assistant-ending")!, /="out-of-credit"/);
+    assert.match(tagOf(markup, "data-assistant-remedy")!, /href="https:\/\/written\.test\/billing"/);
+    assert.match(markup, /<textarea[^>]*>wait for the signal<\/textarea>/);
+    assert.equal(tagOf(markup, "data-assistant-ask-again"), undefined);
+    assert.equal(markup.includes("vendor words"), false);
+  });
+
+  test("offers to ask again where the box holds something else", async () => {
+    const stand = await playing(() => [failing]);
+    stand.say("wait for the signal");
+    stand.conversation().setDraft("something else");
+    await stand.rests();
+
+    const markup = draw(stand);
+
+    assert.match(markup, /<textarea[^>]*>something else<\/textarea>/);
+    assert.ok(isUsable(markup, "data-assistant-ask-again"));
+  });
+});

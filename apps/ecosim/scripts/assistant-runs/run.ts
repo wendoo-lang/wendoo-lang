@@ -1,11 +1,10 @@
 import type { ProjectView } from "@wendoo/assistant-bridge";
 import { readProject } from "@wendoo/assistant-bridge";
 import type { ModelEffort, Timer, TranscriptCall, TranscriptTurn, TurnEnding } from "@wendoo/assistant-harness";
-import { Conversation, createWorkspaceToolClient } from "@wendoo/assistant-harness";
+import { Conversation, createWorkspaceToolClient, refusalOf } from "@wendoo/assistant-harness";
 import type { Check } from "./expectations";
 import { checkExpectations } from "./expectations";
 import type { CutOff, MeteredTransport } from "./metered-transport";
-import { refusalOf } from "./refusals";
 import type { TrialRequest } from "./requests";
 import type { BrainShelf } from "./starting-brains";
 

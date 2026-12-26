@@ -1,7 +1,4 @@
-import type { EditOutcome, ProjectTile } from "@wendoo/assistant-bridge";
-
-/** The rule side an editor command worked on, in the spelling the wire uses. */
-export type EditSide = "when" | "do";
+import type { EditOutcome, ProjectTile, RuleSideName } from "@wendoo/assistant-bridge";
 
 /** One editor command of an accepted proposal, as the receipt's fold tells it. */
 export interface EditStoryRow {
@@ -10,7 +7,7 @@ export interface EditStoryRow {
   /** What the command did, for the reader. */
   readonly text: string;
   /** The rule side the command worked on; absent for a command that names none. */
-  readonly side?: EditSide;
+  readonly side?: RuleSideName;
 }
 
 /** The editor commands one `propose_edit` input carries, in the order they run. */
@@ -29,7 +26,7 @@ function operation(command: unknown): string | undefined {
 }
 
 /** The rule side a command named, or `undefined` when it names none. */
-function commandSide(command: unknown): EditSide | undefined {
+function commandSide(command: unknown): RuleSideName | undefined {
   if (typeof command !== "object" || command === null) return undefined;
   const side = (command as { side?: unknown }).side;
   return side === "when" || side === "do" ? side : undefined;

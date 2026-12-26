@@ -56,8 +56,11 @@ export function createPersonActivity(options?: PersonActivityOptions): PersonAct
   };
 }
 
-/** The event types the person's activity on the rules is read from. */
-const watchedEventTypes = ["pointerdown", "pointermove", "keydown", "focusin"] as const;
+/**
+ * The event types the person's activity on the rules is read from. The keyboard
+ * landing is none of them, because the editor moves it on its own as well.
+ */
+const watchedEventTypes = ["pointerdown", "pointermove", "keydown"] as const;
 
 /**
  * Whether an event of `type` with `buttons` pressed counts as the person

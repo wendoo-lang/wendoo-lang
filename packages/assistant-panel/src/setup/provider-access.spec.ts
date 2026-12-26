@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ModelProvider } from "@wendoo/assistant-providers";
+import { goodKey, mapStorage, writtenProvider } from "../assistant/test-only-stand";
 import { ProviderAccess } from "./provider-access";
-import { goodKey, mapStorage, writtenProvider } from "./test-only-stand";
 
 const unaborted = new AbortController().signal;
 

@@ -3,6 +3,11 @@ import { kSidePanelLayer } from "./editor-layers";
 /** The id the editor's side region carries, which its toolbar toggle names as the region it controls. */
 export const kSidePanelRegionId = "brain-editor-side-panel";
 
+/** Whether the keyboard rests in the side region, which the editor then leaves it in. */
+export function keyboardIsInSidePanel(): boolean {
+  return document.activeElement?.closest(`#${kSidePanelRegionId}`) != null;
+}
+
 /**
  * Whether the side region holds its content, given whether it stands open now
  * and whether it has stood open before. Content is put in on the first open and

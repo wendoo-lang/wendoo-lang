@@ -394,7 +394,9 @@ them; the vendor's own text goes to the diagnostic export only.
 | `refused` | ends the turn | reword the request |
 
 A failed turn puts the request back in the box, so nothing is typed twice, and
-leaves landed edits in place.
+leaves landed edits in place. When the person has typed something else by then,
+the box is theirs, and the turn's line offers to ask again instead, unless asking
+the same thing again cannot go better, as with `refused` and `context-full`.
 
 ### Where a key is kept
 
@@ -631,15 +633,25 @@ is no moment in a turn with nothing moving.
 
 ### Results
 
-- The change list is headed by how many rules changed. It has one row per
-  `LandedCommand`: the command says what was done, the outcome names the rule
-  or page. Tapping a row brings a rule that still stands into view.
+- The change list is headed by how many rules were added, changed and removed. It
+  has one row per rule, drawn as the turn left it, and one per page added or
+  removed. It is worked out from the turn's `LandedCommand`s and shows their net
+  effect: a rule the turn added and removed again is not in it. A blank rule counts
+  as none, so filling one in adds a rule. Tapping a row brings a rule that still
+  stands into view.
 - As an edit lands, its rule is brought into view unless the person is working
   on the rules at that moment (`PersonActivity.isInteracting`).
 - A request sent during a turn waits for it to end. The person can take it
   back or have it sent at once, which stops the current turn.
 - Libraries the assistant offers stand as cards after the final message. Adding
   one starts a turn that carries on with it.
+
+### A new conversation
+
+A control in the panel's header starts one for the brain that is open. It stops a
+running turn, drops requests that wait, and clears what the panel shows. The brain
+and what is typed in the box are not touched, and nothing is asked. The line of a turn that ended because the
+conversation grew too long offers the same, with the request kept in the box.
 
 ### Setup
 
@@ -680,7 +692,7 @@ beside `showSettings`. Projects in folder mode are files in the person's
 workspace folder.
 
 **Usage events.** `assistant.send` stays. `assistant.session.fail` gives way to
-an event for a failed turn carrying the provider id and the failure code.
+`assistant.turn.fail`, sent for a failed turn with the provider id and the failure code.
 Neither carries what anyone wrote.
 
 ## Hosted, in outline
@@ -815,8 +827,9 @@ holds.
   can be renewed without the person.
 - Hugging Face sign-in without a secret. Its documentation describes it; its
   published metadata lists only token methods that use a secret.
-- Real model calls from a page. The model endpoints of the first providers
-  answer a browser's preflight request; none has been called with a real key.
+- Real model calls from a page to OpenAI and Hugging Face. Their model endpoints
+  answer a browser's preflight request; neither has been called with real access.
+  Anthropic's works from a page with a key.
 - How well models other than Claude follow the prompt and use the tools.
 
 ## Order of work

@@ -115,8 +115,8 @@ const target = getTargetActor(ctx);
   `@wendoo/app-host` over an IndexedDB store in the browser, or over the folder session's
   workspace-folder store in folder host mode (below); `localStorage` holds only app settings,
   UI preferences, and the bridge's and the assistant's credentials, each under an entry of its own
-- Assistant: `App.tsx` builds it with `createInPageAssistant` from `@wendoo/assistant-panel`, which
-  runs it in the page on the person's own key. The provider's entry is imported dynamically inside
+- Assistant: `App.tsx` builds it with `createAssistant` from `@wendoo/assistant-panel`, which
+  runs it in the page on the person's own key, and `AssistantSidePanel` mounts its `AssistantPanel`. The provider's entry is imported dynamically inside
   `loadProvider`, so its vendor SDK is a chunk of its own, loaded when the assistant is first opened;
   import nothing from `@wendoo/assistant-providers/anthropic` statically. The key is kept by
   `services/assistant-key-persistence.ts`: in `localStorage`, or in `sessionStorage` when the person
@@ -181,7 +181,7 @@ builds, so a name outside the catalog, or properties that do not match the event
 The app's own catalog is `EcosimEventProps` in `analytics.ts`; its call sites report with
 `store.track(name, props?)` (the store from `useEcosimEnvironment()`). The assistant panel's catalog is
 `AssistantEventProps` in `@wendoo/assistant-panel`'s `src/assistant-events.ts`; `App.tsx` hands the
-panel `env.telemetry` as `AssistantProvider`'s `telemetry` prop. `@wendoo/bridge-app`'s catalog is
+panel `env.telemetry` as the `telemetry` option of `createAssistant`. `@wendoo/bridge-app`'s catalog is
 `HostEventProps` in its `src/host-events.ts`; `AppEnvironmentHost` reports it through `env.telemetry`
 (see "Usage Events" in `bridge-app.instructions.md`). `@wendoo/ui`'s catalog is `BrainEditorEventProps` in its
 `src/brain-editor/brain-editor-events.ts`; `buildBrainEditorConfig` hands the brain editor `env.telemetry` as the
@@ -200,7 +200,7 @@ it only once the tracker accepts it, so a tracker that throws keeps the unsent e
 event sent with nothing held that the tracker throws on is dropped. Properties hold machine values only -- archetype
 ids, extension coordinates, numbers, booleans, stable codes -- never project or workspace names, brain contents, what the
 person or the assistant said, file paths, join codes, or PINs. Events fire on success paths, never on
-a cancel or a failure, except `assistant.session.fail` and `bridge.fail`, which report a failure.
+a cancel or a failure, except `assistant.turn.fail` and `bridge.fail`, which report a failure.
 
 | Event | Owner | Fires when | Properties |
 | --- | --- | --- | --- |
@@ -213,8 +213,8 @@ a cancel or a failure, except `assistant.session.fail` and `bridge.fail`, which 
 | `brain.submit` | ecosim | a brain the editor saved is stored in the project | `archetype` |
 | `brain.edits` | ui | a burst of edits in the open brain editor ends: 60 seconds pass with no counted change, the page is hidden, or the editor closes; a burst counting nothing emits nothing | `userEdits` (history entries the user added, a batch once), `toolEdits` (entries the assistant's tool calls added), `undos` (entries either took back); redos, clears, and the editor's own changes count nothing |
 | `assistant.open` | ecosim | the person opens the assistant panel in the brain editor | -- |
-| `assistant.send` | assistant-panel | the person sends an ask, once per ask; an empty intent box sends nothing | `via`: `typed`, `again` (asked again), or `answer` (an answer to the assistant) |
-| `assistant.session.fail` | assistant-panel | a brain's assistant session comes to stand failed, once each time | `code`: the service's refusal code for a refused open, including the open a running turn waited on; otherwise the failed turn's failure code (`not_connected`, `disconnected`, `tool_serving_failed`), `disconnected` for a turn that ended normally with its session gone, or `unavailable` for an open that reached no service |
+| `assistant.send` | assistant-panel | the person sends an ask, once per ask; an empty intent box sends nothing | `via`: `typed` or `again` (asked again) |
+| `assistant.turn.fail` | assistant-panel | a turn of the assistant fails, once per turn | `provider`: the id of the provider it ran on; `code`: the `ProviderErrorCode` it failed with, or `tool-failed` when the brain could not be reached |
 | `project.select` | ecosim | a project picked in the project picker opens | -- |
 | `project.delete` | ecosim | a project is deleted from the project picker | -- |
 | `project.new` | ecosim | a new project is created | -- |

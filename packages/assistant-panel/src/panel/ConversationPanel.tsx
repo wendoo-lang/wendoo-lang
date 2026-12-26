@@ -1,0 +1,145 @@
+import type { ModelProvider } from "@wendoo/assistant-providers";
+import { scrollIntoScroller } from "@wendoo/ui/scroll-into-scroller";
+import { useCallback, useMemo, useRef } from "react";
+import type { BrainConversationState } from "../assistant/brain-conversation";
+import { seenNames } from "../assistant/seen-names";
+import { CopyControl } from "../conversation/CopyControl";
+import { useFollowingScroll } from "../conversation/following-scroll";
+import { RequestBox } from "../conversation/RequestBox";
+import { WaitingAskView } from "../conversation/WaitingAskView";
+import { HeaderButton, SurfaceFrame } from "../SurfaceFrame";
+import { ActivityAnnouncer } from "./ActivityIndicator";
+import { KeyGlyph, NewConversationGlyph } from "./glyphs";
+import type { TurnActions } from "./TurnView";
+import { TurnView } from "./TurnView";
+
+/** What a conversation is drawn from, and what the person can do in it. */
+export interface ConversationPanelProps {
+  /** The name of the entity whose brain is open. */
+  name: string;
+  conversation: BrainConversationState;
+  /** The provider the assistant runs on. */
+  provider: ModelProvider;
+  onDraftChange: (draft: string) => void;
+  /** Send what the box holds. */
+  onSend: () => void;
+  /** Stop the running turn. */
+  onStop: () => void;
+  /** Put the waiting request `id` back in the box. */
+  onTakeBack: (id: string) => void;
+  /** Run the waiting request `id` next, stopping the running turn for it. */
+  onSendNow: (id: string) => void;
+  /** Ask again for what the turn `turnId` failed at. */
+  onAskAgain: (turnId: string) => void;
+  /** Begin a new conversation, keeping the request of the turn `turnId` for the box where one is named. */
+  onStartOver: (turnId?: string) => void;
+  /** Take the person to their key. */
+  onChangeKey: () => void;
+  /** The conversation as a document for diagnosis. */
+  transcript: () => string;
+  /** Hand the keyboard to whatever stands around the panel. Answers whether anything took it. */
+  onLeaveIntent?: (() => boolean) | undefined;
+  /** How many times something the person did asked for the keyboard in the box. Absent lands it nowhere. */
+  opensByPerson?: number | undefined;
+}
+
+/**
+ * The conversation about the brain that is open: its turns, the requests that
+ * wait, and the box the next one is typed in. It follows its newest line unless
+ * the person has scrolled up.
+ */
+export function ConversationPanel(props: ConversationPanelProps) {
+  const { conversation, name, provider } = props;
+  const { draft, turns, waiting } = conversation;
+  const latest = useRef(props);
+  latest.current = props;
+  const surface = useRef<HTMLDivElement>(null);
+  const { follow, noteScroll, scroller } = useFollowingScroll();
+  const seen = useMemo(() => seenNames(turns), [turns]);
+  const newest = turns[turns.length - 1];
+  const running = newest && !newest.ending ? newest : undefined;
+  const isEmpty = turns.length === 0 && waiting.length === 0;
+
+  /** Do what a control asked for that goes away with it, keeping the keyboard in the panel. */
+  const act = useCallback((action: () => void): void => {
+    action();
+    surface.current?.focus({ preventScroll: true });
+  }, []);
+
+  const actions = useMemo<TurnActions>(
+    () => ({
+      changeKey: () => latest.current.onChangeKey(),
+      startOver: (turnId) => latest.current.onStartOver(turnId),
+      askAgain: (turnId) => act(() => latest.current.onAskAgain(turnId)),
+      changesOpened: (list) => {
+        if (scroller.current) scrollIntoScroller(scroller.current, list);
+        noteScroll();
+      },
+    }),
+    [act, noteScroll, scroller]
+  );
+
+  return (
+    <SurfaceFrame
+      ref={surface}
+      name={name}
+      controls={
+        <>
+          <HeaderButton
+            data-assistant-key-control
+            label={`Your ${provider.displayName} key`}
+            onClick={props.onChangeKey}
+          >
+            <KeyGlyph />
+          </HeaderButton>
+          <HeaderButton
+            data-assistant-start-over
+            label="New conversation"
+            disabled={isEmpty}
+            onClick={() => props.onStartOver()}
+          >
+            <NewConversationGlyph />
+          </HeaderButton>
+          <CopyControl text={turns.length === 0 ? undefined : props.transcript} />
+        </>
+      }
+    >
+      <ActivityAnnouncer activity={running?.activity} />
+      <div
+        ref={scroller}
+        onScroll={noteScroll}
+        className="relative flex min-h-0 grow flex-col gap-5 overflow-y-auto px-3 py-4"
+      >
+        {isEmpty && (
+          <p data-assistant-resting className="text-muted-foreground text-sm">
+            Hi! What should we build?
+          </p>
+        )}
+        {turns.map((turn) => (
+          <TurnView key={turn.id} turn={turn} provider={provider} seen={seen} actions={actions} />
+        ))}
+        {waiting.map((ask) => (
+          <WaitingAskView
+            key={ask.id}
+            ask={ask}
+            onCancelAsk={(id) => act(() => props.onTakeBack(id))}
+            onSendNow={(id) => act(() => props.onSendNow(id))}
+          />
+        ))}
+      </div>
+      <RequestBox
+        text={draft}
+        onTextChange={props.onDraftChange}
+        onSend={() => {
+          follow();
+          props.onSend();
+        }}
+        onStop={running && (() => act(props.onStop))}
+        onLeave={() => {
+          if (props.onLeaveIntent?.() !== true) surface.current?.focus();
+        }}
+        opensByPerson={props.opensByPerson}
+      />
+    </SurfaceFrame>
+  );
+}

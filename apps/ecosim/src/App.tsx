@@ -1,14 +1,7 @@
 import type { ProjectCollection, ProjectCollectionState, ProjectManifest } from "@wendoo/app-host";
 import { AppHostError } from "@wendoo/app-host";
-import { assistantToolManifest } from "@wendoo/assistant-bridge/relay";
-import type { EditedBrainWorkspaces, InPageAssistant } from "@wendoo/assistant-panel";
-import {
-  AssistantProvider,
-  createEditedBrainWorkspaces,
-  createInPageAssistant,
-  createPersonActivity,
-  useAssistant,
-} from "@wendoo/assistant-panel";
+import type { Assistant, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
+import { createAssistant, createEditedBrainWorkspaces, createPersonActivity } from "@wendoo/assistant-panel";
 import type { BrainDef } from "@wendoo/core/app";
 import type { ITileCatalog } from "@wendoo/core/brain";
 import { DocsSidebar, DocsSidebarProvider, useDocsSidebar } from "@wendoo/docs";
@@ -46,7 +39,6 @@ import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import { PhaserGame } from "./PhaserGame";
 import { createTargetAdapter } from "./rehearsal/adapter";
 import { assistantKeyStorage } from "./services/assistant-key-persistence";
-import { clientBuild } from "./services/client-build";
 import { ecosimEmbeddedExtensions } from "./services/ecosim-embedded-extensions";
 import {
   addEcosimLibrary,
@@ -102,7 +94,7 @@ function DocsBrainEditorProvider({
   /** Document id of the brain the editor is opening on, absent while it opens on none. */
   brainId: string | undefined;
   workspaces: EditedBrainWorkspaces;
-  assistant: InPageAssistant;
+  assistant: Assistant;
   children: React.ReactNode;
 }) {
   const {
@@ -167,7 +159,6 @@ function DocsBrainEditorProvider({
         label: entityName,
         content: (
           <AssistantSidePanel
-            isOpen={isAssistantOpen}
             fallbackName={entityName}
             workspaces={workspaces}
             assistant={assistant}
@@ -202,18 +193,24 @@ function DocsBrainEditorProvider({
  * discarding, or by the app closing it itself -- ends whatever the assistant is
  * still doing.
  */
-function ClosingBrainEditor({ isOpen, onOpenChange, srcBrainDef, onSubmit }: BrainEditorDialogProps) {
-  const { stopAll } = useAssistant();
+function ClosingBrainEditor({
+  assistant,
+  isOpen,
+  onOpenChange,
+  srcBrainDef,
+  onSubmit,
+}: BrainEditorDialogProps & { assistant: Assistant }) {
   useEffect(() => {
-    if (!isOpen) stopAll();
-  }, [isOpen, stopAll]);
+    if (!isOpen) return;
+    return () => assistant.stopAll();
+  }, [isOpen, assistant]);
   return (
     <BrainEditorDialog
       isOpen={isOpen}
       onOpenChange={onOpenChange}
       srcBrainDef={srcBrainDef}
       onSubmit={(newBrainDef) => {
-        stopAll();
+        assistant.stopAll();
         onSubmit(newBrainDef);
       }}
     />
@@ -234,7 +231,7 @@ interface PickerProjectListState {
 
 function App() {
   const store = useEcosimEnvironment();
-  const assistant = useMemo(() => {
+  const { assistant, assistantWorkspaces } = useMemo(() => {
     const adapter = createTargetAdapter();
     const activity = createPersonActivity();
     const workspaces = createEditedBrainWorkspaces({
@@ -256,11 +253,8 @@ function App() {
         ),
     });
     return {
-      manifest: assistantToolManifest(adapter),
-      clientBuild,
-      activity,
-      workspaces,
-      inPage: createInPageAssistant({
+      assistantWorkspaces: workspaces,
+      assistant: createAssistant({
         loadProvider: async () => {
           const { anthropicProvider } = await import("@wendoo/assistant-providers/anthropic");
           return anthropicProvider();
@@ -269,8 +263,8 @@ function App() {
         manifest: adapter.manifest(),
         workspace: workspaces.workspaceFor,
         activity,
+        telemetry: store.env.telemetry,
       }),
-      telemetry: store.env.telemetry,
     };
   }, [store]);
   const [isBrainEditorOpen, setIsBrainEditorOpen] = useState(false);
@@ -870,187 +864,179 @@ function App() {
   }, []);
 
   return (
-    <AssistantProvider
-      connect={assistant.inPage.connect}
-      manifest={assistant.manifest}
-      clientBuild={assistant.clientBuild}
-      workspace={assistant.workspaces.workspaceFor}
-      activity={assistant.activity}
-      telemetry={assistant.telemetry}
+    <DocsSidebarProvider
+      registry={docsRegistry}
+      tileCatalog={docsTileCatalog}
+      brainServices={store.env.brainServices}
+      libraries={docsLibraries}
+      dataTypeNames={dataTypeNameMap}
+      dataTypeIcons={dataTypeIconMap}
+      showDocsPageLinks={store.chrome.showDocsPageLinks}
+      printTransport={store.printTransport}
+      resolveTileVisual={docsResolveTileVisual}
     >
-      <DocsSidebarProvider
-        registry={docsRegistry}
-        tileCatalog={docsTileCatalog}
-        brainServices={store.env.brainServices}
-        libraries={docsLibraries}
-        dataTypeNames={dataTypeNameMap}
-        dataTypeIcons={dataTypeIconMap}
-        showDocsPageLinks={store.chrome.showDocsPageLinks}
-        printTransport={store.printTransport}
-        resolveTileVisual={docsResolveTileVisual}
-      >
-        <div className="h-screen flex bg-background overflow-hidden">
-          <h1 className="sr-only">Wendoo Simulation</h1>
-          {/* Game Canvas -- flex-1 lets the Phaser Scale.FIT fill available space */}
-          <main className="flex-1 min-w-0 relative bg-canvas" aria-label="Game canvas">
-            {activeWorkspaceLocked ? (
-              <div className="flex h-full min-h-screen items-center justify-center bg-background p-4 text-foreground">
-                <form
-                  className="w-full max-w-sm rounded-lg border border-border bg-card p-5 shadow-2xl"
-                  onSubmit={handleActiveWorkspaceUnlock}
-                >
-                  <div className="mb-4 flex items-center gap-3">
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
-                      <Lock className="h-5 w-5" aria-hidden="true" />
-                    </span>
-                    <div className="min-w-0">
-                      <h2 className="truncate text-lg font-semibold">Workspace Locked</h2>
-                      <p className="truncate text-sm text-muted-foreground">{activeWorkspaceName}</p>
-                    </div>
-                  </div>
-                  <WorkspacePinInput
-                    label="PIN"
-                    value={activeUnlockPin}
-                    disabled={activeUnlockBusy}
-                    autoFocus
-                    labelClassName="text-sm font-medium text-foreground"
-                    inputClassName="border-input bg-background"
-                    buttonClassName="text-muted-foreground hover:text-foreground"
-                    resetVisibilityKey={projectCollectionState?.activeProjectCollection?.projectCollectionId}
-                    onValueChange={(value) => {
-                      setActiveUnlockPin(value);
-                      setActiveUnlockError(undefined);
-                    }}
-                  />
-                  {activeUnlockError && (
-                    <p className="mt-2 text-sm text-destructive" role="alert">
-                      {activeUnlockError}
-                    </p>
-                  )}
-                  <Button className="mt-4 w-full" type="submit" disabled={!activeUnlockPin || activeUnlockBusy}>
-                    {activeUnlockBusy ? "Unlocking..." : "Unlock Workspace"}
-                  </Button>
-                </form>
-              </div>
-            ) : (
-              <PhaserGame store={store} onSceneBrainState={handleSceneBrainState} />
-            )}
-            <ProjectHeader
-              projectName={projectName}
-              projectCollectionState={projectCollectionState}
-              onBrowseProjects={openProjectPickerForWorkspace}
-              onUnlockWorkspace={unlockWorkspace}
-              onNewProject={() => setIsNewProjectOpen(true)}
-              onNewWorkspace={() => setIsNewWorkspaceOpen(true)}
-              onExportProject={handleExportProject}
-              onImportProject={handleImportProject}
-            />
-            {!activeWorkspaceLocked && (
-              <button
-                type="button"
-                className="absolute top-3 right-3 z-40 md:hidden flex items-center justify-center w-10 h-10 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md"
-                onClick={() => setIsSidebarOpen((o) => !o)}
-                aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+      <div className="h-screen flex bg-background overflow-hidden">
+        <h1 className="sr-only">Wendoo Simulation</h1>
+        {/* Game Canvas -- flex-1 lets the Phaser Scale.FIT fill available space */}
+        <main className="flex-1 min-w-0 relative bg-canvas" aria-label="Game canvas">
+          {activeWorkspaceLocked ? (
+            <div className="flex h-full min-h-screen items-center justify-center bg-background p-4 text-foreground">
+              <form
+                className="w-full max-w-sm rounded-lg border border-border bg-card p-5 shadow-2xl"
+                onSubmit={handleActiveWorkspaceUnlock}
               >
-                {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-              </button>
-            )}
-            {!activeWorkspaceLocked && (
-              <WendooLogotype className="pointer-events-none absolute bottom-3 left-3 z-30 h-7 w-auto text-foreground/30" />
-            )}
-          </main>
-
-          {/* Backdrop -- mobile only */}
-          {!activeWorkspaceLocked && isSidebarOpen && (
-            <div
-              className="fixed inset-0 z-40 bg-black/50 md:hidden"
-              onClick={() => setIsSidebarOpen(false)}
-              aria-hidden="true"
-            />
+                <div className="mb-4 flex items-center gap-3">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
+                    <Lock className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="truncate text-lg font-semibold">Workspace Locked</h2>
+                    <p className="truncate text-sm text-muted-foreground">{activeWorkspaceName}</p>
+                  </div>
+                </div>
+                <WorkspacePinInput
+                  label="PIN"
+                  value={activeUnlockPin}
+                  disabled={activeUnlockBusy}
+                  autoFocus
+                  labelClassName="text-sm font-medium text-foreground"
+                  inputClassName="border-input bg-background"
+                  buttonClassName="text-muted-foreground hover:text-foreground"
+                  resetVisibilityKey={projectCollectionState?.activeProjectCollection?.projectCollectionId}
+                  onValueChange={(value) => {
+                    setActiveUnlockPin(value);
+                    setActiveUnlockError(undefined);
+                  }}
+                />
+                {activeUnlockError && (
+                  <p className="mt-2 text-sm text-destructive" role="alert">
+                    {activeUnlockError}
+                  </p>
+                )}
+                <Button className="mt-4 w-full" type="submit" disabled={!activeUnlockPin || activeUnlockBusy}>
+                  {activeUnlockBusy ? "Unlocking..." : "Unlock Workspace"}
+                </Button>
+              </form>
+            </div>
+          ) : (
+            <PhaserGame store={store} onSceneBrainState={handleSceneBrainState} />
           )}
-
+          <ProjectHeader
+            projectName={projectName}
+            projectCollectionState={projectCollectionState}
+            onBrowseProjects={openProjectPickerForWorkspace}
+            onUnlockWorkspace={unlockWorkspace}
+            onNewProject={() => setIsNewProjectOpen(true)}
+            onNewWorkspace={() => setIsNewWorkspaceOpen(true)}
+            onExportProject={handleExportProject}
+            onImportProject={handleImportProject}
+          />
           {!activeWorkspaceLocked && (
-            <Sidebar
-              snapshot={snapshot}
-              timeSpeed={timeSpeed}
-              onTimeSpeedChange={handleTimeSpeedChange}
-              isPlaying={isPlaying}
-              onTogglePlay={handleTogglePlay}
-              onEditBrain={handleEditBrain}
-              brainsReady={scene !== null && brainsLoaded}
-              brainLoadFailure={brainLoadFailure}
-              onDesiredCountChange={handleDesiredCountChange}
-              onToggleDebug={handleToggleDebug}
-              debugEnabled={debugEnabled}
-              isOpen={isSidebarOpen}
-              onClose={() => setIsSidebarOpen(false)}
-            />
+            <button
+              type="button"
+              className="absolute top-3 right-3 z-40 md:hidden flex items-center justify-center w-10 h-10 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md"
+              onClick={() => setIsSidebarOpen((o) => !o)}
+              aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+            >
+              {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           )}
+          {!activeWorkspaceLocked && (
+            <WendooLogotype className="pointer-events-none absolute bottom-3 left-3 z-30 h-7 w-auto text-foreground/30" />
+          )}
+        </main>
 
-          {/* Brain Editor Dialog (rendered at root for proper overlay) */}
-          <DocsBrainEditorProvider
-            archetype={editingArchetype}
-            brainId={brainDefForEditing?.id()}
-            workspaces={assistant.workspaces}
-            assistant={assistant.inPage}
-          >
-            <ClosingBrainEditor
-              isOpen={isBrainEditorOpen}
-              onOpenChange={(open) => {
-                setIsBrainEditorOpen(open);
-                if (!open) {
-                  setEditingArchetype(null);
-                }
-              }}
-              srcBrainDef={brainDefForEditing}
-              onSubmit={handleBrainSubmit}
-            />
-          </DocsBrainEditorProvider>
-
-          <ProjectPickerDialog
-            open={isPickerOpen}
-            onOpenChange={handleProjectPickerOpenChange}
-            title={`Projects in ${pickerWorkspace?.collection.name ?? "Workspace"}`}
-            description={
-              pickerWorkspace?.pending
-                ? `Choose a project to open this workspace, or close to stay in ${
-                    projectCollectionState?.activeProjectCollection?.name ?? "the current workspace"
-                  }.`
-                : "Select a project to open, or create a new one."
-            }
-            workspaceContext={pickerWorkspace?.context}
-            emptyStateMessage={
-              pickerProjectListReady
-                ? `${pickerWorkspace?.collection.name ?? "This workspace"} has no projects yet.`
-                : "Loading projects..."
-            }
-            projects={pickerItems}
-            activeProjectId={projectCollectionState?.activeProjectId}
-            projectDeletionDisabled={pickerWorkspace?.pending === true}
-            onSelect={handleSelectProject}
-            onDelete={handleDeleteProject}
-            onCreate={handleNewProject}
+        {/* Backdrop -- mobile only */}
+        {!activeWorkspaceLocked && isSidebarOpen && (
+          <div
+            className="fixed inset-0 z-40 bg-black/50 md:hidden"
+            onClick={() => setIsSidebarOpen(false)}
+            aria-hidden="true"
           />
+        )}
 
-          <NewProjectDialog
-            open={isNewProjectOpen}
-            onOpenChange={handleNewProjectOpenChange}
-            onConfirm={handleNewProjectConfirm}
-            defaultName={defaultNewProjectName}
+        {!activeWorkspaceLocked && (
+          <Sidebar
+            snapshot={snapshot}
+            timeSpeed={timeSpeed}
+            onTimeSpeedChange={handleTimeSpeedChange}
+            isPlaying={isPlaying}
+            onTogglePlay={handleTogglePlay}
+            onEditBrain={handleEditBrain}
+            brainsReady={scene !== null && brainsLoaded}
+            brainLoadFailure={brainLoadFailure}
+            onDesiredCountChange={handleDesiredCountChange}
+            onToggleDebug={handleToggleDebug}
+            debugEnabled={debugEnabled}
+            isOpen={isSidebarOpen}
+            onClose={() => setIsSidebarOpen(false)}
           />
+        )}
 
-          <NewWorkspaceDialog
-            open={isNewWorkspaceOpen}
-            onOpenChange={setIsNewWorkspaceOpen}
-            onConfirm={handleNewWorkspaceConfirm}
+        {/* Brain Editor Dialog (rendered at root for proper overlay) */}
+        <DocsBrainEditorProvider
+          archetype={editingArchetype}
+          brainId={brainDefForEditing?.id()}
+          workspaces={assistantWorkspaces}
+          assistant={assistant}
+        >
+          <ClosingBrainEditor
+            assistant={assistant}
+            isOpen={isBrainEditorOpen}
+            onOpenChange={(open) => {
+              setIsBrainEditorOpen(open);
+              if (!open) {
+                setEditingArchetype(null);
+              }
+            }}
+            srcBrainDef={brainDefForEditing}
+            onSubmit={handleBrainSubmit}
           />
-        </div>
+        </DocsBrainEditorProvider>
 
-        {/* Docs sidebar -- fixed overlay, sibling to main layout */}
-        <DocsSidebar />
-        <Toaster />
-      </DocsSidebarProvider>
-    </AssistantProvider>
+        <ProjectPickerDialog
+          open={isPickerOpen}
+          onOpenChange={handleProjectPickerOpenChange}
+          title={`Projects in ${pickerWorkspace?.collection.name ?? "Workspace"}`}
+          description={
+            pickerWorkspace?.pending
+              ? `Choose a project to open this workspace, or close to stay in ${
+                  projectCollectionState?.activeProjectCollection?.name ?? "the current workspace"
+                }.`
+              : "Select a project to open, or create a new one."
+          }
+          workspaceContext={pickerWorkspace?.context}
+          emptyStateMessage={
+            pickerProjectListReady
+              ? `${pickerWorkspace?.collection.name ?? "This workspace"} has no projects yet.`
+              : "Loading projects..."
+          }
+          projects={pickerItems}
+          activeProjectId={projectCollectionState?.activeProjectId}
+          projectDeletionDisabled={pickerWorkspace?.pending === true}
+          onSelect={handleSelectProject}
+          onDelete={handleDeleteProject}
+          onCreate={handleNewProject}
+        />
+
+        <NewProjectDialog
+          open={isNewProjectOpen}
+          onOpenChange={handleNewProjectOpenChange}
+          onConfirm={handleNewProjectConfirm}
+          defaultName={defaultNewProjectName}
+        />
+
+        <NewWorkspaceDialog
+          open={isNewWorkspaceOpen}
+          onOpenChange={setIsNewWorkspaceOpen}
+          onConfirm={handleNewWorkspaceConfirm}
+        />
+      </div>
+
+      {/* Docs sidebar -- fixed overlay, sibling to main layout */}
+      <DocsSidebar />
+      <Toaster />
+    </DocsSidebarProvider>
   );
 }
 

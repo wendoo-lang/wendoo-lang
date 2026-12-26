@@ -1,4 +1,4 @@
-import type { ProjectPageRef, ProjectRule, ProjectTile } from "@wendoo/assistant-bridge";
+import type { ProjectPageRef, ProjectRule } from "@wendoo/assistant-bridge";
 import type {
   ConversationRecord,
   ConversationToolCall,
@@ -7,8 +7,9 @@ import type {
   NarrationRole,
 } from "@wendoo/assistant-relay";
 import { NarrationRole as RoleCode } from "@wendoo/assistant-relay";
-import { RuleTriggerMode } from "@wendoo/core/brain";
 import { callIdentity } from "./call-identity";
+import type { DrawnRule } from "./drawn-rule";
+import { drawnRule } from "./drawn-rule";
 import type { EditStoryRow } from "./edit-story";
 import { editCommands, editStoryRow } from "./edit-story";
 import type { RunEvidence } from "./run";
@@ -42,17 +43,6 @@ export const ConversationBlockKind = {
 
 /** What one block of a turn stands for. */
 export type ConversationBlockKind = (typeof ConversationBlockKind)[keyof typeof ConversationBlockKind];
-
-/** One rule a receipt shows, at the depth it stands in the document. */
-export interface ReceiptRule {
-  readonly ruleId: string;
-  /** Rules it is nested under; `0` for a rule standing on the page itself. */
-  readonly depth: number;
-  /** What arms the rule, `when` for a rule no payload gave a mode. */
-  readonly trigger: RuleTriggerMode;
-  readonly when: readonly ProjectTile[];
-  readonly do: readonly ProjectTile[];
-}
 
 /** A run of the assistant's own words, exactly as it narrated them. */
 export interface NarrationBlock {
@@ -89,7 +79,7 @@ export interface ReceiptBlock {
   /** The page these edits landed on; absent for edits that reported none. */
   readonly page?: ProjectPageRef;
   /** The rules the edits left standing, in the order the turn first touched them. */
-  readonly rules: readonly ReceiptRule[];
+  readonly rules: readonly DrawnRule[];
   /** One row per editor command, in the order the commands ran. */
   readonly story: readonly EditStoryRow[];
   /** Whether a clean build has since verified the brain these edits are part of. */
@@ -479,14 +469,8 @@ function receiptKey(page: ProjectPageRef | undefined): string {
 export function receiptRules(
   rules: ReadonlyMap<string, ProjectRule>,
   parentOf: ReadonlyMap<string, string>
-): ReceiptRule[] {
-  return [...rules.values()].map((rule) => ({
-    ruleId: rule.ruleId,
-    depth: ruleDepth(rule.ruleId, parentOf),
-    trigger: rule.trigger ?? RuleTriggerMode.When,
-    when: rule.when,
-    do: rule.do,
-  }));
+): DrawnRule[] {
+  return [...rules.values()].map((rule) => drawnRule(rule, ruleDepth(rule.ruleId, parentOf)));
 }
 
 /** `draft` as the block the transcript renders, everything it gathered now settled. */
