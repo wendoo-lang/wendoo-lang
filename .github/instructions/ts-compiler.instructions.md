@@ -80,15 +80,16 @@ modifier's slot holds: `(args.red as number | boolean | undefined) as boolean`.
 - `!` on such an operand runs four instructions on a boolean and six on a number, where
   the call of core's `not` alone is one, and holds one operand more on the stack. A run
   of several hundred negations therefore spends its instruction budget sooner.
-- Limit: a value of any other kind gives true: a text, a list, a struct or a member of an
-  enum behind a cast, or the result of a call of a host's asynchronous method that is not
-  awaited. TypeScript gives false for an object, a promise included, and for a text that
-  is not empty. It negates a member of an enum by its value, so `!` gives false for a
-  member whose value is a number that is not 0. No diagnostic reports it.
-- Limit: core's comparisons of booleans give false for an operand that is no boolean. With
-  a count under `boolean`, `x === true`, `x !== true` and `x !== false` are all false,
+- A value of another kind that a cast puts there gives true: a text, a list, a struct or
+  a member of an enum. TypeScript gives false for an object and for a text that is not
+  empty, and negates a member of an enum by its value. "Assertions Are Trusted" covers
+  it.
+- Limit: the result of a call of a host's asynchronous method that is not awaited gives
+  true, where TypeScript gives false for a promise. No diagnostic reports it.
+- Core's comparisons of booleans give false for an operand that is no boolean. With a
+  count under `boolean`, `x === true`, `x !== true` and `x !== false` are all false,
   where TypeScript gives true for the last two, and a tile that returns `x` gives the
-  number. No diagnostic reports it.
+  number. "Assertions Are Trusted" covers it: the count is there by a false cast.
 
 ### The Type of `args`
 
@@ -212,6 +213,41 @@ is in an author's reach: `Parameters<typeof f>[0]` reads the type of a parameter
   `function* g(): IterableIterator<number> { yield 1; }`, reports TypeScript's error on the
   missing return value in place of `GeneratorsNotSupported`, because the validator does not
   run on a file with a TypeScript error.
+
+### Assertions Are Trusted
+
+TypeScript checks the form of an assertion and not its truth: a cast it accepts (`v as
+number` on a `number | string`, `i as K` on an interface, `k as "a"`, also through a union
+of both types, `(x as X | T) as T`), a type predicate, an assertion function, `x!` and
+`let x!: T`. The compiler takes each at its word. The code it chooses is the code for the
+asserted type, and an assertion emits no test of the value.
+
+- Where the assertion is true, the program behaves as TypeScript's does, but for the
+  limits this file states, such as the one on a string cast to an enum.
+- Where it is false, the program computes with a value of another kind than the code was
+  chosen for, and what an operation gives is whatever that code gives for such a value:
+  most often nothing or a fault, and in places another value. What the program computes
+  from it follows: a comparison is false, a text can hold `undefined`. It is not
+  TypeScript's value, the compiler does not try to make it so, and no diagnostic reports
+  it. This is a stated departure, and the register of known differences holds its rows
+  as departures.
+- A refusal that reads a static type is passed the same way: `o.q as Fn` is refused with
+  `RestParameterMisaligned`, and `(o.q as typeof o.q | Fn) as Fn` compiles and faults.
+- Two places where TypeScript's own checking lets a value of another kind through with no
+  assertion are treated the same: a property narrowed by `typeof` that a call then
+  changes, and a list written through a variable of a wider element type (`number[]` held
+  as `(number | string)[]`).
+
+A difference that only a false assertion reaches is this departure and not a limit. A
+limit names a cast only where the assertion is true, where the same state is also reached
+with no assertion, or where the compiler is to refuse the cast when the program is
+compiled.
+
+No code is added to the lowering to find the kind of a value an assertion is false about.
+The sets a reader of a lowering change writes stay inside the subset, and a row whose
+assertion is false is a finding only where it does something other than give nothing or
+fault: a program that does not end, or a host object that is changed
+(`docs/devs/lowering-comparison.md`, "What Every Reader Is Given").
 
 ## Pin or Block
 
@@ -654,12 +690,6 @@ so a value's own struct type can differ from its static type anywhere.
     System too; a state field of one of these names is read as any other is.
   - Limit: the value a rule, a host or another tile gets of a System holds its methods
     as fields beside the state's fields. No diagnostic reports it.
-  - Limit: where the state is no struct behind a cast, such as a map, a function, a
-    number, a text, a boolean or a member of an enum (`state: new Map() as unknown as {
-    count: number }`), it holds no method. A call of a method faults, and one the user
-    `init` makes keeps the System from starting; `Sys.m?.()` and a read of the method
-    give nothing. TypeScript runs the method where the state is an object. No diagnostic
-    reports it.
   - Limit: a method read as a value and called bare that calls a sibling through `this`
     (`const f = Sys.sibling; f(3)`) runs the sibling, with nothing as `this` too, where
     TypeScript throws at that call. No diagnostic reports it.
@@ -773,15 +803,7 @@ so a value's own struct type can differ from its static type anywhere.
   a member of an enum. Any other value is an object, a buffer and a promise of the host
   included, and `new` gives it.
 - Limit: a call of an `async` function of user code that is not awaited gives the
-  function's value, not a promise. A constructor that returns such a call behind a cast
-  (`return later() as unknown as K`) therefore returns that value: where it is a number
-  or another value that is no object, `new` gives the instance, and where it is an
-  object, `new` gives that object. TypeScript gives the promise in both. No diagnostic
-  reports it.
-- Limit: a constructor that returns the result of a host method that gives no value
-  (`return w.reset() as unknown as K`) gives that result where the host hands out its
-  void value, which is not the value nothing, and `new` then gives no instance.
-  TypeScript gives the instance. No diagnostic reports it.
+  function's value, not a promise. No diagnostic reports it.
 - The id-keyed store is the IR node `StructSet`, emitted only for the struct the
   same code has just built, whose own type is the one the slot belongs to: an
   object literal, a constructor's parameter properties and field initializers, the
@@ -857,11 +879,11 @@ so a value's own struct type can differ from its static type anywhere.
 - An enum value at run time is no string. Used as a key of a struct, as a key of a
   record or as the separator of a `.join()`, it is converted to the text of its value,
   the key TypeScript uses. The value decides, not the static type:
-  `emitEnumMemberToText` tests the value on the stack, so a member held as `any`, in a
-  string variable, or behind a type parameter or a cast is converted too. That holds
-  where the access takes the key's value; the bullet on when "the access is the same"
-  says where the name of the key's type stands instead. `emitKeyToName` leaves the test
-  out where the static type is the enum, whose own conversion does the same.
+  `emitEnumMemberToText` tests the value on the stack, so a member held in a string
+  variable, or behind a type parameter or a cast, is converted too. That holds where the
+  access takes the key's value; the bullet on when "the access is the same" says where
+  the name of the key's type stands instead. `emitKeyToName` leaves the test out where
+  the static type is the enum, whose own conversion does the same.
 - A key of a record is a text, as in TypeScript: `r[1]` and `r["1"]` are one entry. The
   registered type of a record can keep a number key and its text apart, so an enum
   member and a number are converted to a text (`emitRecordKeyToText`) where an element
@@ -869,17 +891,9 @@ so a value's own struct type can differ from its static type anywhere.
   rest of one. In a pattern, a number under a key typed as one string literal stands for
   the name of that type instead (the bullet on a value that gives no name). A key that
   is a constant text in the emitted code is not tested. A `Map` keeps its keys as they
-  are, the number 1 apart from the text "1".
-- Limit: the keys a `for...in` over a record gives are texts, as TypeScript's are, also
-  of an entry stored under a number, and an operator or a list store does not convert a
-  text that stands behind a number type. `Number(k)`, `parseInt(k)`, `parseFloat(k)` and
-  `+k` are refused, so an author gives such a key a number type only by a cast (`k as
-  unknown as number`) or through `any`. Arithmetic with such a value gives nothing; `<`,
-  `>`, `<=`, `>=`, `==`, `!=` and `!==` with a number are false; and a store to a list
-  under it, plain or compound, faults. A list read under it finds the element.
-  TypeScript converts the text to the number in each of these but `+`, which joins the
-  two as text, and `!==`, which is true of a text and a number. No diagnostic reports
-  it.
+  are, the number 1 apart from the text "1". The keys a `for...in` over a record gives
+  are texts, also of an entry stored under a number. `Number(k)`, `parseInt(k)`,
+  `parseFloat(k)` and `+k` are refused, so no such key becomes a number.
 - A key of one string literal type can hold a value that gives no name: a number, a
   boolean or nothing behind a cast, or, with no cast, a number or nothing that the
   declared type of the variable or the property allows and narrowing left out (`let mk:
@@ -911,23 +925,17 @@ so a value's own struct type can differ from its static type anywhere.
   member, and its conversion to a text and a `.join()` of a list that holds it fault.
   One that is the key of a member and the value of none (`"A" as E` with `A = "x"`) is
   the member of that key, and `.join()` gives that member's value. The same holds where
-  such a value is a key of a struct or of a record, or the separator of a `.join()`,
-  also where `any` hides the enum: the first faults, and the second names the member's
-  value. TypeScript keeps the string in both, and `docs/specs/user-code-conversions.md`,
-  "The type of `??`", refuses such a `??`, a check the compiler does not have. No
-  diagnostic reports any of them.
+  such a value is a key of a struct or of a record, or the separator of a `.join()`: the
+  first faults, and the second names the member's value. TypeScript keeps the string in
+  both, and `docs/specs/user-code-conversions.md`, "The type of `??`", refuses such a
+  `??`, a check the compiler does not have. No diagnostic reports any of them.
 - Limit: these stay strings and are no member of the enum: a literal cast to the type of
   one member (`"x" as E.A`), to a union of members or of the enum and `undefined`, or to
   an enum that has a single member or whose members all have one value; a literal cast
-  first to `unknown`, `any`, `string` or its own literal type; a template literal; and a
-  string held by a variable. `===` and `!==` between such a string and a value of the
-  enum type are both false, and its conversion to a text in a template literal faults,
-  or is refused where the type is a union with `undefined`. No diagnostic reports the
-  others.
-- Limit: a method declared to give `any` that gives a member of an enum fits an
-  interface's method declared to give `any`, and the value is the member, not its text.
-  Used as a text there, its length is not that of the text, and `===` with the text is
-  false. No diagnostic reports it.
+  first to `string` or its own literal type; a template literal; and a string held by a
+  variable. `===` and `!==` between such a string and a value of the enum type are both
+  false, and its conversion to a text in a template literal faults, or is refused where
+  the type is a union with `undefined`. No diagnostic reports the others.
 - Limit: a member of an enum as the key of a `Map` faults, in a read and in a store. It
   is not converted, because `keys()` would then give back text under the enum's type,
   which equals no member. No diagnostic reports it.
@@ -1008,15 +1016,9 @@ so a value's own struct type can differ from its static type anywhere.
   method of the class the object is typed as, a method of a System on an object written
   as the System), and a property read or destructuring of a
   function, is refused with `PropertyOfNonStructNotSupported`.
-- Limit: a function value behind a cast to an object type
-  (`(f as unknown as Q).x = 7`), held in a variable or a field or read through an
-  interface, is not known to be a function. A store of a property on it faults, and so
-  does one through a method of a System that is held in a variable or under another
-  type. No diagnostic reports it.
-- Limit: a function value behind a cast to another kind, a method read as a value
-  included, is used as that kind. As a list, a record or a text it faults; as a number,
-  arithmetic with it gives nothing; and as a function type without the function's rest
-  parameter, a call faults when the function uses the list. No diagnostic reports it.
+- Limit: a method of a System that is held in a variable or under another type is not
+  known to be a function there, and a store of a property through it faults. No
+  diagnostic reports it.
 - Inside user code nothing is checked, refused or reshaped where a value enters a
   type in order to make its fields readable. The sites where a value leaves user
   code are those of the next section.
@@ -1070,12 +1072,11 @@ therefore becomes one the reader understands. `T | undefined` counts as `T`.
   `ctx.rule.setVariable`, the state of a System, a call of a user function, an
   element of a list, and a property of an object literal.
 - Limit: a new value is no instance of the original's class. In another tile, also one
-  whose program has the class, `instanceof` is false. A method `T` names is held in
-  its field, and a call of it runs with the new value as `this`; any other method is
-  not there, and a call of it faults. A field the class holds is read by its name. A
-  value cast to a host type it does not fit (`x as unknown as T`) becomes a new value
-  of `T` as well, with the fields of `T` it has; a field it lacks holds nothing. No
-  diagnostic reports it.
+  whose program has the class, `instanceof` is false. A method `T` names is held in its
+  field, and a call of it runs with the new value as `this`; any other method is not
+  there, and a call of it faults. A field the class holds is read by its name. A value
+  cast to a host type it does not fit becomes a new value of `T` as well, with the
+  fields of `T` it has; a field it lacks holds nothing. No diagnostic reports it.
 - Limit: a host function that changes a struct it is given, or tells whether two
   arguments are one object, acts on the new value where the value is not of its type.
   The caller does not see the change, and one value given as two arguments arrives as
@@ -1110,10 +1111,10 @@ therefore becomes one the reader understands. `T | undefined` counts as `T`.
   leaves as it is, and a rule finds no field for a getter of its class. No diagnostic
   reports it.
 - Limit: nothing is done where no one struct type is named: a type that is a union of
-  struct types, a parameter typed `any`, a store under a key with no name when the
-  program is compiled, and a store on an object typed as a union or as an
-  intersection. Nor is it done for a `T` that is hooked or native-backed, which user
-  code cannot build. No diagnostic reports it.
+  struct types, a store under a key with no name when the program is compiled, and a
+  store on an object typed as a union or as an intersection. Nor is it done for a `T`
+  that is hooked or native-backed, which user code cannot build. No diagnostic reports
+  it.
 - Limit: a value of a hooked or native-backed host type handed over under another host
   type user code can build is not the host's object. The new value has the
   fields `T` declares, read through the hooks at that moment, and none of the

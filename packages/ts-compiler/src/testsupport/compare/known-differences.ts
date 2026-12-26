@@ -496,6 +496,44 @@ export const DEPARTURES: readonly Departure[] = [
       },
     ],
   },
+  {
+    name: "a value under a type an assertion gives it falsely",
+    reason:
+      "The compiler chooses code by the static type, and an assertion emits no test of the value. A cast, a type predicate " +
+      "or `!` that is not true of the value therefore makes the program compute with a value of another kind than the " +
+      "code was chosen for.",
+    definedBy: [`${INSTRUCTIONS}, "Assertions Are Trusted"`],
+    authorsMustKnow:
+      "A cast, a type predicate or `!` that is not true of the value gives nothing, a fault or another value than " +
+      "TypeScript's, so narrow the value instead.",
+    covers: [
+      {
+        set: "systems",
+        items: { family: ["otherState"], use: ["mapMethod", "functionMethod"] },
+        ends: { class: "fault" },
+      },
+      {
+        set: "stated-limits",
+        items: { family: ["forInKeyAsNumber"], use: ["listStore", "listCompound"] },
+        ends: { class: "fault" },
+      },
+      {
+        set: "stated-limits",
+        items: { family: ["forInKeyAsNumber"], use: ["times", "minus", "plus"] },
+        ends: { class: "wrong", gives: '"undefined|undefined|undefined|"' },
+      },
+      {
+        set: "stated-limits",
+        items: { family: ["forInKeyAsNumber"], use: ["less", "equal", "notEqual", "notStrictEqual"] },
+        ends: { class: "wrong", gives: '"fff"' },
+      },
+      {
+        set: "method-values",
+        items: { family: ["parameters"], type: ["own"], use: ["restBehindCast", "restBehindCastInField"] },
+        ends: { class: "fault" },
+      },
+    ],
+  },
 ];
 
 /** The differences that are to be closed. */
@@ -521,7 +559,8 @@ export const LIMITS: readonly Limit[] = [
     name: "a value read through a type of another kind",
     sees:
       "A struct read under a key through a cast to a record faults. An entry of a record read through a cast to an object " +
-      "type with a field of its name is nothing.",
+      "type with a field of its name is nothing. An object literal held in a variable of a record type, which needs no " +
+      "cast, faults the same way under a key.",
     right: "An object has one kind in TypeScript: each read gives the field or the entry the value holds.",
     closes: "A value used through a type of another kind is read as the kind it is.",
     covers: [
@@ -731,12 +770,6 @@ export const LIMITS: readonly Limit[] = [
       "The arguments of a call are laid out for the function that is called, not for the signature the call sees.",
     covers: [
       { set: "stated-limits", items: { family: ["restPosition"] }, ends: { class: "wrong" } },
-      // A method with a rest parameter behind a cast to a function type without it gets nothing for its list, and faults.
-      {
-        set: "method-values",
-        items: { family: ["parameters"], type: ["own"], use: ["restBehindCast", "restBehindCastInField"] },
-        ends: { class: "fault" },
-      },
       { set: "systems", items: { family: ["restPosition"], use: ["restUnderSingles"] }, ends: { class: "fault" } },
       { set: "systems", items: { family: ["restPosition"], use: ["singlesUnderRest"] }, ends: { class: "wrong" } },
     ],
@@ -770,23 +803,6 @@ export const LIMITS: readonly Limit[] = [
           class: "refused",
           codes: [LoweringDiagCode.NoConversionToTargetType, LoweringDiagCode.StructurallyIncompatibleTypes],
         },
-      },
-    ],
-  },
-  {
-    name: "a System whose state is a map or a function behind a cast",
-    sees:
-      "The methods of a System are held in its state, and only a struct can hold them. Where a cast gives an object type " +
-      "to a state that is no struct, such as a map, a function, a number, a text, a boolean or a member of an enum, a call " +
-      "of a method faults, and one the user `init` makes keeps the System from starting. `Sys.m?.()` and a read of the " +
-      "method give nothing. No diagnostic reports it.",
-    right: "TypeScript puts the methods on the map or the function, and a call runs the method.",
-    closes: "A state that is not a struct is refused when its own type, behind the cast, shows it.",
-    covers: [
-      {
-        set: "systems",
-        items: { family: ["otherState"], use: ["mapMethod", "functionMethod"] },
-        ends: { class: "fault" },
       },
     ],
   },
@@ -929,35 +945,6 @@ export const LIMITS: readonly Limit[] = [
     covers: [{ set: "stated-limits", items: { family: ["compoundOfOtherType"] }, ends: { class: "wrong" } }],
   },
   {
-    name: "a key a for...in gives, cast to a number",
-    sees:
-      "The keys a `for...in` over a record gives are texts, also of an entry stored under a number, and a cast " +
-      "(`k as unknown as number`) or a pass through `any` converts nothing. Arithmetic with one gives nothing, `<`, `==`, " +
-      "`!=` and `!==` with a number are false, and a store to a list under one, plain or compound, faults. `Number(k)`, " +
-      "`parseInt(k)` and `+k` are refused. No diagnostic reports it.",
-    right:
-      "TypeScript converts the text to the number in each but `+`, which joins the two as text, and `!==`, which is true " +
-      "of a text and a number. The number itself is what `Number(k)` gives.",
-    closes:
-      "The global `Number(x)` of `docs/specs/user-code-builtins.md` gives the number without a cast. Operators that take a " +
-      "value of another kind than their static type says close the cast form.",
-    covers: [
-      {
-        set: "stated-limits",
-        items: {
-          family: ["forInKeyAsNumber"],
-          use: ["times", "minus", "plus", "less", "equal", "notEqual", "notStrictEqual"],
-        },
-        ends: { class: "wrong" },
-      },
-      {
-        set: "stated-limits",
-        items: { family: ["forInKeyAsNumber"], use: ["listStore", "listCompound"] },
-        ends: { class: "fault" },
-      },
-    ],
-  },
-  {
     name: "a string held by a variable and cast to an enum",
     sees:
       "`s as E`, with a variable `s` of type string that holds the value of a member, is no member of the enum: it equals " +
@@ -991,8 +978,8 @@ export const LIMITS: readonly Limit[] = [
       "in TypeScript, but a template literal of it and a `.join()` of a list that holds it fault. One that is the key of a " +
       'member and the value of none, "A" with `A = "x"`, is that member: `===` and `!==` answer for the member, a `switch` ' +
       "takes its case, and a template literal and a `.join()` give its value. Used as a key of a struct or of a record, or as " +
-      "the separator of a `.join()`, the first faults and the second names that member's value, also where `any` hides the " +
-      "enum. No diagnostic reports it.",
+      "the separator of a `.join()`, the first faults and the second names that member's value. No diagnostic " +
+      "reports it.",
     right:
       "TypeScript keeps the string: it equals no member, and its text, and the name it gives as a key, is the string. After `??` the conversions spec refuses " +
       "the source instead, because the type on the left admits no `undefined` and the literal is not of that type " +
@@ -1164,7 +1151,7 @@ export const LIMITS: readonly Limit[] = [
       "of a generic that has a member of type `unknown`, as `Box<unknown>` has with `interface Box<T> { v?: T }`. The " +
       "object literal is refused also where it leaves the field out.",
     right: "TypeScript accepts the type, and every use of a value of it gives its value.",
-    closes: "A type id for a member of type `unknown` or `any`, so that an instance over them has a struct.",
+    closes: "A type id for a member of type `unknown`, so that an instance over it has a struct.",
     covers: [
       {
         set: "self-containing",

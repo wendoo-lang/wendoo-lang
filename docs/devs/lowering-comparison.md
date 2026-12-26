@@ -337,7 +337,8 @@ without a change of what a function does:
 
 A set is a module that exports `rows`, or a JSON file that holds the list. A
 reader's set lives outside the repository, as an `.mjs` file. It generates its
-rows from fixed lists, typically values by receivers by operations:
+rows from fixed lists, typically values by receivers by operations. A set stays
+inside the subset, as "What Every Reader Is Given" says.
 
 ```js
 const values = { small: "1", nothing: "(undefined as number | undefined) as number" };
@@ -399,7 +400,8 @@ The register keeps two kinds of entry apart, each in a list of its own:
 
 A difference is a departure only where an accepted spec or
 `.github/instructions/ts-compiler.instructions.md` states the behavior. Any
-other is a limit.
+other is a limit. A difference that only a false assertion reaches is one departure,
+defined by "Assertions Are Trusted" of that file.
 
 An entry names its rows by the list items they are generated from, which a row
 carries in `items`. A selection names a set and, for some of its lists, the items
@@ -528,6 +530,13 @@ its reader has seen nothing else.
 - WHAT THE CHANGE LEAVES as it is on the base build, by name.
 - THE KNOWN LIMITS, one sentence each, with: "do not report these again, and do
   report a source they do not describe".
+- THE SUBSET: rows are written inside the subset of
+  `.github/instructions/ts-compiler.instructions.md`, "Constructs Outside the Subset": no
+  `any`, no cast TypeScript cannot check, no `declare` of a value, no comment that
+  silences TypeScript. A row whose assertion is false (a cast, a type predicate or `!`
+  that is not true of the value) is a finding only where it does something other than
+  give nothing or fault, such as a program that does not end or a host object that is
+  changed ("Assertions Are Trusted" there).
 - THE BAR (below).
 - THE READER'S RULES: edit nothing in the repository and write no probe file
   into its tracked folders; no git write; sets, notes and result files go
@@ -583,11 +592,11 @@ edit.
    SILENT row ADDED BY THE CHANGE (it adds the path or makes it reachable) or
    SAME ON THE BASE BUILD.
 3. FOR EVERY PLACE THE CHANGE READS A STATIC TYPE TO CHOOSE CODE, ask what
-   happens when the value's own kind differs from that type, and run it: a value
-   behind a cast, behind `any` or `unknown`, behind a type parameter, a union or
-   an intersection; a narrowed variable a call changed; a function that returns
-   another value than its type says; a value a host handed out; a member of an
-   enum, of user code or of the host, whose value is not its key.
+   happens when the value's own kind differs from that type with no assertion
+   in the source, and run it: a value under a type parameter, a union, an
+   intersection or an interface its own type is assignable to; a value a host
+   handed out; a member of an enum, of user code or of the host, whose value is
+   not its key. A value that only a false assertion puts there is no row.
 4. HUNT with generated rows, by family: for each construct the change touches
    (`<families>`), vary the value, the static type of the receiver and the way
    the value enters it, in each spelling of the site, and list every row worse
