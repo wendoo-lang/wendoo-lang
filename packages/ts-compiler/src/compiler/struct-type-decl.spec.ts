@@ -402,8 +402,8 @@ import { Position } from "./position";
 export default Sensor({
   name: "read x",
   args: [param("pos", { type: Position, anonymous: true })],
-  onExecute(ctx: Context, args: { pos: Position }): number {
-    return args.pos.x;
+  onExecute(ctx: Context, args: { pos: Position | undefined }): number {
+    return args.pos!.x;
   },
 });
 `;
@@ -434,8 +434,8 @@ import { Position } from "./position";
 export default Sensor({
   name: "read x",
   args: [param("pos", { type: Position, anonymous: true })],
-  onExecute(ctx: Context, args: { pos: Position }): number {
-    return args.pos.x;
+  onExecute(ctx: Context, args: { pos: Position | undefined }): number {
+    return args.pos!.x;
   },
 });
 `;
@@ -488,8 +488,8 @@ export default Conversion({
 export default Sensor({
   name: "decode packet",
   args: [param("packet", { type: "buffer", anonymous: true })],
-  onExecute(ctx: Context, args: { packet: Buffer }): number {
-    const b = args.packet;
+  onExecute(ctx: Context, args: { packet: Buffer | undefined }): number {
+    const b = args.packet!;
     if (b.length() !== 3) return -2;
     return b.get(0) * 10000 + b.get(1) * 100 + b.get(2);
   },

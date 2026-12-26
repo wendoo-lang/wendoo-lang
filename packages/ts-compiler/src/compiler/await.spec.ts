@@ -181,8 +181,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  async onExecute(ctx: Context, args: { w: Widget }): Promise<string> {
-    const result = await args.w.fetchData("test-url");
+  async onExecute(ctx: Context, args: { w: Widget | undefined }): Promise<string> {
+    const result = await args.w!.fetchData("test-url");
     return result;
   },
 });
@@ -232,9 +232,9 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  async onExecute(ctx: Context, args: { w: Widget }): Promise<string> {
-    const a = await args.w.fetchData("first");
-    const b = await args.w.fetchData("second");
+  async onExecute(ctx: Context, args: { w: Widget | undefined }): Promise<string> {
+    const a = await args.w!.fetchData("first");
+    const b = await args.w!.fetchData("second");
     return a + b;
   },
 });
@@ -292,9 +292,9 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  async onExecute(ctx: Context, args: { w: Widget }): Promise<string> {
+  async onExecute(ctx: Context, args: { w: Widget | undefined }): Promise<string> {
     const before = "prefix-";
-    const fetched = await args.w.fetchData("data");
+    const fetched = await args.w!.fetchData("data");
     return before + fetched;
   },
 });
@@ -345,7 +345,7 @@ ${isBeside ? above : ""}
 export default Sensor({
   name: "beside a class",
   args: [param("w", { type: "Widget" })],
-  async onExecute(ctx: Context, args: { w: Widget }): Promise<${returns}> { ${body} },
+  async onExecute(ctx: Context, args: { w: Widget | undefined }): Promise<${returns}> { ${body} },
 });
 `,
         {
@@ -381,7 +381,7 @@ export default Sensor({
       [
         "an awaited call on a host struct",
         "string",
-        'return await args.w.fetchData("x");',
+        'return await args.w!.fetchData("x");',
         { value: "host", waits: 1 },
       ],
       [
@@ -393,13 +393,13 @@ export default Sensor({
       [
         "awaited calls on the two, in one expression",
         "string",
-        'const o = new K() as unknown as Widget; return (await o.fetchData("x")) + (await args.w.fetchData("y"));',
+        'const o = new K() as unknown as Widget; return (await o.fetchData("x")) + (await args.w!.fetchData("y"));',
         { value: "x!host", waits: 1 },
       ],
       [
         "a call of a synchronous one on a host struct",
         "number",
-        'return args.w.getValue("x");',
+        'return args.w!.getValue("x");',
         { value: 42, waits: 0 },
       ],
       [
@@ -417,19 +417,19 @@ export default Sensor({
       [
         "awaited calls in a loop, on the two in turn",
         "string",
-        'const ws: Widget[] = [args.w, new K() as unknown as Widget]; let t = ""; for (let i = 0; i < 4; i++) { t += await ws[i % 2].fetchData("x"); } return t;',
+        'const ws: Widget[] = [args.w!, new K() as unknown as Widget]; let t = ""; for (let i = 0; i < 4; i++) { t += await ws[i % 2].fetchData("x"); } return t;',
         { value: "hostx!hostx!", waits: 2 },
       ],
       [
         "awaited calls as two arguments of one call",
         "string",
-        'const o = new K() as unknown as Widget; const join = (a: string, b: string): string => a + "," + b; return join(await o.fetchData("x"), await args.w.fetchData("y")) + ";" + join(await args.w.fetchData("y"), await o.fetchData("x"));',
+        'const o = new K() as unknown as Widget; const join = (a: string, b: string): string => a + "," + b; return join(await o.fetchData("x"), await args.w!.fetchData("y")) + ";" + join(await args.w!.fetchData("y"), await o.fetchData("x"));',
         { value: "x!,host;host,x!", waits: 2 },
       ],
       [
         "awaited calls whose result is discarded",
         "number",
-        'const k = new K(); const o = k as unknown as Widget; await o.fetchData("x"); await args.w.fetchData("y"); await o.fetchData("z"); return k.calls;',
+        'const k = new K(); const o = k as unknown as Widget; await o.fetchData("x"); await args.w!.fetchData("y"); await o.fetchData("z"); return k.calls;',
         { value: 2, waits: 1 },
       ],
     ] as const) {
@@ -453,21 +453,21 @@ export default Sensor({
         return diagnostics.some((d) => d.code === LoweringDiagCode.UnawaitedAsyncCall);
       };
       for (const [statement, isWarned] of [
-        ['args.w.fetchData("x");', true],
-        ['(args.w.fetchData("x"));', true],
-        ['(args.w.fetchData("x") as unknown);', true],
-        ['args.w.fetchData("x")!;', true],
-        ['args.w?.fetchData("x");', false],
-        ['const z = args.w.fetchData("x");', false],
+        ['args.w!.fetchData("x");', true],
+        ['(args.w!.fetchData("x"));', true],
+        ['(args.w!.fetchData("x") as unknown);', true],
+        ['args.w!.fetchData("x")!;', true],
+        ['args.w!?.fetchData("x");', false],
+        ['const z = args.w!.fetchData("x");', false],
       ] as const) {
         assert.deepEqual([warns(statement, false), warns(statement, true)], [isWarned, isWarned], statement);
       }
     });
 
     for (const [title, call] of [
-      ["under a key", 'args.w["getValue"]("x")'],
-      ["with ?.()", 'args.w.getValue?.("x")'],
-      ["of a callee in ( )", '(args.w.getValue)("x")'],
+      ["under a key", 'args.w!["getValue"]("x")'],
+      ["with ?.()", 'args.w!.getValue?.("x")'],
+      ["of a callee in ( )", '(args.w!.getValue)("x")'],
     ]) {
       test(`a call of a host method ${title} is refused`, () => {
         const { diagnostics } = compileBeside("number", `return ${call};`);
@@ -486,8 +486,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  async onExecute(ctx: Context, args: { w: Widget }): Promise<number> {
-    const val = await args.w.getValue("score");
+  async onExecute(ctx: Context, args: { w: Widget | undefined }): Promise<number> {
+    const val = await args.w!.getValue("score");
     return val;
   },
 });

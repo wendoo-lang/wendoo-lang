@@ -32,11 +32,11 @@ interface Holder {
 }
 
 const HOLDERS: Record<string, Holder> = {
-  hostType: { object: "args.m", showsReadOnly: true },
-  userCast: { object: "(args.m as User)" },
-  userVariable: { bind: "const h: User = args.m;" },
-  union: { bind: "const h: HostMover | User = args.m;", showsReadOnly: true, refusedAsArgument: true },
-  generic: { through: { signature: "<T extends User>(h: T, ctx: Context)", given: "args.m" } },
+  hostType: { object: "args.m!", showsReadOnly: true },
+  userCast: { object: "(args.m! as User)" },
+  userVariable: { bind: "const h: User = args.m!;" },
+  union: { bind: "const h: HostMover | User = args.m!;", showsReadOnly: true, refusedAsArgument: true },
+  generic: { through: { signature: "<T extends User>(h: T, ctx: Context)", given: "args.m!" } },
   plainUnderUser: { bind: `${PLAIN} const h = o;` },
   plainUnderHost: { bind: `${PLAIN} const h = o as unknown as HostMover;`, showsReadOnly: true },
 };
@@ -172,7 +172,7 @@ const ways = Object.entries(WAY_TYPES).flatMap(([holder, type]) =>
       above: `${TYPES}\n${above?.(type) ?? ""}`,
       hostValues: { m: "HostMover" },
       returns: "string",
-      body: `const h: ${type} = args.m; ${store} return \`\${h.pos.x},\${h.pos.y}\`;`,
+      body: `const h: ${type} = args.m!; ${store} return \`\${h.pos.x},\${h.pos.y}\`;`,
     })
   )
 );
@@ -199,7 +199,7 @@ const carried = Object.entries(CARRIERS).flatMap(([carrier, type]) =>
       above: TYPES,
       hostValues: { c: "HostCarrier" },
       returns: "string",
-      body: `const h: ${type} = args.c; ${store} return \`\${h.body.pos.x},\${h.body.pos.y}\`;`,
+      body: `const h: ${type} = args.c!; ${store} return \`\${h.body.pos.x},\${h.body.pos.y}\`;`,
     })
   )
 );

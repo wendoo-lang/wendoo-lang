@@ -447,7 +447,7 @@ import { Handed, Sensor, param, type Context } from "wendoo";
 export default Sensor({
   name: "handed",
   args: [param("k", { type: Handed })],
-  onExecute(ctx: Context, args: { k: Handed }): ${type} { return ${expression}; },
+  onExecute(ctx: Context, args: { k: Handed | undefined }): ${type} { return ${expression}; },
 });
 `;
     const { tsErrors, results } = compileUserSources({ "entry.ts": source }, host);
@@ -473,8 +473,8 @@ export default Sensor({
       ],
     ] as [string, number][][]) {
       const [[key], [other]] = members;
-      assert.equal(givenHanded(members, key, "boolean", `args.k === Handed.${key}`), true);
-      assert.equal(givenHanded(members, key, "boolean", `args.k === Handed.${other}`), false);
+      assert.equal(givenHanded(members, key, "boolean", `args.k! === Handed.${key}`), true);
+      assert.equal(givenHanded(members, key, "boolean", `args.k! === Handed.${other}`), false);
     }
   });
 
@@ -485,8 +485,8 @@ export default Sensor({
       ["b", "bee"],
       ["c", "sea"],
     ];
-    assert.equal(givenHanded(members, "1", "string", '"<" + args.k + ">"'), "<one>");
-    assert.equal(givenHanded(members, "1", "string", '[args.k, Handed.b].join("+")'), "one+bee");
+    assert.equal(givenHanded(members, "1", "string", '"<" + args.k! + ">"'), "<one>");
+    assert.equal(givenHanded(members, "1", "string", '[args.k!, Handed.b].join("+")'), "one+bee");
   });
 
   describe("joined into a text", () => {
@@ -563,7 +563,7 @@ ${declaration}
 
     const declarations: Record<string, (type: string) => string> = {
       "a param": (type) =>
-        `export default Sensor({ name: "probe", args: [param("k", { type: ${type} })], onExecute(ctx: Context, args: { k: Swapped }): boolean { return args.k === Swapped.a; } });`,
+        `export default Sensor({ name: "probe", args: [param("k", { type: ${type} })], onExecute(ctx: Context, args: { k: Swapped | undefined }): boolean { return args.k! === Swapped.a; } });`,
       returnType: (type) =>
         `export default Sensor({ name: "probe", returnType: ${type}, onExecute(ctx: Context): Swapped { return Swapped.a; } });`,
       outputs: (type) =>

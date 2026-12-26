@@ -222,8 +222,8 @@ export default Sensor({
   id: "snamount",
   name: "amount-inline",
   args: [param("amount", { type: "number", anonymous: true })],
-  onExecute(ctx: Context, args: { amount: number }): number {
-    return args.amount;
+  onExecute(ctx: Context, args: { amount: number | undefined }): number {
+    return args.amount!;
   },
 });
 `;
@@ -587,8 +587,8 @@ export default Sensor({
   id: "snscaled",
   name: "scaled",
   args: [param("amount", { type: "number", anonymous: true })],
-  onExecute(ctx: Context, args: { amount: number }): number {
-    return args.amount * 10;
+  onExecute(ctx: Context, args: { amount: number | undefined }): number {
+    return args.amount! * 10;
   },
 });
 `;

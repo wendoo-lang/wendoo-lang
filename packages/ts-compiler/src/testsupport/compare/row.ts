@@ -40,9 +40,10 @@ export interface Row {
   files?: Readonly<Record<string, string>>;
   /**
    * Host values given to the row: the struct type by name. When the entry is
-   * called once they are its arguments, in this order; `body` reads them as
-   * `args.<name>`, and `files` declares them itself. In a brain each is the
-   * brain variable of its name, set before every think.
+   * called once they are its arguments, in this order, and `files` declares
+   * them itself. A slot of `args` can hold nothing, so `body` reads a host value
+   * as `args.<name>!`. In a brain each is the brain variable of its name, set
+   * before every think.
    */
   hostValues?: Readonly<Record<string, string>>;
   /** What this row adds to the host. */
@@ -60,7 +61,7 @@ export function filesOf(row: Row): Record<string, string> {
   if (row.body === undefined) return { ...row.files };
   const values = row.run ? [] : Object.entries(row.hostValues ?? {});
   const params = values.map(([name, type]) => `param("${name}", { type: "${type}" })`).join(", ");
-  const args = values.map(([name, type]) => `${name}: ${type}`).join("; ");
+  const args = values.map(([name, type]) => `${name}: ${type} | undefined`).join("; ");
   const returns = row.returns ?? "number";
   const entry = `${WENDOO_IMPORT}
 ${row.above ?? ""}

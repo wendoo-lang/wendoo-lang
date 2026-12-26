@@ -114,8 +114,8 @@ export default Sensor({
   args: [
     optional(param("distance", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { distance: number }): boolean {
-    return args.distance < 10;
+  onExecute(ctx: Context, args: { distance: number | undefined }): boolean {
+    return args.distance! < 10;
   },
 });
 `;
@@ -150,8 +150,8 @@ export default Sensor({
   args: [
     optional(param("distance", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { distance: number }): boolean {
-    return args.distance < 10;
+  onExecute(ctx: Context, args: { distance: number | undefined }): boolean {
+    return args.distance! < 10;
   },
 });
 `;
@@ -274,8 +274,8 @@ export default Sensor({
   args: [
     param("x", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { x: number }): number {
-    return args.x + 10;
+  onExecute(ctx: Context, args: { x: number | undefined }): number {
+    return args.x! + 10;
   },
 });
 `;
@@ -307,8 +307,8 @@ export default Sensor({
   args: [
     optional(param("distance", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { distance: number }): boolean {
-    return args.distance < 10;
+  onExecute(ctx: Context, args: { distance: number | undefined }): boolean {
+    return args.distance! < 10;
   },
 });
 `;

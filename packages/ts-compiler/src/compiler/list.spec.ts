@@ -539,9 +539,9 @@ export default Sensor({
   args: [
     optional(param("idx", { type: "number", default: 2 })),
   ],
-  onExecute(ctx: Context, args: { idx: number }): number {
+  onExecute(ctx: Context, args: { idx: number | undefined }): number {
     const nums: NumberList = [100, 200, 300];
-    return nums[args.idx];
+    return nums[args.idx!];
   },
 });
 `;
@@ -897,8 +897,8 @@ export default Sensor({
   args: [
     optional(param("threshold", { type: "number", default: 3 })),
   ],
-  onExecute(ctx: Context, args: { threshold: number }): NumberList {
-    const threshold = args.threshold;
+  onExecute(ctx: Context, args: { threshold: number | undefined }): NumberList {
+    const threshold = args.threshold!;
     const nums: NumberList = [1, 2, 3, 4, 5];
     return nums.filter((x: number): boolean => x > threshold);
   },
@@ -979,8 +979,8 @@ export default Sensor({
   args: [
     optional(param("factor", { type: "number", default: 10 })),
   ],
-  onExecute(ctx: Context, args: { factor: number }): NumberList {
-    const factor = args.factor;
+  onExecute(ctx: Context, args: { factor: number | undefined }): NumberList {
+    const factor = args.factor!;
     const nums: NumberList = [1, 2, 3];
     return nums.map((x: number): number => x * factor);
   },

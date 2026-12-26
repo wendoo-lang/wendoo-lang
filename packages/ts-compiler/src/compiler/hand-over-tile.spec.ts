@@ -329,8 +329,8 @@ const EXITS: readonly Exit[] = [
 ];
 
 /** Reads the argument it is given, a value another tile gave. */
-const READ = (type: string, ref: string, expression = "args.p.x + 7", above = ""): string =>
-  `${above}export default Sensor({ name: "read", args: [param("p", { type: ${ref}, anonymous: true })], onExecute(ctx: Context, args: { p: ${type} }): number { return ${expression}; } });`;
+const READ = (type: string, ref: string, expression = "args.p!.x + 7", above = ""): string =>
+  `${above}export default Sensor({ name: "read", args: [param("p", { type: ${ref}, anonymous: true })], onExecute(ctx: Context, args: { p: ${type} | undefined }): number { return ${expression}; } });`;
 
 /** The types a value is handed over under: one the host registers, and one user source declares. */
 const DECLARED_TYPES = [
@@ -460,7 +460,7 @@ function next(): Pt { turn = turn + 1; const a: any = turn % 2 === 1 ? new Compu
   test("an instance of a class without a getter the type names is handed over as itself", () => {
     const tiles = {
       t: `export default Sensor({ name: "t", returnType: Pos, onExecute(ctx: Context): Pos { return flipped(); } });`,
-      read: READ("Pos", "Pos", "(args.p as unknown) instanceof Flipped ? 1 : 0"),
+      read: READ("Pos", "Pos", "(args.p! as unknown) instanceof Flipped ? 1 : 0"),
     };
     const observed = run(tiles, ["$n = read t"], { typeName: "Pos" });
     assert.deepEqual([observed.values.n, observed.faults], [1, 0]);
@@ -525,7 +525,7 @@ describe("the new value keeps the other fields of the original", () => {
   test("a field a getter of the original fills is as the original holds it after the hand-over", () => {
     const tiles = {
       t: `export default Sensor({ name: "t", onExecute(ctx: Context): HostVec { const a: any = new Fills(); return a; } });`,
-      read: READ("HostVec", '"HostVec"', "(args.p as unknown as Fills).held"),
+      read: READ("HostVec", '"HostVec"', "(args.p! as unknown as Fills).held"),
     };
     const observed = run(tiles, ["$n = read t"]);
     assert.deepEqual([observed.values.n, observed.faults], [5, 0]);
@@ -535,7 +535,7 @@ describe("the new value keeps the other fields of the original", () => {
     test(`another tile reads a field that ${typeName} does not name`, () => {
       const tiles = {
         t: `export default Sensor({ name: "t", returnType: ${ref}, onExecute(ctx: Context): ${type} { return computed(); } });`,
-        read: READ(type, ref, "(args.p as unknown as Computed).k"),
+        read: READ(type, ref, "(args.p! as unknown as Computed).k"),
       };
       const observed = run(tiles, ["$n = read t"], { typeName: type });
       assert.deepEqual([observed.values.n, observed.faults], [4, 0]);
@@ -636,13 +636,13 @@ describe("limits of a value a tile hands out", () => {
     const t = `export default Sensor({ name: "t", returnType: ${ref}, onExecute(ctx: Context): ${type} { return ${make}; } });`;
 
     test(`a ${cls} given under ${type} is no instance of the class in another tile that has it`, () => {
-      const read = READ(type, ref, `(args.p as unknown) instanceof ${cls} ? 1 : 0`);
+      const read = READ(type, ref, `(args.p! as unknown) instanceof ${cls} ? 1 : 0`);
       const observed = run({ t, read }, ["$n = read t"], { typeName: type });
       assert.deepEqual([observed.values.n, observed.faults], [0, 0]);
     });
 
     test(`a method of a ${cls} given under ${type} is not there in another tile that has the class, and a call faults`, () => {
-      const read = READ(type, ref, `(args.p as unknown as ${cls}).three()`);
+      const read = READ(type, ref, `(args.p! as unknown as ${cls}).three()`);
       const observed = run({ t, read }, ["$n = read t"], { typeName: type, thinks: 1 });
       // A number variable no rule has set holds 0; the method would give 3.
       assert.deepEqual([observed.values.n, observed.faults], [0, 1]);
@@ -662,7 +662,7 @@ describe("limits of a value a tile hands out", () => {
   test("a field of a hooked original that the type does not name is not there in another tile", () => {
     const tiles = {
       t: `export default Sensor({ name: "t", returnType: "HostVec", onExecute(ctx: Context): HostVec { return actor(ctx); } });`,
-      read: READ("HostVec", '"HostVec"', "(args.p as unknown as HostActor).id ?? -1"),
+      read: READ("HostVec", '"HostVec"', "(args.p! as unknown as HostActor).id ?? -1"),
     };
     const observed = run(tiles, ["$n = read t"]);
     assert.deepEqual([observed.values.n, observed.faults], [-1, 0]);
@@ -695,7 +695,7 @@ function faulty(): HostVec { const a: any = new Faulty(); return a; }
   test("`ctx.brain.setVariable` names no type: another tile gets the instance itself, and a rule finds no field for its getter", () => {
     const tiles = {
       put: `export default Actuator({ name: "put", onExecute(ctx: Context): void { ctx.brain.setVariable("v", computed() as HostVec); } });`,
-      read: READ("HostVec", '"HostVec"', "(args.p as unknown) instanceof Computed ? 1 : 0"),
+      read: READ("HostVec", '"HostVec"', "(args.p! as unknown) instanceof Computed ? 1 : 0"),
     };
     const observed = run(tiles, ["put", "$n = read $v", "$m = $v .x"]);
     assert.deepEqual([observed.values.n, observed.values.m, observed.faults], [1, undefined, 0]);

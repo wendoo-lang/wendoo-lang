@@ -614,9 +614,9 @@ export default Sensor({
   args: [
     param("speed", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { speed: number }): number {
+  onExecute(ctx: Context, args: { speed: number | undefined }): number {
     const bag = args;
-    return bag.speed;
+    return bag.speed ?? 0;
   },
 });
 `;

@@ -97,8 +97,8 @@ export default Sensor({
   args: [
     param("target", { type: "ActorRef" }),
   ],
-  onExecute(ctx: Context, args: { target: ActorRef }): number {
-    let t: ActorRef = args.target;
+  onExecute(ctx: Context, args: { target: ActorRef | undefined }): number {
+    let t: ActorRef = args.target!;
     return 1;
   },
 });

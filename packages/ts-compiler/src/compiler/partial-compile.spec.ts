@@ -77,7 +77,7 @@ export default Actuator({
   id: "acsteer000000001",
   name: "steer",
   args: [param("target", { type: "number" })],
-  onExecute(ctx: Context, args: { target: number }): void {
+  onExecute(ctx: Context, args: { target: number | undefined }): void {
     const position: Position | undefined = undefined;
   },
 });
@@ -420,7 +420,7 @@ export default Actuator({
   id: "acsteer000000001",
   name: "robot steer",
   args: [param("position", { type: Position, anonymous: true })],
-  onExecute(ctx: Context, args: { position: Position }): void {
+  onExecute(ctx: Context, args: { position: Position | undefined }): void {
   },
 });
 `;

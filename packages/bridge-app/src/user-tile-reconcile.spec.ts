@@ -40,7 +40,7 @@ export default Actuator({
     param("speed", { type: "number" }),
     param("parameter.count", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { boost: boolean; speed: number; "parameter.count": number }): void {
+  onExecute(ctx: Context, args: { boost: boolean; speed: number | undefined; "parameter.count": number | undefined }): void {
   },
 });
 `;

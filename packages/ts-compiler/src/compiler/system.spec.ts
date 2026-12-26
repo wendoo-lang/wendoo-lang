@@ -1806,11 +1806,14 @@ const Two = System({ name: "two", state: { count: 2 }, tick(n: number): number {
     test("a call of a method on a host value held under a System's type faults", () => {
       const above = `const Sys = System({ name: "like", state: { id: 7 }, getValue(key: string): number { return 40; }, reset(): void {} });`;
       const row = { title: "host value", above, hostValues: { w: "Widget" } };
-      assert.deepEqual(runRow({ ...row, body: "const s: typeof Sys = args.w; return s.id;" }).end, {
+      assert.deepEqual(runRow({ ...row, body: "const s: typeof Sys = args.w!; return s.id;" }).end, {
         kind: "value",
         text: "1",
       });
-      assert.equal(runRow({ ...row, body: 'const s: typeof Sys = args.w; return s.getValue("k");' }).end.kind, "fault");
+      assert.equal(
+        runRow({ ...row, body: 'const s: typeof Sys = args.w!; return s.getValue("k");' }).end.kind,
+        "fault"
+      );
     });
     test("an accessor of a method's name on the state's class is the member through a variable, a parameter and a key of several names", () => {
       const above = `${withAccessor(GETTER)}\nfunction use(s: typeof Sys): number { return s.tick(1); }`;

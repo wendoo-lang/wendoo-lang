@@ -63,7 +63,7 @@ export default Actuator({
     param("label", { type: "string" }),
     param("target", { type: "number", anonymous: true }),
   ],
-  onExecute(ctx: Context, args: { distance: number; label: string; target: number }): void {
+  onExecute(ctx: Context, args: { distance: number | undefined; label: string | undefined; target: number | undefined }): void {
   },
 });
 `);
@@ -87,7 +87,7 @@ export default Actuator({
   args: [
     param("target", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { target: number }): void {
+  onExecute(ctx: Context, args: { target: number | undefined }): void {
   },
 });
 `);

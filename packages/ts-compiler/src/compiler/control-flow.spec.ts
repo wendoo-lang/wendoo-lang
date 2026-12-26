@@ -114,8 +114,8 @@ export default Sensor({
   args: [
     param("x", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { x: number }): boolean {
-    if (args.x > 5) {
+  onExecute(ctx: Context, args: { x: number | undefined }): boolean {
+    if (args.x! > 5) {
       return true;
     } else {
       return false;
@@ -151,8 +151,8 @@ export default Sensor({
   args: [
     param("x", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { x: number }): boolean {
-    if (args.x > 5) {
+  onExecute(ctx: Context, args: { x: number | undefined }): boolean {
+    if (args.x! > 5) {
       return true;
     } else {
       return false;
@@ -221,10 +221,10 @@ export default Sensor({
   args: [
     param("n", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { n: number }): number {
+  onExecute(ctx: Context, args: { n: number | undefined }): number {
     let count = 0;
     let i = 0;
-    while (i < args.n) {
+    while (i < args.n!) {
       count = count + 1;
       i = i + 1;
     }
@@ -293,13 +293,13 @@ export default Sensor({
   args: [
     param("n", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { n: number }): number {
+  onExecute(ctx: Context, args: { n: number | undefined }): number {
     let sum = 0;
     let i = 0;
     do {
       sum = sum + i;
       i = i + 1;
-    } while (i < args.n);
+    } while (i < args.n!);
     return sum;
   },
 });
@@ -408,9 +408,9 @@ export default Sensor({
   args: [
     param("n", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { n: number }): number {
+  onExecute(ctx: Context, args: { n: number | undefined }): number {
     let sum = 0;
-    for (let i = 0; i < args.n; i = i + 1) {
+    for (let i = 0; i < args.n!; i = i + 1) {
       sum = sum + i;
     }
     return sum;
@@ -816,10 +816,10 @@ export default Sensor({
   args: [
     param("x", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { x: number }): number {
-    if (args.x > 10) {
+  onExecute(ctx: Context, args: { x: number | undefined }): number {
+    if (args.x! > 10) {
       return 3;
-    } else if (args.x > 5) {
+    } else if (args.x! > 5) {
       return 2;
     } else {
       return 1;
@@ -892,8 +892,8 @@ export default Sensor({
   args: [
     param("x", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { x: number }): number {
-    return clamp(args.x, 0, 100);
+  onExecute(ctx: Context, args: { x: number | undefined }): number {
+    return clamp(args.x!, 0, 100);
   },
 });
 `;
@@ -954,8 +954,8 @@ export default Sensor({
   args: [
     param("val", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    return double(args.val);
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    return double(args.val!);
   },
 });
 `;
@@ -993,8 +993,8 @@ export default Sensor({
   args: [
     param("val", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    return addTwo(args.val);
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    return addTwo(args.val!);
   },
 });
 `;
@@ -1182,8 +1182,8 @@ export default Sensor({
   args: [
     param("val", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    return addToTotal(args.val);
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    return addToTotal(args.val!);
   },
 });
 `;
@@ -1292,8 +1292,8 @@ export default Sensor({
   args: [
     param("n", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { n: number }): number {
-    return sum(args.n);
+  onExecute(ctx: Context, args: { n: number | undefined }): number {
+    return sum(args.n!);
   },
 });
 `;
@@ -1325,8 +1325,8 @@ export default Sensor({
   args: [
     param("val", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { val: number }): boolean {
-    return args.val > THRESHOLD;
+  onExecute(ctx: Context, args: { val: number | undefined }): boolean {
+    return args.val! > THRESHOLD;
   },
 });
 `;

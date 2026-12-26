@@ -92,9 +92,9 @@ const SOURCES: Record<string, Source> = {
     other: "HX.b",
     narrowed: true,
   },
-  hostTextField: { enum: "HX", member: "args.w.mode", is: "HX.a", other: "HX.b", hostValues: WIDGET },
-  hostTextHookedField: { enum: "HX", member: "args.m.mode", is: "HX.a", other: "HX.b", hostValues: MOVER },
-  hostTextMethod: { enum: "HX", member: "args.w.getMode()", is: "HX.b", other: "HX.a", hostValues: WIDGET },
+  hostTextField: { enum: "HX", member: "args.w!.mode", is: "HX.a", other: "HX.b", hostValues: WIDGET },
+  hostTextHookedField: { enum: "HX", member: "args.m!.mode", is: "HX.a", other: "HX.b", hostValues: MOVER },
+  hostTextMethod: { enum: "HX", member: "args.w!.getMode()", is: "HX.b", other: "HX.a", hostValues: WIDGET },
   hostTextFunction: {
     enum: "HX",
     above: "function pickHX(): HX { return HX.b; }",
@@ -104,7 +104,7 @@ const SOURCES: Record<string, Source> = {
   },
   hostNumberMember: { enum: "HN", member: "HN.b", is: "HN.b", other: "HN.a", narrowed: true },
   hostNumberConst: { enum: "HN", bind: "const k: HN = HN.b;", member: "k", is: "HN.b", other: "HN.a", narrowed: true },
-  hostNumberField: { enum: "HN", member: "args.w.level", is: "HN.b", other: "HN.a", hostValues: WIDGET },
+  hostNumberField: { enum: "HN", member: "args.w!.level", is: "HN.b", other: "HN.a", hostValues: WIDGET },
   hostNumberFunction: {
     enum: "HN",
     above: "function pickHN(): HN { return HN.b; }",
@@ -156,12 +156,12 @@ const MEMBER_USES: Record<string, MemberUse> = {
   returned: { use: (k) => `return ${k};`, returns: (source) => source.enum },
   besideAStore: {
     use: (k) =>
-      `args.w.mode = HX.b; args.w.level = HN.a; return [args.w.mode === HX.b ? 1 : 0, args.w.level === HN.a ? 1 : 0, ${k} === ${k} ? 1 : 0].join(",");`,
+      `args.w!.mode = HX.b; args.w!.level = HN.a; return [args.w!.mode === HX.b ? 1 : 0, args.w!.level === HN.a ? 1 : 0, ${k} === ${k} ? 1 : 0].join(",");`,
     returns: text,
     hostValues: WIDGET,
   },
   besideAHookedStore: {
-    use: (k) => `args.m.mode = HX.b; return args.m.mode === HX.b ? (${k} === ${k} ? 1 : 0) : 2;`,
+    use: (k) => `args.m!.mode = HX.b; return args.m!.mode === HX.b ? (${k} === ${k} ? 1 : 0) : 2;`,
     hostValues: MOVER,
   },
 };

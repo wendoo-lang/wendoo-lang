@@ -117,7 +117,7 @@ import { Sensor, type Context, param } from "wendoo";
 export default Sensor({
   name: "shadow-probe",
   args: [param("a", { type: "number" }), param("b", { type: "number" })],
-  onExecute(ctx: Context, args: { a: number; b: number }): number {
+  onExecute(ctx: Context, args: { a: number | undefined; b: number | undefined }): number {
     ${body}
   },
 });
@@ -132,7 +132,7 @@ import { Actuator, type Context, param } from "wendoo";
 export default Actuator({
   name: "shadow-actuator",
   args: [param("a", { type: "number" }), param("b", { type: "number" })],
-  onExecute(ctx: Context, args: { a: number; b: number }): void {
+  onExecute(ctx: Context, args: { a: number | undefined; b: number | undefined }): void {
     ${body}
   },
 });
@@ -144,21 +144,21 @@ describe("a local shadowing an arg name resolves independently of the arg (senso
     services = __test__createBrainServices();
   });
 
-  test("a bare `a` reads the local; `args.a` still reads the argument", () => {
+  test("a bare `a` reads the local; `args.a!` still reads the argument", () => {
     // With args a=3, b=5 and local a=7: a bare `a` must be the local (7), and
     // `args.a`/`args.b` must be the arguments. Correct: 3*100 + 5*10 + 7 = 357.
-    const value = runReturning(twoArgSensor("const a = 7;\n    return args.a * 100 + args.b * 10 + a;"), [3, 5]);
+    const value = runReturning(twoArgSensor("const a = 7;\n    return args.a! * 100 + args.b! * 10 + a;"), [3, 5]);
     expectNumber(value, 357);
   });
 
-  test("a local shadowing `a` used before `args.a` still keeps them distinct", () => {
-    const value = runReturning(twoArgSensor("const a = 7;\n    const both = a + args.a;\n    return both;"), [3, 5]);
+  test("a local shadowing `a` used before `args.a!` still keeps them distinct", () => {
+    const value = runReturning(twoArgSensor("const a = 7;\n    const both = a + args.a!;\n    return both;"), [3, 5]);
     expectNumber(value, 10);
   });
 
   test("reassigning the shadowing local does not touch the argument", () => {
     const value = runReturning(
-      twoArgSensor("let a = 7;\n    a = a + 1;\n    return args.a * 100 + args.b * 10 + a;"),
+      twoArgSensor("let a = 7;\n    a = a + 1;\n    return args.a! * 100 + args.b! * 10 + a;"),
       [3, 5]
     );
     expectNumber(value, 358);
@@ -167,7 +167,7 @@ describe("a local shadowing an arg name resolves independently of the arg (senso
   test("a nested function captures the shadowing local, not the arg", () => {
     const value = runReturning(
       twoArgSensor(
-        "const a = 7;\n    function readA(): number { return a; }\n    return args.a * 100 + args.b * 10 + readA();"
+        "const a = 7;\n    function readA(): number { return a; }\n    return args.a! * 100 + args.b! * 10 + readA();"
       ),
       [3, 5]
     );
@@ -175,12 +175,15 @@ describe("a local shadowing an arg name resolves independently of the arg (senso
   });
 
   test("a non-shadowing local and both args all resolve (no regression)", () => {
-    const value = runReturning(twoArgSensor("const held = 7;\n    return args.a * 100 + args.b * 10 + held;"), [3, 5]);
+    const value = runReturning(
+      twoArgSensor("const held = 7;\n    return args.a! * 100 + args.b! * 10 + held;"),
+      [3, 5]
+    );
     expectNumber(value, 357);
   });
 
   test("pure args with no local resolve correctly (baseline)", () => {
-    const value = runReturning(twoArgSensor("return args.a * 100 + args.b * 10;"), [3, 5]);
+    const value = runReturning(twoArgSensor("return args.a! * 100 + args.b! * 10;"), [3, 5]);
     expectNumber(value, 350);
   });
 
@@ -253,14 +256,17 @@ describe("a local shadowing an arg name resolves independently of the arg (actua
     }
   });
 
-  test("a bare `a` reads the local; `args.a` still reads the argument", () => {
-    const value = runActuator(twoArgActuator("const a = 7;\n    ctx.record(args.a * 100 + args.b * 10 + a);"), [3, 5]);
+  test("a bare `a` reads the local; `args.a!` still reads the argument", () => {
+    const value = runActuator(
+      twoArgActuator("const a = 7;\n    ctx.record(args.a! * 100 + args.b! * 10 + a);"),
+      [3, 5]
+    );
     expectNumber(value, 357);
   });
 
   test("a non-shadowing local and both args all resolve (no regression)", () => {
     const value = runActuator(
-      twoArgActuator("const held = 7;\n    ctx.record(args.a * 100 + args.b * 10 + held);"),
+      twoArgActuator("const held = 7;\n    ctx.record(args.a! * 100 + args.b! * 10 + held);"),
       [3, 5]
     );
     expectNumber(value, 357);

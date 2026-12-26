@@ -375,7 +375,7 @@ class Other { a = 2; m(n: number): number { return n + 9; } }`;
         title,
         hostValues: { w: "Widget" },
         above: "class D { getMode(): number { return 3; } level = 4; }",
-        body: `const o = args.w as unknown as Widget | D; const key = "getMode" as "getMode" | "level"; ${use}`,
+        body: `const o = args.w! as unknown as Widget | D; const key = "getMode" as "getMode" | "level"; ${use}`,
       });
       assert.equal(end.kind, "diagnostics", JSON.stringify(end));
       assert.deepEqual(end.kind === "diagnostics" && end.diagnostics.map((d) => d.code), [code]);
@@ -407,8 +407,8 @@ class Two { id = 4; getValue(key: string): number { return 8; } }`;
     }).end;
   for (const [use, text] of Object.entries(USES)) {
     for (const [holder, declared] of [
-      ["two interfaces, holding a host value", "const xs: (A1 | B1)[] = [args.w];"],
-      ["a class and an interface, holding a host value", "const xs: (One | B1)[] = [args.w];"],
+      ["two interfaces, holding a host value", "const xs: (A1 | B1)[] = [args.w!];"],
+      ["a class and an interface, holding a host value", "const xs: (One | B1)[] = [args.w!];"],
       ["a class and an interface, holding an instance", "const xs: (One | B1)[] = [new One()];"],
     ]) {
       test(`${use}, on a union of ${holder}, is refused`, () => {
@@ -556,14 +556,14 @@ class One { id = 3; getValue(key: string): number { return 9; } }
 class Two { id = 4; getValue(key: string): number { return 8; } }`;
   const KEY = 'const key = "getValue" as "getValue" | "id";';
   for (const [title, body, expected] of [
-    ["a read under one class", "const o: One = args.w; const f = o.getValue; return (f as unknown) ? 1 : 0;", "0"],
-    ["a call of what the read gives", 'const o: One = args.w; const f = o.getValue; return f("k");', FAULT],
+    ["a read under one class", "const o: One = args.w!; const f = o.getValue; return (f as unknown) ? 1 : 0;", "0"],
+    ["a call of what the read gives", 'const o: One = args.w!; const f = o.getValue; return f("k");', FAULT],
     [
       "a read under a key, on a union of classes",
-      `const o: One | Two = args.w; ${KEY} return (o[key] as unknown) ? 1 : 0;`,
+      `const o: One | Two = args.w!; ${KEY} return (o[key] as unknown) ? 1 : 0;`,
       "0",
     ],
-    ["a call under a key", `const o: One | Two = args.w; ${KEY} return (o[key] as V)("k");`, FAULT],
+    ["a call under a key", `const o: One | Two = args.w!; ${KEY} return (o[key] as V)("k");`, FAULT],
   ]) {
     test(`a host value: ${title}`, () => {
       const { end } = runRow({ title, hostValues: { w: "Widget" }, above: ABOVE, body });

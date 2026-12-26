@@ -382,8 +382,8 @@ export default Actuator({
     optional(param("speed", { type: "number", default: 5 })),
     optional(param("label", { type: "string", default: "fast" })),
   ],
-  onExecute(ctx: Context, args: { speed: number; label: string }): void {
-    const doubled = args.speed * 2;
+  onExecute(ctx: Context, args: { speed: number | undefined; label: string | undefined }): void {
+    const doubled = args.speed! * 2;
   },
 });
 `;

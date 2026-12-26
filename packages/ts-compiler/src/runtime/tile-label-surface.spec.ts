@@ -87,8 +87,8 @@ export default Sensor({
   label: "spot",
   args: [param("range", { type: "number" })],
   outputs: [{ name: "distance", type: "number" }],
-  onExecute(ctx: Context, args: { range: number }): boolean {
-    setOutput(ctx, "distance", args.range);
+  onExecute(ctx: Context, args: { range: number | undefined }): boolean {
+    setOutput(ctx, "distance", args.range!);
     return true;
   },
 });

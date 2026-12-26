@@ -127,8 +127,8 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    return apply(double, args.val);
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    return apply(double, args.val!);
   },
 });
 `;
@@ -167,9 +167,9 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 4 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
     const fn = triple;
-    return fn(args.val);
+    return fn(args.val!);
   },
 });
 `;
@@ -271,9 +271,9 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 3 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
     const add5 = makeAdder(5);
-    return add5(args.val);
+    return add5(args.val!);
   },
 });
 `;
@@ -312,9 +312,9 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 4 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
     const linear = makeLinear(3, 7);
-    return linear(args.val);
+    return linear(args.val!);
   },
 });
 `;
@@ -353,8 +353,8 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 7 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    return apply((x: number): number => x * 2, args.val);
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    return apply((x: number): number => x * 2, args.val!);
   },
 });
 `;
@@ -389,8 +389,8 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 10 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    const threshold = args.val;
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    const threshold = args.val!;
     const fn = (x: number): number => x + threshold;
     return fn(5);
   },
@@ -431,9 +431,9 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 6 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
     const offset = 100;
-    return apply((x: number): number => x + offset, args.val);
+    return apply((x: number): number => x + offset, args.val!);
   },
 });
 `;
@@ -482,8 +482,8 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    return apply(double, args.val);
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    return apply(double, args.val!);
   },
 });
 `;
@@ -535,9 +535,9 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 3 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
     const t = makeTransformer(10);
-    return t(args.val);
+    return t(args.val!);
   },
 });
 `;

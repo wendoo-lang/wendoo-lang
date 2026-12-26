@@ -109,7 +109,7 @@ export default Actuator({
   args: [
     param("speed", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { speed: number }): void {},
+  onExecute(ctx: Context, args: { speed: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -131,7 +131,7 @@ export default Actuator({
   args: [
     param("speed", { type: "number", default: 5 }),
   ],
-  onExecute(ctx: Context, args: { speed: number }): void {},
+  onExecute(ctx: Context, args: { speed: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -149,7 +149,7 @@ export default Actuator({
   args: [
     param("message", { type: "string", default: "hello" }),
   ],
-  onExecute(ctx: Context, args: { message: string }): void {},
+  onExecute(ctx: Context, args: { message: string | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -167,7 +167,7 @@ export default Actuator({
   args: [
     param("active", { type: "boolean", default: true }),
   ],
-  onExecute(ctx: Context, args: { active: boolean }): void {},
+  onExecute(ctx: Context, args: { active: boolean | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -185,7 +185,7 @@ export default Actuator({
   args: [
     param("val", { type: "number", default: null }),
   ],
-  onExecute(ctx: Context, args: { val: number }): void {},
+  onExecute(ctx: Context, args: { val: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -203,7 +203,7 @@ export default Actuator({
   args: [
     param("target", { type: "number", anonymous: true }),
   ],
-  onExecute(ctx: Context, args: { target: number }): void {},
+  onExecute(ctx: Context, args: { target: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -224,7 +224,7 @@ export default Actuator({
       param("right", { type: "number" }),
     ),
   ],
-  onExecute(ctx: Context, args: { left: number; right: number }): void {},
+  onExecute(ctx: Context, args: { left: number | undefined; right: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -249,7 +249,7 @@ export default Actuator({
       param("down", { type: "number" }),
     ),
   ],
-  onExecute(ctx: Context, args: { up: number; down: number }): void {},
+  onExecute(ctx: Context, args: { up: number | undefined; down: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -269,7 +269,7 @@ export default Actuator({
   args: [
     optional(param("altitude", { type: "number", default: 10 })),
   ],
-  onExecute(ctx: Context, args: { altitude: number }): void {},
+  onExecute(ctx: Context, args: { altitude: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -334,7 +334,7 @@ export default Actuator({
   args: [
     conditional("mode", param("speed", { type: "number" })),
   ],
-  onExecute(ctx: Context, args: { speed: number }): void {},
+  onExecute(ctx: Context, args: { speed: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -384,7 +384,7 @@ export default Actuator({
       param("power", { type: "number" }),
     ),
   ],
-  onExecute(ctx: Context, args: { power: number }): void {},
+  onExecute(ctx: Context, args: { power: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -408,7 +408,7 @@ export default Actuator({
       param("y", { type: "number" }),
     )),
   ],
-  onExecute(ctx: Context, args: { x: number; y: number }): void {},
+  onExecute(ctx: Context, args: { x: number | undefined; y: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -433,7 +433,7 @@ export default Actuator({
       conditional("mode", param("boost", { type: "number" })),
     ),
   ],
-  onExecute(ctx: Context, args: { boost: number }): void {},
+  onExecute(ctx: Context, args: { boost: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });
@@ -1367,8 +1367,8 @@ export default Sensor({
   args: [
     param("distance", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { distance: number }): number {
-    return args.distance * 2;
+  onExecute(ctx: Context, args: { distance: number | undefined }): number {
+    return args.distance! * 2;
   },
 });
 `;
@@ -1390,8 +1390,8 @@ export default Sensor({
     param("b", { type: "number" }),
     param("c", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { a: number; b: number; c: number }): number {
-    return args.a + args.b * args.c;
+  onExecute(ctx: Context, args: { a: number | undefined; b: number | undefined; c: number | undefined }): number {
+    return args.a! + args.b! * args.c!;
   },
 });
 `;
@@ -1418,8 +1418,8 @@ export default Sensor({
   args: [
     param("label", { type: "string" }),
   ],
-  onExecute(ctx: Context, args: { label: string }): string {
-    return args.label + "!";
+  onExecute(ctx: Context, args: { label: string | undefined }): string {
+    return args.label! + "!";
   },
 });
 `;
@@ -1439,8 +1439,8 @@ export default Sensor({
   args: [
     optional(param("speed", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { speed: number }): number {
-    return args.speed + 1;
+  onExecute(ctx: Context, args: { speed: number | undefined }): number {
+    return args.speed! + 1;
   },
 });
 `;
@@ -1460,8 +1460,8 @@ export default Sensor({
   args: [
     param("parameter.count", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { count: number }): number {
-    return args.count * 3;
+  onExecute(ctx: Context, args: { count: number | undefined }): number {
+    return args.count! * 3;
   },
 });
 `;
@@ -1481,8 +1481,8 @@ export default Sensor({
   args: [
     optional(param("parameter.robo.count", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { count: number }): number {
-    return args.count + 1;
+  onExecute(ctx: Context, args: { count: number | undefined }): number {
+    return args.count! + 1;
   },
 });
 `;
@@ -1505,8 +1505,8 @@ export default Sensor({
       param("runSpeed", { type: "number" }),
     ),
   ],
-  onExecute(ctx: Context, args: { walkSpeed: number; runSpeed: number }): number {
-    return args.walkSpeed + args.runSpeed;
+  onExecute(ctx: Context, args: { walkSpeed: number | undefined; runSpeed: number | undefined }): number {
+    return args.walkSpeed! + args.runSpeed!;
   },
 });
 `;
@@ -1532,8 +1532,8 @@ export default Sensor({
   args: [
     conditional("mode", param("boost", { type: "number" })),
   ],
-  onExecute(ctx: Context, args: { boost: number }): number {
-    return args.boost * 3;
+  onExecute(ctx: Context, args: { boost: number | undefined }): number {
+    return args.boost! * 3;
   },
 });
 `;
@@ -1556,8 +1556,8 @@ export default Sensor({
       param("y", { type: "number" }),
     ),
   ],
-  onExecute(ctx: Context, args: { x: number; y: number }): number {
-    return args.x - args.y;
+  onExecute(ctx: Context, args: { x: number | undefined; y: number | undefined }): number {
+    return args.x! - args.y!;
   },
 });
 `;
@@ -1593,11 +1593,11 @@ export default Sensor({
     ),
   ],
   onExecute(ctx: Context, args: {
-    base: number; multiplier: number;
-    left: number; right: number;
-    start: number; end: number;
+    base: number | undefined; multiplier: number | undefined;
+    left: number | undefined; right: number | undefined;
+    start: number | undefined; end: number | undefined;
   }): number {
-    return args.base + args.multiplier + args.left + args.right + args.start + args.end;
+    return args.base! + args.multiplier! + args.left! + args.right! + args.start! + args.end!;
   },
 });
 `;
@@ -1628,11 +1628,11 @@ export default Sensor({
     param("fast", { type: "boolean" }),
     param("speed", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { fast: boolean; speed: number }): number {
+  onExecute(ctx: Context, args: { fast: boolean; speed: number | undefined }): number {
     if (args.fast) {
-      return args.speed * 2;
+      return args.speed! * 2;
     }
-    return args.speed;
+    return args.speed!;
   },
 });
 `;
@@ -1659,8 +1659,8 @@ export default Sensor({
     repeated(modifier("flag", { label: "Flag" }), { min: 0, max: 3 }),
     param("count", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { flag: number; count: number }): number {
-    return args.count + 100;
+  onExecute(ctx: Context, args: { flag: number | undefined; count: number | undefined }): number {
+    return args.count! + 100;
   },
 });
 `;
@@ -1681,8 +1681,8 @@ export default Sensor({
     repeated(modifier("boost", { label: "Boost" }), { min: 0, max: 5 }),
     param("base", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { boost: number | undefined; base: number }): number {
-    return args.base + (args.boost ?? 0) * 10;
+  onExecute(ctx: Context, args: { boost: number | undefined; base: number | undefined }): number {
+    return args.base! + (args.boost ?? 0) * 10;
   },
 });
 `;
@@ -1705,8 +1705,8 @@ export default Sensor({
   args: [
     repeated(modifier("ping", { label: "Ping" }), { min: 2, max: 4 }),
   ],
-  onExecute(ctx: Context, args: { ping: number }): number {
-    return args.ping;
+  onExecute(ctx: Context, args: { ping: number | undefined }): number {
+    return args.ping!;
   },
 });
 `;
@@ -1734,8 +1734,8 @@ export default Sensor({
       param("beta", { type: "number" }),
     )),
   ],
-  onExecute(ctx: Context, args: { alpha: number; beta: number }): number {
-    return args.beta;
+  onExecute(ctx: Context, args: { alpha: number | undefined; beta: number | undefined }): number {
+    return args.beta!;
   },
 });
 `;
@@ -1758,8 +1758,8 @@ export default Sensor({
       param("beta", { type: "number" }),
     )),
   ],
-  onExecute(ctx: Context, args: { alpha: number; beta: number }): number {
-    return args.alpha;
+  onExecute(ctx: Context, args: { alpha: number | undefined; beta: number | undefined }): number {
+    return args.alpha!;
   },
 });
 `;
@@ -1826,9 +1826,9 @@ export default Sensor({
       param("amount", { type: "number" }),
     ),
   ],
-  onExecute(ctx: Context, args: { quick: boolean; amount: number }): number {
+  onExecute(ctx: Context, args: { quick: boolean; amount: number | undefined }): number {
     if (args.quick) return 99;
-    return args.amount;
+    return args.amount!;
   },
 });
 `;
@@ -1881,10 +1881,10 @@ export default Sensor({
     modifier("beta", { label: "Beta" }),
     param("val", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { alpha: boolean; beta: boolean; val: number }): number {
-    let result = args.val;
-    if (args.alpha) result = result + 10;
-    if (args.beta) result = result + 20;
+  onExecute(ctx: Context, args: { alpha: boolean; beta: boolean; val: number | undefined }): number {
+    let result = args.val!;
+    if (args.alpha!) result = result + 10;
+    if (args.beta!) result = result + 20;
     return result;
   },
 });

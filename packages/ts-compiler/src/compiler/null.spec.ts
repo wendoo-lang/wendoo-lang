@@ -222,8 +222,8 @@ export default Sensor({
   args: [
     param("x", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { x: number }): boolean {
-    const val: number | null = args.x;
+  onExecute(ctx: Context, args: { x: number | undefined }): boolean {
+    const val: number | null = args.x!;
     return val !== null;
   },
 });
@@ -347,8 +347,8 @@ export default Sensor({
   args: [
     param("x", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { x: number }): boolean {
-    const val: number | undefined = args.x;
+  onExecute(ctx: Context, args: { x: number | undefined }): boolean {
+    const val: number | undefined = args.x!;
     return val !== undefined;
   },
 });
@@ -764,7 +764,7 @@ export default Sensor({
   args: [
     optional(param("value", { type: "number?", default: null })),
   ],
-  onExecute(ctx: Context, args: { value: number | null }): number {
+  onExecute(ctx: Context, args: { value: number | null | undefined }): number {
     return 0;
   },
 });

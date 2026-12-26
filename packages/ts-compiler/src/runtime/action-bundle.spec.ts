@@ -73,7 +73,7 @@ export default Actuator({
   args: [
     param("target", { type: "number", anonymous: true }),
   ],
-  onExecute(ctx: Context, args: { target: number }): void {
+  onExecute(ctx: Context, args: { target: number | undefined }): void {
   },
 });
 `,
@@ -90,7 +90,7 @@ export default Actuator({
     param("angle", { type: "number", anonymous: true }),
     param("label", { type: "string" }),
   ],
-  onExecute(ctx: Context, args: { angle: number; label: string }): void {
+  onExecute(ctx: Context, args: { angle: number | undefined; label: string | undefined }): void {
   },
 });
 `,
@@ -189,7 +189,7 @@ export default Actuator({
   id: "acsteer000000001",
   name: "steer",
   args: [param("position", { type: Position, anonymous: true })],
-  onExecute(ctx: Context, args: { position: Position }): void {
+  onExecute(ctx: Context, args: { position: Position | undefined }): void {
   },
 });
 `,
@@ -224,7 +224,7 @@ export default Actuator({
   args: [
     param("target", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { target: number }): void {
+  onExecute(ctx: Context, args: { target: number | undefined }): void {
   },
 });
 `,

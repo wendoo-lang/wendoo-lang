@@ -114,11 +114,11 @@ export default Sensor({
   }
 
   for (const [title, head, before] of [
-    ["an actuator's onExecute", "onExecute(ctx: Context, args: { w: Widget }): void", ""],
+    ["an actuator's onExecute", "onExecute(ctx: Context, args: { w: Widget | undefined }): void", ""],
     [
       "an actuator's async onExecute, after a wait",
-      "async onExecute(ctx: Context, args: { w: Widget }): Promise<void>",
-      'await args.w.fetchData("k");',
+      "async onExecute(ctx: Context, args: { w: Widget | undefined }): Promise<void>",
+      'await args.w!.fetchData("k");',
     ],
   ]) {
     test(title, () => {
@@ -131,7 +131,7 @@ export default Sensor({
 export default Actuator({
   name: "a",
   args: [param("w", { type: "Widget" })],
-  ${head} { const n: number = ${n}; args.w.id = 5; ${before} if (n > 0) { return; } args.w.id = 9; },
+  ${head} { const n: number = ${n}; args.w!.id = 5; ${before} if (n > 0) { return; } args.w!.id = 9; },
 });`,
           },
         });

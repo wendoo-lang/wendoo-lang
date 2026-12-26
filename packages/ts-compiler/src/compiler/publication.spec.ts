@@ -85,8 +85,8 @@ export default Actuator({
   name: "move to",
   id: "moveToPosition01",
   args: [param("pos", { type: Position, anonymous: true })],
-  onExecute(ctx: Context, args: { pos: Position }) {
-    Seen.record(args.pos.x * 100 + args.pos.y);
+  onExecute(ctx: Context, args: { pos: Position | undefined }) {
+    Seen.record(args.pos!.x * 100 + args.pos!.y);
   },
 });
 `;
@@ -854,8 +854,8 @@ export default Sensor({
   name: "read x",
   id: "readX0000000001",
   args: [param("pos", { type: Position, anonymous: true })],
-  onExecute(ctx: Context, args: { pos: Position }): number {
-    return args.pos.x;
+  onExecute(ctx: Context, args: { pos: Position | undefined }): number {
+    return args.pos!.x;
   },
 });
 `,

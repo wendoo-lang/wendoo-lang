@@ -86,16 +86,16 @@ const HAS_POS = "interface HasPos { pos: HostVec }";
 
 /** The ways a host object stands under a hiding type as `h`: module-level text, given the text of the store, and the body that runs it. */
 const HIDING: Record<string, (store: string) => [above: string, body: string]> = {
-  "an interface, by a variable": (store) => [HAS_POS, `const h: HasPos = args.m; ${store}`],
-  "an interface, by a cast": (store) => [HAS_POS, store.replaceAll("h.", "(args.m as HasPos).")],
-  "a union with a plain type": (store) => [HAS_POS, `const h: HostMover | HasPos = args.m; ${store}`],
+  "an interface, by a variable": (store) => [HAS_POS, `const h: HasPos = args.m!; ${store}`],
+  "an interface, by a cast": (store) => [HAS_POS, store.replaceAll("h.", "(args.m! as HasPos).")],
+  "a union with a plain type": (store) => [HAS_POS, `const h: HostMover | HasPos = args.m!; ${store}`],
   "a generic constraint": (store) => [
     `${HAS_POS} function go<T extends HasPos>(h: T): void { ${store} }`,
-    "go(args.m);",
+    "go(args.m!);",
   ],
   "a class field typed by an interface": (store) => [
     `${HAS_POS} class Owner { constructor(public h: HasPos) {} go(): void { ${store.replaceAll("h.", "this.h.")} } }`,
-    "new Owner(args.m).go();",
+    "new Owner(args.m!).go();",
   ],
 };
 
@@ -103,7 +103,7 @@ describe("a nested store into a host object held under a hiding type", () => {
   for (const [title, held] of Object.entries(HIDING)) {
     test(`${title}: the store reaches the host object`, () => {
       const [above, body] = held("h.pos.x = 5;");
-      assert.deepEqual(run(above, `${body} return ${xy("args.m.pos")};`), {
+      assert.deepEqual(run(above, `${body} return ${xy("args.m!.pos")};`), {
         end: "52",
         sets: ["set HostMover.pos = {x: 5, y: 2}"],
       });
@@ -112,7 +112,7 @@ describe("a nested store into a host object held under a hiding type", () => {
 
   test("two hooked links are both stored back, innermost first", () => {
     const above = "interface Twin { pos: HostVec } interface HasTwin { twin: Twin }";
-    const { end, sets } = run(above, `const h: HasTwin = args.m; h.twin.pos.x = 5; return ${xy("args.m.twin.pos")};`);
+    const { end, sets } = run(above, `const h: HasTwin = args.m!; h.twin.pos.x = 5; return ${xy("args.m!.twin.pos")};`);
     assert.equal(end, "52");
     assert.deepEqual(
       sets.map((set) => set.split(" = ")[0]),
@@ -125,13 +125,13 @@ describe("a nested store into a host object: other forms of the store", () => {
   /** The name of the link is known when the program is compiled, and a class of the program has an accessor of it. */
   test("a link under a certain key, beside a class with an accessor of its name, reaches the host object", () => {
     const above = `class Own { held: HostVec = { x: 1, y: 2 }; get pos(): HostVec { return this.held; } }`;
-    const body = `const own = new Own(); const k = "pos"; args.m[k].x = 5; return (${xy("args.m.pos")}) * 10 + own.pos.x;`;
+    const body = `const own = new Own(); const k = "pos"; args.m![k].x = 5; return (${xy("args.m!.pos")}) * 10 + own.pos.x;`;
     assert.deepEqual(run(above, body), { end: "521", sets: ["set HostMover.pos = {x: 5, y: 2}"] });
   });
 
   /** The host's method gives a text of four characters. */
   test("an awaited right side, under a hiding type: the store reaches the host object", () => {
-    const body = `const h: HasPos = args.m; h.pos.x = (await args.w.fetchData("u")).length; return ${xy("args.m.pos")};`;
+    const body = `const h: HasPos = args.m!; h.pos.x = (await args.w!.fetchData("u")).length; return ${xy("args.m!.pos")};`;
     assert.deepEqual(run(HAS_POS, body, { async: true, hostValues: { m: "HostMover", w: "Widget" } }), {
       end: "42",
       sets: ["set HostMover.pos = {x: 4, y: 2}"],
@@ -180,7 +180,7 @@ function byCertainKey(h: HasPos): void { const k = "pos"; h[k].x = 5; }
 function byHeldKey(h: HasPos, k: string): void { h[k as "pos"].x = 5; }`;
     const listing = compiled(
       above,
-      'byName(args.m); byLiteralKey(args.m); byCertainKey(args.m); byHeldKey(args.m, "pos"); return 1;'
+      'byName(args.m!); byLiteralKey(args.m!); byCertainKey(args.m!); byHeldKey(args.m!, "pos"); return 1;'
     );
     // One `SET_FIELD` is the store into the target, and each of the two host types that declare `pos` has one more.
     for (const [name, stores, calls] of [
@@ -215,7 +215,7 @@ function byHeldKey(h: HasPos, k: string): void { h[k as "pos"].x = 5; }`;
 function store(o: Outer): void { o.${link}${link === "frame" ? ".inner" : ""}.x = 5; }`;
       const path = link === "frame" ? "frame.inner" : "pos";
       const plain = "const o: Outer = { pos: { x: 1, y: 2 }, frame: { inner: { x: 3, y: 4 } } }; store(o);";
-      const body = `${plain} store(args.m); return (${xy(`o.${path}`)}) * 100 + ${xy(`args.m.${path}`)};`;
+      const body = `${plain} store(args.m!); return (${xy(`o.${path}`)}) * 100 + ${xy(`args.m!.${path}`)};`;
       const { end, sets } = run(above, body);
       assert.equal(end, link === "frame" ? "5454" : "5252");
       assert.deepEqual(
@@ -282,7 +282,7 @@ function store(h: HasPos, k: string): void { h[k as "pos"].x = give(); }`);
 
     test("a host object gets the store back", () => {
       assert.equal(countOf(storeOps(above), "CALL <store-back>"), 1);
-      assert.deepEqual(run(above, `store(args.m, "pos"); return ${xy("args.m.pos")};`), {
+      assert.deepEqual(run(above, `store(args.m!, "pos"); return ${xy("args.m!.pos")};`), {
         end: "52",
         sets: ["set HostMover.pos = {x: 5, y: 2}"],
       });
@@ -296,7 +296,7 @@ o[k as "pos"].x = (o.pos = { x: 7, y: 8 }).y; return (${xy("o.pos")}) * 100 + ${
 
     /** `extra` is no field of the host's type, so the object holds it by reference, and the function compares the name. */
     test("a field a host object gained keeps a struct the right side put there", () => {
-      const body = `const w = args.m as unknown as Wide; w.extra = { x: 1, y: 2 }; const before = w.extra;
+      const body = `const w = args.m! as unknown as Wide; w.extra = { x: 1, y: 2 }; const before = w.extra;
 const k: "pos" | "extra" = ctx.time >= 0 ? "extra" : "pos";
 w[k]!.x = (w.extra = { x: 7, y: 8 }).y; return (${xy("w.extra")}) * 100 + ${xy("before")};`;
       assert.equal(run("interface Wide { pos: HostVec; extra?: HostVec }", body).end, "7882");
@@ -333,14 +333,14 @@ describe("a nested store through a read-only hooked field", () => {
   test("under a hiding type: the host's setter rejects the store back, and the program faults", () => {
     const { end, sets } = run(
       "interface HasFacing { facing: HostVec }",
-      "const h: HasFacing = args.m; h.facing.x = 5; return 1;"
+      "const h: HasFacing = args.m!; h.facing.x = 5; return 1;"
     );
     assert.equal(end, "fault");
     assert.deepEqual(sets, ["set HostMover.facing = {x: 5, y: 0}"]);
   });
 
   test("under the host's own type: the compiler refuses it", () => {
-    assert.equal(run("", "args.m.facing.x = 5; return 1;").end, `refused ${LoweringDiagCode.ReadOnlyFieldAssignment}`);
+    assert.equal(run("", "args.m!.facing.x = 5; return 1;").end, `refused ${LoweringDiagCode.ReadOnlyFieldAssignment}`);
   });
 });
 
@@ -352,14 +352,14 @@ describe("a nested store through a read-only field that holds a host object", ()
     ["whose field is of a user type", "interface Twin { pos: HostVec } interface Carried { body: Twin }"],
   ]) {
     test(`under a hiding type ${title}: the store lands, and the setter of the read-only field is not called`, () => {
-      const body = `const h: Carried = args.c; h.body.pos.x = 5; return ${xy("args.c.body.pos")};`;
+      const body = `const h: Carried = args.c!; h.body.pos.x = 5; return ${xy("args.c!.body.pos")};`;
       assert.deepEqual(run(above, body, more), { end: "52", sets: ["set HostTwin.pos = {x: 5, y: 2}"] });
     });
   }
 
   test("limit: under the host's own type the compiler refuses it", () => {
     assert.equal(
-      run("", "args.c.body.pos.x = 5; return 1;", more).end,
+      run("", "args.c!.body.pos.x = 5; return 1;", more).end,
       `refused ${LoweringDiagCode.ReadOnlyFieldAssignment}`
     );
   });
@@ -369,7 +369,7 @@ describe("a nested store through a read-only field that holds a host object", ()
 describe("stated behaviors of a nested store into a host object", () => {
   /** TypeScript's `p` is the object the field holds, so its code gives 5252. */
   test("a store to a copy of a hooked field in a variable changes the copy alone", () => {
-    const body = `const p = args.m.pos; p.x = 5; return (${xy("p")}) * 100 + ${xy("args.m.pos")};`;
+    const body = `const p = args.m!.pos; p.x = 5; return (${xy("p")}) * 100 + ${xy("args.m!.pos")};`;
     assert.deepEqual(run("", body), { end: "5212", sets: [] });
   });
 
@@ -381,20 +381,20 @@ describe("stated behaviors of a nested store into a host object", () => {
     const REPLACE = "h.pos.x = (h.pos = { x: 7, y: 8 }).y;";
     const sets = ["set HostMover.pos = {x: 7, y: 8}", "set HostMover.pos = {x: 8, y: 8}"];
     const holders = {
-      "the host's own type": (store: string): [string, string] => ["", store.replaceAll("h.", "args.m.")],
+      "the host's own type": (store: string): [string, string] => ["", store.replaceAll("h.", "args.m!.")],
       ...HIDING,
     };
     for (const [title, held] of Object.entries(holders)) {
       test(`under ${title}`, () => {
         const [above, body] = held(REPLACE);
-        assert.deepEqual(run(above, `${body} return ${xy("args.m.pos")};`), { end: "88", sets });
+        assert.deepEqual(run(above, `${body} return ${xy("args.m!.pos")};`), { end: "88", sets });
       });
     }
 
     test("a function the right side calls replaces it", () => {
       const above = `${HAS_POS} function swap(m: HostMover): number { m.pos = { x: 7, y: 8 }; return 9; }`;
       for (const type of ["HostMover", "HasPos"]) {
-        const body = `const h: ${type} = args.m; h.pos.x = swap(args.m); return ${xy("args.m.pos")};`;
+        const body = `const h: ${type} = args.m!; h.pos.x = swap(args.m!); return ${xy("args.m!.pos")};`;
         assert.equal(run(above, body).end, "98", type);
       }
     });
@@ -402,7 +402,7 @@ describe("stated behaviors of a nested store into a host object", () => {
     test("a key of the target replaces it", () => {
       const above = `${HAS_POS} function key(m: HostMover): "x" { m.pos = { x: 7, y: 8 }; return "x"; }`;
       for (const type of ["HostMover", "HasPos"]) {
-        const body = `const h: ${type} = args.m; h.pos[key(args.m)] = 5; return ${xy("args.m.pos")};`;
+        const body = `const h: ${type} = args.m!; h.pos[key(args.m!)] = 5; return ${xy("args.m!.pos")};`;
         assert.equal(run(above, body).end, "58", type);
       }
     });
@@ -414,7 +414,7 @@ describe("stated behaviors of a nested store into a host object", () => {
    * and gives 34 for both.
    */
   test("a right side that replaces the upper of two host links: the store reaches the object it put there", () => {
-    const body = `args.n.twin.pos = { x: 3, y: 4 }; const h: HostMover = args.m; const g: HostMover = args.n;
+    const body = `args.n!.twin.pos = { x: 3, y: 4 }; const h: HostMover = args.m!; const g: HostMover = args.n!;
 h.twin.pos.x = (h.twin = g.twin).pos.y + 5; return (${xy("h.twin.pos")}) * 100 + ${xy("g.twin.pos")};`;
     assert.equal(run("", body, { hostValues: { m: "HostMover", n: "HostMover" } }).end, "9494");
   });
@@ -422,59 +422,59 @@ h.twin.pos.x = (h.twin = g.twin).pos.y + 5; return (${xy("h.twin.pos")}) * 100 +
 
 describe("a store the right side or a key makes through the hooked link of the store is kept", () => {
   const holders = {
-    "the host's own type": (store: string): [string, string] => ["", store.replaceAll("h.", "args.m.")],
+    "the host's own type": (store: string): [string, string] => ["", store.replaceAll("h.", "args.m!.")],
     ...HIDING,
   };
   for (const [title, held] of Object.entries(holders)) {
     test(`a chained store, under ${title}`, () => {
       const [above, body] = held("h.pos.x = h.pos.y = 8;");
-      assert.equal(run(above, `${body} return ${xy("args.m.pos")};`).end, "88");
+      assert.equal(run(above, `${body} return ${xy("args.m!.pos")};`).end, "88");
     });
   }
 
   test("a function the right side calls stores", () => {
     const above = `${HAS_POS} function setY(m: HasPos): number { m.pos.y = 8; return 5; }`;
     for (const type of ["HostMover", "HasPos"]) {
-      const body = `const h: ${type} = args.m; h.pos.x = setY(args.m); return ${xy("args.m.pos")};`;
+      const body = `const h: ${type} = args.m!; h.pos.x = setY(args.m!); return ${xy("args.m!.pos")};`;
       assert.equal(run(above, body).end, "58", type);
     }
   });
 
   test("a key of the target stores", () => {
     const above = 'function key(m: HostMover): "x" { m.pos.y = 8; return "x"; }';
-    assert.equal(run(above, `args.m.pos[key(args.m)] = 5; return ${xy("args.m.pos")};`).end, "58");
+    assert.equal(run(above, `args.m!.pos[key(args.m!)] = 5; return ${xy("args.m!.pos")};`).end, "58");
   });
 
   test("a key of a deeper link stores", () => {
     const above = 'function key(m: HostMover): "inner" { m.frame.inner.y = 8; return "inner"; }';
-    const body = `args.m.frame[key(args.m)].x = 5; return ${xy("args.m.frame.inner")};`;
+    const body = `args.m!.frame[key(args.m!)].x = 5; return ${xy("args.m!.frame.inner")};`;
     assert.equal(run(above, body).end, "58");
   });
 
   test("two links, the second plain inside the copy the first gives", () => {
-    const body = `args.m.frame.inner.x = args.m.frame.inner.y = 8; return ${xy("args.m.frame.inner")};`;
+    const body = `args.m!.frame.inner.x = args.m!.frame.inner.y = 8; return ${xy("args.m!.frame.inner")};`;
     assert.equal(run("", body).end, "88");
   });
 
   test("two links that are both host fields", () => {
-    const body = `args.m.twin.pos.x = args.m.twin.pos.y = 8; return ${xy("args.m.twin.pos")};`;
+    const body = `args.m!.twin.pos.x = args.m!.twin.pos.y = 8; return ${xy("args.m!.twin.pos")};`;
     assert.equal(run("", body).end, "88");
   });
 
   test("a compound store", () => {
-    assert.equal(run("", `args.m.pos.x += (args.m.pos.y = 8); return ${xy("args.m.pos")};`).end, "98");
+    assert.equal(run("", `args.m!.pos.x += (args.m!.pos.y = 8); return ${xy("args.m!.pos")};`).end, "98");
   });
 
   /** Each of the two outer stores keeps the same parent, so the test holds the order of the stores and their second reads. */
   test("a store nested in the right side of a store nested in another, through one host object", () => {
-    const body = `args.m.pos.x = (args.m.frame.inner.y = (args.m.pos.y = 8));
-return (${xy("args.m.pos")}) * 100 + ${xy("args.m.frame.inner")};`;
+    const body = `args.m!.pos.x = (args.m!.frame.inner.y = (args.m!.pos.y = 8));
+return (${xy("args.m!.pos")}) * 100 + ${xy("args.m!.frame.inner")};`;
     assert.equal(run("", body).end, "8838");
   });
 
   /** The store through `g` runs between the read and the second read of `h.pos`, whose kept parent has to be `h`. */
   test("a store through another host object nested in the right side", () => {
-    const body = `args.n.pos = { x: 3, y: 4 }; const h: HostMover = args.m; const g: HostMover = args.n;
+    const body = `args.n!.pos = { x: 3, y: 4 }; const h: HostMover = args.m!; const g: HostMover = args.n!;
 h.pos.x = (g.pos.y = (h.pos.y = 8) + 1); return (${xy("h.pos")}) * 100 + ${xy("g.pos")};`;
     assert.equal(run("", body, { hostValues: { m: "HostMover", n: "HostMover" } }).end, "9839");
   });
@@ -484,26 +484,26 @@ h.pos.x = (g.pos.y = (h.pos.y = 8) + 1); return (${xy("h.pos")}) * 100 + ${xy("g
     const above = `${HAS_POS}
 function outer(h: HasPos, a: number, b: number, c: number): number { h.pos.x = inner(h); return a * 100 + b * 10 + c; }
 function inner(h: HasPos): number { h.pos.y = (h.pos.x = 3) + 5; return 5; }`;
-    const body = `const kept = outer(args.m, 1, 2, 3); return (${xy("args.m.pos")}) * 1000 + kept;`;
+    const body = `const kept = outer(args.m!, 1, 2, 3); return (${xy("args.m!.pos")}) * 1000 + kept;`;
     assert.equal(run(above, body).end, "58123");
   });
 
   test("a `?.` chain whose links are present", () => {
     const above = `interface Frame { inner?: HostVec } interface HasFrame { frame?: Frame }
 function setY(h: HasFrame): number { h.frame!.inner!.y = 8; return 5; }`;
-    const body = `const h: HasFrame = args.m; (h.frame?.inner)!.x = setY(h); return ${xy("args.m.frame.inner")};`;
+    const body = `const h: HasFrame = args.m!; (h.frame?.inner)!.x = setY(h); return ${xy("args.m!.frame.inner")};`;
     assert.equal(run(above, body).end, "58");
   });
 
   /** The host's method gives a text of four characters. */
   test("a right side that stores through the link and awaits a call of the host", () => {
-    const body = `args.m.pos.x = (args.m.pos.y = 8) - (await args.w.fetchData("u")).length; return ${xy("args.m.pos")};`;
+    const body = `args.m!.pos.x = (args.m!.pos.y = 8) - (await args.w!.fetchData("u")).length; return ${xy("args.m!.pos")};`;
     assert.equal(run("", body, { async: true, hostValues: { m: "HostMover", w: "Widget" } }).end, "48");
   });
 
   test("a link under a key that is not certain", () => {
-    const body = `const k: "pos" | "facing" = ctx.time >= 0 ? "pos" : "facing"; const h: Both = args.m;
-h[k].x = (args.m.pos.y = 8); return ${xy("args.m.pos")};`;
+    const body = `const k: "pos" | "facing" = ctx.time >= 0 ? "pos" : "facing"; const h: Both = args.m!;
+h[k].x = (args.m!.pos.y = 8); return ${xy("args.m!.pos")};`;
     assert.equal(run("interface Both { pos: HostVec; facing: HostVec }", body).end, "88");
   });
 
@@ -512,8 +512,8 @@ h[k].x = (args.m.pos.y = 8); return ${xy("args.m.pos")};`;
     const above = `interface Frame { inner?: HostVec } interface HasFrame { frame: Frame }
 class Other { held: HostVec = { x: 1, y: 2 }; get inner(): HostVec { return this.held; } }
 function setY(o: HasFrame): number { o.frame.inner!.y = 8; return 5; }`;
-    const body = `const other = new Other(); const o: HasFrame = args.m; const ci = "inner"; o.frame[ci]!.x = setY(o);
-return (${xy("args.m.frame.inner")}) * 10 + other.held.x;`;
+    const body = `const other = new Other(); const o: HasFrame = args.m!; const ci = "inner"; o.frame[ci]!.x = setY(o);
+return (${xy("args.m!.frame.inner")}) * 10 + other.held.x;`;
     assert.equal(run(above, body).end, "581");
   });
 
@@ -521,7 +521,7 @@ return (${xy("args.m.frame.inner")}) * 10 + other.held.x;`;
   test("a host object behind a class getter, which is above the link that is read again", () => {
     const above = `class K { reads = 0; constructor(private m: HostMover) {}
   get mover(): HostMover { this.reads += 1; return this.m; } }`;
-    const body = `const k = new K(args.m); k.mover.pos.x = (k.mover.pos.y = 8); return (${xy("args.m.pos")}) * 10 + k.reads;`;
+    const body = `const k = new K(args.m!); k.mover.pos.x = (k.mover.pos.y = 8); return (${xy("args.m!.pos")}) * 10 + k.reads;`;
     assert.equal(run(above, body).end, "882");
   });
 });
@@ -537,7 +537,7 @@ function clear(h: HasFrame): number { const f: Frame = {}; h.frame = f; return 5
 function put(h: HasFrame, value: unknown): number { const f: Frame = { inner: value as HostVec }; h.frame = f; return 5; }
 function fillKey(h: HasFrame): "x" { fill(h); return "x"; }
 function clearKey(h: HasFrame): "x" { clear(h); return "x"; }`;
-  const bind = "const h = args.m as unknown as HasFrame;";
+  const bind = "const h = args.m! as unknown as HasFrame;";
 
   /** TypeScript throws: the object of the store is evaluated first, and it is nothing. */
   for (const [title, store] of [
@@ -632,8 +632,8 @@ o[note<"a">(log, 1, "a")][note<"b">(log, 2, "b")].x = note<number>(log, 3, 5); r
   });
 
   test("on a host object under a hiding type: each key runs once, before the right side", () => {
-    const body = `const log: Log = { n: 0 }; const h: HasTwin = args.m;
-h[note<"twin">(log, 1, "twin")][note<"pos">(log, 2, "pos")].x = note<number>(log, 3, 5); return log.n * 10 + args.m.twin.pos.x;`;
+    const body = `const log: Log = { n: 0 }; const h: HasTwin = args.m!;
+h[note<"twin">(log, 1, "twin")][note<"pos">(log, 2, "pos")].x = note<number>(log, 3, 5); return log.n * 10 + args.m!.twin.pos.x;`;
     assert.equal(run(above, body).end, "1235");
   });
 });

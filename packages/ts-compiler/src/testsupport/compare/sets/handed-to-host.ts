@@ -23,30 +23,30 @@ const VALUES: Record<string, string> = {
   flipped: "flipped()",
   wide: "wide()",
   computed: "computed()",
-  hostsOwn: "args.v",
+  hostsOwn: "args.v!",
 };
 
 /** The body of each way, with the value in the variable `v`. */
 const WAYS: Record<string, { body: string; async?: true; returns?: string }> = {
-  argument: { body: "return args.r.readSlots(v);" },
-  argumentTested: { body: "return args.r.read(v);" },
-  twoArgumentsTested: { body: "return args.r.readTwo(v, v);" },
-  asyncArgumentTested: { body: "return await args.r.readAsync(v);", async: true },
-  listElementTested: { body: "const l: HostVec[] = [v]; return args.r.read(l[0]);" },
+  argument: { body: "return args.r!.readSlots(v);" },
+  argumentTested: { body: "return args.r!.read(v);" },
+  twoArgumentsTested: { body: "return args.r!.readTwo(v, v);" },
+  asyncArgumentTested: { body: "return await args.r!.readAsync(v);", async: true },
+  listElementTested: { body: "const l: HostVec[] = [v]; return args.r!.read(l[0]);" },
   receiver: { body: "return (v as unknown as HostSpot).readSelfSlots();" },
   receiverTested: { body: "return (v as unknown as HostSpot).readSelf();" },
-  hookedStore: { body: "args.m.pos = v; return args.r.readSlots(args.m.pos);" },
-  hookedStoreTested: { body: "args.m.pos = v; return args.r.read(args.m.pos);" },
-  plainStoreThenChange: { body: `args.f.inner = v; v.y = 9; return \`\${args.f.inner.x},\${args.f.inner.y}\`;` },
-  plainStoreThenChangeOfField: { body: `args.f.inner = v; args.f.inner.y = 9; return \`\${v.x},\${v.y}\`;` },
-  plainField: { body: "args.f.inner = v; return args.r.readFrameSlots(args.f);" },
-  plainFieldTested: { body: "args.f.inner = v; return args.r.readFrame(args.f);" },
-  literalProperty: { body: "const f: HostFrame = { inner: v }; return args.r.readFrameSlots(f);" },
-  literalPropertyTested: { body: "const f: HostFrame = { inner: v }; return args.r.readFrame(f);" },
-  listTested: { body: "const l: HostVec[] = [v]; return args.r.readList(l);" },
-  unionTested: { body: "return args.r.readEither(v);" },
-  changed: { body: "args.r.change(v); return v.y;", returns: "number" },
-  same: { body: "return args.r.same(v, v);", returns: "number" },
+  hookedStore: { body: "args.m!.pos = v; return args.r!.readSlots(args.m!.pos);" },
+  hookedStoreTested: { body: "args.m!.pos = v; return args.r!.read(args.m!.pos);" },
+  plainStoreThenChange: { body: `args.f!.inner = v; v.y = 9; return \`\${args.f!.inner.x},\${args.f!.inner.y}\`;` },
+  plainStoreThenChangeOfField: { body: `args.f!.inner = v; args.f!.inner.y = 9; return \`\${v.x},\${v.y}\`;` },
+  plainField: { body: "args.f!.inner = v; return args.r!.readFrameSlots(args.f!);" },
+  plainFieldTested: { body: "args.f!.inner = v; return args.r!.readFrame(args.f!);" },
+  literalProperty: { body: "const f: HostFrame = { inner: v }; return args.r!.readFrameSlots(f);" },
+  literalPropertyTested: { body: "const f: HostFrame = { inner: v }; return args.r!.readFrame(f);" },
+  listTested: { body: "const l: HostVec[] = [v]; return args.r!.readList(l);" },
+  unionTested: { body: "return args.r!.readEither(v);" },
+  changed: { body: "args.r!.change(v); return v.y;", returns: "number" },
+  same: { body: "return args.r!.same(v, v);", returns: "number" },
 };
 
 const HOST_VALUES = { r: "HostReader", v: "HostVec", f: "HostFrame", m: "HostMover" };
@@ -72,11 +72,11 @@ const valuesByWays = Object.entries(VALUES).flatMap(([value, make]) =>
  * TypeScript asks for a cast.
  */
 const HOOKED_WAYS: Record<string, { body: string; returns: string }> = {
-  argumentTested: { returns: "string", body: "return args.r.readWidget(args.m as unknown as Widget);" },
-  noSharedFieldTested: { returns: "string", body: "return args.r.read(args.m as unknown as HostVec);" },
-  receiver: { returns: "number", body: "return (args.m as unknown as Widget).getValue('k');" },
-  returned: { returns: "Widget", body: "return args.m as unknown as Widget;" },
-  returnedNoSharedField: { returns: "HostVec", body: "return args.m as unknown as HostVec;" },
+  argumentTested: { returns: "string", body: "return args.r!.readWidget(args.m! as unknown as Widget);" },
+  noSharedFieldTested: { returns: "string", body: "return args.r!.read(args.m! as unknown as HostVec);" },
+  receiver: { returns: "number", body: "return (args.m! as unknown as Widget).getValue('k');" },
+  returned: { returns: "Widget", body: "return args.m! as unknown as Widget;" },
+  returnedNoSharedField: { returns: "HostVec", body: "return args.m! as unknown as HostVec;" },
 };
 const hooked = Object.entries(HOOKED_WAYS).map(
   ([way, { body, returns }]): Row => ({
@@ -94,10 +94,10 @@ const hooked = Object.entries(HOOKED_WAYS).map(
  * two, and in the first two it does not.
  */
 const COUNTED_WAYS: Record<string, string> = {
-  comparedWithAnother: "args.r.same(v, args.v);",
-  storedInto: "args.r.change(v);",
-  readOnce: "args.r.read(v);",
-  readTwice: "args.r.readTwo(v, v);",
+  comparedWithAnother: "args.r!.same(v, args.v!);",
+  storedInto: "args.r!.change(v);",
+  readOnce: "args.r!.read(v);",
+  readTwice: "args.r!.readTwo(v, v);",
 };
 const counted = Object.entries(COUNTED_WAYS).map(
   ([way, use]): Row => ({

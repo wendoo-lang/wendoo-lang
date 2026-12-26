@@ -356,10 +356,10 @@ const HOST_LIKE = `const Sys = System({
   reset(): void {},
 });`;
 const hostValue = [
-  written("hostValue", "field", HOST_LIKE, "const s: typeof Sys = args.w; return s.id;", {
+  written("hostValue", "field", HOST_LIKE, "const s: typeof Sys = args.w!; return s.id;", {
     hostValues: { w: "Widget" },
   }),
-  written("hostValue", "method", HOST_LIKE, 'const s: typeof Sys = args.w; return s.getValue("k");', {
+  written("hostValue", "method", HOST_LIKE, 'const s: typeof Sys = args.w!; return s.getValue("k");', {
     hostValues: { w: "Widget" },
   }),
 ];

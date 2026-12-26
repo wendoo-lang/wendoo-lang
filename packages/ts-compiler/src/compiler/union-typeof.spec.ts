@@ -214,8 +214,8 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 42 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): boolean {
-    return typeof args.val === "number";
+  onExecute(ctx: Context, args: { val: number | undefined }): boolean {
+    return typeof args.val! === "number";
   },
 });
 `;
@@ -253,7 +253,7 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 42 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): boolean {
+  onExecute(ctx: Context, args: { val: number | undefined }): boolean {
     return typeof args.val !== "string";
   },
 });
@@ -292,8 +292,8 @@ export default Sensor({
   args: [
     optional(param("val", { type: "boolean", default: true })),
   ],
-  onExecute(ctx: Context, args: { val: boolean }): boolean {
-    return "boolean" === typeof args.val;
+  onExecute(ctx: Context, args: { val: boolean | undefined }): boolean {
+    return "boolean" === typeof args.val!;
   },
 });
 `;
@@ -389,9 +389,9 @@ export default Sensor({
   args: [
     optional(param("val", { type: "number", default: 10 })),
   ],
-  onExecute(ctx: Context, args: { val: number }): number {
-    if (typeof args.val === "number") {
-      return args.val + 1;
+  onExecute(ctx: Context, args: { val: number | undefined }): number {
+    if (typeof args.val! === "number") {
+      return args.val! + 1;
     }
     return 0;
   },

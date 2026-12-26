@@ -134,9 +134,9 @@ function store(h: ${type === "HostDeep" ? "HasDeep" : "HasSpot"}): void { ${stor
 export default Sensor({
   name: "host hooks",
   args: [param("h", { type: "${type}" })],
-  onExecute(ctx: Context, args: { h: ${type} }): number {
-    store(args.h);
-    return args.h.${path}.x * 10 + args.h.${path}.y;
+  onExecute(ctx: Context, args: { h: ${type} | undefined }): number {
+    store(args.h!);
+    return args.h!.${path}.x * 10 + args.h!.${path}.y;
   },
 });
 `,

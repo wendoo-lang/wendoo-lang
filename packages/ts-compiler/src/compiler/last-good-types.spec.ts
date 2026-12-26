@@ -336,8 +336,8 @@ export default Sensor({
   name: "kept",
   args: [param("m", { type: Mode })],
   outputs: [{ name: "level", type: Level }],
-  onExecute(ctx: Context, args: { m: Mode }): number {
-    return args.m === Mode.Go ? 5 : 0;
+  onExecute(ctx: Context, args: { m: Mode | undefined }): number {
+    return args.m! === Mode.Go ? 5 : 0;
   },
 });
 `;

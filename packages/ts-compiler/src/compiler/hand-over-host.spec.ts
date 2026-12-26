@@ -374,7 +374,7 @@ const OTHER_TYPES = [
   { name: "an object with one more field, declared first", make: "wide()" },
   { name: "an instance of a class with a getter `x`", make: "computed()" },
 ];
-const HOSTS_OWN = { name: "a value the host handed out", make: "args.v" };
+const HOSTS_OWN = { name: "a value the host handed out", make: "args.v!" };
 const OF_THE_TYPE = [LITERAL, HOSTS_OWN];
 const VALUES = [LITERAL, ...OTHER_TYPES, HOSTS_OWN];
 
@@ -400,7 +400,7 @@ export default Sensor({
     param("a", { type: "HostActor" }),
   ],
   ${source.async ? "async " : ""}onExecute(
-    ctx: Context, args: { v: HostVec; f: HostFrame; k: HostKit; m: HostMover; a: HostActor }
+    ctx: Context, args: { v: HostVec | undefined; f: HostFrame | undefined; k: HostKit | undefined; m: HostMover | undefined; a: HostActor | undefined }
   ): ${source.async ? `Promise<${returns}>` : returns} { ${source.body} },
 });
 `,
@@ -421,22 +421,22 @@ function run(source: Case, reader: Reader): { gives: unknown; seen: string[] } {
 
 /** What the host records of each site, `V` standing for the value in the body. */
 const SITES: readonly (Case & { name: string; seen: string[] })[] = [
-  { name: "the argument of a method", body: "return args.k.take(V);", seen: ["5,2"] },
-  { name: "an optional argument", body: "return args.k.takeOpt(V);", seen: ["5,2"] },
+  { name: "the argument of a method", body: "return args.k!.take(V);", seen: ["5,2"] },
+  { name: "an optional argument", body: "return args.k!.takeOpt(V);", seen: ["5,2"] },
   {
     name: "a value of type `T | undefined` as an optional argument",
-    body: "const maybe = V as HostVec | undefined; return args.k.takeOpt(maybe);",
+    body: "const maybe = V as HostVec | undefined; return args.k!.takeOpt(maybe);",
     seen: ["5,2"],
   },
-  { name: "the argument of a nullable parameter", body: "return args.k.takeNullable(V);", seen: ["5,2"] },
-  { name: "two arguments", body: "return args.k.two(V, V);", seen: ["5,2 5,2"] },
+  { name: "the argument of a nullable parameter", body: "return args.k!.takeNullable(V);", seen: ["5,2"] },
+  { name: "two arguments", body: "return args.k!.two(V, V);", seen: ["5,2 5,2"] },
   {
     name: "the argument of an asynchronous method",
-    body: "return await args.k.takeAsync(V);",
+    body: "return await args.k!.takeAsync(V);",
     async: true,
     seen: ["5,2"],
   },
-  { name: "an argument held as `any`", body: "const a: any = V; return args.k.take(a);", seen: ["5,2"] },
+  { name: "an argument held as `any`", body: "const a: any = V; return args.k!.take(a);", seen: ["5,2"] },
   { name: "a receiver", body: "const box = V as unknown as HostBox; return box.sum();", seen: ["5,2"] },
   {
     name: "a receiver and an argument",
@@ -500,16 +500,16 @@ const SITES: readonly (Case & { name: string; seen: string[] })[] = [
   },
   { name: "the operand of a conversion in a template", body: `return \`\${V}\`;`, seen: ["text 5,2"] },
   { name: "the operand of a conversion of an operand", body: "return V + 's';", seen: ["text 5,2"] },
-  { name: "a store to a hooked field", body: "args.m.pos = V; return '';", seen: ["set 5,2"] },
+  { name: "a store to a hooked field", body: "args.m!.pos = V; return '';", seen: ["set 5,2"] },
   {
     name: "a store to a hooked field under a key with a name",
-    body: "const key = 'pos'; args.m[key] = V; return '';",
+    body: "const key = 'pos'; args.m![key] = V; return '';",
     seen: ["set 5,2"],
   },
   {
     name: "a store to a hooked field whose name a class of the program has an accessor of",
     above: "class Other { get pos(): number { return 1; } set pos(n: number) {} }",
-    body: "args.m.pos = V; return '';",
+    body: "args.m!.pos = V; return '';",
     seen: ["set 5,2"],
   },
 ];
@@ -558,12 +558,12 @@ describe("a host method whose name a class of the program declares gets a value 
 describe("a value that is an instance of the declared type is handed over as itself", () => {
   for (const { name, make } of OF_THE_TYPE) {
     test(`${name}: the caller sees what the host changes in it`, () => {
-      const source: Case = { returns: "number", body: `const v = ${make}; args.k.touch(v); return v.x;` };
+      const source: Case = { returns: "number", body: `const v = ${make}; args.k!.touch(v); return v.x;` };
       assert.equal(run(source, "slot").gives, 99);
     });
 
     test(`${name}: given as two arguments, it arrives as one object`, () => {
-      const source: Case = { body: `const v = ${make}; return args.k.same(v, v);` };
+      const source: Case = { body: `const v = ${make}; return args.k!.same(v, v);` };
       assert.equal(run(source, "slot").gives, "one");
     });
   }
@@ -573,11 +573,11 @@ describe("a value that is no struct is handed over as it is", () => {
   const cases = [
     {
       name: "nothing, as an argument",
-      body: "return args.k.take(undefined as unknown as HostVec);",
+      body: "return args.k!.take(undefined as unknown as HostVec);",
       seen: ["nothing"],
     },
-    { name: "an optional argument left out", body: "return args.k.takeOpt();", seen: ["nothing"] },
-    { name: "a number behind `any`", body: "const a: any = 5; return args.k.take(a);", seen: ["no struct"] },
+    { name: "an optional argument left out", body: "return args.k!.takeOpt();", seen: ["nothing"] },
+    { name: "a number behind `any`", body: "const a: any = 5; return args.k!.take(a);", seen: ["no struct"] },
   ];
   for (const { name, body, seen } of cases) {
     test(name, () => {
@@ -590,20 +590,20 @@ describe("the new value a host function gets", () => {
   test("a field the original's class has a setter alone for holds nothing, as a read of it gives", () => {
     const source: Case = {
       above: "class SetOnly { y = 2; set x(v: number) { this.y = v; } }",
-      body: "const a: any = new SetOnly(); return args.k.take(a);",
+      body: "const a: any = new SetOnly(); return args.k!.take(a);",
     };
     for (const reader of READERS) assert.deepEqual(run(source, reader).seen, ["-,2"], reader);
   });
 
   test("a host type without fields: a struct of another type arrives as a value of the type", () => {
-    const source: Case = { body: "return args.k.takeEmpty(flipped() as unknown as HostEmpty);" };
+    const source: Case = { body: "return args.k!.takeEmpty(flipped() as unknown as HostEmpty);" };
     assert.equal(run(source, "slot").gives, "is HostEmpty: true");
   });
 
   test("a later argument that changes an earlier one is seen in both", () => {
     const source: Case = {
       above: "function change(v: HostVec): HostVec { v.y = 9; return v; }",
-      body: "const v = flipped(); return args.k.two(v, change(v));",
+      body: "const v = flipped(); return args.k!.two(v, change(v));",
     };
     for (const reader of READERS) assert.deepEqual(run(source, reader).seen, ["5,9 5,9"], reader);
   });
@@ -636,7 +636,7 @@ describe("the accessors a hand-over runs", () => {
     const source: Case = {
       above: ORDERED,
       returns: "number",
-      body: "const o = new Ordered(); const a: any = o; args.k.take(a); return o.order;",
+      body: "const o = new Ordered(); const a: any = o; args.k!.take(a); return o.order;",
     };
     assert.equal(run(source, "slot").gives, 12);
   });
@@ -693,11 +693,11 @@ class Link {
     return 77;
   }
 }
-export default Sensor({ name: "row", args: [param("k", { type: "HostKit" })], onExecute(ctx: Context, args: { k: HostKit }): number {
+export default Sensor({ name: "row", args: [param("k", { type: "HostKit" })], onExecute(ctx: Context, args: { k: HostKit | undefined }): number {
   let link: Link | undefined = undefined;
-  for (let i = 0; i < ${depth}; i++) link = new Link(args.k, link);
+  for (let i = 0; i < ${depth}; i++) link = new Link(args.k!, link);
   const first: any = link;
-  return args.k.readLast(first);
+  return args.k!.readLast(first);
 } });
 `,
       },
@@ -738,8 +738,8 @@ describe("a value the compiler does not take for one of the type", () => {
 type Pos = StructOf<typeof Pos>;
 `;
   const cases: (Case & { name: string })[] = [
-    { name: "a literal cast to another type", body: "return args.k.take({ z: 9, y: 2, x: 5 } as Wide);" },
-    { name: "the factory of another type", above: POS, body: "return args.k.take(Pos({ y: 2, x: 5 }));" },
+    { name: "a literal cast to another type", body: "return args.k!.take({ z: 9, y: 2, x: 5 } as Wide);" },
+    { name: "the factory of another type", above: POS, body: "return args.k!.take(Pos({ y: 2, x: 5 }));" },
   ];
   for (const source of cases) {
     test(`${source.name}: the host gets a value of the type`, () => {
@@ -751,7 +751,7 @@ type Pos = StructOf<typeof Pos>;
 describe("a store that is handed over leaves the original to user code", () => {
   test("the assignment gives the original", () => {
     const source: Case = {
-      body: `const v: HostVec = (args.m.pos = flipped()); return \`\${(v as unknown) instanceof Flipped}\`;`,
+      body: `const v: HostVec = (args.m!.pos = flipped()); return \`\${(v as unknown) instanceof Flipped}\`;`,
     };
     assert.deepEqual(run(source, "strict"), { gives: "true", seen: ["set 5,2"] });
   });
@@ -789,15 +789,15 @@ describe("an operator whose other operand a conversion of the host turns into th
  */
 describe("a value of a hooked host type handed over under a plain host type", () => {
   const cases: (Case & { name: string; seen: string[] })[] = [
-    { name: "as an argument", body: "return args.k.take(args.a);", seen: ["5,2"] },
+    { name: "as an argument", body: "return args.k!.take(args.a!);", seen: ["5,2"] },
     {
       name: "as an argument, through a variable",
-      body: "const v: HostVec = args.a; return args.k.take(v);",
+      body: "const v: HostVec = args.a!; return args.k!.take(v);",
       seen: ["5,2"],
     },
-    { name: "as a receiver", body: "return (args.a as unknown as HostBox).sum();", seen: ["5,2"] },
-    { name: "as an operand", body: `const v: HostVec = args.a; return \`\${v === literal()}\`;`, seen: ["5,2 = 5,2"] },
-    { name: "in a store to a hooked field", body: "args.m.pos = args.a; return '';", seen: ["set 5,2"] },
+    { name: "as a receiver", body: "return (args.a! as unknown as HostBox).sum();", seen: ["5,2"] },
+    { name: "as an operand", body: `const v: HostVec = args.a!; return \`\${v === literal()}\`;`, seen: ["5,2 = 5,2"] },
+    { name: "in a store to a hooked field", body: "args.m!.pos = args.a!; return '';", seen: ["set 5,2"] },
   ];
   for (const source of cases) {
     test(`${source.name}: the host reads the fields the type declares`, () => {
@@ -806,16 +806,18 @@ describe("a value of a hooked host type handed over under a plain host type", ()
   }
 
   test("under its own type it arrives as the host's object", () => {
-    assert.equal(run({ body: "return args.k.takeMover(args.m);" }, "slot").gives, "a host object");
+    assert.equal(run({ body: "return args.k!.takeMover(args.m!);" }, "slot").gives, "a host object");
   });
 
   test("limit: the new value holds what the hooks gave at the hand-over", () => {
-    const source: Case = { body: `args.k.keep(args.a); args.a.x = 9; return \`\${args.a.x} \${args.k.readKept()}\`;` };
+    const source: Case = {
+      body: `args.k!.keep(args.a!); args.a!.x = 9; return \`\${args.a!.x} \${args.k!.readKept()}\`;`,
+    };
     for (const reader of READERS) assert.equal(run(source, reader).gives, "9 5,2", reader);
   });
 
   test("limit: under a type that shares no field with it, the host gets a value whose fields hold nothing", () => {
-    const source: Case = { body: "return args.k.take(args.m as unknown as HostVec);" };
+    const source: Case = { body: "return args.k!.take(args.m! as unknown as HostVec);" };
     for (const reader of READERS) assert.equal(run(source, reader).gives, "-,-", reader);
   });
 });
@@ -829,7 +831,7 @@ describe("a store to a field of a plain host struct shares the value", () => {
     test(`${name}: a change to the original is seen through the field`, () => {
       const source: Case = {
         returns: "number",
-        body: `const v = ${make}; args.f.inner = v; v.y = 9; return args.f.inner.y;`,
+        body: `const v = ${make}; args.f!.inner = v; v.y = 9; return args.f!.inner.y;`,
       };
       assert.equal(run(source, "slot").gives, 9);
     });
@@ -837,7 +839,7 @@ describe("a store to a field of a plain host struct shares the value", () => {
     test(`${name}: a change through the field is seen in the original`, () => {
       const source: Case = {
         returns: "number",
-        body: `const v = ${make}; args.f.inner = v; args.f.inner.y = 9; return v.y;`,
+        body: `const v = ${make}; args.f!.inner = v; args.f!.inner.y = 9; return v.y;`,
       };
       assert.equal(run(source, "slot").gives, 9);
     });
@@ -849,7 +851,7 @@ describe("limits of a value handed to a host", () => {
   test("a field of the type that a cast value lacks holds nothing", () => {
     const source: Case = {
       above: "class Half { x = 5; }",
-      body: "return args.k.take(new Half() as unknown as HostVec);",
+      body: "return args.k!.take(new Half() as unknown as HostVec);",
     };
     for (const reader of READERS) assert.equal(run(source, reader).gives, "5,-", reader);
   });
@@ -858,7 +860,7 @@ describe("limits of a value handed to a host", () => {
     const source: Case = {
       above: "class Counts { y = 2; reads = 0; get x(): number { this.reads += 1; return 5; } }",
       returns: "number",
-      body: "const o = new Counts(); const a: any = o; args.k.keep(a); args.k.same(a, a); return o.reads;",
+      body: "const o = new Counts(); const a: any = o; args.k!.keep(a); args.k!.same(a, a); return o.reads;",
     };
     assert.equal(run(source, "slot").gives, 3);
   });
@@ -891,7 +893,7 @@ class Later {
   test("a declared field an accessor changes after it was read keeps the value read", () => {
     const source: Case = {
       above: "class Changes { x = 5; get y(): number { this.x = 9; return 2; } }",
-      body: `const o = new Changes(); const a: any = o; args.k.take(a); return \`\${o.x}\`;`,
+      body: `const o = new Changes(); const a: any = o; args.k!.take(a); return \`\${o.x}\`;`,
     };
     for (const reader of READERS) assert.deepEqual(run(source, reader), { gives: "9", seen: ["5,2"] }, reader);
   });
@@ -906,7 +908,7 @@ class Later {
 }
 `,
       returns: "number",
-      body: "return new Shows(args.k).x;",
+      body: "return new Shows(args.k!).x;",
     };
     const { outcome } = runToEnd(source, "slot");
     assert.ok(outcome.kind === "fault", JSON.stringify(outcome));
@@ -915,35 +917,35 @@ class Later {
 
   for (const { name, make } of OTHER_TYPES) {
     test(`${name}: the caller does not see what the host changes in its argument`, () => {
-      const source: Case = { body: `const v = ${make}; args.k.touch(v); return \`\${v.x},\${v.y}\`;` };
+      const source: Case = { body: `const v = ${make}; args.k!.touch(v); return \`\${v.x},\${v.y}\`;` };
       assert.equal(run(source, "slot").gives, "5,2");
     });
 
     test(`${name}: given as two arguments, it arrives as two objects`, () => {
-      const source: Case = { body: `const v = ${make}; return args.k.same(v, v);` };
+      const source: Case = { body: `const v = ${make}; return args.k!.same(v, v);` };
       assert.equal(run(source, "slot").gives, "two");
     });
 
     test(`${name}: held in a property of a literal, a field or a list element, it arrives as it is`, () => {
       const held: Case[] = [
-        { body: `const f: HostFrame = { inner: ${make} }; return args.k.takeFrame(f);` },
-        { body: `args.f.inner = ${make}; return args.k.takeFrame(args.f);` },
+        { body: `const f: HostFrame = { inner: ${make} }; return args.k!.takeFrame(f);` },
+        { body: `args.f!.inner = ${make}; return args.k!.takeFrame(args.f!);` },
       ];
       for (const source of held) assert.deepEqual(run(source, "strict").seen, ["frame invalid"]);
-      const list: Case = { body: `const l: HostVec[] = [${make}]; return args.k.takeList(l);` };
+      const list: Case = { body: `const l: HostVec[] = [${make}]; return args.k!.takeList(l);` };
       assert.deepEqual(run(list, "strict").seen, ["invalid"]);
     });
 
     test(`${name}: a parameter that names no one struct type gets it as it is`, () => {
       for (const method of ["takeEither", "takeAny"]) {
-        assert.deepEqual(run({ body: `return args.k.${method}(${make});` }, "strict").seen, ["invalid"], method);
+        assert.deepEqual(run({ body: `return args.k!.${method}(${make});` }, "strict").seen, ["invalid"], method);
       }
     });
 
     test(`${name}: stored to a hooked field under a key of several names, it arrives as it is`, () => {
       const source: Case = {
         above: "function key(): 'pos' | 'aim' { return 'pos'; }",
-        body: `args.m[key()] = ${make}; return '';`,
+        body: `args.m![key()] = ${make}; return '';`,
       };
       assert.deepEqual(run(source, "strict").seen, ["set invalid"]);
     });
@@ -951,20 +953,20 @@ class Later {
     test(`${name}: stored to a hooked field of an object typed as a union, it arrives as it is`, () => {
       const source: Case = {
         above: "class Holder { pos: HostVec = literal(); }",
-        body: `const u = args.m as HostMover | Holder; u.pos = ${make}; return '';`,
+        body: `const u = args.m! as HostMover | Holder; u.pos = ${make}; return '';`,
       };
       assert.deepEqual(run(source, "strict").seen, ["set invalid"]);
     });
 
     test(`${name}: stored to a hooked field of an object typed as an intersection, it arrives as it is`, () => {
       const source: Case = {
-        body: `const m = args.m as HostMover & { pos: HostVec }; m.pos = ${make}; return '';`,
+        body: `const m = args.m! as HostMover & { pos: HostVec }; m.pos = ${make}; return '';`,
       };
       assert.deepEqual(run(source, "strict").seen, ["set invalid"]);
     });
 
     test(`${name}: under a hooked type it stays a value with no host object behind it`, () => {
-      const source: Case = { body: `return args.k.takeMover(${make} as unknown as HostMover);` };
+      const source: Case = { body: `return args.k!.takeMover(${make} as unknown as HostMover);` };
       assert.equal(run(source, "slot").gives, "no host object");
     });
   }

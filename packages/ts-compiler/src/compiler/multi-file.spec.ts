@@ -311,8 +311,8 @@ export default Sensor({
   args: [
     param("n", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { n: number }): number {
-    return double(args.n);
+  onExecute(ctx: Context, args: { n: number | undefined }): number {
+    return double(args.n!);
   },
 });
 `,
@@ -1028,8 +1028,8 @@ export default Actuator({
   args: [
     param("target", { type: "Vec2" }),
   ],
-  onExecute(ctx: Context, args: { target: Vec2 }): void {
-    const v = args.target;
+  onExecute(ctx: Context, args: { target: Vec2 | undefined }): void {
+    const v = args.target!;
   },
 });
 `,
@@ -1058,8 +1058,8 @@ export default Sensor({
   args: [
     optional(param("range", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { range: number }): number {
-    return args.range;
+  onExecute(ctx: Context, args: { range: number | undefined }): number {
+    return args.range!;
   },
 });
 `,

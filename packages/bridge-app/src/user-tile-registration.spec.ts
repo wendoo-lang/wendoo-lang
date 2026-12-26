@@ -179,7 +179,7 @@ export default Actuator({
   id: "acsteer000000001",
   name: "steer",
   args: [param("position", { type: Position, anonymous: true })],
-  onExecute(ctx: Context, args: { position: Position }): void {
+  onExecute(ctx: Context, args: { position: Position | undefined }): void {
   },
 });
 `,

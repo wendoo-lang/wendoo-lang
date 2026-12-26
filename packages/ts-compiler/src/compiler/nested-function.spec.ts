@@ -182,8 +182,8 @@ export default Sensor({
   args: [
     param("base", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { base: number }): number {
-    const b = args.base;
+  onExecute(ctx: Context, args: { base: number | undefined }): number {
+    const b = args.base!;
     function addToBase(n: number): number {
       return b + n;
     }

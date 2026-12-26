@@ -225,7 +225,7 @@ function twoArgSensor(body: string): string {
 export default Sensor({
   name: "conformance probe",
   args: [param("a", { type: "number" }), param("b", { type: "number" })],
-  onExecute(ctx: Context, args: { a: number; b: number }): number {
+  onExecute(ctx: Context, args: { a: number | undefined; b: number | undefined }): number {
     ${body}
   },
 });
@@ -818,8 +818,8 @@ import { Mode } from "./defs";
 export default Sensor({
   name: "mode probe",
   args: [param("m", { type: Mode })],
-  onExecute(ctx: Context, args: { m: Mode }): number {
-    return args.m === Mode.Go ? 1 : 0;
+  onExecute(ctx: Context, args: { m: Mode | undefined }): number {
+    return args.m! === Mode.Go ? 1 : 0;
   },
 });
 `,
@@ -990,8 +990,8 @@ import { Mode } from "./defs";
 export default Actuator({
   name: "mode act",
   args: [param("m", { type: "Mode" })],
-  onExecute(ctx: Context, args: { m: Mode }): void {
-    if (args.m === Mode.Go) {
+  onExecute(ctx: Context, args: { m: Mode | undefined }): void {
+    if (args.m! === Mode.Go) {
       return;
     }
   },
@@ -1229,7 +1229,7 @@ export default Sensor({
   // -- names and narrowing ------------------------------------------------
   {
     name: "arg-shadowing-local-resolves-to-local",
-    files: { "entry.ts": twoArgSensor("const a = 7;\n    return args.a * 100 + args.b * 10 + a;") },
+    files: { "entry.ts": twoArgSensor("const a = 7;\n    return args.a! * 100 + args.b! * 10 + a;") },
     entry: "entry.ts",
     expectWorks: runsToNumber(357, nums(3, 5)),
   },
@@ -1237,7 +1237,7 @@ export default Sensor({
     name: "shadowing-local-captured-by-nested-function",
     files: {
       "entry.ts": twoArgSensor(
-        "const a = 7;\n    function readA(): number { return a; }\n    return args.a * 100 + args.b * 10 + readA();"
+        "const a = 7;\n    function readA(): number { return a; }\n    return args.a! * 100 + args.b! * 10 + readA();"
       ),
     },
     entry: "entry.ts",
@@ -2219,8 +2219,8 @@ export default Sensor({
 export default Sensor({
   name: "destructured args",
   args: [param("a", { type: "number" })],
-  onExecute(ctx: Context, { a }: { a: number }): number {
-    return a;
+  onExecute(ctx: Context, { a }: { a: number | undefined }): number {
+    return a ?? 0;
   },
 });
 `,

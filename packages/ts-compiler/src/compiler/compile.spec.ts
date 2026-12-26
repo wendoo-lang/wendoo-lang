@@ -16,8 +16,8 @@ export default Sensor({
   args: [
     optional(param("distance", { type: "number", default: 5 })),
   ],
-  onExecute(ctx: Context, args: { distance: number }): boolean {
-    return args.distance < 10;
+  onExecute(ctx: Context, args: { distance: number | undefined }): boolean {
+    return args.distance! < 10;
   },
 });
 `;
@@ -379,8 +379,8 @@ import { Sensor, param, type Context } from "wendoo";
 export default Sensor({
   name: "test",
   args: [param("step", { type: "number" }), param("window", { type: "number" })],
-  onExecute(ctx: Context, args: { step: number; window?: number }): number {
-    return args.step + (args.window ?? 0);
+  onExecute(ctx: Context, args: { step: number | undefined; window?: number }): number {
+    return args.step! + (args.window ?? 0);
   },
 });
 `;
@@ -458,7 +458,7 @@ export default Actuator({
   args: [
     optional(param("speed", { type: "number", default: 1 })),
   ],
-  async onExecute(ctx: Context, args: { speed: number }): Promise<void> {
+  async onExecute(ctx: Context, args: { speed: number | undefined }): Promise<void> {
   },
 });
 `;
@@ -498,7 +498,7 @@ export default Sensor({
     param("label", { type: "string" }),
     optional(param("active", { type: "boolean", default: true })),
   ],
-  onExecute(ctx: Context, args: { range: number; label: string; active: boolean }): number {
+  onExecute(ctx: Context, args: { range: number | undefined; label: string | undefined; active: boolean | undefined }): number {
     return 0;
   },
 });
@@ -612,7 +612,7 @@ export default Actuator({
     param("target", { type: "number", anonymous: true }),
     optional(param("speed", { type: "number", default: 1 })),
   ],
-  onExecute(ctx: Context, args: { target: number; speed: number }): void {},
+  onExecute(ctx: Context, args: { target: number | undefined; speed: number | undefined }): void {},
 });
 `;
     const result = compileUserTile(source, { projectNamespace: TEST_PROJECT_NAMESPACE, services });

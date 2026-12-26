@@ -136,7 +136,8 @@ of two forms:
   return type, `number` by default; `async` makes it asynchronous; `above` is
   module-level text; `files` holds modules it imports. `Sensor`, `StructType`,
   `System`, `param`, `Context`, `StructOf` and every type of the host are
-  imported, an enum of the host as a value.
+  imported, an enum of the host as a value. A slot of `args` can hold nothing, so
+  a `body` reads a host value as `args.<name>!`.
 - `files` without `body`: whole source files by path, whose `entry.ts` is the
   tile.
 
@@ -194,9 +195,10 @@ sees and the JavaScript objects TypeScript's code runs on are built from it:
   object of each enum.
 
 `hostValues: { m: "HostMover" }` gives a row a host value: `args.m` when the
-entry is called once, and in a brain the brain variable `m`. The state each host
-value is left in is part of what is judged. The calls of setters and host
-methods are recorded too, and are compared between the two sides only.
+entry is called once, and in a brain the brain variable `m`. The slot `args.m` is
+typed `HostMover | undefined`, so a `body` reads the value as `args.m!`. The state
+each host value is left in is part of what is judged. The calls of setters and
+host methods are recorded too, and are compared between the two sides only.
 
 `host: ["equality"]` registers an equality overload on `HostVec`, and
 `host: ["text"]` a conversion of it to a text. A row asks for them because each

@@ -260,7 +260,7 @@ class Q { a = 7; m(n: number): number { return n + 700; } }`,
   test("the promise of a host method is an object", () => {
     const promise =
       'class K { a = 1; constructor(w: Widget) { return w.fetchData("u") as unknown as K; } get g(): number { return 10; } }';
-    const body = "const k = new K(args.w); return [k.a ?? -9, new K(args.w).a ?? -9, new K(args.w).g ?? -9].join();";
+    const body = "const k = new K(args.w!); return [k.a ?? -9, new K(args.w!).a ?? -9, new K(args.w!).g ?? -9].join();";
     assert.equal(
       given({ above: promise, body, returns: "string", hostValues: { w: "Widget" } }),
       JSON.stringify("-9,-9,-9")

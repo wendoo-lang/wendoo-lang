@@ -829,8 +829,8 @@ export default Sensor({
   args: [
     optional(param("speed", { type: "number", default: 10 })),
   ],
-  onExecute(ctx: Context, args: { speed: number }): number {
-    return args.speed;
+  onExecute(ctx: Context, args: { speed: number | undefined }): number {
+    return args.speed!;
   },
 });
 `;
@@ -920,8 +920,8 @@ export default Sensor({
   args: [
     param("actor", { type: "NativeActor" }),
   ],
-  onExecute(ctx: Context, args: { actor: NativeActor }): number {
-    return args.actor.health;
+  onExecute(ctx: Context, args: { actor: NativeActor | undefined }): number {
+    return args.actor!.health;
   },
 });
 `;
@@ -1178,8 +1178,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  onExecute(ctx: Context, args: { w: Widget }): number {
-    return args.w.getValue("score");
+  onExecute(ctx: Context, args: { w: Widget | undefined }): number {
+    return args.w!.getValue("score");
   },
 });
 `;
@@ -1202,8 +1202,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  onExecute(ctx: Context, args: { w: Widget }): number {
-    args.w.reset();
+  onExecute(ctx: Context, args: { w: Widget | undefined }): number {
+    args.w!.reset();
     return 0;
   },
 });
@@ -1227,8 +1227,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  onExecute(ctx: Context, args: { w: Widget }): number {
-    return args.w.add(3, 4);
+  onExecute(ctx: Context, args: { w: Widget | undefined }): number {
+    return args.w!.add(3, 4);
   },
 });
 `;
@@ -1251,8 +1251,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  onExecute(ctx: Context, args: { w: Widget }): number {
-    return args.w.nonExistent();
+  onExecute(ctx: Context, args: { w: Widget | undefined }): number {
+    return args.w!.nonExistent();
   },
 });
 `;
@@ -1278,8 +1278,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  onExecute(ctx: Context, args: { w: Widget }): number {
-    return args.w.getValue("score");
+  onExecute(ctx: Context, args: { w: Widget | undefined }): number {
+    return args.w!.getValue("score");
   },
 });
 `;
@@ -1321,8 +1321,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  onExecute(ctx: Context, args: { w: Widget }): number {
-    return args.w.add(10, 25);
+  onExecute(ctx: Context, args: { w: Widget | undefined }): number {
+    return args.w!.add(10, 25);
   },
 });
 `;
@@ -1379,8 +1379,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  async onExecute(ctx: Context, args: { w: Widget }): Promise<number> {
-    await args.w.fetchData("http://example.com");
+  async onExecute(ctx: Context, args: { w: Widget | undefined }): Promise<number> {
+    await args.w!.fetchData("http://example.com");
     return 0;
   },
 });
@@ -1412,8 +1412,8 @@ export default Sensor({
   args: [
     param("w", { type: "Widget" }),
   ],
-  onExecute(ctx: Context, args: { w: Widget }): number {
-    return args.w.getValue("score");
+  onExecute(ctx: Context, args: { w: Widget | undefined }): number {
+    return args.w!.getValue("score");
   },
 });
 `;
@@ -1938,8 +1938,8 @@ export default Sensor({
   args: [
     param("flag", { type: "boolean" }),
   ],
-  onExecute(ctx: Context, args: { flag: boolean }): number {
-    return args.flag ? 10 : 20;
+  onExecute(ctx: Context, args: { flag: boolean | undefined }): number {
+    return args.flag! ? 10 : 20;
   },
 });
 `;

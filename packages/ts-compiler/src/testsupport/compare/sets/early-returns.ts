@@ -153,7 +153,7 @@ const KINDS: Record<string, Kind> = {
     row: (b, n) => ({ above: "let log = 0;", returns: "number | undefined", body: `const n: number = ${n}; ${b}` }),
   },
   actuator: {
-    after: "args.m.id = log + 100;",
+    after: "args.m!.id = log + 100;",
     row: (b, n) => ({
       hostValues: { m: "HostMover" },
       files: {
@@ -162,13 +162,13 @@ let log = 0;
 export default Actuator({
   name: "row",
   args: [param("m", { type: "HostMover" })],
-  onExecute(ctx: Context, args: { m: HostMover }): void { const n: number = ${n}; args.m.id = 50; ${b} },
+  onExecute(ctx: Context, args: { m: HostMover | undefined }): void { const n: number = ${n}; args.m!.id = 50; ${b} },
 });`,
       },
     }),
   },
   asyncActuator: {
-    after: "args.m.id = log + 100;",
+    after: "args.m!.id = log + 100;",
     row: (b, n) => ({
       hostValues: { m: "HostMover", w: "Widget" },
       files: {
@@ -177,8 +177,8 @@ let log = 0;
 export default Actuator({
   name: "row",
   args: [param("m", { type: "HostMover" }), param("w", { type: "Widget" })],
-  async onExecute(ctx: Context, args: { m: HostMover; w: Widget }): Promise<void> {
-    const n: number = ${n}; args.m.id = 50; await args.w.fetchData("k"); ${b}
+  async onExecute(ctx: Context, args: { m: HostMover | undefined; w: Widget | undefined }): Promise<void> {
+    const n: number = ${n}; args.m!.id = 50; await args.w!.fetchData("k"); ${b}
   },
 });`,
       },

@@ -2255,7 +2255,7 @@ ${above}
 export default Sensor({
   name: "host",
   args: [param("m", { type: "HostMover" })],
-  onExecute(ctx: Context, args: { m: HostMover }): number { ${body} },
+  onExecute(ctx: Context, args: { m: HostMover | undefined }): number { ${body} },
 });
 `,
       { projectNamespace: TEST_PROJECT_NAMESPACE, ambientFiles: [{ path: "ambient.d.ts", content: ambient }], services }
@@ -2297,12 +2297,12 @@ export default Sensor({
   test("a hooked field is read through the getter under a user interface", () => {
     const above =
       "interface Y { y: number }\ninterface HasPos { pos: Y }\nfunction read(h: HasPos): number { return h.pos.y; }";
-    assert.equal(run(above, "return read(args.m);"), 2);
+    assert.equal(run(above, "return read(args.m!);"), 2);
   });
 
   test("a hooked field is stored through the setter under a user interface", () => {
     const above = "interface HasPos { pos: HostVec }\nfunction set(h: HasPos, v: HostVec): void { h.pos = v; }";
-    assert.equal(run(above, "set(args.m, { x: 5, y: 6 }); return args.m.pos.y;"), 6);
+    assert.equal(run(above, "set(args.m!, { x: 5, y: 6 }); return args.m!.pos.y;"), 6);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 5, y: 6, posWrites: 1 });
   });
 
@@ -2317,9 +2317,9 @@ export default Sensor({
   ]) {
     test(`a nested store under ${title} reaches the host through the setter and yields the stored value`, () => {
       const above = `${declared}\nfunction set(h: ${type}): number { return (h.pos.y = 9); }\nfunction add(h: ${type}): number { return (h.pos.y += 4); }`;
-      assert.equal(run(above, "return set(args.m);"), 9);
+      assert.equal(run(above, "return set(args.m!);"), 9);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
-      assert.equal(run(above, "return add(args.m);"), 13);
+      assert.equal(run(above, "return add(args.m!);"), 13);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 13, posWrites: 2 });
     });
   }
@@ -2327,7 +2327,7 @@ export default Sensor({
   /** The user type does not show that `facing` is read-only, so the store compiles, and the host's setter rejects the copy. */
   test("a nested store under a user type through a field the host declares read-only faults", () => {
     const above = "function set(h: { facing: { x: number } }): void { h.facing.x = 3; }";
-    const result = runFiber(above, "set(args.m); return args.m.facing.x;");
+    const result = runFiber(above, "set(args.m!); return args.m!.facing.x;");
     assert.equal(result.status, VmStatus.FAULT, JSON.stringify(result));
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
   });
@@ -2344,10 +2344,10 @@ export default Sensor({
 interface HasPos { pos: HostVec }`;
 
     test("a hooked field is read, stored and written back as it is without the class", () => {
-      assert.equal(run(CLASS, "args.m.pos.y = 9; args.m.pos.x += 5; return args.m.id;"), 7);
+      assert.equal(run(CLASS, "args.m!.pos.y = 9; args.m!.pos.x += 5; return args.m!.id;"), 7);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 6, y: 9, posWrites: 2 });
-      assert.equal(run(CLASS, 'let k: "id" = "id"; args.m[k] += 1; const { [k]: z } = args.m; return z;'), 8);
-      assert.equal(run(CLASS, 'const k0: string = "pos"; args.m[k0 as "pos"].y = 3; return args.m.pos.y;'), 3);
+      assert.equal(run(CLASS, 'let k: "id" = "id"; args.m![k] += 1; const { [k]: z } = args.m!; return z;'), 8);
+      assert.equal(run(CLASS, 'const k0: string = "pos"; args.m![k0 as "pos"].y = 3; return args.m!.pos.y;'), 3);
       assert.deepEqual({ ...owner, posWrites }, { id: 8, x: 6, y: 3, posWrites: 3 });
     });
 
@@ -2362,7 +2362,7 @@ interface HasPos { pos: HostVec }`;
     test("one function reads and stores through a host struct and through an instance of the class", () => {
       const above = `${CLASS} function move(h: HasPos): number { h.pos = { x: 8, y: 9 }; return h.pos.x; }`;
       assert.equal(
-        run(above, "const c = new C(); return move(args.m) * 100 + move(c as unknown as HasPos) + c.sets;"),
+        run(above, "const c = new C(); return move(args.m!) * 100 + move(c as unknown as HasPos) + c.sets;"),
         809
       );
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 8, y: 9, posWrites: 1 });
@@ -2370,46 +2370,46 @@ interface HasPos { pos: HostVec }`;
   });
 
   test("a hooked link is written back when a plain link follows it", () => {
-    assert.equal(run("", "args.m.frame.inner.y = 9; return (args.m.frame.inner.x += 5);"), 8);
+    assert.equal(run("", "args.m!.frame.inner.y = 9; return (args.m!.frame.inner.x += 5);"), 8);
     assert.deepEqual(frame, { x: 8, y: 9, writes: 2 });
   });
 
   test("a hooked link written with a literal key is written back once and yields the stored value", () => {
-    assert.equal(run("", 'return (args.m["pos"].y = 9);'), 9);
+    assert.equal(run("", 'return (args.m!["pos"].y = 9);'), 9);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
-    assert.equal(run("", 'return (args.m["pos"].y += 4);'), 13);
+    assert.equal(run("", 'return (args.m!["pos"].y += 4);'), 13);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 13, posWrites: 2 });
-    assert.equal(run("", 'args.m["frame"]["inner"].y = 6; return 0;'), 0);
+    assert.equal(run("", 'args.m!["frame"]["inner"].y = 6; return 0;'), 0);
     assert.deepEqual(frame, { x: 3, y: 6, writes: 1 });
   });
 
   describe("a hooked link written with a computed key", () => {
     test("is written back once under the name the key gave, and yields the stored value", () => {
-      assert.equal(run("", 'const k = "pos"; return (args.m[k].y = 9);'), 9);
+      assert.equal(run("", 'const k = "pos"; return (args.m![k].y = 9);'), 9);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
-      assert.equal(run("", 'const k = "pos"; return (args.m[k].y += 4);'), 13);
+      assert.equal(run("", 'const k = "pos"; return (args.m![k].y += 4);'), 13);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 13, posWrites: 2 });
     });
 
     test("is written back when the key is chosen while the program runs", () => {
       const above = 'function set(m: HostMover, k: "pos" | "facing"): void { m[k].x = 5; }';
-      assert.equal(run(above, 'set(args.m, "pos"); return 0;'), 0);
+      assert.equal(run(above, 'set(args.m!, "pos"); return 0;'), 0);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 5, y: 2, posWrites: 1 });
     });
 
     /** The host's setter rejects a store to a read-only field, and a rejected store is a fault. */
     test("faults at the write-back when the key names a read-only field", () => {
       const above = 'function set(m: HostMover, k: "pos" | "facing"): void { m[k].x = 5; }';
-      const result = runFiber(above, 'set(args.m, "facing"); return 0;');
+      const result = runFiber(above, 'set(args.m!, "facing"); return 0;');
       assert.equal(result.status, VmStatus.FAULT);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 2, posWrites: 0 });
     });
 
     test("is written back beside another hooked link, innermost first, whichever of the two is computed", () => {
       for (const [chain, y] of [
-        ["args.m[t].pos", 11],
-        ["args.m.twin[p]", 12],
-        ["args.m[t][p]", 13],
+        ["args.m![t].pos", 11],
+        ["args.m!.twin[p]", 12],
+        ["args.m![t][p]", 13],
       ] as const) {
         writeOrder = [];
         assert.equal(run("", `const t = "twin"; const p = "pos"; return (${chain}.y = ${y});`), y);
@@ -2418,26 +2418,26 @@ interface HasPos { pos: HostVec }`;
     });
 
     test("is written back when a plain link follows it, and when the plain link after it is the computed one", () => {
-      assert.equal(run("", 'const k = "frame"; args.m[k].inner.y = 9; return 0;'), 0);
+      assert.equal(run("", 'const k = "frame"; args.m![k].inner.y = 9; return 0;'), 0);
       assert.deepEqual(frame, { x: 3, y: 9, writes: 1 });
-      assert.equal(run("", 'const k = "inner"; args.m.frame[k].y = 10; return 0;'), 0);
+      assert.equal(run("", 'const k = "inner"; args.m!.frame[k].y = 10; return 0;'), 0);
       assert.deepEqual(frame, { x: 3, y: 10, writes: 2 });
     });
 
     test("is written back under the name the key holds, not the one of its type", () => {
       const above = 'function set(m: HostMover, k: "aim"): void { m.twin[k].x = 5; }';
-      assert.equal(run(above, 'set(args.m, "pos" as "aim"); return 0;'), 0);
+      assert.equal(run(above, 'set(args.m!, "pos" as "aim"); return 0;'), 0);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 5, y: 2, posWrites: 1 });
     });
 
     test("is refused under a key typed as the one name of a read-only field, as a store to that field is", () => {
       for (const [above, statement] of [
-        ["", "args.m[k].x = 5;"],
-        ["", "args.m[k].x += 5;"],
-        ["", "args.m.twin[k].x = 5;"],
+        ["", "args.m![k].x = 5;"],
+        ["", "args.m![k].x += 5;"],
+        ["", "args.m!.twin[k].x = 5;"],
         [
           'function set(h: HostMover & { facing: HostVec }, k: "facing", v: HostVec): void { h[k] = v; }',
-          "set(args.m, k, args.m.pos);",
+          "set(args.m!, k, args.m!.pos);",
         ],
       ] as const) {
         const { diagnostics } = compile(above, `let k: "facing" = "facing"; ${statement} return 0;`);
@@ -2451,7 +2451,7 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
       const twin = 'note<"twin">(log, 2, "twin")';
       const pos = 'note<"pos">(log, 3, "pos")';
       for (const operator of ["=", "+="]) {
-        const body = `const log: Log = { n: 0 }; note<HostMover>(log, 1, args.m)[${twin}][${pos}].y ${operator} note<number>(log, 4, 5); return log.n;`;
+        const body = `const log: Log = { n: 0 }; note<HostMover>(log, 1, args.m!)[${twin}][${pos}].y ${operator} note<number>(log, 4, 5); return log.n;`;
         assert.equal(run(above, body), 1234, operator);
       }
       assert.deepEqual({ y: owner.y, writeOrder }, { y: 10, writeOrder: ["pos", "twin", "pos", "twin"] });
@@ -2463,8 +2463,8 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
    * key holds `facing`, and the host's setter rejects the store.
    */
   for (const [title, name, store] of [
-    ["plain", "pos", "args.m[k] = args.m.pos;"],
-    ["compound", "id", "args.m[k] += 1;"],
+    ["plain", "pos", "args.m![k] = args.m!.pos;"],
+    ["compound", "id", "args.m![k] += 1;"],
   ]) {
     test(`a ${title} store to a field faults when its key holds the name of a read-only one`, () => {
       const result = runFiber("", `let k: "${name}" = "facing" as string as "${name}"; ${store} return 0;`);
@@ -2476,16 +2476,16 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
   /** Only a store is refused for a read-only field, and a pattern reads. */
   test("a pattern whose key is typed as a read-only field reads the field the key holds", () => {
     const above = 'function pick(): "facing" { return "pos" as "facing"; }';
-    assert.equal(run(above, "const { [pick()]: z } = args.m; return z.y;"), 2);
+    assert.equal(run(above, "const { [pick()]: z } = args.m!; return z.y;"), 2);
   });
 
   test("a key typed as one field whose value is an enum member with its text names that field in a store, a pattern and a link", () => {
     const above = 'enum Name { Id = "id", Pos = "pos" }';
     const id = 'let k: "id" = Name.Id as string as "id";';
-    assert.equal(run(above, `${id} args.m[k] = 9; return args.m.id;`), 9);
-    assert.equal(run(above, `${id} args.m[k] += 1; return args.m.id;`), 10);
-    assert.equal(run(above, `${id} const { [k]: z } = args.m; return z;`), 10);
-    const link = 'let k: "pos" = Name.Pos as string as "pos"; args.m[k].x = 5; return args.m.pos.x;';
+    assert.equal(run(above, `${id} args.m![k] = 9; return args.m!.id;`), 9);
+    assert.equal(run(above, `${id} args.m![k] += 1; return args.m!.id;`), 10);
+    assert.equal(run(above, `${id} const { [k]: z } = args.m!; return z;`), 10);
+    const link = 'let k: "pos" = Name.Pos as string as "pos"; args.m![k].x = 5; return args.m!.pos.x;';
     assert.equal(run(above, link), 5);
     assert.deepEqual({ ...owner, posWrites }, { id: 10, x: 5, y: 2, posWrites: 1 });
   });
@@ -2499,7 +2499,7 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
 
   test("an intersection holding a hooked host struct writes back, and refuses a read-only link", () => {
     assert.equal(
-      run("function set(h: HostMover & { tag?: number }): number { return (h.pos.y = 9); }", "return set(args.m);"),
+      run("function set(h: HostMover & { tag?: number }): number { return (h.pos.y = 9); }", "return set(args.m!);"),
       9
     );
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
@@ -2513,14 +2513,14 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
       "function set(h: HostMover & { facing: HostVec }, v: HostVec): void { h.facing = v; }",
       "function set<T extends HostMover & { facing: HostVec }>(h: T, v: HostVec): void { h.facing = v; }",
     ]) {
-      const { diagnostics } = compile(above, "set(args.m, args.m.pos); return 1;");
+      const { diagnostics } = compile(above, "set(args.m!, args.m!.pos); return 1;");
       expectDiagnostic(diagnostics, LoweringDiagCode.ReadOnlyFieldAssignment);
     }
   });
 
   test("a hooked link behind an indexed access type is written back, and a read-only one refused", () => {
     const held = "interface H { m: HostMover }";
-    const body = 'const h: H = { m: args.m }; set(h, args.m, "m"); return 1;';
+    const body = 'const h: H = { m: args.m! }; set(h, args.m!, "m"); return 1;';
     for (const [store, y] of [
       ["v.pos.y = 9", 9],
       ["v.pos.y += 4", 6],
@@ -2542,10 +2542,10 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
       const above = (type: string) => `function set(h: ${type}): number { const k = "pos"; return (h[${key}].y = 9); }`;
       Object.assign(owner, { x: 1, y: 2 });
       posWrites = 0;
-      assert.equal(run(above("HostMover & { tag?: number }"), "return set(args.m);"), 9);
+      assert.equal(run(above("HostMover & { tag?: number }"), "return set(args.m!);"), 9);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
       Object.assign(owner, { x: 1, y: 2 });
-      assert.equal(run(above("HostMover | { pos: HostVec; own: number }"), "return set(args.m);"), 9);
+      assert.equal(run(above("HostMover | { pos: HostVec; own: number }"), "return set(args.m!);"), 9);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 2 });
     }
   });
@@ -2555,7 +2555,7 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
       Object.assign(owner, { x: 1, y: 2 });
       posWrites = 0;
       const above = `function set(h: ${type}, k: "pos" | "facing"): number { return (h[k].y = 9); }`;
-      assert.equal(run(above, 'return set(args.m, "pos");'), 9);
+      assert.equal(run(above, 'return set(args.m!, "pos");'), 9);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
     }
   });
@@ -2563,7 +2563,7 @@ function note<T>(log: Log, digit: number, value: T): T { log.n = log.n * 10 + di
   test("a link whose key is one of several names is written back to a host value under a union that also holds a plain type", () => {
     const above = `interface Two { pos: HostVec; facing: HostVec }
 function set(h: HostMover | Two, k: "pos" | "facing"): number { return (h[k].y = 9); }`;
-    assert.equal(run(above, 'return set(args.m, "pos");'), 9);
+    assert.equal(run(above, 'return set(args.m!, "pos");'), 9);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
     const plain =
       'const t: Two = { pos: { x: 1, y: 2 }, facing: { x: 3, y: 4 } }; set(t, "facing"); return t.facing.y;';
@@ -2572,37 +2572,37 @@ function set(h: HostMover | Two, k: "pos" | "facing"): number { return (h[k].y =
 
   test("a hooked field is stored through the setter under a key of several names", () => {
     const above = 'function set(h: HostTwin, v: HostVec, k: "pos" | "aim"): void { h[k] = v; }';
-    assert.equal(run(above, 'set(args.m.twin, { x: 5, y: 6 }, "pos"); return args.m.pos.y;'), 6);
+    assert.equal(run(above, 'set(args.m!.twin, { x: 5, y: 6 }, "pos"); return args.m!.pos.y;'), 6);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 5, y: 6, posWrites: 1 });
   });
 
   test("a nested store under an intersection of two user types reaches the host through the setter", () => {
     const above =
       "interface HasPos { pos: HostVec }\ninterface HasId { id: number }\nfunction set(h: HasPos & HasId): number { return (h.pos.y = 9); }";
-    assert.equal(run(above, "return set(args.m);"), 9);
+    assert.equal(run(above, "return set(args.m!);"), 9);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
   });
 
   test("a store through a read-only hooked link, or to a read-only field, written with a key is refused", () => {
     for (const body of [
-      'args.m["facing"].x = 3; return 1;',
-      'const k = "facing"; args.m[k].x = 3; return 1;',
-      'const h: HostMover & { facing: HostVec } = args.m; h["facing"] = args.m.pos; return 1;',
+      'args.m!["facing"].x = 3; return 1;',
+      'const k = "facing"; args.m![k].x = 3; return 1;',
+      'const h: HostMover & { facing: HostVec } = args.m!; h["facing"] = args.m!.pos; return 1;',
     ]) {
       expectDiagnostic(compile("", body).diagnostics, LoweringDiagCode.ReadOnlyFieldAssignment);
     }
   });
 
   test("an argument of the action written with a key is the argument", () => {
-    assert.equal(run("", 'args["m"].pos.y = 9; const k = "m"; return args[k].pos.y * 10 + args["m"]["id"];'), 97);
+    assert.equal(run("", 'args["m"]!.pos.y = 9; const k = "m"; return args[k]!.pos.y * 10 + args["m"]!["id"];'), 97);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
-    const { diagnostics } = compile("", 'args["m"] = args.m; return 1;');
+    const { diagnostics } = compile("", 'args["m"] = args.m!; return 1;');
     expectDiagnostic(diagnostics, LoweringDiagCode.UnsupportedPropertyAccess);
   });
 
   test("a hooked field written with a key is stored through the setter", () => {
     const body =
-      'const k = "pos"; const v: HostVec = { x: 5, y: 6 }; args.m[k] = v; args.m["id"] += 3; return args.m["id"];';
+      'const k = "pos"; const v: HostVec = { x: 5, y: 6 }; args.m![k] = v; args.m!["id"] += 3; return args.m!["id"];';
     assert.equal(run("", body), 10);
     assert.deepEqual({ ...owner, posWrites }, { id: 10, x: 5, y: 6, posWrites: 1 });
   });
@@ -2623,9 +2623,9 @@ function set(h: HostMover | Two, k: "pos" | "facing"): number { return (h[k].y =
       const above = (store: string) => `${own}\nfunction ${signature}: number { return (${store}); }`;
       Object.assign(owner, { x: 1, y: 2 });
       posWrites = 0;
-      assert.equal(run(above("h.pos.y = 9"), "return set(args.m);"), 9, signature);
-      assert.equal(run(above("h.pos.y += 4"), "return set(args.m);"), 13, signature);
-      assert.equal(runFiber(above("h.facing.x = 3"), "return set(args.m);").status, VmStatus.FAULT, signature);
+      assert.equal(run(above("h.pos.y = 9"), "return set(args.m!);"), 9, signature);
+      assert.equal(run(above("h.pos.y += 4"), "return set(args.m!);"), 13, signature);
+      assert.equal(runFiber(above("h.facing.x = 3"), "return set(args.m!);").status, VmStatus.FAULT, signature);
       assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 13, posWrites: 2 }, signature);
     }
   });
@@ -2645,15 +2645,15 @@ function set(h: HostMover | Own, o: Own): void { h.pos.y ${operator} swap(o); }`
 
   test("a nested store through a union of two hooked host structs is written back", () => {
     const above = (type: string) => `function set(h: ${type}): number { return (h.pos.y = 9); }`;
-    assert.equal(run(above("HostMover | HostTwin"), "return set(args.m);"), 9);
+    assert.equal(run(above("HostMover | HostTwin"), "return set(args.m!);"), 9);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 1 });
-    assert.equal(run(above("HostMover | HostTwin | undefined").replace("h.pos", "h!.pos"), "return set(args.m);"), 9);
+    assert.equal(run(above("HostMover | HostTwin | undefined").replace("h.pos", "h!.pos"), "return set(args.m!);"), 9);
     assert.deepEqual({ ...owner, posWrites }, { id: 7, x: 1, y: 9, posWrites: 2 });
   });
 
   test("a store through a read-only hooked link is refused under the host type and under a type parameter over it", () => {
     for (const [above, body] of [
-      ["", "args.m.facing.x = 3; return 1;"],
+      ["", "args.m!.facing.x = 3; return 1;"],
       ["function set<T extends HostMover>(h: T): void { h.facing.x = 3; }", "return 1;"],
     ]) {
       expectDiagnostic(compile(above, body).diagnostics, LoweringDiagCode.ReadOnlyFieldAssignment);
@@ -2676,11 +2676,11 @@ function key<X>(m: HostMover, name: X): X { m.id += 1; return name; }`;
 
     test("does not run when the object is nothing", () => {
       for (const store of [
-        '(plain(false)?.[key<"a">(args.m, "a")])!.y = 9',
-        '(plain(false)?.g[key<"a">(args.m, "a")])!.y = 9',
-        '(plain(false)?.[key<"a">(args.m, "a")])!.y += 9',
-        '(host(args.m, false)?.[key<"pos">(args.m, "pos")])!.y = 9',
-        '(host(args.m, false)?.frame[key<"inner">(args.m, "inner")])!.y = 9',
+        '(plain(false)?.[key<"a">(args.m!, "a")])!.y = 9',
+        '(plain(false)?.g[key<"a">(args.m!, "a")])!.y = 9',
+        '(plain(false)?.[key<"a">(args.m!, "a")])!.y += 9',
+        '(host(args.m!, false)?.[key<"pos">(args.m!, "pos")])!.y = 9',
+        '(host(args.m!, false)?.frame[key<"inner">(args.m!, "inner")])!.y = 9',
       ]) {
         const result = runFiber(above, `${store}; return 1;`);
         assert.equal(result.status, VmStatus.FAULT, store);
@@ -2690,10 +2690,10 @@ function key<X>(m: HostMover, name: X): X { m.id += 1; return name; }`;
 
     test("runs once when the object is present, and the store lands", () => {
       const body =
-        'const o = plain(true); (o?.[key<"a">(args.m, "a")])!.y = 9; (o?.g[key<"a">(args.m, "a")])!.y += 5; (o?.g)!.a.y += 1; return o!.a.y * 10 + o!.g.a.y;';
+        'const o = plain(true); (o?.[key<"a">(args.m!, "a")])!.y = 9; (o?.g[key<"a">(args.m!, "a")])!.y += 5; (o?.g)!.a.y += 1; return o!.a.y * 10 + o!.g.a.y;';
       assert.equal(run(above, body), 98);
       assert.equal(owner.id, 9);
-      assert.equal(run(above, '(host(args.m, true)?.[key<"pos">(args.m, "pos")])!.y = 9; return 1;'), 1);
+      assert.equal(run(above, '(host(args.m!, true)?.[key<"pos">(args.m!, "pos")])!.y = 9; return 1;'), 1);
       assert.deepEqual({ ...owner, posWrites }, { id: 10, x: 1, y: 9, posWrites: 1 });
     });
   });

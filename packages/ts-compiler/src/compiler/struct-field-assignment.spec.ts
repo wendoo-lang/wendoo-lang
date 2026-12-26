@@ -256,9 +256,9 @@ export default Sensor({
   args: [
     param("w", { type: "NativeWidget" }),
   ],
-  onExecute(ctx: Context, args: { w: NativeWidget }): number {
-    args.w.value = 42;
-    return args.w.value;
+  onExecute(ctx: Context, args: { w: NativeWidget | undefined }): number {
+    args.w!.value = 42;
+    return args.w!.value;
   },
 });
 `;
@@ -319,8 +319,8 @@ export default Sensor({
   args: [
     param("s", { type: "Sensor_ReadOnly" }),
   ],
-  onExecute(ctx: Context, args: { s: Sensor_ReadOnly }): number {
-    args.s.value = 5;
+  onExecute(ctx: Context, args: { s: Sensor_ReadOnly | undefined }): number {
+    args.s!.value = 5;
     return 0;
   },
 });
@@ -349,9 +349,9 @@ export default Sensor({
   args: [
     param("s", { type: "Sensor_ReadOnly" }),
   ],
-  onExecute(ctx: Context, args: { s: Sensor_ReadOnly }): number {
-    args.s.mutable = 7;
-    return args.s.mutable;
+  onExecute(ctx: Context, args: { s: Sensor_ReadOnly | undefined }): number {
+    args.s!.mutable = 7;
+    return args.s!.mutable;
   },
 });
 `;
@@ -561,11 +561,11 @@ export default Sensor({
     param("damage", { type: "number" }),
     param("steps", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { unit: Unit; damage: number; steps: number }): Vector2 {
-    const u = args.unit;
+  onExecute(ctx: Context, args: { unit: Unit | undefined; damage: number | undefined; steps: number | undefined }): Vector2 {
+    const u = args.unit!;
 
     // apply damage reduced by armor: hp -= max(damage - armor, 1)
-    let effectiveDamage = args.damage - u.armor;
+    let effectiveDamage = args.damage! - u.armor;
     if (effectiveDamage < 1) {
       effectiveDamage = 1;
     }
@@ -573,7 +573,7 @@ export default Sensor({
 
     // move diagonally for 'steps' iterations
     let i = 0;
-    while (i < args.steps) {
+    while (i < args.steps!) {
       u.x += 3;
       u.y += 2;
       i += 1;
@@ -729,9 +729,9 @@ import { Sensor, param, type Context, type Mover } from "wendoo";
 export default Sensor({
   name: "chain-set",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
-    args.m.pos.x = 42;
-    return args.m.pos.x;
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
+    args.m!.pos.x = 42;
+    return args.m!.pos.x;
   },
 });
 `,
@@ -753,9 +753,9 @@ import { Sensor, param, type Context, type Mover } from "wendoo";
 export default Sensor({
   name: "chain-compound",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
-    args.m.pos.y += 5;
-    return args.m.pos.y;
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
+    args.m!.pos.y += 5;
+    return args.m!.pos.y;
   },
 });
 `,
@@ -794,8 +794,8 @@ import { Sensor, param, type Context, type Mover } from "wendoo";
 export default Sensor({
   name: "chain-read-only",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
-    args.m.facing.x = 5;
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
+    args.m!.facing.x = 5;
     return 0;
   },
 });
@@ -819,8 +819,8 @@ import { Sensor, param, type Context, type Mover } from "wendoo";
 export default Sensor({
   name: "chain-set-value",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
-    const stored = (args.m.pos.x = 42);
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
+    const stored = (args.m!.pos.x = 42);
     return stored;
   },
 });
@@ -843,8 +843,8 @@ import { Sensor, param, type Context, type Mover } from "wendoo";
 export default Sensor({
   name: "chain-compound-value",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
-    const stored = (args.m.pos.y += 5);
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
+    const stored = (args.m!.pos.y += 5);
     return stored;
   },
 });
@@ -867,12 +867,12 @@ import { Sensor, param, type Context, type Mover } from "wendoo";
 export default Sensor({
   name: "chain-statement",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
     for (let i = 0; i < 3; i++) {
-      args.m.pos.x = i;
-      args.m.pos.y += 1;
+      args.m!.pos.x = i;
+      args.m!.pos.y += 1;
     }
-    return args.m.pos.x * 10 + args.m.pos.y;
+    return args.m!.pos.x * 10 + args.m!.pos.y;
   },
 });
 `,
@@ -898,7 +898,7 @@ import { Sensor, param, type Context, type Mover, type Vector2 } from "wendoo";
 export default Sensor({
   name: "chain-wrapped",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
 ${body}
   },
 });
@@ -910,28 +910,28 @@ ${body}
   }
 
   const wrappedLinks: ReadonlyArray<readonly [string, string]> = [
-    ["a parenthesized", "(args.m.pos)"],
-    ["a double-parenthesized", "((args.m.pos))"],
-    ["an as-cast", "(args.m.pos as Vector2)"],
-    ["a non-null asserted", "args.m.pos!"],
-    ["a parenthesized optional", "(args.m?.pos)"],
-    ["an as-cast optional", "(args.m?.pos as Vector2)"],
-    ["a non-null asserted parenthesized optional", "(args.m?.pos)!"],
+    ["a parenthesized", "(args.m!.pos)"],
+    ["a double-parenthesized", "((args.m!.pos))"],
+    ["an as-cast", "(args.m!.pos as Vector2)"],
+    ["a non-null asserted", "args.m!.pos!"],
+    ["a parenthesized optional", "(args.m!?.pos)"],
+    ["an as-cast optional", "(args.m!?.pos as Vector2)"],
+    ["a non-null asserted parenthesized optional", "(args.m!?.pos)!"],
   ];
 
   for (const [label, link] of wrappedLinks) {
     test(`= through ${label} hooked link writes back once and yields the stored value`, () => {
-      assert.equal(runMoverBody(`const stored = (${link}.x = 42);\nreturn stored * 1000 + args.m.pos.x;`), 42042);
+      assert.equal(runMoverBody(`const stored = (${link}.x = 42);\nreturn stored * 1000 + args.m!.pos.x;`), 42042);
       assert.deepEqual({ x: owner.x, y: owner.y, writes: posWrites }, { x: 42, y: 2, writes: 1 });
     });
 
     test(`+= through ${label} hooked link writes back once and yields the stored value`, () => {
-      assert.equal(runMoverBody(`const stored = (${link}.y += 5);\nreturn stored * 1000 + args.m.pos.y;`), 7007);
+      assert.equal(runMoverBody(`const stored = (${link}.y += 5);\nreturn stored * 1000 + args.m!.pos.y;`), 7007);
       assert.deepEqual({ x: owner.x, y: owner.y, writes: posWrites }, { x: 1, y: 7, writes: 1 });
     });
 
     test(`statement-position writes through ${label} hooked link write back once each`, () => {
-      assert.equal(runMoverBody(`${link}.x = 42;\n${link}.y += 5;\nreturn args.m.pos.x * 10 + args.m.pos.y;`), 427);
+      assert.equal(runMoverBody(`${link}.x = 42;\n${link}.y += 5;\nreturn args.m!.pos.x * 10 + args.m!.pos.y;`), 427);
       assert.deepEqual({ x: owner.x, y: owner.y, writes: posWrites }, { x: 42, y: 7, writes: 2 });
     });
   }
@@ -939,7 +939,7 @@ ${body}
   test("writes through a parenthesized optional link on a narrowed nullable root write back once each", () => {
     assert.equal(
       runMoverBody(
-        "const m: Mover | undefined = args.m;\nif (m) {\n  (m?.pos).x = 42;\n  const stored = ((m?.pos).y += 5);\n  return stored * 1000 + m.pos.x;\n}\nreturn 0;"
+        "const m: Mover | undefined = args.m!;\nif (m) {\n  (m?.pos).x = 42;\n  const stored = ((m?.pos).y += 5);\n  return stored * 1000 + m.pos.x;\n}\nreturn 0;"
       ),
       7042
     );
@@ -954,8 +954,8 @@ import { Sensor, param, type Context, type Mover, type Vector2 } from "wendoo";
 export default Sensor({
   name: "chain-wrapped-read-only",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
-    (args.m.facing as Vector2).x = 5;
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
+    (args.m!.facing as Vector2).x = 5;
     return 0;
   },
 });
@@ -969,7 +969,7 @@ export default Sensor({
   });
 
   test("a parenthesized optional link over a nil root faults like the unwrapped chain", () => {
-    const statuses = ["(args.m?.pos).x = 42;", "args.m.pos.x = 42;"].map((statement) => {
+    const statuses = ["(args.m!?.pos).x = 42;", "args.m!.pos.x = 42;"].map((statement) => {
       const compiled = compileUserTile(
         `
 import { Sensor, param, type Context, type Mover } from "wendoo";
@@ -977,7 +977,7 @@ import { Sensor, param, type Context, type Mover } from "wendoo";
 export default Sensor({
   name: "chain-nil-root",
   args: [param("m", { type: "Mover" })],
-  onExecute(ctx: Context, args: { m: Mover }): number {
+  onExecute(ctx: Context, args: { m: Mover | undefined }): number {
     ${statement}
     return 0;
   },

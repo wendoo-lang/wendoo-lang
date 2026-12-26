@@ -160,8 +160,8 @@ const HELD_MEMBERS: Record<string, HeldMember> = {
   castChain: { param: "x: any", key: "x as E as unknown as T" },
   conditionalBranch: { param: "x: E", key: "x === E.B ? (x as T) : 'b'" },
   coalesceBranch: { param: "x: E", key: "(x as T | undefined) ?? 'b'" },
-  hostCall: { param: "w: Widget", key: "w.getMode() as T", given: "args.w" },
-  hostListElement: { param: "w: Widget", bind: "const ms = [w.getMode()];", key: "ms[0] as T", given: "args.w" },
+  hostCall: { param: "w: Widget", key: "w.getMode() as T", given: "args.w!" },
+  hostListElement: { param: "w: Widget", bind: "const ms = [w.getMode()];", key: "ms[0] as T", given: "args.w!" },
 };
 const FIELDS = "interface P { a: number; b: number }";
 const MAKE_FIELDS = "const o: P = { a: 1, b: 2 };";
@@ -208,7 +208,7 @@ const enumMemberKey = pairs(HELD_MEMBERS, MEMBER_KEY_USES).map(([held, member, u
       above: `enum E { A = 'a', B = 'b' } type T = ${u.several ? SEVERAL : "'b'"}; ${u.above}
 function use${member.types ?? ""}(${member.param}): number { ${u.make} ${member.bind ?? ""} ${u.use(member.key)} }`,
       body: `return use(${member.given ?? "E.B"});`,
-      ...(member.given === "args.w" && { hostValues: { w: "Widget" } }),
+      ...(member.given === "args.w!" && { hostValues: { w: "Widget" } }),
     }
   )
 );
@@ -235,15 +235,15 @@ const SOURCES: Record<
     member: "k",
     narrowed: true,
   },
-  hookedField: { enums: ["HX"], member: "args.m.mode" },
-  plainField: { enums: ["HX", "HN"], bind: (e) => `const k = args.w.${e === "HX" ? "mode" : "level"};`, member: "k" },
+  hookedField: { enums: ["HX"], member: "args.m!.mode" },
+  plainField: { enums: ["HX", "HN"], bind: (e) => `const k = args.w!.${e === "HX" ? "mode" : "level"};`, member: "k" },
   ownField: {
     enums: ["HK", "HX", "HN"],
     above: (e) => `interface Box { k: ${e} }`,
     bind: (e) => `const box: Box = { k: ${e}.b };`,
     member: "box.k",
   },
-  methodResult: { enums: ["HX"], member: "args.w.getMode()" },
+  methodResult: { enums: ["HX"], member: "args.w!.getMode()" },
   listElement: { enums: ["HK", "HX", "HN"], bind: (e) => `const ks: ${e}[] = [${e}.b];`, member: "ks[0]" },
 };
 /**

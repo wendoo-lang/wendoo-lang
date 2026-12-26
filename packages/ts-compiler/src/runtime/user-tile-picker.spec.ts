@@ -186,8 +186,8 @@ export default Sensor({
     optional(modifier("boost", { label: "Boost" })),
     param("distance", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { boost: boolean; distance: number }): boolean {
-    return args.boost && args.distance > 0;
+  onExecute(ctx: Context, args: { boost: boolean; distance: number | undefined }): boolean {
+    return args.boost && args.distance! > 0;
   },
 });
 `,
@@ -216,8 +216,8 @@ export default Sensor({
 export default Sensor({
   name: "anon tile",
   args: [param("value", { type: "number", anonymous: true })],
-  onExecute(ctx: Context, args: { value: number }): boolean {
-    return args.value > 0;
+  onExecute(ctx: Context, args: { value: number | undefined }): boolean {
+    return args.value! > 0;
   },
 });
 `,
@@ -288,7 +288,7 @@ export default Sensor({
 export default Sensor({
   name: "bad shared param",
   args: [param("parameter.count", { type: "bogusType" })],
-  onExecute(ctx: Context, args: { "parameter.count": number }): boolean {
+  onExecute(ctx: Context, args: { "parameter.count": number | undefined }): boolean {
     return true;
   },
 });

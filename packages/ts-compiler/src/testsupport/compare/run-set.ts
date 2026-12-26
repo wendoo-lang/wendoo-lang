@@ -17,7 +17,7 @@ import type { WorkerLine } from "./sides.js";
 
 const FIT: readonly { row: Row; text: string }[] = [
   { row: { title: "a body", body: "return 1 + 1;" }, text: "2" },
-  { row: { title: "a host value", hostValues: { m: "HostMover" }, body: "return args.m.pos.y;" }, text: "2" },
+  { row: { title: "a host value", hostValues: { m: "HostMover" }, body: "return args.m!.pos.y;" }, text: "2" },
   { row: { title: "a brain", body: "return 2;", run: { thinks: 1 } }, text: "o = 2" },
 ];
 
