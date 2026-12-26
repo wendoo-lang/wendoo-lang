@@ -10,6 +10,9 @@ const setNames = Object.keys(requestSets) as RequestSet[];
 
 const efforts: readonly ModelEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
+/** Minutes of silence a call to a local server may last. Such a machine says nothing while it reads a long prompt. */
+const defaultSilenceMinutes = 10;
+
 export const usage = `Sends the requests written in scripts/assistant-runs through the assistant.
 Without --live it only checks them and estimates the cost.
 
@@ -24,23 +27,57 @@ Without --live it only checks them and estimates the cost.
   --run-limit n     dollars one run may cost; default 1
   --reasoning       record summaries of the model's reasoning
   --live            call the models, which costs money; needs --limit
-  --limit n         dollars all live invocations together may cost, earlier ones included`;
+  --limit n         dollars all live invocations together may cost, earlier ones included
 
-/** What one invocation is asked to do. */
-export interface RunnerOptions {
+On a model of your own, served by LM Studio on this network, runs cost nothing:
+
+  --server address  call the models of this server, for example http://192.168.1.20:1234; needs --models with
+                    the ids it uses, and no --limit; --parallel is 1 unless you say otherwise
+  --silence n       minutes a call to it may go without a sign of life; default ${defaultSilenceMinutes}
+
+If the server requires a token, set it in the environment variable LOCAL_MODEL_TOKEN. A first try that adds,
+adjusts, fixes and explains, and holds one conversation of two turns:
+
+  npm run assistant:runs -- --server http://192.168.1.20:1234 --models qwen/qwen3.5-9b --live \\
+    --requests add-flee,adjust-speed,fix-never-eats,explain-herbivore,follow-up-faster`;
+
+/** The runs one invocation is asked for, wherever they are made. */
+export interface BatchChoice {
   readonly requests: readonly TrialRequest[];
   readonly plans: readonly RunPlan[];
   readonly models: readonly string[];
   readonly parallel: number;
-  readonly runLimit: number;
   readonly reasoning: boolean;
+}
+
+/** An invocation on Claude. */
+export interface ClaudeOptions extends BatchChoice {
+  /** Dollars one run may cost. */
+  readonly runLimit: number;
   /** Dollars over all invocations; present for a live invocation alone. */
   readonly liveLimit?: number;
 }
 
-/** The entries of a comma-separated `value`, each of which must be one of `allowed`. */
+/** An invocation on a server of the local network. */
+export interface LocalOptions extends BatchChoice {
+  /** Its origin, for example `http://192.168.1.20:1234`. */
+  readonly server: string;
+  /** Milliseconds a call may go without a sign of life. */
+  readonly silenceMs: number;
+  readonly live: boolean;
+}
+
+/** What one invocation is asked to do. */
+export type RunnerOptions = ClaudeOptions | LocalOptions;
+
+/** The entries of a comma-separated `value`, each once. */
+function entriesOf(value: string): string[] {
+  return [...new Set(value.split(",").map((entry) => entry.trim()))];
+}
+
+/** The entries of `value`, each of which must be one of `allowed`. */
 function listOf<T extends string>(option: string, value: string, allowed: readonly T[]): T[] {
-  const entries = [...new Set(value.split(",").map((entry) => entry.trim()))];
+  const entries = entriesOf(value);
   const unknown = entries.filter((entry) => !(allowed as readonly string[]).includes(entry));
   if (unknown.length > 0) throw new Error(`--${option}: unknown ${unknown.join(", ")}. Known: ${allowed.join(", ")}`);
   return entries as T[];
@@ -53,6 +90,13 @@ function numberOf(option: string, value: string, whole = false): number {
   throw new Error(`--${option} needs a ${whole ? "whole " : ""}number above 0`);
 }
 
+/** The origin of the server at `address`. */
+function serverOf(address: string): string {
+  const url = URL.canParse(address) ? new URL(address) : undefined;
+  if (url?.protocol !== "http:") throw new Error("--server needs an address such as http://192.168.1.20:1234");
+  return url.origin;
+}
+
 /** Read the command line. Throws, in words for the person, for anything it does not understand. */
 export function readOptions(argv: readonly string[]): RunnerOptions {
   const { values } = parseArgs({
@@ -62,10 +106,12 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
       requests: { type: "string" },
       kinds: { type: "string", default: requestKinds.join(",") },
       "held-back": { type: "boolean", default: false },
-      models: { type: "string", default: anthropicModelId },
+      server: { type: "string" },
+      silence: { type: "string" },
+      models: { type: "string" },
       efforts: { type: "string", default: "medium" },
       repeats: { type: "string", default: "1" },
-      parallel: { type: "string", default: "4" },
+      parallel: { type: "string" },
       "run-limit": { type: "string", default: "1" },
       reasoning: { type: "boolean", default: false },
       live: { type: "boolean", default: false },
@@ -88,7 +134,11 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
   const chosen = wanted.filter(({ kind }) => kinds.includes(kind));
   if (chosen.length === 0) throw new Error("no request matches");
 
-  const models = listOf("models", values.models, pricedModels);
+  const server = values.server === undefined ? undefined : serverOf(values.server);
+  const models = server
+    ? entriesOf(values.models ?? "").filter((model) => model !== "")
+    : listOf("models", values.models ?? anthropicModelId, pricedModels);
+  if (models.length === 0) throw new Error("--server needs --models, the ids of the models it has");
   const repeats = numberOf("repeats", values.repeats, true);
   const plans = models.flatMap((model) =>
     listOf("efforts", values.efforts, efforts).flatMap((effort) =>
@@ -98,16 +148,25 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
     )
   );
 
+  const choice: BatchChoice = {
+    requests: chosen,
+    plans,
+    models,
+    parallel: numberOf("parallel", values.parallel ?? (server ? "1" : "4"), true),
+    reasoning: values.reasoning,
+  };
+  if (server) {
+    const minutes = numberOf("silence", values.silence ?? String(defaultSilenceMinutes));
+    return { ...choice, server, silenceMs: minutes * 60_000, live: values.live };
+  }
+
+  if (values.silence !== undefined) throw new Error("--silence is for a run on a --server");
   if (values.live && values.limit === undefined)
     throw new Error("--live needs --limit, the dollars it may spend in all");
   const limit = values.limit === undefined ? undefined : numberOf("limit", values.limit);
   return {
-    requests: chosen,
-    plans,
-    models,
-    parallel: numberOf("parallel", values.parallel, true),
+    ...choice,
     runLimit: numberOf("run-limit", values["run-limit"]),
-    reasoning: values.reasoning,
     ...(values.live ? { liveLimit: limit } : {}),
   };
 }

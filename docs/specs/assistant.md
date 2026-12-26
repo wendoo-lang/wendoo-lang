@@ -15,8 +15,9 @@ canvas the person edits, and it finishes with one short message saying what it
 did. It does not narrate along the way.
 
 The assistant runs in the browser page. It reaches a model through a
-**provider** the person chooses: with their own key or with a Hugging Face
-sign-in, and later with a Wendoo account that holds credit. ecosim is the first
+**provider** the person chooses: with their own key, with a Hugging Face sign-in,
+or with a model they run themselves, and later with a Wendoo account that holds
+credit. ecosim is the first
 app to carry it.
 
 The sections up to "Hosted, in outline" are written to be built from. Hosted
@@ -302,7 +303,9 @@ interface ModelProvider {
   readonly id: string;
   readonly displayName: string;
   readonly guide: ProviderGuide;
-  readonly access: KeyAccess | SessionAccess;
+  readonly access: KeyAccess | SessionAccess | ServerAccess;
+  /** Longest silence of a model call before it is given up, where the harness's own limit is too short. */
+  readonly silenceMs?: number;
   /** Make one small real request. Rejects with a ProviderError. */
   check(connection: ProviderConnection, signal: AbortSignal): Promise<void>;
   /** A transport for one conversation. It holds the reasoning of the turns it wrote. */
@@ -328,15 +331,36 @@ interface SessionAccess {
   subscribe(listener: () => void): () => void;
 }
 
-/** What a transport authenticates with. The harness never receives one. */
+/** The person runs the model, on this computer or on another of their network. */
+interface ServerAccess {
+  readonly kind: "server";
+  /** Addresses to offer, for example LM Studio's and Ollama's on this computer. */
+  readonly suggestedAddresses: readonly { readonly name: string; readonly address: string }[];
+  /** What the server has. Rejects with a ProviderError when it cannot be asked. */
+  models(address: string, token: string | undefined, signal: AbortSignal): Promise<readonly ServedModel[]>;
+}
+
+/** One model of the person's server. */
+interface ServedModel {
+  readonly id: string;
+  /** Whether it can call tools; absent where the server does not say. */
+  readonly callsTools?: boolean;
+  /** Tokens of context it is loaded with; absent where the server does not say. */
+  readonly contextLength?: number;
+}
+
+/** What a transport reaches its model with. The harness never receives one. */
 type ProviderConnection =
   | { readonly kind: "key"; readonly key: string }
-  | { readonly kind: "session" };
+  | { readonly kind: "session" }
+  | { readonly kind: "server"; readonly address: string; readonly model: string; readonly token?: string };
 
 /** How a person gets access, written by the provider and drawn by the app. */
 interface ProviderGuide {
   /** Markdown, keyed by locale. */
   readonly body: Readonly<Record<string, string>>;
+  /** What to check when the provider cannot be reached, where that is the person's to fix. Markdown, keyed by locale. */
+  readonly unreachable?: Readonly<Record<string, string>>;
   readonly links: readonly {
     readonly purpose: "get-access" | "billing" | "revoke";
     readonly url: string;
@@ -345,7 +369,8 @@ interface ProviderGuide {
 ```
 
 Each provider uses one model, which we choose and tune the assistant to. The
-person picks a provider and never a model.
+person picks a provider and never a model. The one exception is a server of their
+own, where the model is whichever they have installed.
 
 `ModelTransport` is the seam the loop calls: one streamed model turn per call,
 given a system prompt, tool definitions, messages and an effort level, and
@@ -367,10 +392,11 @@ start of each model call, so a renewed token is picked up mid-turn.
 | Anthropic | key | Anthropic Messages | -- |
 | OpenAI | key | OpenAI-compatible chat completions | -- |
 | Hugging Face | session (`HuggingFaceSession` of `identity`) | OpenAI-compatible, `https://router.huggingface.co/v1` | the session |
+| Local model | server | Anthropic Messages, as LM Studio and Ollama serve it | -- |
 
 Anthropic's model is Claude Sonnet. The prompt, the effort and the limits are
-tuned on it. The models of the other two are chosen when each is built, by the
-runs described in "Order of work".
+tuned on it. The models of OpenAI and Hugging Face are chosen when each is built, by
+the runs described in "Order of work".
 
 Each is its own entry of `assistant-providers`. Hosted joins them later, as
 "Hosted, in outline" describes; until then it does not appear in setup.
@@ -378,6 +404,33 @@ Each is its own entry of `assistant-providers`. Hosted joins them later, as
 Hugging Face's model list marks which models support tools (`supports_tools`
 per serving provider); its model has to be one of those. Hugging Face adds
 no included credit for free accounts, and its guide says so before sign-in.
+
+### A local model
+
+For people who run a model themselves, and for clubs with a machine of their own. The
+server is LM Studio or Ollama, on this computer or on another of the network.
+Nothing is paid, and requests go nowhere else.
+
+**What the person sets:** the address, a token where the server requires one, and
+the model. The models are read from the server. One that is known not to call tools
+is not offered, and one loaded with too little context is offered with what to change.
+
+**What they set in their server,** which the guide explains for LM Studio and for
+Ollama: that this app's address may call it (Enable CORS, `OLLAMA_ORIGINS`), a context
+of at least 48,000 tokens, and for another computer that it serves the network, with
+a token. No request of ours can set the context.
+
+**What the browser adds.** Chrome asks the person for permission before a page
+reaches this computer or the network. Safari is reported to block it from an https
+page. A page cannot tell a server that is not running from one that does not allow
+it, so `unreachable` shows the provider's own list of things to check.
+
+**What we say of quality.** It depends on the model, and small ones make mistakes or
+do not finish. The setup says so before the person connects. The prompt is not tuned
+to a local model.
+
+A machine at home is silent while it reads a long prompt, so the provider sets a
+longer `silenceMs` than the harness's own.
 
 ### Failures
 
@@ -658,12 +711,31 @@ running turn, drops requests that wait, and clears what the panel shows. The bra
 and what is typed in the box are not touched, and nothing is asked. The line of a turn that ended because the
 conversation grew too long offers the same, with the request kept in the box.
 
+### Choosing and switching the provider
+
+Each provider keeps its own access, so several can stand ready at once. One of them
+is in use.
+
+- With none ready, setup lists the providers. The first one connected is in use.
+- Settings and the panel's key view show the provider in use and the others, each
+  with whether it is ready. Choosing a ready one puts it in use. Choosing another
+  opens its setup and puts it in use once connected.
+- A switch takes effect from the next turn. A running turn finishes where it began,
+  and the conversation carries on: the messages go along, the reasoning of the
+  provider before does not.
+- The choice is kept on the device, and the app's other open tabs follow it.
+- When the access of the provider in use is removed, or it fails, no other takes its
+  place by itself, since that could spend money the person did not mean to. The panel
+  offers the choice.
+
 ### Setup
 
 Setup opens in the panel, where the person first asks for the assistant.
 
-1. Choose a provider. Hugging Face is listed first, then the others.
-2. Follow its guide: paste a key, or sign in.
+1. Choose a provider. Hugging Face is listed first, then the others; a local model
+   is last.
+2. Follow its guide: paste a key, sign in, or give the address of a server and choose
+   its model.
 3. Connect. `check` makes one small real request, because a key can be valid
    on an account that has no credit. A failure is shown beside the field.
 
@@ -816,7 +888,11 @@ holds.
 - A request held during sign-in is sent only when the sign-in began in the panel.
 - Setup lists Hugging Face first.
 - Each provider uses one model, chosen by us and tuned to; the person is offered
-  no choice of model. Anthropic's is Claude Sonnet.
+  no choice of model. Anthropic's is Claude Sonnet. A local model is the exception.
+- A local model, served by LM Studio or Ollama, is a provider we ship, in ecosim and
+  then in microbit-sim. Improving how well small models do is not part of it.
+- Several providers can stand ready, and the person switches between them in the
+  panel and in Settings. Nothing switches by itself.
 - The profile chip stands at the left of the sidebar toolbar. Folder mode has no
   chip and offers key providers only.
 - The assistant does not narrate its work. It shows activity while it works,
@@ -841,7 +917,11 @@ holds.
 - Real model calls from a page to OpenAI and Hugging Face. Their model endpoints
   answer a browser's preflight request; neither has been called with real access.
   Anthropic's works from a page with a key.
-- How well models other than Claude follow the prompt and use the tools.
+- How well models other than Claude follow the prompt and use the tools. A first try
+  of a 9B local model explained a brain but could not add a rule.
+- Reaching a local server from the published page: the browser's permission, and a
+  server on another computer. Requests from Node to LM Studio on the same computer
+  work.
 
 ## Order of work
 
@@ -861,8 +941,13 @@ holds.
      panel already reads. Done when a person can enter an Anthropic key and have
      a brain edited.
 2. **The panel of this design.** Turn events in place of the relay messages, the
-   activity indicator, the change list, setup and Settings, target facts in place
-   of the adapter, and OpenAI. Done when nothing in ecosim uses `assistant-relay`.
+   activity indicator, the change list, setup and Settings. Then, in this order:
+   - choosing and switching the provider, with the local model as the second one;
+   - target facts in place of the adapter;
+   - OpenAI.
+
+   Done when a person can switch between a Claude key and a local model in ecosim, and
+   nothing in ecosim uses `assistant-relay` or loads the rehearsal world.
 3. **Hugging Face.** First a throwaway page that settles the unverified sign-in
    points with a registered test app. Then `identity` with Hugging Face as its
    only provider, the model provider, the profile chip and the profile's own
@@ -873,7 +958,8 @@ holds.
    accounts, the wallet, invites, then the model proxy. Then the app's side:
    `identity/wendoo-account` and the hosted provider. Done when an invited
    partner redeems a link and has a brain edited on their credit.
-5. **Other apps.** microbit-sim, then the Arcade editor.
+5. **Other apps.** microbit-sim, with the same providers, the local model included.
+   Then the Arcade editor.
 
 Nothing in steps 1 to 3 needs a Wendoo account or a service of ours.
 
@@ -888,6 +974,6 @@ result, and cost.
 | Question | Recommendation |
 | --- | --- |
 | What if a Hugging Face token cannot be renewed silently? | Accept signing in again when it expires. A turn that meets an expired token keeps its edits and returns the request to the box. |
-| Should the page restrict where it may connect? | Yes: a content security policy naming the providers' addresses, added with step 2, since the page begins to hold keys there. |
+| Should the page restrict where it may connect? | Yes: a content security policy naming the providers' addresses, added with step 2, since the page begins to hold keys there. A local server's address is the person's to give, so the policy has to leave room for one, which weakens it; settle with the local model. |
 | What exactly does the message for someone in danger say? | The owner develops the wording for this platform from published best practice and other products' examples. |
 | Does hosted access widen beyond partners? | Not in this design. A younger audience or school programs would first need the hosted service's terms revisited and legal advice. |

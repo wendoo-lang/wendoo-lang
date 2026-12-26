@@ -23,7 +23,8 @@ export function dollars(amount: number): string {
 }
 
 const count = (tokens: number): string => tokens.toLocaleString("en-US");
-const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
+/** Milliseconds in words. */
+export const seconds = (ms: number): string => `${(ms / 1000).toFixed(1)} s`;
 
 function usageOf(records: readonly RunRecord[]): ModelUsage & { readonly calls: number } {
   const total = { calls: 0, inputTokens: 0, cacheReadInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0 };
@@ -98,16 +99,17 @@ function turnSection(turn: TurnRecord, index: number): string[] {
 
   parts.push(
     [
-      row("Call", "Stopped", "In, uncached", "In, cache read", "In, cache write", "Out"),
-      row("---", "---", "---", "---", "---", "---"),
-      ...calls.map(({ stopReason, usage }, call) =>
+      row("Call", "Stopped", "In, uncached", "In, cache read", "In, cache write", "Out", "Time"),
+      row("---", "---", "---", "---", "---", "---", "---"),
+      ...calls.map(({ ms, stopReason, usage }, call) =>
         row(
           call + 1,
           stopReason,
           count(usage.inputTokens),
           count(usage.cacheReadInputTokens),
           count(usage.cacheWriteInputTokens),
-          count(usage.outputTokens)
+          count(usage.outputTokens),
+          seconds(ms)
         )
       ),
     ].join("\n")
@@ -117,13 +119,15 @@ function turnSection(turn: TurnRecord, index: number): string[] {
 
 /** The page of one run. */
 export function runPage(record: RunRecord): string {
-  const { before, checks, cost, estimatedCost, plan, turns, wallMs } = record;
+  const { before, checks, cost, estimatedCost = 0, plan, turns, wallMs } = record;
   const { calls } = usageOf([record]);
   const facts = [
     `- Kind: ${plan.request.kind}${plan.request.heldBack ? ", held back" : ""}`,
     `- Model: ${plan.model}, effort ${plan.effort}, repeat ${plan.repeat}`,
     `- Outcome: ${outcomeOf(record)}`,
-    `- Cost: ${dollars(cost)}${estimatedCost > 0 ? `, of which ${dollars(estimatedCost)} is estimated for calls that reported no tokens` : ""}`,
+    cost === undefined
+      ? "- Run on a local model server"
+      : `- Cost: ${dollars(cost)}${estimatedCost > 0 ? `, of which ${dollars(estimatedCost)} is estimated for calls that reported no tokens` : ""}`,
     `- ${calls} model calls in ${seconds(wallMs)}`,
     ...(checks ?? []).map(({ found, held, name }) => `- ${held ? "[x]" : "[ ]"} ${name}${found ? `: ${found}` : ""}`),
   ];
@@ -140,6 +144,7 @@ export function runPage(record: RunRecord): string {
 function totals(records: readonly RunRecord[]) {
   const checks = records.flatMap((record) => record.checks ?? []);
   const { calls, ...usage } = usageOf(records);
+  const costs = records.flatMap(({ cost }) => cost ?? []);
   return {
     runs: records.length,
     finished: records.filter((record) => !record.cutOff && outcomeOf(record) === "finished").length,
@@ -148,7 +153,8 @@ function totals(records: readonly RunRecord[]) {
     checks: checks.length,
     calls,
     ...usage,
-    cost: records.reduce((sum, { cost }) => sum + cost, 0),
+    /** Dollars. Absent for runs on a local server. */
+    ...(costs.length > 0 ? { cost: costs.reduce((sum, cost) => sum + cost, 0) } : {}),
     wallMs: records.reduce((sum, { wallMs }) => sum + wallMs, 0),
   };
 }
@@ -172,23 +178,28 @@ export function summaryOf(records: readonly RunRecord[]) {
   };
 }
 
-/** The page over all runs of one invocation. */
-export function summaryPage(records: readonly RunRecord[], spent: number, limit: number): string {
+/** The page over all runs of one invocation. `spending` is in dollars, and absent for one on a local server. */
+export function summaryPage(
+  records: readonly RunRecord[],
+  spending?: { readonly spent: number; readonly limit: number }
+): string {
   const { groups, runs } = summaryOf(records);
-  const tokenHeads = ["Calls", "In, uncached", "Cache read", "Cache write", "Out", "Cost"];
+  const tokenHeads = ["Calls", "In, uncached", "Cache read", "Cache write", "Out", ...(spending ? ["Cost"] : [])];
   const tokenCells = (total: Omit<ReturnType<typeof totals>, "runs">): (string | number)[] => [
     total.calls,
     count(total.inputTokens),
     count(total.cacheReadInputTokens),
     count(total.cacheWriteInputTokens),
     count(total.outputTokens),
-    dollars(total.cost),
+    ...(total.cost === undefined ? [] : [dollars(total.cost)]),
   ];
   const table = (heads: readonly string[], rows: readonly string[]): string =>
     [row(...heads), row(...heads.map(() => "---")), ...rows].join("\n");
   return `${[
     "# Assistant runs",
-    `Spent over all invocations: ${dollars(spent)} of ${dollars(limit)}.`,
+    spending
+      ? `Spent over all invocations: ${dollars(spending.spent)} of ${dollars(spending.limit)}.`
+      : "Run on a local model server.",
     table(
       ["Model and effort", "Runs", "Finished", "Cut off", "Checks held", ...tokenHeads, "Mean time"],
       groups.map((group) =>
@@ -207,7 +218,7 @@ export function summaryPage(records: readonly RunRecord[], spent: number, limit:
       ["Run", "Kind", "Outcome", "Checks not held", ...tokenHeads, "Time"],
       runs.map((run) =>
         row(
-          `[${run.run}](./${run.run}.md)`,
+          `[${run.run}](./${encodeURIComponent(run.run)}.md)`,
           run.kind,
           run.outcome,
           run.failedChecks.join(", ") || "-",

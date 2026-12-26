@@ -14,11 +14,11 @@ import { ProviderError, ProviderErrorCode } from "@wendoo/assistant-harness";
 import type { ScriptedCall } from "@wendoo/assistant-harness/testing";
 import { ScriptedTransport } from "@wendoo/assistant-harness/testing";
 import { Anthropic } from "@wendoo/assistant-providers/anthropic";
+import type { Surroundings } from "./live-runs";
 import type { ModelAccess, TransportWishes } from "./model-access";
 import { anthropicAccess } from "./model-access";
 import { readOptions } from "./options";
 import type { RunRecord } from "./run";
-import type { Surroundings } from "./runner";
 import { runInvocation } from "./runner";
 import { readSpent } from "./spending";
 import { resultsFolder } from "./test-only-results-folder";
@@ -150,7 +150,7 @@ test("a live run is recorded: the brain before and after, the refusal, the messa
     ),
     [true, false]
   );
-  assert.ok(Math.abs(record!.cost - 3 * callCost) < 1e-9);
+  assert.ok(Math.abs(record!.cost! - 3 * callCost) < 1e-9);
   assert.ok(Math.abs(readSpent(join(around.resultsDir, "spending.jsonl")) - 3 * callCost) < 1e-9);
 
   const page = readFileSync(join(folder, "adjust-speed--claude-sonnet-5-6--medium--1.md"), "utf8");

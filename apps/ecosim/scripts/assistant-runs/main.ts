@@ -15,6 +15,7 @@ async function main(argv: readonly string[]): Promise<void> {
     resultsDir: join(repoDir, "generated-docs", "assistant-results"),
     print: (line) => console.log(line),
     connect: () => anthropicAccess(),
+    serverToken: process.env.LOCAL_MODEL_TOKEN?.trim() || undefined,
     onStop: (stop) => {
       process.once("SIGINT", () => {
         console.log("Stopping: calls under way finish and are counted. Press Ctrl-C again to leave at once.");

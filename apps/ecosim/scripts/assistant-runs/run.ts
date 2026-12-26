@@ -1,10 +1,17 @@
 import type { ProjectView } from "@wendoo/assistant-bridge";
 import { readProject } from "@wendoo/assistant-bridge";
-import type { ModelEffort, Timer, TranscriptCall, TranscriptTurn, TurnEnding } from "@wendoo/assistant-harness";
+import type {
+  ModelEffort,
+  ModelTransport,
+  Timer,
+  TranscriptCall,
+  TranscriptTurn,
+  TurnEnding,
+} from "@wendoo/assistant-harness";
 import { Conversation, createWorkspaceToolClient, refusalOf } from "@wendoo/assistant-harness";
 import type { Check } from "./expectations";
 import { checkExpectations } from "./expectations";
-import type { CutOff, MeteredTransport } from "./metered-transport";
+import type { CutOff } from "./metered-transport";
 import type { TrialRequest } from "./requests";
 import type { BrainShelf } from "./starting-brains";
 
@@ -17,9 +24,9 @@ export interface RunPlan {
   readonly repeat: number;
 }
 
-/** The name of a run, which its files carry too. */
+/** The name of a run, which its files carry too: the model stands in it URL-encoded, since an id may hold a slash. */
 export function runName({ effort, model, repeat, request }: RunPlan): string {
-  return `${request.name}--${model}--${effort}--${repeat}`;
+  return `${request.name}--${encodeURIComponent(model)}--${effort}--${repeat}`;
 }
 
 /** One tool call and what came of it. */
@@ -40,6 +47,12 @@ export type TurnStep =
     }
   | { readonly kind: "notice"; readonly text: string };
 
+/** One completed model call. */
+export interface CallRecord extends TranscriptCall {
+  /** Milliseconds it took. */
+  readonly ms: number;
+}
+
 /** One turn of a run. */
 export interface TurnRecord {
   readonly says: string;
@@ -47,7 +60,7 @@ export interface TurnRecord {
   /** The provider's or the tool client's words about a failure. */
   readonly detail?: string;
   readonly steps: readonly TurnStep[];
-  readonly calls: readonly TranscriptCall[];
+  readonly calls: readonly CallRecord[];
   /** The brain as the turn left it. */
   readonly after: ProjectView;
 }
@@ -61,19 +74,33 @@ export interface RunRecord {
   readonly cutOff?: CutOff;
   /** Which expectations held. Absent for a run that was cut off or that the provider failed. */
   readonly checks?: readonly Check[];
-  /** Dollars. */
-  readonly cost: number;
+  /** Dollars. Absent for a run on a local server. */
+  readonly cost?: number;
   /** The part of `cost` that stands for calls that reported no tokens, each at the most it could cost. */
-  readonly estimatedCost: number;
+  readonly estimatedCost?: number;
   readonly wallMs: number;
+}
+
+/** The transport of one run, which can end the run itself. */
+export interface RunTransport extends ModelTransport {
+  /** Set once it did not make a call. */
+  readonly cutOff?: CutOff;
+  /** Dollars counted so far. Absent where calls cost nothing. */
+  readonly spent?: number;
+  /** The part of `spent` that stands for calls that reported no tokens. */
+  readonly estimated?: number;
 }
 
 /** What a run is made with. */
 export interface RunMeans {
   readonly shelf: BrainShelf;
-  readonly transport: MeteredTransport;
+  readonly transport: RunTransport;
+  /** Milliseconds of each completed call, as the transport collects them. */
+  readonly callMs: readonly number[];
   /** Reasoning summaries by the turn id of the call that wrote them, as the transport collects them. */
   readonly reasoning: ReadonlyMap<string, string>;
+  /** Milliseconds a call may go without a sign of life. Absent, the harness's own limit holds. */
+  readonly silenceMs?: number;
 }
 
 const timer: Timer = (ms, callback) => {
@@ -122,7 +149,7 @@ function stepsOf(turn: TranscriptTurn, reasoning: ReadonlyMap<string, string>): 
  */
 export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRecord> {
   const { effort, request } = plan;
-  const { reasoning, shelf, transport } = means;
+  const { callMs, reasoning, shelf, silenceMs, transport } = means;
   const workspace = shelf.open(request.brain);
   const before = readProject(workspace);
   const conversation = new Conversation({
@@ -130,9 +157,11 @@ export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRec
     tools: createWorkspaceToolClient(() => workspace),
     timer,
     effort,
+    ...(silenceMs === undefined ? {} : { limits: { silenceMs } }),
   });
 
   const turns: TurnRecord[] = [];
+  let callsBefore = 0;
   const startedAt = performance.now();
   for (const says of request.says) {
     const ending = await conversation.send({ kind: "text", text: says }, { transport });
@@ -142,13 +171,14 @@ export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRec
       ending,
       ...(turn.detail === undefined ? {} : { detail: turn.detail }),
       steps: stepsOf(turn, reasoning),
-      calls: turn.calls,
+      calls: turn.calls.map((call, index) => ({ ...call, ms: callMs[callsBefore + index]! })),
       after: readProject(workspace),
     });
+    callsBefore += turn.calls.length;
     if (ending.kind !== "finished") break;
   }
 
-  const { cutOff } = transport;
+  const { cutOff, estimated, spent } = transport;
   const judged = !cutOff && turns[turns.length - 1]!.ending.kind !== "failed";
   return {
     plan,
@@ -156,8 +186,7 @@ export async function runRequest(plan: RunPlan, means: RunMeans): Promise<RunRec
     turns,
     ...(cutOff ? { cutOff } : {}),
     ...(judged ? { checks: checkExpectations(request.expect ?? {}, before, readProject(workspace)) } : {}),
-    cost: transport.spent,
-    estimatedCost: transport.estimated,
+    ...(spent === undefined ? {} : { cost: spent, estimatedCost: estimated }),
     wallMs: Math.round(performance.now() - startedAt),
   };
 }
