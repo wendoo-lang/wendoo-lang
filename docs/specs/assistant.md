@@ -1,0 +1,780 @@
+---
+title: Assistant
+status: Draft
+# Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
+# Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
+created: 2026-12-25
+updated: 2026-12-25
+---
+
+# Assistant
+
+The assistant edits a brain on request. A person says what they want changed;
+the assistant shows that it is working, its edits appear on the same rules
+canvas the person edits, and it finishes with one short message saying what it
+did. It does not narrate along the way.
+
+The assistant runs in the browser page. It reaches a model through a
+**provider** the person chooses: with their own key or with a Hugging Face
+sign-in, and later with a Wendoo account that holds credit. ecosim is the first
+app to carry it.
+
+The sections up to "Hosted, in outline" are written to be built from. Hosted
+is an outline. Near the end, "Standing of this document" lists what is decided
+and what is still unverified, and "Open questions" what is still to settle.
+
+## What the assistant promises
+
+| Promise | What guarantees it |
+| --- | --- |
+| It makes only edits the editor accepts. | Every change goes through the bridge's `propose_edit`, which runs editor commands and takes back any edit that introduces a diagnostic the proposal policy rejects. There is no other write path. |
+| Its edits are ordinary edits. | They run through the open editor's own `BrainCommandHistory`, marked `BrainEditOrigin.Tool`. Undo takes them back like any other entry. |
+| The list of changes is true. | The panel builds the list from the outcomes of accepted `propose_edit` calls, never from the model's words. |
+| It does not narrate its work. | The harness emits only the text of the model call that ends the turn. Text beside a tool call is never sent to the panel. |
+| It visibly shows that it is working. | The panel's activity indicator stands from the turn's `started` event to its `ended` event, whatever arrives between them. |
+| Stopping is safe. | An edit lands whole or not at all, so the document always rests at the last accepted edit. |
+| The app works without it. | The assistant sits over the editor and nothing in the editor depends on it. |
+
+A valid edit is not proof of a right one. The editor's checks show that a rule
+is well formed, not that it does what the person meant. The final message
+therefore says what changed and never claims that a behavior was tested or
+works.
+
+## Parts
+
+```
+app
+  builds the provider list, mounts the panel, owns sign-in and Settings
+  |
+assistant-panel
+  request box, activity indicator, result, setup screens
+  |                         |
+  |                       assistant-providers
+  |                         the provider contract, one entry per provider
+  |                         |
+assistant-harness  <--------+
+  the turn: loop, prompt, conversation, turn events, the transport contract
+  |
+assistant-bridge
+  the tools: reads, suggestions, proposed edits
+
+identity
+  who is signed in; used by the app and by the providers that need a sign-in
+```
+
+Dependencies point down and along the arrow: the panel uses both the harness and
+the providers, the providers use the harness for the transport contract, and the
+harness uses neither. `identity` depends on none of them. The panel does not use
+it: a provider passes on what the panel needs through `SessionAccess`.
+
+| Package | Owns | Must not contain |
+| --- | --- | --- |
+| `assistant-harness` (new) | the loop, the system prompt, the conversation record, turn events, `ModelTransport` and the error codes a transport reports | a provider, a vendor SDK or address, a credential, React, a DOM or Node API |
+| `assistant-providers` (new) | the `ModelProvider` contract, and each provider's access, guide, model choices and transport, each under its own package entry (`assistant-providers/anthropic`) | knowledge of brains, tools or panels |
+| `identity` (new) | what an identity provider is, the app's current identity, and sign-in with Hugging Face; later, with a Wendoo account | knowledge of the assistant or of projects |
+| `assistant-bridge` | the tools and their validation | a model, a prompt, a provider |
+| `assistant-panel` | everything the person sees of the assistant | a branch on a provider's id |
+
+The harness is built for browsers and for Node, so an evaluation run drives
+the same code a person does. One entry per provider means an app bundles only
+the vendor code of the providers it lists.
+
+## The bridge
+
+### Target facts
+
+The tools and prompt need three things of a target: its manifest
+(`TargetManifest`: name, the noun for what the person is programming, what it
+provides), its tile documentation, and its catalogs. They do not need a way to
+run a world.
+
+`AuthoringWorkspace` therefore carries no `TargetAdapter`. The manifest goes to
+the harness, tile docs reach the workspace as `descriptions` and
+`assistantSections`, and catalogs come from the environment and the document.
+In ecosim the manifest moves out of `src/rehearsal/adapter.ts` into a module
+the app imports directly, so the page does not load the rehearsal world.
+
+### Tools
+
+| Tool | In the assistant |
+| --- | --- |
+| `read_project`, `read_catalog`, `suggest_tiles` | offered |
+| `propose_edit` | offered; the only one that changes the document |
+| `compile` | offered |
+| `read_libraries`, `offer_libraries` | offered |
+| `simulate` | not offered |
+
+Nothing the model reads tells it to rehearse: not the prompt, the tool
+descriptions, or a tile's `assistant` docs section. When `simulate` leaves the
+tool list, these change with it:
+
+- the rehearsal line in the `assistant` section of 14 core shaper pages
+  (`packages/core/src/docs/content/en/tiles/shaper-*.md`) and of ecosim's
+  `see.md`; the text people read on those pages does not mention rehearsal;
+- step 5 of `.github/instructions/brain.instructions.md`, which tells authors
+  to write how to rehearse a shaper.
+
+The rehearsal kit, the target adapters and the trace summarizer stay in the
+repository as they are. Their future is a separate piece of work. The harness
+reserves nothing for them.
+
+## A turn
+
+1. The person sends a request. The harness adds the brain as it stands
+   (what `read_project` reports) to the request, so the model starts from the
+   current document whatever the person did since the last turn.
+2. The harness streams a model call. If it asks for tools, they run in order
+   against the open brain and the results go back in the next call.
+3. The first model call that asks for no tool ends the turn. Its text is the
+   final message.
+
+The tile catalog is part of the system prompt. The prompt orders its content
+from stable to changing, so a provider that caches a prefix can reuse it.
+
+### Limits
+
+A turn is bounded by a maximum number of model calls. Within it the harness
+recovers once from a tool call cut off mid-write and once from a call that
+produced nothing, and ends a turn whose identical failing call keeps
+repeating. A model call that goes silent is abandoned after a set time.
+
+### When the person edits during a turn
+
+The person's edit wins. Before each tool call the harness checks the count of
+changes the person has made to this brain (`PersonActivity.mutations`). If it
+has moved since the turn began, the call does not run and the turn ends with
+`person-took-over`. Edits already landed stay. The person's next request
+starts from the brain as they left it.
+
+A turn belongs to the open working copy. Closing the brain editor stops it.
+
+### Turn events
+
+The harness reports a turn as events, and the panel draws from nothing else.
+
+```ts
+type TurnEvent =
+  | { readonly kind: "started" }
+  /** What the turn is at now, sent when it changes. */
+  | { readonly kind: "activity"; readonly activity: TurnActivity }
+  /** One accepted proposal: the editor commands it ran, in order. */
+  | { readonly kind: "landed"; readonly edits: readonly LandedCommand[] }
+  | { readonly kind: "offered"; readonly coordinates: readonly string[] }
+  | { readonly kind: "ended"; readonly ending: TurnEnding };
+
+type TurnActivity =
+  | "thinking"
+  | "reading"
+  | "editing"
+  | "checking"
+  /** Holding before the one retry of a rate-limited or overloaded call. */
+  | "waiting-to-retry";
+
+/** One editor command of an accepted proposal, with what it left behind. */
+interface LandedCommand {
+  readonly command: ProposeEditInput;
+  readonly outcome: EditOutcome;
+}
+
+type TurnEnding =
+  | { readonly kind: "finished"; readonly message: string }
+  | { readonly kind: "stopped" }
+  | { readonly kind: "person-took-over" }
+  /** The turn ran out of model calls or kept repeating a failing call. */
+  | { readonly kind: "gave-up" }
+  | { readonly kind: "failed"; readonly error: ProviderErrorCode | "tool-failed" };
+```
+
+`started` is emitted as the request is sent, before any model call, and every
+turn that starts emits exactly one `ended`. An activity comes from what the
+harness is doing, never from what the model wrote: a tool sets it by name, from
+the moment the model begins writing the call until its result goes back, and
+`thinking` covers everything between.
+
+An `EditOutcome` does not say which command produced it, so `landed` pairs the
+two. The harness holds the proposal it sent: a single command pairs with the
+accepted result itself, and a batch's `commands[i]` pairs with `results[i]`,
+since `BatchAccepted.results` holds one outcome per command in command order.
+
+`landed` is emitted from the return value of an accepted proposal, after its
+commands are in the document. That is why the change list cannot name an edit
+that did not happen. It is a record of the turn, not a live view: an edit the
+person undoes afterwards stays listed.
+
+### The final message
+
+One to three plain sentences. It takes one of these forms:
+
+- what changed;
+- a question, when the assistant cannot choose without the person;
+- what cannot be built with the tiles at hand, and the nearest thing that can;
+- an answer, when the person asked about the brain. Answers come from the
+  rules as written, never from a claim about what happened in a run.
+
+The message may point at tiles, rules and pages with the reference form the
+panel draws as chips. Because the harness knows a call is the last one only
+when it ends, the message appears whole and does not stream.
+
+### The conversation
+
+The harness keeps one conversation per brain, in memory, for the life of the
+page, and drops a person's conversations when they sign out. It holds requests,
+tool calls with their results, final messages, and the text the model wrote
+beside tool calls. That last kind is never drawn; the panel's diagnostic export
+includes it, so an odd turn can be studied. A credential is never part of the
+record, because the harness never holds one.
+
+## Providers
+
+### The contract
+
+The contract has two halves. The harness defines what it calls, `ModelTransport`
+and `ProviderErrorCode`, and works with nothing else. `assistant-providers`
+defines what the panel and the app work with, beside the providers themselves:
+
+```ts
+/** One way to reach a model. */
+interface ModelProvider {
+  readonly id: string;
+  readonly displayName: string;
+  readonly guide: ProviderGuide;
+  readonly access: KeyAccess | SessionAccess;
+  /** The models offered to the person, the recommended one first. */
+  models(connection: ProviderConnection, signal: AbortSignal): Promise<readonly ModelChoice[]>;
+  /** Make one small real request. Rejects with a ProviderError. */
+  check(connection: ProviderConnection, modelId: string, signal: AbortSignal): Promise<void>;
+  /** A transport for one turn's model calls. */
+  createTransport(connection: ProviderConnection, modelId: string): ModelTransport;
+}
+
+/** The person pastes a key. */
+interface KeyAccess {
+  readonly kind: "key";
+  /** Catches an obvious mis-paste before any request is made. */
+  looksValid(key: string): boolean;
+}
+
+/** Access comes from a sign-in the app holds and shares. */
+interface SessionAccess {
+  readonly kind: "session";
+  /** Whether the sign-in can serve the assistant now, and what is missing if not. */
+  state(): "ready" | "signed-out" | "needs-permission";
+  /** Sign in, or ask for the missing permission. Call it directly from a click. */
+  request(): Promise<void>;
+  /** The "stay signed in" setting; absent where the person is not offered it. */
+  readonly staySignedIn?: StaySignedIn;
+  subscribe(listener: () => void): () => void;
+}
+
+/** What a transport authenticates with. The harness never receives one. */
+type ProviderConnection =
+  | { readonly kind: "key"; readonly key: string }
+  | { readonly kind: "session" };
+
+/** How a person gets access, written by the provider and drawn by the app. */
+interface ProviderGuide {
+  /** Markdown, keyed by locale. */
+  readonly body: Readonly<Record<string, string>>;
+  readonly links: readonly {
+    readonly purpose: "get-access" | "billing" | "revoke";
+    readonly url: string;
+  }[];
+}
+
+interface ModelChoice {
+  readonly id: string;
+  readonly displayName: string;
+}
+```
+
+`ModelTransport` is the seam the loop calls: one streamed model turn per call,
+given a system prompt, tool definitions, messages and an effort level, and
+yielding text, tool calls, and one end event with a stop reason and token
+counts. Everything a vendor does its own way -- cache markers, replaying a
+model's reasoning, effort names, stop reasons -- stays inside the transport.
+
+The harness is given a transport, not a connection. That is what keeps a key
+out of prompts, records and exports: the code that builds them cannot reach
+it.
+
+A session provider's transport asks its session for the current token at the
+start of each model call, so a renewed token is picked up mid-turn.
+
+### The first providers
+
+| Provider | Access | Transport | Set by the app |
+| --- | --- | --- | --- |
+| Anthropic | key | Anthropic Messages | -- |
+| OpenAI | key | OpenAI-compatible chat completions | -- |
+| Hugging Face | session (`HuggingFaceSession` of `identity`) | OpenAI-compatible, `https://router.huggingface.co/v1` | the session |
+
+Each is its own entry of `assistant-providers`. Hosted joins them later, as
+"Hosted, in outline" describes; until then it does not appear in setup.
+
+Hugging Face's model list marks which models support tools (`supports_tools`
+per serving provider); its provider entry offers only those. Hugging Face adds
+no included credit for free accounts, and its guide says so before sign-in.
+
+### Failures
+
+A transport maps every vendor failure to one of these codes. The panel words
+them; the vendor's own text goes to the diagnostic export only.
+
+| Code | What the harness does | What the person can do |
+| --- | --- | --- |
+| `credential-rejected` | ends the turn | reconnect |
+| `out-of-credit` | ends the turn | follow the guide's billing link |
+| `rate-limited`, `overloaded` | reports `waiting-to-retry`, waits and retries once, then ends the turn | try again |
+| `unreachable` | ends the turn | try again |
+| `context-full` | drops the oldest turns and retries once, then ends the turn | start a new conversation |
+| `refused` | ends the turn | reword the request |
+
+A failed turn puts the request back in the box, so nothing is typed twice, and
+leaves landed edits in place.
+
+### Where a key is kept
+
+- A pasted key is kept in the browser's storage for the app's origin until the
+  person removes it. A visible "Remember on this device" switch, on by default,
+  turns that off; the key then lasts until the tab closes.
+- Keys live under a storage entry of their own, apart from `AppSettings`, so
+  code that reads or resets app settings never handles one.
+- A key goes only to its provider's own address. It is never logged, sent as a
+  usage event, or exported.
+- Removing a key deletes this device's copy. The screen links to the
+  provider's page for revoking the key itself.
+
+Any script that runs in the page can read a stored key. Library code is not
+such a script: it runs as Wendoo bytecode in the VM. Markdown from libraries is
+drawn in the page, so its renderer must not pass raw HTML through.
+
+### Testing and running without a page
+
+| Piece | Where it comes from | What it is for |
+| --- | --- | --- |
+| Scripted transport | `assistant-harness/testing` | plays written model turns, so a turn runs against a real brain with no model |
+| Fake provider | `assistant-providers/testing` | puts the panel in any state: ready, signed out, needs permission, out of credit, slow |
+| Fake identity | `identity/testing` | signed in, signed out, expired, cancelled, or a different person |
+| `fetch`, clock and timer | passed in to each real transport | feeds a transport prepared responses, and runs waits and retries without waiting |
+
+The harness needs a workspace, a transport and a request, so it runs in Node as
+it does in a page. There, a key provider needs a key, and Hugging Face a token
+from a session object the caller supplies. The identity code takes its popup,
+storage, clock, `fetch` and cross-tab channel from outside, so its logic runs in
+Node too. A real sign-in needs a person and a browser.
+
+The workspace comes from the bridge's `createAuthoringWorkspace`, which builds an
+environment, a brain and a command history with no page. It takes a target's
+modules and tile docs directly, the two things it reads from a `TargetAdapter`,
+and an optional brain to open.
+
+## Identity
+
+The sign-in belongs to the app. The assistant is one of the things that use it.
+All of it is in the package `identity`.
+
+```ts
+/** One way to sign in to the app. */
+interface IdentityProvider {
+  /** Stable id, for example "huggingface". */
+  readonly id: string;
+  readonly displayName: string;
+  /** Who is signed in here. Stays through an expired credential, until sign-out. */
+  profile(): Profile | undefined;
+  /** Sign in with a popup. Call it directly from a click. */
+  signIn(): Promise<SignInResult>;
+  signOut(): Promise<void>;
+  /** Called when anything this provider reports changes. */
+  subscribe(listener: () => void): () => void;
+}
+
+interface Profile {
+  /** The id of the provider that signed the person in. */
+  readonly providerId: string;
+  /** The provider's permanent id for the person. Names can change; this does not. */
+  readonly userId: string;
+  readonly name: string;
+  readonly pictureUrl?: string;
+}
+
+type SignInResult = "signed-in" | "cancelled" | "failed";
+
+/** Who the app shows as signed in: one person, or nobody. */
+interface CurrentIdentity {
+  profile(): Profile | undefined;
+  /** Sign in with `provider` and make it the identity. */
+  signInWith(provider: IdentityProvider): Promise<SignInResult>;
+  /** Sign out of every provider. */
+  signOut(): Promise<void>;
+  subscribe(listener: () => void): () => void;
+}
+
+interface StaySignedIn {
+  isOn(): boolean;
+  set(on: boolean): void;
+}
+```
+
+### The current identity
+
+The app builds one `CurrentIdentity` over its identity providers. The profile
+chip and the person's projects follow it, and nothing else sets it. Two rules
+decide it:
+
+- When nobody is the identity and a provider gains a profile, that provider
+  becomes the identity.
+- When the identity's provider loses its profile, nobody is.
+
+| Where the person signs in | Identity before | Identity after |
+| --- | --- | --- |
+| the chip | none | the provider chosen there |
+| the panel | none | the provider signed in there |
+| the panel | another provider | unchanged; the sign-in serves the assistant only |
+
+So the panel asks its provider for access and need not know about identity.
+Which provider is the identity is remembered where that provider keeps its
+profile.
+
+**Signing out** from the chip signs out of every provider, a Hugging Face sign-in
+used only for the assistant included. Otherwise the next person at the computer
+would spend its credit.
+
+**Other tabs.** A provider that signs out posts its id and the person's id on a
+broadcast channel. The same provider in another tab, holding the same person,
+drops its profile, and the second rule does the rest.
+
+**A different person.** Signing in again after an expiry can bring back someone
+else. The identity's profile then changes from one person to another, and the app
+treats that as the first signing out and the second signing in.
+
+### Hugging Face
+
+`identity/hugging-face` signs in directly from the browser.
+
+```ts
+interface HuggingFaceSession extends IdentityProvider {
+  /** The usable token; undefined when signed out or expired. */
+  token(): HuggingFaceToken | undefined;
+  /** Sign in, or ask for scopes the current sign-in lacks. Call it directly from a click. */
+  request(scopes: readonly string[]): Promise<SignInResult>;
+  readonly staySignedIn: StaySignedIn;
+}
+
+interface HuggingFaceToken {
+  readonly accessToken: string;
+  /** Milliseconds since the Unix epoch. */
+  readonly expiresAt: number;
+  readonly scopes: readonly string[];
+}
+```
+
+The app creates one session and passes the same object to its `CurrentIdentity`
+and to `huggingFaceProvider({ session })`, so the chip and the assistant cannot
+disagree. An app whose own sign-in is Hugging Face gets a ready assistant with no
+second sign-in, provided its sign-in asked for the scope below.
+
+- **No server.** The app registers with Hugging Face as a public app and uses
+  the authorization-code flow with PKCE. The client id is not a secret and
+  ships in the page.
+- **Always a popup.** Sign-in can happen while a brain is open, and a full-page
+  redirect would discard unsaved work. The popup opens directly from the click,
+  since browsers may block it otherwise.
+- **One set of scopes.** The app creates the session with `openid`, `profile` and
+  `inference-api`, and `signIn` asks for all of them, so signing in from the chip
+  leaves the assistant ready.
+- **Expiry.** `token()` becomes undefined and `profile()` stays. An expired token
+  ends the current turn as `credential-rejected`, with landed edits kept and the
+  request returned to the box. The person's projects stay open, and only the
+  assistant asks for a new sign-in.
+- **Remembering.** With "stay signed in" off, the sign-in is kept in
+  `sessionStorage` and lasts until the tab closes. On, it is kept in
+  `localStorage`: the token until it expires, the profile until the person signs
+  out. Changing the setting while signed in moves the sign-in to the other
+  store. An app may instead fix the setting and show no switch.
+
+In ecosim a "Stay signed in on this device" switch stands beside the Hugging
+Face sign-in in both the chip's menu and the panel's setup, off by default.
+Both switches read and write the session's one setting, so they always agree.
+
+Hugging Face is the only identity provider until hosted arrives. The rules for
+more than one are here because the package and the panel are built to them.
+
+## Identity and assistant access
+
+These are two separate facts:
+
+- the **identity** is who the app shows as signed in, its `CurrentIdentity`;
+- the **assistant connection** is the provider and model the assistant uses,
+  and so who pays.
+
+Signing in is never required to use the app. The identity also decides which
+projects the person sees; `docs/specs/profile-workspaces.md` is the design for
+that.
+
+| What happens | Identity | Assistant | Projects |
+| --- | --- | --- | --- |
+| Signs in with Hugging Face, no provider chosen before | Hugging Face | Hugging Face | theirs; the open project comes along |
+| Signs in with Hugging Face while using a pasted key | Hugging Face | unchanged | theirs; the open project comes along |
+| The Hugging Face token expires | unchanged | asks for a new sign-in | unchanged |
+| Signs out | none | a running turn stops; landed edits stay; a pasted key stays | the shared ones on this computer |
+| Closes or cancels the popup | unchanged | unchanged; the request stays in the box | unchanged |
+
+A request sent while signed out is held. If the person signs in from the
+panel, the open project moves to their own projects, the brain editor stays
+open, and the request is sent. If they sign in from the chip, it stays
+in the box for them to send, because that click did not ask to spend anything.
+
+The first time the assistant uses a Hugging Face sign-in, the panel says once
+that it spends the person's Hugging Face credit.
+
+## The panel
+
+The panel is a request box with results above it.
+
+| State | What stands in the panel |
+| --- | --- |
+| No provider ready | the list of providers and their setup |
+| Ready | the box, and earlier requests with their results |
+| Working | the request, the activity indicator, Stop |
+| Finished | the final message, then the change list, folded |
+| Ended otherwise | one line saying why, what the person can do, then the change list |
+
+### The activity indicator
+
+An animated mark with a short label beside it. It appears on `started` and goes
+on `ended`; `activity` events only change its label. It therefore stands before
+the first model event, between tool calls and through a retry wait, and there
+is no moment in a turn with nothing moving.
+
+| Activity | Set by | Label |
+| --- | --- | --- |
+| `thinking` | the start of a turn; anything not below | thinking |
+| `reading` | `read_project`, `read_catalog`, `read_libraries`, `suggest_tiles`, `offer_libraries` | reading |
+| `editing` | `propose_edit` | editing |
+| `checking` | `compile` | checking |
+| `waiting-to-retry` | a rate-limited or overloaded call | the service is busy, trying again |
+
+- The labels are the panel's own words. No text from the model reaches the
+  indicator.
+- It is the panel's existing three-dot presence mark, standing at the live edge
+  of the running turn. With reduced motion the dots stand still and dimmed, and
+  the label carries the change.
+- The dots are hidden from assistive technology. The label is mirrored into one
+  polite live region that stays mounted and is written only when the label
+  differs from the last one it held, so a run of edits is announced once.
+- A request held while the person signs in has not started a turn, so sign-in
+  stands in the panel then, not the indicator.
+
+### Results
+
+- The change list is headed by how many rules changed. It has one row per
+  `LandedCommand`: the command says what was done, the outcome names the rule
+  or page. Tapping a row brings a rule that still stands into view.
+- As an edit lands, its rule is brought into view unless the person is working
+  on the rules at that moment (`PersonActivity.isInteracting`).
+- A request sent during a turn waits for it to end. The person can take it
+  back or have it sent at once, which stops the current turn.
+- Libraries the assistant offers stand as cards after the final message. Adding
+  one starts a turn that carries on with it.
+
+### Setup
+
+Setup opens in the panel, where the person first asks for the assistant.
+
+1. Choose a provider. Hugging Face is listed first, then the others.
+2. Follow its guide: paste a key, or sign in.
+3. Connect. `check` makes one small real request, because a key can be valid
+   on an account that has no credit. A failure is shown beside the field.
+
+The recommended model is selected without asking. A key's setup shows
+"Remember on this device". A sign-in's setup shows "Stay signed in on this
+device" where its access carries `staySignedIn`, as Hugging Face does in ecosim.
+
+## In ecosim
+
+| Place | Change |
+| --- | --- |
+| `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the target's manifest in place of the relay connection and rehearsal adapter |
+| `AssistantSidePanel` | mounts the same region with the new surface |
+| `SettingsDialog` | an Assistant section in place of "Assistant Service URL": provider, model, disconnect, remove key. Disconnecting a sign-in that is not the identity signs out of it; one that is the identity stays signed in |
+| `AppSettings` | drops `assistantServiceUrl`; holds the chosen provider and model ids, never a credential |
+| `Sidebar` toolbar | the profile chip, at the left; the existing buttons stay at the right |
+
+The **profile chip** is the app's sign-in control, a component of `packages/ui`.
+It takes the name, picture, sign-in choices and actions as props, so `ui` depends
+on no identity code. Signed out, it opens a menu of the sign-in choices the app
+offers, which is Hugging Face alone at first. Signed in, it shows the person's name or picture, and its menu offers
+sign out. The menu says that projects stay on this computer, and is unavailable
+while a brain editor is open. On a narrow screen the chip moves with the sidebar. The chip does not stand in folder mode.
+
+**Folder mode.** Inside VS Code, ecosim runs in a webview and hides Settings.
+There the panel's own setup is the only way in, so it carries every control the
+Settings section has. Popups are not assumed to work in a webview; folder mode
+offers key providers only until sign-in there is designed. With no sign-in to
+offer, the profile chip is hidden too, by a field of its own on `AppChrome`
+beside `showSettings`. Projects in folder mode are files in the person's
+workspace folder.
+
+**Usage events.** `assistant.send` stays. `assistant.session.fail` gives way to
+an event for a failed turn carrying the provider id and the failure code.
+Neither carries what anyone wrote.
+
+## Hosted, in outline
+
+Hosted is the Wendoo provider: a metered proxy in front of a model. The agent
+runs in the page, as with every provider.
+
+**Who can use it.** Invited partners, who use it themselves and demonstrate it
+to others. Access is credit: a new account's wallet starts empty, an invite
+adds credit, and a model request the wallet cannot fund is refused. There is no
+second list to keep in step with the wallet. Removing the credit ends access at
+the next model request.
+
+**What exists.** No account service is available to apps.
+`@wendoo/api-contract` holds a draft of the contract and client code for it.
+Nothing depends on that contract yet, so it changes to fit this design.
+
+**Signing in.** Google, Microsoft and GitHub, along with email links and
+passkeys, are choices on the account site, not identity providers of the app, so
+adding one there changes no app. The page receives no Google, Microsoft or
+GitHub token.
+
+**In the app.** `identity/wendoo-account` makes the account an
+`IdentityProvider` over the contract's client. The app gives the same object to
+its `CurrentIdentity` and to the hosted model provider. The contract's account
+view supplies what a `Profile` needs: `principalId` is the permanent user id and
+`displayName` the name.
+
+| What happens | Identity | Assistant | Projects |
+| --- | --- | --- | --- |
+| Signs in with a Wendoo account from the chip | Wendoo account | hosted, if the account has credit and no provider was chosen before; otherwise unchanged | theirs; the open project comes along |
+| Signed in with a Wendoo account, connects Hugging Face in the panel | unchanged | Hugging Face | unchanged |
+| The account session ends | unchanged | hosted asks for a new sign-in | unchanged |
+
+**Invites.**
+
+- A link carries a credit amount and an expiry and is redeemed by one account.
+- Opening it does nothing. Redeeming takes a button press after sign-in, so a
+  link preview cannot use it up.
+- It works for a new or an existing account. An unused link can be cancelled.
+- After redeeming, a button opens ecosim with hosted selected.
+
+**In the panel.** With credit, "Wendoo assistant" stands with the credit
+remaining. Signed in without credit, it reads as invite only. Signed out, it
+offers sign-in to those who have an invite.
+
+**Inputs to the account contract and the service's specs.**
+
+| Topic | What this design needs |
+| --- | --- |
+| Where the agent runs | the harness and its prompt are open and run in the page |
+| Sign-in | a popup for an app on the service's own site as for any other, and a sign-in that survives a reload |
+| Ended session | the client reports it as "sign in again", apart from "signed out", so the person's projects stay open |
+| Startup | the app can tell who was signed in without waiting for the network |
+| Request credential | a short-lived credential for the model proxy that covers a turn's separate requests |
+| Credit | an empty wallet at sign-up, and a way to add credit after it, which invites use |
+| Sign-in choices | Google, Microsoft and GitHub |
+| Misuse | the service fixes the model and the output ceiling, since a page can send any prompt |
+
+## Standing of this document
+
+### Decided
+
+- The harness runs in the client, over pluggable providers; hosted becomes one.
+- The new packages are `assistant-harness`, `assistant-providers` and
+  `identity`, split as "Parts" describes. The harness defines the transport it
+  calls; `assistant-providers` defines what a provider is and holds them all.
+- ecosim is the first app. Its first key providers are Anthropic and OpenAI.
+- People bring their own key; the provider documents how to get one.
+- A pasted key is remembered on the device until removed, with a visible
+  opt-out.
+- An app has at most one current identity. Hugging Face is the first identity
+  provider, and the only one until the Wendoo account joins it; Google, Microsoft and GitHub are choices on the account
+  site. Connecting Hugging Face only for the assistant does not change the
+  identity.
+- Hugging Face uses its own sign-in, entirely in the browser, shared with the
+  app where the app has one.
+- Sign-in is optional, available from the panel and the profile chip, and always
+  a popup. Every Hugging Face sign-in asks for `inference-api`.
+- Signing in shows the person's own projects and brings the open project along,
+  without asking. Signing out returns to the shared projects.
+- The app sets behavior rather than asking about small choices.
+- "Stay signed in" is off by default in ecosim, because on a shared computer the
+  next person would spend the last one's credit.
+- Someone who signs in with Hugging Face having chosen no provider gets it as
+  the assistant's provider.
+- A request held during sign-in is sent only when the sign-in began in the panel.
+- Setup lists Hugging Face first and preselects the recommended model.
+- The profile chip stands at the left of the sidebar toolbar. Folder mode has no
+  chip and offers key providers only.
+- The assistant does not narrate its work. It shows activity while it works,
+  under the labels in "The activity indicator", and reports at the end.
+- The final message may be a question, a limit, or an answer about the brain.
+- Text the model writes mid-turn is kept for the diagnostic export only.
+- The brain as it stands is sent with each request.
+- The assistant edits the person's canvas through editor commands and relies on
+  the oracle. Undo stays per edit; there is no one-step undo of a whole turn.
+- Library offers stay.
+- Rehearsal is out of the loop and is handled separately.
+- Google, Microsoft and GitHub sign-in serve hosted access for invited partners.
+- An invite link serves one account and is redeemed by a button. Links are made
+  with a command, with no admin page at first.
+
+### Unverified
+
+- How long a Hugging Face token given to a browser app lasts, and whether it
+  can be renewed without the person.
+- Hugging Face sign-in without a secret. Its documentation describes it; its
+  published metadata lists only token methods that use a secret.
+- Real model calls from a page. The model endpoints of the first providers
+  answer a browser's preflight request; none has been called with a real key.
+- How well models other than Claude follow the prompt and use the tools.
+
+## Order of work
+
+1. **Harness, Anthropic, and today's panel.** In this order:
+   - The harness package: the loop, the prompt and the scripted transport.
+     `simulate` is off the tool list, and the prompt and tile docs do not speak
+     of rehearsal. `docs/specs/proposals/llm-brain-generation.md`, which
+     describes a server route and whole-brain generation, is marked superseded
+     by this spec. Done when a scripted transport completes turns against a real
+     brain in Node.
+   - The Anthropic provider, with the provider contract.
+   - A runner that sends a fixed list of requests through the harness in Node and
+     records the brains, the refused proposals and the cost. It is how the
+     prompt, the model and the effort are chosen.
+   - ecosim's existing panel over the harness. The harness answers the panel's
+     `connect` option in the page, speaking the `assistant-relay` messages the
+     panel already reads. Done when a person can enter an Anthropic key and have
+     a brain edited.
+2. **The panel of this design.** Turn events in place of the relay messages, the
+   activity indicator, the change list, setup and Settings, target facts in place
+   of the adapter, and OpenAI. Done when nothing in ecosim uses `assistant-relay`.
+3. **Hugging Face.** First a throwaway page that settles the unverified sign-in
+   points with a registered test app. Then `identity` with Hugging Face as its
+   only provider, the model provider, the profile chip and the profile's own
+   projects. The simplification in `docs/specs/profile-workspaces.md` comes
+   before this step. Done when one
+   sign-in from the chip leaves the assistant ready with the open project kept.
+4. **Hosted for partners.** First the service: the account contract, sign-in,
+   accounts, the wallet, invites, then the model proxy. Then the app's side:
+   `identity/wendoo-account` and the hosted provider. Done when an invited
+   partner redeems a link and has a brain edited on their credit.
+5. **Other apps.** microbit-sim, then the Arcade editor.
+
+Nothing in steps 1 to 3 needs a Wendoo account or a service of ours.
+
+`assistant-relay` stays until no app connects through it, then is removed. A
+model is recommended for a provider only after a fixed set of requests has been
+run on it and judged on whether turns finish, how many proposals are refused,
+whether the expected rules and tiles are present, a person's reading of the
+result, and cost.
+
+## Open questions
+
+| Question | Recommendation |
+| --- | --- |
+| What if a Hugging Face token cannot be renewed silently? | Accept signing in again when it expires. A turn that meets an expired token keeps its edits and returns the request to the box. |
+| Should the page restrict where it may connect? | Yes: a content security policy naming the providers' addresses, added with step 2, since the page begins to hold keys there. |
+| How is hosted kept from serving as a general chat service? | With invited partners, a fixed model, an output ceiling and the credit limit are enough. Revisit before access widens. |
+| Does hosted access widen beyond partners? | Not in this design. A younger audience or school programs would first need the hosted service's terms revisited and legal advice. |
