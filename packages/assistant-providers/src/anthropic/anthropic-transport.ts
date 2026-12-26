@@ -11,6 +11,13 @@ export interface AnthropicTransportOptions {
   readonly client: Anthropic;
   /** A model that takes adaptive thinking and every effort level, for example `claude-opus-5-6`. */
   readonly modelId: string;
+  /** Output tokens one call may write, reasoning included. Defaults to 64,000. */
+  readonly maxOutputTokens?: number;
+  /**
+   * Given each completed call's {@link ModelTurnRequest.turnId} and a summary of
+   * the reasoning in it, for diagnosis. Absent, no summary is asked for.
+   */
+  readonly onReasoning?: (turnId: string, summary: string) => void;
 }
 
 /**
@@ -32,15 +39,19 @@ class AnthropicTransport implements ModelTransport {
   constructor(private readonly options: AnthropicTransportOptions) {}
 
   async *streamTurn(request: ModelTurnRequest, signal: AbortSignal): AsyncIterable<ModelStreamEvent> {
-    const { client, modelId } = this.options;
+    const { client, maxOutputTokens, modelId, onReasoning } = this.options;
     const turn = new WrittenTurn();
+    const body = toAnthropicRequest(request, modelId, this.recorded, {
+      maxOutputTokens,
+      summarizeReasoning: onReasoning !== undefined,
+    });
     try {
-      const response = await client.messages
-        .create(toAnthropicRequest(request, modelId, this.recorded), { signal, maxRetries: 0 })
-        .asResponse();
+      const response = await client.messages.create(body, { signal, maxRetries: 0 }).asResponse();
       for await (const event of streamEvents(response)) yield* turn.read(event);
       const end = turn.end();
       this.recorded.set(request.turnId, turn.content());
+      const reasoning = turn.reasoning();
+      if (reasoning) onReasoning?.(request.turnId, reasoning);
       yield end;
     } catch (cause) {
       if (signal.aborted) throw signal.reason;

@@ -27,7 +27,13 @@
     },
     {
       "project": "scripts/tsconfig.json",
-      "include": ["scripts/*.ts", "src/vite-env.d.ts"]
+      "include": [
+        "scripts/*.ts",
+        "scripts/assistant-runs/**/*.ts",
+        "src/vite-env.d.ts",
+        "src/build-defines.d.ts",
+        "src/phaser-matter.d.ts"
+      ]
     },
     {
       "project": "lib/tsconfig.json",

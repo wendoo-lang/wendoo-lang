@@ -113,6 +113,14 @@ export class WrittenTurn {
     });
   }
 
+  /** The text of the turn's reasoning, which is empty unless the request asked for a summary. */
+  reasoning(): string {
+    return this.blocks
+      .map((block) => (block.type === "thinking" ? block.thinking : ""))
+      .filter((summary) => summary !== "")
+      .join("\n\n");
+  }
+
   /** Add a delta to the block it belongs to, and return the event it is worth, if it wrote anything. */
   private append({ index, delta }: Anthropic.RawContentBlockDeltaEvent): ModelStreamEvent | undefined {
     const block = this.blocks[index];

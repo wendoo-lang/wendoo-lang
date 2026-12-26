@@ -70,7 +70,7 @@ it: a provider passes on what the panel needs through `SessionAccess`.
 | Package | Owns | Must not contain |
 | --- | --- | --- |
 | `assistant-harness` (new) | the loop, the system prompt, the conversation record, turn events, `ModelTransport` and the error codes a transport reports | a provider, a vendor SDK or address, a credential, React, a DOM or Node API |
-| `assistant-providers` (new) | the `ModelProvider` contract, and each provider's access, guide, model choices and transport, each under its own package entry (`assistant-providers/anthropic`) | knowledge of brains, tools or panels |
+| `assistant-providers` (new) | the `ModelProvider` contract, and each provider's access, guide, model and transport, each under its own package entry (`assistant-providers/anthropic`) | knowledge of brains, tools or panels |
 | `identity` (new) | what an identity provider is, the app's current identity, and sign-in with Hugging Face; later, with a Wendoo account | knowledge of the assistant or of projects |
 | `assistant-bridge` | the tools and their validation | a model, a prompt, a provider |
 | `assistant-panel` | everything the person sees of the assistant | a branch on a provider's id |
@@ -299,12 +299,10 @@ interface ModelProvider {
   readonly displayName: string;
   readonly guide: ProviderGuide;
   readonly access: KeyAccess | SessionAccess;
-  /** The models offered to the person, the recommended one first. */
-  models(connection: ProviderConnection, signal: AbortSignal): Promise<readonly ModelChoice[]>;
   /** Make one small real request. Rejects with a ProviderError. */
-  check(connection: ProviderConnection, modelId: string, signal: AbortSignal): Promise<void>;
+  check(connection: ProviderConnection, signal: AbortSignal): Promise<void>;
   /** A transport for one conversation. It holds the reasoning of the turns it wrote. */
-  createTransport(connection: ProviderConnection, modelId: string): ModelTransport;
+  createTransport(connection: ProviderConnection): ModelTransport;
 }
 
 /** The person pastes a key. */
@@ -340,12 +338,10 @@ interface ProviderGuide {
     readonly url: string;
   }[];
 }
-
-interface ModelChoice {
-  readonly id: string;
-  readonly displayName: string;
-}
 ```
+
+Each provider uses one model, which we choose and tune the assistant to. The
+person picks a provider and never a model.
 
 `ModelTransport` is the seam the loop calls: one streamed model turn per call,
 given a system prompt, tool definitions, messages and an effort level, and
@@ -368,11 +364,15 @@ start of each model call, so a renewed token is picked up mid-turn.
 | OpenAI | key | OpenAI-compatible chat completions | -- |
 | Hugging Face | session (`HuggingFaceSession` of `identity`) | OpenAI-compatible, `https://router.huggingface.co/v1` | the session |
 
+Anthropic's model is Claude Sonnet. The prompt, the effort and the limits are
+tuned on it. The models of the other two are chosen when each is built, by the
+runs described in "Order of work".
+
 Each is its own entry of `assistant-providers`. Hosted joins them later, as
 "Hosted, in outline" describes; until then it does not appear in setup.
 
 Hugging Face's model list marks which models support tools (`supports_tools`
-per serving provider); its provider entry offers only those. Hugging Face adds
+per serving provider); its model has to be one of those. Hugging Face adds
 no included credit for free accounts, and its guide says so before sign-in.
 
 ### Failures
@@ -564,7 +564,7 @@ more than one are here because the package and the panel are built to them.
 These are two separate facts:
 
 - the **identity** is who the app shows as signed in, its `CurrentIdentity`;
-- the **assistant connection** is the provider and model the assistant uses,
+- the **assistant connection** is the provider the assistant uses,
   and so who pays.
 
 Signing in is never required to use the app. The identity also decides which
@@ -646,7 +646,7 @@ Setup opens in the panel, where the person first asks for the assistant.
 3. Connect. `check` makes one small real request, because a key can be valid
    on an account that has no credit. A failure is shown beside the field.
 
-The recommended model is selected without asking. A key's setup shows
+A key's setup shows
 "Remember on this device". A sign-in's setup shows "Stay signed in on this
 device" where its access carries `staySignedIn`, as Hugging Face does in ecosim.
 
@@ -656,8 +656,8 @@ device" where its access carries `staySignedIn`, as Hugging Face does in ecosim.
 | --- | --- |
 | `App.tsx` | builds the identity providers, the `CurrentIdentity` and the model provider list, and passes the target's manifest in place of the relay connection and rehearsal adapter |
 | `AssistantSidePanel` | mounts the same region with the new surface |
-| `SettingsDialog` | an Assistant section in place of "Assistant Service URL": provider, model, disconnect, remove key. Disconnecting a sign-in that is not the identity signs out of it; one that is the identity stays signed in |
-| `AppSettings` | drops `assistantServiceUrl`; holds the chosen provider and model ids, never a credential |
+| `SettingsDialog` | an Assistant section in place of "Assistant Service URL": provider, disconnect, remove key. Disconnecting a sign-in that is not the identity signs out of it; one that is the identity stays signed in |
+| `AppSettings` | drops `assistantServiceUrl`; holds the chosen provider's id, never a credential |
 | `Sidebar` toolbar | the profile chip, at the left; the existing buttons stay at the right |
 
 The **profile chip** is the app's sign-in control, a component of `packages/ui`.
@@ -787,7 +787,9 @@ holds.
 - Someone who signs in with Hugging Face having chosen no provider gets it as
   the assistant's provider.
 - A request held during sign-in is sent only when the sign-in began in the panel.
-- Setup lists Hugging Face first and preselects the recommended model.
+- Setup lists Hugging Face first.
+- Each provider uses one model, chosen by us and tuned to; the person is offered
+  no choice of model. Anthropic's is Claude Sonnet.
 - The profile chip stands at the left of the sidebar toolbar. Folder mode has no
   chip and offers key providers only.
 - The assistant does not narrate its work. It shows activity while it works,
@@ -848,7 +850,7 @@ holds.
 Nothing in steps 1 to 3 needs a Wendoo account or a service of ours.
 
 `assistant-relay` stays until no app connects through it, then is removed. A
-model is recommended for a provider only after a fixed set of requests has been
+model is chosen for a provider only after a fixed set of requests has been
 run on it and judged on whether turns finish, how many proposals are refused,
 whether the expected rules and tiles are present, a person's reading of the
 result, and cost.

@@ -98,6 +98,32 @@ test("a request caches its prompt, and reasons as hard as the harness asked", as
   assert.deepEqual(body.output_config, { effort: "xhigh" });
 });
 
+test("a script's own output ceiling is sent, and its reasoning summaries are asked for and handed over", async () => {
+  const api = new MessagesApi(
+    streaming(
+      messageStart,
+      { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Two rules " } },
+      { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "clash." } },
+      { type: "content_block_stop", index: 0 },
+      ...text(1, "Done."),
+      ...messageEnd("end_turn")
+    )
+  );
+  const summaries: [string, string][] = [];
+  const transport = createAnthropicTransport({
+    client: new Anthropic({ apiKey: key, fetch: api.fetch }),
+    modelId: opus,
+    maxOutputTokens: 9_000,
+    onReasoning: (turnId, summary) => summaries.push([turnId, summary]),
+  });
+  await eventsOf(transport, requestFor("t1"));
+
+  assert.equal(api.body(0).max_tokens, 9_000);
+  assert.deepEqual(api.body(0).thinking, { type: "adaptive", display: "summarized" });
+  assert.deepEqual(summaries, [["t1", "Two rules clash."]]);
+});
+
 describe("what a turn reports", () => {
   test("its text, its calls whole, and its token counts", async () => {
     const { transport } = stand(

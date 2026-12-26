@@ -5,10 +5,18 @@ import type { ConversationMessage, ModelTurnRequest, UserMessage } from "@wendoo
 export type RecordedTurns = ReadonlyMap<string, Anthropic.ContentBlockParam[]>;
 
 /**
- * Output tokens one call may write, reasoning included: room for long reasoning
- * at high effort, and half of what the models allow, so a runaway call ends.
+ * Output tokens one call may write unless the caller says otherwise, reasoning
+ * included: room for long reasoning at high effort, and half of what the models
+ * allow, so a runaway call ends.
  */
-const maxOutputTokens = 64_000;
+const defaultMaxOutputTokens = 64_000;
+
+/** The parts of a request the caller of a transport can choose. */
+export interface RequestOptions {
+  readonly maxOutputTokens?: number;
+  /** Asks for a readable summary of the model's reasoning, which is left out otherwise. */
+  readonly summarizeReasoning?: boolean;
+}
 
 function toUserBlock(block: UserMessage["content"][number]): Anthropic.ContentBlockParam {
   if (block.type === "text") return { type: "text", text: block.text };
@@ -45,13 +53,14 @@ function toMessage(message: ConversationMessage, recorded: RecordedTurns): Anthr
 export function toAnthropicRequest(
   request: ModelTurnRequest,
   modelId: string,
-  recorded: RecordedTurns
+  recorded: RecordedTurns,
+  options: RequestOptions = {}
 ): Anthropic.MessageCreateParamsStreaming {
   return {
     model: modelId,
-    max_tokens: maxOutputTokens,
+    max_tokens: options.maxOutputTokens ?? defaultMaxOutputTokens,
     stream: true,
-    thinking: { type: "adaptive" },
+    thinking: { type: "adaptive", ...(options.summarizeReasoning ? { display: "summarized" } : {}) },
     output_config: { effort: request.effort },
     cache_control: { type: "ephemeral" },
     system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],

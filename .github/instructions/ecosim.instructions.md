@@ -36,7 +36,8 @@ npm run build:deps  # builds the file: package dependencies in dependency order
 npm run check       # Biome check (lint + format), autofix
 npm run check:only  # Biome, read-only -- must print only the summary line
 npm run typecheck   # tsc --noEmit over the app and its sibling tsconfigs
-npm test            # build:deps + build:headless, then tsx --test over src/**/*.spec.ts
+npm test            # build:deps + build:headless, then tsx --test over src and scripts/assistant-runs
+npm run assistant:runs  # sends written requests through the assistant; dry unless --live, see -- --help
 ```
 
 `build:deps` runs `scripts/build-packages.js`, which walks this app's `file:` dependencies and
