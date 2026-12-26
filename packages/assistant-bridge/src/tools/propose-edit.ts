@@ -21,7 +21,7 @@ import { manufactureLiteralTile, manufactureVariableTile } from "@wendoo/core/br
 import type { SerializedDiagParams, ToolDiagnostic } from "./diagnostics.js";
 import { toToolDiagnostic } from "./diagnostics.js";
 import type { ProjectPageRef, ProjectRule } from "./read-project.js";
-import { readRule } from "./read-project.js";
+import { readRule, rulePlaces } from "./read-project.js";
 import { decideProposal, rejectionParams } from "./rejection-policy.js";
 import type { ProposeEditBatchInput, ProposeEditInput, RuleTriggerName, TileRunEntry } from "./tool-schemas.js";
 import { batchPageTileIndex, batchRuleIndex } from "./tool-schemas.js";
@@ -42,8 +42,8 @@ import {
  *
  * A command that added or changed a rule reports it under {@link rule}, read
  * back once the whole proposal stands in the document. A command that removed
- * something reports it as it stood the moment before it went, and says which
- * kind of thing it was under {@link removed}.
+ * something reports it as it stood the moment before it went, a rule without its
+ * place on the page, and says which kind of thing it was under {@link removed}.
  */
 export interface EditOutcome {
   /** The rule the command left standing, or the rule it removed. Absent for a command that removed a page. */
@@ -465,11 +465,11 @@ function addPageEdit(workspace: AuthoringWorkspace, name?: string): BuiltEdit | 
 
 /**
  * The edit that removes `located` and every rule nested under it. The rule is
- * read before it goes, so the edit reports what came out, and the editor is
- * shown the page it stood on.
+ * read before it goes, so the edit reports what came out, without the place it
+ * no longer has, and the editor is shown the page it stood on.
  */
 function deleteRuleEdit(workspace: AuthoringWorkspace, located: RuleRef): BuiltEdit {
-  const rule = readRule(located.rule, workspace.environment.appServices.localizer);
+  const rule = readRule(located.rule, workspace.environment.appServices.localizer, new Map());
   const onPage = pageOf(workspace.brainDef, located.rule);
   return {
     commands: [new DeleteRuleCommand(located.rule)],
@@ -807,7 +807,8 @@ function reportLanded(workspace: AuthoringWorkspace, landed: LandedEdit | undefi
 /** What an accepted landing reports back, reading its rule as the document holds it now. */
 function outcomeOf(workspace: AuthoringWorkspace, landing: EditLanding): EditOutcome {
   if (!landing.judged) return landing.outcome;
-  return { ...landing.outcome, rule: readRule(landing.judged.rule, workspace.environment.appServices.localizer) };
+  const localizer = workspace.environment.appServices.localizer;
+  return { ...landing.outcome, rule: readRule(landing.judged.rule, localizer, rulePlaces(workspace.brainDef)) };
 }
 
 /** How an applied edit is kept or taken back once the policy has judged it. */

@@ -122,7 +122,9 @@ reserves nothing for them.
 
 1. The person sends a request. The harness adds the brain as it stands
    (what `read_project` reports) to the request, so the model starts from the
-   current document whatever the person did since the last turn.
+   current document whatever the person did since the last turn. Each rule carries
+   the number the editor shows for it and, when nested, the number of the rule it
+   stands under.
 2. The harness streams a model call. If it asks for tools, they run in order
    against the open brain and the results go back in the next call.
 3. The first model call that asks for no tool ends the turn. Its text is the
@@ -227,10 +229,12 @@ Usually one to three sentences. It takes one of these forms:
 - what cannot be built with the tiles at hand, and the nearest thing that can;
 - an answer, when the person asked about the brain.
 
-Asked what a brain does, the assistant describes the behavior in two to four
-sentences: what the thing does and when, grouped by behavior and not recited
-rule by rule. It goes into a single rule when asked about that rule. Answers come
-from the rules as written, never from a claim about what happened in a run.
+Asked what a brain does, the assistant says what the thing does and when, grouped
+by behavior and not recited rule by rule: one sentence for a simple brain, at most
+four for a large one. It leaves out what the brain does not do, blank rules, and
+details that do not matter to the behavior. It goes into a single rule when asked
+about that rule. Answers come from the rules as written, never from a claim about
+what happened in a run.
 
 **Voice.** Clear, plainly worded and direct, written for an adult who may be new
 to this. No jargon where a common word serves, and no praise, exclamation, cute

@@ -4,15 +4,15 @@ import { costOf } from "./prices";
 import type { RunPlan } from "./run";
 
 /**
- * Guesses an estimate is made from, for a small ask. Correct them against the
- * token counts of recorded runs.
+ * What an estimate is made from: the averages of recorded Sonnet runs of the
+ * first set at low, medium and high effort. The two efforts above are guesses.
  */
 const guess = {
   bytesPerToken: 3,
-  callsPerTurn: 6,
+  callsPerTurn: 2,
   /** Prompt tokens one call adds for the next: its tool calls, their results and its reasoning. */
-  addedPerCall: 1_500,
-  outputPerCall: { low: 500, medium: 900, high: 1_800, xhigh: 3_500, max: 7_000 } satisfies Record<ModelEffort, number>,
+  addedPerCall: 1_400,
+  outputPerCall: { low: 320, medium: 350, high: 520, xhigh: 1_000, max: 2_000 } satisfies Record<ModelEffort, number>,
 } as const;
 
 /** A transport that calls no model: it answers every request with a finished message and keeps its size. */

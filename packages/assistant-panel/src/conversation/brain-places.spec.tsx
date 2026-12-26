@@ -6,8 +6,11 @@
 
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import type { BrainDef } from "@wendoo/core/brain/model";
+import { createAuthoringWorkspace } from "@wendoo/assistant-bridge";
+import { createTargetAdapter } from "@wendoo/assistant-bridge/testing";
+import type { BrainDef, BrainPageDef, BrainRuleDef } from "@wendoo/core/brain/model";
 import type { EditedBrain, EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
+import { flattenRules } from "@wendoo/ui/brain-editor/flatten-rules";
 import type { EditedBrainWorkspaces } from "../app/edited-brain-workspaces";
 import { brainPlacesOf } from "./brain-places";
 
@@ -132,6 +135,32 @@ describe("where the document's rules stand", () => {
     const stand = standing(twoPages);
 
     assert.equal(brainPlacesOf(undefined, stand.workspaces), undefined);
+  });
+});
+
+describe("the numbers the editor shows", () => {
+  test("are the ones a rule is placed by, over children, a grandchild, blank rules and a second page", () => {
+    const { brainDef } = createAuthoringWorkspace(createTargetAdapter(), "nested brain");
+    const first = brainDef.pages().get(0) as BrainPageDef;
+    const parent = first.children().get(0) as BrainRuleDef;
+    parent.appendNewRule();
+    parent.appendNewRule().appendNewRule();
+    first.appendNewRule();
+    brainDef.appendNewPage();
+    const second = brainDef.pages().get(1) as BrainPageDef;
+    const stand = standing(brainDef);
+    const places = brainPlacesOf(stand.edited, stand.workspaces);
+
+    for (const [page, count] of [
+      [first, 5],
+      [second, 1],
+    ] as const) {
+      const shown = flattenRules(page.children().toArray() as BrainRuleDef[]);
+      assert.equal(shown.length, count);
+      for (const { ruleDef, lineNumber } of shown) {
+        assert.deepEqual(places?.locateRule(ruleDef.ruleId()), { pageId: page.pageId(), line: lineNumber });
+      }
+    }
   });
 });
 

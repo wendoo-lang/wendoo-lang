@@ -67,6 +67,14 @@ test("a request held back from tuning runs only when it is asked for", () => {
   assert.deepEqual(names("--requests", "adjust-distance"), ["adjust-distance"]);
 });
 
+test("the harder requests run only when their set or their name is asked for", () => {
+  const names = (...argv: string[]): string[] => readOptions(argv).requests.map(({ name }) => name);
+  assert.ok(!names().includes("big-quiet"));
+  assert.ok(names("--set", "harder").includes("big-quiet"));
+  assert.ok(!names("--set", "harder").includes("add-flee"));
+  assert.deepEqual(names("--requests", "big-quiet"), ["big-quiet"]);
+});
+
 /**
  * Plays a script whose calls are made from the brain the request holds, whose
  * rule ids are new in each run.

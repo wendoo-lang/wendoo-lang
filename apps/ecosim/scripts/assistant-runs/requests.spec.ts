@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { compileBrain, findTile, readProject, tileCatalogsOf } from "@wendoo/assistant-bridge";
 import { numberedRules } from "./brain-rules";
-import { requests } from "./requests";
+import { allRequests as requests } from "./requests";
 import { BrainShelf } from "./starting-brains";
 
 const shelf = new BrainShelf();
@@ -12,7 +12,7 @@ test("the requests have names of their own, fit for a file name", () => {
   for (const { name } of requests) assert.match(name, /^[a-z]+(-[a-z]+)*$/);
 });
 
-// One test for each entry of the list in requests.ts, which a person writes.
+// One test for each entry of the list in requests.ts, and harder-requests.ts, which a person writes.
 describe("a request starts from a brain that runs, and expects tiles and rules that exist", () => {
   for (const { brain, expect, name, says } of requests) {
     test(name, () => {

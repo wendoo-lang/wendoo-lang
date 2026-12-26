@@ -2124,7 +2124,9 @@ describe("the things the assistant names", () => {
         kind: "ok",
         payload: {
           brainName: "Herbivore",
-          pages: [{ ...page, rules: ruleIds.map((ruleId) => ({ ruleId, when: [], do: [], children: [] })) }],
+          pages: [
+            { ...page, rules: ruleIds.map((ruleId, at) => ({ line: at + 1, ruleId, when: [], do: [], children: [] })) },
+          ],
         },
       },
     };

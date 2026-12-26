@@ -16,7 +16,7 @@ export interface Expectations {
   readonly gone?: readonly string[];
   /** The most rules that may be added, changed and removed, together. */
   readonly atMostRules?: number;
-  /** Numbers of the starting rules that may change or go; the others stay exactly as they are. New rules are free. */
+  /** Numbers, as the starting brain's page shows them, of the starting rules that may change or go; the others stay exactly as they are. New rules are free. */
   readonly onlyRules?: readonly string[];
 }
 

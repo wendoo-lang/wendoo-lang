@@ -172,6 +172,14 @@ export interface LocatedRule {
    * right now, and the form core's diagnostics report rules under.
    */
   readonly rulePath: string;
+  /**
+   * The number the editor shows for the rule right now: its place on its page,
+   * from 1 at the top, counting every rule straight down the page, nested and
+   * blank ones included.
+   */
+  readonly line: number;
+  /** The {@link line} of the rule this one is nested under; absent for a rule at the top level of its page. */
+  readonly under?: number;
   readonly rule: BrainRuleDef;
 }
 
@@ -180,25 +188,28 @@ export function toRuleSide(side: RuleSideName): RuleSide {
   return side === "when" ? RuleSide.When : RuleSide.Do;
 }
 
-/** Walk `rule` and its descendants in document order, appending to `into`. */
-function walkRule(rule: BrainRuleDef, rulePath: string, into: LocatedRule[]): void {
-  into.push({ ruleId: rule.ruleId(), rulePath, rule });
+/** Walk `rule` and its descendants in document order, appending to `onPage`, the rules of its page so far. */
+function walkRule(rule: BrainRuleDef, rulePath: string, onPage: LocatedRule[], under?: number): void {
+  const line = onPage.length + 1;
+  onPage.push({ ruleId: rule.ruleId(), rulePath, line, ...(under === undefined ? {} : { under }), rule });
   const children = rule.children();
   for (let i = 0; i < children.size(); i++) {
-    walkRule(children.get(i) as BrainRuleDef, childRulePath(rulePath, i), into);
+    walkRule(children.get(i) as BrainRuleDef, childRulePath(rulePath, i), onPage, line);
   }
 }
 
-/** Every rule in `brainDef`, in document order, each carrying its id and its current path. */
+/** Every rule in `brainDef`, in document order, each carrying its id and where it stands now. */
 export function locateRules(brainDef: IBrainDef): LocatedRule[] {
   const located: LocatedRule[] = [];
   const pages = brainDef.pages();
   for (let p = 0; p < pages.size(); p++) {
     const page = pages.get(p) as BrainPageDef;
     const rules = page.children();
+    const onPage: LocatedRule[] = [];
     for (let r = 0; r < rules.size(); r++) {
-      walkRule(rules.get(r) as BrainRuleDef, rootRulePath(p, r), located);
+      walkRule(rules.get(r) as BrainRuleDef, rootRulePath(p, r), onPage);
     }
+    located.push(...onPage);
   }
   return located;
 }

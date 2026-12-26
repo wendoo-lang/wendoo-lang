@@ -17,6 +17,7 @@ import { keyboardIsUnheld, kStripPopupAttribute } from "./BrainCandidateStrip";
 import { useLocalizer } from "./BrainEditorContext";
 import { BrainRuleEditor, kAddButtonClasses } from "./BrainRuleEditor";
 import { kOfferingLayer, kRuleContentLayer } from "./editor-layers";
+import { flattenRules } from "./flatten-rules";
 import { useRuleDrag } from "./hooks/useRuleDrag";
 import { PageGridProvider } from "./PageGridContext";
 import {
@@ -56,37 +57,6 @@ interface BrainPageEditorProps {
   zoom?: number;
   /** The rule to bring into view; absent while nothing has been asked for. */
   revealRule?: RuleReveal | undefined;
-}
-
-type FlattenedRule = {
-  ruleDef: BrainRuleDef;
-  depth: number;
-  lineNumber: number;
-};
-
-/**
- * Flatten a hierarchical rule structure into a linear list with depth information.
- */
-function flattenRules(rules: BrainRuleDef[], depth: number = 0, startLineNumber: number = 1): FlattenedRule[] {
-  const result: FlattenedRule[] = [];
-  let currentLineNumber = startLineNumber;
-
-  rules.forEach((ruleDef) => {
-    result.push({
-      ruleDef,
-      depth,
-      lineNumber: currentLineNumber,
-    });
-    currentLineNumber++;
-
-    if (ruleDef.children().size() > 0) {
-      const childRules = flattenRules(ruleDef.children().toArray() as BrainRuleDef[], depth + 1, currentLineNumber);
-      result.push(...childRules);
-      currentLineNumber += childRules.length;
-    }
-  });
-
-  return result;
 }
 
 /** The ids of `tiles`, in the order they stand. */

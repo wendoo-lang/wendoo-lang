@@ -1,4 +1,5 @@
 import type { Expectations } from "./expectations";
+import { harderRequests } from "./harder-requests";
 import type { StartingBrainName } from "./starting-brains";
 import { tile } from "./tile-names";
 
@@ -33,8 +34,8 @@ export interface TrialRequest {
   readonly expect?: Expectations;
 }
 
-/** The requests, written the way people type. Rule numbers count from 1 in the starting brain. */
-export const requests: readonly TrialRequest[] = [
+/** Small asks and one of each other kind, written the way people type. */
+const firstRequests: readonly TrialRequest[] = [
   {
     name: "add-flee",
     kind: "add",
@@ -224,3 +225,12 @@ export const requests: readonly TrialRequest[] = [
     expect: { changes: true, atMostRules: 3, onlyRules: ["1"] },
   },
 ];
+
+/** The requests by set. Runs of one set are compared with each other, so a set keeps its requests. */
+export const requestSets = { first: firstRequests, harder: harderRequests } as const;
+
+/** Names a set of requests. */
+export type RequestSet = keyof typeof requestSets;
+
+/** The requests of every set. */
+export const allRequests: readonly TrialRequest[] = Object.values(requestSets).flat();

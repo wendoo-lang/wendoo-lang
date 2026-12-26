@@ -2,16 +2,19 @@ import { parseArgs } from "node:util";
 import type { ModelEffort } from "@wendoo/assistant-harness";
 import { anthropicModelId } from "@wendoo/assistant-providers/anthropic";
 import { pricedModels } from "./prices";
-import type { TrialRequest } from "./requests";
-import { requestKinds, requests } from "./requests";
+import type { RequestSet, TrialRequest } from "./requests";
+import { allRequests, requestKinds, requestSets } from "./requests";
 import type { RunPlan } from "./run";
+
+const setNames = Object.keys(requestSets) as RequestSet[];
 
 const efforts: readonly ModelEffort[] = ["low", "medium", "high", "xhigh", "max"];
 
-export const usage = `Sends the requests of scripts/assistant-runs/requests.ts through the assistant.
+export const usage = `Sends the requests written in scripts/assistant-runs through the assistant.
 Without --live it only checks them and estimates the cost.
 
-  --requests a,b    these requests, held-back ones included; default all but the held-back
+  --set a,b         the requests of these sets: ${setNames.join(", ")}; default first
+  --requests a,b    these requests, of any set, held-back ones included; default all of the set but the held-back
   --kinds a,b       only requests of these kinds: ${requestKinds.join(", ")}
   --held-back       also the requests held back from tuning
   --models a,b      default ${anthropicModelId}; also ${pricedModels.filter((model) => model !== anthropicModelId).join(", ")}
@@ -55,6 +58,7 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
   const { values } = parseArgs({
     args: [...argv],
     options: {
+      set: { type: "string", default: "first" },
       requests: { type: "string" },
       kinds: { type: "string", default: requestKinds.join(",") },
       "held-back": { type: "boolean", default: false },
@@ -74,13 +78,14 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
     listOf(
       "requests",
       values.requests,
-      requests.map(({ name }) => name)
+      allRequests.map(({ name }) => name)
     );
   const kinds = listOf("kinds", values.kinds, requestKinds);
-  const chosen = requests.filter(
-    ({ heldBack, kind, name }) =>
-      kinds.includes(kind) && (names ? names.includes(name) : !heldBack || values["held-back"])
-  );
+  const ofSets = listOf("set", values.set, setNames).flatMap((set) => requestSets[set]);
+  const wanted = names
+    ? allRequests.filter(({ name }) => names.includes(name))
+    : ofSets.filter(({ heldBack }) => !heldBack || values["held-back"]);
+  const chosen = wanted.filter(({ kind }) => kinds.includes(kind));
   if (chosen.length === 0) throw new Error("no request matches");
 
   const models = listOf("models", values.models, pricedModels);

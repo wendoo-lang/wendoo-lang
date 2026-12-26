@@ -22,5 +22,12 @@ export const tile = {
   quickly: modifier(Modifier.Quickly),
   slowly: modifier(Modifier.Slowly),
   nearby: modifier(Modifier.DistanceNearby),
+  me: "tile.literal->struct:<ActorRef>->me",
+  lessThan: "tile.op->lt",
+  greaterThan: "tile.op->gt",
+  timer: "tile.sensor->sensor.timeout",
+  duration: "tile.parameter->parameter.duration",
+  pageStarts: "tile.sensor->on-page-entered",
+  goToPage: "tile.actuator->switch-page",
   energy: "tile.accessor->struct:<ActorRef>->energy pct",
 } as const;

@@ -53,6 +53,7 @@ src/
     BrainTileEditor.tsx      Placed tile: tap arms the edit point, right-click/long-press opens its menu
     BrainCandidateStrip.tsx  Candidate offering laid over the rules below the armed one, with its filter box
     edit-point.ts            Edit-point positions around a placed tile and the arming each one takes
+    flatten-rules.ts         A page's rules as one list, each with its nesting depth and the number its row shows
     editor-layers.ts         The editor's stacking steps: rule content, card chrome, offering, side panel, dialog chrome
     TileValue.tsx            Renders literal values or variable names
     CreateVariableDialog.tsx   Dialog for naming a new variable

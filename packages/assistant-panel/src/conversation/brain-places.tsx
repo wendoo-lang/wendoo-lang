@@ -1,4 +1,4 @@
-import { locateRules } from "@wendoo/assistant-bridge";
+import { findRule } from "@wendoo/assistant-bridge";
 import type { BrainDef } from "@wendoo/core/brain/model";
 import type { EditedBrain, EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
 import { createContext, type ReactNode, useContext } from "react";
@@ -8,7 +8,7 @@ import type { EditedBrainWorkspaces } from "../app/edited-brain-workspaces";
 export interface RulePlace {
   /** Durable id of the page the rule stands on. */
   readonly pageId: string;
-  /** The rule's position on that page, counting the rules nested under others in the same sequence. */
+  /** The number the editor shows for the rule on that page. */
   readonly line: number;
 }
 
@@ -29,25 +29,11 @@ export interface BrainPlaces {
   readonly reveal: (place: EditedBrainPlace) => void;
 }
 
-/**
- * Where `ruleId` stands in `brainDef`: its page, and its position there counted
- * over the page's rules in document order, the rules nested under others counted
- * in the same sequence.
- */
+/** Where `ruleId` stands in `brainDef`, or `undefined` for a rule it holds on no page. */
 function rulePlaceIn(brainDef: BrainDef, ruleId: string): RulePlace | undefined {
-  let onPageId: string | undefined;
-  let line = 0;
-  for (const located of locateRules(brainDef)) {
-    const pageId = located.rule.page()?.pageId();
-    if (pageId === undefined) continue;
-    if (pageId !== onPageId) {
-      onPageId = pageId;
-      line = 0;
-    }
-    line++;
-    if (located.ruleId === ruleId) return { pageId, line };
-  }
-  return undefined;
+  const located = findRule(brainDef, ruleId);
+  const pageId = located?.rule.page()?.pageId();
+  return located && pageId !== undefined ? { pageId, line: located.line } : undefined;
 }
 
 /** Whether a page of `brainDef` is `pageId`. */

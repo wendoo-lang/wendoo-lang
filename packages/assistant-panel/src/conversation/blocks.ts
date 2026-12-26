@@ -170,9 +170,9 @@ export interface TranscriptContext {
   /** Each page the conversation has seen, keyed by its durable id. */
   readonly pages: ReadonlyMap<string, ProjectPageRef>;
   /**
-   * The position each rule stands at on its page, counting the rules nested
-   * under others in the same sequence. A rule the conversation has only ever
-   * seen through an edit, never in a document read back, is absent.
+   * The number the editor showed for each rule on its page when the document
+   * was last read. A rule the conversation has only ever seen through an edit,
+   * never in a document read back, is absent.
    */
   readonly ruleLines: ReadonlyMap<string, number>;
 }
@@ -238,14 +238,12 @@ export function transcriptContext(record: ConversationRecord | undefined): Trans
   return { labels: tileLabels(calls), parentOf, pageNames, pages, ruleLines };
 }
 
-/** Record the position each of `rules` stands at on its page in `into`, counting the rules nested under others. */
+/** Record the number the editor showed for each of `rules`, and every rule nested under them, in `into`. */
 function collectRuleLines(rules: readonly ProjectRule[], into: Map<string, number>): void {
-  let line = 1;
-  const walk = (rule: ProjectRule): void => {
-    into.set(rule.ruleId, line++);
-    for (const child of rule.children) walk(child);
-  };
-  for (const rule of rules) walk(rule);
+  for (const rule of rules) {
+    if (rule.line !== undefined) into.set(rule.ruleId, rule.line);
+    collectRuleLines(rule.children, into);
+  }
 }
 
 /** Record the name of every page `value` names, however deeply, in `into`, latest naming winning. */

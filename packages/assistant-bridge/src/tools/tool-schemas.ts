@@ -27,7 +27,7 @@ export type RuleTriggerName = z.infer<typeof ruleTriggerSchema>;
 const ruleIdSchema = z
   .string()
   .describe(
-    "Rule id, exactly as read_project reports it. It stays the rule's id as other rules come and go. Inside a batch, \"#N\" instead names the rule the batch's own command at index N creates."
+    "Rule id, exactly as read_project reports it, never the rule's line. It stays the rule's id as other rules come and go. Inside a batch, \"#N\" instead names the rule the batch's own command at index N creates."
   );
 
 /** The id a tool names a page by: the page's own durable id. */
@@ -344,7 +344,7 @@ const toolDescriptions: Record<ToolName, string> = {
   read_libraries:
     "List the libraries this world approves for the project: the shelf of extra capabilities the person can add to it, each with its name, the approved version, a description of what it adds, and whether it is installed. An installed library's tiles are already in read_catalog's answer; an uninstalled one's are not, and nothing more of it can be read until the person adds it, which offer_libraries is how you put to them. Call this when the catalog holds no tile for what is being asked, before saying the thing cannot be built, and describe a library only from what its own description says.",
   read_project:
-    "Read the current brain: its pages, rules, and the tiles on each rule side. Call when you have not been given the brain as it stands, and again whenever the document may have changed under you.",
+    "Read the current brain: its pages, their rules, and the tiles on each rule side. Each rule carries line, the number the editor shows for it on its page, and, when it is nested, under, the line of the rule it stands under. Call when you have not been given the brain as it stands, and again whenever the document may have changed under you.",
   simulate:
     "Run the compiled brain in a bounded rehearsal and return a summary of what happened: which rules fired, what their WHEN evaluated to, which actions dispatched, and how the state of the thing you are programming changed as it ran. Call before claiming the brain does something. A call the summary reports as pending had not finished when the run ended, so run again with more thinks before concluding anything about the brain from what did not appear.",
   suggest_tiles:
