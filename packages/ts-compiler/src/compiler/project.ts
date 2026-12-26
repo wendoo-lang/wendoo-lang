@@ -17,6 +17,7 @@ import type {
 } from "@wendoo/core/runtime";
 import {
   CoreTypeIds,
+  CoreTypeNames,
   isBytecodeConversion,
   mkActionTileId,
   mkModifierTileId,
@@ -27,7 +28,7 @@ import {
 import type { FileContent } from "@wendoo/service-api";
 import { fileContentText } from "@wendoo/service-api";
 import ts from "typescript";
-import { buildAmbientDeclarations } from "./ambient.js";
+import { buildAmbientDeclarations, isListedInTypeMap } from "./ambient.js";
 import { collectModifiers, collectParams } from "./arg-spec-utils.js";
 import { buildCallDef } from "./call-def-builder.js";
 import { extractDescriptor } from "./descriptor.js";
@@ -605,6 +606,15 @@ export class UserTileProject {
         continue;
       }
 
+      const paramTypeDiags = checkParamsTypedByString(extractionResult.descriptor, services.runtime.types);
+      if (paramTypeDiags.length > 0) {
+        results.set(vfsPath, { diagnostics: [...programBlockedDiags, ...paramTypeDiags] });
+        if (extractionResult.descriptor.id !== undefined) {
+          lastGoodCandidates.push({ vfsPath, id: extractionResult.descriptor.id });
+        }
+        continue;
+      }
+
       if (programBlocked) {
         const fallback = this._definitionFallback(
           sourceFile,
@@ -871,7 +881,7 @@ export class UserTileProject {
     if ("diagnostics" in surface) {
       return { diagnostics: surface.diagnostics };
     }
-    const { qualifiedArgs, outputType, consumesWhenResultType, shaperSignature } = surface;
+    const { outputType, consumesWhenResultType, shaperSignature } = surface;
     if (shaperSignature) {
       const bodyDiags = checkShaperBodyTypes(
         descriptor.onExecuteNode,
@@ -887,7 +897,7 @@ export class UserTileProject {
     }
 
     const actionId = descriptor.id ?? this._generateActionId();
-    const callDef = buildCallDef(this._projectNamespace, actionId, qualifiedArgs, descriptor.kind);
+    const callDef = buildCallDef(this._projectNamespace, actionId, descriptor.args, descriptor.kind);
 
     const funcs = programResult.functions;
     for (const func of funcs) {
@@ -933,7 +943,7 @@ export class UserTileProject {
       revisionId: generateRevisionId(),
       artifactSystems: programResult.systems.length > 0 ? List.from(programResult.systems) : undefined,
       structTypes: programResult.structTypes.length > 0 ? programResult.structTypes : undefined,
-      args: qualifiedArgs,
+      args: descriptor.args,
       debugMetadata,
       label,
       iconUrl,
@@ -957,10 +967,10 @@ export class UserTileProject {
 
   /**
    * Resolve a tile descriptor's declared surface types against the live
-   * registry: the qualified arg specs, the type the action returns (a sensor's
-   * return type, or what a shaper produces), the WHEN-result type, and a
-   * shaper's signature. Returns the resolved pieces, or the diagnostics of the
-   * first unresolvable member.
+   * registry: the type the action returns (a sensor's return type, or what a
+   * shaper produces), the WHEN-result type, and a shaper's signature. Returns
+   * the resolved pieces, or the diagnostics of the first unresolvable member, a
+   * param whose type is not registered included.
    */
   private _resolveSurfaceTypes(
     sourceFile: ts.SourceFile,
@@ -970,32 +980,13 @@ export class UserTileProject {
   ):
     | { diagnostics: CompileDiagnostic[] }
     | {
-        qualifiedArgs: ExtractedArgSpec[];
         outputType?: TypeId;
         consumesWhenResultType?: TypeId;
         shaperSignature?: ShaperSignature;
       } {
-    const qualifiedArgs = qualifyArgSpecTypes(
-      descriptor.args,
-      sourceFile,
-      services.runtime.types,
-      this._projectNamespace
-    );
-    // Shared `parameter.` ids are excluded: their types are checked by the
-    // cross-program shared-tile reconcile, which also detects conflicts.
-    const unresolvedParams = collectParams(qualifiedArgs).filter(
-      (param) =>
-        (param.anonymous || !param.name.startsWith("parameter.")) &&
-        services.runtime.types.resolveByName(param.type) === undefined
-    );
-    if (unresolvedParams.length > 0) {
-      return {
-        diagnostics: unresolvedParams.map((param) => ({
-          code: CompileDiagCode.ParameterUnresolvedType,
-          message: `Parameter "${param.name}" declares type "${param.type}", which does not resolve to a registered type. Reference the type by its imported binding (a TypeRef token, a StructType binding, or an enum) or declare it in this module.`,
-          severity: "error" as const,
-        })),
-      };
+    const paramDiags = checkParamTypes(descriptor.args, services.runtime.types);
+    if (paramDiags.length > 0) {
+      return { diagnostics: paramDiags };
     }
     // Of a sensor, or of a shaper, whose own unresolved names `_resolveShaperSignature` reports.
     const output = tileOutputType(descriptor, sourceFile, checker, services.runtime.types, this._projectNamespace);
@@ -1048,14 +1039,13 @@ export class UserTileProject {
         return resolved;
       }
       return {
-        qualifiedArgs,
         outputType: shaperOutputType(resolved.signature),
         consumesWhenResultType,
         shaperSignature: resolved.signature,
       };
     }
 
-    return { qualifiedArgs, outputType, consumesWhenResultType };
+    return { outputType, consumesWhenResultType };
   }
 
   /**
@@ -1190,11 +1180,11 @@ export class UserTileProject {
       key: actionKey,
       kind: descriptor.kind,
       name: descriptor.name,
-      callDef: buildCallDef(this._projectNamespace, actionId, surface.qualifiedArgs, descriptor.kind),
+      callDef: buildCallDef(this._projectNamespace, actionId, descriptor.args, descriptor.kind),
       isAsync: descriptor.execIsAsync,
       outputType: surface.outputType,
       consumesWhenResult: surface.consumesWhenResultType,
-      args: surface.qualifiedArgs,
+      args: descriptor.args,
       outputs: descriptor.outputs,
       label: descriptor.label ?? descriptor.name,
       iconUrl: media.iconUrl,
@@ -1851,7 +1841,7 @@ export function addSharedTileDeclarations(
       }
     }
     for (const param of collectParams(surface.args)) {
-      if (param.anonymous || !param.name.startsWith("parameter.")) continue;
+      if (!isSharedParam(param)) continue;
       const typeId = services.runtime.types.resolveByName(param.type);
       if (typeId === undefined) continue;
       if (!draft.sharedParameters.has(param.name)) {
@@ -1940,7 +1930,7 @@ function reconcileSharedUserTiles(
     }
 
     for (const param of collectParams(program.args)) {
-      if (param.anonymous || !param.name.startsWith("parameter.")) continue;
+      if (!isSharedParam(param)) continue;
       const typeId = services.runtime.types.resolveByName(param.type);
       if (typeId === undefined) {
         diagnostics.push({
@@ -2186,44 +2176,47 @@ function isUnshapeableType(typeId: TypeId, types: ITypeRegistry): boolean {
   return def?.coreType === NativeType.List && (def as ListTypeDef).elementTypeId === CoreTypeIds.Any;
 }
 
-function qualifyArgSpecTypes(
-  args: ExtractedArgSpec[],
-  sourceFile: ts.SourceFile,
-  types: ITypeRegistry,
-  projectNamespace: string
-): ExtractedArgSpec[] {
-  return args.map((spec) => qualifyArgSpec(spec, sourceFile, types, projectNamespace));
+/**
+ * A diagnostic for each param of `descriptor` whose `type` is a string literal
+ * that names neither `any` nor a type the ambient declaration's type map lists.
+ * `types` is the registry as the declaration was built from it: call this before
+ * the entry is lowered.
+ */
+function checkParamsTypedByString(descriptor: ExtractedDescriptor, types: ITypeRegistry): CompileDiagnostic[] {
+  const diagnostics: CompileDiagnostic[] = [];
+  for (const param of collectParams(descriptor.args)) {
+    if (!descriptor.paramsTypedByString.has(param.name) || param.type === CoreTypeNames.Any) continue;
+    const typeId = types.resolveByName(param.type);
+    const def = typeId === undefined ? undefined : types.get(typeId);
+    if (def && isListedInTypeMap(def)) continue;
+    diagnostics.push({
+      code: isSharedParam(param)
+        ? CompileDiagCode.SharedParameterUnresolvedType
+        : CompileDiagCode.ParameterUnresolvedType,
+      message: `Parameter "${param.name}" declares the type "${param.type}", which is not a type the host registers. Name a \`StructType\` or an enum of a project by its binding, not in a string.`,
+      severity: "error",
+    });
+  }
+  return diagnostics;
 }
 
-function qualifyArgSpec(
-  spec: ExtractedArgSpec,
-  sourceFile: ts.SourceFile,
-  types: ITypeRegistry,
-  projectNamespace: string
-): ExtractedArgSpec {
-  switch (spec.kind) {
-    case "param": {
-      const qualifiedType = qualifyDescriptorType(spec.type, sourceFile, types, projectNamespace);
-      if (qualifiedType === spec.type) return spec;
-      return { ...spec, type: qualifiedType };
-    }
-    case "modifier":
-      return spec;
-    case "choice":
-      return { ...spec, items: spec.items.map((item) => qualifyArgSpec(item, sourceFile, types, projectNamespace)) };
-    case "optional":
-      return { ...spec, item: qualifyArgSpec(spec.item, sourceFile, types, projectNamespace) };
-    case "repeated":
-      return { ...spec, item: qualifyArgSpec(spec.item, sourceFile, types, projectNamespace) };
-    case "conditional":
-      return {
-        ...spec,
-        thenItem: qualifyArgSpec(spec.thenItem, sourceFile, types, projectNamespace),
-        elseItem: spec.elseItem ? qualifyArgSpec(spec.elseItem, sourceFile, types, projectNamespace) : undefined,
-      };
-    case "seq":
-      return { ...spec, items: spec.items.map((item) => qualifyArgSpec(item, sourceFile, types, projectNamespace)) };
-  }
+/**
+ * A diagnostic for each param of `args` whose type is not registered, once the
+ * entry is lowered. A shared param is left to `reconcileSharedUserTiles`.
+ */
+function checkParamTypes(args: readonly ExtractedArgSpec[], types: ITypeRegistry): CompileDiagnostic[] {
+  return collectParams(args)
+    .filter((param) => !isSharedParam(param) && types.resolveByName(param.type) === undefined)
+    .map((param) => ({
+      code: CompileDiagCode.ParameterUnresolvedType,
+      message: `Parameter "${param.name}" declares type "${param.type}", which does not resolve to a registered type.`,
+      severity: "error",
+    }));
+}
+
+/** Whether `param` names a parameter tile shared by every action that declares its `parameter.` id. */
+function isSharedParam(param: ExtractedParam): boolean {
+  return !param.anonymous && param.name.startsWith("parameter.");
 }
 
 function assembleDebugMetadata(

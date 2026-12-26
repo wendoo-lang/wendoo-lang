@@ -8,7 +8,6 @@ import {
   ContextTypeIds,
   CoreTypeIds,
   HandleTable,
-  mkBooleanValue,
   mkNumberValue,
   NativeType,
   NIL_VALUE,
@@ -188,17 +187,16 @@ describe("a local shadowing an arg name resolves independently of the arg (senso
   });
 
   test("a modifier arg and a same-named local stay distinct (the button-tile origin case)", () => {
-    // Mirrors the gamepad `button` tile: `args.green` is whether the color word
-    // is placed; the bare local `green` is the physical button-held state. With
-    // the word placed (args.green true) but the button not held (local false),
-    // `args.green` and a bare `green` must resolve independently.
+    // Mirrors the gamepad `button` tile: `args.green` is the count of the color
+    // word; the bare local `green` is the button-held state. With the word placed
+    // (a count of 1) and the button not held (false), the two resolve independently.
     const source = `
 import { Sensor, type Context, modifier } from "wendoo";
 
 export default Sensor({
   name: "modifier-shadow",
   args: [modifier("modifier.color.green", { label: "green" })],
-  onExecute(ctx: Context, args: { green: boolean }): number {
+  onExecute(ctx: Context, args: { green: number | undefined }): number {
     const green = false;
     let total = 0;
     if (args.green) total += 1000;
@@ -208,7 +206,7 @@ export default Sensor({
   },
 });
 `;
-    const value = runReturningValues(source, [mkBooleanValue(true)]);
+    const value = runReturningValues(source, [mkNumberValue(1)]);
     expectNumber(value, 1000);
   });
 });

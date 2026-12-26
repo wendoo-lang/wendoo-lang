@@ -1,12 +1,14 @@
 /**
  * `!x` on an operand typed `boolean`, by the value that stands there. A boolean
- * is negated, and a number is negated by its value, as TypeScript does: the
- * slot of a modifier holds the count of its occurrences, or nothing, and an
- * author can annotate it as `boolean`. Nothing gives true. Every value of another
+ * is negated, and a number is negated by its value, as TypeScript does. A number
+ * stands under `boolean` behind a cast: the slot of a modifier holds the count of
+ * its occurrences, or nothing, and the cases that read a slot do so through `RED`
+ * and `GREEN`, which cast it to `boolean`. Nothing gives true. Every value of another
  * kind gives true, the result of a call of a host's asynchronous method that is not
- * awaited included. TypeScript gives false for an object, a promise included, and for
- * a text that is not empty, and negates a member of an enum by its value: `!` gives
- * false for a member whose value is a number that is not 0.
+ * awaited included.
+ * TypeScript gives false for an object, a promise included, and for a text that is
+ * not empty, and negates a member of an enum by its value: `!` gives false for a
+ * member whose value is a number that is not 0.
  *
  * The set `testsupport/compare/sets/boolean-negation.ts` compares the uses of a
  * negation with TypeScript's own code.
@@ -19,6 +21,10 @@ import { compileEntry, runProgram, runUserSource } from "../testsupport/run-user
 /** One occurrence of a modifier, as its slot holds it. */
 const PLACED = mkNumberValue(1);
 const LEFT_OUT = NIL_VALUE;
+
+/** The slots of the modifiers `red` and `green`, each cast to `boolean`. */
+const RED = "((args.red as number | boolean | undefined) as boolean)";
+const GREEN = "((args.green as number | boolean | undefined) as boolean)";
 
 /** The parts of the sensor's source a case can write otherwise. */
 interface SensorParts {
@@ -45,7 +51,7 @@ export default Sensor({
     optional(${red}),
     optional(modifier("modifier.color.green", { label: "green" })),
   ],
-  onExecute(ctx: Context, args: { red: boolean; green: boolean }): ${returns} {
+  onExecute(ctx: Context, args): ${returns} {
     ${body}
   },
 });`,
@@ -62,20 +68,20 @@ function runWithRed(body: string, red: Value, parts?: SensorParts): Value | unde
   return runWithSlots(body, [red, LEFT_OUT], parts);
 }
 
-describe("a modifier annotated as `boolean`", () => {
+describe("a modifier cast to `boolean`", () => {
   test("its negation is false when it is placed and true when it is left out", () => {
-    assert.deepEqual(runWithRed("return !args.red;", PLACED), FALSE_VALUE);
-    assert.deepEqual(runWithRed("return !args.red;", LEFT_OUT), TRUE_VALUE);
+    assert.deepEqual(runWithRed(`return !${RED};`, PLACED), FALSE_VALUE);
+    assert.deepEqual(runWithRed(`return !${RED};`, LEFT_OUT), TRUE_VALUE);
   });
 
   test("its negation is false when it is placed three times", () => {
     const red = 'repeated(modifier("modifier.color.red", { label: "red" }))';
-    assert.deepEqual(runWithRed("return !args.red;", mkNumberValue(3), { red }), FALSE_VALUE);
+    assert.deepEqual(runWithRed(`return !${RED};`, mkNumberValue(3), { red }), FALSE_VALUE);
   });
 
   const BUTTONS = `const redHeld = held(0); const greenHeld = held(1);
-    if (!args.red && !args.green) { return redHeld || greenHeld; }
-    return (args.red && redHeld) || (args.green && greenHeld);`;
+    if (!${RED} && !${GREEN}) { return redHeld || greenHeld; }
+    return (${RED} && redHeld) || (${GREEN} && greenHeld);`;
   /** What the button sensor gives, as true or false, with the buttons `held` down. */
   function pressed(slots: readonly [red: Value, green: Value], held: { red: boolean; green: boolean }): boolean {
     const above = `function held(i: number): boolean { return [${held.red}, ${held.green}][i]; }`;
@@ -114,7 +120,7 @@ describe("the negation of a value that stands under `boolean`", () => {
   };
   for (const [title, { value, negated }] of Object.entries(slotValues)) {
     test(title, () => {
-      assert.deepEqual(runWithRed("return !args.red;", value), negated);
+      assert.deepEqual(runWithRed(`return !${RED};`, value), negated);
     });
   }
 
@@ -148,33 +154,33 @@ describe("the negation of an operand that gives a number, by how the operand is 
   type Slots = readonly [red: Value, green: Value];
   /** `counted` are slots that make the operand a count, and `zero` slots that make it 0. */
   const operands: Record<string, { body: string; counted: Slots; zero: Slots; above?: string }> = {
-    "an `&&`": { body: "return !(args.red && args.green);", counted: [PLACED, PLACED], zero: [PLACED, ZERO] },
-    "an `||`": { body: "return !(args.red || args.green);", counted: [LEFT_OUT, PLACED], zero: [LEFT_OUT, ZERO] },
-    "a `??`": { body: "return !(args.red ?? args.green);", counted: [LEFT_OUT, PLACED], zero: [ZERO, PLACED] },
+    "an `&&`": { body: `return !(${RED} && ${GREEN});`, counted: [PLACED, PLACED], zero: [PLACED, ZERO] },
+    "an `||`": { body: `return !(${RED} || ${GREEN});`, counted: [LEFT_OUT, PLACED], zero: [LEFT_OUT, ZERO] },
+    "a `??`": { body: `return !(${RED} ?? ${GREEN});`, counted: [LEFT_OUT, PLACED], zero: [ZERO, PLACED] },
     "a `?:`": {
-      body: "return !(ctx.time >= 0 ? args.red : args.green);",
+      body: `return !(ctx.time >= 0 ? ${RED} : ${GREEN});`,
       counted: [PLACED, ZERO],
       zero: [ZERO, PLACED],
     },
     "an element of a list": {
-      body: "const xs: boolean[] = [args.red, args.green]; const i = 1; return !xs[i];",
+      body: `const xs: boolean[] = [${RED}, ${GREEN}]; const i = 1; return !xs[i];`,
       counted: [ZERO, PLACED],
       zero: [PLACED, ZERO],
     },
     "a parameter of an arrow function": {
-      body: "const negated = (x: boolean): boolean => !x; return negated(args.red);",
+      body: `const negated = (x: boolean): boolean => !x; return negated(${RED});`,
       counted: [PLACED, LEFT_OUT],
       zero: [ZERO, LEFT_OUT],
     },
     "a call typed as the literal `true`": {
       above: "function v(x: boolean): true { return x as unknown as true; }",
-      body: "return !v(args.red);",
+      body: `return !v(${RED});`,
       counted: [PLACED, LEFT_OUT],
       zero: [ZERO, LEFT_OUT],
     },
     "a call typed as the literal `false`": {
       above: "function v(x: boolean): false { return x as unknown as false; }",
-      body: "return !v(args.red);",
+      body: `return !v(${RED});`,
       counted: [PLACED, LEFT_OUT],
       zero: [ZERO, LEFT_OUT],
     },
@@ -189,12 +195,12 @@ describe("the negation of an operand that gives a number, by how the operand is 
 
 describe("a negated count in an expression", () => {
   test("a double negation gives the boolean the count stands for", () => {
-    assert.deepEqual(runWithRed("return !!args.red;", PLACED), TRUE_VALUE);
-    assert.deepEqual(runWithRed("return !!args.red;", mkNumberValue(0)), FALSE_VALUE);
+    assert.deepEqual(runWithRed(`return !!${RED};`, PLACED), TRUE_VALUE);
+    assert.deepEqual(runWithRed(`return !!${RED};`, mkNumberValue(0)), FALSE_VALUE);
   });
 
   test("the negation is a boolean, which equals `true` or `false`", () => {
-    const body = "const b = !args.red; return b === true ? 1 : b === false ? 0 : 2;";
+    const body = `const b = !${RED}; return b === true ? 1 : b === false ? 0 : 2;`;
     assert.deepEqual(runWithRed(body, PLACED, { returns: "number" }), mkNumberValue(0));
     assert.deepEqual(runWithRed(body, mkNumberValue(0), { returns: "number" }), mkNumberValue(1));
   });
@@ -214,18 +220,15 @@ function count(n: number): boolean { calls = calls + 1; return n as unknown as b
 
   test("the arguments around a negation keep their places", () => {
     const above = "function f(a: number, b: boolean, c: number): number { return a * 100 + (b ? 10 : 0) + c; }";
+    assert.deepEqual(runWithRed(`return f(1, !${RED}, 2);`, PLACED, { above, returns: "number" }), mkNumberValue(102));
     assert.deepEqual(
-      runWithRed("return f(1, !args.red, 2);", PLACED, { above, returns: "number" }),
-      mkNumberValue(102)
-    );
-    assert.deepEqual(
-      runWithRed("return f(1, !args.red, 2);", mkNumberValue(0), { above, returns: "number" }),
+      runWithRed(`return f(1, !${RED}, 2);`, mkNumberValue(0), { above, returns: "number" }),
       mkNumberValue(112)
     );
   });
 
   test("the left operand of an addition is kept while a negation on the right is tested", () => {
-    const body = "const a = 5; return a + (!args.red ? 1 : 0);";
+    const body = `const a = 5; return a + (!${RED} ? 1 : 0);`;
     assert.deepEqual(runWithRed(body, PLACED, { returns: "number" }), mkNumberValue(5));
     assert.deepEqual(runWithRed(body, mkNumberValue(0), { returns: "number" }), mkNumberValue(6));
   });

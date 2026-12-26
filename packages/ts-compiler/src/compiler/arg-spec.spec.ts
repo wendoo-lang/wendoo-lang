@@ -1628,7 +1628,7 @@ export default Sensor({
     param("fast", { type: "boolean" }),
     param("speed", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { fast: boolean; speed: number | undefined }): number {
+  onExecute(ctx: Context, args: { fast: boolean | undefined; speed: number | undefined }): number {
     if (args.fast) {
       return args.speed! * 2;
     }
@@ -1770,7 +1770,7 @@ export default Sensor({
     assert.equal((value as NumberValue).v, 99);
   });
 
-  test("modifier present yields true in args", () => {
+  test("a placed modifier is truthy in args", () => {
     const source = `
 import { Sensor, modifier, type Context } from "wendoo";
 
@@ -1779,7 +1779,7 @@ export default Sensor({
   args: [
     modifier("turbo", { label: "Turbo" }),
   ],
-  onExecute(ctx: Context, args: { turbo: boolean }): number {
+  onExecute(ctx: Context, args: { turbo: number | undefined }): number {
     if (args.turbo) return 1;
     return 0;
   },
@@ -1792,7 +1792,7 @@ export default Sensor({
     assert.equal((value as NumberValue).v, 1);
   });
 
-  test("modifier absent yields false in args", () => {
+  test("a modifier left out is falsy in args", () => {
     const source = `
 import { Sensor, modifier, type Context } from "wendoo";
 
@@ -1801,7 +1801,7 @@ export default Sensor({
   args: [
     modifier("turbo", { label: "Turbo" }),
   ],
-  onExecute(ctx: Context, args: { turbo: boolean }): number {
+  onExecute(ctx: Context, args: { turbo: number | undefined }): number {
     if (args.turbo) return 1;
     return 0;
   },
@@ -1826,7 +1826,7 @@ export default Sensor({
       param("amount", { type: "number" }),
     ),
   ],
-  onExecute(ctx: Context, args: { quick: boolean; amount: number | undefined }): number {
+  onExecute(ctx: Context, args: { quick: number | undefined; amount: number | undefined }): number {
     if (args.quick) return 99;
     return args.amount!;
   },
@@ -1854,7 +1854,7 @@ export default Sensor({
   args: [
     modifier("modifier.distance.nearby"),
   ],
-  onExecute(ctx: Context, args: { nearby: boolean }): number {
+  onExecute(ctx: Context, args: { nearby: number | undefined }): number {
     if (args.nearby) return 1;
     return 0;
   },
@@ -1881,7 +1881,10 @@ export default Sensor({
     modifier("beta", { label: "Beta" }),
     param("val", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { alpha: boolean; beta: boolean; val: number | undefined }): number {
+  onExecute(
+    ctx: Context,
+    args: { alpha: number | undefined; beta: number | undefined; val: number | undefined }
+  ): number {
     let result = args.val!;
     if (args.alpha!) result = result + 10;
     if (args.beta!) result = result + 20;

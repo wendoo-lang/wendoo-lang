@@ -69,9 +69,9 @@ test and named in the docs for TypeScript authors.
 
 ### `!` on an Operand Typed `boolean`
 
-A value's kind can differ from the type `boolean` it stands under. The slot of a
-modifier holds the count of its occurrences, or nothing, and an author can annotate
-it as `boolean`. `lowerPrefixUnary` therefore tests the value of such an operand:
+A cast can put a value that is no boolean under the type `boolean`, such as the count a
+modifier's slot holds: `(args.red as number | boolean | undefined) as boolean`.
+`lowerPrefixUnary` therefore tests the value of such an operand:
 
 - A number is negated by its value, as in TypeScript: `!x` is true for 0 and
   not-a-number, and false for any other number.
@@ -85,12 +85,45 @@ it as `boolean`. `lowerPrefixUnary` therefore tests the value of such an operand
   awaited. TypeScript gives false for an object, a promise included, and for a text that
   is not empty. It negates a member of an enum by its value, so `!` gives false for a
   member whose value is a number that is not 0. No diagnostic reports it.
-- Limit: `args` is not typed from the declared arguments, so an annotation `boolean` on
-  a modifier is accepted and the slot holds a number under it. Core's comparisons of
-  booleans give false for an operand that is no boolean: with the modifier placed,
-  `args.red === true`, `args.red !== true` and `args.red !== false` are all false, where
-  TypeScript gives true for the last two. A tile that returns `args.red` gives the
+- Limit: core's comparisons of booleans give false for an operand that is no boolean. With
+  a count under `boolean`, `x === true`, `x !== true` and `x !== false` are all false,
+  where TypeScript gives true for the last two, and a tile that returns `x` gives the
   number. No diagnostic reports it.
+
+### The Type of `args`
+
+The ambient declaration (`ambient.ts`) derives the type of `args` from the config's
+declared `args: [...]`: each builder carries the properties it declares as a type.
+`onExecute` and `onSignal` are properties of function type, so TypeScript checks the
+annotation of every parameter of them strictly. An annotation of `args` that is narrower
+than the derived type is a TypeScript error, and so are one of `ctx` that is narrower
+than `Context` and one of a shaper's `signal` that is narrower than its input type.
+
+- Every property is `T | undefined`, because every slot can arrive as nothing, and an
+  annotation has to admit `undefined` for each. A modifier's `T` is `number`.
+- The lowering binds `args.<name>` to its slot by name (`argPropertyName`) and reads no
+  type. A test pins that the declaration gives the same names.
+- A string as a param's `type` is accepted when the declaration's type map lists the name
+  (`isListedInTypeMap`), or when it is `any`, whose slot is `unknown`. Any other string is
+  refused with `ParameterUnresolvedType` (`SharedParameterUnresolvedType` for a shared
+  `parameter.` id) by `checkParamsTypedByString`, when the config is read: before the
+  lowering, and also in a file with TypeScript errors.
+- A string always names the host's type, also where the file declares the name itself. A
+  param names an enum or a `StructType` of a project by its binding; an interface or a
+  class cannot type a param.
+- Limit: `!` on a read of `args` whose type is a number, a string or a boolean that admits
+  `undefined` is refused with `NotOnNullablePrimitive` where TypeScript accepts it.
+- Limit: a use of `args` as a whole value (`const a = args`, `const { x } = args`,
+  `f(args)`, a spread) is refused with `UnsupportedPropertyAccess`, and a pattern in place
+  of the `args` parameter with `DestructuringInOnExecuteNotSupported`, where TypeScript
+  accepts both.
+- Limit: `Shaper<I, O>` with its type arguments written by hand does not infer its argument
+  list, so a declared argument is a TypeScript error.
+- Limit: where an enum is merged with a namespace, the namespace's exported values count as
+  members in the slot's type.
+- Limit: type arguments written by hand on a builder (`param<"n" | "m", "string">(...)`)
+  can give `args` a property no slot has, or another type than the slot's value. No
+  diagnostic reports it.
 
 ## Pin or Block
 

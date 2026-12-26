@@ -24,16 +24,7 @@ export default Sensor({
       )
     ),
   ],
-  onExecute(
-    ctx: Context,
-    args: {
-      carnivore: boolean;
-      herbivore: boolean;
-      plant: boolean;
-      nearby: number;
-      faraway: number;
-    }
-  ): boolean {
+  onExecute(ctx: Context, args): boolean {
     let archetype: string | null = null;
     if (args.carnivore) {
       archetype = "carnivore";
@@ -45,8 +36,8 @@ export default Sensor({
 
     let nearbyThresholdSq = kNearbyDistanceThreshold * kNearbyDistanceThreshold;
     let farAwayThresholdSq = kFarAwayDistanceThreshold * kFarAwayDistanceThreshold;
-    const nearbyCount = args.nearby;
-    const farAwayCount = args.faraway;
+    const nearbyCount = args.nearby!;
+    const farAwayCount = args.faraway!;
     if (nearbyCount > 0) {
       nearbyThresholdSq = nearbyThresholdSq / nearbyCount;
     }
@@ -68,7 +59,7 @@ export default Sensor({
         const distSq = dx * dx + dy * dy;
 
         if (nearbyCount > 0 && distSq > nearbyThresholdSq) continue;
-        if (farAwayCount > 0 && nearbyCount === 0 && distSq < farAwayThresholdSq) continue;
+        if (farAwayCount > 0 && (nearbyCount ?? 0) === 0 && distSq < farAwayThresholdSq) continue;
 
         if (distSq < closestDistSq) {
           closestDistSq = distSq;

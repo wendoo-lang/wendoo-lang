@@ -102,8 +102,8 @@ export default Sensor({
       )
     ),
   ],
-  onExecute(ctx: Context, args: { found: boolean; lost: boolean }): boolean {
-    return args.found || args.lost;
+  onExecute(ctx: Context, args: { found: number | undefined; lost: number | undefined }): boolean {
+    return args.found !== undefined || args.lost !== undefined;
   },
 });
 `;
@@ -156,8 +156,8 @@ describe("user-tile picker: shared modifiers", () => {
 export default Sensor({
   name: "dangling",
   args: [optional(modifier("modifier.nowhere.zzz"))],
-  onExecute(ctx: Context, args: { zzz: boolean }): boolean {
-    return args.zzz;
+  onExecute(ctx: Context, args: { zzz: number | undefined }): boolean {
+    return args.zzz !== undefined;
   },
 });
 `,
@@ -186,8 +186,8 @@ export default Sensor({
     optional(modifier("boost", { label: "Boost" })),
     param("distance", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { boost: boolean; distance: number | undefined }): boolean {
-    return args.boost && args.distance! > 0;
+  onExecute(ctx: Context, args: { boost: number | undefined; distance: number | undefined }): boolean {
+    return args.boost !== undefined && args.distance! > 0;
   },
 });
 `,
@@ -244,7 +244,7 @@ describe("user-tile picker: shared parameters", () => {
 export default Sensor({
   name: ${JSON.stringify(name)},
   args: [param("parameter.count", { type: ${JSON.stringify(type)} })],
-  onExecute(ctx: Context, args: { "parameter.count": ${type} }): boolean {
+  onExecute(ctx: Context): boolean {
     return true;
   },
 });
@@ -288,7 +288,7 @@ export default Sensor({
 export default Sensor({
   name: "bad shared param",
   args: [param("parameter.count", { type: "bogusType" })],
-  onExecute(ctx: Context, args: { "parameter.count": number | undefined }): boolean {
+  onExecute(ctx: Context): boolean {
     return true;
   },
 });

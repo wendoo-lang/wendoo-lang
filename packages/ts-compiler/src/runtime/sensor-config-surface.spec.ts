@@ -664,7 +664,7 @@ export default Sensor({
     optional(modifier("double", { label: "double" })),
     optional(param("offset", { type: "number" })),
   ],
-  onExecute(ctx: Context, args: { double: boolean; offset: number | undefined }): number {
+  onExecute(ctx: Context, args: { double: number | undefined; offset: number | undefined }): number {
     const base = args.double ? 20 : 10;
     return base + (args.offset ?? 0);
   },

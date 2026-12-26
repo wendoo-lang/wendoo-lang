@@ -367,48 +367,80 @@ declare module "wendoo" {
 
   export interface WendooPlatformContext {}
 
-  interface ModifierSpec {
+  /** The properties of `args` a declared argument gives, as `S`. */
+  interface ArgSlots<S> {
+    readonly __slots: S;
+  }
+  interface ModifierSpec<S = {}> extends ArgSlots<S> {
     readonly __brand: "modifier";
   }
-  interface ParamSpec {
+  interface ParamSpec<S = {}> extends ArgSlots<S> {
     readonly __brand: "param";
   }
-  interface ChoiceSpec {
+  interface ChoiceSpec<S = {}> extends ArgSlots<S> {
     readonly __brand: "choice";
   }
-  interface OptionalSpec {
+  interface OptionalSpec<S = {}> extends ArgSlots<S> {
     readonly __brand: "optional";
   }
-  interface RepeatedSpec {
+  interface RepeatedSpec<S = {}> extends ArgSlots<S> {
     readonly __brand: "repeated";
   }
-  interface ConditionalSpec {
+  interface ConditionalSpec<S = {}> extends ArgSlots<S> {
     readonly __brand: "conditional";
   }
-  interface SeqSpec {
+  interface SeqSpec<S = {}> extends ArgSlots<S> {
     readonly __brand: "seq";
   }
-  type ArgSpec = ModifierSpec | ParamSpec | ChoiceSpec | OptionalSpec | RepeatedSpec | ConditionalSpec | SeqSpec;
+  type ArgSpec<S = unknown> =
+    | ModifierSpec<S>
+    | ParamSpec<S>
+    | ChoiceSpec<S>
+    | OptionalSpec<S>
+    | RepeatedSpec<S>
+    | ConditionalSpec<S>
+    | SeqSpec<S>;
+
+  /** The last dot-separated segment of `N`. */
+  type ArgName<N extends string> = N extends `${string}.${infer Rest}` ? ArgName<Rest> : N;
+  /** The value type a parameter's `type` names. */
+  type ArgValue<T> = T extends TypeRef<infer V>
+    ? V
+    : T extends keyof WendooTypeMap
+      ? WendooTypeMap[T]
+      : T extends string
+        ? unknown
+        : T[Exclude<keyof T, number>];
+  type MergeSlots<U> = (U extends unknown ? (slots: U) => void : never) extends (slots: infer I) => void ? I : never;
+  /** The properties of `args` the argument list `A` declares. */
+  type SlotsOf<A extends readonly ArgSpec[]> = MergeSlots<A[number]["__slots"]>;
 
   /** Declares a modifier word of an action, which its body reads as the `args` property named by the last dot-separated segment of `id` (`modifier.turn.left` is `args.left`). */
-  export function modifier(id: string, opts?: { label: string; icon?: string }): ModifierSpec;
+  export function modifier<N extends string>(
+    id: N,
+    opts?: { label: string; icon?: string }
+  ): ModifierSpec<{ [K in ArgName<N>]: number | undefined }>;
   /** Declares a typed parameter of an action, which its body reads as `args.<name>`, or for a dotted name as `args` of its last segment (`parameter.count` is `args.count`). */
-  export function param(
-    name: string,
-    opts: { type: WendooType | TypeRef<unknown> | EnumTypeRef; default?: unknown; anonymous?: boolean }
-  ): ParamSpec;
+  export function param<N extends string, T extends WendooType | TypeRef<unknown> | EnumTypeRef>(
+    name: N,
+    opts: { type: T; default?: unknown; anonymous?: boolean }
+  ): ParamSpec<{ [K in ArgName<N>]: ArgValue<T> | undefined }>;
   /**
    * Declares a named choice: a call takes one of `items`. `conditional()`
    * refers to the choice by `name`. Two choices of one action may not share
    * a name; a repeat is reported as a problem.
    */
-  export function choice(name: string, ...items: ArgSpec[]): ChoiceSpec;
+  export function choice<A extends readonly ArgSpec[]>(name: string, ...items: A): ChoiceSpec<SlotsOf<A>>;
   /** Declares a choice: a call takes one of `items`. */
-  export function choice(...items: ArgSpec[]): ChoiceSpec;
-  export function optional(item: ArgSpec): OptionalSpec;
-  export function repeated(item: ModifierSpec, opts?: { min?: number; max?: number }): RepeatedSpec;
-  export function conditional(condition: string, thenItem: ArgSpec, elseItem?: ArgSpec): ConditionalSpec;
-  export function seq(...items: ArgSpec[]): SeqSpec;
+  export function choice<A extends readonly ArgSpec[]>(...items: A): ChoiceSpec<SlotsOf<A>>;
+  export function optional<S>(item: ArgSpec<S>): OptionalSpec<S>;
+  export function repeated<S>(item: ModifierSpec<S>, opts?: { min?: number; max?: number }): RepeatedSpec<S>;
+  export function conditional<S, E = {}>(
+    condition: string,
+    thenItem: ArgSpec<S>,
+    elseItem?: ArgSpec<E>
+  ): ConditionalSpec<S & E>;
+  export function seq<A extends readonly ArgSpec[]>(...items: A): SeqSpec<SlotsOf<A>>;
 
   /**
    * One named, typed output a sensor exposes. The `(type, name)` pair is the
@@ -433,7 +465,7 @@ declare module "wendoo" {
     writableResult?: boolean;
   }
 
-  export interface SensorConfig {
+  export interface SensorConfig<A extends readonly ArgSpec[] = []> {
     /** Stable identifier for this action, assigned automatically on first compile. Treat as opaque; do not edit or reuse. */
     id?: string;
     name: string;
@@ -454,15 +486,15 @@ declare module "wendoo" {
     returnType?: WendooType | TypeRef<unknown> | EnumTypeRef;
     /** The type of WHEN result this tile requires, named by TypeRef token (preferred) or type name; the editor offers and accepts the tile only where the WHEN result it reads is of that type. */
     consumesWhenResult?: WendooType | TypeRef<unknown> | EnumTypeRef;
-    args?: ArgSpec[];
+    args?: A;
     /** Named, typed outputs this sensor exposes; each surfaces downstream as an inline value-tile written via `setOutput`. */
     outputs?: OutputSpec[];
-    onExecute(ctx: Context, args: Record<string, unknown>): unknown;
+    onExecute: (ctx: Context, args: { [K in keyof SlotsOf<A>]: SlotsOf<A>[K] }) => unknown;
     onPageEntered?(ctx: Context): void;
     onPageExited?(ctx: Context): void;
   }
 
-  export interface ActuatorConfig {
+  export interface ActuatorConfig<A extends readonly ArgSpec[] = []> {
     /** Stable identifier for this action, assigned automatically on first compile. Treat as opaque; do not edit or reuse. */
     id?: string;
     name: string;
@@ -472,13 +504,13 @@ declare module "wendoo" {
     tags?: string[];
     /** The type of WHEN result this tile requires, named by TypeRef token (preferred) or type name; the editor offers and accepts the tile only where the WHEN result it reads is of that type. */
     consumesWhenResult?: WendooType | TypeRef<unknown> | EnumTypeRef;
-    args?: ArgSpec[];
-    onExecute(ctx: Context, args: Record<string, unknown>): void | Promise<void>;
+    args?: A;
+    onExecute: (ctx: Context, args: { [K in keyof SlotsOf<A>]: SlotsOf<A>[K] }) => void | Promise<void>;
     onPageEntered?(ctx: Context): void;
     onPageExited?(ctx: Context): void;
   }
 
-  export interface ShaperConfig<I, O> {
+  export interface ShaperConfig<I, O, A extends readonly ArgSpec[] = []> {
     /** Stable identifier for this action, assigned automatically on first compile. Treat as opaque; do not edit or reuse. */
     id?: string;
     name: string;
@@ -490,20 +522,22 @@ declare module "wendoo" {
     canRepeat?: boolean;
     /** The type of WHEN result this tile requires, named by TypeRef token (preferred) or type name; the editor offers and accepts the tile only where the WHEN result it reads is of that type. */
     consumesWhenResult?: WendooType | TypeRef<unknown> | EnumTypeRef;
-    args?: ArgSpec[];
+    args?: A;
     /** The type of the value this shaper reads, named by TypeRef token (preferred) or type name; absent, it reads the signal's true or false. */
     input?: TypeRef<I> | WendooType | EnumTypeRef;
     /** The type of the value this shaper produces, named by TypeRef token (preferred) or type name; absent, it produces true or false. */
     output?: TypeRef<O> | WendooType | EnumTypeRef;
-    onSignal(ctx: Context, signal: I, args: Record<string, unknown>): O | undefined | Promise<O | undefined>;
+    onSignal: (ctx: Context, signal: I, args: { [K in keyof SlotsOf<A>]: SlotsOf<A>[K] }) => O | undefined | Promise<O | undefined>;
     onPageEntered?(ctx: Context): void;
     onPageExited?(ctx: Context): void;
   }
 
-  export function Sensor(config: SensorConfig): unknown;
-  export function Actuator(config: ActuatorConfig): unknown;
+  export function Sensor<A extends readonly ArgSpec[] = []>(config: SensorConfig<A>): unknown;
+  export function Actuator<A extends readonly ArgSpec[] = []>(config: ActuatorConfig<A>): unknown;
   /** Declares a shaper: a tile that transforms the signal or value standing before it. */
-  export function Shaper<I = boolean, O = boolean>(config: ShaperConfig<I, O>): unknown;
+  export function Shaper<I = boolean, O = boolean, A extends readonly ArgSpec[] = []>(
+    config: ShaperConfig<I, O, A>
+  ): unknown;
 
   /**
    * Write one of the enclosing sensor's declared outputs for this evaluation.

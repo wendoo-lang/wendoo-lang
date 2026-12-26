@@ -592,7 +592,7 @@ export enum CompileDiagCode {
   SharedParameterTypeConflict = 5007,
   /** A bare shared `modifier.` reference names a modifier that is neither declared with a label nor already registered */
   UnregisteredModifierReference = 5008,
-  /** A shared `parameter.` id is declared with a type name that does not resolve, so its shared tile cannot be materialized */
+  /** A shared `parameter.` id is declared with a type that is not registered, or with a string that names no type the host registers */
   SharedParameterUnresolvedType = 5009,
   /** A Conversion's `from` or `to` does not name a known type (unresolvable name or invalid type token) */
   ConversionTypeUnresolved = 5010,
@@ -608,7 +608,7 @@ export enum CompileDiagCode {
   ShaperSignalTypeMismatch = 5015,
   /** `consumesWhenResult` resolves to the top type (`any`), which no concrete WHEN result is exactly-or-convertible to, so the tile could never be offered */
   ConsumesWhenResultIsAny = 5016,
-  /** A param `type` name does not resolve to a registered type, so the tile's parameter tiles cannot be built */
+  /** A param's `type` is not registered, or is a string that names no type the host registers */
   ParameterUnresolvedType = 5017,
   /** A shared `modifier.` id is declared with a label that conflicts with an earlier declaration or a registered tile */
   SharedModifierLabelConflict = 5018,

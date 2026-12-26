@@ -83,7 +83,11 @@ A slot's declared type maps to a TypeScript type:
 A parameter whose type name the type map does not know is rejected with
 `ParameterUnresolvedType` (`SharedParameterUnresolvedType` for a shared `parameter.`
 id), as a sensor whose output type does not resolve is rejected with
-`UnknownOutputType`. No slot is typed `unknown`.
+`UnknownOutputType`. The type map lists the types the host registers; a type that a
+project's own source declares is not in it, and a parameter names a `StructType` or an
+enum of a project by its binding. The type name `any` is the one exception: a parameter
+of that type takes a value of every type, its property is `unknown`, and the action
+narrows it with `typeof`. No other slot is typed `unknown`.
 
 ## Negation
 

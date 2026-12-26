@@ -909,7 +909,7 @@ export default Shaper({
   icon: "./debounce.svg",
   docs: "./debounce.md",
   args: [optional(param("window", { type: NumberType, anonymous: true }))],
-  onSignal(ctx: Context, signal: boolean, args: { window?: number }): boolean {
+  onSignal(ctx: Context, signal: boolean, args): boolean {
     if (signal !== lastSignal) {
       lastSignal = signal;
       changedAt = ctx.time;
@@ -989,8 +989,7 @@ feeding the picker and the docs panel exactly as they do for sensors and actuato
   value parameter is never nil. `args` is typed from the shaper's declared arguments, as
   `docs/specs/user-code-argument-types.md` says: every slot is possibly undefined, so the
   author writes no annotation and supplies a default with `??`, as `args.window ?? 0`
-  does. Until that derived type is built, an author annotates `args` by hand, as the
-  `debounce` example does.
+  does.
 - **Synchronous or asynchronous.** A shaper is asynchronous exactly when `onSignal` is
   declared `async` -- the declaration `async onExecute` makes for a sensor or actuator;
   no other config member declares it. A synchronous `onSignal` returns its output

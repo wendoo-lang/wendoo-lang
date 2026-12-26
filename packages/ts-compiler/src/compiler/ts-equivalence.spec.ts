@@ -990,10 +990,8 @@ import { Mode } from "./defs";
 export default Actuator({
   name: "mode act",
   args: [param("m", { type: "Mode" })],
-  onExecute(ctx: Context, args: { m: Mode | undefined }): void {
-    if (args.m! === Mode.Go) {
-      return;
-    }
+  onExecute(ctx: Context, args): void {
+    const mode = args.m;
   },
 });
 `,

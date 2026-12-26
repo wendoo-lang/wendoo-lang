@@ -987,8 +987,9 @@ describe("an explicit this parameter is refused", () => {
 });
 
 describe("a sensor without declared arguments whose onExecute defaults its second parameter", () => {
-  // The second parameter is the arguments object, which TypeScript types as
-  // `Record<string, unknown>`; a number default does not fit it.
+  // The second parameter is the arguments object, which has the type `{}` for a
+  // sensor with no declared arguments; it is not assignable to the return type
+  // `number`.
   test("is a TypeScript error", () => {
     expectTypeScriptError(`import { Sensor, type Context } from "wendoo";
 export default Sensor({

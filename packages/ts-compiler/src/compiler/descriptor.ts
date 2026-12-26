@@ -144,6 +144,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
   let configConsumesWhenResult: string | undefined;
   let consumesWhenResultNode: ts.Expression | undefined;
   let args: ExtractedArgSpec[] = [];
+  const paramsTypedByString = new Set<string>();
   let onExecuteNode: ts.FunctionExpression | ts.MethodDeclaration | ts.ArrowFunction | undefined;
   let execIsAsync = false;
   let onPageEnteredNode: ts.MethodDeclaration | ts.FunctionExpression | ts.ArrowFunction | null = null;
@@ -223,7 +224,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
         break;
 
       case "args":
-        args = extractArgs(value, checker, addDiag);
+        args = extractArgs(value, checker, addDiag, paramsTypedByString);
         break;
 
       case "onExecute":
@@ -400,6 +401,7 @@ export function extractDescriptor(sourceFile: ts.SourceFile, checker: ts.TypeChe
       consumesWhenResult: configConsumesWhenResult,
       consumesWhenResultNode,
       args,
+      paramsTypedByString,
       execIsAsync,
       onExecuteNode: onExecuteNode!,
       onPageEnteredNode,
@@ -590,6 +592,7 @@ function extractConversionDescriptor(
       name: "conversion",
       returnType: undefined,
       args: [],
+      paramsTypedByString: new Set(),
       execIsAsync: false,
       onExecuteNode: convertNode!,
       onPageEnteredNode: null,
@@ -741,13 +744,22 @@ function extractOutput(node: ts.Expression, checker: ts.TypeChecker, addDiag: Ad
   return result;
 }
 
-function extractArgs(node: ts.Expression, checker: ts.TypeChecker, addDiag: AddDiag): ExtractedArgSpec[] {
+/**
+ * The arg specs of an action's `args` array. Adds the name of each param whose
+ * `type` is written as a string literal to `paramsTypedByString`.
+ */
+function extractArgs(
+  node: ts.Expression,
+  checker: ts.TypeChecker,
+  addDiag: AddDiag,
+  paramsTypedByString: Set<string>
+): ExtractedArgSpec[] {
   if (!ts.isArrayLiteralExpression(node)) {
     addDiag(DescriptorDiagCode.ArgsMustBeArrayLiteral, node, "`args` must be an array literal.");
     return [];
   }
 
-  const names: DeclaredArgNames = { choices: new Set(), args: new Map() };
+  const names: DeclaredArgNames = { choices: new Set(), args: new Map(), paramsTypedByString };
   const result: ExtractedArgSpec[] = [];
   for (const elem of node.elements) {
     const spec = extractArgSpec(elem, checker, addDiag, names);
@@ -759,11 +771,13 @@ function extractArgs(node: ts.Expression, checker: ts.TypeChecker, addDiag: AddD
 /**
  * The names one action's `args` has declared so far, in source order: the
  * name of each `choice()`, and for each `args` property the name or id the
- * first `param()` or `modifier()` read through it was declared with.
+ * first `param()` or `modifier()` read through it was declared with; and the
+ * name of each `param()` whose `type` is written as a string literal.
  */
 interface DeclaredArgNames {
   readonly choices: Set<string>;
   readonly args: Map<string, string>;
+  readonly paramsTypedByString: Set<string>;
 }
 
 /** Record a choice's name, declared at `nameNode`; a name an earlier choice of the action has is diagnosed there. */
@@ -979,6 +993,7 @@ function extractParamSpec(
     if (member.name === "type") {
       if (ts.isStringLiteral(value)) {
         type = value.text;
+        names.paramsTypedByString.add(paramName);
       } else if (ts.isIdentifier(value)) {
         type = value.text;
         typeNode = value;

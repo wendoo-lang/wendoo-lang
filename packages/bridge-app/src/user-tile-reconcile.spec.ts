@@ -40,7 +40,7 @@ export default Actuator({
     param("speed", { type: "number" }),
     param("parameter.count", { type: "number" }),
   ],
-  onExecute(ctx: Context, args: { boost: boolean; speed: number | undefined; "parameter.count": number | undefined }): void {
+  onExecute(ctx: Context, args: { boost: number | undefined; speed: number | undefined; count: number | undefined }): void {
   },
 });
 `;
@@ -51,7 +51,7 @@ export default Actuator({
   id: "${KEEP_ID}",
   name: "keep actuator",
   args: [optional(modifier("modifier.shared.boost", { label: "boost" }))],
-  onExecute(ctx: Context, args: { boost: boolean }): void {
+  onExecute(ctx: Context, args: { boost: number | undefined }): void {
   },
 });
 `;

@@ -1012,7 +1012,7 @@ export default Sensor({
     assert.equal(entry.program!.outputType, qualifiedTypeId, "program outputType should use qualified TypeId");
   });
 
-  test("param type resolves to qualified class name", () => {
+  test("a param typed by the name of a class of the same file is refused", () => {
     const result = compileProject({
       "actuators/move.ts": `
 import { Actuator, param, type Context } from "wendoo";
@@ -1028,8 +1028,8 @@ export default Actuator({
   args: [
     param("target", { type: "Vec2" }),
   ],
-  onExecute(ctx: Context, args: { target: Vec2 | undefined }): void {
-    const v = args.target!;
+  onExecute(ctx: Context, args): void {
+    const v = args.target;
   },
 });
 `,
@@ -1038,14 +1038,11 @@ export default Actuator({
     assert.equal(result.tsErrors.size, 0, `TS errors: ${JSON.stringify([...result.tsErrors])}`);
     const entry = result.results.get("actuators/move.ts");
     assert.ok(entry);
-    assert.deepStrictEqual(entry.diagnostics, [], `diagnostics: ${JSON.stringify(entry.diagnostics)}`);
-    assert.ok(entry.program);
-
-    assert.equal(
-      (entry.program!.args[0] as ExtractedParam).type,
-      qualifiedClassName(TEST_PROJECT_NAMESPACE, "/actuators/move.ts", "Vec2"),
-      "param type should carry qualified name"
+    assert.deepStrictEqual(
+      entry.diagnostics.map((d) => d.code),
+      [CompileDiagCode.ParameterUnresolvedType]
     );
+    assert.equal(entry.program, undefined);
   });
 
   test("host type param stays bare", () => {
