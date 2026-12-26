@@ -8,6 +8,7 @@ import {
   type ProjectCollection,
   type ProjectFileSystem,
   type ProjectManager,
+  type ProjectTransitionHandler,
 } from "@wendoo/app-host";
 import {
   AppEnvironmentHost,
@@ -96,7 +97,12 @@ function stubProjectManager(filesystem: ProjectFileSystem): ProjectManager {
   return {
     activeProject,
     activeProjectCollection: createProjectCollection(),
-    async init(): Promise<void> {},
+    async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+      await handler.load("started");
+    },
+    async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+      return work();
+    },
     async saveAppData(): Promise<void> {},
     async loadAppData(): Promise<string | undefined> {
       return undefined;

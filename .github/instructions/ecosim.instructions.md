@@ -119,6 +119,9 @@ const target = getTargetActor(ctx);
   after a short delay. It saves a pending change to the project it was made in when that project is
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
   when the page goes hidden, and at `store.dispose()`
+- Change of project: `App.tsx` closes the brain editor on `onProjectUnloading`, which also ends a
+  running assistant turn, and shows a toast when `onProjectLoaded` gives the reason `deleted`. The
+  store turns the bridge preference off for every project opened after the page has loaded
 - Assistant: `App.tsx` builds it with `createAssistant` from `@wendoo/assistant-panel`, which
   runs it in the page on the provider the person chose. `services/assistant-providers.ts` lists the
   providers; folder mode lists only those reached with a key. `AssistantSidePanel` mounts its

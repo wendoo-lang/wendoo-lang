@@ -10,6 +10,7 @@ import {
   type ProjectFileSnapshot,
   ProjectManager,
   type ProjectPersistenceError,
+  type ProjectTransitionHandler,
   serializeProjectContentManifest,
 } from "@wendoo/app-host";
 import { logger } from "@wendoo/core";
@@ -143,48 +144,38 @@ describe("ProjectManager", () => {
       assert.deepStrictEqual(calls, ["Watched", undefined]);
     });
 
-    it("calls beforeActiveProjectChange after reserving the target and before replacing the current project", async () => {
+    it("saves, unloads and loads around a change, naming the outgoing project until it is replaced", async () => {
       const source = await pm.create("Source");
       const target = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Target");
-      let callbackCount = 0;
+      const { events, handler } = recordTransitions(pm);
+      await pm.init(undefined, handler);
 
-      await pm.open(target.id, {
-        beforeActiveProjectChange: () => {
-          callbackCount++;
-          assert.strictEqual(pm.activeProject?.manifest.id, source.id);
-        },
-      });
+      await pm.open(target.id);
 
-      assert.strictEqual(callbackCount, 1);
-      assert.strictEqual(pm.activeProject?.manifest.id, target.id);
+      assert.deepStrictEqual(events, [
+        `load:${source.id}:started`,
+        `save:${source.id}`,
+        `unload:${source.id}`,
+        `load:${target.id}:requested`,
+      ]);
     });
 
-    it("does not call beforeActiveProjectChange when target project locking fails", async () => {
+    it("keeps the project loaded when the target is open in another tab", async () => {
       const lock = new MemoryProjectLock();
       await pm.close();
       pm.dispose();
       pm = new ProjectManager(memStore, { lock });
-      const tabB = new ProjectManager(memStore.cloneForNewTab(), { lock });
       const source = await pm.create("Source");
       const target = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Target");
-      await tabB.init();
-      await tabB.open(target.id);
-      let callbackCount = 0;
+      const held = await lock.tryAcquire(target.id);
+      const { events, handler } = recordTransitions(pm);
+      await pm.init(undefined, handler);
 
-      await assertRejectsWithCode(
-        () =>
-          pm.open(target.id, {
-            beforeActiveProjectChange: () => {
-              callbackCount++;
-            },
-          }),
-        AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB
-      );
+      await assertRejectsWithCode(() => pm.open(target.id), AppHostErrorCode.PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB);
 
-      assert.strictEqual(callbackCount, 0);
+      assert.deepStrictEqual(events, [`load:${source.id}:started`]);
       assert.strictEqual(pm.activeProject?.manifest.id, source.id);
-      await tabB.close();
-      tabB.dispose();
+      held?.release();
     });
 
     it("close is idempotent when nothing is open", async () => {
@@ -396,13 +387,14 @@ describe("ProjectManager", () => {
       await assertRejectsWithCode(() => pm.updateActive({ name: "Nope" }), AppHostErrorCode.NO_ACTIVE_PROJECT);
     });
 
-    it("recovers active state before rethrowing stale active project write errors", async () => {
+    it("rejects and replaces the project when an update finds it deleted", async () => {
       const active = await pm.create("Active");
       const activeIds: Array<string | undefined> = [];
       pm.onActiveProjectChange((project) => activeIds.push(project?.manifest.id));
 
       await memStore.deleteProject(active.id);
       await assertRejectsWithCode(() => pm.updateActive({ name: "Renamed" }), AppHostErrorCode.PROJECT_NOT_FOUND);
+      await changesSettled(pm);
 
       assert.notStrictEqual(pm.activeProject?.manifest.id, active.id);
       assert.strictEqual(pm.activeProject?.manifest.name, DEFAULT_PROJECT_NAME);
@@ -426,13 +418,14 @@ describe("ProjectManager", () => {
       await assertRejectsWithCode(() => pm.saveAppData("key1", "value1"), AppHostErrorCode.NO_ACTIVE_PROJECT);
     });
 
-    it("recovers active state before rethrowing stale active project app data write errors", async () => {
+    it("rejects and replaces the project when an app data write finds it deleted", async () => {
       const active = await pm.create("Data Project");
       const activeIds: Array<string | undefined> = [];
       pm.onActiveProjectChange((project) => activeIds.push(project?.manifest.id));
 
       await memStore.deleteProject(active.id);
       await assertRejectsWithCode(() => pm.saveAppData("key1", "value1"), AppHostErrorCode.PROJECT_NOT_FOUND);
+      await changesSettled(pm);
 
       assert.notStrictEqual(pm.activeProject?.manifest.id, active.id);
       assert.strictEqual(pm.activeProject?.manifest.name, DEFAULT_PROJECT_NAME);
@@ -1017,6 +1010,132 @@ describe("ProjectManager", () => {
     });
   });
 
+  describe("changes of project run one after another", () => {
+    /** Two tabs over one store and one lock, the second with `handler` following its open project. */
+    async function openTwoTabs(loadOf: (tab: ProjectManager) => Partial<ProjectTransitionHandler> = () => ({})) {
+      const lock = new MemoryProjectLock();
+      await pm.close();
+      pm.dispose();
+      pm = new ProjectManager(memStore, { lock });
+      await pm.init("In Tab A");
+      const tabB = new ProjectManager(memStore.cloneForNewTab(), { lock });
+      const { events, handler } = recordTransitions(tabB, loadOf(tabB));
+      await tabB.init("Open In Tab B", handler);
+      const opened = tabB.activeProject!.manifest;
+      return { lock, tabB, events, opened };
+    }
+
+    it("replaces a project deleted while idle, without saving it", async () => {
+      const { lock, tabB, events, opened } = await openTwoTabs();
+      tabB.activeProject!.filesystem.applyLocalChange({
+        action: "write",
+        path: "src/main.ts",
+        content: "not saved yet",
+        newEtag: "etag-1",
+      });
+
+      await pm.delete(opened.id);
+      await waitForTimers();
+      await changesSettled(tabB);
+
+      const replacement = tabB.activeProject!.manifest;
+      assert.notStrictEqual(replacement.id, opened.id);
+      assert.ok(await memStore.getProject(replacement.id));
+      await tabB.flushAutoSave();
+      assert.strictEqual((await memStore.loadProjectFiles(replacement.id))?.has("src/main.ts") ?? false, false);
+      assert.deepStrictEqual(events.slice(1), [
+        `save:${opened.id}`,
+        `unload:${opened.id}`,
+        `load:${replacement.id}:deleted`,
+      ]);
+      assert.deepStrictEqual(lock.heldIds(), [pm.activeProject!.manifest.id, replacement.id].sort());
+      await tabB.close();
+      tabB.dispose();
+    });
+
+    it("replaces the target of an open that is deleted while it loads", async () => {
+      const loading = new Gate();
+      const { lock, tabB, events } = await openTwoTabs(() => ({
+        load: async (reason) => (reason === "requested" ? loading.pass() : undefined),
+      }));
+      const target = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Target");
+
+      const opening = tabB.open(target.id);
+      await loading.reached;
+      await pm.delete(target.id);
+      await waitForTimers();
+      assert.strictEqual(tabB.activeProject?.manifest.id, target.id);
+      loading.open();
+      await opening;
+      await changesSettled(tabB);
+
+      const replacement = tabB.activeProject!.manifest;
+      assert.ok(await memStore.getProject(replacement.id));
+      assert.deepStrictEqual(events.slice(-2), [`unload:${target.id}`, `load:${replacement.id}:deleted`]);
+      assert.deepStrictEqual(lock.heldIds(), [pm.activeProject!.manifest.id, replacement.id].sort());
+      await tabB.close();
+      tabB.dispose();
+    });
+
+    it("replaces the replacement when that is deleted while it loads", async () => {
+      const loading = new Gate();
+      const { lock, tabB, events, opened } = await openTwoTabs((tab) => ({
+        load: async () => (tab.activeProject?.manifest.name === "Next" ? loading.pass() : undefined),
+      }));
+      const next = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Next");
+
+      await pm.delete(opened.id);
+      await loading.reached;
+      await pm.delete(next.id);
+      await waitForTimers();
+      loading.open();
+      await changesSettled(tabB);
+
+      const replacement = tabB.activeProject!.manifest;
+      assert.ok(await memStore.getProject(replacement.id));
+      assert.deepStrictEqual(events.filter((event) => !event.startsWith("save:")).slice(1), [
+        `unload:${opened.id}`,
+        `load:${next.id}:deleted`,
+        `unload:${next.id}`,
+        `load:${replacement.id}:deleted`,
+      ]);
+      assert.deepStrictEqual(lock.heldIds(), [pm.activeProject!.manifest.id, replacement.id].sort());
+      await tabB.close();
+      tabB.dispose();
+    });
+
+    it("refuses to delete the project that an open under way is opening", async () => {
+      const target = await memStore.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+      const project = await memStore.createProject(target.projectCollectionId, "Target");
+      await pm.init();
+
+      const opening = pm.open(project.id);
+      await assertRejectsWithCode(() => pm.delete(project.id), AppHostErrorCode.ACTIVE_PROJECT_DELETE_BLOCKED);
+
+      assert.strictEqual((await opening).manifest.id, project.id);
+    });
+
+    it("holds the project open for work that awaits, and does not run it for another project", async () => {
+      await pm.init("First");
+      const first = pm.activeProject!.manifest;
+      const second = await memStore.createProject(DEFAULT_PROJECT_COLLECTION_ID, "Second");
+      const working = new Gate();
+
+      const work = pm.whileOpen(first.id, async () => {
+        await working.pass();
+        return pm.activeProject?.manifest.id;
+      });
+      await working.reached;
+      const opening = pm.open(second.id);
+      const late = pm.whileOpen(first.id, async () => "ran");
+      working.open();
+
+      assert.strictEqual(await work, first.id);
+      await opening;
+      assert.strictEqual(await late, undefined);
+    });
+  });
+
   describe("project collection management", () => {
     it("switches project collections, flushes the current project, and opens an existing target project", async () => {
       const source = await pm.create("Source");
@@ -1028,15 +1147,16 @@ describe("ProjectManager", () => {
       });
       const targetCollection = await memStore.getOrCreateProjectCollection("target");
       const targetProject = await memStore.createProject(targetCollection.projectCollectionId, "Target Project");
-      let beforeChange: string | undefined;
+      const { events, handler } = recordTransitions(pm);
+      await pm.init(undefined, handler);
 
-      const result = await pm.switchProjectCollection(targetCollection.projectCollectionId, {
-        beforeActiveProjectChange: () => {
-          beforeChange = pm.activeProject?.manifest.id;
-        },
-      });
+      const result = await pm.switchProjectCollection(targetCollection.projectCollectionId);
 
-      assert.strictEqual(beforeChange, source.id);
+      assert.deepStrictEqual(events.slice(1), [
+        `save:${source.id}`,
+        `unload:${source.id}`,
+        `load:${targetProject.id}:requested`,
+      ]);
       assert.strictEqual(result, pm.activeProject);
       assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, targetCollection.projectCollectionId);
       assert.strictEqual(pm.activeProject?.manifest.id, targetProject.id);
@@ -1208,6 +1328,56 @@ describe("ProjectManager", () => {
   });
 });
 
+/** Records what a manager asks of its transition handler, then runs `overrides`. */
+function recordTransitions(manager: ProjectManager, overrides: Partial<ProjectTransitionHandler> = {}) {
+  const events: string[] = [];
+  const id = () => manager.activeProject?.manifest.id;
+  const handler: ProjectTransitionHandler = {
+    async save() {
+      events.push(`save:${id()}`);
+      await overrides.save?.();
+    },
+    unload() {
+      events.push(`unload:${id()}`);
+      overrides.unload?.();
+    },
+    async load(reason) {
+      events.push(`load:${id()}:${reason}`);
+      await overrides.load?.(reason);
+    },
+  };
+  return { events, handler };
+}
+
+/** Resolves once every change of project asked for so far has settled. */
+async function changesSettled(manager: ProjectManager): Promise<void> {
+  await manager.whileOpen("", async () => {});
+}
+
+/** A point one caller waits at until the test opens it. */
+class Gate {
+  /** Resolves when a caller has arrived. */
+  readonly reached: Promise<void>;
+  private arrive!: () => void;
+  private readonly opened: Promise<void>;
+  /** Let the caller through. */
+  open!: () => void;
+
+  constructor() {
+    this.reached = new Promise((resolve) => {
+      this.arrive = resolve;
+    });
+    this.opened = new Promise((resolve) => {
+      this.open = resolve;
+    });
+  }
+
+  pass(): Promise<void> {
+    this.arrive();
+    return this.opened;
+  }
+}
+
 type TestBroadcastListener = (event: MessageEvent<unknown>) => void;
 
 class TestBroadcastChannel {
@@ -1268,6 +1438,10 @@ class TestBroadcastChannel {
 
 class MemoryProjectLock {
   private readonly held = new Set<string>();
+
+  heldIds(): string[] {
+    return [...this.held].sort();
+  }
 
   async tryAcquire(projectId: string): Promise<{ release(): void } | undefined> {
     if (this.held.has(projectId)) {

@@ -151,10 +151,11 @@ export type { ProjectLock, ProjectLockHandle } from "./project-lock.js";
 export { createWebLocksProjectLock } from "./project-lock.js";
 export type {
   ActiveProject,
+  ProjectChangeReason,
   ProjectListSubscription,
   ProjectManagerOptions,
   ProjectPersistenceError,
-  ProjectTransitionOptions,
+  ProjectTransitionHandler,
 } from "./project-manager.js";
 export { DEFAULT_PROJECT_NAME, ProjectManager } from "./project-manager.js";
 export type { ProjectManifest } from "./project-manifest.js";

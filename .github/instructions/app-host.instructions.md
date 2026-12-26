@@ -84,8 +84,28 @@ it if absent, in one transaction. The manager works in one collection at a
 time: `DEFAULT_PROJECT_COLLECTION_ID` from `init`, or the one given to
 `switchProjectCollection`. `watchProjectListForCollection` and
 `copyProjectToCollection` reach a collection that is not the active one.
-Deleting a project tombstones it and tells the app's other tabs, and a tab that
-has it open opens another in its place.
+
+### Changes of project
+
+Every change of the open project -- `init`, `open`, `create`, `close`,
+`switchProjectCollection`, and the replacement of a deleted project -- runs in
+the manager's one queue (`enqueue`), each after the one before has settled. This
+is the only place changes are ordered.
+
+The app's environment takes part through the `ProjectTransitionHandler` given to
+`init`: `save` and `unload` for the outgoing project, then `load` with the
+`ProjectChangeReason` for the one just opened. The next change waits for `load`.
+Nothing a handler awaits may itself wait for a change of project.
+
+Deleting a project tombstones it and tells the app's other tabs. A tab told of a
+deletion, or whose write fails, queues a check of the project open when the check
+runs, and opens another with the reason `deleted` if it is gone. The deleted one
+stays `activeProject` until then, so writes to it are rejected by the store
+(`PROJECT_NOT_FOUND`) and never reach the replacement. A save that fails because
+its project was deleted does not stop the change under way.
+
+Work that awaits between touching the open project's state runs in `whileOpen`,
+which holds changes off and does not run the work for a project no longer open.
 
 ### Project restore
 
@@ -128,9 +148,8 @@ completes normally.
 
 `saveAppData` writes at once. It hands the write to the store before it returns,
 for the project open at the call, so an app that delays an app-data write
-flushes it when the project is about to close
-(`ProjectTransitionOptions.beforeActiveProjectChange`) and it lands in its own
-project.
+flushes it when the project unloads and it lands in its own project. A caller
+that awaited something since it chose what to write passes the project's id.
 
 ### wendoo.json filtering
 

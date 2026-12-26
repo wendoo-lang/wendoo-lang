@@ -12,6 +12,7 @@ import type {
   ProjectCollection,
   ProjectFileSystem,
   ProjectManager,
+  ProjectTransitionHandler,
 } from "@wendoo/app-host";
 import {
   AppHostErrorCode,
@@ -144,16 +145,25 @@ function createManager(
       filesystem,
     }) as ActiveProject;
   let activeProject = activate(PROJECT_ID);
+  let transitions: ProjectTransitionHandler;
   return {
     get activeProject(): ActiveProject {
       return activeProject;
     },
     activeProjectCollection: createProjectCollectionFixture(),
-    async init(): Promise<void> {},
-    async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
-      options?.beforeActiveProjectChange?.();
+    async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+      transitions = handler;
+      await handler.load("started");
+    },
+    async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+      return work();
+    },
+    async open(id: string): Promise<ActiveProject> {
+      await transitions.save();
+      transitions.unload();
       activeWorld = worlds.get(id)!;
       activeProject = activate(id);
+      await transitions.load("requested");
       return activeProject;
     },
     async updateActive(updates: { extensions?: Record<string, string> }): Promise<void> {

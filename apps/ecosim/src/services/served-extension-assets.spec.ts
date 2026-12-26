@@ -9,6 +9,7 @@ import {
   type ProjectCollection,
   type ProjectFileSystem,
   type ProjectManager,
+  type ProjectTransitionHandler,
 } from "@wendoo/app-host";
 import {
   AppEnvironmentHost,
@@ -108,7 +109,12 @@ function stubProjectManager(filesystem: ProjectFileSystem, initialExtensions: Re
       return activeProject;
     },
     activeProjectCollection: collection,
-    async init(): Promise<void> {},
+    async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+      await handler.load("started");
+    },
+    async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+      return work();
+    },
     async updateActive(updates: { extensions?: Record<string, string> }): Promise<void> {
       activeProject = {
         manifest: { ...activeProject.manifest, ...updates },

@@ -6,6 +6,7 @@ import {
   type ImportAppChunkResult,
   type ImportResult,
   importProjectDocument,
+  type ProjectChangeReason,
   type ProjectFileSystem,
   ProjectManager,
   type ProjectManifest,
@@ -179,9 +180,10 @@ export class EcosimEnvironmentStore {
   private readonly _desiredCounts: DesiredCounts;
 
   private _obstacles: Obstacle[] | undefined;
+  /** The project {@link _obstacles} was loaded from. */
+  private _obstaclesProjectId: string | undefined;
   private _projectDataReloadPromise: Promise<void> = Promise.resolve();
 
-  private _isSwitchingProject = false;
   private _vfsRevisionWiringInitialized = false;
   private readonly _vfsAssetUrlProvider: VfsAssetUrlProvider;
   private readonly _folderSession: FolderHostSession | undefined;
@@ -206,7 +208,8 @@ export class EcosimEnvironmentStore {
 
     this.host.onProjectLoaded(() => {
       const prefs = loadUiPreferences(this.host.projectManager.activeProject!.manifest.id);
-      this._uiPreferences = this._isSwitchingProject ? { ...prefs, bridgeEnabled: false } : prefs;
+      // Only a page load reconnects the bridge a project was left with.
+      this._uiPreferences = { ...prefs, bridgeEnabled: false };
       this.userTileDocEntries = [];
       this._projectDataReloadPromise = this.reloadProjectData();
     });
@@ -232,6 +235,7 @@ export class EcosimEnvironmentStore {
   }
 
   private async reloadObstaclesFromProject(): Promise<void> {
+    const projectId = this.host.projectManager.activeProject?.manifest.id;
     let next: Obstacle[] | undefined;
     try {
       const raw = await this.host.projectManager.loadAppData(OBSTACLES_KEY);
@@ -243,6 +247,7 @@ export class EcosimEnvironmentStore {
       // corrupted or missing data -- leave undefined so the scene reseeds
     }
     this._obstacles = next;
+    this._obstaclesProjectId = projectId;
   }
 
   /**
@@ -521,28 +526,19 @@ export class EcosimEnvironmentStore {
     return this.host.onProjectUnloading(listener);
   }
 
-  onProjectLoaded(listener: () => void): () => void {
+  /** Subscribe to each project load after the page's first; the listener is told why the project opened. */
+  onProjectLoaded(listener: (reason: ProjectChangeReason) => void): () => void {
     return this.host.onProjectLoaded(listener);
   }
 
   // -- Project switching / creation --
 
   async createProject(name: string): Promise<ProjectManifest> {
-    this._isSwitchingProject = true;
-    try {
-      return await this.host.createProject(name);
-    } finally {
-      this._isSwitchingProject = false;
-    }
+    return this.host.createProject(name);
   }
 
   async switchProject(id: string): Promise<void> {
-    this._isSwitchingProject = true;
-    try {
-      await this.host.switchProject(id);
-    } finally {
-      this._isSwitchingProject = false;
-    }
+    await this.host.switchProject(id);
   }
 
   // -- Project export / import --
@@ -696,7 +692,7 @@ export class EcosimEnvironmentStore {
       ...(o.rotation !== undefined ? { rotation: o.rotation } : {}),
     }));
     this._obstacles = next;
-    void this.host.projectManager.saveAppData(OBSTACLES_KEY, JSON.stringify(next));
+    void this.host.projectManager.saveAppData(OBSTACLES_KEY, JSON.stringify(next), this._obstaclesProjectId);
   }
 
   // -- Bridge (delegate) --

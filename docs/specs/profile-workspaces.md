@@ -176,13 +176,11 @@ uses the store.
 
 - `ProjectManager.init` opens the default collection. It needs the profile's id at
   startup.
-- `switchProjectCollection` serves signing out. The app has to reach it through the
-  host's project transition, which `AppEnvironmentHost` does not offer yet.
-- When another tab deletes the open project, the project manager opens a replacement
-  and the host is not told. The tab goes on showing the deleted project, and what the
-  person changes there is lost or lands in the replacement. Signing out across tabs
-  changes the project from outside in the same way, so the host has to follow a project
-  change it did not start. This comes first.
+- `switchProjectCollection` serves signing out. It runs in the project manager's queue,
+  so the app's state follows it as it follows a switch, in every tab. Signing out gets a
+  `ProjectChangeReason` of its own, so the app can say why the project changed.
+- The move changes neither the open project nor the app's state for it, so it is not a
+  change of project. It has to hold changes off while it runs, as `whileOpen` does.
 - Changes in other tabs' project lists are not broadcast, apart from a deletion. The
   move adds a message naming the project and both collections.
 - A pending population count is written when the host announces that the project

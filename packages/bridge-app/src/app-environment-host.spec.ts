@@ -12,6 +12,7 @@ import {
   type ProjectFileSnapshot,
   type ProjectFileSystem,
   type ProjectManager,
+  type ProjectTransitionHandler,
 } from "@wendoo/app-host";
 import { BridgeSessionErrorCode } from "@wendoo/bridge-protocol";
 import type { IBrainDef, WendooBrain } from "@wendoo/core/app";
@@ -120,7 +121,12 @@ function stubProjectManager(filesystem: ProjectFileSystem): ProjectManager {
       filesystem,
     } as ActiveProject,
     activeProjectCollection: createProjectCollection(),
-    async init(): Promise<void> {},
+    async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+      await handler.load("started");
+    },
+    async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+      return work();
+    },
     async saveAppData(): Promise<void> {},
     async loadAppData(): Promise<string | undefined> {
       return undefined;
@@ -181,132 +187,6 @@ describe("AppEnvironmentHost telemetry", () => {
     } finally {
       host.dispose();
     }
-  });
-});
-
-describe("AppEnvironmentHost project transitions", () => {
-  it("does not emit project unloading when switching fails before the active project changes", async () => {
-    const activeProject = createActiveProject("active");
-    const saveAppDataCalls: Array<{ key: string; data: string }> = [];
-    const projectManager = {
-      activeProject,
-      activeProjectCollection: createProjectCollection(),
-      async saveAppData(key: string, data: string): Promise<void> {
-        saveAppDataCalls.push({ key, data });
-      },
-      async loadAppData(): Promise<string | undefined> {
-        return undefined;
-      },
-      async open(): Promise<ActiveProject> {
-        throw new AppHostError("PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB", "Project is already open in another tab");
-      },
-    } as unknown as ProjectManager;
-    const host = new AppEnvironmentHost({
-      projectManager,
-      modules: [],
-      mounts: [],
-    });
-    let unloadingCalls = 0;
-    host.onProjectUnloading(() => {
-      unloadingCalls++;
-    });
-
-    await assert.rejects(
-      () => host.switchProject("other"),
-      (error) => error instanceof AppHostError && error.code === "PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB"
-    );
-
-    assert.deepStrictEqual(saveAppDataCalls, [{ key: "brains", data: "{}" }]);
-    assert.strictEqual(unloadingCalls, 0);
-  });
-
-  it("saves the outgoing project's state before unloading it and loads the next one without resaving", async () => {
-    const restoreLocalStorage = installEmptyLocalStorage();
-    const events: string[] = [];
-    const projectManagerStub = {
-      activeProject: createActiveProject("active"),
-      activeProjectCollection: createProjectCollection(),
-      async saveAppData(key: string): Promise<void> {
-        events.push(`save:${key}`);
-      },
-      async loadAppData(key: string): Promise<string | undefined> {
-        events.push(`load:${key}`);
-        return undefined;
-      },
-      async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
-        events.push(`open:${id}`);
-        options?.beforeActiveProjectChange?.();
-        projectManagerStub.activeProject = createActiveProject(id);
-        return projectManagerStub.activeProject;
-      },
-    };
-    const host = new AppEnvironmentHost({
-      projectManager: projectManagerStub as unknown as ProjectManager,
-      modules: [],
-      mounts: [],
-    });
-    host.onProjectUnloading(() => {
-      events.push(`unload:${host.activeProjectManifest?.id ?? ""}`);
-    });
-    host.onProjectLoaded(() => {
-      events.push(`loaded:${host.activeProjectManifest?.id ?? ""}`);
-    });
-
-    try {
-      await host.switchProject("next");
-    } finally {
-      restoreLocalStorage();
-    }
-
-    assert.deepStrictEqual(events, [
-      "load:brains",
-      "save:brains",
-      "open:next",
-      "unload:active",
-      "load:installed-extensions",
-      "load:extension-install-log",
-      "load:brains",
-      "loaded:next",
-    ]);
-  });
-
-  it("clears the outgoing project's user types on unload", async () => {
-    const restoreLocalStorage = installEmptyLocalStorage();
-    const projectManagerStub = {
-      activeProject: createActiveProject("active"),
-      activeProjectCollection: createProjectCollection(),
-      async saveAppData(): Promise<void> {},
-      async loadAppData(): Promise<string | undefined> {
-        return undefined;
-      },
-      async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
-        options?.beforeActiveProjectChange?.();
-        projectManagerStub.activeProject = createActiveProject(id);
-        return projectManagerStub.activeProject;
-      },
-    };
-    const host = new AppEnvironmentHost({
-      projectManager: projectManagerStub as unknown as ProjectManager,
-      modules: [coreModule()],
-      mounts: [],
-    });
-
-    const types = host.env.brainServices.runtime.types;
-    const typeName = "active:/main.ts::Probe";
-    types.withOwner("dynamic", () =>
-      types.addStructType(typeName, {
-        fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: 0 }]),
-      })
-    );
-    assert.ok(types.resolveByName(typeName));
-
-    try {
-      await host.switchProject("next");
-    } finally {
-      restoreLocalStorage();
-    }
-
-    assert.strictEqual(types.resolveByName(typeName), undefined);
   });
 });
 
@@ -392,15 +272,24 @@ function stubProjectManagerWithAppData(
     },
     filesystem,
   } as ActiveProject;
+  let transitions: ProjectTransitionHandler;
   const projectManager = {
     get activeProject(): ActiveProject {
       return activeProject;
     },
     activeProjectCollection: createProjectCollection(),
-    async init(): Promise<void> {},
-    async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
-      options?.beforeActiveProjectChange?.();
+    async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+      transitions = handler;
+      await handler.load("started");
+    },
+    async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+      return work();
+    },
+    async open(id: string): Promise<ActiveProject> {
+      await transitions.save();
+      transitions.unload();
       activeProject = createActiveProject(id);
+      await transitions.load("requested");
       return activeProject;
     },
     async saveAppData(key: string, data: string): Promise<void> {
@@ -888,7 +777,12 @@ function stubProjectManagerWithLiveExtensions(
       return activeProject;
     },
     activeProjectCollection: createProjectCollection(),
-    async init(): Promise<void> {},
+    async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+      await handler.load("started");
+    },
+    async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+      return work();
+    },
     async updateActive(updates: { extensions?: Record<string, string> }): Promise<void> {
       activeProject = {
         manifest: { ...activeProject.manifest, ...updates },
@@ -1240,7 +1134,12 @@ describe("AppEnvironmentHost brain cache reconciliation", () => {
     return {
       activeProject: createActiveProject(PROJECT_ID),
       activeProjectCollection: createProjectCollection(),
-      async init(): Promise<void> {},
+      async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+        await handler.load("started");
+      },
+      async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+        return work();
+      },
       async saveAppData(key: string, data: string): Promise<void> {
         appData.set(key, data);
       },
@@ -1309,7 +1208,12 @@ describe("AppEnvironmentHost unreadable stored records", () => {
     return {
       activeProject: createActiveProject(PROJECT_ID),
       activeProjectCollection: createProjectCollection(),
-      async init(): Promise<void> {},
+      async init(_name: string, handler: ProjectTransitionHandler): Promise<void> {
+        await handler.load("started");
+      },
+      async whileOpen<T>(_projectId: string, work: () => Promise<T>): Promise<T> {
+        return work();
+      },
       async saveAppData(key: string, data: string): Promise<void> {
         appData.set(key, data);
       },

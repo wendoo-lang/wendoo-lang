@@ -279,18 +279,24 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const unsubLoaded = store.onProjectLoaded(() => {
+    // An open editor holds a working copy of the outgoing project's brain,
+    // which submitting would write into the next project.
+    const unsubUnloading = store.onProjectUnloading(closeBrainEditor);
+    const unsubLoaded = store.onProjectLoaded((reason) => {
       const prefs = store.getUiPreferences();
       setTimeSpeed(prefs.timeScale);
       setDebugEnabled(prefs.debugEnabled);
-      // An open editor holds a working copy of the outgoing project's brain,
-      // which submitting would write into the project that just loaded.
-      closeBrainEditor();
+      if (reason === "deleted") {
+        toast.info("Your project was deleted in another tab", {
+          description: `Now open: ${store.activeProjectManifest?.name}`,
+        });
+      }
     });
     const unsubPersistenceError = store.projectManager.onProjectPersistenceError(() => {
       toast.error("Autosave failed");
     });
     return () => {
+      unsubUnloading();
       unsubLoaded();
       unsubPersistenceError();
     };
