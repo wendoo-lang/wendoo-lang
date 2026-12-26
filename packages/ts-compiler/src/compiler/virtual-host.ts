@@ -21,6 +21,14 @@ function resolvePath(base: string, relative: string): string {
  */
 export type ModuleBaseResolver = (specifier: string, containingFile: string) => string | undefined;
 
+/**
+ * The files a module specifier that resolves to the compiler path `base` can
+ * name, in the order they are tried: the module is the first that exists.
+ */
+export function moduleCandidatePaths(base: string): readonly string[] {
+  return [`${base}.ts`, `${base}.d.ts`, `${base}/index.ts`, `${base}/index.d.ts`];
+}
+
 /** Build a minimal in-memory `ts.CompilerHost` backed by `files`. Used by {@link UserTileProject} to compile without touching disk. */
 export function createVirtualCompilerHost(
   files: Map<string, string>,
@@ -52,8 +60,7 @@ export function createVirtualCompilerHost(
         } else {
           base = moduleBaseResolver?.(name, containingFile) ?? `/${name}`;
         }
-        const candidates = [`${base}.d.ts`, `${base}.ts`, `${base}/index.d.ts`, `${base}/index.ts`];
-        for (const candidate of candidates) {
+        for (const candidate of moduleCandidatePaths(base)) {
           if (files.has(candidate)) {
             return {
               resolvedModule: {

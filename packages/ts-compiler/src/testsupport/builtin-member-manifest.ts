@@ -188,7 +188,12 @@ export const MEMBER_USES: Readonly<Record<string, readonly MemberUse[]>> = {
     works("read", "number", "const r: IteratorReturnResult<number> = { done: true, value: 4 }; return r.value;", 4),
   ],
   IteratorResult: [
-    works("as a type", "number", "const r: IteratorResult<number> = { done: true, value: 5 }; return r.value;", 5),
+    works(
+      "as a type",
+      "number",
+      "const r: IteratorResult<number> = { done: false, value: 5 }; return r.done ? 0 : r.value;",
+      5
+    ),
   ],
   // An iterator is reachable only through `Symbol.iterator`, which is refused, so
   // the iterator members are used on a parameter of a function nothing calls.

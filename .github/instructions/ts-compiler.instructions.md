@@ -152,22 +152,48 @@ These stay legal:
 `checkSubset` (`subset.ts`) finds all but the last code in one walk of each file of the
 program, before any entry is extracted or lowered. A file that holds one is a failed
 file, as a file with a TypeScript error is: it compiles no program, and an entry that
-imports it, at any depth, gets `ImportedFileHasErrors` unless it is a failed file itself.
-The validator and the lowering do not run on a failed file, so their diagnostics for it
-show once it is corrected. The ambient declaration files, the host's and those a mounted
-library lists as `ambient`, are not walked. A declaration file of the project is, so it can
-hold types only.
+reaches it gets `ImportedFileHasErrors` unless it is a failed file itself. The validator
+and the lowering do not run on a failed file, so their diagnostics for it show once it is
+corrected. The ambient declaration files, the host's and those a mounted library lists as
+`ambient`, are not walked. A declaration file of the project is, so it can hold types only.
 
-- Limit: an entry is withheld only for a failed file it reaches by an `import` or an
-  `export ... from` statement. It still compiles where it reaches one another way: a type
-  written `import("./helper").A`; a declaration of a file that has no `import` or `export`,
-  which is global to the project; and `helper.d.ts` beside `helper.ts`, where TypeScript
-  types the import from the declaration file and the compiler reads the other. The same
-  holds for a file with a TypeScript error. The failed file has its diagnostic; no
-  diagnostic reports it on the entry.
-- Limit: the built-in declarations hand out an `any` nobody wrote (`Array.isArray(u)`
-  narrows `u` to `any[]`), and such a value is assignable to every type with no cast.
-  `const n: number[] = u` then holds whatever `u` holds. No diagnostic reports it.
+An entry reaches a file, at any depth (`collectFailedImports` in `project.ts`):
+
+- by an `import` statement, `import type x = require("./helper")` included, or an
+  `export ... from` statement;
+- by a type written `import("./helper").A`, or a call `import("./helper")`;
+- by a `/// <reference path="./helper.d.ts" />` line;
+- because every file of the project sees its declarations: a file with no top-level
+  `import` or `export` statement, which is no module, and a module with a `declare global`
+  block, a `declare module "..."` block or `export as namespace`. Every entry reaches such
+  a file and each file it names.
+
+A module's `.ts` file is taken before its `.d.ts` file, by TypeScript and by the compiler
+alike (`moduleCandidatePaths` in `virtual-host.ts`).
+
+The declarations the compiler builds (`ambient.ts`), the built-in ones and those of a
+host's types, write no `any`, and a test holds it. Write `unknown` for a parameter that
+takes a value of any kind, `string | number | symbol` for a key, and
+`(...args: never) => unknown` for the constraint of a function type. An `any` in any place
+is in an author's reach: `Parameters<typeof f>[0]` reads the type of a parameter, and
+`T extends ReturnType<infer U> ? U : never` that of a constraint.
+
+- Limit: because the ambient declaration files are not walked, the host's or a mounted
+  library's can declare a value of type `any`, which is assignable to every type but
+  `never` with no cast. No diagnostic reports it.
+- Limit: TypeScript does not check a declaration file (`skipLibCheck` of
+  `checkerOptions`). `export type T = Missing;` in a project's `helper.d.ts` reports
+  nothing, and `T` is then assignable to and from every type but `never`. No diagnostic
+  reports it.
+- Limit: a comment that silences TypeScript (`// @ts-ignore`, `// @ts-expect-error`,
+  `// @ts-nocheck`) lets a source TypeScript would refuse compile. No diagnostic reports
+  it.
+- Limit: a declaration file of the project is in the program only when a file names it.
+  One that no file names is not walked and reports nothing.
+- Limit: a generator function with a declared iterator return type, as
+  `function* g(): IterableIterator<number> { yield 1; }`, reports TypeScript's error on the
+  missing return value in place of `GeneratorsNotSupported`, because the validator does not
+  run on a file with a TypeScript error.
 
 ## Pin or Block
 

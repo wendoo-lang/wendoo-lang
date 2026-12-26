@@ -273,7 +273,7 @@ export default Sensor({
   test("BufferConstructor exposes the isBuffer type guard", () => {
     const ambient = buildAmbientDeclarations(services.runtime.types);
     assert.ok(
-      ambient.includes("isBuffer(arg: any): arg is Buffer;"),
+      ambient.includes("isBuffer(arg: unknown): arg is Buffer;"),
       "ambient should declare Buffer.isBuffer as a Buffer type guard"
     );
   });

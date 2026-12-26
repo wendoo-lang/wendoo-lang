@@ -49,24 +49,24 @@ interface IteratorReturnResult<TReturn> {
   value: TReturn;
 }
 
-type IteratorResult<T, TReturn = any> = IteratorYieldResult<T> | IteratorReturnResult<TReturn>;
+type IteratorResult<T, TReturn = unknown> = IteratorYieldResult<T> | IteratorReturnResult<TReturn>;
 
-interface Iterator<T, TReturn = any, TNext = any> {
+interface Iterator<T, TReturn = unknown, TNext = unknown> {
   next(...[value]: [] | [TNext]): IteratorResult<T, TReturn>;
   return?(value?: TReturn): IteratorResult<T, TReturn>;
-  throw?(e?: any): IteratorResult<T, TReturn>;
+  throw?(e?: unknown): IteratorResult<T, TReturn>;
 }
 
-interface Iterable<T, TReturn = any, TNext = any> {
+interface Iterable<T, TReturn = unknown, TNext = unknown> {
   [Symbol.iterator](): Iterator<T, TReturn, TNext>;
 }
 
-interface IterableIterator<T, TReturn = any, TNext = any> extends Iterator<T, TReturn, TNext> {
+interface IterableIterator<T, TReturn = unknown, TNext = unknown> extends Iterator<T, TReturn, TNext> {
   [Symbol.iterator](): IterableIterator<T, TReturn, TNext>;
 }
 
 declare type PromiseConstructorLike = new <T>(
-  executor: (resolve: (value: T | PromiseLike<T>) => void, reject: (reason?: any) => void) => void
+  executor: (resolve: (value: T | PromiseLike<T>) => void, reject: (reason?: unknown) => void) => void
 ) => PromiseLike<T>;
 
 interface Math {
@@ -119,7 +119,7 @@ interface String {
 }
 
 interface StringConstructor {
-  (value?: any): string;
+  (value?: unknown): string;
   readonly prototype: String;
   fromCharCode(...codes: number[]): string;
 }
@@ -134,7 +134,7 @@ interface BufferConstructor {
   from(values: number[]): Buffer;
   fromHex(hex: string): Buffer;
   fromString(value: string): Buffer;
-  isBuffer(arg: any): arg is Buffer;
+  isBuffer(arg: unknown): arg is Buffer;
 }
 declare var Buffer: BufferConstructor;
 
@@ -155,7 +155,7 @@ interface Number {
 }
 
 interface NumberConstructor {
-  (value?: any): number;
+  (value?: unknown): number;
   readonly prototype: Number;
   readonly MAX_VALUE: number;
   readonly MIN_VALUE: number;
@@ -192,14 +192,14 @@ interface ReadonlyArray<T> {
   lastIndexOf(searchElement: T, fromIndex?: number): number;
   every<S extends T>(
     predicate: (value: T, index: number, array: readonly T[]) => value is S,
-    thisArg?: any
+    thisArg?: unknown
   ): this is readonly S[];
-  every(predicate: (value: T, index: number, array: readonly T[]) => unknown, thisArg?: any): boolean;
-  some(predicate: (value: T, index: number, array: readonly T[]) => unknown, thisArg?: any): boolean;
-  forEach(callbackfn: (value: T, index: number, array: readonly T[]) => void, thisArg?: any): void;
-  map<U>(callbackfn: (value: T, index: number, array: readonly T[]) => U, thisArg?: any): U[];
-  filter<S extends T>(predicate: (value: T, index: number, array: readonly T[]) => value is S, thisArg?: any): S[];
-  filter(predicate: (value: T, index: number, array: readonly T[]) => unknown, thisArg?: any): T[];
+  every(predicate: (value: T, index: number, array: readonly T[]) => unknown, thisArg?: unknown): boolean;
+  some(predicate: (value: T, index: number, array: readonly T[]) => unknown, thisArg?: unknown): boolean;
+  forEach(callbackfn: (value: T, index: number, array: readonly T[]) => void, thisArg?: unknown): void;
+  map<U>(callbackfn: (value: T, index: number, array: readonly T[]) => U, thisArg?: unknown): U[];
+  filter<S extends T>(predicate: (value: T, index: number, array: readonly T[]) => value is S, thisArg?: unknown): S[];
+  filter(predicate: (value: T, index: number, array: readonly T[]) => unknown, thisArg?: unknown): T[];
   reduce(callbackfn: (previousValue: T, currentValue: T, currentIndex: number, array: readonly T[]) => T): T;
   reduce(
     callbackfn: (previousValue: T, currentValue: T, currentIndex: number, array: readonly T[]) => T,
@@ -209,8 +209,8 @@ interface ReadonlyArray<T> {
     callbackfn: (previousValue: U, currentValue: T, currentIndex: number, array: readonly T[]) => U,
     initialValue: U
   ): U;
-  find(predicate: (value: T, index: number, obj: readonly T[]) => unknown, thisArg?: any): T | undefined;
-  findIndex(predicate: (value: T, index: number, obj: readonly T[]) => unknown, thisArg?: any): number;
+  find(predicate: (value: T, index: number, obj: readonly T[]) => unknown, thisArg?: unknown): T | undefined;
+  findIndex(predicate: (value: T, index: number, obj: readonly T[]) => unknown, thisArg?: unknown): number;
   includes(searchElement: T, fromIndex?: number): boolean;
   [Symbol.iterator](): IterableIterator<T>;
   readonly [n: number]: T;
@@ -233,18 +233,18 @@ interface Array<T> {
   splice(start: number, deleteCount: number, ...items: T[]): T[];
   indexOf(searchElement: T, fromIndex?: number): number;
   lastIndexOf(searchElement: T, fromIndex?: number): number;
-  every<S extends T>(predicate: (value: T, index: number, array: T[]) => value is S, thisArg?: any): this is S[];
-  every(predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: any): boolean;
-  some(predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: any): boolean;
-  forEach(callbackfn: (value: T, index: number, array: T[]) => void, thisArg?: any): void;
-  map<U>(callbackfn: (value: T, index: number, array: T[]) => U, thisArg?: any): U[];
-  filter<S extends T>(predicate: (value: T, index: number, array: T[]) => value is S, thisArg?: any): S[];
-  filter(predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: any): T[];
+  every<S extends T>(predicate: (value: T, index: number, array: T[]) => value is S, thisArg?: unknown): this is S[];
+  every(predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: unknown): boolean;
+  some(predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: unknown): boolean;
+  forEach(callbackfn: (value: T, index: number, array: T[]) => void, thisArg?: unknown): void;
+  map<U>(callbackfn: (value: T, index: number, array: T[]) => U, thisArg?: unknown): U[];
+  filter<S extends T>(predicate: (value: T, index: number, array: T[]) => value is S, thisArg?: unknown): S[];
+  filter(predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: unknown): T[];
   reduce(callbackfn: (previousValue: T, currentValue: T, currentIndex: number, array: T[]) => T): T;
   reduce(callbackfn: (previousValue: T, currentValue: T, currentIndex: number, array: T[]) => T, initialValue: T): T;
   reduce<U>(callbackfn: (previousValue: U, currentValue: T, currentIndex: number, array: T[]) => U, initialValue: U): U;
-  find(predicate: (value: T, index: number, obj: T[]) => unknown, thisArg?: any): T | undefined;
-  findIndex(predicate: (value: T, index: number, obj: T[]) => unknown, thisArg?: any): number;
+  find(predicate: (value: T, index: number, obj: T[]) => unknown, thisArg?: unknown): T | undefined;
+  findIndex(predicate: (value: T, index: number, obj: T[]) => unknown, thisArg?: unknown): number;
   includes(searchElement: T, fromIndex?: number): boolean;
   [Symbol.iterator](): IterableIterator<T>;
   [n: number]: T;
@@ -253,8 +253,8 @@ interface Array<T> {
 interface ArrayConstructor {
   from<T>(arrayLike: ArrayLike<T>): T[];
   from<T, U>(arrayLike: ArrayLike<T>, mapfn: (v: T, k: number) => U): U[];
-  isArray(arg: any): arg is any[];
-  readonly prototype: any[];
+  isArray(arg: unknown): arg is readonly unknown[];
+  readonly prototype: unknown[];
 }
 declare var Array: ArrayConstructor;
 
@@ -279,7 +279,7 @@ declare var Map: MapConstructor;
 interface PromiseLike<T> {
   then<TResult1 = T, TResult2 = never>(
     onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | undefined | null,
-    onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | undefined | null
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | undefined | null
   ): PromiseLike<TResult1 | TResult2>;
 }
 
@@ -303,29 +303,29 @@ type Partial<T> = { [P in keyof T]?: T[P] };
 type Required<T> = { [P in keyof T]-?: T[P] };
 type Readonly<T> = { readonly [P in keyof T]: T[P] };
 type Pick<T, K extends keyof T> = { [P in K]: T[P] };
-type Record<K extends keyof any, T> = { [P in K]: T };
+type Record<K extends string | number | symbol, T> = { [P in K]: T };
 type Exclude<T, U> = T extends U ? never : T;
 type Extract<T, U> = T extends U ? T : never;
-type Omit<T, K extends keyof any> = Pick<T, Exclude<keyof T, K>>;
+type Omit<T, K extends string | number | symbol> = Pick<T, Exclude<keyof T, K>>;
 /** Marker that binds \`this\` to \`T\` inside the methods of a contextually-typed object literal. */
 interface ThisType<T> {}
 type NonNullable<T> = T & {};
-type Parameters<T extends (...args: any) => any> = T extends (...args: infer P) => any ? P : never;
-type ConstructorParameters<T extends abstract new (...args: any) => any> = T extends abstract new (
+type Parameters<T extends (...args: never) => unknown> = T extends (...args: infer P) => unknown ? P : never;
+type ConstructorParameters<T extends abstract new (...args: never) => unknown> = T extends abstract new (
   ...args: infer P
-) => any
+) => unknown
   ? P
   : never;
-type ReturnType<T extends (...args: any) => any> = T extends (...args: any) => infer R ? R : any;
-type InstanceType<T extends abstract new (...args: any) => any> = T extends abstract new (
-  ...args: any
+type ReturnType<T extends (...args: never) => unknown> = T extends (...args: never) => infer R ? R : never;
+type InstanceType<T extends abstract new (...args: never) => unknown> = T extends abstract new (
+  ...args: never
 ) => infer R
   ? R
-  : any;
+  : never;
 type Awaited<T> = T extends null | undefined
   ? T
-  : T extends object & { then(onfulfilled: infer F, ...args: infer _): any }
-    ? F extends (value: infer V, ...args: infer _) => any
+  : T extends object & { then(onfulfilled: infer F, ...args: infer _): unknown }
+    ? F extends (value: infer V, ...args: infer _) => unknown
       ? Awaited<V>
       : never
     : T;

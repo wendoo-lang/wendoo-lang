@@ -628,7 +628,12 @@ export enum CompileDiagCode {
   UnpublishedTypeReference = 5021,
   /** A declaration in a read-only extension omits the required stable `id`; the compiler cannot mint one because the extension source is regenerated on load and never saved */
   ExtensionDeclarationMissingId = 5022,
-  /** A module this file imports, directly or transitively, has compile errors, so this file cannot compile */
+  /**
+   * A file this file reaches, at any depth, has compile errors, so this file cannot compile. A file is
+   * reached by an import, an `export ... from`, a type or a call written `import("...")` or a
+   * `/// <reference path>` line, or because every file sees its declarations: it has no top-level
+   * import or export, or it holds a `declare global` or `declare module` block or `export as namespace`.
+   */
   ImportedFileHasErrors = 5023,
   /** A shaper's `onSignal` returns a type other than the one the shaper produces */
   ShaperReturnTypeMismatch = 5024,

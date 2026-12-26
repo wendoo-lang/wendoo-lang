@@ -98,7 +98,7 @@ import type {
   UserTileDefinition,
 } from "./types.js";
 import { validateAst } from "./validator.js";
-import { createVirtualCompilerHost, type ModuleBaseResolver } from "./virtual-host.js";
+import { createVirtualCompilerHost, type ModuleBaseResolver, moduleCandidatePaths } from "./virtual-host.js";
 
 /** Per-function debug info attached to a {@link CompileResult}. */
 export interface FunctionDebugInfo {
@@ -513,8 +513,8 @@ export class UserTileProject {
     // A failed file compiles no program: one carrying a deep-import rejection,
     // an error-severity TypeScript diagnostic, or a construct outside the
     // subset of TypeScript the compiler accepts (`checkSubset`). Compilation is
-    // per-file: an entry is withheld only when it is failed itself or
-    // transitively imports a failed file; every other entry compiles as usual.
+    // per-file: an entry is withheld only when it is failed itself or reaches a
+    // failed file (`collectFailedImports`); every other entry compiles as usual.
     // A file-less global TypeScript error cannot be attributed and withholds
     // the whole root.
     const failedCompilerPaths = new Set<string>(deepImportDiags.keys());
@@ -549,7 +549,7 @@ export class UserTileProject {
       });
     }
 
-    const directImportsMemo = new Map<string, readonly ts.SourceFile[]>();
+    const fileReferencesMemo = new Map<string, readonly FileReference[]>();
     const failedImportsOf = (sourceFile: ts.SourceFile): FailedImports =>
       collectFailedImports(
         sourceFile,
@@ -557,7 +557,7 @@ export class UserTileProject {
         tsProgram,
         compilerFiles,
         resolveExtensionBase,
-        directImportsMemo
+        fileReferencesMemo
       );
 
     const services = this._services;
@@ -610,7 +610,7 @@ export class UserTileProject {
       let programBlocked = deepImportDiags.has(compilerPath) || failedCompilerPaths.has(compilerPath);
       if (!programBlocked) {
         const failedImports = failedImportsOf(sourceFile);
-        if (failedImports.paths.length > 0) {
+        if (reachesFailedFile(failedImports)) {
           programBlocked = true;
           programBlockedDiags.push(importedFileHasErrorsDiagnostic(sourceFile, failedImports));
         }
@@ -687,7 +687,7 @@ export class UserTileProject {
       entrySource !== undefined &&
       (deepImportDiags.has(ENTRY_MODULE_COMPILER_PATH) || failedCompilerPaths.has(ENTRY_MODULE_COMPILER_PATH));
     const entryFailedImports = entrySource !== undefined && !entryFailed ? failedImportsOf(entrySource) : undefined;
-    if (entrySource !== undefined && entryFailedImports !== undefined && entryFailedImports.paths.length > 0) {
+    if (entrySource !== undefined && entryFailedImports !== undefined && reachesFailedFile(entryFailedImports)) {
       const vfsPath = toVfsPath(ENTRY_MODULE_COMPILER_PATH);
       const existing = results.get(vfsPath);
       if (!existing) {
@@ -697,7 +697,7 @@ export class UserTileProject {
       }
     }
     const entryPublishable =
-      !entryFailed && (entryFailedImports === undefined || entryFailedImports.paths.length === 0);
+      !entryFailed && (entryFailedImports === undefined || !reachesFailedFile(entryFailedImports));
     const publishesEntry = this._publishEntry && entryPublishable;
     // Every type this pass registers is registered before a last good program
     // takes back the types it was compiled with.
@@ -1385,13 +1385,18 @@ export class UserTileProject {
   }
 }
 
+/** The span fields of a {@link CompileDiagnostic}. */
+type DiagnosticSpan = Pick<CompileDiagnostic, "line" | "column" | "endLine" | "endColumn">;
+
 /** 1-based source span of `node` in `sourceFile`, in {@link CompileDiagnostic} fields. */
-function spanOfNode(
-  sourceFile: ts.SourceFile,
-  node: ts.Node
-): Pick<CompileDiagnostic, "line" | "column" | "endLine" | "endColumn"> {
-  const start = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile));
-  const end = sourceFile.getLineAndCharacterOfPosition(node.getEnd());
+function spanOfNode(sourceFile: ts.SourceFile, node: ts.Node): DiagnosticSpan {
+  return spanOfRange(sourceFile, { pos: node.getStart(sourceFile), end: node.getEnd() });
+}
+
+/** 1-based source span of the text of `sourceFile` from `range.pos` to `range.end`. */
+function spanOfRange(sourceFile: ts.SourceFile, range: ts.TextRange): DiagnosticSpan {
+  const start = sourceFile.getLineAndCharacterOfPosition(range.pos);
+  const end = sourceFile.getLineAndCharacterOfPosition(range.end);
   return {
     line: start.line + 1,
     column: start.character + 1,
@@ -1438,18 +1443,92 @@ function scanExtensionDeepImports(
   return byFile;
 }
 
-/** Failed files a compiling unit reaches through its imports. */
-interface FailedImports {
-  /** Workspace paths of the failed files, sorted. */
-  paths: readonly string[];
-  /** The first import statement's specifier whose subtree reaches a failed file. */
-  anchor?: ts.StringLiteral;
+/** A file another file names, and the place that names it. */
+interface FileReference {
+  file: ts.SourceFile;
+  /** The module specifier, the type written `import("...")`, or the path of a `/// <reference path>` line. */
+  range: ts.TextRange;
 }
 
 /**
- * Walk `sourceFile`'s imports and re-exports transitively and collect every
- * reachable file in `failedCompilerPaths`. `directImportsMemo` caches each
- * visited file's resolved direct imports across entries of one compile.
+ * The files `file` names, in source order: by a `/// <reference path>` line, an
+ * `import` statement (`import x = require("...")` included), an
+ * `export ... from` statement, a type written `import("...")`, or a call
+ * `import("...")`.
+ */
+function fileReferencesOf(
+  file: ts.SourceFile,
+  tsProgram: ts.Program,
+  compilerFiles: Map<string, string>,
+  resolveModuleBase: ModuleBaseResolver
+): FileReference[] {
+  const references: FileReference[] = [];
+  const directory = file.fileName.substring(0, file.fileName.lastIndexOf("/"));
+  for (const { fileName, pos, end } of file.referencedFiles) {
+    const named = tsProgram.getSourceFile(resolvePath(directory, fileName));
+    if (named) references.push({ file: named, range: { pos, end } });
+  }
+  const visit = (node: ts.Node): void => {
+    const specifier = moduleSpecifierOf(node);
+    if (specifier) {
+      const named = resolveModuleSpecifier(specifier.text, file, tsProgram, compilerFiles, resolveModuleBase);
+      const place = ts.isImportTypeNode(node) ? node : specifier;
+      if (named) references.push({ file: named, range: { pos: place.getStart(file), end: place.getEnd() } });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return references;
+}
+
+/** The specifier of the module that `node`, a statement, a type or a call, names; undefined where it names none. */
+function moduleSpecifierOf(node: ts.Node): ts.StringLiteral | undefined {
+  let specifier: ts.Node | undefined;
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    specifier = node.moduleSpecifier;
+  } else if (ts.isExternalModuleReference(node)) {
+    specifier = node.expression;
+  } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)) {
+    specifier = node.argument.literal;
+  } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+    specifier = node.arguments[0];
+  }
+  return specifier && ts.isStringLiteral(specifier) ? specifier : undefined;
+}
+
+/**
+ * Whether every file of the program sees declarations of `file` without naming
+ * it: `file` is no module, or holds a `declare global` block, a
+ * `declare module "..."` block or `export as namespace`.
+ */
+function declaresForEveryFile(file: ts.SourceFile): boolean {
+  return (
+    !ts.isExternalModule(file) ||
+    file.statements.some(
+      (stmt) =>
+        ts.isNamespaceExportDeclaration(stmt) ||
+        (ts.isModuleDeclaration(stmt) &&
+          (ts.isStringLiteral(stmt.name) || (stmt.flags & ts.NodeFlags.GlobalAugmentation) !== 0))
+    )
+  );
+}
+
+/** The failed files a compiling unit reaches, as workspace paths, sorted. */
+interface FailedImports {
+  /** Those it reaches through a file it names itself. */
+  imported: readonly string[];
+  /** Those it reaches only through the files that declare for every file. */
+  global: readonly string[];
+  /** The first place of the unit, in source order, that names a file through which it reaches a failed file. */
+  anchor?: ts.TextRange;
+}
+
+/**
+ * Collect every file of `failedCompilerPaths` that `sourceFile` reaches, at any
+ * depth: through the files it names (`fileReferencesOf`), and through each file
+ * of the program whose declarations every file sees (`declaresForEveryFile`).
+ * `referencesMemo` caches the files each visited file names across the units of
+ * one compile.
  */
 function collectFailedImports(
   sourceFile: ts.SourceFile,
@@ -1457,48 +1536,45 @@ function collectFailedImports(
   tsProgram: ts.Program,
   compilerFiles: Map<string, string>,
   resolveModuleBase: ModuleBaseResolver,
-  directImportsMemo: Map<string, readonly ts.SourceFile[]>
+  referencesMemo: Map<string, readonly FileReference[]>
 ): FailedImports {
-  const directImports = (file: ts.SourceFile): readonly ts.SourceFile[] => {
-    const memoized = directImportsMemo.get(file.fileName);
-    if (memoized) return memoized;
-    const imports: ts.SourceFile[] = [];
-    for (const stmt of file.statements) {
-      if (!ts.isImportDeclaration(stmt) && !(ts.isExportDeclaration(stmt) && stmt.moduleSpecifier)) continue;
-      const imported = resolveImportedSourceFile(stmt, file, tsProgram, compilerFiles, resolveModuleBase);
-      if (imported) imports.push(imported);
+  if (failedCompilerPaths.size === 0) return { imported: [], global: [] };
+
+  const referencesOf = (file: ts.SourceFile): readonly FileReference[] => {
+    let references = referencesMemo.get(file.fileName);
+    if (!references) {
+      references = fileReferencesOf(file, tsProgram, compilerFiles, resolveModuleBase);
+      referencesMemo.set(file.fileName, references);
     }
-    directImportsMemo.set(file.fileName, imports);
-    return imports;
+    return references;
   };
 
-  const failedPaths = new Set<string>();
   const visited = new Set<string>([sourceFile.fileName]);
-  const visit = (file: ts.SourceFile): void => {
-    if (failedCompilerPaths.has(file.fileName)) {
-      failedPaths.add(toVfsPath(file.fileName));
-    }
-    for (const imported of directImports(file)) {
-      if (visited.has(imported.fileName)) continue;
-      visited.add(imported.fileName);
-      visit(imported);
-    }
+  const visit = (file: ts.SourceFile, failed: string[]): void => {
+    if (visited.has(file.fileName)) return;
+    visited.add(file.fileName);
+    if (failedCompilerPaths.has(file.fileName)) failed.push(toVfsPath(file.fileName));
+    for (const reference of referencesOf(file)) visit(reference.file, failed);
   };
 
-  let anchor: ts.StringLiteral | undefined;
-  for (const stmt of sourceFile.statements) {
-    if (!ts.isImportDeclaration(stmt) && !(ts.isExportDeclaration(stmt) && stmt.moduleSpecifier)) continue;
-    const imported = resolveImportedSourceFile(stmt, sourceFile, tsProgram, compilerFiles, resolveModuleBase);
-    if (!imported || visited.has(imported.fileName)) continue;
-    const before = failedPaths.size;
-    visited.add(imported.fileName);
-    visit(imported);
-    if (anchor === undefined && failedPaths.size > before && ts.isStringLiteral(stmt.moduleSpecifier!)) {
-      anchor = stmt.moduleSpecifier as ts.StringLiteral;
-    }
+  const imported: string[] = [];
+  let anchor: ts.TextRange | undefined;
+  for (const { file, range } of referencesOf(sourceFile)) {
+    visit(file, imported);
+    if (imported.length > 0) anchor ??= range;
   }
 
-  return { paths: [...failedPaths].sort(), anchor };
+  const global: string[] = [];
+  for (const file of tsProgram.getSourceFiles()) {
+    if (declaresForEveryFile(file)) visit(file, global);
+  }
+
+  return { imported: imported.sort(), global: global.sort(), anchor };
+}
+
+/** True when a compiling unit reaches a failed file, which withholds its program. */
+function reachesFailedFile(failedImports: FailedImports): boolean {
+  return failedImports.imported.length > 0 || failedImports.global.length > 0;
 }
 
 /**
@@ -1707,15 +1783,32 @@ function enumsKeepTheirMembers(snapshot: TypeSnapshot, services: BrainServices):
   return true;
 }
 
-/** Diagnostic for a compiling unit withheld because an imported file failed, anchored at the importing statement when one is known. */
+/**
+ * Diagnostic for a compiling unit withheld because it reaches a failed file, at
+ * the first place of the unit that names a file it reaches one through. It has
+ * no position when the unit reaches failed files through global declarations only.
+ */
 function importedFileHasErrorsDiagnostic(sourceFile: ts.SourceFile, failedImports: FailedImports): CompileDiagnostic {
-  const list = failedImports.paths.map((path) => `"${path}"`).join(", ");
-  const plural = failedImports.paths.length > 1;
+  const { imported, global, anchor } = failedImports;
+  const listed = (paths: readonly string[]): string =>
+    `${paths.map((path) => `"${path}"`).join(", ")}, which ${paths.length > 1 ? "have" : "has"} compile errors.`;
+  const sentences: string[] = [];
+  if (imported.length > 0) {
+    sentences.push(`This file imports, directly or through another file, ${listed(imported)}`);
+  }
+  if (global.length > 0) {
+    sentences.push(
+      "Every file of the project sees the declarations of a file with no top-level import or export, and those a file makes with `declare global`, `declare module` or `export as namespace`.",
+      `Such declarations come from or use ${listed(global)}`
+    );
+  }
+  const plural = imported.length + global.length > 1;
+  sentences.push(`Fix ${plural ? "those files" : "that file"} to compile this one.`);
   return {
     code: CompileDiagCode.ImportedFileHasErrors,
-    message: `This file imports ${list}, which ${plural ? "have" : "has"} compile errors. Fix ${plural ? "those files" : "that file"} to compile this one.`,
+    message: sentences.join(" "),
     severity: "error",
-    ...(failedImports.anchor ? spanOfNode(sourceFile, failedImports.anchor) : {}),
+    ...(anchor ? spanOfRange(sourceFile, anchor) : {}),
   };
 }
 
@@ -2652,8 +2745,7 @@ function resolveModuleSpecifier(
   }
 
   let resolvedPath: string | undefined;
-  const candidates = [`${base}.ts`, `${base}.d.ts`, `${base}/index.ts`, `${base}/index.d.ts`];
-  for (const c of candidates) {
+  for (const c of moduleCandidatePaths(base)) {
     if (compilerFiles.has(c)) {
       resolvedPath = c;
       break;
