@@ -6,11 +6,11 @@ applyTo: "packages/app-host/**"
 
 # app-host -- Rules & Patterns
 
-Project collection management, project file storage, and persistence for
-Wendoo host apps. Apps (e.g. `apps/ecosim`) depend on this package for named
-project collections, named projects, in-memory project file systems, and
-IDB-backed persistence. No dependency on
-`bridge-app`, `bridge-client`, or `bridge-protocol`.
+Project management, project file storage, and persistence for Wendoo host
+apps. Apps (e.g. `apps/ecosim`) depend on this package for named projects held
+in project collections, in-memory project file systems, and IDB-backed
+persistence. No dependency on `bridge-app`, `bridge-client`, or
+`bridge-protocol`.
 
 ## Build & Scripts
 
@@ -35,7 +35,7 @@ src/
   project-manager.spec.ts         # tests
   project-store.ts                # ProjectStore interface
   idb-project-store.ts            # IndexedDB implementation of ProjectStore
-  project-collection.ts           # ProjectCollection type and default constants
+  project-collection.ts           # ProjectCollection type and the default id
   project-manifest.ts             # ProjectManifest type
   project-lock.ts                 # Web Locks API for multi-tab safety
   project-file-system.ts          # ProjectFileSystem interface
@@ -51,10 +51,11 @@ src/
 ## Key Exports
 
 - `ProjectManager` -- manages project lifecycle: create, open, switch, close,
-  delete, duplicate. Owns the active project's file system and coordinates
-  debounced auto-save to the store on any project file change.
-- `ProjectStore` -- interface for CRUD on project collections, projects,
-  project files, and app data. Implemented by `createIdbProjectStore`
+  delete, duplicate, copy to another collection, and switch collection. Owns
+  the active project's file system and coordinates debounced auto-save to the
+  store on any project file change.
+- `ProjectStore` -- interface for project collections by id and for CRUD on
+  projects, project files, and app data. Implemented by `createIdbProjectStore`
   (IndexedDB).
 - `ProjectFileSystem` -- interface for an in-memory filesystem: `exportSnapshot`,
   `applyRemoteChange`, `applyLocalChange`, `onLocalChange`, `onAnyChange`,
@@ -75,18 +76,39 @@ src/
 it from the store's saved snapshot via an `import` change. On project close or
 switch, `closeInternal` saves the current snapshot back to the store.
 
+### Project collections
+
+A project belongs to one `ProjectCollection`, a group of projects named by an
+id. `getOrCreateProjectCollection` returns the collection with an id and creates
+it if absent, in one transaction. The manager works in one collection at a
+time: `DEFAULT_PROJECT_COLLECTION_ID` from `init`, or the one given to
+`switchProjectCollection`. `watchProjectListForCollection` and
+`copyProjectToCollection` reach a collection that is not the active one.
+Deleting a project tombstones it and tells the app's other tabs, and a tab that
+has it open opens another in its place.
+
 ### Project restore
 
-`ProjectManager.init` restores the tab's project collection and project from
-two `ProjectStore` pointers. The tab session (`getProjectSession`, kept in
-`sessionStorage`) wins whenever the tab has one, so a reload restores exactly
-what that tab had open. A tab with no session -- a new tab, or the first tab
-after a browser restart -- falls back to the last opened project
-(`getLastOpenedProject`, kept in `localStorage`), which the manager writes on
-every project open. When neither pointer resolves to a live project, the
-manager opens the first project in the collection and creates one if the
-collection is empty. A PIN-protected collection still boots locked: restoring
-its pointer selects the collection, and the project opens only after unlock.
+`ProjectManager.init` makes the default collection active and opens a project in
+it, taking the first of these that exists and is not open in another tab:
+
+1. the project of the tab session (`getProjectSession`, kept in
+   `sessionStorage`), so a reload restores what that tab had open; a session
+   that names another collection is ignored;
+2. the collection's last opened project (`getLastOpenedProject`, kept in
+   `localStorage` under a key that carries the collection id), which the manager
+   writes on every project open;
+3. any project of the collection.
+
+When there is none, it creates one. `switchProjectCollection` opens a project of
+the target collection by the same order from step 2.
+
+### Store transactions
+
+A write in `idb-project-store` that depends on what is stored reads and writes
+in one transaction, so concurrent writes, from any tab, neither lose a field nor
+bring back a tombstoned project. The database is
+`<keyPrefix>-project-store`, at version 1.
 
 ### Auto-save
 
@@ -103,6 +125,12 @@ inside the debounce window. What the flush can promise is bounded by the store:
 `idb-project-store` reads before it writes, so a flush issued as the page is
 torn down is best-effort, while a flush in a still-running hidden page
 completes normally.
+
+`saveAppData` writes at once. It hands the write to the store before it returns,
+for the project open at the call, so an app that delays an app-data write
+flushes it when the project is about to close
+(`ProjectTransitionOptions.beforeActiveProjectChange`) and it lands in its own
+project.
 
 ### wendoo.json filtering
 

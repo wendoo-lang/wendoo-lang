@@ -5,13 +5,13 @@ import type {
   ProjectFileChange,
   ProjectFileSnapshot,
   ProjectManifest,
-  ProjectRef,
   ProjectStore,
 } from "@wendoo/app-host";
 import {
   AppHostErrorCode,
   appHostError,
   applyProjectFileChangeToSnapshot,
+  DEFAULT_PROJECT_COLLECTION_ID,
   fileContentEquals,
   fileContentToWire,
   parseProjectContentManifest,
@@ -26,14 +26,14 @@ import {
 } from "./fetched-extension-snapshots.js";
 import { toFileSystemNotification, toProjectFileChange } from "./project-file-bridge.js";
 
-/** Project collection id of the single collection a workspace-folder store exposes. */
-export const WORKSPACE_FOLDER_PROJECT_COLLECTION_ID = "workspace-folder";
+/** Id of the single collection a workspace-folder store holds: the one a project manager opens by default. */
+export const WORKSPACE_FOLDER_PROJECT_COLLECTION_ID = DEFAULT_PROJECT_COLLECTION_ID;
 
 /** Stable identifiers for workspace-folder store errors. */
 export const WorkspaceFolderStoreErrorCode = {
   /** The host-provided `wendoo.json` failed content-manifest validation. */
   INVALID_MANIFEST: "WORKSPACE_FOLDER_INVALID_MANIFEST",
-  /** A multi-project or collection-management operation was invoked; a workspace folder holds exactly one project. */
+  /** An operation needing a second project or project collection was invoked; a workspace folder holds exactly one project. */
   UNSUPPORTED_OPERATION: "WORKSPACE_FOLDER_UNSUPPORTED_OPERATION",
 } as const;
 
@@ -126,8 +126,8 @@ function parseRecord(raw: string | undefined): Record<string, unknown> | undefin
  * single project of the store's single collection. File writes are
  * change-granular; the project manifest and its app data are stored inside the
  * folder's `wendoo.json` (brains and app chunks in the pass-through
- * section, unknown fields preserved). Multi-project and collection-management
- * operations throw {@link WorkspaceFolderStoreError}.
+ * section, unknown fields preserved). Operations needing a second project or
+ * project collection throw {@link WorkspaceFolderStoreError}.
  */
 export class WorkspaceFolderProjectStore implements ProjectStore {
   readonly keyPrefix: string;
@@ -163,12 +163,7 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
     this.base = parsed.manifest;
 
     const now = Date.now();
-    this.collection = {
-      projectCollectionId: WORKSPACE_FOLDER_PROJECT_COLLECTION_ID,
-      name: parsed.manifest.name,
-      createdAt: now,
-      updatedAt: now,
-    };
+    this.collection = { projectCollectionId: WORKSPACE_FOLDER_PROJECT_COLLECTION_ID, createdAt: now };
     this.manifest = {
       id: this.projectId,
       projectCollectionId: WORKSPACE_FOLDER_PROJECT_COLLECTION_ID,
@@ -224,27 +219,14 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
 
   // -- Project collections (single fixed collection) --
 
-  async listProjectCollections(): Promise<ProjectCollection[]> {
-    return [this.collection];
-  }
-
   async getProjectCollection(projectCollectionId: string): Promise<ProjectCollection | undefined> {
     return projectCollectionId === this.collection.projectCollectionId ? this.collection : undefined;
   }
 
-  async createProjectCollection(): Promise<ProjectCollection> {
-    throw this.unsupported("createProjectCollection");
-  }
-
-  async updateProjectCollection(): Promise<void> {
-    throw this.unsupported("updateProjectCollection");
-  }
-
-  async deleteProjectCollection(): Promise<void> {
-    throw this.unsupported("deleteProjectCollection");
-  }
-
-  async ensureDefaultProjectCollection(): Promise<ProjectCollection> {
+  async getOrCreateProjectCollection(projectCollectionId: string): Promise<ProjectCollection> {
+    if (projectCollectionId !== this.collection.projectCollectionId) {
+      throw this.unsupported("getOrCreateProjectCollection");
+    }
     return this.collection;
   }
 
@@ -252,10 +234,6 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
 
   async listProjects(projectCollectionId: string): Promise<ProjectManifest[]> {
     return projectCollectionId === this.collection.projectCollectionId ? [{ ...this.manifest }] : [];
-  }
-
-  async countProjectsByCollection(): Promise<Map<string, number>> {
-    return new Map([[this.collection.projectCollectionId, 1]]);
   }
 
   async getProject(id: string): Promise<ProjectManifest | undefined> {
@@ -352,11 +330,8 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
     // The folder project is the session; there is nothing to persist.
   }
 
-  getLastOpenedProject(): ProjectRef {
-    return {
-      projectCollectionId: this.collection.projectCollectionId,
-      projectId: this.projectId,
-    };
+  getLastOpenedProject(): string {
+    return this.projectId;
   }
 
   /** Ignores the write; this store's last opened project is always its folder project. */

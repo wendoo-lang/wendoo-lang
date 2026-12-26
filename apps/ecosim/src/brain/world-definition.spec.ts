@@ -12,7 +12,7 @@ const WORLD_BUILDERS = [
   "../game/main.ts",
   "../game/scenes/Playground.ts",
   "../rehearsal/world.ts",
-  "../services/ecosim-environment-store.ts",
+  "../services/desired-counts.ts",
 ];
 
 /**

@@ -184,9 +184,10 @@ protocol's folder types and constants, so an app needs only `@wendoo/bridge-app`
   no timeout, and `dispose()` drops pending requests without settling them.
 - `WorkspaceFolderProjectStore` (`workspace-folder-project-store.ts`) is a
   `ProjectStore` holding one collection (`WORKSPACE_FOLDER_PROJECT_COLLECTION_ID`) with
-  one project whose id is the host's `projectId`; multi-project and
-  collection-management operations throw `UNSUPPORTED_OPERATION`, and the tab session and
-  last opened project are fixed to that project.
+  one project whose id is the host's `projectId`. The collection's id is app-host's
+  `DEFAULT_PROJECT_COLLECTION_ID`, the one `ProjectManager.init` opens. Operations needing a
+  second project or collection throw `UNSUPPORTED_OPERATION`, and the tab session and last
+  opened project are fixed to that project.
   - App data lives in `wendoo.json`: the `brains` key as `extras.brains`, and the keys the
     `FolderAppDataCodec` claims as the app's own chunk at `extras.app[appName]`. Other
     keys are held in memory only; the installed-extensions key is seeded from the

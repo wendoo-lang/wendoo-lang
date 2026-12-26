@@ -4,15 +4,12 @@ import { afterEach, describe, it } from "node:test";
 import {
   AppHostErrorCode,
   createIdbProjectStore,
-  createProjectCollectionPinVerifier,
   DEFAULT_PROJECT_COLLECTION_ID,
-  DEFAULT_PROJECT_COLLECTION_NAME,
-  PROJECT_COLLECTION_NAME_MAX_LENGTH,
   type ProjectCollection,
   type ProjectManifest,
   type ProjectStore,
 } from "@wendoo/app-host";
-import { type DBSchema, type IDBPDatabase, openDB } from "idb";
+import type { DBSchema, IDBPDatabase } from "idb";
 import type { ProjectFileSystemEntry } from "./project-file-snapshot.js";
 import { assertRejectsWithCode } from "./test-support/error-assertions.js";
 
@@ -53,249 +50,48 @@ interface ProjectDbSchema extends DBSchema {
   };
 }
 
-interface LegacyProjectManifest {
-  id: string;
-  name: string;
-  description: string;
-  thumbnailUrl?: string;
-  deleted?: true;
-  createdAt: number;
-  updatedAt: number;
-}
-
-interface LegacyV2ProjectDbSchema extends DBSchema {
-  projects: {
-    key: string;
-    value: LegacyProjectManifest;
-  };
-  files: {
-    key: string;
-    value: Array<[string, ProjectFileSystemEntry]>;
-  };
-  appData: {
-    key: string;
-    value: string;
-  };
-}
-
-function projectDbName(keyPrefix: string): string {
-  return `${keyPrefix}-projects`;
-}
-
-async function createLegacyV2ProjectDb(keyPrefix: string, project: LegacyProjectManifest): Promise<void> {
-  const db = await openDB<LegacyV2ProjectDbSchema>(projectDbName(keyPrefix), 2, {
-    upgrade(db) {
-      db.createObjectStore("projects", { keyPath: "id" });
-      db.createObjectStore("files");
-      db.createObjectStore("appData");
-    },
-  });
-  await db.put("projects", project);
-  db.close();
-}
-
 describe("createIdbProjectStore project collections", () => {
-  it("creates and returns the default project collection", async () => {
+  it("creates a project collection once and returns it afterwards", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.ensureDefaultProjectCollection();
+    assert.strictEqual(await store.getProjectCollection("owned"), undefined);
 
-    assert.strictEqual(collection.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual(collection.name, DEFAULT_PROJECT_COLLECTION_NAME);
-    assert.strictEqual(typeof collection.createdAt, "number");
-    assert.strictEqual(typeof collection.updatedAt, "number");
+    const created = await store.getOrCreateProjectCollection("owned");
 
-    const listed = await store.listProjectCollections();
-    assert.deepStrictEqual(
-      listed.map((entry) => entry.projectCollectionId),
-      [DEFAULT_PROJECT_COLLECTION_ID]
-    );
-
-    const fetched = await store.getProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual(fetched?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
+    assert.strictEqual(created.projectCollectionId, "owned");
+    assert.deepStrictEqual(await store.getOrCreateProjectCollection("owned"), created);
+    assert.deepStrictEqual(await store.getProjectCollection("owned"), created);
   });
 
-  it("round-trips collection create, list, get, update, and delete", async () => {
-    const store = await createIdbProjectStore(nextKeyPrefix());
-    const first = await store.createProjectCollection("  Alpha  ");
-    const second = await store.createProjectCollection("Alpha");
-
-    assert.strictEqual(first.name, "Alpha");
-    assert.notStrictEqual(first.projectCollectionId, second.projectCollectionId);
-    assert.strictEqual((await store.listProjectCollections()).length, 2);
-
-    await store.updateProjectCollection(first.projectCollectionId, { name: "  Beta  " });
-    const updated = await store.getProjectCollection(first.projectCollectionId);
-    assert.strictEqual(updated?.name, "Beta");
-    assert.ok(updated!.updatedAt >= first.updatedAt);
-
-    await store.deleteProjectCollection(first.projectCollectionId);
-    assert.strictEqual(await store.getProjectCollection(first.projectCollectionId), undefined);
-
-    const remaining = await store.listProjectCollections();
-    assert.deepStrictEqual(
-      remaining.map((entry) => entry.projectCollectionId),
-      [second.projectCollectionId]
-    );
-  });
-
-  it("sets and clears project collection PIN verifiers", async () => {
-    const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.createProjectCollection("Protected");
-    const pinVerifier = await createProjectCollectionPinVerifier("1234");
-
-    await store.updateProjectCollection(collection.projectCollectionId, { pinVerifier });
-    const protectedCollection = await store.getProjectCollection(collection.projectCollectionId);
-    assert.strictEqual(protectedCollection?.pinVerifier?.scheme, "v1");
-    assert.strictEqual(protectedCollection?.pinVerifier?.hash, pinVerifier.hash);
-
-    await store.updateProjectCollection(collection.projectCollectionId, { name: "Still Protected" });
-    assert.strictEqual(
-      (await store.getProjectCollection(collection.projectCollectionId))?.pinVerifier?.hash,
-      pinVerifier.hash
-    );
-
-    await store.updateProjectCollection(collection.projectCollectionId, { pinVerifier: undefined });
-    assert.strictEqual((await store.getProjectCollection(collection.projectCollectionId))?.pinVerifier, undefined);
-  });
-
-  it("rejects invalid collection names", async () => {
-    const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.createProjectCollection("Valid");
-    const tooLong = "x".repeat(PROJECT_COLLECTION_NAME_MAX_LENGTH + 1);
-
-    await assertRejectsWithCode(
-      () => store.createProjectCollection("   "),
-      AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-    );
-    await assertRejectsWithCode(
-      () => store.createProjectCollection(tooLong),
-      AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-    );
-    await assertRejectsWithCode(
-      () => store.updateProjectCollection(collection.projectCollectionId, { name: "" }),
-      AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-    );
-    await assertRejectsWithCode(
-      () => store.updateProjectCollection(collection.projectCollectionId, { name: tooLong }),
-      AppHostErrorCode.INVALID_PROJECT_COLLECTION_NAME
-    );
-    assert.strictEqual((await store.getProjectCollection(collection.projectCollectionId))?.name, "Valid");
-  });
-
-  it("rejects deleting the default collection by id", async () => {
-    const store = await createIdbProjectStore(nextKeyPrefix());
-    const defaultCollection = await store.ensureDefaultProjectCollection();
-
-    await store.updateProjectCollection(defaultCollection.projectCollectionId, {
-      name: "Renamed Default",
-    });
-    const nonDefault = await store.createProjectCollection(DEFAULT_PROJECT_COLLECTION_NAME);
-
-    await assertRejectsWithCode(
-      () => store.deleteProjectCollection(DEFAULT_PROJECT_COLLECTION_ID),
-      AppHostErrorCode.DEFAULT_PROJECT_COLLECTION_DELETE_BLOCKED
-    );
-
-    await store.deleteProjectCollection(nonDefault.projectCollectionId);
-    const stillDefault = await store.getProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual(stillDefault?.name, "Renamed Default");
-  });
-
-  it("uses the default id for bootstrap status", async () => {
-    const store = await createIdbProjectStore(nextKeyPrefix());
-    const nonDefault = await store.createProjectCollection(DEFAULT_PROJECT_COLLECTION_NAME);
-    const bootstrapped = await store.ensureDefaultProjectCollection();
-
-    assert.strictEqual(bootstrapped.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.notStrictEqual(nonDefault.projectCollectionId, bootstrapped.projectCollectionId);
-
-    await store.updateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID, { name: "Renamed" });
-    const ensuredAgain = await store.ensureDefaultProjectCollection();
-    assert.strictEqual(ensuredAgain.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual(ensuredAgain.name, "Renamed");
-  });
-
-  it("handles concurrent default bootstrap attempts", async () => {
+  it("gives concurrent callers in two tabs one project collection", async () => {
     const keyPrefix = nextKeyPrefix();
     const firstStore = await createIdbProjectStore(keyPrefix);
     const secondStore = await createIdbProjectStore(keyPrefix);
 
-    const [first, second] = await Promise.all([
-      firstStore.ensureDefaultProjectCollection(),
-      secondStore.ensureDefaultProjectCollection(),
+    const collections = await Promise.all([
+      firstStore.getOrCreateProjectCollection("owned"),
+      firstStore.getOrCreateProjectCollection("owned"),
+      secondStore.getOrCreateProjectCollection("owned"),
     ]);
 
-    assert.strictEqual(first.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual(second.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual((await firstStore.listProjectCollections()).length, 1);
+    const stored = await (firstStore as TestStoreInternals).db.getAll("projectCollections");
+    assert.strictEqual(stored.length, 1);
+    for (const collection of collections) {
+      assert.deepStrictEqual(collection, stored[0]);
+    }
   });
 
-  it("rereads the default collection after a duplicate-key bootstrap race", async () => {
-    const keyPrefix = nextKeyPrefix();
-    const firstStore = await createIdbProjectStore(keyPrefix);
-    const secondStore = await createIdbProjectStore(keyPrefix);
-    const firstStoreInternals = firstStore as TestStoreInternals;
-    const add = firstStoreInternals.db.add.bind(firstStoreInternals.db);
-
-    firstStoreInternals.db.add = async (storeName, value, key) => {
-      const collection = value as ProjectCollection;
-      if (storeName === "projectCollections" && collection.projectCollectionId === DEFAULT_PROJECT_COLLECTION_ID) {
-        const inserted = await secondStore.ensureDefaultProjectCollection();
-        await secondStore.updateProjectCollection(inserted.projectCollectionId, {
-          name: "Raced Default",
-        });
-      }
-      return add(storeName, value, key);
-    };
-
-    const collection = await firstStore.ensureDefaultProjectCollection();
-
-    assert.strictEqual(collection.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual(collection.name, "Raced Default");
-    assert.strictEqual((await firstStore.listProjectCollections()).length, 1);
-  });
-
-  it("scopes default collections by key prefix", async () => {
+  it("scopes project collections by key prefix", async () => {
     const firstStore = await createIdbProjectStore(nextKeyPrefix());
     const secondStore = await createIdbProjectStore(nextKeyPrefix());
 
-    await firstStore.ensureDefaultProjectCollection();
-    await firstStore.updateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID, { name: "First" });
-    await secondStore.ensureDefaultProjectCollection();
+    await firstStore.getOrCreateProjectCollection("owned");
 
-    assert.strictEqual((await firstStore.getProjectCollection(DEFAULT_PROJECT_COLLECTION_ID))?.name, "First");
-    assert.strictEqual(
-      (await secondStore.getProjectCollection(DEFAULT_PROJECT_COLLECTION_ID))?.name,
-      DEFAULT_PROJECT_COLLECTION_NAME
-    );
+    assert.strictEqual(await secondStore.getProjectCollection("owned"), undefined);
   });
 });
 
 describe("createIdbProjectStore project collection membership", () => {
-  it("migrates legacy project records into the default collection", async () => {
-    const keyPrefix = nextKeyPrefix();
-    await createLegacyV2ProjectDb(keyPrefix, {
-      id: "legacy-project",
-      name: "Legacy",
-      description: "existing project",
-      createdAt: 1000,
-      updatedAt: 2000,
-    });
-
-    const store = await createIdbProjectStore(keyPrefix);
-    const projects = await store.listProjects(DEFAULT_PROJECT_COLLECTION_ID);
-
-    assert.strictEqual(projects.length, 1);
-    assert.strictEqual(projects[0].id, "legacy-project");
-    assert.strictEqual(projects[0].projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual((await store.getProject("legacy-project"))?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
-    assert.strictEqual(
-      (await store.getProjectCollection(DEFAULT_PROJECT_COLLECTION_ID))?.projectCollectionId,
-      DEFAULT_PROJECT_COLLECTION_ID
-    );
-  });
-
-  it("creates projects only in non-deleted project collections", async () => {
+  it("creates projects only in existing project collections", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
 
     await assertRejectsWithCode(
@@ -303,20 +99,13 @@ describe("createIdbProjectStore project collection membership", () => {
       AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
     );
 
-    const collection = await store.createProjectCollection("Transient");
-    await store.deleteProjectCollection(collection.projectCollectionId);
-    await assertRejectsWithCode(
-      () => store.createProject(collection.projectCollectionId, "Tombstoned Collection"),
-      AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-    );
-
-    assert.strictEqual((await store.listProjects(collection.projectCollectionId)).length, 0);
+    assert.deepStrictEqual(await store.listProjects("missing"), []);
   });
 
-  it("lists and reads only live projects in live collections", async () => {
+  it("lists and reads only live projects of the given collection", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const firstCollection = await store.ensureDefaultProjectCollection();
-    const secondCollection = await store.createProjectCollection("Second");
+    const firstCollection = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+    const secondCollection = await store.getOrCreateProjectCollection("second");
     const firstProject = await store.createProject(firstCollection.projectCollectionId, "First");
     const secondProject = await store.createProject(secondCollection.projectCollectionId, "Second");
 
@@ -336,7 +125,7 @@ describe("createIdbProjectStore project collection membership", () => {
 
   it("tombstones projects without deleting files or app data", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.ensureDefaultProjectCollection();
+    const collection = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
     const project = await store.createProject(collection.projectCollectionId, "Delete Me");
     const snapshot = new Map<string, ProjectFileSystemEntry>([
       ["src/main.ts", { kind: "file", content: "run", etag: "etag-1", isReadonly: false }],
@@ -358,7 +147,7 @@ describe("createIdbProjectStore project collection membership", () => {
 
   it("rejects project delete and duplicate when the project is missing", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const targetCollection = await store.ensureDefaultProjectCollection();
+    const targetCollection = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
 
     await assertRejectsWithCode(() => store.deleteProject("missing"), AppHostErrorCode.PROJECT_NOT_FOUND);
     await assertRejectsWithCode(() => store.duplicateProject("missing", "Copy"), AppHostErrorCode.PROJECT_NOT_FOUND);
@@ -368,24 +157,9 @@ describe("createIdbProjectStore project collection membership", () => {
     );
   });
 
-  it("rejects project delete and duplicate when the owning collection is unavailable", async () => {
-    const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.createProjectCollection("Owned");
-    const project = await store.createProject(collection.projectCollectionId, "Owned Project");
-    await (store as TestStoreInternals).db.delete("projectCollections", collection.projectCollectionId);
-
-    assert.strictEqual(await store.getProject(project.id), undefined);
-    await assertRejectsWithCode(() => store.deleteProject(project.id), AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND);
-    await assertRejectsWithCode(() => store.duplicateProject(project.id, "Copy"), AppHostErrorCode.PROJECT_NOT_FOUND);
-    await assertRejectsWithCode(
-      () => store.copyProjectToCollection(project.id, DEFAULT_PROJECT_COLLECTION_ID, "Copy"),
-      AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-    );
-  });
-
   it("duplicates a project within the source collection", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.createProjectCollection("Source Collection");
+    const collection = await store.getOrCreateProjectCollection("source-collection");
     const project = await store.createProject(collection.projectCollectionId, "Source");
     await store.saveProjectFiles(
       project.id,
@@ -410,8 +184,8 @@ describe("createIdbProjectStore project collection membership", () => {
 
   it("copies a project to another project collection without local metadata", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const sourceCollection = await store.createProjectCollection("Source Collection");
-    const targetCollection = await store.createProjectCollection("Target Collection");
+    const sourceCollection = await store.getOrCreateProjectCollection("source-collection");
+    const targetCollection = await store.getOrCreateProjectCollection("target-collection");
     const project = await store.createProject(sourceCollection.projectCollectionId, "Source");
     await store.updateProject(project.id, {
       description: "source description",
@@ -441,22 +215,6 @@ describe("createIdbProjectStore project collection membership", () => {
     );
   });
 
-  it("tombstones projects when their project collection is tombstoned", async () => {
-    const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.createProjectCollection("Collection");
-    const project = await store.createProject(collection.projectCollectionId, "Member");
-    await store.saveAppData(project.id, "brains", '{"member":true}');
-
-    await store.deleteProjectCollection(collection.projectCollectionId);
-
-    assert.strictEqual(await store.getProject(project.id), undefined);
-    assert.deepStrictEqual(await store.listProjects(collection.projectCollectionId), []);
-    assert.strictEqual(await store.loadAppData(project.id, "brains"), '{"member":true}');
-
-    const rawProject = await (store as TestStoreInternals).db.get("projects", project.id);
-    assert.strictEqual(rawProject?.deleted, true);
-  });
-
   it("stores the current project session in sessionStorage only", async () => {
     installStorage("sessionStorage");
     const localStorage = installStorage("localStorage");
@@ -482,29 +240,24 @@ describe("createIdbProjectStore project collection membership", () => {
     assert.strictEqual(store.getProjectSession(), undefined);
   });
 
-  it("stores the last opened project in localStorage so it survives the browser session", async () => {
+  it("keeps the last opened project of each collection in localStorage so it survives the browser session", async () => {
     const sessionStorage = installStorage("sessionStorage");
     installStorage("localStorage");
-    const keyPrefix = nextKeyPrefix();
-    const store = await createIdbProjectStore(keyPrefix);
+    const store = await createIdbProjectStore(nextKeyPrefix());
 
-    assert.strictEqual(store.getLastOpenedProject(), undefined);
+    assert.strictEqual(store.getLastOpenedProject("first"), undefined);
 
-    store.setLastOpenedProject({
-      projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-      projectId: "current-project",
-    });
+    store.setLastOpenedProject("first", "project-in-first");
+    store.setLastOpenedProject("second", "project-in-second");
     sessionStorage.clear();
 
-    assert.deepStrictEqual(store.getLastOpenedProject(), {
-      projectCollectionId: DEFAULT_PROJECT_COLLECTION_ID,
-      projectId: "current-project",
-    });
+    assert.strictEqual(store.getLastOpenedProject("first"), "project-in-first");
+    assert.strictEqual(store.getLastOpenedProject("second"), "project-in-second");
   });
 
   it("rejects guarded project writes after project tombstone", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.ensureDefaultProjectCollection();
+    const collection = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
     const project = await store.createProject(collection.projectCollectionId, "Stale");
 
     await store.deleteProject(project.id);
@@ -526,22 +279,57 @@ describe("createIdbProjectStore project collection membership", () => {
       AppHostErrorCode.PROJECT_NOT_FOUND
     );
   });
+});
 
-  it("rejects guarded writes after project collection tombstone", async () => {
+describe("createIdbProjectStore concurrent writes", () => {
+  it("keeps every field that concurrent updates of one project set", async () => {
+    const keyPrefix = nextKeyPrefix();
+    const store = await createIdbProjectStore(keyPrefix);
+    const otherTab = await createIdbProjectStore(keyPrefix);
+    const { projectCollectionId } = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+    const project = await store.createProject(projectCollectionId, "Before");
+
+    await Promise.all([
+      store.updateProject(project.id, { name: "After" }),
+      store.updateProject(project.id, { description: "described" }),
+      otherTab.updateProject(project.id, { version: "2.0.0" }),
+      store.saveAppData(project.id, "brains", "{}"),
+      store.saveProjectFiles(project.id, new Map()),
+    ]);
+
+    const updated = await store.getProject(project.id);
+    assert.strictEqual(updated?.name, "After");
+    assert.strictEqual(updated.description, "described");
+    assert.strictEqual(updated.version, "2.0.0");
+  });
+
+  it("does not bring a project back when writes to it run beside its deletion", async () => {
     const store = await createIdbProjectStore(nextKeyPrefix());
-    const collection = await store.createProjectCollection("Stale Collection");
-    const project = await store.createProject(collection.projectCollectionId, "Stale");
+    const { projectCollectionId } = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+    const project = await store.createProject(projectCollectionId, "Deleted");
 
-    await store.deleteProjectCollection(collection.projectCollectionId);
+    await Promise.allSettled([
+      store.updateProject(project.id, { name: "Renamed" }),
+      store.saveAppData(project.id, "brains", "{}"),
+      store.deleteProject(project.id),
+      store.saveProjectFiles(project.id, new Map()),
+    ]);
 
-    await assertRejectsWithCode(
-      () => store.updateProjectCollection(collection.projectCollectionId, { name: "Nope" }),
-      AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND
-    );
-    await assertRejectsWithCode(
-      () => store.saveAppData(project.id, "brains", "{}"),
-      AppHostErrorCode.PROJECT_NOT_FOUND
-    );
+    assert.strictEqual(await store.getProject(project.id), undefined);
+  });
+
+  it("keeps the files of concurrent change batches", async () => {
+    const store = await createIdbProjectStore(nextKeyPrefix());
+    const { projectCollectionId } = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+    const project = await store.createProject(projectCollectionId, "Files");
+
+    await Promise.all([
+      store.applyProjectFileChanges(project.id, [{ action: "write", path: "a.ts", content: "a", newEtag: "1" }]),
+      store.applyProjectFileChanges(project.id, [{ action: "write", path: "b.ts", content: "b", newEtag: "2" }]),
+    ]);
+
+    const files = await store.loadProjectFiles(project.id);
+    assert.deepStrictEqual([...(files?.keys() ?? [])].sort(), ["a.ts", "b.ts"]);
   });
 });
 

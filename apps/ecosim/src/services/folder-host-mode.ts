@@ -25,7 +25,7 @@ export function isFolderHostMode(
 
 /** Visibility of the app's top-level chrome sections. */
 export interface AppChrome {
-  /** Project and workspace menus: new, browse, import, export; workspace switching, PINs, and management. */
+  /** Project menu: new, browse, export, import. */
   readonly showProjectMenu: boolean;
   /** Dev Panel: the VS Code bridge with its join-code flow, and the build-issues console. */
   readonly showBridgePanel: boolean;

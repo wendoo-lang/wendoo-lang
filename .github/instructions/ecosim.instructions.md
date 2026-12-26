@@ -115,6 +115,10 @@ const target = getTargetActor(ctx);
   `@wendoo/app-host` over an IndexedDB store in the browser, or over the folder session's
   workspace-folder store in folder host mode (below); `localStorage` holds only app settings,
   UI preferences, and the bridge's and the assistant's credentials, each under an entry of its own
+- Population counts: `services/desired-counts.ts` holds the open project's counts and saves a change
+  after a short delay. It saves a pending change to the project it was made in when that project is
+  about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
+  when the page goes hidden, and at `store.dispose()`
 - Assistant: `App.tsx` builds it with `createAssistant` from `@wendoo/assistant-panel`, which
   runs it in the page on the provider the person chose. `services/assistant-providers.ts` lists the
   providers; folder mode lists only those reached with a key. `AssistantSidePanel` mounts its
@@ -175,8 +179,8 @@ session contract is in `bridge-app.instructions.md` and the host end in
   compiler-controlled files are published at startup and on every change.
 - Printing routes to the host (`store.printTransport`), which opens the document in the system
   browser; the webview sandbox blocks `window.print()`.
-- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the project and
-  workspace menus, the Settings button and dialog, the Dev Panel (VS Code bridge and
+- `store.chrome` (`appChromeForMode`) gates the chrome: folder mode hides the project menu,
+  the Settings button and dialog, the Dev Panel (VS Code bridge and
   build-issues console), and the docs panel's links to standalone docs pages. The Libraries
   button, the project rename, and the simulation panels stay.
 
@@ -213,8 +217,8 @@ at the next event that finds the tracker present; a blocked script never loads, 
 stay held. While events are held, a new event joins the end of the queue, and a held event leaves
 it only once the tracker accepts it, so a tracker that throws keeps the unsent events held. An
 event sent with nothing held that the tracker throws on is dropped. Properties hold machine values only -- archetype
-ids, extension coordinates, numbers, booleans, stable codes -- never project or workspace names, brain contents, what the
-person or the assistant said, file paths, join codes, or PINs. Events fire on success paths, never on
+ids, extension coordinates, numbers, booleans, stable codes -- never project names, brain contents, what the
+person or the assistant said, file paths, or join codes. Events fire on success paths, never on
 a cancel or a failure, except `assistant.turn.fail` and `bridge.fail`, which report a failure.
 
 | Event | Owner | Fires when | Properties |
@@ -235,9 +239,6 @@ a cancel or a failure, except `assistant.turn.fail` and `bridge.fail`, which rep
 | `project.new` | ecosim | a new project is created | -- |
 | `project.import` | ecosim | an imported project opens | -- |
 | `project.export` | ecosim | a project export downloads | -- |
-| `workspace.new` | ecosim | a new workspace is committed by opening or creating its first project; closing the picker instead discards it and emits nothing | -- |
-| `workspace.unlock` | ecosim | a workspace unlocks with its PIN, from the lock screen or the workspace menu | -- |
-| `workspace.lock` | ecosim | a workspace locks from the workspace menu | -- |
 | `vscode-bridge.enabled` | ecosim | the person turns the VS Code bridge switch on | -- |
 | `vscode-bridge.disabled` | ecosim | the person turns the VS Code bridge switch off, or saves Settings with the bridge panel hidden while the bridge is on; a project switch that resets the preference emits nothing | -- |
 | `bridge.paired` | bridge-app | the bridge is paired with VS Code for the first time, once per page load | -- |

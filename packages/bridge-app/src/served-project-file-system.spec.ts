@@ -86,12 +86,7 @@ function stubProjectManagerWithLiveExtensions(
   filesystem: ProjectFileSystem,
   initialExtensions: Record<string, string>
 ): ProjectManager {
-  const collection: ProjectCollection = {
-    projectCollectionId: "collection-1",
-    name: "Collection",
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  const collection: ProjectCollection = { projectCollectionId: "collection-1", createdAt: 1 };
   let activeProject: ActiveProject = {
     manifest: {
       id: "p1",
@@ -111,10 +106,6 @@ function stubProjectManagerWithLiveExtensions(
     },
     activeProjectCollection: collection,
     async init(): Promise<void> {},
-    async getProjectCollectionState(): Promise<{ access: "ready" }> {
-      return { access: "ready" };
-    },
-    async ensureDefaultProject(): Promise<void> {},
     async updateActive(updates: { extensions?: Record<string, string> }): Promise<void> {
       activeProject = {
         manifest: { ...activeProject.manifest, ...updates },

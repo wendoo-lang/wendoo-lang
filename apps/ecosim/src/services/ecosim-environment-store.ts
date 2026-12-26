@@ -6,8 +6,6 @@ import {
   type ImportAppChunkResult,
   type ImportResult,
   importProjectDocument,
-  type ProjectCollection,
-  type ProjectCollectionProjectCommitResult,
   type ProjectFileSystem,
   ProjectManager,
   type ProjectManifest,
@@ -45,21 +43,14 @@ import { createEcosimModule } from "@/brain";
 import type { Archetype } from "@/brain/actor";
 import { ARCHETYPES } from "@/brain/archetypes";
 import type { Obstacle } from "@/brain/vision";
-import { defaultDesiredCounts } from "@/brain/world-definition";
 import { name as simName } from "../../package.json";
 import { type AppSettings, loadAppSettings, normalizeAppSettings, persistAppSettings } from "./app-settings";
 import { loadBindingToken, saveBindingToken } from "./binding-token-persistence";
+import { DesiredCounts } from "./desired-counts";
 import { ecosimDefaultExtensions, ecosimEmbeddedExtensions } from "./ecosim-embedded-extensions";
 import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-extension-browser";
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
-import {
-  buildEcosimExportDocument,
-  DESIRED_COUNTS_KEY,
-  OBSTACLES_KEY,
-  parseDesiredCounts,
-  parseObstacles,
-  translateEcosimAppChunk,
-} from "./project-io";
+import { buildEcosimExportDocument, OBSTACLES_KEY, parseObstacles, translateEcosimAppChunk } from "./project-io";
 
 /**
  * Platform content mounts for the sim, applied at the workspace root. Empty:
@@ -155,8 +146,6 @@ function persistUiPreferences(projectId: string, prefs: UiPreferences): void {
   }
 }
 
-const DESIRED_COUNTS_DEBOUNCE_MS = 200;
-
 /** Project data an external `wendoo.json` edit changed, for the running scene to apply. */
 export interface ExternalProjectDataChange {
   /** Archetypes whose stored brain the edit changed or removed. */
@@ -187,9 +176,7 @@ export class EcosimEnvironmentStore {
   private _collapsedArchetypes: Record<string, boolean> = loadCollapsedArchetypes();
   private _devPanelCollapsed: boolean = loadDevPanelCollapsed();
 
-  private _desiredCounts: Record<Archetype, number> = defaultDesiredCounts();
-  private readonly _desiredCountsListeners = new Set<() => void>();
-  private _desiredCountsSaveTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly _desiredCounts: DesiredCounts;
 
   private _obstacles: Obstacle[] | undefined;
   private _projectDataReloadPromise: Promise<void> = Promise.resolve();
@@ -204,6 +191,7 @@ export class EcosimEnvironmentStore {
 
   private constructor(host: AppEnvironmentHost, folderSession: FolderHostSession | undefined) {
     this.host = host;
+    this._desiredCounts = new DesiredCounts(host);
     this._folderSession = folderSession;
     this._chrome = appChromeForMode(folderSession !== undefined);
     this._printTransport = folderSession
@@ -230,7 +218,7 @@ export class EcosimEnvironmentStore {
   }
 
   private async reloadProjectData(): Promise<void> {
-    await Promise.all([this.reloadDesiredCountsFromProject(), this.reloadObstaclesFromProject()]);
+    await Promise.all([this._desiredCounts.reload(), this.reloadObstaclesFromProject()]);
   }
 
   /**
@@ -255,23 +243,6 @@ export class EcosimEnvironmentStore {
       // corrupted or missing data -- leave undefined so the scene reseeds
     }
     this._obstacles = next;
-  }
-
-  private async reloadDesiredCountsFromProject(): Promise<void> {
-    if (this._desiredCountsSaveTimer !== undefined) {
-      clearTimeout(this._desiredCountsSaveTimer);
-      this._desiredCountsSaveTimer = undefined;
-    }
-    let raw: string | undefined;
-    try {
-      raw = await this.host.projectManager.loadAppData(DESIRED_COUNTS_KEY);
-    } catch {
-      // unreadable data -- fall back to defaults
-    }
-    this._desiredCounts = parseDesiredCounts(raw);
-    for (const fn of this._desiredCountsListeners) {
-      fn();
-    }
   }
 
   /**
@@ -430,12 +401,18 @@ export class EcosimEnvironmentStore {
     };
   }
 
-  /** Release host resources owned by this store. */
+  /**
+   * Save the project changes still waiting out a save delay: project files
+   * and population counts. Resolves when the writes settle and does not
+   * reject when one fails.
+   */
+  async flushPendingSaves(): Promise<void> {
+    await Promise.all([this._desiredCounts.flush(), this.host.projectManager.flushAutoSave()]);
+  }
+
+  /** Start saving pending changes, then release the host resources owned by this store. */
   dispose(): void {
-    if (this._desiredCountsSaveTimer !== undefined) {
-      clearTimeout(this._desiredCountsSaveTimer);
-      this._desiredCountsSaveTimer = undefined;
-    }
+    void this._desiredCounts.flush();
     this._folderSession?.dispose();
     this.host.dispose();
   }
@@ -568,42 +545,6 @@ export class EcosimEnvironmentStore {
     }
   }
 
-  async switchProjectCollectionAndOpenProject(
-    projectCollectionId: string,
-    projectId: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    this._isSwitchingProject = true;
-    try {
-      return await this.host.switchProjectCollectionAndOpenProject(projectCollectionId, projectId);
-    } finally {
-      this._isSwitchingProject = false;
-    }
-  }
-
-  async switchProjectCollectionAndCreateProject(
-    projectCollectionId: string,
-    name: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    this._isSwitchingProject = true;
-    try {
-      return await this.host.switchProjectCollectionAndCreateProject(projectCollectionId, name);
-    } finally {
-      this._isSwitchingProject = false;
-    }
-  }
-
-  async unlockProjectCollection(projectCollectionId: string, pin: string): Promise<ProjectCollection> {
-    const result = await this.host.unlockProjectCollection(projectCollectionId, pin);
-    if (this.host.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId) {
-      await this.loadActiveProjectRuntime();
-    }
-    return result.collection;
-  }
-
-  async lockProjectCollection(projectCollectionId: string): Promise<void> {
-    await this.host.lockProjectCollection(projectCollectionId);
-  }
-
   // -- Project export / import --
 
   async exportProject(): Promise<string> {
@@ -721,29 +662,18 @@ export class EcosimEnvironmentStore {
     persistDevPanelCollapsed(value);
   }
 
-  // -- Desired population counts (per-project, debounced auto-save) --
+  // -- Desired population counts (per-project) --
 
   getDesiredCounts(): Record<Archetype, number> {
-    return this._desiredCounts;
+    return this._desiredCounts.get();
   }
 
   setDesiredCount(archetype: Archetype, count: number): void {
-    const clamped = Math.max(0, Math.min(100, Math.round(count)));
-    this._desiredCounts = { ...this._desiredCounts, [archetype]: clamped };
-    if (this._desiredCountsSaveTimer !== undefined) {
-      clearTimeout(this._desiredCountsSaveTimer);
-    }
-    this._desiredCountsSaveTimer = setTimeout(() => {
-      this._desiredCountsSaveTimer = undefined;
-      void this.host.projectManager.saveAppData(DESIRED_COUNTS_KEY, JSON.stringify(this._desiredCounts));
-    }, DESIRED_COUNTS_DEBOUNCE_MS);
+    this._desiredCounts.set(archetype, count);
   }
 
   onDesiredCountsReloaded(listener: () => void): () => void {
-    this._desiredCountsListeners.add(listener);
-    return () => {
-      this._desiredCountsListeners.delete(listener);
-    };
+    return this._desiredCounts.onReloaded(listener);
   }
 
   // -- Obstacles (per-project, persisted on first generation) --

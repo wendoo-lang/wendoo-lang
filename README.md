@@ -28,7 +28,7 @@ Wendoo draws inspiration from other tile-based programming systems past and pres
 | Package | Description |
 |---------|-------------|
 | [@wendoo/core](packages/core/) | Wendoo Language runtime -- tiles, parser, compiler, VM (multi-target: Roblox, Node.js, ESM) |
-| [@wendoo/app-host](packages/app-host/) | Project management, workspace storage, and IDB persistence for Wendoo apps |
+| [@wendoo/app-host](packages/app-host/) | Project management, project file storage, and IDB persistence for Wendoo apps |
 | [@wendoo/ui](packages/ui/) | Shared React UI -- shadcn/ui primitives + brain editor components |
 | [@wendoo/docs](packages/docs/) | Shared documentation subsystem -- renders as in-app sidebar or full-screen SPA |
 | [@wendoo/ts-compiler](packages/ts-compiler/) | TypeScript-to-Wendoo bytecode compiler |

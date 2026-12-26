@@ -114,7 +114,7 @@ interface ProjectWorld {
 }
 
 function createProjectCollectionFixture(): ProjectCollection {
-  return { projectCollectionId: "collection-1", name: "Collection", createdAt: 1, updatedAt: 1 };
+  return { projectCollectionId: "collection-1", createdAt: 1 };
 }
 
 /**
@@ -150,10 +150,6 @@ function createManager(
     },
     activeProjectCollection: createProjectCollectionFixture(),
     async init(): Promise<void> {},
-    async getProjectCollectionState(): Promise<{ access: "ready" }> {
-      return { access: "ready" };
-    },
-    async ensureDefaultProject(): Promise<void> {},
     async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
       options?.beforeActiveProjectChange?.();
       activeWorld = worlds.get(id)!;

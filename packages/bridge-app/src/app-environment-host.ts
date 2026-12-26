@@ -6,8 +6,6 @@ import type {
   ExtensionFetchTransport,
   ExtensionUpdateApplication,
   ExtensionUpdateCheck,
-  ProjectCollectionProjectCommitResult,
-  ProjectCollectionUnlockResult,
   ProjectFileSystem,
   ProjectManifest,
   UnstableDependency,
@@ -396,12 +394,7 @@ export class AppEnvironmentHost {
   // ---------------------------------------------------------------------------
 
   async initialize(defaultProjectName: string): Promise<void> {
-    await this.projectManager.init();
-    const state = await this.projectManager.getProjectCollectionState();
-    if (state.access === "locked") {
-      return;
-    }
-    await this.projectManager.ensureDefaultProject(defaultProjectName);
+    await this.projectManager.init(defaultProjectName);
     await this.initCompiler();
     this.absorbCatalogMovesOutcome(await this.applyCatalogMoves());
     await this.loadBrainsFromProject();
@@ -1592,79 +1585,6 @@ export class AppEnvironmentHost {
       beforeActiveProjectChange: () => this.notifyProjectUnloading(),
     });
     await this.completeProjectTransition();
-  }
-
-  async switchProjectCollectionAndOpenProject(
-    projectCollectionId: string,
-    projectId: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    if (
-      this.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId &&
-      this.projectManager.activeProject?.manifest.id === projectId
-    ) {
-      return {
-        collection: this.projectManager.activeProjectCollection,
-        project: this.projectManager.activeProject.manifest,
-        access: "ready",
-      };
-    }
-    await this.prepareProjectTransition();
-    const result = await this.projectManager.switchProjectCollectionAndOpenProject(projectCollectionId, projectId, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    await this.completeProjectTransition();
-    return result;
-  }
-
-  async switchProjectCollectionAndCreateProject(
-    projectCollectionId: string,
-    name: string
-  ): Promise<ProjectCollectionProjectCommitResult> {
-    await this.prepareProjectTransition();
-    const result = await this.projectManager.switchProjectCollectionAndCreateProject(projectCollectionId, name, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    await this.completeProjectTransition();
-    return result;
-  }
-
-  /**
-   * Unlock a project collection and initialize the project environment when
-   * unlocking restores the active project.
-   *
-   * @param projectCollectionId - Project collection to unlock.
-   * @param pin - User-entered PIN or phrase.
-   * @returns The unlocked project collection and its ready access status.
-   */
-  async unlockProjectCollection(projectCollectionId: string, pin: string): Promise<ProjectCollectionUnlockResult> {
-    const result = await this.projectManager.unlockProjectCollection(projectCollectionId, pin);
-    if (
-      this.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId &&
-      this.projectManager.activeProject
-    ) {
-      await this.completeProjectTransition();
-    }
-    return result;
-  }
-
-  /**
-   * Lock a project collection after flushing app-owned project state.
-   *
-   * @param projectCollectionId - Project collection to lock.
-   */
-  async lockProjectCollection(projectCollectionId: string): Promise<void> {
-    const locksActiveProject =
-      this.projectManager.activeProjectCollection?.projectCollectionId === projectCollectionId &&
-      this.projectManager.activeProject !== undefined;
-    if (locksActiveProject) {
-      await this.prepareProjectTransition();
-    }
-    await this.projectManager.lockProjectCollection(projectCollectionId, {
-      beforeActiveProjectChange: () => this.notifyProjectUnloading(),
-    });
-    if (locksActiveProject) {
-      this.completeProjectUnload();
-    }
   }
 
   private async prepareProjectTransition(): Promise<void> {

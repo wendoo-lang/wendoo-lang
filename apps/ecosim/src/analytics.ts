@@ -12,8 +12,8 @@ import type { Archetype } from "./brain/actor";
  * The analytics events this app reports, each mapped to the properties it
  * carries (`undefined` for an event with none). Properties hold machine
  * values only -- archetype ids, numbers, booleans -- never names, paths,
- * brain contents, join codes, or PINs. The catalog with when each event
- * fires is in `.github/instructions/ecosim.instructions.md` ("Analytics
+ * brain contents, or join codes. The catalog with when each event fires is
+ * in `.github/instructions/ecosim.instructions.md` ("Analytics
  * Events").
  */
 export interface EcosimEventProps {
@@ -26,9 +26,6 @@ export interface EcosimEventProps {
   "project.new": undefined;
   "project.import": undefined;
   "project.export": undefined;
-  "workspace.new": undefined;
-  "workspace.unlock": undefined;
-  "workspace.lock": undefined;
   "actor.count.change": { archetype: Archetype; count: number };
   "debug.toggle": { enabled: boolean };
   "brain.edit": { archetype: Archetype };

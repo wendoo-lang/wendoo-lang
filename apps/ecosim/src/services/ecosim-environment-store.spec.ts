@@ -75,7 +75,7 @@ export default Sensor({
 `;
 
 function createProjectCollection(): ProjectCollection {
-  return { projectCollectionId: "collection-1", name: "Collection", createdAt: 1, updatedAt: 1 };
+  return { projectCollectionId: "collection-1", createdAt: 1 };
 }
 
 /** A `ProjectManager` double whose active project carries a live, mutable `extensions` map. */
@@ -97,10 +97,6 @@ function stubProjectManager(filesystem: ProjectFileSystem): ProjectManager {
     activeProject,
     activeProjectCollection: createProjectCollection(),
     async init(): Promise<void> {},
-    async getProjectCollectionState(): Promise<{ access: "ready" }> {
-      return { access: "ready" };
-    },
-    async ensureDefaultProject(): Promise<void> {},
     async saveAppData(): Promise<void> {},
     async loadAppData(): Promise<string | undefined> {
       return undefined;

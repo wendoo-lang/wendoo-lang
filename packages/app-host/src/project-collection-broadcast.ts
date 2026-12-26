@@ -1,8 +1,9 @@
-/** Cross-tab messages for project collection and project changes. */
-export type ProjectCollectionBroadcastMessage =
-  | { type: "project-collection-changed"; projectCollectionId: string }
-  | { type: "project-collection-tombstoned"; projectCollectionId: string }
-  | { type: "project-tombstoned"; projectCollectionId: string; projectId: string };
+/** Cross-tab message for a change to the projects of a project collection. */
+export type ProjectCollectionBroadcastMessage = {
+  type: "project-tombstoned";
+  projectCollectionId: string;
+  projectId: string;
+};
 
 /** Broadcast channel used by project managers in one app namespace. */
 export interface ProjectCollectionBroadcast {
@@ -42,16 +43,11 @@ function isProjectCollectionBroadcastMessage(value: unknown): value is ProjectCo
     return false;
   }
   const message = value as Partial<ProjectCollectionBroadcastMessage>;
-  if (message.type === "project-collection-changed") {
-    return typeof message.projectCollectionId === "string";
-  }
-  if (message.type === "project-collection-tombstoned") {
-    return typeof message.projectCollectionId === "string";
-  }
-  if (message.type === "project-tombstoned") {
-    return typeof message.projectCollectionId === "string" && typeof message.projectId === "string";
-  }
-  return false;
+  return (
+    message.type === "project-tombstoned" &&
+    typeof message.projectCollectionId === "string" &&
+    typeof message.projectId === "string"
+  );
 }
 
 class BrowserProjectCollectionBroadcast implements ProjectCollectionBroadcast {

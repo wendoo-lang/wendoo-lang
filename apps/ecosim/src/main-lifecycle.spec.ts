@@ -4,6 +4,10 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const mainSource = readFileSync(fileURLToPath(new URL("./main.tsx", import.meta.url)), "utf8");
+const storeSource = readFileSync(
+  fileURLToPath(new URL("./services/ecosim-environment-store.ts", import.meta.url)),
+  "utf8"
+);
 
 describe("the app commits pending project writes before the page goes away", () => {
   test("page hide disposes the store, which flushes the pending project save", () => {
@@ -17,8 +21,19 @@ describe("the app commits pending project writes before the page goes away", () 
     );
     assert.ok(listener, "the app listens for visibilitychange");
     assert.match(listener[1], /document\.visibilityState === "hidden"/);
-    assert.match(listener[1], /ecosimStore\.projectManager\.flushAutoSave\(\)/);
+    assert.match(listener[1], /ecosimStore\.flushPendingSaves\(\)/);
     assert.doesNotMatch(listener[1], /dispose/);
+  });
+
+  test("the store flushes population counts with the project files, and both before it is disposed", () => {
+    const flush = storeSource.match(/async flushPendingSaves\(\)[^{]*\{([\s\S]*?)\n {2}\}/);
+    assert.ok(flush);
+    assert.match(flush[1], /_desiredCounts\.flush\(\)/);
+    assert.match(flush[1], /projectManager\.flushAutoSave\(\)/);
+    assert.match(
+      storeSource,
+      /dispose\(\): void \{\s*void this\._desiredCounts\.flush\(\);[\s\S]*?this\.host\.dispose\(\);/
+    );
   });
 });
 

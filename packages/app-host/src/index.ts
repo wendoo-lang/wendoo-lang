@@ -95,23 +95,8 @@ export {
   GITHUB_API_BASE_URL,
   JSDELIVR_CDN_BASE_URL,
 } from "./jsdelivr-extension-transport.js";
-export type { ProjectCollection, ProjectCollectionPinVerifier } from "./project-collection.js";
-export {
-  DEFAULT_PROJECT_COLLECTION_ID,
-  DEFAULT_PROJECT_COLLECTION_NAME,
-  normalizeProjectCollectionName,
-  PROJECT_COLLECTION_NAME_MAX_LENGTH,
-} from "./project-collection.js";
-export {
-  createProjectCollectionPinVerifier,
-  normalizeProjectCollectionPin,
-  PIN_HASH_BYTES,
-  PIN_PBKDF2_ITERATIONS,
-  PIN_SALT_BYTES,
-  PROJECT_COLLECTION_PIN_MAX_LENGTH,
-  PROJECT_COLLECTION_PIN_MIN_LENGTH,
-  verifyProjectCollectionPin,
-} from "./project-collection-pin.js";
+export type { ProjectCollection } from "./project-collection.js";
+export { DEFAULT_PROJECT_COLLECTION_ID } from "./project-collection.js";
 export type {
   ExtensionReference,
   ExtensionTarget,
@@ -166,30 +151,14 @@ export type { ProjectLock, ProjectLockHandle } from "./project-lock.js";
 export { createWebLocksProjectLock } from "./project-lock.js";
 export type {
   ActiveProject,
-  ProjectCollectionAccessState,
-  ProjectCollectionEvent,
-  ProjectCollectionProjectCommitResult,
-  ProjectCollectionReloadUnlock,
-  ProjectCollectionState,
-  ProjectCollectionStateSubscription,
-  ProjectCollectionSummary,
-  ProjectCollectionSummaryChange,
-  ProjectCollectionSummarySubscription,
-  ProjectCollectionSwitchResult,
-  ProjectCollectionUnlockResult,
   ProjectListSubscription,
   ProjectManagerOptions,
   ProjectPersistenceError,
   ProjectTransitionOptions,
 } from "./project-manager.js";
-export {
-  DEFAULT_PROJECT_NAME,
-  ProjectManager,
-  RELOAD_UNLOCK_REFRESH_INTERVAL_MS,
-  RELOAD_UNLOCK_TTL_MS,
-} from "./project-manager.js";
+export { DEFAULT_PROJECT_NAME, ProjectManager } from "./project-manager.js";
 export type { ProjectManifest } from "./project-manifest.js";
-export type { ProjectCollectionTabSession, ProjectRef, ProjectStore } from "./project-store.js";
+export type { ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
 export { registryTargetEntry, seedProjectTargets } from "./project-target-seed.js";
 export type { UnpackedTree, UnpackRefusal } from "./project-unpack.js";
 export { buildUnpackedTree, isUnpackRefusal, UnpackErrorCode } from "./project-unpack.js";

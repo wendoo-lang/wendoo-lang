@@ -1,4 +1,3 @@
-import type { ProjectCollection, ProjectCollectionState, ProjectManifest } from "@wendoo/app-host";
 import { AppHostError } from "@wendoo/app-host";
 import type { Assistant, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
 import { createAssistant, createEditedBrainWorkspaces, createPersonActivity } from "@wendoo/assistant-panel";
@@ -9,14 +8,13 @@ import {
   BrainEditorDialog,
   type BrainEditorDialogProps,
   BrainEditorProvider,
-  Button,
   downloadTextFile,
   ProjectPickerDialog,
   type ProjectPickerItem,
   pickFile,
   Toaster,
 } from "@wendoo/ui";
-import { Lock, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { ArchetypeScore, ScoreSnapshot } from "@/brain/score";
@@ -28,14 +26,13 @@ import { dataTypeIconMap, dataTypeNameMap } from "./brain/editor/data-type-icons
 import { createVfsAwareVisualProvider } from "./brain/editor/visual-provider";
 import { AssistantSidePanel } from "./components/AssistantSidePanel";
 import { NewProjectDialog } from "./components/NewProjectDialog";
-import { NewWorkspaceDialog } from "./components/NewWorkspaceDialog";
 import { ProjectHeader } from "./components/ProjectHeader";
 import { Sidebar } from "./components/Sidebar";
 import { WendooLogotype } from "./components/WendooLogo";
-import { WorkspacePinInput } from "./components/WorkspacePinInput";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import { appTileDocContent, createDocsRegistry } from "./docs/docs-registry";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
+import { useProjectList } from "./hooks/use-project-list";
 import { PhaserGame } from "./PhaserGame";
 import { assistantProviderStorage } from "./services/assistant-provider-persistence";
 import { assistantProviders } from "./services/assistant-providers";
@@ -219,18 +216,6 @@ function ClosingBrainEditor({
   );
 }
 
-interface PickerWorkspace {
-  collection: ProjectCollection;
-  pending: boolean;
-  createdByFlow: boolean;
-  context?: string;
-}
-
-interface PickerProjectListState {
-  projectCollectionId: string;
-  projects: ProjectManifest[];
-}
-
 function App() {
   const store = useEcosimEnvironment();
   const { assistant, assistantWorkspaces } = useMemo(() => {
@@ -280,17 +265,12 @@ function App() {
 
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isNewProjectOpen, setIsNewProjectOpen] = useState(false);
-  const [isNewWorkspaceOpen, setIsNewWorkspaceOpen] = useState(false);
-  const [pickerWorkspace, setPickerWorkspace] = useState<PickerWorkspace | undefined>();
-  const [projectCollectionState, setProjectCollectionState] = useState<ProjectCollectionState | undefined>();
-  const [projectName, setProjectName] = useState(() => store.activeProjectManifest?.name ?? "");
-  const [activeUnlockPin, setActiveUnlockPin] = useState("");
-  const [activeUnlockError, setActiveUnlockError] = useState<string | undefined>();
-  const [activeUnlockBusy, setActiveUnlockBusy] = useState(false);
-  const [projectListState, setProjectListState] = useState<PickerProjectListState | undefined>();
-  const pickerCommitInProgressRef = useRef(false);
-  const newProjectCommitInProgressRef = useRef(false);
-  const pendingWorkspaceCleanupRef = useRef<string | undefined>(undefined);
+  const activeProject = useSyncExternalStore(
+    useCallback((listener: () => void) => store.projectManager.onActiveProjectChange(listener), [store]),
+    () => store.activeProjectManifest
+  );
+  const projects = useProjectList(activeProject?.projectCollectionId, isPickerOpen || isNewProjectOpen);
+  const isOpeningProjectRef = useRef(false);
 
   /** Closes the brain editor and drops the archetype it was editing. */
   const closeBrainEditor = useCallback(() => {
@@ -299,29 +279,6 @@ function App() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    let unsubscribeProjectCollectionState = () => {};
-    store.projectManager
-      .watchProjectCollectionState((state) => {
-        setProjectCollectionState(state);
-        setProjectName(store.activeProjectManifest?.name ?? "");
-      })
-      .then(
-        (subscription) => {
-          if (!active) {
-            subscription.unsubscribe();
-            return;
-          }
-          unsubscribeProjectCollectionState = subscription.unsubscribe;
-          setProjectCollectionState(subscription.initial);
-          setProjectName(store.activeProjectManifest?.name ?? "");
-        },
-        () => {
-          if (active) {
-            toast.error("Failed to load workspace state");
-          }
-        }
-      );
     const unsubLoaded = store.onProjectLoaded(() => {
       const prefs = store.getUiPreferences();
       setTimeSpeed(prefs.timeScale);
@@ -334,68 +291,10 @@ function App() {
       toast.error("Autosave failed");
     });
     return () => {
-      active = false;
-      unsubscribeProjectCollectionState();
       unsubLoaded();
       unsubPersistenceError();
     };
   }, [closeBrainEditor, store]);
-
-  useEffect(() => {
-    const projectCollectionId = pickerWorkspace?.collection.projectCollectionId;
-    if (!projectCollectionId) {
-      setProjectListState(undefined);
-      return;
-    }
-    setProjectListState(undefined);
-    let active = true;
-    let unsubscribeProjectList = () => {};
-    store.projectManager
-      .watchProjectListForCollection(projectCollectionId, (projects) => {
-        setProjectListState({ projectCollectionId, projects });
-      })
-      .then(
-        (subscription) => {
-          if (!active) {
-            subscription.unsubscribe();
-            return;
-          }
-          unsubscribeProjectList = subscription.unsubscribe;
-          setProjectListState({ projectCollectionId, projects: subscription.initial });
-        },
-        () => {
-          if (active) {
-            toast.error("Failed to load projects");
-            setProjectListState(undefined);
-            setIsPickerOpen(false);
-            setPickerWorkspace(undefined);
-          }
-        }
-      );
-    return () => {
-      active = false;
-      unsubscribeProjectList();
-    };
-  }, [pickerWorkspace?.collection.projectCollectionId, store]);
-
-  useEffect(() => {
-    if (!pickerWorkspace?.pending) {
-      return;
-    }
-    return store.projectManager.onProjectCollectionEvent((event) => {
-      if (
-        event.type === "project-collection-tombstoned" &&
-        event.projectCollectionId === pickerWorkspace.collection.projectCollectionId
-      ) {
-        if (pendingWorkspaceCleanupRef.current === event.projectCollectionId) {
-          return;
-        }
-        setIsPickerOpen(false);
-        setPickerWorkspace(undefined);
-        toast.error("Workspace was removed in another tab");
-      }
-    });
-  }, [pickerWorkspace, store]);
 
   useEffect(() => {
     if (!scene) return;
@@ -405,115 +304,31 @@ function App() {
     }
   }, [scene, debugEnabled]);
 
-  const pickerProjectCollectionId = pickerWorkspace?.collection.projectCollectionId;
-  const pickerProjectListReady =
-    pickerProjectCollectionId !== undefined && projectListState?.projectCollectionId === pickerProjectCollectionId;
-  const projectList = pickerProjectListReady ? projectListState.projects : [];
   const pickerItems = useMemo<ProjectPickerItem[]>(
-    () =>
-      projectList.map((p) => ({
-        id: p.id,
-        title: p.name,
-        updatedAt: p.updatedAt,
-      })),
-    [projectList]
+    () => (projects ?? []).map(({ id, name, updatedAt }) => ({ id, title: name, updatedAt })),
+    [projects]
   );
-
-  const openProjectPickerForWorkspace = useCallback(
-    (collection: ProjectCollection, context?: string) => {
-      const activeCollectionId =
-        projectCollectionState?.activeProjectCollection?.projectCollectionId ??
-        store.projectManager.activeProjectCollection?.projectCollectionId;
-      setPickerWorkspace({
-        collection,
-        pending: activeCollectionId !== undefined && collection.projectCollectionId !== activeCollectionId,
-        createdByFlow: false,
-        context,
-      });
-      setIsPickerOpen(true);
-    },
-    [projectCollectionState?.activeProjectCollection?.projectCollectionId, store]
-  );
-
-  const unlockWorkspace = useCallback(
-    async (projectCollectionId: string, pin: string): Promise<ProjectCollection> => {
-      const collection = await store.unlockProjectCollection(projectCollectionId, pin);
-      store.track("workspace.unlock");
-      return collection;
-    },
-    [store]
-  );
-
-  const clearPickerWorkspace = useCallback(() => {
-    setPickerWorkspace(undefined);
-    setProjectListState(undefined);
-  }, []);
-
-  const cancelPickerWorkspace = useCallback(() => {
-    const workspace = pickerWorkspace;
-    setIsPickerOpen(false);
-    clearPickerWorkspace();
-    if (workspace?.pending && workspace.createdByFlow) {
-      const projectCollectionId = workspace.collection.projectCollectionId;
-      pendingWorkspaceCleanupRef.current = projectCollectionId;
-      store.projectManager
-        .deleteProjectCollection(projectCollectionId)
-        .catch(() => {
-          toast.error("Failed to delete workspace");
-        })
-        .finally(() => {
-          if (pendingWorkspaceCleanupRef.current === projectCollectionId) {
-            pendingWorkspaceCleanupRef.current = undefined;
-          }
-        });
-    }
-  }, [clearPickerWorkspace, pickerWorkspace, store]);
-
-  const finishPickerCommit = useCallback(() => {
-    pickerCommitInProgressRef.current = false;
-    newProjectCommitInProgressRef.current = false;
-    setIsPickerOpen(false);
-    setIsNewProjectOpen(false);
-    clearPickerWorkspace();
-  }, [clearPickerWorkspace]);
 
   const handleSelectProject = useCallback(
     (id: string) => {
-      const workspace = pickerWorkspace;
-      if (!workspace || pickerCommitInProgressRef.current) {
-        return;
-      }
-      const projects =
-        projectListState?.projectCollectionId === workspace.collection.projectCollectionId
-          ? projectListState.projects
-          : [];
-      if (!projects.some((project) => project.id === id)) {
-        return;
-      }
-      pickerCommitInProgressRef.current = true;
-      const commit = workspace.pending
-        ? store.switchProjectCollectionAndOpenProject(workspace.collection.projectCollectionId, id)
-        : store.switchProject(id);
-      commit.then(
+      if (isOpeningProjectRef.current) return;
+      isOpeningProjectRef.current = true;
+      store.switchProject(id).then(
         () => {
-          if (workspace.createdByFlow) store.track("workspace.new");
+          isOpeningProjectRef.current = false;
           store.track("project.select");
-          finishPickerCommit();
         },
         (error: unknown) => {
-          pickerCommitInProgressRef.current = false;
+          isOpeningProjectRef.current = false;
           if (error instanceof AppHostError && error.code === "PROJECT_ALREADY_OPEN_IN_ANOTHER_TAB") {
             toast.error("This project is already open in another tab");
           } else {
             toast.error("Failed to open project");
           }
-          if (workspace.pending) {
-            setIsPickerOpen(true);
-          }
         }
       );
     },
-    [finishPickerCommit, pickerWorkspace, projectListState, store]
+    [store]
   );
 
   const handleDeleteProject = useCallback(
@@ -531,126 +346,22 @@ function App() {
   );
 
   const handleNewProject = useCallback(() => {
-    if (!pickerProjectListReady) {
-      return;
-    }
     setIsPickerOpen(false);
     setIsNewProjectOpen(true);
-  }, [pickerProjectListReady]);
+  }, []);
 
   const handleNewProjectConfirm = useCallback(
     (name: string) => {
-      const workspace = pickerWorkspace;
-      if (workspace?.pending) {
-        newProjectCommitInProgressRef.current = true;
-        store.switchProjectCollectionAndCreateProject(workspace.collection.projectCollectionId, name).then(
-          () => {
-            if (workspace.createdByFlow) store.track("workspace.new");
-            store.track("project.new");
-            finishPickerCommit();
-          },
-          () => {
-            newProjectCommitInProgressRef.current = false;
-            toast.error("Failed to create project");
-            setIsPickerOpen(true);
-          }
-        );
-        return;
-      }
       store.createProject(name).then(
         () => {
           store.track("project.new");
-          finishPickerCommit();
         },
         () => {
           toast.error("Failed to create project");
         }
       );
     },
-    [finishPickerCommit, pickerWorkspace, store]
-  );
-
-  const handleNewProjectOpenChange = useCallback(
-    (open: boolean) => {
-      setIsNewProjectOpen(open);
-      if (!open && pickerWorkspace?.pending && !newProjectCommitInProgressRef.current) {
-        setIsPickerOpen(true);
-      }
-    },
-    [pickerWorkspace]
-  );
-
-  const handleProjectPickerOpenChange = useCallback(
-    (open: boolean) => {
-      if (open) {
-        setIsPickerOpen(true);
-        return;
-      }
-      if (pickerCommitInProgressRef.current) {
-        setIsPickerOpen(false);
-        return;
-      }
-      cancelPickerWorkspace();
-    },
-    [cancelPickerWorkspace]
-  );
-
-  const handleNewWorkspaceConfirm = useCallback(
-    (name: string) => {
-      store.projectManager.createProjectCollection(name).then(
-        (collection) => {
-          setIsNewWorkspaceOpen(false);
-          setPickerWorkspace({
-            collection,
-            pending: true,
-            createdByFlow: true,
-            context: `Created ${new Date(collection.createdAt).toLocaleDateString()}`,
-          });
-          setIsPickerOpen(true);
-        },
-        (error: unknown) => {
-          if (error instanceof AppHostError && error.code === "INVALID_PROJECT_COLLECTION_NAME") {
-            toast.error(error.message);
-            return;
-          }
-          toast.error("Failed to create workspace");
-        }
-      );
-    },
     [store]
-  );
-
-  const handleActiveWorkspaceUnlock = useCallback(
-    (event: React.FormEvent) => {
-      event.preventDefault();
-      const projectCollectionId = projectCollectionState?.activeProjectCollection?.projectCollectionId;
-      if (!projectCollectionId || activeUnlockBusy) {
-        return;
-      }
-      setActiveUnlockBusy(true);
-      setActiveUnlockError(undefined);
-      unlockWorkspace(projectCollectionId, activeUnlockPin).then(
-        () => {
-          setActiveUnlockPin("");
-          setActiveUnlockBusy(false);
-          toast.success("Workspace unlocked");
-        },
-        (error: unknown) => {
-          setActiveUnlockBusy(false);
-          if (error instanceof AppHostError) {
-            setActiveUnlockError(error.message);
-            return;
-          }
-          setActiveUnlockError("Failed to unlock workspace");
-        }
-      );
-    },
-    [
-      activeUnlockBusy,
-      activeUnlockPin,
-      projectCollectionState?.activeProjectCollection?.projectCollectionId,
-      unlockWorkspace,
-    ]
   );
 
   const handleExportProject = useCallback(() => {
@@ -721,22 +432,6 @@ function App() {
       }
     );
   }, [store]);
-
-  const defaultNewProjectName = useMemo(() => `Project ${projectList.length + 1}`, [projectList.length]);
-  const activeWorkspaceLocked = projectCollectionState?.access === "locked";
-  const activeWorkspaceName = projectCollectionState?.activeProjectCollection?.name ?? "Workspace";
-
-  useEffect(() => {
-    if (activeWorkspaceLocked) {
-      setScene(null);
-      setBrainsLoaded(false);
-      setBrainLoadFailure(undefined);
-      setSnapshot(null);
-      setIsSidebarOpen(false);
-      closeBrainEditor();
-      prevSnapshotRef.current = null;
-    }
-  }, [activeWorkspaceLocked, closeBrainEditor]);
 
   const docRevision = useSyncExternalStore(store.subscribeToDocRevision, store.getDocRevisionSnapshot);
   const vfsRevision = useSyncExternalStore(store.subscribeToVfsRevision, store.getVfsRevisionSnapshot);
@@ -878,75 +573,27 @@ function App() {
         <h1 className="sr-only">Wendoo Simulation</h1>
         {/* Game Canvas -- flex-1 lets the Phaser Scale.FIT fill available space */}
         <main className="flex-1 min-w-0 relative bg-canvas" aria-label="Game canvas">
-          {activeWorkspaceLocked ? (
-            <div className="flex h-full min-h-screen items-center justify-center bg-background p-4 text-foreground">
-              <form
-                className="w-full max-w-sm rounded-lg border border-border bg-card p-5 shadow-2xl"
-                onSubmit={handleActiveWorkspaceUnlock}
-              >
-                <div className="mb-4 flex items-center gap-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning">
-                    <Lock className="h-5 w-5" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="truncate text-lg font-semibold">Workspace Locked</h2>
-                    <p className="truncate text-sm text-muted-foreground">{activeWorkspaceName}</p>
-                  </div>
-                </div>
-                <WorkspacePinInput
-                  label="PIN"
-                  value={activeUnlockPin}
-                  disabled={activeUnlockBusy}
-                  autoFocus
-                  labelClassName="text-sm font-medium text-foreground"
-                  inputClassName="border-input bg-background"
-                  buttonClassName="text-muted-foreground hover:text-foreground"
-                  resetVisibilityKey={projectCollectionState?.activeProjectCollection?.projectCollectionId}
-                  onValueChange={(value) => {
-                    setActiveUnlockPin(value);
-                    setActiveUnlockError(undefined);
-                  }}
-                />
-                {activeUnlockError && (
-                  <p className="mt-2 text-sm text-destructive" role="alert">
-                    {activeUnlockError}
-                  </p>
-                )}
-                <Button className="mt-4 w-full" type="submit" disabled={!activeUnlockPin || activeUnlockBusy}>
-                  {activeUnlockBusy ? "Unlocking..." : "Unlock Workspace"}
-                </Button>
-              </form>
-            </div>
-          ) : (
-            <PhaserGame store={store} onSceneBrainState={handleSceneBrainState} />
-          )}
+          <PhaserGame store={store} onSceneBrainState={handleSceneBrainState} />
           <ProjectHeader
-            projectName={projectName}
-            projectCollectionState={projectCollectionState}
-            onBrowseProjects={openProjectPickerForWorkspace}
-            onUnlockWorkspace={unlockWorkspace}
-            onNewProject={() => setIsNewProjectOpen(true)}
-            onNewWorkspace={() => setIsNewWorkspaceOpen(true)}
+            projectName={activeProject?.name ?? ""}
+            onBrowseProjects={() => setIsPickerOpen(true)}
+            onNewProject={handleNewProject}
             onExportProject={handleExportProject}
             onImportProject={handleImportProject}
           />
-          {!activeWorkspaceLocked && (
-            <button
-              type="button"
-              className="absolute top-3 right-3 z-40 md:hidden flex items-center justify-center w-10 h-10 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md"
-              onClick={() => setIsSidebarOpen((o) => !o)}
-              aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
-            >
-              {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-          )}
-          {!activeWorkspaceLocked && (
-            <WendooLogotype className="pointer-events-none absolute bottom-3 left-3 z-30 h-7 w-auto text-foreground/30" />
-          )}
+          <button
+            type="button"
+            className="absolute top-3 right-3 z-40 md:hidden flex items-center justify-center w-10 h-10 rounded-lg bg-background/80 backdrop-blur border border-border shadow-md"
+            onClick={() => setIsSidebarOpen((o) => !o)}
+            aria-label={isSidebarOpen ? "Close sidebar" : "Open sidebar"}
+          >
+            {isSidebarOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+          <WendooLogotype className="pointer-events-none absolute bottom-3 left-3 z-30 h-7 w-auto text-foreground/30" />
         </main>
 
         {/* Backdrop -- mobile only */}
-        {!activeWorkspaceLocked && isSidebarOpen && (
+        {isSidebarOpen && (
           <div
             className="fixed inset-0 z-40 bg-black/50 md:hidden"
             onClick={() => setIsSidebarOpen(false)}
@@ -954,24 +601,22 @@ function App() {
           />
         )}
 
-        {!activeWorkspaceLocked && (
-          <Sidebar
-            assistant={assistant}
-            snapshot={snapshot}
-            timeSpeed={timeSpeed}
-            onTimeSpeedChange={handleTimeSpeedChange}
-            isPlaying={isPlaying}
-            onTogglePlay={handleTogglePlay}
-            onEditBrain={handleEditBrain}
-            brainsReady={scene !== null && brainsLoaded}
-            brainLoadFailure={brainLoadFailure}
-            onDesiredCountChange={handleDesiredCountChange}
-            onToggleDebug={handleToggleDebug}
-            debugEnabled={debugEnabled}
-            isOpen={isSidebarOpen}
-            onClose={() => setIsSidebarOpen(false)}
-          />
-        )}
+        <Sidebar
+          assistant={assistant}
+          snapshot={snapshot}
+          timeSpeed={timeSpeed}
+          onTimeSpeedChange={handleTimeSpeedChange}
+          isPlaying={isPlaying}
+          onTogglePlay={handleTogglePlay}
+          onEditBrain={handleEditBrain}
+          brainsReady={scene !== null && brainsLoaded}
+          brainLoadFailure={brainLoadFailure}
+          onDesiredCountChange={handleDesiredCountChange}
+          onToggleDebug={handleToggleDebug}
+          debugEnabled={debugEnabled}
+          isOpen={isSidebarOpen}
+          onClose={() => setIsSidebarOpen(false)}
+        />
 
         {/* Brain Editor Dialog (rendered at root for proper overlay) */}
         <DocsBrainEditorProvider
@@ -996,24 +641,10 @@ function App() {
 
         <ProjectPickerDialog
           open={isPickerOpen}
-          onOpenChange={handleProjectPickerOpenChange}
-          title={`Projects in ${pickerWorkspace?.collection.name ?? "Workspace"}`}
-          description={
-            pickerWorkspace?.pending
-              ? `Choose a project to open this workspace, or close to stay in ${
-                  projectCollectionState?.activeProjectCollection?.name ?? "the current workspace"
-                }.`
-              : "Select a project to open, or create a new one."
-          }
-          workspaceContext={pickerWorkspace?.context}
-          emptyStateMessage={
-            pickerProjectListReady
-              ? `${pickerWorkspace?.collection.name ?? "This workspace"} has no projects yet.`
-              : "Loading projects..."
-          }
+          onOpenChange={setIsPickerOpen}
+          emptyStateMessage={projects === undefined ? "Loading projects..." : undefined}
           projects={pickerItems}
-          activeProjectId={projectCollectionState?.activeProjectId}
-          projectDeletionDisabled={pickerWorkspace?.pending === true}
+          activeProjectId={activeProject?.id}
           onSelect={handleSelectProject}
           onDelete={handleDeleteProject}
           onCreate={handleNewProject}
@@ -1021,15 +652,9 @@ function App() {
 
         <NewProjectDialog
           open={isNewProjectOpen}
-          onOpenChange={handleNewProjectOpenChange}
+          onOpenChange={setIsNewProjectOpen}
           onConfirm={handleNewProjectConfirm}
-          defaultName={defaultNewProjectName}
-        />
-
-        <NewWorkspaceDialog
-          open={isNewWorkspaceOpen}
-          onOpenChange={setIsNewWorkspaceOpen}
-          onConfirm={handleNewWorkspaceConfirm}
+          defaultName={`Project ${(projects?.length ?? 0) + 1}`}
         />
       </div>
 

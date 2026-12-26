@@ -8,7 +8,6 @@ import {
   AppHostErrorCode,
   createInMemoryProjectFileSystem,
   type ProjectCollection,
-  type ProjectCollectionUnlockResult,
   type ProjectFileChange,
   type ProjectFileSnapshot,
   type ProjectFileSystem,
@@ -60,12 +59,7 @@ function createActiveProject(id: string): ActiveProject {
 }
 
 function createProjectCollection(): ProjectCollection {
-  return {
-    projectCollectionId: "collection-1",
-    name: "Collection",
-    createdAt: 1,
-    updatedAt: 1,
-  };
+  return { projectCollectionId: "collection-1", createdAt: 1 };
 }
 
 function installEmptyLocalStorage(): () => void {
@@ -127,10 +121,6 @@ function stubProjectManager(filesystem: ProjectFileSystem): ProjectManager {
     } as ActiveProject,
     activeProjectCollection: createProjectCollection(),
     async init(): Promise<void> {},
-    async getProjectCollectionState(): Promise<{ access: "ready" }> {
-      return { access: "ready" };
-    },
-    async ensureDefaultProject(): Promise<void> {},
     async saveAppData(): Promise<void> {},
     async loadAppData(): Promise<string | undefined> {
       return undefined;
@@ -230,115 +220,69 @@ describe("AppEnvironmentHost project transitions", () => {
     assert.strictEqual(unloadingCalls, 0);
   });
 
-  it("flushes app-owned project state before locking the active project collection and reloads without resaving on unlock", async () => {
+  it("saves the outgoing project's state before unloading it and loads the next one without resaving", async () => {
     const restoreLocalStorage = installEmptyLocalStorage();
-    const activeProject = createActiveProject("active");
-    const saveAppDataCalls: Array<{ key: string; data: string }> = [];
     const events: string[] = [];
-    const projectManagerStub: {
-      activeProject: ActiveProject | undefined;
-      activeProjectCollection: ProjectCollection;
-      saveAppData(key: string, data: string): Promise<void>;
-      loadAppData(key: string): Promise<string | undefined>;
-      deleteAppData(key: string): Promise<void>;
-      lockProjectCollection(
-        projectCollectionId: string,
-        options?: { beforeActiveProjectChange?: () => void }
-      ): Promise<void>;
-      unlockProjectCollection(projectCollectionId: string, pin: string): Promise<ProjectCollectionUnlockResult>;
-    } = {
-      activeProject,
+    const projectManagerStub = {
+      activeProject: createActiveProject("active"),
       activeProjectCollection: createProjectCollection(),
-      async saveAppData(key: string, data: string): Promise<void> {
+      async saveAppData(key: string): Promise<void> {
         events.push(`save:${key}`);
-        saveAppDataCalls.push({ key, data });
       },
       async loadAppData(key: string): Promise<string | undefined> {
         events.push(`load:${key}`);
         return undefined;
       },
-      async deleteAppData(key: string): Promise<void> {
-        events.push(`delete:${key}`);
-      },
-      async lockProjectCollection(
-        _projectCollectionId: string,
-        options?: { beforeActiveProjectChange?: () => void }
-      ): Promise<void> {
-        events.push("lock");
+      async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
+        events.push(`open:${id}`);
         options?.beforeActiveProjectChange?.();
-        projectManagerStub.activeProject = undefined;
-      },
-      async unlockProjectCollection(): Promise<ProjectCollectionUnlockResult> {
-        events.push("unlock");
-        projectManagerStub.activeProject = activeProject;
-        return { collection: projectManagerStub.activeProjectCollection, access: "ready" };
+        projectManagerStub.activeProject = createActiveProject(id);
+        return projectManagerStub.activeProject;
       },
     };
-    const projectManager = projectManagerStub as unknown as ProjectManager;
     const host = new AppEnvironmentHost({
-      projectManager,
+      projectManager: projectManagerStub as unknown as ProjectManager,
       modules: [],
       mounts: [],
     });
-    const unloadingProjectIds: Array<string | undefined> = [];
     host.onProjectUnloading(() => {
       events.push(`unload:${host.activeProjectManifest?.id ?? ""}`);
-      unloadingProjectIds.push(host.activeProjectManifest?.id);
     });
     host.onProjectLoaded(() => {
-      events.push("loaded");
+      events.push(`loaded:${host.activeProjectManifest?.id ?? ""}`);
     });
 
     try {
-      await host.lockProjectCollection("collection-1");
-      await host.unlockProjectCollection("collection-1", "1234");
+      await host.switchProject("next");
     } finally {
       restoreLocalStorage();
     }
 
-    assert.deepStrictEqual(saveAppDataCalls, [{ key: "brains", data: "{}" }]);
-    assert.deepStrictEqual(unloadingProjectIds, ["active"]);
     assert.deepStrictEqual(events, [
       "load:brains",
       "save:brains",
-      "lock",
+      "open:next",
       "unload:active",
-      "unlock",
       "load:installed-extensions",
       "load:extension-install-log",
       "load:brains",
-      "loaded",
+      "loaded:next",
     ]);
-    assert.strictEqual(host.activeProjectManifest?.id, "active");
   });
 
   it("clears the outgoing project's user types on unload", async () => {
     const restoreLocalStorage = installEmptyLocalStorage();
-    const activeProject = createActiveProject("active");
-    const projectManagerStub: {
-      activeProject: ActiveProject | undefined;
-      activeProjectCollection: ProjectCollection;
-      saveAppData(key: string, data: string): Promise<void>;
-      loadAppData(key: string): Promise<string | undefined>;
-      deleteAppData(key: string): Promise<void>;
-      lockProjectCollection(
-        projectCollectionId: string,
-        options?: { beforeActiveProjectChange?: () => void }
-      ): Promise<void>;
-    } = {
-      activeProject,
+    const projectManagerStub = {
+      activeProject: createActiveProject("active"),
       activeProjectCollection: createProjectCollection(),
       async saveAppData(): Promise<void> {},
       async loadAppData(): Promise<string | undefined> {
         return undefined;
       },
-      async deleteAppData(): Promise<void> {},
-      async lockProjectCollection(
-        _projectCollectionId: string,
-        options?: { beforeActiveProjectChange?: () => void }
-      ): Promise<void> {
+      async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
         options?.beforeActiveProjectChange?.();
-        projectManagerStub.activeProject = undefined;
+        projectManagerStub.activeProject = createActiveProject(id);
+        return projectManagerStub.activeProject;
       },
     };
     const host = new AppEnvironmentHost({
@@ -357,7 +301,7 @@ describe("AppEnvironmentHost project transitions", () => {
     assert.ok(types.resolveByName(typeName));
 
     try {
-      await host.lockProjectCollection("collection-1");
+      await host.switchProject("next");
     } finally {
       restoreLocalStorage();
     }
@@ -454,10 +398,6 @@ function stubProjectManagerWithAppData(
     },
     activeProjectCollection: createProjectCollection(),
     async init(): Promise<void> {},
-    async getProjectCollectionState(): Promise<{ access: "ready" }> {
-      return { access: "ready" };
-    },
-    async ensureDefaultProject(): Promise<void> {},
     async open(id: string, options?: { beforeActiveProjectChange?: () => void }): Promise<ActiveProject> {
       options?.beforeActiveProjectChange?.();
       activeProject = createActiveProject(id);
@@ -949,10 +889,6 @@ function stubProjectManagerWithLiveExtensions(
     },
     activeProjectCollection: createProjectCollection(),
     async init(): Promise<void> {},
-    async getProjectCollectionState(): Promise<{ access: "ready" }> {
-      return { access: "ready" };
-    },
-    async ensureDefaultProject(): Promise<void> {},
     async updateActive(updates: { extensions?: Record<string, string> }): Promise<void> {
       activeProject = {
         manifest: { ...activeProject.manifest, ...updates },
@@ -1305,10 +1241,6 @@ describe("AppEnvironmentHost brain cache reconciliation", () => {
       activeProject: createActiveProject(PROJECT_ID),
       activeProjectCollection: createProjectCollection(),
       async init(): Promise<void> {},
-      async getProjectCollectionState(): Promise<{ access: "ready" }> {
-        return { access: "ready" };
-      },
-      async ensureDefaultProject(): Promise<void> {},
       async saveAppData(key: string, data: string): Promise<void> {
         appData.set(key, data);
       },
@@ -1378,10 +1310,6 @@ describe("AppEnvironmentHost unreadable stored records", () => {
       activeProject: createActiveProject(PROJECT_ID),
       activeProjectCollection: createProjectCollection(),
       async init(): Promise<void> {},
-      async getProjectCollectionState(): Promise<{ access: "ready" }> {
-        return { access: "ready" };
-      },
-      async ensureDefaultProject(): Promise<void> {},
       async saveAppData(key: string, data: string): Promise<void> {
         appData.set(key, data);
       },

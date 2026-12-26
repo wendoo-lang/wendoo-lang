@@ -19,13 +19,10 @@ export interface ProjectPickerItem {
 export interface ProjectPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  title?: string;
-  description?: string;
-  workspaceContext?: string;
+  /** What stands in place of the project cards when there are none. */
   emptyStateMessage?: string;
   projects: ProjectPickerItem[];
   activeProjectId?: string;
-  projectDeletionDisabled?: boolean;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onCreate: () => void;
@@ -74,7 +71,6 @@ interface ProjectCardProps {
   project: ProjectPickerItem;
   isActive: boolean;
   isConfirmingDelete: boolean;
-  deleteDisabled: boolean;
   onSelect: (id: string) => void;
   onDelete: (id: string) => void;
   onStartDelete: () => void;
@@ -85,7 +81,6 @@ function ProjectCard({
   project,
   isActive,
   isConfirmingDelete,
-  deleteDisabled,
   onSelect,
   onDelete,
   onStartDelete,
@@ -111,8 +106,7 @@ function ProjectCard({
   descriptionParts.push(`Last modified ${formatRelativeTime(project.updatedAt)}.`);
   if (project.tags?.length) descriptionParts.push(`Tags: ${project.tags.join(", ")}.`);
   if (isActive) descriptionParts.push("Currently active.");
-  if (!isActive && !deleteDisabled) descriptionParts.push("Press Delete to delete.");
-  if (!isActive && deleteDisabled) descriptionParts.push("Project deletion is unavailable while choosing a workspace.");
+  if (!isActive) descriptionParts.push("Press Delete to delete.");
 
   return (
     <li
@@ -160,7 +154,7 @@ function ProjectCard({
           aria-current={isActive ? true : undefined}
           onClick={() => onSelect(project.id)}
           onKeyDown={(e) => {
-            if (!isActive && !deleteDisabled && (e.key === "Delete" || e.key === "Backspace")) {
+            if (!isActive && (e.key === "Delete" || e.key === "Backspace")) {
               e.preventDefault();
               onStartDelete();
             }
@@ -168,7 +162,7 @@ function ProjectCard({
         />
       )}
 
-      {!isActive && !deleteDisabled && !isConfirmingDelete && (
+      {!isActive && !isConfirmingDelete && (
         <button
           tabIndex={-1}
           type="button"
@@ -223,13 +217,9 @@ function ProjectCard({
 export function ProjectPickerDialog({
   open,
   onOpenChange,
-  title = "Projects",
-  description = "Select a project to open, or create a new one.",
-  workspaceContext,
-  emptyStateMessage = "This workspace has no projects yet.",
+  emptyStateMessage = "No projects yet.",
   projects,
   activeProjectId,
-  projectDeletionDisabled = false,
   onSelect,
   onDelete,
   onCreate,
@@ -254,8 +244,8 @@ export function ProjectPickerDialog({
         }}
       >
         <DialogHeader className="flex-col space-y-0.5 border-b px-4 py-3 sm:px-6 sm:py-4">
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{workspaceContext ? `${description} ${workspaceContext}` : description}</DialogDescription>
+          <DialogTitle>Projects</DialogTitle>
+          <DialogDescription>Select a project to open, or create a new one.</DialogDescription>
         </DialogHeader>
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 md:grid-cols-4" aria-label="Projects">
@@ -283,7 +273,6 @@ export function ProjectPickerDialog({
                 project={project}
                 isActive={project.id === activeProjectId}
                 isConfirmingDelete={confirmingDeleteId === project.id}
-                deleteDisabled={projectDeletionDisabled}
                 onSelect={handleSelect}
                 onDelete={onDelete}
                 onStartDelete={() => setConfirmingDeleteId(project.id)}

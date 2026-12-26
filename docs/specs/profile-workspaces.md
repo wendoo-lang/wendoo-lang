@@ -4,7 +4,7 @@ status: Draft
 # Active status:   Draft -> Review -> Accepted -> Committed -> In-Progress -> Shipped
 # Terminal status: Rejected | Withdrawn | Superseded (set superseded-by)
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Profile Workspaces
@@ -50,8 +50,9 @@ provider's permanent one. Names and email addresses change, so neither is used.
 `app-host` does not know about identity. The app passes it the provider id and
 the user id, and `app-host` forms the collection id from them.
 
-The store gets an operation that returns the collection with a given id and
-creates it if absent, in one transaction.
+The store's `getOrCreateProjectCollection` returns the collection with a given id and
+creates it if absent, in one transaction. A collection is its id and when it was
+created; it has no name, and the app words what it is called.
 
 Hugging Face is the only sign-in at first. Once there is a second, two sign-ins
 of one person are two profiles with two workspaces, and connecting Hugging Face
@@ -152,42 +153,40 @@ To give a project to someone else, export it and import it, as today.
 
 Removing a profile's projects from a computer is deferred.
 
-## What goes
+## The one set of projects
 
-| Area | Removed |
-| --- | --- |
-| `app-host` | `project-collection-pin.ts`, `pinVerifier`, the locked access state, unlocking and locking, the reload-unlock record and its timer, the upgrade steps in `idb-project-store.ts` with `LegacyProjectManifest` and the workspaces-to-files move, creating, renaming and switching collections by a person's choice |
-| `bridge-app` | `unlockProjectCollection`, `lockProjectCollection` and the locked branch of `initialize` |
-| ecosim | the workspace menu in `ProjectHeader`, `NewWorkspaceDialog`, `WorkspacePinDialog`, `WorkspacePinInput`, the lock screen, the picker's pending-workspace steps |
-| Usage events | `workspace.new`, `workspace.lock`, `workspace.unlock` |
+Without sign-in the app has the shared workspace alone. The header holds one project
+menu -- new, browse, export, import -- and the project's name. Nothing in it names a
+workspace.
 
-The header keeps one project menu -- new, browse, export, import -- and the
-project's name.
-
-**A clean start.** The IndexedDB store opens a database under a new name, at
-version 1. Projects stored before are not carried over, in any app that uses the
-store. A new name also means that a tab left open on the old database cannot
-hold up the new one.
+The IndexedDB database is `<keyPrefix>-project-store`, at version 1. Projects of the
+earlier database, `<keyPrefix>-projects`, are neither read nor deleted, in any app that
+uses the store.
 
 ## Other users of the code
 
-- **microbit-sim** uses only the default collection and no workspace screen. It
-  needs no code change; projects stored in it before start over with the new
-  database. It gets profile workspaces when it gets sign-in.
+- **microbit-sim** uses only the default collection and no workspace screen. Projects
+  stored in it before start over with the new database. It gets profile workspaces when
+  it gets sign-in.
 - **Folder mode** has one fixed collection holding one project, and no sign-in.
-  `WorkspaceFolderProjectStore` drops the members the interface loses and
-  refuses the new ones, as it refuses creating a project.
+  That collection has the default id, which is the one the project manager opens.
+  `WorkspaceFolderProjectStore` refuses any other, as it refuses creating a project.
 
 ## Points for the build
 
-- `updateProject` in the IndexedDB store reads a manifest and writes it back in
-  two transactions. A write that straddles the move would put the project back
-  in its old workspace. The read and write become one transaction.
-- ecosim saves population counts after a delay, to whichever project is active
-  when the delay ends. Moving, signing out and switching projects write a
-  pending count first.
-- Changes in other tabs' project lists are not broadcast today. The move adds a
-  message naming the project and both collections.
+- `ProjectManager.init` opens the default collection. It needs the profile's id at
+  startup.
+- `switchProjectCollection` serves signing out. The app has to reach it through the
+  host's project transition, which `AppEnvironmentHost` does not offer yet.
+- When another tab deletes the open project, the project manager opens a replacement
+  and the host is not told. The tab goes on showing the deleted project, and what the
+  person changes there is lost or lands in the replacement. Signing out across tabs
+  changes the project from outside in the same way, so the host has to follow a project
+  change it did not start. This comes first.
+- Changes in other tabs' project lists are not broadcast, apart from a deletion. The
+  move adds a message naming the project and both collections.
+- A pending population count is written when the host announces that the project
+  closes. The move closes nothing, so it writes a pending count itself.
 
 ## Set by this draft
 
@@ -202,8 +201,7 @@ These follow from the design but have not been ruled on one by one.
 
 ## Order of work
 
-1. **Simplify.** Remove everything under "What goes", start the new database, and
-   keep the last-opened record per workspace. The app then has only the shared
-   workspace. This needs no sign-in.
+1. **Simplify.** Done: one shared workspace, the new database, and a last-opened record
+   for each workspace.
 2. **Link profiles.** With Hugging Face sign-in: profile workspaces, the move,
    sign-out across tabs, and copying in.
