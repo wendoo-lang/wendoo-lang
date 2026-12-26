@@ -6,6 +6,7 @@
 | [app-host](app-host/)                     | Project management, project file storage, and IDB persistence for Wendoo apps                                                   |
 | [assistant-bridge](assistant-bridge/)     | The Assistant tool contract, catalog digest, trace summarizer, target adapter interface, and rehearsal adapter kit                 |
 | [assistant-harness](assistant-harness/)   | The Assistant's agent loop, system prompt, conversation, turn events, and the transport contract a model provider implements       |
+| [assistant-providers](assistant-providers/) | What a model provider of the Assistant is, and the providers themselves, each under its own entry                              |
 | [assistant-relay](assistant-relay/)       | The assistant relay protocol: session handshake, turn events, and the tool-call wire of the split loop                             |
 | [bridge-app](bridge-app/)                 | App-side client for the Wendoo bridge                                                                                           |
 | [bridge-client](bridge-client/)           | Client SDK for the Wendoo Lang VS Code bridge                                                                                   |

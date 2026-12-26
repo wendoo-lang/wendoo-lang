@@ -279,7 +279,9 @@ The harness keeps one conversation per brain, in memory, for the life of the
 page, and drops a person's conversations when they sign out. It holds requests,
 tool calls with their results, final messages, and the text the model wrote
 beside tool calls. That last kind is never drawn; the panel's diagnostic export
-includes it, so an odd turn can be studied. A credential is never part of the
+includes it, so an odd turn can be studied. Some models, the current Claude ones
+among them, send that text as reasoning, which arrives empty unless a transport
+asks for summaries. A credential is never part of the
 record, because the harness never holds one.
 
 ## Providers

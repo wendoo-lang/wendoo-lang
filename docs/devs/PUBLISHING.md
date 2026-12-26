@@ -21,6 +21,7 @@ bridge-client     -> bridge-protocol, core, service-api
 assistant-bridge  -> app-host, assistant-relay, core
 assistant-harness -> assistant-bridge, core
 assistant-panel   -> assistant-bridge, assistant-relay, core, ui
+assistant-providers -> assistant-harness, assistant-bridge (dev)
 bridge-app        -> app-host, bridge-client, bridge-protocol, core, ts-compiler
 wendoo            -> app-host, assistant-bridge, service-api
 ```
