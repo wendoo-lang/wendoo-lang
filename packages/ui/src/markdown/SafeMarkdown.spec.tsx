@@ -123,6 +123,12 @@ describe("references", () => {
     assert.doesNotMatch(markup, /text-warning/);
   });
 
+  test("stands the words linked to a reference where the caller draws nothing for it", () => {
+    const markup = render("so [<b>it</b>](rule:gone) waits");
+
+    assert.match(markup, /<p[^>]*>so &lt;b&gt;it&lt;\/b&gt; waits<\/p>/);
+  });
+
   test("falls back to the unresolved form for a reference the caller draws nothing for", () => {
     const markup = renderToStaticMarkup(
       <SafeMarkdown

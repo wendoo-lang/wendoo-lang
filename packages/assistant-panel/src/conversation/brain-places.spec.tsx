@@ -109,6 +109,14 @@ describe("where the document's rules stand", () => {
     assert.equal(brainPlacesOf(stand.edited, stand.workspaces)?.locateRule("rule-gone"), undefined);
   });
 
+  test("tells a page the document holds from one it does not", () => {
+    const stand = standing(twoPages);
+    const places = brainPlacesOf(stand.edited, stand.workspaces);
+
+    assert.equal(places?.hasPage("page-1"), true);
+    assert.equal(places?.hasPage("page-gone"), false);
+  });
+
   test("reads the document afresh, so a rule added since is placed too", () => {
     const rules: FakeRule[] = [{ ruleId: "rule-a" }];
     const stand = standing(documentOf([{ pageId: "page-0", rules }]));

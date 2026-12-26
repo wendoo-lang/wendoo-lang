@@ -1,6 +1,5 @@
 export type {
   KeyAccess,
-  ModelChoice,
   ModelProvider,
   ProviderConnection,
   ProviderGuide,

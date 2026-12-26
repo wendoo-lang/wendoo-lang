@@ -11,7 +11,7 @@ import { kBrainDeskFill } from "@wendoo/ui/brain-editor/brain-desk";
 import type { RenderMarkdownReference } from "@wendoo/ui/markdown/SafeMarkdown";
 import { SafeMarkdown } from "@wendoo/ui/markdown/SafeMarkdown";
 import { MarkdownReferenceForm } from "@wendoo/ui/markdown/safe-markdown-tokens";
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { namedToolActivity } from "./conversation/activity";
 import type {
   BuildBlock,
@@ -36,8 +36,8 @@ import type { RunCell, RunCellCall, RunEvidence, RunMarker } from "./conversatio
 import { RunActivity, RunMarkerKind } from "./conversation/run";
 import type { StandingState } from "./conversation/standing";
 import { answerless, standingHolds, standingState } from "./conversation/standing";
-import { ReferenceChip, TileChip } from "./conversation/TileChip";
-import type { BrainSurface, TileLook } from "./conversation/tile-visuals";
+import { ReferenceChip, ReferenceLink, TileChip } from "./conversation/TileChip";
+import type { BrainSurface, ReadTileLook, TileLook } from "./conversation/tile-visuals";
 import { BrainSurfaceProvider, unresolvedTileLook, useCallLooks, useTileLooks } from "./conversation/tile-visuals";
 import type { PendingAsk, TurnDoing } from "./session/machine";
 import { AssistantStatus } from "./session/machine";
@@ -391,41 +391,56 @@ function RuleCard({ rule, context }: { rule: ReceiptRule; context: TranscriptCon
   );
 }
 
+/** What showing the rule or page `id` in the editor does; `undefined` where the host stands no document holding it. */
+function showing(places: BrainPlaces | undefined, form: MarkdownReferenceForm, id: string): (() => void) | undefined {
+  if (places === undefined) return undefined;
+  if (form === MarkdownReferenceForm.Page) {
+    return places.hasPage(id) ? () => places.reveal({ pageId: id }) : undefined;
+  }
+  const placed = places.locateRule(id);
+  return placed && (() => places.reveal({ pageId: placed.pageId, ruleId: id }));
+}
+
 /**
- * Draws each thing the assistant names in its own words as the chip its surface
- * stands for it: a tile as its own chip, a rule as its number, and a page as its
- * name. A rule is numbered from the document the host stands where there is one,
- * and from what the conversation itself has seen where there is not; a chip the
- * host can show is one the person can tap. A reference to something neither has
- * ever seen is left to the unresolved form the renderer falls back to.
+ * Draws each thing the assistant names in its own words: a tile as its own chip,
+ * a rule as a chip of its number, a page as a chip of its name, and words linked
+ * to a rule or a page as those words. A rule is numbered from the document the
+ * host stands where there is one, and from what the conversation itself has seen
+ * where there is not. What the host can show is something the person can tap.
+ * Answers `undefined` for a chip of something neither has ever seen, and for
+ * linked words the host has nothing to show for.
  */
+export function referenceRenderer(
+  context: TranscriptContext,
+  look: ReadTileLook,
+  places: BrainPlaces | undefined
+): RenderMarkdownReference {
+  return ({ form, id, words }) => {
+    if (form === MarkdownReferenceForm.Tile) {
+      const word = context.labels.get(id);
+      const found = look(id) ?? (word === undefined ? undefined : unresolvedTileLook(word));
+      return found === undefined ? undefined : <TileChip tileId={id} look={found} />;
+    }
+    const show = showing(places, form, id);
+    if (words !== undefined) {
+      return show && <ReferenceLink form={form} id={id} words={words} onActivate={show} />;
+    }
+    if (form === MarkdownReferenceForm.Page) {
+      const page = context.pages.get(id);
+      return page && <ReferenceChip form={form} id={id} label={page.name} onActivate={show} />;
+    }
+    const line = places?.locateRule(id)?.line ?? context.ruleLines.get(id);
+    return line === undefined ? undefined : (
+      <ReferenceChip form={form} id={id} label={`rule ${line}`} onActivate={show} />
+    );
+  };
+}
+
+/** The {@link referenceRenderer} over what the host stands around the transcript. */
 function useReferenceRenderer(context: TranscriptContext): RenderMarkdownReference {
   const look = useTileLooks();
   const places = useBrainPlaces();
-  return useCallback(
-    (span) => {
-      if (span.form === MarkdownReferenceForm.Tile) {
-        const word = context.labels.get(span.id);
-        const found = look(span.id) ?? (word === undefined ? undefined : unresolvedTileLook(word));
-        return found === undefined ? undefined : <TileChip tileId={span.id} look={found} />;
-      }
-      if (span.form === MarkdownReferenceForm.Page) {
-        const page = context.pages.get(span.id);
-        if (page === undefined) return undefined;
-        const show = places === undefined ? undefined : () => places.reveal({ pageId: span.id });
-        return <ReferenceChip form={span.form} id={span.id} label={page.name} onActivate={show} />;
-      }
-      const placed = places?.locateRule(span.id);
-      const line = placed?.line ?? context.ruleLines.get(span.id);
-      if (line === undefined) return undefined;
-      const show =
-        placed === undefined || places === undefined
-          ? undefined
-          : () => places.reveal({ pageId: placed.pageId, ruleId: span.id });
-      return <ReferenceChip form={span.form} id={span.id} label={`rule ${line}`} onActivate={show} />;
-    },
-    [look, places, context]
-  );
+  return useMemo(() => referenceRenderer(context, look, places), [look, places, context]);
 }
 
 /** What the edits gathered on one page left standing, and the story of how they got there. */

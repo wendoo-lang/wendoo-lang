@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import type { ModelEffort } from "@wendoo/assistant-harness";
+import { anthropicModelId } from "@wendoo/assistant-providers/anthropic";
 import { pricedModels } from "./prices";
 import type { TrialRequest } from "./requests";
 import { requestKinds, requests } from "./requests";
@@ -13,7 +14,7 @@ Without --live it only checks them and estimates the cost.
   --requests a,b    these requests, held-back ones included; default all but the held-back
   --kinds a,b       only requests of these kinds: ${requestKinds.join(", ")}
   --held-back       also the requests held back from tuning
-  --models a,b      default claude-opus-5-6; also ${pricedModels.slice(1).join(", ")}
+  --models a,b      default ${anthropicModelId}; also ${pricedModels.filter((model) => model !== anthropicModelId).join(", ")}
   --efforts a,b     default medium; also low, high, xhigh, max
   --repeats n       runs of each request, model and effort; default 1
   --parallel n      runs at the same time; default 4
@@ -57,7 +58,7 @@ export function readOptions(argv: readonly string[]): RunnerOptions {
       requests: { type: "string" },
       kinds: { type: "string", default: requestKinds.join(",") },
       "held-back": { type: "boolean", default: false },
-      models: { type: "string", default: "claude-opus-5-6" },
+      models: { type: "string", default: anthropicModelId },
       efforts: { type: "string", default: "medium" },
       repeats: { type: "string", default: "1" },
       parallel: { type: "string", default: "4" },

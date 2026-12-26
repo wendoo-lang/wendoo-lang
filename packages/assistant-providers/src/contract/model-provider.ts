@@ -7,15 +7,13 @@ export interface ModelProvider {
   readonly displayName: string;
   readonly guide: ProviderGuide;
   readonly access: KeyAccess | SessionAccess;
-  /** The models offered to the person, the recommended one first. */
-  models(connection: ProviderConnection, signal: AbortSignal): Promise<readonly ModelChoice[]>;
   /**
    * Make one small real request, which costs the person next to nothing.
-   * Rejects with a `ProviderError` when `connection` cannot serve the model.
+   * Rejects with a `ProviderError` when `connection` cannot serve the assistant.
    */
-  check(connection: ProviderConnection, modelId: string, signal: AbortSignal): Promise<void>;
+  check(connection: ProviderConnection, signal: AbortSignal): Promise<void>;
   /** A transport for one conversation. It holds the reasoning of the turns it wrote. */
-  createTransport(connection: ProviderConnection, modelId: string): ModelTransport;
+  createTransport(connection: ProviderConnection): ModelTransport;
 }
 
 /** The person pastes a key. */
@@ -58,11 +56,4 @@ export interface ProviderGuide {
 export interface ProviderLink {
   readonly purpose: "get-access" | "billing" | "revoke";
   readonly url: string;
-}
-
-/** A model a person can pick. */
-export interface ModelChoice {
-  /** The provider's id for the model. */
-  readonly id: string;
-  readonly displayName: string;
 }

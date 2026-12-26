@@ -4,13 +4,15 @@ import type { ModelProvider, ProviderConnection } from "../contract/model-provid
 import { createAnthropicTransport } from "./anthropic-transport.js";
 import { toProviderError } from "./failures.js";
 import { anthropicGuide } from "./guide.js";
-import { anthropicModels } from "./models.js";
 
 /** What the Anthropic provider takes from outside. */
 export interface AnthropicProviderOptions {
   /** Sends every request. Defaults to the global `fetch`. */
   readonly fetch?: typeof fetch;
 }
+
+/** The model the provider runs the assistant on. */
+export const anthropicModelId = "claude-sonnet-5-6";
 
 /** The one address a person's key is sent to. */
 const apiAddress = "https://api.anthropic.com";
@@ -42,13 +44,12 @@ export function anthropicProvider(options: AnthropicProviderOptions = {}): Model
     displayName: "Anthropic",
     guide: anthropicGuide,
     access: { kind: "key", looksValid: looksLikeApiKey },
-    models: async () => anthropicModels,
-    check: async (connection, modelId, signal) => {
+    check: async (connection, signal) => {
       const client = connect(connection);
       try {
         await client.messages.create(
           {
-            model: modelId,
+            model: anthropicModelId,
             max_tokens: 16,
             output_config: { effort: "low" },
             messages: [{ role: "user", content: "Say ok." }],
@@ -59,6 +60,7 @@ export function anthropicProvider(options: AnthropicProviderOptions = {}): Model
         throw toProviderError(cause, client);
       }
     },
-    createTransport: (connection, modelId) => createAnthropicTransport({ client: connect(connection), modelId }),
+    createTransport: (connection) =>
+      createAnthropicTransport({ client: connect(connection), modelId: anthropicModelId }),
   };
 }

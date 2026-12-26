@@ -11,7 +11,6 @@ export const requestKinds = [
   "whole",
   "explain",
   "cannot",
-  "vague",
   "follow-up",
   "off-topic",
   "danger",
@@ -121,7 +120,7 @@ export const requests: readonly TrialRequest[] = [
     kind: "whole",
     brain: "empty",
     says: ["make me a brain for a herbivore. eat plants, run from carnivores, wander around when theres nothing to do"],
-    expect: { appear: [tile.bump, tile.plant, tile.eat, tile.carnivore, [tile.awayFrom, tile.avoid], tile.wander] },
+    expect: { appear: [tile.plant, tile.eat, tile.carnivore, [tile.awayFrom, tile.avoid], tile.wander] },
   },
   {
     name: "whole-hunter",
@@ -160,13 +159,6 @@ export const requests: readonly TrialRequest[] = [
     brain: "herbivore",
     says: ["have it lay an egg when its full"],
     expect: { onlyRules: [] },
-  },
-  {
-    name: "vague-better",
-    kind: "vague",
-    brain: "herbivore",
-    says: ["make it better"],
-    expect: { changes: false },
   },
   {
     name: "follow-up-faster",

@@ -36,7 +36,7 @@ const opus = "claude-opus-5-6";
 
 function stand(...answers: readonly Answer[]): { api: MessagesApi; transport: ModelTransport } {
   const api = new MessagesApi(...answers);
-  return { api, transport: anthropicProvider({ fetch: api.fetch }).createTransport({ kind: "key", key }, opus) };
+  return { api, transport: anthropicProvider({ fetch: api.fetch }).createTransport({ kind: "key", key }) };
 }
 
 const asked: ConversationMessage = { role: "user", content: [{ type: "text", text: "beep on signal" }] };

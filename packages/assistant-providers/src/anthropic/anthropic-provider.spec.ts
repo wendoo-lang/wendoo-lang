@@ -11,7 +11,7 @@ import { createTargetAdapter, FakeActionKeys, ruleIdAt } from "@wendoo/assistant
 import type { ProviderErrorCode } from "@wendoo/assistant-harness";
 import { Conversation, createWorkspaceToolClient, ProviderError } from "@wendoo/assistant-harness";
 import { ManualTimer } from "@wendoo/assistant-harness/testing";
-import { anthropicProvider } from "./anthropic-provider.js";
+import { anthropicModelId, anthropicProvider } from "./anthropic-provider.js";
 import type { Answer } from "./test-only-messages-api.js";
 import {
   failing,
@@ -25,7 +25,6 @@ import {
 } from "./test-only-messages-api.js";
 
 const key = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz";
-const model = "claude-sonnet-5-6";
 
 test("a pasted key is told from other things a person could paste", () => {
   const { access } = anthropicProvider();
@@ -53,17 +52,17 @@ describe("checking a connection", () => {
   function check(answer: Answer): { api: MessagesApi; checked: Promise<void> } {
     const api = new MessagesApi(answer);
     const provider = anthropicProvider({ fetch: api.fetch });
-    return { api, checked: provider.check({ kind: "key", key: ` ${key}\n` }, model, new AbortController().signal) };
+    return { api, checked: provider.check({ kind: "key", key: ` ${key}\n` }, new AbortController().signal) };
   }
 
-  test("makes one request, on the model it was asked about, with the key alone", async () => {
+  test("makes one request, on the provider's model, with the key alone", async () => {
     const { api, checked } = check(() =>
       Response.json({ id: "msg_1", type: "message", role: "assistant", content: [], stop_reason: "max_tokens" })
     );
     await checked;
 
     assert.equal(api.sent.length, 1);
-    assert.equal(api.body(0).model, model);
+    assert.equal(api.body(0).model, anthropicModelId);
     assert.equal(api.sent[0]?.headers.get("authorization"), `Bearer ${key}`);
   });
 
@@ -110,7 +109,7 @@ test("a turn of the harness edits a brain over the transport", async () => {
     tools: createWorkspaceToolClient(() => workspace),
     timer: new ManualTimer().timer,
   });
-  const transport = anthropicProvider({ fetch: api.fetch }).createTransport({ kind: "key", key }, model);
+  const transport = anthropicProvider({ fetch: api.fetch }).createTransport({ kind: "key", key });
 
   const ending = await conversation.send({ kind: "text", text: "emit when the signal is on" }, { transport });
 

@@ -35,6 +35,41 @@ export function TileChip({ tileId, look }: { tileId: string; look: TileLook }) {
   );
 }
 
+/**
+ * Words of the assistant's sentence that point at a rule or a page of the
+ * document, which the person can tap to be shown it.
+ */
+export function ReferenceLink({
+  form,
+  id,
+  words,
+  onActivate,
+}: {
+  form: MarkdownReferenceForm;
+  id: string;
+  words: string;
+  onActivate: () => void;
+}) {
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a button element cannot wrap from line to line with the sentence
+    <span
+      role="button"
+      tabIndex={0}
+      data-assistant-reference={form}
+      data-assistant-reference-id={id}
+      onClick={onActivate}
+      onKeyDown={(event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        onActivate();
+      }}
+      className="cursor-pointer underline underline-offset-2 transition-opacity hover:opacity-80"
+    >
+      {words}
+    </span>
+  );
+}
+
 /** How a chip the person can tap reads under the pointer. */
 const tappableChipClasses = "cursor-pointer transition-[filter] hover:brightness-125";
 

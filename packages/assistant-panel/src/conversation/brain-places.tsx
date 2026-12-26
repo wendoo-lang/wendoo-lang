@@ -23,6 +23,8 @@ export interface BrainPlaces {
    * rule the document no longer holds, and for one standing on no page.
    */
   readonly locateRule: (ruleId: string) => RulePlace | undefined;
+  /** Whether the document holds the page `pageId` as it is right now. */
+  readonly hasPage: (pageId: string) => boolean;
   /** Show `place` in the editor, recording the person's reaching for it as their own. */
   readonly reveal: (place: EditedBrainPlace) => void;
 }
@@ -48,6 +50,15 @@ function rulePlaceIn(brainDef: BrainDef, ruleId: string): RulePlace | undefined 
   return undefined;
 }
 
+/** Whether a page of `brainDef` is `pageId`. */
+function holdsPage(brainDef: BrainDef, pageId: string): boolean {
+  const pages = brainDef.pages();
+  for (let at = 0; at < pages.size(); at++) {
+    if (pages.get(at)?.pageId() === pageId) return true;
+  }
+  return false;
+}
+
 /**
  * The places the brain `edited` stands holds, read from its working copy each
  * time they are asked for, so a document edited since still answers correctly.
@@ -62,6 +73,7 @@ export function brainPlacesOf(
   const { brainDef, reveal } = edited;
   return {
     locateRule: (ruleId: string): RulePlace | undefined => rulePlaceIn(brainDef, ruleId),
+    hasPage: (pageId: string): boolean => holdsPage(brainDef, pageId),
     reveal: (place: EditedBrainPlace): void => {
       workspaces.notePersonInteraction(brainDef.id());
       reveal(place);

@@ -43,11 +43,16 @@ import {
   RelayTurnEndCode,
 } from "@wendoo/assistant-relay";
 import type { IBrainTileDef, ITileCatalog } from "@wendoo/core/brain";
+import type { EditedBrainPlace } from "@wendoo/ui/brain-editor/EditedBrainContext";
+import type { MarkdownReferenceSpan } from "@wendoo/ui/markdown/SafeMarkdown";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ConversationViewProps } from "./ConversationView";
-import { ConversationView, intentKeyAction, landKeyboardInIntent } from "./ConversationView";
+import { ConversationView, intentKeyAction, landKeyboardInIntent, referenceRenderer } from "./ConversationView";
+import { transcriptContext } from "./conversation/blocks";
 import type { BrainPlaces } from "./conversation/brain-places";
 import type { LibraryOffers } from "./conversation/library-offers";
+import { ReferenceLink } from "./conversation/TileChip";
 import type { BrainSurface } from "./conversation/tile-visuals";
 import { AssistantStatus } from "./session/machine";
 
@@ -2234,6 +2239,7 @@ describe("the things the assistant names", () => {
   function placing(line: number): BrainPlaces {
     return {
       locateRule: (ruleId: string) => (ruleId === "rule-1" ? { pageId: wandering.pageId, line } : undefined),
+      hasPage: (pageId: string) => pageId === wandering.pageId,
       reveal: () => {},
     };
   }
@@ -2264,11 +2270,79 @@ describe("the things the assistant names", () => {
   test("keeps the number the conversation read for a rule the standing document places nowhere", () => {
     const markup = render({
       record: namedBoth,
-      brainPlaces: { locateRule: () => undefined, reveal: () => {} },
+      brainPlaces: { locateRule: () => undefined, hasPage: () => false, reveal: () => {} },
     });
 
     assert.match(markup, /data-assistant-reference-word[^>]*>rule 2</);
     assert.match(/<(?:button|span)[^>]*data-assistant-reference="rule"[^>]*>/.exec(markup)?.[0] ?? "", /^<span/);
+  });
+
+  /** A record of the assistant saying `text`, having read nothing. */
+  function saying(text: string): ConversationRecord {
+    return record([{ kind: "assistant", steps: [said(text)] }]);
+  }
+
+  test("draws words linked to a rule or a page as those words, which the person can tap", () => {
+    const markup = render({
+      record: saying("Now [the first](rule:rule-1) waits, then [the second](`page:page-wandering`)."),
+      brainPlaces: placing(2),
+    });
+
+    assert.deepEqual(
+      [
+        ...markup.matchAll(
+          /<span role="button" tabindex="0"[^>]*data-assistant-reference-id="([^"]*)"[^>]*>([^<]*)<\/span>/g
+        ),
+      ].map(([, id, words]) => [id, words]),
+      [
+        ["rule-1", "the first"],
+        ["page-wandering", "the second"],
+      ]
+    );
+  });
+
+  test("leaves linked words as plain text where the host has nothing to show for them", () => {
+    const cases: readonly (readonly [string, BrainPlaces | undefined])[] = [
+      ["See [these words](rule:rule-gone).", placing(2)],
+      ["See [these words](page:page-gone).", placing(2)],
+      ["See [these words](rule:rule-1).", undefined],
+      ["See [these words](tile:tile.sensor).", placing(2)],
+      ["See [these words](cannot).", placing(2)],
+      ["See [these words](javascript:steal(1)", placing(2)],
+    ];
+    for (const [text, brainPlaces] of cases) {
+      const markup = render({ record: saying(text), brainPlaces });
+
+      assert.match(markup, />See these words\.?</, text);
+      assert.deepEqual(valuesOf(markup, "data-assistant-reference"), [], text);
+    }
+  });
+
+  test("shows the rule or the page when it is tapped, by its chip and by words linked to it", () => {
+    const shown: EditedBrainPlace[] = [];
+    const draw = referenceRenderer(transcriptContext(namedBoth), () => undefined, {
+      ...placing(2),
+      reveal: (place) => shown.push(place),
+    });
+    const tap = (span: MarkdownReferenceSpan): void =>
+      (draw(span) as ReactElement<{ onActivate: () => void }>).props.onActivate();
+
+    for (const words of [undefined, "these words"]) {
+      tap({ kind: "reference", form: "rule", id: "rule-1", words });
+      tap({ kind: "reference", form: "page", id: wandering.pageId, words });
+    }
+
+    const [rule, page] = [{ pageId: wandering.pageId, ruleId: "rule-1" }, { pageId: wandering.pageId }];
+    assert.deepEqual(shown, [rule, page, rule, page]);
+  });
+
+  test("answers Enter and Space on linked words as it does a tap, and no other key", () => {
+    const answered: string[] = [];
+    let pressed = "";
+    const link = ReferenceLink({ form: "rule", id: "rule-1", words: "it", onActivate: () => answered.push(pressed) });
+    for (pressed of ["Enter", " ", "Tab", "a"]) link.props.onKeyDown({ key: pressed, preventDefault: () => {} });
+
+    assert.deepEqual(answered, ["Enter", " "]);
   });
 });
 

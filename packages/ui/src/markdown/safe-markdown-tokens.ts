@@ -11,18 +11,26 @@ export type MarkdownReferenceForm = (typeof MarkdownReferenceForm)[keyof typeof 
 /** The forms a reference opens with, as the alternation the pattern reads them by. */
 const referenceForms = Object.values(MarkdownReferenceForm).join("|");
 
+/** The forms a link can point at, as the alternation the pattern reads them by. */
+const linkedForms = [MarkdownReferenceForm.Rule, MarkdownReferenceForm.Page].join("|");
+
 /**
  * One run of inline content inside a block. `text` carries the characters the
  * run stands for, with the markers that named it already removed. A `reference`
  * run carries the durable id it names, which the surface draws the thing itself
- * for.
+ * for, and `words` where the text links words of its own to that thing.
  */
 export type MarkdownSpan =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "strong"; readonly text: string }
   | { readonly kind: "emphasis"; readonly text: string }
   | { readonly kind: "code"; readonly text: string }
-  | { readonly kind: "reference"; readonly form: MarkdownReferenceForm; readonly id: string };
+  | {
+      readonly kind: "reference";
+      readonly form: MarkdownReferenceForm;
+      readonly id: string;
+      readonly words?: string;
+    };
 
 /**
  * One block of the safe subset: a paragraph, a header the subset reads as an
@@ -46,9 +54,10 @@ interface InlinePattern {
  *
  * This table and `renderSpan` in `SafeMarkdown.tsx` are the two places a new
  * inline form is added: a pattern here, and the element its span kind draws as
- * there. A reference takes the backticked form of one of the words
- * {@link MarkdownReferenceForm} names, and stands ahead of the plain code form
- * so a backticked reference is never read as code.
+ * there. A reference is one of the words {@link MarkdownReferenceForm} names and
+ * an id, in backticks; a rule or a page is also the target of a link, with or
+ * without backticks around it. Each stands ahead of the plain form that would
+ * claim the same characters.
  */
 const inlinePatterns: readonly InlinePattern[] = [
   {
@@ -61,6 +70,15 @@ const inlinePatterns: readonly InlinePattern[] = [
   {
     pattern: /(?<![0-9A-Za-z_])_([^\s_][^\n_]*?)_(?![0-9A-Za-z_])/,
     span: (match) => ({ kind: "emphasis", text: match[1] }),
+  },
+  {
+    pattern: new RegExp(`\\[([^\\]\\n]+)\\]\\((\`?)(${linkedForms}):([^\`)\\s]+)\\2\\)`),
+    span: (match) => ({
+      kind: "reference",
+      form: match[3] as MarkdownReferenceForm,
+      id: match[4]!,
+      words: match[1]!,
+    }),
   },
   { pattern: /\[([^\]\n]*)\]\([^)\n]*\)/, span: (match) => ({ kind: "text", text: match[1] }) },
 ];

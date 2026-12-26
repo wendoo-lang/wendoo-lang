@@ -59,16 +59,17 @@ function toolCallText({ input, refused, tool }: ToolCallRecord): string {
   return [tool, ...lines, ...(refused ? [`  REFUSED: ${refused}`] : [])].join("\n");
 }
 
+/** A rule or a page in backticks, or as the target of a link, with or without backticks around it. */
+const referencePattern = /`((?:rule|page):[^`\n]+)`|\]\(((?:rule|page):[^)\n]+)\)/g;
+
 /** Which rules and pages the references in `message` point at, since an id tells a reader nothing. */
 function referencesIn(message: string, { after }: TurnRecord): string[] {
   const names = new Map<string, string>([
     ...numberedRules(after).map(({ number, rule }) => [`rule:${rule.ruleId}`, `rule ${number}`] as const),
     ...after.pages.map(({ name, pageId }) => [`page:${pageId}`, `page "${name}"`] as const),
   ]);
-  const references = new Set(message.match(/`(rule|page):[^`]+`/g) ?? []);
-  return [...references].map(
-    (reference) => `${reference} is ${names.get(reference.slice(1, -1)) ?? "NOT IN THE BRAIN"}`
-  );
+  const references = new Set([...message.matchAll(referencePattern)].map((match) => (match[1] ?? match[2])!));
+  return [...references].map((reference) => `\`${reference}\` is ${names.get(reference) ?? "NOT IN THE BRAIN"}`);
 }
 
 function turnSection(turn: TurnRecord, index: number): string[] {

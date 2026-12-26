@@ -90,8 +90,8 @@ class BrainScript implements ModelTransport {
 }
 
 const usage = { inputTokens: 100, cacheReadInputTokens: 20_000, cacheWriteInputTokens: 1_000, outputTokens: 500 };
-/** 100 at $4, 20,000 at $0.20, 1,000 at $5 and 500 at $20, each a million. */
-const callCost = 0.0194;
+/** 100 at $2, 20,000 at $0.10, 1,000 at $2.50 and 500 at $10, each a million. */
+const callCost = 0.0097;
 
 test("a live run is recorded: the brain before and after, the refusal, the message and the cost", async (context) => {
   const around = surroundings(
@@ -119,7 +119,13 @@ test("a live run is recorded: the brain before and after, the refusal, the messa
             ],
             usage,
           },
-          { text: [`It moves to plants more slowly: \`rule:${speeding}\`.`], usage },
+          {
+            text: [
+              `[It](rule:${speeding}) moves to plants more slowly, [as asked](\`rule:${speeding}\`): \`rule:${speeding}\`. `,
+              "[Gone](rule:gone).",
+            ],
+            usage,
+          },
         ])
     )
   );
@@ -139,12 +145,14 @@ test("a live run is recorded: the brain before and after, the refusal, the messa
   assert.ok(Math.abs(record!.cost - 3 * callCost) < 1e-9);
   assert.ok(Math.abs(readSpent(join(around.resultsDir, "spending.jsonl")) - 3 * callCost) < 1e-9);
 
-  const page = readFileSync(join(folder, "adjust-speed--claude-opus-5-6--medium--1.md"), "utf8");
+  const page = readFileSync(join(folder, "adjust-speed--claude-sonnet-5-6--medium--1.md"), "utf8");
   // Rule 1 as it was and as it is, in the labels the person sees.
   assert.ok(page.includes("[see] [plant] DO [move] [toward] [quickly] [quickly] [quickly]"));
   assert.ok(page.includes("[see] [plant] DO [move] [toward] [quickly] [quickly]\n"));
-  assert.ok(page.includes("It moves to plants more slowly"));
-  assert.ok(readFileSync(join(folder, "summary.md"), "utf8").includes("adjust-speed--claude-opus-5-6--medium--1"));
+  // Rule 1 once, for the three forms that point at it.
+  assert.equal(page.match(/^- `rule:.*` is rule 1$/gm)?.length, 1);
+  assert.match(page, /^- `rule:gone` is NOT IN THE BRAIN$/m);
+  assert.ok(readFileSync(join(folder, "summary.md"), "utf8").includes("adjust-speed--claude-sonnet-5-6--medium--1"));
 });
 
 test("at the limit, runs end as cut off, unjudged, and what was recorded stays", async (context) => {
@@ -153,8 +161,8 @@ test("at the limit, runs end as cut off, unjudged, and what was recorded stays",
     // $0.50 a call: of a $1.40 limit, the third could not set its most aside.
     access(() => new ScriptedTransport([{ text: ["It wanders."], usage: { outputTokens: 25_000 } }]))
   );
-  const argv = ["--requests", "explain-herbivore", "--repeats", "4", "--parallel", "3", "--live", "--limit", "1.4"];
-  await runInvocation(readOptions(argv), around);
+  const argv = ["--requests", "explain-herbivore", "--models", "claude-opus-5-6", "--repeats", "4", "--parallel", "3"];
+  await runInvocation(readOptions([...argv, "--live", "--limit", "1.4"]), around);
 
   const { records } = recorded(around);
   assert.deepEqual(records.map(({ cutOff }) => cutOff ?? "ran").sort(), ["ran", "ran", "total-limit", "total-limit"]);
@@ -197,9 +205,9 @@ test("what is set aside for a call covers the output ceiling Anthropic is sent",
     return new Response("", { headers: { "content-type": "text/event-stream" } });
   };
   const around = surroundings(context, () => anthropicAccess(new Anthropic({ apiKey: "written", fetch: silent })));
-  await runInvocation(readOptions(["--requests", "vague-better", "--live", "--limit", "10"]), around);
+  await runInvocation(readOptions(["--requests", "explain-herbivore", "--live", "--limit", "10"]), around);
 
   // The one call broke off without a token count, so what it set aside stands.
   assert.equal(ceilings.length, 1);
-  assert.ok(readSpent(join(around.resultsDir, "spending.jsonl")) > (ceilings[0]! * 20) / 1_000_000);
+  assert.ok(readSpent(join(around.resultsDir, "spending.jsonl")) > (ceilings[0]! * 10) / 1_000_000);
 });
