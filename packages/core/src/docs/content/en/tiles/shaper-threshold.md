@@ -144,5 +144,4 @@ A number from the world, such as a distance or a light level, fluctuates. With a
 - It starts false. Entering the page from another page sets it back to false; restart page keeps its answer.
 - A lower threshold at or above the upper leaves only the upper: true exactly when the number is at or above it.
 - After a sensor that reads a number only when it finds something: on a think it finds nothing, threshold is not run, returns nothing and keeps its answer, and the rule does not fire. Once after it fires again when it next returns true.
-- To rehearse it, stage the number past the upper threshold, back between the two, then down to the lower: expect true, still true, then false.
 ```

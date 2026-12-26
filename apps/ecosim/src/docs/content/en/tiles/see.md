@@ -116,6 +116,5 @@ The pages for `tile:tile.modifier->modifier.distance.nearby` and `tile:tile.modi
 `concept:rule-evaluation`
 
 ```assistant
-- A rehearsal arena holds no obstacles, so in a rehearsal a creature inside the cone and within range is always seen. When a rehearsal sees nothing, the cause is distance or facing, never an obstacle.
-- Sight is refreshed every third think, each creature on its own phase, so a creature staged right on a distance line can read true on some thinks and false on others. Stage a scenario a pixel or more to either side of a line, never on it.
+- Sight is refreshed every third think, each creature on its own phase, so a creature right on a distance line can read true on some thinks and false on others.
 ```

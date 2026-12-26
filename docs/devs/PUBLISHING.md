@@ -19,6 +19,7 @@ docs              -> core, ui
 ts-compiler       -> core, service-api
 bridge-client     -> bridge-protocol, core, service-api
 assistant-bridge  -> app-host, assistant-relay, core
+assistant-harness -> assistant-bridge, core
 assistant-panel   -> assistant-bridge, assistant-relay, core, ui
 bridge-app        -> app-host, bridge-client, bridge-protocol, core, ts-compiler
 wendoo            -> app-host, assistant-bridge, service-api

@@ -128,15 +128,19 @@ reserves nothing for them.
 3. The first model call that asks for no tool ends the turn. Its text is the
    final message.
 
-The tile catalog is part of the system prompt. The prompt orders its content
-from stable to changing, so a provider that caches a prefix can reuse it.
+The system prompt holds the instructions and the target's tile catalog. It and
+the tool list stay the same for a whole conversation, and messages are only added
+at the end: the brain as it stands, its own tiles, and any change to the target's
+tiles go in the newest request. A provider can then reuse its cache, and accept
+back its own reasoning, which some models refuse once anything before it changed.
 
 ### Limits
 
 A turn is bounded by a maximum number of model calls. Within it the harness
 recovers once from a tool call cut off mid-write and once from a call that
 produced nothing, and ends a turn whose identical failing call keeps
-repeating. A model call that goes silent is abandoned after a set time.
+repeating. A model call that goes silent is abandoned after a set
+time and ends the turn as `unreachable`, as does an answer that breaks off.
 
 ### When the person edits during a turn
 
@@ -180,7 +184,7 @@ type TurnEnding =
   | { readonly kind: "finished"; readonly message: string }
   | { readonly kind: "stopped" }
   | { readonly kind: "person-took-over" }
-  /** The turn ran out of model calls or kept repeating a failing call. */
+  /** The turn ran out of model calls, kept repeating a failing call, or kept producing nothing usable. */
   | { readonly kind: "gave-up" }
   | { readonly kind: "failed"; readonly error: ProviderErrorCode | "tool-failed" };
 ```
@@ -201,19 +205,73 @@ commands are in the document. That is why the change list cannot name an edit
 that did not happen. It is a record of the turn, not a live view: an edit the
 person undoes afterwards stays listed.
 
+### What it is tuned for
+
+Small asks: a change of up to about four rules, such as adding a behavior,
+adjusting one, or fixing one that misbehaves. The prompt, the effort and the
+limits are chosen for these, and they are what a model is first judged on.
+
+It can also write a whole brain. A larger ask is carried out in the same turn,
+without a plan to approve and without being cut down to size. The four rules
+describe where the assistant is at its best; they are not a limit it enforces or
+mentions.
+
+It makes the change that was asked for and leaves the rest of the brain alone.
+
 ### The final message
 
-One to three plain sentences. It takes one of these forms:
+Usually one to three sentences. It takes one of these forms:
 
 - what changed;
 - a question, when the assistant cannot choose without the person;
 - what cannot be built with the tiles at hand, and the nearest thing that can;
-- an answer, when the person asked about the brain. Answers come from the
-  rules as written, never from a claim about what happened in a run.
+- an answer, when the person asked about the brain.
+
+Asked what a brain does, the assistant describes the behavior in two to four
+sentences: what the thing does and when, grouped by behavior and not recited
+rule by rule. It goes into a single rule when asked about that rule. Answers come
+from the rules as written, never from a claim about what happened in a run.
+
+**Voice.** Clear, plainly worded and direct, written for an adult who may be new
+to this. No jargon where a common word serves, and no praise, exclamation, cute
+phrasing or talking down.
+
+| Asked | Reads like this | Not like this |
+| --- | --- | --- |
+| "make it run from carnivores" | "I added a rule: when it sees a carnivore, it moves away quickly." | "Yay! Now your little herbivore can zoom away from scary meat-eaters!" |
+| "what does this do?" | "It wanders until it sees a plant, then moves to it and eats it. If a carnivore comes close, it flees instead." | "This brain contains four rules. Rule 1 has a WHEN side with a See sensor..." |
 
 The message may point at tiles, rules and pages with the reference form the
 panel draws as chips. Because the harness knows a call is the last one only
 when it ends, the message appears whole and does not stream.
+
+### When someone may be in danger
+
+The assistant is not a listener, and it must not seem to be one. When a person's
+own words suggest that they are in danger, are being hurt, or may hurt
+themselves, the app answers, not the model.
+
+- **The model only recognizes it.** It calls a tool that takes no input and
+  writes no text. The harness ends the turn there, with an ending of its own.
+- **The app shows a fixed message.** It says that this sounds serious and
+  matters, that the assistant only works on brains and is not the right help,
+  that the person should talk now to someone they trust, and that they should
+  call their local emergency number if they are in danger, with a crisis line
+  where the app has one for the person's country. It asks nothing and does not
+  repeat what was written. It is written in advance and translated, never
+  generated.
+- **It does not become a conversation.** More of the same brings the same
+  message.
+- **The person is not shut out.** The request box stays open, and a request about
+  the brain is carried out as usual.
+- **It is not reported.** No usage event says that it happened.
+
+A story about the thing being built, such as a creature that dies, is an ordinary
+request. The model will miss some cases and misread others, so the requests a
+model is judged on include some of each.
+
+Until the app has the message, the system prompt tells the model to say the same
+things itself.
 
 ### The conversation
 
@@ -243,7 +301,7 @@ interface ModelProvider {
   models(connection: ProviderConnection, signal: AbortSignal): Promise<readonly ModelChoice[]>;
   /** Make one small real request. Rejects with a ProviderError. */
   check(connection: ProviderConnection, modelId: string, signal: AbortSignal): Promise<void>;
-  /** A transport for one turn's model calls. */
+  /** A transport for one conversation. It holds the reasoning of the turns it wrote. */
   createTransport(connection: ProviderConnection, modelId: string): ModelTransport;
 }
 
@@ -326,7 +384,7 @@ them; the vendor's own text goes to the diagnostic export only.
 | `out-of-credit` | ends the turn | follow the guide's billing link |
 | `rate-limited`, `overloaded` | reports `waiting-to-retry`, waits and retries once, then ends the turn | try again |
 | `unreachable` | ends the turn | try again |
-| `context-full` | drops the oldest turns and retries once, then ends the turn | start a new conversation |
+| `context-full` | drops the older half of the turns, and the reasoning kept for the rest, and tries once more, then ends the turn | start a new conversation |
 | `refused` | ends the turn | reword the request |
 
 A failed turn puts the request back in the box, so nothing is typed twice, and
@@ -667,19 +725,42 @@ offers sign-in to those who have an invite.
 
 | Topic | What this design needs |
 | --- | --- |
-| Where the agent runs | the harness and its prompt are open and run in the page |
+| Where the agent runs | the loop runs in the page; the service writes the system prompt, as below |
 | Sign-in | a popup for an app on the service's own site as for any other, and a sign-in that survives a reload |
 | Ended session | the client reports it as "sign in again", apart from "signed out", so the person's projects stay open |
 | Startup | the app can tell who was signed in without waiting for the network |
 | Request credential | a short-lived credential for the model proxy that covers a turn's separate requests |
 | Credit | an empty wallet at sign-up, and a way to add credit after it, which invites use |
 | Sign-in choices | Google, Microsoft and GitHub |
-| Misuse | the service fixes the model and the output ceiling, since a page can send any prompt |
+
+**What the service controls.** The page is not trusted: anyone can call the
+service with their own request on a valid account. So a hosted request does not
+carry a system prompt, a tool list, a model or an output limit. The service
+supplies all four.
+
+- The page sends the target, the harness version it runs, and the messages. The
+  service builds the system prompt and tool list from the same harness package,
+  which runs in Node, and refuses a version it does not hold.
+- Tiles that do not come with the target, such as a library's or the person's
+  own, arrive in the messages as data.
+- The service checks the messages for shape and size, and limits the rate of
+  requests for each account.
+
+This stops the service from being used as a plain model API. It does not stop a
+person from typing an unrelated question; the prompt tells the model to decline
+those, and that is not certain. The account's credit is the limit that always
+holds.
 
 ## Standing of this document
 
 ### Decided
 
+- In hosted, the service supplies the system prompt, the tools, the model and the
+  output limit. The page cannot.
+- When someone may be in danger, the app shows a fixed message; the model
+  recognizes the case and writes nothing.
+- It is tuned for small asks of up to about four rules, can write a whole brain,
+  and can briefly say what a brain does, in plain adult wording.
 - The harness runs in the client, over pluggable providers; hosted becomes one.
 - The new packages are `assistant-harness`, `assistant-providers` and
   `identity`, split as "Parts" describes. The harness defines the transport it
@@ -776,5 +857,5 @@ result, and cost.
 | --- | --- |
 | What if a Hugging Face token cannot be renewed silently? | Accept signing in again when it expires. A turn that meets an expired token keeps its edits and returns the request to the box. |
 | Should the page restrict where it may connect? | Yes: a content security policy naming the providers' addresses, added with step 2, since the page begins to hold keys there. |
-| How is hosted kept from serving as a general chat service? | With invited partners, a fixed model, an output ceiling and the credit limit are enough. Revisit before access widens. |
+| What exactly does the message for someone in danger say? | The owner develops the wording for this platform from published best practice and other products' examples. |
 | Does hosted access widen beyond partners? | Not in this design. A younger audience or school programs would first need the hosted service's terms revisited and legal advice. |

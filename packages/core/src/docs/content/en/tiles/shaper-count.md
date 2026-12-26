@@ -105,5 +105,4 @@ None.
 - A comparison such as count greater than or equal to 3 stays true from then on, so its rule fires on every later think. Put once after the comparison to act a single time.
 - After a sensor that reads something only when it finds it, it counts the times the sensor starts finding it.
 - It sees the value only on thinks it is read: on a DO side only when its rule fires; on a WHEN side in a child rule only when the parent rule fires, in an otherwise or then rule only when that rule is armed. A change in between is missed.
-- To rehearse it, stage the value true and false in turn and expect the count to rise once per change to true.
 ```

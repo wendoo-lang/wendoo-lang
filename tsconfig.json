@@ -37,6 +37,8 @@
     { "path": "./packages/app-host/tsconfig.spec.json" },
     { "path": "./packages/assistant-bridge/tsconfig.json" },
     { "path": "./packages/assistant-bridge/tsconfig.spec.json" },
+    { "path": "./packages/assistant-harness/tsconfig.json" },
+    { "path": "./packages/assistant-harness/tsconfig.spec.json" },
     { "path": "./packages/assistant-panel/tsconfig.json" },
     { "path": "./packages/assistant-panel/tsconfig.spec.json" },
     { "path": "./packages/assistant-relay/tsconfig.json" },

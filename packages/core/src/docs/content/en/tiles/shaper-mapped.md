@@ -139,5 +139,4 @@ Both `to` tiles read "to": the first `to` is the end of the input range, and the
 - Returns a level and keeps no state: nothing resets it, and each think's answer depends on that think's number alone.
 - A number at or past an end of the input scale returns that end of the output scale exactly; between them the answer is proportional. A scale written backwards on either side turns the answer around. An input scale with both ends equal always returns the as end.
 - After a sensor that reads a number only when it finds something: on a think it finds nothing, mapped is not run, returns nothing, and the rule does not fire.
-- To rehearse it, stage the number at each end of the input scale and halfway: expect the two ends of the output scale and the middle between them.
 ```

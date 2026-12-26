@@ -115,5 +115,4 @@ None.
 - After a sensor that reads something only when it finds it, once is true on the think the sensor starts finding it.
 - Each placed once keeps its own memory of the condition. Entering the page from another page clears it; restart page keeps it.
 - It sees the condition only on thinks its WHEN side is read: in a child rule only when the parent rule fires, in an otherwise or then rule only when that rule is armed. A change in between is missed.
-- To rehearse it, stage the condition true, then false, then true again, and expect two firings. A condition held true for the whole run fires once, which is correct, not a fault.
 ```

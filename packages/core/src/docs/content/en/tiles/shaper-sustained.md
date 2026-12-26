@@ -113,5 +113,4 @@ The rule fires on every frame from that point until the condition becomes false.
 - A condition true on the first think after the page is entered starts the time then. Entering the page from another page clears it; restart page keeps it. Each placed sustained keeps its own.
 - After a sensor that reads something only when it finds it, it times how long the sensor keeps finding it.
 - sustained then once fires once per long enough hold; once then sustained never fires unless the duration is 0 or less.
-- To rehearse it, hold the condition true for many thinks: the thinks until its dispatch output turns true are the duration in thinks. Stage and size the run from that count.
 ```

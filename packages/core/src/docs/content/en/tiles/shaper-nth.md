@@ -124,5 +124,4 @@ With 3, the rule fires on the 3rd, 6th, 9th and every later third change to true
 - After a sensor that reads something only when it finds it, it counts the times the sensor starts finding it.
 - once before or after nth adds nothing. Each placed nth keeps its own count.
 - It sees the condition only on thinks its WHEN side is read: in a child rule only when the parent rule fires, in an otherwise or then rule only when that rule is armed. A change in between is missed.
-- To rehearse it, stage the condition true and false in turn n times and expect one firing, on the n-th change to true.
 ```

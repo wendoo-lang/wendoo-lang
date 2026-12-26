@@ -105,5 +105,4 @@ None.
 - Entering the page from another page switches it off; restart page keeps it as it is.
 - After a sensor that reads something only when it finds it, each time the sensor starts finding it flips it. once before it adds nothing.
 - Each placed toggle keeps its own state. It sees the condition only on thinks its WHEN side is read: in a child rule only when the parent rule fires, in an otherwise or then rule only when that rule is armed. A change in between is missed.
-- To rehearse it, stage the condition true, false, true, false and expect the rule to fire on the first two thinks only.
 ```

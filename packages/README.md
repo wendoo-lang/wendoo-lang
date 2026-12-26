@@ -5,6 +5,7 @@
 | [api-contract](api-contract/)             | The open contract of the Wendoo API service: account session, connection tickets, the cross-site handoff, and their client-side support |
 | [app-host](app-host/)                     | Project management, project file storage, and IDB persistence for Wendoo apps                                                   |
 | [assistant-bridge](assistant-bridge/)     | The Assistant tool contract, catalog digest, trace summarizer, target adapter interface, and rehearsal adapter kit                 |
+| [assistant-harness](assistant-harness/)   | The Assistant's agent loop, system prompt, conversation, turn events, and the transport contract a model provider implements       |
 | [assistant-relay](assistant-relay/)       | The assistant relay protocol: session handshake, turn events, and the tool-call wire of the split loop                             |
 | [bridge-app](bridge-app/)                 | App-side client for the Wendoo bridge                                                                                           |
 | [bridge-client](bridge-client/)           | Client SDK for the Wendoo Lang VS Code bridge                                                                                   |

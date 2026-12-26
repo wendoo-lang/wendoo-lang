@@ -106,5 +106,4 @@ None.
 - After a sensor that reads something only when it finds it, latch holds from the first think the sensor finds it.
 - latch then invert is true until the condition is first true. once before latch adds nothing.
 - Each placed latch keeps its own hold. It sees the condition only on thinks its WHEN side is read: in a child rule only when the parent rule fires, in an otherwise or then rule only when that rule is armed.
-- To rehearse it, stage the condition false, then true, then false, and expect the rule to fire from the true think to the end of the run.
 ```
