@@ -1717,6 +1717,24 @@
       "schedule": [16, 16, 16, 16]
     },
     {
+      "id": "struct-field-write-back-read-only-link",
+      "source": "packages/conformance/src/cases/struct-field-write-back-read-only-link.spec.ts",
+      "summary": "A field write through a three-link chain whose variable, typed as a plain container, holds a native-backed value of another type that declares the first link read-only: the snapshot goes through its field setter to the host object, and the read-only field is left as it is, so the setter that rejects every store is not called and nothing faults.",
+      "behaviors": [
+        "child-rule-spawn",
+        "child-rule-synchronous-cascade",
+        "host-sync-action-call",
+        "struct-constant-push",
+        "struct-field-access",
+        "struct-field-write-back",
+        "struct-field-write-back-read-only-link",
+        "struct-native-field-hooks",
+        "variable-slot-storage"
+      ],
+      "precisions": ["f32", "f64"],
+      "schedule": [16, 16, 16, 16]
+    },
+    {
       "id": "struct-field-write-back-replaced-link",
       "source": "packages/conformance/src/cases/struct-field-write-back-replaced-link.spec.ts",
       "summary": "A field write through a plain struct's field while the assigned value's sensor puts another struct into that field of the object the variable holds: the field keeps the struct the sensor put there, and the struct the chain read takes the stored value.",

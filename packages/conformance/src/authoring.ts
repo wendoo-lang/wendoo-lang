@@ -88,6 +88,8 @@ export interface ConformanceTiles {
   readonly marker: IBrainTileDef;
   /** Inline synchronous sensor tile of `ring()`, returning a `Ring` struct value that reaches itself. */
   readonly ring: IBrainTileDef;
+  /** Inline synchronous sensor tile of `mounted rig()`, declared to read a `Rig`, returning a `Mount` value. */
+  readonly mountedRig: IBrainTileDef;
   /** Inline sensor tile of `replace next(ring)`, whose bytecode body changes the `Ring` in its argument and reads a number. */
   readonly replaceNext: IBrainTileDef;
   /** Inline synchronous sensor tile of `any zero()`, declared to read `Any`, returning the number `0`. */
@@ -218,6 +220,7 @@ export function conformanceTiles(environment: WendooEnvironment): ConformanceTil
     notANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.NotANumber.key)),
     marker: requireTile(environment, mkSensorTileId(ConformanceHostActions.Marker.key)),
     ring: requireTile(environment, mkSensorTileId(ConformanceHostActions.Ring.key)),
+    mountedRig: requireTile(environment, mkSensorTileId(ConformanceHostActions.MountedRig.key)),
     replaceNext: requireTile(environment, mkSensorTileId(ConformanceActionKeys.ReplaceNext)),
     anyZero: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyZero.key)),
     anyNotANumber: requireTile(environment, mkSensorTileId(ConformanceHostActions.AnyNotANumber.key)),

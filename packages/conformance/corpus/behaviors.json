@@ -542,6 +542,10 @@
       "description": "The write-back of a compiled field assignment leaves a field of a plain struct as it is, so a struct that evaluating the assigned value put into the field stays there, and the store lands in the struct the chain read before."
     },
     {
+      "id": "struct-field-write-back-read-only-link",
+      "description": "The write-back of a compiled field assignment goes by the type of the object the link was read from, and where that type has a field setter and declares the link read-only, a value that is an instance of the field's declared type, a host object held by reference, branches past SET_FIELD: the setter is not called and the fiber does not fault."
+    },
+    {
       "id": "struct-literal-field-write-rejected",
       "description": "A field assignment rooted at a literal whose assigned field is not routed through its type's field setter is refused at compile time: the program carries no store, and the literal keeps its value."
     },

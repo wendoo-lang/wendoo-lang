@@ -215,17 +215,6 @@ const MOUNT_TYPE_NAME = "Mount";
  */
 export const CONFORMANCE_MOUNT_TYPE_ID = mkTypeId(NativeType.Struct, MOUNT_TYPE_NAME);
 
-/** Type name of the profile's struct type with a field setter and no field getter. */
-const TRAY_TYPE_NAME = "Tray";
-
-/**
- * TypeId of the conformance `Tray` struct type (atom id 1031, field `x`, a
- * number). It registers a field setter and no field getter: a number written to
- * `x` goes through the setter into the value's own storage, and a read takes it
- * from there.
- */
-export const CONFORMANCE_TRAY_TYPE_ID = mkTypeId(NativeType.Struct, TRAY_TYPE_NAME);
-
 /** Type name of the profile's number-valued enum type. */
 const GRADE_TYPE_NAME = "Grade";
 
@@ -312,7 +301,9 @@ export const CONFORMANCE_GAUGE_START_LEVEL = 0;
 /**
  * Stable type-atom ids of the conformance profile's nominal types, dense from
  * core's `TARGET_TYPE_ATOM_BASE`. Serialized programs record these verbatim:
- * append new records at the next free id and never renumber or reuse one.
+ * append new records at the next free id and never renumber or reuse one. The
+ * id `TARGET_TYPE_ATOM_BASE + 7` is reserved, so the next free id is
+ * `TARGET_TYPE_ATOM_BASE + 8`.
  */
 export const ConformanceTypeAtomIds = {
   Point: TARGET_TYPE_ATOM_BASE,
@@ -322,7 +313,6 @@ export const ConformanceTypeAtomIds = {
   Gauge: TARGET_TYPE_ATOM_BASE + 4,
   Ring: TARGET_TYPE_ATOM_BASE + 5,
   Mount: TARGET_TYPE_ATOM_BASE + 6,
-  Tray: TARGET_TYPE_ATOM_BASE + 7,
 } as const;
 
 /** Field ids (also storage slots) of the `Point` struct. Wire-stable; never renumber. */
@@ -375,11 +365,6 @@ export const ConformanceRingField = {
 export const ConformanceMountField = {
   Anchor: 0,
   Stores: 1,
-} as const;
-
-/** Field ids (also storage slots) of the `Tray` struct. Wire-stable; never renumber. */
-export const ConformanceTrayField = {
-  X: 0,
 } as const;
 
 /** Names of the two added fields of every `ring` reading, in their order; both hold its second `Ring` value. */
@@ -536,6 +521,7 @@ export const ConformanceActionKeys = {
   TallyTile: "actuator.conformance.tally-tile",
   ReceiverTile: "actuator.conformance.receiver-tile",
   Ring: "sensor.conformance.ring",
+  MountedRig: "sensor.conformance.mounted-rig",
   ReplaceNext: "sensor.conformance.replace-next",
   EnumValues: "actuator.conformance.enum-values",
 } as const;
@@ -686,6 +672,11 @@ export const ConformanceHostActions = {
     actionId: TARGET_ACTION_ID_BASE + 30,
     fnId: TARGET_FUNC_ID_BASE + 35,
   },
+  MountedRig: {
+    key: ConformanceActionKeys.MountedRig,
+    actionId: TARGET_ACTION_ID_BASE + 31,
+    fnId: TARGET_FUNC_ID_BASE + 36,
+  },
 } as const;
 
 /**
@@ -767,6 +758,7 @@ const tallyCallDef = mkCallDef(bag());
 const receiverTileCallDef = mkCallDef(bag());
 const asyncFaultCallDef = mkCallDef(bag());
 const ringCallDef = mkCallDef(bag());
+const mountedRigCallDef = mkCallDef(bag());
 const replaceNextCallDef = mkCallDef(bag(AnonAny));
 const enumValuesCallDef = mkCallDef(bag());
 
@@ -1200,18 +1192,6 @@ function mountFieldGetter(_source: StructValue, fieldId: number, ctx: ExecutionC
 function mountFieldSetter(_source: StructValue, _fieldId: number, _value: Value, ctx: ExecutionContext): boolean {
   worldOf(ctx)?.countMountStore();
   return false;
-}
-
-/**
- * Field setter of the `Tray` type: writes a number given for `x` into the
- * value's own storage. Rejects every other field and a value that is no number.
- */
-function trayFieldSetter(source: StructValue, fieldId: number, value: Value, _ctx: ExecutionContext): boolean {
-  if (fieldId !== ConformanceTrayField.X || !isNumberValue(value)) {
-    return false;
-  }
-  source.v?.set(fieldId, value);
-  return true;
 }
 
 /**
@@ -1738,6 +1718,10 @@ function execMarker(ctx: ExecutionContext): Value {
   return mkNativeStructValue(CONFORMANCE_MARKER_TYPE_ID, worldOf(ctx)?.anchor());
 }
 
+function execMountedRig(ctx: ExecutionContext): Value {
+  return mkNativeStructValue(CONFORMANCE_MOUNT_TYPE_ID, worldOf(ctx)?.anchor());
+}
+
 /** The reading of `ring()`, built fresh on every call. */
 function execRing(): Value {
   const ringOf = (x: number, next: Value) =>
@@ -2197,6 +2181,22 @@ const ringSensor = {
   metadata: { label: "ring" },
 } satisfies CreateHostSensorOptions;
 
+/**
+ * `mounted rig()` -- synchronous inline sensor declared to read a `Rig`,
+ * returning a fresh `Mount` value: a value of another struct type than the one
+ * declared, which declares the `anchor` field the `Rig` type also has.
+ */
+const mountedRigSensor = {
+  key: ConformanceHostActions.MountedRig.key,
+  actionId: ConformanceHostActions.MountedRig.actionId,
+  fnId: ConformanceHostActions.MountedRig.fnId,
+  callDef: mountedRigCallDef,
+  fn: { exec: execMountedRig },
+  isAsync: false,
+  outputType: CONFORMANCE_RIG_TYPE_ID,
+  metadata: { label: "mounted rig" },
+} satisfies CreateHostSensorOptions;
+
 /** `any zero()` -- synchronous inline sensor declared to read `Any`, returning the number `0`. */
 const anyZeroSensor = {
   key: ConformanceHostActions.AnyZero.key,
@@ -2466,14 +2466,6 @@ export function conformanceModule(): WendooModule {
         fieldGetter: mountFieldGetter,
         fieldSetter: mountFieldSetter,
       });
-      api.defineType({
-        coreType: NativeType.Struct,
-        typeId: CONFORMANCE_TRAY_TYPE_ID,
-        name: TRAY_TYPE_NAME,
-        atomId: ConformanceTypeAtomIds.Tray,
-        fields: List.from([{ name: "x", typeId: CoreTypeIds.Number, fieldIndex: ConformanceTrayField.X }]),
-        fieldSetter: trayFieldSetter,
-      });
       // The dynamic owner makes `Mode`, `Grade`, `Tone`, `Rig` and `Spot` program-local types:
       // each compiles as a type-table entry carrying its symbols or fields.
       api.brainServices.runtime.types.withOwner("dynamic", () => {
@@ -2618,6 +2610,7 @@ export function conformanceModule(): WendooModule {
       }
       api.registerHostSensor(createHostSensor(markerSensor));
       api.registerHostSensor(createHostSensor(ringSensor));
+      api.registerHostSensor(createHostSensor(mountedRigSensor));
       api.registerHostSensor(createHostSensor(anyZeroSensor));
       api.registerHostSensor(createHostSensor(anyNotANumberSensor));
       api.registerHostSensor(createHostSensor(anyFalseSensor));
