@@ -18,7 +18,11 @@ export interface FakeIdentity extends HuggingFaceSession {
 }
 
 /** Creates a fake identity, signed out, on which sign-ins get no answer until `answerWith` is called. */
-export function createFakeIdentity({ id = "fake", displayName = "Fake" } = {}): FakeIdentity {
+export function createFakeIdentity({
+  id = "fake",
+  displayName = "Fake",
+  website = "https://fake.test",
+} = {}): FakeIdentity {
   const listeners = new Set<() => void>();
   let answer: FakeSignIn = "no-answer";
   let profile: Profile | undefined;
@@ -62,6 +66,7 @@ export function createFakeIdentity({ id = "fake", displayName = "Fake" } = {}): 
   return {
     id,
     displayName,
+    website,
     profile: () => profile,
     state: () => (profile === undefined ? "signed-out" : hasToken ? "signed-in" : "expired"),
     scopes: () => scopes,

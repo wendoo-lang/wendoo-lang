@@ -129,7 +129,8 @@ tabs keep their project until they reload.
 If the project cannot be saved, it stays open and the app says so, as with any change of
 project. A reload then shows the shared projects.
 
-The app says that the person is signed out.
+The app says that the person is signed out, and that the browser is still signed in at the
+provider, as "Identity" of `docs/specs/assistant.md` describes.
 
 The chip's menu is unavailable while a brain editor is open in the same tab, and so is
 "Sign out" in the assistant's providers dialog, which can stand over the editor and says

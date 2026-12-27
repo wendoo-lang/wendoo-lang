@@ -1,4 +1,4 @@
-import type { CurrentIdentity } from "@wendoo/identity";
+import type { CurrentIdentity, Profile } from "@wendoo/identity";
 import { createCurrentIdentity } from "@wendoo/identity";
 import type { HuggingFaceSession, SignInEnvironment } from "@wendoo/identity/hugging-face";
 import { createHuggingFaceSession } from "@wendoo/identity/hugging-face";
@@ -14,23 +14,26 @@ export interface AppIdentity {
   readonly signInControl: SignInControl;
 }
 
-/** Names the person who is the identity `current`, the same for as long as they are; `undefined` while nobody is. */
-export function personIn(current: Pick<CurrentIdentity, "profile">): string | undefined {
-  const profile = current.profile();
+function personOf(profile: Profile | undefined): string | undefined {
   return profile && `${profile.providerId}:${profile.userId}`;
 }
 
+/** Names the person who is the identity `current`, the same for as long as they are; `undefined` while nobody is. */
+export function personIn(current: Pick<CurrentIdentity, "profile">): string | undefined {
+  return personOf(current.profile());
+}
+
 /**
- * Calls `onLeave` each time the person who is the identity `current` is so no
+ * Calls `onLeave`, with the person who left, each time the person who is the identity `current` is so no
  * more: they signed out, or somebody else signed in. Returns the function that
  * ends the watch.
  */
-export function watchForLeaving(current: CurrentIdentity, onLeave: () => void): () => void {
-  let person = personIn(current);
+export function watchForLeaving(current: CurrentIdentity, onLeave: (left: Profile) => void): () => void {
+  let profile = current.profile();
   return current.subscribe(() => {
-    const before = person;
-    person = personIn(current);
-    if (before !== undefined && before !== person) onLeave();
+    const before = profile;
+    profile = current.profile();
+    if (before && personOf(before) !== personOf(profile)) onLeave(before);
   });
 }
 

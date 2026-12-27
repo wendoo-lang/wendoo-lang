@@ -172,7 +172,9 @@ const target = getTargetActor(ctx);
   `@wendoo/ui`, in `components/AppControls.tsx`, which home's header and the sidebar toolbar share; its
   menu is unavailable while a brain editor is open. `sign-in.html`, the second page of the build, is where a sign-in window comes back to; it
   loads `sign-in-page.ts` alone. The assistant runs on the same sign-in. The sign-in is kept under one storage entry the session reads and
-  writes. Tokens go nowhere else: not in `AppSettings`, a log, an export or a usage event
+  writes. Tokens go nowhere else: not in `AppSettings`, a log, an export or a usage event.
+  `hooks/use-sign-out-notice.ts` follows the identity, not the projects, so it tells of every sign-out:
+  that the browser is still signed in at the provider, with a way there
 - Projects of a person: `main.tsx` hands the store the page's `CurrentIdentity`. The store starts in the
   collection of whoever is signed in (`projectCollectionIdOf`, `services/identity-projects.ts`), and
   app-host's `followProjectCollection` keeps to it from then on: at sign-in the open project goes along and

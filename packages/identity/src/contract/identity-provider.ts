@@ -16,6 +16,8 @@ export interface IdentityProvider {
   /** Stable id, for example "huggingface". */
   readonly id: string;
   readonly displayName: string;
+  /** The address of the provider's own site, where a browser can still be signed in after `signOut`. */
+  readonly website: string;
   /** Who is signed in here. Stays through an expired credential, until sign-out. The same object until it changes. */
   profile(): Profile | undefined;
   /** Sign in with a popup. Call it directly from a click. `signal` ends the wait for its answer. */

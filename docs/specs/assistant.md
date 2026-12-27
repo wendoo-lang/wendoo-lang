@@ -616,6 +616,8 @@ interface IdentityProvider {
   /** Stable id, for example "huggingface". */
   readonly id: string;
   readonly displayName: string;
+  /** The address of the provider's own site, where a browser can still be signed in after `signOut`. */
+  readonly website: string;
   /** Who is signed in here. Stays through an expired credential, until sign-out. */
   profile(): Profile | undefined;
   /** Sign in with a popup. Call it directly from a click. `signal` ends the wait for its answer. */
@@ -751,7 +753,14 @@ second sign-in, provided its sign-in asked for the scope below.
   edits kept and the request returned to the box. The person's projects stay open, and only
   the assistant asks for a new sign-in. A network failure is not expiry.
 - **Signing out** forgets the sign-in here and revokes it at Hugging Face, without waiting
-  for the answer. The app keeps its approval there, so signing in again takes one click.
+  for the answer. The browser stays signed in at huggingface.co, and the app keeps its
+  approval there. The app cannot end either, so the notice of a sign-out says that the browser
+  is still signed in to Hugging Face, for whoever shares the computer, with a link there.
+- **Whose account.** Left alone, Hugging Face would pass the next person straight through as
+  the last one. So a sign-in asks it to show its approval screen (`prompt=consent`), however
+  the last one ended: by signing out, or with a tab that was closed. The one exception is a
+  sign-in that has expired here. The app still shows whose it was, and signing in again is
+  the same person coming back.
 - **Remembering.** With "stay signed in" off, the sign-in is kept in
   `sessionStorage` and lasts until the tab closes. On, it is kept in
   `localStorage` until the person signs out. Changing the setting while signed in moves
@@ -1103,6 +1112,8 @@ holds.
 ### Unverified
 
 - How long a Hugging Face refresh token stays good unused.
+- Whether Hugging Face shows its approval screen for `prompt=consent`, which its documentation
+  does not mention, and whether that screen names the account and offers another.
 - What Hugging Face answers a model call when the account has no credit.
 - Hugging Face sign-in in Safari and Firefox. It was tried in Chrome.
 - What the router answers when a company it was named is down, or is one the person has

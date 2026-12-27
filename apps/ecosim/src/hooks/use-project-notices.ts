@@ -27,7 +27,7 @@ export function useProjectNotices(): void {
   }, [store]);
 }
 
-/** Tell what a change of who is signed in did. `openName` names the project that is open after it. */
+/** Tell what a change of who is signed in did to the projects. `openName` names the project that is open after it. */
 function noticeOfCollectionChange({ from, to, outcome }: ProjectCollectionChange, openName: string | undefined): void {
   const isSigningIn = from === DEFAULT_PROJECT_COLLECTION_ID;
   switch (outcome) {
@@ -37,9 +37,7 @@ function noticeOfCollectionChange({ from, to, outcome }: ProjectCollectionChange
       });
       return;
     case "switched":
-      if (to === DEFAULT_PROJECT_COLLECTION_ID) {
-        toast.info("You are signed out", { description: "Your projects are here again when you sign in." });
-      } else if (!isSigningIn) {
+      if (!isSigningIn && to !== DEFAULT_PROJECT_COLLECTION_ID) {
         toast.info("Your own projects are shown now");
       }
       return;

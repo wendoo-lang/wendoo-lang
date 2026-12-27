@@ -10,6 +10,7 @@ import { appTileDocContent, createDocsRegistry } from "./docs/docs-registry";
 import { HomeView } from "./HomeView";
 import { useProjectActions } from "./hooks/use-project-actions";
 import { useProjectNotices } from "./hooks/use-project-notices";
+import { useSignOutNotice } from "./hooks/use-sign-out-notice";
 import { ProjectView } from "./ProjectView";
 import { initialPanelStanding } from "./services/assistant-panel-standing";
 import { createAssistantProviderStorage } from "./services/assistant-provider-persistence";
@@ -70,6 +71,7 @@ function App() {
   const [panelStanding, setPanelStanding] = useState(initialPanelStanding);
   const projectActions = useProjectActions();
   useProjectNotices();
+  useSignOutNotice();
   const view = useSyncExternalStore(store.subscribeToView, store.getView);
   const arrivalRef = useRef<HTMLElement>(null);
   const shownViewRef = useRef(view);

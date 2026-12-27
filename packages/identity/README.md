@@ -51,6 +51,21 @@ if (!returnFromSignIn()) show("There is nothing to do here.");
 `token()` gives a token to call Hugging Face with. Ask for one before each call
 and do not keep it.
 
+## Whose account
+
+Signing out ends the sign-in here and its tokens at Hugging Face. The browser stays
+signed in at huggingface.co, and Hugging Face keeps its approval of the app. A page
+can end neither, so on a shared computer Hugging Face could pass the next person
+through as the last one. Two things stand against that:
+
+- A sign-in window asks Hugging Face to show its approval screen, which names the
+  account. The one that does not is opened while the session's `state()` is
+  `expired`: the app still shows whose sign-in it was, and that person is coming
+  back. Hugging Face does not document the setting (`prompt=consent`), so do not
+  rely on the screen being shown.
+- A provider's `website` is where its own sign-out is. When someone signs out, say
+  that the browser is still signed in there, and link to it.
+
 ## Where a sign-in is kept
 
 With "stay signed in" off, a sign-in is in `sessionStorage` and ends with the tab.

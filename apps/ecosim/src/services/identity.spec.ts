@@ -44,20 +44,20 @@ test("a sign-in names the app and comes back to the app's own page on the origin
 
 test("a person leaves by signing out or by another signing in, and not by expiring or signing in again", async () => {
   const session = createFakeIdentity();
-  let left = 0;
-  watchForLeaving(createCurrentIdentity([session]), () => left++);
-  const signIn = async (userId: string): Promise<number> => {
+  const left: string[] = [];
+  watchForLeaving(createCurrentIdentity([session]), ({ userId }) => left.push(userId));
+  const signIn = async (userId: string): Promise<string[]> => {
     session.answerWith({ userId, name: userId });
     await session.signIn(new AbortController().signal);
     return left;
   };
 
-  assert.equal(await signIn("ada"), 0);
+  assert.deepEqual(await signIn("ada"), []);
   session.expire();
-  assert.equal(await signIn("ada"), 0);
+  assert.deepEqual(await signIn("ada"), []);
   session.expire();
-  assert.equal(await signIn("grace"), 1);
+  assert.deepEqual(await signIn("grace"), ["ada"]);
   await session.signOut();
-  assert.equal(left, 2);
-  assert.equal(await signIn("ada"), 2);
+  assert.deepEqual(left, ["ada", "grace"]);
+  assert.deepEqual(await signIn("ada"), ["ada", "grace"]);
 });

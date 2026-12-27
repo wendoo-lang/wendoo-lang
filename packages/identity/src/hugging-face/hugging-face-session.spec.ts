@@ -169,6 +169,69 @@ describe("signing in", () => {
   });
 });
 
+/**
+ * Hugging Face passes a browser that is signed in there, and has approved the
+ * app, straight through. `prompt=consent` asks it to show whose account it is.
+ */
+describe("a sign-in window", () => {
+  const promptOf = async (page: Page): Promise<string | null> =>
+    (await lastWindow(page).arrival).searchParams.get("prompt");
+
+  test("asks for the approval at a first sign-in, and after a sign-out here or in another tab", async () => {
+    const page = openPage();
+    page.session.staySignedIn.set(true);
+    await signIn(page, ada);
+    assert.equal(await promptOf(page), "consent");
+    const other = openPage();
+    await page.session.signOut();
+    for (const each of [page, other]) {
+      void each.session.signIn(forever);
+      assert.equal(await promptOf(each), "consent");
+    }
+  });
+
+  test("asks for it in a new tab after the tab that was signed in is closed", async () => {
+    await openSignedIn(ada, { stays: false });
+    const later = openPage();
+    void later.session.signIn(forever);
+    assert.equal(await promptOf(later), "consent");
+  });
+
+  test("asks for it when it is opened for more scopes", async () => {
+    const page = await openSignedIn(ada, { stays: false });
+    void page.session.request(["manage-repos"], forever);
+    assert.equal(await promptOf(page), "consent");
+  });
+
+  test("does not ask while the person of an expired sign-in is shown, and asks once they have signed out", async () => {
+    const page = await openSignedIn(ada, { stays: false });
+    useUpTokens();
+    hub.endAll();
+    await page.session.token();
+    assert.equal(page.session.state(), "expired");
+    void page.session.signIn(forever);
+    assert.equal(await promptOf(page), null);
+    void page.session.request(["manage-repos"], forever);
+    assert.equal(await promptOf(page), null);
+
+    await page.session.signOut();
+    void page.session.signIn(forever);
+    assert.equal(await promptOf(page), "consent");
+  });
+
+  test("goes by the sign-in the device holds, where another tab's sign-out has not been heard of yet", async () => {
+    const page = await openSignedIn(ada, { stays: true });
+    const other = openPage();
+    useUpTokens();
+    hub.endAll();
+    await page.session.token();
+    assert.equal(other.session.state(), "expired");
+    await device.holdingBack(() => page.session.signOut());
+    void other.session.signIn(forever);
+    assert.equal(await promptOf(other), "consent");
+  });
+});
+
 describe("an attempt that is over", () => {
   test("does not trade the code that comes after the wait was ended", async () => {
     const page = openPage();

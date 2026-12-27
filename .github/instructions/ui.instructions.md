@@ -523,7 +523,7 @@ disposes it as it closes, so a closed editor holds no burst.
 
 ## Dialogs, Portals and Focus
 
-Two constraints here are not enforced by types and have each cost a bug.
+The constraints here are not enforced by types, and each has cost a bug.
 
 **A controlled Radix `Dialog` with no `DialogTrigger` drops the keyboard on `document.body`
 when it closes.** Radix composes an internal `onUnmountAutoFocus` that unconditionally
@@ -551,6 +551,11 @@ Two further facts make `onCloseAutoFocus` harder to write than it looks:
   restoration Radix then runs targets a null `triggerRef`. `brain-editor/editor-return-focus.ts`
   records the opener plus its ancestors, hands the keyboard to the nearest one still
   connected, and falls through to the document's `main` landmark.
+
+**A modal `Dialog` takes pointer events from everything outside it, and a press there
+closes it.** `Toaster` (`src/ui/sonner.tsx`) gives toasts their pointer events back and
+keeps a press on one from the dialog, so a toast with an action works over an open dialog.
+Render toasts through it.
 
 **Portaled content cannot be server-rendered, so it cannot be asserted in a spec.**
 `packages/ui` has no jsdom and specs render through `react-dom/server` only. Radix's

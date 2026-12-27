@@ -4,7 +4,7 @@ import type { SignIn } from "./kept-sign-in.js";
 import { signInEntry } from "./kept-sign-in.js";
 import type { SignedOut, SignInAnswer } from "./messages.js";
 import type { Grant, IdClaims, OneTimeValues, Tokens } from "./oauth.js";
-import { createOAuthClient } from "./oauth.js";
+import { createOAuthClient, huggingFaceWebsite } from "./oauth.js";
 
 const providerId = "huggingface";
 
@@ -207,11 +207,19 @@ export function createHuggingFaceSession(options: HuggingFaceSessionOptions): Hu
     return () => callOff();
   };
 
+  const state = (): ReturnType<HuggingFaceSession["state"]> => {
+    if (!held) return "signed-out";
+    return held.signIn.tokens ? "signed-in" : "expired";
+  };
+
   const request = (scopes: readonly string[], signal: AbortSignal): Promise<SignInResult> => {
     attempt?.end("cancelled");
     if (signal.aborted) return Promise.resolve("cancelled");
     const popup = environment.openPopup();
     if (!popup) return Promise.resolve("failed");
+    followDevice();
+    // The app still shows whose an expired sign-in is, so only that person comes back unasked.
+    const asksForApproval = state() !== "expired";
     return new Promise((resolve) => {
       const cancel = (): void => started.end("cancelled");
       const started: Attempt = {
@@ -231,7 +239,7 @@ export function createHuggingFaceSession(options: HuggingFaceSessionOptions): Hu
       attempt = started;
       signal.addEventListener("abort", cancel);
       const endWatch = watchForLeaving(started);
-      client.authorizeUrl(started, scopes).then(
+      client.authorizeUrl(started, scopes, asksForApproval).then(
         (address) => {
           if (attempt === started) popup.go(address);
         },
@@ -276,11 +284,9 @@ export function createHuggingFaceSession(options: HuggingFaceSessionOptions): Hu
   return {
     id: providerId,
     displayName: "Hugging Face",
+    website: huggingFaceWebsite,
     profile: () => held?.signIn.profile,
-    state: () => {
-      if (!held) return "signed-out";
-      return held.signIn.tokens ? "signed-in" : "expired";
-    },
+    state,
     isWaiting: () => attempt !== undefined && !attempt.isLeft,
     scopes: () => held?.signIn.scopes ?? [],
     token: async () => {

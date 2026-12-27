@@ -1,8 +1,11 @@
 import type { SignInEnvironment } from "./environment.js";
 
-const authorizeAddress = "https://huggingface.co/oauth/authorize";
-const tokenAddress = "https://huggingface.co/oauth/token";
-const revokeAddress = "https://huggingface.co/oauth/revoke";
+/** The address of Hugging Face's site. */
+export const huggingFaceWebsite = "https://huggingface.co";
+
+const authorizeAddress = `${huggingFaceWebsite}/oauth/authorize`;
+const tokenAddress = `${huggingFaceWebsite}/oauth/token`;
+const revokeAddress = `${huggingFaceWebsite}/oauth/revoke`;
 
 /** How long to wait for an answer. A renewal holds up every tab that shares the sign-in. */
 const answerWithinMs = 30_000;
@@ -44,8 +47,12 @@ export interface OneTimeValues {
 /** Hugging Face's sign-in endpoints, as one registered app without a secret calls them. */
 export interface OAuthClient {
   oneTimeValues(): OneTimeValues;
-  /** The address a sign-in window opens. */
-  authorizeUrl(values: OneTimeValues, scopes: readonly string[]): Promise<string>;
+  /**
+   * The address a sign-in window opens. `asksForApproval` asks Hugging Face to
+   * show whose account it is about to use, even one that has approved the app. Its
+   * documentation does not name the setting, so it may pass the person through.
+   */
+  authorizeUrl(values: OneTimeValues, scopes: readonly string[], asksForApproval: boolean): Promise<string>;
   /** Trade a code for tokens. `refused` when the code is not good; rejects when no usable answer comes. */
   exchange(code: string, verifier: string): Promise<Grant | "refused">;
   /** Trade a refresh token for new tokens. `refused` when it is not good; rejects when no usable answer comes. */
@@ -128,7 +135,7 @@ export function createOAuthClient(options: {
 
   return {
     oneTimeValues: () => ({ state: oneTimeValue(), nonce: oneTimeValue(), verifier: oneTimeValue() }),
-    authorizeUrl: async ({ state, nonce, verifier }, scopes) => {
+    authorizeUrl: async ({ state, nonce, verifier }, scopes, asksForApproval) => {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
       const query = new URLSearchParams({
         response_type: "code",
@@ -140,6 +147,7 @@ export function createOAuthClient(options: {
         code_challenge: base64Url(new Uint8Array(digest)),
         code_challenge_method: "S256",
       });
+      if (asksForApproval) query.set("prompt", "consent");
       return `${authorizeAddress}?${query}`;
     },
     exchange: (code, verifier) =>
