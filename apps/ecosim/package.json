@@ -88,6 +88,8 @@
         "../../packages/assistant-bridge/dist/**",
         "../../packages/assistant-harness/package.json",
         "../../packages/assistant-harness/dist/**",
+        "../../packages/identity/package.json",
+        "../../packages/identity/dist/**",
         "../../packages/assistant-providers/package.json",
         "../../packages/assistant-providers/dist/**",
         "../../packages/ui/package.json",
@@ -104,8 +106,6 @@
         "../../packages/bridge-app/dist/**",
         "../../packages/docs/package.json",
         "../../packages/docs/src/**",
-        "../../packages/identity/package.json",
-        "../../packages/identity/dist/**",
         "../../packages/cli/package.json",
         "../../packages/cli/dist/**"
       ],
