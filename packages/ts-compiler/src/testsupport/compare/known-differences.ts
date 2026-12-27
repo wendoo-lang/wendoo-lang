@@ -971,61 +971,6 @@ export const LIMITS: readonly Limit[] = [
     covers: [{ set: "stated-limits", items: { family: ["compoundOfOtherType"] }, ends: { class: "wrong" } }],
   },
   {
-    name: "a string literal that is no member of the enum it is taken for",
-    sees:
-      'A literal cast to an enum (`"q" as E`), and one to the right of `??` or `||` after a value of the enum ' +
-      '(`ks[5] ?? "q"`, with a list `ks` of it), where no member of `E` has the value "q", equals itself and no member, as ' +
-      "in TypeScript, but a template literal of it and a `.join()` of a list that holds it fault. One that is the key of a " +
-      'member and the value of none, "A" with `A = "x"`, is that member: `===` and `!==` answer for the member, a `switch` ' +
-      "takes its case, and a template literal and a `.join()` give its value. Used as a key of a struct or of a record, or as " +
-      "the separator of a `.join()`, the first faults and the second names that member's value. No diagnostic " +
-      "reports it.",
-    right:
-      "TypeScript keeps the string: it equals no member, and its text, and the name it gives as a key, is the string. After `??` the conversions spec refuses " +
-      "the source instead, because the type on the left admits no `undefined` and the literal is not of that type " +
-      '(`docs/specs/user-code-conversions.md`, "The type of `??`").',
-    closes:
-      "For `??`, the check the conversions spec defines. For a cast, the design of a cast to an enum. For `||`, a " +
-      "literal that is no member is the string it is, and the operators and conversions of the expression tell a string " +
-      "from a member.",
-    covers: [
-      {
-        set: "enums",
-        items: { family: ["noMember"], literal: ["otherText", "sameText", "hostText"], use: ["template", "join"] },
-        ends: { class: "fault" },
-      },
-      {
-        set: "enums",
-        items: { family: ["noMemberKey"], literal: ["otherText"] },
-        ends: { class: "fault" },
-      },
-      {
-        set: "enums",
-        items: { family: ["noMemberKey"], literal: ["keyOfText"] },
-        ends: { class: "wrong" },
-      },
-      {
-        set: "enums",
-        items: { family: ["fallback"], literal: ["noMember", "hostNoMember"], use: ["template", "join"] },
-        ends: { class: "fault" },
-      },
-      {
-        set: "enums",
-        items: {
-          family: ["noMember"],
-          literal: ["keyOfText"],
-          use: ["equal", "notEqual", "switch", "template", "join"],
-        },
-        ends: { class: "wrong" },
-      },
-      {
-        set: "enums",
-        items: { family: ["fallback"], literal: ["keyNoValue"], use: ["template", "join", "equal"] },
-        ends: { class: "wrong" },
-      },
-    ],
-  },
-  {
     name: "a type that contains itself with no struct type between",
     sees:
       "A type alias that contains itself through a union, a function, a list, a map, a record or a type argument, such as " +

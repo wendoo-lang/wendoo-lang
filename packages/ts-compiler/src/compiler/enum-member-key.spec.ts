@@ -393,11 +393,9 @@ describe("an enum member as the key of a Map and as an index", () => {
 });
 
 /**
- * A limit against TypeScript, whose value is the string `"q"` or `"B"` itself. A
- * literal cast to an enum none of whose members has that value is an enum value
- * with the text as its key: `"q" as Text` has no text, and `"B" as Text` is the
- * member `Text.B`, whose text is `y`. The cast to the text's literal type hides
- * the enum from the key's type.
+ * A literal cast to an enum none of whose members has that value is the string it
+ * is: `"B" as Text` is "B", and not the member `Text.B`, whose value is `y`. The
+ * cast to the text's literal type hides the enum from the key's type.
  */
 describe("a literal cast to an enum that has no member of that value, as a key and as a separator", () => {
   const NO_MEMBER = 'let k: "q" = (("q" as Text) as Text | "q") as "q";';
@@ -405,31 +403,31 @@ describe("a literal cast to an enum that has no member of that value, as a key a
   const OBJECT = "const o = { q: 1, B: 2, y: 3 };";
   const RECORD = "const r: Record<string, number> = { q: 1, B: 2, y: 3 };";
 
-  test("one that is no member's key faults", () => {
-    for (const use of [
-      `${OBJECT} return o[k];`,
-      `${OBJECT} o[k] = 7; return o.q;`,
-      `${OBJECT} const { [k]: z } = o; return z;`,
-      `${RECORD} return r[k];`,
-      `${RECORD} r[k] = 7; return r.q;`,
-      `${RECORD} const { [k]: z } = r; return z;`,
-      "return [1].join(k).length;",
-    ]) {
-      assertFaults(run(`${NO_MEMBER} ${use}`));
+  test("one that is no member's key names its own text", () => {
+    for (const [use, expected] of [
+      [`${OBJECT} return o[k];`, 1],
+      [`${OBJECT} o[k] = 7; return o.q;`, 7],
+      [`${OBJECT} const { [k]: z } = o; return z;`, 1],
+      [`${RECORD} return r[k];`, 1],
+      [`${RECORD} r[k] = 7; return r.q;`, 7],
+      [`${RECORD} const { [k]: z } = r; return z;`, 1],
+    ] as const) {
+      assertGives(run(`${NO_MEMBER} ${use}`), expected);
     }
+    assertGives(run(`${NO_MEMBER} return [1, 2].join(k);`, "string"), "1q2");
   });
 
-  test("one that is a member's key names the text of that member", () => {
+  test("one that is a member's key names its own text, and not the text of that member", () => {
     for (const [use, expected] of [
-      [`${OBJECT} return o[k];`, 3],
-      [`${OBJECT} o[k] = 7; return o.B * 10 + o.y;`, 27],
-      [`${OBJECT} const { [k]: z } = o; return z;`, 3],
-      [`${RECORD} return r[k];`, 3],
-      [`${RECORD} r[k] = 7; return r.B * 10 + r.y;`, 27],
-      [`${RECORD} const { [k]: z } = r; return z;`, 3],
+      [`${OBJECT} return o[k];`, 2],
+      [`${OBJECT} o[k] = 7; return o.B * 10 + o.y;`, 73],
+      [`${OBJECT} const { [k]: z } = o; return z;`, 2],
+      [`${RECORD} return r[k];`, 2],
+      [`${RECORD} r[k] = 7; return r.B * 10 + r.y;`, 73],
+      [`${RECORD} const { [k]: z } = r; return z;`, 2],
     ] as const) {
       assertGives(run(`${KEY_OF_MEMBER} ${use}`), expected);
     }
-    assertGives(run(`${KEY_OF_MEMBER} return [1, 2].join(k);`, "string"), "1y2");
+    assertGives(run(`${KEY_OF_MEMBER} return [1, 2].join(k);`, "string"), "1B2");
   });
 });

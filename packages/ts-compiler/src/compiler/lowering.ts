@@ -498,6 +498,7 @@ interface BinaryOperatorResolution {
 type TargetTypedConversionResolution =
   | { kind: "none" }
   | { kind: "convert"; conversion: SingleStepConversionResolution }
+  | { kind: "convert-members"; fnName: string }
   | { kind: "missing" }
   | { kind: "ambiguous" };
 
@@ -851,7 +852,39 @@ function resolveTargetTypedConversion(
     return { kind: "ambiguous" };
   }
 
+  const membersConversion = enumMembersConversion(sourceTypeId, expectedTypeId, ctx);
+  if (membersConversion) {
+    return { kind: "convert-members", fnName: membersConversion };
+  }
+
   return { kind: "missing" };
+}
+
+/**
+ * The function that converts a member of an enum to its number or its text, where a
+ * value of type `sourceTypeId`, which can admit other types beside enums, is given where
+ * `expectedTypeId` is expected. Undefined where the source admits no enum, where the
+ * expected type admits one of its enums, where another type of the source, nothing aside,
+ * does not stand under the expected type as it is, and where one of the enums converts to
+ * no number or text the expected type admits.
+ */
+function enumMembersConversion(sourceTypeId: TypeId, expectedTypeId: TypeId, ctx: LowerContext): string | undefined {
+  const sourceDefs = admittedTypeDefs(sourceTypeId, ctx.services);
+  const enums = sourceDefs.filter((def) => def.coreType === NativeType.Enum);
+  if (enums.length === 0) return undefined;
+  const expectedDefs = admittedTypeDefs(expectedTypeId, ctx.services);
+  if (enums.some((enumDef) => expectedDefs.some((def) => def.typeId === enumDef.typeId))) return undefined;
+  const fits = sourceDefs.every(
+    (source) =>
+      source.coreType === NativeType.Enum ||
+      source.typeId === CoreTypeIds.Nil ||
+      expectedDefs.some((expected) => isSatisfiedWithoutTargetTypeConversion(source.typeId, expected.typeId, ctx))
+  );
+  if (!fits) return undefined;
+  const targets = [CoreTypeIds.Number, CoreTypeIds.String].filter((target) =>
+    expectedDefs.some((def) => def.typeId === target)
+  );
+  return conversionOfEnums(enums, targets, ctx);
 }
 
 function emitTargetTypeConversionDiagnostic(
@@ -868,6 +901,14 @@ function emitTargetTypeConversionDiagnostic(
   ctx.diagnostics.push(makeDiag(LoweringDiagCode.NoConversionToTargetType, message, diagNode));
 }
 
+/**
+ * Lowers `exprNode` as a value given where `expectedTypeId` is expected, and converts it
+ * where its static type does not stand there as it is: by the one conversion from that
+ * type, or, where the type admits enums beside other types, by converting a member of an
+ * enum and leaving any other value ({@link enumMembersConversion}). Reports
+ * `NoConversionToTargetType` at `diagNode`, naming `siteDescription`, where no conversion
+ * applies or several do. Converts and reports nothing where either type is not known.
+ */
 function lowerExpressionWithExpectedType(
   exprNode: ts.Expression,
   expectedTypeId: TypeId | undefined,
@@ -893,6 +934,11 @@ function lowerExpressionWithExpectedType(
 
   if (resolution.kind === "convert") {
     emitSingleStepConversion(resolution.conversion, ctx, exprNode);
+    return;
+  }
+
+  if (resolution.kind === "convert-members") {
+    emitEnumResultConversion(resolution.fnName, ctx);
     return;
   }
 
@@ -15107,10 +15153,10 @@ function expandTypeIdMembers(typeId: string, services: BrainServices): string[] 
 /**
  * The member a string literal stands for where its contextual type is a
  * registered enum, as in the cast `"x" as E` and to the right of `??` after a
- * value of the enum: the first member whose value is the literal's text. Where no
- * member has that value, an enum value with the text as its key. Undefined where
- * the contextual type is no such enum, one member's type and an enum of a single
- * member included.
+ * value of the enum: the first member whose value is the literal's text. Undefined,
+ * and the literal is a string, where no member has that value, and where the
+ * contextual type is no such enum, one member's type and an enum of a single member
+ * included.
  */
 function tryResolveEnumValue(expr: ts.StringLiteral, ctx: LowerContext): Value | undefined {
   const contextualType = ctx.checker.getContextualType(expr);
@@ -15118,7 +15164,7 @@ function tryResolveEnumValue(expr: ts.StringLiteral, ctx: LowerContext): Value |
   const typeId = resolveRegisteredEnumTypeId(contextualType, ctx.services, ctx.projectNamespace, ctx.checker);
   if (!typeId) return undefined;
   const key = canonicalEnumKeyForValue(typeId, expr.text, ctx.services);
-  return { t: NativeType.Enum, typeId, v: key ?? expr.text };
+  return key === undefined ? undefined : { t: NativeType.Enum, typeId, v: key };
 }
 
 /**

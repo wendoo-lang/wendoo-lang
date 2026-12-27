@@ -161,6 +161,15 @@ or `?:` gives a member as a value whose type is `number` or `string` and names n
 a place that expects no enum, or `&&=`, `||=`, or `??=` stores it in a variable of such a
 type, the value is the member's number or string.
 
+With a literal as the other operand, TypeScript types the result as the enum together with
+the literal: `e || 1` is of type `Mode | 1` for `e` of a number-valued enum `Mode`. A
+value of such a type is the member's number or string where it is given under a type that
+names `number` or `string` and none of the value's enums: at an annotated declaration, an
+assignment to a variable, an argument, a `return`, the default of a parameter, and a
+static field. That holds for the operator's result and for a variable or a call that
+gives a value of that type. A value that is no member, the literal and nothing among them,
+is given as it is. A place that names the value's own enum holds the member.
+
 A member is its number or string also where it is stored: as an element of a list (a list
 literal, `push`, `unshift`, `splice`, `concat`, a store to an element), as an entry of a
 map or a record (`set`, the entries of `new Map`, a record literal, a store to an entry),
@@ -224,12 +233,15 @@ declarations alone.
   fails, for a value of type `unknown` too; that `!` on a promise fails with its code; and
   that a member of a number-valued and of a string-valued enum that `&&`, `||`, `??`, or
   `?:` gives under the type `number` or `string` computes as its number or string. They
-  pin that a member stored into a list, a map, a record, a field, and the default of a
-  pattern of type `number` or `string` is its number or string, for a number-valued and a
-  string-valued enum, and that a member stored where its own enum is named stays a member.
-  They pin that the stored value compared with a member, searched for by the member, cast
-  back to the enum, and used as the key of an object keyed by the enum gives TypeScript's
-  result.
+  pin that a value of an enum together with a literal, given at a declaration, an
+  assignment, an argument, a `return`, the default of a parameter, and a static field of
+  type `number` or `string`, is the member's number or string or the literal, for a
+  number-valued and a string-valued enum. They pin that a member stored into a list, a
+  map, a record, a field, and the default of a pattern of type `number` or `string` is its
+  number or string, for a number-valued and a string-valued enum, and that a member stored
+  where its own enum is named stays a member. They pin that the stored value compared with
+  a member, searched for by the member, cast back to the enum, and used as the key of an
+  object keyed by the enum gives TypeScript's result.
 - **Name agreement.** One test declares an argument list holding every slot kind and pins
   that the derived type's property names are the compiler's slot names, in slot order.
 - **User docs.** The docs for TypeScript authors state that `args` is typed from the
@@ -254,8 +266,8 @@ buffer, a comparison with the members whose value is `0`, not-a-number, or `""` 
 enum, and for a type that admits one of those beside a present value of another kind a
 test of the value among the kinds the type admits, which for `unknown` is every kind. It
 is also in the compiler's conversion of a member of an enum to its number or string where
-`&&`, `||`, `??`, or `?:` gives it, or a store puts it, in a place of type `number` or
-`string`. The `Shaper({...})` surface (`docs/specs/shapers.md`) declares `onSignal` under
-the same rule, and the annotation tests cover it with the sensor and actuator configs. The
-falsiness of not-a-number is VM behavior, specified and carried out under
-`docs/specs/absent-values.md`.
+`&&`, `||`, `??`, or `?:` gives it, a store puts it, or a value of the enum together with a
+literal is given, in a place of type `number` or `string`. The `Shaper({...})` surface
+(`docs/specs/shapers.md`) declares `onSignal` under the same rule, and the annotation
+tests cover it with the sensor and actuator configs. The falsiness of not-a-number is VM
+behavior, specified and carried out under `docs/specs/absent-values.md`.

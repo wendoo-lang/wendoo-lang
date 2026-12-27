@@ -1,7 +1,9 @@
 /**
  * A member of an enum that reaches a place typed `number` or `string` with no
  * cast, by the way it gets there and by the use of it there. TypeScript takes a
- * member of an enum for a value of its number or its text.
+ * member of an enum for a value of its number or its text. Where the way is an
+ * operator with a literal, the literal reaches the place in the rows in which the
+ * operator gives it.
  */
 import type { Row } from "../row.js";
 
@@ -58,6 +60,8 @@ class WithStatic { static v: ${prim} = ${fallback}; }
 class WithSetter { private w: ${prim} = ${fallback}; set v(x: ${prim}) { this.w = x; } get v(): ${prim} { return this.w; } }
 function id<T>(v: T): T { return v; }
 function asPrim(e: ${enumName}): ${prim} { return e; }
+function passed(v: ${prim}): ${prim} { return v; }
+function orFallback(e: ${enumName}): ${prim} { return e || ${fallback}; }
 function first(xs: ${prim}[]): ${prim} { return xs[0]; }
 function listOf(e: ${enumName}): ${prim}[] { return [e]; }
 function takesNumber(n: number): number { return n + 100; }
@@ -125,6 +129,19 @@ const WAYS: Record<string, (kind: Kind) => string> = {
   patternDefault: () => "const o: Opt = {}; const { v: n = e } = o;",
   listPatternDefault: ({ prim }) => `const ks: ${prim}[] = []; const [n = e] = ks;`,
   unionDeclared: ({ enumName, prim }) => `const n = id<${enumName} | ${prim}>(e);`,
+  // An operator with a literal, whose type names the enum beside the literal.
+  orLiteral: ({ prim, fallback }) => `const n: ${prim} = e || ${fallback};`,
+  nullishLiteral: ({ enumName, prim, fallback }) =>
+    `const eu = id<${enumName} | undefined>(e); const n: ${prim} = eu ?? ${fallback};`,
+  nullishLiteralTaken: ({ enumName, prim, fallback }) =>
+    `const eu = id<${enumName} | undefined>(undefined); const n: ${prim} = eu ?? ${fallback};`,
+  ternaryLiteral: ({ prim, fallback }) => `const n: ${prim} = yes ? e : ${fallback};`,
+  ternaryLiteralTaken: ({ prim, fallback }) => `const n: ${prim} = no ? e : ${fallback};`,
+  andLiteral: ({ prim, fallback }) => `const n: ${prim} = e && ${fallback};`,
+  orLiteralReassign: ({ prim, fallback }) => `let n: ${prim} = ${fallback}; n = e || ${fallback};`,
+  orLiteralArgument: ({ fallback }) => `const n = passed(e || ${fallback});`,
+  orLiteralReturned: () => "const n = orFallback(e);",
+  orLiteralHeld: ({ prim, fallback }) => `const q = e || ${fallback}; const n: ${prim} = q;`,
 };
 
 /** Every member by every way in every use, of its primitive type and of the enum. */

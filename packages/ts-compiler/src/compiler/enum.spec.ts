@@ -328,20 +328,15 @@ export default Sensor({
     });
   }
 
-  /** Compiles the sensor of `compileGiving` clean and runs it once. */
-  function runGiving(type: string, expression: string) {
+  /** The value the sensor `compileGiving` compiles, with no diagnostic, gives in one run. */
+  function valueGiven(type: string, expression: string): Value {
     const { diagnostics, program } = compileGiving(type, expression);
     assert.deepStrictEqual(diagnostics, []);
     assert.ok(program);
     const vm = new runtime.VM(program, toVmServices(services), { handles: new HandleTable(100) });
     const fiber = vm.spawnFiber(1, program.entryFuncId, List.empty<Value>(), mkCtx());
     fiber.instrBudget = 1000;
-    return vm.runFiber(fiber, mkScheduler());
-  }
-
-  /** The value the sensor `compileGiving` compiles gives. */
-  function valueGiven(type: string, expression: string): Value {
-    const result = runGiving(type, expression);
+    const result = vm.runFiber(fiber, mkScheduler());
     assert.ok(result.status === VmStatus.DONE && result.result, JSON.stringify(result));
     return result.result;
   }
@@ -377,8 +372,8 @@ export default Sensor({
     assert.equal(keyGiven("Own", '"y" as Own'), "B");
   });
 
-  /** A limit: the cast gives an enum value that is no member. TypeScript keeps the string, which answers these comparisons the same. */
-  test("a string literal cast to an enum that has no member of that value equals itself and no member", () => {
+  test("a string literal cast to an enum that has no member of that value is that string, which equals itself and no member", () => {
+    assert.deepEqual(valueGiven("Own", '"q" as Own'), mkStringValue("q"));
     for (const [expression, expected] of [
       ['("q" as Own) !== Own.A', true],
       ['("q" as Own) === Own.A', false],
@@ -388,9 +383,10 @@ export default Sensor({
     }
   });
 
-  /** A limit: TypeScript keeps the string "A", which is the value of no member. */
-  test("a string literal cast to an enum that is a member's key and no member's value is the member of that key", () => {
-    assert.equal(keyGiven("Own", '"A" as Own'), "A");
+  /** The value of `Own.A` is "x": a literal stands for a member by the member's value, never by its key. */
+  test("a string literal cast to an enum that is a member's key and no member's value is that string", () => {
+    assert.deepEqual(valueGiven("Own", '"A" as Own'), mkStringValue("A"));
+    assert.equal((valueGiven("boolean", '("A" as Own) === Own.A') as BooleanValue).v, false);
   });
 
   test("a string literal cast to an enum with two keys of one value is the first, as either member is", () => {
@@ -499,8 +495,7 @@ export default Sensor({
         "y+x",
       ],
       ["a literal cast to a host's enum with a member of that value gives the value", '["a" as Swapped]', "a"],
-      // A limit: TypeScript keeps the string and joins "A".
-      ["a literal that is a member's key and no member's value gives the value of that member", '["A" as Own]', "x"],
+      ["a literal that is a member's key and no member's value gives itself", '["A" as Own]', "A"],
     ]) {
       test(title, () => {
         assert.equal((valueGiven("string", `${list}.join("+")`) as StringValue).v, expected);
@@ -512,31 +507,30 @@ export default Sensor({
     });
 
     /**
-     * A limit: TypeScript keeps the literal and joins it. The conversions spec, "The type of `??`"
-     * (`docs/specs/user-code-conversions.md`), refuses such a `??`, a check the compiler does not have; with it these sources
-     * do not compile.
+     * The literal's text is what is joined, as in TypeScript. The conversions spec, "The type of `??`"
+     * (`docs/specs/user-code-conversions.md`), refuses a `??` with a literal that is the value of no member, a check the
+     * compiler does not have; with it those sources do not compile.
      */
     describe("a fallback literal after a value of the enum", () => {
       for (const operator of ["??", "||"]) {
-        test(`after ${operator}, with no member of that value, faults`, () => {
-          assert.equal(runGiving("string", `[pastTheEnd() ${operator} "none"].join("+")`).status, VmStatus.FAULT);
+        test(`after ${operator}, with no member of that value, gives itself`, () => {
+          assert.equal((valueGiven("string", `[pastTheEnd() ${operator} "none"].join("+")`) as StringValue).v, "none");
         });
       }
 
-      for (const [title, literal] of [
-        ["a member's key and no member's value gives the value of that member", '"A"'],
-        ["the same in parentheses gives the same", '("A")'],
-        ["a member's value gives that value, as in TypeScript", '"x"'],
+      for (const [title, literal, expected] of [
+        ["a member's key and no member's value gives itself", '"A"', "A"],
+        ["the same in parentheses gives the same", '("A")', "A"],
+        ["a member's value gives that value", '"x"', "x"],
       ]) {
         test(title, () => {
-          assert.equal((valueGiven("string", `[pastTheEnd() ?? ${literal}].join("+")`) as StringValue).v, "x");
+          assert.equal((valueGiven("string", `[pastTheEnd() ?? ${literal}].join("+")`) as StringValue).v, expected);
         });
       }
     });
 
-    /** A limit: TypeScript keeps the string and joins "q". */
-    test("a literal cast to an enum that has no member of that value faults", () => {
-      assert.equal(runGiving("string", '["q" as Own].join("+")').status, VmStatus.FAULT);
+    test("a literal cast to an enum that has no member of that value gives itself", () => {
+      assert.equal((valueGiven("string", '["q" as Own].join("+")') as StringValue).v, "q");
     });
   });
 
