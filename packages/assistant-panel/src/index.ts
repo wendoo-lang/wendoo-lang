@@ -20,6 +20,15 @@ export type { AssistantIntroductionProps } from "./introduction/AssistantIntrodu
 export { AssistantIntroduction } from "./introduction/AssistantIntroduction";
 export type { AssistantPanelProps } from "./panel/AssistantPanel";
 export { AssistantPanel } from "./panel/AssistantPanel";
+export type { AssistantPanelStanding } from "./panel/panel-standing";
+export {
+  brainKeyOf,
+  initialPanelStanding,
+  isPanelOpen,
+  panelAtBrainChange,
+  panelAtEditorOpening,
+  panelToggledByPerson,
+} from "./panel/panel-standing";
 export type { AssistantChannel, AssistantConnect } from "./session/channel";
 export type { AssistantMachineOptions, PendingAsk } from "./session/machine";
 export { AssistantStatus } from "./session/machine";
@@ -27,6 +36,8 @@ export type { SessionPresence } from "./session/presence";
 export { createWebSocketConnect } from "./session/websocket-channel";
 export type { AssistantSettingsProps } from "./settings/AssistantSettings";
 export { AssistantSettings } from "./settings/AssistantSettings";
+export type { BrowserProviderStorageOptions, StorageSignIn } from "./setup/browser-provider-storage";
+export { createBrowserProviderStorage } from "./setup/browser-provider-storage";
 export type {
   KeptConnection,
   ProviderChange,

@@ -70,6 +70,7 @@ import {
   brainPlacesOf,
   brainSurfaceOf,
   createAssistant,
+  createBrowserProviderStorage,
   createEditedBrainWorkspaces,
   createPersonActivity,
 } from "@wendoo/assistant-panel";
@@ -88,7 +89,7 @@ const assistant = createAssistant({
       },
     },
   ],
-  storage, // the app's own ProviderStorage
+  storage: createBrowserProviderStorage({ appName }),
   manifest: target.manifest(),
   workspace: workspaces.workspaceFor,
   activity,
@@ -106,10 +107,16 @@ const assistant = createAssistant({
 />;
 ```
 
+- `createBrowserProviderStorage` is the `ProviderStorage` of a web page: it keeps access and
+  choice in the browser under names opened with `appName`, and tells the app's other tabs. An
+  app with a sign-in gives it a `signIn`. An app that keeps them elsewhere writes its own.
 - Import a provider's entry inside its `load`. It is called when the panel is first
   mounted with that provider in use, or when its view in the dialog is opened, so the
   vendor's code is not part of the page's load.
 - `renderGuide` draws a provider's guide: trusted markdown with links and nested lists.
+- `AssistantPanelStanding` and its functions say when the panel stands open in the brain
+  editor: by default while a provider is in use, and as the person left it for a brain they
+  opened or closed it for. The app holds the value for as long as it runs.
 - Call `assistant.stopAll()` when the editor closes. It stops the running turns
   and drops what waits behind them. A request held for a sign-in goes back in the box.
 - Call `assistant.forgetConversations()` when the person signed in to the app signs
@@ -312,6 +319,7 @@ src/
     ActivityIndicator.tsx           That a turn is running, and what it is at
     ChangeListView.tsx              The change list, folded under its counts
     ending-words.ts                 Why a turn was cut short, and what the person can do
+    panel-standing.ts               Whether the panel stands open, by brain and by what the person did
     surface-change.ts               What the panel does as another surface comes to stand
   introduction/
     AssistantIntroduction.tsx       What an app's home screen says of the assistant
@@ -320,6 +328,7 @@ src/
   setup/
     providers.ts                    The providers, the access to each and the one in use, followed across tabs
     provider-storage.ts             What an app's storage of access and choice is
+    browser-provider-storage.ts     That storage in a browser, followed across tabs
     ProvidersDialog.tsx             The dialog: the list, or the view of one provider
     ProviderList.tsx                The providers by what the person can do with them
     KeyView.tsx                     The view of a provider reached with a key

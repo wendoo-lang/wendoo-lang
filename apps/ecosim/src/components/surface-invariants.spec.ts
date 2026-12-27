@@ -29,7 +29,7 @@ describe("the extension toast path consumes no brain-diagnostic state", () => {
 });
 
 /**
- * `services/assistant-panel-standing.spec.ts` pins what each change does to the
+ * `panel/panel-standing.spec.ts` of `@wendoo/assistant-panel` pins what each change does to the
  * panel and to the count of the person's own opens. These pin where ProjectView.tsx
  * makes each change, which decides whose doing it is.
  */

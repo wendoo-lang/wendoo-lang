@@ -1,4 +1,11 @@
-import type { Assistant, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
+import type { Assistant, AssistantPanelStanding, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
+import {
+  brainKeyOf,
+  isPanelOpen,
+  panelAtBrainChange,
+  panelAtEditorOpening,
+  panelToggledByPerson,
+} from "@wendoo/assistant-panel";
 import type { BrainDef } from "@wendoo/core/app";
 import { useDocsSidebar } from "@wendoo/docs";
 import { BrainEditorDialog, type BrainEditorDialogProps, BrainEditorProvider } from "@wendoo/ui";
@@ -18,14 +25,6 @@ import { useEcosimEnvironment } from "./contexts/ecosim-environment";
 import type { Playground, SceneBrainState } from "./game/scenes/Playground";
 import type { ProjectActions } from "./hooks/use-project-actions";
 import { PhaserGame } from "./PhaserGame";
-import type { AssistantPanelStanding } from "./services/assistant-panel-standing";
-import {
-  brainKeyOf,
-  isPanelOpen,
-  panelAtBrainChange,
-  panelAtEditorOpening,
-  panelToggledByPerson,
-} from "./services/assistant-panel-standing";
 
 /** Compare two snapshots by display-relevant fields to skip no-op re-renders. */
 function statsEqual(

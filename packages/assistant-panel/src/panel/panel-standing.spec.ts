@@ -15,7 +15,7 @@ import {
   panelAtBrainChange,
   panelAtEditorOpening,
   panelToggledByPerson,
-} from "./assistant-panel-standing";
+} from "./panel-standing";
 
 describe("the assistant panel's standing", () => {
   test("follows whether a provider is in use at each opening of an untouched brain", () => {

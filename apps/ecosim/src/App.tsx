@@ -1,8 +1,15 @@
-import { createAssistant, createEditedBrainWorkspaces, createPersonActivity } from "@wendoo/assistant-panel";
+import {
+  createAssistant,
+  createBrowserProviderStorage,
+  createEditedBrainWorkspaces,
+  createPersonActivity,
+  initialPanelStanding,
+} from "@wendoo/assistant-panel";
 import type { ITileCatalog } from "@wendoo/core/brain";
 import { DocsSidebar, DocsSidebarProvider } from "@wendoo/docs";
 import { Toaster } from "@wendoo/ui";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { name as simName } from "../package.json";
 import { dataTypeIconMap, dataTypeNameMap } from "./brain/editor/data-type-icons";
 import { createVfsAwareVisualProvider } from "./brain/editor/visual-provider";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
@@ -12,8 +19,6 @@ import { useProjectActions } from "./hooks/use-project-actions";
 import { useProjectNotices } from "./hooks/use-project-notices";
 import { useSignOutNotice } from "./hooks/use-sign-out-notice";
 import { ProjectView } from "./ProjectView";
-import { initialPanelStanding } from "./services/assistant-panel-standing";
-import { createAssistantProviderStorage } from "./services/assistant-provider-persistence";
 import { assistantProviders } from "./services/assistant-providers";
 import { ecosimEmbeddedExtensions } from "./services/ecosim-embedded-extensions";
 import {
@@ -23,7 +28,7 @@ import {
 } from "./services/ecosim-extension-browser";
 import { ecosimTargetFacts } from "./services/ecosim-target-facts";
 import { isFolderHostMode } from "./services/folder-host-mode";
-import { watchForLeaving } from "./services/identity";
+import { storageSignIn, watchForLeaving } from "./services/identity";
 import { ecosimLibraryOfferToasts } from "./services/library-offer-toasts";
 import { pageIdentity } from "./services/page-identity";
 
@@ -55,7 +60,10 @@ function App() {
       assistantWorkspaces: workspaces,
       assistant: createAssistant({
         providers: assistantProviders(isFolderHostMode(), pageIdentity),
-        storage: createAssistantProviderStorage(isFolderHostMode() ? undefined : pageIdentity?.current),
+        storage: createBrowserProviderStorage({
+          appName: simName,
+          signIn: isFolderHostMode() || !pageIdentity ? undefined : storageSignIn(pageIdentity.current),
+        }),
         manifest: target.manifest(),
         workspace: workspaces.workspaceFor,
         scope: () => store.activeProjectManifest?.id,

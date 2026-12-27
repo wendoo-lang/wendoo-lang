@@ -158,8 +158,8 @@ const target = getTargetActor(ctx);
   `/hugging-face` or `/local` statically. A
   pasted key is kept unless the provider refused it or could not be reached; whether its account can
   pay is found out by the first turn. The access to each provider is kept by
-  `createAssistantProviderStorage` (`services/assistant-provider-persistence.ts`) over the page's
-  `CurrentIdentity`: in `localStorage`, or in `sessionStorage` when the person asks not to be
+  `createBrowserProviderStorage` of `assistant-panel`, given the page's `CurrentIdentity` through
+  `storageSignIn` (`services/identity.ts`): in `localStorage`, or in `sessionStorage` when the person asks not to be
   remembered. The provider in use is an entry of its own there, never a field of `AppSettings`, and is
   the one thing kept there of Hugging Face beside a mark that the person was told it spends their
   credit. Each entry is a person's, named with their provider id and user id, or shared, named with

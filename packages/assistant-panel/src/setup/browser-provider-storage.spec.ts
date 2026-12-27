@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
-import type { ProviderNews, ProviderStorage, StoredAccess } from "@wendoo/assistant-panel";
 import { createCurrentIdentity } from "@wendoo/identity";
 import type { FakeIdentity } from "@wendoo/identity/testing";
 import { createFakeIdentity } from "@wendoo/identity/testing";
-import { createAssistantProviderStorage } from "./assistant-provider-persistence";
+import { createBrowserProviderStorage } from "./browser-provider-storage";
+import type { ProviderNews, ProviderStorage, StoredAccess } from "./provider-storage";
+
+/** The name the tests' app opens its entries with. */
+const appName = "@wendoo/ecosim";
 
 /** The storage of an app without a sign-in, in whichever tab is entered. */
-const assistantProviderStorage = createAssistantProviderStorage(undefined);
+const assistantProviderStorage = createBrowserProviderStorage({ appName });
 
 const globalNames = ["localStorage", "sessionStorage", "window"] as const;
 
@@ -279,7 +282,12 @@ describe("whose an entry is", () => {
   /** The storage of one tab in an app with a sign-in, and that tab's sign-in. Enter the tab before using it. */
   function storageWithSignIn(): { readonly identity: FakeIdentity; readonly storage: ProviderStorage } {
     const identity = createFakeIdentity({ id: "huggingface" });
-    return { identity, storage: createAssistantProviderStorage(createCurrentIdentity([identity])) };
+    const current = createCurrentIdentity([identity]);
+    const signIn = {
+      person: () => current.profile()?.userId,
+      subscribe: (listener: () => void) => current.subscribe(listener),
+    };
+    return { identity, storage: createBrowserProviderStorage({ appName, signIn }) };
   }
 
   const cases = [

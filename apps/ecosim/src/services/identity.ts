@@ -1,3 +1,4 @@
+import type { StorageSignIn } from "@wendoo/assistant-panel";
 import type { CurrentIdentity, Profile } from "@wendoo/identity";
 import { createCurrentIdentity } from "@wendoo/identity";
 import type { HuggingFaceSession, SignInEnvironment } from "@wendoo/identity/hugging-face";
@@ -22,9 +23,12 @@ function personOf(profile: Profile | undefined): string | undefined {
   return profile && `${profile.providerId}:${profile.userId}`;
 }
 
-/** Names the person who is the identity `current`, the same for as long as they are; `undefined` while nobody is. */
-export function personIn(current: Pick<CurrentIdentity, "profile">): string | undefined {
-  return personOf(current.profile());
+/**
+ * The app's sign-in as the assistant's storage reads it: the person who is the identity `current`, named
+ * by their provider and their id there.
+ */
+export function storageSignIn(current: Pick<CurrentIdentity, "profile" | "subscribe">): StorageSignIn {
+  return { person: () => personOf(current.profile()), subscribe: (listener) => current.subscribe(listener) };
 }
 
 /**
