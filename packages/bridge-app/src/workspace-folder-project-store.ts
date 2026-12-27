@@ -1,4 +1,5 @@
 import type {
+  MovedProject,
   ProjectCollection,
   ProjectCollectionTabSession,
   ProjectContentManifest,
@@ -265,6 +266,10 @@ export class WorkspaceFolderProjectStore implements ProjectStore {
 
   async copyProjectToCollection(): Promise<ProjectManifest> {
     throw this.unsupported("copyProjectToCollection");
+  }
+
+  async moveProjectToCollection(): Promise<MovedProject> {
+    throw this.unsupported("moveProjectToCollection");
   }
 
   // -- Project files --

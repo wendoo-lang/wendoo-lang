@@ -96,8 +96,9 @@ goes ahead on the same brain.
 ### An untouched project stays
 
 The app creates a project by itself when a workspace has none to open. If
-nobody has done anything in it, it stays, and the person's own last project
-opens.
+nobody has done anything in it and the person has projects of their own, it stays,
+and the person's own last project opens. A person who has none yet takes it along, so
+that a first sign-in changes nothing they see.
 
 Timestamps and stored data cannot tell this: loading a project writes obstacles
 and brains to it. The manifest therefore carries a mark, `automatic`, set when
@@ -108,14 +109,16 @@ it where it handles the person's action, not where data is stored, since loading
 stores data too. A project a person created, imported or copied never has the
 mark. A project without the mark always moves.
 
-An open brain editor also counts as a change, so sign-in never closes one.
+The project also moves while a brain editor is open on it, marked or not, so sign-in
+never closes one. A copy never carries the mark.
 
 ## Expired is not signed out
 
 The profile outlives the token. When a token expires, the workspace, the open
 project and the chip stay as they are, and only the assistant asks for a new
-sign-in. If the person who then signs in is someone else, the app signs the
-first person out and the second one in.
+sign-in. If the person who then signs in is someone else, the open project is saved and
+stays with the first person, the second one's workspace opens, and the app says so.
+Nothing moves between them, and nothing of the shared workspace moves either.
 
 ## Signing out
 
@@ -129,8 +132,14 @@ Signing out reaches every open tab signed in as that profile, by the broadcast
 the identity provider sends. Signing in affects only the tab it happens in; other open
 tabs keep their project until they reload.
 
-The chip's menu is unavailable while a brain editor is open in the same tab, so
-a person does not sign out over their own open editor. An editor can still be
+If the project cannot be saved, it stays open and the app says so, as with any change of
+project. A reload then opens the shared workspace.
+
+The app says that the person is signed out and which project is now open.
+
+The chip's menu is unavailable while a brain editor is open in the same tab, and so is
+"Sign out" in the assistant's providers dialog, which can stand over the editor and says
+why. So a person does not sign out over their own open editor. An editor can still be
 open when sign-out comes from another tab, or when a different person signs in
 after a token expires. It then closes as it does on any project change, and
 changes not yet saved from it are lost.
@@ -147,7 +156,9 @@ project has left with someone, the next signed-out visitor starts fresh.
 
 While signed in, the project picker shows a second group, "On this computer",
 with the shared projects. Choosing one copies it into the person's workspace and
-opens the copy; the shared one stays. `copyProjectToCollection` does the copying.
+opens the copy; the shared one stays. The group says that a copy is made. It is absent
+when there are no shared projects, and offers no way to delete them.
+`copyProjectToCollection` does the copying.
 
 To give a project to someone else, export it and import it, as today.
 
@@ -172,26 +183,27 @@ uses the store.
   That collection has the default id, which is the one the project manager opens.
   `WorkspaceFolderProjectStore` refuses any other, as it refuses creating a project.
 
-## Points for the build
+## How it is built
 
-- `ProjectManager.init` opens the default collection. It needs the profile's id at
-  startup.
-- `switchProjectCollection` serves signing out. It runs in the project manager's queue,
-  so the app's state follows it as it follows a switch, in every tab. Signing out gets a
-  `ProjectChangeReason` of its own, so the app can say why the project changed.
-- The move changes neither the open project nor the app's state for it, so it is not a
-  change of project. It has to hold changes off while it runs, as `whileOpen` does.
-- Changes in other tabs' project lists are not broadcast, apart from a deletion. The
-  move adds a message naming the project and both collections.
-- A pending population count is written when the host announces that the project
-  closes. The move closes nothing, so it writes a pending count itself.
+- `ProjectManager.init` is told which collection to open at startup.
+- `switchProjectCollection` serves signing out and a change of person. It runs in the
+  project manager's queue, so the app's state follows it as it follows a switch. Signing
+  out has a `ProjectChangeReason` of its own, so the app can say why the project changed.
+- `moveToProjectCollection` is the move. It holds its place in the same queue and is not a
+  change of project: the host saves its state and neither unloads nor loads. The app writes
+  a pending population count before it.
+- Other tabs are told of a move, as of a deletion, and refresh the lists of both
+  collections.
+- ecosim's `followIdentity` turns each change of `CurrentIdentity` into one of the two, one
+  at a time and by who is signed in when its turn comes, so quick changes end in the state
+  of the last.
 
 ## Set by this draft
 
 These follow from the design but have not been ruled on one by one.
 
 - A project the app created and nobody touched stays behind at sign-in.
-- The chip's menu is unavailable while a brain editor is open in the same tab.
+- Signing out is unavailable while a brain editor is open in the same tab.
 - Sign-out reaches every tab of that profile; sign-in affects one tab.
 - Signing out from the chip signs out of every provider, not only the identity's.
 - Shared projects are copied, not moved, when chosen from "On this computer".
@@ -201,5 +213,5 @@ These follow from the design but have not been ruled on one by one.
 
 1. **Simplify.** Done: one shared workspace, the new database, and a last-opened record
    for each workspace.
-2. **Link profiles.** With Hugging Face sign-in: profile workspaces, the move,
+2. **Link profiles.** Done, with Hugging Face sign-in: profile workspaces, the move,
    sign-out across tabs, and copying in.

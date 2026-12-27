@@ -150,6 +150,9 @@ and what signs the person out. Both are read before the provider's code is loade
 - Signed out, it stays the provider in use, so the panel can ask for the sign-in.
   Signing out stops a turn that runs on it. Expiring does not: the turn finds no
   token and fails.
+- "Sign out" stands in its view of the providers dialog. While the app cannot let the
+  person sign out, give `AssistantPanel` a `signOutHindrance`: the button is then
+  unavailable, and that text says why.
 - The first turn on it says once on a device that it spends the person's credit.
 
 A request sent while the provider in use needs a sign-in is held, and the panel

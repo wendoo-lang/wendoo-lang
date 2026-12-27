@@ -490,5 +490,6 @@ describe("WorkspaceFolderProjectStore", () => {
 
     await assert.rejects(store.createProject(WORKSPACE_FOLDER_PROJECT_COLLECTION_ID, "Another"), isUnsupported);
     await assert.rejects(store.getOrCreateProjectCollection("another"), isUnsupported);
+    await assert.rejects(store.moveProjectToCollection(PROJECT_ID, "another"), isUnsupported);
   });
 });

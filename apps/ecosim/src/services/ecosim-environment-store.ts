@@ -37,6 +37,7 @@ import {
 import { createDefaultLocalizer } from "@wendoo/core/localization";
 import type { TelemetryProvider } from "@wendoo/core/telemetry";
 import type { DocsTileEntry } from "@wendoo/docs";
+import type { CurrentIdentity } from "@wendoo/identity";
 import { isCompilerControlledPath, type Mount } from "@wendoo/ts-compiler";
 import type { PrintTransport } from "@wendoo/ui";
 import { type EcosimEventArgs, type EcosimEventName, trackEcosimEvent } from "@/analytics";
@@ -51,6 +52,7 @@ import { DesiredCounts } from "./desired-counts";
 import { ecosimDefaultExtensions, ecosimEmbeddedExtensions } from "./ecosim-embedded-extensions";
 import { ecosimApprovedCatalogEntry, ecosimLibraryCatalogMoves } from "./ecosim-extension-browser";
 import { type AppChrome, appChromeForMode, connectEcosimFolderSession, isFolderHostMode } from "./folder-host-mode";
+import { followIdentity, type IdentityProjectsOutcome, projectCollectionIdOf } from "./identity-projects";
 import { buildEcosimExportDocument, OBSTACLES_KEY, parseObstacles, translateEcosimAppChunk } from "./project-io";
 
 /**
@@ -159,6 +161,11 @@ export interface ExternalProjectDataChange {
 export interface EcosimEnvironmentStoreOptions {
   /** The provider the environment reports usage events through; omitted, events go nowhere. */
   readonly telemetry?: TelemetryProvider;
+  /**
+   * Who is signed in to the app, whose projects the store opens and follows.
+   * Omitted, and in folder host mode, the store keeps to the one collection.
+   */
+  readonly identity?: CurrentIdentity;
 }
 
 function sameObstacles(a: readonly Obstacle[] | undefined, b: readonly Obstacle[] | undefined): boolean {
@@ -187,12 +194,21 @@ export class EcosimEnvironmentStore {
   private _vfsRevisionWiringInitialized = false;
   private readonly _vfsAssetUrlProvider: VfsAssetUrlProvider;
   private readonly _folderSession: FolderHostSession | undefined;
+  private readonly _identity: CurrentIdentity | undefined;
+  private _stopFollowingIdentity: (() => void) | undefined;
+  private readonly _identityProjectsListeners = new Set<(outcome: IdentityProjectsOutcome) => void>();
+  private _isBrainEditorOpen = false;
   private readonly _chrome: AppChrome;
   private readonly _printTransport: PrintTransport | undefined;
   private readonly _externalProjectDataListeners = new Set<(change: ExternalProjectDataChange) => void>();
 
-  private constructor(host: AppEnvironmentHost, folderSession: FolderHostSession | undefined) {
+  private constructor(
+    host: AppEnvironmentHost,
+    folderSession: FolderHostSession | undefined,
+    identity: CurrentIdentity | undefined
+  ) {
     this.host = host;
+    this._identity = identity;
     this._desiredCounts = new DesiredCounts(host);
     this._folderSession = folderSession;
     this._chrome = appChromeForMode(folderSession !== undefined);
@@ -291,7 +307,7 @@ export class EcosimEnvironmentStore {
         publishFolderDiagnostics?.(result.files);
       },
     });
-    const instance = new EcosimEnvironmentStore(host, folderSession);
+    const instance = new EcosimEnvironmentStore(host, folderSession, folderSession ? undefined : options.identity);
     instanceRef = instance;
     instance._appSettings = appSettings;
     return instance;
@@ -323,12 +339,13 @@ export class EcosimEnvironmentStore {
   }
 
   /**
-   * Opens or creates the active project and loads its runtime state. In
-   * folder host mode it then applies each change the host observes in the
+   * Opens or creates the active project, among those of whoever is signed in,
+   * loads its runtime state, and follows changes of who that is. In folder
+   * host mode it applies each change the host observes in the
    * workspace folder and publishes the generated project files to the host.
    */
   async initialize(): Promise<void> {
-    await this.host.initialize(DEFAULT_PROJECT_NAME);
+    await this.host.initialize(DEFAULT_PROJECT_NAME, projectCollectionIdOf(this._identity?.profile()));
     await this.loadActiveProjectRuntime();
     if (this._folderSession) {
       this._folderSession.onExternalChange((change) => {
@@ -345,6 +362,32 @@ export class EcosimEnvironmentStore {
         this.host.updateBridgeUrl(settings.vscodeBridgeUrl);
       }
     });
+    if (this._identity) {
+      this._stopFollowingIdentity = followIdentity({
+        identity: this._identity,
+        projectManager: this.host.projectManager,
+        isBrainEditorOpen: () => this._isBrainEditorOpen,
+        savePending: () => this._desiredCounts.flush(),
+        onOutcome: (outcome) => {
+          for (const listener of this._identityProjectsListeners) {
+            listener(outcome);
+          }
+        },
+      });
+    }
+  }
+
+  /** Subscribe to what becomes of the open project as a person signs in or out. Returns an unsubscribe function. */
+  onIdentityProjectsOutcome(listener: (outcome: IdentityProjectsOutcome) => void): () => void {
+    this._identityProjectsListeners.add(listener);
+    return () => {
+      this._identityProjectsListeners.delete(listener);
+    };
+  }
+
+  /** Tell the store whether a brain editor is open on the project. */
+  setBrainEditorOpen(isOpen: boolean): void {
+    this._isBrainEditorOpen = isOpen;
   }
 
   private async loadActiveProjectRuntime(): Promise<void> {
@@ -418,6 +461,7 @@ export class EcosimEnvironmentStore {
   /** Start saving pending changes, then release the host resources owned by this store. */
   dispose(): void {
     void this._desiredCounts.flush();
+    this._stopFollowingIdentity?.();
     this._folderSession?.dispose();
     this.host.dispose();
   }
@@ -461,7 +505,14 @@ export class EcosimEnvironmentStore {
 
   // -- Brain Persistence (archetype-typed wrappers) --
 
+  /** Store a brain the app made, as when it seeds one the project lacks. */
   async saveBrainForArchetype(archetype: Archetype, brainDef: BrainDef): Promise<void> {
+    await this.host.saveBrainForKey(archetype, brainDef);
+  }
+
+  /** Store a brain a person saved from the editor. */
+  async saveEditedBrain(archetype: Archetype, brainDef: BrainDef): Promise<void> {
+    this.host.noteChangedByPerson();
     await this.host.saveBrainForKey(archetype, brainDef);
   }
 
@@ -516,7 +567,9 @@ export class EcosimEnvironmentStore {
 
   // -- Project metadata --
 
+  /** Rename or describe the open project, as a person asked. */
   async updateProjectMetadata(updates: Partial<Pick<ProjectManifest, "name" | "description">>): Promise<void> {
+    this.host.noteChangedByPerson();
     await this.host.updateProjectMetadata(updates);
   }
 
@@ -539,6 +592,13 @@ export class EcosimEnvironmentStore {
 
   async switchProject(id: string): Promise<void> {
     await this.host.switchProject(id);
+  }
+
+  /** Copy a project of another project collection into the active one, under `name`, and open the copy. */
+  async openCopyOfProject(id: string, name: string): Promise<void> {
+    const { projectCollectionId } = this.host.projectManager.activeProjectCollection!;
+    const copy = await this.host.projectManager.copyProjectToCollection(id, projectCollectionId, name);
+    await this.host.switchProject(copy.id);
   }
 
   // -- Project export / import --
@@ -664,7 +724,9 @@ export class EcosimEnvironmentStore {
     return this._desiredCounts.get();
   }
 
+  /** Set an archetype's population count, as a person asked. */
   setDesiredCount(archetype: Archetype, count: number): void {
+    this.host.noteChangedByPerson();
     this._desiredCounts.set(archetype, count);
   }
 

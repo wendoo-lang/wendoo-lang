@@ -93,14 +93,14 @@ describe("AppEnvironmentHost follows every change of the open project", () => {
   /** The project tab B has open when a test starts. */
   let openInB: string;
 
-  async function openTab(name: string): Promise<Tab> {
+  async function openTab(name: string, projectCollectionId?: string): Promise<Tab> {
     const store = await createIdbProjectStore(keyPrefix);
     const manager = new ProjectManager(store, { lock });
     const host = new AppEnvironmentHost({ projectManager: manager, modules: [coreModule()], mounts: [] });
     const events: string[] = [];
     host.onProjectUnloading(() => events.push(`unload:${manager.activeProject?.manifest.id}`));
     host.onProjectLoaded((reason) => events.push(`load:${manager.activeProject?.manifest.id}:${reason}`));
-    await host.initialize(name);
+    await host.initialize(name, projectCollectionId);
     return { host, manager, store, events };
   }
 
@@ -201,6 +201,47 @@ describe("AppEnvironmentHost follows every change of the open project", () => {
     assert.deepStrictEqual(await storedBrains(openInB), { robot: "renamed in the cache" });
     assert.strictEqual(types.resolveByName(typeName), undefined);
     await assertOnProject(next, { robot: "of Next" });
+  });
+
+  it("keeps the project loaded, and saves its brains, when it moves to another project collection", async () => {
+    b.host.getCachedBrain("robot")!.setName("renamed in the cache");
+    const cached = b.host.getCachedBrain("robot");
+    const files = b.host.servedProjectFileSystem;
+
+    assert.strictEqual(await b.manager.moveToProjectCollection("person", () => false), true);
+
+    assert.deepStrictEqual(b.events, []);
+    assert.strictEqual(b.host.getCachedBrain("robot"), cached);
+    assert.strictEqual(b.host.servedProjectFileSystem, files);
+    assert.strictEqual(b.host.activeProjectManifest?.projectCollectionId, "person");
+    await b.host.saveBrainForKey("other", brain(b, "saved after the move"));
+    assert.strictEqual((await a.store.getProject(openInB))?.projectCollectionId, "person");
+    await assertOnProject(openInB, { robot: "renamed in the cache", other: "saved after the move" });
+  });
+
+  it("starts in the project collection it is given", async () => {
+    await b.manager.close();
+    await a.store.getOrCreateProjectCollection("person");
+    const theirs = await a.store.createProject("person", "Theirs");
+    b.host.dispose();
+    b = await openTab("Unused", "person");
+
+    assert.strictEqual(b.manager.activeProject?.manifest.id, theirs.id);
+  });
+
+  it("notes a person's change of libraries or of files from outside, and nothing the app stores itself", async () => {
+    const isAutomatic = async () =>
+      (await b.store.getProject(b.manager.activeProject!.manifest.id))?.automatic === true;
+    assert.strictEqual(await isAutomatic(), true, "after a load and a stored brain");
+
+    b.host.applyExternalProjectFileChange({ action: "write", path: "main.ts", content: "export {};", newEtag: "1" });
+    await b.manager.flushAutoSave();
+    assert.strictEqual(await isAutomatic(), false, "after a file change from outside");
+
+    await b.manager.switchProjectCollection("empty");
+    assert.strictEqual(await isAutomatic(), true, "in a new project the app made");
+    await b.host.updateProjectExtensions({});
+    assert.strictEqual(await isAutomatic(), false, "after a change of libraries");
   });
 
   it("announces nothing for a switch to the open project or to one open in another tab", async () => {

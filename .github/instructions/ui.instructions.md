@@ -39,6 +39,8 @@ src/
   profile-chip/             The app's sign-in control
     ProfileChip.tsx         Button and menu to sign in and out; the host passes the person, choices and actions
     initials.ts             The letters that stand for a person with no picture
+  project-picker/           Dialog of project cards: open, create, delete, and a second group that opens as copies
+    ProjectPickerDialog.tsx The dialog, and ProjectGroups, what stands in it
   brain-editor/             Brain editor components
     index.ts                Barrel
     types.ts                TileVisual, TileColorDef

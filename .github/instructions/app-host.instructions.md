@@ -35,7 +35,8 @@ src/
   project-manager.spec.ts         # tests
   project-store.ts                # ProjectStore interface
   idb-project-store.ts            # IndexedDB implementation of ProjectStore
-  project-collection.ts           # ProjectCollection type and the default id
+  project-collection.ts           # ProjectCollection type, the default id, and a person's id
+  project-collection-broadcast.ts # messages to other tabs: a project deleted, a project moved
   project-manifest.ts             # ProjectManifest type
   project-lock.ts                 # Web Locks API for multi-tab safety
   project-file-system.ts          # ProjectFileSystem interface
@@ -51,7 +52,7 @@ src/
 ## Key Exports
 
 - `ProjectManager` -- manages project lifecycle: create, open, switch, close,
-  delete, duplicate, copy to another collection, and switch collection. Owns
+  delete, duplicate, copy or move to another collection, and switch collection. Owns
   the active project's file system and coordinates debounced auto-save to the
   store on any project file change.
 - `ProjectStore` -- interface for project collections by id and for CRUD on
@@ -62,7 +63,9 @@ src/
   `flush`. Implemented by `createInMemoryProjectFileSystem`.
 - `ProjectFileChange` -- discriminated union (write, delete, rename, mkdir, rmdir,
   import) describing a single filesystem mutation.
-- `ProjectManifest` -- id, name, description, timestamps.
+- `ProjectManifest` -- id, name, description, timestamps, and the `automatic` mark.
+- `profileProjectCollectionId` -- the id of the collection of one signed-in person,
+  from the ids the app hands it. This package knows nothing else of sign-in.
 - `createWebLocksProjectLock` -- prevents the same project from being opened in
   multiple browser tabs.
 - `syncManifestToWendooJson` / `diffWendooJsonToManifest` -- keep the
@@ -81,14 +84,33 @@ switch, `closeInternal` saves the current snapshot back to the store.
 A project belongs to one `ProjectCollection`, a group of projects named by an
 id. `getOrCreateProjectCollection` returns the collection with an id and creates
 it if absent, in one transaction. The manager works in one collection at a
-time: `DEFAULT_PROJECT_COLLECTION_ID` from `init`, or the one given to
-`switchProjectCollection`. `watchProjectListForCollection` and
-`copyProjectToCollection` reach a collection that is not the active one.
+time: the one given to `init`, `DEFAULT_PROJECT_COLLECTION_ID` when none is, then
+the one given to `switchProjectCollection` or `moveToProjectCollection`.
+`watchProjectListForCollection` and `copyProjectToCollection` reach a collection
+that is not the active one.
+
+`moveToProjectCollection` takes the open project along to another collection. It
+runs in the queue, but is no change of project: the handler's `save` runs and
+neither `unload` nor `load`, and the id, file system object and lock stay. The
+store moves the project in one transaction (`moveProjectToCollection`), and the
+`project-moved` broadcast refreshes the watched lists of both collections in other
+tabs. Code that holds a manifest across an await takes the collection id from
+`activeProject` afterwards, never from what it held.
+
+### The automatic mark
+
+A project the manager creates because there is none to open carries
+`automatic: true`, and one a person creates, imports or copies never does.
+`moveToProjectCollection` leaves such a project behind when the target collection
+has projects and the caller allows it. `noteChangedByPerson` takes the mark off.
+Call it where an app handles a person's change, never where data is stored:
+loading a project stores data too.
 
 ### Changes of project
 
 Every change of the open project -- `init`, `open`, `create`, `close`,
-`switchProjectCollection`, and the replacement of a deleted project -- runs in
+`switchProjectCollection`, and the replacement of a deleted project -- and
+`moveToProjectCollection` run in
 the manager's one queue (`enqueue`), each after the one before has settled. This
 is the only place changes are ordered.
 
@@ -109,8 +131,8 @@ which holds changes off and does not run the work for a project no longer open.
 
 ### Project restore
 
-`ProjectManager.init` makes the default collection active and opens a project in
-it, taking the first of these that exists and is not open in another tab:
+`ProjectManager.init` makes the collection it is given, or the default one, active
+and opens a project in it, taking the first of these that exists and is not open in another tab:
 
 1. the project of the tab session (`getProjectSession`, kept in
    `sessionStorage`), so a reload restores what that tab had open; a session

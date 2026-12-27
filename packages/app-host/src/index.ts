@@ -96,7 +96,7 @@ export {
   JSDELIVR_CDN_BASE_URL,
 } from "./jsdelivr-extension-transport.js";
 export type { ProjectCollection } from "./project-collection.js";
-export { DEFAULT_PROJECT_COLLECTION_ID } from "./project-collection.js";
+export { DEFAULT_PROJECT_COLLECTION_ID, profileProjectCollectionId } from "./project-collection.js";
 export type {
   ExtensionReference,
   ExtensionTarget,
@@ -159,7 +159,7 @@ export type {
 } from "./project-manager.js";
 export { DEFAULT_PROJECT_NAME, ProjectManager } from "./project-manager.js";
 export type { ProjectManifest } from "./project-manifest.js";
-export type { ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
+export type { MovedProject, ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
 export { registryTargetEntry, seedProjectTargets } from "./project-target-seed.js";
 export type { UnpackedTree, UnpackRefusal } from "./project-unpack.js";
 export { buildUnpackedTree, isUnpackRefusal, UnpackErrorCode } from "./project-unpack.js";

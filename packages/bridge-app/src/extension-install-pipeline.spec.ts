@@ -187,6 +187,7 @@ function createManager(
     async deleteAppData(key: string): Promise<void> {
       activeWorld.appData.delete(key);
     },
+    async noteChangedByPerson(): Promise<void> {},
     dispose(): void {},
   } as unknown as ProjectManager;
 }

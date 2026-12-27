@@ -30,6 +30,8 @@ export interface SignInAttempt {
 export interface ProfileChipProps {
   /** Who is signed in; absent when nobody is. */
   person?: { readonly name: string; readonly pictureUrl?: string };
+  /** A line the menu shows under the name of the person who is signed in. */
+  personNote?: string;
   choices: readonly SignInChoice[];
   /** The sign-in to show as under way, or the one that failed last. Shown while nobody is signed in. */
   attempt?: SignInAttempt;
@@ -80,6 +82,7 @@ function Avatar({ name, pictureUrl }: { name: string; pictureUrl?: string }) {
  */
 export function ProfileChip({
   person,
+  personNote,
   choices,
   attempt,
   staySignedIn,
@@ -136,6 +139,7 @@ export function ProfileChip({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64" aria-describedby={note ? noteId : undefined}>
           {person && <DropdownMenuLabel className="truncate">{person.name}</DropdownMenuLabel>}
+          {person && personNote && <p className="px-2 pb-1.5 text-sm text-muted-foreground">{personNote}</p>}
           {note && (
             <p id={noteId} className="px-2 py-1.5 text-sm text-muted-foreground">
               {note}

@@ -1,5 +1,5 @@
 import { Button } from "@wendoo/ui/ui/button";
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { DeviceSwitch, linkClasses, ProblemNote } from "./fields";
 import type { ProviderViewProps } from "./provider-view";
 import type { ListedSession } from "./providers";
@@ -27,11 +27,17 @@ export function SessionView({
   providers,
   renderGuide,
   session,
+  signOutHindrance,
   standing,
   use,
-}: ProviderViewProps & { session: ListedSession }) {
+}: ProviderViewProps & {
+  session: ListedSession;
+  /** Why the person cannot sign out now, as they are to read it. Absent while they can. */
+  signOutHindrance?: string | undefined;
+}) {
   const { id, displayName } = standing.listed;
   const { inUse } = providers.getState();
+  const hindranceId = useId();
   const isMounted = useRef(true);
   const revokePage = providerPage(provider, "revoke");
 
@@ -76,6 +82,8 @@ export function SessionView({
               variant="outline"
               size="sm"
               data-assistant-sign-out
+              disabled={signOutHindrance !== undefined}
+              aria-describedby={signOutHindrance === undefined ? undefined : hindranceId}
               onClick={() => {
                 void session.signOut();
                 onDone(signedOutText(displayName));
@@ -83,6 +91,7 @@ export function SessionView({
             >
               Sign out
             </Button>
+            {signOutHindrance !== undefined && <p id={hindranceId}>{signOutHindrance}</p>}
             <p className="text-muted-foreground">
               Signing out signs you out of this app, not only of the assistant, and clears your conversations with it.
               {revokePage !== undefined && (

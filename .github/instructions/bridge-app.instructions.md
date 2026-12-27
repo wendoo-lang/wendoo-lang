@@ -155,8 +155,15 @@ or the manager replaced a deleted project. Changes are ordered by the manager's 
 "Changes of project" in `app-host.instructions.md`); the host orders nothing itself.
 
 - `onProjectUnloading` and `onProjectLoaded` fire once per loaded project. `onProjectLoaded` hands
-  the `ProjectChangeReason`: `requested`, or `deleted` when the project took the place of one
-  deleted in another tab. The load `initialize` runs announces nothing.
+  the `ProjectChangeReason`: `requested`, `signed-out` when the app switched collections because the
+  person signed out, or `deleted` when the project took the place of one deleted in another tab.
+  The load `initialize` runs announces nothing.
+- `ProjectManager.moveToProjectCollection` saves the host's state and announces nothing: the host
+  stays loaded on the same project.
+- `noteChangedByPerson` takes the project's `automatic` mark off (see "The automatic mark" in
+  `app-host.instructions.md`). The host calls it for `updateProjectExtensions` by the person or a
+  sync, and for each file change that arrives from outside the app. The app calls it for the other
+  changes a person makes. Loading, compiling and the host's own `wendoo.json` writes never do.
 - The host's state belongs to one project from the end of its load until its unload.
   `saveBrainForKey` and `removeBrain` write to that project even when another opens meanwhile, and
   reject with `PROJECT_NOT_OPEN` in between.

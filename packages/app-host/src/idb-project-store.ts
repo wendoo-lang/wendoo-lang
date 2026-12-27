@@ -1,11 +1,11 @@
-import { type DBSchema, type IDBPDatabase, type IDBPTransaction, openDB } from "idb";
+import { type DBSchema, type IDBPDatabase, type IDBPObjectStore, type IDBPTransaction, openDB } from "idb";
 import { type AppHostError, AppHostErrorCode, appHostError } from "./app-host-error.js";
 import { applyProjectFileChangeToSnapshot } from "./in-memory-project-file-system.js";
 import type { ProjectCollection } from "./project-collection.js";
 import { INITIAL_CONTENT_VERSION } from "./project-content-version.js";
 import type { ProjectFileChange, ProjectFileSnapshot, ProjectFileSystemEntry } from "./project-file-snapshot.js";
 import type { ProjectManifest } from "./project-manifest.js";
-import type { ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
+import type { MovedProject, ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
 import { WENDOO_JSON_PATH } from "./wendoo-json.js";
 
 interface ProjectDbSchema extends DBSchema {
@@ -63,6 +63,20 @@ async function requireLiveProject<Stores extends ProjectDbStoreName[]>(
   return project;
 }
 
+/** Read a project collection from the object store of a read-write transaction, adding it if absent. */
+async function getOrAddProjectCollection<Stores extends ProjectDbStoreName[]>(
+  collections: IDBPObjectStore<ProjectDbSchema, Stores, "projectCollections", "readwrite">,
+  projectCollectionId: string
+): Promise<ProjectCollection> {
+  const existing = await collections.get(projectCollectionId);
+  if (existing) {
+    return existing;
+  }
+  const collection: ProjectCollection = { projectCollectionId, createdAt: Date.now() };
+  await collections.add(collection);
+  return collection;
+}
+
 function projectCollectionNotFound(projectCollectionId: string): AppHostError {
   return appHostError(
     AppHostErrorCode.PROJECT_COLLECTION_NOT_FOUND,
@@ -104,13 +118,8 @@ class IdbProjectStore implements ProjectStore {
   }
 
   async getOrCreateProjectCollection(projectCollectionId: string): Promise<ProjectCollection> {
-    const tx = this.db.transaction("projectCollections", "readwrite");
-    const existing = await tx.store.get(projectCollectionId);
-    if (existing) {
-      return existing;
-    }
-    const collection: ProjectCollection = { projectCollectionId, createdAt: Date.now() };
-    await tx.store.add(collection);
+    const tx = this.db.transaction(["projectCollections"], "readwrite");
+    const collection = await getOrAddProjectCollection(tx.objectStore("projectCollections"), projectCollectionId);
     await tx.done;
     return collection;
   }
@@ -125,7 +134,11 @@ class IdbProjectStore implements ProjectStore {
     return project && isLiveProject(project) ? project : undefined;
   }
 
-  async createProject(projectCollectionId: string, name: string): Promise<ProjectManifest> {
+  async createProject(
+    projectCollectionId: string,
+    name: string,
+    marks?: Pick<ProjectManifest, "automatic">
+  ): Promise<ProjectManifest> {
     if (!(await this.getProjectCollection(projectCollectionId))) {
       throw projectCollectionNotFound(projectCollectionId);
     }
@@ -137,6 +150,7 @@ class IdbProjectStore implements ProjectStore {
       name,
       version: INITIAL_CONTENT_VERSION,
       description: "",
+      ...(marks?.automatic ? { automatic: true } : {}),
       createdAt: now,
       updatedAt: now,
     };
@@ -159,7 +173,10 @@ class IdbProjectStore implements ProjectStore {
   async updateProject(
     id: string,
     updates: Partial<
-      Pick<ProjectManifest, "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets">
+      Pick<
+        ProjectManifest,
+        "name" | "version" | "description" | "thumbnailUrl" | "extensions" | "targets" | "automatic"
+      >
     >
   ): Promise<void> {
     const tx = this.db.transaction(["projects"], "readwrite");
@@ -178,6 +195,19 @@ class IdbProjectStore implements ProjectStore {
     newName: string
   ): Promise<ProjectManifest> {
     return this.copyProject(sourceProjectId, targetProjectCollectionId, newName);
+  }
+
+  async moveProjectToCollection(id: string, targetProjectCollectionId: string): Promise<MovedProject> {
+    const tx = this.db.transaction(["projects", "projectCollections"], "readwrite");
+    const project = await requireLiveProject(tx, id);
+    const projectCollection = await getOrAddProjectCollection(
+      tx.objectStore("projectCollections"),
+      targetProjectCollectionId
+    );
+    const manifest: ProjectManifest = { ...project, projectCollectionId: targetProjectCollectionId };
+    await tx.objectStore("projects").put(manifest);
+    await tx.done;
+    return { manifest, projectCollection };
   }
 
   /** Copy a project with its files and app data, into its own project collection when no target is given. */
@@ -325,10 +355,15 @@ class IdbProjectStore implements ProjectStore {
     return localStorage.getItem(lastOpenedProjectKey(this.keyPrefix, projectCollectionId)) ?? undefined;
   }
 
-  setLastOpenedProject(projectCollectionId: string, projectId: string): void {
+  setLastOpenedProject(projectCollectionId: string, projectId: string | undefined): void {
     if (typeof localStorage === "undefined") {
       return;
     }
-    localStorage.setItem(lastOpenedProjectKey(this.keyPrefix, projectCollectionId), projectId);
+    const key = lastOpenedProjectKey(this.keyPrefix, projectCollectionId);
+    if (projectId === undefined) {
+      localStorage.removeItem(key);
+      return;
+    }
+    localStorage.setItem(key, projectId);
   }
 }

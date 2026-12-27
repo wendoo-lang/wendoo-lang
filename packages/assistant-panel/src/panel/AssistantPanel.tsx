@@ -41,6 +41,8 @@ export interface AssistantPanelProps {
   brainPlaces?: BrainPlaces | undefined;
   /** The shelf of libraries, and the app's own install. Absent leaves every offer inert. */
   libraryOffers?: LibraryOffers | undefined;
+  /** Why the person cannot sign out of the app now, as they are to read it. Absent lets them. */
+  signOutHindrance?: string | undefined;
 }
 
 /** A conversation about no brain. */
@@ -61,6 +63,7 @@ export function AssistantPanel({
   brainSurface,
   brainPlaces,
   libraryOffers,
+  signOutHindrance,
 }: AssistantPanelProps) {
   const { providers } = assistant;
   const providersState = useSyncExternalStore(providers.subscribe, providers.getState, providers.getState);
@@ -198,6 +201,7 @@ export function AssistantPanel({
                 onOpenChange={(isOpen) => setDialog({ ...dialog, isOpen })}
                 opensAt={dialog.at}
                 forUse
+                signOutHindrance={signOutHindrance}
                 renderGuide={renderGuide}
                 onReturnKeyboard={() => {
                   const from = opener.current;

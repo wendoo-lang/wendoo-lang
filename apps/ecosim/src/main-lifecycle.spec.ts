@@ -37,9 +37,9 @@ describe("the app commits pending project writes before the page goes away", () 
   });
 });
 
-describe("the app reports usage through the telemetry provider it creates", () => {
-  test("the provider main creates is handed to the environment store", () => {
+describe("the app hands its environment store what the page has one of", () => {
+  test("the store gets the telemetry provider main creates and the page's identity", () => {
     assert.match(mainSource, /const telemetry = createUmamiTelemetryProvider\(\);/);
-    assert.match(mainSource, /EcosimEnvironmentStore\.create\(\{ telemetry \}\)/);
+    assert.match(mainSource, /EcosimEnvironmentStore\.create\(\{ telemetry, identity: pageIdentity\?\.current \}\)/);
   });
 });

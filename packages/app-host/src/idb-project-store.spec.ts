@@ -253,6 +253,10 @@ describe("createIdbProjectStore project collection membership", () => {
 
     assert.strictEqual(store.getLastOpenedProject("first"), "project-in-first");
     assert.strictEqual(store.getLastOpenedProject("second"), "project-in-second");
+
+    store.setLastOpenedProject("first", undefined);
+    assert.strictEqual(store.getLastOpenedProject("first"), undefined);
+    assert.strictEqual(store.getLastOpenedProject("second"), "project-in-second");
   });
 
   it("rejects guarded project writes after project tombstone", async () => {
@@ -301,6 +305,46 @@ describe("createIdbProjectStore concurrent writes", () => {
     assert.strictEqual(updated?.name, "After");
     assert.strictEqual(updated.description, "described");
     assert.strictEqual(updated.version, "2.0.0");
+  });
+
+  it("moves a project beside writes to it, which neither undo the move nor bring its mark back", async () => {
+    const keyPrefix = nextKeyPrefix();
+    const store = await createIdbProjectStore(keyPrefix);
+    const { projectCollectionId } = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+    const project = await store.createProject(projectCollectionId, "Before", { automatic: true });
+    const files = new Map([["a.ts", { kind: "file", content: "a", etag: "1", isReadonly: false }] as const]);
+
+    const [, , moved] = await Promise.all([
+      store.updateProject(project.id, { automatic: undefined }),
+      store.saveAppData(project.id, "brains", "{}"),
+      store.moveProjectToCollection(project.id, "person"),
+      store.updateProject(project.id, { name: "After" }),
+      store.saveProjectFiles(project.id, files),
+      store.saveAppData(project.id, "counts", "{}"),
+    ]);
+
+    assert.strictEqual(moved.manifest.projectCollectionId, "person");
+    assert.deepStrictEqual(moved.projectCollection, await store.getProjectCollection("person"));
+    const stored = await store.getProject(project.id);
+    assert.strictEqual(stored?.projectCollectionId, "person");
+    assert.strictEqual(stored.name, "After");
+    assert.strictEqual(stored.automatic, undefined);
+    assert.deepStrictEqual(await store.listProjects(projectCollectionId), []);
+    assert.deepStrictEqual(await store.loadProjectFiles(project.id), files);
+    assert.strictEqual(await store.loadAppData(project.id, "brains"), "{}");
+  });
+
+  it("does not move a deleted project, nor create a project collection for it", async () => {
+    const store = await createIdbProjectStore(nextKeyPrefix());
+    const { projectCollectionId } = await store.getOrCreateProjectCollection(DEFAULT_PROJECT_COLLECTION_ID);
+    const project = await store.createProject(projectCollectionId, "Deleted");
+    await store.deleteProject(project.id);
+
+    await assertRejectsWithCode(
+      () => store.moveProjectToCollection(project.id, "person"),
+      AppHostErrorCode.PROJECT_NOT_FOUND
+    );
+    assert.strictEqual(await store.getProjectCollection("person"), undefined);
   });
 
   it("does not bring a project back when writes to it run beside its deletion", async () => {

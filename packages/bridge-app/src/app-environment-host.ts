@@ -400,11 +400,33 @@ export class AppEnvironmentHost {
   // Initialize
   // ---------------------------------------------------------------------------
 
-  async initialize(defaultProjectName: string): Promise<void> {
-    await this.projectManager.init(defaultProjectName, {
-      save: () => this.saveOpenProject(),
-      unload: () => this.unloadProject(),
-      load: (reason) => this.loadProject(reason),
+  /**
+   * Open a project of the project collection `projectCollectionId`, the default
+   * one when omitted, and load it. A project created because there was none to
+   * open is named `defaultProjectName`. From here on this host follows every
+   * change of the open project.
+   */
+  async initialize(defaultProjectName: string, projectCollectionId?: string): Promise<void> {
+    await this.projectManager.init(
+      defaultProjectName,
+      {
+        save: () => this.saveOpenProject(),
+        unload: () => this.unloadProject(),
+        load: (reason) => this.loadProject(reason),
+      },
+      projectCollectionId
+    );
+  }
+
+  /**
+   * Take note that a person changed the open project, so it no longer counts
+   * as an untouched `automatic` one. This host calls it for changes of
+   * libraries and for file changes from outside the app; an app calls it where
+   * it handles any other change a person makes. A failed write is logged.
+   */
+  noteChangedByPerson(): void {
+    this.projectManager.noteChangedByPerson().catch((err: unknown) => {
+      logger.warn("Failed to note a person's change to the project:", err);
     });
   }
 
@@ -1021,6 +1043,9 @@ export class AppEnvironmentHost {
     options?: { refetchReferences?: ReadonlySet<string>; origin?: ExtensionChangeOrigin }
   ): Promise<ExtensionInstallReport> {
     const projectId = this._loadedProjectId;
+    if (projectId !== undefined && options?.origin !== "host") {
+      this.noteChangedByPerson();
+    }
     const report =
       projectId === undefined
         ? undefined
@@ -1631,8 +1656,10 @@ export class AppEnvironmentHost {
 
   /**
    * Subscribe to the end of each project load after {@link initialize}'s. The
-   * listener is told why the project opened: `requested` by the app, or
-   * `deleted` when it took the place of an open project deleted in another tab.
+   * listener is told why the project opened: `requested` by the app,
+   * `signed-out` when the app switched project collections because the person
+   * signed out, or `deleted` when it took the place of an open project deleted
+   * in another tab.
    * Returns an unsubscribe function.
    */
   onProjectLoaded(listener: (reason: ProjectChangeReason) => void): () => void {
@@ -1998,6 +2025,7 @@ export class AppEnvironmentHost {
    * already be applied to the project file system.
    */
   handleRemoteProjectFileChange(change: ProjectFileChange): void {
+    this.noteChangedByPerson();
     this.bumpVfsRevision();
     if (change.action === "write" && change.path === WENDOO_JSON_PATH && this.projectManager.activeProject) {
       const manifestText = fileContentText(change.content);

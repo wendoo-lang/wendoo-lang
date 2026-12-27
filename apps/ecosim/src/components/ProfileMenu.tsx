@@ -16,6 +16,7 @@ export function ProfileMenu({ identity, disabled }: { identity: AppIdentity; dis
   return (
     <ProfileChip
       person={person}
+      personNote="Your projects stay on this computer."
       choices={choices}
       attempt={attempt}
       staySignedIn={isStaying}

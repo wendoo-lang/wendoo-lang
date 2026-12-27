@@ -1,2 +1,2 @@
-export type { ProjectPickerDialogProps, ProjectPickerItem } from "./ProjectPickerDialog";
+export type { ProjectCopySource, ProjectPickerDialogProps, ProjectPickerItem } from "./ProjectPickerDialog";
 export { ProjectPickerDialog } from "./ProjectPickerDialog";

@@ -47,6 +47,7 @@ export function AssistantSidePanel({ fallbackName, workspaces, assistant, opensB
       brainSurface={brainSurface}
       brainPlaces={brainPlaces}
       libraryOffers={workspaces.libraryOffers}
+      signOutHindrance="To sign out, close the brain editor first."
     />
   );
 }

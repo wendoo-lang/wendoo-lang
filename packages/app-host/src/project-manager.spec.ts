@@ -94,6 +94,16 @@ describe("ProjectManager", () => {
       assert.strictEqual(manifest.extensions, undefined);
     });
 
+    it("keeps the automatic mark of a project it seeds", async () => {
+      const withDefaults = new ProjectManager(memStore, {
+        defaultExtensions: { "wendoo-lang/codal": "embedded:wendoo-lang/codal" },
+      });
+      await withDefaults.init();
+      assert.strictEqual(withDefaults.activeProject?.manifest.automatic, true);
+      await withDefaults.close();
+      withDefaults.dispose();
+    });
+
     it("treats an empty default set as no defaults", async () => {
       const withEmpty = new ProjectManager(memStore, { defaultExtensions: {} });
       try {
@@ -588,6 +598,20 @@ describe("ProjectManager", () => {
 
       assert.strictEqual(reloaded.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
       assert.strictEqual(reloaded.activeProject?.manifest.id, inDefault.id);
+      await reloaded.close();
+      reloaded.dispose();
+    });
+
+    it("opens the project collection it is given, ignoring a tab session that names another", async () => {
+      const inPersons = await projectIn("person", "In Person's");
+      await pm.init();
+      assert.strictEqual(memStore.getProjectSession()?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
+
+      const reloaded = new ProjectManager(memStore);
+      await reloaded.init(undefined, undefined, "person");
+
+      assert.strictEqual(reloaded.activeProjectCollection?.projectCollectionId, "person");
+      assert.strictEqual(reloaded.activeProject?.manifest.id, inPersons.id);
       await reloaded.close();
       reloaded.dispose();
     });
@@ -1135,6 +1159,192 @@ describe("ProjectManager", () => {
       assert.strictEqual(await late, undefined);
     });
   });
+
+  describe("the automatic mark", () => {
+    const isMarked = async (id: string) => (await memStore.getProject(id))?.automatic === true;
+
+    it("stands on a project the manager creates on its own, and on no created, imported or copied one", async () => {
+      await pm.init();
+      const own = pm.activeProject!.manifest;
+      const created = await pm.create("Created");
+      const imported = await pm.createFromSnapshot("Imported", "", new Map());
+      const duplicate = await pm.duplicate(own.id, "Duplicate");
+      const copy = await pm.copyProjectToCollection(own.id, DEFAULT_PROJECT_COLLECTION_ID, "Copy");
+
+      assert.strictEqual(await isMarked(own.id), true);
+      for (const { id, name } of [created, imported, duplicate, copy]) {
+        assert.strictEqual(await isMarked(id), false, name);
+      }
+    });
+
+    it("outlasts what is stored without a person, and goes at a person's change", async () => {
+      await pm.init();
+      const { id } = pm.activeProject!.manifest;
+      await pm.saveAppData("obstacles", "[]");
+      await pm.updateActive({ extensions: { "acme/beam": "gh:acme/beam@v1.0.0" } });
+      pm.activeProject!.filesystem.applyLocalChange({ action: "mkdir", path: "src" });
+      await pm.flushAutoSave();
+      assert.strictEqual(await isMarked(id), true);
+      assert.strictEqual(pm.activeProject!.manifest.automatic, true);
+
+      await pm.noteChangedByPerson();
+      await pm.saveAppData("obstacles", "[1]");
+
+      assert.strictEqual(await isMarked(id), false);
+      assert.strictEqual(pm.activeProject!.manifest.automatic, undefined);
+    });
+  });
+
+  describe("moving the open project to another project collection", () => {
+    const stays = () => true;
+    const goesAlong = () => false;
+
+    it("keeps the project open with its id, lock, file system and content, and is no change of project", async () => {
+      const lock = new MemoryProjectLock();
+      const manager = new ProjectManager(memStore, { lock });
+      const { events, handler } = recordTransitions(manager);
+      await manager.init("Shared", handler);
+      const { filesystem, manifest } = manager.activeProject!;
+      await manager.saveAppData("brains", "{}");
+      filesystem.applyLocalChange({ action: "write", path: "main.ts", content: "not saved yet", newEtag: "1" });
+
+      assert.strictEqual(await manager.moveToProjectCollection("person", stays), true);
+
+      assert.strictEqual(manager.activeProject!.filesystem, filesystem);
+      assert.strictEqual(manager.activeProject!.manifest.id, manifest.id);
+      assert.strictEqual(manager.activeProject!.manifest.projectCollectionId, "person");
+      assert.strictEqual(manager.activeProjectCollection?.projectCollectionId, "person");
+      assert.deepStrictEqual(lock.heldIds(), [manifest.id]);
+      assert.deepStrictEqual(events, [`load:${manifest.id}:started`, `save:${manifest.id}`]);
+      assert.deepStrictEqual(await memStore.listProjects(DEFAULT_PROJECT_COLLECTION_ID), []);
+      assert.deepStrictEqual(
+        (await memStore.listProjects("person")).map(({ id }) => id),
+        [manifest.id]
+      );
+      assert.ok((await memStore.loadProjectFiles(manifest.id))?.has("main.ts"));
+      assert.strictEqual(await memStore.loadAppData(manifest.id, "brains"), "{}");
+      await manager.close();
+      manager.dispose();
+    });
+
+    it("records the project for a reload, and leaves none for the project collection it left", async () => {
+      await pm.init();
+      const { id } = pm.activeProject!.manifest;
+      await pm.moveToProjectCollection("person", stays);
+
+      assert.deepStrictEqual(memStore.getProjectSession(), { projectCollectionId: "person", activeProjectId: id });
+      assert.strictEqual(memStore.getLastOpenedProject("person"), id);
+      assert.strictEqual(memStore.getLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID), undefined);
+      const reloaded = new ProjectManager(memStore);
+      await reloaded.init(undefined, undefined, "person");
+      assert.strictEqual(reloaded.activeProject?.manifest.id, id);
+      await reloaded.close();
+      reloaded.dispose();
+    });
+
+    it("leaves another project's last-opened record in the project collection it left", async () => {
+      await pm.init();
+      memStore.setLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID, "opened-in-another-tab");
+      await pm.moveToProjectCollection("person", stays);
+
+      assert.strictEqual(memStore.getLastOpenedProject(DEFAULT_PROJECT_COLLECTION_ID), "opened-in-another-tab");
+    });
+
+    it("refreshes the watched lists of both project collections, in this tab and in another", async () => {
+      await pm.init();
+      const { id } = pm.activeProject!.manifest;
+      await memStore.getOrCreateProjectCollection("person");
+      const tabB = new ProjectManager(memStore.cloneForNewTab());
+      const lists: Record<string, string[]> = {};
+      for (const [tab, manager] of [["a", pm] as const, ["b", tabB] as const]) {
+        for (const collectionId of [DEFAULT_PROJECT_COLLECTION_ID, "person"]) {
+          await manager.watchProjectListForCollection(collectionId, (projects) => {
+            lists[`${tab}:${collectionId}`] = projects.map((project) => project.id);
+          });
+        }
+      }
+
+      await pm.moveToProjectCollection("person", stays);
+      await waitForTimers();
+
+      assert.deepStrictEqual(lists, { "a:default": [], "a:person": [id], "b:default": [], "b:person": [id] });
+      tabB.dispose();
+    });
+
+    it("leaves an automatic project behind only where it may stay and the target has a project", async () => {
+      const theirs = await projectIn("person", "Theirs");
+      for (const [title, prepare, mayStay, isLeftBehind] of [
+        ["untouched", async () => {}, stays, true],
+        ["asked to go along", async () => {}, goesAlong, false],
+        ["changed by a person", () => pm.noteChangedByPerson(), stays, false],
+      ] as const) {
+        await pm.switchProjectCollection(`shared for ${title}`);
+        const { id } = pm.activeProject!.manifest;
+        await prepare();
+
+        assert.strictEqual(await pm.moveToProjectCollection("person", mayStay), !isLeftBehind, title);
+
+        assert.strictEqual(pm.activeProject!.manifest.id, isLeftBehind ? theirs.id : id, title);
+        assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, "person", title);
+      }
+    });
+
+    it("stays where it is, open, when it cannot be saved", async () => {
+      await pm.init();
+      const active = pm.activeProject!;
+      const { handler } = recordTransitions(pm, { save: () => Promise.reject(new Error("quota")) });
+      await pm.init(undefined, handler);
+
+      await assert.rejects(pm.moveToProjectCollection("person", stays), /quota/);
+
+      assert.strictEqual(pm.activeProject, active);
+      assert.strictEqual(pm.activeProjectCollection?.projectCollectionId, DEFAULT_PROJECT_COLLECTION_ID);
+      assert.strictEqual((await memStore.getProject(active.manifest.id))?.projectCollectionId, "default");
+      await pm.init(undefined, recordTransitions(pm).handler);
+    });
+
+    it("opens a project of the target when the open one was deleted", async () => {
+      const theirs = await projectIn("person", "Theirs");
+      await pm.init();
+      await memStore.deleteProject(pm.activeProject!.manifest.id);
+
+      assert.strictEqual(await pm.moveToProjectCollection("person", stays), false);
+
+      assert.strictEqual(pm.activeProject?.manifest.id, theirs.id);
+    });
+
+    it("is not undone by an update that read the project before it moved", async () => {
+      await pm.init();
+      const { id } = pm.activeProject!.manifest;
+      const reading = new Gate();
+      const getProject = memStore.getProject.bind(memStore);
+      let isHeld = false;
+      memStore.getProject = async (projectId) => {
+        const read = await getProject(projectId);
+        if (!isHeld) {
+          isHeld = true;
+          await reading.pass();
+        }
+        return read;
+      };
+      memStore.updateProject = async () => {};
+
+      const updating = pm.updateActive({ description: "Described" });
+      await reading.reached;
+      await pm.moveToProjectCollection("person", stays);
+      reading.open();
+      await updating;
+
+      assert.strictEqual(pm.activeProject!.manifest.id, id);
+      assert.strictEqual(pm.activeProject!.manifest.projectCollectionId, "person");
+    });
+  });
+
+  /** A project of the project collection `projectCollectionId`, open in no tab. */
+  async function projectIn(projectCollectionId: string, name: string) {
+    await memStore.getOrCreateProjectCollection(projectCollectionId);
+    return memStore.createProject(projectCollectionId, name);
+  }
 
   describe("project collection management", () => {
     it("switches project collections, flushes the current project, and opens an existing target project", async () => {

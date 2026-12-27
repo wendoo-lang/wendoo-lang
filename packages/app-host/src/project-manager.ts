@@ -13,7 +13,7 @@ import type { ProjectFileChange, ProjectFileSnapshot } from "./project-file-snap
 import type { ProjectFileSystem } from "./project-file-system.js";
 import type { ProjectLock, ProjectLockHandle } from "./project-lock.js";
 import type { ProjectManifest } from "./project-manifest.js";
-import type { ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
+import type { MovedProject, ProjectCollectionTabSession, ProjectStore } from "./project-store.js";
 
 /** Display name used when a project is created without an explicit name. */
 export const DEFAULT_PROJECT_NAME = "Untitled Project";
@@ -46,10 +46,11 @@ export interface ProjectPersistenceError {
 
 /**
  * Why a project was opened: `started` by {@link ProjectManager.init},
- * `requested` by a call that opens, creates or switches, and `deleted` when it
+ * `requested` by a call that opens, creates or switches, `signed-out` by a
+ * switch the app made because the person signed out, and `deleted` when it
  * takes the place of an open project that was deleted.
  */
-export type ProjectChangeReason = "started" | "requested" | "deleted";
+export type ProjectChangeReason = "started" | "requested" | "signed-out" | "deleted";
 
 /**
  * Keeps an app's state on the open project. The manager runs it as part of
@@ -58,7 +59,11 @@ export type ProjectChangeReason = "started" | "requested" | "deleted";
  * await a call that changes the project.
  */
 export interface ProjectTransitionHandler {
-  /** Save the state held for the open project. A rejection leaves the project open, unless it was deleted. */
+  /**
+   * Save the state held for the open project. A rejection leaves the project
+   * open, unless it was deleted. Also runs before the open project moves to
+   * another project collection, which neither unloads nor loads it.
+   */
   save(): Promise<void>;
   /** Let go of the open project, which `activeProject` still names. It has been saved, or was deleted. */
   unload(): void;
@@ -129,22 +134,27 @@ export class ProjectManager {
   }
 
   /**
-   * Make the default project collection active and open a project in it: the
-   * one this tab's session names, else the collection's last opened one, else
-   * the first one no other tab has open, else a new one named
-   * `defaultProjectName`. A project that is gone or open in another tab is
-   * passed over. Keeps the open project when there is one. From here on
-   * `handler`, when given, takes part in every change of project, first by
-   * loading the one that is open now.
+   * Make the project collection `projectCollectionId` active, creating it if
+   * absent, and open a project in it: the one this tab's session names, else
+   * the collection's last opened one, else the first one no other tab has open,
+   * else a new `automatic` one named `defaultProjectName`. A project that is
+   * gone or open in another tab is passed over. Keeps the open project when
+   * there is one. From here on `handler`, when given, takes part in every change
+   * of project, first by loading the one that is open now.
    */
-  async init(defaultProjectName = DEFAULT_PROJECT_NAME, handler?: ProjectTransitionHandler): Promise<void> {
+  async init(
+    defaultProjectName = DEFAULT_PROJECT_NAME,
+    handler?: ProjectTransitionHandler,
+    projectCollectionId = DEFAULT_PROJECT_COLLECTION_ID
+  ): Promise<void> {
     return this.enqueue(async () => {
       this.transitionHandler = handler ?? this.transitionHandler;
-      const collection = await this.ensureActiveProjectCollection();
       if (this.currentActive) {
         await handler?.load("started");
         return;
       }
+      const collection = await this.store.getOrCreateProjectCollection(projectCollectionId);
+      this.currentProjectCollection = collection;
       const session = this.store.getProjectSession();
       const sessionProjectId =
         session?.projectCollectionId === collection.projectCollectionId ? session.activeProjectId : undefined;
@@ -195,9 +205,13 @@ export class ProjectManager {
     return this.enqueue(() => this.createInternal(name, "requested"));
   }
 
-  private async createInternal(name: string, reason: ProjectChangeReason): Promise<ProjectManifest> {
+  private async createInternal(
+    name: string,
+    reason: ProjectChangeReason,
+    marks?: Pick<ProjectManifest, "automatic">
+  ): Promise<ProjectManifest> {
     const collection = await this.ensureActiveProjectCollection();
-    const created = await this.store.createProject(collection.projectCollectionId, name);
+    const created = await this.store.createProject(collection.projectCollectionId, name, marks);
     const manifest = await this.seedDefaultExtensions(created);
     await this.notifyProjectListChanged(collection.projectCollectionId);
     const active = await this.tryOpen(manifest, reason);
@@ -377,8 +391,21 @@ export class ProjectManager {
     if (updates.name !== undefined && !updates.name.trim()) {
       return;
     }
-    const id = this.currentActive.manifest.id;
-    const projectCollectionId = this.currentActive.manifest.projectCollectionId;
+    await this.updateManifest(this.currentActive.manifest.id, updates);
+  }
+
+  /**
+   * Take the {@link ProjectManifest.automatic} mark off the open project. Call
+   * it where the app handles a change a person makes to the project.
+   */
+  async noteChangedByPerson(): Promise<void> {
+    if (this.currentActive?.manifest.automatic) {
+      await this.updateManifest(this.currentActive.manifest.id, { automatic: undefined });
+    }
+  }
+
+  /** Store `updates` to the open project `id`, and take them into its manifest here if it is still open. */
+  private async updateManifest(id: string, updates: Parameters<ProjectStore["updateProject"]>[1]): Promise<void> {
     try {
       await this.store.updateProject(id, updates);
     } catch (error) {
@@ -387,7 +414,12 @@ export class ProjectManager {
     }
     const updated = await this.store.getProject(id);
     if (updated && this.currentActive?.manifest.id === id) {
-      this.currentActive = { manifest: updated, filesystem: this.currentActive.filesystem };
+      // The project may have moved since the store was read.
+      const { projectCollectionId } = this.currentActive.manifest;
+      this.currentActive = {
+        manifest: { ...updated, projectCollectionId },
+        filesystem: this.currentActive.filesystem,
+      };
       this.notifyActiveProject();
       await this.notifyProjectListChanged(projectCollectionId);
     }
@@ -397,13 +429,20 @@ export class ProjectManager {
    * Make a project collection active, creating it if absent, and open a
    * project in it: its last opened one, else the first one no other tab has
    * open, else a new one. The open project is saved and closed first. Keeps
-   * the open project when the collection is already active.
+   * the open project when the collection is already active. `reason` is what
+   * the transition handler is told.
    */
-  async switchProjectCollection(projectCollectionId: string): Promise<ActiveProject> {
-    return this.enqueue(() => this.switchProjectCollectionInternal(projectCollectionId));
+  async switchProjectCollection(
+    projectCollectionId: string,
+    reason: ProjectChangeReason = "requested"
+  ): Promise<ActiveProject> {
+    return this.enqueue(() => this.switchProjectCollectionInternal(projectCollectionId, reason));
   }
 
-  private async switchProjectCollectionInternal(projectCollectionId: string): Promise<ActiveProject> {
+  private async switchProjectCollectionInternal(
+    projectCollectionId: string,
+    reason: ProjectChangeReason
+  ): Promise<ActiveProject> {
     const target = await this.store.getOrCreateProjectCollection(projectCollectionId);
     if (this.currentActive && this.currentProjectCollection?.projectCollectionId === projectCollectionId) {
       return this.currentActive;
@@ -416,7 +455,66 @@ export class ProjectManager {
     }
     this.currentProjectCollection = target;
     await this.notifyProjectList();
-    return this.openRestoredProject(target, DEFAULT_PROJECT_NAME, "requested");
+    return this.openRestoredProject(target, DEFAULT_PROJECT_NAME, reason);
+  }
+
+  /**
+   * Make a project collection active, creating it if absent, and take the open
+   * project along: it is saved and moved there, and stays open with its file
+   * system and lock. An `automatic` project stays where it is when the
+   * collection already has projects and `mayStayBehind`, asked when the move's
+   * turn comes, answers true. Then, and when the open project was deleted, a
+   * project of the collection opens as with {@link switchProjectCollection}.
+   * Resolves with whether the open project moved. A failed save rejects and
+   * leaves the project open where it is.
+   */
+  async moveToProjectCollection(projectCollectionId: string, mayStayBehind: () => boolean): Promise<boolean> {
+    return this.enqueue(async () => {
+      const active = this.currentActive;
+      if (!active || active.manifest.projectCollectionId === projectCollectionId) {
+        await this.switchProjectCollectionInternal(projectCollectionId, "requested");
+        return false;
+      }
+      const { id } = active.manifest;
+      const stored = await this.store.getProject(id);
+      const staysBehind =
+        stored?.automatic && mayStayBehind() && (await this.store.listProjects(projectCollectionId)).length > 0;
+      if (!staysBehind) {
+        let hasMoved = false;
+        await this.unlessDeleted(id, async () => {
+          await this.transitionHandler?.save();
+          await this.writePendingChanges(active);
+          this.takeMovedProject(await this.store.moveProjectToCollection(id, projectCollectionId), active);
+          hasMoved = true;
+        });
+        if (hasMoved) {
+          this.notifyProjectListWatchers(active.manifest.projectCollectionId);
+          await this.notifyProjectListChanged(projectCollectionId);
+          return true;
+        }
+      }
+      await this.switchProjectCollectionInternal(projectCollectionId, staysBehind ? "requested" : "deleted");
+      return false;
+    });
+  }
+
+  /** Go on with `active`, the open project, where the store has moved it. */
+  private takeMovedProject({ manifest, projectCollection }: MovedProject, active: ActiveProject): void {
+    const { projectCollectionId: from } = active.manifest;
+    const { projectCollectionId: to } = projectCollection;
+    this.currentProjectCollection = projectCollection;
+    this.currentActive = { manifest, filesystem: active.filesystem };
+    if (this.store.getLastOpenedProject(from) === manifest.id) {
+      this.store.setLastOpenedProject(from, undefined);
+    }
+    this.updateProjectSession();
+    this.notifyActiveProject();
+    this.projectCollectionBroadcast.post({
+      type: "project-moved",
+      fromProjectCollectionId: from,
+      toProjectCollectionId: to,
+      projectId: manifest.id,
+    });
   }
 
   /** Watch one project collection's project list and receive refreshed lists. */
@@ -546,7 +644,18 @@ export class ProjectManager {
     if (!active) {
       return;
     }
-    const { manifest, filesystem } = active;
+    try {
+      await this.writePendingChanges(active);
+    } catch (error) {
+      void this.handleAutoSaveError(active.manifest.projectCollectionId, active.manifest.id, error);
+    }
+  }
+
+  /**
+   * Write the file changes of `active`, the open project, that are not saved
+   * yet. A failed write rejects and keeps them pending while the project is open.
+   */
+  private async writePendingChanges({ manifest, filesystem }: ActiveProject): Promise<void> {
     const changes = this.pendingLocalChanges;
     const hadRemoteChanges = this.remoteChangesSinceFlush;
     this.pendingLocalChanges = [];
@@ -565,7 +674,7 @@ export class ProjectManager {
         this.pendingLocalChanges = [...changes, ...this.pendingLocalChanges];
         this.remoteChangesSinceFlush = this.remoteChangesSinceFlush || hadRemoteChanges;
       }
-      void this.handleAutoSaveError(manifest.projectCollectionId, manifest.id, error);
+      throw error;
     }
   }
 
@@ -741,7 +850,7 @@ export class ProjectManager {
         return active;
       }
     }
-    await this.createInternal(defaultProjectName, reason);
+    await this.createInternal(defaultProjectName, reason, { automatic: true });
     return this.currentActive!;
   }
 
@@ -765,6 +874,11 @@ export class ProjectManager {
   }
 
   private handleProjectCollectionBroadcast(message: ProjectCollectionBroadcastMessage): void {
+    if (message.type === "project-moved") {
+      this.notifyProjectListWatchers(message.fromProjectCollectionId);
+      this.notifyProjectListWatchers(message.toProjectCollectionId);
+      return;
+    }
     this.notifyProjectListWatchers(message.projectCollectionId);
     this.replaceDeletedProject();
   }
@@ -779,8 +893,9 @@ export class ProjectManager {
       if (!this.currentActive || (await this.store.getProject(this.currentActive.manifest.id))) {
         return;
       }
-      await this.notifyProjectList();
-      await this.openRestoredProject(await this.ensureActiveProjectCollection(), DEFAULT_PROJECT_NAME, "deleted");
+      const collection = await this.ensureActiveProjectCollection();
+      await this.notifyProjectListChanged(collection.projectCollectionId);
+      await this.openRestoredProject(collection, DEFAULT_PROJECT_NAME, "deleted");
     }).catch((error: unknown) => {
       logger.error("[app-host] replacing a deleted project failed", error);
     });

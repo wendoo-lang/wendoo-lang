@@ -121,7 +121,8 @@ const target = getTargetActor(ctx);
   about to close (`onProjectUnloading`), and at `store.flushPendingSaves()`, which `main.tsx` calls
   when the page goes hidden, and at `store.dispose()`
 - Change of project: `App.tsx` closes the brain editor on `onProjectUnloading`, which also ends a
-  running assistant turn, and shows a toast when `onProjectLoaded` gives the reason `deleted`. The
+  running assistant turn, and shows a toast when `onProjectLoaded` gives the reason `deleted` or
+  `signed-out`. The
   store turns the bridge preference off for every project opened after the page has loaded
 - Assistant: `App.tsx` builds it with `createAssistant` from `@wendoo/assistant-panel`, which
   runs it in the page on the provider the person chose. `services/assistant-providers.ts` lists the
@@ -131,6 +132,7 @@ const target = getTargetActor(ctx);
   person who is the identity leaves (`watchForLeaving`). `AssistantSidePanel` mounts its
   `AssistantPanel`, and `SettingsDialog` its `AssistantSettings`, a row whose button opens the
   providers dialog over Settings; changes made there take effect at once and do not wait for Save.
+  The side panel stands only in an open brain editor, so it gives a `signOutHindrance`.
   Each provider's entry is imported dynamically inside its `load`, so the vendor SDK is a chunk of
   its own; import nothing from `@wendoo/assistant-providers/anthropic`, `/openai`,
   `/hugging-face` or `/local` statically. A
@@ -150,6 +152,16 @@ const target = getTargetActor(ctx);
   open. `sign-in.html`, the second page of the build, is where a sign-in window comes back to; it
   loads `sign-in-page.ts` alone. The assistant runs on the same sign-in. The sign-in is kept under one storage entry the session reads and
   writes. Tokens go nowhere else: not in `AppSettings`, a log, an export or a usage event
+- Projects of a person: `main.tsx` hands the store the page's `CurrentIdentity`. The store opens the
+  collection of whoever is signed in at startup, and `followIdentity` (`services/identity-projects.ts`)
+  keeps to it from then on: the open project moves along at sign-in, and any other change of person
+  opens a project of the new collection. `App.tsx` tells the store whether a brain editor is open
+  (`setBrainEditorOpen`), and shows a toast for each `onIdentityProjectsOutcome`. The design is
+  `docs/specs/profile-workspaces.md`
+- A person's change to a project calls `host.noteChangedByPerson()`: `saveEditedBrain`,
+  `setDesiredCount` and `updateProjectMetadata` of the store do, and the host does for libraries and
+  bridge edits. A new way for a person to change a project does too. `saveBrainForArchetype` and
+  `setObstacles` store what the app made and do not
 - Target facts: `services/ecosim-target-facts.ts` holds what an assistant is told of this app: the
   manifest, the module and the tile docs. The page, the rehearsal adapter and
   `scripts/assistant-runs` all take them from `ecosimTargetFacts(content)`. The page hands it

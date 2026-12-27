@@ -1,4 +1,5 @@
-import { AppHostError } from "@wendoo/app-host";
+import type { ProjectManifest } from "@wendoo/app-host";
+import { AppHostError, DEFAULT_PROJECT_COLLECTION_ID } from "@wendoo/app-host";
 import type { Assistant, EditedBrainWorkspaces } from "@wendoo/assistant-panel";
 import { createAssistant, createEditedBrainWorkspaces, createPersonActivity } from "@wendoo/assistant-panel";
 import type { BrainDef } from "@wendoo/core/app";
@@ -82,6 +83,11 @@ function snapshotEqual(a: ScoreSnapshot, b: ScoreSnapshot): boolean {
     statsEqual(a.herbivore, b.herbivore) &&
     statsEqual(a.plant, b.plant)
   );
+}
+
+/** `projects` as the project picker shows them. */
+function pickerItemsOf(projects: readonly ProjectManifest[] | undefined): ProjectPickerItem[] {
+  return (projects ?? []).map(({ id, name, updatedAt }) => ({ id, title: name, updatedAt }));
 }
 
 /** Name to present the entity by while the editor stands no working copy of it. */
@@ -276,6 +282,9 @@ function App() {
     () => store.activeProjectManifest
   );
   const projects = useProjectList(activeProject?.projectCollectionId, isPickerOpen || isNewProjectOpen);
+  const isInOwnProjects =
+    activeProject !== undefined && activeProject.projectCollectionId !== DEFAULT_PROJECT_COLLECTION_ID;
+  const sharedProjects = useProjectList(isInOwnProjects ? DEFAULT_PROJECT_COLLECTION_ID : undefined, isPickerOpen);
   const isOpeningProjectRef = useRef(false);
 
   /** Closes the brain editor and drops the archetype it was editing. */
@@ -296,6 +305,24 @@ function App() {
         toast.info("Your project was deleted in another tab", {
           description: `Now open: ${store.activeProjectManifest?.name}`,
         });
+      } else if (reason === "signed-out") {
+        toast.info("You are signed out", { description: `Now open: ${store.activeProjectManifest?.name}` });
+      }
+    });
+    const unsubIdentityProjects = store.onIdentityProjectsOutcome((outcome) => {
+      const name = store.activeProjectManifest?.name;
+      if (outcome === "moved") {
+        toast.success('This project is now in "Your projects"', { description: name });
+      } else if (outcome === "opened") {
+        toast.info("Your projects are open", { description: `Now open: ${name}` });
+      } else if (outcome === "not-moved") {
+        toast.error('This project could not be saved, so it is not in "Your projects" yet', {
+          description: `${name} is still open. Your own projects open when you reload the page.`,
+        });
+      } else {
+        toast.error("This project could not be saved, so it is still open", {
+          description: `Reloading the page closes ${name}, without the changes that were not saved.`,
+        });
       }
     });
     const unsubPersistenceError = store.projectManager.onProjectPersistenceError(() => {
@@ -304,9 +331,12 @@ function App() {
     return () => {
       unsubUnloading();
       unsubLoaded();
+      unsubIdentityProjects();
       unsubPersistenceError();
     };
   }, [closeBrainEditor, store]);
+
+  useEffect(() => store.setBrainEditorOpen(isBrainEditorOpen), [store, isBrainEditorOpen]);
 
   useEffect(() => {
     if (!scene) return;
@@ -316,16 +346,14 @@ function App() {
     }
   }, [scene, debugEnabled]);
 
-  const pickerItems = useMemo<ProjectPickerItem[]>(
-    () => (projects ?? []).map(({ id, name, updatedAt }) => ({ id, title: name, updatedAt })),
-    [projects]
-  );
+  const pickerItems = useMemo(() => pickerItemsOf(projects), [projects]);
+  const sharedPickerItems = useMemo(() => pickerItemsOf(sharedProjects), [sharedProjects]);
 
-  const handleSelectProject = useCallback(
-    (id: string) => {
+  const openPickedProject = useCallback(
+    (open: () => Promise<void>) => {
       if (isOpeningProjectRef.current) return;
       isOpeningProjectRef.current = true;
-      store.switchProject(id).then(
+      open().then(
         () => {
           isOpeningProjectRef.current = false;
           store.track("project.select");
@@ -342,6 +370,11 @@ function App() {
     },
     [store]
   );
+
+  const handleCopySharedProject = (id: string) => {
+    const shared = sharedProjects?.find((project) => project.id === id);
+    if (shared) openPickedProject(() => store.openCopyOfProject(id, shared.name));
+  };
 
   const handleDeleteProject = useCallback(
     (id: string) => {
@@ -559,7 +592,7 @@ function App() {
     if (editingArchetype) {
       const archetype = editingArchetype;
       scene?.updateBrainDef(archetype, brainDef);
-      void store.saveBrainForArchetype(archetype, brainDef).then(() => store.track("brain.submit", { archetype }));
+      void store.saveEditedBrain(archetype, brainDef).then(() => store.track("brain.submit", { archetype }));
     }
     setEditingArchetype(null);
     setIsBrainEditorOpen(false);
@@ -660,9 +693,20 @@ function App() {
           open={isPickerOpen}
           onOpenChange={setIsPickerOpen}
           emptyStateMessage={projects === undefined ? "Loading projects..." : undefined}
+          projectsTitle={isInOwnProjects ? "Your projects" : undefined}
+          copySource={
+            isInOwnProjects
+              ? {
+                  title: "On this computer",
+                  note: "Opening one of these makes a copy in your projects. The original stays here.",
+                  projects: sharedPickerItems,
+                  onCopy: handleCopySharedProject,
+                }
+              : undefined
+          }
           projects={pickerItems}
           activeProjectId={activeProject?.id}
-          onSelect={handleSelectProject}
+          onSelect={(id) => openPickedProject(() => store.switchProject(id))}
           onDelete={handleDeleteProject}
           onCreate={handleNewProject}
         />

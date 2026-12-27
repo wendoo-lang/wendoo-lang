@@ -9,6 +9,7 @@ import { enableClipboardLogging } from "@wendoo/ui";
 import { createUmamiTelemetryProvider, trackFirstInteraction } from "./analytics";
 import { EcosimEnvironmentProvider } from "./contexts/ecosim-environment";
 import { EcosimEnvironmentStore } from "./services/ecosim-environment-store";
+import { pageIdentity } from "./services/page-identity";
 
 enableClipboardLogging(true);
 logger.level = LogLevel.DEBUG;
@@ -26,7 +27,7 @@ if (import.meta.env.DEV) {
 
 (async () => {
   let disposed = false;
-  const ecosimStore = await EcosimEnvironmentStore.create({ telemetry });
+  const ecosimStore = await EcosimEnvironmentStore.create({ telemetry, identity: pageIdentity?.current });
   const disposeSimStore = () => {
     if (disposed) {
       return;

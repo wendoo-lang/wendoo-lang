@@ -1,4 +1,3 @@
-import type { ModelProvider } from "@wendoo/assistant-providers";
 import { Button } from "@wendoo/ui/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@wendoo/ui/ui/dialog";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -25,6 +24,8 @@ export interface ProvidersDialogProps {
    * none is in use.
    */
   forUse: boolean;
+  /** Why the person cannot sign out of the app now, as they are to read it. Absent while they can. */
+  signOutHindrance?: string | undefined;
   /** Draws a provider's guide: trusted markdown with links and nested lists. */
   renderGuide: (markdown: string) => ReactNode;
   /** Take the keyboard as the dialog goes away. */
@@ -62,10 +63,11 @@ function DialogBody({
   providers,
   opensAt,
   forUse,
+  signOutHindrance,
   renderGuide,
   leaveView,
   onClose,
-}: Pick<ProvidersDialogProps, "providers" | "opensAt" | "forUse" | "renderGuide"> & {
+}: Pick<ProvidersDialogProps, "providers" | "opensAt" | "forUse" | "signOutHindrance" | "renderGuide"> & {
   /** Set to what goes back to the list from a view that was opened there, answering whether it did. */
   leaveView: { current: (() => boolean) | undefined };
   onClose: () => void;
@@ -147,6 +149,7 @@ function DialogBody({
               standing={standing}
               provider={standing.provider}
               use={isAnswer === true}
+              signOutHindrance={signOutHindrance}
               renderGuide={renderGuide}
               onConnected={() => (isAnswer ? onClose() : open(undefined, connectedText(name)))}
               onRemoved={() => open(undefined, removedText(name))}
@@ -180,7 +183,10 @@ function DialogBody({
 }
 
 /** The view of one provider, by how it is reached. */
-function ProviderView(props: ProviderViewProps & { provider: ModelProvider }) {
+function ProviderView({
+  signOutHindrance,
+  ...props
+}: ProviderViewProps & Pick<ProvidersDialogProps, "signOutHindrance">) {
   const { access } = props.provider;
   switch (access.kind) {
     case "key":
@@ -188,6 +194,10 @@ function ProviderView(props: ProviderViewProps & { provider: ModelProvider }) {
     case "server":
       return <ServerView {...props} server={access} />;
     case "session":
-      return props.standing.listed.session && <SessionView {...props} session={props.standing.listed.session} />;
+      return (
+        props.standing.listed.session && (
+          <SessionView {...props} session={props.standing.listed.session} signOutHindrance={signOutHindrance} />
+        )
+      );
   }
 }
