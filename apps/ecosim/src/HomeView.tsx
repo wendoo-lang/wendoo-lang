@@ -1,11 +1,12 @@
 import type { ProjectManifest } from "@wendoo/app-host";
 import { DEFAULT_PROJECT_COLLECTION_ID } from "@wendoo/app-host";
 import type { Assistant } from "@wendoo/assistant-panel";
-import { type ProjectCardItem, ProjectGroups } from "@wendoo/ui";
+import { cn, type ProjectCardItem, ProjectGroups } from "@wendoo/ui";
 import { Settings } from "lucide-react";
 import type { RefObject } from "react";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppControls, ToolbarButton } from "./components/AppControls";
+import { HomeIntroduction } from "./components/HomeIntroduction";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { WendooLogotype } from "./components/WendooLogo";
 import { useEcosimEnvironment } from "./contexts/ecosim-environment";
@@ -30,7 +31,7 @@ interface HomeViewProps {
   arrivalRef: RefObject<HTMLElement | null>;
 }
 
-/** The home screen: the projects of whoever is signed in, and the shared ones, while no project is open. */
+/** The home screen: what the app is, the projects of whoever is signed in, and the shared ones, while no project is open. */
 export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProps) {
   const store = useEcosimEnvironment();
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -47,7 +48,16 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-3 py-2 sm:px-6">
         <div className="flex shrink-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
-          <WendooLogotype className="h-5 w-auto self-start sm:h-7 sm:self-auto" />
+          {/* The area to tap grows around the link, so that the header keeps its height. */}
+          <a
+            href="https://wendoo.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="wendoo.com (opens in a new tab)"
+            className="relative self-start rounded-sm outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:min-h-0 pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-top-2 pointer-coarse:before:-bottom-4 sm:self-auto"
+          >
+            <WendooLogotype className="block h-5 w-auto sm:h-7" />
+          </a>
           <h1
             ref={(element) => {
               arrivalRef.current = element;
@@ -70,8 +80,11 @@ export function HomeView({ assistant, projectActions, arrivalRef }: HomeViewProp
         </div>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto" aria-label="Projects">
-        <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+      <main className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" aria-label="Home">
+        <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-5 sm:px-6">
+          <div inert={isChanging} className={cn("transition-opacity", isChanging && "opacity-60")}>
+            <HomeIntroduction assistant={assistant} />
+          </div>
           {own && (!isSignedIn || shared) && (
             <ProjectGroups
               title={isSignedIn ? "Your projects" : SHARED_TITLE}

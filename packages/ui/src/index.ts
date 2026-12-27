@@ -6,6 +6,8 @@ export * from "./asset-url";
 export * from "./brain-editor";
 // Extension browser dialog
 export * from "./extension-browser";
+// What a home screen says of its app
+export * from "./introduction";
 // Shared utility library
 export * from "./lib";
 // Safe-subset markdown renderer

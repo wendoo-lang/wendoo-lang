@@ -30,13 +30,48 @@ The projects a person sees, and what a profile and a workspace are, are in
   is signed in. With no projects yet, New project is the only card.
 - Projects stand as cards with their name and when they were last used, the most recent
   first.
-- The header holds the profile chip, documentation, about and Settings. The assistant's
+- The header holds the Wendoo logo, which opens `https://wendoo.com` in a new tab, the app's
+  name, the profile chip, documentation, about and Settings. The assistant's
   providers are reached from Settings.
 - New project creates one at once, named "Project" and the next free number, and opens it.
   There is no dialog: the name is changed in the project's header.
 - A project is deleted from its card, with the confirmation it has today. The shared ones
   offer that only while nobody is signed in.
 - A project that is open in another tab stays closed here, and a notice says so.
+
+### The introduction
+
+ecosim is the demo app of Wendoo, so home says what a person is looking at. The introduction
+stands above the projects, always and the same for everyone, and is short enough for someone
+who comes back. It has two parts.
+
+**What this is**, with a rule beside it: when it sees a carnivore, it moves away from it. The
+rule is drawn with the app's own tiles, and is left out at phone width.
+
+> **Program the creatures of a small world**
+>
+> Carnivores, herbivores and plants share this world, and each kind follows a brain you can
+> change.
+>
+> Brains are written in Wendoo, a language you build from tiles instead of typing. A rule says
+> when something happens, and what to do.
+>
+> How it works | Wendoo on a micro:bit
+
+"How it works" opens the About page in the documentation panel, over home. "Wendoo on a
+micro:bit" opens `https://microbit.playwendoo.com` in a new tab.
+
+**The assistant**, in a panel of its own:
+
+> **Or ask the assistant**
+>
+> Open a brain and say what you want, such as "make it run from carnivores". The assistant
+> can change the rules, explain what a brain does, or suggest what to add next. It runs on an
+> AI provider you choose.
+>
+> [Set up the assistant]
+
+The button opens the providers dialog over home. It is there while no provider is in use.
 
 ### In a project
 
@@ -90,6 +125,9 @@ unavailable while a brain editor is open in the same tab.
   identity nor storage. Opening, closing and duplicating are `app-host`'s, and so is
   following a changing collection, which the app names from who is signed in. ecosim adds
   its header, its words and what stands around them.
+- **The introduction** comes in two components, so that microbit-sim can use both: the layout
+  of "What this is" in `packages/ui`, which is given its headline, text, links and rule, and the
+  assistant's panel in `assistant-panel`, which is given the example request.
 - **Two views.** The app shows home or the project, by whether one is open. The simulation,
   the dashboard and the brain editor exist only in the project's view, so none of them has
   to work without a project. The header's chip, documentation and Settings serve both.
@@ -118,7 +156,7 @@ In `docs/specs/profile-workspaces.md`:
 - A live simulation behind the home screen.
 - The browser's Back button leading home, and addresses for projects.
 - microbit-sim's home screen, which comes when that app takes these changes.
-- A screen of its own for a first visit.
+- A screen of its own for a first visit, and a way to hide the introduction.
 
 ## Done when
 

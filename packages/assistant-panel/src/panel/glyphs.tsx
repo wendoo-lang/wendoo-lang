@@ -36,3 +36,13 @@ export function NewConversationGlyph() {
     </Glyph>
   );
 }
+
+/** The mark that stands for the assistant: a speech bubble holding two lines of words. */
+export function AssistantGlyph() {
+  return (
+    <Glyph>
+      <path d="M3 2.5h10a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H7.5L4.5 14v-2.5H3a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z" />
+      <path d="M5 5.6h6M5 8.4h3.6" />
+    </Glyph>
+  );
+}

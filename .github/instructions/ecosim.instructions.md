@@ -128,6 +128,9 @@ const target = getTargetActor(ctx);
   and the brain editor are mounted only in the project view, and the Phaser game is created and destroyed
   with it: whatever a scene subscribes to is let go of on both `shutdown` and `destroy`. The focus goes to
   the element at `arrivalRef` when the view changes. The design is `docs/specs/home-screen.md`
+- `components/HomeIntroduction.tsx` is what home says of the app and the assistant, laid out by `Introduction`
+  of `@wendoo/ui` and `AssistantIntroduction` of `@wendoo/assistant-panel`. Its rule is
+  `docs/introduction-rule.ts`, drawn as the documentation draws rules
 - `ProjectHeader.tsx` stands over the simulation: the Home button, the project menu with Libraries,
   Export and Settings, and the project's name. It holds the Libraries and Settings dialogs; a choice in the
   menu opens one once the menu has closed, and closing it returns the keyboard to the menu button. A project is created, imported, opened and deleted on the home screen alone

@@ -13,6 +13,8 @@ the panel and the settings row are shown, and where a person's access is kept.
 - **Panel** (`AssistantPanel`) -- the conversation about the brain that is open,
   or the way to a provider while none is in use, with a switcher in its header and
   the providers dialog
+- **Introduction** (`AssistantIntroduction`) -- what an app's home screen says of the
+  assistant, with the way to the providers dialog while no provider is in use
 - **Settings** (`AssistantSettings`) -- the assistant's row of an app's settings,
   which opens the providers dialog without a brain open
 - **Edited brain** (`createEditedBrainWorkspaces`, `createPersonActivity`,
@@ -197,8 +199,8 @@ A library added from an offer is held too, and dropped where a request would go 
 in the box. With another provider in use nothing is held.
 
 The providers dialog, where access is given, changed and removed, is a modal of its
-own. The panel opens it over the editor, and `AssistantSettings`, one row of the
-app's settings, over those. Showing its list contacts no provider.
+own. The panel opens it over the editor, `AssistantSettings`, one row of the app's
+settings, over those, and `AssistantIntroduction` over the home screen. Showing its list contacts no provider.
 
 ```tsx
 <AssistantSettings
@@ -311,6 +313,8 @@ src/
     ChangeListView.tsx              The change list, folded under its counts
     ending-words.ts                 Why a turn was cut short, and what the person can do
     surface-change.ts               What the panel does as another surface comes to stand
+  introduction/
+    AssistantIntroduction.tsx       What an app's home screen says of the assistant
   settings/
     AssistantSettings.tsx           The assistant's row of an app's settings
   setup/

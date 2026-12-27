@@ -16,6 +16,8 @@ export { brainPlacesOf } from "./conversation/brain-places";
 export type { LibraryOffers } from "./conversation/library-offers";
 export type { BrainSurface, TileLook } from "./conversation/tile-visuals";
 export { brainSurfaceOf } from "./conversation/tile-visuals";
+export type { AssistantIntroductionProps } from "./introduction/AssistantIntroduction";
+export { AssistantIntroduction } from "./introduction/AssistantIntroduction";
 export type { AssistantPanelProps } from "./panel/AssistantPanel";
 export { AssistantPanel } from "./panel/AssistantPanel";
 export type { AssistantChannel, AssistantConnect } from "./session/channel";

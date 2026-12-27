@@ -62,7 +62,7 @@ Opens at `http://localhost:8080`.
 src/
   main.tsx              React entry point
   App.tsx               The home screen or the open project, with the documentation panel
-  HomeView.tsx          Home screen: the projects to choose from
+  HomeView.tsx          Home screen: what the app is, and the projects to choose from
   ProjectView.tsx       Open project: Phaser canvas + sidebar + brain editor
   PhaserGame.tsx        React <-> Phaser bridge
   bootstrap.ts          Startup: logger, services, brain registration

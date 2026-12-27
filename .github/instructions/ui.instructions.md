@@ -39,6 +39,8 @@ src/
   profile-chip/             The app's sign-in control
     ProfileChip.tsx         Button and menu to sign in and out; the host passes the person, choices and actions
     initials.ts             The letters that stand for a person with no picture
+  introduction/             What a home screen says of its app
+    Introduction.tsx        Headline, text and links, with a picture beside them; the host passes them all
   project-groups/           Projects as cards
     project-cards.tsx       The card and the grid of cards, with creation and a deletion that asks first
     ProjectGroups.tsx       A home screen's groups: the person's own projects, and those that open as copies
